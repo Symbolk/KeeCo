@@ -56,6 +56,7 @@ import { knowledgeCapabilityDefinitions } from '@keeco/plugins/builtin/knowledge
 import {
   toolUserArguments,
   effectiveApprovalMode,
+  runDeadlineAt,
   type RunRecord,
   type ExecutionPrincipal
 } from '@keeco/agent-runtime/portable';
@@ -74,6 +75,22 @@ export { permissionDigest, permissionSource };
 export const permissionScopeSchema = z.discriminatedUnion('kind', [
   z.strictObject({
     kind: z.literal('resources'),
+    recipient: z
+      .strictObject({
+        kind: z.enum(['agent', 'skill']),
+        id: z.string(),
+        revision: z.string(),
+        inputDigest: z.string().regex(/^[a-f0-9]{64}$/),
+        expiresAt: z.iso.datetime()
+      })
+      .optional(),
+    taskRead: z
+      .strictObject({
+        resourceId: z.string().min(1),
+        authorityDigest: z.string().regex(/^[a-f0-9]{64}$/),
+        expiresAt: z.string().datetime()
+      })
+      .optional(),
     officeTask: officeTaskScopeSchema.optional(),
     /** Previewing catalogue themes does not authorize reading a document. */
     officeThemePreview: z.literal(true).optional(),
@@ -267,14 +284,41 @@ export function permissionExecutor(run: RunRecord, capability?: string): string 
     return `agent:${run.binding.agent.agentId}:${run.binding.agent.installationId}`;
   return 'builtin:assistant';
 }
+function scopedTaskCapability(offer: PermissionOffer): string | undefined {
+  if (offer.scope.kind !== 'resources') return undefined;
+  if (offer.scope.recipient) return 'task.consult.' + permissionDigest(offer.scope.recipient);
+  if (offer.scope.taskRead) return 'task.read.' + offer.scope.taskRead.authorityDigest;
+  return undefined;
+}
+
+export function taskGrantCapability(offer: PermissionOffer): string {
+  if (offer.scope.kind === 'resources' && offer.scope.officeTask) return 'office.create';
+  return scopedTaskCapability(offer) ?? offer.capability;
+}
+
+function refusalSettingsRevision(offer: PermissionOffer, scopedCapability?: string): number {
+  // A folder scope already incorporates the policy revisions of all member operations.
+  return scopedCapability && offer.scope.kind === 'resources' && offer.scope.taskRead
+    ? 0
+    : (offer.settingsRevision ?? 0);
+}
 export function scopeCovers(grant: PermissionScope, wanted: PermissionScope): boolean {
   if (grant.kind === 'resources' && wanted.kind === 'resources')
     return (
       !grant.officeTask &&
+      permissionDigest(grant.recipient ?? null) === permissionDigest(wanted.recipient ?? null) &&
+      (!grant.recipient || Date.parse(grant.recipient.expiresAt) > Date.now()) &&
       (!grant.officeThemePreview || wanted.officeThemePreview === true) &&
       (!wanted.contractDigests ||
         wanted.contractDigests.every((digest) => grant.contractDigests?.includes(digest))) &&
-      grant.definitionDigest === wanted.definitionDigest &&
+      (grant.taskRead || wanted.taskRead
+        ? !!grant.taskRead &&
+          !!wanted.taskRead &&
+          grant.taskRead.resourceId === wanted.taskRead.resourceId &&
+          grant.taskRead.authorityDigest === wanted.taskRead.authorityDigest &&
+          grant.taskRead.expiresAt === wanted.taskRead.expiresAt &&
+          Date.parse(grant.taskRead.expiresAt) > Date.now()
+        : grant.definitionDigest === wanted.definitionDigest) &&
       wanted.contextIds.every((id) => grant.contextIds.includes(id))
     );
   return (
@@ -285,6 +329,11 @@ export function scopeCovers(grant: PermissionScope, wanted: PermissionScope): bo
     grant.definitionDigest === wanted.definitionDigest &&
     grant.contextId === wanted.contextId
   );
+}
+
+function taskScopeExpiry(run: RunRecord): string | undefined {
+  const expiresAt = Math.min(runDeadlineAt(run) ?? Infinity, run.createdAt.getTime() + 86400000);
+  return expiresAt > Date.now() ? new Date(expiresAt).toISOString() : undefined;
 }
 export interface CapabilityAuthorization {
   id: string;
@@ -402,7 +451,10 @@ export interface CapabilityRejectionInput {
 }
 
 /** Persistence boundary shared by personal-local and managed authorization. */
+type SessionFolderActor = { tenantId: string; userId: string };
 export interface CapabilityPermissionStorage {
+  sessionFolder?:
+    ((actor: SessionFolderActor, sessionId: string) => Promise<string | null>) | undefined;
   officeTasks?: OfficeTaskPermissionEvidence;
   reject?(input: CapabilityRejectionInput): Promise<void>;
   automationConsent?(run: RunRecord): Promise<{ input: unknown; prepared: unknown } | null>;
@@ -453,6 +505,7 @@ export interface CapabilityPermissionStorage {
     settingsRevision: number;
     policyRevision: number;
   } | null>;
+  taskDecision?(runId: string, callId: string): Promise<boolean>;
   approvedCall?(
     runId: string,
     callId: string
@@ -508,6 +561,7 @@ export interface CapabilityPermissionStorage {
 /** One account authority for proactive grants, runtime checks and remembered approvals.
  * Existing resource owners and call approval ledgers retain their responsibilities. */
 export interface ManagedCapabilityAuthority {
+  sessionFolder?(pool: Pool, actor: SessionFolderActor, sessionId: string): Promise<string | null>;
   isWebApplicationTool?: (capability: string) => boolean;
   webApplicationMode?: typeof import('./web-application-call.js').webApplicationMode;
   webApplicationCall?: typeof import('./web-application-call.js').webApplicationCall;
@@ -1904,6 +1958,97 @@ export class CapabilityPermissions {
     }
   }
 
+  private trustedReadScope(run: RunRecord, id: string) {
+    const pin = run.binding?.tools.find((tool) => tool.capability === id);
+    const def = this.definition(id, run);
+    if (
+      !pin ||
+      pin.plugin ||
+      pin.cordis ||
+      pin.component ||
+      pin.connector ||
+      pin.application ||
+      !def?.registered ||
+      !('taskReadScope' in def) ||
+      def.provider?.kind !== 'builtin' ||
+      def.id !== def.capability ||
+      def.sideEffect !== 'none'
+    )
+      return undefined;
+    return def.taskReadScope;
+  }
+
+  private async folderReadScope(run: RunRecord, offer: PermissionOffer) {
+    const session = run.input.sessionContext,
+      principal = run.input.principal;
+    if (
+      !principal ||
+      !session ||
+      !run.binding ||
+      offer.scope.kind !== 'resources' ||
+      principal.delegatedBy ||
+      offer.requiresConfirmation ||
+      effectiveApprovalMode(run) !== 'on_demand' ||
+      this.trustedReadScope(run, offer.capability) !== 'session-folder'
+    )
+      return;
+    const actor = { tenantId: run.tenantId, userId: principal.subject.id };
+    const resourceId = this.storage
+      ? await this.storage.sessionFolder?.(actor, session.sessionId)
+      : this.managedPool &&
+        (await this.managed?.sessionFolder?.(this.managedPool, actor, session.sessionId));
+    if (!resourceId) return;
+    const members = this.definitions()
+      .filter((def) => 'taskReadScope' in def && def.taskReadScope === 'session-folder')
+      .map((def) => def.id)
+      .filter(
+        (id) =>
+          this.trustedReadScope(run, id) === 'session-folder' &&
+          !this.usesProviderAvailability(id, run)
+      )
+      .sort();
+    const policy = await this.contextsFor(permissionSource(principal), members, offer.executorKey);
+    const contracts = members.flatMap((id) => {
+      const current = policy.capabilities.get(id),
+        definition = this.definition(id, run);
+      if (
+        !current ||
+        current.mode === 'deny' ||
+        !definition ||
+        !('schema' in definition) ||
+        current.contexts.some((c) => c.requiresConfirmation)
+      )
+        return [];
+      return [
+        {
+          id,
+          schema: definition.schema,
+          settings: current.settingsRevision,
+          contexts: current.contexts
+            .map(contextGrantAuthority)
+            .sort((a, b) => a.id.localeCompare(b.id))
+        }
+      ];
+    });
+    if (!contracts.some((c) => c.id === offer.capability)) return;
+    const expiresAt = taskScopeExpiry(run);
+    if (!expiresAt) return;
+    const authorityDigest = permissionDigest({
+      effect: 'read',
+      destination: 'current-session',
+      session: session.sessionId,
+      run: run.id,
+      actor,
+      executor: offer.executorKey,
+      resourceId,
+      contracts
+    });
+    offer.scope.taskRead = { resourceId, authorityDigest, expiresAt };
+    offer.taskScope = { title: '读取当前工作目录', expiresAt };
+    offer.scopeLabel = '本任务中列举、搜索和读取当前工作目录，结果仅返回本会话。';
+    offer.canRemember = false;
+  }
+
   async offer(
     run: RunRecord,
     capability: string,
@@ -1931,28 +2076,40 @@ export class CapabilityPermissions {
       if (mode === 'deny') return null;
       return this.offerFromContext(run, capability, args, context);
     }
-    const refused = this.storage
-      ? await this.storage.refused?.(
-          run.id,
-          executorKey,
-          capability,
-          context.settingsRevision,
-          run.approvalPolicy?.revision ?? 0
-        )
-      : (
-          await this.pool.query(
-            'SELECT 1 FROM capability_run_refusals WHERE run_id=$1 AND executor_key=$2 AND capability=$3 AND settings_revision=$4 AND policy_revision=$5',
-            [
-              run.id,
-              executorKey,
-              capability,
-              context.settingsRevision,
-              run.approvalPolicy?.revision ?? 0
-            ]
-          )
-        ).rowCount;
-    if (refused) return null;
     const offer = this.offerFromContext(run, capability, args, context);
+    if (!offer || (await this.refusedFor(run, offer))) return null;
+    await this.folderReadScope(run, offer);
+    if (capability === 'catalog.consult' && offer.scope.kind === 'resources') {
+      const expiresAt = taskScopeExpiry(run);
+      const candidate = run.binding?.catalogCandidates?.find(
+        (c) => c.kind === args.kind && c.id === args.id
+      );
+      if (
+        !candidate ||
+        !expiresAt ||
+        typeof args.task !== 'string' ||
+        run.parentRunId ||
+        run.binding?.agent ||
+        run.binding?.agentDebug
+      )
+        return null;
+      offer.scope.recipient = {
+        kind: candidate.kind,
+        id: candidate.id,
+        revision: candidate.digest,
+        inputDigest: permissionDigest(args.task),
+        expiresAt
+      };
+      if (!offer.requiresConfirmation && effectiveApprovalMode(run) === 'on_demand')
+        offer.taskScope = { title: '使用所选能力处理这部分任务', expiresAt };
+      offer.scopeLabel =
+        '将本次调用中的任务内容交给所选' +
+        (candidate.kind === 'agent' ? '智能体' : '技能') +
+        '，在当前模型中处理。';
+      offer.canRemember = false;
+    }
+    const scopedCapability = scopedTaskCapability(offer);
+    if (scopedCapability && (await this.refusedFor(run, offer, scopedCapability))) return null;
     if (
       offer?.scope.kind === 'resources' &&
       !offer.requiresConfirmation &&
@@ -2045,6 +2202,20 @@ export class CapabilityPermissions {
     return offer;
   }
 
+  private async refusedFor(run: RunRecord, offer: PermissionOffer, scopedCapability?: string) {
+    const capability = scopedCapability ?? offer.capability;
+    const revision = refusalSettingsRevision(offer, scopedCapability);
+    const policyRevision = run.approvalPolicy?.revision ?? 0;
+    return this.storage
+      ? this.storage.refused?.(run.id, offer.executorKey, capability, revision, policyRevision)
+      : (
+          await this.pool.query(
+            'SELECT 1 FROM capability_run_refusals WHERE run_id=$1 AND executor_key=$2 AND capability=$3 AND settings_revision=$4 AND policy_revision=$5',
+            [run.id, offer.executorKey, capability, revision, policyRevision]
+          )
+        ).rowCount;
+  }
+
   async denialReason(run: RunRecord, capability: string, args: Record<string, unknown>) {
     const definition = this.definition(capability, run);
     if (!definition?.registered)
@@ -2089,9 +2260,10 @@ export class CapabilityPermissions {
     callId: string
   ) {
     const offer = await this.offer(run, capability, args);
+    if (!offer || !run.input.principal) return null;
+    const scopedCapability = scopedTaskCapability(offer);
     if (
-      !offer ||
-      !run.input.principal ||
+      !scopedCapability &&
       (await this.allows(permissionSource(run.input.principal), offer, run, args))
     )
       return null;
@@ -2099,8 +2271,8 @@ export class CapabilityPermissions {
       id: newEntityId(),
       runId: run.id,
       executorKey: offer.executorKey,
-      capability,
-      settingsRevision: offer.settingsRevision ?? 0,
+      capability: scopedCapability ?? capability,
+      settingsRevision: refusalSettingsRevision(offer, scopedCapability),
       policyRevision: run.approvalPolicy?.revision ?? 0,
       callId
     };
@@ -2396,6 +2568,62 @@ export class CapabilityPermissions {
     return this.allowsCurrent(source, offer, run, args, completion, false, callId);
   }
 
+  async matchesTaskGrant(run: RunRecord, offer: PermissionOffer): Promise<boolean> {
+    const origins =
+      offer.scope.kind === 'resources' &&
+      offer.scope.officeThemePreview &&
+      !offer.requiresConfirmation &&
+      effectiveApprovalMode(run) === 'on_demand'
+        ? ((await this.officeTasks()?.lineage(run)) ?? [run])
+        : [run];
+    for (const origin of origins) {
+      const grant = this.storage
+        ? await this.storage.taskGrant?.(
+            origin.id,
+            taskPermissionKey(
+              offer.executorKey,
+              offer.settingsPolicyKey === SYSTEM_PERMISSION_KEY
+                ? SYSTEM_PERMISSION_KEY
+                : offer.executorKey
+            ),
+            taskGrantCapability(offer)
+          )
+        : (
+            await this.pool.query<{
+              scope: PermissionScope;
+              settingsRevision: number;
+              policyRevision: number;
+            }>(
+              `SELECT scope,settings_revision AS "settingsRevision",policy_revision AS "policyRevision" FROM capability_task_delegations WHERE run_id=$1 AND executor_key=$2 AND capability=$3 AND resource_key=''`,
+              [
+                origin.id,
+                taskPermissionKey(
+                  offer.executorKey,
+                  offer.settingsPolicyKey === SYSTEM_PERMISSION_KEY
+                    ? SYSTEM_PERMISSION_KEY
+                    : offer.executorKey
+                ),
+                taskGrantCapability(offer)
+              ]
+            )
+          ).rows[0];
+      if (
+        grant &&
+        !(
+          grant.scope.kind === 'resources' &&
+          grant.scope.officeThemePreview &&
+          Date.now() >= origin.createdAt.getTime() + 24 * 60 * 60 * 1000
+        ) &&
+        ((offer.scope.kind === 'resources' && offer.scope.taskRead) ||
+          grant.settingsRevision === offer.settingsRevision) &&
+        grant.policyRevision === (run.approvalPolicy?.revision ?? 0) &&
+        scopeCovers(grant.scope, offer.scope)
+      )
+        return true;
+    }
+    return false;
+  }
+
   private async allowsCurrent(
     source: IdentityAuthentication,
     offer: PermissionOffer,
@@ -2405,14 +2633,13 @@ export class CapabilityPermissions {
     explicitOnly = false,
     callId?: string
   ): Promise<boolean> {
-    const { contexts, enabled, authorizationScope, mode, settingsExecutorKey } =
-      await this.contexts(
-        source,
-        offer.capability,
-        offer.executorKey,
-        args,
-        !this.usesProviderAvailability(offer.capability, run)
-      );
+    const { contexts, enabled, authorizationScope, mode } = await this.contexts(
+      source,
+      offer.capability,
+      offer.executorKey,
+      args,
+      !this.usesProviderAvailability(offer.capability, run)
+    );
     const definition = this.definition(offer.capability, run);
     const scopeIds =
       offer.scope.kind === 'resources' ? offer.scope.contextIds : [offer.scope.contextId];
@@ -2465,6 +2692,28 @@ export class CapabilityPermissions {
     )
       return false;
     if (definition?.instances && !run) return false;
+    if (scopedTaskCapability(offer)) {
+      if (!run || !args) return false;
+      const live = await this.offer(run, offer.capability, args);
+      if (!live || !scopeCovers(offer.scope, live.scope)) return false;
+    }
+    if (
+      !explicitOnly &&
+      mode === 'unset' &&
+      run &&
+      !offer.requiresConfirmation &&
+      effectiveApprovalMode(run) === 'on_demand' &&
+      this.trustedReadScope(run, offer.capability) === 'pinned-instructions' &&
+      (typeof args?.name === 'string'
+        ? args.path === undefined &&
+          args.revisionId === undefined &&
+          run.binding?.catalogCandidates?.some((c) => c.kind === 'skill')
+        : run.binding?.skills.length &&
+          (args?.revisionId === undefined
+            ? args?.path === undefined
+            : run.binding.skills.some((skill) => skill.revisionId === args.revisionId)))
+    )
+      return true;
     // The scheduler scopes these lookups to the signed-in owner. An interactive
     // assistant can inspect that owner's tasks without a saved capability grant.
     if (
@@ -2503,49 +2752,7 @@ export class CapabilityPermissions {
       ))
     )
       return true;
-    if (run) {
-      const origins =
-        offer.scope.kind === 'resources' &&
-        offer.scope.officeThemePreview &&
-        !offer.requiresConfirmation &&
-        effectiveApprovalMode(run) === 'on_demand'
-          ? ((await this.officeTasks()?.lineage(run)) ?? [run])
-          : [run];
-      for (const origin of origins) {
-        const grant = this.storage
-          ? await this.storage.taskGrant?.(
-              origin.id,
-              taskPermissionKey(offer.executorKey, settingsExecutorKey),
-              offer.capability
-            )
-          : (
-              await this.pool.query<{
-                scope: PermissionScope;
-                settingsRevision: number;
-                policyRevision: number;
-              }>(
-                `SELECT scope,settings_revision AS "settingsRevision",policy_revision AS "policyRevision" FROM capability_task_delegations WHERE run_id=$1 AND executor_key=$2 AND capability=$3 AND resource_key=''`,
-                [
-                  origin.id,
-                  taskPermissionKey(offer.executorKey, settingsExecutorKey),
-                  offer.capability
-                ]
-              )
-            ).rows[0];
-        if (
-          grant &&
-          !(
-            grant.scope.kind === 'resources' &&
-            grant.scope.officeThemePreview &&
-            Date.now() >= origin.createdAt.getTime() + 24 * 60 * 60 * 1000
-          ) &&
-          grant.settingsRevision === offer.settingsRevision &&
-          grant.policyRevision === (run.approvalPolicy?.revision ?? 0) &&
-          scopeCovers(grant.scope, offer.scope)
-        )
-          return true;
-      }
-    }
+    if (run && (await this.matchesTaskGrant(run, offer))) return true;
     if (!explicitOnly && definition?.registered && this.isSessionInternal(definition, args))
       return !!run && contexts.some((context) => context.tenantId === run.tenantId);
     if (!enabled || !authorizationScope || !definition?.registered) return false;
@@ -2664,7 +2871,8 @@ export class CapabilityPermissions {
       throw new Error('persistent_permission_not_allowed');
     const grantScope = permissionScopeSchema.parse(offer.scope);
     if (grantScope.kind !== 'resources') throw new Error('persistent_scope_required');
-    if (grantScope.officeTask) throw new Error('pending_task_approval_required');
+    if (grantScope.officeTask || grantScope.taskRead || grantScope.recipient)
+      throw new Error('pending_task_approval_required');
     offer.scope = grantScope;
     const inspect = async (view: CapabilityPermissions) => {
       const state = await view.contexts(source, offer.capability, offer.executorKey);
@@ -2917,9 +3125,7 @@ export class CapabilityPermissions {
         newEntityId(),
         run.id,
         taskPermissionKey(offer.executorKey, state.settingsExecutorKey),
-        offer.scope.kind === 'resources' && offer.scope.officeTask
-          ? 'office.create'
-          : offer.capability,
+        taskGrantCapability(offer),
         offer.scope,
         offer.settingsRevision ?? 0,
         run.approvalPolicy?.revision ?? 0,
@@ -3222,6 +3428,15 @@ export class CapabilityPermissions {
         callId
       )) &&
       (offer.providerEnabled ||
+        (callId &&
+          (this.storage
+            ? await this.storage.taskDecision?.(run.id, callId)
+            : (
+                await this.pool.query(
+                  'SELECT 1 FROM capability_permission_decisions WHERE run_id=$1 AND call_id=$2 AND task_only=true',
+                  [run.id, callId]
+                )
+              ).rowCount)) ||
         !(callId && (await this.hasApprovedCall(currentRun, capability, args, callId))))
     )
       throw new Error('capability_permission_denied');

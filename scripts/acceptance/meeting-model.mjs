@@ -30,7 +30,7 @@ export function meetingModelReply(body, labels = {}) {
   let args;
   let content;
   if (!tool('session.meeting.next') || !tool('session.meeting.update')) {
-    operation = 'agent.capabilities';
+    operation = 'tools.load';
     args = { names: ['session.meeting.next', 'session.meeting.update'] };
   } else if (
     last?.section === 'transcript' &&

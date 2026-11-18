@@ -241,9 +241,7 @@ try {
     .waitFor();
   const capReply = await pa.request.get(`${a.origin}/api/v1/account/capability-authorizations`);
   assert.equal(capReply.status(), 200);
-  const taskCapability = (await capReply.json()).capabilities.find(
-    (c) => c.id === 'agent.capabilities'
-  );
+  const taskCapability = (await capReply.json()).capabilities.find((c) => c.id === 'tools.load');
   const enabled = await pa.request.post(`${a.origin}/api/v1/account/capability-settings/batch`, {
     headers: { origin: a.origin },
     data: {

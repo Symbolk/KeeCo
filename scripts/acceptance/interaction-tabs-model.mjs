@@ -21,8 +21,7 @@ export function tabsModel(siteUrl, key) {
       );
       const results = body.messages.filter(
         (m) =>
-          m.role === 'tool' &&
-          !['agent_capabilities', 'agent_finish'].includes(names.get(m.tool_call_id))
+          m.role === 'tool' && !['tools_load', 'agent_finish'].includes(names.get(m.tool_call_id))
       );
       const native = JSON.stringify(body.messages).includes('desktop-tabs');
       const kind = native ? 'computer' : 'browser';
@@ -51,7 +50,7 @@ export function tabsModel(siteUrl, key) {
             id: 'call-' + results.length + '-' + (present ? 'tool' : 'caps'),
             type: 'function',
             function: {
-              name: present ? name : 'agent_capabilities',
+              name: present ? name : 'tools_load',
               arguments: JSON.stringify(args)
             }
           }

@@ -178,7 +178,7 @@ describe('remote delegation execution over the real agent-runtime ledger', () =>
         delegatedBy: null
       };
       let observed: Parameters<AgentRunService['submit']>[1];
-      const tools = withPrincipal ? ['agent.capabilities', 'agent.plan'] : [];
+      const tools = withPrincipal ? ['tools.load', 'agent.plan'] : [];
       const materialParts = [{ type: 'text' as const, text: 'isolated material' }];
       const bounded = createAgentRunDelegationExecution({
         store,

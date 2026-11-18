@@ -78,7 +78,7 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
         m.role === 'tool' && m.tool_call_id === `fixture-mcp-${nextOperation}`
     );
     const discovery = body.tools?.find(
-      (t: { function: { name: string } }) => t.function.name === 'agent_capabilities'
+      (t: { function: { name: string } }) => t.function.name === 'tools_load'
     );
     const chosen = !hasResult && (tool ?? discovery);
     const toolCalls = chosen

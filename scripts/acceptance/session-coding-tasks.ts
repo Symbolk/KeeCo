@@ -1,5 +1,17 @@
 import { importFiles } from './session-coding-import.js';
+import { randomBytes } from 'node:crypto';
 export const tasks = {
+  'find-folder': '帮我找一下company目录',
+  delegate:
+    '请委派给已安装的「交接核验员」智能体，向它询问自己的核验码。等它完成后把核验码回复给我。',
+  'workspace-skill':
+    '请告诉我本项目约定的交接核对码。请按当前工作目录提供的技能说明回答，只回复核对码。',
+  'installed-skill':
+    '请读取已安装的公文技能说明，从它的正文中摘出一条具体的排版要求。用一句中文回答。',
+  consult:
+    '请让已安装的「公文」技能提供一个通知标题和三节正文框架，验证同一任务范围的授权复用。用 catalog.search 查「公文」，用 tools.load 加载 catalog.consult 和 catalog.result。先调用一次 catalog.consult，task 必须逐字为「只用文字给出一份通知标题和三节正文框架。」。用返回的 consultationId 查询并等到结果完成后，以相同的 kind、id 和 task 再调用一次 catalog.consult，然后用第二个 consultationId 读取已完成的结果并简述。两个调用依次执行。只回复文字，保留三节结构。',
+  reconcile:
+    '请核对工作目录里的交接单和收货单，把两份单据中各自的批次编号告诉我，并计算两份单据合计实收多少件。只需回复核对结果。',
   resume: '导入中断后能继续，同一条记录只导入一次，旧数据还能读取。',
   create:
     '写一个 Node 命令行工具，接收 JSON 日志文件的路径，文件里是带 level 字段的记录数组。输出一个 JSON 对象，给出每种级别的条数。空数组输出空对象，输入无效要报错并以非零状态退出。请附上自动化测试和使用示例。',
@@ -9,8 +21,30 @@ export const tasks = {
 };
 export type Task = keyof typeof tasks;
 export function filesFor(task: Task): Record<string, string> {
+  if (task === 'installed-skill' || task === 'delegate' || task === 'find-folder') return {};
+  if (task === 'workspace-skill')
+    return {
+      '.agents/skills/handover/SKILL.md': [
+        '---',
+        'name: handover',
+        'description: 项目交接登记和当前核对码',
+        '---',
+        '项目交接的核对码为 ' + randomBytes(10).toString('hex')
+      ].join('\n')
+    };
+  if (task === 'reconcile')
+    return {
+      ['handover/' + randomBytes(3).toString('hex') + '.json']: JSON.stringify({
+        batch: randomBytes(6).toString('hex'),
+        received: 17
+      }),
+      ['delivery/' + randomBytes(3).toString('hex') + '.json']: JSON.stringify({
+        batch: randomBytes(6).toString('hex'),
+        received: 29
+      })
+    };
   if (task === 'resume') return importFiles;
-  if (task === 'create') return {};
+  if (task === 'create' || task === 'consult') return {};
   return {
     'package.json': JSON.stringify({
       name: 'inventory-cli',

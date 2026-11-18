@@ -177,7 +177,7 @@ it(
                       ? 'creator-catalog'
                       : 'creator-' + phase
                     : 'discover-' + tool,
-                  name: available ? tool : 'agent.capabilities',
+                  name: available ? tool : 'tools.load',
                   arguments: JSON.stringify(available ? args : { names: [tool] })
                 }
               ]

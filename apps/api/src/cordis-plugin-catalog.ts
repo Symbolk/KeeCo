@@ -13,6 +13,8 @@ import {
 import { bundledPluginDocumentation } from './bundled-plugin-documentation.js';
 
 export interface CordisPluginDocument {
+  /** Owning protocol adapter for this product projection. */
+  catalogKind?: 'mcp';
   /** Internal package identity already represented by this native product. Not public metadata. */
   managedPackageId?: string;
   lifecycle?: {

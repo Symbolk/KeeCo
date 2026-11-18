@@ -3,7 +3,7 @@ import { serveStdio, StdioServerTransport } from '@modelcontextprotocol/server/s
 export function fixtureServer(observe = () => undefined, era = 'modern', catalog = 'normal') {
   const server = new Server(
     { name: 'first-party-mcp-fixture', version: '1.0.0' },
-    { capabilities: { tools: {} } }
+    { capabilities: { tools: catalog === 'notify' ? { listChanged: true } : {} } }
   );
   server.setRequestHandler('tools/list', async () => ({
     tools: [
@@ -22,6 +22,17 @@ export function fixtureServer(observe = () => undefined, era = 'modern', catalog
       { name: 'error', inputSchema: { type: 'object', properties: {} } }
     ]
   }));
+  if (catalog === 'notify') {
+    let changed = false;
+    server.setRequestHandler('tools/list', async () => {
+      if (!changed) {
+        changed = true;
+        setTimeout(() => void server.sendToolListChanged(), 60);
+        return { tools: [{ name: 'first', inputSchema: { type: 'object' } }] };
+      }
+      return { tools: [{ name: 'second', inputSchema: { type: 'object' } }] };
+    });
+  }
   if (catalog === 'cycle')
     server.setRequestHandler('tools/list', async () => ({ tools: [], nextCursor: 'same' }));
   if (catalog === 'pages')
@@ -106,7 +117,11 @@ export function fixtureServer(observe = () => undefined, era = 'modern', catalog
   });
   return server;
 }
-if (process.argv[2] === 'stdio') serveStdio((ctx) => fixtureServer(undefined, ctx.era));
+if (process.argv[2] === 'stdio') {
+  if (process.env.MCP_FIXTURE_LIST_CHANGED)
+    await fixtureServer(undefined, 'legacy', 'notify').connect(new StdioServerTransport());
+  else serveStdio((ctx) => fixtureServer(undefined, ctx.era));
+}
 
 if (process.argv[2] === 'legacy-only')
   await fixtureServer(undefined, 'legacy').connect(new StdioServerTransport());

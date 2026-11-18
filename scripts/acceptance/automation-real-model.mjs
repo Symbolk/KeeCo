@@ -220,7 +220,7 @@ try {
   });
   const { capabilities } = await api('/api/v1/account/capability-authorizations');
   const grants = capabilities.filter(
-    (c) => c.id.startsWith('automation.') || c.id === 'agent.capabilities'
+    (c) => c.id.startsWith('automation.') || c.id === 'tools.load'
   );
   await api('/api/v1/account/capability-settings/batch', {
     enabled: true,

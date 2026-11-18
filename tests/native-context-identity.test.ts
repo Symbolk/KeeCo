@@ -100,7 +100,7 @@ describe('native reference retrieval isolation', () => {
       );
       expect(h.runFor).not.toHaveBeenCalled();
       const request = await h.requestFor(assembly, signal);
-      Object.assign(request.principal!.subject, { id: 'mutated' });
+      Object.assign(request!.principal!.subject, { id: 'mutated' });
       expect(h.run.input.principal!.subject.id).toBe('owner');
       h.run.input.principal = { ...h.run.input.principal!, workspaceId: 'foreign' };
       await expect(h.requestFor(assembly, signal)).rejects.toThrow(
@@ -111,6 +111,24 @@ describe('native reference retrieval isolation', () => {
       await expect(h.requestFor(assembly, signal)).rejects.toThrow(
         'native_context_principal_required'
       );
+    } finally {
+      await h.host.close();
+    }
+  });
+
+  it('skips reference retrieval for a consultation without blocking assembly', async () => {
+    const h = await fixture();
+    try {
+      h.run.binding = { ...h.run.binding!, catalogConsultation: true };
+      const contribute = vi.fn(async () => 'private memory');
+      registerReferenceContributor(
+        h.ctx,
+        { id: 'memory', version: '1', contribute },
+        { requestFor: h.requestFor, required: true }
+      );
+      const result = await h.prompt.assemble(assembleContextFor(h.first.agent));
+      expect(contribute).not.toHaveBeenCalled();
+      expect(result.contexts.every((entry) => entry.text !== 'private memory')).toBe(true);
     } finally {
       await h.host.close();
     }

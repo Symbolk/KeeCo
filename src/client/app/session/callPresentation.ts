@@ -362,7 +362,8 @@ const names: Record<string, string> = {
   执行图已封存: '准备工作流',
   'model.generate': '生成回复',
   'agent.plan': '更新计划',
-  'agent.capabilities': '查看可用能力',
+  'catalog.search': '查找能力',
+  'tools.load': '查看可用能力',
   'capabilities.search': '查看可用能力',
   'agent.result': '读取完整结果',
   'memory.read': '读取记忆',
@@ -661,7 +662,7 @@ export function presentCall(value: unknown, language = i18n.language) {
                 humanTitle ??
                 fallbackToolLabel(tool, language)));
   const semanticAction = fileActivity ?? activity?.action;
-  const category = ['agent.capabilities', 'capabilities.search'].includes(identity)
+  const category = ['tools.load', 'capabilities.search'].includes(identity)
     ? 'discovery'
     : identity === 'model.generate'
       ? 'model'
@@ -681,7 +682,7 @@ export function presentCall(value: unknown, language = i18n.language) {
                         'web.search',
                         'knowledge.retrieve',
                         'files.scan',
-                        'agent.capabilities',
+                        'tools.load',
                         'capabilities.search'
                       ].includes(identity)
                     ? 'search'

@@ -3,15 +3,60 @@ import type { ToolDefinition } from '@keeco/harness/runtime/tools';
 import type { ExecutionBinding } from '@keeco/agent-runtime';
 import type { ToolSchema } from '@keeco/harness/runtime/types';
 
-type DiscoveryFilter = (runId: string, names: readonly string[]) => Promise<ReadonlySet<string>>;
+type DiscoveryFilter = (
+  runId: string,
+  names: readonly string[],
+  catalog?: readonly SessionCatalogSummary[]
+) => Promise<ReadonlySet<string>>;
 
 // Registration can copy definition metadata; the trusted implementation itself
 // keeps its identity. A shadowing tool with the same name acquires no authority.
+type InitialTools = (runId: string) => Promise<readonly string[]>;
+const sessionInitialTools = new WeakMap<ToolDefinition['execute'], InitialTools>();
+export function registerSessionInitialTools(tool: ToolDefinition, read: InitialTools) {
+  sessionInitialTools.set(tool.execute, read);
+}
+export async function initialToolsForSession(tool: ToolDefinition | undefined, runId: string) {
+  const read = tool && sessionInitialTools.get(tool.execute);
+  return read ? read(runId).catch(() => []) : [];
+}
 const discoveryFilters = new WeakMap<ToolDefinition['execute'], DiscoveryFilter>();
+export function hasDiscoveryFilter(tool: ToolDefinition | undefined): boolean {
+  return !!tool && discoveryFilters.has(tool.execute);
+}
 export function registerDiscoveryFilter(tool: ToolDefinition, filter: DiscoveryFilter): void {
   discoveryFilters.set(tool.execute, filter);
 }
 
+export interface SessionCatalogSummary {
+  kind: 'skill' | 'agent';
+  file?: { path: string; expectedVersion: number };
+  id: string;
+  name: string;
+  description: string;
+  digest: string;
+}
+type CatalogReader = (runId: string) => Promise<SessionCatalogSummary[]>;
+const catalogReaders = new WeakMap<ToolDefinition['execute'], CatalogReader>();
+export function registerRuntimeCatalog(tool: ToolDefinition, read: CatalogReader) {
+  catalogReaders.set(tool.execute, read);
+}
+export async function currentRuntimeCatalog(
+  tool: ToolDefinition | undefined,
+  runId: string,
+  binding: ExecutionBinding
+) {
+  const read = tool && catalogReaders.get(tool.execute);
+  if (!read || (!binding.catalogCandidates?.length && !binding.workspaceSkillDiscovery)) return [];
+  const candidates = new Map(
+    (binding.catalogCandidates ?? []).map((c) => [JSON.stringify([c.kind, c.id]), c.digest])
+  );
+  return (await read(runId)).filter((c) =>
+    c.file
+      ? binding.workspaceSkillDiscovery && c.kind === 'skill'
+      : candidates.get(JSON.stringify([c.kind, c.id])) === c.digest
+  );
+}
 /** Recheck historical callable names against this registration, execution binding
  * and current discovery policy. Fixed operations use their callable alias for
  * discovery and their capability/operation pair for the binding check. */
@@ -20,9 +65,10 @@ export async function discoverContinuedTools(
   binding: ExecutionBinding,
   runId: string,
   lookup: (name: string) => ToolDefinition | undefined,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  catalog?: readonly SessionCatalogSummary[]
 ): Promise<ReadonlySet<string>> {
-  const discovery = lookup('agent.capabilities');
+  const discovery = lookup('tools.load');
   const filter = discovery && discoveryFilters.get(discovery.execute);
   if (!filter || !names.length) return new Set();
   const candidates = names.filter((name) => {
@@ -37,7 +83,9 @@ export async function discoverContinuedTools(
     );
   });
   try {
-    const allowed = candidates.length ? await filter(runId, candidates) : new Set<string>();
+    const allowed = candidates.length
+      ? await filter(runId, candidates, catalog)
+      : new Set<string>();
     signal?.throwIfAborted();
     return new Set(candidates.filter((name) => allowed.has(name)));
   } catch {
@@ -49,7 +97,8 @@ export async function discoverContinuedTools(
 /** Visibility only: dispatch continues to enforce the sealed capability binding. */
 export class NativeToolVisibility {
   private readonly names = new Set([
-    'agent.capabilities',
+    'tools.load',
+    'catalog.search',
     'agent.result',
     'session.evidence.read',
     'agent.plan',
@@ -70,14 +119,14 @@ export class NativeToolVisibility {
     callId?: string
   ) {
     if (
-      capability !== 'agent.capabilities' ||
+      capability !== 'tools.load' ||
       operation !== undefined ||
       !result ||
       typeof result !== 'object'
     )
       return;
     const value = result as { toolDiscovery?: unknown; loadedTools?: unknown; nextTool?: unknown };
-    if (value.toolDiscovery !== 'search-v1' || !Array.isArray(value.loadedTools)) return;
+    if (value.toolDiscovery !== 'catalog-v2' || !Array.isArray(value.loadedTools)) return;
     if (
       callId &&
       typeof value.nextTool === 'string' &&
@@ -117,7 +166,7 @@ export class NativeToolVisibility {
     // For the single decision immediately after an exact hit, offer the requested
     // operation directly. New input, ordinary work and retraction restore search.
     return ready && visible.some((schema) => schema.name === ready)
-      ? visible.filter((schema) => schema.name !== 'agent.capabilities')
+      ? visible.filter((schema) => schema.name !== 'tools.load')
       : visible;
   }
 }

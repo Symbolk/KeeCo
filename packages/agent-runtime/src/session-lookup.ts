@@ -1,5 +1,6 @@
 const routineLookups = new Set([
-  'agent.capabilities',
+  'tools.load',
+  'catalog.search',
   'agent.result',
   'office.listthemes',
   'office.listtemplates'

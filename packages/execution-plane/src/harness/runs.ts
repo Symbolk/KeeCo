@@ -41,7 +41,13 @@ import {
 } from './context-overflow.js';
 import { isProviderHttpError } from '@keeco/agent-runtime';
 import { taskModeAllowsTool, taskModeInstruction } from './task-mode.js';
-import { discoverContinuedTools, NativeToolVisibility } from './tool-visibility.js';
+import {
+  currentRuntimeCatalog,
+  initialToolsForSession,
+  hasDiscoveryFilter,
+  discoverContinuedTools,
+  NativeToolVisibility
+} from './tool-visibility.js';
 import type { RunToolApprovalPolicy } from './approval.js';
 import {
   receiptUsageToRuntime,
@@ -739,14 +745,28 @@ export class AgentRunBridge {
             throw new Error('session_plugin_loader_unavailable');
           for (const adapter of adapters) await agentCtx.plugin(adapter);
         }
-        bindMcpTools(
-          agentCtx.tools,
-          input.executionBinding,
+        const refreshMcpTools = bindMcpTools(agentCtx.tools, input.executionBinding, () =>
           this.generation.internalContext().tools.definitions()
         );
+        if (
+          input.executionBinding?.tools.some((tool) => tool.plugin?.provider?.protocol === 'mcp')
+        ) {
+          // A scoped registration also emits tools/change. Only the outer generation
+          // change should reconcile this session's installation variants.
+          let updating = false;
+          agentCtx.on('tools/change', () => {
+            if (updating || agentCtx.fiber.uid === null) return;
+            updating = true;
+            try {
+              refreshMcpTools();
+            } finally {
+              updating = false;
+            }
+          });
+        }
         const visibility =
           input.sessionContext &&
-          input.executionBinding?.tools.some((tool) => tool.capability === 'agent.capabilities')
+          input.executionBinding?.tools.some((tool) => tool.capability === 'tools.load')
             ? new NativeToolVisibility([
                 ...(input.sessionContext.executionOptions?.initialTools ?? []),
                 ...agentCtx.tools
@@ -775,22 +795,53 @@ export class AgentRunBridge {
             (name) => agentCtx.tools.get(name, agent),
             signal
           );
-        // The history contributor and the final tool list share one authorization
-        // snapshot per assembly. Revalidate the adopted names at dispatch.
         type Assembly = import('@keeco/harness/runtime/context').AssembleContext;
-        const continuedByAssembly = new WeakMap<Assembly, Promise<ReadonlySet<string>>>();
-        const continuedFor = (assembly: Assembly) => {
-          if (!continuedNames?.length || !input.executionBinding || !visibility) return undefined;
-          let current = continuedByAssembly.get(assembly);
-          if (!current) {
-            current = readContinued(assembly.signal);
-            continuedByAssembly.set(assembly, current);
+        const readSurface = async (assembly: Assembly) => {
+          const binding = input.executionBinding!;
+          const registered = agentCtx.tools.definitions(agent);
+          const discovery = agentCtx.tools.get('tools.load', agent);
+          const hasPolicy = hasDiscoveryFilter(discovery);
+          const pluginNames = registered.flatMap((def) => {
+            const pin = def.executionPin;
+            const bound = binding.tools.find((t) => t.capability === pin?.capability);
+            if (!hasPolicy && !bound?.automaticSessionPlugin) return [];
+            return bound?.plugin || bound?.cordis || bound?.sessionPlugin ? [def.name] : [];
+          });
+          const catalog = await currentRuntimeCatalog(
+            agentCtx.tools.get('tools.load', agent),
+            ownership.runId,
+            binding
+          );
+          const controlled = new Set([...pluginNames, 'catalog.consult', 'skill.read']);
+          const fileTools = await initialToolsForSession(discovery, ownership.runId);
+          const requested = [...fileTools, ...pluginNames, ...(continuedNames ?? [])];
+          if (catalog.some((c) => !c.file)) requested.push('catalog.consult');
+          if (catalog.some((c) => c.file)) requested.push('project.files.read');
+          if (binding.skills?.length || catalog.some((c) => c.kind === 'skill' && !c.file))
+            requested.push('skill.read');
+          const visible = await discoverContinuedTools(
+            requested,
+            binding,
+            ownership.runId,
+            (name) => agentCtx.tools.get(name, agent),
+            assembly.signal,
+            catalog
+          );
+          return { controlled, visible, catalog };
+        };
+        const surfaces = new WeakMap<Assembly, ReturnType<typeof readSurface>>();
+        const surfaceFor = (assembly: Assembly) => {
+          if (!input.executionBinding || !visibility) return undefined;
+          let surface = surfaces.get(assembly);
+          if (!surface) {
+            surface = readSurface(assembly);
+            surfaces.set(assembly, surface);
           }
-          return current;
+          return surface;
         };
         const projectTools = (
           schemas: ToolSchema[],
-          continued?: ReadonlySet<string>
+          surface?: Awaited<ReturnType<typeof readSurface>>
         ): ToolSchema[] => {
           if (!input.sessionContext || !input.executionBinding) return schemas;
           const scopedTools = agentCtx.get('tools') as ToolRuntime | undefined;
@@ -806,6 +857,8 @@ export class AgentRunBridge {
                   (event.type === 'user/message' && event.data.source.kind === 'user')
               );
           const eligible = schemas.filter((schema) => {
+            if (surface?.controlled.has(schema.name) && !surface.visible.has(schema.name))
+              return false;
             const definition = scopedTools?.get(schema.name, agent);
             return taskModeAllowsTool(
               input.sessionContext?.executionOptions?.taskMode,
@@ -820,7 +873,7 @@ export class AgentRunBridge {
           const visible = visibility
             ? visibility.project(
                 eligible,
-                continued,
+                surface?.visible,
                 last?.type === 'tool/result' && !last.data.message.isError
                   ? last.data.message.toolCallId
                   : undefined
@@ -936,10 +989,42 @@ export class AgentRunBridge {
               context.scope === context.agent &&
               String(context.agent.id) === ownership.runtimeSessionId
             ) {
-              const continued = await continuedFor(context);
-              continuedByAssembly.delete(context);
-              result.tools = projectTools(result.tools, continued);
-              if (continued?.size) {
+              const surface = await surfaceFor(context);
+              result.tools = projectTools(result.tools, surface);
+              if (surface) {
+                for (const [kind, tag] of [
+                  ['skill', 'available_skills'],
+                  ['agent', 'available_agents']
+                ] as const) {
+                  const rows = surface.catalog
+                    .filter((c) => c.kind === kind)
+                    .flatMap((c) => {
+                      const tool = c.file
+                        ? 'project.files.read'
+                        : kind === 'agent'
+                          ? 'catalog.consult'
+                          : 'skill.read';
+                      if (!result.tools.some((t) => t.name === tool)) return [];
+                      return [
+                        {
+                          name: c.name.slice(0, 160),
+                          id: c.id,
+                          description: c.description.slice(0, 220),
+                          tool,
+                          ...(c.file ? { arguments: c.file } : {})
+                        }
+                      ];
+                    });
+                  if (rows.length)
+                    result.contexts.push({
+                      name: tag,
+                      interpolate: false,
+                      text: JSON.stringify({ [tag]: rows.slice(0, 32), total: rows.length })
+                    });
+                }
+              }
+              const continued = continuedNames?.filter((name) => surface?.visible.has(name));
+              if (continued?.length) {
                 const prior = result.validate;
                 result.validate = async (signal) => {
                   await prior?.(signal);
@@ -999,7 +1084,7 @@ export class AgentRunBridge {
                     snapshot,
                     tools: projectTools(
                       (agentCtx.get('tools') as ToolRuntime | undefined)?.schemas() ?? [],
-                      await continuedFor(assembly)
+                      await surfaceFor(assembly)
                     ).map((tool) => ({
                       id: tool.name,
                       description: tool.description,

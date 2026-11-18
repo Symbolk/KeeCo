@@ -58,6 +58,7 @@ async function boot() {
       logging: { level: 'silent' }
     }),
     {
+      localPathSearchHome: root,
       admissionRuns: true,
       hostKey: {
         id: 'isolated-folder-key',
@@ -111,6 +112,56 @@ beforeAll(async () => {
 afterAll(async () => {
   await runtime?.close();
   if (root) await rm(root, { recursive: true, force: true });
+});
+
+it('locates names in an ungrouped local owner session without authorizing file contents', async () => {
+  const { sessionId } = (
+    await post('/api/v1/sessions', { title: 'Locate', commandKey: newEntityId() })
+  ).json();
+  const folders = runtime.runtime.context.localProjectFolders;
+  const target = join(directory, 'Company');
+  await mkdir(target);
+  await writeFile(join(directory, 'company.txt'), 'not model-visible');
+  await mkdir(join(root, '.private', 'company'), { recursive: true });
+  await mkdir(join(root, 'data', 'company'), { recursive: true });
+  await symlink(join(root, 'data'), join(root, 'company-link'), 'dir');
+  try {
+    const result = await folders.searchPaths(localOwner, sessionId, {
+      name: 'company',
+      kind: 'directory'
+    });
+    expect(result.matches).toEqual([{ path: target, kind: 'directory' }]);
+    const files = await folders.searchPaths(localOwner, sessionId, {
+      name: 'company.txt',
+      kind: 'file'
+    });
+    expect(files.matches).toEqual([{ path: join(directory, 'company.txt'), kind: 'file' }]);
+    expect((await get('/api/v1/sessions/' + sessionId + '/coding-folder')).json()).toEqual({
+      folder: null
+    });
+    await expect(
+      folders.searchPaths(localOwner, sessionId, { name: '../company' })
+    ).rejects.toThrow();
+    await expect(
+      folders.searchPaths({ ...localOwner, userId: newEntityId() }, sessionId, { name: 'company' })
+    ).rejects.toThrow();
+    nextPath = directory;
+    const token = (await post('/api/v1/session-folders/choose', {})).json().selection.token;
+    expect(
+      (await post('/api/v1/sessions/' + sessionId + '/coding-folder', { selectionToken: token }))
+        .statusCode
+    ).toBe(200);
+    await expect(folders.searchPaths(localOwner, sessionId, { name: 'company' })).rejects.toThrow();
+  } finally {
+    for (const path of [
+      target,
+      join(directory, 'company.txt'),
+      join(root, '.private'),
+      join(root, 'data', 'company'),
+      join(root, 'company-link')
+    ])
+      await rm(path, { recursive: true, force: true });
+  }
 });
 
 it('offers folder creation only through authenticated, same-origin host selection', async () => {

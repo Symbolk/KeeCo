@@ -145,7 +145,7 @@ describe('one reply per actual model dispatch', () => {
         outcome: 'succeeded',
         blocks: [
           { type: 'text', text: '我先查询目录。' },
-          { type: 'tool-call', id: 'd', name: 'agent.capabilities', arguments: '{}' }
+          { type: 'tool-call', id: 'd', name: 'tools.load', arguments: '{}' }
         ]
       }
     };
@@ -363,7 +363,7 @@ describe('one reply per actual model dispatch', () => {
 it('omits legacy lookup narration while preserving an interrupted message', () => {
   const call = {
     kind: 'model' as const,
-    result: { content: '正在查询', toolCalls: [{ name: 'agent.capabilities' }] },
+    result: { content: '正在查询', toolCalls: [{ name: 'tools.load' }] },
     error: null
   };
   expect(readLegacySessionModelMessage({ ...call, status: 'succeeded' })).toBeNull();

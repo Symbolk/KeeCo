@@ -682,7 +682,7 @@ it('checks the session fence inside the SQLite completion transaction', async ()
   ).toBe(false);
 });
 
-it.each(['agent.plan', 'agent.result', 'agent.capabilities', 'session.evidence.read'])(
+it.each(['agent.plan', 'agent.result', 'tools.load', 'session.evidence.read'])(
   'does not use %s as independent completion evidence',
   async (tool) => {
     const f = await fixture();

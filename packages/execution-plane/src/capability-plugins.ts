@@ -46,7 +46,13 @@ export function builtinCapabilityProvider(
     return builtin('@keeco/agent-authoring', '智能体创作');
   if (/^(skill|skills-admin)/.test(id)) return builtin('@keeco/skill-authoring', '技能创作与管理');
   if (id.startsWith('workflow')) return builtin('@keeco/workflow-authoring', '工作流');
-  if (/^(agent|session|model)\./.test(id))
+  if (
+    id === 'tools.load' ||
+    id === 'catalog.search' ||
+    id === 'catalog.consult' ||
+    id === 'catalog.result' ||
+    /^(agent|session|model)\./.test(id)
+  )
     return builtin('@keeco/session-runtime', '会话与任务协作');
   return undefined;
 }

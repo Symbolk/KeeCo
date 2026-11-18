@@ -69,6 +69,7 @@ export interface InstalledMcpOptions {
   host?: McpProcessHost;
   /** Resolves portable package declarations to a host-owned, content-bound executable identity.
    * Preparation never launches code; the normal persisted approval is still required. */
+  resolveHttpEndpoint?(context: StandardResourceContext, declared: string): string | null;
   standardStdio?: {
     prepare(
       context: StandardResourceContext,

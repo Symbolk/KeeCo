@@ -882,6 +882,7 @@ export class AgentRunService {
           ? {}
           : { includeConnectionTools: context.includeConnectionTools }),
         ...(context.plugins ? { plugins: context.plugins } : {}),
+        ...(context.automaticPlugins?.length ? { automaticPlugins: context.automaticPlugins } : {}),
         ...(context.connectors?.length ? { connectors: context.connectors } : {}),
         ...(context.skills?.length ? { skills: context.skills } : {}),
         principal: context.principal,
@@ -1029,13 +1030,13 @@ export class AgentRunService {
       // Published agent recipes keep their explicit execution contract. Discovery
       // is the ordinary (unconfigured) loop's model-surface policy.
       const discoveryProperties = this.admissibleTarget(
-        'agent.capabilities',
+        'tools.load',
         run.binding?.targetRequirements ?? null
       )?.capability?.inputSchema?.['properties'];
       const discoverable =
         this.driver.id === 'keeco.agent-loop' &&
         !run.binding?.agent &&
-        run.binding?.tools.some((tool) => tool.capability === 'agent.capabilities') &&
+        run.binding?.tools.some((tool) => tool.capability === 'tools.load') &&
         discoveryProperties &&
         typeof discoveryProperties === 'object' &&
         'query' in discoveryProperties &&
@@ -1089,7 +1090,7 @@ export class AgentRunService {
             ? { completionPolicy: 'when-planned' as const }
             : { requireCompletion: true }
           : {}),
-        ...(discoverable ? { toolDiscovery: 'search-v1' as const, discoveredTools } : {})
+        ...(discoverable ? { toolDiscovery: 'catalog-v2' as const, discoveredTools } : {})
       });
       const direct = directExternalCapability(run.binding);
       if (direct) {
@@ -1824,7 +1825,10 @@ export class AgentRunService {
       }
     }
     try {
-      assembled = await this.context.assemble({
+      const composer = binding?.catalogConsultation
+        ? passthroughAgentContextComposer
+        : this.context;
+      assembled = await composer.assemble({
         runId,
         iteration: iteration,
         transcript: combinedTranscript,
@@ -2466,7 +2470,7 @@ export class AgentRunService {
           },
           {
             ...this.modelStreamRuntime(claim, controller.signal),
-            ...(claim.command.capabilityId === 'agent.capabilities' && claim.run.binding
+            ...(claim.command.capabilityId === 'tools.load' && claim.run.binding
               ? {
                   toolCatalog: this.toolSpecs(
                     claim.run.binding.tools.map((tool) => tool.capability),

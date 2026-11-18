@@ -119,11 +119,22 @@ export class InMemorySkillHubStore implements SkillHubStore {
 
   async listAcquisitions(
     tenantId: string,
-    filter: { status?: HubAcquisitionStatus; remoteAssetId?: string; limit?: number }
+    filter: {
+      status?: HubAcquisitionStatus;
+      remoteAssetId?: string;
+      limit?: number;
+      before?: { createdAt: string; id: string };
+    }
   ): Promise<HubAcquisitionRecord[]> {
     const rows = this.scoped(tenantId)
       .filter((row) => !filter.status || row.status === filter.status)
       .filter((row) => !filter.remoteAssetId || row.remoteAssetId === filter.remoteAssetId)
+      .filter(
+        (row) =>
+          !filter.before ||
+          row.createdAt < filter.before.createdAt ||
+          (row.createdAt === filter.before.createdAt && row.id < filter.before.id)
+      )
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
     return rows.slice(0, Math.min(filter.limit ?? 100, 500));
   }

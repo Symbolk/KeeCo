@@ -189,7 +189,7 @@ it('delegates through native session tools, independent accounts, pinned TLS and
       let name = '',
         args: object = {};
       if (sourceCalls === 0) {
-        name = 'agent.capabilities';
+        name = 'tools.load';
         args = {
           names: [
             'session.targets',
@@ -360,7 +360,7 @@ it('delegates through native session tools, independent accounts, pinned TLS and
     const caps = (await call(a, 'GET', '/api/v1/account/capability-authorizations')).capabilities;
     const allowed = caps.filter((c: { id: string }) =>
       [
-        'agent.capabilities',
+        'tools.load',
         'session.targets',
         'session.delegate',
         'session.delegations',

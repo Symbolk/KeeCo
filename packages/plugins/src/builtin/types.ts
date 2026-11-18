@@ -28,6 +28,7 @@ export interface BuiltinToolContribution {
   readonly schema: z.ZodObject;
   readonly sideEffect?: 'none' | 'idempotent' | 'external-unknown';
   /** Allows this owner’s non-interactive read to overlap the streaming model response. */
+  readonly taskReadScope?: 'session-folder' | 'pinned-instructions';
   readonly streamingRead?: true;
   readonly executionTimeoutMs?: number;
   readonly display?: {

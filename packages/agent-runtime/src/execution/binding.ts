@@ -345,6 +345,8 @@ export interface BoundTool {
   /** User's session-level plugin grant, independent of an Agent publication. */
   readonly sessionPluginProduct?: import('@keeco/contracts').SessionPluginProduct;
   readonly sessionPlugin?: import('@keeco/contracts').SessionPluginSelection;
+  /** Host-admitted tool from an automatic catalog selection. Omitted on explicit selections. */
+  readonly automaticSessionPlugin?: true;
   /** Actual Cordis plugin supplying a session-local adapter. Protocol identity,
    * not a fabricated installation entity; the capability remains a tool pin. */
   readonly cordis?: {
@@ -502,6 +504,12 @@ export interface ExecutionBinding {
   readonly tools: readonly BoundTool[];
   /** Cordis composition is independent of its optional model-facing tools. */
   readonly pluginComposition?: readonly BoundSessionPlugin[];
+  /** Host-admitted options for bounded local delegation. Old Runs have no candidates. */
+  /** Fresh ordinary conversation, allowed to discover skills in its authorized working directory. */
+  readonly workspaceSkillDiscovery?: true | undefined;
+  readonly catalogCandidates?: readonly { kind: 'skill' | 'agent'; id: string; digest: string }[];
+  /** This child may use only its task and verified instructions. */
+  readonly catalogConsultation?: true;
   readonly skills: readonly BoundSkill[];
   /** App-owned instruction bytes, separate from executable tool capabilities. */
   readonly applicationInstructions?: readonly BoundApplicationInstruction[];
@@ -522,8 +530,9 @@ export function requiresBindingCommitGuard(
       !!binding.applicationInstructions?.length ||
       binding.tools.some(
         (tool) =>
-          (tool.applicationSources !== undefined || tool.application !== undefined) &&
-          (capabilityId === undefined || tool.capability === capabilityId)
+          ((tool.applicationSources !== undefined || tool.application !== undefined) &&
+            (capabilityId === undefined || tool.capability === capabilityId)) ||
+          (tool.automaticSessionPlugin === true && tool.capability === capabilityId)
       ))
   );
 }
@@ -659,6 +668,19 @@ export function executionValueDigest(value: unknown): string {
   return `sha256:${requireDefaultAgentRuntimeHash().sha256Hex(stableStringify(value))}`;
 }
 
+export interface SessionCatalogDelegate {
+  kind: 'agent' | 'skill';
+  id: string;
+  name?: string;
+  description?: string;
+}
+
+/** Only immutable installation facts define a target. Changing its display text does not invalidate a grant. */
+export function catalogDelegateDigest<T extends SessionCatalogDelegate>(target: T): string {
+  const { name: _name, description: _description, ...pin } = target;
+  return executionValueDigest(pin);
+}
+
 export function bindingClosureDigest(binding: Omit<ExecutionBinding, 'closureDigest'>): string {
   return executionValueDigest(binding);
 }
@@ -682,6 +704,17 @@ export function buildExecutionBinding(
 ): ExecutionBinding {
   // Deep copy first: validation and sealing must observe a private snapshot.
   const source = structuredClone(input as object) as typeof input;
+  if (
+    source.catalogConsultation &&
+    (!source.model ||
+      source.graph ||
+      source.tools.length ||
+      source.pluginComposition?.length ||
+      source.workspaceSkillDiscovery ||
+      source.catalogCandidates?.length ||
+      source.applicationInstructions?.length)
+  )
+    throw new Error('invalid_catalog_consultation_binding');
   if (source.applicationInstructions !== undefined) {
     if (
       !Array.isArray(source.applicationInstructions) ||
@@ -876,6 +909,18 @@ export function buildExecutionBinding(
   }
   const seen = new Set<string>();
   for (const tool of source.tools) {
+    if (
+      tool.automaticSessionPlugin !== undefined &&
+      (tool.automaticSessionPlugin !== true ||
+        !tool.sessionPlugin ||
+        'cordis' in tool.sessionPlugin ||
+        !tool.plugin ||
+        tool.cordis ||
+        source.agent ||
+        source.agentDebug ||
+        source.graph)
+    )
+      throw new Error('execution binding: invalid automatic session plugin tool');
     if (tool.application !== undefined) {
       appCapabilityDisplaySchema.parse(tool.applicationDisplay);
       const reference = appInvocationReferenceSchema.parse(tool.application);
@@ -1132,6 +1177,7 @@ export function buildExecutionBinding(
       source.pluginComposition?.length)
   )
     throw new Error('invalid_goal_operation_binding');
+
   const base: Omit<ExecutionBinding, 'closureDigest'> = {
     ...(source.goalOperation ? { goalOperation: source.goalOperation } : {}),
     schemaVersion: source.graph ? GRAPH_BINDING_SCHEMA_VERSION : BINDING_SCHEMA_VERSION,
@@ -1146,6 +1192,9 @@ export function buildExecutionBinding(
     ...(source.pluginComposition !== undefined
       ? { pluginComposition: source.pluginComposition }
       : {}),
+    ...(source.workspaceSkillDiscovery ? { workspaceSkillDiscovery: true as const } : {}),
+    ...(source.catalogCandidates?.length ? { catalogCandidates: source.catalogCandidates } : {}),
+    ...(source.catalogConsultation ? { catalogConsultation: true } : {}),
     skills: source.skills,
     ...(source.applicationInstructions !== undefined
       ? { applicationInstructions: source.applicationInstructions }

@@ -20,6 +20,7 @@ import {
 } from '@keeco/contracts';
 import type { z } from 'zod';
 import { localGitMetadata } from './local-git-metadata.js';
+import { searchLocalPathNames, type LocalPathQuery } from './local-path-search.js';
 
 const execute = promisify(execFile);
 const within = (root: string, path: string) => {
@@ -68,7 +69,8 @@ export class LocalProjectFolders {
     private readonly projects: SqliteProjects,
     private readonly dataRoot: string,
     private readonly pick: () => Promise<string | null>,
-    private readonly sessions?: SessionFolders
+    private readonly sessions?: SessionFolders,
+    private readonly searchHome = homedir()
   ) {}
   private owner(actor: ProjectActor) {
     if (!this.active) throw unavailable();
@@ -290,6 +292,32 @@ export class LocalProjectFolders {
     if (!this.sessions) return null;
     this.owner(actor);
     return this.sessions.get(actor, await this.projects.ownerId(actor), sessionId);
+  }
+  async canSearchPaths(actor: ProjectActor, sessionId: string) {
+    this.owner(actor);
+    await this.projects.ownerId(actor);
+    await this.assertApplicationPermission(actor, 'projects.files.read');
+    return Boolean(await this.sessions?.ownsUngroupedSession(actor, sessionId));
+  }
+  async searchPaths(
+    actor: ProjectActor,
+    sessionId: string,
+    query: LocalPathQuery,
+    signal?: AbortSignal
+  ) {
+    const check = async () => {
+      if (!(await this.canSearchPaths(actor, sessionId)))
+        throw new ProjectError('project_denied', '本机路径查找需要本机所有者的独立会话。');
+    };
+    await check();
+    const result = await searchLocalPathNames(
+      this.searchHome,
+      this.dataRoot,
+      query,
+      signal ? AbortSignal.any([signal, this.lifetime.signal]) : this.lifetime.signal
+    );
+    await check();
+    return result;
   }
   async bindSession(actor: ProjectActor, sessionId: string, token: string) {
     const selected = this.selections.get(token);
@@ -645,6 +673,7 @@ declare module '@keeco/cordis' {
 }
 
 export function createLocalProjectFoldersPlugin(options: {
+  searchHome?: string;
   db?: SqliteDatabase;
   projects: SqliteProjects;
   dataRoot: string;
@@ -658,7 +687,8 @@ export function createLocalProjectFoldersPlugin(options: {
         options.projects,
         options.dataRoot,
         options.pick,
-        options.db ? new SessionFolders(options.db) : undefined
+        options.db ? new SessionFolders(options.db) : undefined,
+        options.searchHome
       );
       ctx.effect(() => () => service.dispose());
       ctx.provide('localProjectFolders', service);

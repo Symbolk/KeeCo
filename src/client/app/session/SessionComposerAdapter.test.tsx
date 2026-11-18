@@ -124,7 +124,7 @@ vi.mock('./useSessionSkills', () => ({
     unavailable: skills.unavailable,
     isLoading: false,
     error: null,
-    refetch: vi.fn()
+    refetch: async () => ({ data: { skills: skills.current } })
   })
 }));
 /** Mutable runtime-mode catalog behind the useRuntimeModes mock. */
@@ -1487,16 +1487,20 @@ describe('unified session composer', () => {
     skills.current = [skill];
     skills.unavailable = 'published';
     get.mockImplementation(async (path) =>
-      path === '/api/v1/skill/standard-packages'
+      path === '/api/v1/skill/installed'
         ? {
+            unavailable: ['published'],
             data: [
               {
-                skillId: skill.id,
-                revisionId: skill.latestRevisionId,
                 name: skill.name,
-                description: '',
-                availability: 'published',
-                publicationDigest: 'a'.repeat(64)
+                state: 'active',
+                source: { kind: 'standard' },
+                versions: [
+                  {
+                    label: '1',
+                    selections: [{ skillId: skill.id, revisionId: skill.latestRevisionId }]
+                  }
+                ]
               }
             ]
           }
@@ -3577,5 +3581,70 @@ it('composer contribution ignores a late creation after leaving and returning to
   expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('返回后的草稿');
   expect((screen.getByRole('button', { name: '打开笔记' }) as HTMLButtonElement).disabled).toBe(
     false
+  );
+});
+
+it('opens a review in the originating session and submits the confirmed version on the next turn', async () => {
+  const receiptId = '019f0000-0000-7000-8000-000000000024';
+  const sessionId = '019f0000-0000-7000-8000-000000000025';
+  const { id: skillId, latestRevisionId: revisionId } = sealableSkill;
+  const review = {
+    id: receiptId,
+    status: 'previewed',
+    installable: true,
+    sourceKey: 'public.https',
+    remoteAssetId: 'https://publisher.example/skill.zip#skills%2Fguide%2FSKILL.md',
+    actualVersion: 'v1',
+    findings: [{ code: 'skill_metadata', details: { name: 'release-guide' } }]
+  };
+  get.mockImplementation(async (path: string) =>
+    path.endsWith('/' + receiptId) ? { data: review } : { items: [] }
+  );
+  command.mockImplementation(async (path: string) => {
+    if (!path.endsWith('/skills/hub/acquisitions')) throw Error('unexpected confirmation');
+    skills.current = [
+      { ...sealableSkill, storeInstallationId: undefined, availableRevisionIds: [revisionId] }
+    ];
+    return {
+      data: [
+        {
+          ...review,
+          status: 'installed',
+          localSkillId: skillId,
+          localRevisionId: revisionId,
+          publicationDigest: 'digest'
+        }
+      ]
+    };
+  });
+  act(() => setMessageAppendMode('immediate', 'user'));
+  const submit = okSubmit();
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <MemoryRouter initialEntries={['/session/' + sessionId + '?skillAcquisition=' + receiptId]}>
+          <SessionComposerAdapter
+            session={hookWith(submit, { session: { id: sessionId }, liveRun: { id: 'running' } })}
+            scope={`session:${sessionId}`}
+          />
+        </MemoryRouter>
+      </ConfigProvider>
+    </QueryClientProvider>
+  );
+  await screen.findByText('release-guide');
+  expect(command).not.toHaveBeenCalledWith('/api/v1/skills/hub/acquisitions', expect.anything());
+  fireEvent.click(screen.getByRole('button', { name: '确认安装并在本会话使用' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(command).toHaveBeenCalledWith('/api/v1/skills/hub/acquisitions', {
+    acquisitionIds: [receiptId]
+  });
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '用刚装的技能继续' } });
+  fireEvent.click(screen.getByRole('button', { name: 'send' }));
+  await waitFor(() =>
+    expect(submit).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'advance', skills: [{ skillId, revisionId }] })
+    )
   );
 });

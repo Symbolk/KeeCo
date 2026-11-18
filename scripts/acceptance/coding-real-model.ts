@@ -335,7 +335,7 @@ export async function runCodingAcceptance(
     }>('GET', '/api/v1/account/capability-authorizations');
     check(
       'session bookkeeping capabilities available',
-      ['agent.capabilities', 'agent.result', 'agent.plan', 'agent.finish'].every((id) =>
+      ['tools.load', 'agent.result', 'agent.plan', 'agent.finish'].every((id) =>
         internal.capabilities.some(
           (item) => item.id === id && item.registered && item.defaultAllowed
         )

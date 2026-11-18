@@ -62,7 +62,7 @@ try {
     const target =
       plan &&
       (body.tools ?? []).find((tool) => tool.function.name === plan.operation.replaceAll('.', '_'));
-    const discover = (body.tools ?? []).find((tool) => tool.function.name === 'agent_capabilities');
+    const discover = (body.tools ?? []).find((tool) => tool.function.name === 'tools_load');
     const completed =
       plan &&
       (body.messages ?? []).some(
@@ -197,7 +197,7 @@ try {
   });
   const permissions = await api('/api/v1/account/capability-authorizations');
   const capabilities = permissions.capabilities.filter(
-    (c) => c.id.startsWith('automation.') || c.id === 'agent.capabilities'
+    (c) => c.id.startsWith('automation.') || c.id === 'tools.load'
   );
   await api('/api/v1/account/capability-settings/batch', {
     enabled: true,

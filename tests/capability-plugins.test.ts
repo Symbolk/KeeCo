@@ -218,7 +218,7 @@ describe('one capability plugin registration and permission boundary', () => {
           throw new Error('no run');
         }
       });
-      expect(streaming).toEqual(['agent.capabilities']);
+      expect(streaming).toEqual(['tools.load']);
       expect(bootstrap.capabilityCatalog.list().length).toBeGreaterThan(0);
       await fiber.dispose();
       expect(bootstrap.capabilityCatalog.list()).toEqual([]);

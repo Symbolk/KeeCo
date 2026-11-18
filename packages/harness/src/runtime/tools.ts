@@ -1421,6 +1421,7 @@ export interface ToolDefinition extends ToolSchema {
   /** Business dispatch retry semantics. Omission is conservatively external-unknown. */
   readonly sideEffect?: 'none' | 'idempotent' | 'external-unknown';
   /** Owner attests that both preparation and the body are non-interactive reads. */
+  readonly taskReadScope?: 'session-folder' | 'pinned-instructions';
   readonly streamingRead?: true;
   /** Mandatory canonical output declaration. */
   readonly output: ToolOutputDefinition;

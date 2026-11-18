@@ -77,7 +77,9 @@ import type { SessionExecutionOptions } from '@keeco/contracts';
 import { Crosshair, Sparkles, X } from 'lucide-react';
 import type { SessionComposerContribution } from '@keeco/shared/pluginUI/composer';
 
-import { useNavigate } from 'react-router-dom';
+import { SessionSkillInstall, type SkillInstallStart } from './SessionSkillInstall';
+import { entityIdSchema } from '@keeco/contracts/interaction/identity';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { KnowledgeSourcePicker } from '@keeco/plugins/builtin/knowledge/client/KnowledgeSourcePicker';
 
 import SubmissionRecovery from './SubmissionRecovery';
@@ -454,6 +456,9 @@ export default function SessionComposerAdapter({
   const [skillLaunchAttempt, setSkillLaunchAttempt] = useState(0);
   const skillLaunchBlocked =
     pendingSkillLaunch?.scope === operationScope && pendingSkillLaunch.key === prefill?.key;
+  const [installedForNextTurn, setInstalledForNextTurn] = useState<
+    SessionSkillSelection & { scope: string }
+  >();
   const [appendMode] = useMessageAppendMode(userId);
   const leadingCommand = /^\/([a-z][a-z0-9-]*)(?:\s|$)/.exec(value.trim())?.[1];
   const displayCommand = useAssetDisplay();
@@ -461,6 +466,14 @@ export default function SessionComposerAdapter({
   const sendMode =
     !goalOptions &&
     !isSessionCommand &&
+    !(
+      installedForNextTurn?.scope === operationScope &&
+      selectedSkills.some(
+        (pin) =>
+          pin.skillId === installedForNextTurn.skillId &&
+          pin.revisionId === installedForNextTurn.revisionId
+      )
+    ) &&
     session.state.liveRun &&
     !session.state.session?.dispatchPaused &&
     appendMode === 'immediate'
@@ -514,6 +527,32 @@ export default function SessionComposerAdapter({
     };
   }, [contributionScope]);
   const navigate = useNavigate();
+  const location = useLocation();
+  const [installParams, setInstallParams] = useSearchParams();
+  const [skillSearchScope, setSkillSearchScope] = useState<string>();
+  const acquisitionIds = [...new Set(installParams.getAll('skillAcquisition'))];
+  const oldAsset = installParams.get('hubAsset');
+  const oldSource = installParams.get('hubSource');
+  const oldVersion = installParams.get('hubVersion');
+  const skillInstallStart: SkillInstallStart | undefined =
+    acquisitionIds.length &&
+    acquisitionIds.length <= 32 &&
+    acquisitionIds.every((id) => entityIdSchema.safeParse(id).success)
+      ? { acquisitionIds }
+      : oldAsset && oldSource && oldVersion && entityIdSchema.safeParse(oldAsset).success
+        ? { remoteAssetId: oldAsset, sourceKey: oldSource, version: oldVersion }
+        : skillSearchScope === operationScope
+          ? 'search'
+          : undefined;
+  const closeSkillInstall = () => {
+    setSkillSearchScope(undefined);
+    if (acquisitionIds.length || oldAsset) {
+      const next = new URLSearchParams(installParams);
+      for (const key of ['skillAcquisition', 'hubAsset', 'hubSource', 'hubVersion'])
+        next.delete(key);
+      setInstallParams(next, { replace: true, state: location.state });
+    }
+  };
   async function openContribution(contribution: SessionComposerContribution) {
     const action = contribution.voiceAction;
     if (!action || action.disabledReason || preparingFresh || locked) return;
@@ -862,10 +901,21 @@ export default function SessionComposerAdapter({
   ]);
 
   const skillsCatalog = useSessionSkills(signedIn && (catalogsWanted || selectedSkills.length > 0));
-  const selectedSkillSourceUnavailable = selectedSkills.some(
-    (selection) =>
-      skillsCatalog.unavailable === (selection.storeInstallationId ? 'published' : 'standard')
-  );
+  const skillSourceUnavailable = (selection: SessionSkillSelection) => {
+    if (!skillsCatalog.unavailable) return false;
+    return (
+      !skillsCatalog.data?.some(
+        (row) =>
+          (row.storeInstallationId ?? row.id) ===
+          (selection.storeInstallationId ?? selection.skillId)
+      ) &&
+      (skillsCatalog.unavailable === 'partial' ||
+        (selection.storeInstallationId
+          ? skillsCatalog.unavailable === 'published'
+          : skillsCatalog.unavailable !== 'published'))
+    );
+  };
+  const selectedSkillSourceUnavailable = selectedSkills.some(skillSourceUnavailable);
   const latestSkillsCatalog = useRef(skillsCatalog);
   latestSkillsCatalog.current = skillsCatalog;
   const pendingSkillSelections = useRef(new Map<string, { skills: Set<string> }>());
@@ -956,8 +1006,7 @@ export default function SessionComposerAdapter({
     !skillsCatalog.isLoading &&
     !skillsCatalog.error &&
     selectedSkills.some((selection) => {
-      if (skillsCatalog.unavailable === (selection.storeInstallationId ? 'published' : 'standard'))
-        return false;
+      if (skillSourceUnavailable(selection)) return false;
       const skill = skillsCatalog.data?.find(
         (entry) =>
           (selection.storeInstallationRevisionId ||
@@ -966,6 +1015,8 @@ export default function SessionComposerAdapter({
       );
       return (
         !skill ||
+        (skill.availableRevisionIds &&
+          !skill.availableRevisionIds.includes(selection.revisionId)) ||
         skill.status !== 'active' ||
         (installedSkillSelections(skill).find((pin) => pin.skillId === selection.skillId)
           ?.revisionId === selection.revisionId &&
@@ -999,6 +1050,7 @@ export default function SessionComposerAdapter({
       );
       return (
         skill?.status === 'active' &&
+        !skill.availableRevisionIds &&
         Boolean(skill.latestRevisionId) &&
         installedSkillSelections(skill).find((pin) => pin.skillId === selection.skillId)
           ?.revisionId !== selection.revisionId
@@ -1045,6 +1097,7 @@ export default function SessionComposerAdapter({
           enterpriseProvided: skill.enterpriseProvided,
           description:
             selection &&
+            !skill.availableRevisionIds &&
             pins.some(
               (pin) =>
                 selected.find((prior) => prior.skillId === pin.skillId)?.revisionId !==
@@ -1055,7 +1108,14 @@ export default function SessionComposerAdapter({
                     ? '版本已更新，保留所选版本'
                     : '版本已更新，新任务使用当前安装版本'
                 )
-              : skill.description || undefined,
+              : [
+                  skill.description,
+                  skill.versionLabels?.length
+                    ? interfaceCopy('可用版本') + ' · ' + skill.versionLabels.join(', ')
+                    : undefined
+                ]
+                  .filter(Boolean)
+                  .join(' · ') || undefined,
           selected: Boolean(selection),
           warning:
             selection && agentId
@@ -1091,12 +1151,11 @@ export default function SessionComposerAdapter({
             ).find((skill) => skill.skillId === selection.skillId)?.name ??
             interfaceCopy('已选择技能'),
           selected: true,
-          warning:
-            skillsCatalog.unavailable === (selection.storeInstallationId ? 'published' : 'standard')
-              ? interfaceCopy('技能目录读取失败')
-              : skillsCatalog.data
-                ? interfaceCopy('该技能已不可用，请移除')
-                : undefined
+          warning: skillSourceUnavailable(selection)
+            ? interfaceCopy('技能目录读取失败')
+            : skillsCatalog.data
+              ? interfaceCopy('该技能已不可用，请移除')
+              : undefined
         }))
     ]
   };
@@ -1638,7 +1697,8 @@ export default function SessionComposerAdapter({
                 (row) =>
                   !row.storeInstallationId &&
                   row.id === skill.skillId &&
-                  row.latestRevisionId === skill.revisionId
+                  (row.latestRevisionId === skill.revisionId ||
+                    row.availableRevisionIds?.includes(skill.revisionId))
               )
         )
       ) {
@@ -1804,6 +1864,8 @@ export default function SessionComposerAdapter({
           ? { runtimeMode: runtimeModeSelection }
           : {})
       });
+      if (result.ok && sendMode === 'advance' && activeScope.current === operationScope)
+        setInstalledForNextTurn(undefined);
       if (materialDraft && result.ok && loadMaterialDraft(userId, scope)?.key === materialDraft.key)
         saveMaterialDraft(userId, scope);
       if (activeScope.current !== operationScope) return;
@@ -2063,6 +2125,44 @@ export default function SessionComposerAdapter({
 
   const composer = (
     <>
+      {skillInstallStart &&
+        signedIn &&
+        !remoteSession &&
+        !preparingFresh &&
+        !draftAdvice &&
+        (!scope.startsWith('session:') || scope === 'session:' + existingSession?.id) && (
+          <SessionSkillInstall
+            key={JSON.stringify([operationScope, user?.tenantId, skillInstallStart])}
+            scope={JSON.stringify([operationScope, user?.tenantId])}
+            start={skillInstallStart}
+            disabledReason={
+              locked
+                ? interfaceCopy('当前会话不可操作')
+                : agentId
+                  ? interfaceCopy('智能体发布自带技能，不能追加技能选择。')
+                  : undefined
+            }
+            onClose={closeSkillInstall}
+            onInstalled={async (skillId, revisionId) => {
+              setCatalogsWanted(true);
+              const result = await skillsCatalog.refetch();
+              if (activeScope.current !== operationScope) return;
+              if (
+                result.error ||
+                !result.data?.skills.some(
+                  (s) => s.id === skillId && s.availableRevisionIds?.includes(revisionId)
+                )
+              )
+                throw new Error(interfaceCopy('技能已安装，暂时无法载入该版本，请重试。'));
+              const prior = skillsSelectionRef.current.values.filter((s) => s.skillId !== skillId);
+              if (prior.length >= 8)
+                throw new Error(interfaceCopy('最多选择 8 项技能，请先移除部分技能后重试。'));
+              setSelectedSkills([...prior, { skillId, revisionId }]);
+              setInstalledForNextTurn({ scope: operationScope, skillId, revisionId });
+              setNotice(interfaceCopy('技能已加入当前会话，发送下一条消息即可使用。'));
+            }}
+          />
+        )}
       <Modal
         open={voiceSettingsOpen}
         title={interfaceCopy('语音设置')}
@@ -2645,6 +2745,20 @@ export default function SessionComposerAdapter({
                   />
                 ) : null}
               </>
+            }
+            extensionActions={
+              signedIn && !remoteSession && !hasMobileNativeCarrier() && !draftAdvice
+                ? [
+                    {
+                      id: 'find-skills',
+                      label: interfaceCopy('查找技能'),
+                      description: interfaceCopy('搜索技能或从公开链接安装'),
+                      icon: Sparkles,
+                      disabled: Boolean(locked) || !!agentId || preparingFresh,
+                      onSelect: () => setSkillSearchScope(operationScope)
+                    }
+                  ]
+                : []
             }
             capabilities={
               preparingFresh || remoteSession || hasMobileNativeCarrier() ? [] : [skillGroup]

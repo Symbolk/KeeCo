@@ -1,7 +1,8 @@
 import { appStoreSessionSelectionSchema, type AppStoreSessionSelection } from '@keeco/contracts';
+import { assetDisplayView } from '../../shared/assetLocalization';
+import type { InstalledSkillCatalog } from '@keeco/contracts';
+import { readInstalledSkillCatalog } from '../../shared/api/installedSkillCatalog';
 import { interfaceCopy as copy } from '../../shared/interfaceCopy';
-import type { StandardPackageSkillView } from '../../shared/api/types';
-import { apiGet } from '../../shared/api/client';
 import type { SessionSkillSelection } from './sessionDraft';
 import { pluginResourcesApi } from '../../shared/api/pluginResources';
 
@@ -17,6 +18,9 @@ export type InstalledSessionSkill = {
   enterpriseProvided: boolean;
   /** Complete installation-bound composition; single-skill entries use their original fields. */
   selections?: SessionSkillSelection[];
+  /** Every still-usable receipt, including versions older than the catalog head. */
+  availableRevisionIds?: string[];
+  versionLabels?: string[];
 };
 
 /** The plugin resource host resolves the publication and installation; item IDs are not skill IDs. */
@@ -43,88 +47,40 @@ export function installedSkillSelections(skill: InstalledSessionSkill): SessionS
   );
 }
 
-async function resourceSkillCatalog(signal?: AbortSignal): Promise<InstalledSessionSkill[]> {
-  const installations = await pluginResourcesApi.installations(signal, 'skill');
-  const entries = await Promise.all(
-    installations
-      .filter(
-        (installation) =>
-          installation.desiredState === 'enabled' &&
-          installation.realizationState === 'ready' &&
-          installation.admissionOpen
-      )
-      .map(async (installation) => {
-        const state = await pluginResourcesApi.installation(installation.id, signal, {
-          maxSkills: 8
-        });
-        if (!state.actions?.useInSessionAvailable) return null;
-        const [selections, detail] = await Promise.all([
-          resolveSessionSkillSelections(installation.id),
-          state.resource ?? pluginResourcesApi.detail(installation.itemId, signal)
-        ]);
-        if (detail.item.id !== installation.itemId || detail.item.kind !== 'skill')
-          throw new Error(copy('技能安装已变化，请刷新后重试。'));
-        const selection = selections[0]!;
-        return {
-          ...(selections.length > 1 || selections.some((pin) => pin.storeInstallationRevisionId)
-            ? { selections }
-            : {}),
-          id: selection.skillId,
-          name: detail.item.name,
-          description: detail.item.summary,
-          storeInstallationId: selection.storeInstallationId,
-          latestRevisionId: selection.revisionId,
-          status: 'active' as const,
-          latestRevisionStatus: 'ready' as const,
-          latestRevisionRevoked: false as const,
-          enterpriseProvided: installation.owner.kind === 'enterprise'
-        };
-      })
-  );
-  return entries.filter((entry) => entry !== null);
-}
-
-async function standardSkillCatalog(signal?: AbortSignal): Promise<InstalledSessionSkill[]> {
-  const { data } = await apiGet<{ data: StandardPackageSkillView[] }>(
-    '/api/v1/skill/standard-packages',
-    { signal }
-  );
-  return data.flatMap((row) =>
-    row.availability === 'published' && row.skillId && row.revisionId && row.publicationDigest
-      ? [
-          {
-            id: row.skillId,
-            name: row.name,
-            description: row.description,
-            latestRevisionId: row.revisionId,
-            status: 'active',
-            latestRevisionStatus: 'ready',
-            latestRevisionRevoked: false,
-            enterpriseProvided: false
-          }
-        ]
-      : []
-  );
-}
-
-export async function loadSessionSkillCatalog(signal?: AbortSignal) {
-  const [standard, published] = await Promise.allSettled([
-    standardSkillCatalog(signal),
-    resourceSkillCatalog(signal)
-  ]);
-  signal?.throwIfAborted();
-  if (standard.status === 'rejected' && published.status === 'rejected') throw standard.reason;
+export function sessionSkillCatalog(catalog: InstalledSkillCatalog, language?: string) {
+  const skills: InstalledSessionSkill[] = [];
+  for (const entry of catalog.data) {
+    const preferred = entry.versions[0];
+    const pin = preferred?.selections[0];
+    if (!pin || !preferred) continue;
+    const display = assetDisplayView(entry, language);
+    skills.push({
+      versionLabels: entry.versions.map((v) => v.label),
+      id: pin.skillId,
+      name: display.name,
+      description: display.description ?? '',
+      latestRevisionId: pin.revisionId,
+      status: 'active',
+      latestRevisionStatus: 'ready',
+      latestRevisionRevoked: false,
+      enterpriseProvided: entry.source.kind === 'published' && entry.source.enterprise,
+      ...(pin.storeInstallationId ? { storeInstallationId: pin.storeInstallationId } : {}),
+      ...(preferred.selections.length > 1 ||
+      preferred.selections.some((s) => s.storeInstallationRevisionId)
+        ? { selections: preferred.selections }
+        : {}),
+      ...(entry.source.kind === 'community' || entry.source.kind === 'imported'
+        ? { availableRevisionIds: entry.versions.map((v) => v.selections[0]!.revisionId) }
+        : {})
+    });
+  }
+  const [missing] = catalog.unavailable;
   return {
-    skills: [
-      ...(standard.status === 'fulfilled' ? standard.value : []),
-      ...(published.status === 'fulfilled' ? published.value : [])
-    ],
+    skills,
     unavailable:
-      standard.status === 'rejected'
-        ? ('standard' as const)
-        : published.status === 'rejected'
-          ? ('published' as const)
-          : null
+      catalog.unavailable.length > 1 || missing === 'imported'
+        ? ('partial' as const)
+        : (missing ?? null)
   };
 }
 
@@ -132,11 +88,14 @@ export async function resolveSkillChoice(
   choice: InstalledSessionSkill
 ): Promise<SessionSkillSelection[]> {
   if (choice.storeInstallationId) return resolveSessionSkillSelections(choice.storeInstallationId);
-  const published = (await standardSkillCatalog()).find(
-    (row) => row.id === choice.id && row.latestRevisionId === choice.latestRevisionId
+  const current = sessionSkillCatalog(await readInstalledSkillCatalog()).skills.find(
+    (row) =>
+      !row.storeInstallationId &&
+      row.id === choice.id &&
+      row.latestRevisionId === choice.latestRevisionId
   );
-  if (!published) throw Error(copy('技能安装已变化，请刷新后重试。'));
-  return installedSkillSelections(published);
+  if (!current) throw Error(copy('技能安装已变化，请刷新后重试。'));
+  return installedSkillSelections(current);
 }
 
 /** The same Agent definition can be installed several times, including at different release pins. */

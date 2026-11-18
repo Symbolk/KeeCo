@@ -67,8 +67,7 @@ const model = createServer((req, res) => {
       const results = body.messages
         .filter(
           (m) =>
-            m.role === 'tool' &&
-            !['agent_capabilities', 'agent_finish'].includes(names.get(m.tool_call_id))
+            m.role === 'tool' && !['tools_load', 'agent_finish'].includes(names.get(m.tool_call_id))
         )
         .map((m) => JSON.parse(content(m.content)));
       latest = results;
@@ -112,7 +111,7 @@ const model = createServer((req, res) => {
             id: 'native-' + requests,
             type: 'function',
             function: {
-              name: present ? name : 'agent_capabilities',
+              name: present ? name : 'tools_load',
               arguments: JSON.stringify(args)
             }
           }
@@ -231,7 +230,7 @@ try {
   for (const c of catalog.body.capabilities.filter(
     (c) =>
       c.registered &&
-      (c.id.startsWith('computer.') || ['agent.capabilities', 'agent.finish'].includes(c.id))
+      (c.id.startsWith('computer.') || ['tools.load', 'agent.finish'].includes(c.id))
   ))
     ensure(
       (

@@ -7,8 +7,7 @@ import type {
   RunHistorySource,
   RunRecord,
   RunToolEvidence,
-  SessionToolEvidence,
-  ToolCapability
+  SessionToolEvidence
 } from '@keeco/agent-runtime';
 import {
   isOfficeCatalog,
@@ -29,7 +28,7 @@ import type { EmbeddingRequest, EmbeddingResponse } from '@keeco/model-gateway';
 import type { SessionDelegation, SessionResources, SessionTitles } from '@keeco/session';
 import { sessionToolContext } from '../tool-context.js';
 import type { BuiltinToolContribution } from '../types.js';
-import { capabilityDiscoveryTool } from './capability-discovery.js';
+import { capabilityDiscoveryTool, productCatalogTool } from './capability-discovery.js';
 import { goalCompletionEvidence } from './goal-completion-evidence.js';
 import { defaultEvidenceCharacters, evidencePage } from './evidence-page.js';
 import { validateAgentResultIndex } from './result-index.js';
@@ -170,13 +169,8 @@ export interface SessionRuntimeHost {
   };
 }
 
-/** The capability catalogue `agent.capabilities` searches. */
-export interface CapabilityCatalogPort {
-  describeCapability(id: string): ToolCapability | null;
-  /** Current host/account/policy availability; does not grant resource access. */
-  filterDiscoverable?(run: RunRecord, ids: readonly string[]): Promise<ReadonlySet<string>>;
-  unavailableReason?(run: RunRecord, id: string): string | undefined;
-}
+/** The capability catalogue `tools.load` searches. */
+export type CapabilityCatalogPort = import('./capability-discovery.js').CapabilityDiscoveryCatalog;
 
 const empty = z.strictObject({});
 
@@ -577,6 +571,34 @@ export function sessionRuntimeTools(options: {
       }
     },
     {
+      id: 'catalog.consult',
+      sideEffect: 'idempotent',
+      description:
+        'Consult one installed skill or native agent advertised for this task. Pass only the material and question it needs. The local child uses the current model to answer with its verified instructions. It has no tools. Load catalog.result and use the returned consultationId to read the result. Use the ordinary selected-agent session for agents that must execute actions.',
+      schema: z.strictObject({
+        kind: z.enum(['skill', 'agent']),
+        id: z.string().min(1).max(512),
+        task: z.string().min(1).max(20000)
+      }),
+      async run(input, run, _signal, dispatch) {
+        const { owners, ctx } = contextOf(resolve, run, dispatch);
+        const target = run.binding?.catalogCandidates?.find(
+          (c) => c.kind === input.kind && c.id === input.id
+        );
+        if (!target || run.parentRunId || run.binding?.agent || run.binding?.agentDebug)
+          throw new Error('catalog_target_not_admitted');
+        const outcome = await owners.delegations.delegate(ctx.scope, ctx.actor, ctx.sessionId, {
+          delegationId: 'delegation:' + ctx.key,
+          parentRunId: run.id,
+          taskPrompt: String(input.task),
+          catalogTarget: { id: target.id, kind: target.kind },
+          resultSchema: { type: 'string' }
+        });
+        if (outcome.outcome === 'refused') throw new Error(outcome.message);
+        return { consultationId: outcome.delegation.id, state: outcome.delegation.state };
+      }
+    },
+    {
       id: 'session.delegate',
       sideEffect: 'idempotent',
       description:
@@ -665,10 +687,36 @@ export function sessionRuntimeTools(options: {
       }
     },
     {
+      id: 'catalog.result',
+      sideEffect: 'none',
+      description:
+        'Read the state and result of an exact consultation started by this task. Pass the consultationId returned by catalog.consult. Pending results are not complete.',
+      // The existing delegation ledger supplies an opaque idempotent reference.
+      schema: z.strictObject({ consultationId: z.string().min(1).max(512) }),
+      async run(input, run, _signal, dispatch) {
+        const { owners, ctx } = contextOf(resolve, run, dispatch);
+        const record = await owners.delegations.readConsultation(
+          ctx.scope,
+          ctx.actor,
+          ctx.sessionId,
+          run.id,
+          input.consultationId as string
+        );
+        if (!record) throw new Error('catalog_consultation_not_found');
+        return {
+          consultationId: record.id,
+          state: record.state,
+          result: record.result,
+          resultValid: record.resultValid,
+          failure: record.failure
+        };
+      }
+    },
+    {
       id: 'session.delegations',
       description:
         'Read task states and committed results delegated by your account in this conversation, including earlier runs after restart. Pending or unknown results are never treated as complete.',
-      schema: empty,
+      schema: z.strictObject({}),
       async run(_input, run, _signal, dispatch) {
         const { owners, ctx } = contextOf(resolve, run, dispatch);
         await owners.remoteDelegation?.reconcile(run);
@@ -851,11 +899,12 @@ export function sessionRuntimeTools(options: {
   ];
 }
 
-/** `agent.capabilities`, `agent.plan`, `agent.finish`, `agent.result`. */
+/** `tools.load`, `agent.plan`, `agent.finish`, `agent.result`. */
 export function agentRuntimeTools(options: {
   beforeFinish?(run: RunRecord): Promise<void>;
   store: SessionLedgerPort;
   catalog: CapabilityCatalogPort;
+  moduleForCapability?: (id: string) => string | undefined;
   goalCompletionPreflight?: (
     run: RunRecord,
     report: import('@keeco/contracts').SessionGoalCompletionReport,
@@ -933,7 +982,12 @@ export function agentRuntimeTools(options: {
     signal?.throwIfAborted();
   };
   return [
-    capabilityDiscoveryTool(options.catalog, (runId) => store.listNativeDiscoveredTools?.(runId)),
+    productCatalogTool(options.catalog),
+    capabilityDiscoveryTool(
+      options.catalog,
+      (runId) => store.listNativeDiscoveredTools?.(runId),
+      options.moduleForCapability
+    ),
     {
       id: 'agent.plan',
       description:
@@ -1085,8 +1139,17 @@ export function agentRuntimeTools(options: {
         'Read a successful tool result, its recorded arguments, or an original native failure in this run. If absent in this run, result/arguments may resolve an original call already present in the server-sealed same-Session history, with fresh membership and source authorization. Historical reads include sourceRunId and historical=true; they are not current-run completion evidence. A historical session.question result is its original publication receipt; the human answer comes from the current Session input. Index and failure remain current-run only. Use part=failure for a failed native call; it returns diagnostic text with outcome=failed and never makes that call successful goal evidence. Failed Office, memory, meeting and readback receipts require their resource owner and are not supported by this path. Use part=index with no callId to discover real source call IDs before citing goalCompletion evidence; never substitute an execution record ID or invent an ID. Index pages contain metadata only, with offset/nextOffset in entries and limit (default 20, maximum 50). goalEvidenceEligible means eligible for verification; goalObservationEligible means eligible only to establish a recorded observation, which may be a failure or historical result. These flags check receipt status, not whether it proves your requirement or whether current source has changed. Read original results and verify current state. For result/arguments/failure, callId may be the ledger ID or a unique provider call ID. Read the original source call directly, not a receipt from agent.result or session.evidence.read. Office sources require current resource access and a supported committed revision. Memory sources must still match current authorized content; read memory.read for current content instead of restoring an old receipt. part defaults to result. Pass the returned contentDigest as expectedDigest to verify subsequent reads. For result/arguments/failure, offset and maxCharacters select UTF-16 code-unit ranges (Office catalog results in this run default to 768 and return at most 1536 per page; other results default to 4096; continue using nextOffset); stored-json denotes serialized ledger JSON, not original provider bytes.',
       schema: z
         .strictObject({
-          callId: z.string().min(1).optional(),
-          part: z.enum(['result', 'arguments', 'failure', 'index']).default('result'),
+          callId: z
+            .string()
+            .min(1)
+            .describe('An original tool call ID. Omit for the index.')
+            .optional(),
+          part: z
+            .enum(['result', 'arguments', 'failure', 'index'])
+            .describe(
+              'List calls with {"part":"index"}. To read one call, supply its callId and select result, arguments or failure.'
+            )
+            .default('result'),
           expectedDigest: z
             .string()
             .regex(/^sha256:[a-f0-9]{64}$/)
@@ -1116,7 +1179,8 @@ export function agentRuntimeTools(options: {
           const excluded = new Set([
             'agent.plan',
             'agent.finish',
-            'agent.capabilities',
+            'tools.load',
+            'catalog.search',
             'agent.result',
             'session.evidence.read'
           ]);

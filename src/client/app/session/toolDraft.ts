@@ -200,7 +200,7 @@ export function describeToolDraft(
       )
     })
   });
-  const discovery = tool === 'agent.capabilities' || tool === 'capabilities.search';
+  const discovery = tool === 'tools.load' || tool === 'capabilities.search';
   const fileWrite =
     !!tool &&
     (['session.office', 'plugin.keeco-office'].includes(tool) ||

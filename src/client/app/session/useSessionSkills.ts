@@ -1,17 +1,23 @@
+import { useInstalledSkillCatalog } from '../../shared/api/installedSkillCatalog';
+import { useInterfaceLanguage } from '../../shared/interfaceCopy';
 import { useQuery } from '@tanstack/react-query';
 import { authSubjectId } from '../../shared/auth/subject';
 import { useAuth } from '../../shared/auth';
-import { loadSessionSkillCatalog, loadInstalledSessionAgents } from './sessionSkillCatalog';
+import { sessionSkillCatalog, loadInstalledSessionAgents } from './sessionSkillCatalog';
 
 export function useSessionSkills(enabled: boolean) {
-  const { user } = useAuth();
-  const query = useQuery({
-    queryKey: ['session-skills', authSubjectId(user), user?.tenantId, { maxSkills: 8 }],
-    queryFn: ({ signal }) => loadSessionSkillCatalog(signal),
-    enabled,
-    retry: false
-  });
-  return { ...query, data: query.data?.skills, unavailable: query.data?.unavailable };
+  const language = useInterfaceLanguage();
+  const query = useInstalledSkillCatalog(enabled);
+  const catalog = query.data && sessionSkillCatalog(query.data, language);
+  return {
+    ...query,
+    data: catalog?.skills,
+    unavailable: catalog?.unavailable,
+    refetch: async () => {
+      const result = await query.refetch();
+      return { ...result, data: result.data && sessionSkillCatalog(result.data, language) };
+    }
+  };
 }
 
 export function useInstalledSessionAgents(enabled: boolean) {

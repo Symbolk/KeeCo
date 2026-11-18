@@ -62,11 +62,14 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
   {
     module: 'sessions',
     entrypoint: '@keeco/plugins/builtin/sessions',
-    operationCount: 25,
+    operationCount: 28,
     status: 'migrated',
     owner: 'packages/plugins/src/builtin/sessions',
     capabilities: [
-      'agent.capabilities',
+      'tools.load',
+      'catalog.search',
+      'catalog.consult',
+      'catalog.result',
       'agent.plan',
       'agent.finish',
       'agent.result',
@@ -126,10 +129,11 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
   {
     module: 'projects',
     entrypoint: '@keeco/plugins/builtin/projects',
-    operationCount: 21,
+    operationCount: 22,
     status: 'migrated',
     owner: 'packages/plugins/src/builtin/projects',
     capabilities: [
+      'local.paths.search',
       'project.search',
       'project.read',
       'project.create',
@@ -248,11 +252,12 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
   {
     module: 'skills',
     entrypoint: '@keeco/plugins/builtin/skills',
-    operationCount: 30,
+    operationCount: 31,
     status: 'migrated',
     owner: 'packages/plugins/src/builtin/skills',
     capabilities: [
       'skill.read',
+      'skill.list_installed',
       'skill-hub.search',
       'skill-hub.request_install',
       'skills-admin.list_skills',
@@ -389,12 +394,22 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
   }
 ];
 
+const capabilityOwners = new Map(
+  builtinModules.flatMap((entry) =>
+    (entry.capabilities ?? []).map((id) => [id, entry.module] as const)
+  )
+);
+
+export function builtinCapabilityOwner(id: string): string | undefined {
+  return capabilityOwners.get(id);
+}
+
 export function builtinModule(module: string): BuiltinModuleEntry | undefined {
   return builtinModules.find((entry) => entry.module === module);
 }
 
 /** The baseline this catalogue accounts for; it must never drift silently. */
-export const BUILTIN_OPERATION_BASELINE = 204;
+export const BUILTIN_OPERATION_BASELINE = 209;
 
 export function builtinOperationTotal(): number {
   return builtinModules.reduce((total, entry) => total + entry.operationCount, 0);

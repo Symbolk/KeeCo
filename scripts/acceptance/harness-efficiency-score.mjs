@@ -33,7 +33,7 @@ export function scoreHarnessTask({ id, turns, tools }) {
   );
   // These fixtures request one specific catalog lookup. A different operation,
   // a second discovery or another lookup is measurable wasted work here.
-  const searches = tools.filter((tool) => tool.name === 'agent.capabilities');
+  const searches = tools.filter((tool) => tool.name === 'tools.load');
   if (
     ['office', 'readback'].includes(id) &&
     (turns[0].intermediateReplies !== 0 ||

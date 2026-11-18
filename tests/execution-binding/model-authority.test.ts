@@ -1,4 +1,6 @@
 import { ModelAuthorityError, modelSemanticDigest } from '@keeco/agent-runtime';
+import { newEntityId } from '@keeco/ids';
+import type { SessionPluginSelection } from '@keeco/contracts';
 import { describe, expect, it } from 'vitest';
 import {
   bindingOf,
@@ -7,6 +9,7 @@ import {
   MODEL_A,
   PRINCIPAL,
   refusalOf,
+  SCOPE,
   submit,
   VIEW_A
 } from './fixtures.js';
@@ -117,5 +120,88 @@ describe('execution-binding authority: model authority is mandatory (round-4 def
       ok: false,
       reason: 'plugin_operation_revoked'
     });
+  });
+
+  it('keeps independent tool-only defaults after a stale install or duplicate schema and guards their use', async () => {
+    const selection = () => ({
+      installationId: newEntityId(),
+      controlVersion: 1,
+      versionPolicy: 'pinned' as const,
+      operations: ['read']
+    });
+    const stale = selection(),
+      available = selection(),
+      conflict = selection(),
+      shadow = selection();
+    const disabled = new Set([stale.installationId]);
+    const fixture = makeAuthority({
+      deps: () => ({
+        sessionPlugins: async (_principal, selections) =>
+          selections.map((item) => {
+            if ('cordis' in item || disabled.has(item.installationId))
+              throw new Error('provider not available');
+            return {
+              capability:
+                item.installationId === shadow.installationId ? 'test.echo' : 'test.product',
+              capabilityVersion: '1.0.0',
+              plugin: {
+                installationId: item.installationId,
+                installationControlVersion: 1,
+                packageKey: '@test/optional',
+                packageVersion: '1.0.0',
+                packageDigest: 'sha256:' + '1'.repeat(64)
+              },
+              operations: ['read'],
+              sessionPlugin: item
+            };
+          })
+      })
+    });
+    fixture.target.register(echoCapability);
+    const submission = { idempotencyKey: 'optional-plugins', prompt: 'read', tools: ['test.echo'] };
+    const automaticPlugins: SessionPluginSelection[] = [stale, available, conflict, shadow];
+    const submitted = await fixture.service.submit(submission, {
+      principal: PRINCIPAL,
+      automaticPlugins
+    });
+    expect(submitted.outcome).toBe('created');
+    const claim = (await fixture.store.claimDispatch({
+      workerId: 'optional-default-test',
+      leaseTtlMs: 60_000,
+      now: new Date(),
+      selectTarget: () => ({ id: 'harness-target', kind: 'local-trusted' })
+    }))!;
+    const binding = claim.run.binding!;
+    expect(binding.tools).toEqual([
+      expect.objectContaining({ capability: 'test.echo', plugin: null }),
+      expect.objectContaining({
+        capability: 'test.product',
+        automaticSessionPlugin: true,
+        sessionPlugin: available
+      })
+    ]);
+    const useDefault = () =>
+      fixture.authority.withBindingCommitGuard(binding, async () => 'ok', {
+        newAdmission: false,
+        capabilityId: 'test.product'
+      });
+    expect(await useDefault()).toBe('ok');
+    expect(await fixture.authority.availableAutomaticTools(binding)).toEqual(
+      new Set(['test.product'])
+    );
+    disabled.add(available.installationId);
+    expect(await fixture.authority.availableAutomaticTools(binding)).toEqual(new Set());
+    expect(await fixture.authority.revalidateForDispatch(claim)).toEqual({ ok: true });
+    await expect(useDefault()).rejects.toMatchObject({ code: 'plugin_operation_revoked' });
+    expect(
+      await fixture.authority.resolveForSubmission({
+        principal: PRINCIPAL,
+        submission,
+        scope: SCOPE,
+        agent: null,
+        existing: null,
+        plugins: [available]
+      })
+    ).toMatchObject({ ok: false, reason: 'plugin_operation_revoked' });
   });
 });

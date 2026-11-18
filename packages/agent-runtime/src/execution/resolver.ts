@@ -127,6 +127,7 @@ export interface SubmissionResolver {
     /** Trusted execution lane may forbid discovery from expanding its tool ceiling. */
     readonly includeConnectionTools?: boolean;
     readonly plugins?: readonly import('@keeco/contracts').SessionPluginSelection[];
+    readonly automaticPlugins?: readonly import('@keeco/contracts').SessionPluginSelection[];
     readonly connectors?: readonly import('@keeco/contracts').SessionConnectorSelection[];
     readonly submission: RunSubmit;
     readonly principal: ExecutionPrincipal | null;
@@ -173,6 +174,12 @@ export interface DispatchRevalidator {
  * that sealed the pins); the service never reads skill content itself.
  */
 export interface ExecutionInstructionProvider {
+  catalogInstructionsFor?(
+    binding: ExecutionBinding,
+    selection: { kind: 'skill'; id: string; skills: import('@keeco/contracts').CatalogSkillPin[] },
+    context: { signal?: AbortSignal; runId: string }
+  ): ReturnType<ExecutionInstructionProvider['instructionsFor']>;
+
   referenceFor?(
     binding: ExecutionBinding,
     revisionId: string,
@@ -220,6 +227,8 @@ export interface SubmissionContext {
   readonly sessionAdmission?: import('../store/port.js').SessionRunAdmission;
   readonly sessionContext?: import('../context.js').RunSessionContext;
   readonly plugins?: readonly import('@keeco/contracts').SessionPluginSelection[];
+  /** Candidates from the host catalog. Unavailable optional products do not block the task. */
+  readonly automaticPlugins?: readonly import('@keeco/contracts').SessionPluginSelection[];
   /**
    * T6 connector selections (Session input): references to the submitter's
    * authorized external-service accounts. Server-owned like the plugins list;

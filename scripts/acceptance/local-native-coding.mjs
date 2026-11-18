@@ -329,7 +329,7 @@ try {
   const task = await execute(
     host,
     [
-      { id: 'agent.capabilities', args: { names: operations } },
+      { id: 'tools.load', args: { names: operations } },
       { id: 'project.files.list' },
       { id: 'project.files.read', args: { path: 'sum.mjs' } },
       {

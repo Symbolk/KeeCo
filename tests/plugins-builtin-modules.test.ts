@@ -759,7 +759,7 @@ describe('builtin session runtime tools', () => {
     });
     await expect(invoke('missing')).resolves.toMatchObject({
       loadedTools: [],
-      nextAction: expect.stringContaining('No matching authorized tool')
+      nextAction: expect.stringContaining('No matching operation is loaded')
     });
   });
 

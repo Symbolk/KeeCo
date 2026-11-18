@@ -190,19 +190,25 @@ it.each([false, true])(
     expect(adapterProps().projectContext?.projectId).toBeNull();
   }
 );
-it.each([false, true])('defaults to a welcome without app content (compact: %s)', (compact) => {
-  mocks.compact = compact;
-  const { container } = setup();
-  expect(screen.getByRole('heading', { name: '今天，想做点什么？' })).toBeTruthy();
-  expect(screen.queryByRole('navigation', { name: '首页应用' })).toBeNull();
-  expect(screen.queryByRole('region', { name: '最近会话' })).toBeNull();
-  expect(screen.queryByRole('region', { name: '本机待办' })).toBeNull();
-  expect(mocks.overview).not.toHaveBeenCalled();
-  expect(mocks.recent).not.toHaveBeenCalled();
-  expect(container.querySelector('.os-topbar')).toBeNull();
-  expect(screen.getAllByLabelText('共享会话输入区')).toHaveLength(1);
-});
-it.each([false, true])('opens selected applications from home (compact: %s)', (compact) => {
+it.each([false, true])(
+  'opens the desktop overview and preserves the compact welcome (compact: %s)',
+  (compact) => {
+    mocks.compact = compact;
+    const { container } = setup();
+    expect(
+      screen.getByRole('heading', { name: compact ? '今天，想做点什么？' : '首页' })
+    ).toBeTruthy();
+    expect(screen.queryByRole('navigation', { name: '首页应用' })).toBeNull();
+    expect(screen.queryByRole('region', { name: '最近会话' })).toBeNull();
+    expect(screen.queryByRole('region', { name: '本机待办' })).toBeNull();
+    expect(mocks.overview.mock.calls.length > 0).toBe(!compact);
+    expect(mocks.recent).not.toHaveBeenCalled();
+    expect(container.querySelector('.os-topbar')).toBeNull();
+    expect(screen.getAllByLabelText('共享会话输入区')).toHaveLength(1);
+  }
+);
+it('opens saved shortcuts from the preserved compact home', () => {
+  const compact = true;
   mocks.compact = compact;
   setHomeApplications(['files', 'knowledge'], 'account');
   setup();

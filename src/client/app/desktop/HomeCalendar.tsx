@@ -65,9 +65,14 @@ export function HomeCalendar({
     <section className="home-week" aria-label={interfaceCopy('日历')}>
       <header className="home-week-header">
         <span className="home-week-range">
-          {label(days[0]!)} — {label(days[6]!)}
+          {days[0]!.toLocaleDateString(interfaceLocale(), { year: 'numeric', month: 'long' })}
         </span>
         <div className="home-week-actions">
+          <Button
+            aria-label={interfaceCopy('前7天')}
+            icon={<ChevronLeft size={17} aria-hidden />}
+            onClick={() => move(-1)}
+          />
           <Button
             onClick={() => {
               onStart(weekStart(today));
@@ -75,15 +80,15 @@ export function HomeCalendar({
           >
             {interfaceCopy('今天')}
           </Button>
+          <Button
+            aria-label={interfaceCopy('后7天')}
+            icon={<ChevronRight size={17} aria-hidden />}
+            onClick={() => move(1)}
+          />
           {actions}
         </div>
       </header>
       <div className="home-week-strip">
-        <Button
-          aria-label={interfaceCopy('前7天')}
-          icon={<ChevronLeft size={17} aria-hidden />}
-          onClick={() => move(-1)}
-        />
         <div className="home-week-days">
           {days.map((day, index) => {
             const key = dateKey(day),
@@ -92,6 +97,7 @@ export function HomeCalendar({
               <Button
                 key={key}
                 htmlType="button"
+                type={selected === key || (!selected && key === today) ? 'primary' : 'text'}
                 className={key === today ? 'is-today' : undefined}
                 aria-pressed={selected === key}
                 aria-current={key === today ? 'date' : undefined}
@@ -127,11 +133,6 @@ export function HomeCalendar({
             );
           })}
         </div>
-        <Button
-          aria-label={interfaceCopy('后7天')}
-          icon={<ChevronRight size={17} aria-hidden />}
-          onClick={() => move(1)}
-        />
       </div>
     </section>
   );

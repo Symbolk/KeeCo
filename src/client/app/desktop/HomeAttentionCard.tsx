@@ -19,9 +19,11 @@ import type { HomeTodo } from './homeDashboardData';
 
 export function HomeAttentionCard({
   todo,
-  onChanged
+  onChanged,
+  preview = false
 }: {
   todo: HomeTodo;
+  preview?: boolean;
   onChanged: () => Promise<unknown>;
 }) {
   useInterfaceLanguage();
@@ -120,6 +122,21 @@ export function HomeAttentionCard({
   };
   const retryAllowed =
     todo.decision?.status === 'pending' && todo.decision.candidates.includes('retry');
+  if (preview)
+    return (
+      <article className="home-attention-preview" aria-label={todo.title || interfaceCopy(label)}>
+        <div>
+          <strong>{todo.title || interfaceCopy(label)}</strong>
+          <p>
+            {interfaceCopy(label)}
+            {todo.description ? ` · ${todo.description}` : ''}
+          </p>
+        </div>
+        <Link to={source}>
+          {interfaceCopy(todo.approval || todo.connection ? '查看请求' : '查看详情')}
+        </Link>
+      </article>
+    );
   if (todo.connection)
     return (
       <HomeConnectionAttention

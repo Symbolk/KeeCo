@@ -60,12 +60,12 @@
     "./builtin/whiteboard/model": {
       "types": "./src/builtin/whiteboard/model.ts",
       "browser": "./src/builtin/whiteboard/model.ts",
-      "import": "./src/builtin/whiteboard/model.ts"
+      "import": "./dist/builtin/whiteboard/model.js"
     },
     "./builtin/meeting-agenda/occurrences": {
       "types": "./src/builtin/meeting-agenda/occurrences.ts",
       "browser": "./src/builtin/meeting-agenda/occurrences.ts",
-      "import": "./src/builtin/meeting-agenda/occurrences.ts"
+      "import": "./dist/builtin/meeting-agenda/occurrences.js"
     },
     "./builtin/memory/experience": {
       "types": "./src/builtin/memory/experience.ts",
@@ -121,7 +121,7 @@
     "./builtin/connections/feishu/authorization-url": {
       "types": "./src/builtin/connections/feishu/authorization-url.ts",
       "browser": "./src/builtin/connections/feishu/authorization-url.ts",
-      "import": "./src/builtin/connections/feishu/authorization-url.ts"
+      "import": "./dist/builtin/connections/feishu/authorization-url.js"
     },
     "./builtin/connections/tencent-meeting/client": {
       "types": "./src/builtin/connections/tencent-meeting/client/index.tsx",

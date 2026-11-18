@@ -94,7 +94,7 @@ export function toolFailureText(error: unknown, failureCode?: string): string | 
     case 'application_execution_subject_unavailable':
       return interfaceCopy('内部执行授权校验未通过，此操作尚未执行。请复制问题信息供排查。');
     case 'project_session_required':
-      return interfaceCopy('当前会话未关联项目，无法访问项目文件。请先关联已有项目。');
+      return interfaceCopy('这项操作需要访问项目资源。请将会话关联到对应的项目后重试。');
     case 'project_file_tools_unavailable':
     case 'data_project_files_unavailable':
       return interfaceCopy('项目文件服务当前不可用，此操作尚未执行。');

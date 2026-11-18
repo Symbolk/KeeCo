@@ -14,8 +14,11 @@ import { dirname, join, relative, resolve } from 'node:path';
 import YAML from 'yaml';
 
 const flags = process.argv.slice(2);
-if (flags.length > 1 || flags.some((flag) => flag !== '--postgres'))
-  throw new Error('Usage: npm run setup -- [--postgres]');
+if (
+  new Set(flags).size !== flags.length ||
+  flags.some((flag) => !['--postgres', '--config-only'].includes(flag))
+)
+  throw new Error('Usage: npm run setup -- [--postgres] [--config-only]');
 await mkdir('config', { recursive: true });
 const postgres = flags.includes('--postgres');
 const localConfig = postgres ? 'config/web.local.yaml' : 'config/local.yaml';
@@ -82,28 +85,32 @@ else if (postgres) {
   }
 }
 
-// The browser panel's Playwright provider refuses sessions until the pinned
-// Chromium build exists on this host (availability check in the provider), so
-// setup provisions it. Resolved from the workspace that declares the pin, and
-// run through process.execPath because Windows only spawns npm through a shell.
-const requirePlaywright = createRequire(
-  new URL('../packages/plugins/src/builtin/browser/playwright/package.json', import.meta.url)
-);
-let playwrightPackage;
-try {
-  playwrightPackage = requirePlaywright.resolve('playwright/package.json');
-} catch (error) {
-  throw new Error('Playwright is not installed. Run npm ci before npm run setup.', {
-    cause: error
-  });
-}
-const playwrightCli = join(dirname(playwrightPackage), 'cli.js');
-const browserRuntime = spawnSync(process.execPath, [playwrightCli, 'install', 'chromium'], {
-  stdio: 'inherit'
-});
-if (browserRuntime.error) throw browserRuntime.error;
-if (browserRuntime.status !== 0)
-  throw new Error(
-    'Chromium runtime install failed. Re-run npm run setup, or run: npm exec --workspace @keeco/browser-use-playwright -- playwright install chromium'
+if (!flags.includes('--config-only')) installChromium();
+
+function installChromium() {
+  // The browser panel's Playwright provider refuses sessions until the pinned
+  // Chromium build exists on this host (availability check in the provider), so
+  // setup provisions it. Resolved from the workspace that declares the pin, and
+  // run through process.execPath because Windows only spawns npm through a shell.
+  const requirePlaywright = createRequire(
+    new URL('../packages/plugins/src/builtin/browser/playwright/package.json', import.meta.url)
   );
-console.log('Installed the Chromium runtime for the session browser panel.');
+  let playwrightPackage;
+  try {
+    playwrightPackage = requirePlaywright.resolve('playwright/package.json');
+  } catch (error) {
+    throw new Error('Playwright is not installed. Run npm ci before npm run setup.', {
+      cause: error
+    });
+  }
+  const playwrightCli = join(dirname(playwrightPackage), 'cli.js');
+  const browserRuntime = spawnSync(process.execPath, [playwrightCli, 'install', 'chromium'], {
+    stdio: 'inherit'
+  });
+  if (browserRuntime.error) throw browserRuntime.error;
+  if (browserRuntime.status !== 0)
+    throw new Error(
+      'Chromium runtime install failed. Re-run npm run setup, or run: npm exec --workspace @keeco/browser-use-playwright -- playwright install chromium'
+    );
+  console.log('Installed the Chromium runtime for the session browser panel.');
+}

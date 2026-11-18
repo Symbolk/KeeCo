@@ -16,7 +16,7 @@ import YAML from 'yaml';
 import { summarizeDesktopConfig } from '../apps/desktop/src/config-bootstrap.js';
 
 const roots: string[] = [];
-const setup = resolve('scripts/setup.mjs');
+const configure = [resolve('scripts/setup.mjs'), '--config-only'];
 function workspace() {
   const root = mkdtempSync(join(tmpdir(), 'keeco-setup-contract-'));
   roots.push(root);
@@ -28,7 +28,12 @@ afterEach(() => {
 
 it('prepares an isolated desktop config with no remote database or secrets and preserves edits', () => {
   const root = workspace();
-  execFileSync(process.execPath, [setup], { cwd: root });
+  const browserCache = join(root, 'unavailable-browser-cache');
+  writeFileSync(browserCache, '');
+  execFileSync(process.execPath, configure, {
+    cwd: root,
+    env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: browserCache }
+  });
   const local = join(root, 'config/local.yaml');
   const hostConfig = join(root, '.local/personal/config.yaml');
   expect(realpathSync(local)).toBe(realpathSync(hostConfig));
@@ -45,7 +50,7 @@ it('prepares an isolated desktop config with no remote database or secrets and p
   expect(config.secrets).toBeNull();
   expect(config.models).toBeNull();
   writeFileSync(hostConfig, '# retained owner configuration\n');
-  execFileSync(process.execPath, [setup], { cwd: root });
+  execFileSync(process.execPath, configure, { cwd: root });
   expect(readFileSync(local, 'utf8')).toBe('# retained owner configuration\n');
 });
 
@@ -53,7 +58,7 @@ it('preserves existing broken symlinks instead of replacing a user config', () =
   const root = workspace();
   mkdirSync(join(root, 'config'));
   symlinkSync('unavailable.yaml', join(root, 'config/local.yaml'));
-  expect(execFileSync(process.execPath, [setup], { cwd: root, encoding: 'utf8' })).toContain(
+  expect(execFileSync(process.execPath, configure, { cwd: root, encoding: 'utf8' })).toContain(
     'Keeping existing'
   );
 });
@@ -64,32 +69,32 @@ it('does not activate a preexisting non-desktop profile during default setup', (
   const filename = join(root, '.local/personal/config.yaml');
   const original = 'database:\n  connectionString: postgresql://database.example.com/store\n';
   writeFileSync(filename, original);
-  expect(() => execFileSync(process.execPath, [setup], { cwd: root, stdio: 'pipe' })).toThrow();
+  expect(() => execFileSync(process.execPath, configure, { cwd: root, stdio: 'pipe' })).toThrow();
   expect(readFileSync(filename, 'utf8')).toBe(original);
   expect(() => realpathSync(join(root, 'config/local.yaml'))).toThrow();
 });
 
 it('prepares PostgreSQL separately and uses the desktop SQLite profile for local Web', () => {
   const root = workspace();
-  execFileSync(process.execPath, [setup, '--postgres'], { cwd: root });
+  execFileSync(process.execPath, [...configure, '--postgres'], { cwd: root });
   const web = join(root, 'config/web.local.yaml');
   const config = configSchema.parse(YAML.parse(readFileSync(web, 'utf8')));
   expect(config.personal).toBeNull();
   expect(config.database).toBeNull();
   expect(() => realpathSync(join(root, 'config/local.yaml'))).toThrow();
   writeFileSync(web, '# existing Web configuration\n');
-  execFileSync(process.execPath, [setup], { cwd: root });
+  execFileSync(process.execPath, configure, { cwd: root });
   const desktop = realpathSync(join(root, 'config/local.yaml'));
   expect(desktop).toBe(realpathSync(join(root, '.local/personal/config.yaml')));
-  execFileSync(process.execPath, [setup], { cwd: root });
-  execFileSync(process.execPath, [setup, '--postgres'], { cwd: root });
+  execFileSync(process.execPath, configure, { cwd: root });
+  execFileSync(process.execPath, [...configure, '--postgres'], { cwd: root });
   expect(realpathSync(join(root, 'config/local.yaml'))).toBe(desktop);
   expect(readFileSync(web, 'utf8')).toBe('# existing Web configuration\n');
 });
 
 it('selects the requested development profile before starting services', () => {
   const root = workspace();
-  execFileSync(process.execPath, [setup, '--postgres'], { cwd: root });
+  execFileSync(process.execPath, [...configure, '--postgres'], { cwd: root });
   const run = (args: string[]) => {
     const result = spawnSync(
       process.execPath,

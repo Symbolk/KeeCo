@@ -108,7 +108,7 @@ function drawerBackClosePath(
 
 export interface ModalProps extends Omit<AntModalProps, 'width' | 'style' | 'styles'> {
   overlaySize?: OverlaySize;
-  bodyLayout?: 'scroll' | 'canvas' | 'fixed';
+  bodyLayout?: 'scroll' | 'canvas' | 'fixed' | 'long-form';
   mobileFullscreen?: boolean;
   headerHidden?: boolean;
 }
@@ -173,6 +173,7 @@ function ResponsiveModal({
           overlaySize === 'square' && 'keeco-overlay-square',
           bodyLayout === 'canvas' && 'keeco-overlay-canvas',
           bodyLayout === 'fixed' && 'keeco-overlay-fixed',
+          bodyLayout === 'long-form' && 'keeco-overlay-long-form',
           headerHidden && 'keeco-overlay-header-hidden'
         ]
           .filter(Boolean)

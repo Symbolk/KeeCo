@@ -41,7 +41,12 @@ it('keeps online agenda, projects and shared meeting sessions in the authenticat
     const created = await command({
       action: 'create-personal-event',
       commandKey: 'agenda-request-1',
-      event: { title: '产品稳定性讨论' }
+      event: {
+        title: '产品稳定性讨论',
+        text: '本次会议说明',
+        participants: ['李敏'],
+        reminderMinutesBefore: null
+      }
     });
     expect(created.statusCode, created.body).toBe(200);
     const eventId = created.json().event.id;
@@ -87,6 +92,9 @@ it('keeps online agenda, projects and shared meeting sessions in the authenticat
         commandKey: 'next-day',
         expectedRevisionAt: saved[0]!.revisionAt,
         changes: {
+          description: '修改后的会议说明',
+          participants: ['李敏', '王晨'],
+          reminderMinutesBefore: 15,
           time: {
             kind: 'timed',
             startsAt: '2026-11-10T09:00:00Z',
@@ -99,6 +107,12 @@ it('keeps online agenda, projects and shared meeting sessions in the authenticat
     const moved = await command(move);
     expect(moved.statusCode, moved.body).toBe(200);
     expect(moved.json().event).toMatchObject({ id: eventId, startsAt: '2026-11-10T09:00:00.000Z' });
+    expect((await store.events(accountId))[0]).toMatchObject({
+      id: eventId,
+      description: '修改后的会议说明',
+      participants: ['李敏', '王晨'],
+      reminderMinutesBefore: 15
+    });
     expect((await command(move)).json().event.revisionAt).toBe(moved.json().event.revisionAt);
     expect(
       (await command({ ...move, mutation: { ...move.mutation, commandKey: 'stale-next-day' } }))

@@ -173,3 +173,31 @@ it('keeps the English form zone unchanged when a start time is entered', async (
     await act(() => i18n.changeLanguage('zh-CN'));
   }
 });
+
+it('sends the editable local form details with minute precision and the selected reminder', async () => {
+  render(
+    <ManualEventDialog
+      open
+      calendar="隔离日历"
+      assertActive={() => {}}
+      onClose={() => {}}
+      onSaved={() => {}}
+    />
+  );
+  fireEvent.change(screen.getByRole('textbox', { name: '标题' }), {
+    target: { value: '完整表单' }
+  });
+  fireEvent.change(screen.getByRole('textbox', { name: '参与人' }), {
+    target: { value: 'Alice、李敏，Alice' }
+  });
+  fireEvent.change(screen.getByRole('textbox', { name: '描述' }), {
+    target: { value: '保留换行\n第二行' }
+  });
+  await enter('开始时间', '2026-11-20 18:00');
+  await enter('结束时间', '2026-11-20 18:30');
+  await user.click(screen.getByRole('button', { name: '创建日程' }));
+  await waitFor(() => expect(command).toHaveBeenCalledOnce());
+  expect(command.mock.calls[0]![1]).toMatchObject({
+    event: { text: '保留换行\n第二行', participants: ['Alice', '李敏'], reminderMinutesBefore: 15 }
+  });
+});

@@ -2477,6 +2477,10 @@ it('refuses stale observations, forged destinations and missing write roots befo
     { ...updateMutation, calendarId: 'forged' },
     { ...updateMutation, changes: { summary: 'provider-specific' } },
     { ...updateMutation, changes: {} },
+    { ...updateMutation, changes: { participants: ['Local note'] } },
+    { ...updateMutation, changes: { description: 'Local description' } },
+    { ...updateMutation, changes: { reminderMinutesBefore: 15 } },
+    { ...updateMutation, changes: { location: null } },
     {
       ...updateMutation,
       changes: { time: { kind: 'all-day', startDate: '2026-11-05', endDate: '2026-11-03' } }

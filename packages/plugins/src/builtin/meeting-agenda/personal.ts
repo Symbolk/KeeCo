@@ -49,6 +49,8 @@ export function personalAgenda(store: AgendaStore, now = () => new Date().toISOS
               previous.startsAt !== input.startsAt ||
               previous.endsAt !== input.endsAt ||
               input.text !== '' ||
+              input.participants !== undefined ||
+              input.reminderMinutesBefore !== undefined ||
               (input.timeZone ?? null) !== (previous.timeZone ?? null) ||
               (input.location?.name ?? null) !== (previous.location?.name ?? null) ||
               (input.location?.address ?? null) !== (previous.location?.address ?? null)
@@ -71,6 +73,11 @@ export function personalAgenda(store: AgendaStore, now = () => new Date().toISOS
                 ...(input.location.address ? { address: input.location.address } : {})
               }
             }
+          : {}),
+        ...(input.text ? { description: input.text } : {}),
+        ...(input.participants !== undefined ? { participants: input.participants } : {}),
+        ...(input.reminderMinutesBefore !== undefined
+          ? { reminderMinutesBefore: input.reminderMinutesBefore }
           : {}),
         joinUrl: null,
         status: 'scheduled',
@@ -120,6 +127,13 @@ export function personalAgenda(store: AgendaStore, now = () => new Date().toISOS
             name: input.changes.location.name,
             ...(input.changes.location.address ? { address: input.changes.location.address } : {})
           };
+        if (input.changes.location === null) delete updated.location;
+        if (input.changes.description !== undefined)
+          updated.description = input.changes.description;
+        if (input.changes.participants !== undefined)
+          updated.participants = input.changes.participants;
+        if (input.changes.reminderMinutesBefore !== undefined)
+          updated.reminderMinutesBefore = input.changes.reminderMinutesBefore;
         const time = input.changes.time;
         if (time?.kind === 'timed') {
           updated.startsAt = new Date(time.startsAt).toISOString();
@@ -135,7 +149,15 @@ export function personalAgenda(store: AgendaStore, now = () => new Date().toISOS
           updated.endsAt = time.endDate + 'T00:00:00.000Z';
         }
       }
-      delete updated.nativeReminderKey;
+      if (
+        updated.status !== event.status ||
+        updated.title !== event.title ||
+        updated.startsAt !== event.startsAt ||
+        updated.endsAt !== event.endsAt ||
+        updated.allDay !== event.allDay ||
+        updated.reminderMinutesBefore !== event.reminderMinutesBefore
+      )
+        delete updated.nativeReminderKey;
       await store.saveEvent(owner, updated, { source, event });
       return updated;
     },

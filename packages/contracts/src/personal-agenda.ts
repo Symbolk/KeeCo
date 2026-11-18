@@ -5,6 +5,8 @@ const timeZone = z.string().min(1).max(100).refine(validPersonalTimeZone);
 export const timedAgendaChangeSchema = z
   .strictObject({ kind: z.literal('timed'), startsAt: instant, endsAt: instant, timeZone })
   .refine((value) => Date.parse(value.endsAt) > Date.parse(value.startsAt));
+const participants = z.array(z.string().trim().min(1).max(200)).max(100);
+const reminderMinutesBefore = z.number().int().min(0).max(10080).nullable();
 const time = z.discriminatedUnion('kind', [
   timedAgendaChangeSchema,
   z
@@ -20,7 +22,11 @@ export const agendaEventChangesSchema = z
         name: z.string().trim().min(1).max(512),
         address: z.string().trim().min(1).max(255).optional()
       })
-      .optional()
+      .nullable()
+      .optional(),
+    description: z.string().max(20000).optional(),
+    participants: participants.optional(),
+    reminderMinutesBefore: reminderMinutesBefore.optional()
   })
   .refine((value) => Object.values(value).some((field) => field !== undefined));
 
@@ -58,7 +64,9 @@ export const personalAgendaInput = z
         name: z.string().trim().min(1).max(512),
         address: z.string().trim().min(1).max(255).optional()
       })
-      .optional()
+      .optional(),
+    participants: participants.optional(),
+    reminderMinutesBefore: reminderMinutesBefore.optional()
   })
   .refine(
     (v) => !v.endsAt || Boolean(v.startsAt && v.endsAt > v.startsAt),

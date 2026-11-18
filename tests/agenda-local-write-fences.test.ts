@@ -256,3 +256,133 @@ it('refuses an ambiguous invitation command shared by two historical sources', a
   });
   expect(await w.store().events(w.owner)).toEqual(before);
 });
+
+it('persists personal form details across edits, retries and SQLite reopen without changing identity', async () => {
+  const w = await world();
+  const input = {
+    ...initial,
+    text: 'First line\nSecond line',
+    participants: ['Alice', '李敏'],
+    reminderMinutesBefore: 15,
+    location: { name: 'Room A' }
+  };
+  const created = await w.service().createPersonalEvent(w.owner, 'form-details', input);
+  expect(created).toMatchObject({
+    description: input.text,
+    participants: input.participants,
+    reminderMinutesBefore: 15
+  });
+  const mutation = {
+    kind: 'update',
+    commandKey: 'edit-details',
+    expectedRevisionAt: created.revisionAt,
+    changes: {
+      description: 'Updated description',
+      participants: ['王晨'],
+      reminderMinutesBefore: null,
+      location: null
+    }
+  };
+  const result = await w.service().mutateEvent(w.owner, created.sourceId, created.id, mutation);
+  expect(result).toMatchObject({
+    synchronization: 'complete',
+    event: {
+      id: created.id,
+      description: 'Updated description',
+      participants: ['王晨'],
+      reminderMinutesBefore: null
+    }
+  });
+  if (result.synchronization !== 'complete') throw new Error('Expected a local write receipt');
+  expect(result.event).not.toHaveProperty('location');
+  await expect(
+    w
+      .service()
+      .mutateEvent(w.owner, created.sourceId, created.id, { ...mutation, commandKey: 'stale-edit' })
+  ).rejects.toMatchObject({ statusCode: 409 });
+  await w.reopen();
+  expect((await w.service().snapshot(w.owner)).events).toEqual([result.event]);
+  expect(await w.service().createPersonalEvent(w.owner, 'form-details', input)).toEqual(
+    result.event
+  );
+  expect(await w.service().mutateEvent(w.owner, created.sourceId, created.id, mutation)).toEqual(
+    result
+  );
+  await expect(
+    w
+      .service()
+      .createPersonalEvent(w.owner, 'form-details', { ...input, participants: ['Other person'] })
+  ).rejects.toMatchObject({ statusCode: 409 });
+  await expect(
+    w.service().mutateEvent(newEntityId(), created.sourceId, created.id, {
+      ...mutation,
+      commandKey: 'foreign-owner'
+    })
+  ).rejects.toMatchObject({ statusCode: 403 });
+});
+
+it('honors the personal reminder lead time, disable setting and durable acknowledgements', async () => {
+  const w = await world();
+  const event = await w
+    .service()
+    .createPersonalEvent(w.owner, 'reminder-details', { ...initial, reminderMinutesBefore: 15 });
+  w.time('2026-11-03T01:44:59.000Z');
+  expect(await w.service().due(w.owner)).toEqual([]);
+  w.time('2026-11-03T01:45:00.000Z');
+  expect((await w.service().due(w.owner)).map((item) => item.id)).toEqual([event.id]);
+  const batches: import('@keeco/contracts').AgendaReminderBatch[] = [];
+  const send = async (batch: import('@keeco/contracts').AgendaReminderBatch) => {
+    batches.push(batch);
+    return {
+      supported: true,
+      shown: batch.reminders.map(({ eventId, revision }) => ({ eventId, revision })),
+      failed: []
+    };
+  };
+  await w.service().syncReminders(w.owner, send);
+  expect(batches.at(-1)!.reminders[0]!.announce).toBe(true);
+  const acknowledged = (await w.service().snapshot(w.owner)).events[0]!;
+  const edited = await w.service().mutateEvent(w.owner, event.sourceId, event.id, {
+    kind: 'update',
+    commandKey: 'metadata-only',
+    expectedRevisionAt: acknowledged.revisionAt,
+    changes: { description: 'Changed notes', participants: ['Alice'], reminderMinutesBefore: 15 }
+  });
+  if (edited.synchronization !== 'complete') throw new Error('Expected a local write receipt');
+  expect(edited.event.nativeReminderKey).toBe(acknowledged.nativeReminderKey);
+  await w.reopen();
+  await w.service().syncReminders(w.owner, send);
+  expect(batches.at(-1)!.reminders[0]!.announce).toBe(false);
+  await w.service().mutateEvent(w.owner, event.sourceId, event.id, {
+    kind: 'update',
+    commandKey: 'disable-reminder',
+    expectedRevisionAt: edited.event.revisionAt,
+    changes: { reminderMinutesBefore: null }
+  });
+  expect(await w.service().due(w.owner)).toEqual([]);
+  await w.service().syncReminders(w.owner, send);
+  expect(batches.at(-1)!.reminders).toEqual([]);
+});
+
+it('replays persisted create and reminder digests from before the optional form fields existed', async () => {
+  const w = await world();
+  const created = await w.service().createPersonalEvent(w.owner, 'legacy-form-command', initial);
+  // These digests were persisted by the previous contract and reminder payload.
+  const legacy = {
+    ...created,
+    commandPayloadDigest: 'abf25d44653ec98fefaee98ea5a61bfeed93e8020eb9e801f42e50fe5c408d14',
+    nativeReminderKey: 'a5e7b4f72d328831cdec4a9d727a756e9517f2aa32ee3262559ee386d847524d'
+  };
+  await w.store().saveEvent(w.owner, legacy);
+  expect(await w.service().createPersonalEvent(w.owner, 'legacy-form-command', initial)).toEqual(
+    legacy
+  );
+  w.time('2026-11-03T01:55:00.000Z');
+  let announced = true;
+  await w.service().syncReminders(w.owner, async (batch) => {
+    expect(batch.reminders).toHaveLength(1);
+    announced = batch.reminders[0]!.announce;
+    return { supported: true, shown: [], failed: [] };
+  });
+  expect(announced).toBe(false);
+});

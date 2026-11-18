@@ -710,6 +710,7 @@ export function createAgendaService(options: AgendaServiceOptions) {
           !enabled.has(event.sourceId) ||
           event.calendarMissing ||
           event.allDay ||
+          event.reminderMinutesBefore === null ||
           event.status !== 'scheduled' ||
           (event.dismissedUntil && Date.parse(event.dismissedUntil) > time)
         )
@@ -722,7 +723,9 @@ export function createAgendaService(options: AgendaServiceOptions) {
             event.evidence === 'notification' && time - Date.parse(event.observedAt) < 5 * 60_000
           );
         const start = Date.parse(event.startsAt);
-        return start <= time + 5 * 60_000 && start >= time - 15 * 60_000;
+        return (
+          start <= time + (event.reminderMinutesBefore ?? 5) * 60_000 && start >= time - 15 * 60_000
+        );
       });
   }
   const implementation = {
@@ -1137,6 +1140,14 @@ export function createAgendaService(options: AgendaServiceOptions) {
           ),
           synchronization: 'complete' as const
         }));
+      if (
+        parsed.data.kind === 'update' &&
+        (parsed.data.changes.description !== undefined ||
+          parsed.data.changes.participants !== undefined ||
+          parsed.data.changes.reminderMinutesBefore !== undefined ||
+          parsed.data.changes.location === null)
+      )
+        throw fail(400, '这些字段仅支持编辑本机日程。');
       if (!request || !options.externalCalendars) throw fail(503, '当前来源暂不支持修改日程。');
       // The external lane owns its source fences. Do not hold the account's
       // local storage coordinate during an external network operation.
@@ -1333,7 +1344,10 @@ export function createAgendaService(options: AgendaServiceOptions) {
                   event.endsAt,
                   event.joinUrl,
                   event.dismissedUntil,
-                  event.startsAt ? null : event.observedAt
+                  event.startsAt ? null : event.observedAt,
+                  ...(event.reminderMinutesBefore === undefined
+                    ? []
+                    : [event.reminderMinutesBefore])
                 ])
               )
               .digest('hex')

@@ -899,6 +899,9 @@ export default function AgendaPage({
         <PersonalEventDialog
           key={`edit-${editing.id}`}
           event={editing}
+          local={snapshot?.sources.some(
+            (source) => source.id === editing.sourceId && source.provider === 'keeco'
+          )}
           calendar={
             snapshot?.sources.find((source) => source.id === selectedEvent.sourceId)
               ? agendaSourceName(

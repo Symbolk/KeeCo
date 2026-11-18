@@ -144,6 +144,20 @@
   }
 }
 
+/* Tall forms keep their actions visible while the shared body fits the viewport. */
+.keeco-overlay-long-form.ant-modal .ant-modal-container {
+  height: min(840px, calc(100dvh - 48px));
+}
+.keeco-overlay-long-form .ant-modal-body {
+  flex: 1;
+}
+.keeco-overlay-long-form .ant-modal-header {
+  margin-bottom: var(--keeco-space-6);
+}
+.keeco-overlay-long-form .ant-modal-footer {
+  margin-top: var(--keeco-space-6);
+}
+
 /* Long form capacity shares the mobile full-page shell and a fixed action footer. */
 @media (max-width: 767px) {
   .ant-modal-root .keeco-overlay-form.ant-modal {

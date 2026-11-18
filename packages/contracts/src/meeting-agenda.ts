@@ -45,6 +45,11 @@ export interface AgendaSource {
 export interface AgendaEvent {
   personalMutation?: { commandKey: string; digest: string };
   location?: { name: string; address?: string };
+  description?: string;
+  /** Display names on a personal entry; these do not send attendee invitations. */
+  participants?: string[];
+  /** Undefined keeps the legacy five-minute reminder; null disables it. */
+  reminderMinutesBefore?: number | null;
   /** IANA zone used when the event was written. Absent on provider rows that only store instants. */
   timeZone?: string;
   /** Canonical initial command payload; preserves idempotency without accepting changed intent. */

@@ -4,9 +4,9 @@ const changed = 'keeco:home-display-mode';
 const keyOf = (accountId?: string) => `keeco.home-display-mode.v1:${accountId ?? 'guest'}`;
 export function readHomeDisplayMode(accountId?: string): HomeDisplayMode {
   try {
-    return localStorage.getItem(keyOf(accountId)) === 'cards' ? 'cards' : 'list';
+    return localStorage.getItem(keyOf(accountId)) === 'list' ? 'list' : 'cards';
   } catch {
-    return 'list';
+    return 'cards';
   }
 }
 export function setHomeDisplayMode(value: HomeDisplayMode, accountId?: string) {
@@ -26,7 +26,7 @@ export function useHomeDisplayMode(accountId?: string) {
   const value = useSyncExternalStore(
     subscribe,
     () => readHomeDisplayMode(accountId),
-    () => 'list' as const
+    () => 'cards' as const
   );
   const save = useCallback(
     (next: HomeDisplayMode) => setHomeDisplayMode(next, accountId),

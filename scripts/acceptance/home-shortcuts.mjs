@@ -111,7 +111,7 @@ try {
   assert.equal(await page.locator('.home-dashboard-grid, .os-recent-sessions').count(), 0);
   await page.screenshot({ path: join(evidence, 'default-desktop.png') });
   report.checks.push('default home displays welcome without app content or shortcuts');
-  await page.goto(origin + '/settings?section=general');
+  await page.goto(origin + '/settings?section=appearance');
   await choose('首页应用', '资料');
   await choose('首页应用', '日程');
   await choose('首页应用', '待办');
@@ -137,7 +137,7 @@ try {
   );
   await openHome();
   await page.screenshot({ path: join(evidence, 'cards-desktop.png') });
-  await page.goto(origin + '/settings?section=general');
+  await page.goto(origin + '/settings?section=appearance');
   await choose('应用排列方式', '列表');
   await openHome();
   await page.locator('.home-shortcuts-list').waitFor();
@@ -147,7 +147,7 @@ try {
   assert.equal(await shortcuts.getByRole('link').count(), 3);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.screenshot({ path: join(evidence, 'list-mobile.png') });
-  await page.goto(origin + '/settings?section=general');
+  await page.goto(origin + '/settings?section=appearance');
   await page.getByRole('combobox', { name: '首页应用' }).scrollIntoViewIfNeeded();
   await page.screenshot({ path: join(evidence, 'settings-mobile.png') });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);

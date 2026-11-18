@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 
-const heading = /^(首页|Home|欢迎使用 KeeCo|Welcome to KeeCo)$/;
+const heading =
+  /^(今天，想做点什么？|What would you like to do today\?|欢迎使用 KeeCo|Welcome to KeeCo)$/;
 const welcome = /^(欢迎使用 KeeCo|Welcome to KeeCo)$/;
 async function dismissSetup(page) {
   const title = page.getByRole('heading', { name: welcome });
@@ -92,7 +93,9 @@ export async function firstLaunch({ page, origin, request, evidence, report }) {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.getByRole('heading', { name: heading }).first().waitFor({ state: 'visible' });
   await dismissSetup(page);
-  await page.getByRole('heading', { name: /^(首页|Home)$/ }).waitFor({ state: 'visible' });
+  await page
+    .getByRole('heading', { name: /^(今天，想做点什么？|What would you like to do today\?)$/ })
+    .waitFor({ state: 'visible' });
   await page.getByRole('button', { name: /^(应用菜单|App menu|Application menu)$/ }).click();
   await page.getByRole('menuitem', { name: /^(设置|Settings)$/ }).click();
   const directory = page.getByRole('navigation', { name: /^(常规设置|General settings)$/ });
@@ -116,7 +119,8 @@ export async function firstLaunch({ page, origin, request, evidence, report }) {
   await page.getByRole('button', { name: '关闭设置', exact: true }).click();
   await page.waitForURL(origin + '/');
   await ready(page);
-  await page.getByText('暂时没有需要你处理的事项', { exact: true }).waitFor({ state: 'visible' });
+  await page.getByRole('heading', { name: '今天，想做点什么？', exact: true }).waitFor();
+  assert.equal(await page.locator('.home-dashboard-grid').count(), 0);
   await capture(page, evidence, report, 'home-empty-light-zh');
   const layout = await page.evaluate(() => {
     const box = (selector) => {
@@ -126,18 +130,12 @@ export async function firstLaunch({ page, origin, request, evidence, report }) {
     return {
       viewport: [innerWidth, innerHeight],
       rail: box('.workspace-rail'),
-      history: box('.sess-history'),
-      columns: box('.home-dashboard-columns'),
-      agenda: box('.home-main-column'),
-      attention: box('.home-attention')
+      history: box('.sess-history')
     };
   });
   assert.deepEqual(layout.viewport, [1440, 1000]);
   assert.equal(layout.rail.width, 72);
   assert.equal(layout.history.width, 260);
-  assert.ok(layout.agenda.x < layout.attention.x);
-  assert.ok(Math.abs(layout.agenda.width - 584) <= 1);
-  assert.ok(Math.abs(layout.attention.width - 444) <= 1);
   report.design = {
     layout,
     modelConfiguration: 'unconfigured; no real-model calls',
@@ -145,11 +143,11 @@ export async function firstLaunch({ page, origin, request, evidence, report }) {
     checks: [
       'general_index_four_destinations',
       'settings_close_restores_home',
-      'home_design_column_order_and_widths'
+      'home_welcome_without_dashboard'
     ]
   };
 
-  await page.getByRole('link', { name: '全部日程', exact: true }).click();
+  await navigate(page, origin, '/session/agenda');
   await page.getByRole('button', { name: '新建日程', exact: true }).click();
   const form = page.getByRole('dialog', { name: '新建日程', exact: true });
   await form.getByRole('textbox', { name: '标题', exact: true }).click();
@@ -244,7 +242,7 @@ export async function firstLaunch({ page, origin, request, evidence, report }) {
     report.design.checks.push('agenda_opens_shared_session');
   }
 
-  await navigate(page, origin, '/');
+  await navigate(page, origin, '/?homeView=todos');
   await page.getByRole('button', { name: '新增待办', exact: true }).click();
   await page.getByRole('textbox', { name: '待办名称', exact: true }).fill('隔离设计验收待办');
   await page.getByRole('button', { name: '创建待办', exact: true }).click();
@@ -258,7 +256,7 @@ export async function firstLaunch({ page, origin, request, evidence, report }) {
     await todoDetail.waitFor({ state: 'hidden' });
   }
   await ready(page);
-  await capture(page, evidence, report, 'home-populated-light-zh');
+  await capture(page, evidence, report, 'todos-populated-light-zh');
   report.design.checks.push('home_todo_create');
   let importedFile;
   for (const [name, path] of [
@@ -339,7 +337,7 @@ export async function firstLaunch({ page, origin, request, evidence, report }) {
   assert.equal(new URL(page.url()).search, '?section=preferences');
   report.design.checks.push('legacy_advanced_settings_route');
   await navigate(page, origin, '/settings#settings-home-layout');
-  await page.getByRole('combobox', { name: '首页布局', exact: true }).waitFor({ state: 'visible' });
+  await page.getByRole('combobox', { name: '首页应用', exact: true }).waitFor({ state: 'visible' });
   assert.equal(new URL(page.url()).search, '?section=appearance');
   report.design.checks.push('legacy_settings_anchor_route');
   await navigate(page, origin, '/settings?section=appearance');

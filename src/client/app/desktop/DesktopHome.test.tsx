@@ -385,11 +385,13 @@ it('does not prompt for local models when browsing a remote home', () => {
   expect(adapterProps().promptForModelSetup).toBe(false);
 });
 
-it.each([true, false])(
-  'preserves direct todo navigation with no shortcuts (unified: %s)',
-  (unified) => {
+it.each(
+  [true, false].flatMap((unified) => ['homeView', 'homeTab'].map((key) => ({ unified, key })))
+)(
+  'preserves direct todo navigation with no shortcuts (unified: $unified, key: $key)',
+  ({ unified, key }) => {
     render(
-      <MemoryRouter initialEntries={['/?homeView=todos']}>
+      <MemoryRouter initialEntries={['/?' + key + '=todos']}>
         <DesktopHome unified={unified} />
       </MemoryRouter>
     );

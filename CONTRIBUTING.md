@@ -31,9 +31,9 @@ For a pull request, identify the affected component and link the issue when one 
 
 ## Checks
 
-Install dependencies with `npm ci` and run `npm run setup` in the test checkout. Set up the isolated database, Chromium and Docker resources described below before running `npm run check`. This is the submission check and includes the backend and client suites, lint, type checks, builds and formatting.
+Install dependencies with `npm ci` and run `npm run setup` in the test checkout. Set up the isolated database and Docker resources described below before running `npm run check`. This is the submission check and includes the backend and client suites, lint, type checks, builds and formatting.
 
-Install Chromium for browser integration tests with `npm exec --workspace @keeco/browser-use-playwright -- playwright install chromium`. The repository CI workflow contains the isolated database flags and Linux browser dependencies.
+`npm run setup` installs the pinned Chromium used by the session browser panel and browser integration tests. To install or repair it manually, run `npm exec --workspace @keeco/browser-use-playwright -- playwright install chromium`. Linux hosts additionally need the browser's system dependencies, which local setup does not install; the repository CI workflow shows the isolated database flags and the `--with-deps` install for that.
 
 For a focused client check, `npm run frontend:check` exercises API, authentication, streaming and development-proxy behavior. `npm run test -w @keeco/client -- <test-path>` runs an individual suite.
 

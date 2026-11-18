@@ -418,7 +418,7 @@ describe('native tools use durable intent and receipt under the held writer', ()
   it('checks continued callable aliases under the new run at assembly and before dispatch', async () => {
     const current = {
       id: 'tool-run',
-      binding: {},
+      binding: { tools: [{ capability: 'docs', operations: ['read'] }] },
       input: { sessionContext: {}, principal: { subject: { kind: 'user' } } },
       status: 'running',
       barrier: { active: false }

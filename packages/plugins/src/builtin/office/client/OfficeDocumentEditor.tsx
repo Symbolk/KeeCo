@@ -1806,6 +1806,26 @@ function EditableOfficeDocument({
                   onOk: () =>
                     session.run('transact', { commands: [{ type: 'deleteSlide', slideId }] })
                 });
+              },
+              onDeleteSlides: (positions) => {
+                if (locked || slides.length <= 1) return;
+                // A deck keeps at least one page; deleting everything is refused.
+                if (positions.length >= slides.length) return;
+                const slideIds = positions
+                  .map((position) => slides[position]?.slideId)
+                  .filter((slideId): slideId is string => Boolean(slideId));
+                if (!slideIds.length) return;
+                modal.confirm({
+                  title: interfaceCopy('删除选中的 {{v0}} 页？', { v0: positions.length }),
+                  content: interfaceCopy('可通过撤销恢复。'),
+                  okText: interfaceCopy('删除'),
+                  cancelText: interfaceCopy('取消'),
+                  okButtonProps: { danger: true },
+                  onOk: () =>
+                    session.run('transact', {
+                      commands: slideIds.map((slideId) => ({ type: 'deleteSlide', slideId }))
+                    })
+                });
               }
             }}
           />

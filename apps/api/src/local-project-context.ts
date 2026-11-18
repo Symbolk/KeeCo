@@ -19,7 +19,7 @@ export function localProjectContextSource(options: {
         id: string
       ) => Promise<{ id: string; path: string } | null>)
     | undefined;
-  projects: SqliteProjects;
+  projects: Pick<SqliteProjects, 'get'>;
   application?: ProjectApplicationGuard;
   files: Pick<SqliteProjectFiles, 'target'>;
   materials: Pick<SqliteProjectMaterials, 'list'>;
@@ -34,22 +34,39 @@ export function localProjectContextSource(options: {
           ['projects.files.read'],
           async () => undefined
         );
+      const historicalOperations = await options.sessionCheckpoint?.(actor, folder.id, sessionId);
       return {
         format: 'keeco.session-folder.v1' as const,
         fileRootId: folder.id,
-        ...(options.sessionCheckpoint
-          ? { historicalOperations: await options.sessionCheckpoint(actor, folder.id, sessionId) }
-          : {}),
+        ...(historicalOperations === undefined ? {} : { historicalOperations }),
         folderRevision: 1,
-        instructions:
-          'The user selected a local working directory for this conversation. Work directly on the request using the authorized project.files.list, glob, search, read, edit and write capabilities relative to this directory. Discover project.process.run for commands and tests in an isolated snapshot of the saved files. Inspect the actual results, fix failures and run the tests on the final saved files before reporting completion. The folder can be empty or outside Git. On continuation inspect the historical operations and the current files. A prior test result describes only the saved version it ran on. Preserve changes made by the user while the task was stopped.'
+        instructions: [
+          'The user selected a local directory for this conversation. Use the authorized file tools with paths relative to this directory. The folder can be empty or outside Git. Preserve changes made by the user.',
+          ...(historicalOperations === undefined
+            ? []
+            : [
+                'When the task requires tests, discover project.process.run for an isolated snapshot of the saved files. Inspect the actual results, fix failures and rerun the relevant tests on the final saved files. On continuation, check historical operations against the current files.'
+              ])
+        ].join(' ')
       };
     }
     let target;
     try {
       target = await options.files.target(actor, sessionId);
     } catch (error) {
-      if (error instanceof Error && error.message === 'project_session_required') return null;
+      if (error instanceof Error && error.message === 'project_session_required') {
+        if (!options.sessionFolder) return null;
+        return {
+          format: 'keeco.project-context.v1',
+          projectId: null,
+          instructions: [
+            '当前会话未关联项目。写代码、解释代码或交付独立源码文件可以直接在会话中完成。',
+            '需要读取、修改指定目录中的内容时，可在「＋」菜单选择「访问本地文件夹」。'
+          ]
+            .filter(Boolean)
+            .join(' ')
+        };
+      }
       throw error;
     }
     const read = async () => {

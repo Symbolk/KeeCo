@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { localProjectContextSource } from '../apps/api/src/local-project-context.js';
 import type { Pool } from 'pg';
 import type { ExecutionPrincipal } from '@keeco/agent-runtime';
 import { ReferenceMaterialChangedError } from '@keeco/agent-runtime';
@@ -85,6 +86,34 @@ describe('project context contributor', () => {
       })
     ).rejects.toThrow('scope');
     expect(source).not.toHaveBeenCalled();
+  });
+
+  it('allows coding in an ungrouped session and revalidates an explicitly selected local folder', async () => {
+    let folder: { id: string; path: string } | null = null;
+    const source = localProjectContextSource({
+      sessionFolder: async () => folder,
+      files: { target: vi.fn().mockRejectedValue(new Error('project_session_required')) },
+      projects: { get: vi.fn() },
+      materials: { list: vi.fn() }
+    });
+    const contributor = projectContextContributor(source);
+    const request = { runId: 'run', principal, scope, sessionId: 'plain' };
+    const before = (await contributor.contribute(request))!;
+    expect(JSON.parse(before)).toMatchObject({
+      projectId: null,
+      instructions: expect.stringContaining('交付独立源码文件可以直接在会话中完成')
+    });
+    await contributor.validate!(request, before);
+    folder = { id: 'root', path: '/selected' };
+    await expect(contributor.validate!(request, before)).rejects.toThrow(
+      'project_context_changed_during_assembly'
+    );
+    const filesOnly = (await contributor.contribute(request))!;
+    expect(filesOnly).not.toContain('project.process.run');
+    expect(JSON.parse(filesOnly)).toMatchObject({
+      format: 'keeco.session-folder.v1',
+      fileRootId: 'root'
+    });
   });
 
   it('treats identity drift as a hard error and content drift as one reassembly', async () => {

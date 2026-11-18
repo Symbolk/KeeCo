@@ -81,7 +81,7 @@ try {
     commandKey: 'history-ui-project'
   });
   const me = await (await context.request.get(`${origin}/api/v1/me`)).json();
-  const files = host.runtime.context.localCoding.files;
+  const files = host.runtime.context.workspaceFiles;
   const snapshot = await files.snapshot({ tenantId: me.tenantId, userId: me.id }, project.id);
   const sessionId = newEntityId();
   const ids = [];

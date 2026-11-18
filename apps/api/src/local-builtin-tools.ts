@@ -3,7 +3,6 @@ import type { SessionApplicationGuard } from './session-application-policy.js';
 import { createHash } from 'node:crypto';
 import { openLocalBrowserPages } from './local-browser-pages.js';
 import { newEntityId } from '@keeco/ids';
-import { DNSAddressResolver, SafeWebTransport } from '@keeco/websearch';
 import { join } from 'node:path';
 import { z } from 'zod';
 import type { Context } from '@keeco/cordis';
@@ -14,6 +13,7 @@ import type { SqliteDatabase } from '@keeco/storage';
 import type { ArtifactService } from '@keeco/artifacts';
 import { SqliteDocumentStore, createDocumentPlugin } from '@keeco/document';
 import {
+  ProjectError,
   SqliteProjectFiles,
   SqliteProjectMaterials,
   type ProjectFileStore
@@ -22,8 +22,7 @@ import {
   projectShellTools,
   projectFileNativeTools,
   projectProcessNativeTools,
-  projectEnvironmentNativeTools,
-  createLocalCodingPlugin
+  projectEnvironmentNativeTools
 } from '@keeco/plugins/builtin/project-files';
 import { projectContextTools, projectGitTools } from '@keeco/plugins/builtin/projects';
 import {
@@ -39,10 +38,8 @@ import {
 } from '@keeco/interaction-runtime';
 import {
   createProjectFileToolsAccess,
-  createLocalCodeSandboxPlugin,
   createProjectShellPlugin,
   hasProjectShellSandbox,
-  createNpmDependencyRuntime,
   createProjectToolsAccess,
   SqliteCapabilityPermissionStorage,
   type CapabilityPermissions
@@ -80,43 +77,16 @@ export async function mountLocalBuiltinTools(input: {
   const files = await SqliteProjectFiles.open(db);
   const materials = await SqliteProjectMaterials.open(db, documents);
   const localFolders = context.localProjectFolders;
-  const codingTarget = async (...args: Parameters<typeof files.target>) => {
+  const workspaceTarget = async (...args: Parameters<typeof files.target>) => {
     const folder = await localFolders?.sessionFolder(...args);
     return folder ? { projectId: folder.id, lifecycle: 'active' as const } : files.target(...args);
   };
-  const sandboxFiber = localFolders
-    ? context.plugin(
-        createLocalCodeSandboxPlugin(config.projects?.sandboxImage, config.personal?.codingSandbox)
-      )
-    : undefined;
-  if (sandboxFiber) await sandboxFiber;
-  const codeSandbox = localFolders ? context.codingSandbox : undefined;
-  const codingFiber = localFolders
-    ? context.plugin(
-        createLocalCodingPlugin({
-          db,
-          folders: localFolders,
-          directory: join(root, 'coding-snapshots'),
-          sandbox: codeSandbox!,
-          dependencies: createNpmDependencyRuntime(
-            new SafeWebTransport({
-              proxyMode: config.websearch.proxyMode,
-              proxyUrl: config.websearch.proxyUrl,
-              noProxy: config.websearch.noProxy,
-              ...(input.resolveSystemProxy
-                ? {
-                    systemProxy: async (url: string) =>
-                      (await input.resolveSystemProxy!(url)).proxyUrl
-                  }
-                : {}),
-              resolver: new DNSAddressResolver(config.websearch.dnsServers)
-            })
-          )
-        })
-      )
-    : undefined;
-  if (codingFiber) await codingFiber;
-  const localCoding = context.localCoding;
+  const workspaceFiles = () => {
+    const owner = context.get('workspaceFiles');
+    if (!owner) throw new ProjectError('project_unavailable', '工作区文件服务已停用。');
+    return owner;
+  };
+  const hasLocalWriteEvidence = Boolean(context.get('workspaceFiles'));
   const shellFiber =
     localFolders && hasProjectShellSandbox()
       ? context.plugin(
@@ -152,13 +122,13 @@ export async function mountLocalBuiltinTools(input: {
               const args = intent.arguments;
               const callId = native.callId.slice(5);
               const actor = { tenantId: principal.tenantId, userId: principal.subject.id };
-              const target = await codingTarget(actor, sessionId);
+              const target = await workspaceTarget(actor, sessionId);
               const access = await localFolders.access(actor, target.projectId, 'projects.execute');
               const validate = async () => {
                 if (!(await runs.revalidateSessionRun?.(run.id))?.ok)
                   throw Error('session_authorization_revoked');
                 await permissions.assertCall(run, capability, args, callId);
-                const current = await codingTarget(actor, sessionId);
+                const current = await workspaceTarget(actor, sessionId);
                 if (current.projectId !== target.projectId || current.lifecycle !== 'active')
                   throw Error('project_shell_target_changed');
                 for (const permission of [
@@ -188,52 +158,53 @@ export async function mountLocalBuiltinTools(input: {
       : undefined;
   if (shellFiber) await shellFiber;
   const shellTools = shellFiber ? projectShellTools(context.shell) : [];
-  const environmentTools = localCoding?.environments
-    ? projectEnvironmentNativeTools(() => ({
-        async review(input) {
-          input.signal?.throwIfAborted();
-          const target = await codingTarget(input.actor, input.sessionId);
-          const result = await localCoding.environments!.review(input.actor, target.projectId, {
-            ...(input.root ? { root: input.root } : {})
-          });
-          input.signal?.throwIfAborted();
-          return result;
-        },
-        async prepare(input) {
-          const target = await codingTarget(input.actor, input.sessionId);
-          if (!input.runId || !input.callId) throw Error('trusted_execution_identity_required');
-          const args = {
-            expectedDigest: input.expectedDigest,
-            ...(input.root ? { root: input.root } : {})
-          };
-          return localCoding.environments!.prepare({
-            ...input,
-            runId: input.runId,
-            callId: input.callId,
-            projectId: target.projectId,
-            validate: async () => {
-              const run = await runs.getRun(input.runId!);
-              if (
-                !run ||
-                run.status !== 'running' ||
-                !(await runs.revalidateSessionRun?.(run.id))?.ok ||
-                !(await permissions.offer(run, 'project.environment.prepare', args))
-              )
-                throw Error('project_environment_authorization_revoked');
-              const current = await codingTarget(input.actor, input.sessionId);
-              if (current.projectId !== target.projectId || current.lifecycle !== 'active')
-                throw Error('project_environment_target_changed');
-              await localFolders.access(input.actor, target.projectId);
-            }
-          });
-        }
-      }))
+  const environmentTools = context.get('workspaceEnvironments')
+    ? projectEnvironmentNativeTools(() => {
+        const workspaceEnvironments = context.get('workspaceEnvironments');
+        if (!workspaceEnvironments) return undefined;
+        return {
+          async review(input) {
+            input.signal?.throwIfAborted();
+            const target = await workspaceTarget(input.actor, input.sessionId);
+            const result = await workspaceEnvironments.review(input.actor, target.projectId, {
+              ...(input.root ? { root: input.root } : {})
+            });
+            input.signal?.throwIfAborted();
+            return result;
+          },
+          async prepare(input) {
+            const target = await workspaceTarget(input.actor, input.sessionId);
+            if (!input.runId || !input.callId) throw Error('trusted_execution_identity_required');
+            const args = {
+              expectedDigest: input.expectedDigest,
+              ...(input.root ? { root: input.root } : {})
+            };
+            return workspaceEnvironments.prepare({
+              ...input,
+              runId: input.runId,
+              callId: input.callId,
+              projectId: target.projectId,
+              validate: async () => {
+                const run = await runs.getRun(input.runId!);
+                if (
+                  !run ||
+                  run.status !== 'running' ||
+                  !(await runs.revalidateSessionRun?.(run.id))?.ok ||
+                  !(await permissions.offer(run, 'project.environment.prepare', args))
+                )
+                  throw Error('project_environment_authorization_revoked');
+                const current = await workspaceTarget(input.actor, input.sessionId);
+                if (current.projectId !== target.projectId || current.lifecycle !== 'active')
+                  throw Error('project_environment_target_changed');
+                await localFolders.access(input.actor, target.projectId);
+              }
+            });
+          }
+        };
+      })
     : [];
-  const source = async (
-    actor: { tenantId: string; userId: string },
-    id: string
-  ): Promise<ProjectFileStore> =>
-    localFolders && (await localFolders.has(actor, id)) ? localCoding.files : files;
+  const source = async (actor: { tenantId: string; userId: string }, id: string) =>
+    localFolders && (await localFolders.has(actor, id)) ? workspaceFiles() : files;
   const routedFiles: ProjectFileStore = {
     observeNode: async (actor, id, path) => (await source(actor, id)).observeNode(actor, id, path),
     createDirectory: async (actor, id, input) =>
@@ -275,7 +246,7 @@ export async function mountLocalBuiltinTools(input: {
           )
             throw new Error('project_write_dispatch_invalid');
           await permissions.assertCall(run, 'project.files.write', args, native.callId.slice(5));
-          const current = await codingTarget(actor, sessionId);
+          const current = await workspaceTarget(actor, sessionId);
           if (current.projectId !== projectId || current.lifecycle !== 'active')
             throw new Error('project_execution_target_changed');
           if (!(await runs.readNativeToolDispatch(native)))
@@ -286,14 +257,14 @@ export async function mountLocalBuiltinTools(input: {
             [{ ...nativeToolDispatchQuery(native, true), expectRows: 1 }],
             async () => {
               await validate();
-              if (localCoding && localFolders && (await localFolders.has(actor, projectId)))
-                return localCoding.files.writeBound(actor, projectId, args, {
+              if (localFolders && (await localFolders.has(actor, projectId)))
+                return workspaceFiles().writeBound(actor, projectId, args, {
                   native,
                   sessionId,
                   validate
                 });
               if (
-                localCoding &&
+                hasLocalWriteEvidence &&
                 (
                   await db.query(
                     'SELECT 1 FROM local_folder_write_evidence WHERE run_id=? AND call_id=?',
@@ -307,167 +278,160 @@ export async function mountLocalBuiltinTools(input: {
           )
         );
       },
-      target: (actor, id) => codingTarget(actor, id)
+      target: (actor, id) => workspaceTarget(actor, id)
     },
     input.projectApplication
   );
-  const codeProcessTools = localCoding
-    ? projectProcessNativeTools(() => ({
-        projectProcess: {
-          async review(input) {
-            input.signal?.throwIfAborted();
-            const target = await codingTarget(input.actor, input.sessionId);
-            const result = await localCoding.execution.review(input.actor, target.projectId, {
-              ...(input.before ? { before: input.before } : {}),
-              ...(input.executionId ? { executionId: input.executionId } : {})
-            });
-            input.signal?.throwIfAborted();
-            return result;
-          },
-          async run(input) {
-            const target = await codingTarget(input.actor, input.sessionId);
-            if (!input.runId || !input.callId)
-              throw new Error('trusted_execution_identity_required');
-            const args = {
-              command: input.command,
-              ...(input.cwd ? { cwd: input.cwd } : {}),
-              ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {})
-            };
-            const execution = await localCoding.execution.run({
-              ...input,
-              runId: input.runId,
-              callId: input.callId,
-              projectId: target.projectId,
-              validate: async () => {
-                const run = await runs.getRun(input.runId!);
-                if (
-                  !run ||
-                  run.status !== 'running' ||
-                  !(await runs.revalidateSessionRun?.(run.id))?.ok ||
-                  !(await permissions.offer(run, 'project.process.run', args))
-                )
-                  throw new Error('project_execution_authorization_revoked');
-                const current = await codingTarget(input.actor, input.sessionId);
-                if (current.projectId !== target.projectId || current.lifecycle !== 'active')
-                  throw new Error('project_execution_target_changed');
-                await localFolders.access(input.actor, target.projectId);
-              }
-            });
-            return {
-              ...execution,
-              executionContext: {
-                kind: 'source-snapshot',
-                gitMetadataIncluded: false,
-                writesPersisted: false,
-                note: 'This execution uses a disposable source snapshot, not the project repository; inspect status and result to determine whether the command actually ran. Git status/diff commands here cannot inspect the real repository. Discover project.git.diff and read its actual patch before claiming changes were reviewed; a file read or manual comparison does not replace that check. These read hints do not grant permission or execute another tool.',
-                nextReads: [
-                  { tool: 'project.git.diff', arguments: { staged: false } },
-                  { tool: 'project.git.diff', arguments: { staged: true } }
-                ]
-              }
-            };
+  const codeProcessTools = context.get('workspaceExecution')
+    ? projectProcessNativeTools(() => {
+        const workspaceExecution = context.get('workspaceExecution');
+        if (!workspaceExecution) return {};
+        return {
+          projectProcess: {
+            async review(input) {
+              input.signal?.throwIfAborted();
+              const target = await workspaceTarget(input.actor, input.sessionId);
+              const result = await workspaceExecution.review(input.actor, target.projectId, {
+                ...(input.before ? { before: input.before } : {}),
+                ...(input.executionId ? { executionId: input.executionId } : {})
+              });
+              input.signal?.throwIfAborted();
+              return result;
+            },
+            async run(input) {
+              const target = await workspaceTarget(input.actor, input.sessionId);
+              if (!input.runId || !input.callId)
+                throw new Error('trusted_execution_identity_required');
+              const args = {
+                command: input.command,
+                ...(input.cwd ? { cwd: input.cwd } : {}),
+                ...(input.timeoutMs !== undefined ? { timeoutMs: input.timeoutMs } : {})
+              };
+              const execution = await workspaceExecution.run({
+                ...input,
+                runId: input.runId,
+                callId: input.callId,
+                projectId: target.projectId,
+                validate: async () => {
+                  const run = await runs.getRun(input.runId!);
+                  if (
+                    !run ||
+                    run.status !== 'running' ||
+                    !(await runs.revalidateSessionRun?.(run.id))?.ok ||
+                    !(await permissions.offer(run, 'project.process.run', args))
+                  )
+                    throw new Error('project_execution_authorization_revoked');
+                  const current = await workspaceTarget(input.actor, input.sessionId);
+                  if (current.projectId !== target.projectId || current.lifecycle !== 'active')
+                    throw new Error('project_execution_target_changed');
+                  await localFolders.access(input.actor, target.projectId);
+                }
+              });
+              return {
+                ...execution,
+                executionContext: {
+                  kind: 'source-snapshot',
+                  gitMetadataIncluded: false,
+                  writesPersisted: false,
+                  note: 'This execution uses a disposable source snapshot, not the project repository; inspect status and result to determine whether the command actually ran. Git status/diff commands here cannot inspect the real repository. Discover project.git.diff and read its actual patch before claiming changes were reviewed; a file read or manual comparison does not replace that check. These read hints do not grant permission or execute another tool.',
+                  nextReads: [
+                    { tool: 'project.git.diff', arguments: { staged: false } },
+                    { tool: 'project.git.diff', arguments: { staged: true } }
+                  ]
+                }
+              };
+            }
           }
-        }
-      }))
+        };
+      })
     : [];
-  const localGitTools = localFolders
-    ? projectGitTools(() => ({
-        projectProcess: {
-          ...(localCoding
-            ? {
-                gitWorkbench: {
-                  async review(input) {
-                    input.signal?.throwIfAborted();
-                    const target = await codingTarget(input.actor, input.sessionId);
-                    switch (input.view) {
-                      case 'index':
-                        return localCoding.git.indexReview(
-                          input.actor,
-                          target.projectId,
-                          input.signal
-                        );
-                      case 'commit':
-                        return localCoding.git.commitReview(
-                          input.actor,
-                          target.projectId,
-                          input.signal
-                        );
-                      case 'branches':
-                        return localCoding.git.branches(
-                          input.actor,
-                          target.projectId,
-                          input.signal
-                        );
-                      case 'operation':
-                        return localCoding.git.operationReview(
-                          input.actor,
-                          target.projectId,
-                          input.signal
-                        );
-                      case 'conflict':
-                        return localCoding.git.conflict(
-                          input.actor,
-                          target.projectId,
-                          input.path,
-                          input.signal
-                        );
-                    }
-                  },
-                  async updateIndex({ actor, sessionId, signal, ...change }) {
-                    const target = await codingTarget(actor, sessionId);
-                    return localCoding.git.updateIndex(actor, target.projectId, change, signal);
-                  },
-                  async commitStaged({ actor, sessionId, signal, ...change }) {
-                    const target = await codingTarget(actor, sessionId);
-                    return localCoding.git.commit(actor, target.projectId, change, signal);
-                  },
-                  async changeBranch({ actor, sessionId, signal, ...change }) {
-                    const target = await codingTarget(actor, sessionId);
-                    return localCoding.git.changeBranch(actor, target.projectId, change, signal);
-                  },
-                  async resolveConflict({ actor, sessionId, signal, ...change }) {
-                    const target = await codingTarget(actor, sessionId);
-                    return localCoding.git.resolveConflict(actor, target.projectId, change, signal);
-                  },
-                  async operate({ actor, sessionId, signal, ...change }) {
-                    const target = await codingTarget(actor, sessionId);
-                    return localCoding.git.operate(actor, target.projectId, change, signal);
-                  }
-                } satisfies import('@keeco/plugins/builtin/projects').ProjectGitWorkbenchPort
+  const localGitTools = context.get('workspaceGit')
+    ? projectGitTools(() => {
+        const workspaceGit = context.get('workspaceGit');
+        if (!workspaceGit) return {};
+        return {
+          projectGit: {
+            gitWorkbench: {
+              async review(input) {
+                input.signal?.throwIfAborted();
+                const target = await workspaceTarget(input.actor, input.sessionId);
+                switch (input.view) {
+                  case 'index':
+                    return workspaceGit.indexReview(input.actor, target.projectId, input.signal);
+                  case 'commit':
+                    return workspaceGit.commitReview(input.actor, target.projectId, input.signal);
+                  case 'branches':
+                    return workspaceGit.branches(input.actor, target.projectId, input.signal);
+                  case 'operation':
+                    return workspaceGit.operationReview(
+                      input.actor,
+                      target.projectId,
+                      input.signal
+                    );
+                  case 'conflict':
+                    return workspaceGit.conflict(
+                      input.actor,
+                      target.projectId,
+                      input.path,
+                      input.signal
+                    );
+                }
+              },
+              async updateIndex({ actor, sessionId, signal, ...change }) {
+                const target = await workspaceTarget(actor, sessionId);
+                return workspaceGit.updateIndex(actor, target.projectId, change, signal);
+              },
+              async commitStaged({ actor, sessionId, signal, ...change }) {
+                const target = await workspaceTarget(actor, sessionId);
+                return workspaceGit.commit(actor, target.projectId, change, signal);
+              },
+              async changeBranch({ actor, sessionId, signal, ...change }) {
+                const target = await workspaceTarget(actor, sessionId);
+                return workspaceGit.changeBranch(actor, target.projectId, change, signal);
+              },
+              async resolveConflict({ actor, sessionId, signal, ...change }) {
+                const target = await workspaceTarget(actor, sessionId);
+                return workspaceGit.resolveConflict(actor, target.projectId, change, signal);
+              },
+              async operate({ actor, sessionId, signal, ...change }) {
+                const target = await workspaceTarget(actor, sessionId);
+                return workspaceGit.operate(actor, target.projectId, change, signal);
               }
-            : {}),
-          async gitStatus(input) {
-            input.signal?.throwIfAborted();
-            const target = await codingTarget(input.actor, input.sessionId);
-            return (await localFolders.status(input.actor, target.projectId, input.signal)).status;
-          },
-          async gitDiff(input) {
-            input.signal?.throwIfAborted();
-            const target = await codingTarget(input.actor, input.sessionId);
-            return (localCoding?.git ?? localFolders).diff(
-              input.actor,
-              target.projectId,
-              input.path,
-              input.staged,
-              input.signal
-            );
-          },
-          async gitLog(input) {
-            input.signal?.throwIfAborted();
-            const target = await codingTarget(input.actor, input.sessionId);
-            return localFolders.log(
-              input.actor,
-              target.projectId,
-              input.limit ?? 20,
-              input.path,
-              input.signal
-            );
-          },
-          async gitCommit() {
-            throw new Error('local_project_git_commit_not_enabled');
+            },
+            async gitStatus(input) {
+              input.signal?.throwIfAborted();
+              const target = await workspaceTarget(input.actor, input.sessionId);
+              return (await workspaceGit.status(input.actor, target.projectId, input.signal))
+                .status;
+            },
+            async gitDiff(input) {
+              input.signal?.throwIfAborted();
+              const target = await workspaceTarget(input.actor, input.sessionId);
+              return workspaceGit.diff(
+                input.actor,
+                target.projectId,
+                input.path,
+                input.staged,
+                input.signal
+              );
+            },
+            async gitLog(input) {
+              input.signal?.throwIfAborted();
+              const target = await workspaceTarget(input.actor, input.sessionId);
+              return workspaceGit.log(
+                input.actor,
+                target.projectId,
+                input.limit ?? 20,
+                input.path,
+                input.signal
+              );
+            },
+            async gitCommit() {
+              throw new Error('local_project_git_commit_not_enabled');
+            }
           }
-        }
-      })).filter((tool) => tool.id !== 'project.git.commit')
+        };
+      }).filter((tool) => tool.id !== 'project.git.commit')
     : [];
   const projects = createProjectToolsAccess(
     {
@@ -676,18 +640,10 @@ export async function mountLocalBuiltinTools(input: {
     projectFileTarget: files.target.bind(files),
     revisionProjectFiles: {
       readBytes: async (...args: Parameters<typeof files.readBytes>) =>
-        (localFolders && (await localFolders.has(args[0], args[1]))
-          ? localCoding.files
-          : files
-        ).readBytes(...args),
+        (await source(args[0], args[1])).readBytes(...args),
       sourcePath: async (...args: Parameters<typeof files.sourcePath>) =>
-        (localFolders && (await localFolders.has(args[0], args[1]))
-          ? localCoding.files
-          : files
-        ).sourcePath(...args)
+        (await source(args[0], args[1])).sourcePath(...args)
     },
-    localCoding,
-    sandboxReadiness: codeSandbox?.readiness,
     materials,
     interactionStore,
     directory,
@@ -704,8 +660,6 @@ export async function mountLocalBuiltinTools(input: {
       await browser.close();
       await browserFiber.dispose();
       await shellFiber?.dispose();
-      await codingFiber?.dispose();
-      await sandboxFiber?.dispose();
       await documentFiber.dispose();
     }
   };

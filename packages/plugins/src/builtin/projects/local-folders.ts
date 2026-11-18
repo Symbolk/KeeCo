@@ -1,5 +1,5 @@
 import type { SqliteDatabase } from '@keeco/storage/local';
-import { SessionFolders } from './session-folders.js';
+import { SessionFolders, initializeCodingRoots } from './session-folders.js';
 import type {
   ProjectApplicationGuard,
   ProjectApplicationPermission
@@ -101,7 +101,7 @@ export class LocalProjectFolders {
     )
       throw new ProjectError(
         'project_denied',
-        '请选择具体项目文件夹，不能选择主目录或 KeeCo 数据目录。'
+        '请选择具体项目文件夹。主目录、系统目录、KeeCo 数据目录及包含该数据目录的上级目录均不可用。新建项目时，请选择项目子文件夹。'
       );
     const stat = await lstat(path);
     if (!stat.isDirectory() || stat.isSymbolicLink()) throw unavailable();
@@ -653,7 +653,8 @@ export function createLocalProjectFoldersPlugin(options: {
   return {
     name: 'keeco-local-project-folders',
     provide: ['localProjectFolders'],
-    apply(ctx: Context) {
+    async apply(ctx: Context) {
+      if (options.db) await initializeCodingRoots(options.db);
       const service = new LocalProjectFolders(
         options.projects,
         options.dataRoot,

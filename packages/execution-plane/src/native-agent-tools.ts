@@ -63,6 +63,7 @@ export interface NativeSessionCapabilities {
   projects?: import('./project-tools.js').ProjectToolsAccess;
   /** Project file workspace; absent = the file tools fail closed. */
   projectFiles?: import('@keeco/plugins/builtin/project-files').ProjectFileToolsPort;
+  projectGit?: import('./project-process-tools.js').ProjectGitToolsAccess;
   projectProcess?: import('./project-process-tools.js').ProjectProcessToolsAccess;
 }
 import type {

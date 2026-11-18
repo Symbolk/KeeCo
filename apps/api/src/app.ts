@@ -463,6 +463,7 @@ import {
   createPgTaskContinuationContributor,
   createProjectFileToolsAccess,
   pgProjectFileToolStorage,
+  createProjectGitToolsAccess,
   createProjectProcessToolsAccess,
   createProjectToolsAccess,
   createSessionAttachmentReader,
@@ -8921,12 +8922,8 @@ async function buildAppCore(
         // workspaces directory; otherwise they fail closed per call.
         ...(projectWorkspace
           ? {
-              projectProcess: createProjectProcessToolsAccess(pool, {
-                directory: config.projects!.workspacesDirectory,
-                commandTimeoutMs: config.projects!.commandTimeoutMs,
-                sandboxImage: config.projects!.sandboxImage,
-                commandOutputBytes: config.projects!.commandOutputBytes
-              })
+              projectProcess: createProjectProcessToolsAccess(projectWorkspace),
+              projectGit: createProjectGitToolsAccess(projectWorkspace)
             }
           : {})
       };

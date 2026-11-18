@@ -412,6 +412,7 @@ import { registerUserTerminalRoutes } from './user-terminals.js';
 import { createUserTerminalPlugin, UserTerminalError } from '@keeco/plugins/builtin/user-terminal';
 import { homedir as terminalHomeDirectory } from 'node:os';
 import { LocalFolderRunLedger, originalFolderWrite } from './local-folder-write-recovery.js';
+import { personalWorkspaceRegistrations } from './local-workspace-profile.js';
 import { createLocalProjectFoldersPlugin } from '@keeco/plugins/builtin/projects';
 import { registerCapabilityPermissionRoutes } from './capability-permissions.js';
 import {
@@ -1003,6 +1004,7 @@ export interface PersonalLocalOptions {
    * driver acts — never a fabricated result.
    */
   readonly admissionRuns?: boolean;
+  readonly projectDependencies?: () => import('@keeco/plugins/builtin/project-files').ProjectDependencyRuntimePort;
   /**
    * EC-06a target side (interfaces.md §9.6): present ⇒ this host accepts
    * remote delegation orders over `/api/v1/delegation-orders`. The execution
@@ -2002,7 +2004,19 @@ export async function startPersonalLocal(
   // (both compose later than the runtime options below) — until then a
   // durable admit simply waits the pump interval, same as before the seam.
   const submissionWake: { wake?: (runId: string) => void } = {};
+  const workspacePlugins =
+    options.admissionRuns && options.hostKey?.chooseProjectDirectory
+      ? personalWorkspaceRegistrations(
+          config,
+          layout.root,
+          options.hostKey.resolveSystemProxy
+            ? (url) => options.hostKey!.resolveSystemProxy!(url)
+            : undefined,
+          options.projectDependencies
+        )
+      : [];
   const runtime = await createLocalPlatformRuntime({
+    workspaceEntries: workspacePlugins.map(({ id, name }) => ({ id, name })),
     sqliteFilename: layout.databaseFile,
     beforeDatabaseMigrations: (db) => pinLegacyOwnerDatabase(db, layout.backupsDir),
     localOwner: {
@@ -4076,6 +4090,13 @@ export async function startPersonalLocal(
       await folderFiber.dispose();
     });
   }
+  if (workspacePlugins.length) {
+    await runtime.composition.mountAll(workspacePlugins);
+    app.addHook('onClose', async () => {
+      for (const { id } of [...workspacePlugins].reverse())
+        await runtime.composition.setEnabled(id, false);
+    });
+  }
   const localFolders = runtime.context.localProjectFolders;
   if (options.hostKey?.userTerminalsAvailable) {
     const terminalFiber = runtime.context.plugin(
@@ -5080,7 +5101,8 @@ export async function startPersonalLocal(
     import('@keeco/plugins/builtin/projects').ProjectApplicationGuard | undefined;
   let restoreBrowserPage:
     Awaited<ReturnType<typeof mountLocalBuiltinTools>>['browserPages']['restore'] | undefined;
-  let sandboxReadiness: Awaited<ReturnType<typeof mountLocalBuiltinTools>>['sandboxReadiness'];
+  const snapshotReadiness = () =>
+    runtime.context.get('workspaceExecution') && runtime.context.get('codingSandbox')?.readiness;
   const hostBundles = await Promise.all(
     (
       [
@@ -5458,12 +5480,17 @@ export async function startPersonalLocal(
           .map((definition) => ({
             ...definition,
             ...externalDiscovery?.capabilityAvailability(definition.id),
-            ...sandboxReadiness?.capabilityAvailability(definition.id)
+            ...(definition.id === 'project.process.run'
+              ? (snapshotReadiness()?.capabilityAvailability(definition.id) ?? {
+                  registered: false,
+                  unavailableReason: '工作区命令执行服务不可用。'
+                })
+              : {})
           }));
       },
       {
         async refresh(ids?: readonly string[]) {
-          if (!ids || ids.includes('project.process.run')) await sandboxReadiness?.refresh();
+          if (!ids || ids.includes('project.process.run')) await snapshotReadiness()?.refresh();
         }
       }
     );
@@ -5886,7 +5913,7 @@ export async function startPersonalLocal(
         throw error;
       }
     };
-    if (localFolders && localBuiltins.localCoding) {
+    if (localFolders && runtime.context.workspaceFiles) {
       // The Run service has opened its ledger and the mounted file owner has
       // finished migrating its evidence. Other local hosts retain the base port.
       localFolderRunLedger = new LocalFolderRunLedger(database, runs.store);
@@ -5894,19 +5921,15 @@ export async function startPersonalLocal(
         originalFolderWrite(database, ...args)
       );
     }
-    sandboxReadiness = localBuiltins.sandboxReadiness;
     runtime.context.effect(
       () =>
         runtime.agentContext.addContributor(
           projectContextContributor(
             localProjectContextSource({
-              ...(localBuiltins.localCoding
-                ? {
-                    sessionCheckpoint: localBuiltins.localCoding.execution.sessionCheckpoint.bind(
-                      localBuiltins.localCoding.execution
-                    )
-                  }
-                : {}),
+              sessionCheckpoint: async (actor, rootId, sessionId) =>
+                runtime.context
+                  .get('workspaceExecution')
+                  ?.sessionCheckpoint(actor, rootId, sessionId),
               sessionFolder: localFolders
                 ? (actor, id) => localFolders.sessionFolder(actor, id)
                 : undefined,
@@ -5977,7 +6000,7 @@ export async function startPersonalLocal(
             return actor?.ownerId ? { ...actor, ownerId: actor.ownerId } : null;
           },
           projects,
-          files: () => runtime.context.localCoding?.files
+          files: () => runtime.context.workspaceFiles
         })
       );
       await filesFiber;
@@ -6470,7 +6493,11 @@ export async function startPersonalLocal(
         return host;
       }
     });
-    const projectFilesOwner = localBuiltins.localCoding?.files;
+    const projectFilesOwner = () => {
+      const files = runtime.context.get('workspaceFiles');
+      if (!files) throw new ProjectError('project_unavailable', '工作区文件服务已停用。');
+      return files;
+    };
     const withProjectRead = <T>(
       actor: { tenantId: string; userId: string },
       task: () => Promise<T>
@@ -6480,7 +6507,7 @@ export async function startPersonalLocal(
     };
     // Keep one original application fence around each actual source operation.
     // Its nested folder/path checks still revalidate current permissions and host life.
-    const dataProjectFiles: DataProjectFilesPort | undefined = projectFilesOwner
+    const dataProjectFiles: DataProjectFilesPort | undefined = runtime.context.get('workspaceFiles')
       ? {
           hasProject: async (actor, sessionId) => {
             try {
@@ -6499,10 +6526,10 @@ export async function startPersonalLocal(
           },
           files: {
             readBytes: (...args) =>
-              withProjectRead(args[0], () => projectFilesOwner.readBytes(...args)),
+              withProjectRead(args[0], () => projectFilesOwner().readBytes(...args)),
             sourcePath: (...args) =>
-              withProjectRead(args[0], () => projectFilesOwner.sourcePath(...args)),
-            list: (...args) => withProjectRead(args[0], () => projectFilesOwner.list(...args))
+              withProjectRead(args[0], () => projectFilesOwner().sourcePath(...args)),
+            list: (...args) => withProjectRead(args[0], () => projectFilesOwner().list(...args))
           },
           target: (...args) =>
             withProjectRead(args[0], () => localBuiltins.projectFileTarget(...args)),
@@ -7035,7 +7062,19 @@ export async function startPersonalLocal(
         ...(sessionApplicationGuard ? { sessionApplication: sessionApplicationGuard } : {}),
         ...(projectApplicationGuard ? { projectApplication: projectApplicationGuard } : {}),
         localFolders,
-        localCoding: localBuiltins.localCoding,
+        workspaceFilesAvailable: () => Boolean(runtime.context.get('workspaceFiles')),
+        get workspaceEnvironments() {
+          return runtime.context.workspaceEnvironments;
+        },
+        get workspaceExecution() {
+          return runtime.context.workspaceExecution;
+        },
+        get workspaceChanges() {
+          return runtime.context.workspaceChanges;
+        },
+        get workspaceGit() {
+          return runtime.context.workspaceGit;
+        },
         files: localBuiltins.files,
         materials: localBuiltins.materials
       },
@@ -7815,6 +7854,7 @@ export async function startPersonalLocal(
       projects,
       office: () => (runtime.context.office?.available ? runtime.context.office : undefined),
       localFolders,
+      ...(localFolders ? { folderGitReads: localFolders } : {}),
       ...(projectApplicationGuard ? { projectApplication: projectApplicationGuard } : {})
     });
   const readLocalCordisCatalog = async (actor: { tenantId: string; userId: string }) => {
@@ -9520,9 +9560,9 @@ export async function startPersonalLocal(
       currentCodingSource: async (actor, sessionId, rootId, executionId, digest) => {
         const folder = await runtime.context.localProjectFolders?.sessionFolder(actor, sessionId);
         if (folder && folder.id !== rootId) return false;
-        const coding = runtime.context.localCoding;
-        if (!coding) return false;
-        const result = await coding.execution.review(actor, rootId, { executionId });
+        const execution = runtime.context.get('workspaceExecution');
+        if (!execution) return false;
+        const result = await execution.review(actor, rootId, { executionId });
         const receipt = result.executions[0];
         return (
           receipt?.sessionId === sessionId &&

@@ -20,6 +20,7 @@ export function projectManagementTools(
 }
 
 export { projectContextTools, projectGitTools };
+export type { ProjectCall } from './tools.js';
 export type { ProjectGitWorkbenchPort } from './git-workbench-tools.js';
 export { LocalProjectFolders, createLocalProjectFoldersPlugin } from './local-folders.js';
 

@@ -113,7 +113,10 @@ import {
   pgProjectWorkspaceFactsSource,
   projectWorkspaceContributor
 } from './project-context.js';
-import { createProjectProcessToolsAccess } from './project-process-tools.js';
+import {
+  createProjectGitToolsAccess,
+  createProjectProcessToolsAccess
+} from './project-process-tools.js';
 import { ProjectWorkspaceManager } from './project-workspace.js';
 import { ProjectRepositories } from './project-repositories.js';
 import { ProjectRepositoryClones } from './repository-clones.js';
@@ -1032,21 +1035,20 @@ async function composeExecutionWorkerWithPool(
     subtasks: () => workflowSubtasksRef.current,
     wake: () => kickDispatch()
   });
+  const projectWorkspace = options.config.projects
+    ? ProjectWorkspaceManager.forPostgres(pool, {
+        directory: options.config.projects.workspacesDirectory,
+        commandTimeoutMs: options.config.projects.commandTimeoutMs,
+        sandboxImage: options.config.projects.sandboxImage,
+        commandOutputBytes: options.config.projects.commandOutputBytes
+      })
+    : null;
   const projectRepositories =
-    secretsBox && options.config.projects
-      ? new ProjectRepositories(
-          pool,
-          ProjectWorkspaceManager.forPostgres(pool, {
-            directory: options.config.projects.workspacesDirectory,
-            commandTimeoutMs: options.config.projects.commandTimeoutMs,
-            sandboxImage: options.config.projects.sandboxImage,
-            commandOutputBytes: options.config.projects.commandOutputBytes
-          }),
-          {
-            directory: options.config.projects.workspacesDirectory,
-            image: options.config.projects.sandboxImage
-          }
-        )
+    secretsBox && projectWorkspace && options.config.projects
+      ? new ProjectRepositories(pool, projectWorkspace, {
+          directory: options.config.projects.workspacesDirectory,
+          image: options.config.projects.sandboxImage
+        })
       : null;
   if (projectRepositories)
     ownedReleases.push({
@@ -2396,14 +2398,10 @@ async function composeExecutionWorkerWithPool(
     projectFiles: createProjectFileToolsAccess(pgProjectFileToolStorage(pool)),
     // Phase 3 process/git tools: only when the operator configured a local
     // workspaces directory; otherwise they fail closed per call.
-    ...(options.config.projects
+    ...(projectWorkspace
       ? {
-          projectProcess: createProjectProcessToolsAccess(pool, {
-            directory: options.config.projects.workspacesDirectory,
-            commandTimeoutMs: options.config.projects.commandTimeoutMs,
-            sandboxImage: options.config.projects.sandboxImage,
-            commandOutputBytes: options.config.projects.commandOutputBytes
-          })
+          projectProcess: createProjectProcessToolsAccess(projectWorkspace),
+          projectGit: createProjectGitToolsAccess(projectWorkspace)
         }
       : {}),
     delegations: nativeDelegations,

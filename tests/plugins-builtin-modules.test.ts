@@ -909,6 +909,33 @@ describe('builtin project and session management tools', () => {
     ).rejects.toThrow('项目与会话管理暂不可用。');
   });
 
+  it('dispatches Git and process tools against separately selected ports', async () => {
+    const gitStatus = vi.fn(async () => ({ branch: 'main' }));
+    const gitHost = {
+      projectGit: { gitStatus, gitDiff: vi.fn(), gitLog: vi.fn(), gitCommit: vi.fn() }
+    };
+    const processHost = { projectProcess: { run: vi.fn() } };
+    let host: typeof gitHost | typeof processHost = gitHost;
+    const status = projectGitTools(() => ('projectGit' in host ? host : {})).find(
+      (t) => t.id === 'project.git.status'
+    )!;
+    const command = projectProcessNativeTools(() => ('projectProcess' in host ? host : {})).find(
+      (t) => t.id === 'project.process.run'
+    )!;
+    const run = sessionRunRecord();
+    const dispatch = { callId: 'separate-ports' };
+    await expect(status.run({}, run, undefined, dispatch)).resolves.toEqual({ branch: 'main' });
+    await expect(
+      command.run({ command: ['node', '--version'] }, run, undefined, dispatch)
+    ).rejects.toThrow('project_process_tools_unavailable');
+    host = processHost;
+    await expect(status.run({}, run, undefined, dispatch)).rejects.toThrow(
+      'project_git_tools_unavailable'
+    );
+    expect(gitStatus).toHaveBeenCalledTimes(1);
+    expect(processHost.projectProcess.run).not.toHaveBeenCalled();
+  });
+
   it('refuses project reads without the host port', async () => {
     await expect(
       projectContextTools(() => ({}))[0]!.run(
@@ -924,7 +951,7 @@ describe('builtin project and session management tools', () => {
         .run({}, sessionRunRecord(), undefined, {
           callId: 'call-git'
         })
-    ).rejects.toThrow('project_process_tools_unavailable');
+    ).rejects.toThrow('project_git_tools_unavailable');
     await expect(
       projectGitTools(() => ({}))
         .find((entry) => entry.id === 'project.git.review')!

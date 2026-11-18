@@ -35,7 +35,7 @@ const post = (url: string, payload: object) =>
 const readSource = (id = sessionId, cached = false) =>
   localDataProjectFiles({
     port: {
-      files: runtime.runtime.context.localCoding.files,
+      files: runtime.runtime.context.workspaceFiles,
       target: (who, session) =>
         new SqliteProjectFiles(runtime.runtime.context.sqliteDatabase).target(who, session),
       extract: (name, bytes, signal) =>
@@ -166,7 +166,7 @@ it('supplies project context without inlining or reading the folder and keeps sh
 });
 
 it('discovers a nested real PPTX and parses it without creating or uploading an attachment', async () => {
-  const files = runtime.runtime.context.localCoding.files;
+  const files = runtime.runtime.context.workspaceFiles;
   expect((await files.list(actor, projectId)).entries).toContainEqual(
     expect.objectContaining({ name: '交流材料', kind: 'directory' })
   );
@@ -272,7 +272,7 @@ it('revalidates cached PPTX extraction against one fresh authorized file read', 
     releaseDigest: 'sha256:' + 'a'.repeat(64),
     signal: new AbortController().signal
   };
-  const reads = vi.spyOn(runtime.runtime.context.localCoding.files, 'readBytes');
+  const reads = vi.spyOn(runtime.runtime.context.workspaceFiles, 'readBytes');
   try {
     await data.resources.validateRead!(invocation, original.source);
     expect(reads).toHaveBeenCalledTimes(1);
@@ -340,7 +340,7 @@ it.each([
         selectedFolder = folder;
       }
     }
-    const files = runtime.runtime.context.localCoding.files;
+    const files = runtime.runtime.context.workspaceFiles;
     const read = files.readBytes.bind(files);
     let reads = 0;
     const changed = vi.spyOn(files, 'readBytes').mockImplementation(async (...args) => {
@@ -379,11 +379,7 @@ it.each([
 it('checks only actual cached parser output and expires retained lookup callbacks', async () => {
   const path = 'cold-proof.pptx';
   await writeFile(join(folder, path), pptxEngine.create('Cold parser proof', '').document);
-  const original = await runtime.runtime.context.localCoding.files.readBytes(
-    actor,
-    projectId,
-    path
-  );
+  const original = await runtime.runtime.context.workspaceFiles.readBytes(actor, projectId, path);
   const office = runtime.runtime.context.office;
   type Lookup = Parameters<Parameters<OfficeHost['withCachedFileText']>[0]>[0];
   let retained: Lookup | undefined;
@@ -410,7 +406,7 @@ it('rejects a replaced project file identity even when its path, bytes and revis
   await writeFile(join(folder, path), 'same contents');
   const data = readSource();
   const original = await data.read(path);
-  const files = runtime.runtime.context.localCoding.files;
+  const files = runtime.runtime.context.workspaceFiles;
   const resolve = files.sourcePath.bind(files);
   const changed = vi.spyOn(files, 'sourcePath').mockImplementationOnce(async (...args) => {
     const found = await resolve(...args);
@@ -444,7 +440,7 @@ it('keeps the original project while resolving a source across a session rebind'
       selectionToken: selection.token
     });
     expect(created.statusCode, created.body).toBe(200);
-    const files = runtime.runtime.context.localCoding.files;
+    const files = runtime.runtime.context.workspaceFiles;
     const resolve = files.sourcePath.bind(files);
     const changed = vi.spyOn(files, 'sourcePath').mockImplementationOnce(async (...args) => {
       const found = await resolve(...args);
@@ -471,7 +467,7 @@ it('rejects a retained source replaced during its current owner read', async () 
   await writeFile(join(folder, path), 'same contents');
   const data = readSource();
   const original = await data.read(path);
-  const files = runtime.runtime.context.localCoding.files;
+  const files = runtime.runtime.context.workspaceFiles;
   const read = files.readBytes.bind(files);
   const changed = vi.spyOn(files, 'readBytes').mockImplementationOnce(async (...args) => {
     const found = await read(...args);

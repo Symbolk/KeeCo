@@ -766,7 +766,11 @@ export class AgentRunBridge {
         }
         // Shared by history composition and final prompt assembly: ContextPack
         // accounting must describe the same tool definitions the model receives.
-        const continuedNames = input.sessionContext?.continuedToolNames;
+        const initialTools = input.executionBinding?.sessionPreset?.initialTools ?? [];
+        const continuedNames = [
+          ...initialTools,
+          ...(input.sessionContext?.continuedToolNames ?? [])
+        ];
         const readContinued = (signal?: AbortSignal) =>
           discoverContinuedTools(
             continuedNames ?? [],
@@ -806,6 +810,7 @@ export class AgentRunBridge {
                   (event.type === 'user/message' && event.data.source.kind === 'user')
               );
           const eligible = schemas.filter((schema) => {
+            if (initialTools.includes(schema.name) && !continued?.has(schema.name)) return false;
             const definition = scopedTools?.get(schema.name, agent);
             return taskModeAllowsTool(
               input.sessionContext?.executionOptions?.taskMode,
@@ -920,6 +925,7 @@ export class AgentRunBridge {
               assembly.scope === assembly.agent &&
               String(assembly.agent.id) === ownership.runtimeSessionId
                 ? [
+                    input.executionBinding?.sessionPreset?.instruction ?? '',
                     taskModeInstruction(input.sessionContext?.executionOptions?.taskMode),
                     SESSION_TOOL_USE_GUIDANCE,
                     'When the next action is clear, answer directly or call the tool with the information already available. Group independent reads in one step. Use their results to decide dependent actions, and ask the user only for information you need. After a task question, use the answer and the tools already available to continue.',

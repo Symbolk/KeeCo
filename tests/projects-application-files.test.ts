@@ -8,6 +8,10 @@ import { mkdtemp, mkdir, realpath, readFile, rm, writeFile } from 'node:fs/promi
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
+import { Context } from '@keeco/cordis';
+import { configSchema } from '@keeco/config';
+import { openComposition } from '@keeco/plugins/composition';
+import { personalWorkspaceRegistrations } from '../apps/api/src/local-workspace-profile.js';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { SqliteProjects, SqliteSessionStore } from '@keeco/plugins/builtin/sessions';
@@ -75,6 +79,50 @@ async function world() {
     throw error;
   }
 }
+
+it('mounts file and Git providers without a process runner and withdraws Git independently', async () => {
+  const w = await world();
+  const ctx = new Context();
+  const registrations = personalWorkspaceRegistrations(configSchema.parse({}), w.repository).filter(
+    ({ id }) => ['local-workspace-files', 'local-workspace-git'].includes(id)
+  );
+  const profile = openComposition(
+    ctx,
+    registrations.map(({ id, name }) => ({ id, name }))
+  );
+  try {
+    await ctx.plugin({
+      provide: ['sqliteDatabase', 'localProjectFolders'],
+      apply(host) {
+        host.provide('sqliteDatabase', w.db);
+        host.provide('localProjectFolders', w.folders);
+      }
+    });
+    await profile.mountAll(registrations);
+    expect(ctx.get('workspaceExecution')).toBeUndefined();
+    expect(ctx.get('codingSandbox')).toBeUndefined();
+    expect(ctx.get('workspaceEnvironments')).toBeUndefined();
+    await promisify(execFile)('git', ['init', '-q'], { cwd: w.repository });
+    const git = ctx.workspaceGit;
+    expect((await git.diff(w.actor, w.project.id, 'private.txt')).patch).toContain(
+      '+private source'
+    );
+    await profile.setEnabled('local-workspace-git', false);
+    expect(ctx.get('workspaceGit')).toBeUndefined();
+    await expect(git.diff(w.actor, w.project.id, 'private.txt')).rejects.toThrow('已停用');
+    expect(await ctx.workspaceFiles.read(w.actor, w.project.id, 'private.txt')).toMatchObject({
+      text: 'private source'
+    });
+    await profile.setEnabled('local-workspace-git', true);
+    expect((await ctx.workspaceGit.diff(w.actor, w.project.id, 'private.txt')).patch).toContain(
+      '+private source'
+    );
+  } finally {
+    await profile.dispose();
+    await ctx.fiber.dispose();
+    await w.close();
+  }
+});
 
 it('searches the authorized subtree without snapshotting unrelated files', async () => {
   const w = await world();

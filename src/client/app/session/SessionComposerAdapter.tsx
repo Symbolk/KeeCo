@@ -1,4 +1,4 @@
-import { SessionCodingFolder } from './SessionCodingFolder';
+import { useSessionLocalFolder } from './useSessionLocalFolder';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { createRemoteSessionAttachments } from './remoteSessionAttachments';
@@ -73,8 +73,12 @@ import {
   restorePreviousSessionDraft,
   type SessionDraftSnapshot
 } from './sessionDraft';
-import type { SessionExecutionOptions } from '@keeco/contracts';
-import { Crosshair, Sparkles, X } from 'lucide-react';
+import {
+  sessionPresetIdSchema,
+  type SessionExecutionOptions,
+  type SessionPresetId
+} from '@keeco/contracts';
+import { Crosshair, FolderOpen, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import type { SessionComposerContribution } from '@keeco/shared/pluginUI/composer';
 
 import { useNavigate } from 'react-router-dom';
@@ -509,6 +513,7 @@ export default function SessionComposerAdapter({
     currentContributionScope.current = contributionScope;
     contributionCreation.current = undefined;
     setContributionCreating(false);
+    setPickingFolder(false);
     return () => {
       currentContributionScope.current = {};
     };
@@ -1005,6 +1010,37 @@ export default function SessionComposerAdapter({
       );
     });
   const openCatalogs = useCallback(() => setCatalogsWanted(true), []);
+  const selectedPreset =
+    executionOptions.preset ?? session.state.session?.sessionPreset ?? 'standard';
+  const canSelectPreset =
+    !agentId &&
+    !draftAdvice &&
+    !isSessionCommand &&
+    !documentReferences.length &&
+    sendMode === 'advance';
+  const presetNames: Record<Exclude<SessionPresetId, 'standard'>, string> = {
+    'code-review': interfaceCopy('代码审查预设'),
+    development: interfaceCopy('开发验证预设'),
+    'web-development': interfaceCopy('网页开发预设')
+  };
+  const presetGroup: AgentInputComposerCapabilityGroup = {
+    id: 'session-preset',
+    label: interfaceCopy('能力预设'),
+    icon: SlidersHorizontal,
+    description: interfaceCopy('选择本次任务需要的能力，清除选择后使用通用预设。'),
+    items: sessionPresetIdSchema.options
+      .filter((id) => id !== 'standard')
+      .map((id) => ({
+        id,
+        name: presetNames[id],
+        selected: id === selectedPreset
+      })),
+    onToggle: (item, selected) =>
+      setExecutionOptions((current) => ({
+        ...current,
+        preset: selected ? sessionPresetIdSchema.parse(item.id) : 'standard'
+      }))
+  };
   const skillGroup: AgentInputComposerCapabilityGroup = {
     id: 'skill',
     label: interfaceCopy('技能'),
@@ -1355,48 +1391,50 @@ export default function SessionComposerAdapter({
       </div>
     ) : null;
 
-  const folderControl =
+  const localFolder = useSessionLocalFolder(
+    authSubjectId(user),
+    existingSession?.id,
     signedIn &&
-    user?.kind === 'local-owner' &&
-    !remoteSession &&
-    !externalProvider &&
-    !draftAdvice &&
-    (!scope.startsWith('session:') || !!existingSession) &&
-    !presentingFirstMessage &&
-    !preparingFresh ? (
-      <SessionCodingFolder
-        key={operationScope}
-        sessionId={existingSession?.id}
-        disabled={projectAssignmentBlocked}
-        onBusy={setPickingFolder}
-        onError={setNotice}
-        onPick={async (selection) => {
-          const target =
-            existingSession?.id ??
-            (
-              await createEmptySession({
-                commandKey: createClientIdempotencyKey('folder-session'),
-                title: selection.name.slice(0, 120),
-                ...(currentProjectId ? { projectId: currentProjectId } : {})
-              })
-            ).sessionId;
-          const { folder } = await apiCommand<{ folder: { id: string; path: string } }>(
-            `/api/v1/sessions/${target}/coding-folder`,
-            { selectionToken: selection.token }
-          );
-          if (
-            !existingSession &&
-            userId &&
-            currentContributionScope.current === contributionScope
-          ) {
-            saveSessionDraftSnapshot(userId, `session:${target}`, currentSnapshotRef.current());
-            setPickingFolder(false);
-            navigate('/session/' + target);
-          }
-          return folder;
-        }}
-      />
-    ) : null;
+      user?.kind === 'local-owner' &&
+      !remoteSession &&
+      !externalProvider &&
+      !draftAdvice &&
+      !attachedTop &&
+      (!scope.startsWith('session:') || !!existingSession) &&
+      (!existingSession || session.state.role === 'owner') &&
+      (!!existingSession || !currentProjectId) &&
+      !presentingFirstMessage &&
+      !preparingFresh
+  );
+  useEffect(() => {
+    if (localFolder.error) setNotice(localFolder.error.message);
+  }, [localFolder.error]);
+
+  async function chooseLocalFolder() {
+    if (!localFolder.canChoose || currentProjectId || projectAssignmentBlocked) return;
+    setPickingFolder(true);
+    try {
+      const { selection } = await localFolder.choose();
+      if (!selection || currentContributionScope.current !== contributionScope) return;
+      const target =
+        existingSession?.id ??
+        (
+          await createEmptySession({
+            commandKey: createClientIdempotencyKey('folder-session'),
+            title: selection.name.slice(0, 120)
+          })
+        ).sessionId;
+      await localFolder.bind(target, selection.token);
+      if (!existingSession && userId && currentContributionScope.current === contributionScope) {
+        saveSessionDraftSnapshot(userId, `session:${target}`, currentSnapshotRef.current());
+        navigate('/session/' + target);
+      }
+    } catch (cause) {
+      if (currentContributionScope.current === contributionScope) setNotice(projectMessage(cause));
+    } finally {
+      if (currentContributionScope.current === contributionScope) setPickingFolder(false);
+    }
+  }
 
   const compactModelId =
     modelId === 'auto' ? (defaultModel.data?.effectiveModelId ?? undefined) : modelId;
@@ -1690,6 +1728,10 @@ export default function SessionComposerAdapter({
       // controls advertised by the currently selected model, including after
       // restoring a draft or switching away from another provider.
       const submittedExecutionOptions: SessionExecutionOptions = {
+        ...(canSelectPreset &&
+        (executionOptions.preset || (goalOptions && selectedPreset !== 'standard'))
+          ? { preset: selectedPreset }
+          : {}),
         ...(reviewedPlan
           ? { taskMode: 'execute' as const }
           : executionOptions.taskMode
@@ -1862,6 +1904,8 @@ export default function SessionComposerAdapter({
       preparingFresh,
       draftModelUnavailable,
       materialDraft,
+      canSelectPreset,
+      selectedPreset,
       isSessionCommand,
       creatorDeciding,
       contributions,
@@ -2538,10 +2582,13 @@ export default function SessionComposerAdapter({
             }
             onVoiceSettings={() => setVoiceSettingsOpen(true)}
             contextControls={
-              attachedTop ? undefined : folderControl ? (
+              attachedTop ? undefined : localFolder.folder ? (
                 <>
                   {projectChrome}
-                  {folderControl}
+                  <span className="sess-project-local-context" title={localFolder.folder.path}>
+                    <FolderOpen size={15} />
+                    {localFolder.folder.path.split(/[/\\]/).pop()}
+                  </span>
                 </>
               ) : (
                 projectChrome
@@ -2646,8 +2693,28 @@ export default function SessionComposerAdapter({
                 ) : null}
               </>
             }
+            extensionActions={
+              signedIn && !remoteSession && !hasMobileNativeCarrier() && !draftAdvice
+                ? [
+                    ...(localFolder.canChoose && !currentProjectId
+                      ? [
+                          {
+                            id: 'local-folder',
+                            label: interfaceCopy('访问本地文件夹'),
+                            description: interfaceCopy('在本会话中使用所选目录里的文件'),
+                            icon: FolderOpen,
+                            disabled: projectAssignmentBlocked,
+                            onSelect: () => void chooseLocalFolder()
+                          }
+                        ]
+                      : [])
+                  ]
+                : []
+            }
             capabilities={
-              preparingFresh || remoteSession || hasMobileNativeCarrier() ? [] : [skillGroup]
+              preparingFresh || remoteSession || hasMobileNativeCarrier()
+                ? []
+                : [skillGroup, ...(canSelectPreset ? [presetGroup] : [])]
             }
             pluginControl={
               preparingFresh || remoteSession || hasMobileNativeCarrier()

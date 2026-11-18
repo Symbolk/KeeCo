@@ -1,4 +1,10 @@
 {
+  "能力预设": "Capability preset",
+  "代码审查预设": "Code review preset",
+  "开发验证预设": "Development preset",
+  "网页开发预设": "Web development preset",
+  "选择本次任务需要的能力，清除选择后使用通用预设。": "Choose the capabilities for this task. Clear the selection to use the standard preset.",
+  "在本会话中使用所选目录里的文件": "Work with files in the selected folder in this conversation",
   "当前空间不允许导入技能。": "You cannot import skills in this space.",
   "暂时无法读取技能导入设置，请重新打开。": "Could not load skill import settings. Reopen the dialog to retry.",
   "同步到注册中心": "Sync to registry",

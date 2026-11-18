@@ -6,7 +6,7 @@
 
 ## 个人桌面已实现的首版
 
-普通本地 Session 的输入区可以选择工作文件夹。文件夹绑定到会话，用户可以从空目录开始，也可以选择已有仓库；两个会话可以选择同一个目录。绑定本身不会新增 Project。原有项目会话继续通过既有目录或受管文件树访问文件。本地首版沿用原生工具名及其授权，读写直接作用于所选目录，测试交给会话宿主的 Cordis 沙箱插件。未指定镜像的 macOS 个人宿主默认使用 Seatbelt，Linux 默认使用 bubblewrap。启动前实际运行系统探针，缺少所需后端时返回不可用原因。可以用 `personal.codingSandbox: docker` 选择旧提供方；旧设置显式指定的自定义镜像也仍由 Docker 执行。每次执行保存实际后端，旧容器运行继续按旧方式对账。[目录绑定](../../packages/plugins/src/builtin/projects/session-folders.ts) · [插件选择](../../packages/execution-plane/src/local-code-sandbox.ts) · [原生执行器](../../packages/execution-plane/src/native-code-sandbox.ts)
+用户可以直接在会话中编写、讨论和交付代码文件。需要操作本机指定目录时，未归入项目的本地会话可从「＋」菜单选择「访问本地文件夹」。文件夹绑定到会话，用户可以从空目录开始，也可以选择已有仓库；两个会话可以选择同一个目录。绑定本身不会新增 Project。原有项目会话继续通过既有目录或受管文件树访问文件。本地首版沿用原生工具名及其授权，读写直接作用于所选目录，测试交给会话宿主的 Cordis 沙箱插件。未指定镜像的 macOS 个人宿主默认使用 Seatbelt，Linux 默认使用 bubblewrap。启动前实际运行系统探针，缺少所需后端时返回不可用原因。可以用 `personal.codingSandbox: docker` 选择旧提供方；旧设置显式指定的自定义镜像也仍由 Docker 执行。每次执行保存实际后端，旧容器运行继续按旧方式对账。[目录绑定](../../packages/plugins/src/builtin/projects/session-folders.ts) · [插件选择](../../packages/execution-plane/src/local-code-sandbox.ts) · [原生执行器](../../packages/execution-plane/src/native-code-sandbox.ts)
 
 | 操作                                           | 执行位置与回执                                                                                                                                                            |
 | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -143,9 +143,10 @@ Session 选择目录时建立资源绑定。每次运行命令时，宿主根据
 
 ### 插件边界、装配与停用
 
-现有 `keeco-sandbox` 通过 `ctx.sandbox.target` 给 Agent Runtime 提供 isolated-process 或 OpenSandbox 执行目标。Coding 当前另有两条接线：个人宿主直接构造 `createLocalCodeSandbox` 并注入 `LocalCodeExecution`；原目录 Shell 已经由 `createProjectShellPlugin` 管理作业。首版扩展宿主的沙箱插件体系，给 Coding 暴露专用的命令执行端口，保留原 `ctx.sandbox.target` 的接口和生命周期。[现有沙箱插件](../../packages/execution-plane/src/sandbox-plugin.ts) · [本机装配](../../apps/api/src/local-builtin-tools.ts) · [Shell 插件](../../packages/execution-plane/src/project-shell.ts)
+个人宿主的 Profile 分别装配工作区文件、变更监听、Git、依赖准备、快照沙箱和快照执行服务。项目文件、设备传输和资料读取直接使用文件服务。Git 使用目录授权和文件读取来生成包含未跟踪文件的差异。快照执行使用文件服务物化源码，并可接入依赖缓存。只读取文件和审查 Git 差异的宿主可以单独装配文件与 Git。 [本机 Profile](../../apps/api/src/local-workspace-profile.ts) · [工作区服务](../../packages/plugins/src/builtin/project-files/local-plugin.ts)
 
-- **装配。** 由可信 Cordis 宿主配置加载提供方插件。拟在沙箱服务下增加 `commands` 注册接口，由快照插件包装既有 Docker 执行器，Shell 插件注册既有 Seatbelt 执行器。桌面可以只装配 Coding 端口；Web 按部署配置选择提供方。容器、目录句柄和执行凭据均由对应插件持有，Coding 插件只消费端口。未来远端提供方需有独立源码传输授权并通过相同的验证测试。
+- **Coding 的装配。** Coding 插件发布开发、需求、审查和 Git 技能。会话根据当前宿主能力、资源绑定和授权选择工具。原目录命令走已有的 `ctx.shell`，快照验证走 `ctx.workspaceExecution`。浏览器和交互终端继续使用各自的插件和资源授权。[Coding 技能](../../packages/plugins/src/builtin/coding/index.ts) · [会话工具](../../apps/api/src/local-builtin-tools.ts)
+- **会话预设。** DSH 的 `standard` 预设通过插件清单组合提示、文件、搜索与命令工具，运行中的 Agent 保留已装配的版本。KeeCo 在原生任务接纳时，把 `standard`、`code-review`、`development` 或 `web-development` 的声明与宿主已提供的能力求交，经现有授权解析生成 `ExecutionBinding`。绑定保存预设标识、声明摘要、任务指令和首轮工具。每次组装模型请求时，首轮工具还要通过当前资源可见性和任务模式检查。验收覆盖同一项目先计划、后执行，以及同一次执行重试时沿用封存绑定。[DSH 预设声明](https://github.com/deepseek-ai/deepseek-harness/blob/39163dd30f703a79079e2d2446545cff3c453738/packages/bundle/web-app/presets/standard.patch.yml) · [会话预设](../../packages/plugins/src/builtin/sessions/presets.ts) · [项目运行测试](../../tests/coding-skills-harness.test.ts)
 - **契约。** 提供方按 `snapshot` 或 `working-tree` 声明可用模式，并报告就绪状态、实际文件和网络边界、是否支持作业取消及源码摘要核验。宿主把受信的 Run/调用身份、封存的根与修订、cwd、命令、网络和资源配额、取消信号传给执行端口。提供方返回执行 ID、实际隔离策略、输出游标和终态；快照模式另返实际物化的摘要。用户输入和模型工具均无法注册提供方、传宿主绝对路径或自行挑选更宽权限的后端。
 - **派发与回收。** 沿用能力目录、审批和 Run 账本，固定提供方标识、修订、模式与调用身份。插件缺失、Docker 或镜像未就绪、隔离保证不足时，返回具体原因和可恢复动作，禁止静默改走宿主 Shell。Cordis 停用、撤权或超时会停止接单、取消在途作业、终止子进程并回收临时资源。清理结果未知时沿用中断记录并在恢复时对账。重装或切换提供方只影响新调用；旧作业的查询、停止及恢复继续关联原执行 ID。
 

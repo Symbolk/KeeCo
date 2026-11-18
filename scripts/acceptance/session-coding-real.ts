@@ -169,7 +169,8 @@ try {
   await context.addCookies([{ url: origin, name: 'basic_coding', value: boot.token }]);
   const page = await context.newPage();
   await page.goto(origin + '/session');
-  await page.getByRole('button', { name: /选择工作文件夹|Choose working folder/ }).click();
+  await page.getByRole('button', { name: /打开扩展菜单|Open extensions menu/ }).click();
+  await page.getByRole('button', { name: /访问本地文件夹|Access local folder/ }).click();
   await page.waitForURL(/\/session\/[a-f0-9-]{36}/);
   const sessionId = new URL(page.url()).pathname.split('/').at(-1)!;
   report.sessionId = sessionId;
@@ -436,8 +437,8 @@ try {
   }
   const owner = (await host.owners.current())!;
   const actor = { tenantId: owner.tenantId, userId: owner.userId };
-  const coding = host.runtime.context.localCoding;
-  const review = await coding.execution.review(actor, folder.id, {});
+  const { workspaceExecution, workspaceFiles } = host.runtime.context;
+  const review = await workspaceExecution.review(actor, folder.id, {});
   report.receipts = review.executions;
   const items = await api('/api/v1/sessions/' + sessionId + '/items?limit=100');
   await writeFile(join(evidence, 'session.json'), JSON.stringify(items, null, 2), { mode: 0o600 });
@@ -451,7 +452,7 @@ try {
     await readFile(join(repository, 'package.json'), 'utf8').catch(() => '{}')
   );
   const suite = manifest.scripts?.test ? ['npm', 'test'] : ['node', '--test'];
-  const finalSource = await coding.files.snapshot(actor, folder.id);
+  const finalSource = await workspaceFiles.snapshot(actor, folder.id);
   const passed = await run(repository, suite, finalSource.digest);
   assert.equal(passed.verifiedSourceDigest, finalSource.digest);
   report.independentDigest = finalSource.digest;

@@ -74,7 +74,7 @@ export class LocalCodeFiles implements ProjectFileStore {
     id: string,
     permission: ProjectApplicationPermission = 'projects.files.read'
   ) {
-    if (!this.active) throw new ProjectError('project_unavailable', '本地代码插件已停用。');
+    if (!this.active) throw new ProjectError('project_unavailable', '工作区文件服务已停用。');
     const access = await this.folders.access(actor, id, permission);
     await this.db.query(
       'INSERT INTO local_coding_roots(id,project_id) SELECT id,id FROM projects WHERE id=? ON CONFLICT(id) DO NOTHING',
@@ -83,7 +83,7 @@ export class LocalCodeFiles implements ProjectFileStore {
     return {
       path: access.path,
       validate: async () => {
-        if (!this.active) throw new ProjectError('project_unavailable', '本地代码插件已停用。');
+        if (!this.active) throw new ProjectError('project_unavailable', '工作区文件服务已停用。');
         await access.validate();
       }
     };
@@ -134,7 +134,7 @@ export class LocalCodeFiles implements ProjectFileStore {
     await (await this.access(actor, id, permission)).validate();
   }
   async ownerId(actor: ProjectActor, id: string): Promise<string> {
-    if (!this.active) throw new ProjectError('project_unavailable', '本地代码插件已停用。');
+    if (!this.active) throw new ProjectError('project_unavailable', '工作区文件服务已停用。');
     return this.folders.ownerId(actor, id);
   }
   private async path(access: Access, path: string, createParents = false) {

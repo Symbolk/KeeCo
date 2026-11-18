@@ -11,7 +11,6 @@ import { chromium } from 'playwright';
 import { createServer as createViteServer } from 'vite';
 import { configSchema } from '@keeco/config';
 import { createNpmDependencyRuntime } from '@keeco/execution-plane';
-import { LocalProjectEnvironments } from '@keeco/plugins/builtin/project-files';
 import { startPersonalLocal } from '../../apps/api/dist/local-entry.js';
 
 const root = await realpath(await mkdtemp(join(tmpdir(), 'keeco-environment-browser-')));
@@ -31,7 +30,7 @@ const report = {
   passed: false,
   cleaned: false
 };
-let host, browser, vite, owner;
+let host, browser, vite;
 try {
   vite = await createViteServer({
     root: resolve('src/client'),
@@ -73,6 +72,7 @@ try {
   await writeFile(join(repository, 'package.json'), manifest);
   await writeFile(join(repository, 'package-lock.json'), lock);
   const key = randomBytes(32);
+  let pendingDownload = false;
   host = await startPersonalLocal(
     configSchema.parse({
       server: { port },
@@ -88,6 +88,17 @@ try {
     }),
     {
       admissionRuns: true,
+      projectDependencies: () => ({
+        ...createNpmDependencyRuntime(),
+        download: async ({ signal }) => {
+          if (pendingDownload)
+            await new Promise((_resolve, reject) => {
+              signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+              if (signal.aborted) reject(signal.reason);
+            });
+          return [{ bytes: archive, integrity }];
+        }
+      }),
       hostKey: {
         id: 'isolated',
         state: async () => 'available',
@@ -98,21 +109,6 @@ try {
       }
     }
   );
-  let pendingDownload = false;
-  const coding = host.runtime.context.localCoding;
-  owner = new LocalProjectEnvironments(coding.files.db, coding.files, join(root, 'cache'), {
-    ...createNpmDependencyRuntime(),
-    download: async ({ signal }) => {
-      if (pendingDownload)
-        await new Promise((_resolve, reject) => {
-          signal.addEventListener('abort', () => reject(signal.reason), { once: true });
-          if (signal.aborted) reject(signal.reason);
-        });
-      return [{ bytes: archive, integrity }];
-    }
-  });
-  await owner.initialize();
-  coding.environments = owner;
   browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({ viewport: { width: 1512, height: 982 } });
   assert.equal(
@@ -230,7 +226,6 @@ try {
   process.exitCode = 1;
 } finally {
   await browser?.close();
-  await owner?.dispose();
   await host?.close();
   await vite?.close();
   await rm(root, { recursive: true, force: true });

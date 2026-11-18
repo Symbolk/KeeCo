@@ -526,6 +526,7 @@
   color: var(--app-muted, #7b8492);
 }
 .office-ppt-edit-frame {
+  position: relative;
   flex: 1;
   min-height: 0;
   min-width: 0;

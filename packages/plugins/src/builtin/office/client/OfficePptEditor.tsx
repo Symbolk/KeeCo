@@ -1059,144 +1059,6 @@ export function OfficePptEditor({
         pageHeight={pageHeight}
         theme={theme}
       />
-      {selectedIds.length > 1 ? (
-        <div
-          className="office-edit-toolbar is-contextual office-context-actions"
-          aria-label={interfaceCopy('多选对象操作')}
-        >
-          <span className="office-edit-object-name">
-            {interfaceCopy('已选 ')}
-            {selectedIds.length}
-            {interfaceCopy(' 个对象')}
-          </span>
-          <TextButton
-            autoInsertSpace={false}
-            htmlType="button"
-            disabled={locked || !onReferenceSelections}
-            onClick={referenceSelected}
-            type="text"
-          >
-            <Link2 size={14} />
-            {interfaceCopy('引用选中')}
-          </TextButton>
-          <ConfirmActionButton
-            htmlType="button"
-            aria-label={interfaceCopy('删除选中对象')}
-            disabled={locked || !canDeleteSelection}
-            onConfirm={removeMultiple}
-            type="text"
-          >
-            <Trash2 size={14} />
-          </ConfirmActionButton>
-        </div>
-      ) : null}
-      <div
-        hidden={!element}
-        className="office-edit-toolbar is-contextual office-context-actions office-ppt-object-actions"
-        aria-label={interfaceCopy('选中对象属性')}
-      >
-        <OfficeAnnotationChrome
-          target={annotationTargets[0]}
-          contextKey={JSON.stringify([
-            session.document?.documentId,
-            slide.slideId,
-            selectedIds,
-            exactTextTarget?.startCharacter,
-            exactTextTarget?.endCharacter
-          ])}
-          active={active && canAnnotate && !dragBounds && !moveBounds}
-          disabled={!canAnnotate}
-          openRequest={annotationRequest}
-          onReturnFocus={returnToTextSelection}
-          annotations={annotations}
-          submittedAnnotationIds={submittedAnnotationIds}
-          proposalReviewScopes={proposalReviewScopes}
-          locked={locked || session.dirty}
-          blockedReason={session.dirty ? '请先保存文档，再保存或引用批注。草稿会保留。' : undefined}
-          onAdd={onAddAnnotation}
-          onUpdate={onUpdateAnnotation}
-          onRebind={onRebindAnnotation}
-          onDelete={onDeleteAnnotation}
-          onReference={onReferenceSelection}
-        >
-          <TextButton
-            type="text"
-            hidden={!canAnnotate}
-            aria-label={interfaceCopy('给 {{v0}} 添加批注', {
-              v0: element?.name ?? interfaceCopy('对象')
-            })}
-            aria-keyshortcuts="Control+Alt+M Meta+Alt+A"
-            onMouseDown={(event) => {
-              if (exactTextTarget) event.preventDefault();
-            }}
-            title={
-              exactTextTarget
-                ? interfaceCopy('选中文字批注')
-                : interfaceCopy('对象批注 · Ctrl+Alt+M / ⌘+Option+A')
-            }
-          >
-            <MessageSquareText size={14} aria-hidden />
-            {interfaceCopy('批注')}
-          </TextButton>
-        </OfficeAnnotationChrome>
-        {element ? (
-          <>
-            <span className="office-edit-object-name" title={element.name}>
-              {element.name || element.text.slice(0, 32) || interfaceCopy('图形')}
-            </span>
-            {onReferenceSelection || onReferenceSelections ? (
-              <TextButton
-                type="text"
-                disabled={locked || Boolean(textSelection && !exactTextTarget)}
-                onMouseDown={(event) => {
-                  if (exactTextTarget) event.preventDefault();
-                }}
-                onClick={() => void referenceSelected()}
-              >
-                <Link2 size={14} aria-hidden />
-                {exactTextTarget ? interfaceCopy('引用选中文字') : interfaceCopy('引用对象')}
-              </TextButton>
-            ) : null}
-            <i className="office-toolbar-divider" aria-hidden />
-            {element.kind === 'chart' && element.chart ? (
-              <OfficeChartComposer
-                element={element}
-                disabled={styleDisabled}
-                onSubmit={(draft) =>
-                  apply(`chart:${element.elementId}`, [
-                    { type: 'setChartData', elementId: element.elementId, ...draft }
-                  ])
-                }
-              >
-                <TextButton
-                  autoInsertSpace={false}
-                  htmlType="button"
-                  disabled={styleDisabled}
-                  aria-label={interfaceCopy('编辑图表数据')}
-                  type="text"
-                >
-                  <ChartColumn size={14} />
-                  {interfaceCopy('编辑数据')}
-                </TextButton>
-              </OfficeChartComposer>
-            ) : null}
-            <i className="office-toolbar-divider" aria-hidden />
-            <ConfirmActionButton
-              htmlType="button"
-              aria-label={interfaceCopy('删除选中对象')}
-              disabled={
-                locked ||
-                Boolean(element.parentId) ||
-                !['shape', 'picture', 'table', 'chart'].includes(element.kind)
-              }
-              onConfirm={remove}
-              type="text"
-            >
-              <Trash2 size={14} />
-            </ConfirmActionButton>
-          </>
-        ) : null}
-      </div>
       <div
         ref={frame}
         tabIndex={-1}
@@ -1209,6 +1071,148 @@ export function OfficePptEditor({
           }
         }}
       >
+        {/* #91: selection action rows float over the canvas viewport instead of
+            occupying a row above it, so the slide never moves on selection. */}
+        {selectedIds.length > 1 ? (
+          <div
+            className="office-edit-toolbar is-contextual office-context-actions"
+            aria-label={interfaceCopy('多选对象操作')}
+          >
+            <span className="office-edit-object-name">
+              {interfaceCopy('已选 ')}
+              {selectedIds.length}
+              {interfaceCopy(' 个对象')}
+            </span>
+            <TextButton
+              autoInsertSpace={false}
+              htmlType="button"
+              disabled={locked || !onReferenceSelections}
+              onClick={referenceSelected}
+              type="text"
+            >
+              <Link2 size={14} />
+              {interfaceCopy('引用选中')}
+            </TextButton>
+            <ConfirmActionButton
+              htmlType="button"
+              aria-label={interfaceCopy('删除选中对象')}
+              disabled={locked || !canDeleteSelection}
+              onConfirm={removeMultiple}
+              type="text"
+            >
+              <Trash2 size={14} />
+            </ConfirmActionButton>
+          </div>
+        ) : null}
+        <div
+          hidden={!element}
+          className="office-edit-toolbar is-contextual office-context-actions office-ppt-object-actions"
+          aria-label={interfaceCopy('选中对象属性')}
+        >
+          <OfficeAnnotationChrome
+            target={annotationTargets[0]}
+            contextKey={JSON.stringify([
+              session.document?.documentId,
+              slide.slideId,
+              selectedIds,
+              exactTextTarget?.startCharacter,
+              exactTextTarget?.endCharacter
+            ])}
+            active={active && canAnnotate && !dragBounds && !moveBounds}
+            disabled={!canAnnotate}
+            openRequest={annotationRequest}
+            onReturnFocus={returnToTextSelection}
+            annotations={annotations}
+            submittedAnnotationIds={submittedAnnotationIds}
+            proposalReviewScopes={proposalReviewScopes}
+            locked={locked || session.dirty}
+            blockedReason={
+              session.dirty ? '请先保存文档，再保存或引用批注。草稿会保留。' : undefined
+            }
+            onAdd={onAddAnnotation}
+            onUpdate={onUpdateAnnotation}
+            onRebind={onRebindAnnotation}
+            onDelete={onDeleteAnnotation}
+            onReference={onReferenceSelection}
+          >
+            <TextButton
+              type="text"
+              hidden={!canAnnotate}
+              aria-label={interfaceCopy('给 {{v0}} 添加批注', {
+                v0: element?.name ?? interfaceCopy('对象')
+              })}
+              aria-keyshortcuts="Control+Alt+M Meta+Alt+A"
+              onMouseDown={(event) => {
+                if (exactTextTarget) event.preventDefault();
+              }}
+              title={
+                exactTextTarget
+                  ? interfaceCopy('选中文字批注')
+                  : interfaceCopy('对象批注 · Ctrl+Alt+M / ⌘+Option+A')
+              }
+            >
+              <MessageSquareText size={14} aria-hidden />
+              {interfaceCopy('批注')}
+            </TextButton>
+          </OfficeAnnotationChrome>
+          {element ? (
+            <>
+              <span className="office-edit-object-name" title={element.name}>
+                {element.name || element.text.slice(0, 32) || interfaceCopy('图形')}
+              </span>
+              {onReferenceSelection || onReferenceSelections ? (
+                <TextButton
+                  type="text"
+                  disabled={locked || Boolean(textSelection && !exactTextTarget)}
+                  onMouseDown={(event) => {
+                    if (exactTextTarget) event.preventDefault();
+                  }}
+                  onClick={() => void referenceSelected()}
+                >
+                  <Link2 size={14} aria-hidden />
+                  {exactTextTarget ? interfaceCopy('引用选中文字') : interfaceCopy('引用对象')}
+                </TextButton>
+              ) : null}
+              <i className="office-toolbar-divider" aria-hidden />
+              {element.kind === 'chart' && element.chart ? (
+                <OfficeChartComposer
+                  element={element}
+                  disabled={styleDisabled}
+                  onSubmit={(draft) =>
+                    apply(`chart:${element.elementId}`, [
+                      { type: 'setChartData', elementId: element.elementId, ...draft }
+                    ])
+                  }
+                >
+                  <TextButton
+                    autoInsertSpace={false}
+                    htmlType="button"
+                    disabled={styleDisabled}
+                    aria-label={interfaceCopy('编辑图表数据')}
+                    type="text"
+                  >
+                    <ChartColumn size={14} />
+                    {interfaceCopy('编辑数据')}
+                  </TextButton>
+                </OfficeChartComposer>
+              ) : null}
+              <i className="office-toolbar-divider" aria-hidden />
+              <ConfirmActionButton
+                htmlType="button"
+                aria-label={interfaceCopy('删除选中对象')}
+                disabled={
+                  locked ||
+                  Boolean(element.parentId) ||
+                  !['shape', 'picture', 'table', 'chart'].includes(element.kind)
+                }
+                onConfirm={remove}
+                type="text"
+              >
+                <Trash2 size={14} />
+              </ConfirmActionButton>
+            </>
+          ) : null}
+        </div>
         <div
           className="office-ppt-board"
           data-office-slide={slide.slideId}

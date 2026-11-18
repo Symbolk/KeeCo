@@ -442,8 +442,8 @@ export class NativeAgentTools implements ExecutionTarget {
         visible.delete('skill.read');
     }
     if (
-      run.binding?.tools.some((tool) => tool.automaticSessionPlugin) &&
-      this.options.availableAutomaticTools
+      this.options.availableAutomaticTools &&
+      run.binding?.tools.some((tool) => tool.automaticSessionPlugin)
     ) {
       const pins = new Set(
         run.binding.tools

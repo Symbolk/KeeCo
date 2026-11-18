@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Upload as UploadIcon } from 'lucide-react';
 import { App, Button, Upload } from '@keeco/components/basic';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
@@ -72,7 +73,8 @@ function ImportSelection() {
       }}
     >
       <Button
-        variant="outlined"
+        type="text"
+        icon={<UploadIcon size={16} aria-hidden />}
         title={interfaceCopy('导入到我的文件')}
         loading={busy}
         disabled={busy}

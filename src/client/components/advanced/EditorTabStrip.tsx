@@ -1,7 +1,6 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
   forwardRef,
-  useEffect,
   useImperativeHandle,
   useRef,
   useState,
@@ -12,6 +11,7 @@ import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 import { Dropdown, type ButtonProps, type DropdownProps } from '../basic';
 import { Button } from '../basic/Controls';
 import { Input } from '../basic';
+import { useOverflowScroll } from './useOverflowScroll';
 import './EditorTabStrip.css';
 
 export const EditorTabHeader = forwardRef<HTMLElement, HTMLAttributes<HTMLElement>>(
@@ -31,81 +31,8 @@ export const EditorTabHeader = forwardRef<HTMLElement, HTMLAttributes<HTMLElemen
 export const EditorTabList = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement>>(
   function EditorTabList({ className, ...props }, ref) {
     useInterfaceLanguage();
-    const list = useRef<HTMLDivElement>(null);
-    const [edges, setEdges] = useState({ overflow: false, start: false, end: false });
+    const { ref: list, edges, nudge } = useOverflowScroll<HTMLDivElement>();
     useImperativeHandle(ref, () => list.current!, []);
-    useEffect(() => {
-      const element = list.current;
-      if (!element) return;
-      const scroll = (event: WheelEvent) => {
-        // Preserve browser zoom and native horizontal trackpad gestures. A mouse
-        // wheel browses overflowed tabs without moving the document underneath.
-        if (
-          event.ctrlKey ||
-          event.metaKey ||
-          event.defaultPrevented ||
-          Math.abs(event.deltaX) >= Math.abs(event.deltaY) ||
-          element.scrollWidth <= element.clientWidth + 1
-        )
-          return;
-        event.preventDefault();
-        const unit =
-          event.deltaMode === 1
-            ? parseFloat(getComputedStyle(element).lineHeight) || 16
-            : event.deltaMode === 2
-              ? element.clientWidth
-              : 1;
-        element.scrollLeft = Math.max(
-          0,
-          Math.min(
-            element.scrollWidth - element.clientWidth,
-            element.scrollLeft + event.deltaY * unit
-          )
-        );
-      };
-      element.addEventListener('wheel', scroll, { passive: false });
-      return () => element.removeEventListener('wheel', scroll);
-    }, []);
-    useEffect(() => {
-      const element = list.current;
-      if (!element) return;
-      // Arrows mirror the live scroll edges: rendered once the tabs overflow,
-      // then hidden per side so the strip geometry stays stable while scrolling.
-      const update = () => {
-        const max = element.scrollWidth - element.clientWidth;
-        const next = {
-          overflow: max > 1,
-          start: element.scrollLeft > 1,
-          end: element.scrollLeft < max - 1
-        };
-        setEdges((previous) =>
-          previous.overflow === next.overflow &&
-          previous.start === next.start &&
-          previous.end === next.end
-            ? previous
-            : next
-        );
-      };
-      update();
-      element.addEventListener('scroll', update, { passive: true });
-      const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(update);
-      resize?.observe(element);
-      const mutations = new MutationObserver(update);
-      mutations.observe(element, { childList: true });
-      return () => {
-        element.removeEventListener('scroll', update);
-        resize?.disconnect();
-        mutations.disconnect();
-      };
-    }, []);
-    const nudge = (direction: -1 | 1) => () => {
-      const element = list.current;
-      if (!element) return;
-      element.scrollBy({
-        left: direction * Math.max(96, Math.round(element.clientWidth * 0.75)),
-        behavior: 'smooth'
-      });
-    };
     return (
       <div className="keeco-editor-tab-list-shell">
         {edges.overflow && (
@@ -115,7 +42,7 @@ export const EditorTabList = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivEl
             data-hidden={!edges.start || undefined}
             tabIndex={!edges.start ? -1 : undefined}
             aria-label={interfaceCopy('向左滚动标签页')}
-            onClick={nudge(-1)}
+            onClick={() => nudge(-1)}
           >
             <ChevronLeft size={16} aria-hidden />
           </EditorTabAction>
@@ -133,7 +60,7 @@ export const EditorTabList = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivEl
             data-hidden={!edges.end || undefined}
             tabIndex={!edges.end ? -1 : undefined}
             aria-label={interfaceCopy('向右滚动标签页')}
-            onClick={nudge(1)}
+            onClick={() => nudge(1)}
           >
             <ChevronRight size={16} aria-hidden />
           </EditorTabAction>

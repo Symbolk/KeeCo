@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import type { SessionResourceLink } from '@keeco/contracts';
 import { Button, UnifiedSearchInput } from '@keeco/components/basic';
@@ -14,7 +15,7 @@ import {
   type SessionResourceDescription
 } from '../session/sessionApi';
 import { MaterialPreviewLayout } from '../../components/advanced/resourceDocument/MaterialPreviewLayout';
-import { MaterialDetailHeader, MaterialsCatalog, MaterialsHeadingTools } from './MaterialsCatalog';
+import { MaterialDetailHeader, MaterialsCatalog } from './MaterialsCatalog';
 import { compareRevisions, groupMaterialFiles, sessionFileKey } from './materialFiles';
 import { FileSystemExplorer } from './FileSystemExplorer';
 import { fileTypeName, formatMaterialTime } from './PersonalFilesBrowser';
@@ -167,7 +168,21 @@ export function ResultPreview({ row, onBack }: { row: Result; onBack: () => void
 export function WorkResultsBrowser({ expanded }: { expanded: boolean }) {
   const { user } = useAuth();
   const [selected, setSelected] = useState<string>();
-  const [search, setSearch] = useState('');
+  // The files page binds its search to the URL so the materials navigation
+  // input drives this list; embedded panels keep a local term (issue #93).
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [panelSearch, setPanelSearch] = useState('');
+  const search = expanded ? (searchParams.get('q') ?? '') : panelSearch;
+  const setSearch = (value: string) => {
+    if (!expanded) {
+      setPanelSearch(value);
+      return;
+    }
+    const next = new URLSearchParams(searchParams);
+    if (value) next.set('q', value);
+    else next.delete('q');
+    setSearchParams(next, { replace: true });
+  };
   const query = useInfiniteQuery({
     queryKey: ['material-deliveries', authSubjectId(user), user?.tenantId],
     initialPageParam: undefined as string | undefined,
@@ -280,7 +295,7 @@ export function WorkResultsBrowser({ expanded }: { expanded: boolean }) {
   }
   return (
     <div className="materials-library">
-      <MaterialsHeadingTools>{searchField}</MaterialsHeadingTools>
+      {/* The materials navigation hosts the search input (issue #93). */}
       {browser}
     </div>
   );

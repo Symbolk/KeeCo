@@ -25,6 +25,9 @@ export function ResourcesCenter({ children }: { children: ReactNode }) {
   const memoryDetail = section === 'memory' && params.has('scope');
   const showingDetail = (section === 'templates' && Boolean(params.get('id'))) || memoryDetail;
   const shellNavigation = useDesktopWindow()?.navigationProvided === true;
+  // The files surface hands its heading tools to the materials navigation and
+  // lets the session tabs own the whole main area (issue #93).
+  const filesSurface = location.pathname === '/files' || location.pathname.startsWith('/files/');
   const entry = materialSections.find((item) => item.key === section);
   const [toolsNode, setToolsNode] = useState<HTMLDivElement | null>(null);
   return (
@@ -37,7 +40,7 @@ export function ResourcesCenter({ children }: { children: ReactNode }) {
             <MaterialsNavigation current={section} />
           ))}
         <div className="resources-center-main">
-          {!compact && !showingDetail && (
+          {!compact && !showingDetail && !filesSurface && (
             <PageHeader
               className="catalog-page-header"
               title={interfaceCopy(entry?.label ?? (section === 'meetings' ? '会议' : '全部'))}

@@ -1,4 +1,4 @@
-import { UnifiedSearchInput, Select } from '@keeco/components/basic';
+import { Select } from '@keeco/components/basic';
 import { NewDocumentButton } from '@keeco/plugins/builtin/office/client/NewDocumentButton';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
@@ -18,7 +18,6 @@ import {
   type FileSystemItem,
   type FileSystemOperation
 } from './FileSystemExplorer';
-import { MaterialsHeadingTools } from './MaterialsCatalog';
 import { useAuth } from '@keeco/shared/auth';
 
 type Item = FileSystemItem & { entry: FileEntry };
@@ -351,23 +350,7 @@ export function PersonalFilesBrowser({
         explorer
       ) : (
         <div className="materials-library">
-          <MaterialsHeadingTools>
-            <UnifiedSearchInput
-              type="search"
-              aria-label={interfaceCopy('搜索资料')}
-              placeholder={interfaceCopy('搜索资料')}
-              allowClear
-              value={keyword}
-              onChange={(q) => {
-                const next = new URLSearchParams(params);
-                if (q) next.set('q', q);
-                else next.delete('q');
-                setOffset(0);
-                setRouteParams(next, { replace: true });
-              }}
-            />
-            {create}
-          </MaterialsHeadingTools>
+          {/* Search and create moved to the materials navigation (issue #93). */}
           {explorer}
         </div>
       )}

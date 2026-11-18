@@ -126,12 +126,6 @@
   .office-word-chrome .office-word-navigation .office-toolbar-command-label {
     display: none;
   }
-  .office-preview-head.is-compact-office .office-save-status {
-    max-width: 56px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
 }
 
 .office-word-full-toolbar {

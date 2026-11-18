@@ -893,8 +893,8 @@ it.each(['completed', 'generating'] as const)(
     if (status === 'completed') {
       expect(screen.queryByRole('region', { name: '逐页生成过程' })).toBeNull();
       expect(screen.queryByText('生成报告')).toBeNull();
-      fireEvent.click(screen.getByRole('button', { name: '更多文件操作' }));
-      fireEvent.click(await screen.findByRole('button', { name: '编辑生成大纲' }));
+      // Issue #93: the outline entry sits inline in the merged statusbar.
+      fireEvent.click(screen.getByRole('button', { name: '编辑生成大纲' }));
       expect(await screen.findByRole('dialog')).toBeTruthy();
     } else {
       expect(screen.getByRole('region', { name: '逐页生成过程' })).toBeTruthy();
@@ -2227,35 +2227,34 @@ it('shares a document action row without covering content or duplicating documen
   });
   await screen.findByRole('img', { name: '第 1 页：封面' });
   const editor = screen.getByRole('region', { name: '文档预览：交接培训.pptx' });
-  expect(editor.querySelector('.office-preview-head')).toBeTruthy();
+  // Issue #93: the compact office head merged into the statusbar, so the
+  // document area starts directly at its toolbar and keeps one merged row.
+  expect(editor.querySelector('.office-preview-head')).toBeNull();
   expect(screen.queryByRole('button', { name: '关闭文档预览' })).toBeNull();
-  const actions = screen.getByRole('toolbar', { name: '文档操作' });
+  const statusbar = screen.getByLabelText('文档状态栏');
   expect(within(editor).getByRole('button', { name: '撤销' })).toBeTruthy();
-  expect(within(actions).queryByRole('button', { name: '撤销' })).toBeNull();
+  expect(within(statusbar).queryByRole('button', { name: '撤销' })).toBeNull();
   expect(within(editor).getByRole('button', { name: '重做' })).toBeTruthy();
-  expect(within(actions).getByRole('button', { name: '保存' })).toBeTruthy();
+  expect(within(statusbar).getByRole('button', { name: '保存' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '保存' }).closest('.keeco-editor-tab-header')).toBeNull();
   expect(editor.querySelectorAll('.office-document-toolbar')).toHaveLength(1);
   expect(
     editor
       .querySelector('.office-document-toolbar')
       ?.contains(screen.getByRole('button', { name: '撤销' }))
   ).toBe(true);
-  expect(actions.closest('.keeco-editor-tab-header')).toBeNull();
-  expect(actions.classList.contains('office-preview-head')).toBe(true);
-  const statusbar = screen.getByLabelText('文档状态栏');
   fireEvent.click(within(statusbar).getByRole('button', { name: '查看 1 处引用' }));
   const card = await screen.findByRole('region', { name: '文档引用' });
   fireEvent.click(within(card).getByRole('button', { name: '交接培训.pptx 第 1 页：封面' }));
   expect(onReferenceFocus).toHaveBeenCalledExactlyOnceWith(references[0]!.selection);
-  fireEvent.click(screen.getByRole('button', { name: '更多文件操作' }));
-  await screen.findByRole('button', { name: '刷新文档' });
+  // Issue #93: the former "more" popover items sit inline in the statusbar.
+  expect(within(statusbar).getByRole('button', { name: '刷新文档' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '下载 交接培训.pptx' }));
   await waitFor(() =>
     expect(downloadOfficeAttachment).toHaveBeenCalledWith('current-export', '交接培训.pptx')
   );
   expect(within(editor).getByRole('button', { name: '放映' })).toBeTruthy();
   rerender(<SessionTabs {...props} active="start" />);
-  expect(screen.queryByRole('toolbar', { name: '文档操作' })).toBeNull();
   expect(screen.queryByRole('button', { name: '刷新文档' })).toBeNull();
   rerender(<SessionTabs {...props} />);
   expect(screen.getByRole('region', { name: '文档预览：交接培训.pptx' })).toBe(editor);

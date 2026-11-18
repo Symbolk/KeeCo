@@ -133,13 +133,6 @@
   flex: 1;
   min-height: 0;
 }
-.files-return-editor {
-  position: absolute;
-  right: 20px;
-  bottom: 16px;
-  cursor: pointer;
-}
-
 .workspace-git-commit-files {
   padding-left: 20px;
 }

@@ -1,4 +1,4 @@
-/* global document, innerWidth, innerHeight */
+/* global document, getComputedStyle, innerWidth, innerHeight */
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 
@@ -15,7 +15,7 @@ async function dismissSetup(page) {
   }
 }
 async function ready(page) {
-  await page.waitForLoadState('networkidle');
+  await page.waitForLoadState('domcontentloaded');
   await dismissSetup(page);
   await page.getByRole('heading', { level: 1 }).first().waitFor({ state: 'visible' });
   assert.equal(await page.getByText('页面加载出错', { exact: true }).count(), 0);
@@ -48,6 +48,35 @@ async function settledBox(locator, matches, description) {
   }
   assert.fail(`${description}: ${JSON.stringify(box)}`);
 }
+async function verifyCompanion(page, evidence, report) {
+  const widget = page
+    .context()
+    .pages()
+    .find((candidate) => candidate.url().endsWith('/companion-widget'));
+  assert.ok(widget, 'The desktop companion is unavailable');
+  const avatar = widget.getByRole('button', { name: 'Open KeeCo conversation', exact: true });
+  await avatar.waitFor({ state: 'visible' });
+  await avatar.hover();
+  const status = widget.getByLabel('KeeCo status', { exact: true });
+  await status.getByText('No running conversations', { exact: true }).waitFor({ state: 'visible' });
+  await status
+    .getByRole('button', { name: /View to-dos\. Loaded items: \d+/ })
+    .waitFor({ state: 'visible' });
+  const fills = await avatar.evaluate((button) =>
+    [button, document.documentElement, document.body, document.getElementById('root')].map(
+      (element) => getComputedStyle(element).backgroundColor
+    )
+  );
+  assert.deepEqual(fills, Array(4).fill('rgba(0, 0, 0, 0)'));
+  await widget.screenshot({
+    path: join(evidence, 'companion-hover-en.png'),
+    omitBackground: true,
+    animations: 'disabled'
+  });
+  report.screenshots.push('companion-hover-en.png');
+  report.design.checks.push('companion_follows_language_and_hover_has_no_button_fill');
+}
+
 async function eventAfter(request, id, check) {
   const end = Date.now() + 15000;
   while (Date.now() < end) {
@@ -324,6 +353,7 @@ export async function firstLaunch({ page, origin, request, evidence, report }) {
   await page.getByRole('option', { name: /16 px/ }).click();
   await capture(page, evidence, report, 'appearance-dark-en');
   report.design.checks.push('appearance_language_theme_font_save');
+  await verifyCompanion(page, evidence, report);
   return {
     importedFile,
     event: (await request('/api/v1/meeting-agenda')).events.find((item) => item.id === saved.id)

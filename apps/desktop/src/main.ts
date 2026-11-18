@@ -319,6 +319,7 @@ class DesktopHost {
       await this.loadRenderer();
       this.log('desktop_window_ready');
       this.companionWindow = new CompanionWindow(this.companionPreferences, {
+        language: () => this.language,
         origin: this.origin!,
         preload: join(HERE, 'preload.cjs'),
         save: async (companion) => {

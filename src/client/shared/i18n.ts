@@ -1207,8 +1207,14 @@ export function setupI18n(initialLanguage: LanguageCode = readStoredLanguage()) 
     window.addEventListener('storage', (event) => {
       if (event.key !== null && event.key !== LANGUAGE_STORAGE_KEY) return;
       const language = readStoredLanguage();
-      if (language !== i18n.language)
-        void changeInterfaceLanguage(language).catch(reportLanguageFailure);
+      if (language === i18n.language) return;
+      if (languageHost()?.companionWindow) {
+        // The companion shares the setting but cannot write native preferences.
+        languageWrite = languageWrite
+          .catch(() => {})
+          .then(() => i18n.changeLanguage(readStoredLanguage()));
+        void languageWrite.catch(reportLanguageFailure);
+      } else void changeInterfaceLanguage(language).catch(reportLanguageFailure);
     });
   }
 
@@ -1237,6 +1243,7 @@ function reportLanguageFailure() {
 }
 
 type LanguageHost = {
+  companionWindow?: boolean;
   getLanguage?(): Promise<LanguageCode>;
   setLanguage?(language: LanguageCode): Promise<void>;
 };

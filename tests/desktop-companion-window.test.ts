@@ -72,13 +72,14 @@ afterEach(() => {
   vi.clearAllTimers();
   vi.useRealTimers();
 });
-function world() {
+function world(language: 'zh-CN' | 'en-US' = 'zh-CN') {
   const save = vi.fn(async () => {});
   const open = vi.fn();
   const controller = new CompanionWindow(
     { enabled: true, quiet: false },
     {
       origin: 'http://127.0.0.1:4310',
+      language: () => language,
       preload: '/preload.cjs',
       save,
       open,
@@ -396,4 +397,18 @@ it('rejects malformed or excessive hit regions', () => {
   ]) {
     expect(() => controller.setHitRegions(value)).toThrow();
   }
+});
+
+it('uses the main window language for the native companion menu', async () => {
+  const { controller } = world('en-US');
+  await controller.start();
+  const result = controller.showMenu();
+  const menu: Menu = vi.mocked(Menu.buildFromTemplate).mock.results.at(-1)!.value;
+  expect(menu.items.map((item) => item.label)).toEqual([
+    'Open conversation',
+    'Companion settings',
+    'Hide desktop companion'
+  ]);
+  controller.dispose();
+  await expect(result).resolves.toBeNull();
 });

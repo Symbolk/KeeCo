@@ -1,4 +1,5 @@
 import { Button } from '@keeco/components/basic';
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { useEffect, useRef, useState } from 'react';
 import { BellOff, ListTodo } from 'lucide-react';
@@ -13,6 +14,7 @@ import { readPersonalCompanionRoute } from '../session/personalCompanionApi';
 import './CompanionWidget.css';
 
 export default function CompanionWidget() {
+  useInterfaceLanguage();
   const host = useCompanionWindow();
   const root = useRef<HTMLElement>(null);
   useCompanionHitRegions(root);
@@ -87,7 +89,8 @@ export default function CompanionWidget() {
   if (!host.available)
     return (
       <p>
-        请在 KeeCo 桌面客户端打开KeeCo浮窗。<a href="/">返回 KeeCo</a>
+        {interfaceCopy('请在 KeeCo 桌面客户端打开KeeCo浮窗。')}
+        <a href="/">{interfaceCopy('返回 KeeCo')}</a>
       </p>
     );
   return (
@@ -113,6 +116,7 @@ export default function CompanionWidget() {
         <Button
           ref={trigger}
           className="companion-character"
+          variant="link"
           data-companion-hit-region
           data-dragging={dragging}
           {...dragHandlers}
@@ -122,8 +126,8 @@ export default function CompanionWidget() {
             !!meeting && (meeting.stale || ['pending', 'interrupted'].includes(meeting.state))
           }
           data-new-todo={signals.todoPulse}
-          aria-label="打开KeeCo会话"
-          title="打开KeeCo会话"
+          aria-label={interfaceCopy('打开KeeCo会话')}
+          title={interfaceCopy('打开KeeCo会话')}
           aria-haspopup="menu"
           onContextMenu={(event) => {
             event.preventDefault();
@@ -169,7 +173,7 @@ export default function CompanionWidget() {
         <div
           className="companion-signals"
           data-companion-hit-region
-          aria-label="KeeCo状态"
+          aria-label={interfaceCopy('KeeCo状态')}
           hidden={!(hovered || keyboardFocus) || menuOpen || dragging}
         >
           <Button
@@ -177,9 +181,9 @@ export default function CompanionWidget() {
             data-active={working}
             aria-label={
               meeting
-                ? companionMeetingLabel(meeting)
+                ? interfaceCopy(companionMeetingLabel(meeting))
                 : runningIds.length
-                  ? `${runningIds.length} 个会话正在执行`
+                  ? interfaceCopy('{{count}} 个会话正在执行', { count: runningIds.length })
                   : undefined
             }
             onClick={() =>
@@ -195,16 +199,16 @@ export default function CompanionWidget() {
             <span className="companion-status-light" aria-hidden />
             <span>
               {meeting
-                ? companionMeetingLabel(meeting)
+                ? interfaceCopy(companionMeetingLabel(meeting))
                 : runningIds.length
-                  ? `${runningIds.length} 个会话执行中`
+                  ? interfaceCopy('{{count}} 个会话执行中', { count: runningIds.length })
                   : !authSubjectId(user)
-                    ? '账号未连接'
+                    ? interfaceCopy('账号未连接')
                     : signals.runningReady
-                      ? '暂无执行会话'
+                      ? interfaceCopy('暂无执行会话')
                       : signals.loading
-                        ? '读取执行状态…'
-                        : '执行状态读取失败'}
+                        ? interfaceCopy('读取执行状态…')
+                        : interfaceCopy('执行状态读取失败')}
             </span>
           </Button>
           <Button
@@ -212,7 +216,12 @@ export default function CompanionWidget() {
             data-active={signals.todoCount > 0}
             data-new={signals.newTodo}
             data-pulse={signals.todoPulse}
-            aria-label={`查看待办，已读取 ${signals.todoCount} 项${signals.partialTodos ? '，部分读取失败' : ''}`}
+            aria-label={interfaceCopy(
+              signals.partialTodos
+                ? '查看待办，已读取 {{count}} 项，部分读取失败'
+                : '查看待办，已读取 {{count}} 项',
+              { count: signals.todoCount }
+            )}
             onClick={async () => {
               const result = await host.command({ action: 'open', route: '/?homeTab=todos' });
               if (result) signals.acknowledgeTodos();
@@ -221,28 +230,33 @@ export default function CompanionWidget() {
             <ListTodo size={15} aria-hidden />
             <span>
               {signals.newTodo
-                ? `新增 ${signals.newTodoCount} 项 · 待办 ${signals.todoCount}`
+                ? interfaceCopy('新增 {{added}} 项 · 待办 {{count}}', {
+                    added: signals.newTodoCount,
+                    count: signals.todoCount
+                  })
                 : signals.todoCount
-                  ? `${signals.todoCount} 项待办`
+                  ? interfaceCopy('{{count}} 项待办', { count: signals.todoCount })
                   : signals.partialTodos
-                    ? '部分待办读取失败'
+                    ? interfaceCopy('部分待办读取失败')
                     : signals.todosReady
-                      ? '暂无待办'
+                      ? interfaceCopy('暂无待办')
                       : signals.loading
-                        ? '读取待办…'
-                        : '待办未连接'}
+                        ? interfaceCopy('读取待办…')
+                        : interfaceCopy('待办未连接')}
             </span>
           </Button>
-          {host.state?.quiet && <span className="companion-quiet-label">提醒已暂停</span>}
+          {host.state?.quiet && (
+            <span className="companion-quiet-label">{interfaceCopy('提醒已暂停')}</span>
+          )}
           {signals.unavailable && (
             <Button className="companion-signal-retry" onClick={() => void signals.retry()}>
-              状态读取失败 · 重试
+              {interfaceCopy('状态读取失败 · 重试')}
             </Button>
           )}
         </div>
         {(host.error || openError) && (
           <span className="companion-mini-error" data-companion-hit-region role="alert">
-            {openError || '操作失败，点击重试'}
+            {interfaceCopy(openError || '操作失败，点击重试')}
           </span>
         )}
       </div>

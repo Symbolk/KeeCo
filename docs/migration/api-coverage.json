@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-11-17T13:34:26.345Z",
+  "updatedAt": "2026-11-18T00:34:23.924Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -34371,7 +34371,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/memory-library-content.ts:137",
+        "locator": "apps/api/src/memory-library-content.ts:140",
         "route": "POST /api/v1/standard-plugins/mcp-registrations/:id/library-content"
       },
       "evidence": [],

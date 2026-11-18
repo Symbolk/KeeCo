@@ -28,7 +28,7 @@ export async function authorizeLibraryTools(
   source: LibrarySource,
   operations: string[],
   optional: string[] = []
-): Promise<LibraryCall> {
+) {
   const { installation, revision } = await session.service.inspect(actor, id);
   const component = revision.components[0];
   if (
@@ -109,7 +109,21 @@ export async function authorizeLibraryTools(
     return z.object({ structuredContent: z.record(z.string(), z.unknown()) }).parse(record.result)
       .structuredContent;
   };
-  return call;
+  const approvalDigest = tool.plugin?.provider?.providerRevisionDigest;
+  const documentSourceConnection =
+    approvalDigest && tool.operations.includes('raw_file_read')
+      ? JSON.stringify([
+          actor.tenantId,
+          actor.subjectId,
+          session.workspaceId,
+          source,
+          id,
+          installation.controlVersion,
+          revision.digest,
+          approvalDigest
+        ])
+      : undefined;
+  return { call, documentSourceConnection };
 }
 
 export async function withLibraryOperation<T>(

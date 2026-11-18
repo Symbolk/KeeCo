@@ -112,3 +112,46 @@ it('uses a verifiable upload of any format and stops probing when the tool is un
   expect(await profileDocumentSource('keeper', 'notes/page.md', uploads, denied)).toBeUndefined();
   expect(denied).toHaveBeenCalledTimes(1);
 });
+
+it('bounds file probes and reuses only unexpired roots from the same authorized profile', async () => {
+  let now = 0;
+  const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+  try {
+    const scope = { owner: {}, connection: 'approved-revision-1' };
+    const missing = vi.fn().mockRejectedValue(new McpBoundaryError('library_read_failed'));
+    const uploads = Array.from({ length: 100 }, (_, index) => `uploads/file-${index}.md`);
+    expect(
+      await profileDocumentSource('keeper', 'notes/page.md', uploads, missing, scope)
+    ).toBeUndefined();
+    expect(missing).toHaveBeenCalledTimes(8);
+
+    const read = vi.fn().mockResolvedValue({ path: '/lib/data/profiles/keeper/uploads/file-0.md' });
+    expect(await profileDocumentSource('keeper', 'notes/page.md', uploads, read, scope)).toBe(
+      '/lib/data/profiles/keeper/notes/page.md'
+    );
+    expect(await profileDocumentSource('keeper', 'notes/another.md', uploads, read, scope)).toBe(
+      '/lib/data/profiles/keeper/notes/another.md'
+    );
+    expect(read).toHaveBeenCalledTimes(1);
+
+    expect(
+      await profileDocumentSource('different', 'notes/page.md', [], read, scope)
+    ).toBeUndefined();
+    expect(
+      await profileDocumentSource('keeper', 'notes/page.md', [], read, {
+        ...scope,
+        connection: 'approved-revision-2'
+      })
+    ).toBeUndefined();
+    expect(
+      await profileDocumentSource('keeper', 'notes/page.md', [], read, {
+        ...scope,
+        owner: {}
+      })
+    ).toBeUndefined();
+    now += 60_000;
+    expect(await profileDocumentSource('keeper', 'notes/page.md', [], read, scope)).toBeUndefined();
+  } finally {
+    clock.mockRestore();
+  }
+});

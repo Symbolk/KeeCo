@@ -33,7 +33,7 @@ export function registerLibraryExperiences(
       if (!parsed.success) return reply.code(400).send({ error: { code: 'invalid_request' } });
       const input = parsed.data;
       try {
-        const call = await authorizeLibraryTools(session, actor, request.params.id, source, [
+        const { call } = await authorizeLibraryTools(session, actor, request.params.id, source, [
           'operation_begin',
           ...experienceOperations[input.action],
           'operation_close'

@@ -78,7 +78,7 @@ export async function readMemoryLibrary(
   const operations = scoped ? ['operation_begin', command, 'operation_close'] : [command];
   const documentSearch = read.view === 'passages' && !!read.source;
   if (documentSearch) operations.push(commands.documents);
-  const call = await authorizeLibraryTools(
+  const { call, documentSourceConnection } = await authorizeLibraryTools(
     session,
     actor,
     id,
@@ -99,7 +99,10 @@ export async function readMemoryLibrary(
         profile,
         selected.source,
         items.filter((item) => item.path.startsWith('uploads/')).map((item) => item.source),
-        invoke
+        invoke,
+        documentSourceConnection
+          ? { owner: session, connection: documentSourceConnection }
+          : undefined
       );
       const sources = absolute ? [selected.source, absolute] : [selected.source];
       const hits = projectLibraryPassages(

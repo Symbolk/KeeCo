@@ -100,14 +100,14 @@ describePg('published automation through API and independent worker', () => {
       if (
         conversationStep !== null &&
         !functions.some((entry) => entry.description.includes('默认用简体中文沟通')) &&
-        functions.some((entry) => entry.name === 'agent_capabilities')
+        functions.some((entry) => entry.name === 'tools_load')
       ) {
         toolCalls = [
           {
             id: 'discover-schedules',
             type: 'function',
             function: {
-              name: 'agent_capabilities',
+              name: 'tools_load',
               arguments: JSON.stringify({
                 names: [
                   'automation.catalog',
@@ -722,7 +722,7 @@ describePg('published automation through API and independent worker', () => {
     expect(available.statusCode, available.body).toBe(200);
     // Session bookkeeping is available through the session boundary and cannot
     // be converted into an ordinary persistent account grant or disable switch.
-    for (const id of ['agent.capabilities', 'agent.finish']) {
+    for (const id of ['tools.load', 'agent.finish']) {
       const capability = available
         .json()
         .capabilities.find((item: { id: string }) => item.id === id);

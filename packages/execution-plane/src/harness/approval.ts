@@ -15,7 +15,12 @@ export function createRunToolApprovalPolicy(
     Partial<
       Pick<
         CapabilityPermissions,
-        'definition' | 'refreshAvailability' | 'recordDelegation' | 'denialReason'
+        | 'definition'
+        | 'refreshAvailability'
+        | 'recordDelegation'
+        | 'denialReason'
+        | 'officeTaskAllows'
+        | 'matchesTaskGrant'
       >
     >
 ) {

@@ -2,6 +2,7 @@ import { modelDispatchDigest } from '@keeco/agent-protocol';
 import {
   assetLocalization,
   sameLocalOwnerExecutionAuthority,
+  sessionPluginSelectionKey,
   type AssetLocalization
 } from '@keeco/contracts';
 import type { SessionPluginSelection } from '@keeco/contracts';
@@ -26,6 +27,7 @@ import {
   BINDING_COMPILER_VERSION,
   buildExecutionBinding,
   isBindingIntact,
+  executionValueDigest,
   modelSemanticDigest
 } from './binding.js';
 import { assertBoundApplicationSources, type BoundApplicationSource } from './binding.js';
@@ -666,12 +668,13 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
   async resolveForSubmission(input: {
     readonly includeConnectionTools?: boolean;
     readonly plugins?: readonly import('@keeco/contracts').SessionPluginSelection[];
+    readonly automaticPlugins?: readonly import('@keeco/contracts').SessionPluginSelection[];
     readonly connectors?: readonly import('@keeco/contracts').SessionConnectorSelection[];
     readonly skills?: readonly {
       skillId: string;
       revisionId: string;
-      storeInstallationId?: string;
-      storeInstallationRevisionId?: string;
+      storeInstallationId?: string | undefined;
+      storeInstallationRevisionId?: string | undefined;
     }[];
     readonly submission: RunSubmit;
     readonly principal: ExecutionPrincipal | null;
@@ -1037,11 +1040,17 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       }
     }
 
-    const sessionTools = await this.sessionToolFacts(
-      principal,
-      [...releasePlugins, ...(input.plugins ?? [])],
-      sealedTools
-    );
+    const explicitPlugins = [...releasePlugins, ...(input.plugins ?? [])];
+    const sessionTools =
+      !agent &&
+      principal.subject.kind === 'user' &&
+      !principal.delegatedBy &&
+      !explicitPlugins.length &&
+      !input.skills?.length &&
+      !input.connectors?.length &&
+      input.automaticPlugins?.length
+        ? await this.automaticSessionToolFacts(principal, input.automaticPlugins, sealedTools)
+        : await this.sessionToolFacts(principal, explicitPlugins, sealedTools);
     if (!sessionTools.ok) return sessionTools;
     try {
       sealedTools = await this.bindApplicationSources(principal, sessionTools.tools);
@@ -1219,6 +1228,15 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     const sealed = structuredClone(binding);
     const facts = stableJSON(sealed);
     const admission = options ? { ...options } : undefined;
+    if (
+      admission?.capabilityId &&
+      sealed.tools.some(
+        (tool) => tool.capability === admission.capabilityId && tool.automaticSessionPlugin
+      )
+    ) {
+      const refusal = await this.pluginsRefusal(sealed, null, undefined, admission.capabilityId);
+      if (refusal) throw Object.assign(new Error(refusal.message), { code: refusal.reason });
+    }
     const tools = sealed.tools.filter(
       (tool) =>
         tool.applicationSources !== undefined &&
@@ -1286,27 +1304,31 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
   ): Promise<BoundTool[]> {
     const result: BoundTool[] = [];
     for (let tool of tools) {
-      const component = await this.deps.components?.resolve(
-        structuredClone(principal),
-        structuredClone(tool)
-      );
-      if (component === null) continue;
-      if (component) tool = { ...tool, component: structuredClone(component) };
-      else if (tool.component) throw new Error('plugin_component_owner_unavailable');
-      if (tool.application) throw new Error('retired_application_binding');
-      const sources = await this.deps.applicationSources?.resolve(
-        structuredClone(principal),
-        structuredClone(tool)
-      );
-      // A missing installation omits this optional contribution from a new Run.
-      if (sources === null) continue;
-      if (sources === undefined) {
-        if (tool.applicationSources !== undefined)
-          throw new Error('application_source_owner_unavailable');
-        result.push(tool);
-      } else {
-        assertBoundApplicationSources(sources);
-        result.push({ ...tool, applicationSources: structuredClone(sources) });
+      try {
+        const component = await this.deps.components?.resolve(
+          structuredClone(principal),
+          structuredClone(tool)
+        );
+        if (component === null) continue;
+        if (component) tool = { ...tool, component: structuredClone(component) };
+        else if (tool.component) throw new Error('plugin_component_owner_unavailable');
+        if (tool.application) throw new Error('retired_application_binding');
+        const sources = await this.deps.applicationSources?.resolve(
+          structuredClone(principal),
+          structuredClone(tool)
+        );
+        // A missing installation omits this optional contribution from a new Run.
+        if (sources === null) continue;
+        if (sources === undefined) {
+          if (tool.applicationSources !== undefined)
+            throw new Error('application_source_owner_unavailable');
+          result.push(tool);
+        } else {
+          assertBoundApplicationSources(sources);
+          result.push({ ...tool, applicationSources: structuredClone(sources) });
+        }
+      } catch (error) {
+        if (!tool.automaticSessionPlugin) throw error;
       }
     }
     return result;
@@ -1420,6 +1442,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     if (account) return account;
     try {
       for (const tool of binding.tools) {
+        if (tool.automaticSessionPlugin && tool.capability !== capabilityId) continue;
         if (tool.component && (capabilityId === null || tool.capability === capabilityId)) {
           if (!this.deps.components) throw new Error('plugin_component_owner_unavailable');
           await this.deps.components.revalidate(
@@ -1491,7 +1514,12 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     if (model) return model;
     const skills = await this.skillsRefusal(binding);
     if (skills) return skills;
-    const plugins = await this.pluginsRefusal(binding, agent.release, debugConfiguration);
+    const plugins = await this.pluginsRefusal(
+      binding,
+      agent.release,
+      debugConfiguration,
+      capabilityId
+    );
     if (plugins) return plugins;
     return this.workflowTaskRefusal(
       binding,
@@ -2139,8 +2167,8 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     selections: readonly {
       skillId: string;
       revisionId: string;
-      storeInstallationId?: string;
-      storeInstallationRevisionId?: string;
+      storeInstallationId?: string | undefined;
+      storeInstallationRevisionId?: string | undefined;
     }[],
     principal: ExecutionPrincipal
   ): Promise<FactRefusal | { readonly ok: true; readonly skills: BoundSkill[] }> {
@@ -2979,7 +3007,8 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
   private async sessionToolFacts(
     principal: ExecutionPrincipal,
     selections: readonly SessionPluginSelection[],
-    defaults: readonly BoundTool[]
+    defaults: readonly BoundTool[],
+    automatic = false
   ) {
     if (!selections.length)
       return { ok: true as const, tools: [...defaults], composition: undefined };
@@ -2993,20 +3022,94 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       const capabilities = new Set(tools.map((tool) => tool.capability));
       if (capabilities.size !== tools.length)
         return refuse('unknown_capability', 'Duplicate plugin selections');
+      if (automatic) {
+        if (defaults.some((tool) => capabilities.has(tool.capability)))
+          return refuse('unknown_capability', 'An automatic plugin overlaps an available tool');
+        const modules = resolved.composition?.map((row) => row.entry.name) ?? [];
+        if (new Set(modules).size !== modules.length)
+          return refuse('unknown_capability', 'Conflicting Cordis session modules');
+      }
+      const composedKeys = new Set(
+        resolved.composition?.map((row) => sessionPluginSelectionKey(row.selection))
+      );
       return {
         ok: true as const,
         composition: resolved.composition,
-        tools: [...defaults.filter((tool) => !capabilities.has(tool.capability)), ...tools]
+        tools: [
+          ...defaults.filter((tool) => !capabilities.has(tool.capability)),
+          ...tools.map((tool): BoundTool =>
+            automatic &&
+            !tool.cordis &&
+            tool.plugin &&
+            tool.sessionPlugin &&
+            !('cordis' in tool.sessionPlugin) &&
+            !composedKeys.has(sessionPluginSelectionKey(tool.sessionPlugin))
+              ? { ...tool, automaticSessionPlugin: true }
+              : tool
+          )
+        ]
       };
     } catch {
       return refuse('plugin_operation_revoked', 'Selected plugin is unavailable');
     }
   }
 
+  private async automaticSessionToolFacts(
+    principal: ExecutionPrincipal,
+    candidates: readonly SessionPluginSelection[],
+    defaults: readonly BoundTool[]
+  ) {
+    const all = await this.sessionToolFacts(principal, candidates, defaults, true);
+    if (all.ok) return all;
+    // Try the common case in one composition. A changed install, competing
+    // adapter or unavailable dependency must leave the independently usable
+    // tool surface intact, including the host's general tools.
+    const accepted: SessionPluginSelection[] = [];
+    let result: Extract<Awaited<ReturnType<typeof this.sessionToolFacts>>, { ok: true }> = {
+      ok: true,
+      tools: [...defaults],
+      composition: undefined
+    };
+    for (const candidate of candidates) {
+      const selected = await this.sessionToolFacts(
+        principal,
+        [...accepted, candidate],
+        defaults,
+        true
+      );
+      if (!selected.ok) continue;
+      accepted.push(candidate);
+      result = selected;
+    }
+    return result;
+  }
+
+  /** Reuse dispatch's installation check for each automatic product on the tool surface.
+   * A withdrawn optional product cannot hide a sibling product or the general tools. */
+  async availableAutomaticTools(binding: ExecutionBinding): Promise<ReadonlySet<string>> {
+    if (!isBindingIntact(binding)) return new Set();
+    const groups = new Map<string, BoundTool[]>();
+    for (const tool of binding.tools) {
+      if (!tool.automaticSessionPlugin || !tool.sessionPlugin) continue;
+      const key = sessionPluginSelectionKey(tool.sessionPlugin);
+      const group = groups.get(key) ?? [];
+      group.push(tool);
+      groups.set(key, group);
+    }
+    const rows = await Promise.allSettled(
+      [...groups.values()].map(async (group) => {
+        const refusal = await this.pluginsRefusal(binding, null, undefined, group[0]!.capability);
+        return refusal ? [] : group.map((tool) => tool.capability);
+      })
+    );
+    return new Set(rows.flatMap((row) => (row.status === 'fulfilled' ? row.value : [])));
+  }
+
   private async pluginsRefusal(
     binding: ExecutionBinding,
     release: InstalledReleaseView | null,
-    debugConfiguration?: ReleaseConfigurationView | null
+    debugConfiguration?: ReleaseConfigurationView | null,
+    capabilityId?: string | null
   ): Promise<FactRefusal | null> {
     if (binding.pluginComposition?.length) {
       try {
@@ -3025,7 +3128,15 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         return refuse('plugin_operation_revoked', 'Cordis session composition unavailable');
       }
     }
-    const sessionTools = binding.tools.filter((tool) => tool.sessionPlugin || tool.cordis);
+    const selectedAutomatic = binding.tools.find(
+      (tool) =>
+        tool.capability === capabilityId && tool.automaticSessionPlugin && tool.sessionPlugin
+    )?.sessionPlugin;
+    const selectedKey = selectedAutomatic ? sessionPluginSelectionKey(selectedAutomatic) : null;
+    const sessionTools = binding.tools.filter((tool) => {
+      if (!tool.automaticSessionPlugin) return tool.sessionPlugin || tool.cordis;
+      return tool.sessionPlugin && sessionPluginSelectionKey(tool.sessionPlugin) === selectedKey;
+    });
     if (sessionTools.length) {
       try {
         if (!this.deps.sessionPlugins) throw new Error('missing session plugin authority');
@@ -3051,9 +3162,12 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
               !current.some(
                 (live) =>
                   live.capability === tool.capability &&
+                  (!tool.automaticSessionPlugin ||
+                    live.capabilityVersion === tool.capabilityVersion) &&
                   (!tool.sessionPlugin ||
                     !('installationId' in tool.sessionPlugin) ||
-                    tool.sessionPlugin.versionPolicy !== 'pinned' ||
+                    (!tool.automaticSessionPlugin &&
+                      tool.sessionPlugin.versionPolicy !== 'pinned') ||
                     (live.sessionPlugin &&
                       'installationId' in live.sessionPlugin &&
                       live.sessionPlugin.installationId === tool.sessionPlugin.installationId &&
@@ -3204,13 +3318,17 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     tools: readonly BoundTool[]
   ): Promise<BoundTool[]> {
     if (!pins.length || !this.deps.skills) return [...tools];
-    const sources: (SkillInstallation | null)[] = [];
+    const sources: (SkillInstallation | 'hub' | null)[] = [];
     for (const pin of pins) {
       try {
         const view = await this.deps.skills.getRevision(principal.tenantId, pin.revisionId);
         if (!view.sourceTrust) continue;
+        if (view.sourceTrust === 'hub') {
+          sources.push('hub');
+          continue;
+        }
         const source =
-          view.standardPlugin && view.sourceTrust === 'external' && !pin.storeInstallation
+          view.standardPlugin && !pin.storeInstallation
             ? await this.deps.skills.assertStandardRevision?.(principal, pin.revisionId)
             : null;
         sources.push(source ?? null);
@@ -3228,22 +3346,27 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         'installationId' in selected &&
         selected.versionPolicy === 'pinned' &&
         selected.installationId === plugin.installationId &&
-        selected.controlVersion === plugin.installationControlVersion &&
-        sources.every(
-          (source) =>
-            source?.installationId === plugin.installationId &&
-            source.packageDigest === plugin.packageDigest &&
-            source.controlVersion === selected.controlVersion
-        )
+        selected.controlVersion === plugin.installationControlVersion
       ) {
         const provider = plugin.provider;
-        if (
-          provider?.protocol === 'mcp' &&
-          provider.sourceId === plugin.installationId &&
-          provider.sourceRevisionDigest === plugin.packageDigest
-        )
-          return tool.operations.every((operation) =>
-            selected.operations.includes(provider.sourceRevisionId + '#' + operation)
+        // Hub skills have no enclosing plugin. Only an independently selected,
+        // approved MCP operation can furnish their external tool access.
+        const compatible = sources.every((source) =>
+          source === 'hub'
+            ? provider?.protocol === 'mcp'
+            : source?.installationId === plugin.installationId &&
+              source.packageDigest === plugin.packageDigest &&
+              source.controlVersion === selected.controlVersion
+        );
+        if (!compatible) return false;
+        if (provider?.protocol === 'mcp')
+          return (
+            provider.sourceId === plugin.installationId &&
+            provider.sourceRevisionDigest === plugin.packageDigest &&
+            tool.operations.length > 0 &&
+            tool.operations.every((operation) =>
+              selected.operations.includes(provider.sourceRevisionId + '#' + operation)
+            )
           );
         // Native bundles expose their approved generation's operations through a single executor.
         if (tool.publicationId && tool.capability === 'plugin.native-' + plugin.installationId)
@@ -3261,6 +3384,41 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         )
       );
     });
+  }
+
+  /** A read-only lookup returns verified bytes; the parent run keeps its own tool and instruction binding. */
+  async catalogInstructionsFor(
+    binding: ExecutionBinding,
+    selection: { kind: 'skill'; id: string; skills: import('@keeco/contracts').CatalogSkillPin[] },
+    context: { signal?: AbortSignal; runId: string }
+  ) {
+    const admitted = binding.catalogCandidates?.find(
+      (row) => row.kind === 'skill' && row.id === selection.id
+    );
+    if (
+      !isBindingIntact(binding) ||
+      !admitted ||
+      admitted.digest !== executionValueDigest(selection) ||
+      binding.agent ||
+      binding.graph ||
+      binding.agentDebug ||
+      binding.catalogConsultation ||
+      binding.principal.delegatedBy ||
+      binding.principal.subject.kind !== 'user'
+    )
+      return refuse(
+        'skill_selection_unauthorized',
+        'This skill is outside the current session catalog.'
+      );
+    context.signal?.throwIfAborted();
+    const selected = await this.selectedSkills(selection.skills, binding.principal);
+    if (!selected.ok) return selected;
+    if (selected.skills.some((skill, i) => skill.revisionId !== selection.skills[i]?.revisionId))
+      return refuse('skill_revoked', 'The selected installation changed.');
+    return this.instructionsFor(
+      buildExecutionBinding({ ...binding, skills: selected.skills }),
+      context
+    );
   }
 
   async referenceFor(

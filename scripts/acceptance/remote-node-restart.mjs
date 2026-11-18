@@ -331,8 +331,7 @@ function parsedResults(body) {
   );
   return messagesAfterLastUser(body)
     .filter(
-      (message) =>
-        message.role === 'tool' && names.get(message.tool_call_id) !== 'agent_capabilities'
+      (message) => message.role === 'tool' && names.get(message.tool_call_id) !== 'tools_load'
     )
     .map((message) => {
       const raw = contentText(message.content);
@@ -439,7 +438,7 @@ const model = createServer((request, response) => {
     if (step) {
       const spec = body.tools.find((tool) => tool.function?.name === wireName(step[0]));
       if (!spec) {
-        const discovery = body.tools.find((tool) => tool.function?.name === 'agent_capabilities');
+        const discovery = body.tools.find((tool) => tool.function?.name === 'tools_load');
         if (!discovery) throw Error('tool discovery unavailable: ' + step[0]);
         // Exercise the current production deferred-discovery contract. No
         // injected tool definitions or bypass of the real registry.
@@ -670,7 +669,7 @@ function clientFor(baseUrl) {
         .capabilities.filter(
           (c) =>
             c.registered &&
-            (c.id.startsWith('browser.') || ['agent.capabilities', 'agent.finish'].includes(c.id))
+            (c.id.startsWith('browser.') || ['tools.load', 'agent.finish'].includes(c.id))
         )) {
         const allowed = await inject('POST', '/api/v1/account/capability-settings', {
           cookie,

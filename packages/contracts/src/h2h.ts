@@ -1,5 +1,5 @@
 export const H2H_CAPABILITIES = [
-  'agent.capabilities',
+  'tools.load',
   'agent.finish',
   'agent.result',
   'memory.read',

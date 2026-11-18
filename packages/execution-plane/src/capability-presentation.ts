@@ -10,9 +10,17 @@ import { workManagementIds } from '@keeco/plugins/builtin/work-management';
 /** User-facing copy only. Tool prompts, schemas and execution identity stay with
  * their owners. Both personal authorization and enterprise policy use this copy. */
 const copy: Record<string, readonly [string, string]> = {
-  'agent.capabilities': [
-    '发现可用工具',
-    '让智能体查找完成任务所需的工具，了解当前能使用哪些能力。'
+  'catalog.consult': ['委派任务', '将指定资料交给本任务已准入的技能或智能体。'],
+  'catalog.search': ['查找能力', '查看插件、技能、MCP 和智能体的可用状态和设置入口。'],
+  'tools.load': ['发现可用工具', '让智能体查找完成任务所需的工具，了解当前能使用哪些能力。'],
+  'skill.list_installed': [
+    '查看已安装技能和可用版本',
+    '读取当前用户的技能注册中心，支持按名称或来源查找。'
+  ],
+  'skill-hub.search': ['查找可安装的技能', '按名称或用途搜索社区目录和公开仓库。'],
+  'skill-hub.request_install': [
+    '下载并预览技能',
+    '在当前会话查看来源、版本和包内容，供你确认安装。'
   ],
   'agent.finish': ['完成任务并交付结果', '核对任务完成情况，向你提交最终答复和成果。'],
   'agent.plan': ['制定与更新任务计划', '把任务拆成步骤，并在执行过程中更新进度。'],
@@ -57,7 +65,7 @@ const copy: Record<string, readonly [string, string]> = {
     '为当前会话生成简短标题，不会覆盖你已选定或通过管理功能设置的名称。'
   ],
   'session.office': ['处理会话中的办公文档', '读取和编辑当前会话中获准使用的文档及选中内容。'],
-  'files.list': ['浏览文件与目录', '查看个人资料中的文件和目录，按名称查找资料。'],
+  'files.list': ['浏览个人文件', '查看个人资料中的文件和目录，按名称查找资料。'],
   'files.read': ['查看文件信息', '查看文件信息和文本预览，方便选择要处理的资料。'],
   'files.manage': [
     '整理文件与目录',
@@ -66,6 +74,10 @@ const copy: Record<string, readonly [string, string]> = {
   'project.files.list': [
     '浏览项目文件',
     '列出当前项目的文件列表与目录结构，逐层浏览目录，找到需要读取的文件。'
+  ],
+  'local.paths.search': [
+    '查找本机路径',
+    '按名称查找当前桌面用户主目录内的文件和文件夹，返回匹配的路径。'
   ],
   'project.files.read': ['读取项目文件', '读取当前项目内有权访问的文件内容。'],
   'project.files.glob': ['按模式查找项目文件', '按文件名或相对路径模式查找当前项目中的文件。'],
@@ -173,7 +185,24 @@ const english: Record<string, readonly [string, string]> = {
     'Update meeting notes',
     'Save meeting points with their source references.'
   ],
-  'agent.capabilities': ['Discover tools', 'Find authorized tools by purpose or exact name.'],
+  'skill.list_installed': [
+    'List installed skills and usable versions',
+    'Read the skill registry by name or source.'
+  ],
+  'skill-hub.search': [
+    'Find installable skills',
+    'Search community catalogs and public repositories by name or purpose.'
+  ],
+  'skill-hub.request_install': [
+    'Download and preview skills',
+    'Review the source, version and package in this conversation before confirming installation.'
+  ],
+  'catalog.consult': [
+    'Consult an installed capability',
+    'Delegate the supplied material to the selected local executor.'
+  ],
+  'catalog.search': ['Find products', 'Find visible plugins, skills, MCP services and agents.'],
+  'tools.load': ['Discover tools', 'Find authorized tools by purpose or exact name.'],
   'agent.finish': [
     'Deliver task results',
     'Check task completion and deliver the final answer and artifacts.'
@@ -213,7 +242,7 @@ const english: Record<string, readonly [string, string]> = {
     'Work with documents',
     'Read and edit authorized documents and selections in this conversation.'
   ],
-  'files.list': ['Browse files', 'List files and folders in personal resources.'],
+  'files.list': ['Browse personal files', 'List files and folders in personal resources.'],
   'files.read': ['Inspect a file', 'Read file metadata and text previews.'],
   'files.manage': [
     'Organize files',
@@ -222,6 +251,10 @@ const english: Record<string, readonly [string, string]> = {
   'project.files.list': [
     'Browse project files',
     'List the current project files and directory structure before selecting files to read.'
+  ],
+  'local.paths.search': [
+    'Find local paths',
+    'Find files and folders by name under the desktop user’s home.'
   ],
   'project.files.read': ['Read a project file', 'Read an authorized file in the current project.'],
   'project.files.glob': [

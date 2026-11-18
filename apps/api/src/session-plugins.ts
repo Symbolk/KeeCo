@@ -1,11 +1,16 @@
 import { cordisSessionItems, type CordisCatalogReader } from './cordis-plugin-views.js';
 import type { PluginCatalog } from '@keeco/plugins/builtin/agents';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { sessionPluginSelectionSchema, type SessionPluginSelection } from '@keeco/contracts';
+import {
+  sessionCatalogQuery,
+  sessionPluginSelectionSchema,
+  type SessionPluginSelection
+} from '@keeco/contracts';
 import { z } from 'zod';
 
 export interface SessionPluginRouteOptions {
   catalog: PluginCatalog | null;
+  search?: ReturnType<typeof import('./session-catalog.js').createSessionCatalog>;
   cordis?: CordisCatalogReader;
   workspaceId: string;
   compose?: (
@@ -78,6 +83,20 @@ export function registerSessionPluginRoutes(
     }
   };
 
+  app.post('/api/v1/session-catalog/search', async (request, reply) => {
+    const actor = await options.resolveActor(request);
+    if (!actor) return reply.code(401).send({ error: { code: 'authentication_required' } });
+    const parsed = sessionCatalogQuery.safeParse(request.body ?? {});
+    if (!parsed.success) return reply.code(400).send({ error: { code: 'invalid_catalog_query' } });
+    if (!options.search) return reply.code(503).send({ error: { code: 'catalog_unavailable' } });
+    try {
+      return await options.search(actor, parsed.data);
+    } catch (error) {
+      if (error instanceof Error && error.message === 'catalog_access_denied')
+        return reply.code(403).send({ error: { code: 'catalog_access_denied' } });
+      throw error;
+    }
+  });
   app.get('/api/v1/session-plugins', list);
   app.post('/api/v1/session-plugins/compose', async (request, reply) => {
     const actor = await options.resolveActor(request);

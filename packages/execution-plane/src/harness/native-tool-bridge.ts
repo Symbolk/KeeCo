@@ -41,6 +41,7 @@ import type { SqliteDatabase } from '@keeco/storage';
 /** One projected tool spec (from NativeAgentTools.toolSpecs or an Office adapter). */
 export interface NativeToolSpec {
   /** Only set by the owner of a non-interactive, read-only native implementation. */
+  readonly taskReadScope?: 'session-folder' | 'pinned-instructions';
   readonly streamingRead?: true;
   readonly display?: ToolDefinition['display'];
   readonly id: string;
@@ -249,6 +250,9 @@ export function defineNativeToolDefinitions(
       ...(display ? { display } : {}),
       executionPin: { capability: spec.id },
       sideEffect: spec.sideEffect,
+      ...(spec.taskReadScope && spec.sideEffect === 'none'
+        ? { taskReadScope: spec.taskReadScope }
+        : {}),
       ...(spec.streamingRead && spec.sideEffect === 'none'
         ? { streamingRead: true, isConcurrencySafe: () => true }
         : {}),
@@ -348,7 +352,7 @@ export function defineNativeToolDefinitions(
             ? AbortSignal.any([exec.signal, lease.cancellation.signal])
             : exec.signal;
           const toolCatalog =
-            spec.id === 'agent.capabilities'
+            spec.id === 'tools.load' || spec.id === 'catalog.search'
               ? exec.agent?.ctx.tools.schemas(exec.agent).flatMap((schema) => {
                   const definition = exec.agent?.ctx.tools.get(schema.name, exec.agent);
                   const pin = definition?.executionPin;

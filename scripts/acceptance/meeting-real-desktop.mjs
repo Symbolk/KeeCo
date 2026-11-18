@@ -362,7 +362,7 @@ acceptance: try {
   const { capabilities } = await api('/api/v1/account/capability-authorizations');
   const grants = capabilities.filter((c) =>
     [
-      'agent.capabilities',
+      'tools.load',
       'session.meeting.read',
       'session.meeting.next',
       'session.meeting.update'

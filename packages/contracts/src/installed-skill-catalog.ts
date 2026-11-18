@@ -1,0 +1,85 @@
+import type { AssetLocalization } from './asset-localization.js';
+import type { AppStoreSessionSelection } from './app-store.js';
+
+export type CatalogSkillPin = Pick<
+  AppStoreSessionSelection['skills'][number],
+  'skillId' | 'revisionId'
+> &
+  Partial<
+    Pick<
+      AppStoreSessionSelection['skills'][number],
+      'storeInstallationId' | 'storeInstallationRevisionId'
+    >
+  >;
+
+export type InstalledSkillSource =
+  | {
+      kind: 'standard';
+      installationId: string;
+      packageId: string;
+      packageKey: string;
+      memberKey: string;
+      slug: string;
+      publisher: AssetLocalization;
+      framework?: string;
+    }
+  | {
+      kind: 'published';
+      installationId: string;
+      itemId: string;
+      publisher: string;
+      enterprise: boolean;
+    }
+  | { kind: 'community'; sourceKey: string; remoteAssetId: string }
+  | { kind: 'imported'; remoteAssetId: string };
+
+export interface InstalledSkillEntry extends AssetLocalization {
+  name: string;
+  source: InstalledSkillSource;
+  skillId: string | null;
+  state: string;
+  invocation?: { model: boolean; user: boolean };
+  invocationName?: string;
+  /** Preferred usable version first. A composed installation keeps its complete pinned selection. */
+  versions: { label: string; selections: CatalogSkillPin[] }[];
+}
+export interface InstalledSkillCatalog {
+  data: InstalledSkillEntry[];
+  unavailable: string[];
+}
+
+/** Stable catalog reference shared by admission, slash commands and instruction reads. */
+export function installedSkillId(entry: InstalledSkillEntry): string {
+  const source = entry.source;
+  if (source.kind === 'published') return source.installationId;
+  return (
+    entry.skillId ??
+    (source.kind === 'standard'
+      ? source.installationId + '/' + source.memberKey
+      : source.remoteAssetId)
+  );
+}
+
+export function lookupInstalledSkill(
+  catalog: InstalledSkillCatalog,
+  name: string,
+  caller: 'model' | 'user'
+) {
+  const reference = name.toLowerCase();
+  const matches = catalog.data.filter((entry) =>
+    [
+      installedSkillId(entry),
+      entry.skillId,
+      entry.invocationName,
+      entry.name,
+      ...Object.values(entry.i18n?.translations ?? {}).map((t) => t.name),
+      ...(entry.source.kind === 'standard' ? [entry.source.slug, entry.source.memberKey] : [])
+    ].some((key) => key?.toLowerCase() === reference)
+  );
+  const usable = matches.filter(
+    (entry) => entry.versions[0]?.selections.length && entry.invocation?.[caller] !== false
+  );
+  if (usable.length > 1) throw new Error('skill_selection_ambiguous');
+  if (matches.length && !usable.length) throw new Error('skill_selection_unavailable');
+  return usable[0];
+}

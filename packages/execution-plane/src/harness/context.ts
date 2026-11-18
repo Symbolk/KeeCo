@@ -335,7 +335,7 @@ export function registerTrustedSection(ctx: Context, input: TrustedSectionInput)
 export type ReferenceRequestResolver = (
   context: AssembleContext,
   signal: AbortSignal
-) => Promise<AgentReferenceRequest>;
+) => Promise<AgentReferenceRequest | null>;
 
 export function nativeReferenceRequest(
   runFor: (input: { runtimeSessionId: string | null; signal: AbortSignal }) => Promise<RunRecord>
@@ -355,6 +355,7 @@ export function nativeReferenceRequest(
       run.input.principal.workspaceId !== run.workspaceId
     )
       throw new Error('native_context_principal_required');
+    if (run.binding.catalogConsultation) return null;
     return {
       runId: run.id,
       principal: structuredClone(run.input.principal),
@@ -419,6 +420,7 @@ export function registerReferenceContributor(
             if (!options.requestFor) throw new Error('native_context_request_resolver_required');
             const request = await options.requestFor(assembly, signal);
             signal.throwIfAborted();
+            if (!request) return { text: '' };
             const text = await contributor.contribute({ ...request, signal });
             signal.throwIfAborted();
             const content = text ?? '';

@@ -17,6 +17,13 @@ import {
 const encoded = (value: string): string => encodeURIComponent(value);
 
 export const skillHubApi = {
+  searchRepositories: (query: string, page: number) =>
+    apiCommand<{ data: { name: string; description: string | null; sourceUrl: string }[] }>(
+      '/api/v1/skills/hub/public/search',
+      { query, page }
+    ),
+  previewPublic: (url: string) =>
+    apiCommand<{ data: SkillHubAcquisitionView[] }>('/api/v1/skills/hub/public/preview', { url }),
   checkUpdates: () =>
     apiCommand<{ data: SkillHubUpdate[] }>('/api/v1/skills/hub/updates/check', {}),
   uninstall: (skillId: string) =>
@@ -51,11 +58,16 @@ export const skillHubApi = {
       '/api/v1/skills/hub/acquisitions/preview',
       body
     ),
+  confirmMany: (acquisitionIds: string[]) =>
+    apiCommand<{ data: SkillHubAcquisitionView[] }>('/api/v1/skills/hub/acquisitions', {
+      acquisitionIds
+    }),
   confirmAcquisition: (body: { acquisitionId?: string; token?: string }) =>
     apiCommand<{ data: SkillHubAcquisitionView }>('/api/v1/skills/hub/acquisitions', body),
   acquisitionStatus: (id: string) =>
     apiGet<{ data: SkillHubAcquisitionView }>(`/api/v1/skills/hub/acquisitions/${encoded(id)}`),
-  listInstalled: () => apiGet<ListResponse<SkillHubInstalledView>>('/api/v1/skills/hub/installed'),
+  listInstalled: (signal?: AbortSignal) =>
+    apiGet<ListResponse<SkillHubInstalledView>>('/api/v1/skills/hub/installed', { signal }),
   recordDiscovery: (body: { skillId: string; revisionId?: string; sessionId?: string }) =>
     apiCommand<{ data: { result: 'created' | 'replayed' } }>('/api/v1/skills/hub/use-facts', {
       ...body,

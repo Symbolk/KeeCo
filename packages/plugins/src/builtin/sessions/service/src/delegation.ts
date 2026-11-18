@@ -1,4 +1,5 @@
 import { newEntityId } from '@keeco/ids';
+import type { SessionCatalogTarget } from '@keeco/contracts';
 import { canonicalJson } from './canonical-json.js';
 import { canonicalEpochMs } from './delegation-canonical-integers.js';
 import { delegationReservationId } from './delegation-budget-ledger.js';
@@ -613,8 +614,46 @@ export class SessionDelegation {
     actor: SessionActorRef,
     sessionId: string
   ): Promise<SessionDelegationRecord[] | null> {
+    const position = await this.delegationReadingPosition(scope, actor, sessionId);
+    if (!position) return null;
+    return (await this.delegations.listDelegations(scope, sessionId)).filter((record) => {
+      const floor = (record.authorityCeiling as { historyFromInputSeq?: number } | null)
+        ?.historyFromInputSeq;
+      return contentVisible(position, 'members', floor ?? null);
+    });
+  }
+
+  async readConsultation(
+    scope: SessionTenantScope,
+    actor: SessionActorRef,
+    sessionId: string,
+    parentRunId: string,
+    delegationId: string
+  ): Promise<SessionDelegationRecord | null> {
+    const position = await this.delegationReadingPosition(scope, actor, sessionId);
+    if (!position) return null;
+    const record = await this.delegations.getDelegation(scope, sessionId, delegationId);
+    const ceiling = record?.authorityCeiling as {
+      catalogTarget?: SessionCatalogTarget;
+      historyFromInputSeq?: number;
+    } | null;
+    return record &&
+      record.parentRunId === parentRunId &&
+      record.createdByType === actor.type &&
+      record.createdById === actor.id &&
+      ceiling?.catalogTarget &&
+      contentVisible(position, 'members', ceiling.historyFromInputSeq ?? null)
+      ? record
+      : null;
+  }
+
+  private async delegationReadingPosition(
+    scope: SessionTenantScope,
+    actor: SessionActorRef,
+    sessionId: string
+  ) {
     const session = await this.store.getSession(scope, sessionId);
-    const position = session
+    return session
       ? readingPositionOf(
           session,
           await this.store.listMemberships(scope, sessionId),
@@ -622,12 +661,6 @@ export class SessionDelegation {
           actor.id
         )
       : null;
-    if (!position) return null;
-    return (await this.delegations.listDelegations(scope, sessionId)).filter((record) => {
-      const floor = (record.authorityCeiling as { historyFromInputSeq?: number } | null)
-        ?.historyFromInputSeq;
-      return contentVisible(position, 'members', floor ?? null);
-    });
   }
 
   /**
@@ -659,6 +692,7 @@ export class SessionDelegation {
     input: {
       delegationId: string;
       parentRunId: string;
+      catalogTarget?: SessionCatalogTarget;
       kind?: DelegationKind;
       taskPrompt: string;
       resultSchema: DelegationResultSchema;
@@ -710,6 +744,20 @@ export class SessionDelegation {
       };
     }
     const kind = input.kind ?? 'task';
+    if (
+      input.catalogTarget &&
+      (kind !== 'task' ||
+        input.targetScope !== undefined ||
+        input.agent ||
+        input.resourceKeys?.length ||
+        input.waitFor?.length ||
+        Object.keys(input.contextInputs ?? {}).length)
+    )
+      return {
+        outcome: 'refused',
+        code: 'invalid_request',
+        message: '目录咨询只接收本次明确提供的任务内容，并在当前宿主执行。'
+      };
     if (kind === 'code' && !input.recoveryCapability) {
       return {
         outcome: 'refused',
@@ -768,6 +816,7 @@ export class SessionDelegation {
       plugins: [],
       sessionId,
       parentRunId: input.parentRunId,
+      ...(input.catalogTarget ? { catalogTarget: input.catalogTarget } : {}),
       ...(input.agent ? { agentId: input.agent.agentId } : {}),
       ...(input.agent?.installationId ? { agentInstallationId: input.agent.installationId } : {}),
       ...(input.agent?.installationRevisionId
@@ -797,6 +846,7 @@ export class SessionDelegation {
       // recorded entry, and the per-agent options with the entry's own. Both
       // come from the durable input ceiling (a user's submission), so this
       // narrows authority; it never widens.
+      ...(input.catalogTarget ? { catalogTarget: input.catalogTarget } : {}),
       ...(input.agent ? { agentSelection: [input.agent] } : {}),
       ...(input.agent?.executionOptions
         ? { executionOptions: { ...parent.executionOptions, ...input.agent.executionOptions } }
@@ -2053,6 +2103,9 @@ export class SessionDelegation {
       agentSelection?.length === 1 ? agentSelection[0]!.installationId : undefined;
     const agentInstallationRevisionId =
       agentSelection?.length === 1 ? agentSelection[0]!.installationRevisionId : undefined;
+    const catalogTarget = (
+      record.authorityCeiling as { catalogTarget?: SessionCatalogTarget } | null
+    )?.catalogTarget;
     {
       const preflight = await this.execution.preflight({
         idempotencyKey: `delegation-preflight:${record.id}`,
@@ -2061,6 +2114,7 @@ export class SessionDelegation {
         plugins: [],
         sessionId,
         parentRunId: record.parentRunId,
+        ...(catalogTarget ? { catalogTarget } : {}),
         ...(agentId ? { agentId } : {}),
         ...(agentInstallationId ? { agentInstallationId } : {}),
         ...(agentInstallationRevisionId ? { agentInstallationRevisionId } : {})

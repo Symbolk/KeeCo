@@ -527,7 +527,7 @@ describe('long-task repeated failure evidence', () => {
     );
     expect(repeatedToolFailureSteps(session, 1)).toBe(0);
     append(6, true, 'a.read', 'scope-a');
-    append(7, false, 'agent.capabilities');
+    append(7, false, 'tools.load');
     append(8, true, 'b.read', 'scope-a');
     append(9, true, 'c.read', 'scope-a');
     expect(repeatedToolFailureSteps(session, 1)).toBe(3);

@@ -67,7 +67,7 @@ describe('session approval policy', () => {
     const { policy: subject } = policy();
     for (const tool of [
       'agent.plan',
-      'agent.capabilities',
+      'tools.load',
       'agent.result',
       'session.evidence.read',
       'session.meeting.read',

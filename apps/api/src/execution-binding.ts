@@ -86,6 +86,24 @@ export class ExecutionBindingService
     return this.authority.withBindingCommitGuard(binding, task, options);
   }
 
+  availableAutomaticTools(
+    ...args: Parameters<ExecutionBindingAuthority['availableAutomaticTools']>
+  ) {
+    return this.authority.availableAutomaticTools(...args);
+  }
+
+  catalogInstructionsFor(
+    ...args: Parameters<ExecutionBindingAuthority['catalogInstructionsFor']>
+  ): ReturnType<ExecutionBindingAuthority['catalogInstructionsFor']> {
+    return this.authority.catalogInstructionsFor(...args);
+  }
+
+  referenceFor(
+    ...args: Parameters<ExecutionBindingAuthority['referenceFor']>
+  ): ReturnType<ExecutionBindingAuthority['referenceFor']> {
+    return this.authority.referenceFor(...args);
+  }
+
   instructionsFor(...args: Parameters<ExecutionBindingAuthority['instructionsFor']>) {
     return this.authority.instructionsFor(...args);
   }

@@ -124,19 +124,19 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       const recordDiscovery = async (callId: string, intent: object, isError = false) => {
         await pool.query(
           `INSERT INTO agent_call_correlations(run_id,call_id,attempt_id,provider_or_tool,kind,dispatch_state,intent,receipt,receipt_recorded_at)
-           VALUES ('harness',$1,$1,'agent.capabilities','tool','completed',$2,$3,now())`,
+           VALUES ('harness',$1,$1,'tools.load','tool','completed',$2,$3,now())`,
           [
             callId,
             intent,
             {
               outcome: 'succeeded',
               toolResultVersion: 'native-tool-result-v1',
-              result: { isError, value: { toolDiscovery: 'search-v1', loadedTools: [callId] } }
+              result: { isError, value: { toolDiscovery: 'catalog-v2', loadedTools: [callId] } }
             }
           ]
         );
       };
-      const pin = { executionPin: { capability: 'agent.capabilities' } };
+      const pin = { executionPin: { capability: 'tools.load' } };
       await recordDiscovery('read', pin);
       await recordDiscovery('refusal', { ...pin, notDispatched: true });
       await recordDiscovery('forged', { executionPin: { capability: 'another.plugin' } });

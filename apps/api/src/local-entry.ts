@@ -1,3 +1,16 @@
+import { createCommunityDirectory } from './community-plugin-catalog.js';
+import { workspaceSkillProvider } from './workspace-skill-provider.js';
+import { SessionAgentProviders } from '@keeco/plugins/builtin/agents';
+import { SessionSkillProviders } from '@keeco/plugins/builtin/skills';
+import { installedSessionSkillProvider } from './session-skill-providers.js';
+import {
+  createSessionCatalog,
+  readySessionSelections,
+  registeredSessionDelegates,
+  sessionRuntimeSummaries,
+  catalogActor,
+  type SessionCatalogStore
+} from './session-catalog.js';
 import { openFrameworkMcpRegistry } from './framework-mcp-registry.js';
 import { recentRegistryCalls } from './mcp-registry-calls.js';
 import { createLocalDeviceLinkPlugin } from '@keeco/plugins/builtin/device-link';
@@ -921,6 +934,8 @@ export type LocalHostKeyChannel = HostMasterKeyProvider & {
 };
 
 export interface PersonalLocalOptions {
+  /** Host-owned home for name discovery. Isolated acceptance supplies a temporary home. */
+  readonly localPathSearchHome?: string;
   /** Pinned paths for isolated desktop acceptance; never populated from HTTP. */
   readonly kleinToolchain?: KleinToolchain;
   readonly appweaveToolchain?: AppWeaveToolchain;
@@ -4068,6 +4083,7 @@ export async function startPersonalLocal(
         db: database,
         projects,
         dataRoot: layout.root,
+        ...(options.localPathSearchHome ? { searchHome: options.localPathSearchHome } : {}),
         pick: () => options.hostKey!.chooseProjectDirectory!()
       })
     );
@@ -5900,6 +5916,9 @@ export async function startPersonalLocal(
         runtime.agentContext.addContributor(
           projectContextContributor(
             localProjectContextSource({
+              ...(localFolders
+                ? { canSearchPaths: (actor, id) => localFolders.canSearchPaths(actor, id) }
+                : {}),
               ...(localBuiltins.localCoding
                 ? {
                     sessionCheckpoint: localBuiltins.localCoding.execution.sessionCheckpoint.bind(
@@ -6689,7 +6708,10 @@ export async function startPersonalLocal(
     });
     dataRetainer = localDataArtifactRetainer(database);
     localSkills = await openLocalSkills({
+      publicSkillNetwork: pluginNetwork,
       workspaceId: config.runtime.workspaceId,
+      hostBundles,
+      skillOrigins: async (actor) => frameworkSkills?.installationOrigins(actor) ?? [],
       pluginResources: runtime.context.pluginResources,
       pluginResourcesCurrent: () => runtime.context.pluginResources,
       ...(config.skillHub
@@ -7380,11 +7402,15 @@ export async function startPersonalLocal(
         ...(await localModelGovernance(database))
       });
     localTools = new NativeAgentTools({
+      searchAssets: (actor, query) => localCatalog(actor, query),
       store: runs.store,
       withBindingCommitGuard: withLocalBindingCommitGuard,
       permissions: localPermissions,
       coreToolIds: [
-        'agent.capabilities',
+        'catalog.search',
+        'catalog.consult',
+        'catalog.result',
+        'tools.load',
         'agent.plan',
         'agent.finish',
         'agent.result',
@@ -7408,6 +7434,7 @@ export async function startPersonalLocal(
         'session.meeting.next',
         'session.meeting.update',
         'skill.read',
+        'skill.list_installed',
         'skill-hub.search',
         'skill-hub.request_install',
         'memory.read',
@@ -7420,6 +7447,26 @@ export async function startPersonalLocal(
       memoryCommands: () =>
         runtime.context.get('memory')?.available ? localMemory!.provider : null,
       instructions: () => localBindingAuthority ?? null,
+      workspaceSkills: (authorize) => workspaceSkillProvider(localBuiltins.projectFiles, authorize),
+      sessionFileScope: localBuiltins.sessionFileScope,
+      availableAutomaticTools: (binding) =>
+        localBindingAuthority?.availableAutomaticTools(binding) ?? Promise.resolve(new Set()),
+      runtimeCatalog: (principal, model) =>
+        sessionRuntimeSummaries(localDelegates, principal, model),
+      installedSkillCatalog: async (run) => {
+        const actor = await resolveActor();
+        if (
+          !localSkills ||
+          !actor ||
+          !run.input.sessionContext ||
+          run.tenantId !== actor.tenantId ||
+          run.input.principal?.tenantId !== actor.tenantId ||
+          run.input.principal.subject.kind !== 'user' ||
+          run.input.principal.subject.id !== actor.userId
+        )
+          throw new Error('skill_catalog_unavailable');
+        return sessionSkills.list(catalogActor(run.input.principal));
+      },
       skillHub: async (run) => {
         const actor = await resolveActor();
         if (
@@ -7815,6 +7862,7 @@ export async function startPersonalLocal(
       projects,
       office: () => (runtime.context.office?.available ? runtime.context.office : undefined),
       localFolders,
+      ...(localFolders ? { folderGitReads: localFolders } : {}),
       ...(projectApplicationGuard ? { projectApplication: projectApplicationGuard } : {})
     });
   const readLocalCordisCatalog = async (actor: { tenantId: string; userId: string }) => {
@@ -7850,6 +7898,65 @@ export async function startPersonalLocal(
       ...(localBundles ? await localBundles.catalog(actor) : [])
     ];
   };
+  const localInstalledSkills = async (actor: { tenantId: string; userId: string }) => {
+    const owner = await resolveActor();
+    if (
+      !owner ||
+      owner.userId !== actor.userId ||
+      owner.tenantId !== actor.tenantId ||
+      !localSkills
+    )
+      throw new Error('skill_catalog_unavailable');
+    return localSkills.listInstalled(owner);
+  };
+  await runtime.context.plugin({
+    name: 'session-capability-providers',
+    apply(ctx) {
+      new SessionSkillProviders(ctx);
+      new SessionAgentProviders(ctx);
+      ctx.sessionSkills.registerProvider(
+        'installed',
+        installedSessionSkillProvider(localInstalledSkills, () => localSkills?.service ?? null)
+      );
+    }
+  });
+  const sessionSkills = runtime.context.sessionSkills;
+  const localCatalogStore: SessionCatalogStore = async (actor) => {
+    const owner = await resolveActor(),
+      service = runtime.context.get('pluginResources')?.management;
+    return service && owner && owner.tenantId === actor.tenantId && owner.userId === actor.userId
+      ? { service, owner: { kind: 'local-owner', id: owner.ownerId } }
+      : null;
+  };
+  const localDelegates = registeredSessionDelegates(
+    runtime.context.sessionAgents,
+    (actor) => sessionSkills.list(actor),
+    () => localAgents ?? null,
+    {
+      store: localCatalogStore,
+      pins: () => localWorkflows?.pins ?? localAgents?.pins
+    }
+  );
+  const communityDirectory = createCommunityDirectory(app, config.pluginCommunity);
+  const localCatalog = createSessionCatalog({
+    allowed: async (actor) => {
+      const current = await resolveActor();
+      return current?.tenantId === actor.tenantId && current.userId === actor.userId;
+    },
+    plugins: readLocalCordisCatalog,
+    skills: (actor) => sessionSkills.list(actor),
+    agents: () => localAgents ?? null,
+    externalAgents: async () => (await externalDiscovery?.scan()) ?? [],
+    store: localCatalogStore,
+    community: async (actor) => {
+      if (!communityDirectory || !pluginPlatform) return null;
+      await pluginPlatform.service.assertAction(
+        { tenantId: actor.tenantId, subjectId: actor.userId, subjectKind: 'user' },
+        'read'
+      );
+      return communityDirectory;
+    }
+  });
   if (localMcp) await localMcp.mount(readLocalCordisCatalog);
   async function composeLocalPluginsLazy(
     principal: Parameters<typeof resolveSessionPluginComposition>[2],
@@ -7916,6 +8023,7 @@ export async function startPersonalLocal(
   registerSessionPluginRoutes(app, {
     catalog: null,
     cordis: readLocalCordisCatalog,
+    search: localCatalog,
     workspaceId: config.runtime.workspaceId,
     resolveActor: (request) => request.localActor,
     compose: async (actor, selections) => {
@@ -8953,8 +9061,22 @@ export async function startPersonalLocal(
               nativeTools: (localTools?.capabilities ?? []).filter(
                 (id) => !producerContributions.some((tool) => tool.id === id)
               ),
-              defaultSessionPlugins: async (principal) =>
-                localData ? localData.defaultSessionPlugins(principal) : [],
+              catalogDelegates: localDelegates,
+              namedSkill: async (principal, reference) =>
+                (await sessionSkills.get(catalogActor(principal), reference, 'user'))?.versions[0]
+                  ?.selections ?? [],
+              defaultSessionPlugins: async (principal, nativeTools) => {
+                const documents = await readLocalCordisCatalog({
+                  tenantId: principal.tenantId,
+                  userId: principal.subject.id
+                });
+                return [
+                  ...readySessionSelections(documents, nativeTools).filter(
+                    (item) => !isDataSelection(item)
+                  ),
+                  ...(localData ? await localData.defaultSessionPlugins(principal) : [])
+                ];
+              },
               ...(externalDiscovery && localPermissions
                 ? {
                     externalAgents: {

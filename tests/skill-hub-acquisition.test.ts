@@ -339,6 +339,12 @@ describe('skill hub acquisition (US11-4, in-memory twin)', () => {
         details: { path: 'assets/logo.bin' },
         message: expect.stringContaining('assets/logo.bin'),
         severity: 'warning'
+      },
+      {
+        code: 'skill_metadata',
+        severity: 'info',
+        message: 'word-processor',
+        details: { name: 'word-processor', description: '文档整理技能，处理排版与批量转换任务。' }
       }
     ]);
 
@@ -463,7 +469,7 @@ describe('skill hub acquisition (US11-4, in-memory twin)', () => {
   it.each([
     ['word-processor/references/empty.md', new Uint8Array()],
     ['word-processor/references/space name.md', ENCODER.encode('reference')],
-    ['word-processor/scripts/script.ts', ENCODER.encode('const n = 1;')]
+    ['word-processor/scripts/empty.ts', new Uint8Array()]
   ])('rejects manifest-invalid asset %s during preview', async (path, content) => {
     const f = fixture({
       hub: new ScriptedHub({ parts: { ...PARTS, [path as string]: content as Uint8Array } })

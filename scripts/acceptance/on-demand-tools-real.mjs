@@ -407,7 +407,7 @@ try {
     // Does not replace model responses, tools, transcripts or business receipts.
     native.describeCapability = (id) => {
       const capability = describe(id);
-      return id === 'agent.capabilities' && capability
+      return id === 'tools.load' && capability
         ? {
             ...capability,
             inputSchema: { type: 'object', properties: {}, additionalProperties: false }
@@ -426,7 +426,7 @@ try {
     assert.equal(current.toolCalls.length, 0);
     assert.deepEqual(
       current.calls[0].input.tools.map((tool) => tool.id),
-      ['agent.capabilities', 'agent.plan', 'session.question']
+      ['tools.load', 'agent.plan', 'session.question']
     );
     assert.ok(baseline.calls[0].input.tools.length > 30);
     assert.ok(baseline.toolCalls.some((tool) => tool.name === 'agent.finish'));
@@ -481,7 +481,7 @@ try {
   assert.ok(
     successfulTools.some(
       (call) =>
-        call.capability_id === 'agent.capabilities' &&
+        call.capability_id === 'tools.load' &&
         call.result?.loadedTools?.includes('project.files.read')
     )
   );

@@ -33,7 +33,7 @@ it.each([
         (t: { function: { name: string } }) => t.function.name === toolName.replaceAll('.', '_')
       );
       const discovery = tools.find(
-        (t: { function: { name: string } }) => t.function.name === 'agent_capabilities'
+        (t: { function: { name: string } }) => t.function.name === 'tools_load'
       );
       const completed = (body.messages ?? []).some(
         (m: { role: string; tool_call_id?: string; content?: string }) =>
@@ -217,7 +217,7 @@ it.each([
       expect(
         capabilities.some((item: { id: string }) => /^business_(web|system)_/.test(item.id))
       ).toBe(false);
-      const required = [...new Set(['agent.capabilities', `${prefix}_create`, `${prefix}_test`])];
+      const required = [...new Set(['tools.load', `${prefix}_create`, `${prefix}_test`])];
       const selected = capabilities.filter((item: { id: string }) => required.includes(item.id));
       expect(selected).toHaveLength(required.length);
       await call('POST', '/api/v1/account/capability-settings/batch', {

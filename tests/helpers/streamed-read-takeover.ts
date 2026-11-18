@@ -15,11 +15,11 @@ export async function checkStreamedReadTakeover(
     ownership,
     callId: 'tool:read',
     attemptId: `tool:${ownership.runId}:read`,
-    providerOrTool: 'agent.capabilities',
+    providerOrTool: 'tools.load',
     kind: 'tool' as const,
     intent: {
       streamedRead: parent,
-      executionPin: { capability: 'agent.capabilities' },
+      executionPin: { capability: 'tools.load' },
       sideEffect: 'none' as const,
       schemaDigest: 'sha256:' + 'a'.repeat(64),
       arguments: {}

@@ -25,7 +25,11 @@ import {
   projectEnvironmentNativeTools,
   createLocalCodingPlugin
 } from '@keeco/plugins/builtin/project-files';
-import { projectContextTools, projectGitTools } from '@keeco/plugins/builtin/projects';
+import {
+  localPathSearchTool,
+  projectContextTools,
+  projectGitTools
+} from '@keeco/plugins/builtin/projects';
 import {
   defineBrowserUsePlugin,
   createBrowserUseCordisPlugin,
@@ -673,7 +677,20 @@ export async function mountLocalBuiltinTools(input: {
     maxLive: config.browserUse?.maxLiveResourcesPerNode ?? 3,
     documents,
     files: routedFiles,
+    projectFiles,
     projectFileTarget: files.target.bind(files),
+    async sessionFileScope(actor: { tenantId: string; userId: string }, sessionId: string) {
+      try {
+        const target = await codingTarget(actor, sessionId);
+        if (!target) return null;
+        await localFolders?.assertApplicationPermission(actor, 'projects.files.read');
+        return 'workspace' as const;
+      } catch (error) {
+        if (!(error instanceof Error && error.message === 'project_session_required')) throw error;
+        return (await localFolders?.canSearchPaths(actor, sessionId)) ? ('desktop' as const) : null;
+      }
+    },
+
     revisionProjectFiles: {
       readBytes: async (...args: Parameters<typeof files.readBytes>) =>
         (localFolders && (await localFolders.has(args[0], args[1]))
@@ -692,6 +709,7 @@ export async function mountLocalBuiltinTools(input: {
     interactionStore,
     directory,
     tools: [
+      ...(localFolders ? [localPathSearchTool(localFolders)] : []),
       ...projectFileNativeTools(() => ({ projectFiles })),
       ...projectContextTools(() => ({ projects })),
       ...localGitTools,

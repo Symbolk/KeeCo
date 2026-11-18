@@ -2,6 +2,7 @@
  * Centralized TanStack Query key factory. Hierarchical keys so a mutation can
  * invalidate a whole resource (e.g. ['providers']) or a specific view.
  */
+export const installedSkillCatalogKey = ['installed-skills'] as const;
 export const queryKeys = {
   auth: {
     me: ['auth', 'me'] as const,

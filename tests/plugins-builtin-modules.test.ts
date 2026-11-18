@@ -358,7 +358,9 @@ describe('builtin session runtime tools', () => {
       'session.delegation.events',
       'session.delegation.respond',
       'session.continue.remote',
+      'catalog.consult',
       'session.delegate',
+      'catalog.result',
       'session.delegations',
       'session.surface.publish',
       'session.resource.read',
@@ -395,18 +397,20 @@ describe('builtin session runtime tools', () => {
     });
   });
 
-  it('keeps the four agent operations and their side effects', () => {
+  it('keeps the runtime operations and their side effects', () => {
     const agents = agentRuntimeTools({
       store: { listCalls: async () => [] },
       catalog: { describeCapability: () => null }
     });
     expect(agents.map((entry) => entry.id)).toEqual([
-      'agent.capabilities',
+      'catalog.search',
+      'tools.load',
       'agent.plan',
       'agent.finish',
       'agent.result'
     ]);
     expect(agents.map((entry) => entry.sideEffect)).toEqual([
+      'none',
       'none',
       undefined,
       undefined,
@@ -657,13 +661,89 @@ describe('builtin session runtime tools', () => {
     expect(store.listNativeToolResults.mock.calls).toHaveLength(before);
   });
 
+  it('keeps all four product types visible without making their operations callable', async () => {
+    const products = [
+      {
+        kind: 'plugin',
+        id: 'ready-plugin',
+        status: 'ready',
+        providerKey: '@example/plugin',
+        nativeOperations: ['example.read']
+      },
+      { kind: 'skill', id: 'not-installed-skill', status: 'not-installed' },
+      { kind: 'mcp', id: 'not-configured-mcp', status: 'setup-required' },
+      { kind: 'mcp', id: 'selected-mcp', status: 'ready', providerKey: '@example/mcp' },
+      { kind: 'mcp', id: 'second-mcp', status: 'ready', providerKey: '@example/mcp' },
+      { kind: 'agent', id: 'installed-agent', status: 'ready' }
+    ] as const;
+    const searchAssets = vi.fn(async () => ({
+      items: products.map((product) => ({
+        ...product,
+        name: product.id,
+        description: '',
+        url: '/market'
+      })),
+      hasMore: false,
+      unavailableSources: []
+    }));
+    const denied = new Set<string>();
+    const search = agentRuntimeTools({
+      store: { listCalls: async () => [] },
+      catalog: {
+        describeCapability: () => null,
+        searchAssets,
+        async filterDiscoverable(_run, ids) {
+          return new Set(ids.filter((id) => !denied.has(id)));
+        }
+      }
+    }).find((tool) => tool.id === 'catalog.search')!;
+    const invoke = (run: RunRecord) => search.run(search.schema.parse({ query: 'example' }), run);
+    await expect(invoke(runRecord())).resolves.toMatchObject({
+      items: products.map(({ kind, id, status }) => ({ kind, id, status }))
+    });
+    expect(JSON.stringify(await invoke(runRecord()))).not.toContain('tools.load');
+    const bound = {
+      ...runRecord(),
+      binding: {
+        tools: [
+          { capability: 'example.read' },
+          {
+            capability: 'mcp.example.echo',
+            sessionPlugin: { installationId: 'selected-mcp' },
+            sessionPluginProduct: { packageKey: '@example/mcp' }
+          },
+          { capability: 'catalog.consult' }
+        ],
+        catalogCandidates: [{ kind: 'agent', id: 'installed-agent' }]
+      }
+    } as unknown as RunRecord;
+    const result = await invoke(bound);
+    expect(result).toMatchObject({
+      items: [
+        { id: 'ready-plugin', use: { tool: 'tools.load', names: ['example.read'] } },
+        { id: 'not-installed-skill' },
+        { id: 'not-configured-mcp' },
+        { id: 'selected-mcp', use: { tool: 'tools.load', names: ['mcp.example.echo'] } },
+        { id: 'second-mcp' },
+        { id: 'installed-agent', use: { tool: 'catalog.consult' } }
+      ]
+    });
+    expect(
+      (result.items as { id: string }[]).find((item) => item.id === 'second-mcp')
+    ).not.toHaveProperty('use');
+    denied.add('example.read');
+    denied.add('mcp.example.echo');
+    denied.add('catalog.consult');
+    expect(JSON.stringify(await invoke(bound))).not.toContain('"use"');
+  });
+
   it('guides the next action after an empty search or rediscovery in an authorized run', async () => {
     const store = {
       listCalls: async () => [],
       listNativeDiscoveredTools: vi.fn(async (_runId: string): Promise<string[]> => [])
     };
     const search = agentRuntimeTools({ store, catalog: { describeCapability: () => null } }).find(
-      (tool) => tool.id === 'agent.capabilities'
+      (tool) => tool.id === 'tools.load'
     )!;
     const run = {
       ...runRecord(),
@@ -679,7 +759,7 @@ describe('builtin session runtime tools', () => {
     });
     await expect(invoke('missing')).resolves.toMatchObject({
       loadedTools: [],
-      nextAction: expect.stringContaining('No matching authorized tool')
+      nextAction: expect.stringContaining('No matching operation is loaded')
     });
   });
 
@@ -810,7 +890,7 @@ describe('builtin session runtime tools', () => {
     );
     const catalog = [{ id: 'session.prompt', description: 'Ask one question' }];
     expect(searchToolCatalog(catalog, { names: ['session.prompt'] })).toEqual({
-      toolDiscovery: 'search-v1',
+      toolDiscovery: 'catalog-v2',
       loadedTools: ['session.prompt'],
       hasMore: false
     });

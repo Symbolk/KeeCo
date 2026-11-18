@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-11-18T08:21:13.808Z",
+  "updatedAt": "2026-11-18T14:23:28.214Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -8501,7 +8501,7 @@
         },
         {
           "file": "src/client/app/onboarding/modelSetup.ts",
-          "line": 129,
+          "line": 138,
           "group": "saveModelSetup",
           "anchor": "/api/self/v1/models/default"
         }
@@ -9063,7 +9063,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:808",
+        "locator": "apps/api/src/skill.ts:819",
         "route": "GET /api/self/v1/skill"
       },
       "evidence": [
@@ -9108,7 +9108,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:811",
+        "locator": "apps/api/src/skill.ts:822",
         "route": "GET /api/self/v1/skill/assets/detail"
       },
       "evidence": [],
@@ -9141,7 +9141,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:809",
+        "locator": "apps/api/src/skill.ts:820",
         "route": "GET /api/self/v1/skill/detail"
       },
       "evidence": [
@@ -9178,7 +9178,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:812",
+        "locator": "apps/api/src/skill.ts:823",
         "route": "GET /api/self/v1/skill/draft"
       },
       "evidence": [
@@ -9215,7 +9215,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:813",
+        "locator": "apps/api/src/skill.ts:824",
         "route": "POST /api/self/v1/skill/draft"
       },
       "evidence": [
@@ -9252,7 +9252,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:810",
+        "locator": "apps/api/src/skill.ts:821",
         "route": "GET /api/self/v1/skill/revisions/detail"
       },
       "evidence": [],
@@ -10870,7 +10870,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/app.ts:11999",
+        "locator": "apps/api/src/app.ts:12170",
         "route": "GET /api/v1/account/devices/presence"
       },
       "evidence": [
@@ -16577,7 +16577,7 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/builtin/connections/client/EnterpriseInviteDialog.tsx",
-          "line": 26,
+          "line": 39,
           "group": "issue",
           "anchor": "/api/v1/enterprise-codes"
         }
@@ -16923,7 +16923,7 @@
         },
         {
           "file": "src/client/app/session/SessionComposerAdapter.tsx",
-          "line": 660,
+          "line": 699,
           "group": "SessionComposerAdapter",
           "anchor": "/api/v1/external-agents/"
         }
@@ -20241,7 +20241,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/desktop/HomeOverview.tsx",
-          "line": 113,
+          "line": 118,
           "group": "agenda",
           "anchor": "/api/v1/meeting-agenda"
         },
@@ -20362,7 +20362,7 @@
         },
         {
           "file": "packages/plugins/src/builtin/meeting-agenda/client/manual-event.tsx",
-          "line": 77,
+          "line": 90,
           "group": "result",
           "anchor": "/api/v1/meeting-agenda"
         },
@@ -20404,31 +20404,31 @@
         },
         {
           "file": "packages/plugins/src/builtin/meeting-agenda/client/page.tsx",
-          "line": 864,
+          "line": 865,
           "group": "result",
           "anchor": "/api/v1/meeting-agenda"
         },
         {
           "file": "packages/plugins/src/builtin/meeting-agenda/client/personal-event.tsx",
-          "line": 143,
+          "line": 183,
           "group": "result",
           "anchor": "/api/v1/meeting-agenda"
         },
         {
           "file": "packages/plugins/src/builtin/meeting-agenda/client/personal-event.tsx",
-          "line": 153,
+          "line": 204,
           "group": "save",
           "anchor": "/api/v1/meeting-agenda"
         },
         {
           "file": "packages/plugins/src/builtin/meeting-agenda/client/schedule-detail.tsx",
-          "line": 64,
+          "line": 65,
           "group": "remove",
           "anchor": "/api/v1/meeting-agenda"
         },
         {
           "file": "packages/plugins/src/builtin/meeting-agenda/client/schedule-detail.tsx",
-          "line": 88,
+          "line": 90,
           "group": "dismiss",
           "anchor": "/api/v1/meeting-agenda"
         },
@@ -20501,7 +20501,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/desktop/HomeOverview.tsx",
-          "line": 123,
+          "line": 131,
           "group": "agendaCapability",
           "anchor": "/api/v1/meeting-agenda/capability"
         },
@@ -20668,7 +20668,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/desktop/HomeOverview.tsx",
-          "line": 208,
+          "line": 212,
           "group": "meetingRecords",
           "anchor": "/api/v1/meetings"
         },
@@ -24901,7 +24901,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/community-plugin-catalog.ts:41",
+        "locator": "apps/api/src/community-plugin-catalog.ts:105",
         "route": "GET /api/v1/plugins/markets/community"
       },
       "evidence": [
@@ -27851,7 +27851,7 @@
         },
         {
           "file": "src/client/app/desktop/HomeOverview.tsx",
-          "line": 131,
+          "line": 139,
           "group": "running",
           "anchor": "/api/v1/running-agents"
         }
@@ -29446,7 +29446,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/session-plugins.ts:81",
+        "locator": "apps/api/src/session-plugins.ts:100",
         "route": "GET /api/v1/session-plugins"
       },
       "evidence": [
@@ -29501,7 +29501,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/session-plugins.ts:82",
+        "locator": "apps/api/src/session-plugins.ts:101",
         "route": "POST /api/v1/session-plugins/compose"
       },
       "evidence": [
@@ -30103,7 +30103,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/session/SessionComposerAdapter.tsx",
-          "line": 1383,
+          "line": 1442,
           "group": "folderControl",
           "anchor": "/api/v1/sessions/"
         }
@@ -32310,7 +32310,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:732",
+        "locator": "apps/api/src/skill.ts:725",
         "route": "GET /api/v1/skill"
       },
       "evidence": [
@@ -32367,7 +32367,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:735",
+        "locator": "apps/api/src/skill.ts:746",
         "route": "POST /api/v1/skill"
       },
       "evidence": [
@@ -32580,7 +32580,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:800",
+        "locator": "apps/api/src/skill.ts:811",
         "route": "POST /api/v1/skill/assets"
       },
       "evidence": [
@@ -32626,7 +32626,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:802",
+        "locator": "apps/api/src/skill.ts:813",
         "route": "GET /api/v1/skill/assets/detail"
       },
       "evidence": [
@@ -32668,7 +32668,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:755",
+        "locator": "apps/api/src/skill.ts:766",
         "route": "POST /api/v1/skill/delete"
       },
       "evidence": [
@@ -32713,7 +32713,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:734",
+        "locator": "apps/api/src/skill.ts:745",
         "route": "GET /api/v1/skill/detail"
       },
       "evidence": [
@@ -32753,6 +32753,45 @@
       "unsupportedDecision": null
     },
     {
+      "key": "GET /api/v1/skill/installed",
+      "method": "GET",
+      "path": "/api/v1/skill/installed",
+      "matchPath": "/api/v1/skill/installed",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "skill",
+      "queryTemplate": null,
+      "frontendCallers": [
+        {
+          "file": "src/client/shared/api/installedSkillCatalog.ts",
+          "line": 10,
+          "group": "readInstalledSkillCatalog",
+          "anchor": "/api/v1/skill/installed"
+        }
+      ],
+      "node": {
+        "locator": "apps/api/src/skill.ts:726",
+        "route": "GET /api/v1/skill/installed"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/coding-skills.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/installed-skill-catalog.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
+      "statusReason": null,
+      "gaps": [],
+      "needsReview": [],
+      "notes": null,
+      "reviewOverrides": null,
+      "unsupportedDecision": null
+    },
+    {
       "key": "POST /api/v1/skill/profile",
       "method": "POST",
       "path": "/api/v1/skill/profile",
@@ -32770,7 +32809,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:736",
+        "locator": "apps/api/src/skill.ts:747",
         "route": "POST /api/v1/skill/profile"
       },
       "evidence": [
@@ -32809,7 +32848,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:756",
+        "locator": "apps/api/src/skill.ts:767",
         "route": "GET /api/v1/skill/revisions"
       },
       "evidence": [
@@ -32864,7 +32903,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:757",
+        "locator": "apps/api/src/skill.ts:768",
         "route": "POST /api/v1/skill/revisions"
       },
       "evidence": [
@@ -32921,7 +32960,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:758",
+        "locator": "apps/api/src/skill.ts:769",
         "route": "GET /api/v1/skill/revisions/detail"
       },
       "evidence": [
@@ -32966,7 +33005,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:759",
+        "locator": "apps/api/src/skill.ts:770",
         "route": "POST /api/v1/skill/revisions/revocations"
       },
       "evidence": [
@@ -33008,12 +33047,6 @@
       "queryTemplate": null,
       "frontendCallers": [
         {
-          "file": "src/client/app/session/sessionSkillCatalog.ts",
-          "line": 88,
-          "group": "standardSkillCatalog",
-          "anchor": "/api/v1/skill/standard-packages"
-        },
-        {
           "file": "packages/plugins/src/builtin/skills/client/api/endpoints.ts",
           "line": 87,
           "group": "selfSkillsApi",
@@ -33021,7 +33054,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill.ts:733",
+        "locator": "apps/api/src/skill.ts:744",
         "route": "GET /api/v1/skill/standard-packages"
       },
       "evidence": [
@@ -33062,13 +33095,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/builtin/skills/client/api/skillHub.ts",
-          "line": 36,
+          "line": 43,
           "group": "skillHubApi",
           "anchor": "/api/v1/skills/hub/"
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:258",
+        "locator": "apps/api/src/skill-hub.ts:259",
         "route": "GET /api/v1/skills/hub/:sourceKey/items/:remoteAssetId"
       },
       "evidence": [
@@ -33097,13 +33130,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/builtin/skills/client/api/skillHub.ts",
-          "line": 45,
+          "line": 52,
           "group": "skillHubApi",
           "anchor": "/api/v1/skills/hub/"
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:312",
+        "locator": "apps/api/src/skill-hub.ts:313",
         "route": "GET /api/v1/skills/hub/:sourceKey/items/:remoteAssetId/file"
       },
       "evidence": [],
@@ -33127,13 +33160,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/builtin/skills/client/api/skillHub.ts",
-          "line": 40,
+          "line": 47,
           "group": "skillHubApi",
           "anchor": "/api/v1/skills/hub/"
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:278",
+        "locator": "apps/api/src/skill-hub.ts:279",
         "route": "GET /api/v1/skills/hub/:sourceKey/items/:remoteAssetId/filesystem"
       },
       "evidence": [
@@ -33162,13 +33195,19 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/builtin/skills/client/api/skillHub.ts",
-          "line": 55,
+          "line": 62,
+          "group": "skillHubApi",
+          "anchor": "/api/v1/skills/hub/acquisitions"
+        },
+        {
+          "file": "packages/plugins/src/builtin/skills/client/api/skillHub.ts",
+          "line": 66,
           "group": "skillHubApi",
           "anchor": "/api/v1/skills/hub/acquisitions"
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:582",
+        "locator": "apps/api/src/skill-hub.ts:631",
         "route": "POST /api/v1/skills/hub/acquisitions"
       },
       "evidence": [
@@ -33197,13 +33236,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/builtin/skills/client/api/skillHub.ts",
-          "line": 57,
+          "line": 68,
           "group": "skillHubApi",
           "anchor": "/api/v1/skills/hub/acquisitions/"
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:607",
+        "locator": "apps/api/src/skill-hub.ts:667",
         "route": "GET /api/v1/skills/hub/acquisitions/:id"
       },
       "evidence": [
@@ -33236,13 +33275,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/builtin/skills/client/api/skillHub.ts",
-          "line": 50,
+          "line": 57,
           "group": "skillHubApi",
           "anchor": "/api/v1/skills/hub/acquisitions/preview"
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:540",
+        "locator": "apps/api/src/skill-hub.ts:586",
         "route": "POST /api/v1/skills/hub/acquisitions/preview"
       },
       "evidence": [
@@ -33281,7 +33320,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:335",
+        "locator": "apps/api/src/skill-hub.ts:336",
         "route": "POST /api/v1/skills/hub/contributions"
       },
       "evidence": [],
@@ -33305,13 +33344,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/builtin/skills/client/api/skillHub.ts",
-          "line": 58,
+          "line": 70,
           "group": "skillHubApi",
           "anchor": "/api/v1/skills/hub/installed"
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:620",
+        "locator": "apps/api/src/skill-hub.ts:680",
         "route": "GET /api/v1/skills/hub/installed"
       },
       "evidence": [
@@ -33337,6 +33376,66 @@
       "unsupportedDecision": null
     },
     {
+      "key": "POST /api/v1/skills/hub/public/preview",
+      "method": "POST",
+      "path": "/api/v1/skills/hub/public/preview",
+      "matchPath": "/api/v1/skills/hub/public/preview",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "skills",
+      "queryTemplate": null,
+      "frontendCallers": [
+        {
+          "file": "packages/plugins/src/builtin/skills/client/api/skillHub.ts",
+          "line": 26,
+          "group": "skillHubApi",
+          "anchor": "/api/v1/skills/hub/public/preview"
+        }
+      ],
+      "node": {
+        "locator": "apps/api/src/skill-hub.ts:563",
+        "route": "POST /api/v1/skills/hub/public/preview"
+      },
+      "evidence": [],
+      "status": "implemented-unverified",
+      "statusReason": null,
+      "gaps": ["no-test-locator-found"],
+      "needsReview": [],
+      "notes": null,
+      "reviewOverrides": null,
+      "unsupportedDecision": null
+    },
+    {
+      "key": "POST /api/v1/skills/hub/public/search",
+      "method": "POST",
+      "path": "/api/v1/skills/hub/public/search",
+      "matchPath": "/api/v1/skills/hub/public/search",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "skills",
+      "queryTemplate": null,
+      "frontendCallers": [
+        {
+          "file": "packages/plugins/src/builtin/skills/client/api/skillHub.ts",
+          "line": 21,
+          "group": "skillHubApi",
+          "anchor": "/api/v1/skills/hub/public/search"
+        }
+      ],
+      "node": {
+        "locator": "apps/api/src/skill-hub.ts:541",
+        "route": "POST /api/v1/skills/hub/public/search"
+      },
+      "evidence": [],
+      "status": "implemented-unverified",
+      "statusReason": null,
+      "gaps": ["no-test-locator-found"],
+      "needsReview": [],
+      "notes": null,
+      "reviewOverrides": null,
+      "unsupportedDecision": null
+    },
+    {
       "key": "POST /api/v1/skills/hub/search",
       "method": "POST",
       "path": "/api/v1/skills/hub/search",
@@ -33348,13 +33447,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/builtin/skills/client/api/skillHub.ts",
-          "line": 26,
+          "line": 33,
           "group": "skillHubApi",
           "anchor": "/api/v1/skills/hub/search"
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:211",
+        "locator": "apps/api/src/skill-hub.ts:212",
         "route": "POST /api/v1/skills/hub/search"
       },
       "evidence": [
@@ -33383,13 +33482,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/builtin/skills/client/api/skillHub.ts",
-          "line": 24,
+          "line": 31,
           "group": "skillHubApi",
           "anchor": "/api/v1/skills/hub/sources"
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:189",
+        "locator": "apps/api/src/skill-hub.ts:190",
         "route": "GET /api/v1/skills/hub/sources"
       },
       "evidence": [
@@ -33426,13 +33525,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/builtin/skills/client/api/skillHub.ts",
-          "line": 21,
+          "line": 28,
           "group": "skillHubApi",
           "anchor": "/api/v1/skills/hub/updates/check"
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:515",
+        "locator": "apps/api/src/skill-hub.ts:516",
         "route": "POST /api/v1/skills/hub/updates/check"
       },
       "evidence": [],
@@ -33456,13 +33555,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/builtin/skills/client/api/skillHub.ts",
-          "line": 65,
+          "line": 77,
           "group": "skillHubApi",
           "anchor": "/api/v1/skills/hub/use-facts"
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:705",
+        "locator": "apps/api/src/skill-hub.ts:765",
         "route": "GET /api/v1/skills/hub/use-facts"
       },
       "evidence": [
@@ -33499,13 +33598,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/builtin/skills/client/api/skillHub.ts",
-          "line": 60,
+          "line": 72,
           "group": "skillHubApi",
           "anchor": "/api/v1/skills/hub/use-facts"
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:748",
+        "locator": "apps/api/src/skill-hub.ts:808",
         "route": "POST /api/v1/skills/hub/use-facts"
       },
       "evidence": [
@@ -34748,7 +34847,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/local-entry.ts:3019",
+        "locator": "apps/api/src/local-entry.ts:3053",
         "route": "GET /api/v1/system/local-performance"
       },
       "evidence": [
@@ -38129,7 +38228,7 @@
       "frontendCallers": [
         {
           "file": "src/client/shared/api/credentialAudience.ts",
-          "line": 50,
+          "line": 79,
           "group": "literal:call-argument"
         }
       ],
@@ -44746,19 +44845,19 @@
       "method": "GET",
       "path": "/api/v1/system",
       "matchPath": "/api/v1/system",
-      "locator": "apps/api/src/app.ts:7022"
+      "locator": "apps/api/src/app.ts:7183"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/events",
       "matchPath": "/api/v1/monitor/events",
-      "locator": "apps/api/src/app.ts:7033"
+      "locator": "apps/api/src/app.ts:7194"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/stream",
       "matchPath": "/api/v1/monitor/stream",
-      "locator": "apps/api/src/app.ts:12388"
+      "locator": "apps/api/src/app.ts:12559"
     },
     {
       "method": "POST",
@@ -46141,16 +46240,22 @@
       "locator": "apps/api/src/session-optimizations.ts:80"
     },
     {
+      "method": "POST",
+      "path": "/api/v1/session-catalog/search",
+      "matchPath": "/api/v1/session-catalog/search",
+      "locator": "apps/api/src/session-plugins.ts:86"
+    },
+    {
       "method": "GET",
       "path": "/api/v1/collaboration-plugins",
       "matchPath": "/api/v1/collaboration-plugins",
-      "locator": "apps/api/src/session-plugins.ts:110"
+      "locator": "apps/api/src/session-plugins.ts:129"
     },
     {
       "method": "GET",
       "path": "/api/runtime/v1/collaboration-plugins",
       "matchPath": "/api/runtime/v1/collaboration-plugins",
-      "locator": "apps/api/src/session-plugins.ts:111"
+      "locator": "apps/api/src/session-plugins.ts:130"
     },
     {
       "method": "POST",
@@ -46228,25 +46333,25 @@
       "method": "POST",
       "path": "/api/v1/skills/hub/installed/:skillId/uninstall",
       "matchPath": "/api/v1/skills/hub/installed/{}/uninstall",
-      "locator": "apps/api/src/skill-hub.ts:526"
+      "locator": "apps/api/src/skill-hub.ts:527"
     },
     {
       "method": "PUT",
       "path": "/api/v1/skills/hub/credentials",
       "matchPath": "/api/v1/skills/hub/credentials",
-      "locator": "apps/api/src/skill-hub.ts:645"
+      "locator": "apps/api/src/skill-hub.ts:705"
     },
     {
       "method": "DELETE",
       "path": "/api/v1/skills/hub/credentials",
       "matchPath": "/api/v1/skills/hub/credentials",
-      "locator": "apps/api/src/skill-hub.ts:667"
+      "locator": "apps/api/src/skill-hub.ts:727"
     },
     {
       "method": "GET",
       "path": "/api/v1/skills/hub/credentials",
       "matchPath": "/api/v1/skills/hub/credentials",
-      "locator": "apps/api/src/skill-hub.ts:685"
+      "locator": "apps/api/src/skill-hub.ts:745"
     },
     {
       "method": "POST",
@@ -46258,25 +46363,25 @@
       "method": "POST",
       "path": "/api/v1/skill/revisions/:id/publication-revisions",
       "matchPath": "/api/v1/skill/revisions/{}/publication-revisions",
-      "locator": "apps/api/src/skill.ts:760"
+      "locator": "apps/api/src/skill.ts:771"
     },
     {
       "method": "GET",
       "path": "/api/v1/skill/draft",
       "matchPath": "/api/v1/skill/draft",
-      "locator": "apps/api/src/skill.ts:803"
+      "locator": "apps/api/src/skill.ts:814"
     },
     {
       "method": "POST",
       "path": "/api/v1/skill/draft",
       "matchPath": "/api/v1/skill/draft",
-      "locator": "apps/api/src/skill.ts:804"
+      "locator": "apps/api/src/skill.ts:815"
     },
     {
       "method": "DELETE",
       "path": "/api/v1/skill/draft",
       "matchPath": "/api/v1/skill/draft",
-      "locator": "apps/api/src/skill.ts:805"
+      "locator": "apps/api/src/skill.ts:816"
     },
     {
       "method": "POST",
@@ -46871,7 +46976,7 @@
       },
       {
         "file": "packages/plugins/src/builtin/skills/client/api/skillHub.ts",
-        "line": 23,
+        "line": 30,
         "group": "skillHubApi",
         "kind": "apiCommand"
       },

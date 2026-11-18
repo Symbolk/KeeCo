@@ -162,7 +162,7 @@ const details: Record<string, Explanation> = {
 // The concise catalogue already owns these actions' names and purposes. Add a
 // concrete effect for each operation rather than repeating authorization rules.
 const impacts: Record<string, string> = {
-  'agent.capabilities':
+  'tools.load':
     '会读取可用工具的说明，为接下来的步骤选择工具。查找本身不会执行这些工具，也不会替你开启授权。',
   'agent.finish': '会提交最终答复并将本次任务标记为完成或受阻；不会把尚未执行的工作自动做完。',
   'agent.plan': '会创建或更新当前任务的步骤和进度记录，方便跟踪工作；列入计划不代表操作已经执行。',

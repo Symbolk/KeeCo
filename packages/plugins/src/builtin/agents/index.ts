@@ -15,6 +15,7 @@ import { agentAuthoringTools, type AgentCreationProvenanceReader } from './tools
  */
 
 export * from './tools.js';
+export * from './providers.js';
 
 /** Registry commands whose creator drafts this module owns. */
 export const AGENT_CREATOR_COMMANDS = ['agent-creator'] as const;

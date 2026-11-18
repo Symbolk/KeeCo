@@ -265,7 +265,7 @@ try {
   if (connected) {
     const available = await req('/api/v1/account/capability-authorizations');
     const authorizedCapabilities = [
-      'agent.capabilities',
+      'tools.load',
       'agent.plan',
       'agent.finish',
       'session.office',

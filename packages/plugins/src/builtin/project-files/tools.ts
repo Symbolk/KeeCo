@@ -144,6 +144,7 @@ export function projectFileNativeTools(
   return [
     {
       id: 'project.files.list',
+      taskReadScope: 'session-folder',
       description:
         'List one level of the file workspace of this session\'s project: files with their version and size, plus subdirectories. Omit prefix for the root or pass a known directory. Use project.files.glob to find files by name or path pattern, or search for text in files. Paths are workspace-relative like "src/index.ts". A truncated listing is not a complete inventory.',
       schema: z.strictObject({
@@ -161,6 +162,7 @@ export function projectFileNativeTools(
     },
     {
       id: 'project.files.read',
+      taskReadScope: 'session-folder',
       description:
         "Read one file of this session's project workspace, starting with up to 80 lines by default (20000 characters maximum per page). Use a known file path from the user, a plugin, a glob match, a search hit or a listing. Pass lines={start,count} for a 1-based line window, and use nextLine to continue. When a page ends inside a long line, continue with offset=nextOffset. Pin expectedVersion across pages. Only list a directory when paths are unknown. A missing file does not prove that the directory is empty. Returns the file's version and digest; pass that version as expectedVersion when editing so a concurrent change surfaces as a conflict instead of being overwritten. Local folder reads also return applicable AGENTS.md instructions; read and follow their scope before changing source.",
       schema: projectFileReadSchema,
@@ -186,6 +188,7 @@ export function projectFileNativeTools(
     },
     {
       id: 'project.files.glob',
+      taskReadScope: 'session-folder',
       sideEffect: 'none',
       description:
         "Find authorized file paths in this session's project by name or glob pattern. A bare name or pattern like *employee* matches at any depth. Patterns containing / are relative to the project root, e.g. routes/**/*.js or test/**/*.{js,ts}. Supports *, **, ?, character classes and brace alternatives. Returns paths only (default 50, max 100). If truncated, narrow the pattern. Use project.files.read with lines={start,count} to inspect a match, or project.files.search for text inside files.",
@@ -204,6 +207,7 @@ export function projectFileNativeTools(
     },
     {
       id: 'project.files.search',
+      taskReadScope: 'session-folder',
       description:
         'Search the project workspace files for a phrase, case-insensitive, with 1-based line and column per hit. Optionally scope to a path prefix. Use it to locate code before reading or editing.',
       schema: z.strictObject({

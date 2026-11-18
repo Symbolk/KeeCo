@@ -40,6 +40,7 @@ import {
   type OpenDialogOptions
 } from 'electron';
 import { createHash, randomBytes } from 'node:crypto';
+import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, stat } from 'node:fs/promises';
 import { basename, extname, isAbsolute, join } from 'node:path';
@@ -102,6 +103,7 @@ import type { DesktopUpdateController } from './update-controller.js';
 const APP_NAME = 'KeeCo';
 const STARTUP_TIMEOUT_MS = 60_000;
 const DRAIN_TIMEOUT_MS = 15_000;
+const RENDERER_QUIT_TIMEOUT_MS = 2_000;
 const MAX_BACKEND_RESTARTS = 3;
 const FILE_TOKEN_TTL_MS = 10 * 60 * 1000;
 const MAX_PICKED_FILES = 32;
@@ -315,8 +317,10 @@ class DesktopHost {
           return;
         }
       }
+      if (this.quitting) return;
       this.createWindow();
       await this.loadRenderer();
+      if (this.quitting) return;
       this.log('desktop_window_ready');
       this.companionWindow = new CompanionWindow(this.companionPreferences, {
         language: () => this.language,
@@ -1477,16 +1481,38 @@ class DesktopHost {
 
   requestQuit(reason: string): void {
     if (this.quitting) return;
-    this.quitting = true;
-    this.cancelRendererExitConfirmation?.();
-    this.cancelRendererExitConfirmation = null;
-    this.companionWindow?.dispose();
-    if (this.rendererRecoveryTimer) clearTimeout(this.rendererRecoveryTimer);
-    this.rendererRecoveryTimer = null;
     this.log('quit_requested', reason);
-    const window = this.window;
-    if (window !== null && !window.isDestroyed()) window.hide();
     void this.shutdown(reason);
+  }
+
+  private async closeRenderersForQuit(): Promise<void> {
+    const main = this.window;
+    const closed = Promise.all(
+      [main, this.companionWindow?.window].map(async (window) => {
+        if (!window || window.isDestroyed()) return;
+        const contents = window.webContents;
+        await Promise.all([
+          once(window, 'closed'),
+          contents && !contents.isDestroyed() ? once(contents, 'destroyed') : undefined
+        ]);
+      })
+    );
+    this.companionWindow?.dispose();
+
+    let closeTimeout: ReturnType<typeof setTimeout> | undefined;
+    try {
+      if (main !== null && !main.isDestroyed()) {
+        // The native quit is already confirmed. Let page handlers flush recovery drafts.
+        main.webContents.once('will-prevent-unload', (event) => event.preventDefault());
+        closeTimeout = setTimeout(() => {
+          if (!main.isDestroyed()) main.destroy();
+        }, RENDERER_QUIT_TIMEOUT_MS);
+        main.close();
+      }
+      await closed;
+    } finally {
+      clearTimeout(closeTimeout);
+    }
   }
 
   private async shutdown(reason: string): Promise<void> {
@@ -1495,7 +1521,8 @@ class DesktopHost {
     this.quitting = true;
     this.cancelRendererExitConfirmation?.();
     this.cancelRendererExitConfirmation = null;
-    this.companionWindow?.dispose();
+    if (this.rendererRecoveryTimer) clearTimeout(this.rendererRecoveryTimer);
+    this.rendererRecoveryTimer = null;
     this.log('shutdown_begin', reason);
     this.shutdownPromise = (async () => {
       const watchdog = setTimeout(() => {
@@ -1504,6 +1531,9 @@ class DesktopHost {
         app.exit(1);
       }, DRAIN_TIMEOUT_MS + 10_000);
       watchdog.unref?.();
+
+      // Wait for both the native windows and their request sources to close.
+      await this.closeRenderersForQuit();
 
       let clean = true;
       if (this.supervisor !== null) {

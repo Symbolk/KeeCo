@@ -1744,6 +1744,32 @@ function EditableOfficeDocument({
                   ]
                 });
               },
+              onDuplicateSlides: (sourceSlideIds, afterIndex) => {
+                if (locked || dirty) return;
+                if (!sourceSlideIds.length) return;
+                const afterSlideId = slides[afterIndex]?.slideId;
+                // One transact chains every duplicate: each command's
+                // afterSlideId references the previous duplicate's clientRef,
+                // which the kernel resolves to the freshly created slide id,
+                // so pasted pages land after the anchor in copied order.
+                let previousRef: string | undefined;
+                const commands = sourceSlideIds.map((sourceSlideId) => {
+                  const clientRef = createClientCorrelationToken();
+                  const command = {
+                    type: 'duplicateSlide' as const,
+                    clientRef,
+                    sourceSlideId,
+                    ...(previousRef
+                      ? { afterSlideId: previousRef }
+                      : afterSlideId
+                        ? { afterSlideId }
+                        : {})
+                  };
+                  previousRef = clientRef;
+                  return command;
+                });
+                void session.run('transact', { commands });
+              },
               onMoveUp: (position) => {
                 if (locked || position === 0) return;
                 void session.run('transact', {

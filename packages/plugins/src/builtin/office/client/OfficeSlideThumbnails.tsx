@@ -2,7 +2,7 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Dropdown, type MenuProps } from '@keeco/components/basic';
 import { ArrowDown, ArrowUp, Link2, Presentation, Trash2 } from 'lucide-react';
-import { useEffect, useRef, useState, type MouseEvent, type RefObject } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type RefObject } from 'react';
 import { OfficeRibbon } from './OfficeRibbon';
 import { invokeOffice } from '@keeco/plugins/builtin/office/client/api/office';
 import { type OfficeDocument, type OfficeSlide } from '@keeco/shared/api/types/office';
@@ -47,6 +47,8 @@ export interface SlidePageActions {
   onMoveUp?: (index: number) => void;
   onMoveDown?: (index: number) => void;
   onDelete?: (index: number) => void;
+  /** Copy-paste support: duplicate whole slides after a position, in order. */
+  onDuplicateSlides?: (sourceSlideIds: string[], afterIndex: number) => void;
 }
 
 export function OfficeSlideThumbnails({
@@ -70,6 +72,9 @@ export function OfficeSlideThumbnails({
   void interfaceLanguage;
   const strip = useRef<HTMLElement>(null);
   const [mode, setMode] = useState('幻灯片');
+  // Filmstrip-local clipboard of copied slide ids in page order. Kept as a ref:
+  // copying must survive re-renders and slide refreshes without reselecting.
+  const copiedSlideIds = useRef<string[]>([]);
   const [menu, setMenu] = useState<number>();
   const [selectedIds, setSelectedIds] = useState<string[]>(() =>
     slides[selected] ? [slides[selected].slideId] : []
@@ -195,12 +200,36 @@ export function OfficeSlideThumbnails({
       ]
     };
   };
+  const onStripKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
+    if (!event.ctrlKey && !event.metaKey) return;
+    if (event.key !== 'c' && event.key !== 'v') return;
+    if (event.key === 'c') {
+      const ids = slides
+        .filter((slide) => selectedIds.includes(slide.slideId))
+        .map((slide) => slide.slideId);
+      if (!ids.length) return;
+      copiedSlideIds.current = ids;
+      event.preventDefault();
+      return;
+    }
+    const duplicateSlides = actions?.onDuplicateSlides;
+    if (!duplicateSlides || actions?.disabled) return;
+    const available = new Set(slides.map((slide) => slide.slideId));
+    const copied = copiedSlideIds.current.filter((id) => available.has(id));
+    if (!copied.length) return;
+    const anchor = selectedIndexes.length
+      ? selectedIndexes[selectedIndexes.length - 1]!
+      : selected;
+    event.preventDefault();
+    duplicateSlides(copied, anchor);
+  };
   return (
     <nav
       className={`office-slide-filmstrip${mode === '大纲' ? ' is-outline' : ''}`}
       aria-label={interfaceCopy('幻灯片缩略图')}
       hidden={hidden}
       ref={strip}
+      onKeyDown={onStripKeyDown}
     >
       <div className="office-slide-navigation office-context-actions office-hover-actions">
         <OfficeRibbon
@@ -351,10 +380,7 @@ function SlideThumbnail({
       aria-current={selected ? 'page' : undefined}
       aria-pressed={selectedForReference}
       tabIndex={selected ? 0 : -1}
-      title={interfaceCopy('{{v0}}. {{v1}}（Shift 连选，Ctrl/Cmd 增减选，右键操作）', {
-        v0: index + 1,
-        v1: title
-      })}
+      title={interfaceCopy('Shift 连选，Ctrl/Cmd 增减选，Ctrl+C/V 复制粘贴页，右键操作')}
       onClick={onSelect}
       onKeyDown={(event) => {
         if (onNavigate(event.key)) event.preventDefault();

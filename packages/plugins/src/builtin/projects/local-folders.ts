@@ -1,5 +1,5 @@
 import type { SqliteDatabase } from '@keeco/storage/local';
-import { SessionFolders } from './session-folders.js';
+import { SessionFolders, initializeCodingRoots } from './session-folders.js';
 import type {
   ProjectApplicationGuard,
   ProjectApplicationPermission
@@ -20,6 +20,7 @@ import {
 } from '@keeco/contracts';
 import type { z } from 'zod';
 import { localGitMetadata } from './local-git-metadata.js';
+import { searchLocalPathNames, type LocalPathQuery } from './local-path-search.js';
 
 const execute = promisify(execFile);
 const within = (root: string, path: string) => {
@@ -68,7 +69,8 @@ export class LocalProjectFolders {
     private readonly projects: SqliteProjects,
     private readonly dataRoot: string,
     private readonly pick: () => Promise<string | null>,
-    private readonly sessions?: SessionFolders
+    private readonly sessions?: SessionFolders,
+    private readonly searchHome = homedir()
   ) {}
   private owner(actor: ProjectActor) {
     if (!this.active) throw unavailable();
@@ -101,7 +103,7 @@ export class LocalProjectFolders {
     )
       throw new ProjectError(
         'project_denied',
-        '请选择具体项目文件夹，不能选择主目录或 KeeCo 数据目录。'
+        '请选择具体项目文件夹。主目录、系统目录、KeeCo 数据目录及包含该数据目录的上级目录均不可用。新建项目时，请选择项目子文件夹。'
       );
     const stat = await lstat(path);
     if (!stat.isDirectory() || stat.isSymbolicLink()) throw unavailable();
@@ -291,6 +293,32 @@ export class LocalProjectFolders {
     this.owner(actor);
     return this.sessions.get(actor, await this.projects.ownerId(actor), sessionId);
   }
+  async canSearchPaths(actor: ProjectActor, sessionId: string) {
+    this.owner(actor);
+    await this.projects.ownerId(actor);
+    await this.assertApplicationPermission(actor, 'projects.files.read');
+    return Boolean(await this.sessions?.ownsUngroupedSession(actor, sessionId));
+  }
+  async searchPaths(
+    actor: ProjectActor,
+    sessionId: string,
+    query: LocalPathQuery,
+    signal?: AbortSignal
+  ) {
+    const check = async () => {
+      if (!(await this.canSearchPaths(actor, sessionId)))
+        throw new ProjectError('project_denied', '本机路径查找需要本机所有者的独立会话。');
+    };
+    await check();
+    const result = await searchLocalPathNames(
+      this.searchHome,
+      this.dataRoot,
+      query,
+      signal ? AbortSignal.any([signal, this.lifetime.signal]) : this.lifetime.signal
+    );
+    await check();
+    return result;
+  }
   async bindSession(actor: ProjectActor, sessionId: string, token: string) {
     const selected = this.selections.get(token);
     if (
@@ -371,8 +399,49 @@ export class LocalProjectFolders {
     signal?: AbortSignal,
     permission: ProjectApplicationPermission = 'projects.files.read'
   ): Promise<T> {
+    return this.gitPort(actor, id, work, signal, permission, false);
+  }
+  async ignoredPaths(actor: ProjectActor, id: string) {
+    return this.gitPort(
+      actor,
+      id,
+      async (git) => {
+        const result = await git.run([
+          'ls-files',
+          '--others',
+          '--ignored',
+          '--exclude-standard',
+          '--directory',
+          '-z'
+        ]);
+        if (result.exitCode !== 0)
+          throw new ProjectError('project_unavailable', '无法核对 Git 忽略的工作文件。');
+        return new Set(
+          result.text
+            .split('\0')
+            .filter(Boolean)
+            .map((path) => path.replace(/\/$/u, ''))
+        );
+      },
+      undefined,
+      'projects.files.read',
+      true
+    );
+  }
+  private async gitPort<T>(
+    actor: ProjectActor,
+    id: string,
+    work: (port: import('../sessions/index.js').ProjectGitIndexPort) => Promise<T>,
+    signal: AbortSignal | undefined,
+    permission: ProjectApplicationPermission,
+    readSubmoduleIndex: boolean
+  ): Promise<T> {
     const access = await this.access(actor, id, permission);
-    const metadata = await localGitMetadata(access.path, (path) => this.identify(path));
+    const metadata = await localGitMetadata(
+      access.path,
+      (path) => this.identify(path),
+      readSubmoduleIndex
+    );
     if (!metadata) throw new ProjectError('project_unavailable', '当前目录尚未初始化 Git 仓库。');
     let defaultsIdentity: string | undefined;
     const readDefaults = async (): Promise<Record<string, string>> => {
@@ -424,7 +493,11 @@ export class LocalProjectFolders {
     const validate = async () => {
       signal?.throwIfAborted();
       await access.validate();
-      const current = await localGitMetadata(access.path, (path) => this.identify(path));
+      const current = await localGitMetadata(
+        access.path,
+        (path) => this.identify(path),
+        readSubmoduleIndex
+      );
       if (!current || current.identity !== metadata.identity) throw unavailable();
       if (
         defaultsIdentity !== undefined &&
@@ -645,6 +718,7 @@ declare module '@keeco/cordis' {
 }
 
 export function createLocalProjectFoldersPlugin(options: {
+  searchHome?: string;
   db?: SqliteDatabase;
   projects: SqliteProjects;
   dataRoot: string;
@@ -653,12 +727,14 @@ export function createLocalProjectFoldersPlugin(options: {
   return {
     name: 'keeco-local-project-folders',
     provide: ['localProjectFolders'],
-    apply(ctx: Context) {
+    async apply(ctx: Context) {
+      if (options.db) await initializeCodingRoots(options.db);
       const service = new LocalProjectFolders(
         options.projects,
         options.dataRoot,
         options.pick,
-        options.db ? new SessionFolders(options.db) : undefined
+        options.db ? new SessionFolders(options.db) : undefined,
+        options.searchHome
       );
       ctx.effect(() => () => service.dispose());
       ctx.provide('localProjectFolders', service);

@@ -1,4 +1,9 @@
 import { migrateLocalOwnerTables } from '@keeco/identity/portable';
+import {
+  taskGrantCapability,
+  taskPermissionKey,
+  SYSTEM_PERMISSION_KEY
+} from './capability-permissions-core.js';
 import { OfficeTaskPermissionEvidence, officeTaskResourceKey } from './office-task-permission.js';
 import { newEntityId } from '@keeco/ids';
 import { permissionDigest, permissionSource } from '@keeco/plugins/builtin/permissions';
@@ -16,7 +21,6 @@ type ExecutorSource = (tenants: string[]) => Promise<{ key: string; name: string
 type RememberInput = Parameters<NonNullable<CapabilityPermissionStorage['remember']>>[0];
 type SqliteDatabase = Pick<SqliteDriverPort, 'query' | 'transaction' | 'coordinate' | 'migrate'> &
   Partial<Pick<import('@keeco/storage').SqliteDatabase, 'withCommitGuard'>>;
-import { taskPermissionKey, SYSTEM_PERMISSION_KEY } from './capability-permissions-core.js';
 import type {
   CapabilityPermissionStorage,
   CapabilityAuthorizationScope,
@@ -118,7 +122,8 @@ export class SqliteCapabilityPermissionStorage
   private constructor(
     db: SqliteDatabase,
     private readonly runs: PermissionRuns,
-    private readonly installedExecutors?: ExecutorSource
+    private readonly installedExecutors?: ExecutorSource,
+    readonly sessionFolder?: CapabilityPermissionStorage['sessionFolder']
   ) {
     super(db);
   }
@@ -132,9 +137,14 @@ export class SqliteCapabilityPermissionStorage
     return new SqliteOwnerApplicationSettings(db);
   }
 
-  static async open(db: SqliteDatabase, runs: PermissionRuns, installedExecutors?: ExecutorSource) {
+  static async open(
+    db: SqliteDatabase,
+    runs: PermissionRuns,
+    installedExecutors?: ExecutorSource,
+    sessionFolder?: CapabilityPermissionStorage['sessionFolder']
+  ) {
     await this.prepareSchema(db);
-    return new SqliteCapabilityPermissionStorage(db, runs, installedExecutors);
+    return new SqliteCapabilityPermissionStorage(db, runs, installedExecutors, sessionFolder);
   }
 
   private static async prepareSchema(db: SqliteDatabase) {
@@ -514,7 +524,7 @@ export class SqliteCapabilityPermissionStorage
       (taskOnly ? !offer.canAllowTask : !offer.canRemember)
     )
       throw new Error('permission_offer_changed');
-    const taskCapability = offer.scope.officeTask ? 'office.create' : offer.capability;
+    const taskCapability = taskGrantCapability(offer);
     const resourceKey = officeTaskResourceKey(offer.scope, callId);
     const identity = await this.identity(permissionSource(principal));
     const revision = (offer.settingsRevision ?? 0) + 1;
@@ -808,6 +818,16 @@ export class SqliteCapabilityPermissionStorage
       await this.db.transaction([...statements, ...prepared.statements]);
       return prepared.authorization;
     });
+  }
+  async taskDecision(runId: string, callId: string) {
+    return (
+      (
+        await this.db.query(
+          'SELECT 1 FROM capability_permission_decisions WHERE run_id=? AND call_id=? AND task_only=1',
+          [runId, callId]
+        )
+      ).rows.length > 0
+    );
   }
   async approvedCall(runId: string, callId: string) {
     const row = (

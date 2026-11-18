@@ -45,13 +45,20 @@ export function libraryAccess(tools: ReadonlySet<string>): LibraryAccess {
   };
 }
 
+export interface MemoryLibraryBinding {
+  packageDigest: string;
+  controlVersion: number;
+  toolCount: number;
+  access: LibraryAccess;
+}
+
 /** Read owner admission metadata only. Opening the materials catalog never connects to a library. */
 export async function browsableMemoryLibraries(
   session: StandardMcpSession | null | undefined,
   actor: StandardActor,
   source: 'http-session' | 'trusted-local'
 ) {
-  const available = new Map<string, LibraryAccess>();
+  const available = new Map<string, MemoryLibraryBinding>();
   if (!session || actor.subjectKind !== 'user') return available;
   const ready = await session.owner.availableComponents({
     ...actor,
@@ -60,8 +67,13 @@ export async function browsableMemoryLibraries(
   });
   for (const component of ready) {
     if (!isLinKeeMemRegistration(component.packageKey, component.componentId)) continue;
-    const access = libraryAccess(new Set(component.tools.map((tool) => tool.name)));
-    if (access.sections.length) available.set(component.installationId, access);
+    const tools = new Set(component.tools.map((tool) => tool.name));
+    available.set(component.installationId, {
+      packageDigest: component.packageDigest,
+      controlVersion: component.controlVersion,
+      toolCount: tools.size,
+      access: libraryAccess(tools)
+    });
   }
   return available;
 }

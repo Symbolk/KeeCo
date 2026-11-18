@@ -151,7 +151,7 @@ it.each([
           };
           if (officeStep >= 2) officeVersion = findVersion(lastTool?.content) ?? officeVersion;
           const operations: ([string, object] | undefined)[] = [
-            ['agent.capabilities', { names: ['session.office'] }],
+            ['tools.load', { names: ['session.office'] }],
             [
               'session.office',
               { operation: 'create', arguments: { title: '区间合并需求.txt', format: 'text' } }
@@ -185,7 +185,7 @@ it.each([
         if (mixed && inspectStep < 2) {
           expect(officeVersion?.version).toBe(2);
           const operations: [string, object][] = [
-            ['agent.capabilities', { names: ['session.office'] }],
+            ['tools.load', { names: ['session.office'] }],
             [
               'session.office',
               { operation: 'inspect', arguments: { documentId: officeVersion!.documentId } }
@@ -292,7 +292,7 @@ it.each([
         }
         const operations = [
           [
-            'agent.capabilities',
+            'tools.load',
             {
               names: [
                 'project.files.read',

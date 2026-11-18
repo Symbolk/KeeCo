@@ -84,6 +84,13 @@ export interface StandardPluginServiceOptions {
   owners?: Partial<Record<StandardComponent['kind'], StandardResourceOwner>>;
   now?: () => Date;
 }
+type StandardInstallInput = {
+  packageId: string;
+  idempotencyKey: string;
+  scopeKind?: PluginScopeKind;
+  scopeId?: string | null;
+};
+
 export class StandardPluginService {
   readonly durability: StandardPluginStore['standardDurability'];
   private readonly now: () => Date;
@@ -430,13 +437,11 @@ export class StandardPluginService {
   }
   async install(
     actor: StandardActor,
-    input: {
-      packageId: string;
-      idempotencyKey: string;
-      scopeKind?: PluginScopeKind;
-      scopeId?: string | null;
-    }
+    input: StandardInstallInput
   ): Promise<PluginInstallationRecord> {
+    return (await this.installWithRevision(actor, input)).installation;
+  }
+  async installWithRevision(actor: StandardActor, input: StandardInstallInput) {
     const scopeKind = input.scopeKind ?? 'tenant';
     const scopeId = scopeKind === 'tenant' ? null : (input.scopeId ?? null);
     if (
@@ -457,7 +462,7 @@ export class StandardPluginService {
     await this.authorize(actor, 'install', authorizationTarget);
     await this.checkAssets(actor, target.assets);
     await this.authorize(actor, 'install', authorizationTarget);
-    return this.store.transactStandard(actor.tenantId, (state) => {
+    const record = await this.store.transactStandard(actor.tenantId, (state) => {
       const old = state.installations.find((row) => row.idempotencyKey === input.idempotencyKey);
       if (old) {
         if (
@@ -512,6 +517,7 @@ export class StandardPluginService {
       this.audit(state, actor, 'install', row);
       return row;
     });
+    return { installation: record, revision: target };
   }
   async inspect(
     actor: StandardActor,

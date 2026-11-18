@@ -1,3 +1,5 @@
+import { publicSkillSource } from './public-skill-network.js';
+import { installedSkillCatalog, type InstalledCatalogOptions } from './installed-skill-catalog.js';
 import { communitySkillSource } from '@keeco/plugins/builtin/lingji-community';
 import {
   SkillAppStoreSource,
@@ -79,6 +81,9 @@ export async function openLocalSkills(options: {
   standard?: StandardPluginService;
   workspaceId: string;
   services?: Awaited<ReturnType<typeof createLocalSkillServices>>;
+  hostBundles?: InstalledCatalogOptions['hostBundles'];
+  skillOrigins?: InstalledCatalogOptions['skillOrigins'];
+  publicSkillNetwork?: import('@keeco/websearch').SafeWebTransport;
   community?: import('./community-plugin-catalog.js').ResolveCommunity;
   hubSources?: HubSourceConfig[];
   prepareMeetingSkills(tenantId: string): Promise<void>;
@@ -131,20 +136,30 @@ export async function openLocalSkills(options: {
       options.pluginResourcesCurrent ?? (() => options.pluginResources)
     );
   }
-  registerSkillRoutes(options.app, {
-    artifacts: options.artifacts,
-    authoringPrincipal: agentAuthoringPrincipal,
-    prepareCatalog: async (tenantId) => {
-      await coding.ctx.codingSkills.ensure(tenantId);
-      await automation.ctx.automationSkills.ensure(tenantId);
-      await options.prepareMeetingSkills(tenantId);
-      await options.prepareOfficeSkills?.(tenantId);
-    },
+  const catalogOptions: InstalledCatalogOptions = {
     service,
-    publications,
+    hostBundles: options.hostBundles,
+    ...(options.skillOrigins ? { skillOrigins: options.skillOrigins } : {}),
+    acquisitionsFor: () => hub,
+    resourceManagement: () =>
+      (options.pluginResourcesCurrent ? options.pluginResourcesCurrent() : options.pluginResources)
+        ?.management,
     standardSkillPublication: (tenantId, key) => owner.publicationOf(tenantId, key),
     ...(options.standard ? { standard: options.standard } : {}),
-    workspaceId: options.workspaceId,
+    workspaceId: options.workspaceId
+  };
+  const prepareCatalog = async (tenantId: string) => {
+    await coding.ctx.codingSkills.ensure(tenantId);
+    await automation.ctx.automationSkills.ensure(tenantId);
+    await options.prepareMeetingSkills(tenantId);
+    await options.prepareOfficeSkills?.(tenantId);
+  };
+  registerSkillRoutes(options.app, {
+    ...catalogOptions,
+    artifacts: options.artifacts,
+    authoringPrincipal: agentAuthoringPrincipal,
+    prepareCatalog,
+    publications,
     enterpriseSource: async () => false,
     resolveActor: (request) => request.localActor,
     authorize: async (actor) => {
@@ -153,6 +168,13 @@ export async function openLocalSkills(options: {
     }
   });
   const hubClient = new SkillHubClient({
+    publicSkills:
+      options.publicSkillNetwork &&
+      publicSkillSource(options.publicSkillNetwork, async () => {
+        const actor = await options.actor();
+        if (!actor) throw new Error('local_owner_required');
+        return actor.tenantId;
+      }),
     sources: options.hubSources ?? [communitySkillSource()],
     credentials: { resolveApiKey: async () => null }
   });
@@ -192,6 +214,15 @@ export async function openLocalSkills(options: {
     hub,
     hubClient,
     target,
+    async listInstalled(actor: import('./app-core.js').LocalActor) {
+      await prepareCatalog(actor.tenantId);
+      return installedSkillCatalog(
+        catalogOptions,
+        actor,
+        { owner: { kind: 'local-owner', id: actor.ownerId } },
+        true
+      );
+    },
     attachInstalledRuntime(host: NonNullable<typeof installedRuntime>) {
       if (installedRuntime) throw new Error('skill_runtime_already_attached');
       installedRuntime = host;

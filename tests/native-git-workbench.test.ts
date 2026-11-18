@@ -104,7 +104,7 @@ it('routes native Git tools through session ownership, task modes and revision c
         call = { name, arguments: JSON.stringify(args) };
       };
       if (step === 0)
-        invoke('agent_capabilities', {
+        invoke('tools_load', {
           names: flow ? flowTools : capabilities
         });
       else if (flow) {
@@ -117,7 +117,7 @@ it('routes native Git tools through session ownership, task modes and revision c
           expect(JSON.stringify(result)).toContain(
             'Only tools currently available for this run can be discovered'
           );
-          invoke('agent_capabilities', { names: ['project.git.review'] });
+          invoke('tools_load', { names: ['project.git.review'] });
         } else if (step === 2) invoke('project_git_review', { view: 'index' });
         else if (step === 3) expect(result.stagePaths).toContain('task.ts');
         else throw new Error('Unexpected read-only continuation');

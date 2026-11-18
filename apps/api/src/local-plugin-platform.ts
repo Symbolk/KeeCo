@@ -34,6 +34,7 @@ export async function openLocalPluginHost(options: {
   app: FastifyInstance;
   community?: import('./community-plugin-catalog.js').ResolveCommunity;
   mcpRegistry?: StandardPluginRoutesOptions['mcpRegistry'];
+  memoryServer?: NonNullable<StandardPluginRoutesOptions['memoryServer']>;
   sharedMcpPackages?: readonly string[];
   connectedMcp?: NonNullable<StandardPluginRoutesOptions['connectedMcp']>;
   skillOrigins?: NonNullable<StandardPluginRoutesOptions['skillOrigins']>;
@@ -157,6 +158,7 @@ export async function openLocalPluginHost(options: {
   );
   registerStandardPluginRoutes(options.app, {
     documents: artifacts,
+    ...(options.memoryServer ? { memoryServer: options.memoryServer } : {}),
     ...(options.mcpRegistry ? { mcpRegistry: options.mcpRegistry } : {}),
     sharedMcpPackages: options.sharedMcpPackages,
     ...(options.connectedMcp ? { connectedMcp: options.connectedMcp } : {}),

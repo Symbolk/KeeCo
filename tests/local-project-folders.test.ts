@@ -58,6 +58,7 @@ async function boot() {
       logging: { level: 'silent' }
     }),
     {
+      localPathSearchHome: root,
       admissionRuns: true,
       hostKey: {
         id: 'isolated-folder-key',
@@ -113,6 +114,56 @@ afterAll(async () => {
   if (root) await rm(root, { recursive: true, force: true });
 });
 
+it('locates names in an ungrouped local owner session without authorizing file contents', async () => {
+  const { sessionId } = (
+    await post('/api/v1/sessions', { title: 'Locate', commandKey: newEntityId() })
+  ).json();
+  const folders = runtime.runtime.context.localProjectFolders;
+  const target = join(directory, 'Company');
+  await mkdir(target);
+  await writeFile(join(directory, 'company.txt'), 'not model-visible');
+  await mkdir(join(root, '.private', 'company'), { recursive: true });
+  await mkdir(join(root, 'data', 'company'), { recursive: true });
+  await symlink(join(root, 'data'), join(root, 'company-link'), 'dir');
+  try {
+    const result = await folders.searchPaths(localOwner, sessionId, {
+      name: 'company',
+      kind: 'directory'
+    });
+    expect(result.matches).toEqual([{ path: target, kind: 'directory' }]);
+    const files = await folders.searchPaths(localOwner, sessionId, {
+      name: 'company.txt',
+      kind: 'file'
+    });
+    expect(files.matches).toEqual([{ path: join(directory, 'company.txt'), kind: 'file' }]);
+    expect((await get('/api/v1/sessions/' + sessionId + '/coding-folder')).json()).toEqual({
+      folder: null
+    });
+    await expect(
+      folders.searchPaths(localOwner, sessionId, { name: '../company' })
+    ).rejects.toThrow();
+    await expect(
+      folders.searchPaths({ ...localOwner, userId: newEntityId() }, sessionId, { name: 'company' })
+    ).rejects.toThrow();
+    nextPath = directory;
+    const token = (await post('/api/v1/session-folders/choose', {})).json().selection.token;
+    expect(
+      (await post('/api/v1/sessions/' + sessionId + '/coding-folder', { selectionToken: token }))
+        .statusCode
+    ).toBe(200);
+    await expect(folders.searchPaths(localOwner, sessionId, { name: 'company' })).rejects.toThrow();
+  } finally {
+    for (const path of [
+      target,
+      join(directory, 'company.txt'),
+      join(root, '.private'),
+      join(root, 'data', 'company'),
+      join(root, 'company-link')
+    ])
+      await rm(path, { recursive: true, force: true });
+  }
+});
+
 it('offers folder creation only through authenticated, same-origin host selection', async () => {
   expect((await get('/api/v1/projects')).json().localFoldersAvailable).toBe(true);
   expect(
@@ -161,7 +212,7 @@ it('binds ordinary sessions to a shared directory without creating a project or 
   expect(result.statusCode).toBe(200);
   const { folder } = result.json();
   expect(folder.path).toBe(directory);
-  const files = runtime.runtime.context.localCoding.files;
+  const files = runtime.runtime.context.workspaceFiles;
   const tools = createProjectFileToolsAccess({
     files,
     target: async () => ({ projectId: folder.id, lifecycle: 'active' })
@@ -539,7 +590,7 @@ it('excludes secrets, metadata, links and traversal from native source access', 
 });
 
 it('persists command receipts, rejects changed invocations and does not replay interrupted work', async () => {
-  const files = runtime.runtime.context.localCoding.files;
+  const files = runtime.runtime.context.workspaceFiles;
   let calls = 0;
   const sandbox: CodeSandboxPort = {
     recover: async () => {},
@@ -611,7 +662,7 @@ it('persists command receipts, rejects changed invocations and does not replay i
 const realSnapshotRuntime = process.env.KEECO_TEST_PROJECT_RUNTIME === '1';
 it(`executes in empty directories and retains directory and legacy evidence (${realSnapshotRuntime ? 'Docker' : 'snapshot port'})`, async () => {
   const actor = { tenantId: localOwner.tenantId, userId: localOwner.userId };
-  const files = runtime.runtime.context.localCoding.files;
+  const files = runtime.runtime.context.workspaceFiles;
   await files.createDirectory(actor, projectId, { path: 'empty-build/cache/nested' });
   const snapshot = await files.snapshot(actor, projectId);
   expect(snapshot.directories).toEqual(
@@ -843,8 +894,8 @@ it('copies observed trees between local directories and database projects withou
 
 it('pages durable execution history without repeating rows when newer records arrive and reads an older receipt by ID', async () => {
   const actor = { tenantId: localOwner.tenantId, userId: localOwner.userId };
-  const files = runtime.runtime.context.localCoding.files;
-  const execution = runtime.runtime.context.localCoding.execution;
+  const files = runtime.runtime.context.workspaceFiles;
+  const execution = runtime.runtime.context.workspaceExecution;
   const snapshot = await files.snapshot(actor, projectId);
   const sessionId = newEntityId();
   const seed = async () => {
@@ -992,7 +1043,7 @@ it('binds, replaces and unlinks a project folder with durable routing and stale-
     });
     const storedFiles = new SqliteProjectFiles(context.sqliteDatabase);
     const toolFiles = createProjectFileToolsAccess({
-      files: context.localCoding.files,
+      files: context.workspaceFiles,
       target: (who, sessionId) => storedFiles.target(who, sessionId)
     });
     const boundRead = await toolFiles.read({
@@ -1003,7 +1054,7 @@ it('binds, replaces and unlinks a project folder with durable routing and stale-
     });
     expect(boundRead.formatClass).toBe('text');
     expect(boundRead.formatClass === 'text' ? boundRead.text : '').toBe('same');
-    const grants = new ExternalProjectGrants(context.localCoding.files.db, runtime.layout.root);
+    const grants = new ExternalProjectGrants(context.sqliteDatabase, runtime.layout.root);
     await grants.initialize();
     const grant = await grants.propose(localOwner.ownerId, 'codex', first);
     await grants.decide(localOwner.ownerId, 'codex', grant.id, true);
@@ -1086,7 +1137,7 @@ it('binds, replaces and unlinks a project folder with durable routing and stale-
 
 it('refuses folder changes while a project has a running command', async () => {
   const project = (await get(`/api/v1/projects/${projectId}`)).json().project;
-  const db = runtime.runtime.context.localCoding.files.db;
+  const db = runtime.runtime.context.sqliteDatabase;
   const id = newEntityId();
   await db.query(
     'INSERT INTO local_code_executions(id,project_id,session_id,run_id,call_id,digest,record) VALUES(?,?,?,?,?,?,?)',
@@ -1116,7 +1167,7 @@ it('refuses folder changes while a project has a running command', async () => {
 
 it('persists bindings after restart and fences replaced directories and disposed plugins', async () => {
   const previous = runtime.runtime.context.localProjectFolders;
-  const code = runtime.runtime.context.localCoding.files;
+  const code = runtime.runtime.context.workspaceFiles;
   await runtime.close();
   await expect(
     code.list({ tenantId: localOwner.tenantId, userId: localOwner.userId }, projectId)

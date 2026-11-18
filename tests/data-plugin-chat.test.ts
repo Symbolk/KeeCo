@@ -306,7 +306,7 @@ beforeAll(async () => {
         : discovered
           ? sequence[step]
           : {
-              name: 'agent.capabilities',
+              name: 'tools.load',
               args: { names: [next!.name] }
             };
       res.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -412,9 +412,9 @@ beforeAll(async () => {
   }
   const generic = (await get('/api/v1/account/capability-authorizations')).json()
     .capabilities as Permission[];
-  const discovery = generic.find((item) => item.id === 'agent.capabilities');
+  const discovery = generic.find((item) => item.id === 'tools.load');
   expect(discovery).toBeDefined();
-  // agent.capabilities is an existing Session-internal discovery protocol;
+  // tools.load is an existing Session-internal discovery protocol;
   // its owner rejects durable setting writes. It confers no data permission.
   const store = runtime.runtime.context.personalLocalModelCatalog.catalog;
   const providerId = newEntityId();
@@ -1153,7 +1153,7 @@ it('preserves project build receipts across native prepare freeze and publish', 
   statusOnly = true;
   projectReadSequence = [
     {
-      name: 'agent.capabilities',
+      name: 'tools.load',
       args: { names: ['data.workspace.prepare', 'data.build.freeze', 'data.workspace.publish'] }
     },
     { name: 'data.ingest', args: { projectPath: path } },
@@ -1209,7 +1209,7 @@ it('retains original graph source receipts after native graph retraction', async
   const prior = statusOnly;
   statusOnly = true;
   projectReadSequence = [
-    { name: 'agent.capabilities', args: { names: ['data.graph.replace', 'data.graph.forget'] } },
+    { name: 'tools.load', args: { names: ['data.graph.replace', 'data.graph.forget'] } },
     { name: 'data.ingest', args: { projectPath: path } },
     {
       name: 'data.graph.replace',

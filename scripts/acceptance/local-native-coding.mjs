@@ -329,7 +329,7 @@ try {
   const task = await execute(
     host,
     [
-      { id: 'agent.capabilities', args: { names: operations } },
+      { id: 'tools.load', args: { names: operations } },
       { id: 'project.files.list' },
       { id: 'project.files.read', args: { path: 'sum.mjs' } },
       {
@@ -402,7 +402,7 @@ try {
   check('review distinguishes passed current source from failed old source');
 
   // Exercise real containment and durable invocation replay at the trusted plugin seam.
-  const service = host.runtime.runtime.context.localCoding.execution;
+  const service = host.runtime.runtime.context.workspaceExecution;
   const actor = { tenantId: host.me.tenantId, userId: host.me.id };
   const base = {
     actor,

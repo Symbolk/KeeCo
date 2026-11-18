@@ -373,7 +373,7 @@ try {
     host,
     [
       {
-        id: 'agent.capabilities',
+        id: 'tools.load',
         args: {
           names: [
             'project.materials.add',
@@ -418,7 +418,7 @@ try {
     host,
     [
       {
-        id: 'agent.capabilities',
+        id: 'tools.load',
         args: {
           names: [
             'project.files.read',
@@ -485,7 +485,7 @@ try {
     host,
     [
       {
-        id: 'agent.capabilities',
+        id: 'tools.load',
         args: {
           names: [
             'browser.open',
@@ -554,7 +554,7 @@ try {
   await execute(
     host,
     [
-      { id: 'agent.capabilities', args: { names: ['browser.open'] } },
+      { id: 'tools.load', args: { names: ['browser.open'] } },
       { id: 'browser.open', args: { url: siteOrigin } }
     ],
     '保留一个浏览器连接以验证重启恢复。',
@@ -567,7 +567,7 @@ try {
   await execute(
     host,
     [
-      { id: 'agent.capabilities', args: { names: ['project.files.write'] } },
+      { id: 'tools.load', args: { names: ['project.files.write'] } },
       {
         id: 'project.files.write',
         args: { path: 'denied.txt', content: '禁止', expectedVersion: 0 },
@@ -585,7 +585,7 @@ try {
   await execute(
     host,
     [
-      { id: 'agent.capabilities', args: { names: ['browser.open'] } },
+      { id: 'tools.load', args: { names: ['browser.open'] } },
       {
         id: 'browser.open',
         args: { url: siteOrigin },
@@ -636,7 +636,7 @@ try {
     host,
     [
       {
-        id: 'agent.capabilities',
+        id: 'tools.load',
         args: { names: ['project.material.read', 'project.files.read'] }
       },
       { id: 'project.material.read', args: { materialId: material.id } },
@@ -656,7 +656,7 @@ try {
   await execute(
     host,
     [
-      { id: 'agent.capabilities', args: { names: ['project.sessions.search'] } },
+      { id: 'tools.load', args: { names: ['project.sessions.search'] } },
       { id: 'project.sessions.search', args: { query: '重启后读取', limit: 10 } }
     ],
     '检索同项目之前的资料任务。',
@@ -704,7 +704,7 @@ try {
   });
   scenario = {
     steps: [
-      { id: 'agent.capabilities', args: { names: ['project.files.write'] } },
+      { id: 'tools.load', args: { names: ['project.files.write'] } },
       {
         id: 'project.files.write',
         args: { path: 'ui-delivery.txt', content: '由会话页面发起并实际保存', expectedVersion: 0 }

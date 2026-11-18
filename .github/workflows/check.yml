@@ -44,7 +44,7 @@ jobs:
       - *install-linux-dependencies
       - name: Verify patched packages against pinned upstream releases
         run: python3 scripts/dependency-patches/rebuild.py --check
-      - run: npm run setup
+      - run: npm run setup -- --config-only
       - run: npm run bundles:check
       - run: npm run lint
       - run: npm run typecheck
@@ -63,7 +63,7 @@ jobs:
           node-version: 24
           cache: npm
       - *install-linux-dependencies
-      - run: npm run setup
+      - run: npm run setup -- --config-only
       - run: npm run build:server
       - name: Run client test shard
         env:
@@ -83,7 +83,7 @@ jobs:
           node-version: 24
           cache: npm
       - *install-linux-dependencies
-      - run: npm run setup
+      - run: npm run setup -- --config-only
       - run: npm run build:server
       - name: Build client or documentation
         env:
@@ -133,7 +133,7 @@ jobs:
           else
             npm exec --workspace @keeco/browser-use-playwright -- playwright install --with-deps chromium
           fi
-      - run: npm run setup
+      - run: npm run setup -- --config-only
       - name: Build sandbox image for project workspace tests
         run: docker build -t keeco-project-runtime:local - < deploy/project-runtime.Dockerfile
       - name: Run backend test shard with an isolated database
@@ -215,7 +215,7 @@ jobs:
           node-version: 24
           cache: npm
       - *install-linux-dependencies
-      - run: npm run setup
+      - run: npm run setup -- --config-only
       - name: Restore pinned scanner engines and libraries
         id: scanner-cache
         uses: actions/cache/restore@v4
@@ -253,7 +253,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npm run setup
+      - run: npm run setup -- --config-only
       - run: npm run test:scanner:install
       - name: Start an isolated PostgreSQL 17 instance
         run: |

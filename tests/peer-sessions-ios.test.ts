@@ -165,7 +165,7 @@ it.skipIf(!process.env.KEECO_IOS_PEER_SIMULATOR && !process.env.KEECO_IOS_PEER_D
           })
         ).json().capabilities;
         const ids = [
-          'agent.capabilities',
+          'tools.load',
           'agent.result',
           'agent.plan',
           'agent.finish',

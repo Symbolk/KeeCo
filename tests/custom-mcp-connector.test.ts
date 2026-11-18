@@ -1,8 +1,9 @@
+import { customMcpSupply } from '../apps/api/src/custom-mcp-connector.js';
 import Fastify from 'fastify';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
@@ -38,11 +39,23 @@ it('creates a personal MCP installation, rejects invalid endpoints and preserves
       }
     );
   let service = await setup();
+  let failure: 'engine' | 'listener' | undefined;
+  let starts = 0;
   const mount = () =>
     registerStandardPluginRoutes(app, {
       service,
       resolveActor: () => actor,
       mcpRegistry: { discovery: [{ name: 'LinKeeMem', url: 'https://example.com/mcp' }] },
+      memoryServer: {
+        start: async () => {
+          starts++;
+          if (failure) throw new Error('test startup failure');
+        },
+        status: async () =>
+          failure
+            ? { state: 'failed', reason: failure }
+            : { state: 'running', origin: 'http://127.0.0.1:12001' }
+      },
       builtins: [linKeeMemOffer],
       customMcpPrograms: () => ['reports']
     });
@@ -180,12 +193,32 @@ it('creates a personal MCP installation, rejects invalid endpoints and preserves
       ).statusCode
     ).toBe(400);
     const registered = await app.inject({ method: 'POST', url, payload: library });
-    expect(registered.statusCode, registered.body).toBe(200);
-    const independent = registered.json().plugin;
+    expect(registered.statusCode).toBe(409);
+    // Simulate a user-owned library saved by a previous release.
+    const legacySupply = customMcpSupply(original, {
+      ...library,
+      integration: 'linkeemem',
+      transport: 'streamable-http'
+    });
+    const legacy = await service.importPackage(original, legacySupply.supply, 'legacy-library');
+    const row = await service.install(original, {
+      packageId: legacy.packageId,
+      scopeKind: 'user',
+      scopeId: original.subjectId,
+      idempotencyKey: 'legacy-library'
+    });
+    const independent = {
+      name: library.name,
+      installationId: row.id,
+      packageId: row.packageId,
+      packageKey: legacy.packageKey,
+      status: row.observedState
+    };
     expect(independent.status).toBe('installed_disabled');
     expect(await listLibraries()).toEqual([
       {
         ...independent,
+        serverOrigin: new URL(library.url).origin,
         canBrowse: false,
         access: { sections: [], createExperience: false, saveSkill: false }
       }
@@ -206,6 +239,7 @@ it('creates a personal MCP installation, rejects invalid endpoints and preserves
     expect(await listLibraries()).toEqual([
       {
         ...independent,
+        serverOrigin: new URL(library.url).origin,
         canBrowse: false,
         access: { sections: [], createExperience: false, saveSkill: false }
       }
@@ -234,28 +268,48 @@ it('creates a personal MCP installation, rejects invalid endpoints and preserves
         url: '/api/v1/standard-plugins/builtins/memory/install',
         payload: { idempotencyKey: 'install-linkeemem' }
       });
+    const failedImport = vi
+      .spyOn(service, 'importPackage')
+      .mockRejectedValueOnce(new Error('storage unavailable'));
+    const installFailure = await install();
+    failedImport.mockRestore();
+    expect(installFailure.statusCode).toBe(409);
+    expect(installFailure.json().error.code).toBe('memory_install_failed');
+    expect(await listLibraries()).toHaveLength(0);
+    expect(starts).toBe(0);
+    failure = 'engine';
+    expect((await install()).json().error.code).toBe('memory_engine_failed');
+    failure = 'listener';
+    const startupFailure = await install();
+    expect(startupFailure.statusCode).toBe(503);
+    expect(startupFailure.json().error.code).toBe('memory_listener_failed');
+    expect(await listLibraries()).toHaveLength(0);
+    failure = undefined;
     const shipped = await install();
+    expect(shipped.json().server.state).toBe('running');
     expect(shipped.statusCode, shipped.body).toBe(200);
     const { id: installationId, packageId } = shipped.json();
+    const standardInstall = await app.inject({
+      method: 'POST',
+      url: '/api/v1/standard-plugins/installations',
+      payload: { packageId, scopeKind: 'user', idempotencyKey: 'standard-core-install' }
+    });
+    expect(standardInstall.json()).toMatchObject({
+      id: installationId,
+      server: { state: 'running' }
+    });
     expect((await install()).json().id).toBe(installationId);
-    expect(await listLibraries()).toEqual([
-      expect.objectContaining({
-        installationId,
-        packageId,
-        packageKey: 'linkeemem',
-        name: 'LinKeeMem',
-        canBrowse: false
-      })
+    expect(await listLibraries()).toEqual([]);
+    expect(
+      (await registry())
+        .json()
+        .entries.filter(
+          (r: { serviceKey?: string; packageKey?: string }) =>
+            r.serviceKey === 'keeco.memory' || r.packageKey === 'linkeemem'
+        )
+    ).toEqual([
+      expect.objectContaining({ kind: 'embedded', role: 'server-and-client', name: 'LinKeeMem' })
     ]);
-    expect((await registry()).json().entries).toContainEqual(
-      expect.objectContaining({
-        installationId,
-        componentId: 'mcp:linkeemem',
-        role: 'client',
-        connected: false,
-        memoryLibrary: true
-      })
-    );
     actor = { ...original, subjectId: newEntityId() };
     expect(await listLibraries()).toEqual([]);
     actor = original;
@@ -264,18 +318,7 @@ it('creates a personal MCP installation, rejects invalid endpoints and preserves
       url,
       payload: { ...library, includeSkill: true, idempotencyKey: 'full-library' }
     });
-    expect(withSkill.statusCode, withSkill.body).toBe(200);
-    expect(
-      (
-        await service.inspect(original, withSkill.json().plugin.installationId)
-      ).revision.components.map((c) => c.id)
-    ).toEqual(['skill:linkeemem', 'mcp:linkeemem']);
-    expect(await listLibraries()).toContainEqual(
-      expect.objectContaining({
-        installationId: withSkill.json().plugin.installationId,
-        name: library.name
-      })
-    );
+    expect(withSkill.statusCode).toBe(409);
     const alternate = await service.importPackage(
       original,
       configureLinKeeMemPlugin('linkeemem', 'Research library', 'https://research.example.org/mcp'),

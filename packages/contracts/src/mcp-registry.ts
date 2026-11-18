@@ -4,6 +4,8 @@ import { externalAgentNames } from './external-agents.js';
 export interface DiscoveredMcpService {
   name: string;
   url: string;
+  /** The local service challenged discovery before the MCP handshake. */
+  requiresAuthorization?: true;
 }
 
 export interface McpPackageSource {
@@ -13,7 +15,7 @@ export interface McpPackageSource {
 }
 
 export type McpRegistryEntry =
-  | ({ kind: 'discovered'; role: 'client' } & DiscoveredMcpService)
+  | ({ kind: 'discovered'; role: 'client'; managedByMemory?: true } & DiscoveredMcpService)
   | {
       kind: 'connection';
       role: 'client';
@@ -24,6 +26,8 @@ export type McpRegistryEntry =
       componentId: string;
       connected: boolean;
       memoryLibrary?: true;
+      /** The single outbound connection selected by the built-in LinKeeMem plugin. */
+      coreMemoryClient?: true;
       serverOrigin?: string;
       detectedUrl?: string;
     }

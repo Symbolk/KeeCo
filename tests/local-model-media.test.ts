@@ -62,7 +62,7 @@ it('executes media and embedding tools on SQLite through the actual Harness, sto
       (t: { function: { name: string } }) => t.function.name === operation.replaceAll('.', '_')
     );
     const discovery = tools.find(
-      (t: { function: { name: string } }) => t.function.name === 'agent_capabilities'
+      (t: { function: { name: string } }) => t.function.name === 'tools_load'
     );
     diagnostics.push({
       operation,

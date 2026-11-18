@@ -730,7 +730,18 @@ export class InstalledMcpOwner implements StandardResourceOwner {
       const url = descriptor['url'];
       if (descriptor['type'] !== 'streamable-http' || typeof url !== 'string')
         return denied('transport_not_enabled');
-      return { kind: 'http', url, digest: digest(config), asset };
+      const selected = this.options.resolveHttpPeer?.(context);
+      if (selected === null) return denied('component_config_changed');
+      const target = this.options.resolveHttpEndpoint
+        ? this.options.resolveHttpEndpoint(context, url)
+        : (selected?.url ?? url);
+      if (!target || (selected && target !== selected.url)) return denied('component_config_changed');
+      return {
+        kind: 'http',
+        url: target,
+        digest: digest(target === url ? config : { ...descriptor, url: target }),
+        asset
+      };
     } finally {
       // A hanging or failing byte-reader close makes the surrounding operation fail; it is not ignored.
       await opened.reader.close();
@@ -1001,9 +1012,11 @@ export class InstalledMcpOwner implements StandardResourceOwner {
         ...(this.options.limits ? { limits: this.options.limits } : {})
       });
       const probe = this.activationInvocation(context, approval.principal, id, packageKey);
-      const catalog = await live.runtime.listTools(probe, id, signal);
+      const catalog = await live.runtime.watchTools(probe, id, live.stop.signal, signal, (tools) =>
+        this.observeCatalog(live, tools)
+      );
       await this.recheck(live);
-      const tools = catalog;
+      const tools = catalog.tools;
       await this.options.store.transact(tenantId, (state) => {
         const binding = this.owned(state, id, 'preparing');
         const current = state.approvals.find((row) => row.id === approval.id);
@@ -1015,6 +1028,7 @@ export class InstalledMcpOwner implements StandardResourceOwner {
       });
       live.tools = tools;
       live.ready = true;
+      catalog.start();
       this.options.onCatalogChange?.();
       return { resourceId: id, acquisitionKey: context.acquisitionKey };
     } catch (error) {
@@ -1178,11 +1192,15 @@ export class InstalledMcpOwner implements StandardResourceOwner {
     );
     const final = await this.current(id, invocation.principal.tenantId);
     if (final.approval.revision !== approval.revision) denied('approval_changed');
+    const selected = this.options.resolveHttpPeer?.(context);
+    if (selected === null || (selected && selected.url !== approval.url))
+      denied('component_config_changed');
     return {
       id,
       revision: digest([id, approval.revision, context.revisionDigest, context.controlVersion]),
       installationId: context.installationId,
       profile: approval.profile,
+      ...(selected ? { expectedServerName: selected.serverName } : {}),
       credentialRef: approval.id,
       transport: approval.transport
         ? {

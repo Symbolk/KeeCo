@@ -34,7 +34,7 @@ it.runIf(process.platform === 'darwin')(
         (t: { function: { name: string } }) => t.function.name === toolName
       );
       const discovery = tools.find(
-        (t: { function: { name: string } }) => t.function.name === 'agent_capabilities'
+        (t: { function: { name: string } }) => t.function.name === 'tools_load'
       );
       const completed = (body.messages ?? []).some(
         (m: { role: string; tool_call_id?: string; content?: string }) =>

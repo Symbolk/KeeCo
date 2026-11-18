@@ -10,6 +10,13 @@ import type {
 import type { StandardActor, StandardPluginService } from '@keeco/plugin-platform';
 import { standardPluginCatalogEntry } from './standard-plugin-catalog-entry.js';
 import type { HostBundle } from './builtin-bundles.js';
+import { linKeeMemOffer } from './linkeemem-offer.js';
+import {
+  memoryManagement,
+  type MemoryServerStatus,
+  linKeeMemConnection
+} from '@keeco/plugins/builtin/memory/public';
+import { isLocalLinKeeMem, preferredLocalLinKeeMem } from './local-linkeemem.js';
 import { ownedMemoryLibraryComponent } from './memory-library-tools.js';
 
 export interface McpRegistrySources {
@@ -22,7 +29,7 @@ export interface McpRegistrySources {
   syncFramework?(
     ownerId: string,
     framework: McpFramework,
-    register: (input: CustomMcpRegistration) => Promise<string>
+    register: (input: CustomMcpRegistration) => Promise<string | undefined>
   ): Promise<{ count: number }>;
   embedded?: () => Extract<McpRegistryEntry, { kind: 'embedded' }>[];
 }
@@ -53,6 +60,7 @@ export async function mcpRegistry(
   actor: StandardActor,
   options: {
     service: StandardPluginService;
+    memoryServer?: { status(actor: StandardActor): Promise<MemoryServerStatus> };
     mcpRegistry?: McpRegistrySources;
     sharedMcpPackages?: readonly string[] | undefined;
     hostBundles?: readonly HostBundle[] | undefined;
@@ -69,6 +77,13 @@ export async function mcpRegistry(
     : [];
   const entries: McpRegistryEntry[] = [];
   const installedUrls = new Set<string>();
+  let memory: Extract<McpRegistryEntry, { kind: 'embedded' }> | undefined;
+  const coreInstalled = installations.some(
+    ({ revision }) => revision.digest === linKeeMemOffer.agentPlugin.digest
+  );
+  const memoryState = coreInstalled ? await options.memoryServer?.status(actor) : undefined;
+  const clientOnly = !!memoryState?.endpoint && !!memoryState.installationId;
+  const embedded = options.mcpRegistry?.embedded?.() ?? [];
   for (const row of installations) {
     const { installation, revision } = row;
     const components = revision.components.filter((c) => c.kind === 'mcp-server');
@@ -119,29 +134,78 @@ export async function mcpRegistry(
           (listener) => listener.url === endpoint.href
         )?.url;
       }
+      const shipped =
+        revision.digest === linKeeMemOffer.agentPlugin.digest &&
+        revision.packageKey === linKeeMemOffer.agentPlugin.packageKey &&
+        component.id === 'mcp:' + linKeeMemConnection.serverName;
+      const core =
+        clientOnly &&
+        installation.id === memoryState.installationId &&
+        component.id === library?.id;
+      if (shipped) {
+        if (!library) continue;
+        if (!clientOnly) {
+          memory = embedded.find((entry) => entry.serviceKey === memoryManagement.key) ?? {
+            kind: 'embedded',
+            role: 'server-and-client',
+            serviceKey: memoryManagement.key,
+            name: 'LinKeeMem',
+            tools: [],
+            managementPath: '/market/plugins?plugin=linkeemem'
+          };
+        }
+        if (!core) continue;
+      }
+      if (core && memoryState.endpoint) {
+        installedUrls.add(memoryState.endpoint);
+        serverOrigin = new URL(memoryState.endpoint).origin;
+        detectedUrl = options.mcpRegistry?.listeners?.find(
+          (s) => s.url === memoryState.endpoint
+        )?.url;
+      }
       const item = display.components.find((c) => c.id === component.id);
       entries.push({
         ...reference,
         kind: 'connection',
         role: 'client',
         componentId: component.id,
+        ...(core ? { coreMemoryClient: true as const } : {}),
         ...(component.id === library?.id ? { memoryLibrary: true as const } : {}),
-        name: /^custom-mcp-[a-f0-9]{40}$/.test(revision.packageKey)
-          ? name
-          : item && 'displayName' in item
-            ? item.displayName
-            : component.name,
+        name: core
+          ? 'LinKeeMem'
+          : /^custom-mcp-[a-f0-9]{40}$/.test(revision.packageKey)
+            ? name
+            : item && 'displayName' in item
+              ? item.displayName
+              : component.name,
         ...(detectedUrl ? { detectedUrl } : {}),
         ...(serverOrigin ? { serverOrigin } : {}),
         connected: connected.includes(component.id)
       });
     }
   }
+  const localMemory = (options.mcpRegistry?.listeners ?? []).filter(isLocalLinKeeMem);
+  const detectedMemory = !coreInstalled ? preferredLocalLinKeeMem(localMemory) : undefined;
   for (const source of options.mcpRegistry?.discovery ?? []) {
+    if (localMemory.some((item) => item.url === source.url)) continue;
     if (installedUrls.has(new URL(source.url).href)) continue;
     installedUrls.add(new URL(source.url).href);
     entries.push({ kind: 'discovered', role: 'client', name: source.name, url: source.url });
   }
-  entries.push(...(options.mcpRegistry?.embedded?.() ?? []));
+  if (detectedMemory && !installedUrls.has(detectedMemory.url))
+    entries.push({
+      ...detectedMemory,
+      name: 'LinKeeMem',
+      kind: 'discovered',
+      role: 'client',
+      managedByMemory: true
+    });
+  entries.push(
+    ...embedded.filter(
+      (entry) =>
+        entry.serviceKey !== memoryManagement.key || (!memory && !clientOnly && !detectedMemory)
+    )
+  );
+  if (memory) entries.push(memory);
   return entries;
 }

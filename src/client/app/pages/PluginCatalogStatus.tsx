@@ -7,19 +7,24 @@ export type CatalogInstallation = {
   revision: { digest: string };
 };
 
-export function catalogStatus(rows: CatalogInstallation[], digest: string) {
+export function catalogStatus(
+  rows: CatalogInstallation[],
+  pkg: { digest: string; builtin?: string | undefined }
+) {
   if (!rows.length) return 'not-installed';
   const states = new Set(
     rows
-      .filter((row) => row.revision.digest === digest)
+      .filter((row) => row.revision.digest === pkg.digest)
       .map((row) => row.installation.observedState)
   );
   if (!states.size) {
-    const managed = rows.find((row) => row.managedRevisionDigest === digest);
+    const managed = rows.find((row) => row.managedRevisionDigest === pkg.digest);
     if (!managed) return 'other-version';
     const state = managed.installation.observedState;
     return ['failed', 'releasing', 'activating'].includes(state) ? state : 'pending';
   }
+  // Client component state is independent of the embedded server.
+  if (pkg.builtin === 'memory') return 'installed';
   if (states.size > 1) return 'mixed';
   return [...states][0]!;
 }

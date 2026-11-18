@@ -64,7 +64,7 @@ import {
 import { buildTrustedControlEntries } from './trusted-control-entries.js';
 import { openMobileHarness } from './harness-runtime.js';
 import { createSessionSteerDelivery } from '@keeco/execution-plane/harness-portable';
-import { capabilityDiscoveryTool } from '@keeco/plugins/builtin/sessions';
+import { capabilityDiscoveryTool, recordedSessionPreset } from '@keeco/plugins/builtin/sessions';
 import { PersonalLocalModelAccessPolicy } from '@keeco/model-gateway/portable';
 import { SqliteRunLedgerPort } from '@keeco/plugin-platform/portable';
 import type { SqliteAccountConnections, SqliteDeviceTrustStore } from '@keeco/identity/portable';
@@ -961,6 +961,7 @@ export async function openTrustedChatServices(
       const lastAuthorityInput = (
         await admission.listInputs(scope, input.sessionId, {
           afterSeq: record.nextInputSeq - 2,
+          historyFromInputSeq: current.access.historyFromInputSeq,
           limit: 1
         })
       )[0];
@@ -976,6 +977,13 @@ export async function openTrustedChatServices(
         session: {
           id: record.id,
           lastTaskMode: taskModeOf(lastAuthorityInput?.authorityCeiling) ?? null,
+          sessionPreset: await recordedSessionPreset(
+            admission,
+            record,
+            current.userId,
+            current.access.historyFromInputSeq,
+            lastAuthorityInput
+          ),
           projectId: projectIds[record.id] ?? null,
           title: record.title,
           lifecycle: record.lifecycle,

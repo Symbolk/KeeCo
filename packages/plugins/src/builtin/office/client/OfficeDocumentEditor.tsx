@@ -79,7 +79,14 @@ import {
   sourceProposalPatches
 } from './OfficeProposalChanges';
 import { SlideShow as OfficeSlideShow } from '@keeco/components/advanced/SlideShow';
-import { createOfficeSlideRenderer, OfficeSlideThumbnails } from './OfficeSlideThumbnails';
+import { EditorTabAction } from '@keeco/components/advanced/EditorTabStrip';
+import { useOverflowScroll } from '@keeco/components/advanced/useOverflowScroll';
+import {
+  clampFilmstripWidth,
+  createOfficeSlideRenderer,
+  FILMSTRIP_WIDTH,
+  OfficeSlideThumbnails
+} from './OfficeSlideThumbnails';
 import {
   OfficeWordSurface,
   OfficeSheetSurface,
@@ -452,6 +459,28 @@ function EditableOfficeDocument({
   }, [error, loading, document, onLoadFailure]);
   const [zoom, setZoom] = useState(100);
   const [statusActions, setStatusActions] = useState<HTMLSpanElement | null>(null);
+  // The merged status row scrolls sideways like the editor tab list.
+  const {
+    ref: statusRow,
+    edges: statusEdges,
+    nudge: statusNudge
+  } = useOverflowScroll<HTMLDivElement>();
+  // The slide filmstrip width is a durable preference (issue #93).
+  const [filmstripWidth, setFilmstripWidth] = useState(() => {
+    try {
+      const saved = Number(window.localStorage.getItem('keeco.office.filmstrip-width'));
+      return Number.isFinite(saved) && saved > 0 ? clampFilmstripWidth(saved) : FILMSTRIP_WIDTH.default;
+    } catch {
+      return FILMSTRIP_WIDTH.default;
+    }
+  });
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('keeco.office.filmstrip-width', String(filmstripWidth));
+    } catch {
+      /* The width stays for this visit only. */
+    }
+  }, [filmstripWidth]);
   const [slidesToolbar, setSlidesToolbar] = useState<HTMLDivElement | null>(null);
   const [thumbnailsVisible, setThumbnailsVisible] = useState(true);
   const [manualWordZoomDocumentId, setManualWordZoomDocumentId] = useState<string>();
@@ -1299,12 +1328,11 @@ function EditableOfficeDocument({
         <FileTabActions container={actionsContainer} more={fileActions}>
           {!sourceFormat ? editingActions : null}
         </FileTabActions>
-      ) : (
-        <header
-          className={`office-preview-head${compactOffice ? ' is-compact-office' : ''}`}
-          role="toolbar"
-          aria-label={interfaceCopy('文档操作')}
-        >
+      ) : compactOffice ? null : (
+        /* The compact office head merged into the statusbar below (issue #93):
+           the tab strip already identifies the file, so the document area
+           keeps only its toolbar and the merged footer row. */
+        <header className="office-preview-head" role="toolbar" aria-label={interfaceCopy('文档操作')}>
           <span className={`office-preview-badge is-${format}`}>
             <Icon size={17} aria-hidden />
           </span>
@@ -1544,7 +1572,14 @@ function EditableOfficeDocument({
           aria-label={interfaceCopy('幻灯片工具栏区域')}
         />
       ) : null}
-      <div className={`office-document-workspace${format === 'pptx' ? ' is-pptx' : ''}`}>
+      <div
+        className={`office-document-workspace${format === 'pptx' ? ' is-pptx' : ''}`}
+        style={
+          format === 'pptx'
+            ? ({ '--office-filmstrip-width': `${filmstripWidth}px` } as CSSProperties)
+            : undefined
+        }
+      >
         <Dropdown
           trigger={['contextMenu']}
           classNames={{ root: 'office-float-dropdown' }}
@@ -1782,6 +1817,8 @@ function EditableOfficeDocument({
             selected={index}
             activeSvg={svg}
             renderSlide={renderSlide}
+            width={filmstripWidth}
+            onWidthChange={setFilmstripWidth}
             onSelect={(value) => {
               setSlideIndex(value);
               setSelection({});
@@ -1911,10 +1948,32 @@ function EditableOfficeDocument({
           />
         ) : null}
       </div>
-      {document && ((!sourceFormat && format !== 'pdf') || referenceCount > 0) ? (
+      {compactOffice || (document && ((!sourceFormat && format !== 'pdf') || referenceCount > 0)) ? (
         <footer className="office-document-statusbar" aria-label={interfaceCopy('文档状态栏')}>
+          {/* The merged compact office row: file and editing actions stay
+             inline with the reading status; the row scrolls sideways with
+             wheel and edge arrows like the editor tab list (issue #93). */}
+          {statusEdges.overflow && (
+            <EditorTabAction
+              htmlType="button"
+              className="office-statusbar-scroll"
+              data-hidden={!statusEdges.start || undefined}
+              tabIndex={!statusEdges.start ? -1 : undefined}
+              aria-label={interfaceCopy('向左滚动状态栏')}
+              onClick={() => statusNudge(-1)}
+            >
+              <ChevronLeft size={16} aria-hidden />
+            </EditorTabAction>
+          )}
+          <div className="office-document-statusbar-row" ref={statusRow}>
+            {compactOffice ? (
+              <>
+                {editingActions}
+                {fileActions}
+              </>
+            ) : null}
           <span ref={setStatusActions} className="office-document-status-actions" />
-          {format === 'docx' || format === 'xlsx' ? (
+          {document && (format === 'docx' || format === 'xlsx') ? (
             <span>
               {format === 'docx'
                 ? interfaceCopy('{{v0}} 字', {
@@ -1926,7 +1985,7 @@ function EditableOfficeDocument({
                 : interfaceCopy('工作表')}
             </span>
           ) : null}
-          <OfficeReferenceSettings documentId={document.documentId} />
+          {document ? <OfficeReferenceSettings documentId={document.documentId} /> : null}
           {format === 'pptx' && slides.length > 0 ? (
             <div className="office-slide-view-controls">
               <ControlButton
@@ -1983,7 +2042,7 @@ function EditableOfficeDocument({
               onClick={() => setPresenting(true)}
             />
           ) : null}
-          {!sourceFormat && format !== 'pdf' ? (
+          {document && !sourceFormat && format !== 'pdf' ? (
             <OfficeSuiteToolbar
               section="view"
               session={session}
@@ -1999,6 +2058,19 @@ function EditableOfficeDocument({
               }}
             />
           ) : null}
+          </div>
+          {statusEdges.overflow && (
+            <EditorTabAction
+              htmlType="button"
+              className="office-statusbar-scroll"
+              data-hidden={!statusEdges.end || undefined}
+              tabIndex={!statusEdges.end ? -1 : undefined}
+              aria-label={interfaceCopy('向右滚动状态栏')}
+              onClick={() => statusNudge(1)}
+            >
+              <ChevronRight size={16} aria-hidden />
+            </EditorTabAction>
+          )}
         </footer>
       ) : null}
       <Modal

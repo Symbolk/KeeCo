@@ -115,7 +115,7 @@ it('uses session-owned real and persisted trees through native tools with confli
         now: new Date(),
         management: { commandKey: `tree-tools-${project.id}`, projectId: project.id }
       });
-      const owner = project.id === local.id ? context.localCoding.files : files;
+      const owner = project.id === local.id ? context.workspaceFiles : files;
       const access = createProjectFileToolsAccess({
         files: owner,
         target: (who, id) => files.target(who, id)

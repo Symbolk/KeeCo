@@ -8,12 +8,18 @@ import {
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { applicationCatalog } from '../../shared/applications/catalog';
+import {
+  homeApplicationIds,
+  useHomeApplications
+} from '../../shared/systemAppearance/homeApplications';
 import { useHomeDisplayMode } from '../../shared/systemAppearance/homeDisplayMode';
 
 export function HomeLayoutSettings() {
   useInterfaceLanguage();
   const { user } = useAuth();
   const subjectId = authSubjectId(user);
+  const [applications, setApplications] = useHomeApplications(subjectId);
   const [mode, setMode] = useHomeDisplayMode(subjectId);
   const [error, setError] = useState(false);
   const save = (action: () => void) => {
@@ -29,14 +35,29 @@ export function HomeLayoutSettings() {
       <div className="home-layout-controls">
         <Select
           {...appearanceSelectProps}
-          aria-label={interfaceCopy('首页布局')}
-          value={mode}
-          options={[
-            { value: 'list', label: interfaceCopy('列表') },
-            { value: 'cards', label: interfaceCopy('卡片') }
-          ]}
-          onChange={(value) => save(() => setMode(value))}
+          mode="multiple"
+          aria-label={interfaceCopy('首页应用')}
+          placeholder={interfaceCopy('仅显示欢迎语')}
+          allowClear
+          value={applications}
+          options={homeApplicationIds.map((id) => ({
+            value: id,
+            label: applicationCatalog[id].name
+          }))}
+          onChange={(value) => save(() => setApplications(value))}
         />
+        {applications.length > 0 && (
+          <Select
+            {...appearanceSelectProps}
+            aria-label={interfaceCopy('应用排列方式')}
+            value={mode}
+            options={[
+              { value: 'cards', label: interfaceCopy('卡片') },
+              { value: 'list', label: interfaceCopy('列表') }
+            ]}
+            onChange={(value) => save(() => setMode(value))}
+          />
+        )}
         {error && <p role="alert">{interfaceCopy('首页布局保存失败，请重试。')}</p>}
       </div>
     </AppearanceRow>

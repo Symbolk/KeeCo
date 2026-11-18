@@ -1,4 +1,3 @@
-import { linKeeMemConnection } from '@keeco/plugins/builtin/memory/public';
 import { Globe, Terminal } from 'lucide-react';
 import { capabilityMarks } from '@keeco/shared/assets/logos/capabilities';
 import type { ArchivedMcpRegistration, DiscoveredMcpService } from '@keeco/contracts';
@@ -43,13 +42,11 @@ function useMcpRegistrationOptions(owner?: string) {
 export function McpRegistrationDialog({
   open,
   recovery,
-  integration,
   discovered,
   onClose,
   onConnected
 }: {
   open: boolean;
-  integration?: typeof linKeeMemConnection.serverName;
   discovered?: DiscoveredMcpService;
   recovery?: { owner: string; registration: ArchivedMcpRegistration };
   onClose(): void;
@@ -60,9 +57,7 @@ export function McpRegistrationDialog({
   const client = useQueryClient();
   const catalog = useMcpRegistrationOptions(recovery?.owner);
   const registration = recovery?.registration;
-  const [preset, setPreset] = useState(integration ?? '');
-  const library = preset === linKeeMemConnection.serverName;
-  const initialName = registration?.name ?? discovered?.name ?? (library ? 'LinKeeMem' : '');
+  const initialName = registration?.name ?? discovered?.name ?? '';
   const [name, setName] = useState(initialName);
   const [url, setUrl] = useState(
     registration?.transport === 'streamable-http'
@@ -117,13 +112,10 @@ export function McpRegistrationDialog({
           parsed.hash
         )
           throw new Error('请输入 HTTP(S) 服务地址，不要在地址中包含账号、密码或片段。');
-        if (library && parsed.search)
-          throw new Error('服务地址不能包含查询参数，请在授权时填写令牌。');
         input = {
           name: name.trim(),
           url: url.trim(),
-          transport: 'streamable-http',
-          ...(library ? { integration: linKeeMemConnection.serverName, includeSkill: true } : {})
+          transport: 'streamable-http'
         };
       }
       const serialized = JSON.stringify(input);
@@ -179,10 +171,7 @@ export function McpRegistrationDialog({
             <div>
               <span className="mcp-service-title">
                 <strong>
-                  {managed
-                    ? managed.name
-                    : (discovered?.name ??
-                      interfaceCopy(library ? '连接独立记忆库' : '添加 MCP 服务'))}
+                  {managed ? managed.name : (discovered?.name ?? interfaceCopy('添加 MCP 服务'))}
                 </strong>
                 <Tag variant="filled" color="purple">
                   Client
@@ -259,53 +248,31 @@ export function McpRegistrationDialog({
                   onChange={(event) => setName(event.target.value)}
                 />
               </label>
-              {!integration && !recovery && !stdio && (
-                <label>
-                  {interfaceCopy('插件')}
-                  <Select
-                    aria-label={interfaceCopy('插件')}
-                    disabled={busy}
-                    value={preset}
-                    options={[
-                      { value: '', label: interfaceCopy('自定义') },
-                      { value: linKeeMemConnection.serverName, label: 'LinKeeMem' }
-                    ]}
-                    onChange={(value: string) => {
-                      setPreset(value);
-                      if (!name.trim() && value) setName('LinKeeMem');
-                    }}
-                  />
-                </label>
-              )}
-              {!library && (
-                <fieldset className="mcp-transport-field">
-                  <legend>{interfaceCopy('传输方式')}</legend>
-                  <div className="mcp-transport-choices">
-                    {(['streamable-http', 'stdio'] as const).map((value) => (
-                      <ChoiceInput
-                        key={value}
-                        name={formId + '-transport'}
-                        type="radio"
-                        presentation="compact"
-                        value={value}
-                        checked={transport === value}
-                        disabled={busy}
-                        onChange={() => {
-                          setTransport(value);
-                          setError('');
-                        }}
-                      >
-                        <span>
-                          {value === 'stdio' ? <Terminal size={16} /> : <Globe size={16} />}
-                          {value === 'stdio'
-                            ? interfaceCopy('本机程序（stdio）')
-                            : 'Streamable HTTP'}
-                        </span>
-                      </ChoiceInput>
-                    ))}
-                  </div>
-                </fieldset>
-              )}
+              <fieldset className="mcp-transport-field">
+                <legend>{interfaceCopy('传输方式')}</legend>
+                <div className="mcp-transport-choices">
+                  {(['streamable-http', 'stdio'] as const).map((value) => (
+                    <ChoiceInput
+                      key={value}
+                      name={formId + '-transport'}
+                      type="radio"
+                      presentation="compact"
+                      value={value}
+                      checked={transport === value}
+                      disabled={busy}
+                      onChange={() => {
+                        setTransport(value);
+                        setError('');
+                      }}
+                    >
+                      <span>
+                        {value === 'stdio' ? <Terminal size={16} /> : <Globe size={16} />}
+                        {value === 'stdio' ? interfaceCopy('本机程序（stdio）') : 'Streamable HTTP'}
+                      </span>
+                    </ChoiceInput>
+                  ))}
+                </div>
+              </fieldset>
               {stdio ? (
                 <>
                   {catalog.isPending ? (
@@ -348,13 +315,7 @@ export function McpRegistrationDialog({
                   />
                 </label>
               )}
-              <p>
-                {interfaceCopy(
-                  library
-                    ? '会话使用此连接时，工具参数会发送到该记忆库。共用该库的其他智能体可能读到写入的内容。'
-                    : '保存后确认访问范围和工具权限，再启用连接。'
-                )}
-              </p>
+              <p>{interfaceCopy('保存后确认访问范围和工具权限，再启用连接。')}</p>
               {error && <Alert type="error" title={interfaceCopy(error)} />}
             </form>
           </div>

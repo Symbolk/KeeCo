@@ -67,6 +67,7 @@ export interface SessionExecutionPort {
     runtimeMode?: { id: string; revision: string };
     executionOptions?: SessionExecutionOptions;
     targetRunId?: string;
+    catalogTarget?: import('@keeco/contracts').SessionCatalogTarget;
     /** Internal delegation admission: resolve the parent from the real ledger. */
     parentRunId?: string;
     /** Internal question continuation; never selected by the public submission body. */

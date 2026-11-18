@@ -92,7 +92,7 @@ it('opens the existing main todo view', async () => {
   fireEvent.pointerEnter(screen.getByRole('button', { name: '打开KeeCo会话' }));
   fireEvent.click(screen.getByRole('button', { name: /查看待办/ }));
   await waitFor(() =>
-    expect(mock.command).toHaveBeenCalledWith({ action: 'open', route: '/?homeTab=todos' })
+    expect(mock.command).toHaveBeenCalledWith({ action: 'open', route: '/?homeView=todos' })
   );
 });
 

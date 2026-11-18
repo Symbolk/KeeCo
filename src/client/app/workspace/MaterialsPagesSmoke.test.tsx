@@ -1,5 +1,6 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { apiGet } from '@keeco/shared/api/client';
 import { describeSessionResource } from '../session/sessionApi';
@@ -51,7 +52,11 @@ afterEach(() => {
 
 function withClient(node: React.ReactElement) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
+  return render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={['/files']}>{node}</MemoryRouter>
+    </QueryClientProvider>
+  );
 }
 
 it('shared knowledge listing renders the section heading and columns', async () => {
@@ -77,7 +82,8 @@ it('work results listing renders heading, columns and the linked artifact row', 
   expect(screen.getByText('最近更新')).toBeTruthy();
   expect(screen.getByText('大小')).toBeTruthy();
   expect(screen.getByText('季度复盘会话')).toBeTruthy();
-  expect(screen.getAllByLabelText('搜索工作成果').length).toBeGreaterThan(0);
+  // Issue #93: the files navigation hosts the search input, not the listing.
+  expect(screen.queryByLabelText('搜索工作成果')).toBeNull();
 });
 
 it('opens the latest readable delivery when the newest linked revision is unavailable', async () => {

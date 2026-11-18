@@ -15,6 +15,18 @@ it.each([
 });
 it('does not expose arbitrary provider diagnostics', () => {
   expect(toolFailureText('secret-provider-value')).toBeUndefined();
+  expect(toolFailureText('[unrecognized]')).toBeUndefined();
+  expect(toolFailureText('[{"message":"private"}]')).toBeUndefined();
+  expect(toolFailureText('[{"code":"custom","path":[],"message":"private argument"}]')).toBe(
+    '工具调用参数不符合要求，未能完成此操作。'
+  );
+});
+it('explains the historical receipt failure on an already settled continuation', () => {
+  expect(
+    failureText({
+      failure: { code: 'bridge_settled_failed', message: 'memory_history_envelope_unsupported' }
+    })
+  ).toContain('读取历史工具记录时中断');
 });
 it('explains a historical Office input failure without presenting it as a provider failure', () => {
   expect(

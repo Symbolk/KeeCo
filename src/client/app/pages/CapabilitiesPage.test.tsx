@@ -223,6 +223,57 @@ it('groups plugins by origin and keeps service logos and retired entries consist
   expect(screen.queryByText('LinKeeMem')).toBeNull();
   expect(screen.queryByText('HTTP 请求')).toBeNull();
 });
+it('retries the installed memory engine and delegates sharing to the MCP registry', async () => {
+  const pkg = {
+    packageKey: 'linkeemem',
+    name: 'LinKeeMem',
+    builtin: 'memory',
+    digest: 'core-digest',
+    originalVersion: '0.1.0',
+    packageId: id(28),
+    components: []
+  };
+  let running = false;
+  vi.mocked(pluginApiGet).mockImplementation(async (path) => {
+    if (path.endsWith('/packages'))
+      return {
+        packages: [pkg],
+        builtins: [{ ...pkg, key: 'memory', version: pkg.originalVersion }]
+      } as never;
+    if (path === '/api/v1/standard-plugins/installations')
+      return [
+        { revision: pkg, installation: { id: id(29), observedState: 'installed_disabled' } }
+      ] as never;
+    if (path.endsWith('/memory/server'))
+      return (
+        running
+          ? { state: 'running', origin: 'http://127.0.0.1:12345' }
+          : { state: 'failed', reason: 'listener' }
+      ) as never;
+    if (path.startsWith('/api/v1/plugin-resources/')) return [] as never;
+    return { import: false, catalog: true } as never;
+  });
+  vi.mocked(pluginApiCommand).mockImplementation(async (path) => {
+    expect(path).toBe('/api/v1/standard-plugins/builtins/memory/install');
+    running = true;
+    return {} as never;
+  });
+  mount('/market/plugins?plugin=linkeemem');
+  expect(await screen.findByRole('heading', { name: '对外服务启动失败' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '重试启动' }));
+  expect(await screen.findByRole('heading', { name: '记忆服务已启动' })).toBeTruthy();
+  expect(screen.getByRole('link', { name: '在 MCP 注册中心管理共享' }).getAttribute('href')).toBe(
+    '/market/mcp?q=linkeemem&manage=keeco.memory'
+  );
+  expect(screen.getByRole('link', { name: '打开记忆' }).getAttribute('href')).toBe(
+    '/memory/personal'
+  );
+  expect(
+    vi
+      .mocked(pluginApiGet)
+      .mock.calls.some(([path]) => path.startsWith('/api/v1/plugin-mcp/installations/'))
+  ).toBe(false);
+});
 it.each([false, true])(
   'resolves a saved HTTP plugin link only for an existing installation (%s)',
   async (installed) => {
@@ -886,7 +937,17 @@ it('separates hosted memory from an independently deployed endpoint and opens cl
             name: 'LinKeeMem',
             serviceKey: 'keeco.memory',
             tools: ['memory.read', 'memory.write'],
-            managementPath: '/memory/personal'
+            managementPath: '/market/plugins?plugin=linkeemem'
+          },
+          {
+            kind: 'connection',
+            role: 'client',
+            name: '另一个库',
+            packageKey: 'custom-mcp-' + 'a'.repeat(40),
+            installationId: id(401),
+            componentId: 'mcp:linkeemem',
+            connected: true,
+            memoryLibrary: true
           },
           {
             kind: 'discovered',
@@ -902,11 +963,12 @@ it('separates hosted memory from an independently deployed endpoint and opens cl
   const embedded = (await screen.findByText('LinKeeMem', { exact: true })).closest('li')!;
   expect(within(embedded).getByText('Server')).toBeTruthy();
   expect(within(embedded).getByText('Client')).toBeTruthy();
+  expect(screen.queryByRole('region', { name: 'LinKeeMem' })).toBeNull();
   const external = screen.getByText('独立记忆', { exact: true }).closest('li')!;
   expect(within(external).getByText('Client')).toBeTruthy();
   expect(within(external).queryByText('Server')).toBeNull();
   expect(screen.getByRole('link', { name: '管理服务' }).getAttribute('href')).toBe(
-    '/memory/personal'
+    '/market/plugins?plugin=linkeemem'
   );
   fireEvent.click(screen.getByRole('button', { name: '配置客户端' }));
   expect(((await screen.findByLabelText('服务地址')) as HTMLInputElement).value).toBe(

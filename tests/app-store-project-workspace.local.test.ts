@@ -107,7 +107,7 @@ it('preserves original Git and file authority across revoke, restart and restora
     const originalFile = originalRead.json().file;
     expect(originalRead.json().text).toBe('Original working content\n');
     expect(
-      await host.runtime.context.localCoding.files.read(actor, project.id, 'original.txt')
+      await host.runtime.context.workspaceFiles.read(actor, project.id, 'original.txt')
     ).toMatchObject({ text: 'Original working content\n' });
     expect((await get(`${base}/workspace`)).json().status).toMatchObject({
       branch: 'main',
@@ -134,12 +134,12 @@ it('preserves original Git and file authority across revoke, restart and restora
       }
       expect((await write()).statusCode).toBe(409);
       await expect(
-        host!.runtime.context.localCoding.files.read(actor, project.id, 'original.txt')
+        host!.runtime.context.workspaceFiles.read(actor, project.id, 'original.txt')
       ).rejects.toThrow();
       await expect(
         host!.runtime.context.localProjectFolders.status(actor, project.id)
       ).rejects.toThrow();
-      await expect(host!.runtime.context.localCoding.git.diff(actor, project.id)).rejects.toThrow();
+      await expect(host!.runtime.context.workspaceGit.diff(actor, project.id)).rejects.toThrow();
       await expect(
         host!.runtime.context.localProjectFolders.log(actor, project.id, 20)
       ).rejects.toThrow();
@@ -157,9 +157,9 @@ it('preserves original Git and file authority across revoke, restart and restora
     expect((await get(readPath)).json().file).toMatchObject(originalFile);
     expect((await get(readPath)).json().text).toBe('Original working content\n');
     expect((await get(`${base}/workspace/diff`)).json().patch).toBe(patch);
-    expect((await host.runtime.context.localCoding.git.diff(actor, project.id)).patch).toBe(patch);
+    expect((await host.runtime.context.workspaceGit.diff(actor, project.id)).patch).toBe(patch);
     expect(
-      await host.runtime.context.localCoding.files.read(actor, project.id, 'original.txt')
+      await host.runtime.context.workspaceFiles.read(actor, project.id, 'original.txt')
     ).toMatchObject({ text: 'Original working content\n' });
     expect((await get(`${base}/workspace/log`)).json().entries.join('\n')).toContain(
       'Original revision'
@@ -190,10 +190,10 @@ it('preserves original Git and file authority across revoke, restart and restora
       expect((await post(indexPath, stage)).statusCode).toBe(409);
       expect((await post(branchesPath, branch)).statusCode).toBe(409);
       await expect(
-        host!.runtime.context.localCoding.git.updateIndex(actor, project.id, stage)
+        host!.runtime.context.workspaceGit.updateIndex(actor, project.id, stage)
       ).rejects.toThrow();
       await expect(
-        host!.runtime.context.localCoding.git.changeBranch(actor, project.id, branch)
+        host!.runtime.context.workspaceGit.changeBranch(actor, project.id, branch)
       ).rejects.toThrow();
       expect((await get(indexPath)).statusCode).toBe(409);
       expect((await git('diff', '--cached', '--name-only')).stdout.trim()).toBe('');
@@ -218,7 +218,7 @@ it('preserves original Git and file authority across revoke, restart and restora
     await setEnabled(false);
     expect((await post(indexPath, unstage)).statusCode).toBe(409);
     await expect(
-      host.runtime.context.localCoding.git.updateIndex(actor, project.id, unstage)
+      host.runtime.context.workspaceGit.updateIndex(actor, project.id, unstage)
     ).rejects.toThrow();
     expect((await git('diff', '--cached', '--name-only')).stdout.trim()).toBe('original.txt');
     await setEnabled(true);
@@ -242,7 +242,7 @@ it('preserves original Git and file authority across revoke, restart and restora
     await setEnabled(false);
     expect((await post(commitPath, commit)).statusCode).toBe(409);
     await expect(
-      host.runtime.context.localCoding.git.commit(actor, project.id, commit)
+      host.runtime.context.workspaceGit.commit(actor, project.id, commit)
     ).rejects.toThrow();
     expect((await git('rev-parse', 'HEAD')).stdout.trim()).toBe(originalCommit);
     await setEnabled(true);
@@ -270,7 +270,7 @@ it('preserves original Git and file authority across revoke, restart and restora
     await setEnabled(false);
     expect((await post(branchesPath, switchBack)).statusCode).toBe(409);
     await expect(
-      host.runtime.context.localCoding.git.changeBranch(actor, project.id, switchBack)
+      host.runtime.context.workspaceGit.changeBranch(actor, project.id, switchBack)
     ).rejects.toThrow();
     expect((await git('branch', '--show-current')).stdout.trim()).toBe(branch.name);
     await setEnabled(true);
@@ -343,16 +343,16 @@ it('preserves original Git and file authority across revoke, restart and restora
     expect((await get(conflictRead)).statusCode).toBe(409);
     expect((await get(operationPath)).statusCode).toBe(409);
     await expect(
-      host.runtime.context.localCoding.git.conflict(actor, project.id, 'original.txt')
+      host.runtime.context.workspaceGit.conflict(actor, project.id, 'original.txt')
     ).rejects.toThrow();
     await expect(
-      host.runtime.context.localCoding.git.operationReview(actor, project.id)
+      host.runtime.context.workspaceGit.operationReview(actor, project.id)
     ).rejects.toThrow();
     await setEnabled(true);
     await setEnabled(false);
     expect((await post(operationPath, abort)).statusCode).toBe(409);
     await expect(
-      host.runtime.context.localCoding.git.operate(actor, project.id, abort)
+      host.runtime.context.workspaceGit.operate(actor, project.id, abort)
     ).rejects.toThrow();
     expect(await pausedState()).toEqual(originalConflict);
     await host.close();
@@ -397,7 +397,7 @@ it('preserves original Git and file authority across revoke, restart and restora
     await setEnabled(false);
     expect((await post(conflictPath, resolve)).statusCode).toBe(409);
     await expect(
-      host.runtime.context.localCoding.git.resolveConflict(actor, project.id, resolve)
+      host.runtime.context.workspaceGit.resolveConflict(actor, project.id, resolve)
     ).rejects.toThrow();
     expect(await pausedState()).toEqual(unresolved);
     await setEnabled(true);
@@ -413,7 +413,7 @@ it('preserves original Git and file authority across revoke, restart and restora
     await setEnabled(false);
     expect((await post(operationPath, continuation)).statusCode).toBe(409);
     await expect(
-      host.runtime.context.localCoding.git.operate(actor, project.id, continuation)
+      host.runtime.context.workspaceGit.operate(actor, project.id, continuation)
     ).rejects.toThrow();
     expect(await pausedState()).toEqual(ready);
     await setEnabled(true);

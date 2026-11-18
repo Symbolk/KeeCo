@@ -20,8 +20,10 @@ export function projectManagementTools(
 }
 
 export { projectContextTools, projectGitTools };
+export type { ProjectCall } from './tools.js';
 export type { ProjectGitWorkbenchPort } from './git-workbench-tools.js';
 export { LocalProjectFolders, createLocalProjectFoldersPlugin } from './local-folders.js';
+export { localPathSearchTool } from './local-path-search.js';
 
 export { PROJECT_APPLICATION_PERMISSIONS } from './application-policy.js';
 export type {

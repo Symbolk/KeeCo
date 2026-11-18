@@ -16,7 +16,12 @@ export type ProjectContextSource = (
   actor: { tenantId: string; userId: string },
   sessionId: string,
   signal?: AbortSignal
-) => Promise<ProjectContextSnapshot | SessionFolderContext | null>;
+) => Promise<
+  | ProjectContextSnapshot
+  | SessionFolderContext
+  | { format: 'keeco.project-context.v1'; projectId: null; instructions: string }
+  | null
+>;
 
 export function pgProjectContextSource(pool: Pick<Pool, 'query'>): ProjectContextSource {
   return (actor, sessionId) => projectContextSnapshot(pool, actor, sessionId);
@@ -52,7 +57,7 @@ async function readProjectContext(
       format: 'keeco.project-context.v1',
       projectId: null,
       instructions:
-        '当前会话没有可用的关联项目。不要调用 project.files、project.material、project.sessions 或项目执行工具来探测资料；这不影响直接回答或创建会话内文档。只有任务确实依赖项目时才请用户关联项目。'
+        '当前会话没有可用的关联项目。不要调用 project.files、project.material、project.sessions 或项目执行工具来探测资料；可直接回答、编写代码或使用可用的会话文档能力交付源码文件。只有任务确实依赖项目时才请用户关联项目。'
     }
   );
 }

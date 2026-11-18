@@ -6,11 +6,11 @@ import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/inter
 import { pluginStatusLabels } from '../plugins/catalog/statusLabels';
 import { PluginMcpSharing } from './PluginMcpSharing';
 import { StandardPluginManagement, useManagedInstallation } from './StandardPluginManagement';
-import { localText } from './pluginLibraryPresentation';
 
 export type ManagedService = Exclude<McpRegistryEntry, { kind: 'discovered' }>;
 
 export function serviceIdentifier(entry: McpRegistryEntry) {
+  if (entry.kind === 'connection' && entry.coreMemoryClient) return 'keeco.memory';
   if (entry.kind === 'embedded') return entry.serviceKey;
   if (entry.kind === 'discovered') return entry.url;
   return JSON.stringify([
@@ -26,7 +26,11 @@ export function packageServiceMark(packageKey: string) {
 
 export function serviceMark(entry: McpRegistryEntry) {
   if (entry.kind === 'embedded' && entry.serviceKey === 'keeco.memory') return 'memory';
-  if (entry.kind === 'connection' && entry.memoryLibrary) return 'memory';
+  if (
+    (entry.kind === 'connection' && entry.memoryLibrary) ||
+    (entry.kind === 'discovered' && entry.managedByMemory)
+  )
+    return 'memory';
   if (entry.kind === 'publication') return packageServiceMark(entry.packageKey);
   return 'mcp';
 }
@@ -59,16 +63,18 @@ export function ServiceTitle({ name, role }: { name: string; role: McpRegistryEn
 
 export function McpServiceDrawer({
   entry,
+  name,
   local,
   ownerKey,
   onClose
 }: {
   entry: ManagedService;
+  name: string;
   local: boolean;
   ownerKey: string;
   onClose(): void;
 }) {
-  const language = useInterfaceLanguage();
+  useInterfaceLanguage();
   const [issuing, setIssuing] = useState(false);
   const installed = entry.kind !== 'embedded';
   const installationId = installed ? entry.installationId : entry.serviceKey;
@@ -113,6 +119,7 @@ export function McpServiceDrawer({
           packageKey={packageKey}
           installationId={installationId}
           registrySettings={{ publisher: entry.packageSource?.publisher }}
+          memoryConnection={entry.kind === 'connection' && !!entry.memoryLibrary}
           connectionOnly={
             entry.kind === 'connection' && /^custom-mcp-[a-f0-9]{40}$/.test(packageKey)
           }
@@ -136,7 +143,7 @@ export function McpServiceDrawer({
         <div className="mcp-drawer-heading">
           <img alt="" src={capabilityMarks[mark] ?? capabilityMarks.mcp} />
           <div>
-            <ServiceTitle role={entry.role} name={localText(entry.name, language)} />
+            <ServiceTitle role={entry.role} name={name} />
             <div className="mcp-drawer-meta">
               {status && (
                 <Tag variant="filled" color={active ? 'success' : 'default'}>

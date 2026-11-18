@@ -188,7 +188,11 @@ export function registerMcpAdminRoutes(app: FastifyInstance, options: McpAdminRo
   app.get('/api/v1/mcp/approvals', async (request, reply) => {
     const actor = await requireApproveScope(request, reply);
     if (!actor) return reply;
-    const query = request.query as { installationId?: string; componentId?: string };
+    const query = request.query as {
+      installationId?: string;
+      componentId?: string;
+      scope?: string;
+    };
     // Tenant-scoped read through the store's own transaction (no-op mutation);
     // the read path takes no write and leaves every row untouched.
     const rows = await store.transact(actor.tenantId, (state) =>
@@ -196,6 +200,8 @@ export function registerMcpAdminRoutes(app: FastifyInstance, options: McpAdminRo
         .filter(
           (row) =>
             row.principal.workspaceId === workspaceId &&
+            (query.scope !== 'own' ||
+              (row.principal.subjectKind === 'user' && row.principal.subjectId === actor.userId)) &&
             (query.installationId === undefined || row.installationId === query.installationId) &&
             (query.componentId === undefined || row.componentId === query.componentId)
         )

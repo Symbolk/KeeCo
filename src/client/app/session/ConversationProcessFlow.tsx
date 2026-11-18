@@ -86,7 +86,7 @@ function ProcessGroup({
       workflowProgress = presentCall(entry.item.payload).workflowProgress ?? workflowProgress;
     }
     if (tool && projectFileActivity(tool) === 'fileFind') fileSearches++;
-    if (tool === 'agent.capabilities' || tool === 'capabilities.search') discoveries++;
+    if (tool === 'tools.load' || tool === 'capabilities.search') discoveries++;
   }
   // Specialize a DSH activity label only when it accounts for every call of that kind.
   for (const { kind, count } of summary.counts) {

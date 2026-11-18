@@ -5,6 +5,7 @@ import { constants } from 'node:fs';
 import { join } from 'node:path';
 import { Readable, type Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { projectSourceLimits } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import { projectWorkspaceLabel } from './project-sandbox.js';
 import { NPM_BOOTSTRAP } from './project-npm-bootstrap.js';
@@ -13,8 +14,6 @@ import { npmDependencyLimits, type NpmDependencySnapshot } from './project-npm-d
 const execute = promisify(execFile);
 // Same bounded source snapshot as LocalCodeFiles. The receiver repeats these
 // checks and requires an end marker before it can execute the requested argv.
-const MAX_FILE = 1024 * 1024;
-const MAX_TOTAL = 32 * 1024 * 1024;
 const validPath = (path: string) =>
   path.length > 0 &&
   !path.includes('\\') &&
@@ -34,14 +33,19 @@ export async function* snapshotLines(
     for (const entry of children.sort((a, b) => a.name.localeCompare(b.name))) {
       signal.throwIfAborted();
       const path = prefix ? `${prefix}/${entry.name}` : entry.name;
-      if (!validPath(path) || ++entries > 10_000) throw new Error('local_snapshot_path_invalid');
+      if (!validPath(path) || ++entries > projectSourceLimits.entries)
+        throw new Error('local_snapshot_path_invalid');
       const absolute = join(directory, path);
       const stat = await lstat(absolute);
       if (stat.isDirectory()) {
         yield JSON.stringify({ type: 'directory', path }) + '\n';
         yield* walk(path);
       } else if (stat.isFile()) {
-        if (++files > 2000 || stat.size > MAX_FILE || (bytes += stat.size) > MAX_TOTAL)
+        if (
+          ++files > projectSourceLimits.files ||
+          stat.size > projectSourceLimits.fileBytes ||
+          (bytes += stat.size) > projectSourceLimits.totalBytes
+        )
           throw new Error('local_snapshot_limit_exceeded');
         const file = await open(absolute, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
         try {
@@ -114,19 +118,19 @@ ${NPM_BOOTSTRAP}
  const directories=[], paths=[];
  let ended=false,entries=0,files=0,bytes=0;
  for await(const line of readline.createInterface({input:sourceStream ? require('node:fs').createReadStream(sourceStream) : process.stdin,crlfDelay:Infinity})) {
-  if(ended || line.length>1500000) throw Error('invalid snapshot stream');
+  if(ended || line.length>${Math.ceil(projectSourceLimits.fileBytes / 3) * 4 + 4096}) throw Error('invalid snapshot stream');
   const entry=JSON.parse(line);
   if(entry.type==='end'){ended=true;continue;}
   if(typeof entry.type==='string' && entry.type.startsWith('npm-')) {await receiveNpm(entry);continue;}
   if(npmState) throw Error('source after dependency snapshot');
-  if(++entries>10000 || typeof entry.path!=='string' || entry.path.includes(String.fromCharCode(92)) || entry.path.includes(String.fromCharCode(0)) ||
+  if(++entries>${projectSourceLimits.entries} || typeof entry.path!=='string' || entry.path.includes(String.fromCharCode(92)) || entry.path.includes(String.fromCharCode(0)) ||
     !entry.path.split('/').every(part=>part && part!=='.' && part!=='..')) throw Error('invalid snapshot path');
   const target=path.join(workspace,entry.path);
   if(entry.type==='directory') {await fs.mkdir(target,{mode:0o700});directories.push(entry.path);}
   else if(entry.type==='file') {
    if(typeof entry.data!=='string' || !Number.isInteger(entry.mode) || entry.mode<0 || entry.mode>0o777) throw Error('invalid snapshot file');
    const data=Buffer.from(entry.data,'base64');
-   if(++files>2000 || data.length>1048576 || (bytes+=data.length)>33554432) throw Error('snapshot limit exceeded');
+   if(++files>${projectSourceLimits.files} || data.length>${projectSourceLimits.fileBytes} || (bytes+=data.length)>${projectSourceLimits.totalBytes}) throw Error('snapshot limit exceeded');
    await fs.writeFile(target,data,{flag:'wx',mode:entry.mode});
    await fs.chmod(target,entry.mode);
    paths.push(entry.path);
@@ -190,17 +194,21 @@ export async function createLocalSnapshotSandbox(input: {
     '--pids-limit',
     '256',
     '--memory',
-    '1g',
+    input.dependencies ? '6g' : '1g',
     '--memory-swap',
-    '1g',
+    input.dependencies ? '6g' : '1g',
     '--cpus',
     '2',
     '--user',
     '1000:1000',
     '--tmpfs',
-    '/tmp:rw,nosuid,nodev,size=256m,mode=1777',
+    input.dependencies
+      ? '/tmp:rw,nosuid,nodev,size=2g,mode=1777'
+      : '/tmp:rw,nosuid,nodev,size=256m,mode=1777',
     '--tmpfs',
-    '/workspace:rw,exec,nosuid,nodev,size=512m,mode=0700,uid=1000,gid=1000',
+    input.dependencies
+      ? '/workspace:rw,exec,nosuid,nodev,size=4g,mode=0700,uid=1000,gid=1000'
+      : '/workspace:rw,exec,nosuid,nodev,size=512m,mode=0700,uid=1000,gid=1000',
     '--workdir',
     '/workspace',
     '--entrypoint',

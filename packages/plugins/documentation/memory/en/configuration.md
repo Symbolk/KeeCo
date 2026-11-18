@@ -2,13 +2,20 @@
 
 Plugin Config is empty. Manage memory content and allowed operations through memory management or conversation requests. Platform services own storage connections.
 
-## Connect an independent LinKeeMem service
+## Start the built-in memory server
 
-1. Have the library owner start the HTTP service using the [upstream instructions](https://gitee.com/tlaic/link-to-memory). Use a dedicated deployment and data directory for independent data. A shared upstream profile is not a KeeCo user or team access boundary.
-2. Install **Capabilities → Plugins → LinKeeMem**. The standard plugin includes the shared-memory Skill and an MCP connection to `http://127.0.0.1:8765/mcp` on the KeeCo backend host. For another deployment, open **Add MCP service** in the MCP Registry, select **LinKeeMem** under **Plugins**, and register the endpoint to install its Skill with the connection. Use HTTPS remotely.
-3. Open **MCP Registry** from the plugin and select **Connection settings** for the external service. Resolve and review the IP addresses. Allow private networking for an approved loopback or private address. Current LinKeeMem supports MCP `2026-07-28`. For older deployments select the corresponding handshake version. Enter the service token in the Bearer Token field, save the approval and enable the plugin.
-4. Review the discovered tools and add the library in the desired session's plugin selector. After saving a memory, use `memory_recall` to verify the content and obtain its ID for `memory_forget`. For rollup and evolution, follow the tool's actual `needsModel` result.
-5. Reopen the connection from the list to disconnect, change approved addresses or credentials, or revoke access. Register a new connection to change the service URL.
+Open **Capabilities → Plugins → LinKeeMem** in KeeCo Desktop and select **Install and start server**. When the server is running, select **Open memory**. To give another client access, select **Manage sharing in the MCP registry** and grant read or write access to specific memory scopes. The registry provides that client’s endpoint and credentials.
+
+On Web, the deployment manages the shared engine. When the plugin shows **Built-in memory engine is ready**, open memory to access the scopes available to your account.
+
+If installation fails, check the reported permissions or version issue and retry. If the plugin is installed and startup fails, resolve the reported host or listening port issue and select **Retry start**.
+
+## Use an existing local LinKeeMem server
+
+1. Start the LinKeeMem HTTP service on the machine running the KeeCo backend. The plugin checks local listening ports, including non-default ports. If KeeCo is already hosting the service, select **Detect local service** on the plugin page.
+2. Review the detected endpoint and select **Install and connect** or **Connect to this service**. KeeCo uses that endpoint in client mode and keeps it across restarts, even when the service is offline.
+3. If the server requires credentials, select **Configure access token** to open this LinKeeMem connection in the MCP Registry. Review the address and IP, allow loopback access as needed, and enter the Bearer token issued by the server. Save the approval and enable the connection. Use these same settings to update or revoke access.
+4. Once connected, select **Open memory**. The server supplies the available tools and the connection grants determine which operations you can use.
 
 ## Scope and effective configuration
 

@@ -204,7 +204,7 @@ describePg('worker MCP tool sync through registerCapabilityTools (PostgreSQL)', 
       await worker.close();
       worker = undefined;
       expect(recorder.disposed.flat()).toEqual(expect.arrayContaining(recorder.registered));
-      expect(recorder.registered).toContain('agent.capabilities');
+      expect(recorder.registered).toContain('tools.load');
       const states = await pool.query<{ state: string }>(
         "SELECT facts->>'state' AS state FROM mcp_installed_bindings"
       );

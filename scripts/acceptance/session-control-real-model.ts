@@ -1217,11 +1217,7 @@ try {
       'Every real provider request has a billing receipt'
     );
     assert.equal(report.status, 'succeeded');
-    assert(
-      report.tools.some(
-        (tool) => tool.name === 'agent.capabilities' && tool.outcome === 'succeeded'
-      )
-    );
+    assert(report.tools.some((tool) => tool.name === 'tools.load' && tool.outcome === 'succeeded'));
     await page.locator('.sess-live').waitFor({ state: 'hidden', timeout: 15000 });
     await page
       .getByRole('button', { name: '停止', exact: true })

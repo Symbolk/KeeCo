@@ -52,7 +52,7 @@ const wire = createServer(async (req, res) => {
   calls.push(body);
   const completionCalls = [
     {
-      name: 'agent_capabilities',
+      name: 'tools_load',
       arguments: JSON.stringify({ names: ['session.current', 'agent.finish'] })
     },
     { name: 'session_current', arguments: '{}' },
@@ -383,7 +383,7 @@ try {
     'real model revocation pauses without a call or wake charge, survives reload, and explicit retry preserves consent and budget'
   );
   const authorizations = (await get('/api/v1/account/capability-authorizations')).capabilities;
-  const completionTools = ['agent.capabilities', 'session.current', 'agent.finish'];
+  const completionTools = ['tools.load', 'session.current', 'agent.finish'];
   const selected = authorizations.filter((entry) => completionTools.includes(entry.id));
   assert.equal(selected.length, completionTools.length);
   await post('/api/v1/account/capability-settings/batch', {

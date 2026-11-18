@@ -1,3 +1,4 @@
+import { PUBLIC_SKILL_SOURCE, hubRemoteAssetIdPattern } from '@keeco/plugins/builtin/skills';
 import { CommunityError } from '@keeco/plugins/builtin/lingji-community';
 import { z } from 'zod';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
@@ -591,6 +592,51 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
       return sendHubError(error, reply);
     }
   });
+  app.post('/api/v1/skills/hub/public/search', async (request, reply) => {
+    try {
+      const actor = await requireActor(request, READ);
+      if (!actor) return fail(reply, 'skill_forbidden', 'Workspace access is required.', 403);
+      const input = z
+        .strictObject({
+          query: z.string().trim().min(1).max(128),
+          page: z.number().int().min(1).max(83).default(1)
+        })
+        .safeParse(request.body);
+      if (!input.success) return fail(reply, 'hub_invalid_request', 'Invalid search query.', 400);
+      return {
+        data: await requireClient(actor.tenantId).publicSkills.searchRepositories(
+          input.data.query,
+          input.data.page
+        )
+      };
+    } catch (error) {
+      return sendHubError(error, reply);
+    }
+  });
+
+  app.post('/api/v1/skills/hub/public/preview', async (request, reply) => {
+    try {
+      const actor = await requireActor(request, WRITE);
+      if (!actor)
+        return fail(reply, 'skill_forbidden', 'Skill management permission is required.', 403);
+      const input = z
+        .strictObject({
+          url: z.string().url().max(1024),
+          entry: z.string().min(1).max(512).optional()
+        })
+        .safeParse(request.body);
+      if (!input.success) return fail(reply, 'hub_invalid_request', 'Invalid public source.', 400);
+      const previews = await requireAcquisitions(actor.tenantId).previewPublic({
+        ...input.data,
+        tenantId: actor.tenantId,
+        actorUserId: actor.userId
+      });
+      return { data: previews.map((p) => acquisitionWire(p.record)) };
+    } catch (error) {
+      return sendHubError(error, reply);
+    }
+  });
+
   app.post('/api/v1/skills/hub/acquisitions/preview', async (request, reply) => {
     try {
       const actor = await requireActor(request, WRITE);
@@ -599,11 +645,14 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
       const parsed = z
         .strictObject({
           sourceKey: z.string().min(1).max(64),
-          remoteAssetId: z
-            .string()
-            .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/),
+          remoteAssetId: z.string().min(1).max(1536),
           version: z.string().min(1).max(128)
         })
+        .refine((value) =>
+          value.sourceKey === PUBLIC_SKILL_SOURCE
+            ? /^https:\/\/[^#]+#.+$/.test(value.remoteAssetId)
+            : hubRemoteAssetIdPattern.test(value.remoteAssetId)
+        )
         .safeParse(request.body);
       if (!parsed.success)
         return fail(reply, 'hub_invalid_request', 'Acquisition preview request is invalid.', 400);
@@ -638,6 +687,17 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
       const actor = await requireActor(request, WRITE);
       if (!actor)
         return fail(reply, 'skill_forbidden', 'Skill management permission is required.', 403);
+      const batch = z
+        .strictObject({ acquisitionIds: z.array(z.string().uuidv7()).min(1).max(32) })
+        .safeParse(request.body);
+      if (batch.success) {
+        const records = await requireAcquisitions(actor.tenantId).confirmMany(
+          actor.tenantId,
+          actor.userId,
+          batch.data.acquisitionIds
+        );
+        return reply.code(201).send({ data: records.map((record) => acquisitionWire(record)) });
+      }
       const parsed = z
         .strictObject({
           acquisitionId: z.string().min(1).max(64).optional(),

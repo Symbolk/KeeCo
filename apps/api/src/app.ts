@@ -1,3 +1,19 @@
+import { publicSkillSource } from './public-skill-network.js';
+import { DNSAddressResolver, SafeWebTransport } from '@keeco/websearch';
+import { workspaceSkillProvider } from './workspace-skill-provider.js';
+import { SessionAgentProviders } from '@keeco/plugins/builtin/agents';
+import { SessionSkillProviders } from '@keeco/plugins/builtin/skills';
+import { installedSessionSkillProvider } from './session-skill-providers.js';
+import { installedSkillCatalog, type InstalledCatalogOptions } from './installed-skill-catalog.js';
+import {
+  createSessionCatalog,
+  readySessionSelections,
+  registeredSessionDelegates,
+  sessionRuntimeSummaries,
+  catalogActor,
+  type SessionCatalogActor,
+  type SessionCatalogStore
+} from './session-catalog.js';
 import {
   CommunityError,
   communitySkillSource,
@@ -469,6 +485,7 @@ import {
   createPgTaskContinuationContributor,
   createProjectFileToolsAccess,
   pgProjectFileToolStorage,
+  createProjectGitToolsAccess,
   createProjectProcessToolsAccess,
   createProjectToolsAccess,
   createSessionAttachmentReader,
@@ -1973,28 +1990,49 @@ async function buildAppCore(
       }
     : null;
   const loadSessionComposition = (binding: import('@keeco/agent-runtime').ExecutionBinding) =>
-    sessionPluginComposition(binding, targets, nativeRunResolver, async (entry) => {
-      const actor = {
-        tenantId: binding.principal.tenantId,
-        subjectId: binding.principal.subject.id,
-        subjectKind: binding.principal.subject.kind
-      };
-      if (entry.native && bundleSession && (await bundleSession.handles(actor, entry.selection))) {
-        const owned = await bundleSession.owned(actor, entry.native.installationId);
-        if (!owned || owned.generation.id !== entry.native.generationId)
-          throw new Error('Bundle generation unavailable');
-        return resolveSealedSessionModule(entry, composition, { bootstrap: runtime.harness });
+    sessionPluginComposition(
+      binding,
+      targets,
+      nativeRunResolver,
+      async (entry) => {
+        const actor = {
+          tenantId: binding.principal.tenantId,
+          subjectId: binding.principal.subject.id,
+          subjectKind: binding.principal.subject.kind
+        };
+        if (
+          entry.native &&
+          bundleSession &&
+          (await bundleSession.handles(actor, entry.selection))
+        ) {
+          const owned = await bundleSession.owned(actor, entry.native.installationId);
+          if (!owned || owned.generation.id !== entry.native.generationId)
+            throw new Error('Bundle generation unavailable');
+          return resolveSealedSessionModule(entry, composition, { bootstrap: runtime.harness });
+        }
+        const registration = await resolveSealedSessionModule(
+          entry,
+          composition,
+          nativeTextOptions
+        );
+        const documents = await readCordisCatalog({
+          tenantId: binding.principal.tenantId,
+          userId: binding.principal.subject.id
+        });
+        const current = documents.find((row) => row.sessionModule?.entryId === entry.entry.id);
+        if (
+          !registration ||
+          (!entry.native && current?.sessionExecution?.version !== entry.version)
+        )
+          throw new Error('Sealed Cordis module is unavailable');
+        return registration;
+      },
+      (sealed, task, options) => {
+        const authority = runtime.context.get('executionBinding');
+        if (!authority) throw new Error('execution_binding_authority_unavailable');
+        return authority.withBindingCommitGuard(sealed, task, options);
       }
-      const registration = await resolveSealedSessionModule(entry, composition, nativeTextOptions);
-      const documents = await readCordisCatalog({
-        tenantId: binding.principal.tenantId,
-        userId: binding.principal.subject.id
-      });
-      const current = documents.find((row) => row.sessionModule?.entryId === entry.entry.id);
-      if (!registration || (!entry.native && current?.sessionExecution?.version !== entry.version))
-        throw new Error('Sealed Cordis module is unavailable');
-      return registration;
-    });
+    );
   const graphSessionCompositions = new GraphSessionCompositions({
     owner: runtime.context,
     plugins: loadSessionComposition,
@@ -2953,13 +2991,26 @@ async function buildAppCore(
   >();
   const skillHubCredentialWriter =
     pool && secretsBox ? createPgSkillHubCredentialWriter(pool, secretsBox) : null;
+  const publicSkillNetwork = new SafeWebTransport({
+    proxyMode: config.websearch.proxyMode,
+    proxyUrl: config.websearch.proxyUrl,
+    noProxy: config.websearch.noProxy,
+    resolver: new DNSAddressResolver(config.websearch.dnsServers)
+  });
+  app.addHook('onClose', () => publicSkillNetwork.close());
   const skillHubFor = (
     tenantId: string
   ): { client: SkillHubClient; acquisitions: SkillHubAcquisitionService } | null => {
     if (!pool || !skills || !artifacts || !skillPublications || !skillHubStore) return null;
     const cached = skillHubClientCache.get(tenantId);
     if (cached) return cached;
+    const policies = new PgPolicyStore(pool, dbSchema, config.websearch.defaultProvider);
     const client = new SkillHubClient({
+      publicSkills: publicSkillSource(
+        publicSkillNetwork,
+        async () => tenantId,
+        async (id) => (await policies.read(id)).internetBlacklist
+      ),
       sources: skillHubSources,
       credentials: createPgSkillHubCredentialReader(pool, secretsBox, tenantId)
     });
@@ -2978,6 +3029,21 @@ async function buildAppCore(
     }
     skillHubClientCache.set(tenantId, entry);
     return entry;
+  };
+
+  const installedCatalogOptions: InstalledCatalogOptions = {
+    service: skills,
+    hostBundles: [...nativeBundles, ...accountBundles, feishuBundle],
+    acquisitionsFor: (tenantId) => skillHubFor(tenantId)?.acquisitions ?? null,
+    resourceManagement: () => runtime.context.get('pluginResources')?.management,
+    standard: standardPlugins,
+    workspaceId: config.runtime.workspaceId,
+    ...(standardSkillOwner
+      ? {
+          standardSkillPublication: (tenantId: string, acquisitionKey: string) =>
+            standardSkillOwner.publicationOf(tenantId, acquisitionKey)
+        }
+      : {})
   };
   // §7.5 use-fact evidence sink for the execution authority: 'read'/'applied'
   // facts arrive only from real dispatch assembly (verified bytes served /
@@ -3456,6 +3522,71 @@ async function buildAppCore(
       ...(bundleSession ? await bundleSession.catalog(actor) : [])
     ];
   };
+  let prepareInstalledSkillCatalog: ((tenantId: string) => Promise<void>) | undefined;
+  const installedForCatalog = async (actor: SessionCatalogActor) => {
+    if (!skills || !(await authorizeSkill(actor, 'workspace.access')))
+      throw new Error('skill_catalog_unavailable');
+    await prepareInstalledSkillCatalog?.(actor.tenantId);
+    const auth = actor.authentication;
+    return installedSkillCatalog(
+      installedCatalogOptions,
+      actor,
+      auth ? { owner: { kind: 'account', id: auth.accountId }, authentication: auth } : null,
+      await authorizeSkill(actor, 'plugin.read')
+    );
+  };
+  await runtime.context.plugin({
+    name: 'session-capability-providers',
+    apply(ctx) {
+      new SessionSkillProviders(ctx);
+      new SessionAgentProviders(ctx);
+      ctx.sessionSkills.registerProvider(
+        'installed',
+        installedSessionSkillProvider(installedForCatalog, () => skills)
+      );
+    }
+  });
+  const sessionSkills = runtime.context.sessionSkills;
+  const sessionCatalogStore: SessionCatalogStore = async (actor) => {
+    const service = runtime.context.get('pluginResources')?.management;
+    return service && actor.authentication
+      ? { service, owner: { kind: 'account', id: actor.authentication.accountId } }
+      : null;
+  };
+  const sessionDelegates = registeredSessionDelegates(
+    runtime.context.sessionAgents,
+    (actor) => sessionSkills.list(actor),
+    () =>
+      agentPlatform && agentLifecycle
+        ? { authoring: agentPlatform, lifecycle: agentLifecycle }
+        : null,
+    { store: sessionCatalogStore, pins: () => workflowAgentPins }
+  );
+  const sessionCatalog = createSessionCatalog({
+    allowed: (actor) =>
+      hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, 'workspace.access'),
+    plugins: readCordisCatalog,
+    skills: (actor) => sessionSkills.list(actor),
+    agents: () =>
+      agentPlatform && agentLifecycle
+        ? { authoring: agentPlatform, lifecycle: agentLifecycle }
+        : null,
+    store: sessionCatalogStore,
+    community: async (actor) => {
+      if (!standardPlugins || !runtime.context.get('lingjiCommunity')) return null;
+      try {
+        await captureAccountPlugin('lingji-community', actor);
+      } catch (error) {
+        if (error instanceof PluginUnavailableError) return null;
+        throw error;
+      }
+      await standardPlugins.assertAction(
+        { tenantId: actor.tenantId, subjectId: actor.userId, subjectKind: 'user' },
+        'read'
+      );
+      return runtime.context.lingjiCommunity;
+    }
+  });
   const officePluginCatalog =
     pluginPlatform && officeRuntime
       ? new FirstPartyOfficeCatalog(
@@ -4559,6 +4690,7 @@ async function buildAppCore(
   await composition.mount({
     name: '@keeco/execution-plane/native-tools',
     plugin: createNativeAgentToolsPlugin({
+      searchAssets: sessionCatalog,
       withBindingCommitGuard: (binding, task, options) => {
         const authority = runtime.context.get('executionBinding');
         if (!authority) throw new Error('application_source_commit_guard_unavailable');
@@ -4621,14 +4753,48 @@ async function buildAppCore(
         : {}),
       ...(pool && secretsBox && nonModelUsage ? { web: () => websearch } : {}),
       ...(skills ? { instructions: () => executionBinding } : {}),
-      skillHub: async (run) => {
+      ...(pool
+        ? {
+            sessionFileScope: async (actor, sessionId) => {
+              const target = await pgProjectFileToolStorage(pool).target(actor, sessionId);
+              return target && !('unavailable' in target) ? 'workspace' : null;
+            },
+            workspaceSkills: (authorize) =>
+              workspaceSkillProvider(
+                createProjectFileToolsAccess(pgProjectFileToolStorage(pool)),
+                authorize
+              )
+          }
+        : {}),
+      availableAutomaticTools: (binding) =>
+        executionBinding?.availableAutomaticTools(binding) ?? Promise.resolve(new Set()),
+      runtimeCatalog: (principal, model) =>
+        sessionRuntimeSummaries(sessionDelegates, principal, model),
+      installedSkillCatalog: async (run) => {
+        const principal = run.input.principal;
+        if (
+          !skills ||
+          !run.input.sessionContext ||
+          !principal ||
+          principal.subject.kind !== 'user' ||
+          !principal.accountAuthentication ||
+          !(await runActorActive(principal))
+        )
+          throw new Error('skill_catalog_unavailable');
+        return sessionSkills.list({
+          tenantId: principal.tenantId,
+          userId: principal.subject.id,
+          authentication: principal.accountAuthentication
+        });
+      },
+      skillHub: async (run, operation) => {
         const principal = run.input.principal;
         if (
           !principal ||
           principal.subject.kind !== 'user' ||
           !(await hasTenantPermission(
             { id: principal.subject.id, tenantId: principal.tenantId },
-            'workspace.access'
+            operation === 'preview' ? 'workspace.content.manage' : 'workspace.access'
           ))
         )
           return null;
@@ -7242,6 +7408,7 @@ async function buildAppCore(
       }
     });
     registerSessionPluginRoutes(app, {
+      search: sessionCatalog,
       catalog: agentPluginCatalog,
       cordis: readCordisCatalog,
       workspaceId: scope.workspaceId,
@@ -7273,7 +7440,13 @@ async function buildAppCore(
       },
       resolveActor: (request) => {
         const principal = request.sessionPrincipal;
-        return principal ? { tenantId: principal.user.tenantId, userId: principal.user.id } : null;
+        return principal
+          ? {
+              tenantId: principal.user.tenantId,
+              userId: principal.user.id,
+              authentication: principal.accountAuthentication
+            }
+          : null;
       }
     });
     // Session is the single product conversation root. The old aggregate's
@@ -7627,7 +7800,14 @@ async function buildAppCore(
               }
             : {})
         },
-        ...(agentLifecycle ? { resolveAgent: createSessionAgentResolver(agentLifecycle) } : {}),
+        ...(agentLifecycle
+          ? {
+              resolveAgent: createSessionAgentResolver(
+                agentLifecycle,
+                workflowAgentPins ?? undefined
+              )
+            }
+          : {}),
         runs: service,
         graphRuns: () => workflowRunsHost?.runs ?? null,
         runStore: runStore!,
@@ -7661,6 +7841,12 @@ async function buildAppCore(
           return notices;
         },
         h2h: runtime.context.h2h,
+        catalogDelegates: sessionDelegates,
+        namedSkill: async (principal, reference) =>
+          (await sessionSkills.get(catalogActor(principal), reference, 'user'))?.versions[0]
+            ?.selections ?? [],
+        defaultSessionPlugins: async (principal, nativeTools) =>
+          readySessionSelections(await readCordisCatalog(catalogActor(principal)), nativeTools),
         nativeTools: [
           ...(collaborationOfficeTarget ? [SESSION_OFFICE_CAPABILITY] : []),
           ...(identity
@@ -8939,12 +9125,8 @@ async function buildAppCore(
         // workspaces directory; otherwise they fail closed per call.
         ...(projectWorkspace
           ? {
-              projectProcess: createProjectProcessToolsAccess(pool, {
-                directory: config.projects!.workspacesDirectory,
-                commandTimeoutMs: config.projects!.commandTimeoutMs,
-                sandboxImage: config.projects!.sandboxImage,
-                commandOutputBytes: config.projects!.commandOutputBytes
-              })
+              projectProcess: createProjectProcessToolsAccess(projectWorkspace),
+              projectGit: createProjectGitToolsAccess(projectWorkspace)
             }
           : {})
       };
@@ -9764,6 +9946,15 @@ async function buildAppCore(
         resolveActor: pluginActor
       });
       registerStandardPluginRoutes(app, {
+        // Web accounts share the deployment-managed engine. A personal install observes its state.
+        memoryServer: {
+          status: async () => {
+            const engine = await runtimePluginControls?.view('keeco.memory');
+            if (engine?.active && engine.status === 'enabled') return { state: 'embedded' };
+            if (engine?.status === 'failed') return { state: 'failed', reason: 'engine' };
+            return { state: 'unavailable', reason: 'host' };
+          }
+        },
         mcpRegistry: {
           outbound: (actor) =>
             recentRegistryCalls(pool, installedMcp, config.runtime.workspaceId, actor),
@@ -10216,31 +10407,21 @@ async function buildAppCore(
           runtime.context.pluginResources,
           () => runtime.context.pluginResources
         );
+      if (coding)
+        prepareInstalledSkillCatalog = async (tenantId) => {
+          await coding.ctx.codingSkills.ensure(tenantId);
+          await automationSkills?.ctx.automationSkills.ensure(tenantId);
+          await runtime.context.meetingSkills.ensure(tenantId);
+          if (officePluginOptions && skills && artifacts)
+            await runtime.context.officeSkills.ensure(tenantId);
+        };
       registerSkillRoutes(app, {
+        ...installedCatalogOptions,
         artifacts,
         authoringPrincipal: agentAuthoringPrincipal,
-        ...(coding
-          ? {
-              prepareCatalog: async (tenantId: string) => {
-                await coding.ctx.codingSkills.ensure(tenantId);
-                await automationSkills?.ctx.automationSkills.ensure(tenantId);
-                await runtime.context.meetingSkills.ensure(tenantId);
-                if (officePluginOptions && skills && artifacts)
-                  await runtime.context.officeSkills.ensure(tenantId);
-              }
-            }
-          : {}),
+        ...(prepareInstalledSkillCatalog ? { prepareCatalog: prepareInstalledSkillCatalog } : {}),
         enterpriseSource,
-        service: skills,
         publications: skillPublications,
-        standard: standardPlugins,
-        workspaceId: config.runtime.workspaceId,
-        ...(standardSkillOwner
-          ? {
-              standardSkillPublication: (tenantId: string, acquisitionKey: string) =>
-                standardSkillOwner.publicationOf(tenantId, acquisitionKey)
-            }
-          : {}),
         authorize: authorizeSkill,
         resolveActor: (request) => {
           const principal = request.sessionPrincipal;
@@ -10264,8 +10445,7 @@ async function buildAppCore(
               }
             }
           : {}),
-        clientFor: (tenantId) =>
-          skillHubSources.length ? (skillHubFor(tenantId)?.client ?? null) : null,
+        clientFor: (tenantId) => skillHubFor(tenantId)?.client ?? null,
         acquisitionsFor: (tenantId) => skillHubFor(tenantId)?.acquisitions ?? null,
         credentialWriter: skillHubCredentialWriter,
         authorize: authorizeSkill,

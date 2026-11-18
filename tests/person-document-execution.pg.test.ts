@@ -95,7 +95,7 @@ describePg('personal and shared Document execution through production assemblies
         ['agent.finish', 'agent_finish'].includes(entry.function.name)
       )?.function.name;
       const discovery = parsed.tools?.find((entry) =>
-        ['agent_capabilities', 'agent.capabilities'].includes(entry.function.name)
+        ['tools_load', 'tools.load'].includes(entry.function.name)
       )?.function.name;
       const shouldDiscover = !tool && discovery !== undefined;
       const shouldFinish = hasResult && finishTool !== undefined;
@@ -425,7 +425,7 @@ describePg('personal and shared Document execution through production assemblies
           .filter((row) => row.kind === 'tool')
           .map((row) => row.capability_id)
           .sort()
-      ).toEqual(['agent.capabilities', 'agent.finish', 'session.office']);
+      ).toEqual(['agent.finish', 'session.office', 'tools.load']);
       expect(new Set(correlation.map((row) => row.task_id)).size).toBe(1);
       expect(new Set(correlation.map((row) => row.generation)).size).toBe(1);
       expect(

@@ -468,7 +468,7 @@ export function skillAuthorityOf(
             }
           : standardSkillKey.test(skill.key)
             ? { sourceTrust: 'external' as const, standardPlugin: true as const }
-            : skill.key.startsWith('linkee.')
+            : revision.importedSource || skill.key.startsWith('linkee.')
               ? { sourceTrust: 'hub' as const }
               : {}),
         sourceDigest: revision.sourceDigest,
@@ -514,7 +514,7 @@ export function skillAuthorityOf(
       return {
         ...(revision.externalSource || standardSkillKey.test(skill.key)
           ? { sourceTrust: 'external' as const }
-          : skill.key.startsWith('linkee.')
+          : revision.importedSource || skill.key.startsWith('linkee.')
             ? { sourceTrust: 'hub' as const }
             : {}),
         manifestDigest: document.manifestDigest,

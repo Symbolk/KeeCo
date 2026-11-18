@@ -1,6 +1,8 @@
 /** Session bookkeeping and conversation surfaces: nothing outside the session changes. */
 export const SESSION_INTERNAL_TOOLS: ReadonlySet<string> = new Set([
-  'agent.capabilities',
+  'tools.load',
+  'catalog.search',
+  'catalog.result',
   'office.capabilities',
   'agent.plan',
   'agent.finish',

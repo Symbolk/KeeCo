@@ -11,7 +11,7 @@ import { useEffect, useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { BookOpen, Brain, Star } from 'lucide-react';
-import { Button, UnifiedSearchInput } from '@keeco/components/basic';
+import { Button } from '@keeco/components/basic';
 import { ViewTabs } from '@keeco/components/basic/ViewTabs';
 import { apiQuery } from '@keeco/shared/api';
 import { useAuth } from '@keeco/shared/auth';
@@ -30,11 +30,9 @@ import { FileSystemExplorer, type FileSystemItem } from './FileSystemExplorer';
 import { useFileOpen, useFileBrowserNavigation } from '../../shared/pluginUI/fileNavigation';
 import { MaterialPreviewLayout } from '../../components/advanced/resourceDocument/MaterialPreviewLayout';
 import { resultListing, resultPage, ResultPreview, type Result } from './WorkResultsBrowser';
-import { NewDocumentButton } from '@keeco/plugins/builtin/office/client/NewDocumentButton';
 import { FILE_CATALOG_CHANGED } from './fileCatalogOperations';
 import { groupMaterialFiles, sessionFileKey, type MaterialFileListing } from './materialFiles';
-import { MaterialsImportButton } from './MaterialsImportButton';
-import { MaterialDetailHeader, MaterialsHeadingTools } from './MaterialsCatalog';
+import { MaterialDetailHeader } from './MaterialsCatalog';
 
 type Row = FileSystemItem & MaterialFileListing & { open: () => void };
 const views = [
@@ -306,25 +304,6 @@ export function MaterialsLibrary() {
   const loading = sources.some(([, q]) => q.isEnabled && q.isLoading);
   return (
     <div className="materials-library materials-library-all">
-      <MaterialsHeadingTools>
-        <UnifiedSearchInput
-          type="search"
-          aria-label={interfaceCopy('搜索资料')}
-          placeholder={interfaceCopy('搜索资料')}
-          value={term}
-          onChange={(q) => {
-            closePreview();
-            setOption('q', q);
-          }}
-          allowClear
-        />
-        {files.data?.pages[0]?.access?.manage && (
-          <>
-            <MaterialsImportButton />
-            <NewDocumentButton onOpen={(entry) => openFile?.(entry) ?? false} />
-          </>
-        )}
-      </MaterialsHeadingTools>
       <MaterialPreviewLayout
         onReturn={closePreview}
         preview={

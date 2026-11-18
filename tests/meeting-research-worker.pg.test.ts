@@ -49,14 +49,14 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
       );
       observed.push(seen);
       const operation = !tool('session.meeting.read')
-        ? 'agent.capabilities'
+        ? 'tools.load'
         : !hasQuestions
           ? 'session.meeting.read'
           : !hasTranscript
             ? 'session.meeting.read'
             : null;
       const args =
-        operation === 'agent.capabilities'
+        operation === 'tools.load'
           ? { names: ['session.meeting.read'] }
           : !hasQuestions
             ? { section: 'questions', revision: 1 }

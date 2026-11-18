@@ -8,6 +8,7 @@
  */
 export {
   BUILTIN_OPERATION_BASELINE,
+  builtinCapabilityOwner,
   builtinModule,
   builtinModules,
   builtinOperationTotal,

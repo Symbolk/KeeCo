@@ -36,7 +36,7 @@ const tasks = [
   {
     id: 'office',
     prompts: [
-      '请用 agent.capabilities 搜索 listthemes，再实际查询 Office 的 PPTX 主题目录，从查询返回的内置主题中给我两个不同的主题 ID。只列 ID。'
+      '请用 tools.load 搜索 listthemes，再实际查询 Office 的 PPTX 主题目录，从查询返回的内置主题中给我两个不同的主题 ID。只列 ID。'
     ]
   },
   {
@@ -293,7 +293,7 @@ try {
         const value = rec?.result?.value;
         result.tools.push({
           name: c.name,
-          ...(c.name === 'agent.capabilities' ? { searchArguments: intent.arguments } : {}),
+          ...(c.name === 'tools.load' ? { searchArguments: intent.arguments } : {}),
           resultElapsedMs: c.receipt_recorded_at
             ? Date.parse(c.receipt_recorded_at) - startedAt
             : null,

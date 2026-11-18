@@ -43,7 +43,7 @@ it('delegates a companion task through the native child ledger and revokes the i
       let tool: string | undefined;
       let args: object = {};
       if (!discovered.has(lane)) {
-        tool = find('agent.capabilities');
+        tool = find('tools.load');
         args = { names };
         discovered.add(lane);
       } else if (child && !childAttempted) {

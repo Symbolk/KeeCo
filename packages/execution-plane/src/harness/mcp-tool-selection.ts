@@ -53,7 +53,7 @@ export function matchesMcpBinding(
     );
   });
 }
-export function selectMcpTool(tool: ToolDefinition, binding: ExecutionBinding | null | undefined) {
+function selectVariant(tool: ToolDefinition, binding: ExecutionBinding | null | undefined) {
   const matches = mcpVariants(tool)?.filter((variant) =>
     matchesMcpBinding(
       variant.scope,
@@ -66,23 +66,43 @@ export function selectMcpTool(tool: ToolDefinition, binding: ExecutionBinding | 
   // contradictory contracts for that exact pin must still be refused.
   if (!matches?.length) return undefined;
   const first = matches[0]!;
-  return matches.every((v) => v.identity === first.identity) ? first.definition : undefined;
+  return matches.every((v) => v.identity === first.identity) ? first : undefined;
 }
 
-/** Install the selected contract before prompt assembly and agent.capabilities.
- * ToolRuntime still owns dispatch and ctx.approval; the MCP owner validates inputs. */
+export function selectMcpTool(tool: ToolDefinition, binding: ExecutionBinding | null | undefined) {
+  return selectVariant(tool, binding)?.definition;
+}
+
+/** Mirror only the installation and operations sealed for this agent. A withdrawn
+ * local definition must never fall through to another installation's global route. */
 export function bindMcpTools(
   tools: ToolRuntime,
   binding: ExecutionBinding | undefined,
-  installedDefinitions: readonly ToolDefinition[]
-): void {
-  // A child inherits its parent's masks, but has its own sealed installation.
-  // Resolve against the live host registry, not the parent's selected contract.
-  const routed = installedDefinitions.filter((tool) => mcpVariants(tool));
-  if (!routed.length) return;
-  tools.restrict({ deny: routed.map((tool) => tool.name) });
-  for (const tool of routed) {
-    const selected = selectMcpTool(tool, binding);
-    if (selected) tools.register(selected);
-  }
+  installed: () => readonly ToolDefinition[]
+): () => void {
+  const masked = new Set<string>();
+  const registrations = new Map<string, { identity: string; release: () => void }>();
+  const refresh = () => {
+    const routed = installed().filter((tool) => mcpVariants(tool));
+    const newNames = routed.map((tool) => tool.name).filter((name) => !masked.has(name));
+    if (newNames.length) {
+      tools.restrict({ deny: newNames });
+      for (const name of newNames) masked.add(name);
+    }
+    const selected = new Map(routed.map((tool) => [tool.name, selectVariant(tool, binding)]));
+    for (const [name, current] of registrations) {
+      if (selected.get(name)?.identity === current.identity) continue;
+      current.release();
+      registrations.delete(name);
+    }
+    for (const [name, variant] of selected) {
+      if (variant && !registrations.has(name))
+        registrations.set(name, {
+          identity: variant.identity,
+          release: tools.register(variant.definition)
+        });
+    }
+  };
+  refresh();
+  return refresh;
 }

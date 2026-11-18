@@ -120,7 +120,7 @@ it('runs all four published skills, verifies full original evidence receipts and
       if (!skipEvidence) {
         if (!last)
           call = {
-            name: 'agent_capabilities',
+            name: 'tools_load',
             arguments: JSON.stringify({ names: ['session.meeting.read'] })
           };
         else if (page.section !== 'transcript')
@@ -146,7 +146,7 @@ it('runs all four published skills, verifies full original evidence receipts and
       const delta = call
         ? {
             role: 'assistant',
-            ...(call.name === 'agent_capabilities'
+            ...(call.name === 'tools_load'
               ? {
                   content: '我先查找读取转写的工具。',
                   reasoning_content: '内部推理不得写入验收报告。'

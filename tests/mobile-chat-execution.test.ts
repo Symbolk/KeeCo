@@ -1704,7 +1704,7 @@ it.each(['approved', 'rejected'] as const)(
                         id: 'discover-memory',
                         type: 'function',
                         function: {
-                          name: 'agent_capabilities',
+                          name: 'tools_load',
                           arguments: '{"names":["memory.read"]}'
                         }
                       }

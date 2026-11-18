@@ -1,17 +1,18 @@
+import { isLinKeeMemRegistration } from '@keeco/plugins/builtin/memory/public';
 import { CommunityHome } from '@keeco/plugins/builtin/lingji-community/client';
-import { capabilityHref } from './capabilities/capabilityNavigation';
-import { linKeeMemConnection, linKeeMemWorkspaceHref } from '@keeco/plugins/builtin/memory/public';
 import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
 import { KnowledgePlanManager } from '../plugins/catalog/KnowledgeSubscriptionPlans';
 import { PluginMemberList } from './PluginMemberList';
 import { catalogCopy, type CatalogCategory } from '../workspace/capabilitySections';
 import { PluginCatalogStatus, catalogStatus } from './PluginCatalogStatus';
 import { FrameworkSkills } from './FrameworkSkills';
+import { MemoryCoreServer } from './MemoryCoreServer';
+import { MemoryPluginOverview } from './MemoryPluginOverview';
 import { PluginMcpAccessSummary } from './PluginMcpAccessSummary';
 import { PluginMcpSharing } from './PluginMcpSharing';
 import { useAuth } from '@keeco/shared/auth';
 import { useLayoutEffect, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Cable, Workflow, ChevronLeft, ChevronRight, MessageCircle, Settings2 } from 'lucide-react';
 import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
 import { Button, ProductTags } from '@keeco/components/basic';
@@ -68,14 +69,13 @@ export function PluginLibraryRecord({
   onBack: () => void;
   onDetail: () => void;
   onManage: () => void;
-  onInstall: () => void;
+  onInstall: (endpoint?: string) => void;
   busy: boolean;
 }) {
   const labels = catalogCopy[category];
   const language = useInterfaceLanguage();
   const { user } = useAuth();
   const go = useNavigate();
-  const location = useLocation();
   const [uninstallSlot, setUninstallSlot] = useState<HTMLSpanElement | null>(null);
   const root = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -109,11 +109,12 @@ export function PluginLibraryRecord({
   ];
   const mark = <PluginMark pkg={pkg} />;
   const install = (
-    <Button type="primary" disabled={busy} onClick={onInstall}>
+    <Button type="primary" disabled={busy} onClick={() => onInstall()}>
       {copy('安装插件')}
     </Button>
   );
-  const status = <PluginCatalogStatus state={catalogStatus(installations, pkg.digest)} />;
+  const coreMemory = pkg.builtin === 'memory';
+  const status = <PluginCatalogStatus state={catalogStatus(installations, pkg)} />;
   const provider = bundledAccountProvider(pkg.hostKey ?? pkg.builtin ?? '');
   const repositoryProvider = provider === 'github' || provider === 'gitee';
   const accountSettings = repositoryProvider || provider === 'tencent-meeting';
@@ -139,6 +140,12 @@ export function PluginLibraryRecord({
   const skills = pluginMembers(pkg, 'skills');
   const agents = pluginMembers(pkg, 'agents');
   const servers = componentMembers(pkg, ['mcp-server']);
+  const memoryWorkspace =
+    !hasMobileNativeCarrier() &&
+    servers.some((s) => isLinKeeMemRegistration(pkg.packageKey, s.key));
+  const listedServers = memoryWorkspace
+    ? servers.filter((s) => !isLinKeeMemRegistration(pkg.packageKey, s.key))
+    : servers;
   const workflows = componentMembers(pkg, ['workflow']);
   const components = pkg.components.filter(
     (c) =>
@@ -150,12 +157,32 @@ export function PluginLibraryRecord({
   if (provider || nativeLink) {
     sections.push({ key: 'connection', children: connection(false) });
   }
-  if (servers.length)
+  const coreServer = coreMemory && (
+    <MemoryCoreServer installed={matching.length > 0} busy={busy} start={onInstall} />
+  );
+  if (coreServer && !management) sections.push({ key: 'memory-server', children: coreServer });
+  if (memoryWorkspace && !management && !coreMemory) {
+    const library = (
+      <MemoryPluginOverview
+        digest={pkg.digest}
+        installationIds={matching.map((r) => r.installation.id)}
+        installed={installations.length > 0}
+        onInstall={onInstall}
+        onManage={onManage}
+        busy={busy}
+      />
+    );
+    sections.push({
+      key: 'memory-workspace',
+      children: library
+    });
+  }
+  if (listedServers.length)
     sections.push({
       key: 'mcp-access',
       children: (
         <PluginMcpAccessSummary
-          servers={servers}
+          servers={listedServers}
           installationIds={matching.map((row) => row.installation.id)}
           digest={pkg.digest}
         />
@@ -173,7 +200,7 @@ export function PluginLibraryRecord({
       });
   }
   for (const [key, label, Icon, rows] of [
-    ['mcp', 'MCP 服务', Cable, servers],
+    ['mcp', 'MCP 服务', Cable, listedServers],
     ['workflows', '工作流', Workflow, workflows]
   ] as const) {
     if (rows.length)
@@ -251,35 +278,6 @@ export function PluginLibraryRecord({
       )
     });
   }
-  const memoryLibrary =
-    link === 'memory' ||
-    (pkg.packageKey === linKeeMemConnection.serverName &&
-      servers.some((s) => s.key === 'mcp:' + linKeeMemConnection.serverName));
-  if (memoryLibrary && !management && !hasMobileNativeCarrier())
-    sections.push(
-      {
-        key: 'mcp-registry',
-        children: <Link to="/market/mcp?q=linkeemem">{copy('MCP 注册中心')}</Link>
-      },
-      {
-        key: 'libraries',
-        label: copy('独立记忆库'),
-        children: (
-          <Link
-            to={linKeeMemWorkspaceHref()}
-            state={{
-              pluginCatalogSearch: capabilityHref(
-                new URLSearchParams(location.search),
-                { plugin: null, tab: null, external: null },
-                ''
-              )
-            }}
-          >
-            {copy('打开记忆库')}
-          </Link>
-        )
-      }
-    );
   if (pkg.contents) {
     const { templateLibrary, tools } = pkg.contents;
     if (templateLibrary)
@@ -327,8 +325,15 @@ export function PluginLibraryRecord({
   ) {
     sections.push({
       key: 'frameworks',
-      label: copy('外部框架'),
-      children: <FrameworkSkills owner={`local-owner:${user.ownerId}`} detail={pkg} />
+      label: memoryWorkspace ? undefined : copy('外部框架'),
+      children: memoryWorkspace ? (
+        <Disclosure>
+          <Disclosure.Summary>{copy('外部框架')}</Disclosure.Summary>
+          <FrameworkSkills owner={`local-owner:${user.ownerId}`} detail={pkg} />
+        </Disclosure>
+      ) : (
+        <FrameworkSkills owner={`local-owner:${user.ownerId}`} detail={pkg} />
+      )
     });
   }
   if (examples.length)
@@ -353,7 +358,15 @@ export function PluginLibraryRecord({
           onBack={onBack}
           backLabel={copy(labels.back)}
           backInlineLabel={copy(labels.name)}
-          description={summary !== name ? summary : undefined}
+          description={
+            coreMemory
+              ? copy(
+                  'KeeCo 的内置记忆引擎，为会话保存和召回记忆，也可通过 MCP 为已授权的客户端提供服务。'
+                )
+              : summary !== name
+                ? summary
+                : undefined
+          }
           facts={facts}
           factsHeading={copy('关于')}
           actions={
@@ -372,7 +385,7 @@ export function PluginLibraryRecord({
                   </Button>
                 )}
               </>
-            ) : (
+            ) : memoryWorkspace ? null : (
               install
             )
           }
@@ -408,13 +421,14 @@ export function PluginLibraryRecord({
           <Button variant="outlined" onClick={onDetail}>
             {copy('查看详情')}
           </Button>
-          {!installations.length && install}
+          {!coreMemory && !installations.length && install}
         </div>
       </header>
+      {coreServer}
       {community}
       {subscriptionPlans}
       {accountSettings && enabled && connection(true)}
-      {installations.length > 0 && (
+      {!coreMemory && installations.length > 0 && (
         <StandardPluginManagement
           packageKey={pkg.packageKey}
           packageId={pkg.packageId}

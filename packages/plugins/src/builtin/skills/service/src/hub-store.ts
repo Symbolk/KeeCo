@@ -74,7 +74,12 @@ export interface SkillHubStore {
   ): Promise<HubAcquisitionRecord | null>;
   listAcquisitions(
     tenantId: string,
-    filter: { status?: HubAcquisitionStatus; remoteAssetId?: string; limit?: number }
+    filter: {
+      status?: HubAcquisitionStatus;
+      remoteAssetId?: string;
+      limit?: number;
+      before?: { createdAt: string; id: string };
+    }
   ): Promise<HubAcquisitionRecord[]>;
   /** Latest installed acquisition whose local skill is exactly this id — the
    *  hub-ownership test use-fact recording asks about. null = not hub-sourced. */

@@ -247,14 +247,14 @@ it.each(['cordis', 'connector'] as const)(
       id: 'fixture',
       kind: 'local-trusted',
       trusted: true,
-      canExecute: (id: string) => [capability.id, 'agent.capabilities'].includes(id),
+      canExecute: (id: string) => [capability.id, 'tools.load'].includes(id),
       execute: async () => {
         throw Error('not invoked');
       },
       describeCapability: (id: string) =>
         id === capability.id
           ? capability
-          : id === 'agent.capabilities'
+          : id === 'tools.load'
             ? { ...capability, id, inputSchema: { type: 'object', properties: {} } }
             : null
     } as ExecutionTarget;
@@ -276,7 +276,7 @@ it.each(['cordis', 'connector'] as const)(
             ]
           : [],
       tools: [
-        { capability: 'agent.capabilities', capabilityVersion: '1', plugin: null, operations: [] },
+        { capability: 'tools.load', capabilityVersion: '1', plugin: null, operations: [] },
         {
           capability: capability.id,
           capabilityVersion: capability.version,

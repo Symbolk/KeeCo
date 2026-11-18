@@ -66,7 +66,7 @@ it('creates and edits Office through SQLite native Harness, keeps same-session p
       );
     }
     const discovery = schemas.find(
-      (t: { function: { name: string } }) => t.function.name === 'agent_capabilities'
+      (t: { function: { name: string } }) => t.function.name === 'tools_load'
     );
     const saved = (body.messages ?? [])
       .filter((m: { role: string }) => m.role === 'tool')

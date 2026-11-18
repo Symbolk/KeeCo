@@ -1,3 +1,4 @@
+import { builtinCapabilityOwner } from '@keeco/plugins/builtin';
 import { localizedText } from '@keeco/contracts';
 import { expect, it, vi } from 'vitest';
 import { InMemoryRunStore } from '@keeco/agent-runtime';
@@ -77,9 +78,11 @@ async function fixture(readCapability = 'project.files.read', otherReadCapabilit
   };
   const permissions = new CapabilityPermissions(storage, () => definitions);
   const native = new NativeAgentTools({ store: new InMemoryRunStore(), permissions });
-  const tool = agentRuntimeTools({ store: {} as never, catalog: native }).find(
-    (tool) => tool.id === 'agent.capabilities'
-  )!;
+  const tool = agentRuntimeTools({
+    store: {} as never,
+    catalog: native,
+    moduleForCapability: builtinCapabilityOwner
+  }).find((tool) => tool.id === 'tools.load')!;
   const discover = (input: object) =>
     tool.run(tool.schema.parse(input), run, undefined, {
       callId: 'discovery',
@@ -281,19 +284,19 @@ it('keeps trusted conversation discovery available without a global grant despit
   try {
     f.definitions.push({
       ...f.definitions[0]!,
-      id: 'agent.capabilities',
-      capability: 'agent.capabilities'
+      id: 'tools.load',
+      capability: 'tools.load'
     });
     vi.mocked(f.storage.settings).mockResolvedValue([]);
-    const offer = await f.permissions.offer(f.run, 'agent.capabilities', {
+    const offer = await f.permissions.offer(f.run, 'tools.load', {
       query: 'PowerPoint PPT presentation create'
     });
     expect(offer).toMatchObject({ accountAuthorized: true });
     expect(await f.permissions.allows('owner', offer!, f.run)).toBe(true);
     vi.mocked(f.storage.settings).mockResolvedValue([
-      { capability: 'agent.capabilities', enabled: false, revision: 1, authorization_scope: null }
+      { capability: 'tools.load', enabled: false, revision: 1, authorization_scope: null }
     ]);
-    expect(await f.permissions.offer(f.run, 'agent.capabilities', {})).not.toBeNull();
+    expect(await f.permissions.offer(f.run, 'tools.load', {})).not.toBeNull();
     expect(await f.permissions.allows('owner', offer!, f.run)).toBe(true);
   } finally {
     await f.native.close();
@@ -389,3 +392,27 @@ it.each(['office.capabilities', 'session.office'])(
     }
   }
 );
+
+it('lists and searches the currently discoverable operations by their owning module', async () => {
+  const f = await fixture('skill-hub.request_install', 'project.files.write');
+  try {
+    expect(await f.discover({ overview: true })).toEqual({
+      modules: [{ module: 'skills', operations: 1 }]
+    });
+    expect(await f.discover({ module: 'skills' })).toEqual({
+      module: 'skills',
+      operations: ['skill-hub.request_install']
+    });
+    expect(await f.discover({ module: 'skills', query: 'install' })).toMatchObject({
+      loadedTools: ['skill-hub.request_install']
+    });
+    expect(await f.discover({ module: 'project-files' })).toEqual({
+      module: 'project-files',
+      operations: []
+    });
+    f.block();
+    expect(await f.discover({ overview: true })).toEqual({ modules: [] });
+  } finally {
+    await f.native.close();
+  }
+});

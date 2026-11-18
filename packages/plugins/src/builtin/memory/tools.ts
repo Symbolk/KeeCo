@@ -39,7 +39,7 @@ export function memoryTools(options: {
     name: 'LinKeeMem',
     upstream: 'https://gitee.com/tlaic/link-to-memory',
     version: memoryManagement.version,
-    managementPath: memoryManagement.href
+    managementPath: '/market/plugins?plugin=linkeemem'
   };
   return [
     ...(options.memory

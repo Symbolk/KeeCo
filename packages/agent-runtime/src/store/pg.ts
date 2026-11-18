@@ -1624,13 +1624,13 @@ export class PgRunStore implements RunStore {
   async listNativeDiscoveredTools(runId: string): Promise<string[]> {
     const { rows } = await this.database.query<{ names: unknown }>(
       `SELECT receipt #> '{result,value,loadedTools}' AS names FROM agent_call_correlations
-       WHERE run_id=$1 AND kind='tool' AND provider_or_tool='agent.capabilities'
+       WHERE run_id=$1 AND kind='tool' AND provider_or_tool='tools.load'
          AND dispatch_state='completed' AND intent->>'notDispatched' IS NULL
-         AND intent #>> '{executionPin,capability}'='agent.capabilities'
+         AND intent #>> '{executionPin,capability}'='tools.load'
          AND intent #> '{executionPin,operation}' IS NULL
          AND receipt->>'outcome'='succeeded' AND receipt->>'toolResultVersion'='native-tool-result-v1'
          AND receipt #> '{result,isError}'='false'::jsonb
-         AND receipt #>> '{result,value,toolDiscovery}'='search-v1'
+         AND receipt #>> '{result,value,toolDiscovery}'='catalog-v2'
        ORDER BY receipt_recorded_at DESC, call_id`,
       [runId]
     );

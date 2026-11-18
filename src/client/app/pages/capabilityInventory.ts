@@ -10,6 +10,7 @@ import {
 } from './pluginLibraryPresentation';
 
 export type CatalogInstall = {
+  memoryEndpoint?: string;
   installation: { id: string; observedState: string };
   revision: PluginPackage;
   connectedComponentIds?: string[];

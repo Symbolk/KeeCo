@@ -34,10 +34,11 @@ export default function SessionNavigation({
   const [preview, setPreview] = useState<{ key: string; top: number }>();
   const rootRef = useRef<HTMLElement>(null);
   const railRef = useRef<HTMLDivElement>(null);
-  const keys = JSON.stringify(entries.map((entry) => entry.key));
+  const markerEntries = entries.length > 5 ? entries : [];
+  const keys = JSON.stringify(markerEntries.map((entry) => entry.key));
   useEffect(() => {
     const scroll = scrollRef.current;
-    if (!scroll) return;
+    if (!scroll || !markerEntries.length) return;
     const rounds = Array.from(
       scroll.querySelectorAll<HTMLElement>('.sess-round[data-timeline-anchor]')
     );
@@ -59,7 +60,7 @@ export default function SessionNavigation({
       scroll.removeEventListener('scroll', update);
       observer?.disconnect();
     };
-  }, [keys, scrollRef, contentRef]);
+  }, [keys, markerEntries.length, scrollRef, contentRef]);
   useEffect(() => {
     const rail = railRef.current;
     const current = rail?.querySelector<HTMLElement>('[aria-current]');
@@ -69,8 +70,8 @@ export default function SessionNavigation({
     if (rect.top < viewport.top) rail.scrollTop += rect.top - viewport.top;
     else if (rect.bottom > viewport.bottom) rail.scrollTop += rect.bottom - viewport.bottom;
   }, [active, keys]);
-  const selected = entries.find((entry) => entry.key === preview?.key);
-  const previewIndex = entries.findIndex((entry) => entry.key === preview?.key);
+  const selected = markerEntries.find((entry) => entry.key === preview?.key);
+  const previewIndex = markerEntries.findIndex((entry) => entry.key === preview?.key);
   const show = (entry: SessionNavigationEntry, button: HTMLElement) => {
     const root = rootRef.current?.getBoundingClientRect();
     if (!root) return;
@@ -79,7 +80,8 @@ export default function SessionNavigation({
       top: Math.max(0, Math.min(button.getBoundingClientRect().top - root.top, root.height - 144))
     });
   };
-  if (!entries.length) return null;
+  const loadOlder = hasOlder ? onLoadOlder : undefined;
+  if (!entries.length || (!markerEntries.length && !loadOlder)) return null;
   return (
     <nav
       className="sess-navigation"
@@ -97,13 +99,13 @@ export default function SessionNavigation({
       }}
     >
       <div className="sess-navigation-rail" ref={railRef} onScroll={() => setPreview(undefined)}>
-        {hasOlder && onLoadOlder ? (
+        {loadOlder ? (
           <TimelineNavigationButton
             htmlType="button"
             aria-label={interfaceCopy('加载更早的对话')}
             title={interfaceCopy('加载更早的对话')}
             disabled={loadingOlder}
-            onClick={() => void onLoadOlder()}
+            onClick={() => void loadOlder()}
           >
             {loadingOlder ? (
               <Loader2 size={13} className="sess-spinner" />
@@ -112,7 +114,7 @@ export default function SessionNavigation({
             )}
           </TimelineNavigationButton>
         ) : null}
-        {entries.map((entry, index) => {
+        {markerEntries.map((entry, index) => {
           // A soft falloff around the hovered/focused round; reading position
           // remains a separate color state, even when previewing another round.
           const proximity =

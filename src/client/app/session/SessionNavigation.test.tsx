@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import SessionTimeline from './SessionTimeline';
 import { initialSessionViewState, sessionViewReducer } from './sessionReducer';
 import { listSessionHighlights } from '../../shared/api/highlights';
+import { projectSessionFixture } from '../../shared/test/session-process';
 import type { SessionDetail, SessionItemView } from './types';
 
 vi.mock('../../shared/api/highlights', () => ({ listSessionHighlights: vi.fn() }));
@@ -21,11 +22,15 @@ const item = (id: string, kind: SessionItemView['kind'], text: string): SessionI
   throughCursor: 'cur',
   audience: 'members'
 });
-const messages = [
+const messages = projectSessionFixture([
   item('one', 'user_message', '第一次提问'),
   item('answer', 'agent_message', '第一轮回复'),
-  item('two', 'user_message', '第二次提问')
-];
+  item('two', 'user_message', '第二次提问'),
+  item('three', 'user_message', '第三次提问'),
+  item('four', 'user_message', '第四次提问'),
+  item('five', 'user_message', '第五次提问'),
+  item('six', 'user_message', '第六次提问')
+]);
 const detail: SessionDetail = {
   session: {
     id: 'session',
@@ -42,15 +47,39 @@ const detail: SessionDetail = {
   role: 'owner',
   liveRun: null,
   inputs: [],
-  eventHead: 3
+  eventHead: messages.length
 };
 const state = sessionViewReducer(initialSessionViewState, {
   type: 'detailLoaded',
   detail,
   items: messages
 });
+const fiveRounds = sessionViewReducer(initialSessionViewState, {
+  type: 'detailLoaded',
+  detail,
+  items: messages.slice(0, -1)
+});
 const props = { state, draft: false, onSurfaceApplied: vi.fn() };
 describe('conversation navigation', () => {
+  it('waits for the sixth round before showing navigation in a complete conversation', () => {
+    const view = render(<SessionTimeline {...props} state={fiveRounds} />);
+    expect(screen.getByText('第一轮回复')).toBeTruthy();
+    expect(screen.queryByRole('navigation', { name: '对话导航' })).toBeNull();
+
+    view.rerender(<SessionTimeline {...props} />);
+    const nav = screen.getByRole('navigation', { name: '对话导航' });
+    expect(within(nav).getAllByRole('button')).toHaveLength(6);
+  });
+
+  it('offers older history without showing markers at the five-round threshold', () => {
+    const load = vi.fn(async () => {});
+    render(<SessionTimeline {...props} state={fiveRounds} hasOlder onLoadOlder={load} />);
+    const nav = screen.getByRole('navigation', { name: '对话导航' });
+    expect(within(nav).getAllByRole('button')).toHaveLength(1);
+    fireEvent.click(within(nav).getByRole('button', { name: '加载更早的对话' }));
+    expect(load).toHaveBeenCalledOnce();
+  });
+
   it('previews question and answer, supports focus/Escape, and jumps without resuming bottom-follow', () => {
     const view = render(<SessionTimeline {...props} />);
     const nav = screen.getByRole('navigation', { name: '对话导航' });
@@ -90,6 +119,7 @@ describe('conversation navigation', () => {
     render(
       <SessionTimeline
         {...props}
+        state={fiveRounds}
         inheritedMessages={[
           { index: 0, role: 'input', text: '分支前的问题' },
           { index: 1, role: 'agent', text: '分支前的答案' }

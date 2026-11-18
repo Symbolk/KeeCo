@@ -3,10 +3,23 @@ import { useEffect, useRef, useState } from 'react';
 import { enterpriseInvitationUrl } from '@keeco/contracts';
 import { Alert, Button, Modal, copyTextToClipboard } from '@keeco/components/basic';
 import { apiRequest } from '@keeco/shared/api/client';
+import { ApiError } from '@keeco/shared/api/errors';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import './ConnectionScanDialog.css';
 
 type Invitation = { id: string; code: string; expiresAt: string };
+
+/**
+ * 503 identity_unavailable marks a deployment whose host has no
+ * enterprise-code plane (the personal-local desktop host mounts the route
+ * family with a null service): an honest absence, not a permission failure,
+ * so the copy must not send the admin hunting for grants.
+ */
+function invitationUnavailable(error: ApiError): boolean {
+  if (error.status !== 503 && error.status !== 501) return false;
+  const code = (error.body as { error?: { code?: string } } | null | undefined)?.error?.code;
+  return code === 'identity_unavailable' || code === 'business_operation_not_implemented';
+}
 export function EnterpriseInviteDialog({ open, onCancel }: { open: boolean; onCancel(): void }) {
   const [invitation, setInvitation] = useState<Invitation | null>(null);
   const [busy, setBusy] = useState(false);
@@ -28,8 +41,12 @@ export function EnterpriseInviteDialog({ open, onCancel }: { open: boolean; onCa
           body: { label: '成员邀请', expiresAt: new Date(Date.now() + 86400000).toISOString() }
         })
       );
-    } catch {
-      setError('邀请未能生成，请确认企业管理权限后重试。');
+    } catch (error) {
+      setError(
+        error instanceof ApiError && invitationUnavailable(error)
+          ? '当前部署不支持成员邀请，请在企业 Web 部署操作。'
+          : '邀请未能生成，请确认企业管理权限后重试。'
+      );
     } finally {
       working.current = false;
       setBusy(false);

@@ -1,6 +1,7 @@
 // @vitest-environment-options {"url":"https://company.example/"}
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
+import { ApiError } from '@keeco/shared/api/errors';
 import { EnterpriseInviteDialog } from './EnterpriseInviteDialog';
 const mocks = vi.hoisted(() => ({ request: vi.fn(), copy: vi.fn() }));
 vi.mock('@keeco/shared/api/client', () => ({ apiRequest: mocks.request }));
@@ -49,4 +50,23 @@ it('hides expired invitations and allows a fresh invitation', async () => {
   expect(screen.queryByTestId('invite-qr')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '重新生成' }));
   await screen.findByTestId('invite-qr');
+});
+it('explains deployment absence instead of a permission failure on 503 identity_unavailable', async () => {
+  mocks.request.mockRejectedValue(
+    new ApiError(503, 'unavailable', {
+      error: { code: 'identity_unavailable', message: 'no database' }
+    })
+  );
+  render(<EnterpriseInviteDialog open onCancel={vi.fn()} />);
+  await screen.findByText('当前部署不支持成员邀请，请在企业 Web 部署操作。');
+  expect(screen.queryByText('邀请未能生成，请确认企业管理权限后重试。')).toBeNull();
+  expect(screen.queryByTestId('invite-qr')).toBeNull();
+});
+it('keeps the permission message for ordinary 403 failures', async () => {
+  mocks.request.mockRejectedValue(
+    new ApiError(403, 'forbidden', { error: { code: 'forbidden', message: 'denied' } })
+  );
+  render(<EnterpriseInviteDialog open onCancel={vi.fn()} />);
+  await screen.findByText('邀请未能生成，请确认企业管理权限后重试。');
+  expect(screen.queryByText('当前部署不支持成员邀请，请在企业 Web 部署操作。')).toBeNull();
 });

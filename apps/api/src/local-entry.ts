@@ -31,6 +31,7 @@ import { PluginEngineHost } from './plugin-engine-host.js';
 import { createPluginHostCapabilities, pluginHostErrorCode } from './plugin-host-capabilities.js';
 import { SafeWebTransport, DNSAddressResolver } from '@keeco/websearch';
 import type { PluginEngineCall } from './plugin-engine-host.js';
+import { registerEnterpriseCodeRoutes } from './enterprise-codes.js';
 import { ensureApplicationLoginHost } from './management-bootstrap.js';
 import { tagsRegistration } from '@keeco/plugins';
 import { selectApplicationStorage } from '@keeco/config';
@@ -2924,6 +2925,24 @@ export async function startPersonalLocal(
           return !!scope && scope.tenantId === '' && management.permits(scope, permission);
         }
       }
+    });
+    // Enterprise codes only exist where the account plane can redeem them
+    // (web deployments with a database). The personal-local host keeps the
+    // route family mounted with a null service, so every endpoint answers an
+    // explicit 503 identity_unavailable instead of a bare 404 — the console
+    // can then explain the absence instead of blaming management permission.
+    registerEnterpriseCodeRoutes(app, {
+      codes: null,
+      authorize: async (actor, permission) => {
+        const scope = managementRequestContext.getStore()?.scope;
+        return (
+          !!scope &&
+          scope.userId === actor.userId &&
+          scope.tenantId === actor.tenantId &&
+          management.permits(scope, permission)
+        );
+      },
+      resolveActor: () => managementRequestContext.getStore()?.scope ?? null
     });
   }
   // 2026-10-30 设计 §4.1/§6：本机所有者主体 + 新连接面 + /auth/local-host。

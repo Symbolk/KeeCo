@@ -2,14 +2,43 @@ import { connectionSetupOperation, enterpriseAuthoringOperation } from '@keeco/c
 
 import { createClientCorrelationToken } from './idempotency';
 
-let tabSelector: string | undefined;
+const MANAGEMENT_TAB_STORAGE_KEY = 'keeco:management-tab';
+let memoryTabSelector: string | undefined;
 let selectedTenant: string | undefined;
+
+/**
+ * Per-tab selector naming this tab's HttpOnly management credential
+ * (`<session>_management_<tab>`). sessionStorage keeps a hard refresh of the
+ * SAME tab on its live credential inside the server's 15-minute window — the
+ * continuity the single-scope auto re-entry already assumes. Trade-off:
+ * browsers that copy sessionStorage when duplicating a tab let the copy share
+ * this selector; re-entering a scope there revokes the original tab's
+ * credential and the server's periodic recheck folds that tab back to the
+ * entry gate. A tab without stored state gets a fresh selector; storage
+ * failures fall back to a memory-only selector for this page load.
+ */
+function managementTabSelector(): string {
+  if (memoryTabSelector) return memoryTabSelector;
+  const fresh = () => createClientCorrelationToken().slice('client:'.length);
+  try {
+    const stored = sessionStorage.getItem(MANAGEMENT_TAB_STORAGE_KEY);
+    if (stored && /^[a-f0-9]{32}$/.test(stored)) {
+      memoryTabSelector = stored;
+      return memoryTabSelector;
+    }
+    memoryTabSelector = fresh();
+    sessionStorage.setItem(MANAGEMENT_TAB_STORAGE_KEY, memoryTabSelector);
+    return memoryTabSelector;
+  } catch {
+    memoryTabSelector ??= fresh();
+    return memoryTabSelector;
+  }
+}
+
 export function managementRequestHeaders(path: string, audience: string, enterpriseId: unknown) {
   const headers: Record<string, string> = {};
   if (path.split('?')[0] === '/api/v1/auth/management-session' || audience === 'management') {
-    // In memory so even a duplicated tab has its own HttpOnly credential.
-    tabSelector ??= createClientCorrelationToken().slice('client:'.length);
-    headers['X-KeeCo-Management-Tab'] = tabSelector;
+    headers['X-KeeCo-Management-Tab'] = managementTabSelector();
     if (audience === 'management') {
       const tenant = typeof enterpriseId === 'string' ? enterpriseId : selectedTenant;
       headers['X-KeeCo-Management-Scope'] =

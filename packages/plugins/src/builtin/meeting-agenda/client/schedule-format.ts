@@ -1,3 +1,5 @@
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { i18n } from '@keeco/shared/i18n';
 import {
   todoWallToInstant,
   todoWallTime,
@@ -17,15 +19,17 @@ const providerName: Record<AgendaProvider, string> = {
   'system-calendar': '系统日历'
 };
 
-const weekdays = '日一二三四五六';
+const language = () => (i18n.language?.startsWith('en') ? 'en-US' : 'zh-CN');
 
 export function agendaSourceName(source: Pick<AgendaSource, 'provider' | 'label'>): string {
-  const prefix = providerName[source.provider];
+  const originalPrefix = providerName[source.provider];
+  const prefix = interfaceCopy(originalPrefix);
   const name =
     source.provider === 'keeco' && (source.label === 'KeeCo 日程' || source.label === '本机')
-      ? '我的日程'
+      ? interfaceCopy('我的日程')
       : source.label;
-  if (name === prefix || name.startsWith(`${prefix} · `)) return name;
+  if (name === originalPrefix) return prefix;
+  if (name.startsWith(`${originalPrefix} · `)) return prefix + name.slice(originalPrefix.length);
   return `${prefix} · ${name}`;
 }
 
@@ -54,7 +58,7 @@ export function agendaDraftInstant(
   value: string,
   local: ReturnType<typeof agendaZone>
 ) {
-  if (value === local.label) return todoWallToInstant(wall, local.zone);
+  if (value === local.label || value === local.zone) return todoWallToInstant(wall, local.zone);
   const match = /^(?:UTC)?([+-])(\d{2}):(\d{2})$/.exec(value.trim());
   if (!match || !wall) return null;
   const hours = Number(match[2]);
@@ -97,25 +101,35 @@ export function weekStart(key: string) {
 }
 
 export function monthDay(key: string) {
-  const date = civilDate(key);
-  return `${date.getUTCMonth() + 1}月${date.getUTCDate()}日`;
+  return new Intl.DateTimeFormat(language(), {
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC'
+  }).format(civilDate(key));
 }
 
 export function monthTitle(key: string) {
-  const date = civilDate(key);
-  return `${date.getUTCFullYear()}年${date.getUTCMonth() + 1}月`;
+  return new Intl.DateTimeFormat(language(), {
+    year: 'numeric',
+    month: 'long',
+    timeZone: 'UTC'
+  }).format(civilDate(key));
 }
 
 export function dayHeading(key: string, today: string) {
   const date = civilDate(key);
-  const weekday = `周${weekdays[date.getUTCDay()]}`;
-  if (key === today) return `今天 · ${monthDay(key)}`;
-  if (key === addDays(today, 1)) return `明天 · ${monthDay(key)}`;
+  const weekday = new Intl.DateTimeFormat(language(), { weekday: 'short', timeZone: 'UTC' }).format(
+    date
+  );
+  if (key === today) return `${interfaceCopy('今天')} · ${monthDay(key)}`;
+  if (key === addDays(today, 1)) return `${interfaceCopy('明天')} · ${monthDay(key)}`;
   return `${monthDay(key)} · ${weekday}`;
 }
 
 export function weekdayLabel(key: string) {
-  return weekdays[civilDate(key).getUTCDay()]!;
+  return new Intl.DateTimeFormat(language(), { weekday: 'narrow', timeZone: 'UTC' }).format(
+    civilDate(key)
+  );
 }
 
 export function dateNumber(key: string) {
@@ -136,17 +150,18 @@ export function observedLabel(iso: string | undefined, zone: string) {
   if (!iso || Number.isNaN(Date.parse(iso))) return null;
   const wall = todoWallTime(iso, zone);
   const [date, time] = wall.split('T');
-  const [, month, day] = date!.split('-');
-  return `${Number(month)}月${Number(day)}日 ${time!.slice(0, 5)}`;
+  return `${monthDay(date!)} ${time!.slice(0, 5)}`;
 }
 
 export function detailWhen(event: AgendaEvent, zone: string) {
   const key = eventDateKey(event, zone);
-  if (!key) return '时间待确认';
-  const weekday = `周${weekdayLabel(key)}`;
+  if (!key) return interfaceCopy('时间待确认');
+  const weekday = new Intl.DateTimeFormat(language(), { weekday: 'short', timeZone: 'UTC' }).format(
+    civilDate(key)
+  );
   if (event.allDay || event.calendarDates) {
     const end = event.calendarDates && addDays(event.calendarDates.end, -1);
-    return `${monthDay(key)} ${weekday}${end && end !== key ? ' — ' + monthDay(end) : ''} · 全天`;
+    return `${monthDay(key)} ${weekday}${end && end !== key ? ' — ' + monthDay(end) : ''} · ${interfaceCopy('全天')}`;
   }
   const start = event.startsAt ? clock(event.startsAt, zone) : '';
   const endDay = event.endsAt && todoWallTime(event.endsAt, zone).slice(0, 10);
@@ -154,4 +169,9 @@ export function detailWhen(event: AgendaEvent, zone: string) {
     ? (endDay && endDay !== key ? monthDay(endDay) + ' ' : '') + clock(event.endsAt, zone)
     : '';
   return `${monthDay(key)} ${weekday} · ${start}${end ? `—${end}` : ''}`;
+}
+
+/** Editable zone values stay stable while read-only captions follow the interface language. */
+export function agendaZoneCaption(zone: ReturnType<typeof agendaZone>) {
+  return language() === 'en-US' ? `${zone.zone} · ${zone.offset}` : zone.label;
 }

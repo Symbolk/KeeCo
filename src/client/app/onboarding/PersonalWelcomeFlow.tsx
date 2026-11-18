@@ -10,7 +10,7 @@ import {
 } from '@keeco/components/basic';
 import { serviceConnectionCard, type ConnectionCode } from '@keeco/contracts';
 import { ArrowLeft, ScanLine, Check, type LucideIcon } from 'lucide-react';
-import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { SystemScanDialog } from '@keeco/plugins/builtin/connections/client/SystemScanDialog';
 import { nativeCodeScanner } from '../../shared/scan/codeScanner';
@@ -51,6 +51,7 @@ export function PersonalWelcomeFlow({
   onRetryModels,
   onInteract
 }: PersonalWelcomeFlowProps) {
+  useInterfaceLanguage();
   const { token } = theme.useToken();
   const [step, setStep] = useState<Step>(initialStep);
   const [modelVisited, setModelVisited] = useState(initialStep === 'model');

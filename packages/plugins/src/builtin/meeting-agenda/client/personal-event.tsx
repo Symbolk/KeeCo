@@ -1,3 +1,5 @@
+import { i18n } from '@keeco/shared/i18n';
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useRef, useState } from 'react';
 import { Button, Modal } from '@keeco/components/basic';
 import { apiCommand, createClientIdempotencyKey, ApiError } from '@keeco/shared/api';
@@ -20,7 +22,7 @@ function draftFrom(event: AgendaEvent, calendar: string): ScheduleDraft {
       : event.endsAt
         ? todoWallTime(event.endsAt, zone.zone).slice(0, 19)
         : '',
-    zone: zone.label,
+    zone: i18n.language?.startsWith('en') ? zone.zone : zone.label,
     location: event.location?.name ?? ''
   };
 }
@@ -36,10 +38,12 @@ export function PersonalEventDialog({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  useInterfaceLanguage();
   const [original] = useState(() => draftFrom(event, calendar));
   const [draft, setDraft] = useState(original);
+  const [invalidTimes, setInvalidTimes] = useState<Partial<Record<'start' | 'end', boolean>>>({});
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<string | { copy: string }>('');
   const [conflict, setConflict] = useState(false);
   const [commandKey, setCommandKey] = useState(() => createClientIdempotencyKey('agenda-change'));
   const saving = useRef(false);
@@ -47,9 +51,13 @@ export function PersonalEventDialog({
   async function save() {
     if (saving.current || conflict || event.status === 'cancelled') return;
     setError('');
+    if (invalidTimes.start || invalidTimes.end) {
+      setError({ copy: '请先修正标记的日期或时间。' });
+      return;
+    }
     const stored = eventZone(event);
     let zone = stored;
-    if (draft.zone !== stored.label) {
+    if (draft.zone !== stored.label && draft.zone !== stored.zone) {
       const reference = event.startsAt ? new Date(event.startsAt) : new Date();
       const viewer = viewerZone(reference);
       const offset = draft.zone.trim().replace(/^UTC/, '');
@@ -58,13 +66,13 @@ export function PersonalEventDialog({
           [viewer, stored].find((item) => item.offset === 'UTC' + offset) ??
           agendaZone(offset, reference);
       } catch {
-        setError('请输入有效时区。');
+        setError({ copy: '请输入有效时区。' });
         return;
       }
     }
     const location = draft.location.trim();
     if (event.location?.name && !location) {
-      setError('地点不能清空。');
+      setError({ copy: '地点不能清空。' });
       return;
     }
     const timeChanged =
@@ -80,7 +88,7 @@ export function PersonalEventDialog({
         ? event.endsAt
         : todoWallToInstant(draft.end, zone.zone);
     if (!draft.title.trim() || (timeChanged && (!from || !until || until <= from))) {
-      setError('请填写标题；结束时间须晚于开始时间。');
+      setError({ copy: '请填写标题；结束时间须晚于开始时间。' });
       return;
     }
     const mutation = {
@@ -129,7 +137,7 @@ export function PersonalEventDialog({
       onSaved();
       onClose();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '保存失败。已保留本次输入。');
+      setError(cause instanceof Error ? cause.message : { copy: '保存失败。已保留本次输入。' });
       setConflict(cause instanceof ApiError && cause.status === 409);
     } finally {
       saving.current = false;
@@ -139,7 +147,7 @@ export function PersonalEventDialog({
   return (
     <Modal
       open
-      title="编辑日程"
+      title={interfaceCopy('编辑日程')}
       overlaySize="form"
       onCancel={() => !busy && onClose()}
       closable={!busy}
@@ -147,7 +155,7 @@ export function PersonalEventDialog({
       footer={
         <>
           <Button type="text" disabled={busy} onClick={onClose}>
-            取消
+            {interfaceCopy('取消')}
           </Button>
           <Button
             type="primary"
@@ -155,7 +163,7 @@ export function PersonalEventDialog({
             loading={busy}
             onClick={() => void save()}
           >
-            {syncRequired ? '重试同步' : '保存'}
+            {syncRequired ? interfaceCopy('重试同步') : interfaceCopy('保存')}
           </Button>
         </>
       }
@@ -168,6 +176,9 @@ export function PersonalEventDialog({
         }}
       >
         <ScheduleFields
+          onTimeValidityChange={(field, valid) =>
+            setInvalidTimes((current) => ({ ...current, [field]: !valid }))
+          }
           draft={{ ...draft, calendar }}
           allDay={event.allDay}
           disabled={busy || syncRequired || event.status === 'cancelled'}
@@ -176,7 +187,9 @@ export function PersonalEventDialog({
             setDraft((current) => ({ ...current, ...patch }));
           }}
         />
-        {error && <p role="alert">{error}</p>}
+        {error && (
+          <p role="alert">{typeof error === 'string' ? error : interfaceCopy(error.copy)}</p>
+        )}
         {conflict && (
           <Button
             onClick={() => {
@@ -184,7 +197,7 @@ export function PersonalEventDialog({
               onClose();
             }}
           >
-            关闭并刷新日程
+            {interfaceCopy('关闭并刷新日程')}
           </Button>
         )}
       </form>

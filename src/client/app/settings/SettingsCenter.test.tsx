@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { SettingsCenter, SettingsProfileLayout } from './SettingsCenter';
 import { ResourcesCenter } from '../workspace/ResourcesCenter';
 import MemoryPage from '../pages/memory/MemoryPage';
+import { i18n } from '@keeco/shared/i18n';
 import { settingsGroups } from './settingsNavigation';
 import { createApplicationUI } from '../plugins/runtime';
 import { UISurfaceProvider } from '@keeco/shared/pluginUI/index';
@@ -303,4 +304,22 @@ it('keeps permission management in each capability without a separate overview e
   const nav = screen.getByRole('navigation', { name: '设置分类' });
   expect(within(nav).queryByRole('link', { name: '授权管理' })).toBeNull();
   expect(within(nav).getByRole('link', { name: '插件' }).getAttribute('aria-current')).toBe('page');
+});
+
+it('switches the settings search label and placeholder with the interface language', async () => {
+  try {
+    setup('/settings');
+    await act(() => i18n.changeLanguage('en-US'));
+    expect(
+      screen.getByRole('searchbox', { name: 'Search settings' }).getAttribute('placeholder')
+    ).toBe('Search settings');
+    expect(screen.queryByPlaceholderText('搜索设置')).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Basic settings' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'My devices' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Version and help' })).toBeTruthy();
+    await act(() => i18n.changeLanguage('zh-CN'));
+    expect(screen.getByRole('searchbox', { name: '搜索设置' })).toBeTruthy();
+  } finally {
+    await act(() => i18n.changeLanguage('zh-CN'));
+  }
 });

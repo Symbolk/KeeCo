@@ -1,3 +1,4 @@
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { TodoMemberPicker, type TodoMember } from './TodoSharing';
 import { useTodoApi } from './TodoApi';
 import { useEffect, useRef, useState } from 'react';
@@ -101,6 +102,9 @@ export function TodoEditor({
   }
   const allDay = details.due?.kind === 'date' || details.start?.kind === 'date';
   const [dateOnly, setDateOnly] = useState(allDay);
+  const [invalidTimes, setInvalidTimes] = useState<
+    Partial<Record<'start' | 'due' | 'until', boolean>>
+  >({});
   function changeTime(field: 'start' | 'due', value: string) {
     if (!value) {
       patch({ [field]: null });
@@ -118,6 +122,10 @@ export function TodoEditor({
     if (pending.current || conflict || mergeReview?.fields.length) return;
     setError('');
     setConflict(false);
+    if (invalidTimes.start || invalidTimes.due || (details.recurrence && invalidTimes.until)) {
+      setError(interfaceCopy('请先修正标记的日期或时间。'));
+      return;
+    }
     const parsed = personalTodoCreateSchema.safeParse({
       title: draft.title,
       details,
@@ -249,6 +257,9 @@ export function TodoEditor({
               <DateTimePicker
                 aria-label="开始时间"
                 dateOnly={dateOnly}
+                onValidityChange={(valid) =>
+                  setInvalidTimes((current) => ({ ...current, start: !valid }))
+                }
                 value={timeValue(details.start)}
                 disabled={disabled}
                 onChange={(value) => changeTime('start', value)}
@@ -259,6 +270,9 @@ export function TodoEditor({
               <DateTimePicker
                 aria-label="截止时间"
                 dateOnly={dateOnly}
+                onValidityChange={(valid) =>
+                  setInvalidTimes((current) => ({ ...current, due: !valid }))
+                }
                 value={timeValue(details.due)}
                 disabled={disabled}
                 onChange={(value) => changeTime('due', value)}
@@ -429,7 +443,8 @@ export function TodoEditor({
                     { value: 'weekly', label: '每周' },
                     { value: 'monthly', label: '每月' }
                   ]}
-                  onChange={(frequency) =>
+                  onChange={(frequency) => {
+                    setInvalidTimes((current) => ({ ...current, until: false }));
                     patch({
                       recurrence:
                         frequency === 'none'
@@ -441,8 +456,8 @@ export function TodoEditor({
                               until: null,
                               count: null
                             } as TodoDetails['recurrence'])
-                    })
-                  }
+                    });
+                  }}
                 />
               </label>
             </div>
@@ -492,10 +507,15 @@ export function TodoEditor({
                 )}
                 <label>
                   结束日期
+                  {/* A new recurrence also clears the picker's uncommitted end-date text. */}
                   <DateTimePicker
+                    key={details.recurrence.frequency}
                     aria-label="结束日期"
                     dateOnly
                     disabled={disabled}
+                    onValidityChange={(valid) =>
+                      setInvalidTimes((current) => ({ ...current, until: !valid }))
+                    }
                     value={details.recurrence.until ?? ''}
                     onChange={(value) =>
                       patch({ recurrence: { ...details.recurrence!, until: value || null } })

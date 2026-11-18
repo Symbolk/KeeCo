@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { DatePicker, type DatePickerProps } from 'antd';
 import dayjs from 'dayjs';
 import utc from 'dayjs/plugin/utc';
@@ -37,6 +37,7 @@ export function DateTimePicker({
   const [invalid, setInvalid] = useState(false);
   const errorId = useId();
   const formats = dateOnly ? [dateFormat] : [dateTimeFormat, 'YYYY-MM-DD HH:mm'];
+  const pickerValue = useMemo(() => (value ? dayjs.utc(value) : null), [value]);
   const previous = useRef({ value, dateOnly });
   useEffect(() => {
     if (previous.current.value !== value || previous.current.dateOnly !== dateOnly) {
@@ -49,7 +50,8 @@ export function DateTimePicker({
     <>
       <DatePicker
         {...props}
-        value={value ? dayjs.utc(value) : null}
+        value={pickerValue}
+        needConfirm={false}
         locale={props.locale ?? (language.startsWith('en') ? enUS.DatePicker : zhCN.DatePicker)}
         format={formats}
         preserveInvalidOnBlur

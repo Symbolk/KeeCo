@@ -21,7 +21,7 @@ Target `dev` for normal PRs. If you need a new source branch for the PR, create 
 
 ## Repository mirrors
 
-`gitee.com/tlaic-se/KeeCo` is a read-only one-way mirror of this repository. Do not open pull requests, issues or reviews on Gitee, and do not merge anything from the mirror back into the GitHub branches. Maintainers refresh the mirror from the canonical GitHub history (Gitee's forced-mirror sync, or `git push --mirror git@gitee.com:tlaic-se/KeeCo.git` from a maintainer checkout). Desktop release attachments are still published to Gitee through `scripts/release/gitee-release.mjs`; that is a distribution channel, not a code path.
+`gitee.com/tlaic-se/KeeCo` is a read-only mirror of this repository. Open pull requests and issues and review changes on GitHub. Maintainers refresh the mirror through Gitee's one-way sync from GitHub. Desktop release attachments are published to Gitee through `scripts/release/gitee-release.mjs`.
 
 ## Reporting and review
 

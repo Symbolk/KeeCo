@@ -14,7 +14,11 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - &install-linux-dependencies
+        name: Install dependencies with the setup-node headers
+        run: |
+          node_dir=$(dirname "$(dirname "$(node -p process.execPath)")")
+          npm_package_config_node_gyp_nodedir="$node_dir" npm ci
       - run: npm run build:server
       - name: Verify local storage and host contracts without a PostgreSQL service
         run: >-
@@ -37,7 +41,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - *install-linux-dependencies
       - name: Verify patched packages against pinned upstream releases
         run: python3 scripts/dependency-patches/rebuild.py --check
       - run: npm run setup
@@ -53,7 +57,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - *install-linux-dependencies
       - run: npm run setup
       - run: npm run build:server
       - run: npm run test:client
@@ -85,7 +89,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - *install-linux-dependencies
       - name: Install Chromium for browser integration tests
         run: npm exec --workspace @keeco/browser-use-playwright -- playwright install --with-deps chromium
       - run: npm run setup
@@ -164,7 +168,7 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - *install-linux-dependencies
       - run: npm run setup
       - run: npm run test:scanner:install
       - name: Configure isolated scanner database

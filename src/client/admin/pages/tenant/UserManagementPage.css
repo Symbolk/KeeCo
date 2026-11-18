@@ -37,7 +37,7 @@
   white-space: normal;
 }
 
-.keeco-member-cell > span {
+.keeco-member-cell > span:not(:first-child) {
   color: var(--keeco-color-text-secondary);
 }
 

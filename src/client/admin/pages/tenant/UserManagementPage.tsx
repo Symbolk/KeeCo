@@ -150,9 +150,7 @@ export default function UserManagementPage() {
       key: 'member',
       render: (_, user) => (
         <div className="keeco-member-cell">
-          <ListItemButton aria-label={user.displayName} onClick={() => setSelectedId(user.id)}>
-            {user.displayName}
-          </ListItemButton>
+          <span>{user.displayName}</span>
           <span>{user.email}</span>
         </div>
       )

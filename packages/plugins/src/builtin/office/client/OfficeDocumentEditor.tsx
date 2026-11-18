@@ -541,6 +541,15 @@ function EditableOfficeDocument({
     );
   };
   const svg = preview?.slideId === slide?.slideId ? (preview?.svg ?? '') : '';
+  // Switching slides must not unmount the slides surface: it portals the
+  // toolbar and ribbon, so a spinner placeholder makes the whole window
+  // flash and resets toolbar state (#79). While the next page renders, the
+  // stage keeps showing the previous page straight from `preview`, which
+  // holds the last rendered page until the new one arrives.
+  const retainedSlide =
+    !svg && preview ? slides.find((item) => item.slideId === preview.slideId) : undefined;
+  const stageSlide = (svg ? slide : retainedSlide) ?? slide;
+  const stageSvg = svg || (retainedSlide ? (preview?.svg ?? '') : '');
   const renderSlide = useMemo(() => createOfficeSlideRenderer(document), [document]);
   useEffect(() => {
     if (slide && (slideCursor.id !== slide.slideId || slideCursor.index !== index)) {
@@ -797,10 +806,11 @@ function EditableOfficeDocument({
       setPreview(undefined);
       return;
     }
-    // A new revision of the same slide can take seconds to render. Keep the
-    // previous SVG mounted so the editable canvas and any local text overlay
-    // stay visible until the replacement arrives. A different slide never
-    // uses this preview because `svg` is selected by slide ID above.
+    // A new revision of the same slide — or a first render of a different
+    // slide — can take seconds. Keep the previous SVG mounted (the retained
+    // stage derived from `preview` above) so the editable canvas, portal
+    // toolbar and any local text overlay stay visible until the replacement
+    // arrives. `svg` itself stays scoped to the selected slide ID.
     void renderSlide(slide.slideId)
       .then((view) => {
         if (active) setPreview({ slideId: slide.slideId, svg: view });
@@ -1565,12 +1575,12 @@ function EditableOfficeDocument({
                   {interfaceCopy('查看模板与大纲')}
                 </Button>
               </div>
-            ) : format === 'pptx' && !svg ? (
+            ) : format === 'pptx' && !stageSvg ? (
               <div className="office-preview-state" role="status">
                 <Spin />
                 <p>{interfaceCopy('正在渲染幻灯片…')}</p>
               </div>
-            ) : format === 'pptx' && slide ? (
+            ) : format === 'pptx' && stageSlide ? (
               <OfficeSlidesSurface
                 toolbarContainer={slidesToolbar}
                 onPresent={(fromStart) => {
@@ -1580,13 +1590,13 @@ function EditableOfficeDocument({
                 }}
                 session={session}
                 zoom={zoom / 100}
-                slide={slide}
-                svg={svg}
+                slide={stageSlide}
+                svg={stageSvg}
                 label={label}
                 onSelection={setSelection}
                 focusRequest={collaboration.focusRequest}
                 focusedElementId={
-                  selection.slideId === slide.slideId ? selection.elementId : undefined
+                  selection.slideId === stageSlide.slideId ? selection.elementId : undefined
                 }
                 annotations={documentAnnotations}
                 submittedAnnotationIds={submittedAnnotationIds}
@@ -1594,7 +1604,7 @@ function EditableOfficeDocument({
                 selectionForElement={(item) =>
                   completeTarget(
                     {
-                      slideId: slide.slideId,
+                      slideId: stageSlide.slideId,
                       elementId: item?.elementId,
                       label: item ? `${label} · ${officeElementLabel(item)}` : label
                     },

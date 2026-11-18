@@ -94,7 +94,6 @@
 }
 .memory-plugin-section-title a,
 .memory-plugin-service-box a,
-.memory-plugin-service-box button,
 .memory-plugin-primary {
   display: inline-flex;
   align-items: center;
@@ -171,13 +170,6 @@
 .memory-plugin-service-box dd + dt {
   margin-top: var(--keeco-space-2);
 }
-.memory-plugin-service-box button {
-  border: 0;
-  background: transparent;
-  padding: 0;
-  cursor: pointer;
-  margin-inline-start: var(--keeco-space-3);
-}
 .memory-plugin-primary {
   padding: var(--keeco-space-2) var(--keeco-space-4);
   color: var(--keeco-color-text-heading);
@@ -186,7 +178,7 @@
   border-radius: var(--keeco-radius-md);
   background: var(--keeco-color-bg-container);
 }
-.memory-plugin-overview :is(a, button):focus-visible {
+.memory-plugin-overview a:focus-visible {
   outline: 2px solid var(--memory-accent);
   outline-offset: 2px;
 }

@@ -275,10 +275,14 @@ export function MemoryPluginOverview({
               <ArrowRight size={14} aria-hidden />
             </Link>
             {row && state === 'ready' && (
-              <button type="button" onClick={settings}>
-                <SlidersHorizontal size={14} aria-hidden />
+              <Button
+                type="link"
+                size="small"
+                icon={<SlidersHorizontal size={14} aria-hidden />}
+                onClick={settings}
+              >
                 {copy('连接设置')}
-              </button>
+              </Button>
             )}
           </div>
           <div className="memory-plugin-host">

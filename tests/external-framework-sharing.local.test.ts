@@ -667,7 +667,9 @@ it('reuses the previously authorized LinKeeMem connection without copying creden
 }, 120000);
 
 it('reports a busy MCP listener independently of installation and retries the same server after restart', async () => {
-  const f = await fixture();
+  const peer = await loopbackPeer('LinKeeMem');
+  let listeners: string[] = [];
+  const f = await fixture(async () => listeners);
   const occupied = createServer();
   const installPath = '/api/v1/standard-plugins/builtins/memory/install';
   try {
@@ -707,11 +709,13 @@ it('reports a busy MCP listener independently of installation and retries the sa
     expect(await status()).toMatchObject({ state: 'stopped', reason: 'engine' });
     expect((await attempt()).json().id).toBe(retry.json().id);
     expect(await status()).toMatchObject({ state: 'running', origin: target });
+    listeners = [peer.url];
     await f.restart();
     expect(await status()).toEqual({ state: 'running', origin: target });
   } finally {
     if (occupied.listening) occupied.close();
     await f.close();
+    await peer.close();
   }
 }, 120000);
 

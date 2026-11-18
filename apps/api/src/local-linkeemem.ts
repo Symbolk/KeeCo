@@ -14,6 +14,7 @@ type Target = {
 };
 const component = 'mcp:linkeemem';
 
+type ExistingClient = (actor: StandardActor, installation: string, url: string) => Promise<string>;
 type Scan = () => Promise<{ listeners: DiscoveredMcpService[]; scanFailed: boolean }>;
 export function isLocalLinKeeMem(server: DiscoveredMcpService) {
   const url = URL.parse(server.url);
@@ -60,7 +61,36 @@ export async function openLocalLinKeeMem(db: SqliteDatabase) {
     actor.tenantId === target.tenant &&
     actor.subjectId === target.subject;
 
+  // An installed receipt without a client target is the host's embedded server.
+  // Only an explicit start may discover and select a different endpoint.
+  async function restore(
+    actor: StandardActor,
+    installation: string,
+    existingClient: ExistingClient
+  ) {
+    const saved = (
+      await db.query(
+        'SELECT installation,tenant,subject,url,requires_auth,client_installation FROM linkeemem_client_target WHERE installation=?',
+        [installation]
+      )
+    ).rows[0] as Target | undefined;
+    if (saved && !owned(actor, saved)) throw new Error('linkeemem_target_not_owned');
+    if (saved) {
+      if (!saved.client_installation) {
+        saved.client_installation = await existingClient(actor, installation, saved.url);
+        await db.query(
+          'UPDATE linkeemem_client_target SET client_installation=? WHERE installation=?',
+          [saved.client_installation, installation]
+        );
+      }
+      current = saved;
+      return saved;
+    }
+    current = undefined;
+  }
+
   return {
+    restore,
     selected(actor: StandardActor) {
       return current && owned(actor, current) ? current : undefined;
     },
@@ -71,25 +101,12 @@ export async function openLocalLinKeeMem(db: SqliteDatabase) {
       actor: StandardActor,
       installation: string,
       scan: Scan,
-      existingClient: (actor: StandardActor, installation: string, url: string) => Promise<string>,
+      existingClient: ExistingClient,
       expectedUrl?: string
     ) {
-      const saved = (
-        await db.query(
-          'SELECT installation,tenant,subject,url,requires_auth,client_installation FROM linkeemem_client_target WHERE installation=?',
-          [installation]
-        )
-      ).rows[0] as Target | undefined;
-      if (saved && owned(actor, saved)) {
+      const saved = await restore(actor, installation, existingClient);
+      if (saved) {
         if (expectedUrl && saved.url !== expectedUrl) throw new Error('linkeemem_endpoint_changed');
-        if (!saved.client_installation) {
-          saved.client_installation = await existingClient(actor, installation, saved.url);
-          await db.query(
-            'UPDATE linkeemem_client_target SET client_installation=? WHERE installation=?',
-            [saved.client_installation, installation]
-          );
-        }
-        current = saved;
         return saved;
       }
       const server = await detectLocalLinKeeMem(scan);

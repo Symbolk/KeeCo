@@ -5432,10 +5432,9 @@ export async function startPersonalLocal(
             subjectKind: 'user' as const,
             subjectId: owner.userId
           };
-          const target = await memoryTarget.select(
+          const target = await memoryTarget.restore(
             actor,
             receipt.installation.id,
-            scanMcpListeners,
             existingMemoryClient
           );
           const engine = await runtimePluginControls.view('keeco.memory');

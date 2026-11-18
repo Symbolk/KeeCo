@@ -1,3 +1,5 @@
+import type { AgendaRepeatRule } from './personal-agenda.js';
+
 /** Current product scope. Older provider values below only describe persisted records. */
 export const supportedAgendaProviders = ['feishu', 'tencent-meeting'] as const;
 export type SupportedAgendaProvider = (typeof supportedAgendaProviders)[number];
@@ -43,6 +45,8 @@ export interface AgendaSource {
   syncErrorKind?: 'authorization' | 'network' | 'client' | 'provider';
 }
 export interface AgendaEvent {
+  /** Original slot date, even when an individual occurrence moves. */
+  recurrence?: { seriesId: string; occurrenceDate: string; rule: AgendaRepeatRule | null };
   personalMutation?: { commandKey: string; digest: string };
   location?: { name: string; address?: string };
   description?: string;
@@ -81,6 +85,7 @@ export interface AgendaEvent {
 }
 export interface AgendaCapabilities {
   manualCreate?: boolean;
+  personalRecurrence?: boolean;
   externalSourcesAvailable?: boolean;
   available: boolean;
   version: string;

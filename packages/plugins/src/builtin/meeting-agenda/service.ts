@@ -1,3 +1,9 @@
+import {
+  defaultAgendaRange,
+  expandAgendaSeries,
+  publicAgendaEvent,
+  type AgendaDateRange
+} from './recurrence.js';
 import { personalAgenda } from './personal.js';
 import type { Principal, AuthorizationRequest } from '@keeco/contracts';
 import type { SystemCalendarEvent } from '@keeco/contracts';
@@ -300,6 +306,7 @@ export function createAgendaService(options: AgendaServiceOptions) {
     const previous = (await options.store.events(accountId)).find(
       (item) => item.sourceId === sourceId && item.externalId === input.externalId
     );
+    if (previous?.recurrence) throw fail(409, '重复日程需要选择修改范围。');
     if (!calendar && previous && input.revisionAt <= previous.revisionAt) return previous;
     if (options.meeting) await projectFor(accountId, true);
     const event: AgendaEvent = {
@@ -561,8 +568,13 @@ export function createAgendaService(options: AgendaServiceOptions) {
       }
     return sources;
   }
-  async function localSnapshot(accountId: string): Promise<AgendaSnapshot> {
-    const events = await options.store.events(accountId);
+  async function localSnapshot(accountId: string, range: AgendaDateRange): Promise<AgendaSnapshot> {
+    const events = await expandAgendaSeries(
+      options.store,
+      accountId,
+      await options.store.sources(accountId),
+      range
+    );
     // Provider authority is checked after the awaited cache read, including
     // disabled sources. Retain the stored cache for an authorized reconnection.
     const sources = await snapshotSources(accountId);
@@ -575,12 +587,18 @@ export function createAgendaService(options: AgendaServiceOptions) {
       sources,
       events: events
         .filter((event) => readable.has(event.sourceId))
-        .sort((a, b) => (a.startsAt ?? a.observedAt).localeCompare(b.startsAt ?? b.observedAt))
+        .map(publicAgendaEvent)
+        .sort(
+          (a, b) =>
+            (a.startsAt ?? a.observedAt).localeCompare(b.startsAt ?? b.observedAt) ||
+            a.id.localeCompare(b.id)
+        )
     };
   }
   async function withSnapshot<T>(
     accountId: string,
-    consume: AgendaSnapshotConsumer<T>
+    consume: AgendaSnapshotConsumer<T>,
+    localRange = defaultAgendaRange(now())
   ): Promise<T> {
     // Refresh inside the existing account coordinate: reacquiring it would
     // deadlock, while selecting sources again could switch installation pins.
@@ -592,7 +610,7 @@ export function createAgendaService(options: AgendaServiceOptions) {
     ): Promise<R> {
       active();
       await options.validateAccount(accountId);
-      const own = await localSnapshot(accountId);
+      const own = await localSnapshot(accountId, localRange);
       const observed = JSON.stringify(own);
       let consuming = true;
       const checkActive = () => {
@@ -602,7 +620,7 @@ export function createAgendaService(options: AgendaServiceOptions) {
       const revalidate = async () => {
         checkActive();
         await options.validateAccount(accountId);
-        if (JSON.stringify(await localSnapshot(accountId)) !== observed)
+        if (JSON.stringify(await localSnapshot(accountId, localRange)) !== observed)
           throw fail(409, '日程已变化，请刷新后重试。');
         await revalidateExternal?.();
         checkActive();
@@ -741,6 +759,7 @@ export function createAgendaService(options: AgendaServiceOptions) {
     tencentCli: options.tencentCli,
     capabilities: () => ({
       manualCreate: true,
+      ...(options.store.saveSeriesEvents ? { personalRecurrence: true } : {}),
       externalSourcesAvailable: !options.manualLocalOnly,
       meetingSession: !options.manualLocalOnly && !!options.meeting,
       nativeLaunch: !options.manualLocalOnly && !!options.meeting?.openExternal,
@@ -868,7 +887,8 @@ export function createAgendaService(options: AgendaServiceOptions) {
     },
     async snapshot(
       accountId: string,
-      range?: { from: string; until: string }
+      range?: { from: string; until: string },
+      localRange?: AgendaDateRange
     ): Promise<AgendaSnapshot> {
       if (range && options.externalCalendars) {
         const invocation = invocations.getStore()?.invocation;
@@ -908,7 +928,15 @@ export function createAgendaService(options: AgendaServiceOptions) {
           }
         }
       }
-      return withSnapshot(accountId, async (snapshot) => snapshot);
+      if (
+        range &&
+        !localRange &&
+        Date.parse(range.until) > Date.parse(range.from) &&
+        Date.parse(range.until) - Date.parse(range.from) <= 366 * 86400000
+      ) {
+        localRange = { from: range.from.slice(0, 10), until: range.until.slice(0, 10) };
+      }
+      return withSnapshot(accountId, async (snapshot) => snapshot, localRange);
     },
     async createSource(
       accountId: string,
@@ -1109,6 +1137,12 @@ export function createAgendaService(options: AgendaServiceOptions) {
       const request = invocations.getStore();
       if (request?.invocation.kind === 'agent') {
         const invocation = request.invocation;
+        if (
+          parsed.data.scope ||
+          (parsed.data.kind === 'update' &&
+            (parsed.data.changes.repeat !== undefined || parsed.data.confirmExceptionLoss))
+        )
+          throw fail(403, '重复系列操作需要在日程表单中确认。');
         const capability = `agenda.events.${parsed.data.kind}`;
         const original = {
           sourceId,
@@ -1141,11 +1175,14 @@ export function createAgendaService(options: AgendaServiceOptions) {
           synchronization: 'complete' as const
         }));
       if (
-        parsed.data.kind === 'update' &&
-        (parsed.data.changes.description !== undefined ||
-          parsed.data.changes.participants !== undefined ||
-          parsed.data.changes.reminderMinutesBefore !== undefined ||
-          parsed.data.changes.location === null)
+        parsed.data.scope ||
+        (parsed.data.kind === 'update' &&
+          (parsed.data.changes.repeat !== undefined ||
+            parsed.data.confirmExceptionLoss ||
+            parsed.data.changes.description !== undefined ||
+            parsed.data.changes.participants !== undefined ||
+            parsed.data.changes.reminderMinutesBefore !== undefined ||
+            parsed.data.changes.location === null))
       )
         throw fail(400, '这些字段仅支持编辑本机日程。');
       if (!request || !options.externalCalendars) throw fail(503, '当前来源暂不支持修改日程。');

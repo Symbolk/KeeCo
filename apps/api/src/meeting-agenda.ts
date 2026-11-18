@@ -125,9 +125,19 @@ export function mountMeetingAgenda(
     if (!id) throw fail(401, '需要有效账号。');
     return id;
   }
-  app.get('/api/v1/meeting-agenda', { errorHandler }, (request) =>
-    service(request).snapshot(account(request))
-  );
+  const localRange = z
+    .strictObject({ from: z.iso.date(), until: z.iso.date() })
+    .refine(
+      (range) =>
+        range.from < range.until &&
+        Date.parse(range.until) - Date.parse(range.from) <= 62 * 86400000
+    );
+  app.get('/api/v1/meeting-agenda', { errorHandler }, (request) => {
+    const query = request.query ?? {};
+    const range = Object.keys(query).length ? localRange.safeParse(query) : undefined;
+    if (range && !range.success) throw fail(400, '日程查询范围无效。');
+    return service(request).snapshot(account(request), undefined, range?.data);
+  });
   app.get('/api/v1/meeting-agenda/capability', { errorHandler }, async (request) => {
     // The same account validation as data reads; do not expose availability anonymously.
     await service(request).available(account(request));
@@ -162,7 +172,25 @@ export function mountMeetingAgenda(
     const current = service(request);
     switch (input.action) {
       case 'mutate-event':
-        return current.mutateEvent(accountId, input.sourceId, input.eventId, input.mutation);
+        try {
+          return await current.mutateEvent(
+            accountId,
+            input.sourceId,
+            input.eventId,
+            input.mutation
+          );
+        } catch (cause) {
+          const review = cause as { code?: string; agendaExceptionCount?: number } | null;
+          if (
+            review?.code !== 'agenda_series_exception_loss' ||
+            typeof review.agendaExceptionCount !== 'number'
+          )
+            throw cause;
+          return {
+            synchronization: 'confirmation-required',
+            affectedOccurrences: review.agendaExceptionCount
+          };
+        }
       case 'create-personal-event':
         return {
           event: await current.createPersonalEvent(accountId, input.commandKey, input.event)

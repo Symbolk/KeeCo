@@ -6,6 +6,16 @@ import type { AgendaStore } from './store.js';
 import { agendaWriteConflict } from './store.js';
 import { agendaEventMutationSchema } from './mutations.js';
 import { personalAgendaInput } from '@keeco/contracts';
+import {
+  applyAgendaChanges,
+  defaultAgendaRange,
+  expandAgendaSeries,
+  mutateAgendaSeries,
+  publicAgendaEvent,
+  retainAgendaReminder,
+  startAgendaSeries,
+  type AgendaRow
+} from './recurrence.js';
 export { personalAgendaInput } from '@keeco/contracts';
 export { agendaEventMutationSchema } from './mutations.js';
 const fail = (statusCode: number, message: string) =>
@@ -49,6 +59,7 @@ export function personalAgenda(store: AgendaStore, now = () => new Date().toISOS
               previous.startsAt !== input.startsAt ||
               previous.endsAt !== input.endsAt ||
               input.text !== '' ||
+              input.repeat !== undefined ||
               input.participants !== undefined ||
               input.reminderMinutesBefore !== undefined ||
               (input.timeZone ?? null) !== (previous.timeZone ?? null) ||
@@ -56,9 +67,9 @@ export function personalAgenda(store: AgendaStore, now = () => new Date().toISOS
               (input.location?.address ?? null) !== (previous.location?.address ?? null)
         )
           throw fail(409, '原请求已创建日程，当前修改尚未保存。');
-        return previous;
+        return publicAgendaEvent(previous);
       }
-      const event: AgendaEvent = {
+      let event: AgendaRow = {
         id: newEntityId(),
         sourceId: source.id,
         externalId,
@@ -87,9 +98,13 @@ export function personalAgenda(store: AgendaStore, now = () => new Date().toISOS
         dismissedUntil: null,
         commandPayloadDigest: digest
       };
+      if (input.repeat) {
+        if (!store.saveSeriesEvents) throw fail(400, '当前宿主不支持本机重复日程。');
+        event = startAgendaSeries(event, input.repeat);
+      }
       await beforeCommit?.();
       await store.saveEvent(owner, event, { source, event: null });
-      return event;
+      return publicAgendaEvent(event);
     },
     async mutate(
       owner: string,
@@ -99,67 +114,41 @@ export function personalAgenda(store: AgendaStore, now = () => new Date().toISOS
     ): Promise<AgendaEvent> {
       const input = agendaEventMutationSchema.parse(body),
         source = (await store.sources(owner)).find((s) => s.id === sourceId);
-      const event = (await store.events(owner)).find(
-        (e) => e.id === eventId && e.sourceId === sourceId
-      );
+      const rows = await store.events(owner);
+      const event = rows.find((e) => e.id === eventId && e.sourceId === sourceId);
       if (!source || !event) throw fail(404, '日程不存在或不可访问。');
       if (source.provider !== 'keeco' || source.connection !== 'manual' || !source.enabled)
         throw fail(403, '当前来源不允许此操作。');
       const digest = sha256Hex(JSON.stringify(input));
       if (event.personalMutation?.commandKey === input.commandKey) {
         if (event.personalMutation.digest !== digest) throw agendaWriteConflict();
-        return event;
+        return publicAgendaEvent(event);
       }
+      const revisionAt = new Date(
+        Math.max(Date.parse(now()), Date.parse(event.revisionAt) + 1)
+      ).toISOString();
+      if (event.recurrence)
+        return mutateAgendaSeries(store, owner, source, rows, event, input, revisionAt, digest);
+      if (input.scope || (input.kind === 'update' && input.confirmExceptionLoss))
+        throw fail(400, '此日程不属于重复系列。');
       if (event.revisionAt !== input.expectedRevisionAt || event.status === 'cancelled')
         throw agendaWriteConflict();
-      const updated: AgendaEvent = {
+      let updated: AgendaRow = {
         ...event,
-        revisionAt: new Date(
-          Math.max(Date.parse(now()), Date.parse(event.revisionAt) + 1)
-        ).toISOString(),
+        revisionAt,
         personalMutation: { commandKey: input.commandKey, digest }
       };
       if (input.kind === 'delete') updated.status = 'cancelled';
       else {
-        if (input.changes.title) updated.title = input.changes.title;
-        if (input.changes.location)
-          updated.location = {
-            name: input.changes.location.name,
-            ...(input.changes.location.address ? { address: input.changes.location.address } : {})
-          };
-        if (input.changes.location === null) delete updated.location;
-        if (input.changes.description !== undefined)
-          updated.description = input.changes.description;
-        if (input.changes.participants !== undefined)
-          updated.participants = input.changes.participants;
-        if (input.changes.reminderMinutesBefore !== undefined)
-          updated.reminderMinutesBefore = input.changes.reminderMinutesBefore;
-        const time = input.changes.time;
-        if (time?.kind === 'timed') {
-          updated.startsAt = new Date(time.startsAt).toISOString();
-          updated.endsAt = new Date(time.endsAt).toISOString();
-          updated.timeZone = time.timeZone;
-          updated.allDay = false;
-          delete updated.calendarDates;
-        }
-        if (time?.kind === 'all-day') {
-          updated.calendarDates = { start: time.startDate, end: time.endDate };
-          updated.allDay = true;
-          updated.startsAt = time.startDate + 'T00:00:00.000Z';
-          updated.endsAt = time.endDate + 'T00:00:00.000Z';
+        updated = applyAgendaChanges(updated, input.changes);
+        if (input.changes.repeat) {
+          if (!store.saveSeriesEvents) throw fail(400, '当前宿主不支持本机重复日程。');
+          updated = startAgendaSeries(updated, input.changes.repeat);
         }
       }
-      if (
-        updated.status !== event.status ||
-        updated.title !== event.title ||
-        updated.startsAt !== event.startsAt ||
-        updated.endsAt !== event.endsAt ||
-        updated.allDay !== event.allDay ||
-        updated.reminderMinutesBefore !== event.reminderMinutesBefore
-      )
-        delete updated.nativeReminderKey;
+      retainAgendaReminder(event, updated);
       await store.saveEvent(owner, updated, { source, event });
-      return updated;
+      return publicAgendaEvent(updated);
     },
     async dismiss(owner: string, eventId: string, until: string) {
       if (!Number.isFinite(Date.parse(until)) || Date.parse(until) <= Date.parse(now()))
@@ -177,7 +166,7 @@ export function personalAgenda(store: AgendaStore, now = () => new Date().toISOS
       if (!event || !source) throw fail(404, '日程不存在或不可访问。');
       const next = { ...event, dismissedUntil: new Date(until).toISOString() };
       await store.saveEvent(owner, next, { source, event });
-      return next;
+      return publicAgendaEvent(next);
     },
     async snapshot(owner: string) {
       const sources = await store.sources(owner);
@@ -188,7 +177,9 @@ export function personalAgenda(store: AgendaStore, now = () => new Date().toISOS
       );
       return {
         sources: sources.filter((s) => enabled.has(s.id)),
-        events: (await store.events(owner)).filter((e) => enabled.has(e.sourceId))
+        events: (await expandAgendaSeries(store, owner, sources, defaultAgendaRange(now())))
+          .filter((e) => enabled.has(e.sourceId))
+          .map(publicAgendaEvent)
       };
     }
   };

@@ -386,3 +386,252 @@ it('replays persisted create and reminder digests from before the optional form 
   });
   expect(announced).toBe(false);
 });
+
+const weeklyRule = { frequency: 'weekly', until: '2026-11-30' } as const;
+const november = { from: '2026-11-02', until: '2026-12-01' };
+const monday = {
+  title: 'Monday review',
+  startsAt: '2026-11-02T10:00:00+08:00',
+  endsAt: '2026-11-02T10:30:00+08:00',
+  timeZone: 'Asia/Shanghai',
+  repeat: weeklyRule
+};
+
+function recurringRows(w: Awaited<ReturnType<typeof world>>) {
+  return w
+    .service()
+    .snapshot(w.owner, undefined, november)
+    .then(({ events }) =>
+      events
+        .filter((entry) => entry.recurrence)
+        .sort((a, b) => a.recurrence!.occurrenceDate.localeCompare(b.recurrence!.occurrenceDate))
+    );
+}
+function localTime(date: string, hour: string) {
+  return {
+    kind: 'timed',
+    startsAt: date + 'T' + hour + ':00:00+08:00',
+    endsAt: date + 'T' + hour + ':30:00+08:00',
+    timeZone: 'Asia/Shanghai'
+  };
+}
+
+it('preserves weekly identities and independent time changes when the entire series is renamed', async () => {
+  const w = await world();
+  const first = await w.service().createPersonalEvent(w.owner, 'weekly-review', monday);
+  expect(await w.service().createPersonalEvent(w.owner, 'weekly-review', monday)).toEqual(first);
+  await expect(
+    w.service().ingest(
+      w.owner,
+      first.sourceId,
+      {
+        externalId: first.externalId,
+        title: 'Replacement',
+        revisionAt: first.revisionAt
+      },
+      'manual'
+    )
+  ).rejects.toMatchObject({ statusCode: 409 });
+  const [rows, same] = await Promise.all([recurringRows(w), recurringRows(w)]);
+  expect(rows.map((e) => e.id)).toEqual(same.map((e) => e.id));
+  expect(rows).toHaveLength(5);
+  expect(rows.every((e) => /^.{14}7/.test(e.id) && !('series' in e))).toBe(true);
+  async function update(index: number, scope: string, changes: object) {
+    const event = (await recurringRows(w))[index]!;
+    return w.service().mutateEvent(w.owner, event.sourceId, event.id, {
+      kind: 'update',
+      commandKey: 'edit-' + index,
+      expectedRevisionAt: event.revisionAt,
+      scope,
+      changes
+    });
+  }
+  await update(1, 'one', { time: localTime('2026-11-09', '11') });
+  await update(2, 'following', { time: localTime('2026-11-16', '09') });
+  w.time('2026-11-28T02:00:00.000Z');
+  await update(0, 'series', { title: 'Weekly team review' });
+  await w.reopen();
+  const reloaded = await recurringRows(w);
+  expect(reloaded.map((e) => e.id)).toEqual(rows.map((e) => e.id));
+  expect(reloaded.map((e) => [e.title, e.startsAt])).toEqual([
+    ['Weekly team review', '2026-11-02T02:00:00.000Z'],
+    ['Weekly team review', '2026-11-09T03:00:00.000Z'],
+    ['Weekly team review', '2026-11-16T01:00:00.000Z'],
+    ['Weekly team review', '2026-11-23T01:00:00.000Z'],
+    ['Weekly team review', '2026-11-30T01:00:00.000Z']
+  ]);
+});
+
+it.each([
+  ['one', ['scheduled', 'cancelled', 'scheduled', 'scheduled', 'scheduled']],
+  ['following', ['scheduled', 'cancelled', 'cancelled', 'cancelled', 'cancelled']],
+  ['series', ['cancelled', 'cancelled', 'cancelled', 'cancelled', 'cancelled']]
+])('cancels only the requested %s range and does not regenerate it', async (scope, statuses) => {
+  const w = await world();
+  await w.service().createPersonalEvent(w.owner, 'weekly-cancel', monday);
+  const rows = await recurringRows(w);
+  const event = rows[1]!;
+  const mutation = {
+    kind: 'delete',
+    commandKey: 'cancel',
+    expectedRevisionAt: event.revisionAt,
+    scope
+  };
+  const cancelled = await w.service().mutateEvent(w.owner, event.sourceId, event.id, mutation);
+  await w.reopen();
+  expect(await w.service().mutateEvent(w.owner, event.sourceId, event.id, mutation)).toEqual(
+    cancelled
+  );
+  expect((await recurringRows(w)).map((e) => e.status)).toEqual(statuses);
+  expect((await recurringRows(w)).map((e) => e.id)).toEqual(rows.map((e) => e.id));
+});
+
+it('requires confirmation to discard an inapplicable exception and preserves a matching cancellation', async () => {
+  const w = await world();
+  await w.service().createPersonalEvent(w.owner, 'daily-exceptions', {
+    ...monday,
+    repeat: { frequency: 'daily', until: '2026-11-16' }
+  });
+  const rows = await recurringRows(w);
+  const mondayNext = rows[7]!;
+  await w.service().mutateEvent(w.owner, mondayNext.sourceId, mondayNext.id, {
+    kind: 'delete',
+    commandKey: 'cancel-monday',
+    expectedRevisionAt: mondayNext.revisionAt,
+    scope: 'one'
+  });
+  const tuesday = (await recurringRows(w))[1]!;
+  const time = localTime('2026-11-03', '11');
+  await w.service().mutateEvent(w.owner, tuesday.sourceId, tuesday.id, {
+    kind: 'update',
+    commandKey: 'move-tuesday',
+    expectedRevisionAt: tuesday.revisionAt,
+    scope: 'one',
+    changes: { time }
+  });
+  const [first] = await recurringRows(w);
+  const mutation = {
+    kind: 'update',
+    commandKey: 'switch-cadence',
+    expectedRevisionAt: first!.revisionAt,
+    scope: 'series',
+    changes: { repeat: weeklyRule }
+  };
+  await expect(
+    w.service().mutateEvent(w.owner, first!.sourceId, first!.id, { ...mutation, scope: 'one' })
+  ).rejects.toMatchObject({ statusCode: 400 });
+  await expect(
+    w.service().mutateEvent(w.owner, first!.sourceId, first!.id, mutation)
+  ).rejects.toMatchObject({
+    statusCode: 409,
+    code: 'agenda_series_exception_loss',
+    agendaExceptionCount: 1
+  });
+  expect((await recurringRows(w)).find((e) => e.id === tuesday.id)?.status).toBe('scheduled');
+  await w
+    .service()
+    .mutateEvent(w.owner, first!.sourceId, first!.id, { ...mutation, confirmExceptionLoss: true });
+  await w.reopen();
+  const after = await recurringRows(w);
+  expect(after.find((e) => e.id === tuesday.id)?.status).toBe('cancelled');
+  expect(after.find((e) => e.id === mondayNext.id)?.status).toBe('cancelled');
+  expect(
+    after.filter((e) => e.status === 'scheduled').map((e) => e.recurrence!.occurrenceDate)
+  ).toEqual(['2026-11-02', '2026-11-16', '2026-11-23', '2026-11-30']);
+});
+
+it('keeps weekly reminders independent after acknowledgement and skips cancelled slots', async () => {
+  const w = await world();
+  const first = await w.service().createPersonalEvent(w.owner, 'weekly-reminder', monday);
+  const [, , third] = await recurringRows(w);
+  await w.service().mutateEvent(w.owner, third!.sourceId, third!.id, {
+    kind: 'delete',
+    commandKey: 'cancel-third',
+    expectedRevisionAt: third!.revisionAt,
+    scope: 'one'
+  });
+  const send = async (batch: import('@keeco/contracts').AgendaReminderBatch) => {
+    notices.push(batch.reminders.map(({ eventId, announce }) => ({ eventId, announce })));
+    return { supported: true, shown: batch.reminders, failed: [] };
+  };
+  const notices: { eventId: string; announce: boolean }[][] = [];
+  w.time('2026-11-02T01:55:00.000Z');
+  await w.service().syncReminders(w.owner, send);
+  await w.reopen();
+  await w.service().syncReminders(w.owner, send);
+  w.time('2026-11-09T01:55:00.000Z');
+  const second = (await recurringRows(w))[1]!;
+  await w.service().syncReminders(w.owner, send);
+  w.time('2026-11-16T01:55:00.000Z');
+  await w.service().syncReminders(w.owner, send);
+  expect(notices).toEqual([
+    [{ eventId: first.id, announce: true }],
+    [{ eventId: first.id, announce: false }],
+    [{ eventId: second.id, announce: true }],
+    []
+  ]);
+});
+
+it('advances monthly wall time from the original day through short months and DST', async () => {
+  const w = await world();
+  await w.service().createPersonalEvent(w.owner, 'monthly-review', {
+    title: 'Month end review',
+    startsAt: '2027-01-31T10:00:00-05:00',
+    endsAt: '2027-01-31T10:30:00-05:00',
+    timeZone: 'America/New_York',
+    repeat: { frequency: 'monthly', until: '2027-04-29' }
+  });
+  const { events } = await w
+    .service()
+    .snapshot(w.owner, undefined, { from: '2027-01-01', until: '2027-05-02' });
+  expect(events.map((e) => e.startsAt)).toEqual([
+    '2027-01-31T15:00:00.000Z',
+    '2027-02-28T15:00:00.000Z',
+    '2027-03-31T14:00:00.000Z'
+  ]);
+});
+
+it('does not recreate an unmaterialized suffix after cancelling an indefinitely repeating series', async () => {
+  const w = await world();
+  await w.service().createPersonalEvent(w.owner, 'infinite-series', {
+    ...monday,
+    repeat: { frequency: 'weekly', until: null }
+  });
+  const second = (await w.service().snapshot(w.owner)).events[1]!;
+  await w.service().mutateEvent(w.owner, second.sourceId, second.id, {
+    kind: 'delete',
+    scope: 'following',
+    commandKey: 'end-series',
+    expectedRevisionAt: second.revisionAt
+  });
+  await w.reopen();
+  const { events } = await w
+    .service()
+    .snapshot(w.owner, undefined, { from: '2027-01-01', until: '2027-02-01' });
+  expect(
+    events.filter((event) => event.status === 'scheduled').map((event) => event.startsAt)
+  ).toEqual(['2026-11-02T02:00:00.000Z']);
+});
+
+it('can switch the cadence of just the selected suffix', async () => {
+  const w = await world();
+  await w.service().createPersonalEvent(w.owner, 'cadence-suffix', monday);
+  const rows = await recurringRows(w);
+  const second = rows[1]!;
+  await w.service().mutateEvent(w.owner, second.sourceId, second.id, {
+    kind: 'update',
+    commandKey: 'cadence-daily',
+    expectedRevisionAt: second.revisionAt,
+    scope: 'following',
+    changes: { repeat: { frequency: 'daily', until: '2026-11-11' } }
+  });
+  await w.reopen();
+  const after = (await recurringRows(w)).filter((e) => e.status === 'scheduled');
+  expect(after.map((e) => [e.recurrence!.occurrenceDate, e.recurrence!.rule?.frequency])).toEqual([
+    ['2026-11-02', 'weekly'],
+    ['2026-11-09', 'daily'],
+    ['2026-11-10', 'daily'],
+    ['2026-11-11', 'daily']
+  ]);
+  expect(after.slice(0, 2).map((e) => e.id)).toEqual(rows.slice(0, 2).map((e) => e.id));
+});

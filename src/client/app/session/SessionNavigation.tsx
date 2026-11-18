@@ -102,6 +102,7 @@ export default function SessionNavigation({
         {loadOlder ? (
           <TimelineNavigationButton
             htmlType="button"
+            kind="history"
             aria-label={interfaceCopy('加载更早的对话')}
             title={interfaceCopy('加载更早的对话')}
             disabled={loadingOlder}

@@ -174,6 +174,7 @@ export class LocalCodeExecution {
       if (prior) {
         if (prior.digest !== requestDigest) throw new Error('execution_invocation_conflict');
         const receipt = JSON.parse(String(prior.record)) as CodeExecutionRecord;
+        if (!receipt.sourceSnapshotVersion) return { ...receipt, sourceCurrent: null };
         const current = await this.files.snapshot(input.actor, input.projectId);
         return {
           ...receipt,
@@ -183,7 +184,6 @@ export class LocalCodeExecution {
               : null
         };
       }
-      const snapshot = await this.files.snapshot(input.actor, input.projectId);
       const record: CodeExecutionRecord = {
         id: newEntityId(),
         projectId: input.projectId,
@@ -191,9 +191,8 @@ export class LocalCodeExecution {
         command: [...input.command],
         cwd: input.cwd ?? '',
         ...(this.sandbox.backend ? { sandboxBackend: this.sandbox.backend } : {}),
-        sourceDigest: snapshot.digest,
-        sourceSnapshotVersion: snapshot.version,
-        excluded: snapshot.excluded,
+        sourceDigest: '',
+        excluded: [],
         status: 'running',
         startedAt: new Date().toISOString(),
         completedAt: null,
@@ -224,6 +223,10 @@ export class LocalCodeExecution {
       }, 500);
       timer.unref();
       try {
+        const snapshot = await this.files.snapshot(input.actor, input.projectId);
+        record.sourceDigest = snapshot.digest;
+        record.sourceSnapshotVersion = snapshot.version;
+        record.excluded = snapshot.excluded;
         staging = join(this.directory, `run-${record.id}`);
         await mkdir(staging, { mode: 0o700 });
         for (const path of snapshot.directories) {
@@ -340,17 +343,25 @@ export class LocalCodeExecution {
     };
   }
   /** A successful suite observed earlier in this Run must still describe the saved tree. */
-  async verifyTestedSource(actor: ProjectActor, rootId: string, sessionId: string, runId: string) {
+  async verifyTestedSource(
+    actor: ProjectActor,
+    rootId: string,
+    sessionId: string,
+    runId: string,
+    required = false
+  ) {
     const rows = (
       await this.db.query(
-        'SELECT record FROM local_code_executions WHERE project_id=? AND session_id=? AND run_id=?',
+        'SELECT record FROM local_code_executions WHERE project_id=? AND session_id=? AND run_id=? ORDER BY rowid',
         [rootId, sessionId, runId]
       )
     ).rows;
     const suites = rows
       .map((row) => JSON.parse(String(row.record)) as CodeExecutionRecord)
       .filter((record) => isTestCommand(record.command));
-    if (!suites.length) return true;
+    if (!suites.length) return !required;
+    if (suites.at(-1)?.status !== 'completed' || suites.at(-1)?.result?.exitCode !== 0)
+      return false;
     const digest = (await this.files.snapshot(actor, rootId)).digest;
     return suites.some(
       ({ status, sourceDigest, result }) =>
@@ -368,7 +379,15 @@ export class LocalCodeExecution {
     input: ProjectExecutionQuery = {}
   ): Promise<ProjectExecutionReview> {
     const query = projectExecutionQuerySchema.parse(input);
-    const current = await this.files.snapshot(actor, projectId);
+    const current = await this.files.snapshot(actor, projectId).catch((error) => {
+      // Keep the failed execution inspectable even when the tree still exceeds a quota.
+      if (
+        error instanceof ProjectError &&
+        ['project_file_quota', 'project_file_too_large'].includes(error.code)
+      )
+        return null;
+      throw error;
+    });
     const rows = (
       await this.db.query(
         `SELECT record FROM local_code_executions WHERE project_id=?
@@ -380,15 +399,16 @@ export class LocalCodeExecution {
         ]
       )
     ).rows;
+    await this.files.validateAccess(actor, projectId);
     return {
-      sourceDigest: current.digest,
+      sourceDigest: current?.digest ?? '',
       nextCursor: rows.length > 20 ? (JSON.parse(String(rows[19]!.record)).id as string) : null,
       executions: rows.slice(0, 20).map((row) => {
         const record = JSON.parse(String(row.record)) as CodeExecutionRecord;
         return {
           ...record,
           sourceCurrent:
-            record.sourceSnapshotVersion === current.version
+            current && record.sourceSnapshotVersion === current.version
               ? record.sourceDigest === current.digest
               : null
         };
@@ -409,7 +429,7 @@ function isTestCommand(argv: string[]) {
   if (name === 'node') return args.includes('--test');
   if (name === 'pytest' || name === 'vitest' || name === 'jest') return true;
   if (['npm', 'pnpm', 'yarn', 'cargo', 'go'].includes(name ?? ''))
-    return /^(?:(?:run|run-script) )?test(?:$|[: ])/.test(args.join(' '));
+    return /^(?:(?:run|run-script) )?(?:test|check)(?:$|[: ])/.test(args.join(' '));
   // Compound shell scripts can mask a failed command (for example npm test || true).
   // Only a single, literal suite command can attest to its exit status.
   if (!['sh', 'bash', 'zsh'].includes(name ?? '') || args[0] !== '-c' || args.length !== 2)
@@ -417,6 +437,8 @@ function isTestCommand(argv: string[]) {
   const script = args[1]!.trim();
   return (
     /^[\w./: =-]+$/.test(script) &&
-    /^(?:npm (?:run )?test(?: |$)|node --test(?: |$)|pytest(?: |$)|vitest(?: |$))/.test(script)
+    /^(?:npm (?:run )?(?:test|check)(?: |$)|node --test(?: |$)|pytest(?: |$)|vitest(?: |$))/.test(
+      script
+    )
   );
 }

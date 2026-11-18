@@ -8,6 +8,7 @@ export interface NpmDependencyArchive {
   bytes: Uint8Array;
 }
 export interface NpmDependencySnapshot {
+  nativeTarget?: string;
   root: string;
   packageDigest: string;
   lockDigest: string;
@@ -19,10 +20,9 @@ export interface NpmDependencyPlan extends Omit<NpmDependencySnapshot, 'archives
 }
 
 export const npmDependencyLimits = {
-  archives: 2000,
+  archives: 4096,
   archiveBytes: 64 * 1024 * 1024,
-  // /tmp also holds npm's verified cache copy inside the existing 256 MiB tmpfs.
-  totalBytes: 96 * 1024 * 1024,
+  totalBytes: 768 * 1024 * 1024,
   chunkBytes: 48 * 1024
 } as const;
 export const npmDependencyPolicy = 'npm-ci-offline-ignore-scripts-v1';
@@ -52,12 +52,25 @@ export function npmIntegrity(value: unknown): { algorithm: string; digest: strin
   return { algorithm: match[1]!, digest: match[2]! };
 }
 
+function supportsTarget(constraint: unknown, value: string) {
+  if (!Array.isArray(constraint)) return true;
+  if (constraint.includes('!' + value)) return false;
+  return (
+    constraint.includes('any') ||
+    constraint.includes(value) ||
+    constraint.every((item) => typeof item === 'string' && item.startsWith('!'))
+  );
+}
+
 /** npm owns dependency resolution, workspace links and manifest/lock consistency. */
-export function inspectNpmDependencies(input: {
-  root?: string;
-  packageJson: Uint8Array;
-  lockfile: Uint8Array;
-}): NpmDependencyPlan {
+export function inspectNpmDependencies(
+  input: {
+    root?: string;
+    packageJson: Uint8Array;
+    lockfile: Uint8Array;
+  },
+  native = false
+): NpmDependencyPlan {
   const root = input.root ?? '';
   validateNpmDependencyRoot(root);
   const manifest: unknown = JSON.parse(Buffer.from(input.packageJson).toString('utf8'));
@@ -68,36 +81,70 @@ export function inspectNpmDependencies(input: {
   if (!isRecord(lock.packages) || !isRecord(lock.packages['']))
     throw new Error('npm_dependency_lock_packages_required');
   const required = new Map<string, string>();
+  let targetSpecific = false;
   for (const [location, entry] of Object.entries(lock.packages)) {
     if (!isRecord(entry)) throw new Error('npm_dependency_lock_entry_invalid');
     if (!location || !location.split('/').includes('node_modules') || entry.link === true) continue;
     // Registry tarballs only in this transport. Local links are installed by npm
     // from the source snapshot; Git and other transports need their own owner.
+    if (typeof entry.resolved === 'string' && entry.resolved.startsWith('file:')) {
+      const relative = entry.resolved.slice(5);
+      // Only ordinary in-tree directory paths. npm installs these from the verified source.
+      if (
+        !relative ||
+        !relative
+          .split('/')
+          .every((part) => /^[a-zA-Z0-9_@.-]+$/.test(part) && part !== '.' && part !== '..')
+      )
+        throw new Error('npm_dependency_transport_unsupported');
+      continue;
+    }
     if (typeof entry.resolved !== 'string' || !entry.resolved.startsWith('https://'))
       throw new Error('npm_dependency_transport_unsupported');
     npmIntegrity(entry.integrity);
+    if (
+      native &&
+      entry.optional === true &&
+      (!supportsTarget(entry.os, process.platform) || !supportsTarget(entry.cpu, process.arch))
+    ) {
+      targetSpecific = true;
+      continue;
+    }
     required.set(entry.integrity as string, entry.resolved);
   }
   if (required.size > npmDependencyLimits.archives)
     throw new Error('npm_dependency_limit_exceeded');
   const packageDigest = sha256(input.packageJson),
     lockDigest = sha256(input.lockfile);
+  const nativeTarget = targetSpecific ? process.platform + '-' + process.arch : undefined;
   return {
+    ...(nativeTarget ? { nativeTarget } : {}),
     root,
     packageDigest,
     lockDigest,
-    digest: sha256(JSON.stringify([npmDependencyPolicy, root, packageDigest, lockDigest])),
+    digest: sha256(
+      JSON.stringify([
+        npmDependencyPolicy,
+        root,
+        packageDigest,
+        lockDigest,
+        ...(nativeTarget ? [nativeTarget] : [])
+      ])
+    ),
     packages: [...required].map(([integrity, url]) => ({ integrity, url }))
   };
 }
 
-export function createNpmDependencySnapshot(input: {
-  root?: string;
-  packageJson: Uint8Array;
-  lockfile: Uint8Array;
-  archives: readonly NpmDependencyArchive[];
-}): NpmDependencySnapshot {
-  const plan = inspectNpmDependencies(input);
+export function createNpmDependencySnapshot(
+  input: {
+    root?: string;
+    packageJson: Uint8Array;
+    lockfile: Uint8Array;
+    archives: readonly NpmDependencyArchive[];
+  },
+  native = false
+): NpmDependencySnapshot {
+  const plan = inspectNpmDependencies(input, native);
   const required = new Set(plan.packages.map((entry) => entry.integrity));
   if (input.archives.length > npmDependencyLimits.archives)
     throw new Error('npm_dependency_limit_exceeded');
@@ -132,15 +179,19 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 export async function validateSandboxDependencies(
   directory: string,
   dependencies: NpmDependencySnapshot,
-  signal: AbortSignal
+  signal: AbortSignal,
+  native = false
 ) {
   validateNpmDependencyRoot(dependencies.root);
   const root = join(directory, dependencies.root);
-  const actual = createNpmDependencySnapshot({
-    root: dependencies.root,
-    packageJson: await readFile(join(root, 'package.json'), { signal: signal }),
-    lockfile: await readFile(join(root, 'package-lock.json'), { signal: signal }),
-    archives: dependencies.archives
-  });
+  const actual = createNpmDependencySnapshot(
+    {
+      root: dependencies.root,
+      packageJson: await readFile(join(root, 'package.json'), { signal: signal }),
+      lockfile: await readFile(join(root, 'package-lock.json'), { signal: signal }),
+      archives: dependencies.archives
+    },
+    native && !!dependencies.nativeTarget
+  );
   if (actual.digest !== dependencies.digest) throw new Error('npm_dependency_source_changed');
 }

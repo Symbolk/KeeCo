@@ -32,7 +32,8 @@ import {
 import { composeExecutionWorker } from '@keeco/execution-plane';
 import { buildApp } from '../apps/api/src/app.js';
 
-const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
+const databaseConfig = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml';
+const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 const digest = `sha256:${'a'.repeat(64)}`;
 async function until(check: () => Promise<boolean>) {
   for (let i = 0; i < 400; i++) {
@@ -74,7 +75,7 @@ describePg('published automation through API and independent worker', () => {
   let heldModel: Promise<void> | undefined;
   let releaseModel: (() => void) | undefined;
   beforeEach(async () => {
-    const loaded = await loadConfig('.local/test-database.yaml');
+    const loaded = await loadConfig(databaseConfig);
     if (!loaded.database) throw new Error('Test database required');
     schema = `autoexec_${randomBytes(8).toString('hex')}`;
     const databaseUrl = new URL(loaded.database.connectionString);

@@ -9,6 +9,7 @@
  * WRITTEN, NOT RUN — the unified verification phase (US14) executes these.
  */
 import { describe, expect, it } from 'vitest';
+import { sessionToolEvidence } from '@keeco/agent-protocol';
 import {
   InMemorySessionAdmission,
   InMemorySessionStore,
@@ -578,6 +579,81 @@ describe('US06 context snapshots (authorized facts, budgets, compaction)', () =>
     expect(agents[0]?.runId).toBe('run-1');
     expect(snapshot.accounting.inputs).toEqual({ included: 2, droppedByBudget: 0 });
     expect(snapshot.digest).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('carries a failed readback as status when the user continues, and keeps the successful retry as evidence', async () => {
+    const c = ctx();
+    const first = await submit(c, '创建项目');
+    if (!first.ok) throw new Error('submit failed');
+    const runId = 'run-1';
+    const calls = [
+      { callId: 'bad-index', tool: 'agent.result', outcome: 'failed' },
+      { callId: 'cancelled-read', tool: 'session.evidence.read', outcome: 'cancelled' },
+      { callId: 'failed-memory', tool: 'memory.read', outcome: 'failed' },
+      { callId: 'index', tool: 'agent.result', outcome: 'succeeded' }
+    ];
+    const indexPage = {
+      part: 'index',
+      rangeUnit: 'entries',
+      offset: 0,
+      calls: [],
+      nextOffset: null
+    };
+    const indexReceipt = {
+      isError: false,
+      value: indexPage,
+      content: [{ type: 'text', text: JSON.stringify(indexPage) }]
+    };
+    const context = new SessionContextService({
+      store: c.store,
+      admission: c.admission,
+      runs: {
+        getRun: async () => null,
+        getCall: async (_tenant, _session, _run, id) => {
+          const call = calls.find(({ callId }) => callId === id)!;
+          const success = call.outcome === 'succeeded';
+          return {
+            ...call,
+            runId,
+            invocation: {
+              id,
+              name: call.tool,
+              arguments: success ? '{"part":"index"}' : '{"callId":"private","part":"index"}'
+            },
+            result: success ? indexReceipt : { isError: true },
+            reason: success ? null : 'private diagnostic'
+          };
+        }
+      }
+    });
+    await c.store.appendEvents(
+      scope,
+      first.sessionId,
+      calls.map((call) => ({
+        eventId: call.callId,
+        itemId: call.callId,
+        type: 'call.updated',
+        source: { kind: 'run', id: runId, eventId: call.callId },
+        actor: { type: 'service', id: 'run-projection' },
+        payload: { ...call, runId, kind: 'tool', sourceInputSeq: 1 },
+        occurredAt: new Date()
+      }))
+    );
+    await settleRun(c, first.sessionId, runId, '请选择文件夹');
+    await submit(c, '继续', first.sessionId);
+    await c.projection.advance(scope, first.sessionId);
+    const { sections } = await context.buildSnapshot(scope, first.sessionId);
+    for (const call of calls.slice(0, 3)) {
+      const section = sections.find((entry) => entry.sourceItemId === call.callId);
+      expect(JSON.parse(section!.text)).toEqual(call);
+    }
+    expect(sections.some((section) => section.text === '继续')).toBe(true);
+    expect(sessionToolEvidence(sections)).toMatchObject([
+      {
+        callId: 'index',
+        content: JSON.stringify({ outcome: 'succeeded', result: indexReceipt })
+      }
+    ]);
   });
 
   it('retains the latest successful historical plan within visibility and fork boundaries', async () => {

@@ -12,7 +12,8 @@ import {
 import {
   createLocalCodeSandboxPlugin,
   createNpmDependencyRuntime,
-  createWorkspaceExecutionPlugin
+  createWorkspaceExecutionPlugin,
+  usesNativeWorkspaceSandbox
 } from '@keeco/execution-plane';
 import { DNSAddressResolver, SafeWebTransport } from '@keeco/websearch';
 
@@ -37,7 +38,8 @@ export function personalWorkspaceRegistrations(
             ? { systemProxy: async (url: string) => (await resolveSystemProxy(url)).proxyUrl }
             : {}),
           resolver: new DNSAddressResolver(config.websearch.dnsServers)
-        })
+        }),
+        usesNativeWorkspaceSandbox(image, mode)
       ));
   return [
     {

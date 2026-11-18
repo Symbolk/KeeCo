@@ -34,15 +34,17 @@ export function publicNpmArchiveUrl(value: string): string {
 export function createNpmDependencyRuntime(
   transport: Pick<SafeWebTransport, 'request' | 'close'> = new SafeWebTransport({
     proxyMode: 'direct'
-  })
+  }),
+  native = false
 ) {
   return {
     inspect: (input: Parameters<typeof inspectNpmDependencies>[0]) => {
-      const plan = inspectNpmDependencies(input);
+      const plan = inspectNpmDependencies(input, native);
       for (const entry of plan.packages) publicNpmArchiveUrl(entry.url);
       return plan;
     },
-    bind: createNpmDependencySnapshot,
+    bind: (input: Parameters<typeof createNpmDependencySnapshot>[0]) =>
+      createNpmDependencySnapshot(input, native),
     close: () => transport.close(),
     async download(input: {
       tenantId: string;

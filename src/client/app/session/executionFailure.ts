@@ -73,6 +73,25 @@ export function toolFailureText(error: unknown, failureCode?: string): string | 
     return interfaceCopy(
       '多次核验均无新进展，已停止自动重试。草稿已保存，可稍后在会话中继续导出。'
     );
+  // Native schema refinements can arrive as a serialized Zod issue list.
+  if (message.startsWith('[')) {
+    try {
+      const issues: unknown = JSON.parse(message);
+      if (
+        Array.isArray(issues) &&
+        issues.length > 0 &&
+        issues.every(
+          (issue) =>
+            issue?.code === 'custom' &&
+            Array.isArray(issue.path) &&
+            typeof issue.message === 'string'
+        )
+      )
+        return interfaceCopy('工具调用参数不符合要求，未能完成此操作。');
+    } catch {
+      // Other diagnostics still use the known codes below.
+    }
+  }
   const code = message.split(':', 1)[0]?.trim();
   switch (code) {
     case 'data_source_changed':
@@ -95,6 +114,8 @@ export function toolFailureText(error: unknown, failureCode?: string): string | 
       return interfaceCopy('内部执行授权校验未通过，此操作尚未执行。请复制问题信息供排查。');
     case 'project_session_required':
       return interfaceCopy('这项操作需要访问项目资源。请将会话关联到对应的项目后重试。');
+    case 'memory_history_envelope_unsupported':
+      return interfaceCopy('读取历史工具记录时中断。请在本会话重新发送上一条消息。');
     case 'project_file_tools_unavailable':
     case 'data_project_files_unavailable':
       return interfaceCopy('项目文件服务当前不可用，此操作尚未执行。');

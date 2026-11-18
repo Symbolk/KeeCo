@@ -1,3 +1,5 @@
+import { npmDependencyLimits } from './project-npm-dependencies.js';
+
 /** Static receiver inside the existing container boundary. No host extraction or scripts. */
 export const NPM_BOOTSTRAP = String.raw`
 const crypto=require('node:crypto');
@@ -8,14 +10,14 @@ async function receiveNpm(entry) {
   if(npmState || typeof entry.root!=='string' || entry.root.includes(String.fromCharCode(92)) || entry.root.includes(String.fromCharCode(0)) ||
    (entry.root && !entry.root.split('/').every(part=>part && part!=='.' && part!=='..')) ||
    !/^[a-f0-9]{64}$/.test(entry.packageDigest) || !/^[a-f0-9]{64}$/.test(entry.lockDigest) ||
-   !Number.isInteger(entry.archiveCount) || entry.archiveCount<0 || entry.archiveCount>2000) throw Error('invalid dependency snapshot');
+   !Number.isInteger(entry.archiveCount) || entry.archiveCount<0 || entry.archiveCount>${npmDependencyLimits.archives}) throw Error('invalid dependency snapshot');
   npmState={...entry, directory:await fs.mkdtemp(path.join(require('node:os').tmpdir(),'keeco-npm-')), files:[], total:0, current:null};
  } else {
   if(!npmState) throw Error('missing dependency snapshot');
   const state=npmState;
   if(entry.type==='npm-archive') {
    if(state.current || entry.index!==state.files.length || entry.index>=state.archiveCount ||
-    !Number.isInteger(entry.size) || entry.size<=0 || entry.size>67108864 || (state.total+=entry.size)>100663296)
+    !Number.isInteger(entry.size) || entry.size<=0 || entry.size>${npmDependencyLimits.archiveBytes} || (state.total+=entry.size)>${npmDependencyLimits.totalBytes})
     throw Error('dependency archive limit exceeded');
    const match=typeof entry.integrity==='string' && /^(sha512|sha384|sha256|sha1)-([A-Za-z0-9+/]+={0,2})$/.exec(entry.integrity);
    if(!match) throw Error('invalid dependency integrity');
@@ -55,7 +57,9 @@ async function prepareNpm() {
  });
  for(let offset=0;offset<state.files.length;offset+=64)
   await runNpm(['cache','add',...flags,'--',...state.files.slice(offset,offset+64)],state.directory);
- await runNpm(['ci',...flags],root);
+ const lock=JSON.parse(await fs.readFile(path.join(root,'package-lock.json'),'utf8'));
+ const installLinks=Object.values(lock.packages).some(entry=>typeof entry.resolved==='string' && entry.resolved.startsWith('file:') && !entry.link);
+ await runNpm(['ci',...flags,...(installLinks?['--install-links']:[])],root);
  await fs.rm(state.directory,{recursive:true,force:true});
 }
 `;

@@ -329,12 +329,33 @@ export async function openLocalSessionCapabilities(options: {
       if (!sessionId || principal?.subject.kind !== 'user') return;
       const actor = { tenantId: run.tenantId, userId: principal.subject.id };
       const folder = await context.localProjectFolders?.sessionFolder(actor, sessionId);
-      if (
-        folder &&
-        !(await context
-          .get('workspaceExecution')
-          ?.verifyTestedSource(actor, folder.id, sessionId, run.id))
-      )
+      if (!folder) return;
+      const operations = await db.query(
+        `SELECT provider_or_tool AS tool, json_extract(intent,'$.arguments.path') AS path,
+                json_extract(intent,'$.arguments.destination') AS destination
+          FROM agent_call_correlations WHERE run_id=? AND kind='tool'
+          AND provider_or_tool IN ('project.files.write','project.files.edit','project.files.remove',
+            'project.files.move','project.files.copy','project.files.remove_node','project.process.run')
+          AND dispatch_state='completed' AND json_extract(receipt,'$.outcome')='succeeded'`,
+        [run.id]
+      );
+      const requiresTest = operations.rows.some(
+        ({ tool, path, destination }) =>
+          tool !== 'project.process.run' &&
+          [path, ...(destination ? [destination] : [])].some(
+            (name) => typeof name !== 'string' || !/\.(?:md|rst)$/i.test(name)
+          )
+      );
+      const execution = context.get('workspaceExecution');
+      if (!execution) {
+        if (!requiresTest && !operations.rows.some(({ tool }) => tool === 'project.process.run'))
+          return;
+        throw new HarnessError(
+          'The snapshot execution provider is unavailable. The current source could not be verified.',
+          'DISPATCH_REFUSED'
+        );
+      }
+      if (!(await execution.verifyTestedSource(actor, folder.id, sessionId, run.id, requiresTest)))
         throw new HarnessError(
           'No passing test receipt matches the current saved working folder. Run the relevant suite with project.process.run on the current files before reporting completion.',
           'DISPATCH_REFUSED'

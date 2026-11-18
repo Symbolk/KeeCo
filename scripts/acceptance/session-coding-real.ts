@@ -1,3 +1,6 @@
+import { newEntityId } from '@keeco/ids';
+import { execFileSync } from 'node:child_process';
+import { verifySelfCoding } from './self-coding-verification.js';
 import { verifyImport } from './session-coding-import.js';
 /** Run an ordinary local conversation using the selected enterprise model.
  * Only the user's request and ordinary repository contents are visible to it. */
@@ -84,7 +87,18 @@ try {
     await mkdir(dirname(join(repository, name)), { recursive: true });
     await writeFile(join(repository, name), content);
   }
-  if (['feature', 'bug', 'resume'].includes(task))
+  if (task === 'self') {
+    execFileSync('git', ['clone', '--quiet', '--local', process.cwd(), repository]);
+    // This historical source has the reported display bug. The host under test is today's build.
+    execFileSync('git', [
+      '-C',
+      repository,
+      'checkout',
+      '--quiet',
+      '--detach',
+      '61841f60228b96fd838bd3496cdb0a90c589595d'
+    ]);
+  } else if (['feature', 'bug', 'resume'].includes(task))
     assert.equal((await run(repository, ['npm', 'test'])).exitCode, 0);
   const key = randomBytes(32);
   const port = await allocateLoopbackPort();
@@ -570,7 +584,11 @@ try {
           !a.arguments.httpsHosts &&
           (a.arguments.fileRootId ?? a.arguments.projectId) === folderId();
         assert(
-          scopedShell ||
+          (task === 'self' &&
+            ['project.git.diff', 'project.git.status', 'project.environment.review'].includes(
+              a.capabilityId
+            )) ||
+            scopedShell ||
             [
               'project.files.list',
               'project.files.read',
@@ -792,6 +810,38 @@ try {
     report.verified.push(
       'two independent batch numbers and total, general file tools, no repeated task approval'
     );
+  } else if (task === 'self') {
+    const tools = (
+      await host.runtime.context.sqliteDatabase.query(
+        "SELECT provider_or_tool FROM agent_call_correlations WHERE run_id=? AND kind='tool' AND dispatch_state='completed' AND json_extract(receipt,'$.outcome')='succeeded'",
+        [report.runId]
+      )
+    ).rows.map((row) => String(row.provider_or_tool));
+    report.independentDigest = await verifySelfCoding({
+      repository,
+      evidence,
+      tools,
+      reply: items.items
+        .filter((item) => item.kind === 'agent_message' && item.payload.runId === report.runId)
+        .map((item) => item.payload.text ?? '')
+        .join('\n'),
+      executions: review.executions,
+      run: (command) =>
+        workspaceExecution.run({
+          actor,
+          projectId: folderId(),
+          sessionId,
+          runId: newEntityId(),
+          callId: 'independent-check',
+          command,
+          validate: async () => {
+            await workspaceFiles.validateAccess(actor, folderId());
+          }
+        })
+    });
+    report.verified.push(
+      'whole checkout, model red/green test and working-tree diff, independent behavior and baseline regression'
+    );
   } else {
     const entries = await readdir(repository, { recursive: true });
     const tests = entries.filter((s) =>
@@ -860,7 +910,7 @@ try {
   await browser?.close();
   await host?.close();
   await provider.close();
-  await cp(repository, join(evidence, 'files'), { recursive: true });
+  if (task !== 'self') await cp(repository, join(evidence, 'files'), { recursive: true });
   await rm(root, { recursive: true, force: true });
   await writeFile(join(evidence, 'report.json'), JSON.stringify(report, null, 2), { mode: 0o600 });
   console.log(task, report.passed, report.failure, report.verified, join(evidence, 'report.json'));

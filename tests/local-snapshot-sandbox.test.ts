@@ -1,3 +1,4 @@
+import { projectSourceLimits } from '@keeco/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -205,7 +206,7 @@ describe.runIf(process.env.KEECO_TEST_PROJECT_RUNTIME === '1')(
         'local_snapshot_entry_unsupported'
       );
       await rm(join(directory, 'link'));
-      await writeFile(join(directory, 'large'), Buffer.alloc(1024 * 1024 + 1));
+      await writeFile(join(directory, 'large'), Buffer.alloc(projectSourceLimits.fileBytes + 1));
       await expect(run(['node', '-e', 'process.exit(0)'])).rejects.toThrow(
         'local_snapshot_limit_exceeded'
       );

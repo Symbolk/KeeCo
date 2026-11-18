@@ -539,7 +539,13 @@ export class SessionContextService {
         typeof facts.tool === 'string' &&
         (facts.tool.startsWith('data.') ||
           facts.tool.startsWith('office.') ||
-          ['session.office', 'plugin.keeco-office'].includes(facts.tool)) &&
+          [
+            'session.office',
+            'plugin.keeco-office',
+            'memory.read',
+            'agent.result',
+            'session.evidence.read'
+          ].includes(facts.tool)) &&
         (facts.outcome === 'failed' || facts.outcome === 'cancelled');
       noticeSections.push({
         role: 'notice',

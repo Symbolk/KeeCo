@@ -63,7 +63,9 @@ export function createCoreToolContributions(options: {
     ...projectManagementTools(() => options.session()?.management),
     ...projectContextTools(options.session),
     ...projectGitTools(options.session),
-    ...projectFileNativeTools(options.session, beforePublish),
+    ...projectFileNativeTools(options.session, async (run) => {
+      await options.session()?.revisionTasks?.beforePublish(run);
+    }),
     ...projectProcessNativeTools(options.session)
   ];
 }

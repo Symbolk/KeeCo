@@ -13,6 +13,7 @@ import { configSchema } from '@keeco/config';
 import { openComposition } from '@keeco/plugins/composition';
 import { personalWorkspaceRegistrations } from '../apps/api/src/local-workspace-profile.js';
 import { newEntityId } from '@keeco/ids';
+import { projectSourceLimits } from '@keeco/contracts';
 import { SqliteDatabase } from '@keeco/storage';
 import { SqliteProjects, SqliteSessionStore } from '@keeco/plugins/builtin/sessions';
 import { unavailableSessionRunPorts } from '@keeco/plugins/composition';
@@ -251,6 +252,71 @@ it('denies new command dispatch before allocating an execution when execute is r
     expect((await w.db.query('SELECT id FROM local_code_executions')).rows).toHaveLength(0);
   } finally {
     await execution.dispose();
+    await w.close();
+  }
+});
+
+it('records a check rejected before sandbox startup and keeps edited work unverified', async () => {
+  const w = await world();
+  const execution = new LocalCodeExecution(w.db, w.files, join(w.repository, 'staging'), {
+    recover: async () => {},
+    run: async () => {
+      throw Error('unexpected sandbox startup');
+    }
+  });
+  try {
+    await execution.initialize();
+    const sessionId = newEntityId(),
+      runId = newEntityId();
+    const verify = (required = false) =>
+      execution.verifyTestedSource(w.actor, w.project.id, sessionId, runId, required);
+    expect(await verify()).toBe(true);
+    expect(await verify(true)).toBe(false);
+    await writeFile(
+      join(w.repository, 'large.bin'),
+      Buffer.alloc(projectSourceLimits.fileBytes + 1)
+    );
+    const input = {
+      actor: w.actor,
+      projectId: w.project.id,
+      sessionId,
+      runId,
+      callId: 'check',
+      command: ['npm', 'run', 'check'],
+      validate: async () => {}
+    };
+    const record = await execution.run(input);
+    expect(record.status).toBe('failed');
+    expect(record.result).toBeNull();
+    expect(
+      (await execution.review(w.actor, w.project.id, { executionId: record.id })).executions
+    ).toMatchObject([{ id: record.id, status: 'failed', sourceCurrent: null }]);
+    expect(await verify()).toBe(false);
+    expect((await execution.run(input)).id).toBe(record.id);
+  } finally {
+    await execution.dispose();
+    await w.close();
+  }
+});
+it('includes large tracked files and untracked source while omitting Git-ignored build outputs', async () => {
+  const w = await world();
+  try {
+    const git = (...args: string[]) => promisify(execFile)('git', args, { cwd: w.repository });
+    await git('init', '-q');
+    await writeFile(join(w.repository, 'asset.bin'), Buffer.alloc(2 ** 20 + 1));
+    await git('add', 'asset.bin');
+    await writeFile(join(w.repository, '.gitignore'), '*.bin\nbuild/\n');
+    await mkdir(join(w.repository, 'build'));
+    await writeFile(join(w.repository, 'build', 'generated.js'), 'ignored');
+    const snapshot = await w.files.snapshot(w.actor, w.project.id);
+    expect(snapshot.files.map((f) => f.path)).toEqual(
+      expect.arrayContaining(['asset.bin', 'private.txt'])
+    );
+    expect(snapshot.files.some((f) => f.path.includes('generated.js'))).toBe(false);
+    expect(
+      await w.files.search(w.actor, w.project.id, { query: 'ignored', prefix: 'build/' })
+    ).toMatchObject({ hits: [], scannedFiles: 0 });
+  } finally {
     await w.close();
   }
 });

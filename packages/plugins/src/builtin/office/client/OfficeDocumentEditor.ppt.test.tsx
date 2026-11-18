@@ -173,3 +173,32 @@ it('keeps the slides surface mounted while the current slide is deleted (#79)', 
   await act(async () => finishSecondRender({ ...current, result: { svg: '<svg id="second" />' } }));
   await waitFor(() => expect(screen.getByTestId('ppt-canvas').textContent).toContain('second'));
 });
+
+it('moves between slides with bare arrow keys before any click (#88)', async () => {
+  const slides = [
+    { slideId: 'slide-1', elements: [] },
+    { slideId: 'slide-2', elements: [] }
+  ];
+  current = { ...version(1), result: { inspect: { kind: 'pptx', slides } } };
+  vi.mocked(invokeOffice).mockImplementation(async (operation, input) => {
+    if (operation === 'render')
+      return { ...current, result: { svg: `<svg id="${input.slideId}" />` } };
+    return current;
+  });
+  render(<OfficeDocumentEditor documentId="deck" name="流畅编辑.pptx" onClose={() => {}} />);
+  expect((await screen.findByTestId('ppt-canvas')).textContent).toContain('slide-1');
+
+  // A freshly opened deck leaves focus on <body>: no thumbnail is focused, so
+  // bare arrows must still move the slide cursor.
+  fireEvent.keyDown(document.body, { key: 'ArrowDown' });
+  await waitFor(() =>
+    expect(document.querySelector('.office-slide-position')?.textContent).toContain('2 / 2')
+  );
+  await waitFor(() => expect(screen.getByTestId('ppt-canvas').textContent).toContain('slide-2'));
+
+  // ArrowUp climbs back; the edges keep the key's native meaning.
+  fireEvent.keyDown(document.body, { key: 'ArrowUp' });
+  await waitFor(() =>
+    expect(document.querySelector('.office-slide-position')?.textContent).toContain('1 / 2')
+  );
+});

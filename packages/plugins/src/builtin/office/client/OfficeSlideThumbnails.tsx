@@ -49,6 +49,8 @@ export interface SlidePageActions {
   onDelete?: (index: number) => void;
   /** Copy-paste support: duplicate whole slides after a position, in order. */
   onDuplicateSlides?: (sourceSlideIds: string[], afterIndex: number) => void;
+  /** Batch delete for the keyboard shortcut; single deletes reuse onDelete. */
+  onDeleteSlides?: (indexes: number[]) => void;
 }
 
 export function OfficeSlideThumbnails({
@@ -201,6 +203,21 @@ export function OfficeSlideThumbnails({
     };
   };
   const onStripKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
+    if (event.key === 'Delete' || event.key === 'Backspace') {
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      if (actions?.disabled || !selectedIndexes.length) return;
+      // A deck keeps at least one page: ignore instead of swallowing the key.
+      if (selectedIndexes.length >= slides.length) return;
+      // Single deletes reuse the right-click action (same dialog and guard);
+      // only multi-selection needs the batch path.
+      const deleteOne = actions?.onDelete;
+      const deleteMany = actions?.onDeleteSlides;
+      if (selectedIndexes.length === 1 ? !deleteOne : !deleteMany) return;
+      event.preventDefault();
+      if (selectedIndexes.length === 1) deleteOne?.(selectedIndexes[0]);
+      else deleteMany?.(selectedIndexes);
+      return;
+    }
     if (!event.ctrlKey && !event.metaKey) return;
     if (event.key !== 'c' && event.key !== 'v') return;
     if (event.key === 'c') {
@@ -380,7 +397,9 @@ function SlideThumbnail({
       aria-current={selected ? 'page' : undefined}
       aria-pressed={selectedForReference}
       tabIndex={selected ? 0 : -1}
-      title={interfaceCopy('Shift 连选，Ctrl/Cmd 增减选，Ctrl+C/V 复制粘贴页，右键操作')}
+      title={interfaceCopy(
+        'Shift 连选，Ctrl/Cmd 增减选，Ctrl+C/V 复制粘贴页，Delete 删除，右键操作'
+      )}
       onClick={onSelect}
       onKeyDown={(event) => {
         if (onNavigate(event.key)) event.preventDefault();

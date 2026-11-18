@@ -1477,15 +1477,7 @@ class DesktopHost {
 
   requestQuit(reason: string): void {
     if (this.quitting) return;
-    this.quitting = true;
-    this.cancelRendererExitConfirmation?.();
-    this.cancelRendererExitConfirmation = null;
-    this.companionWindow?.dispose();
-    if (this.rendererRecoveryTimer) clearTimeout(this.rendererRecoveryTimer);
-    this.rendererRecoveryTimer = null;
     this.log('quit_requested', reason);
-    const window = this.window;
-    if (window !== null && !window.isDestroyed()) window.hide();
     void this.shutdown(reason);
   }
 
@@ -1496,6 +1488,8 @@ class DesktopHost {
     this.cancelRendererExitConfirmation?.();
     this.cancelRendererExitConfirmation = null;
     this.companionWindow?.dispose();
+    if (this.rendererRecoveryTimer) clearTimeout(this.rendererRecoveryTimer);
+    this.rendererRecoveryTimer = null;
     this.log('shutdown_begin', reason);
     this.shutdownPromise = (async () => {
       const watchdog = setTimeout(() => {
@@ -1504,6 +1498,10 @@ class DesktopHost {
         app.exit(1);
       }, DRAIN_TIMEOUT_MS + 10_000);
       watchdog.unref?.();
+
+      // Close the renderer while the backend is still accepting requests.
+      const window = this.window;
+      if (window !== null && !window.isDestroyed()) window.destroy();
 
       let clean = true;
       if (this.supervisor !== null) {

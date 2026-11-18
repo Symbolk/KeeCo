@@ -62,6 +62,7 @@ const report = {
   consoleErrors: [],
   shutdownRendererErrors: [],
   shutdownConsoleErrors: [],
+  shutdownRequestFailures: [],
   screenshots: [],
   cleaned: false
 };
@@ -119,22 +120,37 @@ async function boot() {
     env: { ...process.env, NODE_PATH: '', NODE_OPTIONS: '', ELECTRON_RUN_AS_NODE: '' },
     timeout: 90_000
   });
-  // The backend drains before window teardown. Keep shutdown network failures
-  // separate from errors during startup and normal navigation.
-  let shuttingDown = false;
+  // Record requests canceled or rejected while the app is quitting.
+  let shutdownStartedAt = null;
   markShutdown = () => {
-    shuttingDown = true;
+    shutdownStartedAt = Date.now();
   };
   const observed = new WeakSet();
   const observe = (page) => {
     if (observed.has(page)) return;
     observed.add(page);
     page.on('pageerror', (error) => {
-      (shuttingDown ? report.shutdownRendererErrors : report.rendererErrors).push(error.message);
+      (shutdownStartedAt !== null ? report.shutdownRendererErrors : report.rendererErrors).push(
+        error.message
+      );
+    });
+    page.on('requestfailed', (request) => {
+      if (shutdownStartedAt === null) return;
+      const url = new URL(request.url());
+      report.shutdownRequestFailures.push({
+        method: request.method(),
+        path: url.pathname,
+        resourceType: request.resourceType(),
+        page: URL.parse(page.url())?.pathname,
+        startedDuringShutdown: request.timing().startTime >= shutdownStartedAt,
+        error: request.failure()?.errorText
+      });
     });
     page.on('console', (message) => {
       if (message.type() === 'error')
-        (shuttingDown ? report.shutdownConsoleErrors : report.consoleErrors).push(message.text());
+        (shutdownStartedAt !== null ? report.shutdownConsoleErrors : report.consoleErrors).push(
+          message.text()
+        );
     });
   };
   desktop.on('window', observe);
@@ -339,6 +355,12 @@ try {
   assert.deepEqual(report.rendererErrors, []);
   assert.deepEqual(report.consoleErrors, []);
   report.checks.push('renderer_has_no_page_or_console_errors');
+  assert.deepEqual(
+    report.shutdownRequestFailures.filter(({ error }) => error === 'net::ERR_CONNECTION_REFUSED'),
+    [],
+    'Renderer requests reached the stopped backend during quit'
+  );
+  report.checks.push('quit_has_no_refused_renderer_requests');
 } catch (error) {
   report.failure = error.stack;
   if (reviewPage && !reviewPage.isClosed()) {

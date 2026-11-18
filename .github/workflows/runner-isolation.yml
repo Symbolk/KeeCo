@@ -1,0 +1,61 @@
+name: KeeCo runner isolation
+on:
+  push:
+    branches: [chore/pr64-runner-isolation-6e9be2e8]
+permissions:
+  contents: read
+jobs:
+  runner-isolation:
+    name: Isolation probe (${{ matrix.slot }})
+    runs-on: [self-hosted, linux, x64, keeco-linux, isolated-docker, keeco-heavy]
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        slot: [1, 2]
+    services:
+      postgres:
+        image: postgres:17-alpine
+        command: postgres -c max_locks_per_transaction=256
+        env:
+          POSTGRES_USER: keeco
+          POSTGRES_PASSWORD: test_only
+          POSTGRES_DB: keeco_test
+        ports:
+          - 55439:5432
+        options: >-
+          --health-cmd "pg_isready -U keeco -d keeco_test"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - name: Verify independent PostgreSQL data and Docker image tags
+        env:
+          SLOT: ${{ matrix.slot }}
+          POSTGRES_PORT: ${{ job.services.postgres.ports['5432'] }}
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          test "$POSTGRES_PORT" = 55439
+          marker="run-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-slot-$SLOT"
+          tag="keeco-runner-isolation:$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          psql_at_runner() {
+            docker run --rm --network host -e PGPASSWORD=test_only postgres:17-alpine \
+              psql -X -v ON_ERROR_STOP=1 -h 127.0.0.1 -p "$POSTGRES_PORT" \
+              -U keeco -d keeco_test "$@"
+          }
+          test "$(psql_at_runner -Atc 'SHOW max_locks_per_transaction')" = 256
+          psql_at_runner -c "CREATE TABLE isolation_probe (marker text PRIMARY KEY); INSERT INTO isolation_probe VALUES ('$marker');"
+          docker build -q -t "$tag" - <<DOCKERFILE
+          FROM scratch
+          LABEL org.keeco.runner-isolation="$marker"
+          DOCKERFILE
+          image_id=$(docker image inspect --format '{{.Id}}' "$tag")
+          trap 'docker image rm "$image_id" >/dev/null 2>&1 || true' EXIT
+          engine_id=$(docker info --format '{{.ID}}')
+          test -n "$engine_id"
+          printf 'PROBE-WINDOW-OPEN %s runner=%s engine=%s postgres=%s port=%s image=%s marker=%s\n' \
+            "$(date -u +%FT%TZ)" "$RUNNER_NAME" "$engine_id" "$POSTGRES_CONTAINER" "$POSTGRES_PORT" "$image_id" "$marker"
+          sleep 120
+          test "$(psql_at_runner -Atc 'SELECT marker FROM isolation_probe ORDER BY marker')" = "$marker"
+          test "$(docker image inspect --format '{{.Id}}' "$tag")" = "$image_id"
+          test "$(docker image inspect --format '{{index .Config.Labels "org.keeco.runner-isolation"}}' "$tag")" = "$marker"
+          printf 'PROBE-WINDOW-CLOSED %s marker=%s\n' "$(date -u +%FT%TZ)" "$marker"

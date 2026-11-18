@@ -483,7 +483,7 @@ describe('rebuild conformance (ported legacy kernel suite)', () => {
     expect(revisedBook.sheet).toContain('<c r="AB14"><v>39</v></c>');
 
     // Someone may have added formulas in PowerPoint after creating the chart.
-    // Imported bytes and formulas stay intact under the usual cache-only edit.
+    // Refuse the edit before changing either the data cache or the linked workbook.
     const customized = new Map(withChart.parts);
     const original = workbookFor(customized, 'ppt/charts/chart1.xml');
     put(
@@ -493,9 +493,11 @@ describe('rebuild conformance (ported legacy kernel suite)', () => {
     );
     const userBook = zipFromParts(Object.fromEntries(original.book));
     customized.set(original.name, userBook);
-    const userEdited = openDocument(
+    const originalChartBytes = customized.get('ppt/charts/chart1.xml');
+    const userDocument = reopen(customized);
+    const error = capture(() =>
       applyCommands(
-        reopen(customized),
+        userDocument,
         [
           {
             type: 'setChartData',
@@ -506,14 +508,15 @@ describe('rebuild conformance (ported legacy kernel suite)', () => {
           }
         ],
         testHost
-      ).output,
-      testHost
+      )
     );
-    expect(userEdited.parts.get(original.name)).toEqual(userBook);
-    expect([...userEdited.parts.keys()].filter((name) => name.endsWith('.xlsx'))).toEqual([
-      original.name
-    ]);
-    expect(text(userEdited.parts, 'ppt/charts/chart1.xml')).toContain('<c:v>A &amp; B</c:v>');
+    expect(error).toBeInstanceOf(OfficeError);
+    expect(error).toMatchObject({ code: 'unsupportedFeature' });
+    expect(userDocument.parts.get('ppt/charts/chart1.xml')).toEqual(originalChartBytes);
+    expect(userDocument.parts.get(original.name)).toEqual(userBook);
+    const preserved = workbookFor(userDocument.parts, 'ppt/charts/chart1.xml');
+    expect(preserved.name).toBe(original.name);
+    expect(preserved.sheet).toContain('<f>6+6</f>');
   });
 
   test('geometry-aware text validation rejects a newly overflowing edit atomically', () => {

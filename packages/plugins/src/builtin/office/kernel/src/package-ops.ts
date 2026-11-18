@@ -949,7 +949,8 @@ export function applySetChartData(
     command.series
   );
   const part = chartPartForElement(parts, element);
-  const previous = parseChart(parseXml(requirePart(parts, part)));
+  const previousChart = parseXml(requirePart(parts, part));
+  const previous = parseChart(previousChart);
   const previousHighlight = previous?.highlightCategory;
   const retained =
     previousHighlight &&
@@ -969,6 +970,12 @@ export function applySetChartData(
       requirePart(parts, source.part),
       chartWorkbook(previous.categories, previous.series)
     );
+  if (directChildren(previousChart, NS.chart, 'externalData').length && !templateSource) {
+    throw new OfficeError(
+      'unsupportedFeature',
+      '此图表关联的工作簿无法安全更新。请在 PowerPoint 中使用“编辑数据”修改图表。'
+    );
+  }
   parts.set(
     part,
     chartXml(

@@ -1,3 +1,4 @@
+import { linKeeMemConnection } from '@keeco/plugins/builtin/memory/public';
 import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
 import { ProPageContainer } from '@keeco/components/advanced/ProPageContainer';
@@ -21,6 +22,15 @@ export default function CapabilitiesPage() {
     return <ContentState title={copy('正在确认身份')} busy />;
 
   const management = location.pathname.startsWith('/settings/capabilities/');
+  if (
+    location.pathname === '/market/plugins' &&
+    params.get('section') === linKeeMemConnection.serverName
+  )
+    return (
+      <CapabilitiesWorkspace>
+        <PluginSurface slot="market.section" id="linkeemem.libraries" />
+      </CapabilitiesWorkspace>
+    );
   if (
     !management &&
     (location.pathname === '/market/templates' || params.get('section') === 'templates')

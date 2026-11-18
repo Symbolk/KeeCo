@@ -1,5 +1,12 @@
 import { it } from 'vitest';
+import { scanEnginePins } from '../../packages/app-store/src/external-scan-policy.js';
 
-// The production scanner verifies release binaries pinned specifically for Apple silicon.
-export const externalScannerPlatform = process.platform === 'darwin' && process.arch === 'arm64';
-export const itWithExternalScanner: ReturnType<typeof it.runIf> = it.runIf(externalScannerPlatform);
+export const externalScannerPlatform = scanEnginePins() !== undefined;
+const requested = process.env.KEECO_TEST_EXTERNAL_SCANNER === '1';
+if (requested && !externalScannerPlatform)
+  throw new Error('Real external scanner tests require a supported scanner platform.');
+
+// The Linux CI scanner job installs the native engines for these tests.
+export const externalScannerEnabled =
+  externalScannerPlatform && (process.platform === 'darwin' || requested);
+export const itWithExternalScanner: ReturnType<typeof it.runIf> = it.runIf(externalScannerEnabled);

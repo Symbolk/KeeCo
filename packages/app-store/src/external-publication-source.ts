@@ -14,7 +14,12 @@ import {
   descriptionDigest,
   type AppStoreSourceInput
 } from './sources.js';
-import { digest, ENGINE_PINS, EXTERNAL_SCAN_POLICY, RULES_DIGEST } from './external-scan-policy.js';
+import {
+  digest,
+  EXTERNAL_SCAN_POLICY,
+  isPinnedScanEngineSet,
+  RULES_DIGEST
+} from './external-scan-policy.js';
 import { externalInventoryDigest, validateInventory } from './external-scan-inventory.js';
 import {
   EXTERNAL_SCAN_MAX_AGE_MS,
@@ -383,18 +388,8 @@ export class ExternalPublicationSource {
       report.findings.length
     )
       return null;
-    const expectedEngines = [
-      { name: 'gitleaks', version: '8.30.1', digest: ENGINE_PINS.gitleaks },
-      {
-        name: 'semgrep-core',
-        version: '1.183.0',
-        digest: digest(
-          JSON.stringify(Object.entries(ENGINE_PINS).filter(([name]) => name !== 'gitleaks'))
-        )
-      }
-    ];
     if (
-      JSON.stringify(report.engines) !== JSON.stringify(expectedEngines) ||
+      !isPinnedScanEngineSet(report.engines) ||
       JSON.stringify(receipt.bindings.find((b) => b.entryPath === component.entryPath)?.binding) !==
         JSON.stringify(binding)
     )

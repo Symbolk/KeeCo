@@ -1,4 +1,4 @@
-import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
+import { Blocks } from 'lucide-react';
 import { Badge } from '@keeco/components/basic';
 import { SidebarLink } from '@keeco/components/advanced/SidebarNavigation';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -33,7 +33,7 @@ export function WorkspaceCapabilityMenu({
           updateCount ? interfaceCopy('{{count}} 个插件可更新', { count: updateCount }) : undefined
         }
       >
-        <spectrumIcons.application size={24} aria-hidden />
+        <Blocks size={20} strokeWidth={1.75} aria-hidden />
       </Badge>
       <span>{interfaceCopy('能力')}</span>
     </SidebarLink>

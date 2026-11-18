@@ -18,7 +18,8 @@
       "configured": "Configured",
       "comingSoon": "Coming soon",
       "noMatches": "No matching settings",
-      "backToApp": "Back to app"
+      "backToApp": "Back to app",
+      "general": "General"
     },
     "tabs": {
       "appearance": "General",
@@ -108,7 +109,9 @@
       "themePreview": "Current theme preview",
       "themePreviewDesc": "Showing “{{package}}” in {{mode}} mode",
       "themePreviewSurface": "Surfaces",
-      "themePreviewSemantic": "Semantics"
+      "themePreviewSemantic": "Semantics",
+      "themePackageShort": "Theme",
+      "fontSizeShort": "Font size"
     },
     "enterprise": {
       "noConfig": "No authentication settings",

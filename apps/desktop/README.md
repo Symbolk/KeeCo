@@ -270,6 +270,13 @@ test open for visual inspection until `<evidence>/continue` exists. Windows
 installation is a separate real-machine gate owned by the tester, never inferred
 from a successful cross-build. See [the manual acceptance checklist](MANUAL-ACCEPTANCE.md).
 
+Add `--design` to exercise the installed renderer at 1440×1000, capture the
+home and settings pages, create and edit a personal event and a to-do, switch
+appearance and language, and verify their saved state after restart. This flow
+uses the real isolated backend without model calls, attendee invitations or
+external authorization. Acceptance cookie names are scoped to the disposable
+data root so separate runs cannot reuse each other's browser session.
+
 Publish complete installers with installation instructions, known issues, checksums
 and accurately scoped acceptance results. Keep signing keys, personal configuration,
 tokens, server details and private evidence outside Git and release bundles.

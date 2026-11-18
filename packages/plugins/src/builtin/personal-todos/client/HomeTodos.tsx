@@ -103,7 +103,7 @@ function HomeTodosInner({
         if (current) setSelected(result.todo);
       })
       .catch((e) => {
-        if (current) setError(e instanceof Error ? e.message : '待办读取失败。');
+        if (current) setError(e instanceof Error ? e.message : interfaceCopy('待办读取失败。'));
       });
     return () => {
       current = false;
@@ -218,10 +218,14 @@ function HomeTodosInner({
           trigger={['click']}
           menu={{
             items: [
-              { key: 'edit', label: '编辑', disabled: !!busy || todo.sharing?.canEdit === false },
+              {
+                key: 'edit',
+                label: interfaceCopy('编辑'),
+                disabled: !!busy || todo.sharing?.canEdit === false
+              },
               {
                 key: 'done',
-                label: todo.completed ? '重新打开' : '标记完成',
+                label: interfaceCopy(todo.completed ? '重新打开' : '标记完成'),
                 disabled: !!busy || todo.sharing?.canEdit === false
               }
             ],
@@ -250,15 +254,15 @@ function HomeTodosInner({
           <div className="keeco-todo-page-title">
             {onBack && (
               <Button
-                aria-label="返回首页"
+                aria-label={interfaceCopy('返回首页')}
                 icon={<ChevronLeft size={18} aria-hidden />}
                 onClick={onBack}
               />
             )}
-            <h1>待办</h1>
+            <h1>{interfaceCopy('待办')}</h1>
           </div>
           <Button type="primary" disabled={!enabled} onClick={() => setFullEditor('new')}>
-            新增待办
+            {interfaceCopy('新增待办')}
           </Button>
         </header>
       )}
@@ -305,7 +309,7 @@ function HomeTodosInner({
       )}
       {undo && (
         <p role="status" className="keeco-todo-meta">
-          {undo.completed ? '已完成' : '已重新打开'}
+          {interfaceCopy(undo.completed ? '已完成' : '已重新打开')}
           <Button
             disabled={!!busy}
             onClick={() => {
@@ -313,7 +317,7 @@ function HomeTodosInner({
               setUndo(undefined);
             }}
           >
-            撤销
+            {interfaceCopy('撤销')}
           </Button>
         </p>
       )}
@@ -359,7 +363,7 @@ function HomeTodosInner({
             </ul>
           )}
           {showCompleted && !query.hasNextPage && todos.length > 0 && !visible.length && (
-            <p className="home-section-status">没有符合条件的待办</p>
+            <p className="home-section-status">{interfaceCopy('没有符合条件的待办')}</p>
           )}
           {query.hasNextPage && (
             <Button disabled={query.isFetching} onClick={() => void query.fetchNextPage()}>
@@ -391,7 +395,7 @@ export function HomeTodos(props: Omit<Parameters<typeof HomeTodosInner>[0], 'sou
     props.showCompleted === false ? undefined : (
       <>
         <Select
-          aria-label="待办来源"
+          aria-label={interfaceCopy('待办来源')}
           value={connectionId ?? ''}
           popupMatchSelectWidth={false}
           options={[
@@ -399,14 +403,14 @@ export function HomeTodos(props: Omit<Parameters<typeof HomeTodosInner>[0], 'sou
               value: '',
               label:
                 connections.data?.mode === 'cloud'
-                  ? '账号待办'
+                  ? interfaceCopy('账号待办')
                   : connections.data?.mode === 'local'
-                    ? '本机待办'
-                    : '当前待办'
+                    ? interfaceCopy('本机待办')
+                    : interfaceCopy('当前待办')
             },
             ...links.map((c) => ({
               value: c.id,
-              label: '账号待办 · ' + new URL(c.baseUrl).host
+              label: interfaceCopy('账号待办') + ' · ' + new URL(c.baseUrl).host
             }))
           ]}
           onChange={(value) =>
@@ -421,7 +425,7 @@ export function HomeTodos(props: Omit<Parameters<typeof HomeTodosInner>[0], 'sou
         />
         {connectionId && (
           <Link to={'/notifications?todoConnectionId=' + encodeURIComponent(connectionId)}>
-            待办通知
+            {interfaceCopy('待办通知')}
           </Link>
         )}
       </>

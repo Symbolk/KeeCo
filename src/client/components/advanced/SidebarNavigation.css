@@ -171,17 +171,18 @@
 
 .keeco-sidebar-link.keeco-sidebar-link--create {
   min-height: 40px;
-  padding: var(--keeco-space-2) var(--keeco-space-3);
+  padding: var(--keeco-space-1) var(--keeco-space-3);
   justify-content: center;
   border-radius: var(--keeco-radius-md);
-  color: var(--keeco-color-on-primary);
-  background: var(--keeco-color-primary);
+  color: var(--keeco-color-text-body);
+  background: var(--keeco-color-bg-container);
+  border: 1px solid var(--keeco-color-border);
   font-size: var(--keeco-font-body);
   font-weight: var(--keeco-weight-medium);
   line-height: var(--keeco-leading-body);
 }
 .keeco-sidebar-link--create:hover {
-  background: var(--keeco-color-primary-hover);
+  background: var(--keeco-color-bg-fill);
 }
 .keeco-sidebar-link--create:focus-visible {
   outline-color: var(--keeco-color-primary);
@@ -224,4 +225,18 @@
 .keeco-sidebar-rail-button.keeco-button.ant-btn[aria-expanded='true'] {
   color: var(--keeco-color-primary);
   background: var(--keeco-color-primary-soft);
+}
+
+.keeco-sidebar-link--rail[aria-current='page'] {
+  position: relative;
+  background: transparent;
+}
+.keeco-sidebar-link--rail[aria-current='page']::before {
+  content: '';
+  position: absolute;
+  left: -4px;
+  top: var(--keeco-space-3);
+  bottom: var(--keeco-space-3);
+  width: 2px;
+  background: currentColor;
 }

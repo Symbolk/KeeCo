@@ -1,8 +1,9 @@
 import { ConfigProvider } from 'antd';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
+import { i18n } from '@keeco/shared/i18n';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { HomeOverview } from './HomeOverview';
 const api = vi.hoisted(() => ({
@@ -79,7 +80,15 @@ it('restores date selection, avoids duplicate undated events, and navigates seve
       ? Promise.resolve({ items: [] })
       : path.endsWith('/meeting-agenda')
         ? {
-            sources: [{ id: 's', provider: 'feishu', enabled: true, connection: 'connected' }],
+            sources: [
+              {
+                id: 's',
+                provider: 'feishu',
+                label: '飞书日历',
+                enabled: true,
+                connection: 'connected'
+              }
+            ],
             events: [
               {
                 ...base,
@@ -143,7 +152,13 @@ it('shows shared source cards and opens the client directly from home while pres
       : path.endsWith('/meeting-agenda')
         ? {
             sources: [
-              { id: 'source', provider: 'tencent-meeting', enabled: true, connection: 'connected' }
+              {
+                id: 'source',
+                provider: 'tencent-meeting',
+                label: '腾讯会议',
+                enabled: true,
+                connection: 'connected'
+              }
             ],
             events: [event]
           }
@@ -195,7 +210,7 @@ it('opens real conversation targets while keeping the composer on refresh', asyn
   });
   setup();
 
-  expect((await screen.findByRole('link', { name: /来源：发布检查/ })).getAttribute('href')).toBe(
+  expect((await screen.findByRole('link', { name: '查看详情' })).getAttribute('href')).toBe(
     '/session/session?highlightItem=question'
   );
   const composer = screen.getByRole('textbox', { name: '原有输入框' }) as HTMLTextAreaElement;
@@ -335,13 +350,13 @@ it('keeps attention independent of agenda failures and shows stale source recove
   expect((await screen.findByRole('link', { name: '全部日程' })).getAttribute('href')).toBe(
     '/session/agenda'
   );
-  expect(screen.getByText('授权已过期')).toBeTruthy();
+  expect(await screen.findByText('授权已过期')).toBeTruthy();
   expect(screen.getByRole('link', { name: '处理日历来源' }).getAttribute('href')).toBe(
     '/session/agenda?tab=sources'
   );
   expect(screen.queryByText('这两天没有日程')).toBeNull();
   expect(await screen.findByText('暂时没有需要你处理的事项')).toBeTruthy();
-  expect(screen.queryByRole('heading', { name: '首页' })).toBeNull();
+  expect(screen.getByRole('heading', { name: '首页' })).toBeTruthy();
 });
 
 it('puts actionable tasks before the agenda in compact reading and keyboard order', async () => {
@@ -390,8 +405,12 @@ it('provides separate reading and creation entries and returns focus from the hi
   setup();
   await screen.findByText('暂无日程');
   const schedule = screen.getByRole('region', { name: '今天的安排' });
-  expect(within(schedule).getByRole('button', { name: '文本生成日程' })).toBeTruthy();
-  expect(within(schedule).getByRole('button', { name: '添加飞书日历' })).toBeTruthy();
+  expect(within(schedule).getByRole('link', { name: '全部日程' }).getAttribute('href')).toBe(
+    '/session/agenda'
+  );
+  expect(within(schedule).getByRole('link', { name: '新建日程' }).getAttribute('href')).toBe(
+    '/session/agenda'
+  );
   const trigger = screen.getByRole('button', { name: '全部待办' });
   trigger.focus();
   fireEvent.click(trigger);
@@ -602,4 +621,30 @@ it('shows one saved record on the home list and detail, and keeps a failed edit'
       within(screen.getByRole('list', { name: '手动待办' })).getByText('整理接口说明修订')
     ).toBeTruthy()
   );
+});
+
+it('places the agenda before attention on the desktop and keeps the shared composer', async () => {
+  const { container } = setup();
+  await screen.findByText('暂无日程');
+  const agenda = container.querySelector('.home-planner')!;
+  const attention = container.querySelector('.home-attention')!;
+  expect(agenda.compareDocumentPosition(attention) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getByRole('heading', { name: '首页', level: 1 })).toBeTruthy();
+  expect(screen.getAllByRole('textbox', { name: '原有输入框' })).toHaveLength(1);
+});
+
+it('switches the overview and full to-do page to English without reloading', async () => {
+  try {
+    setup();
+    await screen.findByText('暂时没有需要你处理的事项');
+    await act(() => i18n.changeLanguage('en-US'));
+    expect(screen.getByRole('heading', { name: 'Home' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Needs your attention' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'All events' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'All to-dos' }));
+    expect(await screen.findByRole('heading', { name: 'To-dos' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Add a to-do' })).toBeTruthy();
+  } finally {
+    await act(() => i18n.changeLanguage('zh-CN'));
+  }
 });

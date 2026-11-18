@@ -2,6 +2,7 @@
 // Real installed macOS app smoke. No dev entry, dev Node or shared database.
 import { desktopOwner } from './desktop-owner.mjs';
 import assert from 'node:assert/strict';
+import yaml from 'js-yaml';
 import { _electron } from 'playwright';
 import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';
@@ -14,7 +15,7 @@ const args = process.argv.slice(2);
 const arg = (key) => args[args.indexOf(key) + 1];
 if (!args.includes('--app') || !args.includes('--evidence') || process.platform !== 'darwin') {
   throw new Error(
-    'Usage (macOS): node scripts/acceptance/desktop-package.mjs --app <installed.app> --evidence <dir> [--version <expected-version>] [--mas] [--hold] [--hold-after-relaunch] [--review-timeout-ms <milliseconds>]'
+    'Usage (macOS): node scripts/acceptance/desktop-package.mjs --app <installed.app> --evidence <dir> [--version <expected-version>] [--mas] [--design] [--hold] [--hold-after-relaunch] [--review-timeout-ms <milliseconds>]'
   );
 }
 const app = resolve(arg('--app'));
@@ -69,6 +70,8 @@ let cookie;
 let origin;
 let stdout = '';
 let markShutdown = () => {};
+let reviewPage;
+const reviewCaptures = new Set();
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 async function until(fn, timeout = 90000) {
   const end = Date.now() + timeout;
@@ -157,7 +160,8 @@ async function boot() {
   origin = status.backend.origin;
   report.host = status;
   const config = await readFile(join(data, 'config.yaml'), 'utf8');
-  assert.ok(config.includes('cookieName: keeco_desktop_acceptance'));
+  const cookieName = yaml.load(config).identity.cookieName;
+  assert.match(cookieName, /^keeco_desktop_acceptance_[0-9a-f]{16}$/);
   assert.ok(config.includes(data));
   assert.ok(config.includes('database: null'));
   for (const headers of [
@@ -181,11 +185,8 @@ async function boot() {
   assert.match(response.headers.get('set-cookie') ?? '', /HttpOnly; SameSite=Strict/);
   const browserIdentity = await response.json();
   const ownerPage = await desktop.firstWindow();
-  const { identity, cookie: ownerCookie } = await desktopOwner(
-    ownerPage,
-    origin,
-    'keeco_desktop_acceptance'
-  );
+  reviewPage = ownerPage;
+  const { identity, cookie: ownerCookie } = await desktopOwner(ownerPage, origin, cookieName);
   assert.match(
     identity.ownerId,
     /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
@@ -206,6 +207,26 @@ async function boot() {
   report.screenshots.push(screenshot);
   return identity.ownerId;
 }
+// Review captures read the current isolated renderer; navigation remains with the reviewer.
+async function captureReview() {
+  let capture;
+  try {
+    capture = JSON.parse(await readFile(join(evidence, 'capture.json'), 'utf8'));
+  } catch (error) {
+    if (error.code === 'ENOENT') return;
+    throw error;
+  }
+  assert.match(capture.name, /^[a-z0-9-]{1,100}$/);
+  if (reviewCaptures.has(capture.name)) return;
+  const filename = `${capture.name}.png`;
+  await reviewPage.screenshot({ path: join(evidence, filename), animations: 'disabled' });
+  reviewCaptures.add(capture.name);
+  report.screenshots.push(filename);
+  await writeFile(
+    join(evidence, 'capture-done.json'),
+    JSON.stringify({ name: capture.name, filename })
+  );
+}
 async function request(path, body) {
   const response = await fetch(origin + path, {
     method: body === undefined ? 'GET' : 'POST',
@@ -220,6 +241,8 @@ try {
     .update(await readFile(join(app, 'Contents/Resources/app.asar')))
     .digest('hex');
   const ownerId = await boot();
+  const design = args.includes('--design') ? await import('./desktop-design.mjs') : null;
+  let designState;
   report.checks.push('installed_app_first_launch_os_keychain_sqlite_uuidv7_no_login');
   report.checks.push('same_origin_owner_bootstrap_and_cross_origin_header_rejection');
   const html = await fetch(origin).then((r) => r.text());
@@ -246,25 +269,35 @@ try {
   const memory = await request('/api/v1/memory/scopes');
   assert.ok(memory.scopes.some((scope) => scope.kind === 'personal' && scope.id === ownerId));
   report.checks.push('local_owner_highlights_and_personal_memory_routes');
+  if (design)
+    designState = await design.firstLaunch({ page: reviewPage, origin, request, evidence, report });
   if (args.includes('--hold')) {
     await writeFile(
       join(evidence, 'visual-handoff.json'),
       JSON.stringify({ app, root, origin, pid: child.pid })
     );
     console.log(`READY_FOR_VISUAL_REVIEW: ${app}. Create ${join(evidence, 'continue')} when done.`);
-    await until(
-      () =>
-        readFile(join(evidence, 'continue'))
-          .then(() => true)
-          .catch(() => false),
-      reviewTimeout
-    );
+    await until(async () => {
+      await captureReview();
+      return readFile(join(evidence, 'continue'))
+        .then(() => true)
+        .catch(() => false);
+    }, reviewTimeout);
   }
   await stop();
   report.checks.push('quit_drains_bundled_backend');
   assert.equal(await boot(), ownerId);
   assert.equal((await request('/api/v1/account/decision-preferences')).completion, 'human');
   report.checks.push('relaunch_preserves_local_owner_and_preferences');
+  if (design)
+    await design.relaunch({
+      page: reviewPage,
+      origin,
+      request,
+      evidence,
+      report,
+      state: designState
+    });
   if (args.includes('--hold-after-relaunch')) {
     await writeFile(
       join(evidence, 'relaunch-handoff.json'),
@@ -273,13 +306,12 @@ try {
     console.log(
       `READY_FOR_RELAUNCH_REVIEW: Create ${join(evidence, 'continue-relaunch')} when done.`
     );
-    await until(
-      () =>
-        readFile(join(evidence, 'continue-relaunch'))
-          .then(() => true)
-          .catch(() => false),
-      reviewTimeout
-    );
+    await until(async () => {
+      await captureReview();
+      return readFile(join(evidence, 'continue-relaunch'))
+        .then(() => true)
+        .catch(() => false);
+    }, reviewTimeout);
   }
   await stop();
   assert.deepEqual(report.rendererErrors, []);
@@ -287,6 +319,14 @@ try {
   report.checks.push('renderer_has_no_page_or_console_errors');
 } catch (error) {
   report.failure = error.stack;
+  if (reviewPage && !reviewPage.isClosed()) {
+    try {
+      await reviewPage.screenshot({ path: join(evidence, 'failure.png'), animations: 'disabled' });
+      report.screenshots.push('failure.png');
+    } catch (captureError) {
+      report.failureScreenshotError = captureError.message;
+    }
+  }
   process.exitCode = 1;
   console.error(error.message);
 } finally {

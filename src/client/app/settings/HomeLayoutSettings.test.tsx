@@ -1,8 +1,7 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { HomeLayoutSettings } from './HomeLayoutSettings';
-import { HomeWelcome } from '../desktop/HomeWelcome';
+import { readHomeDisplayMode } from '../../shared/systemAppearance/homeDisplayMode';
 import {
   readHomeApplications,
   setHomeApplications
@@ -16,48 +15,29 @@ afterEach(() => {
   localStorage.clear();
   vi.restoreAllMocks();
 });
-function setup() {
-  return render(
-    <MemoryRouter>
-      <HomeLayoutSettings />
-      <HomeWelcome />
-    </MemoryRouter>
-  );
-}
-async function selectApplication(name: string) {
-  fireEvent.mouseDown(screen.getByRole('combobox', { name: '首页应用' }));
+async function selectMode(name: string) {
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: '首页布局' }));
   fireEvent.click(await screen.findByText(name, { selector: '.ant-select-item-option-content' }));
 }
-it('saves a shortcut immediately, restores it on reopening, and clears back to welcome only', async () => {
-  const view = setup();
-  expect(screen.queryByRole('navigation', { name: '首页应用' })).toBeNull();
-  await selectApplication('知识库');
-  expect(readHomeApplications('owner')).toEqual(['knowledge']);
-  expect(
-    within(screen.getByRole('navigation', { name: '首页应用' }))
-      .getByRole('link', { name: '知识库' })
-      .getAttribute('href')
-  ).toBe('/knowledge');
-  view.unmount();
-  setup();
-  expect(screen.getByRole('link', { name: '知识库' })).toBeTruthy();
-  await selectApplication('知识库');
-  expect(readHomeApplications('owner')).toEqual([]);
-  expect(screen.queryByRole('navigation', { name: '首页应用' })).toBeNull();
-  expect(screen.getByRole('heading', { name: '今天，想做点什么？' })).toBeTruthy();
-});
-it('reports a failed save and leaves existing shortcuts intact', async () => {
+it('defaults to the design list, saves cards, and restores the choice without changing saved shortcuts', async () => {
   setHomeApplications(['files'], 'owner');
-  setup();
+  const view = render(<HomeLayoutSettings />);
+  expect(readHomeDisplayMode('owner')).toBe('list');
+  await selectMode('卡片');
+  expect(readHomeDisplayMode('owner')).toBe('cards');
+  view.unmount();
+  render(<HomeLayoutSettings />);
+  expect(screen.getByText('卡片')).toBeTruthy();
+  expect(readHomeApplications('owner')).toEqual(['files']);
+  await selectMode('列表');
+  expect(readHomeDisplayMode('owner')).toBe('list');
+});
+it('reports a failed save and retains the last persisted display choice', async () => {
+  render(<HomeLayoutSettings />);
   vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
     throw new Error('full');
   });
-  await selectApplication('知识库');
+  await selectMode('卡片');
   expect(screen.getByRole('alert').textContent).toBe('首页布局保存失败，请重试。');
-  expect(readHomeApplications('owner')).toEqual(['files']);
-  expect(
-    within(screen.getByRole('navigation', { name: '首页应用' })).queryByRole('link', {
-      name: '知识库'
-    })
-  ).toBeNull();
+  expect(readHomeDisplayMode('owner')).toBe('list');
 });

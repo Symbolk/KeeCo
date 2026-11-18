@@ -10,7 +10,7 @@ import {
   type AgendaSnapshot,
   type MeetingCatalog
 } from '@keeco/contracts';
-import { Button, Drawer, Timeline } from '@keeco/components/basic';
+import { Button, Drawer } from '@keeco/components/basic';
 import { apiGet, ApiError } from '@keeco/shared/api';
 import { useAuth } from '@keeco/shared/auth';
 import { Plus, ChevronRight } from 'lucide-react';
@@ -31,9 +31,7 @@ import {
 } from './HomeCalendar';
 import {
   MeetingAgendaCard,
-  AgendaSourceStatus,
-  MeetingAgendaConnection,
-  MeetingAgendaInvitation
+  AgendaSourceStatus
 } from '@keeco/plugins/builtin/meeting-agenda/client';
 import { groupAgendaOccurrences } from '@keeco/plugins/builtin/meeting-agenda/occurrences';
 
@@ -62,6 +60,7 @@ export function HomeOverview({
           <HomeDashboard
             key={identity}
             identity={identity}
+            compact={compact}
             enabled={status === 'authenticated' && active}
           />
         </div>
@@ -74,19 +73,23 @@ export function HomeOverview({
     </section>
   );
 }
-function HomeDashboard({ identity, enabled }: { identity: string; enabled: boolean }) {
+function HomeDashboard({
+  identity,
+  enabled,
+  compact
+}: {
+  identity: string;
+  enabled: boolean;
+  compact: boolean;
+}) {
   useInterfaceLanguage();
   const client = useQueryClient();
   const [adding, setAdding] = useState(false);
-  const [inviting, setInviting] = useState(false);
   const [recordsOpen, setRecordsOpen] = useState(false);
 
-  const [connecting, setConnecting] = useState(false);
-  const connectionTrigger = useRef<HTMLButtonElement>(null);
   const recordsTrigger = useRef<HTMLButtonElement>(null);
   const createTrigger = useRef<HTMLButtonElement>(null);
   const todosTrigger = useRef<HTMLButtonElement>(null);
-  const invitationTrigger = useRef<HTMLButtonElement>(null);
   const [params, setParams] = useSearchParams();
   const todosOpen = params.get('homeView') === 'todos';
   const setTodosOpen = (open: boolean) =>
@@ -118,7 +121,7 @@ function HomeDashboard({ identity, enabled }: { identity: string; enabled: boole
     queryKey: [...prefix, 'agenda-capability'],
     queryFn: ({ signal }) =>
       apiGet<AgendaCapabilities>('/api/v1/meeting-agenda/capability', { signal }),
-    enabled: enabled && !!agenda.data?.events.length,
+    enabled,
     retry: false,
     staleTime: 30_000
   });
@@ -225,9 +228,6 @@ function HomeDashboard({ identity, enabled }: { identity: string; enabled: boole
   const activeAgents = running.data?.agents ?? [];
   const incomplete = pending.data?.pages.some((page) => page.failed);
   const partialTodos = manual.hasNextPage || pending.hasNextPage || incomplete;
-  const todoCount =
-    todos.filter((todo) => !todo.completed && todo.details?.status !== 'cancelled').length +
-    pendingRows.length;
   const todosLoaded = manual.data && pending.data;
   const refreshAttention = async () => {
     await Promise.all(
@@ -235,9 +235,6 @@ function HomeDashboard({ identity, enabled }: { identity: string; enabled: boole
         client.invalidateQueries({ queryKey: [...prefix, source] })
       )
     );
-  };
-  const refreshCalendar = async () => {
-    await client.invalidateQueries({ queryKey: [...prefix, 'agenda'] });
   };
   const taskCount = activeAgents.reduce((total, agent) => total + agent.taskCount, 0);
   const sources = agenda.data?.sources.filter((source) => source.enabled) ?? [];
@@ -249,10 +246,6 @@ function HomeDashboard({ identity, enabled }: { identity: string; enabled: boole
   const closeAdding = () => {
     setAdding(false);
     requestAnimationFrame(() => createTrigger.current?.focus());
-  };
-  const closeInvitation = () => {
-    setInviting(false);
-    requestAnimationFrame(() => invitationTrigger.current?.focus());
   };
   const error = (
     query: { isError: boolean; isFetching: boolean; refetch: () => unknown },
@@ -272,7 +265,7 @@ function HomeDashboard({ identity, enabled }: { identity: string; enabled: boole
     return (
       <MeetingAgendaCard
         event={event}
-        layout="timeline"
+        layout="home"
         source={agenda.data?.sources.find((source) => source.id === event.sourceId)}
         providers={members
           .map(
@@ -299,19 +292,11 @@ function HomeDashboard({ identity, enabled }: { identity: string; enabled: boole
     );
   };
   const timeline = (items: typeof groups) => (
-    <Timeline
-      className="home-agenda-timeline"
-      variant="filled"
-      items={items.map((item) => {
-        const ended = !!item.event.endsAt && Date.parse(item.event.endsAt) <= now.getTime();
-        return {
-          key: item.event.id,
-          className: ended ? 'is-ended' : undefined,
-          color: ended ? 'gray' : 'blue',
-          content: eventCard(item)
-        };
-      })}
-    />
+    <ul className="home-planner-rows">
+      {items.map((item) => (
+        <li key={item.event.id}>{eventCard(item)}</li>
+      ))}
+    </ul>
   );
   const singleDay = focusDays.length === 1 ? focusDays[0] : undefined;
   const singleDate = singleDay ? new Date(`${singleDay}T12:00:00`) : undefined;
@@ -328,23 +313,12 @@ function HomeDashboard({ identity, enabled }: { identity: string; enabled: boole
           <header className="home-section-header home-calendar-header">
             <h2 id="home-schedule-heading">{scheduleTitle}</h2>
             <div className="home-section-actions">
-              {hasAgenda && (
-                <Link className="home-calendar-manage" to="/session/agenda">
-                  {interfaceCopy('全部日程')}
-                </Link>
-              )}
-              <Button
-                ref={invitationTrigger}
-                disabled={
-                  !enabled || agendaCapability.data?.textParsing === false || agenda.isError
-                }
-                onClick={() => setInviting(true)}
-              >
-                {interfaceCopy('文本生成日程')}
-              </Button>
+              <Link className="home-calendar-manage" to="/session/agenda">
+                {interfaceCopy('全部日程')}
+              </Link>
             </div>
           </header>
-          {hasAgenda && (
+          {enabled && !agenda.isError && (
             <HomeCalendar
               events={eligible.map((group) => group.event)}
               start={start}
@@ -356,7 +330,9 @@ function HomeDashboard({ identity, enabled }: { identity: string; enabled: boole
           )}
           {agenda.error instanceof ApiError && agenda.error.status === 409 ? (
             <p className="home-section-status">
-              <Link to="/market/plugins?plugin=%40keeco%2Fbundle-agenda">查看日程状态</Link>
+              <Link to="/market/plugins?plugin=%40keeco%2Fbundle-agenda">
+                {interfaceCopy('查看日程状态')}
+              </Link>
             </p>
           ) : (
             error(agenda, '日程读取失败')
@@ -391,9 +367,13 @@ function HomeDashboard({ identity, enabled }: { identity: string; enabled: boole
                           day: 'numeric'
                         })}
                   <span>
-                    {new Date(group.day + 'T12:00:00').toLocaleDateString(interfaceLocale(), {
-                      weekday: 'long'
-                    })}
+                    {' · '}
+                    {new Date(group.day + 'T12:00:00').toLocaleDateString(
+                      interfaceLocale(),
+                      group.day === today || group.day === tomorrow
+                        ? { month: 'long', day: 'numeric' }
+                        : { weekday: 'short' }
+                    )}
                   </span>
                 </p>
               )}
@@ -419,11 +399,7 @@ function HomeDashboard({ identity, enabled }: { identity: string; enabled: boole
                         : '这两天没有日程'
                 )}
               </p>
-              {!hasAgenda && (
-                <Button ref={connectionTrigger} onClick={() => setConnecting(true)}>
-                  {interfaceCopy('添加飞书日历')}
-                </Button>
-              )}
+              {!hasAgenda && <Link to="/session/agenda">{interfaceCopy('新建日程')}</Link>}
               {hasAgenda && focusDays.length < 7 && (
                 <Button onClick={() => change({ homeDay: undefined, homeSpan: 'week' })}>
                   {interfaceCopy('查看这7天')}
@@ -438,27 +414,21 @@ function HomeDashboard({ identity, enabled }: { identity: string; enabled: boole
   const attention = (
     <section className="home-attention" aria-labelledby="home-attention-heading">
       <header className="home-section-header home-attention-header">
-        <h2 id="home-attention-heading">
-          {interfaceCopy('等你处理')}{' '}
-          <span className="home-attention-count">
-            {todosLoaded && !manual.isError && !pending.isError && !partialTodos ? todoCount : '—'}
-          </span>
-        </h2>
-        <div className="home-section-actions">
-          <Button ref={todosTrigger} onClick={() => setTodosOpen(true)} disabled={!enabled}>
-            {interfaceCopy('全部待办')}
-          </Button>
-          <Button
-            ref={createTrigger}
-            color="primary"
-            disabled={!enabled}
-            icon={<Plus size={16} aria-hidden />}
-            onClick={() => setAdding(true)}
-          >
-            {interfaceCopy('新增待办')}
-          </Button>
-        </div>
+        <h2 id="home-attention-heading">{interfaceCopy('等你处理')}</h2>
+        <Button ref={todosTrigger} onClick={() => setTodosOpen(true)} disabled={!enabled}>
+          {interfaceCopy('全部待办')}
+        </Button>
       </header>
+      <div className="home-add-todo">
+        <Button
+          ref={createTrigger}
+          disabled={!enabled}
+          icon={<Plus size={16} aria-hidden />}
+          onClick={() => setAdding(true)}
+        >
+          {interfaceCopy('新增待办')}
+        </Button>
+      </div>
       <div className="home-attention-scroll">
         <HomeTodos
           identity={identity}
@@ -488,7 +458,7 @@ function HomeDashboard({ identity, enabled }: { identity: string; enabled: boole
                 className={index === 0 ? 'home-attention-featured' : undefined}
                 key={todo.sessionId + ':' + todo.itemId}
               >
-                <HomeAttentionCard todo={todo} onChanged={refreshAttention} />
+                <HomeAttentionCard todo={todo} onChanged={refreshAttention} preview />
               </li>
             ))}
           </ul>
@@ -512,6 +482,7 @@ function HomeDashboard({ identity, enabled }: { identity: string; enabled: boole
       </div>
       {(!!activeAgents.length || running.isError) && (
         <section className="home-running-preview" aria-label={interfaceCopy('运行任务')}>
+          <h2>{interfaceCopy('正在运行')}</h2>
           <div className="home-execution-status">
             {error(running, '执行状态读取失败')}
             {!running.isError && (
@@ -539,7 +510,7 @@ function HomeDashboard({ identity, enabled }: { identity: string; enabled: boole
     return (
       <section
         className="keeco-todo-page"
-        aria-label="全部待办"
+        aria-label={interfaceCopy('全部待办')}
         onKeyDown={(event) => {
           if (
             event.key === 'Escape' &&
@@ -601,17 +572,26 @@ function HomeDashboard({ identity, enabled }: { identity: string; enabled: boole
   return (
     <>
       <header className="home-focus-bar">
+        <h1>{interfaceCopy('首页')}</h1>
         <time dateTime={today}>
-          {interfaceCopy('今日')}{' '}
-          {now.toLocaleDateString(interfaceLocale(), {
-            month: 'long',
-            day: 'numeric',
-            weekday: 'long'
-          })}
+          {now.toLocaleDateString(interfaceLocale(), { month: 'long', day: 'numeric' })}
+          {' · '}
+          {now.toLocaleDateString(interfaceLocale(), { weekday: 'short' })}
         </time>
       </header>
-      {attention}
-      {schedule}
+      <div className="home-dashboard-columns">
+        {compact ? (
+          <>
+            {attention}
+            {schedule}
+          </>
+        ) : (
+          <>
+            {schedule}
+            {attention}
+          </>
+        )}
+      </div>
       <Drawer
         title={interfaceCopy('运行中')}
         open={recordsOpen}
@@ -625,27 +605,6 @@ function HomeDashboard({ identity, enabled }: { identity: string; enabled: boole
         {error(running, '执行状态读取失败')}
         {!running.isError && <HomeRunningAgents agents={activeAgents} inline />}
       </Drawer>
-
-      {connecting && (
-        <MeetingAgendaConnection
-          open
-          onClose={() => {
-            setConnecting(false);
-            requestAnimationFrame(() => connectionTrigger.current?.focus());
-          }}
-          onConnected={refreshCalendar}
-        />
-      )}
-      {inviting && (
-        <MeetingAgendaInvitation
-          open
-          onClose={closeInvitation}
-          onSaved={() => {
-            closeInvitation();
-            void client.invalidateQueries({ queryKey: prefix });
-          }}
-        />
-      )}
     </>
   );
 }

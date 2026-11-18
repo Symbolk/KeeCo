@@ -1,31 +1,42 @@
-import { settingsSectionFor } from '../settings/settingsNavigation';
 import { Navigate, useLocation } from 'react-router-dom';
 import { UserTaskDefaultsSettingsPage } from '../shells/UserTaskDefaultsSettings';
-import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 
 export default function SettingsPage() {
   const location = useLocation();
-  const compact = useCompactViewport();
-  const migratedHref = migratedSettingsHref(location.search);
-  if (migratedHref) return <Navigate to={migratedHref} replace />;
-  const requested = compact
-    ? new URLSearchParams(location.search).get('section') || 'general'
-    : settingsSectionFor(location.pathname, location.search, location.hash);
+  const migratedHref = migratedSettingsHref(location.search, location.hash);
+  if (migratedHref) return <Navigate to={migratedHref} state={location.state} replace />;
+  const requested =
+    location.hash === '#settings-about'
+      ? 'about'
+      : new URLSearchParams(location.search).get('section') || 'general';
   const section = [
     'general',
     'appearance',
     'preferences',
     'voice',
     'performance',
-    'about'
+    'about',
+    'documents',
+    'collaboration',
+    'decisions'
   ].includes(requested)
     ? requested
     : 'general';
-  return <UserTaskDefaultsSettingsPage section={section} />;
+  return (
+    <UserTaskDefaultsSettingsPage
+      section={
+        ['documents', 'collaboration', 'decisions'].includes(section) ? 'preferences' : section
+      }
+    />
+  );
 }
 
-export function migratedSettingsHref(search: string): string | undefined {
-  switch (new URLSearchParams(search).get('section')) {
+export function migratedSettingsHref(search: string, hash = ''): string | undefined {
+  const params = new URLSearchParams(search);
+  const requested = params.get('section');
+  switch (requested) {
+    case 'advanced':
+      return '/settings?section=preferences';
     case 'authorizations':
       return '/settings/capabilities/plugins';
     case 'external-agents':
@@ -52,7 +63,20 @@ export function migratedSettingsHref(search: string): string | undefined {
       return '/notifications';
     case 'memory':
       return '/memory';
-    default:
-      return undefined;
+    default: {
+      const anchors: Record<string, string> = {
+        '#settings-appearance': 'appearance',
+        '#settings-home-layout': 'appearance',
+        '#settings-task-preferences': 'preferences',
+        '#settings-document-operations': 'preferences',
+        '#settings-decisions': 'preferences',
+        '#settings-voice': 'voice',
+        '#settings-performance': 'performance'
+      };
+      const section = anchors[hash];
+      if (!section || (requested && requested !== 'general')) return undefined;
+      params.set('section', section);
+      return `/settings?${params}${hash}`;
+    }
   }
 }

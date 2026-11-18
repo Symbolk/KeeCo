@@ -446,8 +446,8 @@ function DesktopHomeShell({
     return (
       <>
         {homeMobileHeader}
-        {todoPage && overviewAvailable ? (
-          <HomeOverview composer={sessionComposeCard} />
+        {overviewAvailable && signedIn && !pendingText ? (
+          <HomeOverview composer={sessionComposeCard} active={!background} />
         ) : (
           <section className="workspace-home" aria-label={interfaceCopy('首页')}>
             <div className="workspace-home-content" data-session-home={!todoPage || undefined}>

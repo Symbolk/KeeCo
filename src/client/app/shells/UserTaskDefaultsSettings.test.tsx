@@ -14,7 +14,16 @@ import {
   writeUserTaskDefaults
 } from '../pages/userTaskDefaults';
 
-const { persist } = vi.hoisted(() => ({ persist: vi.fn() }));
+const { persist, appearance } = vi.hoisted(() => ({
+  persist: vi.fn(),
+  appearance: {
+    setThemeMode: vi.fn(),
+    setThemePackageId: vi.fn(),
+    setCustomThemeColor: vi.fn(),
+    setFontId: vi.fn(),
+    setFontSize: vi.fn()
+  }
+}));
 vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({
     status: 'authenticated',
@@ -40,10 +49,18 @@ vi.mock('@keeco/shared/hooks', () => ({
   useUpdateUserTaskDefaults: () => ({ mutate: persist })
 }));
 vi.mock('../sitePreferences', () => ({
-  useAppSitePreferences: () => ({ themeMode: 'light', resolvedThemeMode: 'light' })
+  useAppSitePreferences: () => ({
+    themeMode: 'light',
+    resolvedThemeMode: 'light',
+    themePackageId: 'black',
+    fontId: 'yahei',
+    fontSize: 2,
+    ...appearance
+  })
 }));
 beforeEach(() => {
   persist.mockReset();
+  Object.values(appearance).forEach((callback) => callback.mockReset());
   writeUserTaskDefaults(defaultUserTaskDefaults);
 });
 afterEach(() => {
@@ -163,3 +180,36 @@ vi.mock('../../shared/hooks/useUserDefaultModel', () => ({
     save: { mutate: vi.fn() }
   })
 }));
+
+it('opens the four general settings destinations instead of mounting editable permission defaults', () => {
+  renderSettings(
+    <MemoryRouter>
+      <UserTaskDefaultsSettingsPage section="general" />
+    </MemoryRouter>
+  );
+  const links = within(screen.getByRole('navigation', { name: '常规设置' })).getAllByRole('link');
+  expect(links.map((link) => link.getAttribute('href'))).toEqual([
+    '/settings?section=appearance',
+    '/settings?section=preferences',
+    '/settings?section=voice',
+    '/settings?section=performance'
+  ]);
+  expect(screen.queryByRole('combobox', { name: '执行权限' })).toBeNull();
+});
+
+it('shows six appearance choices and restores only display preferences', () => {
+  renderSettings(
+    <MemoryRouter>
+      <UserTaskDefaultsSettingsPage section="appearance" />
+    </MemoryRouter>
+  );
+  expect(screen.getAllByRole('combobox')).toHaveLength(6);
+  expect(screen.getByRole('region', { name: '预览' })).toBeTruthy();
+  const taskDefaults = readUserTaskDefaults();
+  fireEvent.click(screen.getByRole('button', { name: '恢复默认' }));
+  expect(appearance.setThemeMode).toHaveBeenCalledWith('system');
+  expect(appearance.setFontSize).toHaveBeenCalledWith(2);
+  expect(appearance.setThemePackageId).toHaveBeenCalledWith('black');
+  expect(readUserTaskDefaults()).toEqual(taskDefaults);
+  expect(persist).not.toHaveBeenCalled();
+});

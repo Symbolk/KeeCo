@@ -1,7 +1,8 @@
 import { App as AntdApp } from 'antd';
 import { Plug } from 'lucide-react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { i18n } from '@keeco/shared/i18n';
 import { AgentInputComposer, type AgentInputComposerProps } from './AgentInputComposer';
 
 afterEach(cleanup);
@@ -332,5 +333,28 @@ it('keeps the narrow session composer on the same toolbar', () => {
     expect(screen.queryByRole('button', { name: /应用/ })).toBeNull();
   } finally {
     matchMedia.mockRestore();
+  }
+});
+
+it('updates model recovery actions when the language changes without losing a draft', async () => {
+  const configure = vi.fn();
+  try {
+    render(
+      composer({
+        value: '保留这个草稿',
+        modelUnavailableReason: 'No default model set',
+        onModelsConfigure: configure
+      })
+    );
+    await act(() => i18n.changeLanguage('en-US'));
+    fireEvent.click(screen.getByRole('button', { name: 'Change model' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss error' }));
+    expect(configure).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(
+      (screen.getByRole('textbox', { name: 'Message input' }) as HTMLTextAreaElement).value
+    ).toBe('保留这个草稿');
+  } finally {
+    await act(() => i18n.changeLanguage('zh-CN'));
   }
 });

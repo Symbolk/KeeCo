@@ -1,3 +1,5 @@
+import { i18n } from '@keeco/shared/i18n';
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useRef, useState } from 'react';
 import { Button, Modal } from '@keeco/components/basic';
 import {
@@ -22,34 +24,41 @@ export function ManualEventDialog({
   onSaved: (eventId?: string) => void;
   assertActive: () => void;
 }) {
+  useInterfaceLanguage();
   const [viewer] = useState(() => viewerZone());
   const [draft, setDraft] = useState<ScheduleDraft>({
     title: '',
     calendar,
     start: '',
     end: '',
-    zone: viewer.label,
+    zone: i18n.language?.startsWith('en') ? viewer.zone : viewer.label,
     location: ''
   });
   const startInLocalZone =
     draft.zone === viewer.label && draft.start
       ? agendaDraftInstant(draft.start, draft.zone, viewer)
       : null;
-  const displayedZone = startInLocalZone
-    ? agendaZone(viewer.zone, new Date(startInLocalZone)).label
-    : draft.zone;
-  const [error, setError] = useState('');
+  const displayedZone =
+    startInLocalZone && draft.zone === viewer.label
+      ? agendaZone(viewer.zone, new Date(startInLocalZone)).label
+      : draft.zone;
+  const [error, setError] = useState<string | { copy: string }>('');
   const [conflict, setConflict] = useState(false);
+  const [invalidTimes, setInvalidTimes] = useState<Partial<Record<'start' | 'end', boolean>>>({});
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const key = useRef(createClientIdempotencyKey('agenda-manual'));
   async function save() {
     if (pending.current || conflict) return;
     setError('');
+    if (invalidTimes.start || invalidTimes.end) {
+      setError({ copy: '请先修正标记的日期或时间。' });
+      return;
+    }
     const startsAt = agendaDraftInstant(draft.start, draft.zone, viewer);
     const endsAt = agendaDraftInstant(draft.end, draft.zone, viewer);
     if (!startsAt || !endsAt || !draft.title.trim() || endsAt <= startsAt) {
-      setError('请填写标题和有效时区，结束时间须晚于开始时间。');
+      setError({ copy: '请填写标题和有效时区，结束时间须晚于开始时间。' });
       return;
     }
     const location = draft.location.trim();
@@ -65,7 +74,9 @@ export function ManualEventDialog({
           startsAt,
           endsAt,
           timeZone:
-            draft.zone === viewer.label ? viewer.zone : draft.zone.trim().replace(/^UTC/, ''),
+            draft.zone === viewer.label || draft.zone === viewer.zone
+              ? viewer.zone
+              : draft.zone.trim().replace(/^UTC/, ''),
           ...(location ? { location: { name: location } } : {})
         }
       });
@@ -74,7 +85,7 @@ export function ManualEventDialog({
         calendar,
         start: '',
         end: '',
-        zone: viewer.label,
+        zone: i18n.language?.startsWith('en') ? viewer.zone : viewer.label,
         location: ''
       });
       key.current = createClientIdempotencyKey('agenda-manual');
@@ -83,10 +94,10 @@ export function ManualEventDialog({
       setConflict(cause instanceof ApiError && apiProblemCode(cause) === 'agenda_command_conflict');
       setError(
         cause instanceof ApiError && (cause.status === 0 || cause.status >= 500)
-          ? '服务暂时不可用，请重试。已填写内容已保留。'
+          ? { copy: '服务暂时不可用，请重试。已填写内容已保留。' }
           : cause instanceof Error
             ? cause.message
-            : '创建失败，请重试。'
+            : { copy: '创建失败，请重试。' }
       );
     } finally {
       pending.current = false;
@@ -96,7 +107,7 @@ export function ManualEventDialog({
   return (
     <Modal
       open={open}
-      title="新建日程"
+      title={interfaceCopy('新建日程')}
       overlaySize="form"
       onCancel={() => {
         if (!busy) onClose();
@@ -106,10 +117,10 @@ export function ManualEventDialog({
       footer={
         <>
           <Button type="text" disabled={busy} onClick={onClose}>
-            取消
+            {interfaceCopy('取消')}
           </Button>
           <Button type="primary" loading={busy} disabled={conflict} onClick={() => void save()}>
-            创建日程
+            {interfaceCopy('创建日程')}
           </Button>
         </>
       }
@@ -122,20 +133,25 @@ export function ManualEventDialog({
         }}
       >
         <ScheduleFields
+          onTimeValidityChange={(field, valid) =>
+            setInvalidTimes((current) => ({ ...current, [field]: !valid }))
+          }
           draft={{ ...draft, calendar, zone: displayedZone }}
           disabled={busy}
           onChange={(patch) => setDraft((current) => ({ ...current, ...patch, calendar }))}
         />
-        {error && <p role="alert">{error}</p>}
+        {error && (
+          <p role="alert">{typeof error === 'string' ? error : interfaceCopy(error.copy)}</p>
+        )}
         {conflict && (
           <Button
             onClick={() => {
               key.current = createClientIdempotencyKey('agenda-manual');
               setConflict(false);
-              setError('已保留当前内容；点击创建日程将另外新增一条日程。');
+              setError({ copy: '已保留当前内容；点击创建日程将另外新增一条日程。' });
             }}
           >
-            保留当前内容，另建日程
+            {interfaceCopy('保留当前内容，另建日程')}
           </Button>
         )}
       </form>

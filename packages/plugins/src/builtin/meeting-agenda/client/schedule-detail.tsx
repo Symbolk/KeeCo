@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { useRef, useState } from 'react';
 import { Button, Drawer, Dropdown, Modal } from '@keeco/components/basic';
@@ -8,7 +9,13 @@ import { apiCommand } from '@keeco/shared/api/client';
 import { AgendaTodoBacklinks } from './todo-backlinks';
 import { OpenMeetingButton } from './open-meeting';
 import type { AgendaRecordingRequest } from './recording-request';
-import { agendaSourceName, detailWhen, eventZone, observedLabel } from './schedule-format';
+import {
+  agendaSourceName,
+  agendaZoneCaption,
+  detailWhen,
+  eventZone,
+  observedLabel
+} from './schedule-format';
 
 export function ScheduleDetail({
   event,
@@ -40,6 +47,7 @@ export function ScheduleDetail({
     onRecord?: (sessionId: string, request: AgendaRecordingRequest) => void;
   };
 }) {
+  useInterfaceLanguage();
   const zone = eventZone(event);
   const created = observedLabel(event.observedAt, zone.zone);
   const [error, setError] = useState('');
@@ -91,7 +99,12 @@ export function ScheduleDetail({
   }
   return (
     <>
-      <Drawer open title="日程详情" overlaySize="form" onClose={() => !locked && onClose()}>
+      <Drawer
+        open
+        title={interfaceCopy('日程详情')}
+        overlaySize="form"
+        onClose={() => !locked && onClose()}
+      >
         <div className="keeco-agenda-detail">
           <h2>{event.title}</h2>
           <div className="keeco-agenda-detail-actions">
@@ -100,7 +113,7 @@ export function ScheduleDetail({
               disabled={locked || event.status === 'cancelled'}
               onClick={onEdit}
             >
-              编辑
+              {interfaceCopy('编辑')}
             </Button>
             {canOpenSession && (
               <Button
@@ -108,7 +121,7 @@ export function ScheduleDetail({
                 disabled={locked || sessionDisabled}
                 onClick={onOpenSession}
               >
-                打开会话
+                {interfaceCopy('打开会话')}
               </Button>
             )}
             {event.joinUrl && meeting && (
@@ -126,12 +139,12 @@ export function ScheduleDetail({
                 items: [
                   {
                     key: 'dismiss',
-                    label: '10 分钟后提醒',
+                    label: interfaceCopy('10 分钟后提醒'),
                     disabled: !due || locked
                   },
                   {
                     key: 'cancel',
-                    label: '取消日程',
+                    label: interfaceCopy('取消日程'),
                     danger: true,
                     disabled: !local || locked || event.status === 'cancelled'
                   }
@@ -142,7 +155,7 @@ export function ScheduleDetail({
                 }
               }}
             >
-              <Button aria-label="更多" disabled={locked}>
+              <Button aria-label={interfaceCopy('更多')} disabled={locked}>
                 ···
               </Button>
             </Dropdown>
@@ -151,77 +164,81 @@ export function ScheduleDetail({
             <div>
               <dt>
                 <CalendarDays size={20} aria-hidden />
-                时间
+                {interfaceCopy('时间')}
               </dt>
               <dd>{detailWhen(event, zone.zone)}</dd>
             </div>
             <div>
               <dt>
                 <Clock size={20} aria-hidden />
-                时区
+                {interfaceCopy('时区')}
               </dt>
-              <dd>{zone.label}</dd>
+              <dd>{agendaZoneCaption(zone)}</dd>
             </div>
             <div>
               <dt>
                 <MapPin size={20} aria-hidden />
-                地点
+                {interfaceCopy('地点')}
               </dt>
-              <dd>{event.location?.name || '未设置'}</dd>
+              <dd>{event.location?.name || interfaceCopy('未设置')}</dd>
             </div>
             <div>
               <dt>
                 <spectrumIcons.folder size={24} aria-hidden />
-                来源
+                {interfaceCopy('来源')}
               </dt>
-              <dd>{source ? agendaSourceName(source) : '来源不可用'}</dd>
+              <dd>{source ? agendaSourceName(source) : interfaceCopy('来源不可用')}</dd>
             </div>
             <div>
               <dt>
                 <Repeat size={20} aria-hidden />
-                重复
+                {interfaceCopy('重复')}
               </dt>
-              <dd>不重复</dd>
+              <dd>{interfaceCopy('不重复')}</dd>
             </div>
           </dl>
           <section>
-            <h3>参与人</h3>
-            <p>无</p>
+            <h3>{interfaceCopy('参与人')}</h3>
+            <p>{interfaceCopy('无')}</p>
           </section>
           <section>
-            <h3>描述</h3>
-            <p>暂无描述</p>
+            <h3>{interfaceCopy('描述')}</h3>
+            <p>{interfaceCopy('暂无描述')}</p>
           </section>
           <section>
-            <h3>提醒</h3>
-            <p>未设置</p>
+            <h3>{interfaceCopy('提醒')}</h3>
+            <p>{interfaceCopy('未设置')}</p>
           </section>
           <section>
-            <h3>关联内容</h3>
+            <h3>{interfaceCopy('关联内容')}</h3>
             <AgendaTodoBacklinks
               eventId={event.id}
-              empty={event.meetingBinding?.state === 'ready' ? null : <p>无</p>}
+              empty={event.meetingBinding?.state === 'ready' ? null : <p>{interfaceCopy('无')}</p>}
             />
             {event.meetingBinding?.state === 'ready' && (
               <Button type="text" disabled={sessionDisabled} onClick={onOpenSession}>
-                查看会议记录
+                {interfaceCopy('查看会议记录')}
               </Button>
             )}
           </section>
           {error && <p role="alert">{error}</p>}
-          {created && <p className="keeco-agenda-created">创建于 {created}</p>}
+          {created && (
+            <p className="keeco-agenda-created">
+              {interfaceCopy('创建于')} {created}
+            </p>
+          )}
         </div>
       </Drawer>
       <Modal
         open={confirm}
-        title="取消日程？"
+        title={interfaceCopy('取消日程？')}
         okText="取消日程"
         okButtonProps={{ danger: true }}
         confirmLoading={working}
         onCancel={() => !working && setConfirm(false)}
         onOk={() => void remove()}
       >
-        已关联的待办会保留。
+        {interfaceCopy('已关联的待办会保留。')}
       </Modal>
     </>
   );

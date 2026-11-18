@@ -1,6 +1,6 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { AgendaSource } from '@keeco/contracts';
 import { ProductStatus } from '@keeco/components/basic/ProductStatus';
-import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { time } from './time';
 
 /** A connected provider has not necessarily completed its first synchronization. */
@@ -11,6 +11,7 @@ export function AgendaSourceStatus({
   source: AgendaSource;
   syncing?: boolean;
 }) {
+  useInterfaceLanguage();
   if (!source.enabled) return <span>{interfaceCopy('已停用')}</span>;
   if (source.connection === 'manual') return <span>{interfaceCopy('手动整理')}</span>;
   const failed =

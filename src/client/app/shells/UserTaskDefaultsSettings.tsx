@@ -277,7 +277,7 @@ export function UserTaskDefaultsSettingsPage({ section = 'all' }: { section?: st
                       value={defaults.thinking}
                       options={thinkingOptions.map((value) => ({
                         value,
-                        label: collaborationThinkingLabels[value]
+                        label: interfaceCopy(collaborationThinkingLabels[value])
                       }))}
                       onChange={(thinking: CollaborationThinkingMode) => persist({ thinking })}
                       {...appearanceSelectProps}

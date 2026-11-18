@@ -1,3 +1,4 @@
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { useEffect, useRef, useState } from 'react';
 import {
   agendaProviderLabels,
@@ -29,6 +30,7 @@ export function InvitationDialog({
   const [draft, setDraft] = useState<AgendaTextDraft>();
   const [startsAt, setStartsAt] = useState('');
   const [endsAt, setEndsAt] = useState('');
+  const [invalidTimes, setInvalidTimes] = useState<Partial<Record<'start' | 'end', boolean>>>({});
   const [error, setError] = useState('');
   const [conflict, setConflict] = useState(false);
   const [busy, setBusy] = useState<'parse' | 'save'>();
@@ -43,6 +45,10 @@ export function InvitationDialog({
   }, []);
   async function run(action: 'parse' | 'save') {
     if (pending.current || (action === 'save' && conflict)) return;
+    if (action === 'save' && (invalidTimes.start || invalidTimes.end)) {
+      setError(interfaceCopy('请先修正标记的日期或时间。'));
+      return;
+    }
     pending.current = true;
     setBusy(action);
     setError('');
@@ -55,6 +61,7 @@ export function InvitationDialog({
           timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone
         });
         if (live.current) {
+          setInvalidTimes({});
           setDraft(result.draft);
           setStartsAt(localTime(result.draft.startsAt));
           setEndsAt(localTime(result.draft.endsAt));
@@ -181,6 +188,9 @@ export function InvitationDialog({
               开始时间
               <DateTimePicker
                 aria-label="开始时间"
+                onValidityChange={(valid) =>
+                  setInvalidTimes((current) => ({ ...current, start: !valid }))
+                }
                 value={startsAt}
                 disabled={!!busy}
                 onChange={setStartsAt}
@@ -190,6 +200,9 @@ export function InvitationDialog({
               结束时间
               <DateTimePicker
                 aria-label="结束时间"
+                onValidityChange={(valid) =>
+                  setInvalidTimes((current) => ({ ...current, end: !valid }))
+                }
                 value={endsAt}
                 disabled={!!busy}
                 onChange={setEndsAt}

@@ -1,3 +1,4 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ListItemButton } from '@keeco/components/basic/ListItemButton';
 import { PersonalEventDialog } from './personal-event';
 import { ManualEventDialog } from './manual-event';
@@ -30,6 +31,7 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   addDays,
   agendaSourceName,
+  agendaZoneCaption,
   clock,
   dayHeading,
   dateNumber,
@@ -46,7 +48,7 @@ const path = '/api/v1/meeting-agenda';
 const message = (cause: unknown) =>
   cause instanceof Error && cause.message !== 'Request could not be completed'
     ? cause.message
-    : '日程操作失败，请重试。';
+    : interfaceCopy('日程操作失败，请重试。');
 
 function sourceProblem(source: AgendaSource) {
   if (!source.enabled) return 'off' as const;
@@ -73,6 +75,7 @@ export default function AgendaPage({
   onOpenSession?: (sessionId: string) => void;
   onRecord?: (sessionId: string, request: AgendaRecordingRequest) => void;
 }) {
+  useInterfaceLanguage();
   const navigate = useNavigate();
   const { state: routeState } = useLocation();
   const [params, setParams] = useSearchParams();
@@ -275,7 +278,7 @@ export default function AgendaPage({
     }, 0);
   }
   const localSource = snapshot?.sources.find((source) => source.provider === 'keeco');
-  const localName = localSource ? agendaSourceName(localSource) : '本机 · 我的日程';
+  const localName = agendaSourceName(localSource ?? { provider: 'keeco', label: 'KeeCo 日程' });
   const failed = (snapshot?.sources ?? []).filter((source) => {
     const problem = sourceProblem(source);
     return problem === 'authorization' || problem === 'sync';
@@ -296,7 +299,7 @@ export default function AgendaPage({
           {
             id: 'local',
             provider: 'keeco' as const,
-            label: '我的日程',
+            label: interfaceCopy('我的日程'),
             enabled: true,
             connection: 'manual' as const,
             createdAt: ''
@@ -306,19 +309,19 @@ export default function AgendaPage({
   return (
     <section
       className={`keeco-agenda${embedded ? ' keeco-agenda-embedded' : ''}`}
-      aria-label="日程"
+      aria-label={interfaceCopy('日程')}
     >
       <header className="keeco-agenda-header">
         <Button
           type="text"
-          aria-label="返回"
+          aria-label={interfaceCopy('返回')}
           icon={<ChevronLeft size={20} aria-hidden />}
           onClick={() => {
             if (window.history.length > 1) navigate(-1);
             else void navigate('/session');
           }}
         />
-        <h1>日程</h1>
+        <h1>{interfaceCopy('日程')}</h1>
         <div className="keeco-agenda-header-actions">
           {tab === 'events' && (
             <Button
@@ -326,11 +329,11 @@ export default function AgendaPage({
               disabled={!capabilities?.textParsing}
               onClick={() => setImportForm(true)}
             >
-              文本生成日程
+              {interfaceCopy('文本生成日程')}
             </Button>
           )}
           <Button type="text" disabled={busy} onClick={() => void run(async () => {})}>
-            刷新
+            {interfaceCopy('刷新')}
           </Button>
           {tab === 'events' && (
             <Button
@@ -338,7 +341,7 @@ export default function AgendaPage({
               disabled={!capabilities?.manualCreate || localSource?.enabled === false}
               onClick={() => replaceParams((next) => next.set('create', '1'))}
             >
-              新建日程
+              {interfaceCopy('新建日程')}
             </Button>
           )}
         </div>
@@ -346,7 +349,7 @@ export default function AgendaPage({
       <div className="keeco-agenda-body" ref={scroller}>
         {(error || readError) && <p role="alert">{error || readError}</p>}
         {!busy && !readError && requestedEvent && snapshot && !selectedEvent && (
-          <p role="alert">日程已不可用。</p>
+          <p role="alert">{interfaceCopy('日程已不可用。')}</p>
         )}
         <InlineTabs
           activeKey={tab}
@@ -358,14 +361,18 @@ export default function AgendaPage({
           items={[
             {
               key: 'events',
-              label: '日程列表',
+              label: interfaceCopy('日程列表'),
               children: (
                 <div className="keeco-agenda-list">
                   <p className="keeco-agenda-month">{monthTitle(selected)}</p>
-                  <div className="keeco-agenda-week" role="group" aria-label="日期">
+                  <div
+                    className="keeco-agenda-week"
+                    role="group"
+                    aria-label={interfaceCopy('日期')}
+                  >
                     <Button
                       type="text"
-                      aria-label="前7天"
+                      aria-label={interfaceCopy('前7天')}
                       icon={<ChevronLeft size={18} aria-hidden />}
                       onClick={() =>
                         replaceParams((next) => {
@@ -414,7 +421,7 @@ export default function AgendaPage({
                     </div>
                     <Button
                       type="text"
-                      aria-label="后7天"
+                      aria-label={interfaceCopy('后7天')}
                       icon={<ChevronRight size={18} aria-hidden />}
                       onClick={() =>
                         replaceParams((next) => {
@@ -433,10 +440,10 @@ export default function AgendaPage({
                     </strong>
                     <div className="keeco-agenda-filters">
                       <Select
-                        aria-label="筛选日历"
+                        aria-label={interfaceCopy('筛选日历')}
                         value={calendarFilter}
                         options={[
-                          { value: 'all', label: '全部日历' },
+                          { value: 'all', label: interfaceCopy('全部日历') },
                           ...(snapshot?.sources ?? []).map((source) => ({
                             value: source.id,
                             label: agendaSourceName(source)
@@ -447,11 +454,11 @@ export default function AgendaPage({
                         }
                       />
                       <Select
-                        aria-label="时间范围"
+                        aria-label={interfaceCopy('时间范围')}
                         value={String(span)}
                         options={[
-                          { value: '7', label: '7天' },
-                          { value: '1', label: '1天' }
+                          { value: '7', label: interfaceCopy('7天') },
+                          { value: '1', label: interfaceCopy('1天') }
                         ]}
                         onChange={(value) =>
                           replaceParams((next) => next.set('span', String(value)))
@@ -460,7 +467,7 @@ export default function AgendaPage({
                     </div>
                   </div>
                   <p className="keeco-agenda-zone">
-                    {viewerZone(new Date(rangeStart + 'T12:00:00Z')).label}
+                    {agendaZoneCaption(viewerZone(new Date(rangeStart + 'T12:00:00Z')))}
                   </p>
                   <div className="keeco-agenda-nav">
                     <Button
@@ -472,18 +479,22 @@ export default function AgendaPage({
                         })
                       }
                     >
-                      今天
+                      {interfaceCopy('今天')}
                     </Button>
                   </div>
-                  {!snapshot && !error && !readError && <p role="status">正在读取日程…</p>}
-                  {snapshot && groups.length === 0 && <p>暂无日程</p>}
+                  {!snapshot && !error && !readError && (
+                    <p role="status">{interfaceCopy('正在读取日程…')}</p>
+                  )}
+                  {snapshot && groups.length === 0 && <p>{interfaceCopy('暂无日程')}</p>}
                   {groups.map(([day, events]) => (
                     <section
                       key={day}
                       id={'agenda-day-' + day}
-                      aria-label={day === 'undated' ? '待定' : dayHeading(day, today)}
+                      aria-label={
+                        day === 'undated' ? interfaceCopy('待定') : dayHeading(day, today)
+                      }
                     >
-                      <h2>{day === 'undated' ? '待定' : dayHeading(day, today)}</h2>
+                      <h2>{day === 'undated' ? interfaceCopy('待定') : dayHeading(day, today)}</h2>
                       {events.map((group) => {
                         const event = group.event;
                         const source = snapshot?.sources.find((item) => item.id === event.sourceId);
@@ -505,7 +516,9 @@ export default function AgendaPage({
                           >
                             <span className="keeco-agenda-event-time">
                               {event.allDay || !event.startsAt ? (
-                                <span>{event.allDay ? '全天' : '待定'}</span>
+                                <span>
+                                  {event.allDay ? interfaceCopy('全天') : interfaceCopy('待定')}
+                                </span>
                               ) : (
                                 <>
                                   <span>{clock(event.startsAt, zone.zone)}</span>
@@ -515,7 +528,7 @@ export default function AgendaPage({
                             </span>
                             <span className="keeco-agenda-event-body">
                               <span className="keeco-agenda-event-title">{event.title}</span>
-                              {ended && <span>已结束</span>}
+                              {ended && <span>{interfaceCopy('已结束')}</span>}
                               {event.location?.name && (
                                 <span className="keeco-agenda-event-meta">
                                   {event.location.name}
@@ -527,7 +540,7 @@ export default function AgendaPage({
                                 ) : source ? (
                                   agendaSourceName(source)
                                 ) : (
-                                  '来源不可用'
+                                  interfaceCopy('来源不可用')
                                 )}
                               </span>
                               {source &&
@@ -546,30 +559,36 @@ export default function AgendaPage({
             },
             {
               key: 'sources',
-              label: '日程来源',
+              label: interfaceCopy('日程来源'),
               children: (
                 <div className="keeco-agenda-sources">
-                  {!snapshot && !error && !readError && <p role="status">正在读取日历来源…</p>}
+                  {!snapshot && !error && !readError && (
+                    <p role="status">{interfaceCopy('正在读取日历来源…')}</p>
+                  )}
                   {failed.length > 0 && (
                     <div className="keeco-agenda-warning" role="status">
                       <AlertCircle size={20} aria-hidden />
                       <div>
                         <p>
                           {failed.every((source) => source.provider === 'feishu')
-                            ? '飞书日历暂时无法同步'
-                            : `${failed.map((source) => agendaSourceName(source)).join('、')}暂时无法同步`}
+                            ? interfaceCopy('飞书日历暂时无法同步')
+                            : interfaceCopy('{{v0}}暂时无法同步', {
+                                v0: failed.map((source) => agendaSourceName(source)).join('、')
+                              })}
                         </p>
                         <p>
                           {failed.some((source) => source.lastSyncedAt)
-                            ? `最近同步于 ${clock(
-                                failed.find((source) => source.lastSyncedAt)!.lastSyncedAt!,
-                                zone.zone
-                              )}。`
+                            ? interfaceCopy('最近同步于 {{v0}}。', {
+                                v0: clock(
+                                  failed.find((source) => source.lastSyncedAt)!.lastSyncedAt!,
+                                  zone.zone
+                                )
+                              })
                             : ''}
                           {(snapshot?.sources ?? []).some(
                             (source) =>
                               source.provider === 'keeco' && sourceProblem(source) === 'ok'
-                          ) && '本机日程可正常使用。'}
+                          ) && interfaceCopy('本机日程可正常使用。')}
                         </p>
                       </div>
                       {retryable.length > 0 && (
@@ -596,7 +615,7 @@ export default function AgendaPage({
                             })
                           }
                         >
-                          重试
+                          {interfaceCopy('重试')}
                         </Button>
                       )}
                     </div>
@@ -607,22 +626,23 @@ export default function AgendaPage({
                     const real = snapshot?.sources.some((item) => item.id === source.id);
                     const subtitle =
                       syncingSourceId === source.id
-                        ? '正在同步'
+                        ? interfaceCopy('正在同步')
                         : problem === 'off'
-                          ? '不在当前日程列表中显示'
+                          ? interfaceCopy('不在当前日程列表中显示')
                           : problem === 'authorization'
-                            ? '需要重新授权'
+                            ? interfaceCopy('需要重新授权')
                             : problem === 'sync'
-                              ? source.syncError || '上次同步失败'
+                              ? source.syncError || interfaceCopy('上次同步失败')
                               : source.provider === 'keeco'
-                                ? '本机保存'
+                                ? interfaceCopy('本机保存')
                                 : source.connection === 'manual'
-                                  ? '手动整理'
+                                  ? interfaceCopy('手动整理')
                                   : source.lastSyncedAt
-                                    ? '已连接'
-                                    : '尚未完成首次同步';
-                    const status =
-                      problem === 'off' ? '已关闭' : problem === 'ok' ? '可用' : '同步失败';
+                                    ? interfaceCopy('已连接')
+                                    : interfaceCopy('尚未完成首次同步');
+                    const status = interfaceCopy(
+                      problem === 'off' ? '已关闭' : problem === 'ok' ? '可用' : '同步失败'
+                    );
                     return (
                       <div className="keeco-agenda-source" key={source.id}>
                         <CalendarDays size={20} aria-hidden />
@@ -651,7 +671,7 @@ export default function AgendaPage({
                               })
                             }
                           >
-                            开启
+                            {interfaceCopy('开启')}
                           </Button>
                         ) : problem === 'authorization' &&
                           (provider === 'feishu' || provider === 'tencent-meeting') ? (
@@ -660,19 +680,25 @@ export default function AgendaPage({
                             disabled={busy}
                             onClick={() => setConnectionForm(provider)}
                           >
-                            重新授权
+                            {interfaceCopy('重新授权')}
                           </Button>
                         ) : (
                           <Dropdown
                             menu={{
                               items: [
                                 ...(real && source.provider !== 'keeco' && source.providerCalendar
-                                  ? [{ key: 'sync', label: '同步', disabled: busy }]
+                                  ? [{ key: 'sync', label: interfaceCopy('同步'), disabled: busy }]
                                   : []),
                                 ...(real
-                                  ? [{ key: 'hide', label: '不在列表中显示', disabled: busy }]
+                                  ? [
+                                      {
+                                        key: 'hide',
+                                        label: interfaceCopy('不在列表中显示'),
+                                        disabled: busy
+                                      }
+                                    ]
                                   : []),
-                                { key: 'store', label: '插件目录' }
+                                { key: 'store', label: interfaceCopy('插件目录') }
                               ],
                               onClick: ({ key }) => {
                                 if (key === 'store') {
@@ -702,7 +728,7 @@ export default function AgendaPage({
                               }
                             }}
                           >
-                            <Button variant="outlined">管理</Button>
+                            <Button variant="outlined">{interfaceCopy('管理')}</Button>
                           </Dropdown>
                         )}
                       </div>
@@ -715,29 +741,43 @@ export default function AgendaPage({
                           <BrandLogoAvatar
                             className="meeting-agenda-provider-logo"
                             logo={resolveCommunicationLogo(provider)}
-                            label={provider === 'feishu' ? '飞书日历' : '腾讯会议'}
+                            label={
+                              provider === 'feishu'
+                                ? interfaceCopy('飞书日历')
+                                : interfaceCopy('腾讯会议')
+                            }
                           />
                           <div>
-                            <p>{provider === 'feishu' ? '飞书日历' : '腾讯会议'}</p>
-                            <p>尚未连接</p>
+                            <p>
+                              {provider === 'feishu'
+                                ? interfaceCopy('飞书日历')
+                                : interfaceCopy('腾讯会议')}
+                            </p>
+                            <p>{interfaceCopy('尚未连接')}</p>
                           </div>
                           <Button
                             variant="outlined"
                             disabled={capabilities?.externalSourcesAvailable === false}
-                            aria-label={provider === 'feishu' ? '添加飞书日历' : '添加腾讯会议来源'}
+                            aria-label={
+                              provider === 'feishu'
+                                ? interfaceCopy('添加飞书日历')
+                                : interfaceCopy('添加腾讯会议来源')
+                            }
                             onClick={() => setConnectionForm(provider)}
                           >
-                            添加
+                            {interfaceCopy('添加')}
                           </Button>
                         </div>
                       )
                     )}
                   {capabilities?.externalSourcesAvailable === false && (
-                    <p className="keeco-agenda-sources-note">外部应用授权尚未接通</p>
+                    <p className="keeco-agenda-sources-note">
+                      {interfaceCopy('外部应用授权尚未接通')}
+                    </p>
                   )}
                   {capabilities?.nativeReminders === 'failed' && (
                     <p role="status" className="keeco-agenda-sources-note">
-                      系统提醒暂不可用，请检查客户端和通知权限。
+                      {interfaceCopy('系统提醒暂不可用，请检查客户端和通知权限。')}
                     </p>
                   )}
                 </div>
@@ -864,7 +904,7 @@ export default function AgendaPage({
               ? agendaSourceName(
                   snapshot.sources.find((source) => source.id === selectedEvent.sourceId)!
                 )
-              : '来源不可用'
+              : interfaceCopy('来源不可用')
           }
           onClose={() => setEditing(undefined)}
           onSaved={() => void run(async () => {})}

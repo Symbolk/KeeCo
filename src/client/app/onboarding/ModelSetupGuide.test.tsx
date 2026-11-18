@@ -1,7 +1,8 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
+import { i18n } from '@keeco/shared/i18n';
 import { PersonalWelcomeFlow } from './PersonalWelcomeFlow';
 import * as apiClient from '@keeco/shared/api/client';
 import { selfMaasProvidersApi } from '@keeco/shared/api';
@@ -105,4 +106,23 @@ it('accepts the enterprise HTTPS address typed into first use and starts the hos
     method: 'POST',
     body: { origin }
   });
+});
+
+it('localizes the welcome choices and updates them without starting model setup', async () => {
+  try {
+    await act(() => i18n.changeLanguage('en-US'));
+    mount();
+    expect(screen.getByRole('heading', { name: 'Welcome to KeeCo' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Personal use' })).toBeTruthy();
+    expect(screen.getByText('Use your own model or connect an existing device')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Personal use' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Connect device' }));
+    expect(screen.getByText('Open “Device card” on the other device')).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: 'Connection code' })).toBeTruthy();
+    await act(() => i18n.changeLanguage('zh-CN'));
+    expect(screen.getByRole('textbox', { name: '连接码' })).toBeTruthy();
+    expect(selfMaasProvidersApi.list).not.toHaveBeenCalled();
+  } finally {
+    await act(() => i18n.changeLanguage('zh-CN'));
+  }
 });

@@ -1,3 +1,4 @@
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { formatDateTime } from '@keeco/shared/dateTime';
 import { useTodoApi } from './TodoApi';
 import { TodoResourcePicker } from './TodoResourcePicker';
@@ -79,6 +80,7 @@ export function TodoLinksEditor({
   const [mode, setMode] = useState<'calendar' | 'schedule' | 'url' | null>(null),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false);
+  const [invalidTimes, setInvalidTimes] = useState<Partial<Record<'start' | 'end', boolean>>>({});
   const [url, setUrl] = useState(''),
     [label, setLabel] = useState(''),
     [start, setStart] = useState(''),
@@ -105,6 +107,10 @@ export function TodoLinksEditor({
   }
   async function schedule() {
     if (busy) return;
+    if (invalidTimes.start || invalidTimes.end) {
+      setError(interfaceCopy('请先修正标记的日期或时间。'));
+      return;
+    }
     setBusy(true);
     setError('');
     try {
@@ -162,7 +168,13 @@ export function TodoLinksEditor({
         <Button disabled={disabled} onClick={() => setMode('calendar')}>
           关联日程
         </Button>
-        <Button disabled={disabled} onClick={() => setMode('schedule')}>
+        <Button
+          disabled={disabled}
+          onClick={() => {
+            setInvalidTimes({});
+            setMode('schedule');
+          }}
+        >
           安排时间
         </Button>
         <Button disabled={disabled} onClick={() => setMode('url')}>
@@ -233,6 +245,9 @@ export function TodoLinksEditor({
               开始时间
               <DateTimePicker
                 aria-label="开始时间"
+                onValidityChange={(valid) =>
+                  setInvalidTimes((current) => ({ ...current, start: !valid }))
+                }
                 value={start}
                 disabled={busy || !!command}
                 onChange={setStart}
@@ -242,6 +257,9 @@ export function TodoLinksEditor({
               结束时间
               <DateTimePicker
                 aria-label="结束时间"
+                onValidityChange={(valid) =>
+                  setInvalidTimes((current) => ({ ...current, end: !valid }))
+                }
                 value={end}
                 disabled={busy || !!command}
                 onChange={setEnd}

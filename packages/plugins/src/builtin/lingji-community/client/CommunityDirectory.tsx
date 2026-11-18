@@ -1,17 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
-import { ExternalLink } from 'lucide-react';
+import { ExternalLink, Blocks, Bot, Wrench } from 'lucide-react';
 import { Button, ContentState, GlobalTagList } from '@keeco/components/basic';
 import { isProductTagLabel } from '@keeco/components/basic/ProductTags';
 import { apiGet } from '@keeco/shared/api/client';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import {
-  capabilitySections,
-  catalogCopy,
-  type CatalogCategory
-} from '../workspace/capabilitySections';
-
+import { CommunityAccount } from './CommunityAccount';
+import { hubNames, useCommunityConnection, type HubKind } from './connection';
 type CommunityPlugin = {
   id: string;
   name: string;
@@ -26,19 +22,67 @@ export function CommunityPluginDirectory({
   search,
   clear
 }: {
-  category: CatalogCategory;
+  category: HubKind;
   search: string;
   clear: () => void;
 }) {
-  const Icon = capabilitySections.find((section) => section.key === category)!.icon;
+  const { user } = useAuth();
+  const Icon = category === 'agents' ? Bot : category === 'skills' ? Wrench : Blocks;
+  const connection = useCommunityConnection();
+  return (
+    <>
+      {connection.isError ? (
+        <ContentState
+          tone="error"
+          title={copy('无法读取社区授权状态')}
+          actions={<Button onClick={() => void connection.refetch()}>{copy('重试')}</Button>}
+        />
+      ) : (
+        connection.data?.enabled && (
+          <CommunityAccount
+            key={JSON.stringify([
+              category,
+              authSubjectId(user),
+              user?.tenantId,
+              connection.data.settingsUrl,
+              connection.data.account?.id
+            ])}
+            category={category}
+            status={connection.data}
+            reload={() => connection.refetch()}
+          />
+        )
+      )}
+      <DirectoryRows category={category} Icon={Icon} search={search} clear={clear} />
+    </>
+  );
+}
+function DirectoryRows({
+  category,
+  Icon,
+  search,
+  clear
+}: {
+  category: HubKind;
+  Icon: typeof Blocks;
+  search: string;
+  clear: () => void;
+}) {
   const locale = useInterfaceLanguage().startsWith('en') ? 'en' : 'zh-CN';
   const { user } = useAuth();
   const query = useQuery({
-    queryKey: ['community-plugin-directory', authSubjectId(user), user?.tenantId, locale, category],
+    queryKey: [
+      'community-plugin-directory',
+      authSubjectId(user),
+      user?.tenantId,
+      locale,
+      category,
+      search.trim()
+    ],
     queryFn: ({ signal }) =>
       apiGet<{ configured: boolean; plugins: CommunityPlugin[] }>(
         '/api/v1/plugins/markets/community',
-        { signal, query: { locale, category } }
+        { signal, query: { locale, category, q: search.trim() } }
       ),
     retry: false
   });
@@ -53,9 +97,7 @@ export function CommunityPluginDirectory({
   if (!query.data) return <ContentState busy title={copy('正在读取目录')} />;
   if (!query.data.configured) return <ContentState title={copy('尚未配置灵玑社区来源')} />;
   const term = search.trim().toLocaleLowerCase();
-  const rows = query.data.plugins.filter((p) =>
-    [p.name, p.summary, ...p.tags].join(' ').toLocaleLowerCase().includes(term)
-  );
+  const rows = query.data.plugins;
   if (!rows.length)
     return (
       <ContentState
@@ -73,7 +115,7 @@ export function CommunityPluginDirectory({
   return (
     <div className="application-catalog-groups" aria-label={copy('灵玑社区')}>
       <section className="application-catalog-group">
-        <h2>{copy(catalogCopy[category].name)}</h2>
+        <h2>{copy(hubNames[category])}</h2>
         <ul className="application-list">
           {rows.map((p) => {
             const tags = p.tags.filter((t) => !isProductTagLabel(t));

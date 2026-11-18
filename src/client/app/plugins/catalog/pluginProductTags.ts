@@ -2,6 +2,7 @@ import type { ProductTagKind } from '@keeco/components/basic/ProductTags';
 import type { PluginDisplayDocument } from './display';
 
 const lingjiShowcase = [
+  { key: 'lingji-community', name: '灵玑社区' },
   { key: 'memory', name: 'LinKeeMem' },
   { key: 'appweave', name: '织语' },
   { key: 'klein', name: 'Klein' }
@@ -10,10 +11,10 @@ const lingjiShowcase = [
 export type LingjiEntry = (typeof lingjiShowcase)[number];
 
 export function lingjiEntries<T>(items: T[], hostKey: (item: T) => string | undefined) {
-  return lingjiShowcase.map((entry) => ({
-    entry,
-    item: items.find((item) => hostKey(item) === entry.key)
-  }));
+  return lingjiShowcase.flatMap((entry) => {
+    const item = items.find((item) => hostKey(item) === entry.key);
+    return entry.key === 'lingji-community' && !item ? [] : [{ entry, item }];
+  });
 }
 
 export function lingjiHostProduct(hostKey: string | undefined) {

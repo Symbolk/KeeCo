@@ -78,6 +78,7 @@ export const apiProfile = [
   },
   { id: 'keeco-connectors-github', name: '@keeco/plugins/builtin/connectors/github/provider' },
   { id: 'keeco-connectors-gitee', name: '@keeco/plugins/builtin/connectors/gitee/provider' },
+  { id: 'keeco-lingji-community', name: '@keeco/plugins/builtin/lingji-community' },
   { id: 'keeco-feishu', name: '@keeco/plugins/builtin/feishu' },
   { id: 'keeco-knowledge', name: '@keeco/plugins/builtin/knowledge' },
   { id: 'keeco-personal-contacts', name: '@keeco/plugins/builtin/directory' },
@@ -265,6 +266,7 @@ export const personalLocalProfile = [
     name: '@keeco/plugins/builtin/connectors/http-request/connector'
   },
   { id: 'keeco-connectors-github', name: '@keeco/plugins/builtin/connectors/github/provider' },
+  { id: 'keeco-lingji-community', name: '@keeco/plugins/builtin/lingji-community', disabled: true },
   { id: 'keeco-connectors-gitee', name: '@keeco/plugins/builtin/connectors/gitee/provider' },
   {
     id: 'keeco-knowledge-subscription',

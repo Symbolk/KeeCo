@@ -30,7 +30,11 @@ import {
   CapabilitySidebarContent
 } from '../workspace/CapabilitiesWorkspace';
 import { StandardPluginImportModal } from './StandardPluginImportModal';
-import { CommunityPluginDirectory } from './CommunityPluginDirectory';
+import {
+  CommunityPluginDirectory,
+  useCommunityConnection,
+  hubNames
+} from '@keeco/plugins/builtin/lingji-community/client';
 import { catalogStatus, catalogStatusLabel, PluginCatalogStatus } from './PluginCatalogStatus';
 import { PluginMarketSource } from './PluginMarketSource';
 import { PublishedPluginResourceRecord } from './PublishedPluginResourceRecord';
@@ -105,6 +109,7 @@ export function PluginLibraryPage({
   const location = useLocation();
   const [params, setParams] = useSearchParams();
   const requestedPackage = params.get('plugin');
+  const connection = useCommunityConnection(!management && category !== 'mcp');
   const community = !requestedPackage && !management && params.get('view') === 'community';
   const frameworkOwner =
     category === 'skills' && user?.kind === 'local-owner' && !management
@@ -225,6 +230,7 @@ export function PluginLibraryPage({
     setError('');
     try {
       await run();
+      await client.invalidateQueries({ queryKey: ['lingji-community'] });
       await client.invalidateQueries({ queryKey: key });
     } catch (cause) {
       setError(standardPluginActionFailure(cause));
@@ -593,9 +599,11 @@ export function PluginLibraryPage({
                 (externalDirectory.catalog.settled && !externalDirectory.catalog.error)) &&
               ` · ${installedCount}`}
           </Link>
-          <Link to={viewHref('community')} aria-current={community ? 'page' : undefined}>
-            {copy('灵玑社区')}
-          </Link>
+          {connection.data?.enabled && (
+            <Link to={viewHref('community')} aria-current={community ? 'page' : undefined}>
+              {copy(hubNames[category])}
+            </Link>
+          )}
         </>
       )}
       {category === 'mcp' && (
@@ -955,7 +963,25 @@ export function PluginLibraryPage({
             />
           )}
           {community ? (
-            <CommunityPluginDirectory category={category} search={search} clear={clearFilters} />
+            connection.data?.enabled ? (
+              <CommunityPluginDirectory category={category} search={search} clear={clearFilters} />
+            ) : (
+              <ContentState
+                busy={connection.isLoading}
+                title={copy(
+                  connection.isLoading
+                    ? '正在读取目录'
+                    : connection.isError
+                      ? '无法读取社区目录'
+                      : '请先在插件中心启用灵玑社区。'
+                )}
+                actions={
+                  connection.isError ? (
+                    <Button onClick={() => void connection.refetch()}>{copy('重试')}</Button>
+                  ) : undefined
+                }
+              />
+            )
           ) : (
             browsing &&
             (catalogReady || category === 'agents') && (

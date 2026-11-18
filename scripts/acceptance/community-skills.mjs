@@ -105,8 +105,7 @@ try {
         expiresAt: new Date(Date.now() + 3600000).toISOString()
       }
     });
-  const ownerToken = await mint(owner),
-    contributorToken = await mint(contributor);
+  const ownerToken = await mint(owner);
   const suffix = randomBytes(4).toString('hex');
   const name = `社区联调技能 ${suffix}`;
   const makeDraft = (version) => ({
@@ -176,6 +175,11 @@ try {
         localOrigin: origin,
         cookieName: 'community_skills_' + suffix
       },
+      pluginCommunity: {
+        origin: fixture.communityOrigin,
+        publishOrigin: fixture.adminOrigin,
+        identityKeyFile: fixture.identityKeyFile
+      },
       skillHub: { sources: [{ key: 'community', origin: hubOrigin, publishOrigin }] },
       dev: { ui: { upstream: 'http://127.0.0.1:5173' } },
       logging: { level: 'error' }
@@ -195,11 +199,11 @@ try {
   const context = await browser.newContext({ viewport: { width: 1440, height: 960 } });
   assert.equal(
     (
-      await context.request.post(origin + '/api/v1/auth/local-default', {
+      await context.request.post(origin + '/api/v1/auth/local-host', {
         headers: {
           origin,
           'x-keeco-local-bootstrap': '1',
-          'x-keeco-local-proof': host.issueLocalBootstrapProof()
+          'x-keeco-local-proof': host.issueLocalBootstrapProof('desktop-session')
         },
         data: {}
       })
@@ -211,7 +215,7 @@ try {
       data === undefined
         ? await context.request.get(origin + path)
         : await context.request.post(origin + path, { data, headers: { origin } });
-    assert.ok(response.ok(), `${path}: ${response.status()} ${await response.text()}`);
+    assert.ok(response.ok(), `${path}: ${response.status()}`);
     return response.json();
   };
   const search = await api('/api/v1/skills/hub/search', {
@@ -282,7 +286,6 @@ try {
   assert.notEqual(upgraded.revisionId, installed.revisionId);
   const contribution = {
     sourceKey: 'community',
-    token: contributorToken.token,
     skillId: upgraded.skill.id,
     revisionId: upgraded.revisionId,
     slug: `keeco-fork-${suffix}`,
@@ -290,7 +293,17 @@ try {
     changelog: 'Optimized in KeeCo',
     compatibility: makeDraft('1.0.0').compatibility
   };
-  assert.equal((await api('/api/v1/skills/hub/contributions', contribution)).data.mode, 'fork');
+  const approval = await api('/api/v1/lingji-community/authorize', {});
+  const requestId = new URL(approval.url).searchParams.get('keeco');
+  await community('/keeco/authorization/' + requestId, {
+    token: contributor.access_token,
+    body: { decision: 'approved' }
+  });
+  const linked = await api('/api/v1/lingji-community');
+  assert.equal(linked.account.username, 'outsider');
+  const preview = (await api('/api/v1/skills/hub/contributions', contribution)).data;
+  assert.equal(preview.mode, 'fork');
+  contribution.expectedPublisherId = preview.publisherId;
   const fork = (await api('/api/v1/skills/hub/contributions', { ...contribution, confirm: true }))
     .data;
   assert.equal(fork.reviewStatus, 'pending');
@@ -315,13 +328,15 @@ try {
   assert.equal(next.remoteAssetId, fork.remoteAssetId);
   assert.equal(next.mode, 'update');
   report.checks.push(
-    'Personal token publication forks another owner, retries deduplicate, own next version reuses UUID, pending stays private'
+    'Community-authorized publication forks another owner, retries deduplicate, own next version reuses UUID, pending stays private'
   );
-  await page.goto(origin + '/market/skill?id=' + upgraded.skill.id);
+  await page.goto(origin + '/market/skills?view=community');
   await page.getByRole('button', { name: '发布到社区', exact: true }).click();
+  const skillSelector = page.getByLabel('技能', { exact: true });
+  await skillSelector.click();
+  await page.locator('.ant-select-dropdown:visible').getByText(name, { exact: true }).click();
   await page.getByLabel('技能标识', { exact: true }).fill(`keeco-preview-${suffix}`);
   await page.getByLabel('版本', { exact: true }).fill('1.2.0');
-  await page.getByLabel('社区 Token', { exact: true }).fill('invalid-token-acceptance');
   await page.setViewportSize({ width: 390, height: 844 });
   const select = async (label, option) => {
     await page.getByLabel(label, { exact: true }).click();
@@ -332,16 +347,8 @@ try {
   await select('支持平台', 'macOS');
   await select('客户端', '桌面端');
   await page.getByRole('button', { name: '预览', exact: true }).click();
-  await page.getByRole('alert').filter({ hasText: /token/i }).waitFor();
-  assert.equal(
-    await page.getByLabel('技能标识', { exact: true }).inputValue(),
-    `keeco-preview-${suffix}`
-  );
-  await page.getByLabel('社区 Token', { exact: true }).fill(contributorToken.token);
-  await page.getByRole('button', { name: '预览', exact: true }).click();
   await page.getByRole('button', { name: '公开提交', exact: true }).click();
   await page.getByRole('status').filter({ hasText: '提交成功' }).waitFor();
-  assert.equal(await page.getByLabel('社区 Token', { exact: true }).inputValue(), '');
   await page.screenshot({ path: join(evidence, 'publish-mobile.png'), animations: 'disabled' });
   assert.equal(
     await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
@@ -363,7 +370,7 @@ try {
   );
   await page.screenshot({ path: join(evidence, 'installed-mobile.png') });
   report.checks.push(
-    '390px publication preview/submit, invalid-token recovery preserves fields, token cleared; uninstall returns skill to discovery'
+    '390px publication preview/submit, linked account confirms publication; uninstall returns skill to discovery'
   );
   assert.deepEqual(report.pageErrors, []);
   report.passed = true;

@@ -161,6 +161,7 @@ export function StandardPluginManagement({
     await client.invalidateQueries({ queryKey: ['standard-plugin-mcp-access'] });
     await client.invalidateQueries({ queryKey: ['mcp-registry'] });
     if (memoryConnection) await client.invalidateQueries({ queryKey: ['linkeemem-server'] });
+    await client.invalidateQueries({ queryKey: ['lingji-community'] });
     await client.invalidateQueries({ queryKey: ['plugin-mcp-sharing'] });
     await refreshUIPlugins(client);
     await client.invalidateQueries({ queryKey: ['plugin-installations'] });

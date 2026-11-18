@@ -1,5 +1,6 @@
 import { publicSkillSource } from './public-skill-network.js';
 import { installedSkillCatalog, type InstalledCatalogOptions } from './installed-skill-catalog.js';
+import { communitySkillSource } from '@keeco/plugins/builtin/lingji-community';
 import {
   SkillAppStoreSource,
   type PluginResourceServices,
@@ -83,6 +84,7 @@ export async function openLocalSkills(options: {
   hostBundles?: InstalledCatalogOptions['hostBundles'];
   skillOrigins?: InstalledCatalogOptions['skillOrigins'];
   publicSkillNetwork?: import('@keeco/websearch').SafeWebTransport;
+  community?: import('./community-plugin-catalog.js').ResolveCommunity;
   hubSources?: HubSourceConfig[];
   prepareMeetingSkills(tenantId: string): Promise<void>;
   prepareOfficeSkills?(tenantId: string): Promise<void>;
@@ -173,14 +175,7 @@ export async function openLocalSkills(options: {
         if (!actor) throw new Error('local_owner_required');
         return actor.tenantId;
       }),
-
-    sources: options.hubSources ?? [
-      {
-        key: 'community',
-        origin: 'https://linkee.ac.cn',
-        publishOrigin: 'https://admin.linkee.ac.cn'
-      }
-    ],
+    sources: options.hubSources ?? [communitySkillSource()],
     credentials: { resolveApiKey: async () => null }
   });
   const os = platform();
@@ -197,6 +192,7 @@ export async function openLocalSkills(options: {
     { target }
   );
   registerSkillHubRoutes(options.app, {
+    ...(options.community ? { community: options.community } : {}),
     target,
     contributions: {
       skills: service,

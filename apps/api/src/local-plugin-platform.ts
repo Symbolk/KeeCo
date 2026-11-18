@@ -32,7 +32,7 @@ import type { Composition } from '@keeco/plugins/composition';
  * Can be mounted in an isolated personal-local host without changing Harness or daily user data. */
 export async function openLocalPluginHost(options: {
   app: FastifyInstance;
-  community?: import('@keeco/config').AppConfig['pluginCommunity'];
+  community?: import('./community-plugin-catalog.js').ResolveCommunity;
   mcpRegistry?: StandardPluginRoutesOptions['mcpRegistry'];
   memoryServer?: NonNullable<StandardPluginRoutesOptions['memoryServer']>;
   sharedMcpPackages?: readonly string[];
@@ -176,6 +176,7 @@ export async function openLocalPluginHost(options: {
           [
             'github',
             'gitee',
+            'lingji-community',
             'http-request',
             'tencent-meeting',
             'enterprise-link',

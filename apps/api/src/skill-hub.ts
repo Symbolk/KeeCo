@@ -1,4 +1,5 @@
 import { PUBLIC_SKILL_SOURCE, hubRemoteAssetIdPattern } from '@keeco/plugins/builtin/skills';
+import { CommunityError } from '@keeco/plugins/builtin/lingji-community';
 import { z } from 'zod';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
@@ -28,6 +29,7 @@ import {
  */
 
 export interface SkillHubRouteOptions {
+  community?: import('./community-plugin-catalog.js').ResolveCommunity;
   target?: HubTarget;
   contributions?: {
     skills: SkillService;
@@ -45,9 +47,12 @@ export interface SkillHubRouteOptions {
     preview(tenantId: string, sourceKey: string): Promise<string | null>;
   } | null;
   authorize: (actor: { tenantId: string; userId: string }, permission: string) => Promise<boolean>;
-  resolveActor: (
-    request: FastifyRequest
-  ) => { tenantId: string; userId: string; accountId?: string | undefined } | null;
+  resolveActor: (request: FastifyRequest) => {
+    tenantId: string;
+    userId: string;
+    ownerId?: string | undefined;
+    accountId?: string | undefined;
+  } | null;
 }
 
 const READ = 'workspace.access';
@@ -84,6 +89,8 @@ function fail(reply: FastifyReply, code: string, message: string, status: number
 }
 
 function sendHubError(error: unknown, reply: FastifyReply): FastifyReply {
+  if (error instanceof CommunityError)
+    return fail(reply, 'community_request_failed', error.message, error.status);
   if (error instanceof SkillHubError) {
     return fail(reply, error.code, error.message, ERROR_STATUS[error.code] ?? 500);
   }
@@ -130,7 +137,12 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
   const requireActor = async (
     request: FastifyRequest,
     permission: string
-  ): Promise<{ tenantId: string; userId: string; accountId?: string | undefined } | null> => {
+  ): Promise<{
+    tenantId: string;
+    userId: string;
+    ownerId?: string | undefined;
+    accountId?: string | undefined;
+  } | null> => {
     const actor = resolveActor(request);
     if (!actor) return null;
     if (permission !== '' && !(await authorize(actor, permission))) return null;
@@ -336,7 +348,8 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
   app.post('/api/v1/skills/hub/contributions', async (request, reply) => {
     try {
       const actor = await requireActor(request, WRITE);
-      if (!actor?.accountId)
+      const ownerId = actor?.accountId ?? actor?.ownerId;
+      if (!actor || !ownerId)
         return fail(
           reply,
           'skill_forbidden',
@@ -348,7 +361,7 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
       const parsed = z
         .strictObject({
           sourceKey: z.string().min(1).max(64),
-          token: z.string().min(16).max(4096),
+          token: z.string().min(16).max(4096).optional(),
           skillId: z.string().uuid(),
           revisionId: z.string().uuid(),
           slug: z
@@ -361,13 +374,25 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
           compatibility: hubCompatibilitySchema,
           forkOfSkillId: z.string().uuid().optional(),
           forkOfVersion: z.string().max(128).optional(),
+          expectedPublisherId: z.uuid().optional(),
           confirm: z.boolean().default(false)
         })
         .safeParse(request.body);
       if (!parsed.success)
         return fail(reply, 'hub_invalid_request', 'Publication fields are invalid.', 400);
       const input = parsed.data;
-      const client = requireClient(actor.tenantId);
+      if (input.sourceKey === 'community' && input.token)
+        return fail(reply, 'community_authorization_required', '请通过灵玑社区授权后投稿。', 403);
+      const linked = input.sourceKey === 'community' ? await options.community?.(request) : null;
+      if (!input.token && !linked)
+        return fail(reply, 'community_not_connected', '请先启用灵玑社区并关联账号。', 403);
+      if (linked || actor.ownerId) {
+        const skill = await options.contributions.skills.getSkill(actor.tenantId, {
+          id: input.skillId
+        });
+        if (skill.createdBy !== actor.userId)
+          return fail(reply, 'hub_forbidden', '只能贡献自己创建的技能。', 403);
+      }
       const identity = z
         .object({
           user: z.object({ id: z.string().uuid(), username: z.string() }),
@@ -375,18 +400,31 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
           canPublish: z.boolean()
         })
         .parse(
-          await client.publishRequest(input.sourceKey, input.token, '/api/skills/token/identity')
+          linked
+            ? await linked.service.publish(linked.actor, '/api/keeco/identity')
+            : await requireClient(actor.tenantId).publishRequest(
+                input.sourceKey,
+                input.token!,
+                '/api/skills/token/identity'
+              )
         );
       if (!identity.canPublish || !identity.token.scopes.includes('skills:publish'))
         return fail(reply, 'hub_forbidden', 'The community token cannot publish skills.', 403);
       const prior = await options.contributions.store.get(
         actor.tenantId,
-        actor.accountId,
+        ownerId,
         input.sourceKey,
         input.skillId,
         identity.user.id
       );
-      const { token: _token, confirm: _confirm, ...requestFields } = input;
+      if (linked && input.confirm && input.expectedPublisherId !== identity.user.id)
+        return fail(reply, 'hub_source_conflict', '关联的社区账号已变更，请重新预览后投稿。', 409);
+      const {
+        token: _token,
+        confirm: _confirm,
+        expectedPublisherId: _publisher,
+        ...requestFields
+      } = input;
       const requestDigest = sha256Digest(JSON.stringify(requestFields));
       if (input.confirm && prior?.requestDigest === requestDigest)
         return reply.send({
@@ -401,10 +439,9 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
           'hub_source_conflict',
           'This version was already submitted with different content.'
         );
-      const acquisition = await requireAcquisitions(actor.tenantId).acquisitionOfSkill(
-        actor.tenantId,
-        input.skillId
-      );
+      const acquisition = await (
+        linked ? acquisitionsFor(actor.tenantId) : requireAcquisitions(actor.tenantId)
+      )?.acquisitionOfSkill(actor.tenantId, input.skillId);
       let remoteAssetId = prior?.remoteAssetId;
       let slug = prior?.slug ?? input.slug;
       let forkOfSkillId =
@@ -416,7 +453,9 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
           ? (acquisition?.actualVersion ?? undefined)
           : undefined);
       if (!prior && forkOfSkillId) {
-        const source = await client.detail(input.sourceKey, forkOfSkillId);
+        const source = linked
+          ? await linked.service.skillSource(linked.actor, forkOfSkillId)
+          : await requireClient(actor.tenantId).detail(input.sourceKey, forkOfSkillId);
         if (source.stale)
           throw new SkillHubError('hub_unreachable', 'Fresh source ownership is required.');
         if (source.ownerId === identity.user.id) {
@@ -449,6 +488,12 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
           data: {
             mode,
             publisher: identity.user.username,
+            ...(linked
+              ? {
+                  publisherId: identity.user.id,
+                  attribution: `KeeCo用户<${linked.actor.subjectId}>`
+                }
+              : {}),
             slug,
             version: input.version,
             files: exported.files.map((file) => ({
@@ -461,7 +506,7 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
         });
       const payload = {
         source: 'upload',
-        publishSource: 'linkee',
+        publishSource: 'community',
         slug,
         version: input.version,
         name: exported.skill.name,
@@ -474,7 +519,7 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
         ...(forkOfSkillId ? { forkOfSkillId, forkOfVersion } : {})
       };
       const idempotencyKey = sha256Digest(
-        JSON.stringify([actor.accountId, identity.user.id, input.skillId, payload])
+        JSON.stringify([ownerId, identity.user.id, input.skillId, payload])
       ).slice(7);
       const result = z
         .object({
@@ -486,18 +531,27 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
           isListed: z.boolean().optional()
         })
         .parse(
-          await client.publishRequest(
-            input.sourceKey,
-            input.token,
-            remoteAssetId
-              ? `/api/skills/packages?id=${encodeURIComponent(remoteAssetId)}`
-              : '/api/skills/publish',
-            { ...payload, idempotencyKey }
-          )
+          linked
+            ? await linked.service.publish(
+                linked.actor,
+                remoteAssetId
+                  ? `/api/keeco/skills/versions?id=${encodeURIComponent(remoteAssetId)}`
+                  : '/api/keeco/skills',
+                { ...payload, idempotencyKey },
+                identity.user.id
+              )
+            : await requireClient(actor.tenantId).publishRequest(
+                input.sourceKey,
+                input.token!,
+                remoteAssetId
+                  ? `/api/skills/packages?id=${encodeURIComponent(remoteAssetId)}`
+                  : '/api/skills/publish',
+                { ...payload, idempotencyKey }
+              )
         );
       const saved = await options.contributions.store.save({
         tenantId: actor.tenantId,
-        accountId: actor.accountId,
+        accountId: ownerId,
         sourceKey: input.sourceKey,
         skillId: input.skillId,
         communityUserId: identity.user.id,

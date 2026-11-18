@@ -1,9 +1,16 @@
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import Fastify from 'fastify';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { SafeWebTransport, WebSearchError } from '@keeco/websearch';
+import { credentialKey, InMemoryCredentialStore } from '@keeco/credentials';
+import { newEntityId } from '@keeco/ids';
 import { configSchema } from '@keeco/config';
-import { StandardPluginError } from '@keeco/plugin-platform';
+import {
+  capabilitySubmission,
+  CommunityError,
+  LingjiCommunity
+} from '@keeco/plugins/builtin/lingji-community';
 import { registerCommunityPluginCatalog } from '../apps/api/src/community-plugin-catalog.js';
 
 it('reads only the configured source with catalog permission and builds links on its public origin', async () => {
@@ -35,21 +42,16 @@ it('reads only the configured source with catalog permission and builds links on
   if (!address || typeof address === 'string') throw new Error('Missing fixture port');
   const app = Fastify();
   try {
-    registerCommunityPluginCatalog(app, {
-      community: {
-        origin: 'http://127.0.0.1:' + address.port,
-        publicOrigin: 'https://example.org'
-      },
-      resolveActor: (req) =>
-        req.headers.authorization
-          ? { tenantId: 'tenant', subjectId: req.headers.authorization, subjectKind: 'user' }
-          : null,
-      service: {
-        assertAction: async (actor, action) => {
-          if (actor.subjectId !== 'reader' || action !== 'read')
-            throw new StandardPluginError('unauthorized', 'Denied');
-        }
-      }
+    const service = new LingjiCommunity(
+      { origin: 'http://127.0.0.1:' + address.port, publicOrigin: 'https://example.org' },
+      null,
+      new AbortController().signal
+    );
+    app.addHook('onClose', () => service.close());
+    registerCommunityPluginCatalog(app, async (req) => {
+      if (!req.headers.authorization) throw new CommunityError(401, 'Sign in');
+      if (req.headers.authorization !== 'reader') return null;
+      return { service, actor: { tenantId: 'tenant', subjectId: 'reader', subjectKind: 'user' } };
     });
     const url = '/api/v1/plugins/markets/community';
     expect((await app.inject({ url })).statusCode).toBe(401);
@@ -101,12 +103,261 @@ it('reads only the configured source with catalog permission and builds links on
   }
 });
 it('rejects credentials or a path in either community origin', () => {
-  for (const key of ['origin', 'publicOrigin']) {
+  for (const key of ['origin', 'publicOrigin', 'publishOrigin']) {
     for (const value of ['https://reader:password@example.org', 'https://example.org/path']) {
       expect(
         configSchema.safeParse({ pluginCommunity: { origin: 'https://example.org', [key]: value } })
           .success
       ).toBe(false);
     }
+  }
+});
+
+const primary = 'https://linkee.ac.cn';
+const backup = 'https://linkee.tlaic.ac.cn';
+const primaryOps = 'https://ops.linkee.ac.cn';
+const backupOps = 'https://ops.linkee.tlaic.ac.cn';
+
+it('reads the alternate official catalog on connection failure and links to the site that answered', async () => {
+  const calls: string[] = [];
+  const actor = { tenantId: newEntityId(), subjectId: newEntityId() };
+  const service = new LingjiCommunity({ origin: primary }, null, new AbortController().signal);
+  const request = vi
+    .spyOn(SafeWebTransport.prototype, 'request')
+    .mockImplementation(async ({ url }) => {
+      const parsed = new URL(url);
+      calls.push(parsed.origin);
+      expect(parsed.searchParams.get('q')).toBe('sample');
+      if (parsed.origin === primary)
+        throw new WebSearchError('upstream_error', 'connection_failed');
+      return {
+        statusCode: 200,
+        finalUrl: url,
+        body: Buffer.from(
+          JSON.stringify([{ id: 's', name: 'sample', kind: 'skill', summary: 'sample skill' }])
+        ),
+        contentType: 'application/json',
+        truncated: false,
+        revalidate: async () => {}
+      };
+    });
+  try {
+    const query = { category: 'skills', locale: 'en', q: 'sample' } as const;
+    expect(await service.search(actor, query)).toMatchObject([
+      { detailUrl: backup + '/hub/skills/detail?id=s' }
+    ]);
+    expect(calls).toEqual([primary, backup]);
+    request.mockClear().mockRejectedValue(new WebSearchError('policy_denied', 'acl_denied'));
+    await expect(service.search(actor, query)).rejects.toMatchObject({ status: 502 });
+    expect(request).toHaveBeenCalledTimes(1);
+  } finally {
+    request.mockRestore();
+    await service.close();
+  }
+});
+
+it('automatically selects an available issuer, isolates pending requests and resumes signed grants after restart', async () => {
+  const vault = new InMemoryCredentialStore();
+  const actor = { tenantId: newEntityId(), subjectId: newEntityId() };
+  const service = new LingjiCommunity({ origin: primary }, vault, new AbortController().signal);
+  const restarted = new LingjiCommunity({ origin: primary }, vault, new AbortController().signal);
+  const user = { id: newEntityId(), username: 'author' };
+  const connectionId = newEntityId();
+  const expiresAt = new Date(Date.now() + 86400000).toISOString();
+  let decision = 'pending';
+  let verifiedUser = user;
+  let offline = false;
+  const startedTokens = new Set<string>();
+  let secret = '';
+  let signer = '';
+  const calls: string[] = [];
+  const remote = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const url = new URL(String(input));
+    calls.push(url.href);
+    const body = init?.body ? JSON.parse(String(init.body)) : {};
+    if (url.pathname.endsWith('/authorization')) {
+      expect(startedTokens.has(body.token)).toBe(false);
+      startedTokens.add(body.token);
+    }
+    if (url.origin === primaryOps || offline) return new Response(null, { status: 503 });
+    if (url.pathname.endsWith('/authorization')) {
+      secret = body.token;
+      signer = body.identityKey;
+      expect(body.grantType).toBe('authorization_request');
+      return Response.json({ requestId: 'request_' + 'b'.repeat(64), expiresAt });
+    }
+    if (url.pathname.endsWith('/token')) {
+      expect(body.identityKey).toBe(signer);
+      if (body.grantType === 'device_authorization') {
+        expect(body.token).toBe(secret);
+        if (decision === 'denied') return new Response(null, { status: 403 });
+        if (decision === 'expired') return new Response(null, { status: 410 });
+        if (decision === 'pending') return Response.json({ pending: true });
+      }
+      return Response.json({
+        connectionId,
+        user,
+        expiresAt,
+        accessExpiresAt: expiresAt,
+        accessToken: 'lkaccess_' + 'c'.repeat(64),
+        refreshToken: 'lkrefresh_' + 'd'.repeat(64)
+      });
+    }
+    if (url.pathname.endsWith('/capabilities')) {
+      expect(body).not.toHaveProperty('expectedPublisherId');
+      return Response.json({ id: newEntityId(), reviewStatus: 'pending' });
+    }
+    if (url.pathname.endsWith('/identity'))
+      return Response.json({
+        user: verifiedUser,
+        canPublish: true,
+        token: { scopes: ['skills:publish'] }
+      });
+    return Response.json({ ok: true });
+  });
+  try {
+    const ticket = await service.beginAuthorization(actor);
+    expect(new URL(ticket.url).origin).toBe(backupOps);
+    expect(calls).toEqual([
+      primaryOps + '/api/keeco/authorization',
+      backupOps + '/api/keeco/authorization'
+    ]);
+    expect(await restarted.beginAuthorization(actor)).toEqual(ticket);
+    expect(calls).toHaveLength(2);
+    expect(await service.status({ ...actor, subjectId: newEntityId() })).toMatchObject({
+      account: null,
+      authorizationRequest: null
+    });
+    expect(await service.status({ ...actor, tenantId: newEntityId() })).toMatchObject({
+      account: null,
+      authorizationRequest: null
+    });
+    const pending = await restarted.status(actor);
+    expect(pending).toMatchObject({ account: null, authorizationRequest: ticket });
+    expect(JSON.stringify(pending)).not.toContain(secret);
+    decision = 'denied';
+    expect(await restarted.status(actor)).toMatchObject({
+      account: null,
+      authorizationNotice: 'denied',
+      authorizationRequest: null
+    });
+    await service.beginAuthorization(actor);
+    decision = 'expired';
+    expect(await service.status(actor)).toMatchObject({
+      authorizationNotice: 'expired',
+      authorizationRequest: null
+    });
+    await service.beginAuthorization(actor);
+    decision = 'approved';
+    const connected = await restarted.status(actor);
+    expect(connected).toMatchObject({
+      account: user,
+      authorization: { state: 'verified', scopes: ['skills:publish'] },
+      settingsUrl: backupOps + '/admin/publish/tokens',
+      authorizationNotice: null
+    });
+    expect(JSON.stringify(connected)).not.toMatch(/lkdevice_|lkaccess_|lkrefresh_/);
+    verifiedUser = { ...user, id: newEntityId() };
+    expect((await service.status(actor)).authorization).toEqual({ state: 'unavailable' });
+    offline = true;
+    expect((await service.status(actor)).account).toEqual(user);
+    offline = false;
+    await expect(
+      service.publish(actor, '/api/keeco/skills', {}, newEntityId())
+    ).rejects.toMatchObject({ status: 409 });
+    await service.rotate(actor);
+    const draft = {
+      kind: 'plugin',
+      key: 'demo.plugin',
+      name: 'Demo',
+      protocol: 'native',
+      version: '1.0.0',
+      description: '',
+      summary: 'Demo'
+    } as const;
+    expect(capabilitySubmission.safeParse(draft).success).toBe(false);
+    await expect(
+      service.submitCapability(actor, { ...draft, expectedPublisherId: newEntityId() })
+    ).rejects.toMatchObject({ status: 409 });
+    expect(calls).not.toContain(backupOps + '/api/keeco/capabilities');
+    await expect(
+      service.submitCapability(actor, { ...draft, expectedPublisherId: user.id })
+    ).resolves.toMatchObject({ reviewStatus: 'pending' });
+    offline = true;
+    expect((await service.disconnect(actor)).account).toBeNull();
+    await service.close();
+    calls.length = 0;
+    offline = false;
+    expect((await restarted.status(actor)).account).toBeNull();
+    await vi.waitFor(() => expect(calls).toContain(backupOps + '/api/keeco/revoke'));
+    expect((await service.status(actor)).account).toBeNull();
+  } finally {
+    remote.mockRestore();
+    await service.close();
+    await restarted.close();
+  }
+});
+
+it('keeps previously granted credentials usable after upgrading and accepts only session-scoped authorization requests', async () => {
+  const vault = new InMemoryCredentialStore(),
+    actor = { tenantId: newEntityId(), subjectId: newEntityId(), subjectKind: 'user' as const };
+  const service = new LingjiCommunity({ origin: primary }, vault, new AbortController().signal);
+  const api = Fastify();
+  registerCommunityPluginCatalog(api, async (req) =>
+    req.headers.authorization === 'owner' ? { actor, service } : null
+  );
+  const url = '/api/v1/lingji-community/authorize',
+    user = { id: newEntityId(), username: 'existing' };
+  const expiry = new Date(Date.now() + 86400000).toISOString();
+  await vault.modifyRecord(
+    actor.tenantId,
+    credentialKey('lingji-community', actor.subjectId),
+    () => ({
+      origin: primaryOps,
+      seed: 'test-seed',
+      session: {
+        connectionId: newEntityId(),
+        user,
+        expiresAt: expiry,
+        accessExpiresAt: expiry,
+        accessToken: 'lkaccess_' + 'a'.repeat(64),
+        refreshToken: 'lkrefresh_' + 'a'.repeat(64)
+      }
+    })
+  );
+  const remote = vi
+    .spyOn(globalThis, 'fetch')
+    .mockResolvedValue(Response.json({ user, token: { scopes: [] }, canPublish: false }));
+  try {
+    expect(await service.status(actor)).toMatchObject({
+      account: user,
+      authorization: { state: 'verified', canPublish: false }
+    });
+    expect((await api.inject({ method: 'POST', url, payload: {} })).statusCode).toBe(403);
+    expect(
+      (
+        await api.inject({
+          method: 'POST',
+          url,
+          headers: { authorization: 'owner' },
+          payload: { site: 'backup', code: 'x' }
+        })
+      ).statusCode
+    ).toBe(400);
+    for (const path of ['pair', 'identity'])
+      expect(
+        (
+          await api.inject({
+            method: 'POST',
+            url: '/api/v1/lingji-community/' + path,
+            headers: { authorization: 'owner' },
+            payload: {}
+          })
+        ).statusCode
+      ).toBe(404);
+  } finally {
+    remote.mockRestore();
+    await api.close();
+    await service.close();
   }
 });

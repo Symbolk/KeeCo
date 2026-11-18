@@ -79,6 +79,7 @@ describe('personal-local composition', () => {
       'keeco-connections-auth-cli',
       'keeco-connectors-http-request',
       'keeco-connectors-github',
+      'keeco-lingji-community',
       'keeco-connectors-gitee',
       'keeco-knowledge-subscription',
       'keeco-appweave',

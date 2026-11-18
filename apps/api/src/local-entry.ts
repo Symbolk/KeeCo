@@ -1,4 +1,3 @@
-import { createCommunityDirectory } from './community-plugin-catalog.js';
 import { workspaceSkillProvider } from './workspace-skill-provider.js';
 import { SessionAgentProviders } from '@keeco/plugins/builtin/agents';
 import { SessionSkillProviders } from '@keeco/plugins/builtin/skills';
@@ -14,6 +13,12 @@ import {
 import type { StandardActor } from '@keeco/plugin-platform';
 import { detectLocalLinKeeMem, openLocalLinKeeMem } from './local-linkeemem.js';
 import { linKeeMemOffer } from './linkeemem-offer.js';
+import {
+  CommunityError,
+  communitySkillSource,
+  defaultCommunity,
+  createLingjiCommunityPlugin
+} from '@keeco/plugins/builtin/lingji-community';
 import { openFrameworkMcpRegistry } from './framework-mcp-registry.js';
 import { recentRegistryCalls } from './mcp-registry-calls.js';
 import { createLocalDeviceLinkPlugin } from '@keeco/plugins/builtin/device-link';
@@ -1842,6 +1847,20 @@ export async function startPersonalLocal(
       }
     });
   let knowledgePlans: KnowledgeSubscriptionPlans | undefined;
+  const lingjiPlugin = localHostPlugin('@keeco/bundle-lingji-community');
+  const resolveCommunity: import('./community-plugin-catalog.js').ResolveCommunity = async (
+    request
+  ) => {
+    if (!request.localActor) throw new CommunityError(401, '请先登录 KeeCo。');
+    const actor = {
+      tenantId: request.localActor.tenantId,
+      subjectId: request.localActor.userId,
+      subjectKind: 'user' as const
+    };
+    if (!runtime.context.get('lingjiCommunity') || !(await lingjiPlugin.resolve(actor)))
+      return null;
+    return { actor, service: runtime.context.lingjiCommunity };
+  };
   const knowledgePlugin = localHostPlugin('@keeco/bundle-knowledge-subscription');
   const kleinPlugin = localHostPlugin('@keeco/bundle-klein');
   const appweavePlugin = localHostPlugin('@keeco/bundle-appweave');
@@ -2701,6 +2720,16 @@ export async function startPersonalLocal(
       host: () => localHostFacts
     })
   });
+  if (options.hostProfile !== 'mobile')
+    await runtime.composition.mountAll([
+      {
+        name: '@keeco/plugins/builtin/lingji-community',
+        plugin: createLingjiCommunityPlugin(
+          config.pluginCommunity ?? defaultCommunity,
+          credentialStore
+        )
+      }
+    ]);
   if (credentialStore) {
     await database.migrate('repository-submissions', 1, [{ sql: repositorySubmissionsTable }]);
     await migrateLocalOwnerTables(database, 'repository_submissions', [
@@ -5156,6 +5185,7 @@ export async function startPersonalLocal(
               'feishu' as const,
               'github' as const,
               'gitee' as const,
+              'lingji-community' as const,
               'http-request' as const,
               'tencent-meeting' as const,
               'appweave' as const,
@@ -5326,7 +5356,7 @@ export async function startPersonalLocal(
             }
           }
         : {}),
-      community: config.pluginCommunity,
+      community: resolveCommunity,
       app,
       sharedMcpPackages: sharedPlugins.map((p) => p.key),
       skillOrigins: async (request) =>
@@ -6906,6 +6936,7 @@ export async function startPersonalLocal(
     dataRetainer = localDataArtifactRetainer(database);
     localSkills = await openLocalSkills({
       publicSkillNetwork: pluginNetwork,
+      community: resolveCommunity,
       workspaceId: config.runtime.workspaceId,
       hostBundles,
       skillOrigins: async (actor) => frameworkSkills?.installationOrigins(actor) ?? [],
@@ -6915,10 +6946,17 @@ export async function startPersonalLocal(
         ? {
             hubSources: config.skillHub.sources.map(({ publishOrigin, ...source }) => ({
               ...source,
-              ...(publishOrigin === undefined ? {} : { publishOrigin })
+              ...(publishOrigin === undefined
+                ? {}
+                : {
+                    publishOrigin:
+                      source.key === 'community'
+                        ? communitySkillSource({ ...source, publishOrigin }).publishOrigin
+                        : publishOrigin
+                  })
             }))
           }
-        : {}),
+        : { hubSources: [communitySkillSource(config.pluginCommunity)] }),
       services: skillServices,
       prepareMeetingSkills: (tenantId) => runtime.context.meetingSkills.ensure(tenantId),
       ...(meetingSkillService
@@ -8146,7 +8184,6 @@ export async function startPersonalLocal(
       pins: () => localWorkflows?.pins ?? localAgents?.pins
     }
   );
-  const communityDirectory = createCommunityDirectory(app, config.pluginCommunity);
   const localCatalog = createSessionCatalog({
     allowed: async (actor) => {
       const current = await resolveActor();
@@ -8158,12 +8195,14 @@ export async function startPersonalLocal(
     externalAgents: async () => (await externalDiscovery?.scan()) ?? [],
     store: localCatalogStore,
     community: async (actor) => {
-      if (!communityDirectory || !pluginPlatform) return null;
-      await pluginPlatform.service.assertAction(
-        { tenantId: actor.tenantId, subjectId: actor.userId, subjectKind: 'user' },
-        'read'
-      );
-      return communityDirectory;
+      const scope = {
+        tenantId: actor.tenantId,
+        subjectId: actor.userId,
+        subjectKind: 'user' as const
+      };
+      if (!pluginPlatform || !(await lingjiPlugin.resolve(scope))) return null;
+      await pluginPlatform.service.assertAction(scope, 'read');
+      return runtime.context.get('lingjiCommunity') ?? null;
     }
   });
   if (localMcp) await localMcp.mount(readLocalCordisCatalog);

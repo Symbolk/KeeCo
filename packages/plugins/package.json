@@ -87,6 +87,11 @@
       "browser": "./src/builtin/memory/public.ts",
       "import": "./dist/builtin/memory/public.js"
     },
+    "./builtin/lingji-community/client": {
+      "types": "./src/builtin/lingji-community/client/index.ts",
+      "browser": "./src/builtin/lingji-community/client/index.ts",
+      "import": "./src/builtin/lingji-community/client/index.ts"
+    },
     "./builtin/memory/client": {
       "types": "./src/builtin/memory/client/index.tsx",
       "browser": "./src/builtin/memory/client/index.tsx",
@@ -1117,6 +1122,7 @@
     "src/builtin/external-agents/client",
     "src/builtin/work-management/client",
     "src/builtin/websearch/client",
+    "src/builtin/lingji-community/client",
     "src/builtin/speech/client",
     "src/builtin/conversion/client",
     "src/builtin/automation/client",

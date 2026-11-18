@@ -122,7 +122,13 @@ it('groups plugins by origin and keeps service logos and retired entries consist
       packageKey: '@keeco/bundle-' + hostKey,
       hostKey,
       name
-    }))
+    })),
+    {
+      ...pkg,
+      packageKey: '@keeco/bundle-lingji-community',
+      hostKey: 'lingji-community',
+      name: '灵玑社区'
+    }
   ];
   vi.mocked(pluginApiGet).mockImplementation(async (path) => {
     if (path === '/api/v1/plugin-resources/items') return [] as never;
@@ -154,7 +160,7 @@ it('groups plugins by origin and keeps service logos and retired entries consist
           revision: { ...packages[4], digest: 'prior-release' },
           managedRevisionDigest: 'digest'
         },
-        ...packages.slice(6).map((revision, index) => ({
+        ...packages.slice(6, -1).map((revision, index) => ({
           installation: { id: id(40 + index), observedState: 'active' },
           revision
         }))
@@ -170,6 +176,7 @@ it('groups plugins by origin and keeps service logos and retired entries consist
   ).toEqual(['灵玑专区', 'KeeCo内置', '应用插件', 'Klein应用插件']);
   const [showcase, builtins, apps, generated] = library.querySelectorAll('section');
   expect([...showcase!.querySelectorAll('strong')].map((item) => item.textContent)).toEqual([
+    '灵玑社区',
     'LinKeeMem',
     '织语',
     'Klein'
@@ -713,9 +720,21 @@ it('lists MCP servers individually and shows only connected components of the in
 });
 
 it('opens the community source and keeps remote keywords separate from verified labels', async () => {
-  vi.mocked(pluginApiGet).mockImplementation(async (path) => {
+  vi.mocked(pluginApiGet).mockImplementation(async (path, options) => {
     if (path.endsWith('/packages')) return { packages: [] } as never;
     if (path.endsWith('/installations')) return [] as never;
+    if (path.endsWith('/lingji-community'))
+      return {
+        enabled: true,
+        settingsUrl: 'https://ops.linkee.ac.cn/admin/publish/tokens',
+        credentialStorage: true,
+        authorizationRequest: null,
+        authorizationNotice: null,
+        account: null,
+        expiresAt: null
+      } as never;
+    if (path.endsWith('/community') && options?.query?.q)
+      return { configured: true, plugins: [] } as never;
     if (path.endsWith('/community'))
       return {
         configured: true,
@@ -733,7 +752,7 @@ it('opens the community source and keeps remote keywords separate from verified 
     return { import: false, catalog: true } as never;
   });
   mount('/market/plugins');
-  fireEvent.click(await screen.findByRole('link', { name: '灵玑社区' }));
+  fireEvent.click(await screen.findByRole('link', { name: '灵玑 PluginHub' }));
   const remote = await screen.findByRole('link', { name: /社区项目/ });
   expect(remote.getAttribute('href')).toContain(id(42));
   expect(within(remote).getByText('协作')).toBeTruthy();
@@ -745,6 +764,21 @@ it('opens the community source and keeps remote keywords separate from verified 
   await screen.findByText('没有匹配的插件');
   fireEvent.click(screen.getByRole('button', { name: '清除筛选' }));
   await screen.findByRole('link', { name: /社区项目/ });
+  fireEvent.click(screen.getByRole('button', { name: '关联社区账号' }));
+  const drawer = await screen.findByRole('dialog');
+  expect(within(drawer).queryByRole('combobox')).toBeNull();
+  expect(within(drawer).queryByLabelText('一次性配对码')).toBeNull();
+  const popup = { opener: null, closed: false, location: { replace: vi.fn() }, close: vi.fn() };
+  const open = vi.spyOn(window, 'open').mockReturnValue(popup as unknown as Window);
+  const target = 'https://ops.linkee.ac.cn/admin/publish/tokens?keeco=request_fixture';
+  vi.mocked(pluginApiCommand).mockResolvedValue({ url: target });
+  try {
+    fireEvent.click(within(drawer).getByRole('button', { name: '前往社区授权' }));
+    await waitFor(() => expect(popup.location.replace).toHaveBeenCalledWith(target));
+    expect(pluginApiCommand).toHaveBeenCalledWith('/api/v1/lingji-community/authorize', {});
+  } finally {
+    open.mockRestore();
+  }
 });
 
 it('renders supplied resources in order and ends the detail with About', async () => {
@@ -942,4 +976,62 @@ it('separates hosted memory from an independently deployed endpoint and opens cl
   );
   expect((screen.getByLabelText('名称') as HTMLInputElement).value).toBe('独立记忆');
   expect(pluginApiCommand).not.toHaveBeenCalled();
+});
+
+it('prioritizes community authentication until the linked account qualifies, then opens the three markets', async () => {
+  const pkg = {
+    packageKey: '@keeco/bundle-lingji-community',
+    hostKey: 'lingji-community',
+    name: '灵玑社区',
+    digest: 'community',
+    components: []
+  };
+  let canPublish = false;
+  const path = '/market/plugins?plugin=%40keeco%2Fbundle-lingji-community';
+  vi.mocked(pluginApiGet).mockImplementation(async (url) => {
+    if (url.endsWith('/packages')) return { packages: [pkg] } as never;
+    if (url.endsWith('/installations'))
+      return [{ installation: { id: id(91), observedState: 'active' }, revision: pkg }] as never;
+    if (url.endsWith('/lingji-community'))
+      return {
+        enabled: true,
+        credentialStorage: true,
+        attribution: 'KeeCo用户<reader>',
+        settingsUrl: 'https://ops.linkee.ac.cn/admin/publish/tokens',
+        authorizationRequest: null,
+        authorizationNotice: null,
+        account: { id: id(82), username: 'reader' },
+        expiresAt: new Date(Date.now() + 86400000).toISOString(),
+        authorization: { state: 'verified', canPublish, scopes: ['skills:publish'] }
+      } as never;
+    if (url.endsWith('/community')) return { configured: true, plugins: [] } as never;
+    return { import: false, catalog: true } as never;
+  });
+  mount(path);
+  const account = await screen.findByRole('region', { name: '账号与授权' });
+  const market = await screen.findByRole('navigation', { name: '社区市场' });
+  expect(account.compareDocumentPosition(market) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(within(account).getByRole('link', { name: '前往社区实名认证' }).getAttribute('href')).toBe(
+    'https://ops.linkee.ac.cn/admin/publish/profile'
+  );
+  canPublish = true;
+  fireEvent.click(within(account).getByRole('button', { name: '重新核验' }));
+  await screen.findByText('社区身份已核验');
+  const updatedMarket = screen.getByRole('navigation', { name: '社区市场' });
+  expect(
+    updatedMarket.compareDocumentPosition(screen.getByRole('region', { name: '账号与授权' })) &
+      Node.DOCUMENT_POSITION_FOLLOWING
+  ).toBeTruthy();
+  expect(
+    within(updatedMarket)
+      .getAllByRole('link')
+      .map((a) => a.getAttribute('href'))
+  ).toEqual([
+    '/market/skills?view=community',
+    '/market/plugins?view=community',
+    '/market/agents?view=community'
+  ]);
+  fireEvent.click(within(updatedMarket).getByRole('link', { name: /PluginHub/ }));
+  await screen.findByText('此分类暂无可用内容');
+  expect(screen.queryByRole('button', { name: '向社区投稿' })).toBeNull();
 });

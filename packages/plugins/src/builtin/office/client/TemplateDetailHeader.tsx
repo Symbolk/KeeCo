@@ -1,15 +1,7 @@
 import { Button, Dropdown, IconButton, type MenuProps } from '@keeco/components/basic';
 import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import {
-  ChevronDown,
-  ChevronLeft,
-  Ellipsis,
-  FilePlus2,
-  Sparkles,
-  Star,
-  Trash2
-} from 'lucide-react';
+import { ChevronLeft, Ellipsis, Sparkles, Star, Trash2 } from 'lucide-react';
 
 interface Props {
   name: string;
@@ -41,6 +33,13 @@ export function TemplateDetailHeader({
   onRevoke
 }: Props) {
   const manage: MenuProps['items'] = [];
+  if (onDraft)
+    manage.push({
+      key: 'draft',
+      icon: <Sparkles size={16} />,
+      label: interfaceCopy('交给助手起草'),
+      onClick: onDraft
+    });
   if (onDefault)
     manage.push({
       key: 'default',
@@ -74,45 +73,11 @@ export function TemplateDetailHeader({
           <span className="template-record-source">{sourceLabel}</span>
         </div>
       </div>
-      {onCreate &&
-        (onDraft ? (
-          <Dropdown
-            autoFocus
-            placement="bottomRight"
-            trigger={['click']}
-            menu={{
-              items: [
-                {
-                  key: 'create',
-                  label: interfaceCopy('用此模板新建'),
-                  icon: <FilePlus2 size={16} />,
-                  onClick: onCreate
-                },
-                {
-                  key: 'draft',
-                  label: interfaceCopy('交给助手起草'),
-                  icon: <Sparkles size={16} />,
-                  onClick: onDraft
-                }
-              ]
-            }}
-          >
-            <Button
-              type="primary"
-              aria-haspopup="menu"
-              aria-label={interfaceCopy('使用模板')}
-              loading={busy}
-              disabled={busy}
-            >
-              {interfaceCopy('使用模板')}
-              <ChevronDown size={14} aria-hidden="true" />
-            </Button>
-          </Dropdown>
-        ) : (
-          <Button type="primary" loading={busy} disabled={busy} onClick={onCreate}>
-            {interfaceCopy('用此模板新建')}
-          </Button>
-        ))}
+      {onCreate && (
+        <Button type="primary" loading={busy} disabled={busy} onClick={onCreate}>
+          {interfaceCopy('用此模板新建')}
+        </Button>
+      )}
       {manage.length > 0 && (
         <Dropdown autoFocus trigger={['click']} placement="bottomRight" menu={{ items: manage }}>
           <IconButton

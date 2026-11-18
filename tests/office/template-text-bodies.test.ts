@@ -48,7 +48,7 @@ it('fills all body frames of an actual template page atomically without changing
   expect(text).toContain('01 已知事实');
   expect(text).toContain('02 核验数据');
   expect(text).toContain('03 后续计划');
-  expect(text).not.toContain('下周安排');
+  for (const body of bodies) expect(text).not.toContain(body.paragraphs.at(-1)!.text);
   for (const elementId of [
     title.elementId,
     before.model.slides[0]!.elements[0]!.elementId,

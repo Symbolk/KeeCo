@@ -111,6 +111,7 @@ export function TemplateDraftDialog({
         <label>
           {copy('文档名称')}
           <Input
+            autoFocus
             value={title}
             maxLength={255}
             disabled={busy}

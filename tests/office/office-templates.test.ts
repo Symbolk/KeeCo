@@ -22,7 +22,6 @@ import {
   officeThemePackage,
   openDocument,
   parseZip,
-  readPartBytes,
   THEME_LAYOUTS
 } from '@keeco/office-kernel';
 import {
@@ -455,31 +454,42 @@ it('names shipped themes in Chinese and saves the current document as a template
   expect(content).toHaveLength(15);
   expect(new Set(content.map((item) => item.name))).toEqual(
     new Set([
-      '公文通知',
-      '公文请示',
-      '公文报告',
-      '专项汇报',
-      '周报',
-      '路演',
-      '汇总表',
-      '通用文章',
-      '项目立项与需求',
-      '项目实施计划',
-      '项目会议纪要',
-      '项目进展报告',
-      '项目变更申请',
-      '项目验收与交接'
+      '材料报送通知',
+      '经费使用请示',
+      '工作进展情况报告',
+      '专项工作进展报告',
+      '季度经营复盘',
+      '产品发布评审',
+      '品牌包装提案',
+      '门店月度经营对照表',
+      '经验分享文章',
+      '项目立项书',
+      '试点实施计划',
+      '项目决议与行动清单',
+      '项目进度周报',
+      '项目变更申请单',
+      '项目验收交接单'
     ])
   );
-  expect(content.find((item) => item.name === '周报')?.kind).toBe('template');
-  expect(content.every((item) => item.manifestStatus === 'confirmed')).toBe(true);
+  expect(
+    content.every((item) => item.description && item.palette && item.manifestStatus === 'confirmed')
+  ).toBe(true);
+  expect((await catalog.list(person, { tag: '会议纪要' })).map((row) => row.name)).toEqual([
+    '项目决议与行动清单'
+  ]);
   const weeklyPages = (
-    content.find((item) => item.name === '周报')?.manifest as {
-      pages?: { purpose: string | null }[];
+    content.find((item) => item.key === 'builtin.office.template.weekly.pptx')?.manifest as {
+      pages: { purpose: string }[];
     }
   ).pages;
-  expect(weeklyPages).toHaveLength(6);
-  expect(weeklyPages?.every((page) => page.purpose === null)).toBe(true);
+  expect(weeklyPages.map((page) => page.purpose)).toEqual([
+    '发布议题',
+    '问题复现',
+    '回执与规则',
+    '验收对比',
+    '复测分工',
+    '放行条件'
+  ]);
   const weeklyFile = new Uint8Array(
     readFileSync(
       new URL(
@@ -495,26 +505,35 @@ it('names shipped themes in Chinese and saves the current document as a template
       return inflateRawSync(data);
     }
   });
-  expect(inspectDocument(weeklyDeck).slides.map((slide) => slide.elements[0]?.text)).toEqual([
-    '本周工作',
-    '目录',
-    '本周完成',
-    '关键数字',
-    '下周安排',
-    '谢谢'
+  const weeklySlides = inspectDocument(weeklyDeck).slides;
+  expect(
+    weeklySlides.map((slide) =>
+      slide.elements.find((element) => element.name === 'Title')?.text.replaceAll('\n', '')
+    )
+  ).toEqual([
+    '候补席，周四开放吗？',
+    '一张退票，两个人都收到了报名码',
+    '19:45 之后，谁能拿到票？',
+    '20 项验收，通过了 17 项',
+    '周三重跑全部 20 项',
+    '全部通过后，先开一场'
   ]);
   const beforeStyles = inspectDocument(weeklyDeck).styleParts;
   expect(beforeStyles['ppt/theme/theme1.xml']).toMatch(/^[0-9a-f]{64}$/);
   expect(Object.keys(beforeStyles).some((name) => name.startsWith('ppt/slideLayouts/'))).toBe(true);
-  const title = inspectDocument(weeklyDeck).slides[0]?.elements[0];
+  const title = weeklySlides[0]?.elements.find((element) => element.name === 'Title');
   if (!title) throw new Error('missing weekly title');
-  const weeklySlide = parseZip(weeklyFile).entries.find(
-    (entry) => entry.name === 'ppt/slides/slide1.xml'
-  );
-  if (!weeklySlide) throw new Error('missing weekly slide');
-  expect(new TextDecoder().decode(readPartBytes(weeklySlide, createNodeHost()))).toContain(
-    'sz="3200"'
-  );
+  expect(title.fontSizePt).toBeGreaterThanOrEqual(30);
+  expect(title.overflow).toBe(false);
+  const testResults = weeklySlides[3]!.elements.find((element) => element.kind === 'chart')!.chart!;
+  expect(
+    testResults.series.map(({ values }) => values.reduce((sum, count) => sum + count, 0))
+  ).toEqual([12, 17]);
+  const receipts = weeklySlides[2]!.elements
+    .filter(({ kind, capability }) => kind === 'shape' && capability === 'editableVerified')
+    .map(({ text }) => text);
+  expect(receipts.some((text) => text.includes('候补成功'))).toBe(true);
+  expect(receipts.some((text) => text.includes('确认时间已过'))).toBe(true);
   const edited = openDocument(
     applyCommands(
       weeklyDeck,
@@ -529,7 +548,9 @@ it('names shipped themes in Chinese and saves the current document as a template
     ).output,
     createNodeHost()
   );
-  expect(inspectDocument(edited).slides[0]?.elements[0]?.text).toBe('本周结论');
+  expect(
+    inspectDocument(edited).slides[0]?.elements.find((element) => element.name === 'Title')?.text
+  ).toBe('本周结论');
   expect(templatePartFailures(beforeStyles, inspectDocument(edited).styleParts)).toEqual([]);
   expect(
     templatePartFailures(beforeStyles, { ...beforeStyles, 'ppt/theme/theme1.xml': 'changed' })
@@ -1361,7 +1382,7 @@ it('duplicates a weekly template page on the same layout', () => {
   );
   const source = opened.model.slides[2];
   if (!source) throw new Error('missing weekly body page');
-  expect(source.elements[0]?.text).toBe('本周完成');
+  expect(source.elements[0]?.text).toBe('19:45 之后，谁能拿到票？');
   const layoutOf = (parts: Map<string, Uint8Array>, partName: string) => {
     const rel = parts.get(partName.replace('ppt/slides/', 'ppt/slides/_rels/') + '.rels');
     const xml = rel ? new TextDecoder().decode(rel) : '';
@@ -1384,7 +1405,7 @@ it('duplicates a weekly template page on the same layout', () => {
   const next = openDocument(applied.output, host);
   const copy = next.model.slides.find((slide) => slide.slideId === applied.allocatedIds['extra']);
   if (!copy) throw new Error('missing duplicated slide');
-  expect(copy.elements[0]?.text).toBe('本周完成');
+  expect(copy.elements[0]?.text).toBe('19:45 之后，谁能拿到票？');
   expect(layoutOf(next.parts, copy.partName)).toBe(sourceLayout);
   expect(layoutOf(next.parts, source.partName)).toBe(sourceLayout);
   expect(next.model.slides).toHaveLength(7);
@@ -1442,30 +1463,26 @@ it('records the layout of each weekly template page', () => {
     createNodeHost()
   );
   const pitchSlides = inspectDocument(pitch).slides;
-  expect(pitchSlides.map((slide) => slide.elements[0]?.text)).toEqual([
-    '路演',
-    '问题',
-    '方案',
-    '进展',
-    '计划',
-    '谢谢'
-  ]);
-  const pitchFile = readFileSync(
-    new URL(
-      '../../packages/plugins/src/builtin/office/kernel/templates/pitch.pptx',
-      import.meta.url
+  expect(
+    pitchSlides.map((slide) =>
+      slide.elements.find((element) => element.name === 'Title')?.text.replaceAll('\n', '')
     )
+  ).toEqual([
+    '秋日点心礼盒',
+    '柜台上只摆一盒',
+    '两款盒样并排看',
+    '首批 300 套相差 720 元',
+    '拿到实样后一起看这三处',
+    '建议先打秋果插画款'
+  ]);
+  const samples = pitchSlides[2]!.elements.filter((element) => element.kind === 'picture');
+  expect(samples).toHaveLength(2);
+  const costs = pitchSlides[3]!.elements.find((element) => element.kind === 'chart')!.chart!;
+  const batchCosts = costs.series.map(
+    ({ values }) => (values.reduce((sum, yuan) => sum + Math.round(yuan * 100), 0) * 300) / 100
   );
-  const pitchCover = parseZip(pitchFile).entries.find(
-    (entry) => entry.name === 'ppt/slides/slide1.xml'
-  );
-  const pitchBodySlide = parseZip(pitchFile).entries.find(
-    (entry) => entry.name === 'ppt/slides/slide2.xml'
-  );
-  if (!pitchCover || !pitchBodySlide) throw new Error('missing pitch slide');
-  const pitchHost = createNodeHost();
-  expect(new TextDecoder().decode(readPartBytes(pitchCover, pitchHost))).toContain('sz="3400"');
-  expect(new TextDecoder().decode(readPartBytes(pitchBodySlide, pitchHost))).toContain('sz="1600"');
+  expect(batchCosts).toEqual([3240, 3960]);
+  expect(batchCosts[1]! - batchCosts[0]!).toBe(720);
 });
 
 it('refreshes a shipped builtin when its file or manifest is newer and keeps confirmed purposes', async () => {
@@ -1765,11 +1782,28 @@ it('ships the summary template input range apart from formula cells', () => {
       numberFormats: { cell: string; format: string }[];
     }[];
   };
-  expect(manifest.definedNames).toEqual([{ name: '输入', refersTo: '汇总!$B$2:$C$3' }]);
-  expect(manifest.sheets[0]?.formulaCells).toEqual(['D2', 'D3', 'B4', 'C4', 'D4']);
-  expect(manifest.sheets[0]?.inputCells).toEqual(expect.arrayContaining(['B2', 'C2', 'B3', 'C3']));
-  expect(manifest.sheets[0]?.inputCells).not.toContain('D2');
-  expect(manifest.sheets[0]?.inputCells).not.toContain('B4');
+  expect(manifest.definedNames).toEqual([{ name: '输入', refersTo: '月度经营!$B$3:$D$9' }]);
+  const inputs = Array.from({ length: 7 }, (_, i) =>
+    ['B', 'C', 'D'].map((col) => col + (i + 3))
+  ).flat();
+  expect(manifest.sheets[0]?.inputCells).toEqual(inputs);
+  expect(manifest.sheets[0]?.formulaCells).toEqual([
+    'E4',
+    'E5',
+    'E6',
+    'E7',
+    'E8',
+    'E9',
+    'B10',
+    'C10',
+    'E10',
+    'B11',
+    'C11',
+    'E11',
+    'B12',
+    'C12',
+    'E12'
+  ]);
   const theme = JSON.parse(
     builtinTemplateManifest(
       'xlsx',
@@ -1791,17 +1825,11 @@ it('ships the summary template input range apart from formula cells', () => {
     '图表'
   ]);
   expect(theme.styles?.at(-1)).toEqual({ name: '图表', note: '样式 10' });
-  expect(manifest.sheets[0]?.numberFormats).toEqual([
-    { cell: 'B2', format: '#,##0.00' },
-    { cell: 'C2', format: '#,##0.00' },
-    { cell: 'D2', format: '#,##0.00' },
-    { cell: 'B3', format: '#,##0.00' },
-    { cell: 'C3', format: '#,##0.00' },
-    { cell: 'D3', format: '#,##0.00' },
-    { cell: 'B4', format: '#,##0.00' },
-    { cell: 'C4', format: '#,##0.00' },
-    { cell: 'D4', format: '#,##0.00' }
-  ]);
+  expect(manifest.sheets[0]?.numberFormats).toEqual(
+    expect.arrayContaining(
+      ['B4', 'C4', 'E4', 'B12', 'C12', 'E12'].map((cell) => ({ cell, format: '#,##0.00' }))
+    )
+  );
 });
 
 it('ships four numbering levels in the notice template', () => {

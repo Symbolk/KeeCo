@@ -10,7 +10,11 @@ import {
   type DocumentCommand,
   OfficeError
 } from '../../packages/plugins/src/builtin/office/kernel/src/protocol.js';
-import { zipFromParts } from '../../packages/plugins/src/builtin/office/kernel/src/zip.js';
+import {
+  parseZip,
+  readPartBytes,
+  zipFromParts
+} from '../../packages/plugins/src/builtin/office/kernel/src/zip.js';
 import {
   attr,
   elementsByNs,
@@ -18,10 +22,13 @@ import {
   parseXml
 } from '../../packages/plugins/src/builtin/office/kernel/src/xml.js';
 import {
+  attachTemplateChartWorkbook,
   chartData,
   nativeText,
   notesBody,
   notesPart,
+  relsPath,
+  resolveTarget,
   tableCell
 } from '../../packages/plugins/src/builtin/office/kernel/src/package-ops.js';
 import { c1Presentation } from './fixtures.js';
@@ -342,6 +349,13 @@ describe('rebuild conformance (ported legacy kernel suite)', () => {
       testHost
     );
     const withChart = openDocument(inserted.output, testHost);
+    expect([...withChart.parts.keys()].some((name) => name.endsWith('.xlsx'))).toBe(false);
+    attachTemplateChartWorkbook(
+      withChart.parts,
+      'ppt/charts/chart1.xml',
+      ['Q1', 'Q2'],
+      [{ name: '收入', values: [12, 18] }]
+    );
     const chartPart = [...withChart.parts].find(([name]) =>
       /^ppt\/charts\/chart\d+\.xml$/.test(name)
     )![1];
@@ -368,7 +382,7 @@ describe('rebuild conformance (ported legacy kernel suite)', () => {
     ).toBe('chart');
 
     const duplicated = applyCommands(
-      withChart,
+      reopen(withChart.parts),
       [
         {
           type: 'duplicateSlide',
@@ -410,6 +424,99 @@ describe('rebuild conformance (ported legacy kernel suite)', () => {
     expect(chartData(edited.parts, originalChart)?.kind).toBe('column');
     expect(chartData(edited.parts, editedClone)?.kind).toBe('line');
     expect(chartData(edited.parts, editedClone)?.series[0]?.values).toEqual([20, 28]);
+    const workbookFor = (parts: Map<string, Uint8Array>, chart: string) => {
+      const external = elementsByNs(parseXml(parts.get(chart)!), NS.chart, 'externalData')[0]!;
+      const id = attr(external, 'id', NS.relationships);
+      const rel = elementsByNs(
+        parseXml(parts.get(relsPath(chart))!),
+        NS.packageRelationships,
+        'Relationship'
+      ).find((item) => attr(item, 'Id') === id)!;
+      expect(attr(rel, 'Type')).toBe(NS.relationships + '/package');
+      const name = resolveTarget(chart, attr(rel, 'Target')!);
+      const entries = parseZip(parts.get(name)!).entries;
+      const book = new Map(entries.map((entry) => [entry.name, readPartBytes(entry, testHost)]));
+      return { name, book, sheet: text(book, 'xl/worksheets/sheet1.xml') };
+    };
+    const sourceBook = workbookFor(edited.parts, 'ppt/charts/chart1.xml');
+    const copyBook = workbookFor(edited.parts, 'ppt/charts/chart2.xml');
+    expect(copyBook.name).not.toBe(sourceBook.name);
+    expect(text(sourceBook.book, 'xl/workbook.xml')).toContain('name="Sheet1"');
+    expect(sourceBook.sheet).toContain('<c r="B2"><v>12</v></c>');
+    expect(copyBook.sheet).toContain('<c r="B2"><v>20</v></c>');
+    expect(copyBook.sheet).toContain('<c r="B3"><v>28</v></c>');
+    expect([...edited.parts.keys()].filter((name) => name.endsWith('.xlsx'))).toHaveLength(2);
+
+    const categories = Array.from({ length: 13 }, (_, index) => 'Q' + (index + 1));
+    const series = Array.from({ length: 27 }, (_, index) => ({
+      name: 'S' + (index + 1),
+      values: categories.map((_, row) => index + row)
+    }));
+    const saveGrid = (input: typeof withChart, grid: typeof series) =>
+      openDocument(
+        applyCommands(
+          input,
+          [
+            {
+              type: 'setChartData',
+              elementId: chart.elementId,
+              chartType: 'column',
+              categories,
+              series: grid
+            }
+          ],
+          testHost
+        ).output,
+        testHost
+      );
+    const wide = saveGrid(reopen(withChart.parts), series);
+    const wideChart = text(wide.parts, 'ppt/charts/chart1.xml');
+    expect(wideChart).toContain('Sheet1!$AA$1');
+    expect(wideChart).toContain('Sheet1!$AB$2:$AB$14');
+    const wideBook = workbookFor(wide.parts, 'ppt/charts/chart1.xml');
+    expect(wideBook.sheet).toContain('<c r="AA2"><v>25</v></c>');
+    expect(wideBook.sheet).toContain('<c r="AB14"><v>38</v></c>');
+    const revisedSeries = series.map((s) => ({ ...s, values: s.values.map((v) => v + 1) }));
+    const revised = saveGrid(wide, revisedSeries);
+    const revisedBook = workbookFor(revised.parts, 'ppt/charts/chart1.xml');
+    expect(revisedBook.name).toBe(wideBook.name);
+    expect(revisedBook.sheet).toContain('<c r="AB14"><v>39</v></c>');
+
+    // Someone may have added formulas in PowerPoint after creating the chart.
+    // Refuse the edit before changing either the data cache or the linked workbook.
+    const customized = new Map(withChart.parts);
+    const original = workbookFor(customized, 'ppt/charts/chart1.xml');
+    put(
+      original.book,
+      'xl/worksheets/sheet1.xml',
+      original.sheet.replace('<c r="B2"><v>12</v></c>', '<c r="B2"><f>6+6</f><v>12</v></c>')
+    );
+    const userBook = zipFromParts(Object.fromEntries(original.book));
+    customized.set(original.name, userBook);
+    const originalChartBytes = customized.get('ppt/charts/chart1.xml');
+    const userDocument = reopen(customized);
+    const error = capture(() =>
+      applyCommands(
+        userDocument,
+        [
+          {
+            type: 'setChartData',
+            elementId: chart.elementId,
+            chartType: 'column',
+            categories: ['A & B'],
+            series: [{ name: '基准', values: [7] }]
+          }
+        ],
+        testHost
+      )
+    );
+    expect(error).toBeInstanceOf(OfficeError);
+    expect(error).toMatchObject({ code: 'unsupportedFeature' });
+    expect(userDocument.parts.get('ppt/charts/chart1.xml')).toEqual(originalChartBytes);
+    expect(userDocument.parts.get(original.name)).toEqual(userBook);
+    const preserved = workbookFor(userDocument.parts, 'ppt/charts/chart1.xml');
+    expect(preserved.name).toBe(original.name);
+    expect(preserved.sheet).toContain('<f>6+6</f>');
   });
 
   test('geometry-aware text validation rejects a newly overflowing edit atomically', () => {

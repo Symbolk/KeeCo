@@ -8,10 +8,49 @@ import './TemplatePageViewer.css';
 interface PreviewPage {
   order: number;
   caption: string;
+  printUrl?: string;
   svg?: string;
 }
 
-export function TemplatePageViewer({ pages }: { pages: PreviewPage[] }) {
+export function TemplatePageControls({
+  index,
+  count,
+  label,
+  onChange
+}: {
+  index: number;
+  count: number;
+  label: string;
+  onChange: (index: number) => void;
+}) {
+  return (
+    <div className="template-reader-bar">
+      <span aria-live="polite">{label}</span>
+      <div>
+        <IconButton
+          label={interfaceCopy('上一页')}
+          icon={<ChevronLeft size={16} />}
+          disabled={index === 0}
+          onClick={() => onChange(index - 1)}
+        />
+        <IconButton
+          label={interfaceCopy('下一页')}
+          icon={<ChevronRight size={16} />}
+          disabled={index === count - 1}
+          onClick={() => onChange(index + 1)}
+        />
+      </div>
+    </div>
+  );
+}
+
+export function TemplatePageViewer({
+  pages,
+  onPrintError
+}: {
+  pages: PreviewPage[];
+  onPrintError: () => void;
+}) {
   const [order, setOrder] = useState(pages[0]?.order);
   const index = Math.max(
     0,
@@ -22,9 +61,13 @@ export function TemplatePageViewer({ pages }: { pages: PreviewPage[] }) {
   const sources = useMemo(
     () =>
       new Map(
-        pages
-          .filter((p) => p.svg)
-          .map((p) => [p.order, `data:image/svg+xml;charset=utf-8,${encodeURIComponent(p.svg!)}`])
+        pages.map((page) => [
+          page.order,
+          page.printUrl ||
+            (page.svg
+              ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(page.svg)}`
+              : undefined)
+        ])
       ),
     [pages]
   );
@@ -58,32 +101,22 @@ export function TemplatePageViewer({ pages }: { pages: PreviewPage[] }) {
       <div className="template-reader-body">
         <div className="template-reader-stage">
           <div className="template-reader-mat">
-            {current.svg ? (
-              <img alt={currentLabel} src={sources.get(current.order)} />
+            {sources.get(current.order) ? (
+              <img
+                alt={currentLabel}
+                src={sources.get(current.order)}
+                onError={current.printUrl ? onPrintError : undefined}
+              />
             ) : (
               <span>{interfaceCopy('此模板页暂不可预览')}</span>
             )}
           </div>
-          <div className="template-reader-bar">
-            <span aria-live="polite">
-              {currentLabel}
-              {current.caption ? ' · ' + current.caption : ''}
-            </span>
-            <div>
-              <IconButton
-                label={interfaceCopy('上一页')}
-                icon={<ChevronLeft size={16} />}
-                disabled={index === 0}
-                onClick={() => setOrder(pages[index - 1]?.order)}
-              />
-              <IconButton
-                label={interfaceCopy('下一页')}
-                icon={<ChevronRight size={16} />}
-                disabled={index === pages.length - 1}
-                onClick={() => setOrder(pages[index + 1]?.order)}
-              />
-            </div>
-          </div>
+          <TemplatePageControls
+            index={index}
+            count={pages.length}
+            label={[currentLabel, current.caption].filter(Boolean).join(' · ')}
+            onChange={(next) => setOrder(pages[next]?.order)}
+          />
         </div>
         <div
           ref={rail}
@@ -103,7 +136,9 @@ export function TemplatePageViewer({ pages }: { pages: PreviewPage[] }) {
                 .join(' · ')}
             >
               <span className="template-reader-mini" aria-hidden="true">
-                {page.svg && <img loading="lazy" src={sources.get(page.order)} alt="" />}
+                {sources.get(page.order) && (
+                  <img loading="lazy" src={sources.get(page.order)} alt="" />
+                )}
               </span>
               <span className="template-reader-item-copy">
                 <span>{interfaceCopy('第 {{v0}} 页', { v0: page.order })}</span>

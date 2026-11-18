@@ -17,24 +17,22 @@ export interface CatalogCase {
   scenario?: 'document' | 'research' | 'analysis' | 'meeting' | 'project' | 'presentation';
 }
 const projectFacts = `以下均为验收用虚构材料，不是公司实际数据。项目名称“知识库试点”，负责人林青，实施人为陈明，接收方王宁。材料为“试点需求记录”，版本1，日期2026年11月12日。范围为整理20篇使用说明，排除系统迁移；预算5000元；周期11月12日至11月30日。截至2026年11月12日已整理12篇，尚有8篇待整理；11月20日开放试用，11月27日完成整改，11月30日验收。验收标准为20篇全部可检索且链接可打开。风险是资料延迟，陈明在11月15日前核对清单。会上王宁同意先试用已完成的12篇，陈明负责补齐其余8篇；新增多语言支持只是建议，尚未批准。变更申请为增加5篇英文说明，增加预算1000元和2天工期，待王宁评估，原基准不变。验收当前待核验，不能写已通过。未提供的细节填“待确认”并说明需要谁确认。`;
-const content: [string, string, string, number?][] = [
-  ['article.docx', '通用文章', 'word-report'],
-  ['notice.docx', '公文通知', 'official-doc'],
-  ['request.docx', '公文请示', 'official-doc'],
-  ['report.docx', '公文报告', 'official-doc'],
-  ['special-report.docx', '专项汇报', 'word-report'],
-  ['project-brief.docx', '项目立项与需求', 'word-report'],
-  ['project-plan.docx', '项目实施计划', 'word-report'],
-  ['project-minutes.docx', '项目会议纪要', 'word-report'],
-  ['project-status.docx', '项目进展报告', 'word-report'],
-  ['project-change.docx', '项目变更申请', 'word-report'],
-  ['project-acceptance.docx', '项目验收与交接', 'word-report'],
-  ['pitch.pptx', '路演', 'template-pptx', 6],
-  ['special-report.pptx', '专项汇报', 'word-report', 10]
+const wordTemplates: [string, string, string][] = [
+  ['article.docx', '经验分享文章', 'word-report'],
+  ['notice.docx', '材料报送通知', 'official-doc'],
+  ['request.docx', '经费使用请示', 'official-doc'],
+  ['report.docx', '工作进展情况报告', 'official-doc'],
+  ['special-report.docx', '专项工作进展报告', 'word-report'],
+  ['project-brief.docx', '项目立项书', 'word-report'],
+  ['project-plan.docx', '试点实施计划', 'word-report'],
+  ['project-minutes.docx', '项目决议与行动清单', 'word-report'],
+  ['project-status.docx', '项目进度周报', 'word-report'],
+  ['project-change.docx', '项目变更申请单', 'word-report'],
+  ['project-acceptance.docx', '项目验收交接单', 'word-report']
 ];
 export const officeCatalogCases: Record<string, CatalogCase> = {};
-for (const [file, name, skill, pages] of content) {
-  const format = file.endsWith('.docx') ? 'docx' : 'pptx';
+for (const [file, name, skill] of wordTemplates) {
+  const format = 'docx';
   const official = skill === 'official-doc';
   const subject = official ? '试点工作' : '知识库试点';
   officeCatalogCases[`catalog-${file.replace('.', '-')}`] = {
@@ -43,10 +41,41 @@ for (const [file, name, skill, pages] of content) {
     minutes: 30,
     sourceFile: file,
     requiredText: [subject],
-    ...(pages ? { pages } : {}),
-    prompt: `不要提问。请用内容模板“${name}”（key=builtin.office.template.${file}，format=${format}）完成一份可交付的${name}。先 listtemplates 选择准确模板，create 后 inspect，沿用现有对象逐处填写。保留所有原有段落、章节、表格及页序，不追加第二套正文，不删除原有结构。所有方括号填空提示必须替换成有意义的内容，表格要逐格填完；未知事实明确写待确认。模板的样式、页眉页脚、母版及版式不修改。${pages ? `保持恰好${pages}页；保留已有页面标题（封面可使用项目名称），图表要填入实际提供的数字，不能保留示例数据。` : ''}\n${projectFacts}\n${official ? '公文材料：发文机关办公室，文号办字〔2026〕12号，签发人林青，主送各部门，署名办公室，成文日期2026年11月12日，抄送项目组，印发机关办公室，印发日期同日。事项“试点工作”：通知各部门在11月15日前提交资料；请示只请求批准试点预算5000元；报告汇报已整理12篇、余8篇和下一步安排，不夹带请示。按当前文种选择对应内容。' : file === 'article.docx' ? '文章只围绕已提供的项目范围、进展与下一步安排展开，不假设背景问题，标题可用“知识库试点的资料整理”。' : '标题沿用当前材料文种；只填写模板既有字段，不追加文章正文；不要把未批准变更写成正式决定。'}\n逐页 render 检查实际分页和可读性，inspect 核对全部填写内容与数字，最后 export。`
+    prompt: `不要提问。请用内容模板“${name}”（key=builtin.office.template.${file}，format=${format}）完成一份可交付的${name}。先 listtemplates 选择准确模板，create 后 inspect，沿用现有对象逐处填写。保留所有原有段落、章节、表格及页序，不追加第二套正文，不删除原有结构。所有方括号填空提示必须替换成有意义的内容，表格要逐格填完；未知事实明确写待确认。模板的样式、页眉页脚、母版及版式不修改。\n${projectFacts}\n${official ? '公文材料：发文机关办公室，文号办字〔2026〕12号，签发人林青，主送各部门，署名办公室，成文日期2026年11月12日，抄送项目组，印发机关办公室，印发日期同日。事项“试点工作”：通知各部门在11月15日前提交资料；请示只请求批准试点预算5000元；报告汇报已整理12篇、余8篇和下一步安排，不夹带请示。按当前文种选择对应内容。' : file === 'article.docx' ? '文章只围绕已提供的项目范围、进展与下一步安排展开，不假设背景问题，标题可用“知识库试点的资料整理”。' : '标题沿用当前材料文种；只填写模板既有字段，不追加文章正文；不要把未批准变更写成正式决定。'}\n逐页 render 检查实际分页和可读性，inspect 核对全部填写内容与数字，最后 export。`
   };
 }
+const presentationCases = [
+  {
+    file: 'pitch.pptx',
+    name: '品牌包装提案',
+    pages: 6,
+    requiredText: ['海岸挂耳咖啡', '潮线', '灯塔', '600'],
+    facts:
+      '海岸挂耳咖啡准备首批 400 套六包挂耳礼盒，客户将在门店柜台选稿。A 款「潮线」和 B 款「灯塔」均使用折叠纸盒。按盒体内托、印刷装饰、装配三项看，A 每套分别 6、2、1.5 元，B 分别 7、2.5、1.5 元。总费用不含运费和打样费。设计师周三带两套白样，采购核对隔片、取袋空间和封口，过检后由店长选一款。客户要求先打 A 样，一个工作日内回样。实际签样与量产均待确认。'
+  },
+  {
+    file: 'special-report.pptx',
+    name: '季度经营复盘',
+    pages: 10,
+    requiredText: ['纸间工作室', '春桥图录', '780'],
+    facts:
+      '纸间工作室上季签收 40 单、本季 44 单。按合同只计入一个报价类型。单页、骑马订、精装三类收入（万元）由 50/30/20 变成 50/35/25，毛利由 16/9/5 变成 15/8/4。金额均不含税。春桥图录精装合同签收 9,000 元。纸料印装、打样、外协插单、运费原估 5,300/500/0/200 元，实记 5,300/800/320/360 元，追加成本共 780 元。没有补收。建议未来四周仅在新精装合同中，将本例的多一轮样、外协插单、增送一批分别另报 400、400、200 元；备选为基础价统一上调 5%。建议销售每周核对流失原因，同期至少 8 份报价后七天签约率比上月低 10 个百分点即暂停。四周后经理核对至少 5 笔签收单、毛利率是否达到 20%，再决定是否延续。试行尚待批准。单笔原因可核对，整季原因仍待抽查。'
+  }
+];
+for (const { file, name, pages, requiredText, facts } of presentationCases) {
+  officeCatalogCases[`catalog-${file.replace('.', '-')}`] = {
+    skill: 'builtin.office.template-pptx',
+    format: 'pptx',
+    minutes: 30,
+    pages,
+    sourceFile: file,
+    requiredText,
+    prompt: `不要提问。请用内容模板「${name}」（key=builtin.office.template.${file}）完成恰好 ${pages} 页的演示稿。先 listtemplates、create、inspect，保留模板页序和已有版式。以下为此次虚构验收材料。
+${facts}
+用这些材料填写封面、正文、图注、原生表格和图表。移除不适用于本案的示例图片。缺少的材料写待确认。按页 render，核对数据与结论，再 export 交付可下载演示稿。`
+  };
+}
+
 for (const theme of ['briefing', 'launch', 'defense', 'civic', 'studio', 'plain']) {
   for (const format of ['docx', 'pptx', 'xlsx'] as const) {
     officeCatalogCases[`theme-${theme}-${format}`] = {

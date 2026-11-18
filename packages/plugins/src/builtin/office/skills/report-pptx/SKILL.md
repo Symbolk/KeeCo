@@ -2,7 +2,7 @@
 name: report-pptx
 description: 按原始材料选用演示版式，生成可编辑的演示文稿，检查排版、核对事实后导出。
 metadata:
-  version: 1.7.0
+  version: 1.7.1
 ---
 
 # 汇报型 PPT
@@ -13,11 +13,11 @@ metadata:
 
 用户要做汇报、路演、周报、季度回顾、答辩或发布演示，且没有指定已有模板文件。已有模板时保持模板，不换主题、不另选版式。
 
-## 专项汇报
+## 选择内容模板
 
-用户需要专项汇报时，先从内容模板选择对应格式的「专项汇报」（`builtin.office.template.special-report.docx` 或 `builtin.office.template.special-report.pptx`），`create` 后 `inspect` 获取实际对象。沿用既有页面、段落和表格修改，不从空白再生成。具体约束见 `references/special-report.md`。
+先用 `listtemplates` 查看用户可用的 PPT 内容模板。上线评审可用「产品发布评审」，两款包装的成本与打样评审可用「品牌包装提案」，两季收入、毛利及经营决定可用「季度经营复盘」。用户点名模板时使用选定修订。匹配后用实际 templateId 创建，再 `inspect` 原有页面、表格、图表和文字框。经营稿填写口径见 `references/special-report.md`。
 
-新建文稿先根据用途查看当前用户可用的 PPT 内容模板。周报、路演、专项汇报或用户指定的模板有合适匹配时，用实际 templateId 创建并保留原有页面结构。主题负责视觉样式，内容模板负责页面结构。没有匹配的内容模板时，按此次受众和任务组织大纲。
+用户提供其他项目材料时，按其受众和要决定的事选择适用模板或组织新大纲。
 
 用户明确指定主题时，create 必须传该主题的短标识（商务汇报 briefing、科技发布 launch、学术答辩 defense、政务 civic、创意 studio、极简 plain），简约商务是单独的 business 配色；不要把目录 key 或 templateId 传给 theme。目录模板用 template:{templateId}。不能漏传后退回默认样式。 startgeneration 的 outline.theme 也须与用户选择一致，不能因未填字段而切回默认主题。
 

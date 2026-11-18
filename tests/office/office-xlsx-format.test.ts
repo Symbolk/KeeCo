@@ -852,17 +852,17 @@ describe('XLSX read computation', () => {
     const before = engine.inspect(summary).metadata['styleParts'] as Record<string, string>;
     expect(before['xl/styles.xml']).toMatch(/^[0-9a-f]{64}$/);
     const written = engine.apply(summary, [
-      { type: 'setTableCell', sheetId: 's1', cell: 'B2', number: 12 },
-      { type: 'setCellFormula', sheetId: 's1', cell: 'D2', formula: 'B2-C2' }
+      { type: 'setTableCell', sheetId: 's1', cell: 'B4', number: 130000 }
     ]);
     expect(engine.inspect(written.document).metadata['styleParts']).toEqual(before);
     expect(written.metadata).toMatchObject({
       sheets: [
         {
           cells: expect.arrayContaining([
-            expect.objectContaining({ cell: 'A1', value: '项目' }),
-            expect.objectContaining({ cell: 'B2', value: '12' }),
-            expect.objectContaining({ cell: 'D2', formula: 'B2-C2' })
+            expect.objectContaining({ cell: 'A1', value: '门店月度经营对照表' }),
+            expect.objectContaining({ cell: 'B4', value: '130000' }),
+            expect.objectContaining({ cell: 'E4', formula: 'B4-C4', value: '15200' }),
+            expect.objectContaining({ cell: 'B12', formula: 'B10-B11', value: '17600' })
           ])
         }
       ]

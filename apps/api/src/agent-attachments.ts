@@ -1,4 +1,5 @@
 import { byteRange } from './byte-range.js';
+import { isUtf8 } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
 import { managementRequestContext } from './management-credentials.js';
@@ -424,10 +425,14 @@ export function registerAgentAttachmentRoutes(
     try {
       const file = await attachments.read(actor, attachmentId);
       const size = file.content.length;
+      const contentType =
+        file.mediaType === 'text/markdown' && isUtf8(file.content) && !file.content.includes(0)
+          ? 'text/markdown; charset=utf-8'
+          : file.mediaType;
       reply
         .header('cache-control', 'private, no-store')
         .header('accept-ranges', 'bytes')
-        .header('content-type', file.mediaType);
+        .header('content-type', contentType);
       const etag = file.artifactId ? `"${file.artifactId}"` : undefined;
       if (etag) reply.header('etag', etag);
       const range = request.headers.range;

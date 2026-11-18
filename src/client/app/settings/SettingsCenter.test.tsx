@@ -256,7 +256,7 @@ it.each(['loading', 'unauthenticated', 'authenticated'])(
     expect(screen.queryByText('我的账号')).toBeNull();
     expect(screen.queryByRole('button', { name: '登录 KeeCo' })).toBeNull();
     expect(screen.queryByRole('link', { name: '账号' })).toBeNull();
-    expect(screen.getByRole('region', { name: '设备' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: '设备与连接' })).toBeTruthy();
   }
 );
 
@@ -315,6 +315,8 @@ it('switches the settings search label and placeholder with the interface langua
     ).toBe('Search settings');
     expect(screen.queryByPlaceholderText('搜索设置')).toBeNull();
     expect(screen.getByRole('heading', { name: 'Basic settings' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'General' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Close settings' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'My devices' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Version and help' })).toBeTruthy();
     await act(() => i18n.changeLanguage('zh-CN'));
@@ -322,4 +324,16 @@ it('switches the settings search label and placeholder with the interface langua
   } finally {
     await act(() => i18n.changeLanguage('zh-CN'));
   }
+});
+
+it('uses the confirmed desktop settings groups without losing the legacy management route', () => {
+  state.mode = 'local';
+  setup('/settings/capabilities/plugins');
+  const nav = screen.getByRole('navigation', { name: '设置分类' });
+  expect(
+    within(nav)
+      .getAllByRole('link')
+      .map((link) => link.textContent)
+  ).toEqual(['常规', '常驻会话', '通知', '我的设备', '连接', '版本与帮助']);
+  expect(screen.getByLabelText('当前分类地址').textContent).toBe('/settings/capabilities/plugins');
 });

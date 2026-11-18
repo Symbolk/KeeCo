@@ -1,0 +1,30 @@
+.authorization-center {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  padding: var(--keeco-space-6);
+}
+.authorization-center-categories {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-6);
+  margin-block: var(--keeco-space-4);
+  border-bottom: 1px solid var(--keeco-color-split);
+}
+.authorization-center-categories a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  color: var(--keeco-color-text-secondary);
+  text-decoration: none;
+}
+.authorization-center-categories a[aria-current='page'] {
+  color: var(--keeco-color-text-heading);
+  border-bottom: 2px solid currentColor;
+}
+.authorization-center-content {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}

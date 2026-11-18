@@ -82,10 +82,10 @@ it('keeps native navigation aligned with the shared application groups', () => {
   show();
   expect(screen.getByRole('link', { name: '会话' })).toBeTruthy();
   expect(screen.getByRole('link', { name: '设置' })).toBeTruthy();
-  for (const name of ['资料', '能力', '自动化']) {
+  for (const name of ['资料', '能力', '自动化', '授权']) {
     expect(screen.getAllByRole('link', { name })).toHaveLength(1);
   }
-  for (const name of ['应用商店', '考拉', '授权']) {
+  for (const name of ['应用商店', '考拉']) {
     expect(screen.queryByRole('link', { name })).toBeNull();
   }
 });

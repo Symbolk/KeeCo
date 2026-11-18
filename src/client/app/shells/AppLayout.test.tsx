@@ -758,19 +758,26 @@ describe('AppLayout', () => {
     expect(persist).not.toHaveBeenCalled();
   });
 
-  it('keeps appearance and conversation preferences in general settings', async () => {
+  it('opens the general index and keeps appearance and conversation preferences in their detail pages', async () => {
     renderAt('/settings');
-    const page = await screen.findByRole('main', { name: '设置' });
-    expect(within(page).getByRole('combobox', { name: '界面语言' })).toBeTruthy();
-    expect(within(page).getByRole('combobox', { name: '消息追加方式' })).toBeTruthy();
-    expect(within(page).queryByRole('combobox', { name: '默认模型' })).toBeNull();
-    expect(within(page).queryByRole('region', { name: '语音输入' })).toBeNull();
+    const directory = await screen.findByRole('navigation', { name: '常规设置' });
+    expect(
+      within(directory)
+        .getByRole('link', { name: /语言与字体/ })
+        .getAttribute('href')
+    ).toBe('/settings?section=appearance');
+    expect(
+      within(directory)
+        .getByRole('link', { name: /会话偏好/ })
+        .getAttribute('href')
+    ).toBe('/settings?section=preferences');
+    expect(screen.queryByRole('combobox', { name: '默认模型' })).toBeNull();
   });
   it.each(['/settings?section=overview', '/settings?section=home', '/settings?section=invalid'])(
-    'falls back to general for unknown settings route %s',
+    'falls back to the general index for unknown settings route %s',
     async (path) => {
       renderAt(path);
-      expect(await screen.findByRole('combobox', { name: '界面语言' })).toBeTruthy();
+      expect(await screen.findByRole('navigation', { name: '常规设置' })).toBeTruthy();
     }
   );
   it('keeps version and help links in their own section', async () => {

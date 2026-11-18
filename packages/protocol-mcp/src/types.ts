@@ -8,6 +8,7 @@ export type { McpProfile } from '@keeco/contracts';
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type McpOperation = 'connect' | 'list' | 'call' | 'input' | 'recover';
 export interface ApprovedMcpConnection {
+  readonly expectedServerName?: string;
   readonly id: string;
   readonly revision: string;
   readonly installationId: string;

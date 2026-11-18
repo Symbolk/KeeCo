@@ -37,7 +37,7 @@ const snapshot = {
 };
 let approved = false;
 let approvalFailure = false;
-function show() {
+function show(memoryConnection = false) {
   return render(
     <MemoryRouter>
       <QueryClientProvider
@@ -45,7 +45,10 @@ function show() {
       >
         <ConfigProvider theme={{ token: { motion: false } }}>
           <App>
-            <StandardPluginManagement packageKey="calendar" />
+            <StandardPluginManagement
+              packageKey={memoryConnection ? 'linkeemem' : 'calendar'}
+              memoryConnection={memoryConnection}
+            />
           </App>
         </ConfigProvider>
       </QueryClientProvider>
@@ -267,4 +270,84 @@ it('keeps the authorization draft when the post-command state read fails and req
     )
   );
   expect(screen.getByDisplayValue('kept_draft')).toBeTruthy();
+});
+
+it('takes a partially active memory plugin through disable, explicit authorization and enable', async () => {
+  const memory = {
+    ...structuredClone(snapshot),
+    revision: {
+      ...snapshot.revision,
+      packageKey: 'linkeemem',
+      components: [{ ...snapshot.revision.components[0]!, name: 'LinKeeMem', id: 'mcp:linkeemem' }]
+    },
+    control: {
+      phase: 'idle',
+      acquisitions: [{ componentId: 'mcp:linkeemem', failure: 'connection_approval_required' }]
+    }
+  };
+  memory.installation.observedState = 'partially_active';
+  vi.mocked(apiGet).mockImplementation(async (path) => {
+    if (path.includes('approvals'))
+      return {
+        data: approved
+          ? [
+              {
+                installationId: 'installation',
+                componentId: 'mcp:linkeemem',
+                packageDigest: 'digest',
+                status: 'approved',
+                tools: [],
+                addresses: ['203.0.113.1'],
+                revision: 1
+              }
+            ]
+          : []
+      } as never;
+    return [memory] as never;
+  });
+  vi.mocked(apiCommand).mockImplementation(async (path) => {
+    if (path.endsWith('/disable') || path.endsWith('/enable')) {
+      memory.installation.observedState = path.endsWith('/disable')
+        ? 'installed_disabled'
+        : 'active';
+      memory.control.acquisitions = [];
+      memory.installation.controlVersion++;
+    } else if (path.endsWith('/approvals')) approved = true;
+    return {} as never;
+  });
+  show(true);
+  await screen.findByRole('heading', { name: '此版本尚未授权' });
+  expect(screen.getByText('https://calendar.example/mcp')).toBeTruthy();
+  expect(screen.queryByText('移除安装')).toBeNull();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(apiCommand).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '停用并配置授权' }));
+  const addresses = await screen.findByLabelText('LinKeeMem 允许的 IP 地址');
+  expect(apiCommand).toHaveBeenCalledExactlyOnceWith(
+    '/api/v1/standard-plugins/installations/installation/disable',
+    { expectedControlVersion: 3 }
+  );
+  fireEvent.change(addresses, { target: { value: '203.0.113.1' } });
+  fireEvent.change(screen.getByLabelText('LinKeeMem 连接凭据'), {
+    target: { value: 'test-credential' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: '保存连接配置' }));
+  await screen.findByRole('heading', { name: '授权已保存' });
+  expect(apiCommand).toHaveBeenCalledTimes(2);
+  expect(apiCommand).toHaveBeenLastCalledWith(
+    '/api/v1/mcp/approvals',
+    expect.objectContaining({
+      installationId: 'installation',
+      componentId: 'mcp:linkeemem',
+      packageDigest: 'digest',
+      expectedRevision: null,
+      headers: { Authorization: 'Bearer test-credential' }
+    })
+  );
+  fireEvent.click(screen.getByRole('button', { name: '启用服务' }));
+  await screen.findByRole('heading', { name: '插件已启用' });
+  expect(apiCommand).toHaveBeenLastCalledWith(
+    '/api/v1/standard-plugins/installations/installation/enable',
+    { expectedControlVersion: 4 }
+  );
 });

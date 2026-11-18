@@ -15,6 +15,33 @@ type Approval = {
   revision: number;
 };
 
+export function usePluginMcpApprovals(digest: string, installationIds: string[], own = false) {
+  const { user } = useAuth();
+  return useQuery({
+    queryKey: [
+      'standard-plugin-mcp-access',
+      authSubjectId(user),
+      user?.tenantId,
+      digest,
+      installationIds,
+      own
+    ],
+    queryFn: async ({ signal }) => {
+      const results = await Promise.all(
+        installationIds.map((installationId) =>
+          apiGet<{ data: Approval[] }>('/api/v1/mcp/approvals', {
+            signal,
+            query: { installationId, ...(own ? { scope: 'own' } : {}) }
+          })
+        )
+      );
+      return results.flatMap((result) => result.data);
+    },
+    enabled: installationIds.length > 0,
+    retry: false
+  });
+}
+
 export function PluginMcpAccessSummary({
   servers,
   installationIds,
@@ -24,29 +51,7 @@ export function PluginMcpAccessSummary({
   installationIds: string[];
   digest: string;
 }) {
-  const { user } = useAuth();
-  const approvals = useQuery({
-    queryKey: [
-      'standard-plugin-mcp-access',
-      authSubjectId(user),
-      user?.tenantId,
-      digest,
-      installationIds
-    ],
-    queryFn: async ({ signal }) => {
-      const results = await Promise.all(
-        installationIds.map((installationId) =>
-          apiGet<{ data: Approval[] }>('/api/v1/mcp/approvals', {
-            signal,
-            query: { installationId }
-          })
-        )
-      );
-      return results.flatMap((result) => result.data);
-    },
-    enabled: installationIds.length > 0,
-    retry: false
-  });
+  const approvals = usePluginMcpApprovals(digest, installationIds);
   if (installationIds.length && approvals.isPending)
     return <ContentState busy title={copy('正在读取插件')} />;
   if (approvals.error instanceof ApiError && approvals.error.status === 403)

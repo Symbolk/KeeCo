@@ -1,8 +1,7 @@
 import { linKeeMemWorkspaceHref } from '@keeco/plugins/builtin/memory/public';
 import { McpFrameworkIcon } from './McpFrameworkPicker';
 import { McpFrameworkDiscovery, McpRecentCalls } from './McpRegistryActivity';
-import { useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Button, ContentState, Disclosure } from '@keeco/components/basic';
 import { mcpFrameworkNames } from '@keeco/contracts';
@@ -27,6 +26,7 @@ import {
 import { capabilityMarks } from '@keeco/shared/assets/logos/capabilities';
 import { ArrowUpRight } from 'lucide-react';
 import './McpRegistry.css';
+
 export function useMcpRegistry(enabled: boolean) {
   const { user } = useAuth();
   return useQuery({
@@ -60,7 +60,14 @@ export function McpRegistry({
   const location = useLocation();
   const { user } = useAuth();
   const ownerKey = JSON.stringify([authSubjectId(user), user?.tenantId]);
-  const [managedKey, setManagedKey] = useState<string | null>(null);
+  const [params, setParams] = useSearchParams();
+  const managedKey = params.get('manage');
+  const setManagedKey = (value: string | null) => {
+    const next = new URLSearchParams(params);
+    if (value) next.set('manage', value);
+    else next.delete('manage');
+    setParams(next, { replace: true, state: location.state });
+  };
   if (registry.isError && !registry.data)
     return (
       <ContentState
@@ -122,7 +129,12 @@ export function McpRegistry({
       .map((entry) => [entry.installationId, entry])
   );
   const entries = registry.data.entries
-    .filter((entry) => entry.kind !== 'connection' || !importedIds.has(entry.installationId))
+    .filter(
+      (entry) =>
+        entry.kind !== 'connection' ||
+        entry.coreMemoryClient ||
+        !importedIds.has(entry.installationId)
+    )
     .filter((entry) =>
       [
         localText(entry.name, language),
@@ -138,15 +150,22 @@ export function McpRegistry({
         .includes(term)
     );
 
-  const sources = registeredSources.filter((source) =>
-    [source.name, mcpFrameworkNames[source.framework], source.transport, source.origin]
-      .join(' ')
-      .toLocaleLowerCase()
-      .includes(term)
-  );
+  const sources = registeredSources
+    .filter(
+      (source) =>
+        !source.installationId || !externalConnections.get(source.installationId)?.coreMemoryClient
+    )
+    .filter((source) =>
+      [source.name, mcpFrameworkNames[source.framework], source.transport, source.origin]
+        .join(' ')
+        .toLocaleLowerCase()
+        .includes(term)
+    );
   const managed = registry.data.entries.find(
     (entry): entry is ManagedService =>
-      entry.kind !== 'discovered' && serviceIdentifier(entry) === managedKey
+      entry.kind !== 'discovered' &&
+      (entry.kind !== 'embedded' || !!registry.data.local) &&
+      serviceIdentifier(entry) === managedKey
   );
   return (
     <div className="mcp-registry" aria-label={copy('MCP 注册中心')}>
@@ -159,9 +178,9 @@ export function McpRegistry({
         const rows = entries.filter((entry) => entry.role === role);
         if (!rows.length) return null;
         return (
-          <section className="mcp-registry-group" key={role}>
+          <section className="mcp-registry-group" key={role} aria-labelledby={'mcp-group-' + role}>
             <header className="mcp-group-heading">
-              <h2>
+              <h2 id={'mcp-group-' + role}>
                 {copy(role === 'client' ? '外部服务' : role === 'server' ? '对外服务' : '内嵌服务')}
               </h2>
             </header>
@@ -178,19 +197,25 @@ export function McpRegistry({
                 const identifier =
                   entry.kind === 'discovered'
                     ? entry.url
-                    : entry.kind === 'embedded'
-                      ? entry.serviceKey
+                    : entry.kind === 'embedded' ||
+                        (entry.kind === 'connection' && entry.coreMemoryClient)
+                      ? key
                       : entry.packageKey;
                 const mark = serviceMark(entry);
+
                 const source =
                   entry.kind === 'embedded'
                     ? '宿主内嵌'
                     : entry.kind === 'publication'
                       ? '宿主插件'
                       : entry.kind === 'connection'
-                        ? '已安装组件'
+                        ? entry.coreMemoryClient
+                          ? '本机已有服务'
+                          : '已安装组件'
                         : listener
-                          ? '本机 MCP 握手'
+                          ? listener.requiresAuthorization
+                            ? '等待连接授权'
+                            : '本机 MCP 握手'
                           : '实例配置';
                 return (
                   <li className="mcp-service-row" key={key}>
@@ -255,7 +280,10 @@ export function McpRegistry({
                       )}
                     </div>
                     <div className="mcp-service-actions">
-                      {entry.kind === 'discovered' && canRegister && (
+                      {entry.kind === 'discovered' && entry.managedByMemory && (
+                        <Link to="/market/plugins?plugin=linkeemem">{copy('管理 LinKeeMem')}</Link>
+                      )}
+                      {entry.kind === 'discovered' && !entry.managedByMemory && canRegister && (
                         <Button onClick={() => onRegister(entry)}>{copy('配置客户端')}</Button>
                       )}
                       {entry.kind === 'connection' && (
@@ -345,6 +373,7 @@ export function McpRegistry({
         <McpServiceDrawer
           key={managedKey}
           entry={managed}
+          name={localText(managed.name, language)}
           ownerKey={ownerKey}
           local={Boolean(registry.data.local)}
           onClose={() => setManagedKey(null)}

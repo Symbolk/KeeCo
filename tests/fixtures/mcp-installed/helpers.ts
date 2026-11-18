@@ -73,7 +73,7 @@ export interface LoopbackPeer {
   close(): Promise<void>;
 }
 /** Official SDK 2.0.0 Streamable HTTP server on a random loopback port. */
-export async function loopbackPeer(): Promise<LoopbackPeer> {
+export async function loopbackPeer(serverName = 'installed-mcp-fixture'): Promise<LoopbackPeer> {
   const peer: LoopbackPeer = {
     url: '',
     calls: [],
@@ -85,7 +85,9 @@ export async function loopbackPeer(): Promise<LoopbackPeer> {
     connections: async () => 0,
     close: async () => undefined
   };
-  const handler = createMcpHandler(() => installedFixtureServer(peer), { keepAliveMs: 0 });
+  const handler = createMcpHandler(() => installedFixtureServer(peer, serverName), {
+    keepAliveMs: 0
+  });
   const server = createServer(async (req, res) => {
     try {
       const chunks: Buffer[] = [];

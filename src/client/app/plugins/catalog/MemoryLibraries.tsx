@@ -2,21 +2,19 @@ import '../../pages/memory/MemoryPage.css';
 import { useRef, useState } from 'react';
 import { ChevronRight, Settings2 } from 'lucide-react';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
-import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { MemoryLibraryBrowser } from '@keeco/plugins/builtin/memory/client/MemoryLibraryBrowser';
 import { useQueryClient } from '@tanstack/react-query';
-import { Button, ContentState, Modal, PrimaryActionButton } from '@keeco/components/basic';
+import { Button, ContentState } from '@keeco/components/basic';
 import { useMemoryLibraries } from '@keeco/plugins/builtin/memory/client';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import {
-  linKeeMemConnection,
   linKeeMemWorkspaceHref,
   type MemoryLibraryRegistration
 } from '@keeco/plugins/builtin/memory/public';
-import { McpRegistrationDialog } from '../../pages/McpRegistrationDialog';
-import { StandardPluginManagement } from '../../pages/StandardPluginManagement';
+import { MemoryConnectionDialog } from '../../pages/MemoryConnectionDialog';
 import { pluginStatusLabels } from './statusLabels';
 
 export function MemoryLibraries() {
@@ -39,10 +37,11 @@ function Libraries({
   tenant: string | null | undefined;
 }) {
   const client = useQueryClient();
-  const [adding, setAdding] = useState(false);
   const [managed, setManaged] = useState<MemoryLibraryRegistration>();
   const { libraries, queryKey } = useMemoryLibraries();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
+  const view = params.get('view');
   const { state } = useLocation();
   const catalogSearch =
     typeof state?.pluginCatalogSearch === 'string' ? state.pluginCatalogSearch : '';
@@ -55,6 +54,10 @@ function Libraries({
   const lastLibrary = useRef('');
   const id = params.get('library');
   const current = libraries.data?.connections.find((row) => row.installationId === id);
+  const settings = (row: MemoryLibraryRegistration) => {
+    if (row.coreMemoryClient) navigate('/market/mcp?q=linkeemem&manage=keeco.memory');
+    else setManaged(row);
+  };
   const identity = JSON.stringify([tenant, owner]);
   return (
     <section className="memory-catalog memory-catalog-section">
@@ -70,7 +73,11 @@ function Libraries({
               <ChevronRight size={14} aria-hidden />
               {id ? (
                 <Link
-                  to={linKeeMemWorkspaceHref()}
+                  to={
+                    current?.coreMemoryClient
+                      ? '/market/plugins?plugin=linkeemem'
+                      : linKeeMemWorkspaceHref()
+                  }
                   state={navigationState}
                   onClick={() => {
                     lastLibrary.current = id;
@@ -85,21 +92,19 @@ function Libraries({
             {id && (
               <li>
                 <ChevronRight size={14} aria-hidden />
-                <h1 aria-current="page">{current?.name ?? copy('记忆库')}</h1>
+                <h1 aria-current="page">
+                  {current?.coreMemoryClient ? copy('记忆库') : (current?.name ?? copy('记忆库'))}
+                </h1>
               </li>
             )}
           </ol>
         </nav>
         {current ? (
-          <Button icon={<Settings2 size={16} aria-hidden />} onClick={() => setManaged(current)}>
+          <Button icon={<Settings2 size={16} aria-hidden />} onClick={() => settings(current)}>
             {copy('连接设置')}
           </Button>
         ) : (
-          !id && (
-            <PrimaryActionButton onClick={() => setAdding(true)}>
-              {copy('连接独立记忆库')}
-            </PrimaryActionButton>
-          )
+          !id && <Link to="/market/plugins?plugin=linkeemem">{copy('管理 LinKeeMem')}</Link>
         )}
       </header>
       {libraries.isError ? (
@@ -111,14 +116,29 @@ function Libraries({
       ) : libraries.isPending ? (
         <ContentState busy title={copy('正在读取连接配置…')} />
       ) : current ? (
-        current.canBrowse ? (
+        view && !current.access.sections.some((section) => section === view) ? (
+          <ContentState
+            title={copy('此内容当前不可访问')}
+            actions={
+              <Link to={linKeeMemWorkspaceHref(id)} state={navigationState}>
+                {copy('返回记忆库')}
+              </Link>
+            }
+          />
+        ) : current.canBrowse ? (
           <MemoryLibraryBrowser
             key={current.installationId}
             installationId={current.installationId}
             access={current.access}
+            requestedView={view}
+            onViewChange={(next) => {
+              const updated = new URLSearchParams(params);
+              updated.set('view', next);
+              setParams(updated, { state: navigationState });
+            }}
             identity={identity}
             paused={!!managed}
-            onSettings={() => setManaged(current)}
+            onSettings={() => settings(current)}
           />
         ) : (
           <ContentState title={copy('当前连接无法读取此内容')} />
@@ -160,37 +180,17 @@ function Libraries({
       ) : (
         <p className="memory-muted">{copy('尚未连接独立记忆库')}</p>
       )}
-      {adding && (
-        <McpRegistrationDialog
-          open
-          integration={linKeeMemConnection.serverName}
-          onClose={() => setAdding(false)}
-          onConnected={() => {
-            void client.invalidateQueries({ queryKey });
-            void client.invalidateQueries({ queryKey: ['mcp-registry'] });
-          }}
-        />
-      )}
       {managed && (
-        <Modal
-          open
-          title={managed.name}
-          footer={null}
-          onCancel={() => {
+        <MemoryConnectionDialog
+          library={managed}
+          onClose={() => {
             void client.resetQueries({
               queryKey: ['linkeemem-content', identity, managed.installationId]
             });
             setManaged(undefined);
             void client.invalidateQueries({ queryKey });
           }}
-        >
-          <StandardPluginManagement
-            packageKey={managed.packageKey}
-            packageId={managed.packageId}
-            installationId={managed.installationId}
-            connectionOnly
-          />
-        </Modal>
+        />
       )}
     </section>
   );

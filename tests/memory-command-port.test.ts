@@ -239,7 +239,7 @@ it('publishes embedded MCP roles and tools only while the owning memory port is 
       upstream: 'https://gitee.com/tlaic/link-to-memory',
       version: '0.1.0',
       name: 'LinKeeMem',
-      managementPath: '/memory/personal',
+      managementPath: '/market/plugins?plugin=linkeemem',
       tools: ['memory.write']
     }
   ]);

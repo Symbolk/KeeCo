@@ -88,6 +88,7 @@ export interface ListeningEndpoint {
   pid?: number;
   process?: string;
   version?: string;
+  protocolVersion?: string;
 }
 export async function localListeningUrls(): Promise<ListeningEndpoint[]> {
   const platform = process.platform;
@@ -173,6 +174,39 @@ export async function localListeningUrls(): Promise<ListeningEndpoint[]> {
   return [...urls.values()];
 }
 
+// The upstream HTTP transport protects initialize itself. Check its public HTTP
+// contract before offering an address for authorization. No credentials are read by discovery.
+async function isProtectedLinKeeMem(url: URL, signal: AbortSignal) {
+  const options = { redirect: 'error', credentials: 'omit', signal } as const;
+  const handshake = await fetch(url, {
+    ...options,
+    method: 'OPTIONS',
+    headers: { origin: 'http://localhost' }
+  });
+  const headers = new Set(
+    (handshake.headers.get('access-control-allow-headers') ?? '').toLowerCase().split(/,\s*/)
+  );
+  await handshake.body?.cancel();
+  if (
+    handshake.status !== 204 ||
+    !['authorization', 'mcp-session-id', 'mcp-protocol-version', 'mcp-method', 'mcp-name'].every(
+      (name) => headers.has(name)
+    )
+  )
+    return false;
+  const health = await fetch(new URL('/health', url), options);
+  try {
+    if (!health.ok || !health.headers.get('content-type')?.includes('application/json'))
+      return false;
+    const size = Number(health.headers.get('content-length'));
+    if (!size || size > 128) return false;
+    const data = await health.json();
+    return data?.ok === true && Object.keys(data).length === 1;
+  } finally {
+    if (!health.bodyUsed) await health.body?.cancel();
+  }
+}
+
 async function probe(url: string): Promise<(DiscoveredMcpService & ListeningEndpoint) | undefined> {
   const endpoint = new URL(url);
   if (
@@ -182,6 +216,7 @@ async function probe(url: string): Promise<(DiscoveredMcpService & ListeningEndp
     endpoint.password
   )
     return;
+  let bearerChallenge = false;
   const deadline = AbortSignal.timeout(1500);
   const client = new Client(
     { name: 'KeeCo registry', version: '1' },
@@ -193,6 +228,8 @@ async function probe(url: string): Promise<(DiscoveredMcpService & ListeningEndp
       if (String(input) !== endpoint.href) throw Error('discovery_endpoint_changed');
       const signal = init?.signal ? AbortSignal.any([init.signal, deadline]) : deadline;
       const res = await fetch(input, { ...init, signal, redirect: 'error', credentials: 'omit' });
+      if (res.status === 401 && /^Bearer(?:$|\s)/i.test(res.headers.get('www-authenticate') ?? ''))
+        bearerChallenge = true;
       let bytes = 0;
       const bounded = res.body?.pipeThrough(
         new TransformStream<Uint8Array, Uint8Array>({
@@ -214,11 +251,19 @@ async function probe(url: string): Promise<(DiscoveredMcpService & ListeningEndp
     await client.connect(transport, { signal: deadline, timeout: 1500 });
     const { name, version } = client.getServerVersion() ?? {};
     return {
+      ...(client.getNegotiatedProtocolVersion()
+        ? { protocolVersion: client.getNegotiatedProtocolVersion()! }
+        : {}),
       name: name?.trim().slice(0, 160) || endpoint.host,
       url,
       ...(version ? { version: version.slice(0, 64) } : {})
     };
   } catch {
+    if (
+      bearerChallenge &&
+      (await isProtectedLinKeeMem(endpoint, AbortSignal.timeout(1500)).catch(() => false))
+    )
+      return { name: 'LinKeeMem', url, requiresAuthorization: true };
     return undefined;
   } finally {
     if (transport.sessionId && client.getServerVersion())
@@ -234,8 +279,8 @@ export function localMcpListenerScan(
     | Promise<{ listeners: (DiscoveredMcpService & ListeningEndpoint)[]; scanFailed: boolean }>
     | undefined;
   let expires = 0;
-  return () => {
-    if (cached && Date.now() < expires) return cached;
+  return (refresh = false) => {
+    if (!refresh && cached && Date.now() < expires) return cached;
     expires = Date.now() + 60_000;
     cached = (async () => {
       const queue = (await listen()).map((endpoint) =>

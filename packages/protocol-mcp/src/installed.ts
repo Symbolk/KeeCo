@@ -730,10 +730,12 @@ export class InstalledMcpOwner implements StandardResourceOwner {
       const url = descriptor['url'];
       if (descriptor['type'] !== 'streamable-http' || typeof url !== 'string')
         return denied('transport_not_enabled');
+      const selected = this.options.resolveHttpPeer?.(context);
+      if (selected === null) return denied('component_config_changed');
       const target = this.options.resolveHttpEndpoint
         ? this.options.resolveHttpEndpoint(context, url)
-        : url;
-      if (!target) return denied('component_config_changed');
+        : (selected?.url ?? url);
+      if (!target || (selected && target !== selected.url)) return denied('component_config_changed');
       return {
         kind: 'http',
         url: target,
@@ -1190,11 +1192,15 @@ export class InstalledMcpOwner implements StandardResourceOwner {
     );
     const final = await this.current(id, invocation.principal.tenantId);
     if (final.approval.revision !== approval.revision) denied('approval_changed');
+    const selected = this.options.resolveHttpPeer?.(context);
+    if (selected === null || (selected && selected.url !== approval.url))
+      denied('component_config_changed');
     return {
       id,
       revision: digest([id, approval.revision, context.revisionDigest, context.controlVersion]),
       installationId: context.installationId,
       profile: approval.profile,
+      ...(selected ? { expectedServerName: selected.serverName } : {}),
       credentialRef: approval.id,
       transport: approval.transport
         ? {

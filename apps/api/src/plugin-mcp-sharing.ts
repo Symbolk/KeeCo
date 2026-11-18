@@ -253,7 +253,7 @@ export async function registerPluginMcpSharing(
         [owner.ownerId, owner.deviceId, id]
       )
     ).rows;
-    if (grants.length && !listener) await ensureListener().catch(() => {});
+    if (active && grants.length && !listener) await ensureListener().catch(() => {});
     return {
       listenerError: startupError,
       tools: active?.tools.map((t) => ({ name: t.name, title: t.title })) ?? [],
@@ -300,27 +300,29 @@ export async function registerPluginMcpSharing(
       )
         throw deny();
     } else if (scopes.length) throw deny();
-    const { binding } = active;
-    await ensureListener();
-    const id = newEntityId(),
-      token = randomBytes(32).toString('base64url');
-    await active.commit(() =>
-      db.query(
-        'INSERT INTO plugin_mcp_clients(id,owner,device,installation,client,binding,tools,digest,scopes) VALUES(?,?,?,?,?,?,?,?,?)',
-        [
-          id,
-          owner.ownerId,
-          owner.deviceId,
-          binding.installationId,
-          client,
-          JSON.stringify(binding),
-          JSON.stringify([...new Set(tools)]),
-          hash(token).toString('hex'),
-          JSON.stringify(scopes)
-        ]
-      )
-    );
-    return { id, url: endpointFor(id), token };
+    return db.coordinate('plugin-mcp-publication', async () => {
+      const { binding } = active;
+      await ensureListener();
+      const id = newEntityId(),
+        token = randomBytes(32).toString('base64url');
+      await active.commit(() =>
+        db.query(
+          'INSERT INTO plugin_mcp_clients(id,owner,device,installation,client,binding,tools,digest,scopes) VALUES(?,?,?,?,?,?,?,?,?)',
+          [
+            id,
+            owner.ownerId,
+            owner.deviceId,
+            binding.installationId,
+            client,
+            JSON.stringify(binding),
+            JSON.stringify([...new Set(tools)]),
+            hash(token).toString('hex'),
+            JSON.stringify(scopes)
+          ]
+        )
+      );
+      return { id, url: endpointFor(id), token };
+    });
   });
   app.post(root + '/clients/:id/install', async (req, reply) => {
     reply.header('cache-control', 'no-store');
@@ -587,9 +589,15 @@ export async function registerPluginMcpSharing(
       }
     });
   }
-  if ((await db.query('SELECT id FROM plugin_mcp_clients WHERE revoked=0 LIMIT 1')).rows.length)
-    await ensureListener().catch(() => {});
-  return async (ownerId: string): Promise<McpClientCall[]> => {
+  const otherGrants = async () =>
+    (
+      await db.query(
+        'SELECT 1 FROM plugin_mcp_clients WHERE installation<>? AND revoked=0 LIMIT 1',
+        [options.memory.key]
+      )
+    ).rows.length > 0;
+  if (await otherGrants()) await ensureListener().catch(() => {});
+  const recentCalls = async (ownerId: string): Promise<McpClientCall[]> => {
     const owner = await ownerFor(ownerId);
     const result = await db.query(
       `SELECT a.id,c.id AS clientId,c.client,a.reported_client AS reportedClient,a.last_handshake AS lastHandshake,a.peer,a.server,a.tool,a.scope,a.outcome,a.at
@@ -598,5 +606,35 @@ export async function registerPluginMcpSharing(
       [owner.ownerId, owner.deviceId]
     );
     return result.rows as unknown as McpClientCall[];
+  };
+  return {
+    recentCalls,
+    start: ensureListener,
+    async restoreMemoryGrants() {
+      if (
+        (
+          await db.query(
+            'SELECT 1 FROM plugin_mcp_clients WHERE installation=? AND revoked=0 LIMIT 1',
+            [options.memory.key]
+          )
+        ).rows.length
+      )
+        await ensureListener();
+    },
+    releaseMemoryListener: () =>
+      db.coordinate('plugin-mcp-publication', () =>
+        db.coordinate('plugin-mcp-listener', async () => {
+          if (!listener || (await otherGrants())) return;
+          const old = listener;
+          listener = undefined;
+          origin = '';
+          await old.close();
+        })
+      ),
+    status: () => ({
+      listening: !closed && !!listener?.server.listening,
+      failed: !!startupError,
+      ...(listener?.server.listening ? { origin } : {})
+    })
   };
 }

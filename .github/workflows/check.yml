@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   local-sqlite:
-    runs-on: [self-hosted, linux, x64, keeco-linux, keeco-light]
+    runs-on: [self-hosted, linux, x64, keeco-linux]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -34,7 +34,7 @@ jobs:
           tests/artifact-guarded-import.sqlite.test.ts
           tests/sqlite-automation.test.ts
   source-checks:
-    runs-on: [self-hosted, linux, x64, keeco-linux, keeco-heavy]
+    runs-on: [self-hosted, linux, x64, keeco-linux]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -51,7 +51,7 @@ jobs:
       - run: npm run format:check
   client-tests:
     name: Client tests (${{ matrix.shard }})
-    runs-on: [self-hosted, linux, x64, keeco-linux, keeco-heavy]
+    runs-on: [self-hosted, linux, x64, keeco-linux]
     strategy:
       fail-fast: false
       matrix:
@@ -71,7 +71,7 @@ jobs:
         run: npm run test --workspace @keeco/client -- --shard="$TEST_SHARD"
   client-builds:
     name: Build ${{ matrix.target }}
-    runs-on: [self-hosted, linux, x64, keeco-linux, keeco-heavy]
+    runs-on: [self-hosted, linux, x64, keeco-linux]
     strategy:
       fail-fast: false
       matrix:
@@ -91,7 +91,7 @@ jobs:
         run: npm run "build:$BUILD_TARGET"
   backend-tests:
     name: Backend ${{ matrix.project }} (${{ matrix.shard }})
-    runs-on: [self-hosted, linux, x64, keeco-linux, isolated-docker, keeco-heavy]
+    runs-on: [self-hosted, linux, x64, keeco-linux, isolated-docker]
     strategy:
       fail-fast: false
       matrix:
@@ -117,8 +117,19 @@ jobs:
           node-version: 24
           cache: npm
       - *install-linux-dependencies
-      - name: Install Chromium for browser integration tests
-        run: npm exec --workspace @keeco/browser-use-playwright -- playwright install --with-deps chromium
+      - name: Prepare Chromium for browser integration tests
+        run: |
+          browsers=/opt/keeco/pw-browsers
+          version=$(node -p "require('playwright-core/package.json').version")
+          if test -r "$browsers/playwright-core.version" &&
+             test "$(cat "$browsers/playwright-core.version")" = "$version" &&
+             PLAYWRIGHT_BROWSERS_PATH="$browsers" node -e \
+               "require('node:fs').accessSync(require('playwright-core').chromium.executablePath(), require('node:fs').constants.X_OK)"; then
+            echo "PLAYWRIGHT_BROWSERS_PATH=$browsers" >> "$GITHUB_ENV"
+            echo "Using preinstalled Chromium for Playwright $version"
+          else
+            npm exec --workspace @keeco/browser-use-playwright -- playwright install --with-deps chromium
+          fi
       - run: npm run setup
       - name: Build sandbox image for project workspace tests
         run: docker build -t keeco-project-runtime:local - < deploy/project-runtime.Dockerfile
@@ -139,7 +150,7 @@ jobs:
           YAML
           npm test -- --project="$TEST_PROJECT" --shard="$TEST_SHARD"
   deployment-image:
-    runs-on: [self-hosted, linux, x64, keeco-linux, isolated-docker, keeco-heavy]
+    runs-on: [self-hosted, linux, x64, keeco-linux, isolated-docker]
     env:
       DEPLOYMENT_IMAGE: keeco:ci-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
@@ -160,7 +171,7 @@ jobs:
             docker image rm "$DEPLOYMENT_IMAGE"
           fi
   verify:
-    runs-on: [self-hosted, linux, x64, keeco-linux, keeco-light]
+    runs-on: [self-hosted, linux, x64, keeco-linux]
     needs: [source-checks, client-tests, client-builds, backend-tests, deployment-image]
     if: always()
     steps:
@@ -180,7 +191,7 @@ jobs:
             test "$BACKEND_TESTS" = success &&
             test "$DEPLOYMENT_IMAGE" = success
   external-content-scanner:
-    runs-on: [self-hosted, linux, x64, keeco-linux, isolated-docker, keeco-light]
+    runs-on: [self-hosted, linux, x64, keeco-linux, isolated-docker]
     services:
       postgres:
         image: postgres:17-alpine

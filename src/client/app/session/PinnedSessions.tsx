@@ -1,5 +1,5 @@
 import { SessionActivityIndicator } from './SessionActivityIndicator';
-import { sessionTitle } from './sessionTitle';
+import { SessionHistoryLabel } from './SessionHistoryLabel';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { SidebarLink } from '@keeco/components/advanced/SidebarNavigation';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -105,7 +105,7 @@ export function PinnedSessions({
                 fallback={session.scheduledTask ? 'automation' : 'keeco'}
                 source={session.externalAgent}
               />
-              <span>{sessionTitle(session)}</span>
+              <SessionHistoryLabel session={session} />
               <SessionActivityIndicator sessionId={session.id} />
               {session.lifecycle === 'archived' ? <small>{interfaceCopy('归档')}</small> : null}
             </SidebarLink>

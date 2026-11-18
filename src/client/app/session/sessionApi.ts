@@ -95,6 +95,8 @@ export interface SessionSteerAnnotation {
 }
 
 export interface SessionSubmitInputRequest {
+  discussionPolicyRevision?: number;
+  discussionReference?: import('@keeco/contracts').SessionDiscussionReference;
   retryRunId?: string;
   reviewedPlan?: import('@keeco/contracts').SessionPlanReference;
   submissionToken: string;

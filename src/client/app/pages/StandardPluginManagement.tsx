@@ -1,3 +1,5 @@
+import { MemoryLibraryTools } from './memory/MemoryLibraryTools';
+import { isLinKeeMemRegistration, linKeeMemConnection } from '@keeco/plugins/builtin/memory/public';
 import { refreshUIPlugins } from '../plugins/uiPluginRefresh';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import { RevokeMcpApproval } from './RevokeMcpApproval';
@@ -447,10 +449,15 @@ function McpApprovalForm({
   const stdio = config?.type === 'stdio' || !!config?.command;
   const endpoint = stdio ? '' : (config?.url ?? '');
   const [addresses, setAddresses] = useState(approval?.addresses.join(', ') ?? '');
-  const [profile, setProfile] = useState<McpProfile>(approval?.profile ?? defaultMcpProfile);
+  const library = isLinKeeMemRegistration(snapshot.revision.packageKey, component.id);
+  const [profile, setProfile] = useState<McpProfile>(
+    approval?.profile ?? (library ? linKeeMemConnection.profile : defaultMcpProfile)
+  );
   const [privateNetwork, setPrivateNetwork] = useState(approval?.allowPrivateNetwork ?? false);
   const [credential, setCredential] = useState('');
-  const [method, setMethod] = useState('preserve');
+  const [method, setMethod] = useState(
+    library && !stdio && approval?.status !== 'approved' ? 'bearer' : 'preserve'
+  );
   const [headerName, setHeaderName] = useState('X-API-Key');
   const methodLabels = {
     none: interfaceCopy('无凭据'),
@@ -532,7 +539,13 @@ function McpApprovalForm({
       aria-label={interfaceCopy('MCP 连接 {{v0}}', { v0: component.name })}
     >
       {!connectionOnly && <h2>{component.name}</h2>}
-      {!!approval?.tools.length && (
+      {library && active && approval?.status === 'approved' && !!approval.tools.length && (
+        <>
+          <p>{interfaceCopy('在会话的插件列表中选择这个记忆库，即可使用已连接的工具。')}</p>
+          <MemoryLibraryTools tools={approval.tools} />
+        </>
+      )}
+      {!library && !!approval?.tools.length && (
         <ul aria-label={interfaceCopy('服务提供的工具')}>
           {approval.tools.map((name) => (
             <li key={name}>{name}</li>

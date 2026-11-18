@@ -7,6 +7,23 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 describe('session answer formatting', () => {
+  it('links the files delivered in this run to KeeCo when the answer invents a download host', () => {
+    const id = '019f0000-0000-7000-8000-000000000004';
+    const path = '/api/v1/agent-attachments/download?attachmentId=' + id;
+    const elsewhere = 'https://example.com' + path.replace(/4$/, '5');
+    render(
+      <SessionMessageText
+        deliveredFileIds={[id]}
+        text={`[简报](https://internal-api.keeco.cn${path})\n\n[其他附件](${elsewhere}) 和 [原文](https://news.example/story)`}
+      />
+    );
+    expect(screen.getByRole('link', { name: '简报' }).getAttribute('href')).toBe(path);
+    expect(screen.getByRole('link', { name: '其他附件' }).getAttribute('href')).toBe(elsewhere);
+    expect(screen.getByRole('link', { name: '原文' }).getAttribute('href')).toBe(
+      'https://news.example/story'
+    );
+  });
+
   it('keeps model-authored line breaks inside table cells without enabling arbitrary HTML', () => {
     const { container } = render(
       <SessionMessageText

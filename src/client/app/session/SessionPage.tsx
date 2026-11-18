@@ -1,3 +1,4 @@
+import { createdAutomationTaskId } from '../genui/approvalPresentation';
 import { sessionReturnPath } from './sessionReturnPath';
 import { AgentDraftSessionActions } from './AgentDraftSessionActions';
 import { sessionTitle } from './sessionTitle';
@@ -254,7 +255,10 @@ function SessionPageContent() {
   const [documentOpenError, setDocumentOpenError] = useState('');
   const workingDocumentId = office.officeFile?.documentId || office.officeDocumentId;
 
-  const launchState = sessionLaunchContext(location.search, location.state);
+  const launchState = useMemo(
+    () => sessionLaunchContext(location.search, location.state, sessionId),
+    [location.search, location.state, sessionId]
+  );
   const launchPrompt =
     typeof launchState.launchPrompt === 'string'
       ? launchState.launchPrompt
@@ -263,10 +267,7 @@ function SessionPageContent() {
     .array()
     .safeParse((location.state as { sessionPlugins?: unknown } | null)?.sessionPlugins);
   const launchPlugins = launchPluginParse.success ? launchPluginParse.data : undefined;
-  const launchAgent = useMemo(
-    () => readAgentMentionNavigationState(sessionLaunchContext(location.search, location.state)),
-    [location.search, location.state]
-  );
+  const launchAgent = useMemo(() => readAgentMentionNavigationState(launchState), [launchState]);
   const launchAgentKey = `agent:${location.key}`;
   const launchSkills = readSkillLaunchSelectionsState(location.state);
   const [agentSelection, setAgentSelection] = useState<{
@@ -1101,13 +1102,19 @@ function SessionPageContent() {
       await session.refresh();
     }
   };
-  const goalJumpDone = useRef('');
+  const panelJumpDone = useRef('');
   useEffect(() => {
-    if (!state.session || new URLSearchParams(location.search).get('panel') !== 'goals') return;
+    const panel = new URLSearchParams(location.search).get('panel');
+    if (
+      !state.session ||
+      (panel !== 'goals' && panel !== 'participants') ||
+      (panel === 'participants' && state.session.personalCompanion)
+    )
+      return;
     const key = `${sessionId}:${location.key}`;
-    if (goalJumpDone.current === key) return;
-    goalJumpDone.current = key;
-    openTool('goals');
+    if (panelJumpDone.current === key) return;
+    panelJumpDone.current = key;
+    openTool(panel);
   }, [sessionId, location.key, location.search, state.session, openTool]);
   useEffect(() => {
     if (!highlightNotice) return;
@@ -1490,9 +1497,13 @@ function SessionPageContent() {
       return (
         <div className="sess-side-content">
           <ParticipantPane
+            allowNotes={
+              !remoteSession && state.session?.lifecycle === 'open' && !state.session.dispatchPaused
+            }
             sessionId={sessionId}
             role={state.role}
             policyRevision={state.policyRevision}
+            visibleItems={state.items}
           />
         </div>
       );
@@ -1525,15 +1536,22 @@ function SessionPageContent() {
           className="sess-icon-button"
           aria-label={interfaceCopy(returnToTask ? '返回任务' : '返回首页')}
           onClick={() => {
-            if (layout?.beforeNavigate?.() ?? true) {
-              navigate(
-                returnTo
-                  ? returnTo
-                  : remoteSession
-                    ? `/?homeDevice=${encodeURIComponent(remoteSession.deviceId)}`
-                    : '/'
-              );
+            if (layout?.beforeNavigate?.() === false) return;
+            if (automationAuthoring && sessionId && returnTo) {
+              const id = createdAutomationTaskId(orderedItems(state), sessionId);
+              if (id) {
+                navigate(
+                  '/automations/' +
+                    encodeURIComponent(id) +
+                    new URL(returnTo, window.location.origin).search
+                );
+                return;
+              }
             }
+            navigate(
+              returnTo ??
+                (remoteSession ? `/?homeDevice=${encodeURIComponent(remoteSession.deviceId)}` : '/')
+            );
           }}
         >
           <ChevronLeft size={24} />

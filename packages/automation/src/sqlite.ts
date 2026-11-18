@@ -55,7 +55,7 @@ export class SqliteAutomationStore implements AutomationStore {
   async sessionMetadata(actor: AutomationActor, sessionIds: readonly string[]) {
     if (!sessionIds.length) return {};
     const { rows } = await this.db.query(
-      `SELECT s.id,s.title,s.title_source,json_extract(r.facts,'$.input.name') AS task_name,
+      `SELECT s.id,s.title,s.title_source,r.scheduled_at,json_extract(r.facts,'$.input.name') AS task_name,
               json_extract(r.facts,'$.prepared.submission.prompt') AS entry_prompt
          FROM sessions s JOIN session_aliases a ON a.session_id=s.id AND a.tenant_id=s.tenant_id
          JOIN automation_runs r ON r.tenant_id=a.tenant_id AND r.id=a.source_id
@@ -70,6 +70,7 @@ export class SqliteAutomationStore implements AutomationStore {
           title: String(row.title),
           title_source: row.title_source == null ? null : String(row.title_source),
           task_name: String(row.task_name),
+          scheduled_at: String(row.scheduled_at),
           entry_prompt: row.entry_prompt == null ? null : String(row.entry_prompt)
         })
       ])

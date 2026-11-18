@@ -101,3 +101,7 @@
   font-size: var(--keeco-font-caption);
   white-space: nowrap;
 }
+
+.sess-process .sess-question-results[hidden] {
+  display: none;
+}

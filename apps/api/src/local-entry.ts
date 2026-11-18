@@ -107,6 +107,7 @@ import { authMethodRegistration } from '@keeco/plugins/composition';
 import { SqliteAuthorizationAuditStore } from '@keeco/identity';
 import { SqliteEgressAuditStore } from '@keeco/connections';
 import { migrateLocalConnectorCredentials } from './local-connector-migration.js';
+import { browsableMemoryLibraries } from './memory-library-content.js';
 import { memoryProjection } from '@keeco/plugins/builtin/memory';
 import { agendaTools } from '@keeco/plugins/builtin/meeting-agenda';
 import { PeerSessionBindingSchema } from '@keeco/contracts';
@@ -444,7 +445,7 @@ import {
 import { registerSessionEventRoutes } from './session-events.js';
 import { registerSessionFeedbackRoutes } from './session-feedback.js';
 import { SqliteReplyFeedbackStore } from './feedback-store.js';
-import { hydrateSessionItems } from './session-item-hydration.js';
+import { hydrateSessionItems, localSessionAgentProfile } from './session-item-hydration.js';
 import { SessionEventReader, SessionItemProjection } from '@keeco/plugins/builtin/sessions';
 import { SessionModelMessages, SqliteSessionMessageEvidenceSource } from '@keeco/execution-plane';
 import { ModuleResolver } from '@keeco/harness';
@@ -5208,6 +5209,8 @@ export async function startPersonalLocal(
         platform: options.hostProfile ?? 'desktop'
       },
       owners: { 'session-command': commandPlugins, ...resourceOwners },
+      browsableMemoryLibraries: (actor) =>
+        browsableMemoryLibraries(localMcp?.session, actor, 'trusted-local'),
       customMcpPrograms: () => localMcp?.customMcpPrograms ?? [],
       onService: (service) => {
         commandPlugins.setService(service);
@@ -8756,7 +8759,17 @@ export async function startPersonalLocal(
           hydrateItems: (scope, items) =>
             hydrateSessionItems(scope, items, {
               questions: sessions.delegations,
-              runs: runsLedger.store,
+              runs: {
+                getRun: async (id) => {
+                  const run = await runsLedger.store.getRun(id);
+                  if (!run || run.tenantId !== scope.tenantId) return null;
+                  return {
+                    ...run,
+                    agentProfile: await localSessionAgentProfile(run, localAgents?.store)
+                  };
+                },
+                listCalls: (id) => runsLedger.store.listCalls(id)
+              },
               ledger: messageLedger,
               admission: sessions.admission,
               resources: {

@@ -8,7 +8,7 @@ it.each([
     'ppt/slideLayouts/slideLayout1.xml 的占位符放不下这段内容。请改版式或拆页，不要删掉内容。',
     '调整版式或拆页'
   ],
-  ['Error: Native tool owner closed', '检查文档当前状态']
+  ['Error: Native tool owner closed', '核对本次操作的结果']
 ])('explains known failure %s without exposing raw diagnostics', (error, expected) => {
   expect(toolFailureText(error)).toContain(expected);
   expect(toolFailureText({ message: error })).toContain(expected);

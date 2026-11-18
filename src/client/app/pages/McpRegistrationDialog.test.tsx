@@ -12,13 +12,13 @@ beforeEach(() => {
   vi.mocked(apiGet).mockReset().mockResolvedValue({ stdioPrograms: [] });
   vi.mocked(apiCommand).mockReset();
 });
-function show() {
+function show(options: { integration?: 'linkeemem' } = {}) {
   const onClose = vi.fn();
   render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
-      <McpRegistrationDialog open onClose={onClose} onConnected={vi.fn()} />
+      <McpRegistrationDialog {...options} open onClose={onClose} onConnected={vi.fn()} />
     </QueryClientProvider>
   );
   return onClose;
@@ -114,4 +114,37 @@ it('explains why a host without registered stdio programs cannot create a local 
   expect(screen.getByRole('button', { name: '保存并配置授权' }).hasAttribute('disabled')).toBe(
     true
   );
+});
+
+it('registers the library without sending credentials or enabling a connection', async () => {
+  const onClose = show({ integration: 'linkeemem' });
+  expect((screen.getByLabelText('名称') as HTMLInputElement).value).toBe('LinKeeMem');
+  expect(screen.queryByLabelText('传输方式')).toBeNull();
+  const endpoint = screen.getByLabelText('服务地址');
+  fireEvent.change(endpoint, { target: { value: 'https://example.com/mcp?token=private' } });
+  const submit = screen.getByRole('button', { name: '保存并配置授权' });
+  await waitFor(() => expect(submit.hasAttribute('disabled')).toBe(false));
+  fireEvent.click(submit);
+  await screen.findByText('服务地址不能包含查询参数，请在授权时填写令牌。');
+  expect(apiCommand).not.toHaveBeenCalled();
+  vi.mocked(apiCommand).mockResolvedValue({
+    plugin: {
+      name: 'LinKeeMem',
+      installationId: 'i',
+      packageId: 'p',
+      packageKey: 'library',
+      status: 'installed_disabled'
+    }
+  });
+  fireEvent.change(endpoint, { target: { value: 'https://example.com/mcp' } });
+  fireEvent.click(submit);
+  await screen.findByText('授权管理');
+  expect(apiCommand).toHaveBeenCalledExactlyOnceWith('/api/v1/standard-plugins/mcp-registrations', {
+    name: 'LinKeeMem',
+    integration: 'linkeemem',
+    transport: 'streamable-http',
+    url: 'https://example.com/mcp',
+    idempotencyKey: expect.any(String)
+  });
+  expect(onClose).not.toHaveBeenCalled();
 });

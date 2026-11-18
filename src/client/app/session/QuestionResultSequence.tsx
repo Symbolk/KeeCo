@@ -5,15 +5,23 @@ import type { PresentationEntry } from './timelinePresentation';
 export function QuestionResultSequence<T extends PresentationEntry>({
   entries,
   keyOf,
+  isHidden,
   parallelGroup,
   renderEntry
 }: {
   entries: readonly T[];
   keyOf?: (entry: T) => string;
+  isHidden?: (entry: T) => boolean;
   parallelGroup?: ((entry: T) => string | undefined) | undefined;
   renderEntry: (entry: T) => ReactNode;
 }) {
-  const groups: { key: string; question: boolean; parallel?: string; children: ReactNode[] }[] = [];
+  const groups: {
+    key: string;
+    question: boolean;
+    hidden?: boolean;
+    parallel?: string;
+    children: ReactNode[];
+  }[] = [];
   for (const entry of entries) {
     const key =
       keyOf?.(entry) ??
@@ -37,9 +45,10 @@ export function QuestionResultSequence<T extends PresentationEntry>({
       if (content == null) continue;
       let group = groups.at(-1);
       if (!group?.question) {
-        group = { key, question: true, children: [] };
+        group = { key, question: true, hidden: true, children: [] };
         groups.push(group);
       }
+      group.hidden = group.hidden && !!isHidden?.(entry);
       group.children.push(<div key={key}>{content}</div>);
     } else {
       groups.push({ key, question: false, children: [content] });
@@ -53,7 +62,7 @@ export function QuestionResultSequence<T extends PresentationEntry>({
             {group.children}
           </div>
         ) : group.question ? (
-          <div className="sess-question-results" key={group.key}>
+          <div className="sess-question-results" key={group.key} hidden={group.hidden}>
             {group.children}
           </div>
         ) : (

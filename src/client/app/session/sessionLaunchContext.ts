@@ -1,11 +1,15 @@
 /** Entry metadata produces an editable draft, never a second execution path. */
-export function sessionLaunchContext(search: string, raw: unknown): Record<string, unknown> {
+export function sessionLaunchContext(
+  search: string,
+  raw: unknown,
+  sessionId?: string
+): Record<string, unknown> {
   const state = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
   const query = new URLSearchParams(search);
   const text = [query.get('prompt'), state.launchPrompt, state.initialPrompt].find(
     (value) => typeof value === 'string' && value.trim()
   );
-  const purpose = query.get('purpose') ?? state.purpose;
+  const purpose = sessionId ? undefined : (query.get('purpose') ?? state.purpose);
   const fallback =
     purpose === 'conversion'
       ? '我想把已有的经验或工作方法转化为可复用的能力，请帮我梳理并选择合适的创建方式。'

@@ -35,6 +35,7 @@
     "@keeco/dsh-conversation-core": "0.2.2-e8f7b93",
     "@keeco/identity": "0.1.0",
     "@keeco/ids": "0.1.0",
+    "@keeco/storage": "0.1.0",
     "minimatch": "11.0.5",
     "pg": "8.23.0"
   }

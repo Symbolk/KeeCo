@@ -1,6 +1,12 @@
 import type { ArtifactService } from '@keeco/artifacts';
 import { mcpFrameworks } from '@keeco/contracts';
 import { sha256BytesHex } from '@keeco/contracts/sha256';
+import {
+  isLinKeeMemRegistration,
+  linKeeMemConnection,
+  type LibraryAccess,
+  type MemoryLibraryRegistration
+} from '@keeco/plugins/builtin/memory/public';
 import { packageArchiveOwner } from './package-archive.js';
 import { skillPluginSupply } from './skill-plugin-supply.js';
 import { decodePluginFiles, pluginFilesSchema } from './plugin-upload.js';
@@ -53,6 +59,7 @@ export interface StandardPluginRoutesOptions {
       actor: StandardActor
     ): Promise<{ localAccounts?: boolean; calendarSource?: string; enterpriseId?: string }>;
   }[];
+  browsableMemoryLibraries?(actor: StandardActor): Promise<ReadonlyMap<string, LibraryAccess>>;
   customMcpPrograms?(): readonly string[];
   resolveActor(request: FastifyRequest): Promise<StandardActor | null> | StandardActor | null;
 }
@@ -406,7 +413,42 @@ export function registerStandardPluginRoutes(
   );
   app.get(
     '/api/v1/standard-plugins/mcp-registrations',
-    handler(async (actor) => {
+    handler(async (actor, request, reply) => {
+      if (
+        (request.query as { integration?: string }).integration === linKeeMemConnection.serverName
+      ) {
+        reply.header('Cache-Control', 'private, no-store');
+        const rows = await options.service.listInstallations(actor, 'mcp-server');
+        const connections: MemoryLibraryRegistration[] = rows.flatMap(
+          ({ installation, revision }) =>
+            actor.subjectKind === 'user' &&
+            installation.scopeKind === 'user' &&
+            installation.scopeId === actor.subjectId &&
+            installation.observedState !== 'tombstoned' &&
+            revision.components.length === 1 &&
+            isLinKeeMemRegistration(revision.packageKey, revision.components[0]!.id)
+              ? [
+                  {
+                    installationId: installation.id,
+                    packageId: revision.packageId,
+                    packageKey: revision.packageKey,
+                    name: String(revision.originalManifest.description ?? 'LinKeeMem'),
+                    access: { sections: [], createExperience: false, saveSkill: false },
+                    canBrowse: false,
+                    status: installation.observedState
+                  }
+                ]
+              : []
+        );
+        if (connections.some((row) => ['active', 'partially_active'].includes(row.status))) {
+          const ready = await options.browsableMemoryLibraries?.(actor);
+          for (const row of connections) {
+            row.access = ready?.get(row.installationId) ?? row.access;
+            row.canBrowse = row.access.sections.length > 0;
+          }
+        }
+        return { connections };
+      }
       await options.service.assertAction(actor, 'import');
       return { stdioPrograms: options.customMcpPrograms?.() ?? [] };
     })

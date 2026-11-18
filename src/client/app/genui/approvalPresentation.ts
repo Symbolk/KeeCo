@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { externalAgentNames, type ExternalAgentProvider } from '@keeco/contracts';
 /** Pending tool approvals described in the user's terms: what changes, where, and why it asks. */
@@ -98,6 +99,7 @@ const FIELD_LABELS: Record<string, string> = {
   filePath: '文件',
   url: '网址',
   query: '搜索',
+  request: '任务内容',
   command: '命令',
   cmd: '命令',
   cwd: '目录',
@@ -125,11 +127,11 @@ function toolChanges(input: unknown): string[] {
 }
 
 /** Only use a successful receipt from this session as evidence of a task or agent name. */
-function automationOutput(item: SessionItemView, current: SessionItemView, tool: string) {
+function automationOutput(item: SessionItemView, sessionId: string, tool: string) {
   const payload = record(item.payload);
   if (
     item.kind !== 'call' ||
-    item.sessionId !== current.sessionId ||
+    item.sessionId !== sessionId ||
     payload?.tool !== tool ||
     !['succeeded', 'completed', 'ok'].includes(String(payload.status).toLowerCase())
   )
@@ -140,6 +142,20 @@ function automationOutput(item: SessionItemView, current: SessionItemView, tool:
   return output && typeof output.isError === 'boolean' && Object.hasOwn(output, 'value')
     ? record(decodeCallValue(output.value))
     : output;
+}
+
+const createdTaskReceipt = z.object({
+  saved: z.literal(true),
+  task: z.object({ id: z.uuidv7().regex(/^[0-9a-f-]+$/) })
+});
+
+export function createdAutomationTaskId(items: readonly SessionItemView[], sessionId: string) {
+  for (const item of [...items].reverse()) {
+    const output = automationOutput(item, sessionId, 'automation.create');
+    const receipt = createdTaskReceipt.safeParse(output);
+    if (receipt.success) return receipt.data.task.id;
+  }
+  return undefined;
 }
 
 function automationTaskName(
@@ -158,7 +174,7 @@ function automationTaskName(
       'automation.pause',
       'automation.resume'
     ]) {
-      const output = automationOutput(previous, item, tool);
+      const output = automationOutput(previous, item.sessionId, tool);
       const candidates = [output?.task, ...(Array.isArray(output?.tasks) ? output.tasks : [])];
       for (const candidate of candidates) {
         const task = record(candidate);
@@ -182,7 +198,7 @@ function automationAgent(
 ) {
   if (typeof agentId !== 'string') return undefined;
   for (const previous of [...items].reverse()) {
-    const output = automationOutput(previous, item, 'automation.catalog');
+    const output = automationOutput(previous, item.sessionId, 'automation.catalog');
     if (!Array.isArray(output?.agents)) continue;
     const agent = output.agents.map(record).find((value) => value?.agentId === agentId);
     if (typeof agent?.name === 'string' && agent.name.trim())
@@ -199,7 +215,7 @@ function automationResources(
   if (!Array.isArray(value)) return [];
   const catalog = [...items]
     .reverse()
-    .map((previous) => automationOutput(previous, item, 'automation.catalog'))
+    .map((previous) => automationOutput(previous, item.sessionId, 'automation.catalog'))
     .find((output) => Array.isArray(output?.resources));
   return value.map((entry) => {
     const ref = record(entry);

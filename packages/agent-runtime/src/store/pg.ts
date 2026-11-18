@@ -52,6 +52,7 @@ import { GRAPH_DRIVER_VERSION } from '../graph/driver-state.js';
 import { graphDeadlineAfterApproval } from '../graph/deadline.js';
 import type { ExecutionCommand, ExecutionReceipt } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
+import { discussionReviewGuard } from './discussion-review.js';
 import { revalidateSessionRun, sessionEnterpriseMember } from './session-authorization.js';
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
 import { pgExecutor, pgTransaction } from '@keeco/storage';
@@ -672,14 +673,35 @@ export class PgRunStore implements RunStore {
               `SELECT i.id FROM session_inputs i
                WHERE i.id=$1 AND i.session_id=$2 AND i.tenant_id=$3
                  AND i.status IN ('accepted','queued','attached')
+                 AND COALESCE(i.authority_ceiling->'discussionReview'->>'inputId','')=$4
                  AND (i.actor_type <> 'human' OR EXISTS (
                    SELECT 1 FROM session_memberships m WHERE m.session_id=i.session_id
                      AND m.tenant_id=i.tenant_id AND m.principal_type='human'
                      AND m.principal_id=i.actor_id AND m.status='active'
                      AND m.role IN ('owner','editor')))
                FOR UPDATE`,
-              [admission.inputId, admission.sessionId, input.tenantId]
+              [
+                admission.inputId,
+                admission.sessionId,
+                input.tenantId,
+                input.sessionContext?.discussionReview?.inputId ?? ''
+              ]
             );
+            const review = discussionReviewGuard(
+              'pg',
+              input.tenantId,
+              admission.sessionId,
+              input.principal,
+              input.binding,
+              input.idempotencyKey,
+              input.sessionContext
+            );
+            if (
+              review &&
+              (input.sessionContext?.discussionReview?.requestId !== admission.inputId ||
+                !(await client.query(review.sql, review.params)).rowCount)
+            )
+              throw new SessionRunAdmissionError('session_input_unavailable');
             if (!accepted.rowCount) throw new SessionRunAdmissionError('session_input_unavailable');
             const answered = await client.query(
               `SELECT 1 FROM session_inputs i JOIN session_questions q ON q.session_id=i.session_id

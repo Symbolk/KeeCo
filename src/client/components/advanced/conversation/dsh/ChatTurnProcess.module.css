@@ -2,16 +2,15 @@
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  width: 100%;
+  max-width: 100%;
   min-width: 0;
-  height: calc(33px + var(--dsh-content-font-delta, 0px));
-  padding: 0 0 8px;
+  min-height: var(--keeco-space-8);
+  padding: 0;
   border: none;
-  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
   background: none;
   color: var(--dsw-alias-label-tertiary);
   font: inherit;
-  font-size: var(--dsh-content-font-size, 14px);
+  font-size: var(--keeco-font-label);
   cursor: pointer;
   text-align: left;
   transition: color 100ms ease;
@@ -37,7 +36,7 @@
 }
 
 .root[data-open] .chevron {
-  transform: rotate(180deg);
+  transform: rotate(90deg);
 }
 
 .label {
@@ -49,9 +48,16 @@
   white-space: nowrap;
 }
 
-.durationNumber {
-  font-family: var(--ds-font-family-code);
-  font-variant-numeric: tabular-nums;
+.root:focus-visible {
+  outline: 2px solid var(--keeco-color-primary);
+  outline-offset: 2px;
+  border-radius: var(--keeco-radius-sm);
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+  .root {
+    min-height: 40px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

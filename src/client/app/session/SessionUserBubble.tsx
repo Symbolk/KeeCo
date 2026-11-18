@@ -11,14 +11,21 @@ export function SessionUserBubble({ children }: { children: ReactNode }) {
 export function SessionUserMessage({
   children,
   actions,
-  itemId
+  itemId,
+  fromPeer
 }: {
   children: ReactNode;
   actions?: ReactNode;
   itemId?: string | undefined;
+  fromPeer?: boolean;
 }) {
   return (
-    <div className="sess-message sess-dsh" data-role="user" data-item-id={itemId}>
+    <div
+      className="sess-message sess-dsh"
+      data-role="user"
+      data-peer={fromPeer || undefined}
+      data-item-id={itemId}
+    >
       <div className="sess-user-stack">{children}</div>
       {actions}
     </div>

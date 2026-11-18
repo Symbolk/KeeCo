@@ -113,6 +113,22 @@ export const sessionItemViewSchema = z.strictObject({
   /** Cursor of the last event folded into this item. */
   throughCursor: z.string().min(1),
   audience: z.enum(['members', 'editors', 'owner']),
+  /** Hydrated only for a saved answer from a pinned, named Agent execution. */
+  contribution: z
+    .strictObject({
+      runId: z.string().min(1),
+      agentId: z.string().min(1),
+      revisionId: z.string().min(1),
+      name: z.string().min(1)
+    })
+    .optional(),
+  /** Carried by the initiating human input, under that input's own read authority. */
+  requestedExecution: z
+    .strictObject({
+      runId: z.string().min(1),
+      actorId: z.string().min(1)
+    })
+    .optional(),
   /** Derived from authorized facts. Never accepted as a client command. */
   process: sessionProcessSchema.optional(),
   payload: z.unknown()

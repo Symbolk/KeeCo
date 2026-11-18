@@ -38,6 +38,18 @@ import {
 import { isGraphAgentSpec } from './graph-definition/index.js';
 import { verifyAdmissionProof } from './admission-proof.js';
 
+function releaseVisibleTo(release: AgentReleaseRecord, userId: string | null) {
+  return release.audience !== 'personal' || release.createdBy === userId;
+}
+
+function requirePersonalReleaseOwner(release: AgentReleaseRecord, userId: string | null) {
+  if (!releaseVisibleTo(release, userId))
+    throw new AgentPlatformError(
+      'agent_admission_forbidden',
+      '当前身份无法使用这个智能体的个人配置。'
+    );
+}
+
 /**
  * Admission / release lifecycle service (P12b). Chain: draft (P12a) →
  * candidate (canonical, suites declared) → attested decisions (append-only,
@@ -219,6 +231,17 @@ export class AgentLifecycleService {
       );
 
     const audience = input.audience ?? 'store';
+    if (audience === 'personal') {
+      const creation = await this.store.getCreationEvidence(input.tenantId, input.agentId);
+      const owner =
+        creation?.scope.userId ??
+        (await this.store.getAgent(input.tenantId, input.agentId))?.createdBy;
+      if (owner !== input.actor)
+        throw new AgentPlatformError(
+          'agent_admission_forbidden',
+          '只有本人可以启用这个智能体的个人配置。'
+        );
+    }
     const base = {
       id: newReleaseId(),
       tenantId: input.tenantId,
@@ -257,6 +280,7 @@ export class AgentLifecycleService {
   }): Promise<{ revocation: AgentReleaseRevocationRecord; replayed: boolean }> {
     const release = await this.store.getRelease(input.tenantId, input.releaseId);
     if (!release) throw new AgentPlatformError('agent_release_not_found', 'release not found');
+    requirePersonalReleaseOwner(release, input.actor);
     const reasonCode = input.reasonCode.trim();
     if (reasonCode === '' || reasonCode.length > 128)
       throw new AgentPlatformError('agent_invalid', 'reasonCode is required (≤128 chars)');
@@ -293,6 +317,7 @@ export class AgentLifecycleService {
     const release = await this.store.getRelease(input.tenantId, input.releaseId);
     if (!release || release.agentId !== input.agentId)
       throw new AgentPlatformError('agent_release_not_found', 'release not found');
+    requirePersonalReleaseOwner(release, input.actor);
     const revoked = await this.store.getRevocationForRelease(input.tenantId, release.id);
     if (revoked)
       throw new AgentPlatformError('agent_release_revoked', 'cannot install a revoked release');
@@ -311,6 +336,10 @@ export class AgentLifecycleService {
       );
     const now = this.now();
     const current = await this.store.getInstallation(input.tenantId, input.agentId);
+    if (current && current.releaseId !== release.id) {
+      const previous = await this.store.getRelease(input.tenantId, current.releaseId);
+      if (previous) requirePersonalReleaseOwner(previous, input.actor);
+    }
     if (
       input.expectedInstallationVersion !== undefined &&
       current?.version !== input.expectedInstallationVersion
@@ -353,6 +382,8 @@ export class AgentLifecycleService {
     const current = await this.store.getInstallation(input.tenantId, input.agentId);
     if (!current || current.status === 'uninstalled')
       throw new AgentPlatformError('agent_installation_not_found', 'installation not found');
+    const release = await this.store.getRelease(input.tenantId, current.releaseId);
+    if (release) requirePersonalReleaseOwner(release, input.actor);
     const next: AgentInstallationRecord = {
       ...current,
       status: 'uninstalled',
@@ -464,6 +495,7 @@ export class AgentLifecycleService {
     tenantId: string;
     agentId: string;
     channel?: ReleaseChannel;
+    personalUseBy?: string;
   }): Promise<{
     release: AgentReleaseRecord;
     revision: AgentRevisionRecord;
@@ -471,6 +503,8 @@ export class AgentLifecycleService {
   }> {
     const releases = await this.store.listReleases(input.tenantId, input.agentId);
     for (const release of releases) {
+      if (input.personalUseBy !== undefined && !releaseVisibleTo(release, input.personalUseBy))
+        continue;
       if (input.channel !== undefined && release.channel !== input.channel) continue;
       const revoked = await this.store.getRevocationForRelease(input.tenantId, release.id);
       if (revoked) continue;
@@ -527,6 +561,8 @@ export class AgentLifecycleService {
   async resolveInstalledConfig(input: {
     tenantId: string;
     agentId: string;
+    /** Authenticated consumers supply the acting user, or null for a non-user principal. */
+    personalUseBy?: string | null;
     allowGraph?: boolean;
   }): Promise<{
     installation: AgentInstallationRecord;
@@ -548,13 +584,10 @@ export class AgentLifecycleService {
         'agent_installation_uninstalled',
         'the agent installation is uninstalled; execution is refused'
       );
-    return {
-      installation,
-      ...(await this.resolveReleaseConfig({
-        ...input,
-        releaseId: installation.releaseId
-      }))
-    };
+    const config = await this.resolveReleaseConfig({ ...input, releaseId: installation.releaseId });
+    if (input.personalUseBy !== undefined)
+      requirePersonalReleaseOwner(config.release, input.personalUseBy);
+    return { installation, ...config };
   }
 
   /** Exact publication proof for trusted installation consumers. This grants

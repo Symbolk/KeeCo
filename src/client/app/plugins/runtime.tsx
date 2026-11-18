@@ -68,7 +68,12 @@ export function createApplicationUI(
       'keeco.memory',
       {
         versions: ['0.1.0'],
-        create: () => createMemoryUIPlugin({ Frame: ResourceExplorer, QueryMessage })
+        create: () =>
+          createMemoryUIPlugin({
+            Frame: ResourceExplorer,
+            QueryMessage,
+            loadLibraries: async () => (await import('./catalog/MemoryLibraries')).MemoryLibraries
+          })
       }
     ],
     ['keeco.model-routing', { versions: ['0.1.0'], create: createModelRoutingUIPlugin }],

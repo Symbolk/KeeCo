@@ -28,6 +28,7 @@ export class AutomationError extends Error {
 }
 export interface AutomationSessionProjection {
   scheduledTask: true;
+  scheduledAt: string;
   title?: string;
 }
 export type AutomationSessionLookup = (
@@ -39,10 +40,12 @@ export function automationSessionProjection(row: {
   title: string;
   title_source: string | null;
   task_name: string;
+  scheduled_at: string;
   entry_prompt: string | null;
 }): AutomationSessionProjection {
   return {
     scheduledTask: true,
+    scheduledAt: row.scheduled_at,
     ...(row.title_source == null && row.entry_prompt && row.title === row.entry_prompt.slice(0, 120)
       ? { title: row.task_name.slice(0, 120) }
       : {})

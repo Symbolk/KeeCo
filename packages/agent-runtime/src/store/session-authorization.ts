@@ -1,5 +1,6 @@
-import { authorizeMeetingResearch } from './meeting-research-authorization.js';
 import { companionBindingAllowed } from '@keeco/contracts';
+import { discussionReviewGuard } from './discussion-review.js';
+import { authorizeMeetingResearch } from './meeting-research-authorization.js';
 import type { PoolClient } from 'pg';
 import type { RunRecord } from '../domain/state.js';
 
@@ -127,6 +128,17 @@ export async function revalidateSessionRun(
     ]
   );
   if (!membership.rowCount) return denied('session_authorization_revoked');
+  const review = discussionReviewGuard(
+    'pg',
+    run.tenant_id,
+    run.session_id,
+    principal,
+    run.binding,
+    run.idempotency_key,
+    context
+  );
+  if (review && !(await database.query(review.sql, review.params)).rowCount)
+    return denied('discussion_reference_changed');
   if (
     !(await authorizeMeetingResearch(
       async (sql, values) => {

@@ -1,11 +1,13 @@
 import { transcriptPolicy } from './sessionTranscriptPolicy';
+import { AuthContext } from '@keeco/shared/auth/AuthContext';
+import { discussionAuthor } from './discussionAuthor';
 import { planSummary } from '@keeco/components/advanced/conversation/dsh/plan-summary';
 import { ReasoningRow } from '@keeco/components/advanced/conversation/dsh/ReasoningRow';
 import { DisclosureRow } from '@keeco/components/advanced/conversation/dsh/DisclosureRow';
 import { providerFailure, failureText } from './executionFailure';
 import { callFamily, record, savedPageMessages } from './callPresentation';
 import type { SessionTimelineEntry } from '@keeco/shared/pluginUI/session';
-import { useRemoteSession } from './SessionAccess';
+import { remoteSessionLink, useRemoteSession } from './SessionAccess';
 import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
 import type { DeliveryMedia } from './SessionMedia';
 import { PluginDeliveryMessage } from './PluginDeliveryMessage';
@@ -35,7 +37,16 @@ import {
 
 import type { JSX, ReactNode } from 'react';
 
-import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  Fragment,
+  memo,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState
+} from 'react';
 import {
   ConversationAssembler,
   ConversationRegistry,
@@ -412,6 +423,9 @@ function UserMessageItem({
 }): JSX.Element {
   useInterfaceLanguage();
   const payload = item ? payloadOf(item) : {};
+  const author = discussionAuthor(item);
+  const viewer = useContext(AuthContext)?.user;
+  const authorId = author?.id ?? item?.requestedExecution?.actorId;
   if (payload.origin === 'goal-continuation')
     return (
       <p className="sess-notice-item" data-kind="goal-continuation">
@@ -419,7 +433,37 @@ function UserMessageItem({
       </p>
     );
   return (
-    <SessionUserMessage itemId={item?.itemId} actions={actions}>
+    <SessionUserMessage
+      itemId={item?.itemId}
+      actions={actions}
+      fromPeer={!!viewer && !!authorId && authorId !== viewer.id}
+    >
+      {authorId && (author || authorId !== viewer?.id) && (
+        <span className="sess-goal-help" title={authorId}>
+          {author?.name || (viewer?.id === authorId ? '你' : '成员 · ' + authorId.slice(-8))}
+          {author?.relation && (
+            <>
+              {' '}
+              ·{' '}
+              <a
+                href={
+                  '?' +
+                  new URLSearchParams({
+                    ...Object.fromEntries(new URLSearchParams(window.location.search)),
+                    highlightItem: 'input:' + author.relation.inputId
+                  }).toString()
+                }
+              >
+                {author.relation.kind === 'review'
+                  ? '受托核对的原发言'
+                  : author.relation.kind === 'correction'
+                    ? '更正原发言'
+                    : '回应原发言'}
+              </a>
+            </>
+          )}
+        </span>
+      )}
       <SessionUserBubble>
         <SessionMessagePluginText
           value={payload.plugins}
@@ -441,9 +485,11 @@ function UserMessageItem({
       ) : null}
       {payload.rejected ? (
         <span className="sess-item-flag" role="note">
-          {payload.reason === 'steer_not_supported'
-            ? interfaceCopy('当前执行流程无法在运行中接收补充。请将这条消息排入下一轮。')
-            : interfaceCopy('该输入未被接纳')}
+          {payload.reason === 'discussion_reference_changed'
+            ? '原发言或参与方已变化，请重新选择核对内容。'
+            : payload.reason === 'steer_not_supported'
+              ? interfaceCopy('当前执行流程无法在运行中接收补充。请将这条消息排入下一轮。')
+              : interfaceCopy('该输入未被接纳')}
         </span>
       ) : null}
       {payload.sourceRevisionChanged || payload.collaborationSourcesChanged ? (
@@ -615,6 +661,7 @@ const StreamingAgentMessage = memo(function StreamingAgentMessage({
 
 function AgentMessageItem({
   item,
+  deliveredFileIds,
   text: savedText,
   preview,
   summaryPreview,
@@ -623,6 +670,7 @@ function AgentMessageItem({
   actions
 }: {
   item?: SessionItemView;
+  deliveredFileIds?: readonly string[] | undefined;
   text?: string;
   preview?: string;
   summaryPreview?: string;
@@ -675,6 +723,7 @@ function AgentMessageItem({
         ) : text ? (
           <SessionMessageText
             text={text}
+            deliveredFileIds={deliveredFileIds}
             streaming={streaming}
             finalAnswer={payload.phase === 'final_answer'}
           />
@@ -727,6 +776,66 @@ function AgentMessageItem({
       ) : null}
       {actions}
     </div>
+  );
+}
+
+function AgentAnswerSource({
+  answer,
+  request,
+  loadOlder
+}: {
+  answer: SessionItemView;
+  request: SessionItemView | undefined;
+  loadOlder?: (() => void) | undefined;
+}) {
+  const viewer = useContext(AuthContext)?.user;
+  const remote = useRemoteSession();
+  const source = answer.contribution;
+  if (!source) return null;
+  const params = new URLSearchParams(window.location.search);
+  if (request) params.set('highlightItem', request.itemId);
+  const actor = request?.requestedExecution?.actorId;
+  const permalink = new URL(
+    remote ? remoteSessionLink(remote) : '/session/' + encodeURIComponent(answer.sessionId),
+    window.location.origin
+  );
+  permalink.searchParams.set('highlightItem', answer.itemId);
+  return (
+    <Disclosure className="sess-reasoning sess-answer-source" aria-label="答复来源">
+      <Disclosure.Summary>查看答复来源</Disclosure.Summary>
+      <dl>
+        <dt>执行智能体</dt>
+        <dd>
+          {source.name} · <code>{source.agentId}</code>
+        </dd>
+        <dt>执行时的版本</dt>
+        <dd>
+          <code>{source.revisionId}</code>
+        </dd>
+        <dt>运行记录</dt>
+        <dd>
+          <code>{source.runId}</code>
+        </dd>
+        {request && actor && (
+          <>
+            <dt>发起请求的成员</dt>
+            <dd>
+              <span title={actor}>{actor === viewer?.id ? '你' : '成员 · ' + actor.slice(-8)}</span>{' '}
+              · <a href={'?' + params.toString()}>查看原始请求</a>
+            </dd>
+          </>
+        )}
+      </dl>
+      <CopyTextButton value={permalink.href}>复制答复链接</CopyTextButton>
+      {!request &&
+        (loadOlder ? (
+          <ActionButton htmlType="button" onClick={loadOlder}>
+            从更早的会话记录查找请求
+          </ActionButton>
+        ) : (
+          <p>当前可见记录中没有关联的成员请求。</p>
+        ))}
+    </Disclosure>
   );
 }
 
@@ -1073,6 +1182,39 @@ export default function SessionTimeline({
   const historyThreshold = 240;
 
   const items = useMemo(() => orderedItems(state), [state.items, state.itemOrder, state.inputs]);
+  const memberRequests = useMemo(
+    () =>
+      new Map(
+        items.flatMap((item) =>
+          item.sessionId === state.session?.id &&
+          item.kind === 'user_message' &&
+          item.requestedExecution
+            ? [[item.requestedExecution.runId, item] as const]
+            : []
+        )
+      ),
+    [items, state.session?.id]
+  );
+  const deliveredFilesByRun = useMemo(() => {
+    const files = new Map<string, string[]>();
+    for (const item of items) {
+      if (item.kind !== 'agent_message') continue;
+      const payload = payloadOf(item);
+      const media =
+        payload.lastEventType === 'plugin.delivery'
+          ? payload.pluginDelivery
+          : payload.lastEventType === 'application.delivery'
+            ? payload.applicationDelivery
+            : undefined;
+      if (!payload.runId || !media?.artifactId) continue;
+      const ids = files.get(payload.runId) ?? [];
+      ids.push(media.artifactId);
+      if (media.evidenceId) ids.push(media.evidenceId);
+      for (const file of media.attachments ?? []) ids.push(file.artifactId);
+      files.set(payload.runId, ids);
+    }
+    return files;
+  }, [items]);
   const savedPages = useMemo(() => savedPageMessages(items), [items]);
   const conversation = useMemo(
     () => assembleSessionConversation(state, assembler),
@@ -1555,13 +1697,22 @@ export default function SessionTimeline({
           );
         }
         return (
-          <AgentMessageItem
-            key={item.itemId}
-            item={item}
-            pageLabel={savedPages.get(
-              JSON.stringify([payload.runId, record(item.payload)?.callId])
+          <Fragment key={item.itemId}>
+            <AgentMessageItem
+              item={item}
+              deliveredFileIds={payload.runId ? deliveredFilesByRun.get(payload.runId) : undefined}
+              pageLabel={savedPages.get(
+                JSON.stringify([payload.runId, record(item.payload)?.callId])
+              )}
+            />
+            {item.contribution && (
+              <AgentAnswerSource
+                answer={item}
+                request={memberRequests.get(item.contribution.runId)}
+                loadOlder={hasOlder && !loadingOlder ? onLoadOlder : undefined}
+              />
             )}
-          />
+          </Fragment>
         );
       }
       case 'call':

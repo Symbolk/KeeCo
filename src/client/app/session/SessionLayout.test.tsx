@@ -21,6 +21,7 @@ const historyData = vi.hoisted(() => ({
   title: '测试会话',
   personalCompanion: false,
   scheduledTask: false,
+  occurrences: [] as Array<{ id: string; scheduledAt: string }>,
   reads: 0,
   error: null as Error | null
 }));
@@ -47,16 +48,24 @@ vi.mock('./sessionApi', () => ({
     historyData.reads++;
     if (historyData.error) throw historyData.error;
     return {
-      sessions: [
-        {
-          id: 'one',
-          title: historyData.title,
-          scheduledTask: historyData.scheduledTask,
-          personalCompanion: historyData.personalCompanion,
-          updatedAt: '2026-10-04',
-          lifecycle: 'open'
-        }
-      ]
+      sessions: historyData.occurrences.length
+        ? historyData.occurrences.map((run) => ({
+            ...run,
+            title: historyData.title,
+            scheduledTask: true,
+            updatedAt: '2026-11-18',
+            lifecycle: 'open'
+          }))
+        : [
+            {
+              id: 'one',
+              title: historyData.title,
+              scheduledTask: historyData.scheduledTask,
+              personalCompanion: historyData.personalCompanion,
+              updatedAt: '2026-10-04',
+              lifecycle: 'open'
+            }
+          ]
     };
   }
 }));
@@ -114,6 +123,7 @@ afterEach(() => {
   historyData.title = '测试会话';
   historyData.personalCompanion = false;
   historyData.scheduledTask = false;
+  historyData.occurrences = [];
   historyData.reads = 0;
   historyData.error = null;
   vi.useRealTimers();
@@ -336,8 +346,28 @@ it('groups an unassigned scheduled run with its task icon and independent toggle
   expect(link.querySelector('[title="定时任务"]')).not.toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '未归入项目' }));
   expect(screen.getByRole('link', { name: '测试会话' })).toBe(link);
-  fireEvent.click(screen.getByRole('button', { name: '定时任务' }));
+  fireEvent.click(screen.getByRole('button', { name: '定时任务运行记录' }));
   expect(screen.queryByRole('link', { name: '测试会话' })).toBeNull();
+});
+it('links each occurrence of a recurring task to its own dated conversation', async () => {
+  appearance.style = 'web';
+  appearance.compact = false;
+  historyData.title = 'AI 工程周报';
+  historyData.occurrences = [
+    { id: 'newer', scheduledAt: '2026-11-17T11:30:00.000Z' },
+    { id: 'older', scheduledAt: '2026-11-16T11:30:00.000Z' }
+  ];
+  render(<Fixture />);
+  const group = await screen.findByRole('region', { name: '定时任务运行记录' });
+  const links = within(group).getAllByRole('link', { name: /AI 工程周报/ });
+  expect(links.map((link) => link.getAttribute('href'))).toEqual([
+    '/session/newer',
+    '/session/older'
+  ]);
+  expect(links.map((link) => link.querySelector('time')?.dateTime)).toEqual(
+    historyData.occurrences.map((run) => run.scheduledAt)
+  );
+  expect(links[0]!.textContent).not.toBe(links[1]!.textContent);
 });
 it('collapses unassigned history independently and opens a scoped search dialog', async () => {
   appearance.style = 'web';

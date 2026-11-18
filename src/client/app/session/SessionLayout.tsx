@@ -1,5 +1,6 @@
 import { Button } from '@keeco/components/basic';
 import { sessionTitle } from './sessionTitle';
+import { SessionHistoryLabel } from './SessionHistoryLabel';
 import { RemoteSessionNavigation } from './RemoteSessionNavigation';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
@@ -458,10 +459,7 @@ function SessionLayoutHost({
             fallback={entry.scheduledTask ? 'automation' : 'keeco'}
             source={entry.externalAgent}
           />
-          <span className="sess-history-line">
-            <span>{sessionTitle(entry)}</span>
-            {projectNames(entry.projectId) ? <small>{projectNames(entry.projectId)}</small> : null}
-          </span>
+          <SessionHistoryLabel session={entry} projectName={projectNames(entry.projectId)} />
           <SessionActivityIndicator sessionId={entry.id} />
           {entry.lifecycle === 'archived' ? <small>{interfaceCopy('归档')}</small> : null}
         </SidebarLink>
@@ -499,7 +497,7 @@ function SessionLayoutHost({
                 aria-controls="scheduled-session-list"
                 onClick={() => setScheduledCollapsed((collapsed) => !collapsed)}
               >
-                {interfaceCopy('定时任务')}
+                {interfaceCopy('定时任务运行记录')}
                 {scheduledCollapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
               </SidebarSectionButton>
             </h2>
@@ -508,7 +506,7 @@ function SessionLayoutHost({
             className="sess-history-group"
             id="scheduled-session-list"
             hidden={scheduledCollapsed}
-            aria-label={interfaceCopy('定时任务')}
+            aria-label={interfaceCopy('定时任务运行记录')}
           >
             <ul>{scheduled.map(historyEntry)}</ul>
           </section>

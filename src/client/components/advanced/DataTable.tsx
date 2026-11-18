@@ -65,15 +65,19 @@ export function tablePageSizeChangerOptions(
   }));
 }
 
+/** Page-size choices never need typing: keep the size changer a plain select.
+ * Ant Design 6 defaults it to a searchable Select, which surfaces browser
+ * autofill history over the four fixed options. */
 export function tableShowSizeChanger(
   enabled: boolean,
   pageSizeOptions: number[] = TABLE_PAGE_SIZE_OPTIONS
-): false | { options: Array<{ value: number; label: string }> } {
+): false | { showSearch: false; options: Array<{ value: number; label: string }> } {
   if (!enabled) return false;
-  return { options: tablePageSizeChangerOptions(pageSizeOptions) };
+  return { showSearch: false, options: tablePageSizeChangerOptions(pageSizeOptions) };
 }
 
 const TABLE_PAGE_SIZE_CHANGER = {
+  showSearch: false,
   options: tablePageSizeChangerOptions()
 };
 

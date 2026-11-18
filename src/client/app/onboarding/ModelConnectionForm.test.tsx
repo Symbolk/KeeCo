@@ -301,6 +301,54 @@ it('re-verifies with the entered output capacity when the provider cannot report
   );
 });
 
+it('keeps each auto-selected candidate on its own reported capacity', async () => {
+  vi.mocked(selfMaasProvidersApi.discoverModels).mockResolvedValue({
+    data: [
+      { id: 'model-a', displayName: 'Friendly' },
+      { id: 'model-b', maxOutputTokens: 8192 }
+    ]
+  });
+  vi.mocked(selfMaasCatalogApi.create).mockResolvedValue({
+    id: 'catalog-1'
+  } as SelfMaasCatalogView);
+  const updateCatalog = vi.spyOn(selfMaasCatalogApi, 'update');
+  vi.mocked(checkModelReadiness)
+    .mockResolvedValueOnce({
+      defaultModelId: '',
+      effectiveModelId: null,
+      displayName: null,
+      available: false,
+      status: 'unavailable',
+      failure: { code: 'modelhub_not_found', status: 404 }
+    } satisfies ModelReadiness)
+    .mockResolvedValueOnce({
+      defaultModelId: 'catalog-1',
+      effectiveModelId: 'catalog-1',
+      displayName: 'Model B',
+      available: true,
+      status: 'available'
+    } satisfies ModelReadiness);
+  mount('custom');
+  fillConnection();
+  fireEvent.click(screen.getByRole('radio', { name: 'Anthropic Messages' }));
+  fireEvent.change(await screen.findByLabelText('最大输出 Token 数'), {
+    target: { value: '64000' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: '验证并开始使用' }));
+  // 手填值只兜底未上报容量的候选；备用模型保留自己上报的 8192，而非 64000。
+  await waitFor(() =>
+    expect(selfMaasCatalogApi.create).toHaveBeenCalledWith(
+      expect.objectContaining({ upstreamModelId: 'model-a', maxOutputTokens: 64000 })
+    )
+  );
+  await waitFor(() =>
+    expect(updateCatalog).toHaveBeenCalledWith(
+      'catalog-1',
+      expect.objectContaining({ upstreamModelId: 'model-b', maxOutputTokens: 8192 })
+    )
+  );
+});
+
 it('shows the capacity field for a fixed Anthropic preset and clears it when switching providers', async () => {
   mount();
   chooseProvider('智谱 Coding Plan（中国）');

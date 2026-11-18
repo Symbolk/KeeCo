@@ -188,7 +188,7 @@ describe('UserManagementPage', () => {
         </MemoryRouter>
       </AntdApp>
     );
-    fireEvent.click(screen.getByRole('button', { name: '测试用户' }));
+    fireEvent.click(screen.getByText('测试用户'));
     expect(await screen.findByText('读取失败')).toBeTruthy();
     expect(screen.queryByText('user-1')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '重试' }));
@@ -216,7 +216,7 @@ describe('UserManagementPage', () => {
         </MemoryRouter>
       </AntdApp>
     );
-    fireEvent.click(screen.getByRole('button', { name: '测试用户' }));
+    fireEvent.click(screen.getByText('测试用户'));
     expect(await screen.findByText(accountId)).toBeTruthy();
     expect(screen.queryByText('user-1')).toBeNull();
     expect(screen.getAllByText('user@example.com')).toHaveLength(1);
@@ -238,7 +238,7 @@ describe('UserManagementPage', () => {
         </MemoryRouter>
       </AntdApp>
     );
-    fireEvent.click(screen.getByRole('button', { name: '测试用户' }));
+    fireEvent.click(screen.getByText('测试用户'));
     expect(await screen.findByText('读取失败')).toBeTruthy();
     expect(screen.queryByRole('button', { name: '复制' })).toBeNull();
     expect(screen.queryByText('user-1')).toBeNull();
@@ -267,7 +267,7 @@ describe('UserManagementPage', () => {
         </MemoryRouter>
       </AntdApp>
     );
-    fireEvent.click(screen.getByRole('button', { name: '测试用户' }));
+    fireEvent.click(screen.getByText('测试用户'));
     fireEvent.click(screen.getByText('登录安全操作'));
     expect(screen.getByText('暂不可用，统一账号密码由账号本人管理。')).toBeTruthy();
     expect(screen.queryByRole('button', { name: '读取临时密码' })).toBeNull();

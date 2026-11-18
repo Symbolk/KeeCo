@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   resolveTablePagination,
   tablePageSizeChangerOptions,
+  tableShowSizeChanger,
   TABLE_PAGINATION_LOCALE
 } from './DataTable';
 
@@ -37,5 +38,13 @@ describe('table pagination Chinese labels', () => {
       { value: 10, label: '10 条/页' },
       { value: 20, label: '20 条/页' }
     ]);
+  });
+
+  it('keeps the size changer a plain select without search', () => {
+    expect(tableShowSizeChanger(false)).toBe(false);
+    const changer = tableShowSizeChanger(true);
+    if (changer === false) throw new Error('expected size changer options');
+    expect(changer.showSearch).toBe(false);
+    expect(changer.options).toHaveLength(4);
   });
 });

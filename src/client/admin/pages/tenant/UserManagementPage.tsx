@@ -21,6 +21,7 @@ import { Fragment, useContext, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ManagementToolbarContext } from '@keeco/shared/auth/ManagementScopeContext';
 import { ManagementList } from '@keeco/components/advanced/ManagementList';
+import { tableShowSizeChanger } from '@keeco/components/advanced/DataTable';
 import { ProPageContainer } from '@keeco/components/advanced';
 import { type UserDTO } from '@keeco/shared/api';
 import { formatFullDateTime, formatTeamPath } from '@keeco/shared/domain';
@@ -149,9 +150,7 @@ export default function UserManagementPage() {
       key: 'member',
       render: (_, user) => (
         <div className="keeco-member-cell">
-          <ListItemButton aria-label={user.displayName} onClick={() => setSelectedId(user.id)}>
-            {user.displayName}
-          </ListItemButton>
+          <span>{user.displayName}</span>
           <span>{user.email}</span>
         </div>
       )
@@ -284,7 +283,7 @@ export default function UserManagementPage() {
                 current: page,
                 pageSize,
                 total,
-                showSizeChanger: true,
+                showSizeChanger: tableShowSizeChanger(true),
                 showTotal: (n) => '共 ' + n + ' 条',
                 onChange: (next, size) =>
                   updateQuery({

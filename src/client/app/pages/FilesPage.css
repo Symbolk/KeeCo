@@ -524,6 +524,10 @@
   flex: none;
 }
 .material-file-reader {
+  /* The office surface fills the reader so its stage scrolls and the
+     statusbar stays pinned to the reader's bottom edge. */
+  display: flex;
+  flex-direction: column;
   height: 100%;
   min-height: 0;
 }

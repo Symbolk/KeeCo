@@ -29,6 +29,8 @@ export interface CapabilityDiscoveryCatalog {
   unavailableReason?(run: RunRecord, id: string): string | undefined;
 }
 
+const maxLoadNames = 20;
+
 /** Visible products are descriptive, including products outside this Run's authority. */
 export function productCatalogTool(authority: CapabilityDiscoveryCatalog): BuiltinToolContribution {
   return {
@@ -121,9 +123,15 @@ export function productCatalogTool(authority: CapabilityDiscoveryCatalog): Built
                 );
               })
               .map((t) => t.id);
-            return operations.length
-              ? { ...item, use: { tool: 'tools.load', names: operations } }
-              : item;
+            if (!operations.length) return item;
+            const load = (offset: number) => ({
+              tool: 'tools.load' as const,
+              names: operations.slice(offset, offset + maxLoadNames)
+            });
+            const additionalUses = [];
+            for (let offset = maxLoadNames; offset < operations.length; offset += maxLoadNames)
+              additionalUses.push(load(offset));
+            return { ...item, use: load(0), ...(additionalUses.length ? { additionalUses } : {}) };
           })
       };
     }
@@ -146,7 +154,7 @@ export function capabilityDiscoveryTool(
       overview: z.boolean().optional(),
       module: z.string().trim().min(1).max(256).optional(),
       query: z.string().trim().min(1).max(500).optional(),
-      names: z.array(z.string().min(1)).min(1).max(20).optional(),
+      names: z.array(z.string().min(1)).min(1).max(maxLoadNames).optional(),
       limit: z.number().int().min(1).max(20).optional()
     }),
     async run(input, run, _signal, dispatch) {

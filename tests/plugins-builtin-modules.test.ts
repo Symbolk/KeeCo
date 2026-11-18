@@ -687,7 +687,7 @@ describe('builtin session runtime tools', () => {
       unavailableSources: []
     }));
     const denied = new Set<string>();
-    const search = agentRuntimeTools({
+    const tools = agentRuntimeTools({
       store: { listCalls: async () => [] },
       catalog: {
         describeCapability: () => null,
@@ -696,7 +696,9 @@ describe('builtin session runtime tools', () => {
           return new Set(ids.filter((id) => !denied.has(id)));
         }
       }
-    }).find((tool) => tool.id === 'catalog.search')!;
+    });
+    const search = tools.find((tool) => tool.id === 'catalog.search')!;
+    const load = tools.find((tool) => tool.id === 'tools.load')!;
     const invoke = (run: RunRecord) => search.run(search.schema.parse({ query: 'example' }), run);
     await expect(invoke(runRecord())).resolves.toMatchObject({
       items: products.map(({ kind, id, status }) => ({ kind, id, status }))
@@ -731,6 +733,21 @@ describe('builtin session runtime tools', () => {
     expect(
       (result.items as { id: string }[]).find((item) => item.id === 'second-mcp')
     ).not.toHaveProperty('use');
+    const operations = Array.from({ length: 45 }, (_, n) => 'mcp.example.tool' + n);
+    const many = await invoke({
+      ...bound,
+      binding: {
+        ...bound.binding!,
+        tools: operations.map((capability) => ({ ...bound.binding!.tools[1]!, capability }))
+      }
+    });
+    const items = many.items as import('@keeco/contracts').SessionCatalogItem[];
+    const item = items.find((entry) => entry.id === 'selected-mcp');
+    if (item?.use?.tool !== 'tools.load') throw new Error('Missing tools.load recommendation');
+    const loads = [item.use, ...(item.additionalUses ?? [])];
+    for (const { names } of loads) expect(load.schema.parse({ names })).toEqual({ names });
+    expect(loads.map((entry) => entry.names.length)).toEqual([20, 20, 5]);
+    expect(loads.flatMap((entry) => entry.names)).toEqual(operations);
     denied.add('example.read');
     denied.add('mcp.example.echo');
     denied.add('catalog.consult');

@@ -926,7 +926,11 @@ export function useOfficeSession(source: OfficeSource) {
     // jump back across it using an older local undo stack.
     const ownHead = localHistoryHead.current === before.version;
     const target = ownHead ? undoVersions.current.at(-1) : before.version - 1;
-    const saved = await run('undo', target === undefined ? {} : { targetVersion: target });
+    // An empty local stack means the previous undo already reached the oldest
+    // local edit. Falling through to an untargeted undo would "undo the undo"
+    // and look like a redo, so refuse instead.
+    if (target === undefined) return false;
+    const saved = await run('undo', { targetVersion: target });
     if (saved) {
       if (ownHead) undoVersions.current.pop();
       else undoVersions.current = [];
@@ -991,7 +995,12 @@ export function useOfficeSession(source: OfficeSource) {
     rebaseSource,
     undo,
     redo,
-    canUndo: dirty || Boolean(document && document.version >= 2),
+    canUndo:
+      dirty ||
+      draftPast.current.length > 0 ||
+      (localHistoryHead.current === document?.version
+        ? undoVersions.current.length > 0
+        : Boolean(document && document.version >= 2)),
     canRedo:
       draftFuture.current.length > 0 ||
       (redoVersions.current.length > 0 && redoHistoryHead.current === document?.version),

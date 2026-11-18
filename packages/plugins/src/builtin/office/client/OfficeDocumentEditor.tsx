@@ -569,6 +569,42 @@ function EditableOfficeDocument({
     });
   }, [document?.generation, dirty, busy]);
   const locked = Boolean(busy || conflict || uncertain || awaitingRefresh || sourceRebasePending);
+  // Editor shortcuts live at document level: focus legitimately leaves the
+  // editor surface (a toolbar button disables itself, dialogs return focus to
+  // <body>), and keys landing outside the section would never reach a React
+  // handler attached to it. The ref keeps the listener mounted once while
+  // reading the latest session state on every keystroke.
+  const shortcuts = useRef({ session, dirty, locked });
+  shortcuts.current = { session, dirty, locked };
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!event.metaKey && !event.ctrlKey) return;
+      const state = shortcuts.current;
+      const key = event.key.toLowerCase();
+      if (key === 's') {
+        event.preventDefault();
+        if (state.dirty && !state.locked) void state.session.save();
+        return;
+      }
+      if (!['z', 'y'].includes(key)) return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target?.closest?.(
+          'input, textarea, .monaco-editor, [contenteditable="true"], [contenteditable="plaintext-only"]'
+        )
+      )
+        return;
+      // The presentation overlay owns the keyboard while it is open.
+      if (target?.closest?.('.keeco-slide-show')) return;
+      event.preventDefault();
+      if (!state.locked)
+        void (event.shiftKey || key === 'y' ? state.session.redo() : state.session.undo());
+    };
+    // The component shadows the global with its document prop; address the
+    // real DOM document explicitly.
+    globalThis.document.addEventListener('keydown', onKeyDown);
+    return () => globalThis.document.removeEventListener('keydown', onKeyDown);
+  }, []);
   const label = interfaceCopy('第 {{v0}} 页：{{v1}}', {
     v0: index + 1,
     v1: slide?.elements.find((item) => item.text)?.text || interfaceCopy('幻灯片')
@@ -1195,25 +1231,6 @@ function EditableOfficeDocument({
       aria-label={interfaceCopy('文档预览：{{v0}}', { v0: document?.name ?? source.name })}
       data-format={format}
       style={{ '--office-document-zoom': zoom / 100 } as CSSProperties}
-      onKeyDown={(event) => {
-        if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 's') {
-          event.preventDefault();
-          if (dirty && !locked) void session.save();
-        }
-        if (
-          (event.metaKey || event.ctrlKey) &&
-          ['z', 'y'].includes(event.key.toLowerCase()) &&
-          !(event.target as HTMLElement).closest(
-            'input, textarea, .monaco-editor, [contenteditable="true"], [contenteditable="plaintext-only"]'
-          )
-        ) {
-          event.preventDefault();
-          if (!locked)
-            void (event.shiftKey || event.key.toLowerCase() === 'y'
-              ? session.redo()
-              : session.undo());
-        }
-      }}
     >
       {tabHosted && sourceFormat ? (
         <FileTabActions container={actionsContainer} more={fileActions}>

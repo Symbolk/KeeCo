@@ -35,6 +35,54 @@ export function SlideShow<S extends SlideShowSlide>({
     root.current?.focus();
     return () => before?.focus();
   }, []);
+  // The presentation is a modal dialog and owns the keyboard while open. Keys are
+  // handled at document level: focus can legitimately leave the overlay root
+  // (a footer button disables itself after advancing and the browser drops
+  // focus to <body>), and keys landing outside the portal tree would never
+  // reach a React handler on the overlay div itself.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const editable = target?.closest?.('input, textarea, select, [contenteditable]');
+      if (['ArrowRight', 'ArrowDown', 'PageDown', ' '].includes(event.key)) {
+        // Space keeps its native meaning on buttons and links; editable areas
+        // keep every navigation key for cursor movement.
+        if (editable || (event.key === ' ' && target?.closest?.('button, a'))) return;
+        event.preventDefault();
+        setIndex((index) => Math.min(slides.length - 1, index + 1));
+      } else if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(event.key)) {
+        if (editable) return;
+        event.preventDefault();
+        setIndex((index) => Math.max(0, index - 1));
+      } else if (event.key === 'Home') {
+        if (editable) return;
+        event.preventDefault();
+        setIndex(0);
+      } else if (event.key === 'End') {
+        if (editable) return;
+        event.preventDefault();
+        setIndex(slides.length - 1);
+      } else if (event.key === 'Escape') {
+        event.stopPropagation();
+        onClose();
+      } else if (event.key === 'Tab') {
+        const buttons = [
+          ...(root.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])
+        ];
+        const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
+        event.preventDefault();
+        const nextFocus =
+          current < 0
+            ? event.shiftKey
+              ? buttons.length - 1
+              : 0
+            : (current + (event.shiftKey ? -1 : 1) + buttons.length) % buttons.length;
+        buttons[nextFocus]?.focus();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [slides.length, onClose]);
   useEffect(() => {
     let active = true;
     setSvg('');
@@ -61,50 +109,6 @@ export function SlideShow<S extends SlideShowSlide>({
       role="dialog"
       aria-modal="true"
       aria-label={interfaceCopy('幻灯片放映')}
-      onKeyDown={(event) => {
-        if (
-          !['Escape', 'Tab'].includes(event.key) &&
-          event.target !== event.currentTarget &&
-          (event.target as HTMLElement).closest(
-            'button, input, textarea, select, a, [contenteditable]'
-          )
-        )
-          return;
-        if (['ArrowRight', 'ArrowDown', 'PageDown', ' '].includes(event.key)) {
-          event.preventDefault();
-          next();
-        }
-        if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(event.key)) {
-          event.preventDefault();
-          previous();
-        }
-        if (event.key === 'Home') {
-          event.preventDefault();
-          setIndex(0);
-        }
-        if (event.key === 'End') {
-          event.preventDefault();
-          setIndex(slides.length - 1);
-        }
-        if (event.key === 'Escape') {
-          event.stopPropagation();
-          onClose();
-        }
-        if (event.key === 'Tab') {
-          const buttons = [
-            ...(root.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? [])
-          ];
-          const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
-          event.preventDefault();
-          const nextFocus =
-            current < 0
-              ? event.shiftKey
-                ? buttons.length - 1
-                : 0
-              : (current + (event.shiftKey ? -1 : 1) + buttons.length) % buttons.length;
-          buttons[nextFocus]?.focus();
-        }
-      }}
     >
       <header>
         <span>

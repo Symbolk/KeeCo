@@ -1,5 +1,5 @@
 import { capabilityHref } from './capabilities/capabilityNavigation';
-import { linKeeMemWorkspaceHref } from '@keeco/plugins/builtin/memory/public';
+import { linKeeMemConnection, linKeeMemWorkspaceHref } from '@keeco/plugins/builtin/memory/public';
 import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
 import { KnowledgePlanManager } from '../plugins/catalog/KnowledgeSubscriptionPlans';
 import { PluginMemberList } from './PluginMemberList';
@@ -248,25 +248,35 @@ export function PluginLibraryRecord({
       )
     });
   }
-  if (link === 'memory' && !management && !hasMobileNativeCarrier())
-    sections.push({
-      key: 'libraries',
-      label: copy('独立记忆库'),
-      children: (
-        <Link
-          to={linKeeMemWorkspaceHref()}
-          state={{
-            pluginCatalogSearch: capabilityHref(
-              new URLSearchParams(location.search),
-              { plugin: null, tab: null, external: null },
-              ''
-            )
-          }}
-        >
-          {copy('打开记忆库')}
-        </Link>
-      )
-    });
+  const memoryLibrary =
+    link === 'memory' ||
+    (pkg.packageKey === linKeeMemConnection.serverName &&
+      servers.some((s) => s.key === 'mcp:' + linKeeMemConnection.serverName));
+  if (memoryLibrary && !management && !hasMobileNativeCarrier())
+    sections.push(
+      {
+        key: 'mcp-registry',
+        children: <Link to="/market/mcp?q=linkeemem">{copy('MCP 注册中心')}</Link>
+      },
+      {
+        key: 'libraries',
+        label: copy('独立记忆库'),
+        children: (
+          <Link
+            to={linKeeMemWorkspaceHref()}
+            state={{
+              pluginCatalogSearch: capabilityHref(
+                new URLSearchParams(location.search),
+                { plugin: null, tab: null, external: null },
+                ''
+              )
+            }}
+          >
+            {copy('打开记忆库')}
+          </Link>
+        )
+      }
+    );
   if (pkg.contents) {
     const { templateLibrary, tools } = pkg.contents;
     if (templateLibrary)

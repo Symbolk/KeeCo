@@ -46,6 +46,12 @@ function Libraries({
   const { state } = useLocation();
   const catalogSearch =
     typeof state?.pluginCatalogSearch === 'string' ? state.pluginCatalogSearch : '';
+  const registryReturn =
+    typeof state?.mcpRegistryReturn === 'string' &&
+    /^\/market\/mcp(?:\?|$)/.test(state.mcpRegistryReturn)
+      ? state.mcpRegistryReturn
+      : undefined;
+  const navigationState = { pluginCatalogSearch: catalogSearch, mcpRegistryReturn: registryReturn };
   const lastLibrary = useRef('');
   const id = params.get('library');
   const current = libraries.data?.connections.find((row) => row.installationId === id);
@@ -56,8 +62,8 @@ function Libraries({
         <nav className="memory-library-path" aria-label={copy('记忆库路径')}>
           <ol>
             <li>
-              <Link to={{ pathname: '/market/plugins', search: catalogSearch }}>
-                {copy('插件')}
+              <Link to={registryReturn ?? { pathname: '/market/plugins', search: catalogSearch }}>
+                {copy(registryReturn ? 'MCP 注册中心' : '插件')}
               </Link>
             </li>
             <li>
@@ -65,7 +71,7 @@ function Libraries({
               {id ? (
                 <Link
                   to={linKeeMemWorkspaceHref()}
-                  state={{ pluginCatalogSearch: catalogSearch }}
+                  state={navigationState}
                   onClick={() => {
                     lastLibrary.current = id;
                   }}
@@ -126,7 +132,7 @@ function Libraries({
               <Link
                 className="memory-catalog-card"
                 to={linKeeMemWorkspaceHref(row.installationId)}
-                state={{ pluginCatalogSearch: catalogSearch }}
+                state={navigationState}
                 onClick={() => {
                   lastLibrary.current = row.installationId;
                 }}
@@ -159,7 +165,10 @@ function Libraries({
           open
           integration={linKeeMemConnection.serverName}
           onClose={() => setAdding(false)}
-          onConnected={() => void client.invalidateQueries({ queryKey })}
+          onConnected={() => {
+            void client.invalidateQueries({ queryKey });
+            void client.invalidateQueries({ queryKey: ['mcp-registry'] });
+          }}
         />
       )}
       {managed && (

@@ -862,6 +862,7 @@ import { registerServiceAccountRoutes } from './service-accounts.js';
 import { webPluginPolicy } from './web-plugin-policy.js';
 import { WebPluginAdmission } from './web-plugin-admission.js';
 import { HostBundleOwner, readHostBundle, selectBundleOwner } from './builtin-bundles.js';
+import { linKeeMemOffer } from './linkeemem-offer.js';
 import { createHostResourcePlugin } from './host-resource-plugin.js';
 import { createSessionGuard, readSessionToken } from './session-auth.js';
 import { registerSessionMemoryRoutes } from './session-memory.js';
@@ -9750,6 +9751,7 @@ async function buildAppCore(
         hostBundles: [...nativeBundles, ...accountBundles, feishuBundle],
         service: standardPlugins,
         builtins: [
+          linKeeMemOffer,
           ...[
             ...accountBundles,
             ...nativeBundles.filter(

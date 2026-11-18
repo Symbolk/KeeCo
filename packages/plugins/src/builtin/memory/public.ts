@@ -28,7 +28,8 @@ export function linKeeMemWorkspaceHref(libraryId?: string | null) {
 
 export function isLinKeeMemRegistration(packageKey: string, componentId: string) {
   return (
-    /^custom-mcp-[a-f0-9]{40}$/.test(packageKey) &&
+    (packageKey === linKeeMemConnection.serverName ||
+      /^custom-mcp-[a-f0-9]{40}$/.test(packageKey)) &&
     componentId === 'mcp:' + linKeeMemConnection.serverName
   );
 }

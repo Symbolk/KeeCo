@@ -26,6 +26,7 @@ export function packageServiceMark(packageKey: string) {
 
 export function serviceMark(entry: McpRegistryEntry) {
   if (entry.kind === 'embedded' && entry.serviceKey === 'keeco.memory') return 'memory';
+  if (entry.kind === 'connection' && entry.memoryLibrary) return 'memory';
   if (entry.kind === 'publication') return packageServiceMark(entry.packageKey);
   return 'mcp';
 }

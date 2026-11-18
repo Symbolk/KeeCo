@@ -109,7 +109,7 @@ export function StandardPluginManagement({
   packageKey,
   packageId,
   installationId,
-  connectionOnly = false,
+  connectionOnly: singleConnection = false,
   registrySettings,
   uninstallSlot
 }: {
@@ -187,6 +187,12 @@ export function StandardPluginManagement({
           {interfaceCopy('重试')}
         </Button>
       </p>
+    );
+  const connectionOnly =
+    singleConnection &&
+    state.data.installations.every(
+      ({ revision }) =>
+        revision.components.length === 1 && revision.components[0]?.kind === 'mcp-server'
     );
   if (!state.data.installations.length)
     return <p>{interfaceCopy(connectionOnly ? 'MCP 服务已移除' : '尚未安装此插件')}</p>;
@@ -451,7 +457,10 @@ function McpApprovalForm({
   const [addresses, setAddresses] = useState(approval?.addresses.join(', ') ?? '');
   const library = isLinKeeMemRegistration(snapshot.revision.packageKey, component.id);
   const [profile, setProfile] = useState<McpProfile>(
-    approval?.profile ?? (library ? linKeeMemConnection.profile : defaultMcpProfile)
+    approval?.profile ??
+      (library && !snapshot.revision.components.some((c) => c.kind === 'agent-skill')
+        ? linKeeMemConnection.profile
+        : defaultMcpProfile)
   );
   const [privateNetwork, setPrivateNetwork] = useState(approval?.allowPrivateNetwork ?? false);
   const [credential, setCredential] = useState('');

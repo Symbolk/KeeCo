@@ -1,6 +1,10 @@
 import { z } from 'zod';
 import { newEntityId } from '@keeco/ids';
-import { StandardPluginError, type StandardActor } from '@keeco/plugin-platform';
+import {
+  StandardPluginError,
+  type StandardActor,
+  type StandardPluginService
+} from '@keeco/plugin-platform';
 import { isLinKeeMemRegistration } from '@keeco/plugins/builtin/memory/public';
 import { McpBoundaryError } from '@keeco/protocol-mcp';
 import type { StandardMcpSession } from './standard-mcp-session.js';
@@ -21,6 +25,24 @@ export type LibraryCall = (
   args: Record<string, unknown>
 ) => Promise<Record<string, unknown>>;
 
+export function ownedMemoryLibraryComponent(
+  actor: StandardActor,
+  {
+    installation,
+    revision
+  }: Pick<Awaited<ReturnType<StandardPluginService['inspect']>>, 'installation' | 'revision'>
+) {
+  if (
+    actor.subjectKind === 'user' &&
+    installation.scopeKind === 'user' &&
+    installation.scopeId === actor.subjectId &&
+    installation.observedState !== 'tombstoned'
+  )
+    return revision.components.find(
+      (c) => c.kind === 'mcp-server' && isLinKeeMemRegistration(revision.packageKey, c.id)
+    );
+}
+
 export async function authorizeLibraryTools(
   session: StandardMcpSession,
   actor: StandardActor,
@@ -30,17 +52,8 @@ export async function authorizeLibraryTools(
   optional: string[] = []
 ) {
   const { installation, revision } = await session.service.inspect(actor, id);
-  const component = revision.components[0];
-  if (
-    actor.subjectKind !== 'user' ||
-    installation.scopeKind !== 'user' ||
-    installation.scopeId !== actor.subjectId ||
-    installation.observedState === 'tombstoned' ||
-    revision.components.length !== 1 ||
-    !component ||
-    !isLinKeeMemRegistration(revision.packageKey, component.id)
-  )
-    throw new StandardPluginError('not_found', 'Library not found');
+  const component = ownedMemoryLibraryComponent(actor, { installation, revision });
+  if (!component) throw new StandardPluginError('not_found', 'Library not found');
   const principal = { ...actor, workspaceId: session.workspaceId, source };
   if (optional.length) {
     const ready = (await session.owner.availableComponents(principal)).find(

@@ -230,7 +230,7 @@ export function PluginLibraryPage({
     if (pkg.builtin)
       await apiCommand(
         `/api/v1/standard-plugins/builtins/${encodeURIComponent(pkg.builtin)}/install`,
-        {}
+        { idempotencyKey: createClientIdempotencyKey('plugin-install') }
       );
     else
       await apiCommand('/api/v1/standard-plugins/installations', {
@@ -1149,6 +1149,7 @@ export function PluginLibraryPage({
           onConnected={() => {
             void query.refetch();
             void client.invalidateQueries({ queryKey: ['mcp-registry'] });
+            void client.invalidateQueries({ queryKey: ['custom-mcp-connectors'] });
           }}
         />
       )}

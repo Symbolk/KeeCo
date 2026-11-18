@@ -8,6 +8,7 @@ import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
 import { StandardPluginService, SqliteStandardPluginStore } from '@keeco/plugin-platform';
+import { configureLinKeeMemPlugin, linKeeMemOffer } from '../apps/api/src/linkeemem-offer.js';
 import { registerStandardPluginRoutes } from '../apps/api/src/standard-plugin-import.js';
 
 it('creates a personal MCP installation, rejects invalid endpoints and preserves receipts across restart', async () => {
@@ -42,6 +43,7 @@ it('creates a personal MCP installation, rejects invalid endpoints and preserves
       service,
       resolveActor: () => actor,
       mcpRegistry: { discovery: [{ name: 'LinKeeMem', url: 'https://example.com/mcp' }] },
+      builtins: [linKeeMemOffer],
       customMcpPrograms: () => ['reports']
     });
   mount();
@@ -216,6 +218,83 @@ it('creates a personal MCP installation, rejects invalid endpoints and preserves
       'Remove test library'
     );
     expect(await listLibraries()).toEqual([]);
+    const offer = (await app.inject('/api/v1/standard-plugins/packages')).json().builtins[0];
+    expect(offer).toMatchObject({
+      key: 'memory',
+      packageKey: 'linkeemem',
+      contents: { skills: [{ key: 'linkeemem', instruction: expect.stringMatching(/\S/) }] },
+      components: [
+        { id: 'skill:linkeemem', kind: 'agent-skill' },
+        { id: 'mcp:linkeemem', kind: 'mcp-server' }
+      ]
+    });
+    const install = () =>
+      app.inject({
+        method: 'POST',
+        url: '/api/v1/standard-plugins/builtins/memory/install',
+        payload: { idempotencyKey: 'install-linkeemem' }
+      });
+    const shipped = await install();
+    expect(shipped.statusCode, shipped.body).toBe(200);
+    const { id: installationId, packageId } = shipped.json();
+    expect((await install()).json().id).toBe(installationId);
+    expect(await listLibraries()).toEqual([
+      expect.objectContaining({
+        installationId,
+        packageId,
+        packageKey: 'linkeemem',
+        name: 'LinKeeMem',
+        canBrowse: false
+      })
+    ]);
+    expect((await registry()).json().entries).toContainEqual(
+      expect.objectContaining({
+        installationId,
+        componentId: 'mcp:linkeemem',
+        role: 'client',
+        connected: false,
+        memoryLibrary: true
+      })
+    );
+    actor = { ...original, subjectId: newEntityId() };
+    expect(await listLibraries()).toEqual([]);
+    actor = original;
+    const withSkill = await app.inject({
+      method: 'POST',
+      url,
+      payload: { ...library, includeSkill: true, idempotencyKey: 'full-library' }
+    });
+    expect(withSkill.statusCode, withSkill.body).toBe(200);
+    expect(
+      (
+        await service.inspect(original, withSkill.json().plugin.installationId)
+      ).revision.components.map((c) => c.id)
+    ).toEqual(['skill:linkeemem', 'mcp:linkeemem']);
+    expect(await listLibraries()).toContainEqual(
+      expect.objectContaining({
+        installationId: withSkill.json().plugin.installationId,
+        name: library.name
+      })
+    );
+    const alternate = await service.importPackage(
+      original,
+      configureLinKeeMemPlugin('linkeemem', 'Research library', 'https://research.example.org/mcp'),
+      'import-research-library',
+      offer.digest
+    );
+    const updates = await app.inject('/api/v1/standard-plugins/updates');
+    expect(updates.json().packageKeys).toContain('linkeemem');
+    const updatedCatalog = (await app.inject('/api/v1/standard-plugins/packages')).json();
+    expect(updatedCatalog.builtins ?? []).not.toContainEqual(
+      expect.objectContaining({ packageKey: 'linkeemem' })
+    );
+    expect(updatedCatalog.packages).toContainEqual(
+      expect.objectContaining({
+        packageId: alternate.packageId,
+        name: { 'zh-CN': 'Research library', en: 'Research library' }
+      })
+    );
+    expect((await service.inspect(original, installationId)).revision.digest).toBe(offer.digest);
     const restored = await service.inspect(original, connector.installationId);
     expect(restored.installation).toEqual(snapshot.installation);
     expect(restored.revision.digest).toBe(snapshot.revision.digest);

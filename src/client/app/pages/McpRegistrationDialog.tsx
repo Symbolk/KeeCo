@@ -60,7 +60,8 @@ export function McpRegistrationDialog({
   const client = useQueryClient();
   const catalog = useMcpRegistrationOptions(recovery?.owner);
   const registration = recovery?.registration;
-  const library = integration === linKeeMemConnection.serverName;
+  const [preset, setPreset] = useState(integration ?? '');
+  const library = preset === linKeeMemConnection.serverName;
   const initialName = registration?.name ?? discovered?.name ?? (library ? 'LinKeeMem' : '');
   const [name, setName] = useState(initialName);
   const [url, setUrl] = useState(
@@ -122,7 +123,7 @@ export function McpRegistrationDialog({
           name: name.trim(),
           url: url.trim(),
           transport: 'streamable-http',
-          ...(integration ? { integration } : {})
+          ...(library ? { integration: linKeeMemConnection.serverName, includeSkill: true } : {})
         };
       }
       const serialized = JSON.stringify(input);
@@ -258,6 +259,24 @@ export function McpRegistrationDialog({
                   onChange={(event) => setName(event.target.value)}
                 />
               </label>
+              {!integration && !recovery && !stdio && (
+                <label>
+                  {interfaceCopy('插件')}
+                  <Select
+                    aria-label={interfaceCopy('插件')}
+                    disabled={busy}
+                    value={preset}
+                    options={[
+                      { value: '', label: interfaceCopy('自定义') },
+                      { value: linKeeMemConnection.serverName, label: 'LinKeeMem' }
+                    ]}
+                    onChange={(value: string) => {
+                      setPreset(value);
+                      if (!name.trim() && value) setName('LinKeeMem');
+                    }}
+                  />
+                </label>
+              )}
               {!library && (
                 <fieldset className="mcp-transport-field">
                   <legend>{interfaceCopy('传输方式')}</legend>

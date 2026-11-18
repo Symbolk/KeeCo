@@ -1,21 +1,29 @@
-.keeco-timeline-navigation--marker.ant-btn {
-  --navigation-growth: 12px;
+:is(.keeco-timeline-navigation--marker, .keeco-timeline-navigation--history).ant-btn {
   display: flex;
   align-items: center;
   justify-content: flex-start;
   width: 32px;
-  height: 22px;
-  min-height: 22px;
+  height: var(--navigation-row-height, 22px);
+  min-height: var(--navigation-row-height, 22px);
   padding: 0 4px;
   gap: 3px;
   border-radius: 4px;
   color: var(--ant-color-text);
 }
+.keeco-timeline-navigation--marker.ant-btn {
+  --navigation-growth: 16px;
+  --navigation-row-height: var(--keeco-space-3);
+}
 .keeco-timeline-navigation--marker.ant-btn[aria-current] {
   color: var(--ant-color-primary);
 }
-.keeco-timeline-navigation--marker.ant-btn:hover {
+:is(.keeco-timeline-navigation--marker, .keeco-timeline-navigation--history).ant-btn:hover {
   background: transparent;
+}
+:is(.keeco-timeline-navigation--marker, .keeco-timeline-navigation--history).ant-btn:focus-visible {
+  /* Keep the full focus outline visible inside the scrolling rail. */
+  outline: 2px solid var(--ant-color-primary);
+  outline-offset: -2px;
 }
 .keeco-timeline-navigation--marker[aria-current] .sess-navigation-tick {
   opacity: calc(0.7 + 0.3 * var(--navigation-proximity, 0));
@@ -47,11 +55,12 @@
   margin-top: 5px;
 }
 @container (max-width: 540px) {
-  .keeco-timeline-navigation--marker.ant-btn {
-    --navigation-growth: 8px;
+  :is(.keeco-timeline-navigation--marker, .keeco-timeline-navigation--history).ant-btn {
+    --navigation-row-height: 28px;
     width: 24px;
-    height: 28px;
-    min-height: 28px;
     padding-inline: 2px;
+  }
+  .keeco-timeline-navigation--marker.ant-btn {
+    --navigation-growth: 12px;
   }
 }

@@ -8,6 +8,7 @@ import {
   type DesktopCompanionState
 } from '@keeco/contracts';
 import { companionAnchor, companionBounds, COMPANION_SMALL } from './companion-window-geometry.js';
+import { desktopText, type DesktopLanguage } from './localization.js';
 import { HOST_IPC } from './protocol.js';
 
 /** Presentation only. This window shares the main renderer's authenticated backend. */
@@ -59,6 +60,7 @@ export class CompanionWindow {
     private prefs: DesktopCompanionPreferences,
     private readonly options: {
       origin: string;
+      language(): DesktopLanguage;
       preload: string;
       save(prefs: DesktopCompanionPreferences): Promise<void>;
       changed(state: DesktopCompanionState): void;
@@ -86,11 +88,12 @@ export class CompanionWindow {
       return Promise.resolve(null);
     this.dismissMenu?.();
     window.focus();
+    const language = this.options.language();
     return new Promise((resolve) => {
       const items: { id: DesktopCompanionMenuAction; label: string }[] = [
-        { id: 'open', label: '打开会话' },
-        { id: 'settings', label: '常驻会话设置' },
-        { id: 'hide', label: '隐藏KeeCo' }
+        { id: 'open', label: desktopText('打开会话', language) },
+        { id: 'settings', label: desktopText('常驻会话设置', language) },
+        { id: 'hide', label: desktopText('隐藏KeeCo', language) }
       ];
       let selected: DesktopCompanionMenuAction | null = null;
       const menu = Menu.buildFromTemplate(

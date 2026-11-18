@@ -2,8 +2,12 @@
 .resources-center,
 .materials-shell,
 .capabilities-workspace {
-  --catalog-gutter: var(--keeco-space-8);
   --catalog-sidebar-width: var(--keeco-workspace-sidebar-width);
+  --catalog-gutter: var(--keeco-space-8);
+}
+.resources-center,
+.materials-shell {
+  --catalog-sidebar-width: 228px;
 }
 .capabilities-workspace {
   --catalog-gutter: var(--keeco-workspace-inset);

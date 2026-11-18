@@ -27,6 +27,13 @@ vi.mock('../../shared/hooks/useAccountConnection', () => ({
 }));
 vi.mock('../session/RemoteSessionNavigation', () => ({ RemoteSessionNavigation: () => null }));
 
+vi.mock('@keeco/plugins/builtin/office/client/api/office', () => ({
+  fetchOfficeCapabilities: async () => ({
+    formatCapabilities: [{ format: 'text', creatable: true, mediaType: 'text/plain' }]
+  }),
+  invokeOffice: vi.fn()
+}));
+
 vi.mock('@keeco/shared/hooks', () => ({ useAppNotifications: () => ({ data: { data: [] } }) }));
 
 const state = vi.hoisted(() => ({
@@ -436,11 +443,7 @@ describe('unified application shell', () => {
     const router = setup('/files?id=first');
     await screen.findByLabelText('文件草稿');
     const categories = screen.getByRole('navigation', { name: '资料分类' });
-    expect(
-      within(categories)
-        .getByRole('link', { name: /^模板$/ })
-        .getAttribute('href')
-    ).toBe('/files?section=templates');
+    expect(within(categories).queryByRole('link', { name: /^模板$/ })).toBeNull();
     expect(within(categories).getByRole('link', { name: '收藏夹' }).getAttribute('href')).toBe(
       '/highlights'
     );
@@ -457,6 +460,13 @@ describe('unified application shell', () => {
       })
     );
     await waitFor(() => expect(router.state.location.search).toBe('?id=first'));
+    expect((screen.getByLabelText('文件草稿') as HTMLInputElement).value).toBe('文件草稿内容');
+    fireEvent.click(within(categories).getByRole('button', { name: '创建' }));
+    const template = await screen.findByRole('link', { name: '从模板新建' });
+    expect(template.getAttribute('href')).toBe('/files?section=templates');
+    fireEvent.click(template);
+    await waitFor(() => expect(router.state.location.search).toBe('?section=templates'));
+    expect(screen.getByLabelText('文件地址').textContent).toBe('/files?section=templates');
     expect((screen.getByLabelText('文件草稿') as HTMLInputElement).value).toBe('文件草稿内容');
   });
 

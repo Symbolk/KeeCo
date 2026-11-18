@@ -12,6 +12,7 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { BookOpen, Brain, Star } from 'lucide-react';
 import { Button, UnifiedSearchInput } from '@keeco/components/basic';
+import { ViewTabs } from '@keeco/components/basic/ViewTabs';
 import { apiQuery } from '@keeco/shared/api';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
@@ -32,6 +33,7 @@ import { resultListing, resultPage, ResultPreview, type Result } from './WorkRes
 import { NewDocumentButton } from '@keeco/plugins/builtin/office/client/NewDocumentButton';
 import { FILE_CATALOG_CHANGED } from './fileCatalogOperations';
 import { groupMaterialFiles, sessionFileKey, type MaterialFileListing } from './materialFiles';
+import { MaterialsImportButton } from './MaterialsImportButton';
 import { MaterialDetailHeader, MaterialsHeadingTools } from './MaterialsCatalog';
 
 type Row = FileSystemItem & MaterialFileListing & { open: () => void };
@@ -317,7 +319,10 @@ export function MaterialsLibrary() {
           allowClear
         />
         {files.data?.pages[0]?.access?.manage && (
-          <NewDocumentButton onOpen={(entry) => openFile?.(entry) ?? false} />
+          <>
+            <MaterialsImportButton />
+            <NewDocumentButton onOpen={(entry) => openFile?.(entry) ?? false} />
+          </>
         )}
       </MaterialsHeadingTools>
       <MaterialPreviewLayout
@@ -360,25 +365,18 @@ export function MaterialsLibrary() {
         <FileSystemExplorer
           browse
           leading={
-            <div
-              className="tm-option-pills"
-              role="group"
-              aria-label={interfaceCopy('全部资料筛选')}
-            >
-              {views.map(({ key, label }) => (
-                <Button
-                  key={key}
-                  aria-pressed={view === key}
-                  onClick={() => {
-                    browser?.showDirectory();
-                    closePreview();
-                    setOption('view', key);
-                  }}
-                >
-                  {interfaceCopy(label)}
-                </Button>
-              ))}
-            </div>
+            <ViewTabs
+              id="material-library-views"
+              mode="filters"
+              label={interfaceCopy('全部资料筛选')}
+              value={view}
+              items={views.map((item) => ({ ...item, label: interfaceCopy(item.label) }))}
+              onChange={(key) => {
+                browser?.showDirectory();
+                closePreview();
+                setOption('view', key);
+              }}
+            />
           }
           label={interfaceCopy('全部资料')}
           items={entries}

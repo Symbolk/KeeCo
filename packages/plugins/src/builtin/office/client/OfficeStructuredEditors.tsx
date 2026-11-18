@@ -13,6 +13,7 @@ import {
   type WordFormatChange
 } from './OfficeWordStyle';
 import { OfficeWordTable } from './OfficeWordTable';
+import { OFFICE_THEME_EA_FONTS, OFFICE_THEME_LATIN_FONTS } from './OfficeStylePickers';
 import {
   Select as AntSelect,
   Button as TextButton,
@@ -183,8 +184,6 @@ type Props = {
 } & OfficeCollaborationProps;
 type WordFormat = NonNullable<DocxBlock['format']> & { style?: string };
 
-const EA_FONTS = ['微软雅黑', '宋体', '黑体', '楷体', '仿宋', '思源黑体'];
-const LATIN_FONTS = ['Arial', 'Calibri', 'Segoe UI', 'Times New Roman', 'Georgia', 'Verdana'];
 const LINE_SPACING = [100, 115, 125, 150, 200];
 
 function ColorTrigger({
@@ -1643,11 +1642,11 @@ export function OfficeTextEditor({
             disabled: true
           },
           ...[
-            format.fontEa && !EA_FONTS.includes(format.fontEa)
+            format.fontEa && !OFFICE_THEME_EA_FONTS.includes(format.fontEa)
               ? { value: String(format.fontEa), label: <>{format.fontEa}</> }
               : null
           ].filter((option) => option !== null),
-          ...EA_FONTS.map((font) => ({ value: String(font), label: <>{font}</> }))
+          ...OFFICE_THEME_EA_FONTS.map((font) => ({ value: String(font), label: <>{font}</> }))
         ]}
       />
       <TextInput
@@ -1889,14 +1888,14 @@ export function OfficeTextEditor({
                 disabled: true
               },
               ...[
-                format.fontLatin && !LATIN_FONTS.includes(format.fontLatin)
+                format.fontLatin && !OFFICE_THEME_LATIN_FONTS.includes(format.fontLatin)
                   ? {
                       value: String(format.fontLatin),
                       label: <>{format.fontLatin}</>
                     }
                   : null
               ].filter((option) => option !== null),
-              ...LATIN_FONTS.map((font) => ({
+              ...OFFICE_THEME_LATIN_FONTS.map((font) => ({
                 value: String(font),
                 label: <>{font}</>
               }))
@@ -3208,11 +3207,14 @@ export function OfficeSheetEditor({
                 options={[
                   { value: '', label: <>{interfaceCopy('字体')}</>, disabled: true },
                   ...[
-                    format.fontName && ![...EA_FONTS, ...LATIN_FONTS].includes(format.fontName)
+                    format.fontName &&
+                    ![...OFFICE_THEME_EA_FONTS, ...OFFICE_THEME_LATIN_FONTS].includes(
+                      format.fontName
+                    )
                       ? { value: String(format.fontName), label: <>{format.fontName}</> }
                       : null
                   ].filter((option) => option !== null),
-                  ...[...EA_FONTS, ...LATIN_FONTS].map((font) => ({
+                  ...[...OFFICE_THEME_EA_FONTS, ...OFFICE_THEME_LATIN_FONTS].map((font) => ({
                     value: String(font),
                     label: <>{font}</>
                   }))

@@ -24,19 +24,23 @@ import { OfficeToolbarPopover } from './OfficeToolbarPopover';
 /** The same document-bound font actions are shared by both toolbar modes. */
 export function OfficePptFontTools({
   fontName,
+  fontAction,
   sizeAction,
+  sizeStepActions,
   styleActions,
   colorAction
 }: {
   fontName?: string;
+  fontAction?: ReactNode;
   sizeAction?: ReactNode;
+  sizeStepActions?: ReactNode;
   styleActions?: ReactNode[];
   colorAction?: ReactNode;
 }) {
   useInterfaceLanguage();
   const width = useOfficePptToolbarWidth();
   const compact = useOfficePptCompactToolbar();
-  const font = (
+  const font = fontAction ?? (
     <Select
       size="small"
       aria-label={interfaceCopy('幻灯片字体')}
@@ -57,10 +61,20 @@ export function OfficePptFontTools({
       options={[]}
     />
   );
-  const sizes = (
+  const sizes = sizeStepActions ?? (
     <>
-      <OfficePendingCommand label={interfaceCopy('增大字号')} icon={AArrowUp} compact />
-      <OfficePendingCommand label={interfaceCopy('减小字号')} icon={AArrowDown} compact />
+      <OfficePendingCommand
+        label={interfaceCopy('增大字号')}
+        icon={AArrowUp}
+        reason={interfaceCopy('请先选中可编辑文字对象')}
+        compact
+      />
+      <OfficePendingCommand
+        label={interfaceCopy('减小字号')}
+        icon={AArrowDown}
+        reason={interfaceCopy('请先选中可编辑文字对象')}
+        compact
+      />
     </>
   );
   const styles = [

@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { selectOption } from '@keeco/shared/test/selectOption';
 import type { ComponentProps } from 'react';
 import type { OfficeElement, OfficeSelection } from '@keeco/shared/api/types/office';
 import { OfficePptEditor } from './OfficePptEditor';
@@ -173,6 +174,8 @@ it('keeps font commands in the flyout and targets the selected object with the e
   expect((within(panel).getByRole('button', { name: '加粗' }) as HTMLButtonElement).disabled).toBe(
     true
   );
+  expect(within(panel).getByLabelText('增大字号 · 请先选中可编辑文字对象')).toBeTruthy();
+  expect(within(panel).getByLabelText('减小字号 · 请先选中可编辑文字对象')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '字体' }));
   fireEvent.click(object('说明'));
   fireEvent.click(screen.getByRole('button', { name: '字体' }));
@@ -182,6 +185,73 @@ it('keeps font commands in the flyout and targets the selected object with the e
     expect.any(String),
     expect.arrayContaining([
       expect.objectContaining({ type: 'setElementStyle', elementId: 'shape-1', bold: true })
+    ]),
+    undefined
+  );
+});
+
+it('sets the selected object font and resets it to the theme font', async () => {
+  render(workspace());
+  fireEvent.click(object('说明'));
+  fireEvent.click(screen.getByRole('button', { name: '字体' }));
+  const panel = await screen.findByRole('group', { name: '幻灯片字体工具' });
+  await selectOption(within(panel).getByRole('combobox', { name: '幻灯片字体' }), '黑体');
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    expect.arrayContaining([
+      expect.objectContaining({
+        type: 'setElementStyle',
+        elementId: 'shape-1',
+        fontEa: '黑体',
+        fontLatin: '黑体'
+      })
+    ]),
+    undefined
+  );
+});
+
+it('resets an explicit object font back to the theme font', async () => {
+  render(
+    workspace(true, 'slide-1', {
+      slide: { slideId: 'slide-1', elements: [{ ...elements[0]!, fontEa: '宋体' }] }
+    })
+  );
+  fireEvent.click(object('标题'));
+  fireEvent.click(screen.getByRole('button', { name: '字体' }));
+  const panel = await screen.findByRole('group', { name: '幻灯片字体工具' });
+  await selectOption(within(panel).getByRole('combobox', { name: '幻灯片字体' }), '跟随当前主题');
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    expect.arrayContaining([
+      expect.objectContaining({
+        type: 'setElementStyle',
+        elementId: 'shape-0',
+        fontEa: '',
+        fontLatin: ''
+      })
+    ]),
+    undefined
+  );
+});
+
+it('steps the selected object font size through the preset ladder', async () => {
+  render(workspace());
+  fireEvent.click(object('说明'));
+  fireEvent.click(screen.getByRole('button', { name: '字体' }));
+  const panel = await screen.findByRole('group', { name: '幻灯片字体工具' });
+  fireEvent.click(within(panel).getByRole('button', { name: '增大字号' }));
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    expect.arrayContaining([
+      expect.objectContaining({ type: 'setElementStyle', elementId: 'shape-1', fontSizePt: 20 })
+    ]),
+    undefined
+  );
+  fireEvent.click(within(panel).getByRole('button', { name: '减小字号' }));
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    expect.arrayContaining([
+      expect.objectContaining({ type: 'setElementStyle', elementId: 'shape-1', fontSizePt: 16 })
     ]),
     undefined
   );

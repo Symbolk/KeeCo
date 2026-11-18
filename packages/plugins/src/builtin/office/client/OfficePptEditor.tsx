@@ -9,6 +9,8 @@ import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton
 import { FilePicker } from '@keeco/components/basic/SpecialFields';
 import { MultilineInput } from '@keeco/components/basic/TextFields';
 import {
+  AArrowDown,
+  AArrowUp,
   AlignCenter,
   AlignLeft,
   AlignRight,
@@ -53,7 +55,11 @@ import { OfficeChartComposer } from './OfficeChartComposer';
 import { OfficePptTextBoxTools } from './OfficePptInsertMenus';
 import { OfficePptFontTools } from './OfficePptFontTools';
 import { OfficePptAdvancedTools } from './OfficePptAdvancedTools';
-import { OfficeColorPicker } from './OfficeStylePickers';
+import {
+  OfficeColorPicker,
+  OFFICE_THEME_EA_FONTS,
+  OFFICE_THEME_LATIN_FONTS
+} from './OfficeStylePickers';
 import { pptTextCommands } from './officeTextEdit';
 import type { OfficeSession } from './useOfficeSession';
 import { OfficeSuiteToolbar } from './OfficeSuiteToolbar';
@@ -804,17 +810,88 @@ export function OfficePptEditor({
       </TextButton>
     </>
   );
+  const textStyleEnabled =
+    element?.capability === 'editableVerified' && element.paragraphs.length > 0;
+  const styleDisabled = locked || Boolean(textSelection);
+  const currentFontSizePt = element?.fontSizePt ?? 18;
+  const largerFontSize = FONT_SIZES.find((value) => value > currentFontSizePt);
+  const smallerFontSize = [...FONT_SIZES].reverse().find((value) => value < currentFontSizePt);
+  const selectedFont = element?.fontEa ?? element?.fontLatin ?? '';
   const fontTools = (
     <OfficePptFontTools
       fontName={element?.fontEa ?? element?.fontLatin}
+      fontAction={
+        textStyleEnabled ? (
+          <AntSelect
+            size="small"
+            data-control="font-name"
+            aria-label={interfaceCopy('幻灯片字体')}
+            value={selectedFont}
+            disabled={styleDisabled}
+            onChange={(value) =>
+              style(value ? { fontEa: value, fontLatin: value } : { fontEa: '', fontLatin: '' })
+            }
+            options={[
+              { value: '', label: <>{interfaceCopy('跟随当前主题')}</> },
+              ...(selectedFont &&
+              ![...OFFICE_THEME_EA_FONTS, ...OFFICE_THEME_LATIN_FONTS].includes(selectedFont)
+                ? [{ value: selectedFont, label: <>{selectedFont}</> }]
+                : []),
+              {
+                label: interfaceCopy('中文字体'),
+                options: OFFICE_THEME_EA_FONTS.map((font) => ({ value: font, label: <>{font}</> }))
+              },
+              {
+                label: interfaceCopy('西文字体'),
+                options: OFFICE_THEME_LATIN_FONTS.map((font) => ({
+                  value: font,
+                  label: <>{font}</>
+                }))
+              }
+            ]}
+          />
+        ) : undefined
+      }
+      sizeStepActions={
+        textStyleEnabled ? (
+          <>
+            <TextButton
+              autoInsertSpace={false}
+              htmlType="button"
+              data-control="font-size-increase"
+              aria-label={interfaceCopy('增大字号')}
+              disabled={styleDisabled || currentFontSizePt >= 400}
+              onClick={() =>
+                style({ fontSizePt: largerFontSize ?? Math.min(currentFontSizePt + 4, 400) })
+              }
+              type="text"
+            >
+              <AArrowUp size={14} />
+            </TextButton>
+            <TextButton
+              autoInsertSpace={false}
+              htmlType="button"
+              data-control="font-size-decrease"
+              aria-label={interfaceCopy('减小字号')}
+              disabled={styleDisabled || currentFontSizePt <= 1}
+              onClick={() =>
+                style({ fontSizePt: smallerFontSize ?? Math.max(currentFontSizePt - 2, 1) })
+              }
+              type="text"
+            >
+              <AArrowDown size={14} />
+            </TextButton>
+          </>
+        ) : undefined
+      }
       sizeAction={
-        element?.capability === 'editableVerified' && element.paragraphs.length > 0 ? (
+        textStyleEnabled ? (
           <AntSelect
             size="small"
             data-control="font-size"
             aria-label={interfaceCopy('字号')}
             value={String(element.fontSizePt ?? 18)}
-            disabled={locked || Boolean(textSelection)}
+            disabled={styleDisabled}
             onChange={(selectedValue) => {
               const value = Number(selectedValue);
               if (value >= 1 && value <= 400) style({ fontSizePt: value });
@@ -829,7 +906,7 @@ export function OfficePptEditor({
         ) : undefined
       }
       styleActions={
-        element?.capability === 'editableVerified' && element.paragraphs.length > 0
+        textStyleEnabled
           ? [
               <TextButton
                 key="bold"
@@ -838,7 +915,7 @@ export function OfficePptEditor({
                 data-control="font-bold"
                 aria-label={interfaceCopy('加粗')}
                 aria-pressed={Boolean(element.bold)}
-                disabled={locked || Boolean(textSelection)}
+                disabled={styleDisabled}
                 onClick={() => style({ bold: !element.bold })}
                 type="text"
               >
@@ -850,7 +927,7 @@ export function OfficePptEditor({
                 htmlType="button"
                 aria-label={interfaceCopy('斜体')}
                 aria-pressed={Boolean(element.italic)}
-                disabled={locked || Boolean(textSelection)}
+                disabled={styleDisabled}
                 onClick={() => style({ italic: !element.italic })}
                 type="text"
               >
@@ -862,7 +939,7 @@ export function OfficePptEditor({
                 htmlType="button"
                 aria-label={interfaceCopy('下划线')}
                 aria-pressed={Boolean(element.underline)}
-                disabled={locked || Boolean(textSelection)}
+                disabled={styleDisabled}
                 onClick={() => style({ underline: !element.underline })}
                 type="text"
               >
@@ -872,19 +949,19 @@ export function OfficePptEditor({
           : undefined
       }
       colorAction={
-        element?.capability === 'editableVerified' && element.paragraphs.length > 0 ? (
+        textStyleEnabled ? (
           <OfficeColorPicker
             label={interfaceCopy('文字颜色')}
             value={element.textColor}
             theme={themePalette}
-            disabled={locked || Boolean(textSelection)}
+            disabled={styleDisabled}
             onChange={(color) => style({ textColor: color ?? '#19344B' })}
           >
             <TextButton
               autoInsertSpace={false}
               htmlType="button"
               aria-label={interfaceCopy('文字颜色')}
-              disabled={locked || Boolean(textSelection)}
+              disabled={styleDisabled}
               type="text"
             >
               <span className="office-color-dot" aria-hidden>
@@ -909,7 +986,7 @@ export function OfficePptEditor({
         }
         fontTools={fontTools}
         alignmentActions={
-          element?.capability === 'editableVerified' && element.paragraphs.length > 0 ? (
+          textStyleEnabled ? (
             <>
               {(
                 [
@@ -924,7 +1001,7 @@ export function OfficePptEditor({
                   htmlType="button"
                   aria-label={title}
                   aria-pressed={(element.align ?? 'left') === align}
-                  disabled={locked || Boolean(textSelection)}
+                  disabled={styleDisabled}
                   onClick={() => style({ align })}
                   type="text"
                 >
@@ -940,7 +1017,7 @@ export function OfficePptEditor({
               label={interfaceCopy('填充颜色')}
               value={element.fillColor === 'transparent' ? undefined : element.fillColor}
               theme={themePalette}
-              disabled={locked || Boolean(textSelection)}
+              disabled={styleDisabled}
               allowTransparent
               onChange={(color) => style({ fillColor: color ?? 'transparent' })}
             >
@@ -948,7 +1025,7 @@ export function OfficePptEditor({
                 autoInsertSpace={false}
                 htmlType="button"
                 aria-label={interfaceCopy('填充颜色')}
-                disabled={locked || Boolean(textSelection)}
+                disabled={styleDisabled}
                 type="text"
               >
                 <span className="office-color-dot" aria-hidden>
@@ -1084,7 +1161,7 @@ export function OfficePptEditor({
             {element.kind === 'chart' && element.chart ? (
               <OfficeChartComposer
                 element={element}
-                disabled={locked || Boolean(textSelection)}
+                disabled={styleDisabled}
                 onSubmit={(draft) =>
                   apply(`chart:${element.elementId}`, [
                     { type: 'setChartData', elementId: element.elementId, ...draft }
@@ -1094,7 +1171,7 @@ export function OfficePptEditor({
                 <TextButton
                   autoInsertSpace={false}
                   htmlType="button"
-                  disabled={locked || Boolean(textSelection)}
+                  disabled={styleDisabled}
                   aria-label={interfaceCopy('编辑图表数据')}
                   type="text"
                 >

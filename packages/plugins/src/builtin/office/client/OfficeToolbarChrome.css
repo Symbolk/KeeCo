@@ -415,27 +415,6 @@
   min-width: 130px;
 }
 
-.office-document-editor > .office-preview-head.is-compact-office {
-  flex-wrap: nowrap;
-  min-height: 44px;
-  padding: 5px 12px;
-}
-.office-preview-head.is-compact-office > .office-preview-badge,
-.office-preview-head.is-compact-office .office-preview-title > small {
-  display: none;
-}
-.office-preview-head.is-compact-office .office-preview-title {
-  flex: 1 1 0;
-}
-.office-preview-head.is-compact-office .office-preview-title > strong {
-  font-size: 13px;
-  font-weight: 500;
-}
-.office-preview-head.is-compact-office .office-preview-actions {
-  margin-inline-start: auto;
-  gap: 4px;
-}
-
 .office-ppt-font-menu {
   display: grid;
   gap: 6px;

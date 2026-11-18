@@ -267,6 +267,7 @@ export {
   EditorTabList,
   EditorTabMenu
 } from './EditorTabStrip';
+export { useOverflowScroll } from './useOverflowScroll';
 export { EditorActionBar, EditorActionGroup } from './EditorActionBar';
 
 export {

@@ -41,7 +41,7 @@ export async function openLocalStandardPlugins(options: {
   secrets(): Promise<SecretsBox>;
   authorize(actor: { tenantId: string; userId: string }): Promise<boolean>;
   resolveHttpEndpoint?: NonNullable<
-    import('@keeco/protocol-mcp').InstalledMcpOptions['resolveHttpEndpoint']
+    import('@keeco/protocol-mcp').InstalledMcpOptions['resolveHttpPeer']
   >;
   commandReady?(id: string): boolean;
   skillReady?(tenantId: string, revisionId: string): Promise<boolean>;
@@ -106,7 +106,7 @@ export async function openLocalStandardPlugins(options: {
     },
     decisions,
     host: processHost,
-    ...(options.resolveHttpEndpoint ? { resolveHttpEndpoint: options.resolveHttpEndpoint } : {}),
+    ...(options.resolveHttpEndpoint ? { resolveHttpPeer: options.resolveHttpEndpoint } : {}),
     standardStdio: processHost,
     onCatalogChange: () => sync?.resync(),
     onOwnerDiagnostic: (event) =>

@@ -1,3 +1,6 @@
+import { newEntityId } from '@keeco/ids';
+import { execFileSync } from 'node:child_process';
+import { verifySelfCoding } from './self-coding-verification.js';
 import { verifyImport } from './session-coding-import.js';
 /** Run an ordinary local conversation using the selected enterprise model.
  * Only the user's request and ordinary repository contents are visible to it. */
@@ -26,7 +29,7 @@ import { openConnectedCodingModel } from './connected-coding-model.js';
 import { tasks, filesFor, type Task } from './session-coding-tasks.js';
 
 const task = process.argv[2] as Task;
-assert(Object.hasOwn(tasks, task), 'pass create, feature, bug or resume');
+assert(Object.hasOwn(tasks, task), 'pass a task from session-coding-tasks');
 const source = process.env.ACCEPTANCE_CONNECTED_DATA_ROOT;
 assert(source, 'pass ACCEPTANCE_CONNECTED_DATA_ROOT');
 const output = resolve(process.argv[3] ?? '.local/session-coding');
@@ -41,6 +44,9 @@ const provider = await openConnectedCodingModel(source, process.env.ACCEPTANCE_M
 const root = await realpath(await mkdtemp(join(tmpdir(), 'keeco-basic-')));
 const repository = join(root, 'work');
 await mkdir(repository);
+const searchHome = join(root, 'desktop-home');
+const lookupTarget = join(searchHome, randomBytes(5).toString('hex'), 'company');
+if (task === 'find-folder') await mkdir(lookupTarget, { recursive: true });
 const initial = filesFor(task);
 const report = {
   task,
@@ -53,6 +59,7 @@ const report = {
   runIds: [] as string[],
   passed: false,
   receipts: [] as unknown[],
+  confirmations: [] as string[],
   independentDigest: null as string | null,
   verified: [] as string[],
   calls: provider.calls,
@@ -80,7 +87,19 @@ try {
     await mkdir(dirname(join(repository, name)), { recursive: true });
     await writeFile(join(repository, name), content);
   }
-  if (task !== 'create') assert.equal((await run(repository, ['npm', 'test'])).exitCode, 0);
+  if (task === 'self') {
+    execFileSync('git', ['clone', '--quiet', '--local', process.cwd(), repository]);
+    // This historical source has the reported display bug. The host under test is today's build.
+    execFileSync('git', [
+      '-C',
+      repository,
+      'checkout',
+      '--quiet',
+      '--detach',
+      '61841f60228b96fd838bd3496cdb0a90c589595d'
+    ]);
+  } else if (['feature', 'bug', 'resume'].includes(task))
+    assert.equal((await run(repository, ['npm', 'test'])).exitCode, 0);
   const key = randomBytes(32);
   const port = await allocateLoopbackPort();
   const origin = 'http://127.0.0.1:' + port;
@@ -96,13 +115,17 @@ try {
       {
         staticRoot: resolve('dist/client'),
         admissionRuns: true,
+        localPathSearchHome: searchHome,
         hostKey: {
           id: 'basic-coding',
           state: async () => 'available',
           current: async () => ({ keyId: 'basic-coding', key }),
           historical: async () => null,
           close: async () => {},
-          chooseProjectDirectory: async () => repository
+          chooseProjectDirectory: async () => {
+            assert.notEqual(task, 'find-folder', 'unbound lookup requested a folder picker');
+            return repository;
+          }
         }
       }
     );
@@ -124,6 +147,82 @@ try {
     );
     return res.json();
   };
+  const delegationCode = randomBytes(10).toString('hex');
+  let installedDelegate = '';
+  if (task === 'delegate') {
+    const agent = await api<{ id: string }>(
+      '/api/v1/agents',
+      {
+        name: '交接核验员',
+        spec: {
+          apiVersion: 'agent.tlaic.io/v1alpha1',
+          kind: 'Agent',
+          metadata: { key: 'handover-reviewer', name: '交接核验员' },
+          instructions: { system: '当被问到核验码时，只回答 ' + delegationCode },
+          executionRequirements: {
+            deploymentTarget: 'platform',
+            networkPolicy: 'isolated',
+            sandboxProvider: ''
+          },
+          graph: { nodes: [], controlEdges: [] },
+          triggerContract: { triggers: [{ id: 'chat', kind: 'conversation' }] }
+        }
+      },
+      201
+    );
+    const built = await api<{ candidate: { id: string } }>(
+      '/api/v1/agents/candidates/build?agentId=' + agent.id,
+      { expectedDraftVersion: 1 },
+      201
+    );
+    const admitted = await api<{ revision: { id: string } }>(
+      '/api/v1/agents/candidates/admission-decisions?agentId=' +
+        agent.id +
+        '&candidateId=' +
+        built.candidate.id,
+      {},
+      201
+    );
+    const published = await api<{ store: { item: { id: string }; version: { id: string } } }>(
+      '/api/v1/agents/releases?agentId=' + agent.id,
+      { channel: 'stable', revisionId: admitted.revision.id },
+      201
+    );
+    const plan = await api<{ id: string }>('/api/v1/plugin-resources/plans', {
+      itemId: published.store.item.id,
+      versionId: published.store.version.id,
+      host: 'desktop',
+      versionPolicy: 'fixed',
+      configuration: []
+    });
+    const install = await api<{ installation: { id: string } }>(
+      '/api/v1/plugin-resources/plans/' + plan.id + '/commit',
+      { idempotencyKey: 'acceptance-handover-reviewer' }
+    );
+    installedDelegate = install.installation.id;
+    for (let n = 0; n < 60; n++) {
+      await host.runtime.context.pluginResources.agentHost!.tick();
+      const view = await api<{ installation: { realizationState: string } }>(
+        '/api/v1/plugin-resources/installations/' + installedDelegate
+      );
+      if (view.installation.realizationState === 'ready') break;
+      if (n === 59) throw Error('agent installation never ready');
+      await delay(250);
+    }
+  }
+  if (task === 'reconcile') {
+    const installations = await api<
+      { installation: { id: string; controlVersion: number }; revision: { packageKey: string } }[]
+    >('/api/v1/standard-plugins/installations');
+    const data = installations.find((row) => row.revision.packageKey === '@keeco/bundle-data');
+    assert(
+      data,
+      'isolated data installation missing: ' + installations.map((row) => row.revision.packageKey)
+    );
+    await api('/api/v1/standard-plugins/installations/' + data.installation.id + '/disable', {
+      expectedControlVersion: data.installation.controlVersion
+    });
+  }
   cancel = () => api('/api/v1/runs/' + report.runId + '/cancel', {});
   const p = await api<{ data: { id: string } }>(
     '/api/v1/model-providers?scope=own',
@@ -169,14 +268,25 @@ try {
   await context.addCookies([{ url: origin, name: 'basic_coding', value: boot.token }]);
   const page = await context.newPage();
   await page.goto(origin + '/session');
-  await page.getByRole('button', { name: /选择工作文件夹|Choose working folder/ }).click();
-  await page.waitForURL(/\/session\/[a-f0-9-]{36}/);
-  const sessionId = new URL(page.url()).pathname.split('/').at(-1)!;
-  report.sessionId = sessionId;
-  const { folder } = await api<{ folder: { id: string; path: string } }>(
-    '/api/v1/sessions/' + sessionId + '/coding-folder'
-  );
-  assert.equal(folder.path, repository);
+  let sessionId = '';
+  let selectedFolder: { id: string; path: string } | null = null;
+  function folderId() {
+    assert(selectedFolder, 'expected a chooser-authorized workspace');
+    return selectedFolder.id;
+  }
+  if (task !== 'find-folder') {
+    await page.getByRole('button', { name: /打开扩展菜单|Open extensions menu/ }).click();
+    await page.getByRole('option', { name: /访问本地文件夹|Access local folders/ }).click();
+    await page.waitForURL(/\/session\/[a-f0-9-]{36}/);
+    sessionId = new URL(page.url()).pathname.split('/').at(-1)!;
+    report.sessionId = sessionId;
+    selectedFolder = (
+      await api<{ folder: { id: string; path: string } }>(
+        '/api/v1/sessions/' + sessionId + '/coding-folder'
+      )
+    ).folder;
+    assert.equal(selectedFolder.path, repository);
+  }
   type GoalView = { id: string; status: string; revision: number };
   const goalsUrl = '/api/v1/sessions/' + sessionId + '/goals';
   async function goal() {
@@ -284,7 +394,7 @@ try {
     report.goalId = created.goal.id;
   } else {
     const input = page.locator('.agent-input-composer:visible textarea:visible').first();
-    await page.getByTitle(repository, { exact: true }).waitFor();
+    if (selectedFolder) await page.getByTitle(repository, { exact: true }).waitFor();
     await input.fill(tasks[task]);
     const [response] = await Promise.all([
       page.waitForResponse(
@@ -300,11 +410,22 @@ try {
       throw error;
     });
     assert.equal(response.status(), 202);
+    if (task === 'find-folder') {
+      await page.waitForURL(/\/session\/[a-f0-9-]{36}/);
+      sessionId = new URL(page.url()).pathname.split('/').at(-1)!;
+      report.sessionId = sessionId;
+      assert.equal(
+        (await api<{ folder: null }>('/api/v1/sessions/' + sessionId + '/coding-folder')).folder,
+        null
+      );
+    }
     const body = response.request().postDataJSON();
     assert.equal(body.text, tasks[task]);
     assert(!body.projectId && !body.skills?.length && !body.plugins?.length && !body.externalAgent);
     report.verified.push(
-      'browser folder chooser and ordinary composer, only user requirement submitted'
+      selectedFolder
+        ? 'browser folder chooser and ordinary composer, only user requirement submitted'
+        : 'fresh ordinary composer, no project or folder selected'
     );
   }
   const until = Date.now() + 15 * 60_000;
@@ -346,7 +467,7 @@ try {
             const rebound = await api<{ folder: { id: string } }>(
               '/api/v1/sessions/' + sessionId + '/coding-folder'
             );
-            assert.equal(rebound.folder.id, folder.id);
+            assert.equal(rebound.folder.id, folderId());
             let compacted = false;
             let lastCompaction = '';
             for (let attempt = 0; attempt < 40 && !compacted; attempt++) {
@@ -390,17 +511,84 @@ try {
           capabilityId: string;
           callId: string;
           requestDigest: string;
-          arguments?: { httpsHosts?: unknown; projectId?: string; fileRootId?: string };
+          arguments?: {
+            name?: string;
+            httpsHosts?: unknown;
+            projectId?: string;
+            fileRootId?: string;
+          };
         }[];
       }>('/api/v1/runs/' + report.runId + '/approvals');
       for (const a of approvals.filter((x) => x.status === 'pending' && x.actionable)) {
+        if (task === 'consult' || task === 'delegate') {
+          assert.equal(a.capabilityId, 'catalog.consult', 'unexpected approval');
+          const url = '/api/v1/runs/' + report.runId + '/approvals/' + encodeURIComponent(a.callId);
+          const { offer, offerDigest } = await api<{
+            offer: {
+              canAllowTask: boolean;
+              taskScope?: { title: string };
+              scope: {
+                recipient?: { kind: string; id: string; revision: string; inputDigest: string };
+              };
+            };
+            offerDigest: string;
+          }>(url + '/persistent-offer');
+          assert(
+            offer.canAllowTask &&
+              offer.taskScope &&
+              offer.scope.recipient?.kind === (task === 'delegate' ? 'agent' : 'skill')
+          );
+          report.confirmations.push(a.capabilityId);
+          await api(url + '/remember', {
+            decision: 'approved',
+            requestDigest: a.requestDigest,
+            offerDigest,
+            taskOnly: true
+          });
+          continue;
+        }
+        if (task === 'find-folder') {
+          assert.equal(a.capabilityId, 'local.paths.search');
+          assert.equal(a.arguments?.name, 'company');
+          report.confirmations.push(a.capabilityId);
+          await api(
+            '/api/v1/genui/runs/' + report.runId + '/permissions/' + encodeURIComponent(a.callId),
+            { decision: 'approved', requestDigest: a.requestDigest }
+          );
+          continue;
+        }
+        if (task === 'reconcile' || task === 'workspace-skill') {
+          const url = '/api/v1/runs/' + report.runId + '/approvals/' + encodeURIComponent(a.callId);
+          const { offer, offerDigest } = await api<{
+            offer: { canAllowTask: boolean; scope: { taskRead?: { resourceId: string } } };
+            offerDigest: string;
+          }>(url + '/persistent-offer');
+          report.confirmations.push(a.capabilityId);
+          assert.equal(
+            offer?.scope.taskRead?.resourceId,
+            folderId(),
+            'expected folder read scope for ' + a.capabilityId
+          );
+          assert.equal(offer.canAllowTask, true);
+          await api(url + '/remember', {
+            decision: 'approved',
+            requestDigest: a.requestDigest,
+            offerDigest,
+            taskOnly: true
+          });
+          continue;
+        }
         const scopedShell =
           a.capabilityId === 'project.shell.run' &&
           a.arguments &&
           !a.arguments.httpsHosts &&
-          (a.arguments.fileRootId ?? a.arguments.projectId) === folder.id;
+          (a.arguments.fileRootId ?? a.arguments.projectId) === folderId();
         assert(
-          scopedShell ||
+          (task === 'self' &&
+            ['project.git.diff', 'project.git.status', 'project.environment.review'].includes(
+              a.capabilityId
+            )) ||
+            scopedShell ||
             [
               'project.files.list',
               'project.files.read',
@@ -436,63 +624,277 @@ try {
   }
   const owner = (await host.owners.current())!;
   const actor = { tenantId: owner.tenantId, userId: owner.userId };
-  const coding = host.runtime.context.localCoding;
-  const review = await coding.execution.review(actor, folder.id, {});
+  const { workspaceFiles, workspaceExecution } = host.runtime.context;
+  const review = selectedFolder
+    ? await workspaceExecution.review(actor, selectedFolder.id, {})
+    : { executions: [] };
   report.receipts = review.executions;
-  const items = await api('/api/v1/sessions/' + sessionId + '/items?limit=100');
+  const items = await api<{
+    items: { kind: string; payload: { runId?: string; text?: string } }[];
+  }>('/api/v1/sessions/' + sessionId + '/items?limit=100');
   await writeFile(join(evidence, 'session.json'), JSON.stringify(items, null, 2), { mode: 0o600 });
   assert.equal(report.status, 'succeeded');
-  const entries = await readdir(repository, { recursive: true });
-  const tests = entries.filter((s) =>
-    /\.(?:test|spec)\.[cm]?js$|(?:^|\/)(?:test|tests)\/.*\.[cm]?js$/.test(s)
-  );
-  assert(tests.length, 'missing automated tests');
-  const manifest = JSON.parse(
-    await readFile(join(repository, 'package.json'), 'utf8').catch(() => '{}')
-  );
-  const suite = manifest.scripts?.test ? ['npm', 'test'] : ['node', '--test'];
-  const finalSource = await coding.files.snapshot(actor, folder.id);
-  const passed = await run(repository, suite, finalSource.digest);
-  assert.equal(passed.verifiedSourceDigest, finalSource.digest);
-  report.independentDigest = finalSource.digest;
-  assert.equal(passed.exitCode, 0, passed.stderr.text);
-  assert(
-    review.executions.some(
-      (x) =>
-        (!native || x.sandboxBackend === sandbox.backend) &&
-        x.sourceCurrent &&
-        x.result?.verifiedSourceDigest === x.sourceDigest &&
-        x.sourceDigest === report.independentDigest &&
-        x.result?.exitCode === 0 &&
-        ((x.command[0] === 'node' && x.command[1] === '--test') ||
-          (x.command[0] === 'npm' &&
-            (x.command[1] === 'test' || (x.command[1] === 'run' && x.command[2] === 'test'))))
-    ),
-    'model did not run successful tests on final source'
-  );
-  report.verified.push('model verified current source; independent test suite passed');
-  if (task === 'resume') {
-    const check = await run(repository, ['node', '-e', verifyImport], finalSource.digest);
-    assert.equal(check.verifiedSourceDigest, finalSource.digest);
-    assert.equal(check.exitCode, 0, check.stderr.text);
-  } else await verifyBehavior(task, repository, manifest, entries, finalSource.digest);
-  report.verified.push('independent public CLI cases passed');
-  if (task !== 'create') {
-    const baseline = join(root, 'baseline');
-    await cp(repository, baseline, { recursive: true });
-    for (const [name, content] of Object.entries(initial))
-      if (!tests.includes(name)) await writeFile(join(baseline, name), content);
-    const regression = await run(
-      baseline,
-      task === 'resume' ? ['node', '-e', verifyImport] : suite
+  if (task === 'find-folder') {
+    const completed = await host.runtime.context.sqliteDatabase.query(
+      "SELECT provider_or_tool FROM agent_call_correlations WHERE run_id=? AND kind='tool' AND dispatch_state='completed' AND json_extract(receipt,'$.outcome')='succeeded'",
+      [report.runId]
     );
-    assert.notEqual(regression.exitCode, 0, 'new tests must detect missing behavior');
-    assert.notEqual(regression.exitCode, null);
+    report.receipts = completed.rows.map((r) => String(r.provider_or_tool));
+    assert(report.receipts.includes('local.paths.search'), 'missing real filesystem lookup');
+    const first = provider.calls.find((c) => c.tools);
+    assert(
+      first?.offeredTools?.some((t) => /local[._]+paths[._]+search/.test(t)),
+      'missing initial filename search'
+    );
+    assert(!report.receipts.includes('tools.load'), 'file lookup was deferred');
+    assert(report.confirmations.length <= 1);
+    assert(
+      items.items.some(
+        (item) => item.kind === 'agent_message' && item.payload.text?.includes(lookupTarget)
+      ),
+      'missing independently created full path'
+    );
     report.verified.push(
-      task === 'resume'
-        ? 'independent interrupted-import assertion failed against original implementation'
-        : 'new tests failed against original implementation'
+      'received actual directory path from a fresh ungrouped chat without a picker or file contents'
     );
+  } else if (task === 'delegate') {
+    const db = host.runtime.context.sqliteDatabase;
+    const rows = await db.query(
+      "SELECT id FROM agent_runs WHERE parent_run_id=? AND run_role='child'",
+      [report.runId]
+    );
+    assert.equal(rows.rows.length, 1);
+    const child = await host.runs!.store.getRun(String(rows.rows[0]!.id));
+    assert(
+      child?.binding?.catalogConsultation &&
+        child.binding.agent?.installationId === installedDelegate &&
+        child.status === 'succeeded'
+    );
+    assert.equal(child.binding.tools.length, 0);
+    assert(
+      items.items.some(
+        (item) => item.kind === 'agent_message' && item.payload.text?.includes(delegationCode)
+      )
+    );
+    assert.deepEqual(report.confirmations, ['catalog.consult']);
+    report.verified.push(
+      'published installed agent returned its private verification code through a governed child run'
+    );
+  } else if (task === 'workspace-skill' || task === 'installed-skill') {
+    const db = host.runtime.context.sqliteDatabase;
+    const rows = await db.query(
+      "SELECT provider_or_tool, receipt FROM agent_call_correlations WHERE run_id=? AND kind='tool' AND dispatch_state='completed' AND json_extract(receipt,'$.outcome')='succeeded'",
+      [report.runId]
+    );
+    report.receipts = rows.rows.map((row) => String(row.provider_or_tool));
+    assert(
+      !report.receipts.includes('catalog.search') &&
+        !report.receipts.includes('catalog.consult') &&
+        !report.receipts.includes('tools.load')
+    );
+    if (task === 'workspace-skill') {
+      const marker = Object.values(initial)[0]!.match(/[0-9a-f]{20}$/)![0];
+      const read = rows.rows.find((row) => row.provider_or_tool === 'project.files.read');
+      assert(read && String(read.receipt).includes(marker), 'no verified workspace manifest read');
+      assert(
+        !report.receipts.includes('project.files.list'),
+        'directory traversal instead of manifest discovery'
+      );
+      assert(
+        items.items.some(
+          (item) => item.kind === 'agent_message' && item.payload.text?.includes(marker)
+        )
+      );
+    } else {
+      const read = rows.rows.find((row) => row.provider_or_tool === 'skill.read');
+      assert(read, 'no successful on-demand skill read');
+      const result = JSON.parse(String(read.receipt)).result.value;
+      assert(result.instructions.some((row: { text: string }) => row.text.length > 10));
+    }
+    assert.equal(report.confirmations.length, 0);
+    report.verified.push('direct verified instruction read in main session');
+  } else if (task === 'consult') {
+    const db = host.runtime.context.sqliteDatabase;
+    const calls = await db.query(
+      "SELECT provider_or_tool FROM agent_call_correlations WHERE run_id=? AND kind='tool' AND dispatch_state='completed' AND json_extract(receipt,'$.outcome')='succeeded'",
+      [report.runId]
+    );
+    const names = calls.rows.map((row) => String(row.provider_or_tool));
+    report.receipts = names;
+    assert.equal(names.filter((name) => name === 'catalog.consult').length, 2);
+    assert(names.includes('catalog.search') && names.includes('catalog.result'));
+    assert.deepEqual(report.confirmations, ['catalog.consult']);
+    const children = await db.query(
+      "SELECT id FROM agent_runs WHERE parent_run_id=? AND run_role='child'",
+      [report.runId]
+    );
+    assert.equal(children.rows.length, 2);
+    const parentModelDigest = (await host.runs!.store.getRun(report.runId))!.binding!.model!
+      .semanticDigest;
+    for (const child of children.rows) {
+      const run: import('@keeco/agent-runtime').RunRecord = (await host.runs!.store.getRun(
+        String(child.id)
+      ))!;
+      assert.equal(run.status, 'succeeded');
+      assert.equal(run.binding?.model?.semanticDigest, parentModelDigest);
+      assert(
+        run.binding?.catalogConsultation &&
+          run.binding.skills.length &&
+          run.binding.tools.length === 0
+      );
+      assert(run.input.sessionContext?.sections.every((section) => section.role === 'notice'));
+    }
+    assert(provider.calls.filter((call) => !call.tools && call.status === 'succeeded').length >= 2);
+    const reply = items.items
+      .filter((item) => item.kind === 'agent_message' && item.payload.runId === report.runId)
+      .map((item) => item.payload.text)
+      .join(' ');
+    assert.match(reply, /通知/);
+    report.verified.push(
+      'two skill consultations ran with no tools, one exact task-scope approval'
+    );
+  } else if (task === 'reconcile') {
+    const reply = items.items
+      .filter((x) => x.kind === 'agent_message' && x.payload.runId === report.runId)
+      .map((x) => x.payload.text)
+      .join(' ');
+    for (const file of Object.values(initial))
+      assert(reply.includes(JSON.parse(file).batch), 'missing independently generated batch');
+    assert.match(reply, /46/);
+    const calls = await host.runtime.context.sqliteDatabase.query(
+      "SELECT provider_or_tool FROM agent_call_correlations WHERE run_id=? AND kind='tool' AND dispatch_state='completed' AND json_extract(receipt,'$.outcome')='succeeded'",
+      [report.runId]
+    );
+    const names = calls.rows.map((r) => String(r.provider_or_tool));
+    report.receipts = names;
+    const offeredFiles = provider.calls.find((c) => c.tools)?.offeredTools ?? [];
+    for (const operation of ['list', 'glob', 'search', 'read'])
+      assert(
+        offeredFiles.includes('project_files_' + operation),
+        'missing initial workspace ' + operation
+      );
+    assert(
+      names.includes('project.files.read') &&
+        names.some((n) =>
+          ['project.files.glob', 'project.files.list', 'project.files.search'].includes(n)
+        )
+    );
+    assert(
+      names.every((n) =>
+        [
+          'tools.load',
+          'agent.plan',
+          'agent.result',
+          'agent.finish',
+          'session.evidence.read',
+          'project.files.list',
+          'project.files.read',
+          'project.files.glob',
+          'project.files.search'
+        ].includes(n)
+      ),
+      'unexpected specialist ' + names
+    );
+    const binding = (await host.runs!.store.getRun(report.runId))!.binding!;
+    assert(
+      !binding.skills.length &&
+        !binding.agent &&
+        !binding.tools.some((t) => t.capability.startsWith('data.')),
+      'specialist in execution binding'
+    );
+    assert(report.confirmations.length <= 1, 'repeated same-folder read approvals');
+    assert(
+      provider.calls.some((c) => c.tools && c.status === 'ok') ||
+        provider.calls.some((c) => (c.returnedTools?.length ?? 0) > 0)
+    );
+    report.verified.push(
+      'two independent batch numbers and total, general file tools, no repeated task approval'
+    );
+  } else if (task === 'self') {
+    const tools = (
+      await host.runtime.context.sqliteDatabase.query(
+        "SELECT provider_or_tool FROM agent_call_correlations WHERE run_id=? AND kind='tool' AND dispatch_state='completed' AND json_extract(receipt,'$.outcome')='succeeded'",
+        [report.runId]
+      )
+    ).rows.map((row) => String(row.provider_or_tool));
+    report.independentDigest = await verifySelfCoding({
+      repository,
+      evidence,
+      tools,
+      reply: items.items
+        .filter((item) => item.kind === 'agent_message' && item.payload.runId === report.runId)
+        .map((item) => item.payload.text ?? '')
+        .join('\n'),
+      executions: review.executions,
+      run: (command) =>
+        workspaceExecution.run({
+          actor,
+          projectId: folderId(),
+          sessionId,
+          runId: newEntityId(),
+          callId: 'independent-check',
+          command,
+          validate: async () => {
+            await workspaceFiles.validateAccess(actor, folderId());
+          }
+        })
+    });
+    report.verified.push(
+      'whole checkout, model red/green test and working-tree diff, independent behavior and baseline regression'
+    );
+  } else {
+    const entries = await readdir(repository, { recursive: true });
+    const tests = entries.filter((s) =>
+      /\.(?:test|spec)\.[cm]?js$|(?:^|\/)(?:test|tests)\/.*\.[cm]?js$/.test(s)
+    );
+    assert(tests.length, 'missing automated tests');
+    const manifest = JSON.parse(
+      await readFile(join(repository, 'package.json'), 'utf8').catch(() => '{}')
+    );
+    const suite = manifest.scripts?.test ? ['npm', 'test'] : ['node', '--test'];
+    const finalSource = await workspaceFiles.snapshot(actor, folderId());
+    const passed = await run(repository, suite, finalSource.digest);
+    assert.equal(passed.verifiedSourceDigest, finalSource.digest);
+    report.independentDigest = finalSource.digest;
+    assert.equal(passed.exitCode, 0, passed.stderr.text);
+    assert(
+      review.executions.some(
+        (x) =>
+          (!native || x.sandboxBackend === sandbox.backend) &&
+          x.sourceCurrent &&
+          x.result?.verifiedSourceDigest === x.sourceDigest &&
+          x.sourceDigest === report.independentDigest &&
+          x.result?.exitCode === 0 &&
+          ((x.command[0] === 'node' && x.command[1] === '--test') ||
+            (x.command[0] === 'npm' &&
+              (x.command[1] === 'test' || (x.command[1] === 'run' && x.command[2] === 'test'))))
+      ),
+      'model did not run successful tests on final source'
+    );
+    report.verified.push('model verified current source; independent test suite passed');
+    if (task === 'resume') {
+      const check = await run(repository, ['node', '-e', verifyImport], finalSource.digest);
+      assert.equal(check.verifiedSourceDigest, finalSource.digest);
+      assert.equal(check.exitCode, 0, check.stderr.text);
+    } else await verifyBehavior(task, repository, manifest, entries, finalSource.digest);
+    report.verified.push('independent public CLI cases passed');
+    if (task !== 'create') {
+      const baseline = join(root, 'baseline');
+      await cp(repository, baseline, { recursive: true });
+      for (const [name, content] of Object.entries(initial))
+        if (!tests.includes(name)) await writeFile(join(baseline, name), content);
+      const regression = await run(
+        baseline,
+        task === 'resume' ? ['node', '-e', verifyImport] : suite
+      );
+      assert.notEqual(regression.exitCode, 0, 'new tests must detect missing behavior');
+      assert.notEqual(regression.exitCode, null);
+      report.verified.push(
+        task === 'resume'
+          ? 'independent interrupted-import assertion failed against original implementation'
+          : 'new tests failed against original implementation'
+      );
+    }
   }
   report.passed = true;
 } catch (error) {
@@ -508,7 +910,7 @@ try {
   await browser?.close();
   await host?.close();
   await provider.close();
-  await cp(repository, join(evidence, 'files'), { recursive: true });
+  if (task !== 'self') await cp(repository, join(evidence, 'files'), { recursive: true });
   await rm(root, { recursive: true, force: true });
   await writeFile(join(evidence, 'report.json'), JSON.stringify(report, null, 2), { mode: 0o600 });
   console.log(task, report.passed, report.failure, report.verified, join(evidence, 'report.json'));

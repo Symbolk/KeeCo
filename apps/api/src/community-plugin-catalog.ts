@@ -22,50 +22,32 @@ const catalog = z
   )
   .max(10000);
 
-/** The operator selects the source. Community identity and local installation authority are independent. */
-export function registerCommunityPluginCatalog(
+type DirectoryCategory = 'plugins' | 'agents' | 'skills' | 'mcp';
+export function createCommunityDirectory(
   app: FastifyInstance,
-  options: {
-    community?: AppConfig['pluginCommunity'];
-    resolveActor(request: FastifyRequest): Promise<StandardActor | null> | StandardActor | null;
-    service: Pick<StandardPluginService, 'assertAction'>;
-  }
+  source: AppConfig['pluginCommunity']
 ) {
-  const source = options.community;
+  if (!source) return null;
   const transport = new SafeWebTransport({
     exceptions: {
       allow: async ({ origin }) => !!source && origin === new URL(source.origin).origin
     }
   });
   app.addHook('onClose', () => transport.close());
-  app.get('/api/v1/plugins/markets/community', async (request, reply) => {
-    const actor = await options.resolveActor(request);
-    if (!actor) return reply.code(401).send({ error: { code: 'unauthenticated' } });
-    try {
-      await options.service.assertAction(actor, 'read');
-    } catch (cause) {
-      if (cause instanceof StandardPluginError && cause.code === 'unauthorized')
-        return reply.code(403).send({ error: { code: 'unauthorized' } });
-      throw cause;
-    }
-    const input = z
-      .object({
-        locale: z.enum(['zh-CN', 'en']).default('zh-CN'),
-        category: z.enum(['plugins', 'agents', 'skills', 'mcp']).default('plugins')
-      })
-      .safeParse(request.query);
-    if (!input.success) return reply.code(400).send({ error: { code: 'invalid_request' } });
-    if (!source) return { configured: false, plugins: [] };
-    const { category } = input.data;
-    const hub = category === 'agents' || category === 'skills' ? category : 'capabilities';
-    const url = new URL('/api/capabilities', source.origin);
-    url.search = new URLSearchParams({
-      hub,
-      ...(category === 'mcp' ? { kind: 'plugin', protocol: 'mcp' } : {}),
-      locale: input.data.locale,
-      sort: 'name'
-    }).toString();
-    try {
+  return {
+    async search(
+      actor: { tenantId: string; subjectId: string },
+      input: { category: DirectoryCategory; locale: 'en' | 'zh-CN'; q?: string }
+    ) {
+      const { category } = input;
+      const hub = category === 'agents' || category === 'skills' ? category : 'capabilities';
+      const url = new URL('/api/capabilities', source.origin);
+      url.search = new URLSearchParams({
+        hub,
+        ...(category === 'mcp' ? { kind: 'plugin', protocol: 'mcp' } : {}),
+        locale: input.locale,
+        sort: 'name'
+      }).toString();
       const response = await transport.request({
         tenantId: actor.tenantId,
         url: url.href,
@@ -78,7 +60,7 @@ export function registerCommunityPluginCatalog(
       });
       await response.revalidate();
       if (response.statusCode !== 200) throw new Error('Community catalog unavailable');
-      const plugins = catalog
+      return catalog
         .parse(JSON.parse(response.body.toString('utf8')))
         .filter((item) => {
           switch (category) {
@@ -107,6 +89,39 @@ export function registerCommunityPluginCatalog(
             detailUrl: detail.href
           };
         });
+    }
+  };
+}
+/** The operator selects the source. Community identity and local installation authority are independent. */
+export function registerCommunityPluginCatalog(
+  app: FastifyInstance,
+  options: {
+    community?: AppConfig['pluginCommunity'];
+    resolveActor(request: FastifyRequest): Promise<StandardActor | null> | StandardActor | null;
+    service: Pick<StandardPluginService, 'assertAction'>;
+  }
+) {
+  const directory = createCommunityDirectory(app, options.community);
+  app.get('/api/v1/plugins/markets/community', async (request, reply) => {
+    const actor = await options.resolveActor(request);
+    if (!actor) return reply.code(401).send({ error: { code: 'unauthenticated' } });
+    try {
+      await options.service.assertAction(actor, 'read');
+    } catch (cause) {
+      if (cause instanceof StandardPluginError && cause.code === 'unauthorized')
+        return reply.code(403).send({ error: { code: 'unauthorized' } });
+      throw cause;
+    }
+    const input = z
+      .object({
+        locale: z.enum(['zh-CN', 'en']).default('zh-CN'),
+        category: z.enum(['plugins', 'agents', 'skills', 'mcp']).default('plugins')
+      })
+      .safeParse(request.query);
+    if (!input.success) return reply.code(400).send({ error: { code: 'invalid_request' } });
+    if (!directory) return { configured: false, plugins: [] };
+    try {
+      const plugins = await directory.search(actor, input.data);
       return { configured: true, plugins };
     } catch {
       return reply.code(502).send({ error: { code: 'community_plugin_catalog_unavailable' } });

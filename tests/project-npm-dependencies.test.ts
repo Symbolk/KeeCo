@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
   createNpmDependencySnapshot,
+  npmDependencyLimits,
   npmIntegrity
 } from '../packages/execution-plane/src/project-npm-dependencies.js';
 
@@ -45,9 +46,9 @@ describe('locked npm dependency snapshot', () => {
     );
   });
   it('requires complete matching archives and rejects corruption, extras and duplicates', () => {
-    expect(() => create({ archives: Array.from({ length: 2001 }, () => archive) })).toThrow(
-      'npm_dependency_limit_exceeded'
-    );
+    expect(() =>
+      create({ archives: Array.from({ length: npmDependencyLimits.archives + 1 }, () => archive) })
+    ).toThrow('npm_dependency_limit_exceeded');
     expect(() => create({ archives: [] })).toThrow('npm_dependency_archive_missing');
     expect(() => create({ archives: [{ ...archive, bytes: Buffer.from('corrupt') }] })).toThrow(
       'npm_dependency_integrity_mismatch'
@@ -68,6 +69,27 @@ describe('locked npm dependency snapshot', () => {
     contents.packages['packages/lib'] = { name: '@test/lib', version: '1.0.0' };
     contents.packages['node_modules/@test/lib'] = { resolved: 'packages/lib', link: true };
     expect(create({ lockfile: Buffer.from(JSON.stringify(contents)) }).archives).toHaveLength(1);
+  });
+  it('keeps vendored packages inside the source and rejects out-of-tree file references', () => {
+    expect(
+      create({ lockfile: lock({ resolved: 'file:vendor/example' }), archives: [] }).archives
+    ).toEqual([]);
+    for (const path of ['../private', '/absolute', 'vendor/%2e%2e/file']) {
+      expect(() => create({ lockfile: lock({ resolved: 'file:' + path }), archives: [] })).toThrow(
+        'transport_unsupported'
+      );
+    }
+  });
+  it('omits only optional archives for a different native target', () => {
+    const inputs = {
+      packageJson,
+      lockfile: lock({ optional: true, os: ['!' + process.platform] }),
+      archives: []
+    };
+    expect(createNpmDependencySnapshot(inputs, true).nativeTarget).toBe(
+      process.platform + '-' + process.arch
+    );
+    expect(() => createNpmDependencySnapshot(inputs)).toThrow('archive_missing');
   });
   it('rejects unsupported or unverifiable lock transports', () => {
     expect(() => create({ lockfile: Buffer.from('{"lockfileVersion":1}') })).toThrow(

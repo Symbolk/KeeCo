@@ -73,7 +73,8 @@
 }
 .materials-navigation-search {
   flex: none;
-  margin-inline-end: var(--keeco-space-1);
+  width: 100%;
+  min-width: 0;
 }
 .materials-navigation-head strong {
   display: block;
@@ -82,8 +83,18 @@
   font-size: var(--keeco-font-section);
   font-weight: var(--keeco-weight-strong);
 }
-.materials-navigation > button {
-  align-self: stretch;
+/* Issue #93: create and import share one row in the files navigation. */
+.materials-navigation-create {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+}
+.materials-navigation-create > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+.materials-navigation-create .materials-import-control {
+  flex: none;
 }
 .materials-places {
   display: flex;
@@ -193,10 +204,6 @@
 }
 .resources-center-content > .materials-library > .material-preview-layout {
   flex: 1;
-}
-
-.resources-heading-tools:has(> .materials-import-control) {
-  width: min(100%, calc(var(--keeco-width-side) + var(--keeco-space-8)));
 }
 
 .materials-places svg,

@@ -63,6 +63,7 @@ const assetMediaTypes: Record<SkillAssetKind, readonly string[]> = {
     'text/x-python',
     'text/x-shellscript',
     'text/javascript',
+    'text/x-typescript',
     'text/x-go',
     'text/x-sql',
     'text/plain'

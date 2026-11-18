@@ -418,14 +418,6 @@
   padding: var(--keeco-space-4) var(--catalog-gutter, var(--keeco-page-padding)) 0;
   overflow: hidden;
 }
-.files-page .files-workbench-content[data-split='true'] {
-  display: grid;
-  grid-template-columns: minmax(0, min(32%, var(--keeco-width-side))) minmax(0, 1fr);
-}
-.files-workbench-content[data-split='true'] .files-workbench-browser {
-  border-inline-end: 1px solid var(--keeco-color-split);
-  background: var(--keeco-color-bg-layout);
-}
 .files-page .file-system-explorer {
   container-type: inline-size;
 }
@@ -532,21 +524,12 @@
   flex: none;
 }
 .material-file-reader {
-  height: 100%;
-  min-height: 0;
-}
-.files-workbench-content:has(> .files-return-editor):not([data-split='true']) {
+  /* The office surface fills the reader so its stage scrolls and the
+     statusbar stays pinned to the reader's bottom edge. */
   display: flex;
   flex-direction: column;
-}
-.files-workbench-content:has(> .files-return-editor) > .files-workbench-browser {
-  flex: 1;
+  height: 100%;
   min-height: 0;
-}
-.files-workbench-content > .files-return-editor {
-  position: static;
-  align-self: flex-end;
-  margin-inline: var(--keeco-space-4);
 }
 .material-phone-reader {
   display: flex;

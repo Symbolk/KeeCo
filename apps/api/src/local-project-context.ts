@@ -1,4 +1,4 @@
-import type { ProjectApplicationGuard } from '@keeco/plugins/builtin/projects';
+import type { LocalProjectFolders, ProjectApplicationGuard } from '@keeco/plugins/builtin/projects';
 import type { ProjectContextSource } from '@keeco/execution-plane';
 import type {
   SqliteProjects,
@@ -6,8 +6,35 @@ import type {
   SqliteProjectMaterials
 } from '@keeco/plugins/builtin/sessions';
 
+export function localSessionWorkspaceTargets(
+  localFolders: Pick<LocalProjectFolders, 'sessionFolder' | 'has'> | undefined,
+  files: Pick<SqliteProjectFiles, 'target'>
+) {
+  const workspaceTarget = async (...args: Parameters<typeof files.target>) => {
+    const folder = await localFolders?.sessionFolder(...args);
+    return folder ? { projectId: folder.id, lifecycle: 'active' as const } : files.target(...args);
+  };
+  return {
+    workspaceTarget,
+    async codingRoot(actor: { tenantId: string; userId: string }, sessionId: string) {
+      if (!localFolders) return null;
+      try {
+        const { projectId } = await workspaceTarget(actor, sessionId);
+        return (await localFolders.has(actor, projectId)) ? projectId : null;
+      } catch (error) {
+        if (error instanceof Error && error.message === 'project_session_required') return null;
+        throw error;
+      }
+    }
+  };
+}
+
 /** Metadata only. Directory discovery and content reads still require tool authorization. */
 export function localProjectContextSource(options: {
+  canSearchPaths?: (
+    actor: { tenantId: string; userId: string },
+    sessionId: string
+  ) => Promise<boolean>;
   sessionCheckpoint?: (
     actor: { tenantId: string; userId: string },
     root: string,
@@ -19,7 +46,7 @@ export function localProjectContextSource(options: {
         id: string
       ) => Promise<{ id: string; path: string } | null>)
     | undefined;
-  projects: SqliteProjects;
+  projects: Pick<SqliteProjects, 'get'>;
   application?: ProjectApplicationGuard;
   files: Pick<SqliteProjectFiles, 'target'>;
   materials: Pick<SqliteProjectMaterials, 'list'>;
@@ -34,22 +61,42 @@ export function localProjectContextSource(options: {
           ['projects.files.read'],
           async () => undefined
         );
+      const historicalOperations = await options.sessionCheckpoint?.(actor, folder.id, sessionId);
       return {
         format: 'keeco.session-folder.v1' as const,
         fileRootId: folder.id,
-        ...(options.sessionCheckpoint
-          ? { historicalOperations: await options.sessionCheckpoint(actor, folder.id, sessionId) }
-          : {}),
+        ...(historicalOperations === undefined ? {} : { historicalOperations }),
         folderRevision: 1,
-        instructions:
-          'The user selected a local working directory for this conversation. Work directly on the request using the authorized project.files.list, glob, search, read, edit and write capabilities relative to this directory. Discover project.process.run for commands and tests in an isolated snapshot of the saved files. Inspect the actual results, fix failures and run the tests on the final saved files before reporting completion. The folder can be empty or outside Git. On continuation inspect the historical operations and the current files. A prior test result describes only the saved version it ran on. Preserve changes made by the user while the task was stopped.'
+        instructions: [
+          'The user selected a local directory for this conversation. Use the authorized file tools with paths relative to this directory. The folder can be empty or outside Git. Preserve changes made by the user.',
+          ...(historicalOperations === undefined
+            ? []
+            : [
+                'When the task requires tests, discover project.process.run for an isolated snapshot of the saved files. Inspect the actual results, fix failures and rerun the relevant tests on the final saved files. On continuation, check historical operations against the current files.'
+              ])
+        ].join(' ')
       };
     }
     let target;
     try {
       target = await options.files.target(actor, sessionId);
     } catch (error) {
-      if (error instanceof Error && error.message === 'project_session_required') return null;
+      if (error instanceof Error && error.message === 'project_session_required') {
+        if (!options.sessionFolder) return null;
+        return {
+          format: 'keeco.project-context.v1',
+          projectId: null,
+          instructions: [
+            '当前会话未关联项目。写代码、解释代码或交付独立源码文件可以直接在会话中完成。',
+            (await options.canSearchPaths?.(actor, sessionId).catch(() => false))
+              ? '用户要按名称查找本机文件或文件夹时，使用可用的 local.paths.search 并按结果报告路径；若检索范围有限，请说明范围。'
+              : '',
+            '需要读取、修改指定目录中的内容时，可在「＋」菜单选择「访问本地文件夹」。'
+          ]
+            .filter(Boolean)
+            .join(' ')
+        };
+      }
       throw error;
     }
     const read = async () => {

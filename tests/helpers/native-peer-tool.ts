@@ -43,7 +43,7 @@ export async function invokeNativePeerTool(
         );
         return;
       }
-      let name = step === 0 ? 'agent.capabilities' : step === 1 ? tool : '';
+      let name = step === 0 ? 'tools.load' : step === 1 ? tool : '';
       let args: object = step === 0 ? { names } : input;
       if (step >= 2) {
         const last = body.messages.filter((m: { role: string }) => m.role === 'tool').at(-1);
@@ -148,7 +148,7 @@ export async function invokeNativePeerTool(
           .capabilities
       );
     const allowed = capabilities.filter((c: { id: string }) =>
-      ['agent.capabilities', ...names].includes(c.id)
+      ['tools.load', ...names].includes(c.id)
     );
     expect(allowed).toHaveLength(names.length + 1);
     for (const capability of allowed) expect(capability.registered, capability.id).toBe(true);

@@ -1,5 +1,5 @@
 import type { Context, Fiber } from '@keeco/cordis';
-import { builtinModules } from '../builtin/catalog.js';
+import { builtinCapabilityOwner } from '../builtin/catalog.js';
 import { ownBuiltinTools } from '../builtin/owned-tools.js';
 import type { BuiltinToolContribution } from '../builtin/types.js';
 import {
@@ -16,10 +16,7 @@ import {
   projectContextTools,
   projectGitTools
 } from '../builtin/projects/index.js';
-import type {
-  ProjectToolHost,
-  ProjectProcessToolHost as ProjectGitHost
-} from '../builtin/projects/tools.js';
+import type { ProjectToolHost, ProjectGitToolHost } from '../builtin/projects/tools.js';
 import {
   projectFileNativeTools,
   projectProcessNativeTools
@@ -40,7 +37,7 @@ export function createCoreToolContributions(options: {
   session: () =>
     | (SessionRuntimeHost &
         ProjectToolHost &
-        ProjectGitHost &
+        ProjectGitToolHost &
         ProjectFileToolHost &
         ProjectProcessToolHost & { management?: WorkManagement })
     | null;
@@ -50,7 +47,11 @@ export function createCoreToolContributions(options: {
     await options.session()?.revisionTasks?.beforePublish(run);
   };
   return [
-    ...agentRuntimeTools({ ...options.runtime, beforeFinish: beforePublish }),
+    ...agentRuntimeTools({
+      ...options.runtime,
+      moduleForCapability: builtinCapabilityOwner,
+      beforeFinish: beforePublish
+    }),
     ...memoryTools(options.memory),
     ...(options.web ? websearchTools(options.web) : []),
     ...skillTools(options.skills),
@@ -62,7 +63,9 @@ export function createCoreToolContributions(options: {
     ...projectManagementTools(() => options.session()?.management),
     ...projectContextTools(options.session),
     ...projectGitTools(options.session),
-    ...projectFileNativeTools(options.session, beforePublish),
+    ...projectFileNativeTools(options.session, async (run) => {
+      await options.session()?.revisionTasks?.beforePublish(run);
+    }),
     ...projectProcessNativeTools(options.session)
   ];
 }
@@ -75,8 +78,7 @@ export async function mountBuiltinToolOwners(
   const groups = new Map<string, BuiltinToolContribution[]>();
   for (const tool of tools) {
     if (tool.lifecycle) continue; // Already owned by its service plugin.
-    const module =
-      builtinModules.find((entry) => entry.capabilities?.includes(tool.id))?.module ?? 'host';
+    const module = builtinCapabilityOwner(tool.id) ?? 'host';
     const group = groups.get(module) ?? [];
     group.push(tool);
     groups.set(module, group);

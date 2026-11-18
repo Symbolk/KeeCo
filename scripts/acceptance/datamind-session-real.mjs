@@ -343,7 +343,7 @@ try {
       report.checks.push('only_four_data_tools_in_initial_real_model_request');
       if (explorationScenario || archiveScenario || lifecycleScenario) {
         assert(
-          calls.some((event) => event.data.name === 'agent.capabilities'),
+          calls.some((event) => event.data.name === 'tools.load'),
           'Advanced tools must be discovered through the governed catalog'
         );
         report.checks.push('advanced_tools_discovered_on_demand');

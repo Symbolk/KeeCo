@@ -19,7 +19,7 @@ import type { LocalCodeFiles } from './local-files.js';
 export class LocalProjectGit {
   private readonly lifetime = new AbortController();
   dispose() {
-    this.lifetime.abort(new ProjectError('project_unavailable', '本地代码插件已停用。'));
+    this.lifetime.abort(new ProjectError('project_unavailable', '工作区 Git 服务已停用。'));
   }
   private operationSignal(signal?: AbortSignal) {
     const combined = signal
@@ -32,6 +32,13 @@ export class LocalProjectGit {
     private readonly folders: LocalProjectFolders,
     private readonly files: LocalCodeFiles
   ) {}
+
+  status(actor: ProjectActor, id: string, signal?: AbortSignal) {
+    return this.folders.status(actor, id, this.operationSignal(signal));
+  }
+  log(actor: ProjectActor, id: string, limit: number, path?: string, signal?: AbortSignal) {
+    return this.folders.log(actor, id, limit, path, this.operationSignal(signal));
+  }
 
   async operationReview(actor: ProjectActor, id: string, signal?: AbortSignal) {
     signal = this.operationSignal(signal);

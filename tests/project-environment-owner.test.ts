@@ -55,6 +55,15 @@ beforeAll(async () => {
     }),
     {
       admissionRuns: true,
+      projectDependencies: () => ({
+        ...createNpmDependencyRuntime(),
+        download: async ({ signal }) =>
+          new Promise((_resolve, reject) => {
+            const stop = () => reject(signal.reason);
+            signal.addEventListener('abort', stop, { once: true });
+            if (signal.aborted) stop();
+          })
+      }),
       userTerminalHome: join(root, 'home'),
       hostKey: {
         id: 'isolated-env-key',
@@ -115,7 +124,7 @@ async function fixture(download?: ProjectDependencyRuntimePort['download']) {
   });
   expect(response.statusCode, response.body).toBe(200);
   const projectId = response.json().project.id as string;
-  const files = host.runtime.context.localCoding.files;
+  const files = host.runtime.context.workspaceFiles;
   const requests = vi.fn(async () => [{ bytes: archive, integrity }]);
   const base = createNpmDependencyRuntime();
   const runtime: ProjectDependencyRuntimePort = { ...base, download: download ?? requests };
@@ -188,72 +197,61 @@ describe('durable project dependency owner', () => {
   });
 
   it('starts, polls and cancels manual preparation over the authenticated API without inventing agent runs', async () => {
-    const f = await fixture(
-      async ({ signal }) =>
-        new Promise((_resolve, reject) => {
-          const stop = () => reject(signal.reason);
-          signal.addEventListener('abort', stop, { once: true });
-          if (signal.aborted) stop();
-        })
-    );
-    const original = host.runtime.context.localCoding.environments;
-    host.runtime.context.localCoding.environments = owner!;
+    const f = await fixture();
     const url = `/api/v1/projects/${f.projectId}/workspace/environment`;
-    try {
-      const denied = await host.app.inject({
-        method: 'POST',
-        url: `${url}/prepare`,
-        payload: { expectedDigest: f.input.expectedDigest, commandKey: 'manual' }
-      });
-      expect(denied.statusCode).toBeGreaterThanOrEqual(400);
+    const denied = await host.app.inject({
+      method: 'POST',
+      url: `${url}/prepare`,
+      payload: { expectedDigest: f.input.expectedDigest, commandKey: 'manual' }
+    });
+    expect(denied.statusCode).toBeGreaterThanOrEqual(400);
+    expect(
+      (
+        await post(`${url}/prepare`, {
+          expectedDigest: f.input.expectedDigest,
+          commandKey: 'manual',
+          runId: newEntityId()
+        })
+      ).statusCode
+    ).toBe(400);
+    const reviewed = await host.app.inject({ url, headers });
+    expect(reviewed.statusCode).toBe(200);
+    expect(reviewed.json().root).toBe('');
+    const started = await post(`${url}/prepare`, {
+      root: reviewed.json().root,
+      expectedDigest: reviewed.json().digest,
+      commandKey: 'manual'
+    });
+    expect(started.statusCode, started.body).toBe(202);
+    const id = started.json().id as string;
+    const row = (
+      await f.files.db.query(
+        'SELECT run_id,call_id,command_key FROM local_project_environments WHERE id=?',
+        [id]
+      )
+    ).rows[0];
+    expect(row).toMatchObject({ run_id: null, call_id: null, command_key: 'manual' });
+    expect((await host.app.inject({ url: `${url}/cache`, headers })).json().preparing[0].id).toBe(
+      id
+    );
+    expect((await post(`${url}/clear`, {})).statusCode).toBe(503);
+    expect((await post(`${url}/cancel`, { id })).json().requested).toBe(true);
+    await vi.waitFor(async () =>
       expect(
-        (
-          await post(`${url}/prepare`, {
-            expectedDigest: f.input.expectedDigest,
-            commandKey: 'manual',
-            runId: newEntityId()
-          })
-        ).statusCode
-      ).toBe(400);
-      const reviewed = await host.app.inject({ url, headers });
-      expect(reviewed.statusCode).toBe(200);
-      expect(reviewed.json().root).toBe('');
-      const started = await post(`${url}/prepare`, {
-        root: reviewed.json().root,
-        expectedDigest: reviewed.json().digest,
-        commandKey: 'manual'
-      });
-      expect(started.statusCode, started.body).toBe(202);
-      const id = started.json().id as string;
-      const row = (
-        await f.files.db.query(
-          'SELECT run_id,call_id,command_key FROM local_project_environments WHERE id=?',
-          [id]
-        )
-      ).rows[0];
-      expect(row).toMatchObject({ run_id: null, call_id: null, command_key: 'manual' });
-      expect((await host.app.inject({ url: `${url}/cache`, headers })).json().preparing[0].id).toBe(
-        id
-      );
-      expect((await post(`${url}/clear`, {})).statusCode).toBe(503);
-      expect((await post(`${url}/cancel`, { id })).json().requested).toBe(true);
-      await vi.waitFor(async () =>
-        expect((await owner!.review(actor, f.projectId)).record?.status).toBe('interrupted')
-      );
-      const replay = await post(`${url}/prepare`, {
-        expectedDigest: f.input.expectedDigest,
-        commandKey: 'manual'
-      });
-      expect(replay.statusCode).toBe(200);
-      expect(replay.json()).toMatchObject({ id, status: 'interrupted' });
-      expect((await post(`${url}/clear`, {})).json().bytes).toBe(0);
-      await writeFile(join(f.directory, 'package-lock.json'), '{invalid');
-      const invalid = await host.app.inject({ url, headers });
-      expect(invalid.statusCode).toBe(422);
-      expect(invalid.json().error.code).toBe('project_environment_invalid');
-    } finally {
-      if (original) host.runtime.context.localCoding.environments = original;
-    }
+        (await host.runtime.context.workspaceEnvironments.review(actor, f.projectId)).record?.status
+      ).toBe('interrupted')
+    );
+    const replay = await post(`${url}/prepare`, {
+      expectedDigest: f.input.expectedDigest,
+      commandKey: 'manual'
+    });
+    expect(replay.statusCode).toBe(200);
+    expect(replay.json()).toMatchObject({ id, status: 'interrupted' });
+    expect((await post(`${url}/clear`, {})).json().bytes).toBe(0);
+    await writeFile(join(f.directory, 'package-lock.json'), '{invalid');
+    const invalid = await host.app.inject({ url, headers });
+    expect(invalid.statusCode).toBe(422);
+    expect(invalid.json().error.code).toBe('project_environment_invalid');
   });
 
   it('binds the authoritative local owner, replays a preparation once, and reuses verified cache across new calls', async () => {

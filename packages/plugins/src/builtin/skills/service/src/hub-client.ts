@@ -1,3 +1,4 @@
+import type { PublicSkillSource } from './public-skill-source.js';
 import { documentAssetLocalization, mergeAssetLocalization } from '@keeco/contracts';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { z } from 'zod';
@@ -275,7 +276,10 @@ export class SkillHubClient {
   private readonly filesystemCache = new Map<string, CacheEntry<HubFilesystemView>>();
   private readonly limits: Required<HubClientLimits>;
 
+  private readonly publicSource: PublicSkillSource | undefined;
+
   constructor(options: {
+    publicSkills?: PublicSkillSource | undefined;
     sources: HubSourceConfig[];
     credentials: HubCredentialPort;
     fetch?: HubFetch;
@@ -284,6 +288,7 @@ export class SkillHubClient {
     redirectGuard?: HubRedirectGuard;
     now?: () => Date;
   }) {
+    this.publicSource = options.publicSkills;
     this.sources = new Map(options.sources.map((source) => [source.key, source]));
     this.credentials = options.credentials;
     this.fetchLike = options.fetch ?? pinnedHttpsFetch;
@@ -297,6 +302,15 @@ export class SkillHubClient {
       jsonMaxBytes: options.limits?.jsonMaxBytes ?? DEFAULT_JSON_MAX_BYTES,
       readRetries: options.limits?.readRetries ?? DEFAULT_READ_RETRIES
     };
+  }
+
+  get publicSkills(): PublicSkillSource {
+    if (!this.publicSource)
+      throw new SkillHubError(
+        'hub_source_not_configured',
+        'Public skill downloads are unavailable.'
+      );
+    return this.publicSource;
   }
 
   listSources(): HubSourceConfig[] {

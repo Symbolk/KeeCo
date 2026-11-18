@@ -2,13 +2,21 @@ import { LocalProjectEnvironments } from '../packages/plugins/dist/builtin/proje
 import { createNpmDependencyRuntime } from '@keeco/execution-plane';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { LocalCodeExecution } from '../packages/plugins/dist/builtin/project-files/local-execution.js';
+import {
+  LocalCodeExecution,
+  isTestCommand
+} from '../packages/plugins/dist/builtin/project-files/local-execution.js';
 import { LocalProjectGit } from '../packages/plugins/dist/builtin/project-files/local-git.js';
 import { mkdtemp, mkdir, realpath, readFile, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
+import { Context } from '@keeco/cordis';
+import { configSchema } from '@keeco/config';
+import { openComposition } from '@keeco/plugins/composition';
+import { personalWorkspaceRegistrations } from '../apps/api/src/local-workspace-profile.js';
 import { newEntityId } from '@keeco/ids';
+import { projectSourceLimits } from '@keeco/contracts';
 import { SqliteDatabase } from '@keeco/storage';
 import { SqliteProjects, SqliteSessionStore } from '@keeco/plugins/builtin/sessions';
 import { unavailableSessionRunPorts } from '@keeco/plugins/composition';
@@ -16,12 +24,12 @@ import { LocalProjectFolders } from '@keeco/plugins/builtin/projects';
 import { LocalCodeFiles } from '../packages/plugins/dist/builtin/project-files/local-files.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 
-async function world() {
+async function world(submodule = false) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'keeco-project-files-policy-')));
   const data = join(root, 'data');
-  const repository = join(root, 'repository');
+  const repository = submodule ? join(root, 'superproject', 'child') : join(root, 'repository');
   await mkdir(data);
-  await mkdir(repository);
+  await mkdir(repository, { recursive: true });
   await writeFile(join(repository, 'private.txt'), 'private source');
   const db = await SqliteDatabase.open(join(data, 'test.db'));
   try {
@@ -75,6 +83,50 @@ async function world() {
     throw error;
   }
 }
+
+it('mounts file and Git providers without a process runner and withdraws Git independently', async () => {
+  const w = await world();
+  const ctx = new Context();
+  const registrations = personalWorkspaceRegistrations(configSchema.parse({}), w.repository).filter(
+    ({ id }) => ['local-workspace-files', 'local-workspace-git'].includes(id)
+  );
+  const profile = openComposition(
+    ctx,
+    registrations.map(({ id, name }) => ({ id, name }))
+  );
+  try {
+    await ctx.plugin({
+      provide: ['sqliteDatabase', 'localProjectFolders'],
+      apply(host) {
+        host.provide('sqliteDatabase', w.db);
+        host.provide('localProjectFolders', w.folders);
+      }
+    });
+    await profile.mountAll(registrations);
+    expect(ctx.get('workspaceExecution')).toBeUndefined();
+    expect(ctx.get('codingSandbox')).toBeUndefined();
+    expect(ctx.get('workspaceEnvironments')).toBeUndefined();
+    await promisify(execFile)('git', ['init', '-q'], { cwd: w.repository });
+    const git = ctx.workspaceGit;
+    expect((await git.diff(w.actor, w.project.id, 'private.txt')).patch).toContain(
+      '+private source'
+    );
+    await profile.setEnabled('local-workspace-git', false);
+    expect(ctx.get('workspaceGit')).toBeUndefined();
+    await expect(git.diff(w.actor, w.project.id, 'private.txt')).rejects.toThrow('已停用');
+    expect(await ctx.workspaceFiles.read(w.actor, w.project.id, 'private.txt')).toMatchObject({
+      text: 'private source'
+    });
+    await profile.setEnabled('local-workspace-git', true);
+    expect((await ctx.workspaceGit.diff(w.actor, w.project.id, 'private.txt')).patch).toContain(
+      '+private source'
+    );
+  } finally {
+    await profile.dispose();
+    await ctx.fiber.dispose();
+    await w.close();
+  }
+});
 
 it('searches the authorized subtree without snapshotting unrelated files', async () => {
   const w = await world();
@@ -203,6 +255,123 @@ it('denies new command dispatch before allocating an execution when execute is r
     expect((await w.db.query('SELECT id FROM local_code_executions')).rows).toHaveLength(0);
   } finally {
     await execution.dispose();
+    await w.close();
+  }
+});
+
+it('records a check rejected before sandbox startup and keeps edited work unverified', async () => {
+  const w = await world();
+  const execution = new LocalCodeExecution(w.db, w.files, join(w.repository, 'staging'), {
+    recover: async () => {},
+    run: async () => {
+      throw Error('unexpected sandbox startup');
+    }
+  });
+  try {
+    await execution.initialize();
+    const sessionId = newEntityId(),
+      runId = newEntityId();
+    const verify = (required = false) =>
+      execution.verifyTestedSource(w.actor, w.project.id, sessionId, runId, required);
+    expect(await verify()).toBe(true);
+    expect(await verify(true)).toBe(false);
+    await writeFile(
+      join(w.repository, 'large.bin'),
+      Buffer.alloc(projectSourceLimits.fileBytes + 1)
+    );
+    const input = {
+      actor: w.actor,
+      projectId: w.project.id,
+      sessionId,
+      runId,
+      callId: 'check',
+      command: ['npm', 'run', 'check'],
+      validate: async () => {}
+    };
+    const record = await execution.run(input);
+    expect(record.status).toBe('failed');
+    expect(record.result).toBeNull();
+    expect(
+      (await execution.review(w.actor, w.project.id, { executionId: record.id })).executions
+    ).toMatchObject([{ id: record.id, status: 'failed', sourceCurrent: null }]);
+    expect(await verify()).toBe(false);
+    expect((await execution.run(input)).id).toBe(record.id);
+  } finally {
+    await execution.dispose();
+    await w.close();
+  }
+});
+it.each([
+  [true, ['python', '-m', 'unittest', 'discover']],
+  [true, ['python3', '-m', 'pytest']],
+  [true, ['npm', '-w', '@keeco/client', 'test']],
+  [true, ['sh', '-c', 'npm --workspace=@keeco/client run test:unit']],
+  [false, ['npm', 'exec', 'test']],
+  [false, ['python', '-c', 'unittest']],
+  [false, ['sh', '-c', 'npm test || true']]
+] as const)('classifies a suite invocation (%s, %j)', (expected, command) => {
+  expect(isTestCommand([...command])).toBe(expected);
+});
+
+it('searches and snapshots a selected Git submodule using its own index and ignore rules', async () => {
+  const w = await world(true);
+  try {
+    const git = (cwd: string, ...args: string[]) => promisify(execFile)('git', args, { cwd });
+    const parent = dirname(w.repository);
+    await git(parent, 'init', '-q');
+    await git(w.repository, 'init', '-q');
+    await git(w.repository, 'add', 'private.txt');
+    await git(
+      w.repository,
+      '-c',
+      'user.name=Test',
+      '-c',
+      'user.email=test@example.com',
+      '-c',
+      'commit.gpgsign=false',
+      'commit',
+      '-qm',
+      'init'
+    );
+    await git(parent, 'submodule', 'add', './child', 'child');
+    await git(parent, 'submodule', 'absorbgitdirs', 'child');
+    await writeFile(join(w.repository, '.gitignore'), '*.txt\n');
+    await writeFile(join(w.repository, 'ignored.txt'), 'private output');
+    const snapshot = await w.files.snapshot(w.actor, w.project.id);
+    expect(snapshot.files.map((file) => file.path)).toContain('private.txt');
+    expect(snapshot.files.map((file) => file.path)).not.toContain('ignored.txt');
+    const search = await w.files.search(w.actor, w.project.id, { query: 'private' });
+    expect(search.hits.map((hit) => hit.path)).toContain('private.txt');
+    expect(search.hits.map((hit) => hit.path)).not.toContain('ignored.txt');
+    await expect(
+      w.folders.withGit(w.actor, w.project.id, (port) => port.run(['status']))
+    ).rejects.toThrow();
+    await git(parent, '--git-dir=.git/modules/child', 'config', 'core.worktree', '../other');
+    await expect(w.files.snapshot(w.actor, w.project.id)).rejects.toThrow();
+  } finally {
+    await w.close();
+  }
+});
+
+it('includes large tracked files and untracked source while omitting Git-ignored build outputs', async () => {
+  const w = await world();
+  try {
+    const git = (...args: string[]) => promisify(execFile)('git', args, { cwd: w.repository });
+    await git('init', '-q');
+    await writeFile(join(w.repository, 'asset.bin'), Buffer.alloc(2 ** 20 + 1));
+    await git('add', 'asset.bin');
+    await writeFile(join(w.repository, '.gitignore'), '*.bin\nbuild/\n');
+    await mkdir(join(w.repository, 'build'));
+    await writeFile(join(w.repository, 'build', 'generated.js'), 'ignored');
+    const snapshot = await w.files.snapshot(w.actor, w.project.id);
+    expect(snapshot.files.map((f) => f.path)).toEqual(
+      expect.arrayContaining(['asset.bin', 'private.txt'])
+    );
+    expect(snapshot.files.some((f) => f.path.includes('generated.js'))).toBe(false);
+    expect(
+      await w.files.search(w.actor, w.project.id, { query: 'ignored', prefix: 'build/' })
+    ).toMatchObject({ hits: [], scannedFiles: 0 });
+  } finally {
     await w.close();
   }
 });

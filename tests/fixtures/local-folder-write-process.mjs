@@ -272,7 +272,7 @@ try {
       assert.equal(hidden.statusCode, 400, hidden.body);
       assert.equal(hidden.json().error.code, 'project_file_invalid_path');
       await assert.rejects(
-        ctx.localCoding.files.exportTree(
+        ctx.workspaceFiles.exportTree(
           {
             tenantId: owner.tenantId,
             userId: owner.userId

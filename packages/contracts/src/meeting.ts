@@ -393,7 +393,7 @@ export const MEETING_RESEARCH_TOOLS = [
   'session.meeting.read',
   'session.evidence.read',
   'session.attachment.read',
-  'agent.capabilities',
+  'tools.load',
   'agent.finish',
   'skill.read'
 ] as const;

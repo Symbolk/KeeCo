@@ -5,6 +5,7 @@ import { useKnowledgeBases } from '@keeco/plugins/builtin/knowledge/client/hooks
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Button, UnifiedSearchInput } from '@keeco/components/basic';
 import { MaterialPreviewLayout } from '../../components/advanced/resourceDocument/MaterialPreviewLayout';
 import { KnowledgeBaseDetail } from '@keeco/plugins/builtin/knowledge/client/KnowledgeBaseDetail';
@@ -12,7 +13,7 @@ import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { WorkResultsBrowser } from './WorkResultsBrowser';
 import '../desktop/DesktopHome.css';
 import { CompactFilesBrowser } from './CompactFilesBrowser';
-import { MaterialsCatalog, MaterialsHeadingTools } from './MaterialsCatalog';
+import { MaterialsCatalog } from './MaterialsCatalog';
 import { FileSystemExplorer } from './FileSystemExplorer';
 import './WorkspaceAppPanels.css';
 import { WidgetSections } from './WorkspacePanelPrimitives';
@@ -76,7 +77,21 @@ function SharedKnowledgeBrowser({
 }) {
   const { status } = useAuth();
   const knowledgeAvailable = useHostFeature('knowledge');
-  const [search, setSearch] = useState('');
+  // The files page binds its search to the URL so the materials navigation
+  // input drives this list; embedded panels keep a local term (issue #93).
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [panelSearch, setPanelSearch] = useState('');
+  const search = expanded ? (searchParams.get('q') ?? '') : panelSearch;
+  const setSearch = (value: string) => {
+    if (!expanded) {
+      setPanelSearch(value);
+      return;
+    }
+    const next = new URLSearchParams(searchParams);
+    if (value) next.set('q', value);
+    else next.delete('q');
+    setSearchParams(next, { replace: true });
+  };
   const [id, setId] = useState<string>();
   const knowledge = useKnowledgeBases(scope, {
     enabled: knowledgeAvailable && status === 'authenticated',
@@ -185,7 +200,7 @@ function SharedKnowledgeBrowser({
   }
   return (
     <div className="materials-library">
-      <MaterialsHeadingTools>{searchField}</MaterialsHeadingTools>
+      {/* The materials navigation hosts the search input (issue #93). */}
       {browser}
     </div>
   );

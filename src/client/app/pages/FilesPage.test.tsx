@@ -281,7 +281,9 @@ describe('desktop-style file browser', () => {
     await screen.findByText('没有此文件的读取权限');
     expect(screen.queryByLabelText('文档渲染器')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /^返回列表$/ }));
-    expect(screen.getByRole('searchbox', { name: '搜索资料' })).toHaveProperty('value', '评审');
+    // Issue #93: the search input lives in the materials navigation, so the
+    // surviving filter state is the q term in the page address.
+    expect(screen.getByLabelText('页面地址').textContent).toContain('q=评审');
   });
   it('opens attachments with their attachment identity and returns to the same folder', async () => {
     request.mockImplementation(async (path) =>
@@ -344,5 +346,7 @@ it('keeps the original files workspace while requesting the document filter', as
       expect.objectContaining({ query: expect.objectContaining({ type: 'document' }) })
     )
   );
-  expect(screen.getByRole('button', { name: '新建' })).toBeTruthy();
+  // Issue #93: create moved to the materials navigation; the explorer's own
+  // type filter still marks the original files workspace.
+  expect(screen.getAllByRole('combobox').length).toBeGreaterThan(0);
 });

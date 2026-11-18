@@ -1,14 +1,12 @@
+import { resolveAppStorePrincipal } from './app-store.js';
+import { installedSkillCatalog, type InstalledCatalogOptions } from './installed-skill-catalog.js';
 import type { ArtifactService } from '@keeco/artifacts';
 import { readSkillAssetContent, storeSkillAsset } from './skill-assets.js';
 import type { Principal } from '@keeco/contracts';
 import { assetLocalization, assetLocalizationSchema } from '@keeco/contracts';
 import { refreshOfficeSkillCatalog } from './office-scenario-skills.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import {
-  standardInstallationInScope,
-  StandardPluginError,
-  type StandardPluginService
-} from '@keeco/plugin-platform';
+import { standardInstallationInScope, StandardPluginError } from '@keeco/plugin-platform';
 import {
   SkillError,
   validateNativeSkill,
@@ -20,10 +18,9 @@ import {
   type SkillDraftRecord,
   type SkillRecord,
   type SkillRevisionRecord,
-  type SkillRevocationRecord,
-  type SkillService
+  type SkillRevocationRecord
 } from '@keeco/plugins/builtin/skills';
-import type { SkillPublicationService } from '@keeco/plugins/builtin/skills';
+import type { SkillPublicationService, SkillService } from '@keeco/plugins/builtin/skills';
 
 /**
  * Skill REST surface — the unified /api/v1 API convention: one path per
@@ -35,16 +32,12 @@ import type { SkillPublicationService } from '@keeco/plugins/builtin/skills';
  * are thin aliases onto these same handlers.
  */
 
-export interface SkillRouteOptions {
+export interface SkillRouteOptions extends InstalledCatalogOptions {
   authoringPrincipal?: (request: FastifyRequest) => Principal | null;
   prepareCatalog?: (tenantId: string) => Promise<void>;
   enterpriseSource?: (tenantId: string) => Promise<boolean>;
-  service: SkillService | null;
   artifacts?: ArtifactService | null;
   publications?: SkillPublicationService | null;
-  standard?: StandardPluginService | null;
-  workspaceId?: string;
-  standardSkillPublication?: (tenantId: string, acquisitionKey: string) => Promise<string | null>;
   authorize: (actor: { tenantId: string; userId: string }, permission: string) => Promise<boolean>;
   resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
 }
@@ -730,6 +723,24 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
 
   // ---- unified /api/v1 surface ----
   app.get('/api/v1/skill', onList);
+  app.get('/api/v1/skill/installed', async (request, reply) => {
+    try {
+      const actor = await requireActor(request, READ);
+      if (!actor) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
+      requireService();
+      const catalog = await installedSkillCatalog(
+        options,
+        actor,
+        resolveAppStorePrincipal(request),
+        await authorize(actor, 'plugin.read')
+      );
+      if (!(await authorize(actor, READ)))
+        return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
+      return reply.send(catalog);
+    } catch (error) {
+      return sendError(error, reply);
+    }
+  });
   app.get('/api/v1/skill/standard-packages', onStandardPackageCatalog);
   app.get('/api/v1/skill/detail', onDetail);
   app.post('/api/v1/skill', onCreate);

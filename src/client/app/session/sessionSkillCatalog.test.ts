@@ -1,7 +1,8 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import {
   loadInstalledSessionAgents,
-  loadSessionSkillCatalog,
+  sessionSkillCatalog,
+  resolveSkillChoice,
   resolveSessionSkillSelections
 } from './sessionSkillCatalog';
 
@@ -41,33 +42,6 @@ beforeEach(() => {
   api.sessionSelection.mockResolvedValue({ skills: [pin] });
 });
 
-it('uses store-issued skill and revision pins instead of catalog item identity', async () => {
-  expect((await loadSessionSkillCatalog()).skills).toEqual([
-    expect.objectContaining({
-      id: pin.skillId,
-      latestRevisionId: pin.revisionId,
-      storeInstallationId: installationId,
-      name: '材料摘要'
-    })
-  ]);
-  expect(api.installation).toHaveBeenCalledTimes(1);
-  expect(api.sessionSelection).toHaveBeenCalledWith(installationId, { maxSkills: 8 });
-});
-
-it('does not resolve an installation whose host cannot use it in a session', async () => {
-  api.installation.mockResolvedValue({ actions: { useInSessionAvailable: false } });
-  expect((await loadSessionSkillCatalog()).skills).toEqual([]);
-  expect(api.sessionSelection).not.toHaveBeenCalled();
-});
-
-it('does not turn a failed installation read into an empty catalog', async () => {
-  api.installation.mockRejectedValue(new Error('offline'));
-  await expect(loadSessionSkillCatalog()).resolves.toEqual({
-    skills: [],
-    unavailable: 'published'
-  });
-});
-
 it.each([
   { skills: [{ skillId: pin.skillId, revisionId: pin.revisionId }] },
   { skills: [{ ...pin, storeInstallationId: '019f0000-0000-7000-8000-000000000099' }] },
@@ -77,57 +51,72 @@ it.each([
   await expect(resolveSessionSkillSelections(installationId)).rejects.toThrow();
 });
 
-it('negotiates capacity and keeps the complete installed composition in one catalog choice', async () => {
-  const second = { ...pin, skillId: '019f0000-0000-7000-8000-000000000004' };
-  api.sessionSelection.mockResolvedValue({ skills: [pin, second] });
-  const { skills: entries } = await loadSessionSkillCatalog();
-  expect(entries).toHaveLength(1);
-  expect(entries[0]).toMatchObject({ selections: [pin, second], name: '材料摘要' });
-  expect(api.installation).toHaveBeenCalledWith(installationId, undefined, { maxSkills: 8 });
-  expect(api.sessionSelection).toHaveBeenCalledWith(installationId, { maxSkills: 8 });
-});
-
-it('rejects a foreign installation in any member instead of retaining the first valid pin', async () => {
-  api.sessionSelection.mockResolvedValue({
-    skills: [
-      pin,
+it('projects the complete backend selection and keeps all usable acquired revisions', () => {
+  const other = { ...pin, skillId: '019f0000-0000-7000-8000-000000000008' };
+  const catalog = sessionSkillCatalog({
+    unavailable: ['standard'],
+    data: [
       {
-        ...pin,
-        skillId: '019f0000-0000-7000-8000-000000000004',
-        storeInstallationId: '019f0000-0000-7000-8000-000000000005'
+        name: 'Bundle',
+        skillId: pin.skillId,
+        state: 'active',
+        source: {
+          kind: 'published',
+          installationId,
+          itemId: 'catalog',
+          publisher: 'Owner',
+          enterprise: false
+        },
+        versions: [{ label: 'v1', selections: [pin, other] }]
+      },
+      {
+        name: 'Superpowers',
+        state: 'installed',
+        skillId: other.skillId,
+        source: { kind: 'community', sourceKey: 'public.https', remoteAssetId: 'repo' },
+        versions: ['new', 'old'].map((revisionId) => ({
+          label: revisionId,
+          selections: [{ skillId: other.skillId, revisionId }]
+        }))
+      },
+      {
+        name: 'Disabled',
+        state: 'unavailable',
+        skillId: null,
+        source: { kind: 'imported', remoteAssetId: 'file' },
+        versions: []
       }
     ]
   });
-  await expect(loadSessionSkillCatalog()).resolves.toEqual({
-    skills: [],
-    unavailable: 'published'
+  expect(catalog.unavailable).toBe('standard');
+  expect(catalog.skills).toHaveLength(2);
+  expect(catalog.skills[0]).toMatchObject({
+    id: pin.skillId,
+    storeInstallationId: installationId,
+    selections: [pin, other]
+  });
+  expect(catalog.skills[1]).toMatchObject({
+    id: other.skillId,
+    latestRevisionId: 'new',
+    availableRevisionIds: ['new', 'old']
   });
 });
-
-it('includes published plugin skill revisions and excludes package-only components', async () => {
-  api.installations.mockRejectedValue(new Error('store unavailable'));
-  const row = {
-    name: 'Report',
-    description: 'Create reports',
-    availability: 'published',
-    skillId: pin.skillId,
-    revisionId: pin.revisionId,
-    publicationDigest: 'a'.repeat(64)
-  };
-  api.standard.mockResolvedValue({ data: [row, { ...row, availability: 'package-only' }] });
-  expect((await loadSessionSkillCatalog()).skills).toEqual([
-    expect.objectContaining({ id: pin.skillId, latestRevisionId: pin.revisionId, name: 'Report' })
-  ]);
-});
-
-it('keeps verified installed skills available when the plugin directory fails, and reports a full outage', async () => {
-  api.standard.mockRejectedValue(new Error('plugin directory offline'));
-  expect(await loadSessionSkillCatalog()).toMatchObject({
-    skills: [{ id: pin.skillId, storeInstallationId: installationId }],
-    unavailable: 'standard'
-  });
-  api.installations.mockRejectedValue(new Error('store offline'));
-  await expect(loadSessionSkillCatalog()).rejects.toThrow('plugin directory offline');
+it('rechecks a local selection only against the installed catalog and refuses a withdrawn version', async () => {
+  api.standard.mockResolvedValue({ unavailable: [], data: [] });
+  await expect(
+    resolveSkillChoice({
+      id: pin.skillId,
+      latestRevisionId: pin.revisionId,
+      name: 'Review',
+      description: '',
+      enterpriseProvided: false,
+      status: 'active',
+      latestRevisionStatus: 'ready',
+      latestRevisionRevoked: false
+    })
+  ).rejects.toThrow();
+  expect(api.standard).toHaveBeenCalledWith('/api/v1/skill/installed', { signal: undefined });
+  expect(api.installations).not.toHaveBeenCalled();
 });
 
 it('keeps the original fixed Agent installation and revision for Session selection, and rejects mismatched authority', async () => {

@@ -326,7 +326,7 @@ describePg('authenticated Cordis business acceptance', () => {
         (m: { tool_call_id?: string }) => m.tool_call_id === 'native-call'
       );
       const discovery = body.tools?.find((entry: { function: { name: string } }) =>
-        ['agent_capabilities', 'agent.capabilities'].includes(entry.function.name)
+        ['tools_load', 'tools.load'].includes(entry.function.name)
       );
       const searched = results.some(
         (m: { tool_call_id?: string }) => m.tool_call_id === 'discover-consult'

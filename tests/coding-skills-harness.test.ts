@@ -117,7 +117,7 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
       if (goalCompletion) {
         if (step === 0)
           call = {
-            name: 'agent_capabilities',
+            name: 'tools_load',
             arguments: JSON.stringify({ names: ['project.files.read', 'agent.finish'] })
           };
         else if (step === 1)
@@ -150,7 +150,7 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
         call =
           step === 0
             ? {
-                name: 'agent_capabilities',
+                name: 'tools_load',
                 arguments: JSON.stringify({ names: ['project.files.read'] })
               }
             : {
@@ -160,7 +160,7 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
       } else if (compact) {
         if (step === 0) {
           call = {
-            name: 'agent_capabilities',
+            name: 'tools_load',
             arguments: JSON.stringify({ names: ['project.files.read'] })
           };
         } else if (step <= 4) {
@@ -243,7 +243,7 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
             'Only tools currently available for this run can be discovered'
           );
         call = {
-          name: 'agent_capabilities',
+          name: 'tools_load',
           arguments: JSON.stringify({
             names:
               step === 0 ? ['project.files.read', 'project.files.edit'] : ['project.files.read']
@@ -424,7 +424,14 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
           kind: 'advance',
           text: '读取项目并核验答案，执行方式允许时将 41 改成 42。',
           projectId: project.id,
-          executionOptions: { taskMode: mode },
+          executionOptions: {
+            taskMode: mode,
+            ...(next === 'ask'
+              ? { preset: 'code-review' }
+              : next === 'plan'
+                ? { preset: 'development' }
+                : {})
+          },
           skills: [{ skillId: development.id, revisionId: development.latestRevisionId }]
         },
         202
@@ -440,6 +447,20 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
           { timeout: 20000 }
         )
         .toBe('succeeded');
+      const detail = (await call('GET', `/api/v1/sessions/${accepted.sessionId}`)).session;
+      const binding = (await host.runs!.store.getRun(detail.mainRunId))!.binding!;
+      expect(detail.sessionPreset).toBe(next === 'ask' ? 'code-review' : 'development');
+      expect(binding.sessionPreset?.id).toBe(detail.sessionPreset);
+      const firstTools = seen[0]!.tools!.map((tool) => tool.function.name);
+      expect(firstTools).toContain('project_files_read');
+      expect(firstTools.includes('project_files_edit')).toBe(next === 'execute');
+      expect(
+        seen[0]!.messages.some(
+          (message) =>
+            message.role === 'system' &&
+            JSON.stringify(message.content).includes(binding.sessionPreset!.instruction!)
+        )
+      ).toBe(true);
       if (next === 'plan') {
         plannedSession = accepted.sessionId;
         await expect

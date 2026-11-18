@@ -145,7 +145,7 @@ it('delegates tools and fixed materials through native plugins with remote appro
       maxCalls: 6,
       runDeadlineMs: 60000,
       budgetCents: 1000,
-      capabilities: ['agent.capabilities', 'agent.plan'],
+      capabilities: ['tools.load', 'agent.plan'],
       respond: true,
       approvalMode: 'always_ask'
     },
@@ -243,7 +243,7 @@ it('delegates tools and fixed materials through native plugins with remote appro
       let name = '',
         args: object = {};
       if (sourceCalls === 0) {
-        name = 'agent.capabilities';
+        name = 'tools.load';
         args = {
           names: [
             'session.targets',
@@ -309,7 +309,7 @@ it('delegates tools and fixed materials through native plugins with remote appro
           expect(Date.parse(pending.expiresAt)).toBeGreaterThan(Date.now());
           expect(Date.parse(pending.expiresAt)).toBeLessThanOrEqual(Date.now() + 60000);
           approval = { callId: pending.callId, requestDigest: pending.requestDigest };
-          expect(['agent.capabilities', 'agent.plan']).toContain(pending.toolName);
+          expect(['tools.load', 'agent.plan']).toContain(pending.toolName);
           phase = 'respond';
           name = 'session.delegation.respond';
           args = {
@@ -379,7 +379,7 @@ it('delegates tools and fixed materials through native plugins with remote appro
       const expiryCase = JSON.stringify(body.messages).includes('isolated-expiry-case');
       const toolStep = expiryCase ? 1 : taskCalls;
       const names = (body.tools ?? []).map((t: { function: { name: string } }) => t.function.name);
-      expect(names.slice().sort()).toEqual(['agent_capabilities', 'agent_plan']);
+      expect(names.slice().sort()).toEqual(['tools_load', 'agent_plan']);
       if (taskCalls === 2) expect(names).toContain('agent_plan');
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       const delta =
@@ -392,7 +392,7 @@ it('delegates tools and fixed materials through native plugins with remote appro
                   id: `p3-tool-${taskCalls}`,
                   type: 'function',
                   function: {
-                    name: toolStep === 1 ? 'agent_capabilities' : 'agent_plan',
+                    name: toolStep === 1 ? 'tools_load' : 'agent_plan',
                     arguments: JSON.stringify(
                       toolStep === 1
                         ? { names: ['agent.plan'] }
@@ -472,7 +472,7 @@ it('delegates tools and fixed materials through native plugins with remote appro
     const caps = (await call(a, 'GET', '/api/v1/account/capability-authorizations')).capabilities;
     const allowed = caps.filter((c: { id: string }) =>
       [
-        'agent.capabilities',
+        'tools.load',
         'agent.plan',
         'session.targets',
         'session.delegate',
@@ -500,7 +500,7 @@ it('delegates tools and fixed materials through native plugins with remote appro
     const targetCaps = (await call(b, 'GET', '/api/v1/account/capability-authorizations'))
       .capabilities;
     const enabledTargetCaps = targetCaps.filter((c: { id: string }) =>
-      ['agent.capabilities', 'agent.plan'].includes(c.id)
+      ['tools.load', 'agent.plan'].includes(c.id)
     );
     expect(enabledTargetCaps).toHaveLength(2);
     for (const capability of enabledTargetCaps)
@@ -649,7 +649,7 @@ it('delegates tools and fixed materials through native plugins with remote appro
     const run = await b.runtime.runs!.store.getRun(receipt.receipt.runId);
     expect(run?.tenantId).not.toBe(initiator.tenantId);
     expect(run?.input.principal?.subject.kind).toBe('user');
-    expect(run?.input.tools).toEqual(['agent.capabilities', 'agent.plan']);
+    expect(run?.input.tools).toEqual(['tools.load', 'agent.plan']);
     // Durable replay after both hosts restart returns the same run and result.
     await a.restart();
     await b.restart();
@@ -766,9 +766,9 @@ it('delegates tools and fixed materials through native plugins with remote appro
       )
     ).toMatchObject({ snapshotRequired: true });
     const targetRun = await b.runtime.runs!.store.getRun(run!.id);
-    expect(targetRun?.input.tools).toEqual(['agent.capabilities', 'agent.plan']);
+    expect(targetRun?.input.tools).toEqual(['tools.load', 'agent.plan']);
     expect(targetRun?.binding?.tools.map((tool) => tool.capability)).toEqual([
-      'agent.capabilities',
+      'tools.load',
       'agent.plan'
     ]);
     expect(targetRun?.input.prompt).toContain('authorized-p3-material');
@@ -783,7 +783,7 @@ it('delegates tools and fixed materials through native plugins with remote appro
         maxCalls: 6,
         runDeadlineMs: 10000,
         budgetCents: 1000,
-        capabilities: ['agent.capabilities', 'agent.plan'],
+        capabilities: ['tools.load', 'agent.plan'],
         respond: true,
         approvalMode: 'always_ask'
       },
@@ -806,7 +806,7 @@ it('delegates tools and fixed materials through native plugins with remote appro
       materialsDigest: null,
       context: null,
       authorityCeiling: {
-        capabilities: ['agent.capabilities', 'agent.plan'],
+        capabilities: ['tools.load', 'agent.plan'],
         budget: { maxCalls: 6, runDeadlineMs: 5000, maxAttemptsPerCall: 1 }
       },
       delegationRef: newEntityId(),

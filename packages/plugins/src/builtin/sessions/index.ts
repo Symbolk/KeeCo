@@ -9,6 +9,7 @@
  */
 export * from './tools.js';
 export * from './discovery.js';
+export * from './presets.js';
 
 export * from '@keeco/session';
 export * from './goal-completion-evidence.js';

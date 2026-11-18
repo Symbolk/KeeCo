@@ -13,6 +13,7 @@ import { link, lstat, mkdir, open, readdir, rename, rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path';
 import { newEntityId } from '@keeco/ids';
 import {
+  projectSourceLimits,
   type ProjectFileRead,
   type ProjectFileView,
   type ProjectFileEntry,
@@ -35,7 +36,6 @@ import type { LocalProjectFolders } from '../projects/local-folders.js';
 
 const MAX_FILE = 1024 * 1024;
 const MAX_FILES = 2000;
-const MAX_TOTAL = 32 * 1024 * 1024;
 const digest = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 const denied = () =>
   new ProjectError(
@@ -74,7 +74,7 @@ export class LocalCodeFiles implements ProjectFileStore {
     id: string,
     permission: ProjectApplicationPermission = 'projects.files.read'
   ) {
-    if (!this.active) throw new ProjectError('project_unavailable', '本地代码插件已停用。');
+    if (!this.active) throw new ProjectError('project_unavailable', '工作区文件服务已停用。');
     const access = await this.folders.access(actor, id, permission);
     await this.db.query(
       'INSERT INTO local_coding_roots(id,project_id) SELECT id,id FROM projects WHERE id=? ON CONFLICT(id) DO NOTHING',
@@ -83,7 +83,7 @@ export class LocalCodeFiles implements ProjectFileStore {
     return {
       path: access.path,
       validate: async () => {
-        if (!this.active) throw new ProjectError('project_unavailable', '本地代码插件已停用。');
+        if (!this.active) throw new ProjectError('project_unavailable', '工作区文件服务已停用。');
         await access.validate();
       }
     };
@@ -134,7 +134,7 @@ export class LocalCodeFiles implements ProjectFileStore {
     await (await this.access(actor, id, permission)).validate();
   }
   async ownerId(actor: ProjectActor, id: string): Promise<string> {
-    if (!this.active) throw new ProjectError('project_unavailable', '本地代码插件已停用。');
+    if (!this.active) throw new ProjectError('project_unavailable', '工作区文件服务已停用。');
     return this.folders.ownerId(actor, id);
   }
   private async path(access: Access, path: string, createParents = false) {
@@ -173,7 +173,7 @@ export class LocalCodeFiles implements ProjectFileStore {
         const opened = await file.stat();
         if (opened.dev !== stat.dev || opened.ino !== stat.ino || opened.nlink !== 1)
           throw conflict();
-        const buffer = Buffer.alloc(limit + 1);
+        const buffer = Buffer.alloc(stat.size + 1);
         let length = 0;
         while (length < buffer.length) {
           const read = await file.read(buffer, length, buffer.length - length, length);
@@ -444,11 +444,16 @@ export class LocalCodeFiles implements ProjectFileStore {
   private async *walkEntries(
     access: Access,
     prefix: string,
-    allowMissing = false
+    allowMissing = false,
+    ignored?: ReadonlySet<string>
   ): AsyncGenerator<{
     path: string;
     kind: 'excluded' | 'directory' | 'file' | 'other';
   }> {
+    if (allowMissing && ignored) {
+      const parts = prefix.split('/');
+      if (parts.some((_, i) => ignored.has(parts.slice(0, i + 1).join('/')))) return;
+    }
     let entries;
     try {
       const absolute = prefix ? dirname(await this.path(access, `${prefix}/_`)) : access.path;
@@ -459,17 +464,39 @@ export class LocalCodeFiles implements ProjectFileStore {
     }
     for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
       const path = prefix ? `${prefix}/${entry.name}` : entry.name;
-      if (!allowedCodePath(path) || entry.isSymbolicLink()) {
+      if (!allowedCodePath(path) || ignored?.has(path) || entry.isSymbolicLink()) {
         yield { path, kind: 'excluded' };
       } else if (entry.isDirectory()) {
         yield { path, kind: 'directory' };
-        yield* this.walkEntries(access, path);
+        yield* this.walkEntries(access, path, false, ignored);
       } else {
         yield { path, kind: entry.isFile() ? 'file' : 'other' };
       }
     }
   }
 
+  private async ignoredPaths(actor: ProjectActor, id: string, access: Access) {
+    const marker = await lstat(join(access.path, '.git')).catch((error) => {
+      if (!missing(error)) throw error;
+      return null;
+    });
+    if (!marker) return;
+    return this.folders.ignoredPaths(actor, id);
+  }
+
+  /** Check the lease periodically during a bulk read and again before releasing any bytes. */
+  private scanning(access: Access): Access {
+    let checked = 0;
+    return {
+      path: access.path,
+      validate: async () => {
+        if (Date.now() - checked >= 100) {
+          await access.validate();
+          checked = Date.now();
+        }
+      }
+    };
+  }
   async snapshot(actor: ProjectActor, id: string): Promise<CodeSnapshot> {
     return this.withDirectory(actor, id, 'projects.files.read', async (access) => {
       const files: CodeSnapshot['files'] = [],
@@ -477,8 +504,10 @@ export class LocalCodeFiles implements ProjectFileStore {
         excluded: string[] = [];
       let total = 0,
         visited = 0;
-      for await (const { path, kind } of this.walkEntries(access, '')) {
-        if (++visited > 10_000)
+      const scan = this.scanning(access);
+      const ignored = await this.ignoredPaths(actor, id, access);
+      for await (const { path, kind } of this.walkEntries(scan, '', false, ignored)) {
+        if (++visited > projectSourceLimits.entries)
           throw new ProjectError(
             'project_file_quota',
             '项目条目超过快照限制，请选择更具体的项目目录。'
@@ -487,13 +516,13 @@ export class LocalCodeFiles implements ProjectFileStore {
           if (excluded.length < 100) excluded.push(path);
         } else if (kind === 'directory') directories.push(path);
         else if (kind === 'file') {
-          const found = await this.bytes(access, path);
+          const found = await this.bytes(scan, path, projectSourceLimits.fileBytes);
           if (!found) throw conflict();
           total += found.bytes.length;
-          if (files.length >= MAX_FILES || total > MAX_TOTAL)
+          if (files.length >= projectSourceLimits.files || total > projectSourceLimits.totalBytes)
             throw new ProjectError(
               'project_file_quota',
-              '项目超过 2000 文件 / 32 MiB 快照限制，不执行不完整快照。'
+              '项目超过源码快照容量，请缩小工作文件夹。'
             );
           const file = await this.observe(id, path, found.bytes);
           files.push({
@@ -534,19 +563,21 @@ export class LocalCodeFiles implements ProjectFileStore {
       total = 0,
       truncated = false;
     const prefix = normalizePrefix(input.prefix).replace(/\/$/u, '');
-    search: for await (const entry of this.walkEntries(access, prefix, !!prefix)) {
-      if (++visited > 10_000) {
+    const ignored = await this.ignoredPaths(actor, id, access);
+    const scan = this.scanning(access);
+    search: for await (const entry of this.walkEntries(scan, prefix, !!prefix, ignored)) {
+      if (++visited > projectSourceLimits.entries) {
         truncated = true;
         break;
       }
       if (entry.kind !== 'file') continue;
-      if (++files > MAX_FILES) {
+      if (++files > projectSourceLimits.files) {
         truncated = true;
         break;
       }
       let found;
       try {
-        found = await this.bytes(access, entry.path);
+        found = await this.bytes(scan, entry.path);
       } catch (error) {
         if (!(error instanceof ProjectError && error.code === 'project_file_too_large'))
           throw error;
@@ -555,7 +586,7 @@ export class LocalCodeFiles implements ProjectFileStore {
       }
       if (!found) throw conflict();
       total += found.bytes.length;
-      if (total > MAX_TOTAL) {
+      if (total > projectSourceLimits.totalBytes) {
         truncated = true;
         break;
       }

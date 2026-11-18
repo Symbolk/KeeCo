@@ -76,6 +76,7 @@ export class StandardMcpSession {
           .display as unknown as CordisPluginDocument;
         return {
           ...display,
+          catalogKind: 'mcp',
           sessionInstallation: {
             id: row.installation.id,
             controlVersion: row.installation.controlVersion,

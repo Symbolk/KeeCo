@@ -15,6 +15,7 @@ import { ensureRecommendedSkills } from './office-scenario-skills.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   SessionService,
+  recordedSessionPreset,
   answerContinuationOf,
   SessionError,
   type SessionContextService,
@@ -1193,14 +1194,20 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
       { tenantId: tenantOf(actor), userId: actor.id },
       session.id
     ));
+    const [lastAuthorityInput] = await admission.listInputs(scope, sessionId, {
+      afterSeq: session.nextInputSeq - 2,
+      historyFromInputSeq: position.historyFromInputSeq,
+      limit: 1
+    });
+    const sessionPreset = await recordedSessionPreset(
+      admission,
+      session,
+      actor.id,
+      position.historyFromInputSeq,
+      lastAuthorityInput
+    );
     const lastTaskMode = (
-      (
-        await admission.listInputs(scope, sessionId, {
-          afterSeq: session.nextInputSeq - 2,
-          historyFromInputSeq: position.historyFromInputSeq,
-          limit: 1
-        })
-      )[0]?.authorityCeiling as { executionOptions?: { taskMode?: string } } | null
+      lastAuthorityInput?.authorityCeiling as { executionOptions?: { taskMode?: string } } | null
     )?.executionOptions?.taskMode;
     // Complete-projection recheck after all awaits (D14): inputs, native
     // history, fork origin, companion state and last-task facts were all
@@ -1217,6 +1224,7 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
         personalCompanion: personalCompanionActive,
         id: session.id,
         lastTaskMode,
+        sessionPreset,
         projectId: projectIds[session.id] ?? null,
         title: session.title,
         ...automation?.[session.id],

@@ -127,7 +127,7 @@ describe('ordinary run tool discovery and completion', () => {
         const describe = fixture.native.describeCapability.bind(fixture.native);
         vi.spyOn(fixture.native, 'describeCapability').mockImplementation((id) => {
           const capability = describe(id);
-          return id === 'agent.capabilities' && capability
+          return id === 'tools.load' && capability
             ? { ...capability, inputSchema: { type: 'object', properties: {} } }
             : capability;
         });
@@ -189,7 +189,8 @@ describe('ordinary run tool discovery and completion', () => {
     expect(await fixture.store.getRun(id)).toMatchObject({ status: 'succeeded', output: '你好' });
     expect(requests).toHaveLength(1);
     expect(requests[0]!.tools.map((t) => t.id)).toEqual([
-      'agent.capabilities',
+      'tools.load',
+      'catalog.search',
       'agent.result',
       'agent.plan',
       'session.question'
@@ -206,7 +207,7 @@ describe('ordinary run tool discovery and completion', () => {
       {
         id: 'search',
         async generate(request) {
-          if (round++ === 0) return toolCall('agent.capabilities', { query: 'diagnosticlabel742' });
+          if (round++ === 0) return toolCall('tools.load', { query: 'diagnosticlabel742' });
           expect(request.tools.find((t) => t.id === 'external.read')?.inputSchema).toMatchObject({
             properties: { diagnosticlabel742: { type: 'string' } }
           });
@@ -248,7 +249,7 @@ describe('ordinary run tool discovery and completion', () => {
             return {
               content: null,
               toolCalls: [
-                ...toolCall('agent.capabilities', { names: ['external.write'] }).toolCalls,
+                ...toolCall('tools.load', { names: ['external.write'] }).toolCalls,
                 ...toolCall('agent.plan', {
                   steps: [{ text: 'Write and verify', status: 'in_progress' }]
                 }).toolCalls
@@ -295,7 +296,7 @@ describe('ordinary run tool discovery and completion', () => {
         id: 'unauthorized',
         async generate(request) {
           expect(request.tools.some((t) => t.id === 'external.secret')).toBe(false);
-          if (round++ === 0) return toolCall('agent.capabilities', { names: ['external.secret'] });
+          if (round++ === 0) return toolCall('tools.load', { names: ['external.secret'] });
           if (round === 2) return toolCall('external.secret');
           return answer('Unavailable');
         }
@@ -317,12 +318,12 @@ describe('ordinary run tool discovery and completion', () => {
       id: 'empty',
       async generate(request) {
         expect(request.tools.map((t) => t.id)).toEqual([
-          'agent.capabilities',
+          'tools.load',
           'agent.plan',
           'session.question'
         ]);
-        if (round++ === 0) return toolCall('agent.capabilities', { query: 'zxqv874625' });
-        if (round === 2) return toolCall('agent.capabilities');
+        if (round++ === 0) return toolCall('tools.load', { query: 'zxqv874625' });
+        if (round === 2) return toolCall('tools.load');
         return answer();
       }
     });
@@ -339,7 +340,7 @@ describe('ordinary run tool discovery and completion', () => {
       {
         id: 'revoked',
         async generate(request) {
-          if (round++ === 0) return toolCall('agent.capabilities', { names: ['external.write'] });
+          if (round++ === 0) return toolCall('tools.load', { names: ['external.write'] });
           if (round === 2) {
             expect(request.tools.some((tool) => tool.id === 'external.write')).toBe(true);
             revoked = true;
@@ -378,7 +379,7 @@ describe('ordinary run tool discovery and completion', () => {
       {
         id: 'approval',
         async generate() {
-          if (round++ === 0) return toolCall('agent.capabilities', { names: ['external.write'] });
+          if (round++ === 0) return toolCall('tools.load', { names: ['external.write'] });
           return toolCall('external.write');
         }
       },
@@ -411,7 +412,7 @@ describe('ordinary run tool discovery and completion', () => {
     const fixture = setup({
       id: 'recovery',
       async generate(request) {
-        if (round++ === 0) return toolCall('agent.capabilities', { names: ['agent.result'] });
+        if (round++ === 0) return toolCall('tools.load', { names: ['agent.result'] });
         expect(request.tools.some((t) => t.id === 'agent.result')).toBe(round === 2);
         return answer();
       }
@@ -422,7 +423,7 @@ describe('ordinary run tool discovery and completion', () => {
     const execute = fixture.native.execute.bind(fixture.native);
     vi.spyOn(fixture.native, 'execute').mockImplementation(async (...args) => {
       const receipt = await execute(...args);
-      if (args[0].capabilityId === 'agent.capabilities') available = false;
+      if (args[0].capabilityId === 'tools.load') available = false;
       return receipt;
     });
     await first.dispatchAll();
@@ -482,7 +483,7 @@ it('retains approved discovered tools across task answers, but not fresh or conv
       id: 'continuation-discovery',
       async generate() {
         if (round++ === 0)
-          return toolCall('agent.capabilities', { names: ['external.read', 'external.revoked'] });
+          return toolCall('tools.load', { names: ['external.read', 'external.revoked'] });
         return answer('已准备');
       }
     },
@@ -530,7 +531,7 @@ it('retains approved discovered tools across task answers, but not fresh or conv
     [
       'answer',
       { continuationRunId: original.id, questionResponseMode: 'continue' },
-      ['external.read', 'agent.capabilities']
+      ['external.read', 'tools.load']
     ],
     ['conversation', { continuationRunId: original.id, questionResponseMode: 'respond' }, []],
     ['new-request', {}, []],

@@ -69,7 +69,7 @@ export interface DriverState {
   /** New ordinary runs require explicit finalization once a plan is established. */
   completionPolicy?: 'when-planned';
   /** Successful discovery receipts determine model visibility, not authorization. */
-  toolDiscovery?: 'search-v1';
+  toolDiscovery?: 'catalog-v2';
   discoveredTools?: string[];
   modelRetryCount?: number;
   modelRetryNotBefore?: string;
@@ -382,14 +382,14 @@ export function applyToolReceipts(state: DriverState, settled: ToolReceiptOutcom
   for (const pending of state.pendingTools) {
     const outcome = byCall.get(pending.toolCallId);
     if (
-      state.toolDiscovery === 'search-v1' &&
-      pending.name === 'agent.capabilities' &&
+      state.toolDiscovery === 'catalog-v2' &&
+      pending.name === 'tools.load' &&
       outcome?.succeeded
     ) {
       try {
         const result: unknown = JSON.parse(outcome.output);
         const discovery = result as { toolDiscovery?: unknown; loadedTools?: unknown } | null;
-        if (discovery?.toolDiscovery === 'search-v1' && Array.isArray(discovery.loadedTools))
+        if (discovery?.toolDiscovery === 'catalog-v2' && Array.isArray(discovery.loadedTools))
           for (const name of discovery.loadedTools)
             if (typeof name === 'string') discoveredTools.add(name);
       } catch {
@@ -445,7 +445,7 @@ export function applyToolReceipts(state: DriverState, settled: ToolReceiptOutcom
     planReviewRequired = true;
   const next = {
     ...state,
-    ...(state.toolDiscovery === 'search-v1' ? { discoveredTools: [...discoveredTools] } : {}),
+    ...(state.toolDiscovery === 'catalog-v2' ? { discoveredTools: [...discoveredTools] } : {}),
     ...(plan ? { plan, planReviewRequired } : {}),
     pendingTools: [],
     transcript

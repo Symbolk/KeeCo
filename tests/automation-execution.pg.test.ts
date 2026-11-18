@@ -32,7 +32,8 @@ import {
 import { composeExecutionWorker } from '@keeco/execution-plane';
 import { buildApp } from '../apps/api/src/app.js';
 
-const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
+const databaseConfig = process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml';
+const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 const digest = `sha256:${'a'.repeat(64)}`;
 async function until(check: () => Promise<boolean>) {
   for (let i = 0; i < 400; i++) {
@@ -74,7 +75,7 @@ describePg('published automation through API and independent worker', () => {
   let heldModel: Promise<void> | undefined;
   let releaseModel: (() => void) | undefined;
   beforeEach(async () => {
-    const loaded = await loadConfig('.local/test-database.yaml');
+    const loaded = await loadConfig(databaseConfig);
     if (!loaded.database) throw new Error('Test database required');
     schema = `autoexec_${randomBytes(8).toString('hex')}`;
     const databaseUrl = new URL(loaded.database.connectionString);
@@ -100,14 +101,14 @@ describePg('published automation through API and independent worker', () => {
       if (
         conversationStep !== null &&
         !functions.some((entry) => entry.description.includes('默认用简体中文沟通')) &&
-        functions.some((entry) => entry.name === 'agent_capabilities')
+        functions.some((entry) => entry.name === 'tools_load')
       ) {
         toolCalls = [
           {
             id: 'discover-schedules',
             type: 'function',
             function: {
-              name: 'agent_capabilities',
+              name: 'tools_load',
               arguments: JSON.stringify({
                 names: [
                   'automation.catalog',
@@ -722,7 +723,7 @@ describePg('published automation through API and independent worker', () => {
     expect(available.statusCode, available.body).toBe(200);
     // Session bookkeeping is available through the session boundary and cannot
     // be converted into an ordinary persistent account grant or disable switch.
-    for (const id of ['agent.capabilities', 'agent.finish']) {
+    for (const id of ['tools.load', 'agent.finish']) {
       const capability = available
         .json()
         .capabilities.find((item: { id: string }) => item.id === id);

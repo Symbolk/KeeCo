@@ -1,11 +1,9 @@
-import type { Pool } from 'pg';
 import { projectFilePathSchema, type ProjectExecutionQuery } from '@keeco/contracts';
-import type { ProjectGitWorkbenchPort } from '@keeco/plugins/builtin/projects';
-import {
+import type { ProjectCall, ProjectGitWorkbenchPort } from '@keeco/plugins/builtin/projects';
+import type {
   ProjectWorkspaceManager,
-  type CommandOutcome,
-  type ProjectWorkspaceManagerOptions,
-  type WorkspaceSyncReport
+  CommandOutcome,
+  WorkspaceSyncReport
 } from './project-workspace.js';
 
 /**
@@ -16,12 +14,7 @@ import {
  * Absent from NativeSessionCapabilities these tools fail closed.
  */
 
-type Actor = { tenantId: string; userId: string };
-
-export interface ProjectProcessCall {
-  actor: Actor;
-  sessionId: string;
-  signal?: AbortSignal;
+export interface ProjectProcessCall extends ProjectCall {
   runId?: string;
   callId?: string;
 }
@@ -30,22 +23,25 @@ export interface ProjectProcessToolsAccess {
   review(
     input: ProjectProcessCall & ProjectExecutionQuery
   ): Promise<import('@keeco/contracts').ProjectExecutionReview>;
-  gitWorkbench: ProjectGitWorkbenchPort;
   run(
     input: ProjectProcessCall & { command: string[]; cwd?: string; timeoutMs?: number }
   ): Promise<ReturnType<typeof outcomeJson>>;
-  gitStatus(input: ProjectProcessCall): Promise<Record<string, unknown>>;
+}
+
+export interface ProjectGitToolsAccess {
+  gitWorkbench: ProjectGitWorkbenchPort;
+  gitStatus(input: ProjectCall): Promise<Record<string, unknown>>;
   gitDiff(
-    input: ProjectProcessCall & { path?: string; staged?: boolean }
+    input: ProjectCall & { path?: string; staged?: boolean }
   ): Promise<Record<string, unknown>>;
-  gitLog(input: ProjectProcessCall & { limit?: number; path?: string }): Promise<{
+  gitLog(input: ProjectCall & { limit?: number; path?: string }): Promise<{
     ok: boolean;
     exitCode: number | null;
     entries: string[];
     stderr: CommandOutcome['stderr'];
   }>;
   gitCommit(
-    input: ProjectProcessCall & { message: string; paths: string[] }
+    input: ProjectCall & { message: string; paths: string[] }
   ): ReturnType<ProjectWorkspaceManager['gitCommit']>;
 }
 
@@ -87,10 +83,8 @@ export function validStagePaths(paths: string[]): string[] | null {
 }
 
 export function createProjectProcessToolsAccess(
-  pool: Pool,
-  options: ProjectWorkspaceManagerOptions
+  manager: ProjectWorkspaceManager
 ): ProjectProcessToolsAccess {
-  const manager = ProjectWorkspaceManager.forPostgres(pool, options);
   return {
     async review(input) {
       const { projectId } = await manager.resolveOwnedProject(input.actor, input.sessionId);
@@ -99,6 +93,29 @@ export function createProjectProcessToolsAccess(
         ...(input.executionId ? { executionId: input.executionId } : {})
       });
     },
+    async run(input) {
+      const project = await manager.resolveOwnedProject(input.actor, input.sessionId);
+      const record = await manager.executeCommand(input.actor, project.projectId, input);
+      if (!record.result || !record.result.workspace || record.status !== 'completed')
+        throw new Error(
+          'project_execution_result_unconfirmed: 请读取项目执行记录，命令未自动重放。'
+        );
+      return {
+        ...outcomeJson(
+          { ...record.result, argv: record.command },
+          record.result.workspace as WorkspaceSyncReport
+        ),
+        execution: record,
+        sourceCurrent: record.sourceCurrent
+      };
+    }
+  };
+}
+
+export function createProjectGitToolsAccess(
+  manager: ProjectWorkspaceManager
+): ProjectGitToolsAccess {
+  return {
     gitWorkbench: {
       async review(input) {
         const { projectId } = await manager.resolveOwnedProject(input.actor, input.sessionId);
@@ -136,23 +153,6 @@ export function createProjectProcessToolsAccess(
         return manager.gitOperate(actor, projectId, change, signal);
       }
     },
-    async run(input) {
-      const project = await manager.resolveOwnedProject(input.actor, input.sessionId);
-      const record = await manager.executeCommand(input.actor, project.projectId, input);
-      if (!record.result || !record.result.workspace || record.status !== 'completed')
-        throw new Error(
-          'project_execution_result_unconfirmed: 请读取项目执行记录，命令未自动重放。'
-        );
-      return {
-        ...outcomeJson(
-          { ...record.result, argv: record.command },
-          record.result.workspace as WorkspaceSyncReport
-        ),
-        execution: record,
-        sourceCurrent: record.sourceCurrent
-      };
-    },
-
     async gitStatus(input) {
       const project = await manager.resolveOwnedProject(input.actor, input.sessionId);
       const status = await manager.gitStatus(input.actor, project.projectId, input.signal);

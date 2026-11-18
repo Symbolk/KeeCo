@@ -202,6 +202,13 @@ function DesktopHomeShell({
   const navigate = useNavigate();
   const [searchOpen, setSearchOpen] = useState(false);
   const [homeParams, setHomeParams] = useSearchParams();
+  useEffect(() => {
+    if (homeParams.get('homeTab') !== 'todos') return;
+    const next = new URLSearchParams(homeParams);
+    next.delete('homeTab');
+    if (!next.has('homeView')) next.set('homeView', 'todos');
+    setHomeParams(next, { replace: true });
+  }, [homeParams, setHomeParams]);
   const selectedDevice = homeParams.get('homeDevice') ?? '';
   const todoPage = homeParams.get('homeView') === 'todos';
   const selectDevice = (id: string) => {
@@ -446,7 +453,7 @@ function DesktopHomeShell({
     return (
       <>
         {homeMobileHeader}
-        {overviewAvailable && signedIn && !pendingText ? (
+        {todoPage && overviewAvailable && signedIn && !pendingText ? (
           <HomeOverview composer={sessionComposeCard} active={!background} />
         ) : (
           <section className="workspace-home" aria-label={interfaceCopy('首页')}>

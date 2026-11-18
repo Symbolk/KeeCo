@@ -7,7 +7,7 @@ export async function checkLocalOffice({ host, execute, lastTool, seen, request,
     await execute(
       host,
       [
-        { id: 'agent.capabilities', args: { names: ['session.office'] } },
+        { id: 'tools.load', args: { names: ['session.office'] } },
         {
           id: 'session.office',
           args: { operation: 'create', arguments: { format, title: `isolated-${format}` } }
@@ -32,7 +32,7 @@ export async function checkLocalOffice({ host, execute, lastTool, seen, request,
     await execute(
       host,
       [
-        { id: 'agent.capabilities', args: { names: ['session.office'] } },
+        { id: 'tools.load', args: { names: ['session.office'] } },
         {
           id: 'session.office',
           args: { operation: 'export', arguments: { documentId: receipt.documentId } }
@@ -69,7 +69,7 @@ export async function checkLocalOffice({ host, execute, lastTool, seen, request,
   await execute(
     host,
     [
-      { id: 'agent.capabilities', args: { names: ['session.office'] } },
+      { id: 'tools.load', args: { names: ['session.office'] } },
       {
         id: 'session.office',
         args: {
@@ -193,7 +193,7 @@ export async function checkLocalOffice({ host, execute, lastTool, seen, request,
   await execute(
     host,
     [
-      { id: 'agent.capabilities', args: { names: ['session.office'] } },
+      { id: 'tools.load', args: { names: ['session.office'] } },
       {
         id: 'session.office',
         args: { operation: 'inspect', arguments: { documentId: sheet.documentId } },

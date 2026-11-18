@@ -70,7 +70,7 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
         tool_calls: [{ id, type: 'function', function: { name, arguments: JSON.stringify(args) } }]
       });
       const discover = body.tools?.find((entry) =>
-        ['agent_capabilities', 'agent.capabilities'].includes(entry.function.name)
+        ['tools_load', 'tools.load'].includes(entry.function.name)
       );
       if ((!office || !finish) && discover) {
         message = tool(

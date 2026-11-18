@@ -118,7 +118,7 @@ export function createNativeCodeSandbox(): CodeSandboxPort & {
       const command = validateCommandArgv(input.command);
       if (!command.ok) throw Error(command.reason);
       if (input.dependencies)
-        await validateSandboxDependencies(input.directory, input.dependencies, input.signal);
+        await validateSandboxDependencies(input.directory, input.dependencies, input.signal, true);
       const owner = await realpath(await mkdtemp(join(tmpdir(), 'keeco-native-snapshot-')));
       const workspace = join(owner, 'work'),
         sourceFile = join(owner, 'source'),

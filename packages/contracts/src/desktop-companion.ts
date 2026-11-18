@@ -47,6 +47,7 @@ export const desktopCompanionCommandSchema = z.discriminatedUnion('action', [
             value === '/session' ||
             value === '/' ||
             value === '/?homeTab=todos' ||
+            value === '/?homeView=todos' ||
             sessionRoute.test(value) ||
             agendaRoute.test(value)
         )

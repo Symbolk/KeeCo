@@ -43,6 +43,7 @@ export function createRunToolApprovalPolicyCore(
         | 'recordDelegation'
         | 'denialReason'
         | 'officeTaskAllows'
+        | 'matchesTaskGrant'
       >
     >,
   definitionFor?: typeof capabilityDefinition
@@ -165,6 +166,7 @@ export function createRunToolApprovalPolicyCore(
         info: { name: 'CapabilityPolicyError', code: 'CAPABILITY_POLICY_DENIED' }
       };
     let mandatory = !!chosenOperation || waiver === 'confirmation-required';
+    let coveredConsultation = false;
     if (permissions && definition && run.input.principal) {
       const offer = await permissions.offer(
         run,
@@ -238,6 +240,12 @@ export function createRunToolApprovalPolicyCore(
         input.signal.throwIfAborted();
         return { kind: 'allow', approvalRevision: run.approvalPolicy?.revision ?? 0 };
       }
+      coveredConsultation =
+        mode === 'on_demand' &&
+        !mandatory &&
+        offer.scope.kind === 'resources' &&
+        !!offer.scope.recipient &&
+        (await permissions.matchesTaskGrant?.(run, offer)) === true;
       if (input.callId)
         await permissions.recordDelegation?.(
           run,
@@ -256,6 +264,7 @@ export function createRunToolApprovalPolicyCore(
         reason: '此操作必须由你逐次确认。'
       };
     if (
+      coveredConsultation ||
       (mode === 'on_demand' &&
         (await permissions?.officeTaskAllows?.(
           run,

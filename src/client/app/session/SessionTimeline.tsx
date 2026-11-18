@@ -7,7 +7,7 @@ import { DisclosureRow } from '@keeco/components/advanced/conversation/dsh/Discl
 import { providerFailure, failureText } from './executionFailure';
 import { callFamily, record, savedPageMessages } from './callPresentation';
 import type { SessionTimelineEntry } from '@keeco/shared/pluginUI/session';
-import { useRemoteSession } from './SessionAccess';
+import { remoteSessionLink, useRemoteSession } from './SessionAccess';
 import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
 import type { DeliveryMedia } from './SessionMedia';
 import { PluginDeliveryMessage } from './PluginDeliveryMessage';
@@ -789,13 +789,14 @@ function AgentAnswerSource({
   loadOlder?: (() => void) | undefined;
 }) {
   const viewer = useContext(AuthContext)?.user;
+  const remote = useRemoteSession();
   const source = answer.contribution;
   if (!source) return null;
   const params = new URLSearchParams(window.location.search);
   if (request) params.set('highlightItem', request.itemId);
   const actor = request?.requestedExecution?.actorId;
   const permalink = new URL(
-    '/session/' + encodeURIComponent(answer.sessionId),
+    remote ? remoteSessionLink(remote) : '/session/' + encodeURIComponent(answer.sessionId),
     window.location.origin
   );
   permalink.searchParams.set('highlightItem', answer.itemId);

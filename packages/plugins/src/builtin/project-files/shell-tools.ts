@@ -62,6 +62,7 @@ export interface ProjectShellScope {
   callId: string;
   root: string;
   folderRevision: number;
+  sourceDigest?(): Promise<string>;
   validate(): Promise<void>;
 }
 export interface ProjectShell {

@@ -1,4 +1,4 @@
-import { HarnessError } from '@keeco/harness/runtime/types';
+import { verifyLocalCodingFinish } from './local-coding-finish.js';
 import { localSessionDeliveryAccess } from './local-session-delivery-access.js';
 import { isDeepStrictEqual } from 'node:util';
 import type { FastifyInstance } from 'fastify';
@@ -49,6 +49,10 @@ import { SqliteSessionMemoryStore } from './local-session-memory.js';
 
 /** Same Session/GenUI services and HTTP adapters as the PostgreSQL root. */
 export async function openLocalSessionCapabilities(options: {
+  codingRoot(
+    actor: { tenantId: string; userId: string },
+    sessionId: string
+  ): Promise<string | null>;
   app: FastifyInstance;
   context: Context;
   db: SqliteDatabase;
@@ -328,37 +332,15 @@ export async function openLocalSessionCapabilities(options: {
         principal = run.input.principal;
       if (!sessionId || principal?.subject.kind !== 'user') return;
       const actor = { tenantId: run.tenantId, userId: principal.subject.id };
-      const folder = await context.localProjectFolders?.sessionFolder(actor, sessionId);
-      if (!folder) return;
-      const operations = await db.query(
-        `SELECT provider_or_tool AS tool, json_extract(intent,'$.arguments.path') AS path,
-                json_extract(intent,'$.arguments.destination') AS destination
-          FROM agent_call_correlations WHERE run_id=? AND kind='tool'
-          AND provider_or_tool IN ('project.files.write','project.files.edit','project.files.remove',
-            'project.files.move','project.files.copy','project.files.remove_node','project.process.run')
-          AND dispatch_state='completed' AND json_extract(receipt,'$.outcome')='succeeded'`,
-        [run.id]
-      );
-      const requiresTest = operations.rows.some(
-        ({ tool, path, destination }) =>
-          tool !== 'project.process.run' &&
-          [path, ...(destination ? [destination] : [])].some(
-            (name) => typeof name !== 'string' || !/\.(?:md|rst)$/i.test(name)
-          )
-      );
-      const execution = context.get('workspaceExecution');
-      if (!execution) {
-        if (!requiresTest && !operations.rows.some(({ tool }) => tool === 'project.process.run'))
-          return;
-        throw new HarnessError(
-          'The snapshot execution provider is unavailable. The current source could not be verified.',
-          'DISPATCH_REFUSED'
-        );
-      }
-      if (!(await execution.verifyTestedSource(actor, folder.id, sessionId, run.id, requiresTest)))
-        throw new HarnessError(
-          'No passing test receipt matches the current saved working folder. Run the relevant suite with project.process.run on the current files before reporting completion.',
-          'DISPATCH_REFUSED'
+      const rootId = await options.codingRoot(actor, sessionId);
+      if (rootId)
+        await verifyLocalCodingFinish(
+          db,
+          context.get('workspaceExecution'),
+          actor,
+          rootId,
+          sessionId,
+          run.id
         );
     },
     goalCompletionPreflight: createGoalCompletionPreflight({

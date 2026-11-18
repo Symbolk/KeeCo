@@ -399,8 +399,49 @@ export class LocalProjectFolders {
     signal?: AbortSignal,
     permission: ProjectApplicationPermission = 'projects.files.read'
   ): Promise<T> {
+    return this.gitPort(actor, id, work, signal, permission, false);
+  }
+  async ignoredPaths(actor: ProjectActor, id: string) {
+    return this.gitPort(
+      actor,
+      id,
+      async (git) => {
+        const result = await git.run([
+          'ls-files',
+          '--others',
+          '--ignored',
+          '--exclude-standard',
+          '--directory',
+          '-z'
+        ]);
+        if (result.exitCode !== 0)
+          throw new ProjectError('project_unavailable', '无法核对 Git 忽略的工作文件。');
+        return new Set(
+          result.text
+            .split('\0')
+            .filter(Boolean)
+            .map((path) => path.replace(/\/$/u, ''))
+        );
+      },
+      undefined,
+      'projects.files.read',
+      true
+    );
+  }
+  private async gitPort<T>(
+    actor: ProjectActor,
+    id: string,
+    work: (port: import('../sessions/index.js').ProjectGitIndexPort) => Promise<T>,
+    signal: AbortSignal | undefined,
+    permission: ProjectApplicationPermission,
+    readSubmoduleIndex: boolean
+  ): Promise<T> {
     const access = await this.access(actor, id, permission);
-    const metadata = await localGitMetadata(access.path, (path) => this.identify(path));
+    const metadata = await localGitMetadata(
+      access.path,
+      (path) => this.identify(path),
+      readSubmoduleIndex
+    );
     if (!metadata) throw new ProjectError('project_unavailable', '当前目录尚未初始化 Git 仓库。');
     let defaultsIdentity: string | undefined;
     const readDefaults = async (): Promise<Record<string, string>> => {
@@ -452,7 +493,11 @@ export class LocalProjectFolders {
     const validate = async () => {
       signal?.throwIfAborted();
       await access.validate();
-      const current = await localGitMetadata(access.path, (path) => this.identify(path));
+      const current = await localGitMetadata(
+        access.path,
+        (path) => this.identify(path),
+        readSubmoduleIndex
+      );
       if (!current || current.identity !== metadata.identity) throw unavailable();
       if (
         defaultsIdentity !== undefined &&

@@ -481,24 +481,7 @@ export class LocalCodeFiles implements ProjectFileStore {
       return null;
     });
     if (!marker) return;
-    return this.folders.withGit(actor, id, async (git) => {
-      const result = await git.run([
-        'ls-files',
-        '--others',
-        '--ignored',
-        '--exclude-standard',
-        '--directory',
-        '-z'
-      ]);
-      if (result.exitCode !== 0)
-        throw new ProjectError('project_unavailable', '无法核对 Git 忽略的工作文件。');
-      return new Set(
-        result.text
-          .split('\0')
-          .filter(Boolean)
-          .map((path) => path.replace(/\/$/u, ''))
-      );
-    });
+    return this.folders.ignoredPaths(actor, id);
   }
 
   /** Check the lease periodically during a bulk read and again before releasing any bytes. */

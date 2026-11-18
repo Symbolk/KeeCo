@@ -1,3 +1,4 @@
+import { localSessionWorkspaceTargets } from './local-project-context.js';
 import type { ProjectApplicationGuard } from '@keeco/plugins/builtin/projects';
 import type { SessionApplicationGuard } from './session-application-policy.js';
 import { createHash } from 'node:crypto';
@@ -81,10 +82,7 @@ export async function mountLocalBuiltinTools(input: {
   const files = await SqliteProjectFiles.open(db);
   const materials = await SqliteProjectMaterials.open(db, documents);
   const localFolders = context.localProjectFolders;
-  const workspaceTarget = async (...args: Parameters<typeof files.target>) => {
-    const folder = await localFolders?.sessionFolder(...args);
-    return folder ? { projectId: folder.id, lifecycle: 'active' as const } : files.target(...args);
-  };
+  const { workspaceTarget, codingRoot } = localSessionWorkspaceTargets(localFolders, files);
   const workspaceFiles = () => {
     const owner = context.get('workspaceFiles');
     if (!owner) throw new ProjectError('project_unavailable', '工作区文件服务已停用。');
@@ -153,6 +151,8 @@ export async function mountLocalBuiltinTools(input: {
                   callId,
                   root: access.path,
                   folderRevision: access.revision,
+                  sourceDigest: async () =>
+                    (await workspaceFiles().snapshot(actor, target.projectId)).digest,
                   validate
                 }
               };
@@ -643,6 +643,7 @@ export async function mountLocalBuiltinTools(input: {
     files: routedFiles,
     projectFiles,
     projectFileTarget: files.target.bind(files),
+    codingRoot,
     async sessionFileScope(actor: { tenantId: string; userId: string }, sessionId: string) {
       try {
         const target = await workspaceTarget(actor, sessionId);

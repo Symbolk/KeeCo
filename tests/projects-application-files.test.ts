@@ -2,10 +2,13 @@ import { LocalProjectEnvironments } from '../packages/plugins/dist/builtin/proje
 import { createNpmDependencyRuntime } from '@keeco/execution-plane';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { LocalCodeExecution } from '../packages/plugins/dist/builtin/project-files/local-execution.js';
+import {
+  LocalCodeExecution,
+  isTestCommand
+} from '../packages/plugins/dist/builtin/project-files/local-execution.js';
 import { LocalProjectGit } from '../packages/plugins/dist/builtin/project-files/local-git.js';
 import { mkdtemp, mkdir, realpath, readFile, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
@@ -21,12 +24,12 @@ import { LocalProjectFolders } from '@keeco/plugins/builtin/projects';
 import { LocalCodeFiles } from '../packages/plugins/dist/builtin/project-files/local-files.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 
-async function world() {
+async function world(submodule = false) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'keeco-project-files-policy-')));
   const data = join(root, 'data');
-  const repository = join(root, 'repository');
+  const repository = submodule ? join(root, 'superproject', 'child') : join(root, 'repository');
   await mkdir(data);
-  await mkdir(repository);
+  await mkdir(repository, { recursive: true });
   await writeFile(join(repository, 'private.txt'), 'private source');
   const db = await SqliteDatabase.open(join(data, 'test.db'));
   try {
@@ -298,6 +301,58 @@ it('records a check rejected before sandbox startup and keeps edited work unveri
     await w.close();
   }
 });
+it.each([
+  [true, ['python', '-m', 'unittest', 'discover']],
+  [true, ['python3', '-m', 'pytest']],
+  [true, ['npm', '-w', '@keeco/client', 'test']],
+  [true, ['sh', '-c', 'npm --workspace=@keeco/client run test:unit']],
+  [false, ['npm', 'exec', 'test']],
+  [false, ['python', '-c', 'unittest']],
+  [false, ['sh', '-c', 'npm test || true']]
+] as const)('classifies a suite invocation (%s, %j)', (expected, command) => {
+  expect(isTestCommand([...command])).toBe(expected);
+});
+
+it('searches and snapshots a selected Git submodule using its own index and ignore rules', async () => {
+  const w = await world(true);
+  try {
+    const git = (cwd: string, ...args: string[]) => promisify(execFile)('git', args, { cwd });
+    const parent = dirname(w.repository);
+    await git(parent, 'init', '-q');
+    await git(w.repository, 'init', '-q');
+    await git(w.repository, 'add', 'private.txt');
+    await git(
+      w.repository,
+      '-c',
+      'user.name=Test',
+      '-c',
+      'user.email=test@example.com',
+      '-c',
+      'commit.gpgsign=false',
+      'commit',
+      '-qm',
+      'init'
+    );
+    await git(parent, 'submodule', 'add', './child', 'child');
+    await git(parent, 'submodule', 'absorbgitdirs', 'child');
+    await writeFile(join(w.repository, '.gitignore'), '*.txt\n');
+    await writeFile(join(w.repository, 'ignored.txt'), 'private output');
+    const snapshot = await w.files.snapshot(w.actor, w.project.id);
+    expect(snapshot.files.map((file) => file.path)).toContain('private.txt');
+    expect(snapshot.files.map((file) => file.path)).not.toContain('ignored.txt');
+    const search = await w.files.search(w.actor, w.project.id, { query: 'private' });
+    expect(search.hits.map((hit) => hit.path)).toContain('private.txt');
+    expect(search.hits.map((hit) => hit.path)).not.toContain('ignored.txt');
+    await expect(
+      w.folders.withGit(w.actor, w.project.id, (port) => port.run(['status']))
+    ).rejects.toThrow();
+    await git(parent, '--git-dir=.git/modules/child', 'config', 'core.worktree', '../other');
+    await expect(w.files.snapshot(w.actor, w.project.id)).rejects.toThrow();
+  } finally {
+    await w.close();
+  }
+});
+
 it('includes large tracked files and untracked source while omitting Git-ignored build outputs', async () => {
   const w = await world();
   try {

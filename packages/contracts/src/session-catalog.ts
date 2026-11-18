@@ -24,6 +24,7 @@ export interface SessionCatalogItem {
     | { tool: 'tools.load'; names: string[] }
     | { tool: 'project.files.read'; arguments: { path: string; expectedVersion: number } }
     | undefined;
+  additionalUses?: { tool: 'tools.load'; names: string[] }[];
   providerKey?: string;
   nativeOperations?: readonly string[];
   kind: CatalogAssetKind;

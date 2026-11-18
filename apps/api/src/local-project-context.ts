@@ -1,10 +1,33 @@
-import type { ProjectApplicationGuard } from '@keeco/plugins/builtin/projects';
+import type { LocalProjectFolders, ProjectApplicationGuard } from '@keeco/plugins/builtin/projects';
 import type { ProjectContextSource } from '@keeco/execution-plane';
 import type {
   SqliteProjects,
   SqliteProjectFiles,
   SqliteProjectMaterials
 } from '@keeco/plugins/builtin/sessions';
+
+export function localSessionWorkspaceTargets(
+  localFolders: Pick<LocalProjectFolders, 'sessionFolder' | 'has'> | undefined,
+  files: Pick<SqliteProjectFiles, 'target'>
+) {
+  const workspaceTarget = async (...args: Parameters<typeof files.target>) => {
+    const folder = await localFolders?.sessionFolder(...args);
+    return folder ? { projectId: folder.id, lifecycle: 'active' as const } : files.target(...args);
+  };
+  return {
+    workspaceTarget,
+    async codingRoot(actor: { tenantId: string; userId: string }, sessionId: string) {
+      if (!localFolders) return null;
+      try {
+        const { projectId } = await workspaceTarget(actor, sessionId);
+        return (await localFolders.has(actor, projectId)) ? projectId : null;
+      } catch (error) {
+        if (error instanceof Error && error.message === 'project_session_required') return null;
+        throw error;
+      }
+    }
+  };
+}
 
 /** Metadata only. Directory discovery and content reads still require tool authorization. */
 export function localProjectContextSource(options: {

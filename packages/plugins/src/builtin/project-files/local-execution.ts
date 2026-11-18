@@ -423,22 +423,29 @@ export class LocalCodeExecution {
   }
 }
 
-function isTestCommand(argv: string[]) {
+export function isTestCommand(argv: string[]): boolean {
   const [bin, ...args] = argv;
   const name = bin?.split('/').pop();
   if (name === 'node') return args.includes('--test');
   if (name === 'pytest' || name === 'vitest' || name === 'jest') return true;
-  if (['npm', 'pnpm', 'yarn', 'cargo', 'go'].includes(name ?? ''))
-    return /^(?:(?:run|run-script) )?(?:test|check)(?:$|[: ])/.test(args.join(' '));
-  // Compound shell scripts can mask a failed command (for example npm test || true).
-  // Only a single, literal suite command can attest to its exit status.
+  if (name === 'python' || name === 'python3')
+    return args[0] === '-m' && (args[1] === 'unittest' || args[1] === 'pytest');
+  if (name === 'npm') {
+    while (args.length) {
+      const flag = args[0]!;
+      if (flag === '--workspaces' || /^--workspace=.+$/.test(flag)) args.shift();
+      else if (['-w', '--workspace'].includes(flag) && args[1] && !args[1].startsWith('-'))
+        args.splice(0, 2);
+      else break;
+    }
+  }
+  if (['npm', 'pnpm', 'yarn', 'cargo', 'go'].includes(name ?? '')) {
+    if (args[0] === 'run' || args[0] === 'run-script') args.shift();
+    return /^(?:test|check)(?:$|:)/.test(args[0] ?? '');
+  }
+  // Only one literal suite command can attest to its exit status.
   if (!['sh', 'bash', 'zsh'].includes(name ?? '') || args[0] !== '-c' || args.length !== 2)
     return false;
   const script = args[1]!.trim();
-  return (
-    /^[\w./: =-]+$/.test(script) &&
-    /^(?:npm (?:run )?(?:test|check)(?: |$)|node --test(?: |$)|pytest(?: |$)|vitest(?: |$))/.test(
-      script
-    )
-  );
+  return /^[\w./:@ =-]+$/.test(script) && isTestCommand(script.split(/ +/));
 }

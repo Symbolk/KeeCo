@@ -4217,6 +4217,7 @@ export async function startPersonalLocal(
   let revisionTasks: LocalRevisionTasks | undefined;
   let localSessionCapabilities:
     Awaited<ReturnType<typeof openLocalSessionCapabilities>> | undefined;
+  let codingRoot: Awaited<ReturnType<typeof mountLocalBuiltinTools>>['codingRoot'] | undefined;
   let sessionDocuments: Awaited<ReturnType<typeof mountLocalBuiltinTools>>['documents'] | undefined;
   const sessionAttachmentOwner = new DocumentHostAttachments(
     artifacts,
@@ -5804,6 +5805,7 @@ export async function startPersonalLocal(
       config,
       root: layout.root
     });
+    codingRoot = localBuiltins.codingRoot;
     restoreBrowserPage = localBuiltins.browserPages.restore;
     pluginProjectSource = async (input, value) => {
       const command = z.strictObject({ projectId: z.string().optional() }).parse(value);
@@ -9490,6 +9492,7 @@ export async function startPersonalLocal(
   if (lazySessionExecution) {
     const budgetReservations = (await localModelGovernance(database)).quotaGuard.reservations;
     localSessionCapabilities = await openLocalSessionCapabilities({
+      codingRoot: (actor, sessionId) => codingRoot?.(actor, sessionId) ?? Promise.resolve(null),
       ...(observeCalendar ? { observeCalendar } : {}),
       documentAccess,
       authorityCeiling: {
@@ -9679,8 +9682,7 @@ export async function startPersonalLocal(
       await runtime.context.plugin(memoryChangeSourcePlugin(() => localMemory!.core));
     sessionLoop = createPersonalLocalSessionLoop({
       currentCodingSource: async (actor, sessionId, rootId, executionId, digest) => {
-        const folder = await runtime.context.localProjectFolders?.sessionFolder(actor, sessionId);
-        if (folder && folder.id !== rootId) return false;
+        if ((await codingRoot?.(actor, sessionId)) !== rootId) return false;
         const execution = runtime.context.get('workspaceExecution');
         if (!execution) return false;
         const result = await execution.review(actor, rootId, { executionId });

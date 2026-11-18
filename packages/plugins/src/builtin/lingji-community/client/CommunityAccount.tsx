@@ -23,7 +23,7 @@ export function CommunityAccount({
   reload: () => Promise<unknown>;
 }) {
   const [open, setOpen] = useState(false);
-  const [submit, setSubmit] = useState(false);
+  const [publisherId, setPublisherId] = useState<string>();
   const [receipt, setReceipt] = useState('');
   const [form] = Form.useForm();
   const now = useCommunityTime();
@@ -34,6 +34,7 @@ export function CommunityAccount({
     mutationFn: (fields: Record<string, unknown>) =>
       apiCommand<{ id: string; reviewStatus: string }>(communityPath + '/contributions', {
         ...fields,
+        expectedPublisherId: publisherId,
         kind: category === 'agents' ? 'agent' : 'plugin'
       }),
     onError: () => reload(),
@@ -66,7 +67,7 @@ export function CommunityAccount({
           onClick={() => {
             setReceipt('');
             publish.reset();
-            setSubmit(true);
+            setPublisherId(status.account?.id);
           }}
         >
           {copy('向社区投稿')}
@@ -88,10 +89,10 @@ export function CommunityAccount({
         )}
       </Drawer>
       <Drawer
-        open={submit && allowed}
+        open={!!publisherId && publisherId === status.account?.id && allowed}
         overlaySize="standard"
         title={copy('向社区投稿')}
-        onClose={() => setSubmit(false)}
+        onClose={() => setPublisherId(undefined)}
       >
         {receipt ? (
           <p role="status">

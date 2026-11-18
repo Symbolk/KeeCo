@@ -61,6 +61,7 @@ const catalog = z
   )
   .max(10000);
 export const capabilitySubmission = z.strictObject({
+  expectedPublisherId: z.uuid(),
   kind: z.enum(['agent', 'plugin']),
   key: z.string().regex(/^[a-z0-9][a-z0-9._-]{2,63}$/),
   name: z.string().trim().min(1).max(100),
@@ -286,8 +287,14 @@ export class LingjiCommunity {
     this.retryTimers.delete(id);
     const work = this.drainRevocations(actor, items)
       .catch(() => true)
-      .then((retry) => {
-        if (!retry || this.closed || this.signal.aborted) return;
+      .then(async (retry) => {
+        this.draining.delete(id);
+        if (this.closed || this.signal.aborted) return;
+        if (!retry) {
+          const saved = await this.readConnection(actor);
+          if (saved) this.drain(actor, saved.pending);
+          return;
+        }
         this.retryTimers.set(
           id,
           setTimeout(() => {
@@ -296,7 +303,7 @@ export class LingjiCommunity {
           }, 60_000).unref()
         );
       })
-      .finally(() => this.draining.delete(id));
+      .catch(() => {});
     this.draining.set(id, work);
   }
   private async drainRevocations(actor: CommunityActor, items: z.infer<typeof revocation>[]) {
@@ -594,20 +601,23 @@ export class LingjiCommunity {
   }
   async disconnect(actor: CommunityActor) {
     const { vault, key } = this.storage(actor);
-    await vault.modifyRecord(actor.tenantId, key, async (raw) => {
+    await vault.modifyRecord(actor.tenantId, key, (raw) => {
       if (!raw) return undefined;
       const saved = record.parse(raw);
-      if (this.sites.some((site) => site.publishOrigin === saved.origin) && saved.session)
-        await this.request(saved.origin, '/api/keeco/revoke', {
-          token: saved.session.refreshToken
-        });
+      if (saved.session) {
+        const { connectionId, refreshToken, expiresAt } = saved.session;
+        saved.pending.push({ origin: saved.origin, connectionId, refreshToken, expiresAt });
+      }
       return { ...saved, session: null, invalid: false, attempt: null, notice: null };
     });
     return this.status(actor, false);
   }
-  async submitCapability(actor: CommunityActor, input: z.infer<typeof capabilitySubmission>) {
+  async submitCapability(
+    actor: CommunityActor,
+    { expectedPublisherId, ...input }: z.infer<typeof capabilitySubmission>
+  ) {
     const { vault } = this.storage(actor);
-    const access = await this.token(actor);
+    const access = await this.token(actor, { expectedUserId: expectedPublisherId });
     const receiptKey = credentialKey(
       'lingji-community',
       'submission-' +

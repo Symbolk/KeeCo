@@ -302,6 +302,7 @@ try {
     assert.equal((await api(link)).authorization.state, 'verified');
     for (const kind of ['plugin', 'agent']) {
       const body = {
+        expectedPublisherId: linked.account.id,
         kind,
         key: 'accept.' + site + '.' + suffix + '.' + kind,
         name: 'Local ' + kind,
@@ -379,10 +380,14 @@ try {
   }
   assert.ok(revoked);
   await api(link + '/disconnect', {});
-  assert.ok(
-    (await ops('backup', '/keeco/connections', accounts.backup)).find((item) => item.id === next.id)
-      ?.revokedAt
-  );
+  let backupRevoked = false;
+  for (let i = 0; i < 20 && !backupRevoked; i++) {
+    backupRevoked = !!(await ops('backup', '/keeco/connections', accounts.backup)).find(
+      (item) => item.id === next.id
+    )?.revokedAt;
+    if (!backupRevoked) await setTimeout(100);
+  }
+  assert.ok(backupRevoked);
   console.log(
     'PASS primary outage, desktop restart, original issuer revocation and backup disconnect'
   );

@@ -6,7 +6,11 @@ import { SafeWebTransport, WebSearchError } from '@keeco/websearch';
 import { credentialKey, InMemoryCredentialStore } from '@keeco/credentials';
 import { newEntityId } from '@keeco/ids';
 import { configSchema } from '@keeco/config';
-import { CommunityError, LingjiCommunity } from '@keeco/plugins/builtin/lingji-community';
+import {
+  capabilitySubmission,
+  CommunityError,
+  LingjiCommunity
+} from '@keeco/plugins/builtin/lingji-community';
 import { registerCommunityPluginCatalog } from '../apps/api/src/community-plugin-catalog.js';
 
 it('reads only the configured source with catalog permission and builds links on its public origin', async () => {
@@ -199,6 +203,10 @@ it('automatically selects an available issuer, isolates pending requests and res
         refreshToken: 'lkrefresh_' + 'd'.repeat(64)
       });
     }
+    if (url.pathname.endsWith('/capabilities')) {
+      expect(body).not.toHaveProperty('expectedPublisherId');
+      return Response.json({ id: newEntityId(), reviewStatus: 'pending' });
+    }
     if (url.pathname.endsWith('/identity'))
       return Response.json({
         user: verifiedUser,
@@ -258,8 +266,30 @@ it('automatically selects an available issuer, isolates pending requests and res
       service.publish(actor, '/api/keeco/skills', {}, newEntityId())
     ).rejects.toMatchObject({ status: 409 });
     await service.rotate(actor);
-    await service.disconnect(actor);
-    expect(calls.at(-1)).toBe(backupOps + '/api/keeco/revoke');
+    const draft = {
+      kind: 'plugin',
+      key: 'demo.plugin',
+      name: 'Demo',
+      protocol: 'native',
+      version: '1.0.0',
+      description: '',
+      summary: 'Demo'
+    } as const;
+    expect(capabilitySubmission.safeParse(draft).success).toBe(false);
+    await expect(
+      service.submitCapability(actor, { ...draft, expectedPublisherId: newEntityId() })
+    ).rejects.toMatchObject({ status: 409 });
+    expect(calls).not.toContain(backupOps + '/api/keeco/capabilities');
+    await expect(
+      service.submitCapability(actor, { ...draft, expectedPublisherId: user.id })
+    ).resolves.toMatchObject({ reviewStatus: 'pending' });
+    offline = true;
+    expect((await service.disconnect(actor)).account).toBeNull();
+    await service.close();
+    calls.length = 0;
+    offline = false;
+    expect((await restarted.status(actor)).account).toBeNull();
+    await vi.waitFor(() => expect(calls).toContain(backupOps + '/api/keeco/revoke'));
     expect((await service.status(actor)).account).toBeNull();
   } finally {
     remote.mockRestore();

@@ -40,7 +40,13 @@ export function CommunityPluginDirectory({
       ) : (
         connection.data?.enabled && (
           <CommunityAccount
-            key={JSON.stringify([category, authSubjectId(user), user?.tenantId])}
+            key={JSON.stringify([
+              category,
+              authSubjectId(user),
+              user?.tenantId,
+              connection.data.settingsUrl,
+              connection.data.account?.id
+            ])}
             category={category}
             status={connection.data}
             reload={() => connection.refetch()}

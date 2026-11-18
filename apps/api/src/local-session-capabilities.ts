@@ -331,12 +331,9 @@ export async function openLocalSessionCapabilities(options: {
       const folder = await context.localProjectFolders?.sessionFolder(actor, sessionId);
       if (
         folder &&
-        !(await context.localCoding.execution.verifyTestedSource(
-          actor,
-          folder.id,
-          sessionId,
-          run.id
-        ))
+        !(await context
+          .get('workspaceExecution')
+          ?.verifyTestedSource(actor, folder.id, sessionId, run.id))
       )
         throw new HarnessError(
           'No passing test receipt matches the current saved working folder. Run the relevant suite with project.process.run on the current files before reporting completion.',

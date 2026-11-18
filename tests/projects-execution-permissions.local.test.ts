@@ -118,8 +118,7 @@ describe.runIf(process.env.KEECO_TEST_PROJECT_RUNTIME === '1')(
       if (root) await rm(root, { recursive: true, force: true });
     });
     it('refuses dispatch when the project plugin stops during the original dependency preparation', async () => {
-      const coding = host.runtime.context.localCoding;
-      const dependencies = coding.environments!;
+      const { workspaceExecution, workspaceEnvironments: dependencies } = host.runtime.context;
       const prepare = dependencies.forCommand.bind(dependencies);
       vi.spyOn(dependencies, 'forCommand').mockImplementationOnce(async (...args) => {
         const result = await prepare(...args);
@@ -127,7 +126,7 @@ describe.runIf(process.env.KEECO_TEST_PROJECT_RUNTIME === '1')(
         return result;
       });
       const command = input("console.log('must not run')");
-      const result = await coding.execution.run(command);
+      const result = await workspaceExecution.run(command);
       expect(result).toMatchObject({
         status: 'failed',
         result: null,
@@ -135,9 +134,9 @@ describe.runIf(process.env.KEECO_TEST_PROJECT_RUNTIME === '1')(
       });
       expect(await containers(result.id)).toBe('');
       await setEnabled(true);
-      expect((await coding.execution.run(command)).id).toBe(result.id);
+      expect((await workspaceExecution.run(command)).id).toBe(result.id);
       expect((await recordFor(command.runId))?.status).toBe('failed');
-      const fresh = await coding.execution.run(input("console.log('restored')"));
+      const fresh = await workspaceExecution.run(input("console.log('restored')"));
       expect(fresh).toMatchObject({
         status: 'completed',
         result: { exitCode: 0, canceled: false }
@@ -146,7 +145,7 @@ describe.runIf(process.env.KEECO_TEST_PROJECT_RUNTIME === '1')(
       expect(await containers(fresh.id)).toBe('');
     }, 45000);
     it('stops a running container after the project plugin stops and preserves its receipt without replay', async () => {
-      const execution = host.runtime.context.localCoding.execution;
+      const execution = host.runtime.context.workspaceExecution;
       const command = input("console.log('permission-test-running'); setInterval(() => {}, 1000)");
       const job = execution.run(command);
       void job.catch(() => {});

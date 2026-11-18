@@ -1,5 +1,6 @@
 import {
   pluginComponentBindingSchema,
+  sessionPresetIdSchema,
   localizedAssetField,
   appInvocationReferenceSchema,
   appCapabilityDisplaySchema,
@@ -479,6 +480,13 @@ export interface TargetRequirements {
 
 export interface ExecutionBinding {
   /** A human choice narrowed to one native operation at an existing SessionGoal revision. */
+  /** Resolved at admission. Replay uses these sealed facts and the pinned tools and skills. */
+  readonly sessionPreset?: {
+    readonly id: import('@keeco/contracts').SessionPresetId;
+    readonly revision: string;
+    readonly initialTools: readonly string[];
+    readonly instruction?: string;
+  };
   readonly goalOperation?: {
     goalId: string;
     decisionRevision: number;
@@ -1177,8 +1185,20 @@ export function buildExecutionBinding(
       source.pluginComposition?.length)
   )
     throw new Error('invalid_goal_operation_binding');
-
+  if (source.sessionPreset) {
+    sessionPresetIdSchema.parse(source.sessionPreset.id);
+    if (source.sessionPreset.instruction !== undefined)
+      assertOpaqueString(source.sessionPreset.instruction, 'sessionPreset.instruction', 1, 4096);
+    assertDigest(source.sessionPreset.revision, 'sessionPreset.revision');
+    if (
+      source.sessionPreset.initialTools.some(
+        (id) => !source.tools.some((tool) => tool.capability === id)
+      )
+    )
+      throw new Error('invalid_session_preset_tools');
+  }
   const base: Omit<ExecutionBinding, 'closureDigest'> = {
+    ...(source.sessionPreset ? { sessionPreset: source.sessionPreset } : {}),
     ...(source.goalOperation ? { goalOperation: source.goalOperation } : {}),
     schemaVersion: source.graph ? GRAPH_BINDING_SCHEMA_VERSION : BINDING_SCHEMA_VERSION,
     bindingId: source.bindingId ?? newBindingId(),

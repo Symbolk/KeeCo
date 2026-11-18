@@ -812,9 +812,20 @@ export class AgentRunBridge {
             ownership.runId,
             binding
           );
-          const controlled = new Set([...pluginNames, 'catalog.consult', 'skill.read']);
+          const initialTools = binding.sessionPreset?.initialTools ?? [];
+          const controlled = new Set([
+            ...pluginNames,
+            ...initialTools,
+            'catalog.consult',
+            'skill.read'
+          ]);
           const fileTools = await initialToolsForSession(discovery, ownership.runId);
-          const requested = [...fileTools, ...pluginNames, ...(continuedNames ?? [])];
+          const requested = [
+            ...fileTools,
+            ...pluginNames,
+            ...initialTools,
+            ...(continuedNames ?? [])
+          ];
           if (catalog.some((c) => !c.file)) requested.push('catalog.consult');
           if (catalog.some((c) => c.file)) requested.push('project.files.read');
           if (binding.skills?.length || catalog.some((c) => c.kind === 'skill' && !c.file))
@@ -973,6 +984,7 @@ export class AgentRunBridge {
               assembly.scope === assembly.agent &&
               String(assembly.agent.id) === ownership.runtimeSessionId
                 ? [
+                    input.executionBinding?.sessionPreset?.instruction ?? '',
                     taskModeInstruction(input.sessionContext?.executionOptions?.taskMode),
                     SESSION_TOOL_USE_GUIDANCE,
                     'When the next action is clear, answer directly or call the tool with the information already available. Group independent reads in one step. Use their results to decide dependent actions, and ask the user only for information you need. After a task question, use the answer and the tools already available to continue.',

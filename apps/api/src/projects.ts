@@ -18,7 +18,12 @@ import type {
 } from '@keeco/plugins/builtin/projects';
 import { projectApplicationFailureOf } from './project-application-policy.js';
 import type { LocalProjectFolders } from '@keeco/plugins/builtin/projects';
-import type { LocalCodingService } from '@keeco/plugins/builtin/project-files';
+import type {
+  LocalCodeExecution,
+  LocalProjectChanges,
+  LocalProjectEnvironments,
+  LocalProjectGit
+} from '@keeco/plugins/builtin/project-files';
 import {
   sessionApplicationFailureOf,
   type SessionApplicationGuard
@@ -80,7 +85,12 @@ export function registerProjectRoutes(
     sessionApplication?: SessionApplicationGuard;
     projectApplication?: ProjectApplicationGuard;
     localFolders?: LocalProjectFolders;
-    localCoding?: LocalCodingService;
+    workspaceFilesAvailable?: () => boolean;
+    workspaceExecution?: Pick<LocalCodeExecution, 'review'>;
+    workspaceEnvironments?: LocalProjectEnvironments;
+    workspaceChanges?: Pick<LocalProjectChanges, 'observe'>;
+    workspaceGit?: LocalProjectGit;
+    folderGitReads?: Pick<LocalProjectFolders, 'status' | 'diff' | 'log'>;
     automationSessions?: import('@keeco/automation').AutomationSessionLookup;
     nativeSources?: Pick<
       import('@keeco/plugins/builtin/external-agents').NativeAgentCatalogLinks,
@@ -116,8 +126,7 @@ export function registerProjectRoutes(
     sessionApplication?: SessionApplicationGuard;
   }
 ): ProjectRepository {
-  const { projects, localFolders, localCoding, nativeSources, materials, files, workspaceState } =
-    storage;
+  const { projects, localFolders, nativeSources, materials, files, workspaceState } = storage;
   const projectApplication = storage.projectApplication ?? applications?.projectApplication;
   const sessionPolicy = (request: FastifyRequest) =>
     applications?.sessionApplicationForRequest?.(request) ??
@@ -304,9 +313,10 @@ export function registerProjectRoutes(
   });
   const environments = async (actor: ProjectActor, id: string) => {
     await projects.get(actor, id);
-    if (!localCoding?.environments || !localFolders || !(await localFolders.has(actor, id)))
+    const environment = storage.workspaceEnvironments;
+    if (!environment || !localFolders || !(await localFolders.has(actor, id)))
       throw new ProjectError('project_environment_invalid', '当前项目运行端暂不支持依赖准备。');
-    return localCoding.environments;
+    return environment;
   };
   app.get(
     '/api/v1/projects/:projectId/workspace/environment',
@@ -353,8 +363,8 @@ export function registerProjectRoutes(
     use(['projects.files.read'], async (actor, request, reply) => {
       const projectId = idOf(request);
       const query = projectExecutionQuerySchema.parse(request.query);
-      if (localCoding && localFolders && (await localFolders.has(actor, projectId)))
-        return localCoding.execution.review(actor, projectId, query);
+      if (storage.workspaceExecution && localFolders && (await localFolders.has(actor, projectId)))
+        return storage.workspaceExecution.review(actor, projectId, query);
       if (workspace) return workspace.executionReview(actor, projectId, undefined, query);
       await projects.get(actor, projectId);
       return reply.code(503).send({
@@ -398,7 +408,7 @@ export function registerProjectRoutes(
   app.get(
     '/api/v1/session-folders',
     use([], async (_actor, request) => ({
-      available: Boolean(request.localActor && localFolders && localCoding)
+      available: Boolean(request.localActor && localFolders && storage.workspaceFilesAvailable?.())
     }))
   );
   if (localFolders) {
@@ -406,11 +416,13 @@ export function registerProjectRoutes(
       if (!request.localActor || request.headers.origin !== `${request.protocol}://${request.host}`)
         throw new ProjectError('project_denied', '请从本机应用选择项目文件夹。');
     };
-    if (localCoding) {
+    if (storage.workspaceFilesAvailable) {
       app.post(
         '/api/v1/session-folders/choose',
         use(['projects.files.read'], async (actor, request) => {
           requireLocalOrigin(request);
+          if (!storage.workspaceFilesAvailable?.())
+            throw new ProjectError('project_unavailable', '工作区文件服务已停用。');
           z.strictObject({}).parse(request.body);
           return { selection: await localFolders.choose(actor, 'session') };
         })
@@ -429,6 +441,8 @@ export function registerProjectRoutes(
         '/api/v1/sessions/:sessionId/coding-folder',
         use(['projects.files.read'], async (actor, request) => {
           requireLocalOrigin(request);
+          if (!storage.workspaceFilesAvailable?.())
+            throw new ProjectError('project_unavailable', '工作区文件服务已停用。');
           const { sessionId } = z.object({ sessionId: z.uuidv7() }).parse(request.params);
           const { selectionToken } = z
             .strictObject({ selectionToken: z.string().min(32).max(100) })
@@ -588,8 +602,8 @@ export function registerProjectRoutes(
     use(['projects.files.read'], async (actor, request) => {
       const id = idOf(request);
       await projects.get(actor, id);
-      if (localCoding && localFolders && (await localFolders.has(actor, id)))
-        return localCoding.changes.observe(actor, id);
+      if (storage.workspaceChanges && localFolders && (await localFolders.has(actor, id)))
+        return storage.workspaceChanges.observe(actor, id);
       return { state: 'periodic', revision: null };
     })
   );
@@ -790,7 +804,10 @@ export function registerProjectRoutes(
     '/api/v1/projects/:projectId/workspace',
     use(['projects.files.read'], async (actor, request, reply) => {
       if (localFolders && (await localFolders.has(actor, idOf(request))))
-        return localFolders.status(actor, idOf(request));
+        return (
+          (storage.workspaceGit ?? storage.folderGitReads)?.status(actor, idOf(request)) ??
+          workspaceUnavailable(reply)
+        );
       if (!workspace || !workspaceState) return workspaceUnavailable(reply);
       const projectId = idOf(request);
       const [state, status] = await Promise.all([
@@ -810,11 +827,13 @@ export function registerProjectRoutes(
         })
         .parse(request.query);
       if (localFolders && (await localFolders.has(actor, idOf(request))))
-        return (localCoding?.git ?? localFolders).diff(
-          actor,
-          idOf(request),
-          query.path,
-          query.staged
+        return (
+          (storage.workspaceGit ?? storage.folderGitReads)?.diff(
+            actor,
+            idOf(request),
+            query.path,
+            query.staged
+          ) ?? workspaceUnavailable(reply)
         );
       if (!workspace) return workspaceUnavailable(reply);
       const diff = await workspace.gitDiff(actor, idOf(request), {
@@ -839,7 +858,14 @@ export function registerProjectRoutes(
         })
         .parse(request.query);
       if (localFolders && (await localFolders.has(actor, idOf(request))))
-        return localFolders.log(actor, idOf(request), query.limit ?? 20, query.path);
+        return (
+          (storage.workspaceGit ?? storage.folderGitReads)?.log(
+            actor,
+            idOf(request),
+            query.limit ?? 20,
+            query.path
+          ) ?? workspaceUnavailable(reply)
+        );
       if (!workspace) return workspaceUnavailable(reply);
       const log = await workspace.gitLog(actor, idOf(request), {
         ...(query.limit !== undefined ? { limit: query.limit } : {}),
@@ -859,8 +885,8 @@ export function registerProjectRoutes(
     use(['projects.files.read'], async (actor, request, reply) => {
       const id = idOf(request);
       if (localFolders && (await localFolders.has(actor, id)))
-        return localCoding
-          ? localCoding.git.operationReview(actor, id)
+        return storage.workspaceGit
+          ? storage.workspaceGit.operationReview(actor, id)
           : workspaceUnavailable(reply);
       return workspace ? workspace.gitOperationReview(actor, id) : workspaceUnavailable(reply);
     })
@@ -871,8 +897,8 @@ export function registerProjectRoutes(
       const id = idOf(request);
       const input = projectGitOperationActionSchema.parse(request.body);
       if (localFolders && (await localFolders.has(actor, id)))
-        return localCoding
-          ? localCoding.git.operate(actor, id, input)
+        return storage.workspaceGit
+          ? storage.workspaceGit.operate(actor, id, input)
           : workspaceUnavailable(reply);
       return workspace ? workspace.gitOperate(actor, id, input) : workspaceUnavailable(reply);
     })
@@ -883,8 +909,8 @@ export function registerProjectRoutes(
       const id = idOf(request);
       const { path } = z.object({ path: projectFilePathSchema }).parse(request.query);
       if (localFolders && (await localFolders.has(actor, id)))
-        return localCoding
-          ? localCoding.git.conflict(actor, id, path)
+        return storage.workspaceGit
+          ? storage.workspaceGit.conflict(actor, id, path)
           : workspaceUnavailable(reply);
       return workspace ? workspace.gitConflict(actor, id, path) : workspaceUnavailable(reply);
     })
@@ -895,8 +921,8 @@ export function registerProjectRoutes(
       const id = idOf(request);
       const input = projectGitConflictResolveSchema.parse(request.body);
       if (localFolders && (await localFolders.has(actor, id)))
-        return localCoding
-          ? localCoding.git.resolveConflict(actor, id, input)
+        return storage.workspaceGit
+          ? storage.workspaceGit.resolveConflict(actor, id, input)
           : workspaceUnavailable(reply);
       return workspace
         ? workspace.gitResolveConflict(actor, id, input)
@@ -908,7 +934,9 @@ export function registerProjectRoutes(
     use(['projects.files.read'], async (actor, request, reply) => {
       const id = idOf(request);
       if (localFolders && (await localFolders.has(actor, id)))
-        return localCoding ? localCoding.git.indexReview(actor, id) : workspaceUnavailable(reply);
+        return storage.workspaceGit
+          ? storage.workspaceGit.indexReview(actor, id)
+          : workspaceUnavailable(reply);
       if (!workspace) return workspaceUnavailable(reply);
       return workspace.gitIndexReview(actor, id);
     })
@@ -919,8 +947,8 @@ export function registerProjectRoutes(
       const id = idOf(request);
       const input = projectGitIndexUpdateSchema.parse(request.body);
       if (localFolders && (await localFolders.has(actor, id)))
-        return localCoding
-          ? localCoding.git.updateIndex(actor, id, input)
+        return storage.workspaceGit
+          ? storage.workspaceGit.updateIndex(actor, id, input)
           : workspaceUnavailable(reply);
       if (!workspace) return workspaceUnavailable(reply);
       return workspace.gitIndexUpdate(actor, id, input);
@@ -931,7 +959,9 @@ export function registerProjectRoutes(
     use(['projects.files.read'], async (actor, request, reply) => {
       const id = idOf(request);
       if (localFolders && (await localFolders.has(actor, id)))
-        return localCoding ? localCoding.git.branches(actor, id) : workspaceUnavailable(reply);
+        return storage.workspaceGit
+          ? storage.workspaceGit.branches(actor, id)
+          : workspaceUnavailable(reply);
       return workspace ? workspace.gitBranches(actor, id) : workspaceUnavailable(reply);
     })
   );
@@ -941,8 +971,8 @@ export function registerProjectRoutes(
       const id = idOf(request);
       const input = projectGitBranchChangeSchema.parse(request.body);
       if (localFolders && (await localFolders.has(actor, id)))
-        return localCoding
-          ? localCoding.git.changeBranch(actor, id, input)
+        return storage.workspaceGit
+          ? storage.workspaceGit.changeBranch(actor, id, input)
           : workspaceUnavailable(reply);
       return workspace ? workspace.gitBranchChange(actor, id, input) : workspaceUnavailable(reply);
     })
@@ -952,7 +982,9 @@ export function registerProjectRoutes(
     use(['projects.files.read'], async (actor, request, reply) => {
       const id = idOf(request);
       if (localFolders && (await localFolders.has(actor, id)))
-        return localCoding ? localCoding.git.commitReview(actor, id) : workspaceUnavailable(reply);
+        return storage.workspaceGit
+          ? storage.workspaceGit.commitReview(actor, id)
+          : workspaceUnavailable(reply);
       if (!workspace) return workspaceUnavailable(reply);
       return workspace.gitCommitPreview(actor, id);
     })
@@ -963,7 +995,9 @@ export function registerProjectRoutes(
       const id = idOf(request);
       const input = projectGitCommitSchema.parse(request.body);
       if (localFolders && (await localFolders.has(actor, id)))
-        return localCoding ? localCoding.git.commit(actor, id, input) : workspaceUnavailable(reply);
+        return storage.workspaceGit
+          ? storage.workspaceGit.commit(actor, id, input)
+          : workspaceUnavailable(reply);
       if (!workspace) return workspaceUnavailable(reply);
       return workspace.gitCommitStaged(actor, id, input);
     })

@@ -261,7 +261,8 @@ try {
     return selectedFolder.id;
   }
   if (task !== 'find-folder') {
-    await page.getByRole('button', { name: /选择工作文件夹|Choose working folder/ }).click();
+    await page.getByRole('button', { name: /打开扩展菜单|Open extensions menu/ }).click();
+    await page.getByRole('option', { name: /访问本地文件夹|Access local folders/ }).click();
     await page.waitForURL(/\/session\/[a-f0-9-]{36}/);
     sessionId = new URL(page.url()).pathname.split('/').at(-1)!;
     report.sessionId = sessionId;
@@ -605,7 +606,7 @@ try {
   }
   const owner = (await host.owners.current())!;
   const actor = { tenantId: owner.tenantId, userId: owner.userId };
-  const { files: workspaceFiles, execution: workspaceExecution } = host.runtime.context.localCoding;
+  const { workspaceFiles, workspaceExecution } = host.runtime.context;
   const review = selectedFolder
     ? await workspaceExecution.review(actor, selectedFolder.id, {})
     : { executions: [] };

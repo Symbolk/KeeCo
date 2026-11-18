@@ -496,7 +496,7 @@ export async function runCodingAcceptance(
       }
       await new Promise((done) => setTimeout(done, 250));
     }
-    const ledger = new SqliteRunLedgerPort(owner.runtime.context.localCoding.files.db);
+    const ledger = new SqliteRunLedgerPort(owner.runtime.context.sqliteDatabase);
     for (const runId of runIds) {
       const { approvals } = await call<{
         approvals: { capabilityId: string; status: string; actionable: boolean }[];
@@ -514,7 +514,7 @@ export async function runCodingAcceptance(
       await Promise.all([...runIds].map((id) => ledger.loadCorrelations(id)))
     ).flat();
     for (const runId of runIds) {
-      const attempts = await owner.runtime.context.localCoding.files.db.query(
+      const attempts = await owner.runtime.context.sqliteDatabase.query(
         `SELECT e.seq, e.event FROM runtime_session_events e
          JOIN agent_session_mappings m ON m.runtime_session_id = e.session_id
          WHERE m.run_id = ? AND json_extract(e.event, '$.type') = 'compaction/result'
@@ -530,7 +530,7 @@ export async function runCodingAcceptance(
             metrics: event.data
           });
       }
-      const persisted = await owner.runtime.context.localCoding.files.db.query(
+      const persisted = await owner.runtime.context.sqliteDatabase.query(
         `SELECT e.seq, e.event FROM runtime_session_events e
          JOIN agent_session_mappings m ON m.runtime_session_id = e.session_id
          WHERE m.run_id = ? AND json_extract(e.event, '$.type') = 'user/message'
@@ -767,7 +767,7 @@ export async function runCodingAcceptance(
               (_, index) => scenario.independentCheck.slice(index * 1800, (index + 1) * 1800)
             )
           ];
-    const verified = await owner.runtime.context.localCoding.execution.run({
+    const verified = await owner.runtime.context.workspaceExecution.run({
       actor,
       projectId: project.id,
       sessionId: sessionId!,

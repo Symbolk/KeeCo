@@ -74,6 +74,7 @@ export interface SessionView {
     )[];
   };
   lastTaskMode?: import('@keeco/contracts').SessionTaskMode;
+  sessionPreset?: import('@keeco/contracts').SessionPresetId;
   nativeHistory?: import('@keeco/contracts').NativeAgentHistory;
   externalAgent?: import('@keeco/contracts').NativeAgentSource;
   personalCompanion?: boolean;

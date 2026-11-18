@@ -7,7 +7,7 @@ import { projectGitWorkbenchTools, type ProjectGitWorkbenchPort } from './git-wo
 /**
  * Project-scoped reads and git operations. Every call re-resolves the trusted
  * session context and then delegates to the host-owned project access and
- * workspace process ports; the module never imports the execution plane.
+ * Git ports; the module never imports the execution plane.
  */
 
 export interface ProjectCall {
@@ -25,7 +25,7 @@ export interface ProjectToolsPort {
   ): Promise<Record<string, unknown>>;
 }
 
-export interface ProjectProcessToolsPort {
+export interface ProjectGitToolsPort {
   gitWorkbench?: ProjectGitWorkbenchPort;
   gitStatus(input: ProjectCall): Promise<Record<string, unknown>>;
   gitDiff(
@@ -39,8 +39,8 @@ export interface ProjectToolHost {
   projects?: ProjectToolsPort;
 }
 
-export interface ProjectProcessToolHost {
-  projectProcess?: ProjectProcessToolsPort;
+export interface ProjectGitToolHost {
+  projectGit?: ProjectGitToolsPort;
 }
 
 /** `project.material.read` and `project.sessions.search`. */
@@ -98,17 +98,17 @@ export function projectContextTools(
 
 /** Git reads, compatibility commit and revision-bound workspace operations. */
 export function projectGitTools(
-  resolve: () => ProjectProcessToolHost | null
+  resolve: () => ProjectGitToolHost | null
 ): BuiltinToolContribution[] {
   const port = (run: RunRecord, dispatch?: { readonly callId: string }) => {
     const ctx = sessionToolContext(run, dispatch);
     const host = resolve();
     if (!host) throw new Error('session_tool_context_required');
-    if (!host.projectProcess) throw new Error('project_process_tools_unavailable');
-    return { ctx, process: host.projectProcess };
+    if (!host.projectGit) throw new Error('project_git_tools_unavailable');
+    return { ctx, git: host.projectGit };
   };
   return [
-    ...projectGitWorkbenchTools(() => resolve()?.projectProcess?.gitWorkbench ?? null),
+    ...projectGitWorkbenchTools(() => resolve()?.projectGit?.gitWorkbench ?? null),
     {
       id: 'project.git.status',
       description:
@@ -116,8 +116,8 @@ export function projectGitTools(
       sideEffect: 'none',
       schema: z.strictObject({}),
       async run(input, run, signal, dispatch) {
-        const { ctx, process } = port(run, dispatch);
-        return process.gitStatus({
+        const { ctx, git } = port(run, dispatch);
+        return git.gitStatus({
           actor: { tenantId: ctx.scope.tenantId, userId: ctx.actor.id },
           sessionId: ctx.sessionId,
           ...(signal ? { signal } : {})
@@ -134,8 +134,8 @@ export function projectGitTools(
         staged: z.boolean().optional()
       }),
       async run(input, run, signal, dispatch) {
-        const { ctx, process } = port(run, dispatch);
-        return process.gitDiff({
+        const { ctx, git } = port(run, dispatch);
+        return git.gitDiff({
           actor: { tenantId: ctx.scope.tenantId, userId: ctx.actor.id },
           sessionId: ctx.sessionId,
           ...(input['path'] ? { path: input['path'] as string } : {}),
@@ -154,9 +154,9 @@ export function projectGitTools(
         path: z.string().min(1).max(512).optional()
       }),
       async run(input, run, signal, dispatch) {
-        const { ctx, process } = port(run, dispatch);
+        const { ctx, git } = port(run, dispatch);
         return {
-          ...((await process.gitLog({
+          ...((await git.gitLog({
             actor: { tenantId: ctx.scope.tenantId, userId: ctx.actor.id },
             sessionId: ctx.sessionId,
             limit: (input['limit'] as number | undefined) ?? 20,
@@ -176,9 +176,9 @@ export function projectGitTools(
         paths: z.array(z.string().min(1).max(512)).min(1).max(100)
       }),
       async run(input, run, signal, dispatch) {
-        const { ctx, process } = port(run, dispatch);
+        const { ctx, git } = port(run, dispatch);
         return {
-          ...((await process.gitCommit({
+          ...((await git.gitCommit({
             actor: { tenantId: ctx.scope.tenantId, userId: ctx.actor.id },
             sessionId: ctx.sessionId,
             message: input['message'] as string,

@@ -16,10 +16,7 @@ import {
   projectContextTools,
   projectGitTools
 } from '../builtin/projects/index.js';
-import type {
-  ProjectToolHost,
-  ProjectProcessToolHost as ProjectGitHost
-} from '../builtin/projects/tools.js';
+import type { ProjectToolHost, ProjectGitToolHost } from '../builtin/projects/tools.js';
 import {
   projectFileNativeTools,
   projectProcessNativeTools
@@ -40,7 +37,7 @@ export function createCoreToolContributions(options: {
   session: () =>
     | (SessionRuntimeHost &
         ProjectToolHost &
-        ProjectGitHost &
+        ProjectGitToolHost &
         ProjectFileToolHost &
         ProjectProcessToolHost & { management?: WorkManagement })
     | null;

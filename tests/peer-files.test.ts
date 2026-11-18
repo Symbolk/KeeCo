@@ -391,7 +391,7 @@ it('keeps control traffic responsive with two occupied data slots and preserves 
     pairingId,
     grantId: grant.id
   })) as { token: string };
-  const files = a.runtime.runtime.context.localCoding.files;
+  const files = a.runtime.runtime.context.workspaceFiles;
   const read = files.readBytes.bind(files);
   let entered = 0;
   let release!: () => void;

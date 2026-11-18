@@ -137,8 +137,14 @@ vi.mock('@keeco/shared/api/client', async (original) => ({
   apiGet: get,
   apiCommand: command
 }));
+const auth = vi.hoisted(() => ({ local: false }));
 vi.mock('@keeco/shared/auth', () => ({
-  useAuth: () => ({ user: { id: 'user', accountId: 'user' }, status: 'authenticated' })
+  useAuth: () => ({
+    user: auth.local
+      ? { kind: 'local-owner', id: 'user', ownerId: 'user' }
+      : { id: 'user', accountId: 'user' },
+    status: 'authenticated'
+  })
 }));
 vi.mock('@keeco/shared/auth/authChallengeContext', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@keeco/shared/auth/authChallengeContext')>();
@@ -464,6 +470,7 @@ vi.mock('@keeco/components/advanced', () => ({
   )
 }));
 beforeEach(() => {
+  auth.local = false;
   skillPin.mockReset().mockImplementation(async (installationId) => {
     const choice = (
       skills.current as { id: string; latestRevisionId: string; storeInstallationId: string }[]
@@ -2068,6 +2075,24 @@ describe('unified session composer', () => {
     });
   });
 
+  it('selects a native preset without a project and restores the standard preset on removal', async () => {
+    get.mockResolvedValue({ items: [] });
+    const submit = okSubmit();
+    const view = renderWithProps(hookWith(submit), {});
+    fireEvent.click(screen.getByRole('option', { name: '代码审查预设' }));
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '请审查这段代码' } });
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+    expect(submit.mock.calls[0]![0].executionOptions?.preset).toBe('code-review');
+    view.unmount();
+    renderComposer(hookWith(submit));
+    fireEvent.click(screen.getByRole('button', { name: '移除能力预设 代码审查预设' }));
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '继续' } });
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
+    expect(submit.mock.calls[1]![0].executionOptions?.preset).toBe('standard');
+  });
+
   it('persists task intent in the shared home composer and submits it independently of model controls', async () => {
     get.mockResolvedValue({ items: [] });
     const submit = okSubmit();
@@ -2568,6 +2593,84 @@ it('omits project selection from an existing session composer while preserving i
   expect(screen.queryByRole('button', { name: '新建项目' })).toBeNull();
   fireEvent.change(screen.getByLabelText('message'), { target: { value: '保留我的草稿' } });
   expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('保留我的草稿');
+});
+
+it.each([
+  { projectId: null, folder: null, offersAccess: true },
+  { projectId: 'target-project', folder: null, offersAccess: false },
+  {
+    projectId: 'target-project',
+    folder: { id: 'root', path: '/repositories/legacy' },
+    offersAccess: false
+  }
+])(
+  'sends code requests without a folder selection and respects existing bindings ($projectId, $folder)',
+  async ({ projectId, folder, offersAccess }) => {
+    auth.local = true;
+    get.mockImplementation(async (url: string) => {
+      if (url === '/api/v1/session-folders') return { available: true };
+      if (url.endsWith('/coding-folder')) return { folder };
+      return { items: [], recommendations: [] };
+    });
+    const submit = okSubmit();
+    renderWithProps(
+      hookWith(submit, {
+        role: 'owner',
+        session: { id: 'existing-session', projectId, lifecycle: 'open' }
+      }),
+      { scope: 'session:existing-session' }
+    );
+    await waitFor(() =>
+      expect(get).toHaveBeenCalledWith('/api/v1/sessions/existing-session/coding-folder')
+    );
+    if (folder) expect(await screen.findByTitle(folder.path)).toBeTruthy();
+    if (offersAccess) expect(await screen.findByText('访问本地文件夹')).toBeTruthy();
+    else expect(screen.queryByText('访问本地文件夹')).toBeNull();
+    expect(screen.queryByText('选择工作文件夹')).toBeNull();
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '写一个排序函数' } });
+    fireEvent.click(screen.getByText('send'));
+    await waitFor(() =>
+      expect(submit).toHaveBeenCalledWith(expect.objectContaining({ text: '写一个排序函数' }))
+    );
+    expect(command.mock.calls.some(([url]) => url === '/api/v1/session-folders/choose')).toBe(
+      false
+    );
+  }
+);
+
+it('binds a local folder only after explicit selection and preserves the draft on cancellation', async () => {
+  auth.local = true;
+  const bindingPath = '/api/v1/sessions/existing-session/coding-folder';
+  get.mockImplementation(async (url: string) => {
+    if (url === '/api/v1/session-folders') return { available: true };
+    if (url === bindingPath) return { folder: null };
+    return { items: [], recommendations: [] };
+  });
+  const submit = okSubmit();
+  renderWithProps(
+    hookWith(submit, {
+      role: 'owner',
+      session: { id: 'existing-session', projectId: null, lifecycle: 'open' }
+    }),
+    { scope: 'session:existing-session' }
+  );
+  const input = screen.getByLabelText('message');
+  fireEvent.change(input, { target: { value: '修改本地代码' } });
+  const access = await screen.findByText('访问本地文件夹');
+  command.mockResolvedValueOnce({ selection: null });
+  await act(async () => {
+    fireEvent.click(access);
+  });
+  expect(command).toHaveBeenCalledWith('/api/v1/session-folders/choose', {});
+  expect(command.mock.calls.some(([url]) => url === bindingPath)).toBe(false);
+  expect((input as HTMLTextAreaElement).value).toBe('修改本地代码');
+  command.mockResolvedValueOnce({ selection: { name: 'example', token: 'picker-token' } });
+  command.mockResolvedValueOnce({ folder: { id: 'root', path: '/repositories/example' } });
+  fireEvent.click(access);
+  expect(await screen.findByTitle('/repositories/example')).toBeTruthy();
+  expect(command).toHaveBeenCalledWith(bindingPath, { selectionToken: 'picker-token' });
+  expect(screen.queryByText('访问本地文件夹')).toBeNull();
+  expect(submit).not.toHaveBeenCalled();
 });
 
 it('preserves an existing session project and draft when a waiting panel opens and closes', async () => {

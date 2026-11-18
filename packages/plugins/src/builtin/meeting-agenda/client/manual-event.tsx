@@ -9,7 +9,7 @@ import {
   createClientIdempotencyKey
 } from '@keeco/shared/api';
 import { agendaDraftInstant, agendaZone, viewerZone } from './schedule-format';
-import { ScheduleFields, type ScheduleDraft } from './schedule-fields';
+import { ScheduleFields, scheduleParticipants, type ScheduleDraft } from './schedule-fields';
 
 export function ManualEventDialog({
   open,
@@ -32,7 +32,10 @@ export function ManualEventDialog({
     start: '',
     end: '',
     zone: i18n.language?.startsWith('en') ? viewer.zone : viewer.label,
-    location: ''
+    location: '',
+    participants: '',
+    description: '',
+    reminderMinutesBefore: 15
   });
   const startInLocalZone =
     draft.zone === viewer.label && draft.start
@@ -61,6 +64,11 @@ export function ManualEventDialog({
       setError({ copy: '请填写标题和有效时区，结束时间须晚于开始时间。' });
       return;
     }
+    const participants = scheduleParticipants(draft.participants);
+    if (participants.length > 100 || participants.some((name) => name.length > 200)) {
+      setError({ copy: '最多填写 100 位参与人，每个姓名不超过 200 个字符。' });
+      return;
+    }
     const location = draft.location.trim();
     pending.current = true;
     setBusy(true);
@@ -71,6 +79,9 @@ export function ManualEventDialog({
         commandKey: key.current,
         event: {
           title: draft.title.trim(),
+          text: draft.description,
+          participants,
+          reminderMinutesBefore: draft.reminderMinutesBefore,
           startsAt,
           endsAt,
           timeZone:
@@ -86,7 +97,10 @@ export function ManualEventDialog({
         start: '',
         end: '',
         zone: i18n.language?.startsWith('en') ? viewer.zone : viewer.label,
-        location: ''
+        location: '',
+        participants: '',
+        description: '',
+        reminderMinutesBefore: 15
       });
       key.current = createClientIdempotencyKey('agenda-manual');
       onSaved(result.event?.id);
@@ -109,6 +123,7 @@ export function ManualEventDialog({
       open={open}
       title={interfaceCopy('新建日程')}
       overlaySize="form"
+      bodyLayout="long-form"
       onCancel={() => {
         if (!busy) onClose();
       }}

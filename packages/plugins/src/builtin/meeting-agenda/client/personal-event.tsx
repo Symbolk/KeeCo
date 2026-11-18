@@ -5,7 +5,7 @@ import { Button, Modal } from '@keeco/components/basic';
 import { apiCommand, createClientIdempotencyKey, ApiError } from '@keeco/shared/api';
 import { todoWallTime, todoWallToInstant, type AgendaEvent } from '@keeco/contracts';
 import { agendaZone, eventZone, viewerZone } from './schedule-format';
-import { ScheduleFields, type ScheduleDraft } from './schedule-fields';
+import { ScheduleFields, scheduleParticipants, type ScheduleDraft } from './schedule-fields';
 
 function draftFrom(event: AgendaEvent, calendar: string): ScheduleDraft {
   const zone = eventZone(event);
@@ -23,18 +23,24 @@ function draftFrom(event: AgendaEvent, calendar: string): ScheduleDraft {
         ? todoWallTime(event.endsAt, zone.zone).slice(0, 19)
         : '',
     zone: i18n.language?.startsWith('en') ? zone.zone : zone.label,
-    location: event.location?.name ?? ''
+    location: event.location?.name ?? '',
+    participants: event.participants?.join('、') ?? '',
+    description: event.description ?? '',
+    reminderMinutesBefore:
+      event.reminderMinutesBefore === undefined ? 5 : event.reminderMinutesBefore
   };
 }
 
 export function PersonalEventDialog({
   event,
   calendar,
+  local = false,
   onClose,
   onSaved
 }: {
   event: AgendaEvent;
   calendar: string;
+  local?: boolean;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -70,8 +76,13 @@ export function PersonalEventDialog({
         return;
       }
     }
+    const participants = scheduleParticipants(draft.participants);
+    if (local && (participants.length > 100 || participants.some((name) => name.length > 200))) {
+      setError({ copy: '最多填写 100 位参与人，每个姓名不超过 200 个字符。' });
+      return;
+    }
     const location = draft.location.trim();
-    if (event.location?.name && !location) {
+    if (!local && event.location?.name && !location) {
       setError({ copy: '地点不能清空。' });
       return;
     }
@@ -97,6 +108,16 @@ export function PersonalEventDialog({
       expectedRevisionAt: event.revisionAt,
       changes: {
         title: draft.title.trim(),
+        ...(local
+          ? {
+              description: draft.description,
+              participants,
+              ...(draft.reminderMinutesBefore !== original.reminderMinutesBefore
+                ? { reminderMinutesBefore: draft.reminderMinutesBefore }
+                : {}),
+              ...(!location && original.location ? { location: null } : {})
+            }
+          : {}),
         ...(location && location !== original.location
           ? {
               location: {
@@ -149,6 +170,7 @@ export function PersonalEventDialog({
       open
       title={interfaceCopy('编辑日程')}
       overlaySize="form"
+      bodyLayout="long-form"
       onCancel={() => !busy && onClose()}
       closable={!busy}
       mask={{ closable: !busy }}
@@ -176,6 +198,7 @@ export function PersonalEventDialog({
         }}
       >
         <ScheduleFields
+          localDetails={local}
           onTimeValidityChange={(field, valid) =>
             setInvalidTimes((current) => ({ ...current, [field]: !valid }))
           }

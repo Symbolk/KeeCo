@@ -1,3 +1,6 @@
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { interfaceLocale } from '@keeco/shared/interfaceLocale';
+import { agendaSourceName } from './schedule-format';
 import { formatDateTime } from '@keeco/shared/dateTime';
 import type { AgendaRecordingRequest } from './recording-request';
 import { Children, type ReactNode } from 'react';
@@ -24,7 +27,7 @@ export interface AgendaEventCardProps {
   children?: ReactNode;
   busy?: boolean;
   nativeLaunch?: boolean;
-  layout?: 'card' | 'row' | 'timeline';
+  layout?: 'card' | 'row' | 'timeline' | 'home';
   meetingSession?: boolean;
   onRecord?: (sessionId: string, request: AgendaRecordingRequest) => void;
 }
@@ -40,6 +43,7 @@ export function AgendaEventCard({
   layout = 'card',
   assertActive
 }: AgendaEventCardProps & { assertActive: () => void }) {
+  useInterfaceLanguage();
   const ended = agendaHasEnded(event);
   const isMeeting = !!event.joinUrl || source?.provider !== 'keeco';
   const start = event.startsAt ? new Date(event.startsAt) : null;
@@ -79,6 +83,62 @@ export function AgendaEventCard({
   ) : disconnected ? null : (
     <AgendaSourceStatus source={source} />
   );
+  if (layout === 'home') {
+    const localClock = (value: Date) =>
+      value.toLocaleTimeString(interfaceLocale(), {
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false
+      });
+    return (
+      <article
+        className={`meeting-agenda-home${ended ? ' is-ended' : ''}`}
+        aria-label={event.title}
+      >
+        <div className="meeting-agenda-home-time">
+          <span>
+            {event.allDay
+              ? interfaceCopy('全天')
+              : start
+                ? localClock(start)
+                : interfaceCopy('待定')}
+          </span>
+          {!event.allDay && end && <span>{localClock(end)}</span>}
+        </div>
+        <div className="meeting-agenda-home-content">
+          <strong>{title ?? event.title}</strong>
+          <p>
+            {[
+              event.location?.name,
+              event.participants?.length
+                ? interfaceCopy('{{count}} 位参与人', { count: event.participants.length })
+                : null
+            ]
+              .filter(Boolean)
+              .join(' · ')}
+          </p>
+          <p className="meeting-agenda-home-source">
+            {source ? agendaSourceName(source) : interfaceCopy('来源不可用')}
+          </p>
+          {(Children.toArray(children).length > 0 || (isMeeting && !ended)) && (
+            <div className="meeting-agenda-actions">
+              {children}
+              {isMeeting && !ended && (
+                <OpenMeetingButton
+                  eventId={event.id}
+                  disabled={!!(busy || unavailable || !event.joinUrl || disconnected)}
+                  nativeLaunch={nativeLaunch}
+                  title={event.title}
+                  onRecord={onRecord}
+                  assertActive={assertActive}
+                />
+              )}
+            </div>
+          )}
+        </div>
+      </article>
+    );
+  }
   if (layout === 'timeline') {
     return (
       <article

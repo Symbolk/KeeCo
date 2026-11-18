@@ -1,11 +1,11 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { useRef, useState } from 'react';
 import { Button, Drawer, Dropdown, Modal } from '@keeco/components/basic';
 import { createClientIdempotencyKey } from '@keeco/shared/api';
-import { CalendarDays, Clock, MapPin, Repeat } from 'lucide-react';
+import { CalendarDays, Clock, MapPin, Repeat, Folder } from 'lucide-react';
 import type { AgendaEvent, AgendaSource } from '@keeco/contracts';
 import { apiCommand } from '@keeco/shared/api/client';
+import { reminderLabel } from './schedule-fields';
 import { AgendaTodoBacklinks } from './todo-backlinks';
 import { OpenMeetingButton } from './open-meeting';
 import type { AgendaRecordingRequest } from './recording-request';
@@ -184,7 +184,7 @@ export function ScheduleDetail({
             </div>
             <div>
               <dt>
-                <spectrumIcons.folder size={24} aria-hidden />
+                <Folder size={20} strokeWidth={1.75} aria-hidden />
                 {interfaceCopy('来源')}
               </dt>
               <dd>{source ? agendaSourceName(source) : interfaceCopy('来源不可用')}</dd>
@@ -199,15 +199,19 @@ export function ScheduleDetail({
           </dl>
           <section>
             <h3>{interfaceCopy('参与人')}</h3>
-            <p>{interfaceCopy('无')}</p>
+            <p>{event.participants?.join('、') || interfaceCopy('无')}</p>
           </section>
           <section>
             <h3>{interfaceCopy('描述')}</h3>
-            <p>{interfaceCopy('暂无描述')}</p>
+            <p className="keeco-agenda-description">
+              {event.description || interfaceCopy('暂无描述')}
+            </p>
           </section>
           <section>
             <h3>{interfaceCopy('提醒')}</h3>
-            <p>{interfaceCopy('未设置')}</p>
+            <p>
+              {event.allDay ? interfaceCopy('不提醒') : reminderLabel(event.reminderMinutesBefore)}
+            </p>
           </section>
           <section>
             <h3>{interfaceCopy('关联内容')}</h3>

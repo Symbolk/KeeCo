@@ -2839,7 +2839,7 @@
   "权限被拒时，在浏览器设置中允许使用麦克风": "If permission is denied, allow microphone access in browser settings",
   "确认通过 HTTPS 或 localhost 访问": "Use HTTPS or localhost",
   "指定此智能体完成请求": "Assign this agent to the request",
-  "连接": "Connection",
+  "连接": "Connections",
   "授权": "Authorization",
   "没有匹配的{{v0}}": "No matching {{v0}}",
   "暂无可用的{{v0}}": "No {{v0}} available",
@@ -9749,5 +9749,13 @@
   "连接成功后，检查设备资源授权与默认模型": "After connecting, check device resource authorization and the default model",
   "检查默认模型": "Check the default model",
   "没有可用模型时，可联系管理员。": "Contact your administrator if no model is available.",
-  "改为配置本机模型": "Configure a model on this device instead"
+  "改为配置本机模型": "Configure a model on this device instead",
+  "用顿号或逗号分隔姓名": "Separate names with commas",
+  "不提醒": "No reminder",
+  "日程开始时": "At the start",
+  "提前 1 天": "1 day before",
+  "提前 {{count}} 分钟": "{{count}} minutes before",
+  "{{count}} 位参与人": "{{count}} participants",
+  "最多填写 100 位参与人，每个姓名不超过 200 个字符。": "Enter up to 100 participants, with no more than 200 characters per name.",
+  "重新打开": "Reopen"
 }

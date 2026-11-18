@@ -216,6 +216,13 @@ const keyOf = (source: InstalledAgendaSource) => `calendar:${source.sourceId}`;
 function calendarWriteInput(calendarId: string, eventId: string, mutation: AgendaEventMutation) {
   if (mutation.kind === 'delete') return Object.freeze({ calendarId, eventId });
   const patch = mutation.changes;
+  if (
+    patch.description !== undefined ||
+    patch.participants !== undefined ||
+    patch.reminderMinutesBefore !== undefined ||
+    patch.location === null
+  )
+    throw failure('agenda_write_fields_unsupported');
   const time = patch.time;
   const startTime =
     time?.kind === 'all-day'

@@ -340,7 +340,13 @@ export class LocalCodeExecution {
     };
   }
   /** A successful suite observed earlier in this Run must still describe the saved tree. */
-  async verifyTestedSource(actor: ProjectActor, rootId: string, sessionId: string, runId: string) {
+  async verifyTestedSource(
+    actor: ProjectActor,
+    rootId: string,
+    sessionId: string,
+    runId: string,
+    required = false
+  ) {
     const rows = (
       await this.db.query(
         'SELECT record FROM local_code_executions WHERE project_id=? AND session_id=? AND run_id=?',
@@ -350,7 +356,7 @@ export class LocalCodeExecution {
     const suites = rows
       .map((row) => JSON.parse(String(row.record)) as CodeExecutionRecord)
       .filter((record) => isTestCommand(record.command));
-    if (!suites.length) return true;
+    if (!suites.length) return !required;
     const digest = (await this.files.snapshot(actor, rootId)).digest;
     return suites.some(
       ({ status, sourceDigest, result }) =>

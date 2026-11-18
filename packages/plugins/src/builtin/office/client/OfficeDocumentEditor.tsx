@@ -62,7 +62,8 @@ import {
   type OfficeAnnotationSaveResult,
   type OfficeProposalSummary,
   type OfficeReviewScope,
-  type OfficeSelection
+  type OfficeSelection,
+  type OfficeSlide
 } from '@keeco/shared/api/types/office';
 import { OfficeDocumentHistory } from './OfficeDocumentHistory';
 import { wordDraftText, wordStructuralDraft } from './officeWordEditing';
@@ -459,7 +460,9 @@ function EditableOfficeDocument({
   const [templateDraft, setTemplateDraft] = useState<string | null>(null);
   const [templateSaving, setTemplateSaving] = useState(false);
   const generationProgress = useRef('');
-  const [preview, setPreview] = useState<{ slideId: string; svg: string }>();
+  // `slide` is a snapshot of the page this preview belongs to: when that page
+  // is deleted, the retained stage still has a self-contained pair to show.
+  const [preview, setPreview] = useState<{ slideId: string; slide?: OfficeSlide; svg: string }>();
   const [renderError, setRenderError] = useState('');
   const [renderRetry, setRenderRetry] = useState(0);
   const [proposalIndex, setProposalIndex] = useState(0);
@@ -545,9 +548,14 @@ function EditableOfficeDocument({
   // toolbar and ribbon, so a spinner placeholder makes the whole window
   // flash and resets toolbar state (#79). While the next page renders, the
   // stage keeps showing the previous page straight from `preview`, which
-  // holds the last rendered page until the new one arrives.
+  // holds the last rendered page until the new one arrives. Deleting that
+  // page removes it from `slides`, so the lookup falls back to the snapshot
+  // stored in `preview` — the stage stays mounted until its replacement
+  // renders instead of collapsing to the spinner.
   const retainedSlide =
-    !svg && preview ? slides.find((item) => item.slideId === preview.slideId) : undefined;
+    !svg && preview?.slide
+      ? (slides.find((item) => item.slideId === preview.slideId) ?? preview.slide)
+      : undefined;
   const stageSlide = (svg ? slide : retainedSlide) ?? slide;
   const stageSvg = svg || (retainedSlide ? (preview?.svg ?? '') : '');
   const renderSlide = useMemo(() => createOfficeSlideRenderer(document), [document]);
@@ -813,7 +821,7 @@ function EditableOfficeDocument({
     // arrives. `svg` itself stays scoped to the selected slide ID.
     void renderSlide(slide.slideId)
       .then((view) => {
-        if (active) setPreview({ slideId: slide.slideId, svg: view });
+        if (active) setPreview({ slideId: slide.slideId, slide, svg: view });
       })
       .catch(() => {
         if (active) setRenderError(interfaceCopy('这一页暂时无法预览，请重试或载入最新版。'));

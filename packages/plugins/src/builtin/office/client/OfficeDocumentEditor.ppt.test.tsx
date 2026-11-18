@@ -121,3 +121,55 @@ it('keeps the slides surface mounted while switching to another slide (#79)', as
   await act(async () => finishSecondRender({ ...current, result: { svg: '<svg id="second" />' } }));
   await waitFor(() => expect(screen.getByTestId('ppt-canvas').textContent).toContain('second'));
 });
+
+it('keeps the slides surface mounted while the current slide is deleted (#79)', async () => {
+  current = {
+    ...version(1),
+    result: {
+      inspect: {
+        kind: 'pptx',
+        slides: [
+          { slideId: 'slide-1', elements: [] },
+          { slideId: 'slide-2', elements: [] }
+        ]
+      }
+    }
+  };
+  let finishSecondRender!: (value: OfficeDocument) => void;
+  const secondRender = new Promise<OfficeDocument>((resolve) => {
+    finishSecondRender = resolve;
+  });
+  vi.mocked(invokeOffice).mockImplementation(async (operation, input) => {
+    if (operation === 'render')
+      return input.slideId === 'slide-2'
+        ? secondRender
+        : { ...current, result: { svg: '<svg id="first" />' } };
+    return current;
+  });
+  render(<OfficeDocumentEditor documentId="deck" name="流畅编辑.pptx" onClose={() => {}} />);
+  expect((await screen.findByTestId('ppt-canvas')).textContent).toContain('first');
+
+  // Deleting the current page lands a revision where slide-1 no longer
+  // exists; the cursor falls through to the neighbour, whose render is slow.
+  current = {
+    ...version(2),
+    result: { inspect: { kind: 'pptx', slides: [{ slideId: 'slide-2', elements: [] }] } }
+  };
+  act(() => {
+    window.dispatchEvent(
+      new CustomEvent('office-document-updated', { detail: { documentId: 'deck', version: 2 } })
+    );
+  });
+
+  // The filmstrip shrinks to one page once the revision lands; only then is
+  // the intermediate stage state observable.
+  await waitFor(() => expect(screen.queryByRole('button', { name: '第 2 页' })).toBeNull());
+
+  // The stage keeps the deleted page's snapshot mounted; the toolbar never
+  // unmounts to a window-wide spinner while the neighbour renders.
+  expect(screen.getByTestId('ppt-canvas').textContent).toContain('first');
+  expect(screen.queryByText('正在渲染幻灯片…')).toBeNull();
+
+  await act(async () => finishSecondRender({ ...current, result: { svg: '<svg id="second" />' } }));
+  await waitFor(() => expect(screen.getByTestId('ppt-canvas').textContent).toContain('second'));
+});

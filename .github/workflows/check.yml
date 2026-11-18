@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   local-sqlite:
-    runs-on: [self-hosted, linux, x64, keeco-linux]
+    runs-on: [self-hosted, linux, x64, keeco-linux, keeco-light]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -29,8 +29,43 @@ jobs:
           tests/model-catalog-sqlite.test.ts
           tests/artifact-guarded-import.sqlite.test.ts
           tests/sqlite-automation.test.ts
-  verify:
-    runs-on: [self-hosted, linux, x64, keeco-linux]
+  source-checks:
+    runs-on: [self-hosted, linux, x64, keeco-linux, keeco-heavy]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Verify patched packages against pinned upstream releases
+        run: python3 scripts/dependency-patches/rebuild.py --check
+      - run: npm run setup
+      - run: npm run bundles:check
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run format:check
+  client-and-docs:
+    runs-on: [self-hosted, linux, x64, keeco-linux, keeco-heavy]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run setup
+      - run: npm run build:server
+      - run: npm run test:client
+      - run: npm run build:client
+      - run: npm run build:docs
+  backend-tests:
+    name: Backend tests (${{ matrix.shard }})
+    runs-on: [self-hosted, linux, x64, keeco-linux, isolated-docker, keeco-heavy]
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1/2, 2/2]
     services:
       postgres:
         image: postgres:17-alpine
@@ -40,7 +75,7 @@ jobs:
           POSTGRES_PASSWORD: test_only
           POSTGRES_DB: keeco_test
         ports:
-          - 55439:5432
+          - '5432'
         options: >-
           --health-cmd "pg_isready -U keeco -d keeco_test"
           --health-interval 5s --health-timeout 3s --health-retries 10
@@ -51,32 +86,103 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - name: Verify patched packages against pinned upstream releases
-        run: python3 scripts/dependency-patches/rebuild.py --check
       - name: Install Chromium for browser integration tests
         run: npm exec --workspace @keeco/browser-use-playwright -- playwright install --with-deps chromium
       - run: npm run setup
-      - name: Configure isolated integration database
-        run: |
-          mkdir -p .local
-          cat > .local/test-database.yaml <<'YAML'
-          database:
-            connectionString: postgresql://keeco:test_only@127.0.0.1:55439/keeco_test
-            maxConnections: 3
-          YAML
       - name: Build sandbox image for project workspace tests
         run: docker build -t keeco-project-runtime:local - < deploy/project-runtime.Dockerfile
-      - run: npm run check
+      - name: Run backend test shard with an isolated database
         env:
-          KEECO_A2A_PG_TEST_URL: postgresql://keeco:test_only@127.0.0.1:55439/keeco_test
+          KEECO_A2A_PG_TEST_URL: postgresql://keeco:test_only@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/keeco_test
           P25D_CODEX_PG: '1'
           DOCUMENT_IMPORT_PG: '1'
           M01B_CODEX_PG: '1'
+          TEST_SHARD: ${{ matrix.shard }}
+        run: |
+          mkdir -p .local
+          cat > .local/test-database.yaml <<YAML
+          database:
+            connectionString: $KEECO_A2A_PG_TEST_URL
+            maxConnections: 3
+          YAML
+          npm test -- --shard="$TEST_SHARD"
+  deployment-image:
+    runs-on: [self-hosted, linux, x64, keeco-linux, isolated-docker, keeco-heavy]
+    env:
+      DEPLOYMENT_IMAGE: keeco:ci-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
       - name: Build deployment image
-        run: docker build -f deploy/Dockerfile -t keeco:ci .
+        run: docker build -f deploy/Dockerfile -t "$DEPLOYMENT_IMAGE" .
       - name: Verify the built image with an isolated database
-        run: sh scripts/smoke-container.sh keeco:ci
+        run: sh scripts/smoke-container.sh "$DEPLOYMENT_IMAGE"
+      - name: Remove the deployment image tag for this run
+        if: always()
+        run: |
+          if docker image inspect "$DEPLOYMENT_IMAGE" >/dev/null 2>&1; then
+            docker image rm "$DEPLOYMENT_IMAGE"
+          fi
+  verify:
+    runs-on: [self-hosted, linux, x64, keeco-linux, keeco-light]
+    needs: [source-checks, client-and-docs, backend-tests, deployment-image]
+    if: always()
+    steps:
+      - name: Require every verification job to pass
+        env:
+          SOURCE_CHECKS: ${{ needs.source-checks.result }}
+          CLIENT_AND_DOCS: ${{ needs.client-and-docs.result }}
+          BACKEND_TESTS: ${{ needs.backend-tests.result }}
+          DEPLOYMENT_IMAGE: ${{ needs.deployment-image.result }}
+        run: |
+          printf 'source-checks: %s\nclient-and-docs: %s\nbackend-tests: %s\ndeployment-image: %s\n' \
+            "$SOURCE_CHECKS" "$CLIENT_AND_DOCS" "$BACKEND_TESTS" "$DEPLOYMENT_IMAGE"
+          test "$SOURCE_CHECKS" = success &&
+            test "$CLIENT_AND_DOCS" = success &&
+            test "$BACKEND_TESTS" = success &&
+            test "$DEPLOYMENT_IMAGE" = success
   external-content-scanner:
+    runs-on: [self-hosted, linux, x64, keeco-linux, isolated-docker, keeco-light]
+    services:
+      postgres:
+        image: postgres:17-alpine
+        command: postgres -c max_locks_per_transaction=256
+        env:
+          POSTGRES_USER: scanner
+          POSTGRES_PASSWORD: test_only
+          POSTGRES_DB: scanner_test
+        ports:
+          - '5432'
+        options: >-
+          --health-cmd "pg_isready -U scanner -d scanner_test"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run setup
+      - run: npm run test:scanner:install
+      - name: Configure isolated scanner database
+        env:
+          POSTGRES_PORT: ${{ job.services.postgres.ports['5432'] }}
+        run: |
+          mkdir -p .local
+          cat > .local/test-database.yaml <<YAML
+          database:
+            connectionString: postgresql://scanner:test_only@127.0.0.1:${POSTGRES_PORT}/scanner_test
+            maxConnections: 3
+          YAML
+      - name: Exercise real scanner and external package publication
+        env:
+          KEECO_TEST_EXTERNAL_SCANNER: '1'
+        run: npm test -- --maxWorkers=2 tests/app-store-external-*.test.ts tests/skill-external-*.test.ts
+  external-content-scanner-macos:
+    if: vars.ENABLE_MACOS_SCANNER == 'true'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4

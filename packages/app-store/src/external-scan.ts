@@ -3,7 +3,7 @@ import { chmod, copyFile, mkdir, mkdtemp, open, readFile, rm, writeFile } from '
 import { constants } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { isAbsolute, join } from 'node:path';
-import { arch, platform, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import {
   externalInventoryDigest,
   snapshotInventory,
@@ -12,13 +12,14 @@ import {
 import { runScanProcess } from './external-scan-process.js';
 import {
   digest,
-  ENGINE_PINS,
   EXTERNAL_SCAN_POLICY,
   GITLEAKS_CONFIG,
   INSTRUCTION_RULES,
   RULES_DIGEST,
   SCAN_LIMITS,
-  ScanFailure
+  ScanFailure,
+  scanEngineIdentity,
+  scanEnginePins
 } from './external-scan-policy.js';
 import type { ExternalScanResult, ScanFile, ScanRequest } from './external-scan-policy.js';
 
@@ -145,8 +146,8 @@ export class ExternalContentScanner {
     result.completedAt = new Date().toISOString();
     return result;
   }
-  private async checkPins(root: string): Promise<void> {
-    for (const [path, expected] of Object.entries(ENGINE_PINS)) {
+  private async checkPins(root: string, pins: Readonly<Record<string, string>>): Promise<void> {
+    for (const [path, expected] of Object.entries(pins)) {
       const filename = join(root, path);
       let handle;
       try {
@@ -184,21 +185,21 @@ export class ExternalContentScanner {
     result: ExternalScanResult,
     signal: AbortSignal
   ): Promise<ExternalScanResult> {
-    if (platform() !== 'darwin' || arch() !== 'arm64')
-      throw new ScanFailure('unavailable', 'unsupported-engine-platform');
+    const pins = scanEnginePins();
+    if (!pins) throw new ScanFailure('unavailable', 'unsupported-engine-platform');
     let stage: string | undefined;
     try {
-      await this.checkPins(this.settings.toolDirectory);
+      await this.checkPins(this.settings.toolDirectory, pins);
       if (signal.aborted) throw new ScanFailure('cancelled', 'scan-cancelled');
       stage = await mkdtemp(join(this.settings.tempDirectory ?? tmpdir(), 'keeco-external-scan-'));
       await chmod(stage, 0o700);
       const engineRoot = join(stage, 'engines');
       await mkdir(join(engineRoot, 'libs'), { recursive: true, mode: 0o700 });
-      for (const path of Object.keys(ENGINE_PINS)) {
+      for (const path of Object.keys(pins)) {
         await copyFile(join(this.settings.toolDirectory, path), join(engineRoot, path));
         await chmod(join(engineRoot, path), 0o500);
       }
-      await this.checkPins(engineRoot);
+      await this.checkPins(engineRoot, pins);
       const run = (executable: string, args: string[], stdin?: Uint8Array) =>
         runScanProcess({
           executable: join(engineRoot, executable),
@@ -219,16 +220,7 @@ export class ExternalContentScanner {
         sversion.stdout.trim() !== 'semgrep-core version: 1.183.0 (08c107344d)'
       )
         incomplete('engine-version');
-      result.engines = [
-        { name: 'gitleaks', version: '8.30.1', digest: ENGINE_PINS.gitleaks! },
-        {
-          name: 'semgrep-core',
-          version: '1.183.0',
-          digest: digest(
-            JSON.stringify(Object.entries(ENGINE_PINS).filter(([name]) => name !== 'gitleaks'))
-          )
-        }
-      ];
+      result.engines = scanEngineIdentity(pins);
       const rules = join(stage, 'rules.json');
       const config = join(stage, 'gitleaks.toml');
       await writeFile(rules, INSTRUCTION_RULES, { mode: 0o400 });
@@ -308,8 +300,8 @@ export class ExternalContentScanner {
         normalizeSecrets(secrets, file, result);
       }
       result.checks.secrets.status = 'complete';
-      await this.checkPins(engineRoot);
-      await this.checkPins(this.settings.toolDirectory);
+      await this.checkPins(engineRoot, pins);
+      await this.checkPins(this.settings.toolDirectory, pins);
       if (
         digest(await readFile(rules)) !== digest(INSTRUCTION_RULES) ||
         digest(await readFile(config)) !== digest(GITLEAKS_CONFIG) ||

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  externalScannerEnabled,
   externalScannerPlatform,
   itWithExternalScanner as test
 } from './helpers/real-external-scanner.js';
@@ -92,9 +93,9 @@ it('reports unavailable tools without accepting a fabricated caller report', asy
   if (!externalScannerPlatform) expect(result.reason).toBe('unsupported-engine-platform');
 });
 
-describe.runIf(externalScannerPlatform)(
+describe.runIf(externalScannerEnabled)(
   // A supported host must exercise the installed binaries even when setup is incomplete.
-  'actual pinned native engines (Darwin arm64)',
+  'actual pinned native engines',
   () => {
     it('scans every retained file including hidden references and preserves harmless citations', async () => {
       const { scanner, tempDirectory } = await setup();
@@ -176,7 +177,7 @@ it('rejects link-shaped inventories and executable or encoded content without sc
   }
 });
 
-describe.runIf(externalScannerPlatform)(
+describe.runIf(externalScannerEnabled)(
   // These tests mutate only scratch copies of the installed, verified bytes.
   'native scan integrity and deadlines',
   () => {

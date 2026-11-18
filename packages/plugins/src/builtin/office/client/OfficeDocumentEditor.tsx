@@ -622,6 +622,51 @@ function EditableOfficeDocument({
     globalThis.document.addEventListener('keydown', onKeyDown);
     return () => globalThis.document.removeEventListener('keydown', onKeyDown);
   }, []);
+  // Bare ArrowUp/ArrowDown move between slides (#88). The filmstrip is a
+  // roving tabindex: until one of its thumbnails is focused the keys land on
+  // <body> or unrelated chrome and no React handler runs, so a freshly opened
+  // deck ignored them until the first click. Like the shortcuts above, the
+  // fallback lives at document level; surfaces that own their arrows (text
+  // entry, the object-nudging canvas, the filmstrip itself, open menus, the
+  // presentation overlay) keep them.
+  const slideKeys = useRef({ format, slides, index, presenting, setSlideIndex, setSelection });
+  slideKeys.current = { format, slides, index, presenting, setSlideIndex, setSelection };
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || event.altKey || event.defaultPrevented) return;
+      const state = slideKeys.current;
+      if (state.format !== 'pptx' || state.presenting || state.slides.length < 2) return;
+      if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target?.closest?.(
+          'input, textarea, select, .monaco-editor, [contenteditable="true"], [contenteditable="plaintext-only"], [role="combobox"], [role="menu"], [role="listbox"], [role="tree"], [role="dialog"], .keeco-slide-show, .office-ppt-edit-frame, .office-slide-filmstrip'
+        )
+      )
+        return;
+      // Docked tabs stay mounted while hidden; only the visible deck owns the
+      // keys. Hidden panels carry the hidden attribute up the tree.
+      const root = referenceSurface.current;
+      if (!root?.isConnected) return;
+      for (let node = root as HTMLElement | null; node; node = node.parentElement)
+        if (node.hidden) return;
+      const next = event.key === 'ArrowUp' ? state.index - 1 : state.index + 1;
+      // At the edges the key keeps its native meaning (page scrolling).
+      if (next < 0 || next >= state.slides.length) return;
+      event.preventDefault();
+      state.setSlideIndex(next);
+      state.setSelection({});
+      // Seed the roving tabindex so later arrows flow through the filmstrip's
+      // own handler; focusing into a hidden strip is a no-op and still moves.
+      root
+        .querySelector('.office-slide-filmstrip')
+        ?.querySelectorAll<HTMLButtonElement>('ol button')
+        .item(next)
+        ?.focus({ preventScroll: true });
+    };
+    globalThis.document.addEventListener('keydown', onKeyDown);
+    return () => globalThis.document.removeEventListener('keydown', onKeyDown);
+  }, []);
   const label = interfaceCopy('第 {{v0}} 页：{{v1}}', {
     v0: index + 1,
     v1: slide?.elements.find((item) => item.text)?.text || interfaceCopy('幻灯片')

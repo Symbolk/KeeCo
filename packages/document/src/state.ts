@@ -1,6 +1,6 @@
-import { gunzipSync, gzipSync } from 'node:zlib';
-import { encodeBase64Text } from '@keeco/contracts/base64';
-import { utf8ByteLength } from '@keeco/contracts/utf8';
+import { gunzipSync, gzipSync } from 'fflate';
+import { decodeBase64Text, encodeBase64Text } from '@keeco/contracts/base64';
+import { decodeUtf8Bytes, utf8ByteLength } from '@keeco/contracts/utf8';
 import type { DocumentContentStore, DocumentContentReference } from './content-core.js';
 import {
   documentHandoffState,
@@ -302,12 +302,12 @@ export class DocumentState implements DocumentStore {
     // inspection. Keep the exact replay data, but compress it inside the index
     // so mature documents do not hit the SQLite worker's request-size limit.
     const compressedReceipts = gzipSync(
-      Buffer.from(JSON.stringify([...this.receipts].map(([key, values]) => [key, [...values]])))
+      new TextEncoder().encode(
+        JSON.stringify([...this.receipts].map(([key, values]) => [key, [...values]]))
+      ),
+      { mtime: 0 }
     );
-    // Gzip stores mtime in bytes 4–7; zero it so an unchanged state serializes
-    // identically and the SQLite adapter can detect real changes by equality.
-    compressedReceipts.fill(0, 4, 8);
-    const receipts = compressedReceipts.toString('base64');
+    const receipts = encodeBase64Text(compressedReceipts);
     return JSON.stringify({
       storage: 'document-index-v2',
       revisions,
@@ -400,12 +400,16 @@ export class DocumentState implements DocumentStore {
       typeof state.receipts.data === 'string'
     ) {
       try {
-        const compressed = Buffer.from(state.receipts.data, 'base64');
-        if (compressed.toString('base64') !== state.receipts.data)
-          throw new Error('invalid base64');
-        receipts = JSON.parse(
-          gunzipSync(compressed, { maxOutputLength: MAX_DOCUMENT_HANDOFF_BYTES }).toString('utf8')
-        ) as [string, [string, DocumentReceipt][]][];
+        const compressed = decodeBase64Text(state.receipts.data);
+        if (encodeBase64Text(compressed) !== state.receipts.data) throw new Error('invalid base64');
+        // fflate's synchronous decoder accepts a caller-provided output buffer.
+        // One extra byte lets us detect an oversized stream without allocating
+        // unbounded memory from an untrusted persisted index.
+        const decoded = gunzipSync(compressed, {
+          out: new Uint8Array(MAX_DOCUMENT_HANDOFF_BYTES + 1)
+        });
+        if (decoded.length > MAX_DOCUMENT_HANDOFF_BYTES) throw new Error('receipt index too large');
+        receipts = JSON.parse(decodeUtf8Bytes(decoded)) as [string, [string, DocumentReceipt][]][];
       } catch {
         throw new DocumentError('document_invalid', 'document: stored receipt index is invalid');
       }

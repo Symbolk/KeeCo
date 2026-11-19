@@ -473,7 +473,18 @@ import { registerSessionEventRoutes } from './session-events.js';
 import { registerSessionFeedbackRoutes } from './session-feedback.js';
 import { SqliteReplyFeedbackStore } from './feedback-store.js';
 import { hydrateSessionItems, localSessionAgentProfile } from './session-item-hydration.js';
-import { SessionEventReader, SessionItemProjection } from '@keeco/plugins/builtin/sessions';
+import { keeWorkspacePlugin } from './kee/plugin.js';
+import { SqliteSessionMemoryStore } from './local-session-memory.js';
+import { registerKeeSync } from './kee/sync.js';
+import { registerKeeConnections } from './kee/connections.js';
+import { KeeSigningIdentity } from './kee/signing.js';
+import { KeeStore } from './kee/store.js';
+import { registerKeeWorkspace } from './kee/routes.js';
+import {
+  SessionEventReader,
+  SessionItemProjection,
+  SessionPolicy
+} from '@keeco/plugins/builtin/sessions';
 import { SessionModelMessages, SqliteSessionMessageEvidenceSource } from '@keeco/execution-plane';
 import { ModuleResolver } from '@keeco/harness';
 import {
@@ -4523,13 +4534,14 @@ export async function startPersonalLocal(
   const meetingSkillService = runtime.context.personalLocalRuns
     ? await createLocalSkillService(database, artifacts, externalSkillPackages)
     : undefined;
-  const generateMeetingText = async (
-    actor: import('@keeco/plugins/builtin/meeting').MeetingActor,
+  const generateOwnerText = async (
+    actor: LocalActor,
     modelIdentifier: string,
     prompt: string,
     auditRequestId: string,
     signal: AbortSignal,
-    revalidate: () => Promise<void>
+    revalidate: () => Promise<void>,
+    responseFormat?: 'json_object'
   ) => {
     if (isConnectedModel(modelIdentifier))
       return (
@@ -4537,11 +4549,12 @@ export async function startPersonalLocal(
           instruction: '',
           prompt,
           signal,
+          ...(responseFormat ? { responseFormat } : {}),
           beforeDispatch: revalidate
         })) ?? ''
       );
     const catalog = catalogServices.get()?.catalog;
-    if (!catalog || !secrets) throw new Error('Meeting model unavailable');
+    if (!catalog || !secrets) throw new Error('Owner model unavailable');
     const call = createGovernedAdHocModelCall({
       goalBudget: createGoalModelBudgetResolver({
         runs: {
@@ -4566,11 +4579,109 @@ export async function startPersonalLocal(
         stream: false,
         signal,
         auditRequestId,
+        ...(responseFormat ? { responseFormat } : {}),
         beforeDispatch: revalidate
       }
     });
     return result;
   };
+  const generateDefaultOwnerText = async (
+    actor: LocalActor,
+    prompt: string,
+    requestId: string,
+    signal: AbortSignal,
+    revalidate: () => Promise<void>,
+    responseFormat?: 'json_object'
+  ) => {
+    if (!secrets) throw new Error('owner_model_unavailable');
+    const catalog = catalogServices.get()?.catalog;
+    if (!catalog) throw Object.assign(new Error('请先配置默认会话模型。'), { statusCode: 503 });
+    const credentials = new ProviderCredentialResolver(await secrets.box());
+    const policy = new PersonalLocalModelAccessPolicy(catalog, async (principal) => [principal]);
+    const models = new ModelCatalogService(
+      catalog,
+      credentials,
+      new ProviderProbe({ store: catalog, credentials, fetchImpl: localProviderFetch }),
+      policy
+    );
+    const selected = await connectedModels.defaultView({ ...actor, admin: false }, models, catalog);
+    if (!selected.available || !selected.effectiveModelId)
+      throw Object.assign(new Error('请先在模型设置中配置可用的默认会话模型。'), {
+        statusCode: 409
+      });
+    const result = await generateOwnerText(
+      actor,
+      selected.effectiveModelId,
+      prompt,
+      requestId,
+      signal,
+      revalidate,
+      responseFormat
+    );
+    return typeof result === 'string' ? result : (result.content ?? '');
+  };
+  const keeStore = new KeeStore(database);
+  const keeFiber = runtime.context.plugin(
+    keeWorkspacePlugin(keeStore, resolveActor, (actor, prompt, id, signal, check) =>
+      generateDefaultOwnerText(actor, prompt, id, signal, check, 'json_object')
+    )
+  );
+  await keeFiber;
+  const keeOwner = await resolveActor();
+  if (keeOwner) await keeStore.identity(keeOwner);
+  const keeSigningIdentity = new KeeSigningIdentity(database, outboundSealer);
+  const keeSessionPolicy = new SessionPolicy({ store: sessions.store });
+  const keeCloud = new ConnectedPeerSessions({
+    links: remoteCloudLinks,
+    credentials: deviceTrust,
+    verifyInstance: (link) =>
+      verifyConnectionInstance(link, options.outboundEnrollment?.fetchImpl ?? fetch),
+    fetchImpl: options.outboundEnrollment?.fetchImpl ?? fetch
+  });
+  const canReadKeeSession = async (actor: LocalActor, id: string) => {
+    if (!sessionApplicationGuard) return false;
+    return sessionApplicationGuard
+      .withPermissions(
+        actor,
+        ['sessions.read'],
+        async () =>
+          !!(await keeSessionPolicy.readingPosition(actor, id, {
+            type: 'human',
+            id: actor.userId
+          }))
+      )
+      .catch(() => false);
+  };
+  await registerKeeConnections(
+    app,
+    database,
+    keeStore,
+    keeSigningIdentity,
+    async (request, packet) => {
+      const service = runtime.context.get('peerConnections')?.service;
+      if (!service) throw new Error('kee_connections_unavailable');
+      const token = readSessionToken(request.headers.cookie, config.identity.cookieName) ?? '';
+      return service.command(token, 'sessions-request', packet);
+    },
+    (owner, packet) => keeCloud.request(owner, packet),
+    canReadKeeSession
+  );
+  const keeMemory = await SqliteSessionMemoryStore.open(database);
+  await registerKeeSync(app, database, keeStore, keeSigningIdentity, {
+    current: resolveActor,
+    cloud: keeCloud,
+    memory: keeMemory,
+    canRead: canReadKeeSession
+  });
+  registerKeeWorkspace(
+    app,
+    keeStore,
+    async (actor, sessionId) =>
+      !!(await keeSessionPolicy.readingPosition(actor, sessionId, {
+        type: 'human',
+        id: actor.userId
+      }))
+  );
   const meetingApplication = localMeetingAuthority({
     plugin: () => meetingPlugin,
     owner: () => owners.current(),
@@ -5045,37 +5156,7 @@ export async function startPersonalLocal(
                 const actor = await resolveActor();
                 if (!actor || actor.ownerId !== accountId)
                   throw Object.assign(new Error('当前设备无权解析此日程。'), { statusCode: 403 });
-                const catalog = catalogServices.get()?.catalog;
-                if (!catalog)
-                  throw Object.assign(new Error('请先配置默认会话模型。'), { statusCode: 503 });
-                const credentials = new ProviderCredentialResolver(await secrets.box());
-                const policy = new PersonalLocalModelAccessPolicy(catalog, async (principal) => [
-                  principal
-                ]);
-                const models = new ModelCatalogService(
-                  catalog,
-                  credentials,
-                  new ProviderProbe({ store: catalog, credentials, fetchImpl: localProviderFetch }),
-                  policy
-                );
-                const selected = await connectedModels.defaultView(
-                  { ...actor, admin: false },
-                  models,
-                  catalog
-                );
-                if (!selected.available || !selected.effectiveModelId)
-                  throw Object.assign(new Error('请先在模型设置中配置可用的默认会话模型。'), {
-                    statusCode: 409
-                  });
-                const result = await generateMeetingText(
-                  { ...actor, ownerId: accountId },
-                  selected.effectiveModelId,
-                  prompt,
-                  requestId,
-                  signal,
-                  revalidate
-                );
-                return typeof result === 'string' ? result : (result.content ?? '');
+                return generateDefaultOwnerText(actor, prompt, requestId, signal, revalidate);
               }
             }
           : {}),
@@ -9641,7 +9722,10 @@ export async function startPersonalLocal(
       actor: (request) => request.localActor ?? null,
       canStartGreeting: async (_actor, request) => {
         const accountId = request.localActor?.ownerId;
-        return !!(accountId && (await companionModels?.(accountId, { mode: 'account-default' })));
+        if (!accountId || (await keeStore.homeSource(accountId)) || !request.localActor)
+          return false;
+        await keeStore.identity(request.localActor);
+        return !!(await companionModels?.(accountId, { mode: 'account-default' }));
       },
       failed: async (inputId) =>
         (
@@ -9826,16 +9910,14 @@ export async function startPersonalLocal(
     const routes = peerSessionRoutes;
     await runtime.context.inject(['peerConnections'], async (ctx) => {
       const peer = ctx.peerConnections.service;
-      const cloudFetch = options.outboundEnrollment?.fetchImpl ?? fetch;
       const closePeerSessions = await localPeerSessions({
+        kee: keeStore,
+        keeIdentity: (id) => keeSigningIdentity.publicIdentity(id),
+        signKeeRead: keeSigningIdentity.signRead.bind(keeSigningIdentity),
+        memory: keeMemory,
         attachments: new DocumentHostAttachments(artifacts, meta),
         peer,
-        clouds: new ConnectedPeerSessions({
-          links: new SqliteAccountConnections(database, outboundSealer),
-          credentials: deviceTrust,
-          verifyInstance: (connection) => verifyConnectionInstance(connection, cloudFetch),
-          fetchImpl: cloudFetch
-        }),
+        clouds: keeCloud,
         db: database,
         routes,
         ...(localSessionCapabilities ? { questions: localSessionCapabilities.genui } : {}),

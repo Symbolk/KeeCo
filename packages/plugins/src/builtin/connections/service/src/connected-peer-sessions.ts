@@ -21,8 +21,19 @@ const directorySchema = z.strictObject({
         updatedAt: z.string(),
         pairingId: z.uuidv7(),
         grantId: z.uuidv7(),
+        keeIdentity: z.string().optional(),
         actions: z.array(
-          z.enum(['read', 'input.submit', 'control.stop', 'approval.respond', 'attachment.submit'])
+          z.enum([
+            'read',
+            'input.submit',
+            'control.stop',
+            'approval.respond',
+            'attachment.submit',
+            'kee.read',
+            'kee.contribute',
+            'kee.guide',
+            'kee.sync'
+          ])
         )
       })
     )
@@ -121,7 +132,7 @@ export class ConnectedPeerSessions {
     return JSON.parse(text) as unknown;
   }
 
-  async list(accountId: string) {
+  async list(accountId: string, kee?: boolean) {
     const groups = [];
     for (const connection of (await this.deps.links.list(accountId))
       .filter((link) => link.state === 'connected' && link.instanceId)
@@ -136,7 +147,8 @@ export class ConnectedPeerSessions {
       try {
         const result = directorySchema.parse(
           await this.call(connection, '/api/v1/device-resources/sessions', {
-            targetDeviceId: connection.instanceId
+            targetDeviceId: connection.instanceId,
+            ...(kee ? { kee: true } : {})
           })
         );
         if (
@@ -146,13 +158,13 @@ export class ConnectedPeerSessions {
         )
           throw new PeerTrustError('peer_resource_denied');
         group.sessions = result.sessions;
-        this.directories.set(connection.id, {
+        this.directories.set(connection.id + (kee ? ':kee' : ''), {
           authority: authorityKey(connection),
           expiresAt: Date.now() + 30000,
           sessions: result.sessions
         });
       } catch {
-        this.directories.delete(connection.id);
+        this.directories.delete(connection.id + (kee ? ':kee' : ''));
         group.state = 'unavailable';
       }
       groups.push(group);
@@ -167,7 +179,9 @@ export class ConnectedPeerSessions {
     );
     if (!connection) return null;
     if (connection.state !== 'connected') return null;
-    let directory = this.directories.get(connection.id);
+    const op = peerSessionOperation(request);
+    const kee = op === 'kee.read' || op === 'kee.contribute' || op === 'kee.sync';
+    let directory = this.directories.get(connection.id + (kee ? ':kee' : ''));
     if (
       !directory ||
       directory.authority !== authorityKey(connection) ||
@@ -177,7 +191,8 @@ export class ConnectedPeerSessions {
       try {
         result = directorySchema.parse(
           await this.call(connection, '/api/v1/device-resources/sessions', {
-            targetDeviceId: connection.instanceId
+            targetDeviceId: connection.instanceId,
+            ...(kee ? { kee: true } : {})
           })
         );
       } catch {
@@ -194,17 +209,26 @@ export class ConnectedPeerSessions {
         expiresAt: Date.now() + 30000,
         sessions: result.sessions
       };
-      this.directories.set(connection.id, directory);
+      this.directories.set(connection.id + (kee ? ':kee' : ''), directory);
     }
-    if (
-      !directory.sessions.some(
-        (session) =>
-          session.id === request.sessionId &&
-          session.pairingId === request.pairingId &&
-          session.grantId === request.grantId
+    const selected = directory.sessions.find(
+      (session) =>
+        session.id === request.sessionId &&
+        session.pairingId === request.pairingId &&
+        session.grantId === request.grantId
+    );
+    if (!selected) return null;
+    if (!selected.actions.includes(op)) throw new PeerTrustError('peer_resource_denied');
+    if (op === 'kee.sync' || op === 'kee.contribute') {
+      const packet = request.body as
+        { record?: { identity?: unknown }; header?: { identity?: unknown } } | undefined;
+      if (
+        !selected.keeIdentity ||
+        selected.keeIdentity !==
+          (op === 'kee.sync' ? packet?.header?.identity : packet?.record?.identity)
       )
-    )
-      return null;
+        throw new PeerTrustError('kee_identity_mismatch');
+    }
     return PeerSessionResponseSchema.parse(
       await this.call(connection, '/api/v1/device-resources/session-request', request)
     );

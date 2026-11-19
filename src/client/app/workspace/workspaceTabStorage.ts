@@ -24,6 +24,7 @@ const object = (value: unknown): value is Record<string, unknown> =>
 function descriptor(value: unknown): SessionTab | undefined {
   if (!object(value) || !text(value.key) || !text(value.title, 1024)) return;
   const { key, title, kind } = value;
+  if (kind === 'kee' && key === 'kee') return { kind, key, title: 'Kee' };
   if (kind === 'plugin') return readPluginWorkspaceTab(value);
   if (kind === 'resource') return readResourceTab(value);
   if (kind === 'repository-comparison') {

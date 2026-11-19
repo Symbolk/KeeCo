@@ -11,6 +11,14 @@ export interface ApplicationIdentity {
 
 /** One identity for each application across desktop, web navigation and mobile. */
 export const applicationCatalog = {
+  kee: {
+    get name() {
+      return interfaceCopy('我的专属个人智能体');
+    },
+    description: '',
+    icon: spectrumIcons.workspace,
+    href: '/kee'
+  },
   agenda: {
     get name() {
       return interfaceCopy('日程');

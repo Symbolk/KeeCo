@@ -1,5 +1,6 @@
+import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
 import { SessionMemberNote } from './SessionMemberNote';
-import { useSessionApi } from './SessionAccess';
+import { useRemoteSession, useSessionApi } from './SessionAccess';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 /**
@@ -14,7 +15,7 @@ import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import type { JSX } from 'react';
 
 import { useContext, useEffect, useMemo, useState } from 'react';
-import { ApiError } from '@keeco/shared/api';
+import { apiGet, ApiError } from '@keeco/shared/api';
 import { AuthContext } from '@keeco/shared/auth/AuthContext';
 import { discussionAuthor } from './discussionAuthor';
 
@@ -47,6 +48,7 @@ export default function ParticipantPane({
   visibleItems
 }: ParticipantPaneProps): JSX.Element | null {
   const { listSessionMembers } = useSessionApi();
+  const remote = useRemoteSession();
   const viewer = useContext(AuthContext)?.user;
   const names = useMemo(() => {
     const result = new Map<string, string>();
@@ -67,6 +69,25 @@ export default function ParticipantPane({
     null
   );
   const current = roster?.sessionId === sessionId ? roster?.members : null;
+  const [kee, setKee] = useState<{ owner: string; id: string } | null>(null);
+  const localOwner =
+    !remote && !hasMobileNativeCarrier() && viewer
+      ? viewer.kind === 'local-owner'
+        ? viewer.ownerId
+        : (viewer.accountId ?? viewer.id)
+      : null;
+  const hasAgent = current?.some((member) => member.principalType === 'agent') ?? false;
+  useEffect(() => {
+    if (!localOwner || !hasAgent) return;
+    const controller = new AbortController();
+    void apiGet<{ id: string | null }>('/api/v1/kee/identity', { signal: controller.signal })
+      .then((subject) => {
+        if (!controller.signal.aborted)
+          setKee(subject.id ? { owner: localOwner, id: subject.id } : null);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [localOwner, hasAgent]);
   const members = audienceOnly ? current?.filter((m) => m.status === 'active') : current;
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string>();
@@ -123,7 +144,12 @@ export default function ParticipantPane({
             {members.map((member) => (
               <li key={`${member.principalType}:${member.principalId}`} data-status={member.status}>
                 <span title={member.principalId}>
-                  {(member.principalType === 'human' && names.get(member.principalId)) ||
+                  {(localOwner &&
+                    kee?.owner === localOwner &&
+                    member.principalType === 'agent' &&
+                    member.principalId === kee.id &&
+                    'Kee') ||
+                    (member.principalType === 'human' && names.get(member.principalId)) ||
                     (member.principalType === 'agent' ? 'Agent' : interfaceCopy('成员')) +
                       ' · ' +
                       member.principalId.slice(-8)}
@@ -143,7 +169,8 @@ export default function ParticipantPane({
       )}
       {allowNotes &&
         members &&
-        members.filter((m) => m.status === 'active').length > 1 &&
+        ((viewer?.kind === 'local-owner' && !hasMobileNativeCarrier()) ||
+          members.filter((m) => m.status === 'active').length > 1) &&
         (role === 'owner' || role === 'editor') &&
         typeof policyRevision === 'number' && (
           <SessionMemberNote

@@ -1,5 +1,7 @@
+import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
 import { transcriptPolicy } from './sessionTranscriptPolicy';
 import { AuthContext } from '@keeco/shared/auth/AuthContext';
+import { DecisionMarker, DecisionMarkers } from '../kee/DecisionMarker';
 import { discussionAuthor } from './discussionAuthor';
 import { planSummary } from '@keeco/components/advanced/conversation/dsh/plan-summary';
 import { ReasoningRow } from '@keeco/components/advanced/conversation/dsh/ReasoningRow';
@@ -424,6 +426,7 @@ function UserMessageItem({
   useInterfaceLanguage();
   const payload = item ? payloadOf(item) : {};
   const author = discussionAuthor(item);
+  const remote = useRemoteSession();
   const viewer = useContext(AuthContext)?.user;
   const authorId = author?.id ?? item?.requestedExecution?.actorId;
   if (payload.origin === 'goal-continuation')
@@ -474,6 +477,19 @@ function UserMessageItem({
           }
         />
       </SessionUserBubble>
+      {!remote &&
+        !hasMobileNativeCarrier() &&
+        viewer?.kind === 'local-owner' &&
+        author?.id === viewer.id &&
+        author.inputId &&
+        !author.relation &&
+        item && (
+          <DecisionMarker
+            sessionId={item.sessionId}
+            itemId={item.itemId}
+            inputId={author.inputId}
+          />
+        )}
       {Array.isArray(payload.attachmentVersionIds) && payload.attachmentVersionIds.length ? (
         <div className="sess-attachments" aria-label={interfaceCopy('消息附件')}>
           {payload.attachmentVersionIds
@@ -1100,6 +1116,7 @@ export default function SessionTimeline({
   children
 }: SessionTimelineProps): JSX.Element {
   const remoteSession = useRemoteSession();
+  const viewer = useContext(AuthContext)?.user;
   const interfaceLanguage = useInterfaceLanguage();
   const { assembler, registrations } = useMemo(
     () => ({
@@ -1959,7 +1976,7 @@ export default function SessionTimeline({
     }
   };
 
-  return (
+  const timeline = (
     <div className="sess-timeline-frame" data-presentation={presentation}>
       {!draft && presentation === 'full' ? (
         <SessionNavigation
@@ -2154,4 +2171,19 @@ export default function SessionTimeline({
       </div>
     </div>
   );
+  if (
+    !remoteSession &&
+    !hasMobileNativeCarrier() &&
+    viewer?.kind === 'local-owner' &&
+    state.session &&
+    state.connection !== 'revoked' &&
+    items.some((item) => discussionAuthor(item)?.id === viewer.id)
+  ) {
+    return (
+      <DecisionMarkers sessionId={state.session.id} revision={state.policyRevision}>
+        {timeline}
+      </DecisionMarkers>
+    );
+  }
+  return timeline;
 }

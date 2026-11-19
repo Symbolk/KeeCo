@@ -62,6 +62,7 @@ const MeetingAgendaPage = lazy(() =>
     default: module.MeetingAgendaSurface
   }))
 );
+const KeeWorkspace = lazy(() => import('./kee/KeeWorkspace'));
 const PersonalCompanionEntry = lazy(() => import('./session/PersonalCompanionEntry'));
 const LoginPage = lazy(() => import('./pages/login/LoginPage'));
 const LoginTransitionPage = lazy(() => import('./pages/login/LoginTransitionPage'));
@@ -118,6 +119,7 @@ const WelcomePage = lazy(() => import('./onboarding/WelcomePage'));
 const ConnectionsResultPage = lazy(() => import('./pages/ConnectionsResultPage'));
 
 const applicationPageRoutes: RouteObject[] = [
+  { path: '/kee', element: <KeeWorkspace /> },
   { path: '/download', element: <DesktopDownloadsPage /> },
   // The unified workspace is the home surface; /desktop remains an alias.
   { path: '/', element: <DesktopHomePage /> },

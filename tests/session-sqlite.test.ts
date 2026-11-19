@@ -3,7 +3,7 @@ import { externalAgentProviderSchema } from '@keeco/contracts';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import {
   appendProcessCheckpoint,
@@ -647,6 +647,56 @@ describe('restart re-entrancy', () => {
     await restarted.initialize();
     await restarted.initialize();
     expect((await restarted.getSession({ tenantId: 'tenant-a' }, 'kept'))?.id).toBe('kept');
+  });
+
+  it('indexes run-raised pending questions when upgrading an existing v4 database', async () => {
+    const path = join(directory, 'v4.db');
+    await database.close();
+    database = await SqliteDatabase.open(path);
+    // Build the old schema with the original migration statements and checksums.
+    const migrate = database.migrate.bind(database);
+    const legacy = vi
+      .spyOn(database, 'migrate')
+      .mockImplementation(async (domain, version, steps) => {
+        if (domain !== 'sessions' || version <= 4) await migrate(domain, version, steps);
+      });
+    store = new SqliteSessionStore(database, bindingPort({}).port);
+    await store.initialize();
+    legacy.mockRestore();
+    await create('history');
+    const questionId = newEntityId();
+    await database.query(
+      `INSERT INTO session_questions
+       (tenant_id,session_id,question_id,question,blocking,status,asked_by_run,created_at)
+       VALUES ('tenant-a','history',?,'Pending','none','asked','run-1',0)`,
+      [questionId]
+    );
+    const pendingIndex = () =>
+      database.query(
+        "SELECT sql FROM sqlite_schema WHERE name='session_questions_companion_pending_idx'"
+      );
+    expect((await pendingIndex()).rows).toHaveLength(0);
+
+    await database.close();
+    database = await SqliteDatabase.open(path);
+    store = new SqliteSessionStore(database, bindingPort({}).port);
+    await store.initialize();
+    expect((await pendingIndex()).rows[0]?.['sql']).toMatch(
+      /WHERE\s+status\s*=\s*'asked'\s+AND\s+asked_by_run IS NOT NULL/i
+    );
+    expect(
+      (await database.query('PRAGMA index_info(session_questions_companion_pending_idx)')).rows.map(
+        (row) => row['name']
+      )
+    ).toEqual(['tenant_id', 'session_id', 'question_id']);
+    expect(
+      (await database.query("SELECT 1 FROM sqlite_schema WHERE name='session_questions_open_idx'"))
+        .rows
+    ).toHaveLength(1);
+    await store.initialize();
+    expect((await database.query('SELECT question_id,status FROM session_questions')).rows).toEqual(
+      [{ question_id: questionId, status: 'asked' }]
+    );
   });
 });
 

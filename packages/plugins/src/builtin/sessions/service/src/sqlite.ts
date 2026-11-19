@@ -580,6 +580,15 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
           sql: 'ALTER TABLE session_goals ADD COLUMN completion TEXT CHECK (completion IS NULL OR json_valid(completion))'
         }
       ]);
+    // The companion pump pages through run-raised questions by ID within each session.
+    if (version <= 5)
+      await this.database.migrate('sessions', 5, [
+        {
+          sql: `CREATE INDEX IF NOT EXISTS session_questions_companion_pending_idx
+          ON session_questions (tenant_id, session_id, question_id)
+          WHERE status='asked' AND asked_by_run IS NOT NULL`
+        }
+      ]);
     await this.database.migrate('session-import-origin', 1, [
       {
         sql: 'ALTER TABLE sessions ADD COLUMN import_origin TEXT CHECK (import_origin IS NULL OR json_valid(import_origin))'

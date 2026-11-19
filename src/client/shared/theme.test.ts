@@ -25,13 +25,13 @@ const semanticRoles: ThemeSemanticRole[] = [
 ];
 
 describe('admin theme packages', () => {
-  it('defaults to the neutral accent with readable solid controls in both modes', () => {
-    expect(defaultThemePackageId).toBe('black');
-    expect(defaultThemePalette.primary).toBe('#171717');
+  it('defaults to the deep blue accent with readable solid controls in both modes', () => {
+    expect(defaultThemePackageId).toBe('deepsea');
+    expect(defaultThemePalette.primary).toBe('#0369a1');
     for (const mode of ['light', 'dark'] as const) {
-      expect(coerceThemePackageId(null, mode)).toBe('black');
+      expect(coerceThemePackageId(null, mode)).toBe('deepsea');
       const vars = createThemePackageCssVars(defaultThemePackageId, mode);
-      expect(vars['--keeco-color-primary']).toBe(mode === 'light' ? '#171717' : '#ededed');
+      expect(vars['--keeco-color-primary']).toBe(mode === 'light' ? '#0369a1' : '#38bdf8');
       expect(
         contrastRatio(vars['--keeco-color-primary'], vars['--keeco-color-on-primary'])
       ).toBeGreaterThanOrEqual(4.5);

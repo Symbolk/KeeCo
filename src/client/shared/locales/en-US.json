@@ -1140,7 +1140,7 @@
         "name": "Blue"
       },
       "deepsea": {
-        "name": "Deep blue"
+        "name": "Deep blue (default)"
       },
       "sunshine": {
         "name": "Orange"
@@ -1173,7 +1173,7 @@
         "name": "Blue gray"
       },
       "black": {
-        "name": "Black (default)"
+        "name": "Black"
       }
     }
   },

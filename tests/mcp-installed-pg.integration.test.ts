@@ -84,7 +84,9 @@ describePg(
         'migrations/0372_artifact_personal_provenance.sql',
         'migrations/0047_plugin_standard_install.sql',
         'migrations/0048_protocol_mcp_intents.sql',
-        'migrations/0049_mcp_installed.sql'
+        'migrations/0049_mcp_installed.sql',
+        'migrations/0383_mcp_approval_protocol_version.sql',
+        'migrations/0416_mcp_automatic_protocol_negotiation.sql'
       ])
         await pool.query(await readFile(resolve(path), 'utf8'));
       peer = await loopbackPeer();
@@ -107,7 +109,9 @@ describePg(
       const bindings = await facts('mcp_installed_bindings');
       const intents = await facts('mcp_intents');
       expect(approvals).toHaveLength(1);
+      expect(approvals[0]).toMatchObject({ profile: 'auto' });
       expect(bindings).toHaveLength(1);
+      expect(bindings[0]).toMatchObject({ connectionInfo: { protocolVersion: '2026-07-28' } });
       expect(bindings[0]).toMatchObject({ state: 'ready', tenantId: actor.tenantId });
       expect(intents).toHaveLength(1);
       // The operator secret exists only as SecretsBox ciphertext; no persisted fact carries plaintext.

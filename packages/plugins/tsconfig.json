@@ -138,6 +138,9 @@
     },
     {
       "path": "../imports"
+    },
+    {
+      "path": "../protocol-mcp"
     }
   ],
   "exclude": [

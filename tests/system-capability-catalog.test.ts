@@ -1,3 +1,4 @@
+import { connectMcpInMemory } from '@keeco/protocol-mcp/sdk';
 import { localizedAsset, localizedText } from '@keeco/contracts';
 import {
   createCallApproval,
@@ -6,8 +7,6 @@ import {
 } from '@keeco/agent-runtime';
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { Client } from '@modelcontextprotocol/client';
-import { InMemoryTransport } from '@modelcontextprotocol/server';
 import {
   SystemCapabilityCatalog,
   callBuiltinMcp,
@@ -163,11 +162,8 @@ describe('one builtin MCP contract', () => {
   it('lists and calls through the same host-bound dispatch, rejecting actor injection', async () => {
     const dispatch = vi.fn(async (_name, args) => ({ found: args.id }));
     const server = createBuiltinMcpServer([definition], dispatch);
-    const client = new Client({ name: 'test', version: '1' });
-    const [local, remote] = InMemoryTransport.createLinkedPair();
+    const client = await connectMcpInMemory(server, { name: 'test', version: '1' });
     try {
-      await server.connect(remote);
-      await client.connect(local);
       expect((await client.listTools()).tools.map((t) => t.name)).toEqual([definition.id]);
       expect(
         (await client.callTool({ name: definition.id, arguments: { id: 'wf' } })).structuredContent

@@ -24,6 +24,7 @@ export function visibleDiscussionNotesSql(
     SELECT i.id,i.session_id,s.title,s.workspace_id,s.policy_revision,s.next_event_seq,i.input_seq,i.actor_id,e.payload->'discussionAuthor'->>'name' AS author_name,
       ${inputText(pg)} AS full_text,substr(e.payload->>'excerpt',1,2000) AS excerpt,e.payload->'discussionRelation'->>'kind' AS relation_kind,
       e.payload->'discussionRelation'->>'inputId' AS parent_id,
+      COALESCE(CAST(e.payload->>'sourceInputSeq' AS BIGINT),i.input_seq) AS visible_input_seq,
       COALESCE(e.payload->'discussionRelation'->>'rootInputId',i.id) AS root_id
     FROM selected s JOIN session_inputs i ON i.session_id=s.id AND i.tenant_id=s.tenant_id
     JOIN session_events e ON e.session_id=i.session_id AND e.source_kind='session' AND e.source_id=i.session_id

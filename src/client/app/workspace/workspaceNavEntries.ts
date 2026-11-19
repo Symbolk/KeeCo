@@ -1,6 +1,7 @@
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { type LucideIcon } from 'lucide-react';
+import type { ComponentType } from 'react';
+import { KeeAvatar } from '../kee/KeeAvatar';
 
 /**
  * Shared workspace navigation config (phone bottom navigation design,
@@ -13,7 +14,7 @@ export interface WorkspaceNavEntry {
   label: string;
   title: string;
   href: string;
-  Icon: LucideIcon;
+  Icon: ComponentType<{ size: number }>;
   matches: (path: string, search: string) => boolean;
 }
 
@@ -21,7 +22,15 @@ const homeMatches = (path: string, search: string) =>
   ((path === '/' || path === '/desktop') && !new URLSearchParams(search).has('purpose')) ||
   /^\/session(\/|$)/.test(path);
 
-const workspaceCatalogEntries: readonly WorkspaceNavEntry[] = [
+export const workspaceNavEntries: readonly WorkspaceNavEntry[] = [
+  {
+    key: 'kee',
+    label: 'Kee',
+    title: 'Kee',
+    href: '/kee',
+    Icon: KeeAvatar,
+    matches: (path) => path === '/kee'
+  },
   {
     key: 'home',
     get label() {
@@ -72,13 +81,6 @@ const workspaceCatalogEntries: readonly WorkspaceNavEntry[] = [
     matches: (path: string) => path.startsWith('/automations')
   }
 ];
-
-export const workspaceNavEntries = workspaceCatalogEntries;
-
-/** Hosts share destinations; each destination reports actual capability availability. */
-export function workspaceEntriesForHost(_native: boolean): readonly WorkspaceNavEntry[] {
-  return workspaceNavEntries;
-}
 
 export const workspaceNavMoreEntries: readonly WorkspaceNavEntry[] = [];
 

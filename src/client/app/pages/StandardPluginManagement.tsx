@@ -1,17 +1,16 @@
 import { MemoryConnectionPanel } from './MemoryConnectionPanel';
-import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { MemoryLibraryTools } from './memory/MemoryLibraryTools';
-import { isLinKeeMemRegistration, linKeeMemConnection } from '@keeco/plugins/builtin/memory/public';
+import { isLinKeeMemRegistration } from '@keeco/plugins/builtin/memory/public';
 import { refreshUIPlugins } from '../plugins/uiPluginRefresh';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import { RevokeMcpApproval } from './RevokeMcpApproval';
 import { Button, Input, PrimaryActionButton, Select, Switch } from '@keeco/components/basic';
 import { ChoiceInput } from '@keeco/components/basic/SpecialFields';
-import { defaultMcpProfile, mcpProfiles, type McpProfile } from '@keeco/contracts';
+import type { McpConnectionInfo } from '@keeco/contracts';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useContext, useState } from 'react';
+import { useContext, useId, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { apiCommand, apiGet } from '../../shared/api/client';
 import { useAuth } from '../../shared/auth';
@@ -68,7 +67,7 @@ type Approval = {
   addresses: string[];
   allowPrivateNetwork: boolean;
   tools: string[];
-  profile?: McpProfile;
+  connectionInfo?: McpConnectionInfo;
   credentialMethod?: 'none' | 'bearer' | 'headers' | 'environment';
   updatedAt?: string;
 };
@@ -508,14 +507,18 @@ function McpApprovalForm({
   const config = component.descriptor.config;
   const stdio = config?.type === 'stdio' || !!config?.command;
   const endpoint = stdio ? '' : (config?.url ?? '');
-  const [addresses, setAddresses] = useState(approval?.addresses.join(', ') ?? '');
+  const [addresses, setAddresses] = useState(() => {
+    if (approval) return approval.addresses.join(', ');
+    try {
+      const hostname = new URL(endpoint).hostname;
+      if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(hostname)) return hostname;
+      if (hostname.startsWith('[') && hostname.endsWith(']')) return hostname.slice(1, -1);
+    } catch {
+      /* Invalid endpoints remain subject to the existing validation. */
+    }
+    return '';
+  });
   const library = isLinKeeMemRegistration(snapshot.revision.packageKey, component.id);
-  const [profile, setProfile] = useState<McpProfile>(
-    approval?.profile ??
-      (library && !snapshot.revision.components.some((c) => c.kind === 'agent-skill')
-        ? linKeeMemConnection.profile
-        : defaultMcpProfile)
-  );
   const [privateNetwork, setPrivateNetwork] = useState(approval?.allowPrivateNetwork ?? false);
   const [credential, setCredential] = useState('');
   const [method, setMethod] = useState(
@@ -535,6 +538,8 @@ function McpApprovalForm({
       .split(/[,，\n]/)
       .map((part) => part.trim())
       .filter(Boolean);
+  const requiresAddresses = !stdio && !list(addresses).length;
+  const addressHintId = useId();
   const run = async (kind: 'approve' | 'resolve') => {
     if (busy) return;
     setBusy(true);
@@ -560,7 +565,14 @@ function McpApprovalForm({
         throw new Error('Invalid header name');
       const values: unknown =
         method === 'bearer'
-          ? { Authorization: 'Bearer ' + credential.trim() }
+          ? {
+              Authorization:
+                'Bearer ' +
+                credential
+                  .trim()
+                  .replace(/^Bearer\s+/i, '')
+                  .trim()
+            }
           : method === 'api-key'
             ? { [headerName]: credential.trim() }
             : method === 'none' || method === 'preserve'
@@ -580,7 +592,7 @@ function McpApprovalForm({
         url: endpoint,
         addresses: stdio ? [] : list(addresses),
         allowPrivateNetwork: stdio ? false : privateNetwork,
-        profile,
+        profile: 'auto',
         headers: stdio ? {} : values,
         ...(stdio ? { environment: values } : {}),
         ...(method === 'preserve' && approval?.status === 'approved'
@@ -600,25 +612,6 @@ function McpApprovalForm({
       setBusy(false);
     }
   };
-  const protocolField = (
-    <label>
-      {interfaceCopy('MCP 协议版本')}
-      <Select<McpProfile>
-        aria-label={interfaceCopy('{{v0}} MCP 协议版本', { v0: component.name })}
-        value={profile}
-        disabled={busy || active}
-        onChange={setProfile}
-        options={mcpProfiles.map((version) => ({ value: version, label: version }))}
-      />
-      {approval?.status === 'approved' && profile !== (approval.profile ?? defaultMcpProfile) && (
-        <span role="status">
-          {interfaceCopy('连接当前使用 {{v0}}。点击「保存连接配置」后，新版本才会生效。', {
-            v0: approval.profile ?? defaultMcpProfile
-          })}
-        </span>
-      )}
-    </label>
-  );
   return (
     <section
       className="mcp-connection-form"
@@ -689,14 +682,40 @@ function McpApprovalForm({
       )}
       <section className="plugin-connection-editor" aria-label={interfaceCopy('配置连接')}>
         {!compact && <h3>{interfaceCopy('连接设置')}</h3>}
+        {approval?.connectionInfo ? (
+          <dl className="plugin-connection-facts" aria-label={interfaceCopy('最近成功连接')}>
+            <div>
+              <dt>{interfaceCopy('实际协议版本')}</dt>
+              <dd>{approval.connectionInfo.protocolVersion}</dd>
+            </div>
+            <div>
+              <dt>{interfaceCopy('服务名称')}</dt>
+              <dd>{approval.connectionInfo.server.name}</dd>
+            </div>
+            <div>
+              <dt>{interfaceCopy('服务版本')}</dt>
+              <dd>{approval.connectionInfo.server.version}</dd>
+            </div>
+            <div>
+              <dt>{interfaceCopy('最近成功连接')}</dt>
+              <dd>
+                <time dateTime={approval.connectionInfo.connectedAt}>
+                  {new Date(approval.connectionInfo.connectedAt).toLocaleString(interfaceLanguage)}
+                </time>
+              </dd>
+            </div>
+          </dl>
+        ) : (
+          <p>{interfaceCopy('尚无成功连接记录，实际协议版本将在连接成功后显示。')}</p>
+        )}
         <fieldset disabled={busy || active}>
-          {!compact && protocolField}
           {!stdio && (
             <>
               <label>
                 {interfaceCopy('允许的 IP 地址')}
                 <Input
                   aria-label={interfaceCopy('{{v0}} 允许的 IP 地址', { v0: component.name })}
+                  aria-describedby={requiresAddresses ? addressHintId : undefined}
                   value={addresses}
                   onChange={(e) => setAddresses(e.target.value)}
                   disabled={busy}
@@ -781,14 +800,13 @@ function McpApprovalForm({
           {method === 'none' && (
             <p>{interfaceCopy('保存后将清除已保存的凭据，连接可能无法使用。')}</p>
           )}
-          {compact && (
-            <Disclosure>
-              <Disclosure.Summary>{interfaceCopy('协议设置')}</Disclosure.Summary>
-              {protocolField}
-            </Disclosure>
-          )}
         </fieldset>
         {error && <p role="alert">{interfaceCopy(error)}</p>}
+        {requiresAddresses && (
+          <p id={addressHintId} role="status">
+            {interfaceCopy('请先点击「解析地址」，或填写允许的 IP 地址，才能保存连接配置。')}
+          </p>
+        )}
         {active && (
           <p>
             {interfaceCopy(
@@ -798,7 +816,7 @@ function McpApprovalForm({
         )}
         <div className="mcp-connection-actions">
           <PrimaryActionButton
-            disabled={busy || active || (!stdio && !list(addresses).length)}
+            disabled={busy || active || requiresAddresses}
             onClick={() => void run('approve')}
           >
             {interfaceCopy('保存连接配置')}

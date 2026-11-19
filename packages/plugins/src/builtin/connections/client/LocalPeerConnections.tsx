@@ -64,7 +64,17 @@ export function LocalPeerConnections() {
     'device.status.read' | 'task.execute' | 'resource.sync' | 'resource.handoff' | 'session.access'
   >('device.status.read');
   const [sessionActions, setSessionActions] = useState<
-    ('read' | 'input.submit' | 'control.stop' | 'approval.respond' | 'attachment.submit')[]
+    (
+      | 'read'
+      | 'input.submit'
+      | 'control.stop'
+      | 'approval.respond'
+      | 'attachment.submit'
+      | 'kee.read'
+      | 'kee.contribute'
+      | 'kee.guide'
+      | 'kee.sync'
+    )[]
   >(['read']);
   const [syncImport, setSyncImport] = useState(false);
   const [syncKind, setSyncKind] = useState<
@@ -605,7 +615,8 @@ export function LocalPeerConnections() {
                           'read' as const,
                           ...value.filter(
                             (action) =>
-                              action !== 'attachment.submit' || value.includes('input.submit')
+                              (action !== 'attachment.submit' || value.includes('input.submit')) &&
+                              (action !== 'kee.guide' || value.includes('kee.read'))
                           )
                         ])
                       ])
@@ -617,6 +628,15 @@ export function LocalPeerConnections() {
                         value: 'attachment.submit',
                         label: interfaceCopy('发送附件'),
                         disabled: !sessionActions.includes('input.submit')
+                      },
+                      {
+                        value: 'kee.read',
+                        label: interfaceCopy('共享这段会话的 Kee 判断、记忆和做法')
+                      },
+                      {
+                        value: 'kee.guide',
+                        label: interfaceCopy('修改这段会话的记忆和 Kee 关注条件'),
+                        disabled: !sessionActions.includes('kee.read')
                       },
                       { value: 'control.stop', label: interfaceCopy('停止运行') },
                       { value: 'approval.respond', label: interfaceCopy('响应审批') }

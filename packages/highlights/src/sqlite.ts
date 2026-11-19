@@ -346,12 +346,24 @@ export class SqliteHighlights implements HighlightsRepository {
         excerpt = text ? clip(quote || text, 400) : null;
         eventKey = `${source.kind}:${sessionId}:${itemId}:${createHash('sha256').update(JSON.stringify(source.locator)).digest('hex')}`;
       }
-      const existing = (
-        await this.db.query(
-          'SELECT facts FROM highlights WHERE tenant_id=? AND actor_id=? AND event_key=?',
-          [actor.tenantId, actor.userId, eventKey]
-        )
-      ).rows[0];
+      const findExisting = async (key: string) =>
+        (
+          await this.db.query(
+            'SELECT facts FROM highlights WHERE tenant_id=? AND actor_id=? AND event_key=?',
+            [actor.tenantId, actor.userId, key]
+          )
+        ).rows[0];
+      let existing = await findExisting(eventKey);
+      // Preserve an earlier favorite and its links when its owner also records a decision.
+      if (
+        input.type === 'decision' &&
+        input.source.kind === 'session_item' &&
+        existing &&
+        (JSON.parse(String(existing.facts)) as Stored).type !== 'decision'
+      ) {
+        eventKey += ':decision';
+        existing = await findExisting(eventKey);
+      }
       const now = new Date().toISOString();
       const stored: Stored = existing
         ? JSON.parse(String(existing.facts))

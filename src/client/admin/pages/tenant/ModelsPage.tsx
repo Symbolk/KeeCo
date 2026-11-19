@@ -8,6 +8,7 @@ import {
   App,
   Button,
   Descriptions,
+  Drawer,
   Form,
   GlobalTagList,
   Grid,
@@ -36,7 +37,6 @@ import {
   type ModelCatalogProviderOption
 } from '@keeco/components/advanced';
 import { TableActionGroup, useRemoteTableState } from '@keeco/components';
-import { openModelDetailInNewTab } from './modelDetailNavigation';
 import { gatewayRequestTracesPath } from './gatewayRequestNavigation';
 import {
   providersApi,
@@ -273,6 +273,7 @@ function ModelsCatalogPage() {
   const deleteGrant = useDeleteGrant();
 
   const [catalogModal, setCatalogModal] = useState<CatalogModalState>(CLOSED_CATALOG_MODAL);
+  const [detailDrawerModelId, setDetailDrawerModelId] = useState<string>();
   const [checkingUpstreamModel, setCheckingUpstreamModel] = useState(false);
   const [grantToggleModelId, setGrantToggleModelId] = useState<string>();
   const [statusToggleModelId, setStatusToggleModelId] = useState<string>();
@@ -736,13 +737,15 @@ function ModelsCatalogPage() {
     event.stopPropagation();
   };
 
-  const openModelDetail = (record: CatalogView) => {
-    const tenantId = routeTenantId || currentTenantId;
-    if (!tenantId) {
-      message.error('无法打开模型详情：缺少租户上下文');
-      return;
+  // 行单击在当前页右侧抽屉内展示详情（URL 深链 ?id= 仍走整页详情，供外部入口使用）。
+  const closeDetailDrawer = () => {
+    setDetailDrawerModelId(undefined);
+    // 详情页会把 section 写进 URL；关闭抽屉时还原，避免残留影响下一次打开。
+    if (searchParams.get('section')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('section');
+      setSearchParams(next, { replace: true });
     }
-    openModelDetailInNewTab(tenantId, record.id);
   };
 
   const modelColumns: ProColumns<CatalogView>[] = [
@@ -1076,7 +1079,7 @@ function ModelsCatalogPage() {
             : null
         }
         onRow={(record) => ({
-          onClick: () => openModelDetail(record),
+          onClick: () => setDetailDrawerModelId(record.id),
           style: { cursor: 'pointer' }
         })}
         search={false}
@@ -1142,6 +1145,24 @@ function ModelsCatalogPage() {
           sections={['asset', 'channel', 'pricing'] as const}
         />
       </Modal>
+
+      <Drawer
+        title="模型详情"
+        overlaySize="wide"
+        open={Boolean(detailDrawerModelId)}
+        onClose={closeDetailDrawer}
+        destroyOnHidden
+      >
+        {detailDrawerModelId ? (
+          <Suspense fallback={null}>
+            <ModelDetailPage
+              key={detailDrawerModelId}
+              modelId={detailDrawerModelId}
+              onExit={closeDetailDrawer}
+            />
+          </Suspense>
+        ) : null}
+      </Drawer>
     </ProPageContainer>
   );
 }

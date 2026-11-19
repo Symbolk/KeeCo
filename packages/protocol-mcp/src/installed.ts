@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { defaultMcpProfile, mcpProfiles } from '@keeco/contracts';
+import { defaultMcpConnectionProfile, mcpConnectionProfiles } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import { isIP } from 'node:net';
 import type {
@@ -18,6 +18,7 @@ import {
   type McpOperation,
   type McpTool
 } from './types.js';
+import type { McpConnectionInfo } from './types.js';
 import type {
   InstalledMcpApproval,
   InstalledMcpApprovalView,
@@ -501,7 +502,7 @@ export class InstalledMcpOwner implements StandardResourceOwner {
         /[\r\n\0]/.test(value)
       )
         denied('credential_header_forbidden');
-    if (copy.profile !== undefined && !mcpProfiles.includes(copy.profile))
+    if (copy.profile !== undefined && !mcpConnectionProfiles.includes(copy.profile))
       denied('unsupported_profile');
     const id = this.approvalId(
       copy.principal,
@@ -537,7 +538,8 @@ export class InstalledMcpOwner implements StandardResourceOwner {
               }
             }
           : {}),
-        profile: copy.profile ?? defaultMcpProfile,
+        // Historical clients may still submit a pin; installed connections always negotiate.
+        profile: defaultMcpConnectionProfile,
         tools: [],
         credentialMethod:
           config.kind === 'stdio'
@@ -735,7 +737,8 @@ export class InstalledMcpOwner implements StandardResourceOwner {
       const target = this.options.resolveHttpEndpoint
         ? this.options.resolveHttpEndpoint(context, url)
         : (selected?.url ?? url);
-      if (!target || (selected && target !== selected.url)) return denied('component_config_changed');
+      if (!target || (selected && target !== selected.url))
+        return denied('component_config_changed');
       return {
         kind: 'http',
         url: target,
@@ -996,6 +999,7 @@ export class InstalledMcpOwner implements StandardResourceOwner {
       live.principal = structuredClone(principal);
       live.runtime = new McpClientRuntime({
         store: this.options.intents,
+        onConnection: (info) => this.recordConnection(live, info),
         authority: {
           authorize: (input) =>
             this.authorizeBinding(
@@ -1199,7 +1203,8 @@ export class InstalledMcpOwner implements StandardResourceOwner {
       id,
       revision: digest([id, approval.revision, context.revisionDigest, context.controlVersion]),
       installationId: context.installationId,
-      profile: approval.profile,
+      // Honor the current connection policy even for approvals saved by older versions.
+      profile: defaultMcpConnectionProfile,
       ...(selected ? { expectedServerName: selected.serverName } : {}),
       credentialRef: approval.id,
       transport: approval.transport
@@ -1322,6 +1327,26 @@ export class InstalledMcpOwner implements StandardResourceOwner {
     await this.current(live.id, invocation.principal.tenantId);
     return tools.filter((tool) => invocation.tool?.operations.includes(tool.name));
   }
+  private async recordConnection(live: LiveBinding, info: McpConnectionInfo): Promise<void> {
+    if (this.live.get(live.id) !== live || live.stop.signal.aborted) denied('binding_revoked');
+    await this.options.store.transact(live.context.actor.tenantId, (state) => {
+      const binding = state.bindings.find((row) => row.id === live.id) ?? denied('binding_revoked');
+      if (
+        binding.ownerId !== this.ownerId ||
+        !['preparing', 'ready'].includes(binding.state) ||
+        !this.leaseAdmits(binding) ||
+        !state.approvals.some(
+          (row) =>
+            row.id === binding.approvalId &&
+            row.revision === binding.approvalRevision &&
+            row.status === 'approved'
+        )
+      )
+        denied('binding_revoked');
+      binding.connectionInfo = structuredClone(info);
+    });
+  }
+
   /**
    * R08.6: reconcile the served tool set from a freshly observed server
    * catalog (schema updates, additions and server-side withdrawals act on

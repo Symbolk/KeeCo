@@ -501,6 +501,7 @@ export class LocalConnectedModels {
       instruction: string;
       prompt: string;
       signal: AbortSignal;
+      responseFormat?: 'json_object';
       beforeDispatch?: () => Promise<void>;
     }
   ): Promise<string | null> {
@@ -514,6 +515,7 @@ export class LocalConnectedModels {
           resourceId: model.resource.id,
           transcript: [{ role: 'user', content: input.prompt }],
           tools: [],
+          ...(input.responseFormat ? { responseFormat: input.responseFormat } : {}),
           instructions: [input.instruction]
         },
         input.signal,

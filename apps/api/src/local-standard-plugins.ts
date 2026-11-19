@@ -1,4 +1,3 @@
-import { mcpProfiles } from '@keeco/contracts';
 import { createPluginTarget } from '@keeco/agent-runtime';
 import type { ArtifactService } from '@keeco/artifacts';
 import type { AppConfig } from '@keeco/config';
@@ -185,7 +184,7 @@ export async function openLocalStandardPlugins(options: {
       id: string,
       url: string,
       consent: boolean,
-      protocolVersion?: string
+      _protocolVersion?: string
     ) {
       const standard = requireService();
       const componentId = 'mcp:linkeemem';
@@ -198,13 +197,13 @@ export async function openLocalStandardPlugins(options: {
       const grant = await memoryApproval(actor, id, snapshot.revision.digest);
       if (!grant && consent) {
         const address = new URL(url).hostname.replace(/^\[|\]$/g, '');
-        const profile = mcpProfiles.find((version) => version === protocolVersion);
         await owner.approve({
           principal,
           installationId: id,
           componentId,
           packageDigest: snapshot.revision.digest,
-          ...(profile ? { profile } : {}),
+          // A discovery result is evidence about the peer, not an operator's version pin.
+          profile: 'auto',
           expectedRevision: null,
           url,
           addresses: [address],

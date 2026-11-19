@@ -480,6 +480,17 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
     for (const { ref, resolved } of edgesByFile.get(file) ?? []) {
       const spec = ref.specifier;
       if (
+        /^(?:apps|packages)\//.test(rel) &&
+        !rel.startsWith('packages/protocol-mcp/') &&
+        spec?.startsWith('@modelcontextprotocol/')
+      )
+        push(
+          rel,
+          ref.line,
+          'mcp-sdk-boundary',
+          'Use @keeco/protocol-mcp adapters; official MCP SDK imports belong to packages/protocol-mcp.'
+        );
+      if (
         rel.startsWith('src/client/shared/') &&
         !CLIENT_TEST_NOISE.test(rel) &&
         (resolved?.type === 'file' || resolved?.type === 'unresolved-relative') &&
@@ -844,6 +855,15 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
         `public contracts must stay browser-safe (transitive dependency ${dep})`
       );
   for (const [name, meta] of workspaceByPackage) {
+    if (name !== '@keeco/protocol-mcp')
+      for (const dep of meta.deps)
+        if (dep.startsWith('@modelcontextprotocol/'))
+          push(
+            `${meta.directory}/package.json`,
+            0,
+            'mcp-sdk-boundary',
+            `${name} must depend on @keeco/protocol-mcp instead of the official MCP SDK.`
+          );
     if (!meta.directory.startsWith('packages/')) continue;
     for (const dep of reachable(name, () => true))
       if (/^@keeco\/(?:api|cli|os-|device-|cloud-)/.test(dep))

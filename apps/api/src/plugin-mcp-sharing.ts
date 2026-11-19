@@ -1,7 +1,7 @@
+import { createMcpToolServer, createMcpHttpHandler } from '@keeco/protocol-mcp/sdk';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import Fastify, { type FastifyInstance } from 'fastify';
-import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 import { memoryScopeRefSchema, mcpFrameworkForClient, type McpClientCall } from '@keeco/contracts';
 import {
   memoryGrantScope,
@@ -458,9 +458,9 @@ export async function registerPluginMcpSharing(
         const tools = checked.tools.filter((t) =>
           (JSON.parse(grant.tools) as string[]).includes(t.name)
         );
-        const handler = createMcpHandler(
+        const handler = createMcpHttpHandler(
           () => {
-            const server = new McpServer({
+            const server = createMcpToolServer({
               name: binding.packageKey === 'keeco.memory' ? 'LinKeeMem' : 'keeco-plugin',
               version: 'scopeKey' in binding ? binding.version : '1.0.0'
             });
@@ -526,7 +526,7 @@ export async function registerPluginMcpSharing(
                     outcome = 'failed';
                     const result = await db.withCommitGuard([guard], () =>
                       checked.commit(async () => {
-                        ctx.mcpReq.signal.throwIfAborted();
+                        ctx.signal.throwIfAborted();
                         const value = await tool.call(
                           await options.principal(owner),
                           args,

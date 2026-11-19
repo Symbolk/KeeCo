@@ -5,13 +5,12 @@ import type { MouseEvent } from 'react';
 import { Link, useLocation, useNavigate, type Location } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import { NavigationMenuIcon } from '@keeco/components/basic/NavigationMenuIcon';
-import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
 import { useAuth } from '@keeco/shared/auth';
 import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import { useSharedSessionLayout } from '../session/SessionLayout';
 import { hasManagementSurface } from '@keeco/shared/auth/managementSurface';
 import { WorkspaceAccountMenu } from './WorkspaceAccountMenu';
-import { workspaceEntriesForHost } from './workspaceNavEntries';
+import { workspaceNavEntries } from './workspaceNavEntries';
 
 /** Navigation shares the workspace's retained routes; SessionLayout owns the push motion. */
 export function WorkspaceMobileNav({
@@ -27,11 +26,10 @@ export function WorkspaceMobileNav({
   const navigate = useNavigate();
   const { user, status } = useAuth();
   const { requestLogin } = useAuthChallenge();
-  const native = hasMobileNativeCarrier();
   const guardLink = (event: MouseEvent<HTMLAnchorElement>) => {
     if (!(history?.beforeNavigate?.() ?? true)) event.preventDefault();
   };
-  const entries = workspaceEntriesForHost(native);
+  const entries = workspaceNavEntries;
   return (
     <div className="mobile-menu-content">
       <header className="mobile-menu-heading">

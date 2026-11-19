@@ -67,7 +67,13 @@ export async function openTrustedPeers(deps: {
     peer,
     {
       async validate(ids, actions) {
-        if (actions?.includes('attachment.submit'))
+        if (
+          actions?.includes('attachment.submit') ||
+          actions?.includes('kee.read') ||
+          actions?.includes('kee.contribute') ||
+          actions?.includes('kee.guide') ||
+          actions?.includes('kee.sync')
+        )
           throw new PeerTrustError('peer_operation_unavailable', 501);
         const account = await owner();
         for (const id of ids) {
@@ -84,7 +90,11 @@ export async function openTrustedPeers(deps: {
               (action) =>
                 !roleAllows(
                   role,
-                  action === 'read'
+                  action === 'read' ||
+                    action === 'kee.read' ||
+                    action === 'kee.contribute' ||
+                    action === 'kee.guide' ||
+                    action === 'kee.sync'
                     ? 'session.read'
                     : action === 'approval.respond'
                       ? 'interaction.respond'

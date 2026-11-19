@@ -1286,7 +1286,7 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
             ON CONFLICT(session_id,principal_type,principal_id) DO UPDATE SET
               role=excluded.role, history_grant=excluded.history_grant,
               history_from_input_seq=excluded.history_from_input_seq,
-              status='active', updated_at=excluded.updated_at
+              status='active', policy_revision=session_memberships.policy_revision+1, updated_at=excluded.updated_at
             WHERE session_memberships.status='removed'`,
           params: [
             newEntityId(),

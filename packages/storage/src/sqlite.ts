@@ -34,6 +34,11 @@ export interface SqliteResult {
   changes: number;
 }
 
+// Document history and idempotency receipts are persisted together as one
+// indexed state value. Keep worker IPC bounded, while allowing that value to
+// grow to the document host's existing 32 MiB transfer limit.
+const MAX_SQLITE_REQUEST_BYTES = 32 * 1024 * 1024;
+
 /** Worker messages use structured clone. Count BLOBs and string parameters as
  * their payload bytes, without JSON-expanding binary arrays or re-escaping an
  * already serialized model intent. Metadata and all guards still share the cap. */
@@ -405,7 +410,7 @@ export class SqliteDatabase {
     if (
       statements.length > 1000 ||
       (lifecycleFences?.length ?? 0) > 1000 ||
-      bytes > 2 * 1024 * 1024
+      bytes > MAX_SQLITE_REQUEST_BYTES
     )
       return Promise.reject(
         new SqliteOwnerError('sqlite_request_limit', undefined, {

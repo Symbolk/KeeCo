@@ -27,7 +27,9 @@ import {
 import {
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
+  useReducer,
   useRef,
   useState,
   type CSSProperties,
@@ -107,6 +109,65 @@ const geometry = (element: OfficeElement): Bounds => ({
   cxEmu: element.cxEmu ?? 0,
   cyEmu: element.cyEmu ?? 0
 });
+function composeSlideSvg(
+  svg: string,
+  elements: OfficeElement[],
+  options: {
+    dragBounds?: { id: string; bounds: Bounds };
+    moveBounds?: Record<string, Bounds>;
+    pendingBounds?: Record<string, Bounds>;
+    pendingBaseBounds?: Record<string, Bounds>;
+    editing: string;
+    values: Record<string, string | undefined>;
+    includePendingBounds: boolean;
+  }
+) {
+  const parsed = new DOMParser().parseFromString(svg, 'image/svg+xml');
+  const objects = new Map(
+    [...parsed.querySelectorAll('[data-element]')].flatMap((node) => {
+      const id = node.getAttribute('data-element');
+      return id ? [[id, node] as const] : [];
+    })
+  );
+  for (const original of elements) {
+    const node = objects.get(original.elementId);
+    if (!node) continue;
+    const pending = options.includePendingBounds
+      ? options.pendingBounds?.[original.elementId]
+      : undefined;
+    const preview =
+      options.moveBounds?.[original.elementId] ??
+      (options.dragBounds?.id === original.elementId ? options.dragBounds.bounds : undefined) ??
+      pending;
+    const current =
+      pending && options.pendingBaseBounds?.[original.elementId]
+        ? options.pendingBaseBounds[original.elementId]
+        : geometry(original);
+    if (
+      preview &&
+      current.cxEmu &&
+      current.cyEmu &&
+      (preview.xEmu !== current.xEmu ||
+        preview.yEmu !== current.yEmu ||
+        preview.cxEmu !== current.cxEmu ||
+        preview.cyEmu !== current.cyEmu)
+    ) {
+      const x = current.xEmu / 9525,
+        y = current.yEmu / 9525;
+      node.setAttribute(
+        'transform',
+        `translate(${preview.xEmu / 9525} ${preview.yEmu / 9525}) scale(${preview.cxEmu / current.cxEmu} ${preview.cyEmu / current.cyEmu}) translate(${-x} ${-y})`
+      );
+    }
+    if (
+      options.editing === original.elementId ||
+      (options.values[`text:${original.elementId}`] !== undefined &&
+        options.values[`text:${original.elementId}`] !== original.text)
+    )
+      node.querySelector('text')?.setAttribute('visibility', 'hidden');
+  }
+  return new XMLSerializer().serializeToString(parsed);
+}
 
 /** Mirrors the kernel's DECK_THEMES; replaced by live capabilities when the
  * plugin answers, so a new built-in theme needs no frontend change. */
@@ -234,6 +295,7 @@ const FALLBACK_THEMES: Record<string, OfficeThemeInfo> = {
 };
 const FONT_SIZES = [12, 14, 16, 18, 20, 24, 28, 32, 40, 48, 56, 72];
 const TEXT_COMMIT_DEBOUNCE = 500;
+const DRAG_PREVIEW_INTERVAL_MS = 1000 / 60;
 
 const selectedObjectsSchema = z.array(z.string().min(1).max(256)).max(512);
 const emptySelectedObjects: string[] = [];
@@ -278,6 +340,15 @@ export function OfficePptEditor({
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [dragBounds, setDragBounds] = useState<{ id: string; bounds: Bounds }>();
   const [moveBounds, setMoveBounds] = useState<Record<string, Bounds>>();
+  // Committed geometry kept as an optimistic overlay until the authoritative
+  // SVG render replaces it. Without it the stage falls back to the pre-gesture
+  // document for a full transaction round-trip and the object visibly snaps
+  // back to where it started (#95).
+  const [pendingBounds, setPendingBounds] = useState<Record<string, Bounds>>();
+  const [pendingBaseBounds, setPendingBaseBounds] = useState<Record<string, Bounds>>();
+  const pendingBoundsRef = useRef(pendingBounds);
+  pendingBoundsRef.current = pendingBounds;
+  const optimisticSequence = useRef(0);
   const gestureContext = JSON.stringify([
     session.document?.documentId,
     session.document?.version,
@@ -305,9 +376,14 @@ export function OfficePptEditor({
         id: string;
         x: number;
         y: number;
+        stageWidth: number;
+        stageHeight: number;
+        pageWidth: number;
+        pageHeight: number;
         start: Bounds;
         handle?: string;
         current: Bounds;
+        lastPreviewAt: number;
         members?: { id: string; start: Bounds }[];
         context: string;
         owner: HTMLElement;
@@ -335,8 +411,9 @@ export function OfficePptEditor({
   // staged draft layer and no separate save step.
   const projected = slide.elements.map((element) => {
     const next = { ...element };
-    if (dragBounds?.id === element.elementId) Object.assign(next, dragBounds.bounds);
+    if (pendingBounds?.[element.elementId]) Object.assign(next, pendingBounds[element.elementId]);
     if (moveBounds?.[element.elementId]) Object.assign(next, moveBounds[element.elementId]);
+    if (dragBounds?.id === element.elementId) Object.assign(next, dragBounds.bounds);
     return next;
   });
   const selected = selectedIds.at(-1) ?? '';
@@ -348,33 +425,133 @@ export function OfficePptEditor({
       const item = projected.find((candidate) => candidate.elementId === id);
       return item && !item.parentId && ['shape', 'picture', 'table', 'chart'].includes(item.kind);
     });
-  const draftSvg = useMemo(() => {
-    const parsed = new DOMParser().parseFromString(svg, 'image/svg+xml');
-    const objects = [...parsed.querySelectorAll('[data-element]')];
-    for (const original of slide.elements) {
-      const node = objects.find((item) => item.getAttribute('data-element') === original.elementId);
-      if (!node) continue;
-      const preview =
-        moveBounds?.[original.elementId] ??
-        (dragBounds?.id === original.elementId ? dragBounds.bounds : undefined);
-      if (preview && original.cxEmu && original.cyEmu) {
-        const x = (original.xEmu ?? 0) / 9525,
-          y = (original.yEmu ?? 0) / 9525;
-        node.setAttribute(
-          'transform',
-          `translate(${preview.xEmu / 9525} ${preview.yEmu / 9525}) scale(${preview.cxEmu / original.cxEmu} ${preview.cyEmu / original.cyEmu}) translate(${-x} ${-y})`
-        );
-      }
-      if (
-        editing === original.elementId ||
-        (session.values[`text:${original.elementId}`] !== undefined &&
-          session.values[`text:${original.elementId}`] !== original.text)
-      )
-        node.querySelector('text')?.setAttribute('visibility', 'hidden');
-    }
-    return new XMLSerializer().serializeToString(parsed);
-  }, [svg, slide.elements, dragBounds, moveBounds, editing, session.values]);
+  const draftSvg = useMemo(
+    () =>
+      composeSlideSvg(svg, slide.elements, {
+        dragBounds,
+        moveBounds,
+        pendingBounds,
+        pendingBaseBounds,
+        editing,
+        values: session.values,
+        includePendingBounds: true
+      }),
+    [
+      svg,
+      slide.elements,
+      dragBounds,
+      moveBounds,
+      pendingBounds,
+      pendingBaseBounds,
+      editing,
+      session.values
+    ]
+  );
+  // While the new server render is decoded, do not bake the optimistic bounds
+  // into it. The server render already contains the committed geometry, which
+  // may also include canonicalization such as slide-edge clamping.
+  const refreshedSvg = useMemo(
+    () =>
+      composeSlideSvg(svg, slide.elements, {
+        editing,
+        values: session.values,
+        includePendingBounds: false
+      }),
+    [svg, slide.elements, editing, session.values]
+  );
 
+  const slideSrc = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(draftSvg)}`;
+  const refreshedSrc = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(refreshedSvg)}`;
+  const latestRefresh = useRef({ svg, src: refreshedSrc, displaySrc: slideSrc });
+  useLayoutEffect(() => {
+    // Invalidate callbacks from earlier refreshes during the commit, before
+    // passive-effect cleanup gets a chance to run.
+    latestRefresh.current = { svg, src: refreshedSrc, displaySrc: slideSrc };
+  }, [svg, refreshedSrc, slideSrc]);
+  // The slide renders through an <img> data URL. Swapping src on an
+  // authoritative re-render can leave the element blank until the replacement
+  // decodes, which reads as the object vanishing before it reappears at its
+  // new position (#95). Hold the previous bitmap until the next server render
+  // has decoded; local recomputations (gesture transforms, text overlays)
+  // still swap inline so they stay in lockstep with their DOM overlays.
+  const latestPresentedSrc = useRef(slideSrc);
+  const [, forceImageRender] = useReducer((revision: number) => revision + 1, 0);
+  const holdingSwap = useRef(false);
+  const renderedSvg = useRef(svg);
+  if (renderedSvg.current !== svg) {
+    renderedSvg.current = svg;
+    holdingSwap.current = true;
+  }
+  const svgBase = useRef({ slideId: slide.slideId, svg });
+  useLayoutEffect(() => {
+    const previous = svgBase.current;
+    svgBase.current = { slideId: slide.slideId, svg };
+    if (previous.slideId !== slide.slideId) return;
+    const sourceChanged = previous.svg !== svg;
+    if (!sourceChanged && !holdingSwap.current) return;
+    const pending = pendingBoundsRef.current;
+    if (!pending) return;
+
+    // A refreshed SVG may acknowledge only the first of several quick edits.
+    // Retain later optimistic positions and rebase them onto this newly
+    // authoritative geometry instead of clearing the entire pending layer.
+    const elements = new Map(slide.elements.map((item) => [item.elementId, item]));
+    const remainingBounds: Record<string, Bounds> = {};
+    const rebased: Record<string, Bounds> = {};
+    for (const [id, bounds] of Object.entries(pending)) {
+      const current = elements.get(id);
+      if (!current) continue;
+      const base = geometry(current);
+      if (
+        bounds.xEmu === base.xEmu &&
+        bounds.yEmu === base.yEmu &&
+        bounds.cxEmu === base.cxEmu &&
+        bounds.cyEmu === base.cyEmu
+      )
+        continue;
+      remainingBounds[id] = bounds;
+      rebased[id] = base;
+    }
+    setPendingBounds(Object.keys(remainingBounds).length ? remainingBounds : undefined);
+    setPendingBaseBounds(Object.keys(rebased).length ? rebased : undefined);
+  }, [svg, slide.slideId, slide.elements]);
+  // Keep local gesture frames in the <img> during the same React commit.
+  // Mirroring every move through shownSrc in a passive effect leaves one or
+  // more frames of the previous SVG visible after pointerup, so the object
+  // appears to drift away and then snap back to the release position.
+  const imageSrc = holdingSwap.current ? latestPresentedSrc.current : slideSrc;
+  useLayoutEffect(() => {
+    // The live image switches synchronously to each local frame. Keep the
+    // handoff source in step before paint so an authoritative refresh never
+    // resurrects a pre-drag bitmap while its replacement decodes.
+    if (!holdingSwap.current) latestPresentedSrc.current = slideSrc;
+  }, [slideSrc]);
+  useEffect(() => {
+    if (!holdingSwap.current) return;
+    let cancelled = false;
+    let adopted = false;
+    const adopt = () => {
+      if (
+        cancelled ||
+        adopted ||
+        latestRefresh.current.svg !== svg ||
+        latestRefresh.current.src !== refreshedSrc ||
+        latestRefresh.current.displaySrc !== slideSrc
+      )
+        return;
+      adopted = true;
+      holdingSwap.current = false;
+      latestPresentedSrc.current = slideSrc;
+      forceImageRender();
+    };
+    const image = new window.Image();
+    image.onload = adopt;
+    image.src = slideSrc;
+    if (typeof image.decode === 'function') image.decode().then(adopt, () => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [svg, refreshedSrc, slideSrc]);
   useEffect(() => {
     const node = frame.current;
     if (!node) return;
@@ -392,6 +569,8 @@ export function OfficePptEditor({
     textDraft.current = undefined;
     composition.current = undefined;
     setTextSelection(undefined);
+    setPendingBounds(undefined);
+    setPendingBaseBounds(undefined);
   }, [slide.slideId]);
   useEffect(() => {
     if (focusedElementId && slide.elements.some((item) => item.elementId === focusedElementId)) {
@@ -590,8 +769,37 @@ export function OfficePptEditor({
     );
   };
   const apply = (key: string, commands: OfficeCommand[], value?: string) => {
-    if (frozen) return;
-    session.apply(key, commands, value);
+    if (frozen) return undefined;
+    return session.apply(key, commands, value);
+  };
+  // Hold the committed geometry optimistically until the refreshed render
+  // lands; drop it at once when the transaction fails so the stage never
+  // keeps promising an uncommitted position (#95).
+  const holdOptimistic = (
+    saved: Promise<boolean> | undefined,
+    bounds: Record<string, Bounds>,
+    bases: Record<string, Bounds>
+  ) => {
+    if (!saved) return;
+    const sequence = ++optimisticSequence.current;
+    setPendingBounds((previous) => ({ ...previous, ...bounds }));
+    setPendingBaseBounds((previous) => {
+      // Until the authoritative SVG arrives, every optimistic transform is
+      // still composed over that same SVG snapshot. Keep each object's first
+      // base bounds so a rapid second drag remains an absolute transform from
+      // the source artwork instead of treating the first drag as baked in.
+      const current = previous ?? {};
+      const next = { ...current };
+      for (const [id, base] of Object.entries(bases))
+        if (!Object.hasOwn(current, id)) next[id] = base;
+      return next;
+    });
+    void saved.then((committed) => {
+      if (!committed && sequence === optimisticSequence.current) {
+        setPendingBounds(undefined);
+        setPendingBaseBounds(undefined);
+      }
+    });
   };
   const style = (patch: Record<string, unknown>) => {
     if (!element || locked) return;
@@ -599,13 +807,23 @@ export function OfficePptEditor({
       { type: 'setElementStyle', elementId: element.elementId, ...patch }
     ]);
   };
-  const transform = (item: OfficeElement, bounds: Bounds) =>
-    apply(`position:${item.elementId}`, [
+  const transform = (item: OfficeElement, bounds: Bounds) => {
+    const saved = apply(`position:${item.elementId}`, [
       { type: 'setTransform', elementId: item.elementId, ...bounds }
     ]);
+    holdOptimistic(saved, { [item.elementId]: bounds }, { [item.elementId]: geometry(item) });
+    return saved;
+  };
   const moveObjects = (members: { id: string; start: Bounds }[], dx: number, dy: number) => {
-    if (locked || !active || (!dx && !dy)) return;
-    apply(
+    if (locked || !active || (!dx && !dy)) return undefined;
+    const moved: Record<string, Bounds> = Object.fromEntries(
+      members.map(({ id, start }) => [
+        id,
+        { ...start, xEmu: start.xEmu + dx, yEmu: start.yEmu + dy }
+      ])
+    );
+    const bases = Object.fromEntries(members.map(({ id, start }) => [id, start]));
+    const saved = apply(
       `position:${members
         .map((member) => member.id)
         .sort()
@@ -618,10 +836,12 @@ export function OfficePptEditor({
         yEmu: start.yEmu + dy
       }))
     );
+    holdOptimistic(saved, moved, bases);
+    return saved;
   };
   const movementMembers = (item: OfficeElement) => {
     const ids = selectedIds.includes(item.elementId) ? selectedIds : [item.elementId];
-    return slide.elements
+    return projected
       .filter(
         (candidate) =>
           ids.includes(candidate.elementId) && candidate.transformEditable && !candidate.parentId
@@ -1224,7 +1444,7 @@ export function OfficePptEditor({
         >
           <img
             className="office-preview-slide"
-            src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(draftSvg)}`}
+            src={imageSrc}
             alt={label}
             draggable={false}
             onClick={() => {
@@ -1402,8 +1622,13 @@ export function OfficePptEditor({
                           id: item.elementId,
                           x: event.clientX,
                           y: event.clientY,
+                          stageWidth: width,
+                          stageHeight: height,
+                          pageWidth,
+                          pageHeight,
                           start: geometry(item),
                           current: geometry(item),
+                          lastPreviewAt: performance.now() - DRAG_PREVIEW_INTERVAL_MS,
                           members,
                           context: gestureContext,
                           owner: event.currentTarget,
@@ -1417,8 +1642,8 @@ export function OfficePptEditor({
                           !moving ||
                           moving.id !== item.elementId ||
                           moving.pointerId !== event.pointerId ||
-                          !width ||
-                          !height
+                          !moving.stageWidth ||
+                          !moving.stageHeight
                         )
                           return;
                         if (locked || !active || moving.context !== gestureContext) {
@@ -1431,32 +1656,58 @@ export function OfficePptEditor({
                         )
                           return;
                         moving.moved = true;
-                        const dx = Math.round(((event.clientX - moving.x) * pageWidth) / width),
-                          dy = Math.round(((event.clientY - moving.y) * pageHeight) / height);
+                        const dx = Math.round(
+                            ((event.clientX - moving.x) * moving.pageWidth) / moving.stageWidth
+                          ),
+                          dy = Math.round(
+                            ((event.clientY - moving.y) * moving.pageHeight) / moving.stageHeight
+                          );
                         moving.current = {
                           ...moving.start,
                           xEmu: moving.start.xEmu + dx,
                           yEmu: moving.start.yEmu + dy
                         };
-                        setMoveBounds(
-                          Object.fromEntries(
-                            (moving.members ?? []).map(({ id, start }) => [
-                              id,
-                              { ...start, xEmu: start.xEmu + dx, yEmu: start.yEmu + dy }
-                            ])
-                          )
-                        );
+                        const now = performance.now();
+                        if (now - moving.lastPreviewAt >= DRAG_PREVIEW_INTERVAL_MS) {
+                          moving.lastPreviewAt = now;
+                          setMoveBounds(
+                            Object.fromEntries(
+                              (moving.members ?? []).map(({ id, start }) => [
+                                id,
+                                { ...start, xEmu: start.xEmu + dx, yEmu: start.yEmu + dy }
+                              ])
+                            )
+                          );
+                        }
                       }}
                       onPointerUp={(event) => {
                         const moving = drag.current;
                         if (moving?.id !== item.elementId || moving.pointerId !== event.pointerId)
                           return;
-                        if (moving.moved && moving.context === gestureContext)
-                          moveObjects(
-                            moving.members ?? [],
-                            moving.current.xEmu - moving.start.xEmu,
-                            moving.current.yEmu - moving.start.yEmu
-                          );
+                        const dx = moving.stageWidth
+                          ? Math.round(
+                              ((event.clientX - moving.x) * moving.pageWidth) / moving.stageWidth
+                            )
+                          : 0;
+                        const dy = moving.stageHeight
+                          ? Math.round(
+                              ((event.clientY - moving.y) * moving.pageHeight) / moving.stageHeight
+                            )
+                          : 0;
+                        if (
+                          moving.context === gestureContext &&
+                          (moving.moved ||
+                            Math.hypot(event.clientX - moving.x, event.clientY - moving.y) >= 3) &&
+                          (dx || dy)
+                        ) {
+                          moving.moved = true;
+                          moving.current = {
+                            ...moving.start,
+                            xEmu: moving.start.xEmu + dx,
+                            yEmu: moving.start.yEmu + dy
+                          };
+                          moveObjects(moving.members ?? [], dx, dy);
+                        }
                         cancelGesture();
                       }}
                       onPointerCancel={cancelGesture}
@@ -1557,8 +1808,13 @@ export function OfficePptEditor({
                             pointerId: event.pointerId,
                             x: event.clientX,
                             y: event.clientY,
+                            stageWidth: width,
+                            stageHeight: height,
+                            pageWidth,
+                            pageHeight,
                             start: geometry(item),
-                            current: geometry(item)
+                            current: geometry(item),
+                            lastPreviewAt: performance.now() - DRAG_PREVIEW_INTERVAL_MS
                           };
                           event.currentTarget.setPointerCapture(event.pointerId);
                         }}

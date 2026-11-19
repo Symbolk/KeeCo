@@ -24,6 +24,7 @@ import { Link } from 'react-router-dom';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { keeDesign, type KeeDesignSystem } from './keeDesign';
 import type { HomeRecord, HomeKind } from './homeRecords';
+import { HomeTime, parseHomeRecordTime } from './homeRecordTime';
 
 const labels: Record<HomeKind, string> = {
   reading: '正在核对',
@@ -75,7 +76,7 @@ function RecordList({ rows }: { rows: HomeRecord[] }) {
           <div className="kee-record-meta">
             <span>{labels[r.kind]}</span>
             <span>{r.context}</span>
-            {r.time && <time dateTime={r.time}>{dateFormat.format(new Date(r.time))}</time>}
+            <HomeTime value={r.time} formatter={dateFormat} />
           </div>
         </li>
       ))}
@@ -346,7 +347,7 @@ function JournalEntry({
   return (
     <article className="kee-journal-entry" data-kind={row.kind}>
       <div className="kee-journal-stamp">
-        {row.time && <time dateTime={row.time}>{journalTime.format(new Date(row.time))}</time>}
+        <HomeTime value={row.time} formatter={journalTime} />
         <span>{kind}</span>
       </div>
       <div className="kee-entry-body">
@@ -414,7 +415,7 @@ function Journal({
       )
   );
   for (const row of activity.slice(0, limit)) {
-    const date = row.time ? new Date(row.time) : null;
+    const date = parseHomeRecordTime(row.time);
     const key = date?.toDateString() ?? '';
     const day = days.get(key) ?? {
       date: date ? journalDay.format(date) : '时间未留存',

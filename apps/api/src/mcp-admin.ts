@@ -2,7 +2,7 @@ import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { mcpProfiles } from '@keeco/contracts';
+import { mcpConnectionProfiles } from '@keeco/contracts';
 import { StandardPluginError } from '@keeco/plugin-platform';
 import {
   McpBoundaryError,
@@ -107,7 +107,7 @@ const approveSchema = z.strictObject({
   url: z.string().max(2048),
   addresses: z.array(z.string().min(1).max(200)).max(16),
   allowPrivateNetwork: z.boolean(),
-  profile: z.enum(mcpProfiles).optional(),
+  profile: z.enum(mcpConnectionProfiles).optional(),
   tools: z.unknown().optional(),
   headers: z.record(z.string().min(1).max(200), z.string().min(1).max(8192)),
   preserveCredentials: z.boolean().optional(),
@@ -215,7 +215,15 @@ export function registerMcpAdminRoutes(app: FastifyInstance, options: McpAdminRo
           const binding =
             bindings.find((item) => item.state === 'ready') ??
             bindings.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0];
-          return { ...view, tools: binding?.tools.map((tool) => tool.name) ?? [] };
+          const connectionInfo = bindings
+            .flatMap((item) => (item.connectionInfo ? [item.connectionInfo] : []))
+            .sort((a, b) => b.connectedAt.localeCompare(a.connectedAt))[0];
+          return {
+            ...view,
+            profile: 'auto',
+            tools: binding?.tools.map((tool) => tool.name) ?? [],
+            ...(connectionInfo ? { connectionInfo } : {})
+          };
         })
         .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))
     );
@@ -282,7 +290,7 @@ export function registerMcpAdminRoutes(app: FastifyInstance, options: McpAdminRo
         url: parsed.data.url,
         addresses: parsed.data.addresses,
         allowPrivateNetwork: parsed.data.allowPrivateNetwork,
-        ...(parsed.data.profile !== undefined ? { profile: parsed.data.profile } : {}),
+        profile: 'auto',
         headers: parsed.data.headers,
         ...(parsed.data.preserveCredentials !== undefined
           ? { preserveCredentials: parsed.data.preserveCredentials }

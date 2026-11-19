@@ -59,7 +59,7 @@ export function runtime(descriptor: ApprovedMcpConnection, extra: Partial<McpRun
     ...extra
   });
 }
-export async function httpFixture(catalog = 'normal') {
+export async function httpFixture(catalog = 'normal', legacyOnly = false) {
   const wire: {
     headers: Record<string, string | string[] | undefined>;
     body: Record<string, unknown>;
@@ -75,6 +75,17 @@ export async function httpFixture(catalog = 'normal') {
       for await (const chunk of req) chunks.push(chunk);
       const body = Buffer.concat(chunks).toString();
       if (body) wire.push({ headers: req.headers, body: JSON.parse(body) });
+      if (legacyOnly && body && JSON.parse(body).method === 'server/discover') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            jsonrpc: '2.0',
+            id: JSON.parse(body).id,
+            error: { code: -32601, message: 'Method not found' }
+          })
+        );
+        return;
+      }
       const headers = new Headers();
       for (const [key, value] of Object.entries(req.headers))
         if (value !== undefined) headers.set(key, Array.isArray(value) ? value.join(',') : value);

@@ -89,6 +89,139 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+it.each([
+  ['http://127.0.0.1:8765/mcp', '127.0.0.1'],
+  ['http://[::1]:8765/mcp', '::1']
+])(
+  'populates literal IP endpoint %s and avoids duplicating a pasted Bearer prefix',
+  async (url, address) => {
+    const current = structuredClone(snapshot);
+    current.revision.components[0]!.descriptor.config.url = url;
+    vi.mocked(apiGet).mockImplementation(async (path) =>
+      path.includes('approvals') ? ({ data: [] } as never) : ([current] as never)
+    );
+    show();
+    expect(
+      ((await screen.findByLabelText('Calendar 允许的 IP 地址')) as HTMLInputElement).value
+    ).toBe(address);
+    const save = screen.getByRole('button', { name: '保存连接配置' });
+    expect((save as HTMLButtonElement).disabled).toBe(false);
+    await selectOption(screen.getByRole('combobox', { name: 'Calendar 凭据方式' }), 'Bearer Token');
+    fireEvent.change(screen.getByLabelText('Calendar 连接凭据'), {
+      target: { value: 'Bearer isolated-test-token' }
+    });
+    fireEvent.click(save);
+    await waitFor(() =>
+      expect(apiCommand).toHaveBeenCalledWith(
+        '/api/v1/mcp/approvals',
+        expect.objectContaining({
+          addresses: [address],
+          headers: { Authorization: 'Bearer isolated-test-token' },
+          allowPrivateNetwork: false
+        })
+      )
+    );
+  }
+);
+
+it('explains why a hostname connection cannot be saved until its addresses are approved', async () => {
+  show();
+  const addresses = await screen.findByLabelText('Calendar 允许的 IP 地址');
+  expect(
+    screen.getByText('请先点击「解析地址」，或填写允许的 IP 地址，才能保存连接配置。')
+  ).toBeTruthy();
+  expect((screen.getByRole('button', { name: '保存连接配置' }) as HTMLButtonElement).disabled).toBe(
+    true
+  );
+  expect(addresses.getAttribute('aria-describedby')).toBeTruthy();
+});
+
+it('defaults a new connection to automatic negotiation without claiming a negotiated version', async () => {
+  show();
+  const addresses = await screen.findByLabelText('Calendar 允许的 IP 地址');
+  expect(screen.getByText('尚无成功连接记录，实际协议版本将在连接成功后显示。')).toBeTruthy();
+  expect(screen.queryByLabelText('Calendar MCP 协议版本')).toBeNull();
+  fireEvent.change(addresses, { target: { value: '203.0.113.1' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存连接配置' }));
+  await waitFor(() =>
+    expect(apiCommand).toHaveBeenCalledWith(
+      '/api/v1/mcp/approvals',
+      expect.objectContaining({ profile: 'auto' })
+    )
+  );
+});
+
+it('shows actual handshake facts for an old pinned connection without any version controls', async () => {
+  vi.mocked(apiGet).mockImplementation(async (path) =>
+    path.includes('approvals')
+      ? ({
+          data: [
+            {
+              installationId: 'installation',
+              componentId: 'mcp:calendar',
+              packageDigest: 'digest',
+              revision: 1,
+              status: 'approved',
+              addresses: ['203.0.113.1'],
+              tools: [],
+              profile: '2025-06-18',
+              connectionInfo: {
+                protocolVersion: '2025-06-18',
+                server: { name: 'Calendar peer', version: '7.2.0' },
+                connectedAt: '2026-11-19T07:00:00.000Z'
+              }
+            }
+          ]
+        } as never)
+      : ([snapshot] as never)
+  );
+  show();
+  await screen.findByText('Calendar peer');
+  expect(screen.getByText('7.2.0')).toBeTruthy();
+  expect(screen.queryByLabelText('Calendar MCP 协议版本')).toBeNull();
+  expect(screen.queryByText('高级兼容设置')).toBeNull();
+  expect(screen.queryByRole('button', { name: '恢复自动协商' })).toBeNull();
+  expect(screen.getByText('实际协议版本').nextElementSibling?.textContent).toBe('2025-06-18');
+  expect(apiCommand).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '保存连接配置' }));
+  await waitFor(() =>
+    expect(apiCommand).toHaveBeenCalledWith(
+      '/api/v1/mcp/approvals',
+      expect.objectContaining({ profile: 'auto', preserveCredentials: true })
+    )
+  );
+});
+
+it('saves automatic negotiation when an old approval has no profile field', async () => {
+  vi.mocked(apiGet).mockImplementation(async (path) =>
+    path.includes('approvals')
+      ? ({
+          data: [
+            {
+              installationId: 'installation',
+              componentId: 'mcp:calendar',
+              packageDigest: 'digest',
+              revision: 1,
+              status: 'approved',
+              addresses: ['203.0.113.1'],
+              tools: []
+            }
+          ]
+        } as never)
+      : ([snapshot] as never)
+  );
+  show();
+  await screen.findByText('已配置连接');
+  expect(screen.queryByLabelText('Calendar MCP 协议版本')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '保存连接配置' }));
+  await waitFor(() =>
+    expect(apiCommand).toHaveBeenCalledWith(
+      '/api/v1/mcp/approvals',
+      expect.objectContaining({ profile: 'auto', preserveCredentials: true })
+    )
+  );
+});
+
 it('enables a code plugin with one switch bound to the displayed revision', async () => {
   const current = {
     ...structuredClone(snapshot),
@@ -116,7 +249,6 @@ it('saves a bearer credential, reloads its non-secret method, and preserves it o
   show();
   const addresses = await screen.findByLabelText('Calendar 允许的 IP 地址');
   fireEvent.change(addresses, { target: { value: '203.0.113.1' } });
-  await selectOption(screen.getByRole('combobox', { name: 'Calendar MCP 协议版本' }), '2025-06-18');
   await selectOption(screen.getByRole('combobox', { name: 'Calendar 凭据方式' }), 'Bearer Token');
   fireEvent.change(screen.getByLabelText('Calendar 连接凭据'), {
     target: { value: 'isolated-secret' }
@@ -127,7 +259,7 @@ it('saves a bearer credential, reloads its non-secret method, and preserves it o
       '/api/v1/mcp/approvals',
       expect.objectContaining({
         headers: { Authorization: 'Bearer isolated-secret' },
-        profile: '2025-06-18',
+        profile: 'auto',
         expectedRevision: null
       })
     )
@@ -147,7 +279,7 @@ it('saves a bearer credential, reloads its non-secret method, and preserves it o
         headers: {},
         preserveCredentials: true,
         expectedRevision: 1,
-        profile: '2025-06-18'
+        profile: 'auto'
       })
     )
   );

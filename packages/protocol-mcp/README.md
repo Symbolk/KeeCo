@@ -51,3 +51,26 @@ npx vitest run tests/mcp-sdk-adapter.test.ts tests/boundaries.test.ts \
 dependencies outside this package. Tests may use the SDK to exercise independent
 peers. SDK additions do not automatically become available to KeeCo business code;
 expose them through a deliberate adapter contract and integration test.
+
+## Installed connection policies
+
+All installed connections use `profile: 'auto'` and let the SDK negotiate. The
+management UI offers no version selection. Old clients may still submit the
+historical profile field, but new approvals always save `auto`.
+
+Existing approvals also use automatic negotiation when a connection is opened.
+Historical records are left intact so approval identities, revision fences and
+sealed credentials remain valid; their stored pins no longer control connection
+behavior. No uninstall or re-approval is necessary.
+
+The management page shows only the last successful handshake: negotiated protocol
+version, peer name/version and time.
+These facts belong to a binding at an exact approval revision. They attest to a
+past handshake and do not imply that the connection is currently live.
+
+PostgreSQL migration `0416_mcp_automatic_protocol_negotiation.sql` extends the
+approval constraint without rewriting old rows. SQLite's existing JSON facts
+storage accepts the additive policy and handshake fields. Keep a database backup
+with the matching application version for recovery; do not edit historical
+migrations or discard approval records. Low-level protocol adapters may still use
+explicit pins internally for compatibility testing; they are not a user setting.

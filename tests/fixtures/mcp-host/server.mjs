@@ -125,3 +125,13 @@ if (process.argv[2] === 'stdio') {
 
 if (process.argv[2] === 'legacy-only')
   await fixtureServer(undefined, 'legacy').connect(new StdioServerTransport());
+
+if (process.argv[2] === 'legacy-silent') {
+  const transport = new StdioServerTransport();
+  await fixtureServer(undefined, 'legacy').connect(transport);
+  const dispatch = transport.onmessage;
+  transport.onmessage = (message) => {
+    if ('method' in message && message.method === 'server/discover') return;
+    dispatch?.(message);
+  };
+}

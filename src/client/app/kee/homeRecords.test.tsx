@@ -58,3 +58,22 @@ it('uses the source user when showing a shared observation with no delivery rece
   expect(html).not.toContain('Kee 代表你');
   expect(html).not.toContain('已交付判断');
 });
+
+it('keeps distinct keys when a paused failed event reports two blocked records', () => {
+  const rows = eventRecords([
+    {
+      ...judgment,
+      state: 'failed',
+      summary: '交付失败，原因待核实',
+      attention: {
+        mode: 'active',
+        revision: 'revision-1',
+        observationMode: 'self',
+        selfAvailable: false,
+        paused: true
+      }
+    }
+  ]);
+  expect(rows.map((row) => row.kind)).toEqual(['blocked', 'blocked']);
+  expect(new Set(rows.map((row) => row.key)).size).toBe(rows.length);
+});

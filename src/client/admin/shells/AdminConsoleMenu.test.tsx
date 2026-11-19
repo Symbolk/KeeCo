@@ -86,6 +86,9 @@ describe('AdminConsoleMenu', () => {
     expect(screen.getByRole('menuitem', { name: '供应商' })).not.toBeNull();
     expect(screen.getByRole('menuitem', { name: '模型' })).not.toBeNull();
     expect(screen.getByRole('menuitem', { name: '模型请求' })).not.toBeNull();
+    // 语音识别与安全暂不在控制台展示（入口隐藏，路由保留）。
+    expect(screen.queryByRole('menuitem', { name: '语音识别' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: '安全' })).toBeNull();
   });
 
   it('keeps runtime monitoring in the sidebar without restoring execution history', () => {

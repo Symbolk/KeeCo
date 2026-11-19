@@ -1,8 +1,9 @@
 import { mkdtemp, mkdir, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { LocalProjectChanges } from '@keeco/plugins/builtin/project-files';
+import { ProjectError } from '@keeco/plugins/builtin/sessions';
 import { newEntityId } from '@keeco/ids';
 
 it('observes real nested file operations without following directory symlinks and closes on revocation', async () => {
@@ -90,6 +91,108 @@ it('does not publish observations if directory authority changes while the read 
       changes.observe({ tenantId: newEntityId(), userId: newEntityId() }, newEntityId())
     ).rejects.toThrow('directory replaced');
   } finally {
+    await changes.dispose();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it('retires the watcher if the validated root disappears or becomes a directory symlink', async () => {
+  const parent = await realpath(await mkdtemp(join(tmpdir(), 'keeco-watch-root-')));
+  const root = join(parent, 'project');
+  const moved = join(parent, 'moved');
+  const validate = vi.fn(async () => {});
+  const changes = new LocalProjectChanges({
+    access: async () => ({ path: root, revision: 1, validate })
+  });
+  const actor = { tenantId: newEntityId(), userId: newEntityId() };
+  const projectId = newEntityId();
+  const observe = () => changes.observe(actor, projectId);
+  try {
+    await mkdir(root);
+    for (const replacement of ['missing', 'symlink']) {
+      await expect.poll(async () => (await observe()).state).toBe('watching');
+      const epoch = (await observe()).revision!.split(':')[0];
+      validate.mockImplementationOnce(async () => {
+        await rename(root, moved);
+        if (replacement === 'symlink') await symlink(moved, root);
+      });
+      const failed = observe();
+      await expect(failed).rejects.toBeInstanceOf(ProjectError);
+      await expect(failed).rejects.toMatchObject({ code: 'project_unavailable' });
+      if (replacement === 'symlink') await rm(root);
+      await rename(moved, root);
+      expect((await observe()).revision!.split(':')[0]).not.toBe(epoch);
+    }
+  } finally {
+    await changes.dispose();
+    await rm(parent, { recursive: true, force: true });
+  }
+});
+
+it('retires oversized trees through the ordinary unavailable path', async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'keeco-watch-limit-')));
+  const changes = new LocalProjectChanges(
+    {
+      access: async () => ({
+        path: root,
+        revision: 1,
+        validate: async () => {}
+      })
+    },
+    { entries: 4 }
+  );
+  try {
+    const actor = { tenantId: newEntityId(), userId: newEntityId() };
+    const projectId = newEntityId();
+    for (const name of ['one.txt', 'two.txt', 'three.txt', 'four.txt', 'five.txt'])
+      await writeFile(join(root, name), 'content');
+    await expect
+      .poll(async () => (await changes.observe(actor, projectId)).state)
+      .toBe('unavailable');
+    expect((await changes.observe(actor, projectId)).revision).toBeNull();
+  } finally {
+    await changes.dispose();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it('keeps the replacement watcher when an older directory validation fails', async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'keeco-watch-rebind-')));
+  const first = join(root, 'first');
+  const second = join(root, 'second');
+  await mkdir(first);
+  await mkdir(second);
+  const validating = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  let selected = first;
+  const changes = new LocalProjectChanges({
+    access: async () => ({
+      path: selected,
+      revision: 1,
+      validate:
+        selected === first
+          ? async () => {
+              validating.resolve();
+              await finish.promise;
+              throw new Error('old directory');
+            }
+          : async () => {}
+    })
+  });
+  const actor = { tenantId: newEntityId(), userId: newEntityId() };
+  const projectId = newEntityId();
+  const observe = () => changes.observe(actor, projectId);
+  try {
+    const failure = expect(observe()).rejects.toThrow('old directory');
+    await validating.promise;
+    selected = second;
+    await expect.poll(async () => (await observe()).state).toBe('watching');
+    const replacement = await observe();
+    finish.resolve();
+    await failure;
+    expect(await observe()).toEqual(replacement);
+  } finally {
+    finish.resolve();
     await changes.dispose();
     await rm(root, { recursive: true, force: true });
   }

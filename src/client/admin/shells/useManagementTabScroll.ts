@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from 'react';
 
 /** The outer shell owns the scroller. A lazy route can initially be shorter than its saved offset. */
-export function useManagementTabScroll(tabKey: string, pathname: string, version: number) {
+export function useManagementTabScroll(tabKey: string, pathname: string) {
   const scroller = useRef<HTMLElement>(null);
   const previousNode = useRef<HTMLElement | null>(null);
   const positions = useRef(new Map<string, number>());
@@ -45,7 +45,7 @@ export function useManagementTabScroll(tabKey: string, pathname: string, version
       node.removeEventListener('touchstart', stopRestoring);
       node.removeEventListener('keydown', onKey);
     };
-  }, [tabKey, pathname, version]);
+  }, [tabKey, pathname]);
   return {
     scroller,
     forget: (keys: ReadonlySet<string>) => {

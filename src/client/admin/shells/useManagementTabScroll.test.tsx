@@ -22,7 +22,7 @@ it('restores a delayed page and lets the user take over before loading finishes'
   );
   let maxScroll = 400;
   function Page({ tab }: { tab: string }) {
-    const { scroller } = useManagementTabScroll(tab, '/' + tab, 0);
+    const { scroller } = useManagementTabScroll(tab, '/' + tab);
     const top = useRef(0);
     return (
       <main

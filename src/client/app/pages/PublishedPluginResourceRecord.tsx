@@ -117,8 +117,8 @@ export function PublishedPluginResourceRecord({
         }
         description={detail.item.summary}
         icon={icon}
-        backLabel={copy(management ? labels.settings : labels.back)}
-        backInlineLabel={copy(management ? labels.settings : labels.name)}
+        backLabel={copy(labels.back)}
+        backInlineLabel={copy(labels.name)}
         onBack={onBack}
         actions={
           management ? (

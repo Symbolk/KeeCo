@@ -287,7 +287,7 @@ export async function firstLaunch({ page, origin, request, evidence, report }) {
       await navigate(page, origin, path);
     }
     if (name === 'authorizations' || name === 'connections') {
-      await page.waitForURL(origin + '/settings/capabilities/plugins');
+      await page.waitForURL(origin + '/market/plugins?view=installed');
     }
     if (name === 'files') {
       const categories = page.getByRole('navigation', { name: '资料分类', exact: true });

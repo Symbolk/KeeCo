@@ -16,7 +16,7 @@ function renderAt(path: string) {
     <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route path="/connections/result" element={<ConnectionsResultPage />} />
-        <Route path="/settings/capabilities/plugins" element={<LocationProbe />} />
+        <Route path="/market/plugins" element={<LocationProbe />} />
       </Routes>
     </MemoryRouter>
   );

@@ -117,6 +117,8 @@ export function ExternalAgentsCatalog({
     const next = new URLSearchParams(params);
     next.delete('external');
     next.delete('tab');
+    next.delete('panel');
+    next.delete('returnTo');
     setParams(next, { state: location.state });
   }
   if (selected)
@@ -141,7 +143,11 @@ export function ExternalAgentsCatalog({
             }
             onDetails={() =>
               navigate(
-                capabilityDetailHref('agents', { external: selected }, params.get('returnTo')),
+                capabilityDetailHref(
+                  'agents',
+                  { external: selected },
+                  params.get('returnTo') ?? location.pathname + location.search
+                ),
                 { state: location.state }
               )
             }

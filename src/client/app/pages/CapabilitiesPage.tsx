@@ -7,7 +7,7 @@ import { Button, ContentState } from '@keeco/components/basic';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { CapabilitiesWorkspace } from '../workspace/CapabilitiesWorkspace';
 import { capabilitySection } from '../workspace/capabilitySections';
-import { capabilityMarketPath } from './capabilities/capabilityNavigation';
+import { capabilityMarketPath, legacyCapabilityHref } from './capabilities/capabilityNavigation';
 import { ProtocolSupportPage } from './capabilities/ProtocolSupportPage';
 import { PluginLibraryPage } from './PluginLibraryPage';
 
@@ -21,7 +21,16 @@ export default function CapabilitiesPage() {
   if (status !== 'authenticated' || !owner)
     return <ContentState title={copy('正在确认身份')} busy />;
 
-  const management = location.pathname.startsWith('/settings/capabilities/');
+  if (location.pathname.startsWith('/settings/capabilities/'))
+    return (
+      <Navigate
+        to={legacyCapabilityHref(location.pathname, location.search) + location.hash}
+        replace
+        state={location.state}
+      />
+    );
+  const management =
+    params.get('panel') === 'config' && (params.has('plugin') || params.has('external'));
   if (
     location.pathname === '/market/plugins' &&
     params.get('section') === linKeeMemConnection.serverName
@@ -31,10 +40,7 @@ export default function CapabilitiesPage() {
         <PluginSurface slot="market.section" id="linkeemem.libraries" />
       </CapabilitiesWorkspace>
     );
-  if (
-    !management &&
-    (location.pathname === '/market/templates' || params.get('section') === 'templates')
-  ) {
+  if (location.pathname === '/market/templates' || params.get('section') === 'templates') {
     const back = location.state?.officePluginReturn;
     const fromPlugin = typeof back === 'string' && /^\/market\/plugins(?:\?|$)/.test(back);
     return (
@@ -59,14 +65,7 @@ export default function CapabilitiesPage() {
   if (location.pathname === '/market/components')
     return <Navigate to="/market/protocols" replace />;
   const category = capabilitySection(capabilityMarketPath(location.pathname))?.key;
-  if (!category || (management && category === 'protocols'))
-    return (
-      <Navigate
-        to={management ? '/settings/capabilities/plugins' : '/market/plugins'}
-        replace
-        state={location.state}
-      />
-    );
+  if (!category) return <Navigate to="/market/plugins" replace state={location.state} />;
   const page =
     category === 'protocols' ? (
       <ProtocolSupportPage />
@@ -77,5 +76,5 @@ export default function CapabilitiesPage() {
         management={management}
       />
     );
-  return management ? page : <CapabilitiesWorkspace>{page}</CapabilitiesWorkspace>;
+  return <CapabilitiesWorkspace>{page}</CapabilitiesWorkspace>;
 }

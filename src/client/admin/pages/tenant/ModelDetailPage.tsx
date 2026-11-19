@@ -18,6 +18,7 @@ import {
   Space,
   Table,
   Tag,
+  Tooltip,
   Typography,
   useHighImpactConfirm
 } from '@keeco/components/basic';
@@ -37,6 +38,7 @@ import {
   type ProtocolRouteEdge,
   type ProtocolRouteGraph,
   type ProtocolRouteGraphVerifyResult,
+  type ProtocolRouteStrategy,
   type UpdateCatalogRequest
 } from '@keeco/shared/api';
 import { ManagementScopeContext } from '@keeco/shared/auth/ManagementScopeContext';
@@ -55,6 +57,7 @@ import {
   modelPriceFromMinorPer1k,
   normalizeProtocolRouteProtocol,
   parseTokenWindow,
+  protocolRouteStrategyLabel,
   validateProtocolRouteGraph,
   type ModelPriceDisplayUnit
 } from '@keeco/shared/domain';
@@ -78,7 +81,8 @@ import {
   protocolRouteGraphEdgesEqual,
   type ModelCatalogFormSection,
   type ModelCatalogFormValues,
-  type ModelCatalogProviderOption
+  type ModelCatalogProviderOption,
+  type ProtocolRouteFilterState
 } from '@keeco/components/advanced';
 import { normalizeInferencePricing } from '@keeco/components/advanced';
 import {
@@ -190,6 +194,8 @@ export default function ModelDetailPage({
   const [verifyUnavailable, setVerifyUnavailable] = useState(false);
   const verifyGenerationRef = useRef(0);
   const [draftGraph, setDraftGraph] = useState<ProtocolRouteGraph | null>(null);
+  // 协议路由表格的视图筛选（入口/上游/策略），不影响图数据本身。
+  const [routeFilters, setRouteFilters] = useState<ProtocolRouteFilterState>({});
   const [priceDisplayUnit, setPriceDisplayUnit] = useState<ModelPriceDisplayUnit>(
     DEFAULT_MODEL_PRICE_DISPLAY_UNIT
   );
@@ -754,7 +760,7 @@ export default function ModelDetailPage({
             )}
 
             {activeSection === 'protocol' && (
-              <DataProSection title="协议路由">
+              <DataProSection>
                 <Space orientation="vertical" size={12} style={{ width: '100%' }}>
                   {codingAgentNativeGaps.length > 0 ? (
                     <Alert
@@ -785,73 +791,125 @@ export default function ModelDetailPage({
                     >
                       {(graph) => (
                         <>
-                          <Form layout="inline">
-                            <Form.Item label="路由策略">
+                          {/* 筛选与设置两行共用同一行样式：标签 + 控件，节奏一致。 */}
+                          <div className="model-detail-route-row">
+                            <Tooltip title="只影响下方表格显示哪些协议组合，不修改路由数据">
+                              <Text type="secondary" className="model-detail-row-tag">
+                                筛选
+                              </Text>
+                            </Tooltip>
+                            {(['ingressProtocol', 'upstreamProtocol'] as const).map((key) => (
                               <Select
-                                aria-label="路由策略"
-                                value={graph.routing?.strategy ?? 'priority'}
-                                disabled={updateProtocolRouteGraph.isPending}
+                                key={key}
+                                className="model-detail-route-filter"
+                                aria-label={key === 'ingressProtocol' ? '入口协议' : '上游协议'}
+                                value={routeFilters[key] ?? 'all'}
                                 options={[
-                                  { value: 'priority', label: '优先级' },
-                                  { value: 'weighted', label: '同优先级按权重分配' }
+                                  {
+                                    value: 'all',
+                                    label: key === 'ingressProtocol' ? '全部入口协议' : '全部上游协议'
+                                  },
+                                  ...routeFilterOptions(graph.edges, key)
                                 ]}
-                                onChange={(strategy: 'priority' | 'weighted') => {
-                                  verifyGenerationRef.current += 1;
-                                  setDraftGraph({
-                                    ...graph,
-                                    routing: {
-                                      version: 1,
-                                      maxAttempts: 1,
-                                      retryStatuses: [429, 503],
-                                      requiredTags: [],
-                                      cooldownMs: 30_000,
-                                      ...graph.routing,
-                                      strategy
-                                    }
-                                  });
-                                  setRouteVerifyResult(null);
-                                }}
+                                onChange={(value: string) =>
+                                  setRouteFilters((current) => ({
+                                    ...current,
+                                    [key]: value === 'all' ? undefined : value
+                                  }))
+                                }
                               />
-                            </Form.Item>
-                            <Form.Item label="最大尝试次数">
-                              <Select
-                                aria-label="最大尝试次数"
-                                value={graph.routing?.maxAttempts ?? 1}
-                                disabled={updateProtocolRouteGraph.isPending}
-                                options={Array.from({ length: 8 }, (_, i) => ({
-                                  value: i + 1,
-                                  label: String(i + 1)
-                                }))}
-                                onChange={(maxAttempts: number) => {
-                                  verifyGenerationRef.current += 1;
-                                  setDraftGraph({
-                                    ...graph,
-                                    routing: {
-                                      version: 1,
-                                      strategy: 'priority',
-                                      retryStatuses: [429, 503],
-                                      requiredTags: [],
-                                      cooldownMs: 30_000,
-                                      ...graph.routing,
-                                      maxAttempts
-                                    }
-                                  });
-                                  setRouteVerifyResult(null);
-                                }}
+                            ))}
+                            <Select
+                              className="model-detail-route-filter"
+                              aria-label="策略"
+                              value={routeFilters.strategy ?? 'all'}
+                              options={[
+                                { value: 'all', label: '全部策略' },
+                                ...(['native', 'pass', 'reject'] as const).map((value) => ({
+                                  value,
+                                  label: protocolRouteStrategyLabel(value)
+                                }))
+                              ]}
+                              onChange={(value: ProtocolRouteStrategy | 'all') =>
+                                setRouteFilters((current) => ({
+                                  ...current,
+                                  strategy: value === 'all' ? undefined : value
+                                }))
+                              }
+                            />
+                          </div>
+                          <div className="model-detail-route-row">
+                            <Tooltip title="路由策略决定多通道候选的排序；最大尝试次数是通道返回 429/503 时最多依次尝试几个通道，详见右侧说明">
+                              <Text type="secondary" className="model-detail-row-tag">
+                                路由设置
+                              </Text>
+                            </Tooltip>
+                            <Select
+                              aria-label="路由策略"
+                              value={graph.routing?.strategy ?? 'priority'}
+                              disabled={updateProtocolRouteGraph.isPending}
+                              options={[
+                                { value: 'priority', label: '优先级' },
+                                { value: 'weighted', label: '同优先级按权重分配' }
+                              ]}
+                              onChange={(strategy: 'priority' | 'weighted') => {
+                                verifyGenerationRef.current += 1;
+                                setDraftGraph({
+                                  ...graph,
+                                  routing: {
+                                    version: 1,
+                                    maxAttempts: 1,
+                                    retryStatuses: [429, 503],
+                                    requiredTags: [],
+                                    cooldownMs: 30_000,
+                                    ...graph.routing,
+                                    strategy
+                                  }
+                                });
+                                setRouteVerifyResult(null);
+                              }}
+                            />
+                            <Select
+                              aria-label="最大尝试次数"
+                              value={graph.routing?.maxAttempts ?? 1}
+                              disabled={updateProtocolRouteGraph.isPending}
+                              options={Array.from({ length: 8 }, (_, i) => ({
+                                value: i + 1,
+                                label: String(i + 1)
+                              }))}
+                              onChange={(maxAttempts: number) => {
+                                verifyGenerationRef.current += 1;
+                                setDraftGraph({
+                                  ...graph,
+                                  routing: {
+                                    version: 1,
+                                    strategy: 'priority',
+                                    retryStatuses: [429, 503],
+                                    requiredTags: [],
+                                    cooldownMs: 30_000,
+                                    ...graph.routing,
+                                    maxAttempts
+                                  }
+                                });
+                                setRouteVerifyResult(null);
+                              }}
+                            />
+                            {(graph.routing?.maxAttempts ?? 1) > 1 ? (
+                              <Alert
+                                className="model-detail-route-note"
+                                type="info"
+                                showIcon
+                                title="仅在供应商返回 429 或 503 且尚未输出内容时切换通道；每次调用分别计量。"
                               />
-                            </Form.Item>
-                          </Form>
-                          {(graph.routing?.maxAttempts ?? 1) > 1 ? (
-                            <Text type="secondary">
-                              仅在供应商返回 429 或 503 且尚未输出内容时切换通道；每次调用分别计量。
-                            </Text>
-                          ) : null}
+                            ) : null}
+                          </div>
                           <ProtocolRouteTableEditor
                             edges={graph.edges}
                             disabled={
                               updateProtocolRouteGraph.isPending ||
                               verifyProtocolRouteGraph.isPending
                             }
+                            filters={routeFilters}
                             verification={routeVerifyResult?.edges ?? null}
                             onChange={handleProtocolRouteGraphChange}
                           />
@@ -1091,6 +1149,17 @@ export default function ModelDetailPage({
       {content}
     </ProPageContainer>
   );
+}
+
+/** 筛选下拉选项：按边矩阵中实际出现的协议去重。 */
+function routeFilterOptions(
+  edges: readonly ProtocolRouteEdge[],
+  key: 'ingressProtocol' | 'upstreamProtocol'
+) {
+  const values = [
+    ...new Set(edges.map((edge) => normalizeProtocolRouteProtocol(edge[key]) ?? edge[key]))
+  ];
+  return values.map((value) => ({ value, label: value }));
 }
 
 function buildCatalogUpdatePayload(

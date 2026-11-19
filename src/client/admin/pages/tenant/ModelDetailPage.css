@@ -13,6 +13,27 @@
   min-width: 0;
 }
 
+/* 筛选行 / 路由设置行共用：标签 + 控件一行，节奏一致；设置行的说明条占满余宽。 */
+.model-detail-route-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  min-width: 0;
+  margin-bottom: var(--keeco-space-2);
+}
+
+.model-detail-route-row .model-detail-route-note {
+  flex: 1;
+  min-width: min(24rem, 100%);
+}
+
+/* 工具栏/设置行的前导小标签：几个字概括该行用途，悬浮看明细。 */
+.model-detail-row-tag {
+  white-space: nowrap;
+  cursor: help;
+}
+
 .model-detail-title {
   overflow-wrap: anywhere;
 }

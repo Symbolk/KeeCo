@@ -162,7 +162,11 @@ export {
   type ProtocolRouteEdgeVerifyView,
   type ProtocolRouteGraphViewProps
 } from './ProtocolRouteGraphView';
-export { ProtocolRouteTableEditor, type ProtocolRouteVerifyRow } from './ProtocolRouteTableEditor';
+export {
+  ProtocolRouteTableEditor,
+  type ProtocolRouteFilterState,
+  type ProtocolRouteVerifyRow
+} from './ProtocolRouteTableEditor';
 export {
   ProviderConfigFields,
   buildProviderMutation,

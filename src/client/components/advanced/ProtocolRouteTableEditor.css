@@ -4,27 +4,17 @@
   min-width: 0;
 }
 
-.protocol-route-editor-add {
-  display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.4fr) minmax(10rem, 0.7fr) auto;
-  gap: var(--keeco-space-3);
-  align-items: center;
-  min-width: 0;
-}
-
-.protocol-route-editor-add .ant-select {
+/* 行内编辑的策略下拉：贴着单元格，不撑破行网格。 */
+.protocol-route-strategy-select {
   min-width: 0;
   width: 100%;
 }
 
-.protocol-route-editor-error {
-  margin: 0;
-  color: var(--keeco-color-error);
-  font-size: var(--keeco-font-caption);
-}
-
 .protocol-route-table {
   min-width: 0;
+  /* 与上方筛选行 / 路由设置行拉开一档间距。挂在外层 .protocol-route-editor 上会被
+     上一行的 margin-bottom 折叠抵消；表格是 grid 子项，margin 不折叠，才稳定生效。 */
+  margin-top: var(--keeco-space-2);
 }
 
 .protocol-route-row {
@@ -93,10 +83,6 @@
 }
 
 @media (max-width: 991px) {
-  .protocol-route-editor-add {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .protocol-route-table {
     display: none;
   }
@@ -104,4 +90,16 @@
   .protocol-route-cards {
     display: grid;
   }
+}
+
+.protocol-route-strategy-help {
+  cursor: help;
+}
+
+.protocol-route-strategy-rules p {
+  margin: 0 0 var(--keeco-space-1);
+}
+
+.protocol-route-strategy-rules p:last-child {
+  margin-bottom: 0;
 }

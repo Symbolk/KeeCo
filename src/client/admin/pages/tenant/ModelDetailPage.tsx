@@ -10,7 +10,6 @@ import {
   App,
   Button,
   copyTextToClipboard,
-  Dropdown,
   Form,
   InlineTabs,
   Modal,
@@ -18,6 +17,7 @@ import {
   Select,
   Space,
   Table,
+  Tag,
   Typography,
   useHighImpactConfirm
 } from '@keeco/components/basic';
@@ -552,51 +552,38 @@ export default function ModelDetailPage({
             <DataProDetailHeader
               title={
                 <div className="model-detail-heading">
-                  {canManage ? (
-                    onExit ? (
-                      <Button type="text" onClick={onExit}>
-                        返回列表
-                      </Button>
-                    ) : (
-                      <Button
-                        type="text"
-                        href={rebaseAdminHref(modelCatalogPath(tenantId, searchParams), pathname)}
-                      >
-                        返回列表
-                      </Button>
-                    )
+                  {!onExit && canManage ? (
+                    <Button
+                      type="text"
+                      href={rebaseAdminHref(modelCatalogPath(tenantId, searchParams), pathname)}
+                    >
+                      返回列表
+                    </Button>
                   ) : null}
                   <Text strong className="model-detail-title">
                     {record.displayName}
                   </Text>
-                  <span
-                    className={
-                      record.status === 'enabled'
-                        ? 'model-detail-status is-enabled'
-                        : 'model-detail-status'
-                    }
-                  >
-                    {record.status === 'enabled' ? '启用' : '停用'}
-                  </span>
                 </div>
               }
               meta={
-                <div className="model-detail-call-id">
-                  <Text type="secondary">调用标识</Text>
-                  <Text>{record.modelId}</Text>
-                  <Button
-                    type="text"
-                    onClick={() => void copyText(record.modelId, '已复制调用标识')}
+                <>
+                  <Tag
+                    color={record.status === 'enabled' ? 'success' : 'default'}
+                    variant="filled"
                   >
-                    复制
-                  </Button>
+                    {record.status === 'enabled' ? '启用' : '停用'}
+                  </Tag>
+                  <Text type="secondary">调用标识</Text>
+                  <Text copyable={{ text: record.modelId }}>{record.modelId}</Text>
                   {provider ? <Text type="secondary">{provider.name}</Text> : null}
-                </div>
+                  {record.modelVendor ? <Text type="secondary">{record.modelVendor}</Text> : null}
+                </>
               }
               extra={
                 <Space size={8} wrap>
                   {canViewRequests ? (
                     <Button
+                      variant="outlined"
                       href={rebaseAdminHref(
                         gatewayRequestTracesPath(tenantId, { model: record.id }),
                         pathname
@@ -606,19 +593,13 @@ export default function ModelDetailPage({
                     </Button>
                   ) : null}
                   {canManage ? (
-                    <Dropdown
-                      trigger={['click']}
-                      menu={{
-                        items: [
-                          { key: 'status', label: record.status === 'enabled' ? '停用' : '启用' }
-                        ],
-                        onClick: ({ key }) => {
-                          if (key === 'status') handleToggleStatus();
-                        }
-                      }}
+                    <Button
+                      variant="outlined"
+                      danger={record.status === 'enabled'}
+                      onClick={handleToggleStatus}
                     >
-                      <Button type="text">更多</Button>
-                    </Dropdown>
+                      {record.status === 'enabled' ? '停用' : '启用'}
+                    </Button>
                   ) : null}
                 </Space>
               }
@@ -643,11 +624,15 @@ export default function ModelDetailPage({
                   title="渠道配置"
                   extra={
                     canManage && (
-                      <Button onClick={() => openSectionEdit(['channel'])}>编辑渠道</Button>
+                      <Button variant="outlined" onClick={() => openSectionEdit(['channel'])}>
+                        编辑渠道
+                      </Button>
                     )
                   }
                 >
-                  <DataProDescriptions>
+                  <DataProDescriptions column={2} labelStyle={{ width: '7em' }}>
+                    {/* label 定宽成列、value 平分余宽：每行两个字段对齐； */}
+                    {/* 内容不定的长文本（类型/能力、标签）单独成行。 */}
                     <DataProDescriptions.Item label="显示名称">
                       {record.displayName}
                     </DataProDescriptions.Item>
@@ -657,18 +642,13 @@ export default function ModelDetailPage({
                     <DataProDescriptions.Item label="供应商">
                       {provider?.name ?? record.providerId}
                     </DataProDescriptions.Item>
-                    <DataProDescriptions.Item label="类型 / 能力">
-                      {catalogCapabilityLabels({ ...record, baseUrl: provider?.baseUrl }).join(
-                        ' · '
-                      )}
-                    </DataProDescriptions.Item>
-                    <DataProDescriptions.Item label="上游模型标识">
-                      {record.upstreamModelId}
-                    </DataProDescriptions.Item>
                     <DataProDescriptions.Item label="上下文">
                       {formatTokenWindow(record.contextLength)
                         ? `${formatTokenWindow(record.contextLength)} Token`
                         : '—'}
+                    </DataProDescriptions.Item>
+                    <DataProDescriptions.Item label="上游模型标识">
+                      {record.upstreamModelId}
                     </DataProDescriptions.Item>
                     <DataProDescriptions.Item label="上游模型名称">
                       {record.upstreamModelName}
@@ -685,7 +665,12 @@ export default function ModelDetailPage({
                     <DataProDescriptions.Item label="原生联网搜索">
                       {record.webSearchEnabled === false ? '关闭' : '开启'}
                     </DataProDescriptions.Item>
-                    <DataProDescriptions.Item label="标签">
+                    <DataProDescriptions.Item label="类型 / 能力" span={2}>
+                      {catalogCapabilityLabels({ ...record, baseUrl: provider?.baseUrl }).join(
+                        ' · '
+                      )}
+                    </DataProDescriptions.Item>
+                    <DataProDescriptions.Item label="标签" span={2}>
                       {modelTagText(record)}
                     </DataProDescriptions.Item>
                   </DataProDescriptions>
@@ -709,7 +694,9 @@ export default function ModelDetailPage({
                         </Button>
                       ) : null}
                       {canManage ? (
-                        <Button onClick={() => openSectionEdit(['asset'])}>编辑资产信息</Button>
+                        <Button variant="outlined" onClick={() => openSectionEdit(['asset'])}>
+                          编辑资产信息
+                        </Button>
                       ) : null}
                     </Space>
                   }
@@ -1183,7 +1170,7 @@ function modelTagText(record: CatalogView) {
   const labels = modelDisplayTags(record)
     .map((tag) => (typeof tag === 'string' ? tag : tag.label))
     .filter(Boolean);
-  return labels.join('、') || '—';
+  return labels.join(' · ') || '—';
 }
 
 function modelDisplayTags(record: CatalogView) {

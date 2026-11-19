@@ -5,7 +5,6 @@
 }
 
 .model-detail-heading,
-.model-detail-call-id,
 .model-detail-route-actions {
   display: flex;
   flex-wrap: wrap;
@@ -15,11 +14,7 @@
 }
 
 .model-detail-title {
-  font-size: var(--keeco-font-section);
-}
-
-.model-detail-status.is-enabled {
-  color: var(--keeco-color-primary);
+  overflow-wrap: anywhere;
 }
 
 .model-detail-read-failed {
@@ -36,9 +31,7 @@
   margin-right: auto;
 }
 
-.model-detail-tabs {
-  margin-bottom: var(--keeco-space-4);
-}
+/* 分区标题层级（标题色 + strong 字重）由共享 DataProDetail.css 提供。 */
 
 .model-detail-price-controls {
   display: flex;

@@ -13,8 +13,11 @@ export function SharedGuidance({
   const [saveRevision, setSaveRevision] = useState(data.memory?.revision);
   const [decision, setDecision] = useState(''),
     [guidance, setGuidance] = useState(''),
+    [baseRevision, setBaseRevision] = useState<string | null>(null),
     [mode, setMode] = useState<KeeObservationMode>('represent-owner');
   const event = data.events.find((e) => e.id === decision && e.decisionSource);
+  const attention = event?.attention;
+  const changed = !!decision && (!attention || attention.revision !== baseRevision);
   const update = useMutation({ mutationFn: send });
   return (
     <div>
@@ -55,9 +58,12 @@ export function SharedGuidance({
           决定{' '}
           <select
             value={decision}
+            disabled={update.isPending}
             onChange={(e) => {
               const item = data.events.find((row) => row.id === e.target.value);
+              update.reset();
               setDecision(e.target.value);
+              setBaseRevision(item?.attention?.revision ?? null);
               setGuidance(item?.attention?.guidance ?? '');
               setMode(item?.attention?.observationMode ?? 'represent-owner');
             }}
@@ -72,50 +78,100 @@ export function SharedGuidance({
               ))}
           </select>
         </label>
-        {event?.attention && (
+        {decision && (
           <>
             <label>
               关注条件{' '}
               <textarea
                 value={guidance}
+                disabled={update.isPending}
                 maxLength={300}
                 onChange={(e) => setGuidance(e.target.value)}
               />
             </label>
             <label>
               观察身份{' '}
-              <select value={mode} onChange={(e) => setMode(e.target.value as KeeObservationMode)}>
-                <option value="represent-owner">代表我</option>
-                <option value="self" disabled={!event.attention.selfAvailable}>
+              <select
+                value={mode}
+                disabled={update.isPending}
+                onChange={(e) => setMode(e.target.value as KeeObservationMode)}
+              >
+                <option value="represent-owner">代表来源设备的所有者</option>
+                <option value="self" disabled={!attention?.selfAvailable}>
                   Kee 自己的会话成员身份
                 </option>
               </select>
             </label>
+            {changed && (
+              <div role="status">
+                {attention ? (
+                  <>
+                    <p>
+                      关注设置已更新。
+                      {attention.mode === 'active' ? '正在关注' : '当前未在关注'}。条件为「
+                      {attention.guidance || '未设置'}」，观察身份为
+                      {attention.observationMode === 'self' ? 'Kee 自己' : '代表来源设备的所有者'}。
+                    </p>
+                    <Button
+                      onClick={() => {
+                        setBaseRevision(attention.revision);
+                        update.reset();
+                      }}
+                    >
+                      已核对，保留我的草稿
+                    </Button>
+                    <Button
+                      onClick={() => {
+                        setGuidance(attention.guidance ?? '');
+                        setMode(attention.observationMode);
+                        setBaseRevision(attention.revision);
+                        update.reset();
+                      }}
+                    >
+                      采用最新设置
+                    </Button>
+                  </>
+                ) : (
+                  <p>这项决定当前不可编辑，草稿已保留。</p>
+                )}
+              </div>
+            )}
             <Button
-              disabled={update.isPending || !guidance.trim()}
+              disabled={
+                changed ||
+                update.isPending ||
+                !guidance.trim() ||
+                (mode === 'self' && !attention?.selfAvailable)
+              }
               onClick={() =>
-                update.mutate({
-                  action: 'attention',
-                  eventId: event.id,
-                  expectedRevision: event.attention!.revision,
-                  guidance,
-                  mode
-                })
+                update.mutate(
+                  {
+                    action: 'attention',
+                    eventId: decision,
+                    expectedRevision: baseRevision,
+                    guidance,
+                    mode
+                  },
+                  { onSuccess: () => setDecision('') }
+                )
               }
             >
               保存关注
             </Button>
-            {event.attention.mode === 'active' && (
+            {attention?.mode === 'active' && (
               <Button
-                disabled={update.isPending}
+                disabled={update.isPending || changed}
                 onClick={() =>
-                  update.mutate({
-                    action: 'attention',
-                    eventId: event.id,
-                    expectedRevision: event.attention!.revision,
-                    guidance: null,
-                    mode
-                  })
+                  update.mutate(
+                    {
+                      action: 'attention',
+                      eventId: decision,
+                      expectedRevision: baseRevision,
+                      guidance: null,
+                      mode
+                    },
+                    { onSuccess: () => setDecision('') }
+                  )
                 }
               >
                 停止关注
@@ -125,7 +181,7 @@ export function SharedGuidance({
         )}
       </details>
       {update.isError && <p role="alert">{update.error.message}</p>}
-      {update.isSuccess && <p role="status">已保存到来源设备。</p>}
+      {!changed && update.isSuccess && <p role="status">已保存到来源设备。</p>}
     </div>
   );
 }

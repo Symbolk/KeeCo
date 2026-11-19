@@ -4620,7 +4620,18 @@ export async function startPersonalLocal(
     );
     return typeof result === 'string' ? result : (result.content ?? '');
   };
-  const keeStore = new KeeStore(database);
+  const sessionPluginPolicy = localPluginPolicy({
+    plugin: () => sessionsPlugin,
+    owner: () => owners.current(),
+    permissions: businessPermissions,
+    unavailable: () => new SessionApplicationUnavailable()
+  });
+  const sessionApplicationGuard = sessionApplicationGuardOf(sessionPluginPolicy);
+  const keeStore = new KeeStore(
+    database,
+    sessionApplicationGuard,
+    !!runtime.context.personalLocalRuns
+  );
   const keeFiber = runtime.context.plugin(
     keeWorkspacePlugin(keeStore, resolveActor, (actor, prompt, id, signal, check) =>
       generateDefaultOwnerText(actor, prompt, id, signal, check, 'json_object')
@@ -5608,13 +5619,6 @@ export async function startPersonalLocal(
     }
     return pluginPlatform;
   };
-  const sessionPluginPolicy = localPluginPolicy({
-    plugin: () => sessionsPlugin,
-    owner: () => owners.current(),
-    permissions: businessPermissions,
-    unavailable: () => new SessionApplicationUnavailable()
-  });
-  const sessionApplicationGuard = sessionApplicationGuardOf(sessionPluginPolicy);
   if (options.hostProfile !== 'mobile') {
     projectApplicationGuard = projectApplicationGuardOf(
       localPluginPolicy({

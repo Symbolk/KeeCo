@@ -27,12 +27,14 @@ export function registerKeeWorkspace(
     const source = await store.homeSource(actor.ownerId);
     if (source)
       return { source, events: [], activity: [], subjectId: source.identity.split('.')[0] };
-    const events = await store.list(actor, undefined, true);
-    return {
-      events,
-      subjectId: await store.identity(actor),
-      activity: await store.activity(actor, events)
-    };
+    return store.withRead(actor, async () => {
+      const events = await store.list(actor, undefined, true);
+      return {
+        events,
+        subjectId: await store.identity(actor),
+        activity: await store.activity(actor, events)
+      };
+    });
   });
   app.get<{ Querystring: { sessionId?: string } }>('/api/v1/kee/events', async (request, reply) => {
     reply.header('cache-control', 'private, no-store');
@@ -45,7 +47,7 @@ export function registerKeeWorkspace(
     )
       return reply.code(404).send({ error: { code: 'session_not_found' } });
     if (await store.homeSource(actor.ownerId)) return { events: [] };
-    return { events: await store.list(actor, sessionId) };
+    return store.withRead(actor, async () => ({ events: await store.list(actor, sessionId) }));
   });
   app.post<{ Params: { id: string } }>(
     '/api/v1/kee/events/:id/attention',
@@ -68,12 +70,14 @@ export function registerKeeWorkspace(
           .code(400)
           .send({ error: { code: 'invalid_attention', message: '关注条件最多 300 字。' } });
       if (
-        !(await store.setAttention(
-          actor,
-          request.params.id,
-          input.data.expectedRevision,
-          input.data.guidance,
-          input.data.observationMode
+        !(await store.withRead(actor, () =>
+          store.setAttention(
+            actor,
+            request.params.id,
+            input.data.expectedRevision,
+            input.data.guidance,
+            input.data.observationMode
+          )
         ))
       )
         return reply.code(409).send({
@@ -98,11 +102,13 @@ export function registerKeeWorkspace(
         error: { code: 'invalid_method', message: '请写下具体的核对方法，最多 300 字。' }
       });
     if (
-      !(await store.adoptMethod(
-        actor,
-        request.params.id,
-        input.data.expectedRevision,
-        input.data.guidance
+      !(await store.withRead(actor, () =>
+        store.adoptMethod(
+          actor,
+          request.params.id,
+          input.data.expectedRevision,
+          input.data.guidance
+        )
       ))
     )
       return reply.code(409).send({
@@ -116,7 +122,7 @@ export function registerKeeWorkspace(
   app.post<{ Params: { id: string } }>('/api/v1/kee/events/:id/retry', async (request, reply) => {
     const actor = request.localActor;
     if (!actor) return reply.code(401).send({ error: { code: 'authentication_required' } });
-    if (!(await store.retry(actor, request.params.id)))
+    if (!(await store.withRead(actor, () => store.retry(actor, request.params.id))))
       return reply.code(409).send({
         error: { code: 'kee_source_unavailable', message: '出处或核对状态已变化，请刷新。' }
       });

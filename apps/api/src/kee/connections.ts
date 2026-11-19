@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { sessionApplicationFailureOf } from '../session-application-policy.js';
 import { verifyProof } from './signing.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
@@ -160,23 +161,25 @@ export async function registerKeeConnections(
     if (!actor) return reply.code(401).send();
     const pinned = await store.homeSource(actor.ownerId);
     if (pinned) return { identity: pinned.identity, outbound: [], runtime: [] };
-    const rows = (
-      await db.query(
-        'SELECT id,status,record,receipt,requested_at FROM kee_outbound_activity WHERE owner_id=? ORDER BY requested_at DESC,id DESC',
-        [actor.ownerId]
-      )
-    ).rows;
-    return {
-      identity: await signing.publicIdentity(await store.identity(actor)),
-      runtime: await store.conversationActivity(actor),
-      outbound: rows.map((row) => ({
-        id: row.id,
-        status: row.status,
-        requestedAt: row.requested_at,
-        record: JSON.parse(String(row.record)),
-        receipt: row.receipt ? JSON.parse(String(row.receipt)) : null
-      }))
-    };
+    return store.withRead(actor, async () => {
+      const rows = (
+        await db.query(
+          'SELECT id,status,record,receipt,requested_at FROM kee_outbound_activity WHERE owner_id=? ORDER BY requested_at DESC,id DESC',
+          [actor.ownerId]
+        )
+      ).rows;
+      return {
+        identity: await signing.publicIdentity(await store.identity(actor)),
+        runtime: await store.conversationActivity(actor),
+        outbound: rows.map((row) => ({
+          id: row.id,
+          status: row.status,
+          requestedAt: row.requested_at,
+          record: JSON.parse(String(row.record)),
+          receipt: row.receipt ? JSON.parse(String(row.receipt)) : null
+        }))
+      };
+    });
   });
   app.post('/api/v1/kee/connections/collaborate', async (request, reply) => {
     reply.header('cache-control', 'private, no-store');
@@ -191,7 +194,7 @@ export async function registerKeeConnections(
     const input = parsed.data,
       subject = await store.identity(actor);
     const event = input.eventId
-      ? (await store.list(actor, undefined, true)).find(
+      ? (await store.withRead(actor, () => store.list(actor, undefined, true))).find(
           (e) => e.id === input.eventId && e.state === 'participated' && e.evidence.length
         )
       : undefined;
@@ -264,9 +267,9 @@ export async function registerKeeConnections(
     }
     const saved = keeContributionSchema.parse(JSON.parse(String(row.record)));
     if (event) {
-      const current = (await store.list(actor, event.sessionId, true)).find(
-        (e) => e.id === event.id
-      );
+      const current = (
+        await store.withRead(actor, () => store.list(actor, event.sessionId, true))
+      ).find((e) => e.id === event.id);
       if (
         !current ||
         current.corrections?.length ||
@@ -280,14 +283,16 @@ export async function registerKeeConnections(
     const signature = await signing.sign(subject, saved);
     try {
       const result = z.object({ status: z.number(), body: z.unknown() }).parse(
-        await sendEnterprise(actor.ownerId, {
-          version: 1,
-          ...saved.target,
-          method: 'POST',
-          path: '/api/v1/sessions/' + saved.target.sessionId + '/kee/contributions',
-          query: {},
-          body: { record: saved, signature }
-        })
+        await store.withRead(actor, () =>
+          sendEnterprise(actor.ownerId, {
+            version: 1,
+            ...saved.target,
+            method: 'POST',
+            path: '/api/v1/sessions/' + saved.target.sessionId + '/kee/contributions',
+            query: {},
+            body: { record: saved, signature }
+          })
+        )
       );
       if (
         result.status === 409 &&
@@ -332,6 +337,11 @@ export async function registerKeeConnections(
         "UPDATE kee_outbound_activity SET status='unconfirmed' WHERE owner_id=? AND id=? AND receipt IS NULL",
         [actor.ownerId, row.id!]
       );
+      const application = sessionApplicationFailureOf(error);
+      if (application)
+        return reply
+          .code(application.status)
+          .send({ error: { code: application.code, message: application.message } });
       return reply
         .code(error instanceof PeerTrustError ? error.statusCode : 502)
         .send({ error: { message: '尚未收到有效回执，请检查连接和会话授权。' } });

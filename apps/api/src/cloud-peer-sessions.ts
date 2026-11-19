@@ -1,3 +1,4 @@
+import { sessionApplicationFailureOf } from './session-application-policy.js';
 import { keeReadPage } from './kee/read-pages.js';
 import { receiveSnapshot, snapshotRefs, readSnapshotPart } from './kee/enterprise-sync.js';
 import { collaborateWithKee, enterpriseKeeRecords } from './kee/enterprise.js';
@@ -37,8 +38,8 @@ export async function registerCloudPeerSessions(
     devices: DeviceAuthorizationPort;
     sessions: SessionRouteOptions;
     events: SessionEventRouteOptions;
-    applicationForDevice: (
-      proof?: DeviceResourceAuthentication
+    applicationForPrincipal: (
+      proof?: ResourceAuthentication
     ) => import('./session-application-policy.js').SessionApplicationGuard;
     runs: RunRoutesOptions;
     account(request: FastifyRequest): Promise<AccountAuthentication | null>;
@@ -54,7 +55,7 @@ export async function registerCloudPeerSessions(
   const owner = Fastify({ logger: false, bodyLimit: 32768 });
   registerSessionRoutes(owner, {
     ...deps.sessions,
-    applicationForRequest: () => deps.applicationForDevice(current.getStore()?.proof),
+    applicationForRequest: () => deps.applicationForPrincipal(current.getStore()?.proof),
     resolveActor: () => current.getStore()?.actor ?? null,
     requestEvidence: () => ({
       peerAccess: current.getStore()!.binding,
@@ -63,7 +64,7 @@ export async function registerCloudPeerSessions(
   });
   registerSessionEventRoutes(owner, {
     ...deps.events,
-    applicationForRequest: () => deps.applicationForDevice(current.getStore()?.proof),
+    applicationForRequest: () => deps.applicationForPrincipal(current.getStore()?.proof),
     resolveActor: () => current.getStore()?.actor ?? null
   });
   registerRunRoutes(owner, {
@@ -175,7 +176,7 @@ export async function registerCloudPeerSessions(
     const actor = await actorOf(proof, request.sessionId, [operation]);
     if (operation === 'kee.read' || operation === 'kee.contribute' || operation === 'kee.sync') {
       const result = await deps
-        .applicationForDevice(proof)
+        .applicationForPrincipal(proof)
         .withPermissions(
           actor,
           operation === 'kee.contribute' &&
@@ -358,6 +359,11 @@ export async function registerCloudPeerSessions(
       try {
         return await handler(request);
       } catch (error) {
+        const application = sessionApplicationFailureOf(error);
+        if (application)
+          return reply
+            .code(application.status)
+            .send({ error: { code: application.code, message: application.message } });
         const failure =
           error instanceof PeerTrustError
             ? error
@@ -480,22 +486,24 @@ export async function registerCloudPeerSessions(
         .parse(request.body);
       const proof = await account(request),
         actor = await actorOf(proof, input.sessionId, ['read']);
-      return deps.applicationForDevice().withPermissions(actor, ['sessions.read'], async () => {
-        const client = await deps.pool.connect();
-        try {
-          return await readSnapshotPart(
-            client,
-            proof.accountId,
-            input.sessionId,
-            actor.userId,
-            input.stream,
-            input.revision,
-            input.part
-          );
-        } finally {
-          client.release();
-        }
-      });
+      return deps
+        .applicationForPrincipal(proof)
+        .withPermissions(actor, ['sessions.read'], async () => {
+          const client = await deps.pool.connect();
+          try {
+            return await readSnapshotPart(
+              client,
+              proof.accountId,
+              input.sessionId,
+              actor.userId,
+              input.stream,
+              input.revision,
+              input.part
+            );
+          } finally {
+            client.release();
+          }
+        });
     })
   );
   app.post(
@@ -525,14 +533,16 @@ export async function registerCloudPeerSessions(
             [actor.tenantId, actor.userId, proof.accountId]
           );
           if (!active.rowCount) continue;
-          await deps.applicationForDevice().withPermissions(actor, ['sessions.read'], async () => {
-            for (const row of active.rows) {
-              records.push(...(await enterpriseKeeRecords(client, actor, row.session_id)));
-              snapshots.push(
-                ...(await snapshotRefs(client, proof.accountId, row.session_id, actor.userId))
-              );
-            }
-          });
+          await deps
+            .applicationForPrincipal(proof)
+            .withPermissions(actor, ['sessions.read'], async () => {
+              for (const row of active.rows) {
+                records.push(...(await enterpriseKeeRecords(client, actor, row.session_id)));
+                snapshots.push(
+                  ...(await snapshotRefs(client, proof.accountId, row.session_id, actor.userId))
+                );
+              }
+            });
         }
         records.sort(
           (a, b) =>

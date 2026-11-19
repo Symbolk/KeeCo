@@ -9,7 +9,7 @@ import { SessionApplicationUnavailable } from '../../apps/api/src/session-applic
 import { hostPluginAuthority, hostPluginBinding, setHostPluginEnabled } from './host-plugin.js';
 import { isolatedHostKey } from './isolated-host-key.js';
 
-export async function sessionPluginHost() {
+export async function sessionPluginHost(options: { admissionRuns?: boolean } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'keeco-session-plugin-'));
   let host: PersonalLocalRuntime | undefined;
   const close = async () => {
@@ -31,7 +31,7 @@ export async function sessionPluginHost() {
         artifacts: { directory: join(root, 'attachments') },
         logging: { level: 'silent' }
       }),
-      { userTerminalHome: join(root, 'home'), hostKey: isolatedHostKey() }
+      { ...options, userTerminalHome: join(root, 'home'), hostKey: isolatedHostKey() }
     );
     host = ready;
     const database = ready.runtime.context.sqliteDatabase;
@@ -54,6 +54,7 @@ export async function sessionPluginHost() {
       unavailable: () => new SessionApplicationUnavailable()
     });
     return {
+      host: ready,
       database,
       owner,
       permissions,

@@ -1141,6 +1141,7 @@ export class PgSessionStore
                history_grant = EXCLUDED.history_grant,
                history_from_input_seq = EXCLUDED.history_from_input_seq,
                status = 'active',
+               policy_revision = session_memberships.policy_revision + 1,
                updated_at = EXCLUDED.updated_at
            WHERE session_memberships.status = 'removed'
          RETURNING *`,

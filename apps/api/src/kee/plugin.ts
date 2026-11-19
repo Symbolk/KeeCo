@@ -70,7 +70,7 @@ export function keeWorkspacePlugin(
           let invalidated = false;
           let awaitingProvider = false;
           try {
-            const source = await store.source(actor, id);
+            const source = await store.withRead(actor, () => store.source(actor, id));
             if (!source || stop.signal.aborted) {
               await store.finish(actor, id, attempt, 'unknown');
               continue;
@@ -90,7 +90,7 @@ export function keeWorkspacePlugin(
                 throw new Error('kee_source_changed');
               }
             };
-            await store.attestRead(actor, id, attempt);
+            await store.withRead(actor, () => store.attestRead(actor, id, attempt));
             if (!source.priorJudgment && source.before === source.after) {
               await store.finish(actor, id, attempt, 'quiet');
               continue;
@@ -119,20 +119,22 @@ export function keeWorkspacePlugin(
                   : material
               )
             ].join('\n');
-            await check();
+            await store.withRead(actor, check);
             const raw = await generate(
               actor,
               prompt,
               attempt,
               AbortSignal.any([stop.signal, AbortSignal.timeout(90000)]),
               async () => {
-                await check();
-                await store.attestRead(actor, id, attempt);
+                await store.withRead(actor, async () => {
+                  await check();
+                  await store.attestRead(actor, id, attempt);
+                });
                 awaitingProvider = true;
               }
             );
             awaitingProvider = false;
-            await check();
+            await store.withRead(actor, check);
             const result = judgment.parse(
               JSON.parse(raw.trim().replace(/^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$/gi, ''))
             );
@@ -143,14 +145,16 @@ export function keeWorkspacePlugin(
               const priorQuote = before[result.before];
               const newQuote = after[result.after];
               if (!priorQuote || !newQuote) throw new Error('kee_evidence_mismatch');
-              await store.publish(actor, id, attempt, source.revision, {
-                ...(result.action === 'review' ? { outcome: result.outcome } : {}),
-                title: result.title,
-                summary: result.summary,
-                watch: result.watch ?? undefined,
-                before: priorQuote,
-                after: newQuote
-              });
+              await store.withRead(actor, () =>
+                store.publish(actor, id, attempt, source.revision, {
+                  ...(result.action === 'review' ? { outcome: result.outcome } : {}),
+                  title: result.title,
+                  summary: result.summary,
+                  watch: result.watch ?? undefined,
+                  before: priorQuote,
+                  after: newQuote
+                })
+              );
             }
           } catch (error) {
             const rejected =

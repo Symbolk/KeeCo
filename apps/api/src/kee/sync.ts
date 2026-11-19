@@ -89,18 +89,19 @@ export async function registerKeeSync(
         identity = await signer.publicIdentity(subject);
       const stillLocal = !(await store.homeSource(actor.ownerId));
       const consent = !!row.enabled && stillLocal && (await options.canRead(actor, sourceSession));
-      const snapshot = async () => {
-        const shared = await store.sharedSession(actor, sourceSession);
-        const memory = await options.memory.read(actor, sourceSession);
-        const doc = JSON.stringify({
-          ...shared,
-          identity,
-          title: shared.events[0]?.sessionTitle ?? '会话记忆',
-          memory
+      const snapshot = () =>
+        store.withRead(actor, async () => {
+          const shared = await store.sharedSession(actor, sourceSession);
+          const memory = await options.memory.read(actor, sourceSession);
+          const doc = JSON.stringify({
+            ...shared,
+            identity,
+            title: shared.events[0]?.sessionTitle ?? '会话记忆',
+            memory
+          });
+          if (Buffer.byteLength(doc) > 16 * 1024 * 1024) throw new Error('too_large');
+          return gzipSync(doc);
         });
-        if (Buffer.byteLength(doc) > 16 * 1024 * 1024) throw new Error('too_large');
-        return gzipSync(doc);
-      };
       const raw = consent ? await snapshot() : Buffer.alloc(0);
       const digest = createHash('sha256').update(raw).digest('hex');
       if (raw.length > 9000 * 1024) throw new Error('too_large');
@@ -166,7 +167,8 @@ export async function registerKeeSync(
             data: raw.subarray(part * 9000, (part + 1) * 9000).toString('base64url')
           }
         };
-        const response = await options.cloud.request(actor.ownerId, packet);
+        const send = () => options.cloud.request(actor.ownerId, packet);
+        const response = consent ? await store.withRead(actor, send) : await send();
         const receipt = z
           .object({
             status: z.literal(200),

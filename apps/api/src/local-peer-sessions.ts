@@ -223,7 +223,7 @@ export async function localPeerSessions(deps: {
                   ])
                   .parse(request.body);
                 if (input.action === 'memory') {
-                  const result = await deps.memory?.write(actor, binding.sessionId, input);
+                  const result = await deps.memory?.write(actor, binding.sessionId, input, binding);
                   return result
                     ? { status: 200, body: result }
                     : { status: 409, body: { error: { message: '记忆版本或权限已变化。' } } };

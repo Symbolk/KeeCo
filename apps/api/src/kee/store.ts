@@ -3,6 +3,7 @@ import { newEntityId } from '@keeco/ids';
 import type { KeeActivity, KeeEvent, KeeObservationMode, KeeSharedSession } from '@keeco/contracts';
 import type { SessionSqliteDatabase, SessionSqlValue } from '@keeco/plugins/builtin/sessions';
 import { visibleDiscussionNotesSql } from '@keeco/storage/session-discussion';
+import type { SessionApplicationGuard } from '../session-application-policy.js';
 import type { LocalActor } from '../app-core.js';
 
 export type KeeReport = {
@@ -135,7 +136,14 @@ const readable = (r: Row) =>
   (!r.prior_id || typeof r.prior_text === 'string');
 
 export class KeeStore {
-  constructor(private readonly db: SessionSqliteDatabase) {}
+  constructor(
+    private readonly db: SessionSqliteDatabase,
+    private readonly application: SessionApplicationGuard,
+    private readonly hasRunLedger: boolean
+  ) {}
+  withRead<T>(actor: LocalActor, work: () => Promise<T>) {
+    return this.application.withPermissions(actor, ['sessions.read'], work);
+  }
 
   async open() {
     const version = Number(
@@ -401,11 +409,13 @@ export class KeeStore {
     owner_id TEXT PRIMARY KEY REFERENCES host_owners(owner_id),identity_card TEXT NOT NULL,target TEXT NOT NULL,label TEXT NOT NULL)`
       }
     ]);
-    await openKeeConversationActivity(this.db);
+    if (this.hasRunLedger) await openKeeConversationActivity(this.db);
   }
 
   conversationActivity(actor: LocalActor, sessionId?: string) {
-    return keeConversationActivity(this.db, actor, sessionId);
+    return this.hasRunLedger
+      ? keeConversationActivity(this.db, actor, sessionId)
+      : Promise.resolve([]);
   }
 
   async homeSource(ownerId: string) {

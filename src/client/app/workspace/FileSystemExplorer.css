@@ -139,6 +139,8 @@
 }
 .file-system-entries[data-layout='list'] .file-system-entry > .file-system-entry-open {
   grid-template-columns: 24px minmax(0, 1fr) var(--materials-grid, 176px 116px 88px);
+  /* List row breathing room: content leading plus the shared row padding on both sides. */
+  min-height: calc(var(--keeco-leading-control, 20px) + 2 * var(--keeco-space-4, 16px));
 }
 .file-system-entries[data-layout='list'] .file-system-entry:not(:last-child) {
   border-bottom: 1px solid var(--keeco-color-split);

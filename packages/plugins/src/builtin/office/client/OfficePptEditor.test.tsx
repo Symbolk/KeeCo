@@ -547,6 +547,42 @@ it('commits the pointer release position after a rapid long drag without a final
     }
   ]);
 });
+it('keeps the original SVG base when another drag starts before the refresh', () => {
+  canvas();
+  vi.mocked(session.apply).mockResolvedValue(true);
+  const mounted = render(
+    workspace(true, 'slide-1', {
+      svg: "<svg xmlns='http://www.w3.org/2000/svg'><g data-element='shape-0'><text>标题</text></g><g data-element='shape-1'><text>说明</text></g></svg>"
+    })
+  );
+  const target = object();
+  capture(target);
+  pointer(target, 'pointerdown', 100, 100);
+  pointer(target, 'pointermove', 120, 110);
+  pointer(target, 'pointerup', 120, 110);
+  pointer(target, 'pointerdown', 120, 110);
+  pointer(target, 'pointermove', 150, 135);
+  pointer(target, 'pointerup', 150, 135);
+
+  expect(session.apply).toHaveBeenCalledTimes(2);
+  expect(vi.mocked(session.apply).mock.calls[1]![1]).toEqual([
+    {
+      type: 'setTransform',
+      elementId: 'shape-0',
+      xEmu: elements[0]!.xEmu! + 50 * 9525,
+      yEmu: elements[0]!.yEmu! + 35 * 9525,
+      cxEmu: elements[0]!.cxEmu,
+      cyEmu: elements[0]!.cyEmu
+    }
+  ]);
+  const slideImage = mounted.container.querySelector<HTMLImageElement>('.office-preview-slide')!;
+  const svg = decodeURIComponent(slideImage.src.slice(slideImage.src.indexOf(',') + 1));
+  const rendered = new DOMParser().parseFromString(svg, 'image/svg+xml');
+  const original = elements[0]!;
+  expect(rendered.querySelector('[data-element="shape-0"]')?.getAttribute('transform')).toBe(
+    `translate(${(original.xEmu! + 50 * 9525) / 9525} ${(original.yEmu! + 35 * 9525) / 9525}) scale(1 1) translate(${-original.xEmu! / 9525} ${-original.yEmu! / 9525})`
+  );
+});
 it('holds the committed drag position and ignores an obsolete decoded render', async () => {
   canvas();
   const pendingDecodes: { src: string; resolve: () => void }[] = [];

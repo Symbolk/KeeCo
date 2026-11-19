@@ -750,7 +750,17 @@ export function OfficePptEditor({
   ) => {
     if (!saved) return;
     setPendingBounds((previous) => ({ ...previous, ...bounds }));
-    setPendingBaseBounds((previous) => ({ ...previous, ...bases }));
+    setPendingBaseBounds((previous) => {
+      // Until the authoritative SVG arrives, every optimistic transform is
+      // still composed over that same SVG snapshot. Keep each object's first
+      // base bounds so a rapid second drag remains an absolute transform from
+      // the source artwork instead of treating the first drag as baked in.
+      const current = previous ?? {};
+      const next = { ...current };
+      for (const [id, base] of Object.entries(bases))
+        if (!Object.hasOwn(current, id)) next[id] = base;
+      return next;
+    });
     void saved.then((committed) => {
       if (!committed) {
         setPendingBounds(undefined);
@@ -798,7 +808,7 @@ export function OfficePptEditor({
   };
   const movementMembers = (item: OfficeElement) => {
     const ids = selectedIds.includes(item.elementId) ? selectedIds : [item.elementId];
-    return slide.elements
+    return projected
       .filter(
         (candidate) =>
           ids.includes(candidate.elementId) && candidate.transformEditable && !candidate.parentId

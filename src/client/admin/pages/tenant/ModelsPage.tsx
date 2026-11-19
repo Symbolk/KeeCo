@@ -1411,7 +1411,14 @@ function ModelPriceCell({
           </Descriptions>
         }
       >
-        <Button type="link" size="small" aria-label="价格详情" style={{ width: 'fit-content' }}>
+        {/* 拦住冒泡：价格详情只开本悬浮框，不触发行点击打开的详情抽屉。 */}
+        <Button
+          type="link"
+          size="small"
+          aria-label="价格详情"
+          style={{ width: 'fit-content' }}
+          onClick={(event) => event.stopPropagation()}
+        >
           价格详情
         </Button>
       </Popover>

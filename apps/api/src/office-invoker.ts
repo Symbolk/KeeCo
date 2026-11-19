@@ -52,6 +52,7 @@ export const OFFICE_HTTP_ERROR_STATUS: Record<OfficeErrorCode, number> = {
   document_invalid: 400,
   target_missing: 400,
   permission_denied: 403,
+  document_state_limit: 507,
   compute_unavailable: 503,
   unavailable: 503
 };
@@ -70,7 +71,9 @@ function officeHttpFailure(error: unknown): never {
       OFFICE_HTTP_ERROR_STATUS[error.code],
       error.code,
       error,
-      error instanceof OfficeResourceError ? error.message : undefined
+      error instanceof OfficeResourceError || error.code === 'document_state_limit'
+        ? error.message
+        : undefined
     );
   }
   if (
@@ -81,7 +84,12 @@ function officeHttpFailure(error: unknown): never {
   ) {
     const code = (error as { code: string }).code as OfficeErrorCode;
     const status = OFFICE_HTTP_ERROR_STATUS[code] ?? 503;
-    throw new PluginToolFailure(status, code, error instanceof Error ? error : undefined);
+    throw new PluginToolFailure(
+      status,
+      code,
+      error instanceof Error ? error : undefined,
+      code === 'document_state_limit' && error instanceof Error ? error.message : undefined
+    );
   }
   throw new PluginToolFailure(
     503,

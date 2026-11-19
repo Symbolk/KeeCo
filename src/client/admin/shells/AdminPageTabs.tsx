@@ -22,6 +22,16 @@ interface PageTab {
   detail?: string;
 }
 
+/** 首页常驻标签：永远排在第一位，且不可关闭。 */
+function pinnedHomeTab(homeHref: string): PageTab {
+  const homePath = homeHref.split(/[?#]/)[0];
+  return {
+    key: managementTabKey('overview', undefined, homePath),
+    menuKey: 'overview',
+    href: homeHref
+  };
+}
+
 export function AdminPageTabs({
   activeKey,
   labels,
@@ -35,7 +45,7 @@ export function AdminPageTabs({
   detail?: string;
   onListLocationsChange?: (locations: ReadonlyMap<string, string>) => void;
   homeHref?: string;
-  onClosed?: (keys: ReadonlySet<string>, resetCurrent: boolean) => void;
+  onClosed?: (keys: ReadonlySet<string>) => void;
 }) {
   const location = useLocation();
   const navigate = useNavigate();
@@ -43,7 +53,13 @@ export function AdminPageTabs({
   const actions = useRef<HTMLButtonElement>(null);
   const restoreFocus = useRef(false);
   const href = location.pathname + location.search + location.hash;
-  const key = managementTabKey(activeKey, detail, location.pathname);
+  const home = pinnedHomeTab(homeHref);
+  const homePath = home.href.split(/[?#]/)[0];
+  // A home page without a detail title is always the pinned home tab, whatever
+  // active key the surrounding shell resolved for it (the platform console falls
+  // back to its first menu item on the landing page).
+  const atHome = !detail && location.pathname === homePath;
+  const key = atHome ? home.key : managementTabKey(activeKey, detail, location.pathname);
   const drafts = useContext(ManagementDraftContext);
   const [tabs, setTabs] = useState<PageTab[]>([]);
   useLayoutEffect(() => {
@@ -53,14 +69,24 @@ export function AdminPageTabs({
   }, [tabs, onListLocationsChange]);
   useLayoutEffect(() => {
     setTabs((previous) => {
-      const tab = { key, menuKey: activeKey, href, detail };
+      const tab = {
+        key,
+        menuKey: atHome ? home.menuKey : activeKey,
+        href,
+        detail: atHome ? undefined : detail
+      };
       const existing = previous.find((item) => item.key === key);
       if (!existing) return [...previous, tab];
-      if (existing.href === href && existing.menuKey === activeKey) return previous;
+      if (existing.href === href && existing.menuKey === tab.menuKey) return previous;
       return previous.map((item) => (item.key === key ? tab : item));
     });
-  }, [key, activeKey, href, detail]);
-  const visible = tabs.filter((tab) => labels.has(tab.menuKey));
+  }, [key, activeKey, atHome, home.menuKey, href, detail]);
+  // The pinned home tab always leads; other pages follow in visit order. A home
+  // visit registers under the home key, so it never duplicates the pinned tab.
+  const visible = [
+    { ...home, href: tabs.find((tab) => tab.key === home.key)?.href ?? home.href },
+    ...tabs.filter((tab) => tab.key !== home.key && labels.has(tab.menuKey))
+  ];
   useLayoutEffect(() => {
     list.current
       ?.querySelector('[aria-selected="true"]')
@@ -75,8 +101,10 @@ export function AdminPageTabs({
   }, [key, tabs]);
   const currentIndex = visible.findIndex((tab) => tab.key === key);
   async function closeTabs(targets: PageTab[]) {
-    if (!targets.length) return;
-    const removed = new Set(targets.map((tab) => tab.key));
+    const removed = new Set(
+      targets.filter((tab) => tab.key !== home.key).map((tab) => tab.key)
+    );
+    if (!removed.size) return;
     const origin = document.activeElement;
     if (drafts && !(await drafts.confirm('close', removed))) {
       const trigger =
@@ -85,33 +113,21 @@ export function AdminPageTabs({
       return;
     }
     drafts?.forget(removed);
-    const remaining = visible.filter((tab) => !removed.has(tab.key));
     restoreFocus.current = true;
     if (removed.has(key)) {
-      const previous = visible
+      const destination = visible
         .slice(0, currentIndex)
         .reverse()
-        .find((tab) => !removed.has(tab.key));
-      const destination = previous?.href ?? remaining[0]?.href ?? homeHref;
-      if (drafts) drafts.navigate(() => navigate(destination));
-      else navigate(destination);
+        .find((tab) => !removed.has(tab.key))?.href;
+      if (destination) {
+        if (drafts) drafts.navigate(() => navigate(destination));
+        else navigate(destination);
+      }
     }
-    const homePath = homeHref.split(/[?#]/)[0];
-    onClosed?.(removed, removed.has(key) && !remaining.length && location.pathname === homePath);
-    // Keep a single home tab when "close all" is invoked from home, where the
-    // location does not change and the registration effect would not run again.
-    setTabs(
-      remaining.length
-        ? remaining
-        : [
-            {
-              key: JSON.stringify(['overview', homePath]),
-              menuKey: 'overview',
-              href: homeHref
-            }
-          ]
-    );
+    onClosed?.(removed);
+    setTabs((previous) => previous.filter((tab) => !removed.has(tab.key)));
   }
+  const homeTitle = labels.get('overview') ?? '首页';
   return (
     <EditorTabHeader role="presentation" className="admin-page-tabs">
       <EditorTabList ref={list} aria-label="已打开的管理页面">
@@ -119,7 +135,7 @@ export function AdminPageTabs({
           <EditorTab
             key={tab.key}
             selected={tab.key === key}
-            title={tab.detail ?? labels.get(tab.menuKey)!}
+            title={tab.key === home.key ? homeTitle : (tab.detail ?? labels.get(tab.menuKey)!)}
             tabProps={{
               tabIndex: tab.key === key ? 0 : -1,
               onClick: () => navigate(tab.href),
@@ -134,7 +150,7 @@ export function AdminPageTabs({
                         : event.key === 'ArrowLeft'
                           ? (index + visible.length - 1) % visible.length
                           : undefined;
-                if (event.key === 'Delete' && visible.length > 1) {
+                if (event.key === 'Delete' && tab.key !== home.key) {
                   event.preventDefault();
                   closeTabs([tab]);
                   return;
@@ -145,7 +161,7 @@ export function AdminPageTabs({
                 navigate(visible[next]!.href);
               }
             }}
-            onClose={visible.length > 1 ? () => closeTabs([tab]) : undefined}
+            onClose={tab.key !== home.key ? () => closeTabs([tab]) : undefined}
           />
         ))}
       </EditorTabList>
@@ -157,19 +173,21 @@ export function AdminPageTabs({
             {
               key: 'current',
               label: '关闭当前',
-              disabled: visible.length < 2,
+              disabled: currentIndex < 0 || visible[currentIndex]!.key === home.key,
               onClick: () => closeTabs(visible.filter((tab) => tab.key === key))
             },
             {
               key: 'others',
               label: '关闭其他',
-              disabled: visible.length < 2,
+              disabled: !visible.some((tab) => tab.key !== key && tab.key !== home.key),
               onClick: () => closeTabs(visible.filter((tab) => tab.key !== key))
             },
             {
               key: 'left',
               label: '关闭左侧',
-              disabled: currentIndex <= 0,
+              disabled: !visible
+                .slice(0, currentIndex)
+                .some((tab) => tab.key !== home.key),
               onClick: () => closeTabs(visible.slice(0, currentIndex))
             },
             {
@@ -182,7 +200,7 @@ export function AdminPageTabs({
             {
               key: 'all',
               label: '关闭全部',
-              disabled: visible.length === 1 && href === homeHref,
+              disabled: visible.length <= 1,
               onClick: () => closeTabs(visible)
             }
           ]

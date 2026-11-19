@@ -93,12 +93,19 @@ jobs:
     runs-on: [self-hosted, linux, x64, keeco-linux, isolated-docker]
     strategy:
       fail-fast: false
-      # Leave two of the eight shared runners available for other checks.
-      max-parallel: 6
+      max-parallel: 8
       matrix:
-        # Create serial shards first because they cannot overlap slow test files.
-        project: [serial, unit]
-        shard: [1/4, 2/4, 3/4, 4/4]
+        include:
+          - { project: serial, shard: 1/6 }
+          - { project: serial, shard: 2/6 }
+          - { project: serial, shard: 3/6 }
+          - { project: serial, shard: 4/6 }
+          - { project: serial, shard: 5/6 }
+          - { project: serial, shard: 6/6 }
+          - { project: unit, shard: 1/4 }
+          - { project: unit, shard: 2/4 }
+          - { project: unit, shard: 3/4 }
+          - { project: unit, shard: 4/4 }
     services:
       postgres:
         image: postgres:17-alpine

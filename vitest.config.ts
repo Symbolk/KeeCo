@@ -1,3 +1,4 @@
+import SerialSequencer from './scripts/ci/serial-sequencer.ts';
 import { defineConfig } from 'vitest/config';
 import { fileURLToPath } from 'node:url';
 
@@ -101,6 +102,7 @@ const SERIAL_FILES = [
 export default defineConfig({
   resolve,
   test: {
+    sequence: process.env.TEST_PROJECT === 'serial' ? { sequencer: SerialSequencer } : {},
     // Private-schema integration files each migrate the full database. Bound
     // concurrent workers so the full check does not exhaust PostgreSQL locks
     // or starve the repository-wide discovery checks on high-core hosts.

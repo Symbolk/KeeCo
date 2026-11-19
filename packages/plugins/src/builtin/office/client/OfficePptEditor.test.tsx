@@ -547,14 +547,16 @@ it('commits the pointer release position after a rapid long drag without a final
     }
   ]);
 });
-it('holds the committed drag position until the refreshed render replaces it', () => {
+it('holds the committed drag position and ignores an obsolete decoded render', async () => {
   canvas();
+  const pendingDecodes: { src: string; resolve: () => void }[] = [];
   vi.stubGlobal(
     'Image',
     class {
       onload: (() => void) | null = null;
       src = '';
-      decode = () => new Promise<void>(() => {});
+      decode = () =>
+        new Promise<void>((resolve) => pendingDecodes.push({ src: this.src, resolve }));
     }
   );
   vi.mocked(session.apply).mockResolvedValue(true);
@@ -592,6 +594,26 @@ it('holds the committed drag position until the refreshed render replaces it', (
   // Keep the just-released visual while the authoritative bitmap decodes. The
   // first-render bitmap contains the old text position and must never return.
   expect(slideImage.getAttribute('src')).toBe(releasedFrame);
+  expect(pendingDecodes).toHaveLength(1);
+  mounted.rerender(
+    workspace(true, 'slide-1', {
+      svg: "<svg xmlns='http://www.w3.org/2000/svg' data-revision='3'><g data-element='shape-1'><text>说明</text></g></svg>",
+      slide: { slideId: 'slide-1', elements: moved }
+    })
+  );
+  expect(pendingDecodes).toHaveLength(2);
+  await act(async () => {
+    pendingDecodes[0]!.resolve();
+    await Promise.resolve();
+  });
+  // A slower decode from revision 2 must not replace the still-pending latest
+  // revision 3 or release the optimistic position early.
+  expect(slideImage.getAttribute('src')).toBe(releasedFrame);
+  await act(async () => {
+    pendingDecodes[1]!.resolve();
+    await Promise.resolve();
+  });
+  expect(slideImage.getAttribute('src')).toBe(pendingDecodes[1]!.src);
 });
 it('drops the optimistic hold when the transaction fails', async () => {
   canvas();

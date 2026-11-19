@@ -459,6 +459,12 @@ export function OfficePptEditor({
 
   const slideSrc = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(draftSvg)}`;
   const refreshedSrc = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(refreshedSvg)}`;
+  const latestRefresh = useRef({ svg, src: refreshedSrc });
+  useLayoutEffect(() => {
+    // Invalidate callbacks from earlier refreshes during the commit, before
+    // passive-effect cleanup gets a chance to run.
+    latestRefresh.current = { svg, src: refreshedSrc };
+  }, [svg, refreshedSrc]);
   // The slide renders through an <img> data URL. Swapping src on an
   // authoritative re-render can leave the element blank until the replacement
   // decodes, which reads as the object vanishing before it reappears at its
@@ -487,8 +493,16 @@ export function OfficePptEditor({
   useEffect(() => {
     if (!holdingSwap.current) return;
     let cancelled = false;
+    let adopted = false;
     const adopt = () => {
-      if (cancelled) return;
+      if (
+        cancelled ||
+        adopted ||
+        latestRefresh.current.svg !== svg ||
+        latestRefresh.current.src !== refreshedSrc
+      )
+        return;
+      adopted = true;
       holdingSwap.current = false;
       latestPresentedSrc.current = refreshedSrc;
       forceImageRender();

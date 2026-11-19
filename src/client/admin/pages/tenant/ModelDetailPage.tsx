@@ -128,10 +128,20 @@ type CatalogForm = ModelCatalogFormValues & {
   protocolCapabilities?: Partial<Record<ModelProtocol, ModelProtocolCapability>>;
 };
 
-export default function ModelDetailPage() {
+export interface ModelDetailPageProps {
+  /** 抽屉模式：详情目标来自表格行状态而非 URL 的 id。 */
+  modelId?: string;
+  /** 抽屉模式：用关闭抽屉替代页内「返回列表」导航。 */
+  onExit?: () => void;
+}
+
+export default function ModelDetailPage({
+  modelId: modelIdProp,
+  onExit
+}: ModelDetailPageProps = {}) {
   const { tid: routeTenantId, section } = useAdminRouteQuery();
   const [searchParams, setSearchParams] = useSearchParams();
-  const modelId = searchParams.get('id')?.trim() ?? '';
+  const modelId = modelIdProp ?? searchParams.get('id')?.trim() ?? '';
   const { user } = useAuth();
   const { pathname } = useLocation();
   const scope = useContext(ManagementScopeContext);
@@ -523,8 +533,8 @@ export default function ModelDetailPage() {
     }
   };
 
-  return (
-    <ProPageContainer surface="admin" className="tenant-model-detail-page">
+  const content = (
+    <>
       <DataProDetail
         isLoading={detailQuery.isLoading || (canManage && providersQuery.isLoading)}
         error={detailQuery.error ?? (canManage ? providersQuery.error : null)}
@@ -543,12 +553,18 @@ export default function ModelDetailPage() {
               title={
                 <div className="model-detail-heading">
                   {canManage ? (
-                    <Button
-                      type="text"
-                      href={rebaseAdminHref(modelCatalogPath(tenantId, searchParams), pathname)}
-                    >
-                      返回列表
-                    </Button>
+                    onExit ? (
+                      <Button type="text" onClick={onExit}>
+                        返回列表
+                      </Button>
+                    ) : (
+                      <Button
+                        type="text"
+                        href={rebaseAdminHref(modelCatalogPath(tenantId, searchParams), pathname)}
+                      >
+                        返回列表
+                      </Button>
+                    )
                   ) : null}
                   <Text strong className="model-detail-title">
                     {record.displayName}
@@ -1077,6 +1093,15 @@ export default function ModelDetailPage() {
           />
         ) : null}
       </Modal>
+    </>
+  );
+
+  if (onExit) {
+    return <div className="tenant-model-detail-page tenant-model-detail-drawer-body">{content}</div>;
+  }
+  return (
+    <ProPageContainer surface="admin" className="tenant-model-detail-page">
+      {content}
     </ProPageContainer>
   );
 }

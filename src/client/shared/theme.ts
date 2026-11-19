@@ -532,6 +532,25 @@ export function themePackagePalette(
   };
 }
 
+/**
+ * antd 暗色算法的悬浮提示（Tooltip）背景默认 #424242，在深色主题包的页面上
+ * （bgLayout 可低至 #041520）对比不足、显得发闷；字色 colorTextLightSolid 又被
+ * 通用配置按主题色明暗换成近黑（themeForeground），灰底黑字更加沉闷。暗色下
+ * 背景提亮一档、文字用暗色系正文色，两种壳共用。
+ */
+export function tooltipThemeComponents(
+  resolvedMode: ResolvedThemeMode
+): { Tooltip: { colorBgSpotlight: string; colorTextLightSolid: string } } | undefined {
+  return resolvedMode === 'dark'
+    ? {
+        Tooltip: {
+          colorBgSpotlight: '#525252',
+          colorTextLightSolid: darkNeutralChrome.textBody
+        }
+      }
+    : undefined;
+}
+
 export function customThemePalette(
   primaryColor: string,
   resolvedMode: ResolvedThemeMode = 'light'

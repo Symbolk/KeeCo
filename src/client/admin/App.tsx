@@ -30,6 +30,7 @@ import {
   resolveAppearanceFontSizePx,
   resolveThemeMode,
   themeClass,
+  tooltipThemeComponents,
   resolveBrandAccent,
   themePackagePalette,
   type AppearanceFontId,
@@ -270,6 +271,7 @@ export default function AdminApp() {
       theme={{
         algorithm: algorithms,
         components: {
+          ...(tooltipThemeComponents(resolvedThemeMode) ?? {}),
           Menu: {
             itemSelectedBg: adminTokens.bgFill,
             itemSelectedColor: themePalette.primary,

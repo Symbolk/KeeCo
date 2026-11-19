@@ -25,6 +25,7 @@ import {
   resolveAppearanceFontStack,
   resolveThemeMode,
   themeClass,
+  tooltipThemeComponents,
   type AppearanceFontId,
   type AppearanceFontSizeLevel,
   type ThemeCssVars,
@@ -254,6 +255,7 @@ export default function AppRoot() {
       locale={antdLocaleMap[currentLanguage]}
       theme={{
         algorithm: algorithms,
+        components: { ...(tooltipThemeComponents(resolvedThemeMode) ?? {}) },
         token: {
           colorPrimary: themePalette.primary,
           colorPrimaryHover: themeCssVars['--keeco-color-primary-hover'],

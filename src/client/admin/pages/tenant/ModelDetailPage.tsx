@@ -16,7 +16,6 @@ import {
   QueryState,
   Select,
   Space,
-  Table,
   Tag,
   Tooltip,
   Typography,
@@ -977,119 +976,85 @@ export default function ModelDetailPage({
                     ) : null}
                   </div>
 
-                  {/* Desktop table view */}
-                  <div className="price-tier-table">
-                    <Table
-                      rowKey={(_, index) => String(index)}
-                      size="small"
-                      pagination={false}
-                      scroll={{ x: 'max-content' }}
-                      dataSource={priceTiers}
-                      locale={{ emptyText: '暂无定价' }}
-                      columns={[
-                        {
-                          title: '输入区间',
-                          key: 'inputRange',
-                          render: (_value, tier) =>
-                            formatInputTokenRange(tier.minInputTokens, tier.maxInputTokens)
-                        },
-                        {
-                          title: '输出区间',
-                          key: 'outputRange',
-                          render: (_value, tier) =>
-                            formatOutputTokenRange(tier.minOutputTokens ?? 0, tier.maxOutputTokens)
-                        },
-                        {
-                          title: '输入',
-                          key: 'input',
-                          render: (_value, tier) =>
-                            formatTierPrice(
+                  {/* 每档一组描述列表：label 定宽成列、一行两组，与「基本信息」同构。 */}
+                  {priceTiers.length === 0 ? (
+                    <Text type="secondary">暂无定价</Text>
+                  ) : (
+                    priceTiers.map((tier, index) => (
+                      <div key={index} className="model-detail-price-tier">
+                        {priceTiers.length > 1 ? (
+                          <Text strong className="model-detail-price-tier-title">
+                            分段 {index + 1}
+                          </Text>
+                        ) : null}
+                        <DataProDescriptions column={2} labelStyle={{ width: '7em' }}>
+                          <DataProDescriptions.Item label="输入区间">
+                            {formatInputTokenRange(tier.minInputTokens, tier.maxInputTokens)}
+                          </DataProDescriptions.Item>
+                          <DataProDescriptions.Item label="输出区间">
+                            {formatOutputTokenRange(tier.minOutputTokens ?? 0, tier.maxOutputTokens)}
+                          </DataProDescriptions.Item>
+                          <DataProDescriptions.Item label="输入">
+                            {formatTierPrice(
                               tier.inputPricePer1k,
                               tier.inputPriceCentsPer1k,
                               record.inputPriceCurrency ?? record.priceCurrency,
                               priceDisplayUnit
-                            )
-                        },
-                        {
-                          title: '输出',
-                          key: 'output',
-                          render: (_value, tier) =>
-                            formatTierPrice(
+                            )}
+                          </DataProDescriptions.Item>
+                          <DataProDescriptions.Item label="输出">
+                            {formatTierPrice(
                               tier.outputPricePer1k,
                               tier.outputPriceCentsPer1k,
                               record.outputPriceCurrency ?? record.priceCurrency,
                               priceDisplayUnit
-                            )
-                        },
-                        {
-                          title: '推理输出',
-                          key: 'reasoning',
-                          render: (_value, tier) =>
-                            formatTierPrice(
+                            )}
+                          </DataProDescriptions.Item>
+                          <DataProDescriptions.Item label="推理输出">
+                            {formatTierPrice(
                               tier.reasoningOutputPricePer1k,
                               undefined,
                               record.outputPriceCurrency ?? record.priceCurrency,
                               priceDisplayUnit
-                            )
-                        },
-                        {
-                          title: '图片输出',
-                          key: 'image',
-                          render: (_value, tier) =>
-                            formatTierPrice(
+                            )}
+                          </DataProDescriptions.Item>
+                          <DataProDescriptions.Item label="图片输出">
+                            {formatTierPrice(
                               tier.imageOutputPricePer1k,
                               undefined,
                               record.outputPriceCurrency ?? record.priceCurrency,
                               priceDisplayUnit
-                            )
-                        },
-                        {
-                          title: '隐式缓存命中',
-                          key: 'implicitCache',
-                          render: (_value, tier) =>
-                            formatTierPrice(
+                            )}
+                          </DataProDescriptions.Item>
+                          <DataProDescriptions.Item label="隐式缓存命中">
+                            {formatTierPrice(
                               tier.implicitCacheHitPricePer1k,
                               tier.implicitCacheHitPriceCentsPer1k,
                               record.cachePriceCurrency ?? record.priceCurrency,
                               priceDisplayUnit
-                            )
-                        },
-                        {
-                          title: '显式缓存读取',
-                          key: 'explicitCache',
-                          render: (_value, tier) =>
-                            formatTierPrice(
+                            )}
+                          </DataProDescriptions.Item>
+                          <DataProDescriptions.Item label="显式缓存读取">
+                            {formatTierPrice(
                               tier.explicitCacheReadPricePer1k,
                               tier.explicitCacheReadPriceCentsPer1k,
                               record.cachePriceCurrency ?? record.priceCurrency,
                               priceDisplayUnit
-                            )
-                        },
-                        {
-                          title: '缓存创建',
-                          key: 'cacheCreation',
-                          render: (_value, tier) =>
-                            formatTierPrice(
+                            )}
+                          </DataProDescriptions.Item>
+                          <DataProDescriptions.Item label="缓存创建">
+                            {formatTierPrice(
                               tier.cacheCreationPricePer1k,
                               tier.explicitCacheCreate5mPriceCentsPer1k ??
                                 tier.explicitCacheCreate1hPriceCentsPer1k,
                               record.cachePriceCurrency ?? record.priceCurrency,
                               priceDisplayUnit
-                            )
-                        }
-                      ]}
-                    />
-                  </div>
-
-                  {/* Narrow card view */}
-                  <PriceTierCards
-                    tiers={priceTiers}
-                    currency={record.priceCurrency}
-                    inputCurrency={record.inputPriceCurrency}
-                    outputCurrency={record.outputPriceCurrency}
-                    cacheCurrency={record.cachePriceCurrency}
-                    displayUnit={priceDisplayUnit}
-                  />
+                            )}
+                          </DataProDescriptions.Item>
+                        </DataProDescriptions>
+                      </div>
+                    ))
+                  )}
 
                   <Text type="secondary" className="model-detail-price-note">
                     输入上限不包含，输出上限包含；不限表示无上限。
@@ -1306,139 +1271,6 @@ function formatTierPrice(
 ) {
   const minorPer1k = per1k === undefined || per1k === null ? legacyMinorPer1k : Number(per1k) * 100;
   return formatModelTokenPrice(minorPer1k, currency, unit);
-}
-
-/** Format a tier price as a plain number (no currency prefix or unit suffix) for narrow display. */
-function formatTierPriceValue(
-  per1k: number | undefined,
-  legacyMinorPer1k: number | undefined,
-  unit: ModelPriceDisplayUnit
-): string {
-  const minorPer1k = per1k === undefined || per1k === null ? legacyMinorPer1k : Number(per1k) * 100;
-  if (minorPer1k == null || !Number.isFinite(Number(minorPer1k)) || Number(minorPer1k) < 0) {
-    return '未配置';
-  }
-  const amount = modelPriceFromMinorPer1k(Number(minorPer1k), unit);
-  return amount.toLocaleString('zh-CN', {
-    minimumFractionDigits: unit === '1m' ? 2 : 4,
-    maximumFractionDigits: unit === '1m' ? 4 : 6
-  });
-}
-
-function PriceTierCards({
-  tiers,
-  currency,
-  inputCurrency,
-  outputCurrency,
-  cacheCurrency,
-  displayUnit
-}: {
-  tiers: ModelPriceTier[];
-  currency: PriceCurrency | undefined;
-  inputCurrency: PriceCurrency | undefined;
-  outputCurrency: PriceCurrency | undefined;
-  cacheCurrency: PriceCurrency | undefined;
-  displayUnit: ModelPriceDisplayUnit;
-}) {
-  const mixedCurrencies =
-    new Set([inputCurrency ?? currency, outputCurrency ?? currency, cacheCurrency ?? currency])
-      .size > 1;
-  if (tiers.length === 0) {
-    return (
-      <div className="price-tier-cards">
-        <Text type="secondary">暂无定价</Text>
-      </div>
-    );
-  }
-  return (
-    <div className="price-tier-cards">
-      {tiers.map((tier, index) => {
-        const rows: Array<{ label: string; value: string; currency?: PriceCurrency }> = [
-          {
-            label: '输入区间',
-            value: formatInputTokenRange(tier.minInputTokens, tier.maxInputTokens)
-          },
-          {
-            label: '输出区间',
-            value: formatOutputTokenRange(tier.minOutputTokens ?? 0, tier.maxOutputTokens)
-          },
-          {
-            label: '输入',
-            currency: inputCurrency ?? currency,
-            value: formatTierPriceValue(
-              tier.inputPricePer1k,
-              tier.inputPriceCentsPer1k,
-              displayUnit
-            )
-          },
-          {
-            label: '输出',
-            currency: outputCurrency ?? currency,
-            value: formatTierPriceValue(
-              tier.outputPricePer1k,
-              tier.outputPriceCentsPer1k,
-              displayUnit
-            )
-          },
-          {
-            label: '推理输出',
-            currency: outputCurrency ?? currency,
-            value: formatTierPriceValue(tier.reasoningOutputPricePer1k, undefined, displayUnit)
-          },
-          {
-            label: '图片输出',
-            currency: outputCurrency ?? currency,
-            value: formatTierPriceValue(tier.imageOutputPricePer1k, undefined, displayUnit)
-          },
-          {
-            label: '隐式缓存命中',
-            currency: cacheCurrency ?? currency,
-            value: formatTierPriceValue(
-              tier.implicitCacheHitPricePer1k,
-              tier.implicitCacheHitPriceCentsPer1k,
-              displayUnit
-            )
-          },
-          {
-            label: '显式缓存读取',
-            currency: cacheCurrency ?? currency,
-            value: formatTierPriceValue(
-              tier.explicitCacheReadPricePer1k,
-              tier.explicitCacheReadPriceCentsPer1k,
-              displayUnit
-            )
-          },
-          {
-            label: '缓存创建',
-            currency: cacheCurrency ?? currency,
-            value: formatTierPriceValue(
-              tier.cacheCreationPricePer1k,
-              tier.explicitCacheCreate5mPriceCentsPer1k ??
-                tier.explicitCacheCreate1hPriceCentsPer1k,
-              displayUnit
-            )
-          }
-        ];
-        return (
-          <div key={index} className="price-tier-card">
-            <Text strong className="price-tier-card-title">
-              分段 {index + 1}
-            </Text>
-            {rows.map(({ label, value, currency: rowCurrency }) => (
-              <div key={label} className="price-tier-card-row">
-                <span className="price-tier-card-label">{label}</span>
-                <span className="price-tier-card-value">
-                  {mixedCurrencies && rowCurrency && value !== '未配置'
-                    ? `${rowCurrency} ${value}`
-                    : value}
-                </span>
-              </div>
-            ))}
-          </div>
-        );
-      })}
-    </div>
-  );
 }
 
 function NonLanguagePricingSection({

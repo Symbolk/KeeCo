@@ -82,16 +82,17 @@
   font-size: var(--keeco-font-caption);
 }
 
-/* Desktop: show table, hide cards */
-.price-tier-table {
+/* 价格分段：每档一组描述列表，多档时以分段标题分隔。 */
+.model-detail-price-tier + .model-detail-price-tier {
+  margin-top: var(--keeco-space-4);
+}
+
+.model-detail-price-tier-title {
   display: block;
+  margin-bottom: var(--keeco-space-2);
 }
 
-.price-tier-cards {
-  display: none;
-}
-
-/* Narrow: hide table, show cards */
+/* 窄屏：价格控件行改单列堆叠 */
 @media (max-width: 991px) {
   .model-detail-price-controls {
     display: grid;
@@ -105,41 +106,5 @@
 
   .model-detail-price-controls button {
     justify-self: start;
-  }
-
-  .price-tier-table {
-    display: none;
-  }
-
-  .price-tier-cards {
-    display: block;
-  }
-
-  .price-tier-card {
-    border-top: 1px solid var(--keeco-color-split);
-    padding-block: var(--keeco-space-4);
-  }
-
-  .price-tier-card-title {
-    display: block;
-    padding-bottom: var(--keeco-space-2);
-    margin-bottom: var(--keeco-space-2);
-  }
-
-  .price-tier-card-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: baseline;
-    padding: var(--keeco-space-2) 0;
-  }
-
-  .price-tier-card-label {
-    color: var(--keeco-color-text-secondary);
-    flex-shrink: 0;
-    margin-right: var(--keeco-space-4);
-  }
-
-  .price-tier-card-value {
-    text-align: right;
   }
 }

@@ -173,6 +173,9 @@
 
 .model-catalog-price-group {
   padding: 10px 0;
+  /* antd Row gutter 的负边距会让行盒比容器宽出半个 gutter；裁掉这 6px 空白渗出，
+     避免紧凑容器（如编辑价格弹框）出现常驻横向滚动条。字段本身有 gutter 内边距，不受影响。 */
+  overflow: hidden;
 }
 
 .model-catalog-price-group + .model-catalog-price-group {

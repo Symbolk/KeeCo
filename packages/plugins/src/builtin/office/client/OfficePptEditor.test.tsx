@@ -523,6 +523,72 @@ it('previews and commits a group drag once without collapsing the selection on t
     }))
   );
 });
+it('commits the pointer release position after a rapid long drag without a final move event', () => {
+  canvas();
+  render(workspace());
+  const target = object();
+  capture(target);
+  pointer(target, 'pointerdown', 100, 100);
+  pointer(target, 'pointermove', 120, 110);
+  pointer(target, 'pointermove', 180, 140);
+  pointer(target, 'pointermove', 260, 190);
+  // Browsers can deliver pointerup at the final location without a matching
+  // pointermove at that exact point when events are coalesced during a fast drag.
+  pointer(target, 'pointerup', 400, 350);
+  expect(session.apply).toHaveBeenCalledTimes(1);
+  expect(vi.mocked(session.apply).mock.calls[0]![1]).toEqual([
+    {
+      type: 'setTransform',
+      elementId: elements[0]!.elementId,
+      xEmu: elements[0]!.xEmu! + 300 * 9525,
+      yEmu: elements[0]!.yEmu! + 250 * 9525,
+      cxEmu: elements[0]!.cxEmu,
+      cyEmu: elements[0]!.cyEmu
+    }
+  ]);
+});
+it('holds the committed drag position until the refreshed render replaces it', () => {
+  canvas();
+  vi.mocked(session.apply).mockResolvedValue(true);
+  const mounted = render(workspace());
+  selectBoth();
+  const target = object();
+  capture(target);
+  const before = object('说明').parentElement!.style.left;
+  pointer(target, 'pointerdown', 100, 100);
+  pointer(target, 'pointermove', 120, 110);
+  pointer(target, 'pointerup', 120, 110);
+  expect(session.apply).toHaveBeenCalledTimes(1);
+  // The transaction round-trip has not refreshed the document yet: without the
+  // optimistic hold the whole group snaps back to its pre-drag position (#95).
+  expect(object('说明').parentElement!.style.left).not.toBe(before);
+  const moved = elements.map((item) => ({
+    ...item,
+    xEmu: item.xEmu! + 20 * 9525,
+    yEmu: item.yEmu! + 10 * 9525
+  }));
+  mounted.rerender(
+    workspace(true, 'slide-1', {
+      svg: "<svg xmlns='http://www.w3.org/2000/svg' data-revision='2'/>",
+      slide: { slideId: 'slide-1', elements: moved }
+    })
+  );
+  expect(object('说明').parentElement!.style.left).not.toBe(before);
+});
+it('drops the optimistic hold when the transaction fails', async () => {
+  canvas();
+  vi.mocked(session.apply).mockResolvedValue(false);
+  render(workspace());
+  fireEvent.click(object('说明'));
+  const target = object('说明');
+  capture(target);
+  const before = target.parentElement!.style.left;
+  pointer(target, 'pointerdown', 100, 100);
+  pointer(target, 'pointermove', 120, 110);
+  pointer(target, 'pointerup', 120, 110);
+  expect(target.parentElement!.style.left).not.toBe(before);
+  await waitFor(() => expect(target.parentElement!.style.left).toBe(before));
+});
 it.each(['escape', 'hidden', 'page', 'version', 'pointercancel', 'lostpointercapture'])(
   'cancels a pending drag on %s without saving any object',
   (reason) => {

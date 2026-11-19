@@ -326,14 +326,8 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
 
   /** Idempotent; matches migration 0164 plus the later columns this port uses. */
   async initialize(): Promise<void> {
-    // Restart-safe domain migrations: the owner records the applied version
-    // and the driver REFUSES a `migrate()` whose version is behind it
-    // (`sqlite_domain_schema_newer_than_runtime`), so the steps must be
-    // gated on the recorded version — an unconditional v1 call throws as
-    // soon as v2 is on disk. The step AT the recorded version is still handed
-    // to the driver: equal is its checksum-verifying no-op, so editing an
-    // applied statement without bumping the version fails loudly instead of
-    // drifting. (Canonical pattern: `fair-scheduler.ts` read-then-gate.)
+    // Recheck the recorded step's checksum on restart. Always submit the latest
+    // step so the driver can reject a database created by a newer runtime.
     const recorded = await this.database.query(
       'SELECT version FROM keeco_schema_versions WHERE domain=?',
       ['sessions']
@@ -581,14 +575,13 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
         }
       ]);
     // The companion pump pages through run-raised questions by ID within each session.
-    if (version <= 5)
-      await this.database.migrate('sessions', 5, [
-        {
-          sql: `CREATE INDEX IF NOT EXISTS session_questions_companion_pending_idx
+    await this.database.migrate('sessions', 5, [
+      {
+        sql: `CREATE INDEX IF NOT EXISTS session_questions_companion_pending_idx
           ON session_questions (tenant_id, session_id, question_id)
           WHERE status='asked' AND asked_by_run IS NOT NULL`
-        }
-      ]);
+      }
+    ]);
     await this.database.migrate('session-import-origin', 1, [
       {
         sql: 'ALTER TABLE sessions ADD COLUMN import_origin TEXT CHECK (import_origin IS NULL OR json_valid(import_origin))'

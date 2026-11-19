@@ -41,7 +41,10 @@ it('keeps application and peer session revocation effective across actual TLS re
         pairingId,
         resourceId: pair.peerDeviceId,
         action: 'session.access',
-        session: { sessionIds: [sessionId], actions: ['read', 'control.stop'] },
+        session: {
+          sessionIds: [sessionId],
+          actions: ['read', 'control.stop', 'kee.read', 'kee.guide']
+        },
         purpose: 'isolated application boundary',
         ttlSeconds: 3600
       });
@@ -96,6 +99,49 @@ it('keeps application and peer session revocation effective across actual TLS re
       });
     await mode('allow');
     await expectRead();
+    const kee = await owner.runtime.app.inject({
+      url: '/api/v1/kee/connections/activity',
+      headers: owner.headers
+    });
+    expect(kee.statusCode, kee.body).toBe(200);
+    const writeMemory = () =>
+      reader.post('/api/v1/connectors/devices/lan/sessions-request', {
+        version: 1,
+        pairingId,
+        grantId: grant.id,
+        targetDeviceId: pair.peerDeviceId,
+        sessionId,
+        path: '/api/v1/sessions/' + sessionId + '/kee/guidance',
+        method: 'POST',
+        query: {},
+        body: {
+          identity: kee.json().identity,
+          action: 'memory',
+          text: '确认入口',
+          expectedRevision: 1
+        }
+      });
+    const written = await writeMemory();
+    expect(written.json(), written.body).toMatchObject({ status: 200, body: { revision: 2 } });
+    expect((await writeMemory()).json().status).toBe(409);
+    const incoming = await owner.service.trust.owned(owner.token, pairingId);
+    const memoryEvents = await owner.runtime.runtime.context.sqliteDatabase.query(
+      "SELECT actor_id,payload FROM session_events WHERE session_id=? AND type='session.memory.updated'",
+      [sessionId]
+    );
+    expect(memoryEvents.rows).toHaveLength(1);
+    expect(memoryEvents.rows[0]?.actor_id).toBe(localOwner.userId);
+    expect(JSON.parse(String(memoryEvents.rows[0]?.payload))).toMatchObject({
+      revision: 2,
+      peerAccess: {
+        grantId: grant.id,
+        revision: grant.revision,
+        deviceId: incoming.peerDeviceId,
+        pairingId,
+        sessionId
+      }
+    });
+
     await mode('deny');
     await expectApplicationDenied();
     const stopped = await stop('peer-denied-read-stop', 0);

@@ -1,3 +1,5 @@
+import { keeReadPage } from './kee/read-pages.js';
+import { z } from 'zod';
 import { PeerSessionAttachments } from './peer-session-attachments.js';
 import { sessionApplicationFailureOf } from './session-application-policy.js';
 import type { DocumentHostAttachments } from './document-attachments.js';
@@ -30,6 +32,10 @@ import { registerSessionEventRoutes, type SessionEventRouteOptions } from './ses
 /** Private invocation of the original route handlers. No socket, cookies or arbitrary routing. */
 export async function localPeerSessions(deps: {
   peer: PeerConnectionsCore;
+  kee?: import('./kee/store.js').KeeStore;
+  keeIdentity?: (subject: string) => Promise<string>;
+  signKeeRead?: import('./kee/signing.js').KeeSigningIdentity['signRead'];
+  memory?: import('./session-memory.js').SessionMemoryStore;
   attachments?: DocumentHostAttachments;
   clouds?: ConnectedPeerSessions;
   db: SessionSqliteDatabase;
@@ -118,6 +124,8 @@ export async function localPeerSessions(deps: {
       attachmentsAvailable: Boolean(attachments),
       async validate(ids, actions) {
         const owner = await actor();
+        if (actions?.includes('kee.contribute') || actions?.includes('kee.sync'))
+          throw new PeerTrustError('peer_operation_unavailable', 501);
         if (actions?.includes('input.submit') && routes.nativeSources) {
           const native = await routes.nativeSources.sources(owner, 'session', ids);
           if (ids.some((id) => native[id])) throw new PeerTrustError('peer_resource_denied');
@@ -135,11 +143,14 @@ export async function localPeerSessions(deps: {
               (action) =>
                 !roleAllows(
                   role,
-                  action === 'read'
+                  action === 'read' ||
+                    action === 'kee.read' ||
+                    action === 'kee.contribute' ||
+                    action === 'kee.sync'
                     ? 'session.read'
                     : action === 'approval.respond'
                       ? 'interaction.respond'
-                      : action === 'attachment.submit'
+                      : action === 'attachment.submit' || action === 'kee.guide'
                         ? 'input.submit'
                         : action
                 )
@@ -151,6 +162,90 @@ export async function localPeerSessions(deps: {
       async request(request, binding) {
         return drafts.guard(binding, peerSessionOperation(request), async () => {
           const owner = await actor();
+          const operation = peerSessionOperation(request);
+          if (operation === 'kee.read' || operation === 'kee.guide') {
+            if (!deps.kee || !owner.ownerId || !routes.application)
+              throw new PeerTrustError('peer_operation_unavailable', 503);
+            const kee = deps.kee,
+              actor = { ...owner, ownerId: owner.ownerId };
+            if (await kee.homeSource(actor.ownerId))
+              throw new PeerTrustError('kee_source_changed', 409);
+            return routes.application.withPermissions(
+              actor,
+              operation === 'kee.read' ? ['sessions.read'] : ['sessions.read', 'sessions.send'],
+              async () => {
+                if (operation === 'kee.read') {
+                  if (request.path !== '/api/v1/sessions/' + binding.sessionId + '/kee')
+                    throw new PeerTrustError('peer_operation_unavailable', 501);
+                  const data = await kee.sharedSession(actor, binding.sessionId);
+                  const memory = await deps.memory?.read(actor, binding.sessionId);
+                  const document = keeReadPage(
+                    {
+                      ...data,
+                      identity: await deps.keeIdentity?.(data.subjectId),
+                      memory: memory ?? null
+                    },
+                    request.query
+                  );
+                  if (request.query.digest) return { status: 200, body: document };
+                  const challenge = request.query.challenge;
+                  if (!challenge || !deps.signKeeRead)
+                    throw new PeerTrustError('kee_identity_proof_required', 400);
+                  const proof = await deps.signKeeRead(
+                    data.subjectId,
+                    challenge,
+                    request,
+                    document
+                  );
+                  return { status: 200, body: { ...document, proof } };
+                }
+                const card = await deps.keeIdentity?.(await kee.identity(actor));
+                if (!card || (request.body as { identity?: unknown })?.identity !== card)
+                  throw new PeerTrustError('kee_identity_mismatch');
+                const input = z
+                  .discriminatedUnion('action', [
+                    z.strictObject({
+                      identity: z.literal(card),
+                      action: z.literal('attention'),
+                      eventId: z.uuidv7(),
+                      expectedRevision: z
+                        .union([z.uuidv7(), z.templateLiteral(['stopped:', z.uuidv7()])])
+                        .nullable(),
+                      guidance: z.string().trim().min(1).max(300).nullable(),
+                      mode: z.enum(['self', 'represent-owner'])
+                    }),
+                    z.strictObject({
+                      identity: z.literal(card),
+                      action: z.literal('memory'),
+                      expectedRevision: z.number().int().positive(),
+                      text: z.string().max(8000)
+                    })
+                  ])
+                  .parse(request.body);
+                if (input.action === 'memory') {
+                  const result = await deps.memory?.write(actor, binding.sessionId, input, binding);
+                  return result
+                    ? { status: 200, body: result }
+                    : { status: 409, body: { error: { message: '记忆版本或权限已变化。' } } };
+                }
+                const event = (await kee.list(actor, binding.sessionId, true)).find(
+                  (e) => e.id === input.eventId && e.decisionSource
+                );
+                if (!event) throw new PeerTrustError('peer_resource_denied');
+                const changed = await kee.setAttention(
+                  actor,
+                  event.id,
+                  input.expectedRevision,
+                  input.guidance,
+                  input.mode,
+                  binding
+                );
+                return changed
+                  ? { status: 200, body: { saved: true } }
+                  : { status: 409, body: { error: { message: '关注条件或会话权限已变化。' } } };
+              }
+            );
+          }
           if (request.method === 'POST')
             await deps.db.query(
               `INSERT INTO identity_audit_log(tenant_id,actor_user_id,actor_kind,actor_subject_id,action,resource_type,resource_id,payload,created_at)

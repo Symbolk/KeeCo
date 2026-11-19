@@ -1,5 +1,6 @@
 import type { SqliteDatabase } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
+import type { PeerSessionBinding } from '@keeco/connections';
 import type { SessionMemoryStore } from './session-memory.js';
 
 type Actor = { tenantId: string; userId: string };
@@ -27,7 +28,12 @@ export class SqliteSessionMemoryStore implements SessionMemoryStore {
         : { text: '', revision: 1 }
       : null;
   }
-  async write(actor: Actor, id: string, input: { text: string; expectedRevision: number }) {
+  async write(
+    actor: Actor,
+    id: string,
+    input: { text: string; expectedRevision: number },
+    peerAccess?: PeerSessionBinding
+  ) {
     return this.db.coordinate(`session-memory:${id}`, async () => {
       const current = await this.read(actor, id);
       if (!current || current.revision !== input.expectedRevision) return null;
@@ -69,7 +75,7 @@ export class SqliteSessionMemoryStore implements SessionMemoryStore {
             eventId,
             `memory:${id}:${memory.revision}`,
             actor.userId,
-            JSON.stringify({ revision: memory.revision }),
+            JSON.stringify({ revision: memory.revision, peerAccess }),
             now,
             id,
             actor.tenantId,

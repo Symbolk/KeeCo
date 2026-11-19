@@ -823,6 +823,7 @@ export class InMemorySessionStore
         // permanent exile.
         const reactivated: SessionMembershipRecord = {
           ...existing,
+          policyRevision: existing.policyRevision + 1,
           role: input.role,
           historyGrant: input.historyGrant,
           historyFromInputSeq: input.historyGrant ? null : (input.historyFromInputSeq ?? null),

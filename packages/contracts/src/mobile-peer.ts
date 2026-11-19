@@ -13,7 +13,7 @@ import {
 /** Finite UI-to-trusted-owner commands; transport primitives never cross this bridge. */
 export const mobilePeerCommandSchema = z.discriminatedUnion('action', [
   z.strictObject({
-    action: z.enum(['status', 'invite', 'cancel-invite', 'sessions-list', 'interfaces']),
+    action: z.enum(['status', 'invite', 'cancel-invite', 'interfaces']),
     input: z.strictObject({})
   }),
   z.strictObject({
@@ -34,5 +34,9 @@ export const mobilePeerCommandSchema = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('decide'), input: PeerDecisionSchema }),
   z.strictObject({ action: z.literal('grant'), input: PeerGrantSchema }),
   z.strictObject({ action: z.literal('revoke-grant'), input: PeerGrantRevokeSchema }),
+  z.strictObject({
+    action: z.literal('sessions-list'),
+    input: z.strictObject({ kee: z.literal(true).optional() }).optional()
+  }),
   z.strictObject({ action: z.literal('sessions-request'), input: PeerSessionRequestSchema })
 ]);

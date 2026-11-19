@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
+import type { PeerSessionBinding } from '@keeco/connections';
 import { newEntityId } from '@keeco/ids';
 import { z } from 'zod';
 
@@ -9,7 +10,8 @@ export interface SessionMemoryStore {
   write(
     actor: Actor,
     sessionId: string,
-    input: { text: string; expectedRevision: number }
+    input: { text: string; expectedRevision: number },
+    peerAccess?: PeerSessionBinding
   ): Promise<Record<string, unknown> | null>;
 }
 export class PgSessionMemoryStore implements SessionMemoryStore {
@@ -25,7 +27,12 @@ export class PgSessionMemoryStore implements SessionMemoryStore {
     ).rows[0];
     return row?.memory ?? null;
   }
-  async write(actor: Actor, sessionId: string, input: { text: string; expectedRevision: number }) {
+  async write(
+    actor: Actor,
+    sessionId: string,
+    input: { text: string; expectedRevision: number },
+    peerAccess?: PeerSessionBinding
+  ) {
     const row = (
       await this.pool.query<{ memory: Record<string, unknown> }>(
         `WITH changed AS (UPDATE sessions s SET next_event_seq=next_event_seq+1,
@@ -36,9 +43,17 @@ export class PgSessionMemoryStore implements SessionMemoryStore {
         AND (s.memory->>'revision')::integer=$5 RETURNING s.*), recorded AS (
         INSERT INTO session_events(session_id,seq,event_id,source_kind,source_id,source_event_id,actor_type,actor_id,type,payload,occurred_at)
         SELECT id,next_event_seq-1,$6,'session',id,'memory:'||id||':'||next_event_seq,
-        'human',$3,'session.memory.updated',jsonb_build_object('revision',(memory->>'revision')::integer),updated_at FROM changed)
+        'human',$3,'session.memory.updated',jsonb_build_object('revision',(memory->>'revision')::integer) || $7::jsonb,updated_at FROM changed)
        SELECT memory FROM changed`,
-        [sessionId, actor.tenantId, actor.userId, input.text, input.expectedRevision, newEntityId()]
+        [
+          sessionId,
+          actor.tenantId,
+          actor.userId,
+          input.text,
+          input.expectedRevision,
+          newEntityId(),
+          JSON.stringify({ peerAccess })
+        ]
       )
     ).rows[0];
     return row?.memory ?? null;

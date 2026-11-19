@@ -1,7 +1,10 @@
+import {
+  createMcpToolServer,
+  connectMcpInMemory,
+  type McpToolServer
+} from '@keeco/protocol-mcp/sdk';
 import { localizedAssetField } from '@keeco/contracts';
 
-import { McpServer, InMemoryTransport } from '@modelcontextprotocol/server';
-import { Client } from '@modelcontextprotocol/client';
 import type { BuiltinToolContribution } from '@keeco/plugins/builtin';
 
 export type BuiltinToolDispatch = (
@@ -15,9 +18,9 @@ export type BuiltinToolDispatch = (
 export function createBuiltinMcpServer(
   definitions: readonly BuiltinToolContribution[],
   dispatch: BuiltinToolDispatch
-): McpServer {
+): McpToolServer {
   const service = definitions[0]?.mcpServer;
-  const server = new McpServer(
+  const server = createMcpToolServer(
     service && definitions.every((tool) => tool.mcpServer?.key === service.key)
       ? { name: service.key, title: service.name, version: service.version }
       : { name: 'keeco-system', version: '1.0.0' }
@@ -34,7 +37,7 @@ export function createBuiltinMcpServer(
         annotations: { readOnlyHint: (tool.sideEffect ?? 'none') === 'none' }
       },
       async (args, context) => {
-        const result = await dispatch(tool.id, args, context.mcpReq.signal);
+        const result = await dispatch(tool.id, args, context.signal);
         return {
           structuredContent: result,
           content: [{ type: 'text' as const, text: JSON.stringify(result) }]
@@ -70,11 +73,11 @@ export async function callBuiltinMcp(
       throw error;
     }
   });
-  const client = new Client({ name: 'keeco-trusted-runtime', version: '1.0.0' });
-  const [local, remote] = InMemoryTransport.createLinkedPair();
+  const client = await connectMcpInMemory(server, {
+    name: 'keeco-trusted-runtime',
+    version: '1.0.0'
+  });
   try {
-    await server.connect(remote);
-    await client.connect(local);
     const result = await client.callTool(
       { name: tool.id, arguments: args },
       {

@@ -6,13 +6,13 @@ import { mkdir, mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { IsolatedStdioHost } from '@keeco/agent-runtime';
-import { AjvJsonSchemaValidator } from '@modelcontextprotocol/client/validators/ajv';
+import { createMcpInputValidator } from '@keeco/protocol-mcp/sdk';
 import { runtimeTools } from './contract.mjs';
 
 export async function createPluginEngine({ configuration, evidenceDirectory }) {
   const manifest = JSON.parse(await readFile(join(configuration.skillRoot, 'skill.json'), 'utf8'));
   const tools = runtimeTools(manifest);
-  const validators = new AjvJsonSchemaValidator();
+  const validate = createMcpInputValidator();
   const host = new IsolatedStdioHost();
   const origin = new URL(manifest.site.baseUrl).origin;
   let queue = Promise.resolve();
@@ -21,8 +21,8 @@ export async function createPluginEngine({ configuration, evidenceDirectory }) {
     if (index < 0) throw Error('appweave_unknown_operation');
     const tool = tools[index],
       operation = manifest.operations[index];
-    const validation = validators.getValidator(tool.inputSchema)(call.arguments);
-    if (!validation.valid) throw Error('appweave_operation_input_invalid');
+    if (!validate(tool.inputSchema, call.arguments))
+      throw Error('appweave_operation_input_invalid');
     const check = async () => {
       call.signal.throwIfAborted();
       await call.assertCurrent();

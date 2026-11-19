@@ -5,7 +5,7 @@ import { constants } from 'node:fs';
 import { access, open, realpath, readFile, stat } from 'node:fs/promises';
 import { delimiter, isAbsolute, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { createMcpHttpClient } from '@keeco/protocol-mcp/sdk';
 import { parse as parseToml } from 'smol-toml';
 import { z } from 'zod';
 import { parse as parseJsonc, type ParseError } from 'jsonc-parser';
@@ -218,11 +218,10 @@ async function probe(url: string): Promise<(DiscoveredMcpService & ListeningEndp
     return;
   let bearerChallenge = false;
   const deadline = AbortSignal.timeout(1500);
-  const client = new Client(
-    { name: 'KeeCo registry', version: '1' },
-    { versionNegotiation: { mode: 'auto' } }
-  );
-  const transport = new StreamableHTTPClientTransport(endpoint, {
+  const client = createMcpHttpClient({
+    identity: { name: 'KeeCo registry', version: '1' },
+    endpoint,
+    negotiateVersion: true,
     requestInit: { redirect: 'error', credentials: 'omit' },
     async fetch(input, init) {
       if (String(input) !== endpoint.href) throw Error('discovery_endpoint_changed');
@@ -248,7 +247,7 @@ async function probe(url: string): Promise<(DiscoveredMcpService & ListeningEndp
     }
   });
   try {
-    await client.connect(transport, { signal: deadline, timeout: 1500 });
+    await client.connect({ signal: deadline, timeout: 1500 });
     const { name, version } = client.getServerVersion() ?? {};
     return {
       ...(client.getNegotiatedProtocolVersion()
@@ -266,8 +265,7 @@ async function probe(url: string): Promise<(DiscoveredMcpService & ListeningEndp
       return { name: 'LinKeeMem', url, requiresAuthorization: true };
     return undefined;
   } finally {
-    if (transport.sessionId && client.getServerVersion())
-      await transport.terminateSession().catch(() => {});
+    await client.terminateSession().catch(() => {});
     await client.close().catch(() => {});
   }
 }

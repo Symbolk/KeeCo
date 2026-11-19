@@ -100,7 +100,6 @@
     "bundles:check": "tsc -b packages/cordis-plugin-loader && tsc -b packages/imports packages/harness && node scripts/build-plugin-bundles.mjs --check"
   },
   "devDependencies": {
-    "@modelcontextprotocol/client": "2.3.0",
     "@eslint/js": "10.0.1",
     "@types/js-yaml": "4.0.9",
     "@types/node": "^24.0.0",
@@ -114,7 +113,9 @@
     "typescript-eslint": "8.70.0",
     "vitest": "5.0.3",
     "ws": "8.21.3",
-    "zod": "4.6.6"
+    "zod": "4.6.6",
+    "@modelcontextprotocol/client": "2.3.0",
+    "@modelcontextprotocol/server": "2.3.0"
   },
   "allowScripts": {
     "core-js@3.50.0": true,

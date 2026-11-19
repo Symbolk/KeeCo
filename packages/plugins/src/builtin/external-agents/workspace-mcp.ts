@@ -1,6 +1,6 @@
+import { createMcpToolServer, connectMcpHttpServer } from '@keeco/protocol-mcp/sdk';
 import { createServer } from 'node:http';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { McpServer, WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { newEntityId } from '@keeco/ids';
 import type { approvedWorkspaceFileIO } from './approved-files.js';
@@ -18,7 +18,7 @@ export async function workspaceMcp(
 ) {
   const secret = randomBytes(32).toString('base64url');
   const expected = Buffer.from(`Bearer ${secret}`);
-  const mcp = new McpServer({ name: 'keeco-workspace', version: '1.0.0' });
+  const mcp = createMcpToolServer({ name: 'keeco-workspace', version: '1.0.0' });
   const content = (text: string) => ({ content: [{ type: 'text' as const, text }] });
   const toolNames: string[] = [];
   if (files) {
@@ -81,11 +81,10 @@ export async function workspaceMcp(
         return content('File written after KeeCo approval.');
       }
     );
-  const transport = new WebStandardStreamableHTTPServerTransport({
+  const transport = await connectMcpHttpServer(mcp, {
     sessionIdGenerator: newEntityId,
     enableJsonResponse: true
   });
-  await mcp.connect(transport);
   let origin = '';
   const http = createServer(async (req, res) => {
     try {
@@ -114,7 +113,7 @@ export async function workspaceMcp(
       const headers = new Headers();
       for (const [name, value] of Object.entries(req.headers))
         if (typeof value === 'string') headers.set(name, value);
-      const response = await transport.handleRequest(
+      const response = await transport.fetch(
         new Request(`${origin}/mcp`, {
           method: req.method!,
           headers,

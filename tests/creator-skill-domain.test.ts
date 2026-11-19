@@ -1,6 +1,5 @@
+import { connectMcpInMemory } from '@keeco/protocol-mcp/sdk';
 import { describe, expect, it } from 'vitest';
-import { Client } from '@modelcontextprotocol/client';
-import { InMemoryTransport } from '@modelcontextprotocol/server';
 import { newEntityId } from '@keeco/ids';
 import {
   InMemorySkillStore,
@@ -281,10 +280,10 @@ describe('Skill Creator domain and MCP integration', () => {
       'skill-creator',
       f.actor
     );
-    const client = new Client({ name: 'creator-contract-test', version: '1.0.0' });
-    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-    await server.connect(serverTransport);
-    await client.connect(clientTransport);
+    const client = await connectMcpInMemory(server, {
+      name: 'creator-contract-test',
+      version: '1.0.0'
+    });
     try {
       const tools = await client.listTools();
       expect(tools.tools.map((tool) => tool.name)).toContain('skill_creator_create');

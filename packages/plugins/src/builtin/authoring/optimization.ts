@@ -1,8 +1,8 @@
+import { createMcpToolServer } from '@keeco/protocol-mcp/sdk';
 import { localizedAssetField } from '@keeco/contracts';
 
 import { currentModelInvocationOrigin } from '@keeco/agent-runtime';
 import { authoringRequirementsSchema, type AuthoringRequirements } from '@keeco/authoring-guidance';
-import { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import {
   OptimizationError,
@@ -207,7 +207,7 @@ export function createOptimizationNativeTools(
 }
 
 export function createOptimizationMcpServer(host: OptimizationHost, actor: OptimizationActor) {
-  const server = new McpServer({ name: 'keeco-optimizers', version: '0.1.0' });
+  const server = createMcpToolServer({ name: 'keeco-optimizers', version: '0.1.0' });
   for (const tool of optimizationTools(host))
     server.registerTool(
       tool.name,

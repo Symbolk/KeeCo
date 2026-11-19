@@ -27,7 +27,9 @@ import {
 import {
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
+  useReducer,
   useRef,
   useState,
   type CSSProperties,
@@ -463,7 +465,8 @@ export function OfficePptEditor({
   // new position (#95). Hold the previous bitmap until the next server render
   // has decoded; local recomputations (gesture transforms, text overlays)
   // still swap inline so they stay in lockstep with their DOM overlays.
-  const [shownSrc, setShownSrc] = useState(slideSrc);
+  const latestPresentedSrc = useRef(slideSrc);
+  const [, forceImageRender] = useReducer((revision: number) => revision + 1, 0);
   const holdingSwap = useRef(false);
   const renderedSvg = useRef(svg);
   if (renderedSvg.current !== svg) {
@@ -474,14 +477,21 @@ export function OfficePptEditor({
   // Mirroring every move through shownSrc in a passive effect leaves one or
   // more frames of the previous SVG visible after pointerup, so the object
   // appears to drift away and then snap back to the release position.
-  const imageSrc = holdingSwap.current ? shownSrc : slideSrc;
+  const imageSrc = holdingSwap.current ? latestPresentedSrc.current : slideSrc;
+  useLayoutEffect(() => {
+    // The live image switches synchronously to each local frame. Keep the
+    // handoff source in step before paint so an authoritative refresh never
+    // resurrects a pre-drag bitmap while its replacement decodes.
+    if (!holdingSwap.current) latestPresentedSrc.current = slideSrc;
+  }, [slideSrc]);
   useEffect(() => {
     if (!holdingSwap.current) return;
     let cancelled = false;
     const adopt = () => {
       if (cancelled) return;
       holdingSwap.current = false;
-      setShownSrc(refreshedSrc);
+      latestPresentedSrc.current = refreshedSrc;
+      forceImageRender();
       // The decoded authoritative SVG now contains the committed geometry.
       // Retiring the optimistic overlay in this same update avoids showing
       // new DOM bounds over the old bitmap while the replacement is loading.

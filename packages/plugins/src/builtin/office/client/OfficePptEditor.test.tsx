@@ -549,16 +549,31 @@ it('commits the pointer release position after a rapid long drag without a final
 });
 it('holds the committed drag position until the refreshed render replaces it', () => {
   canvas();
+  vi.stubGlobal(
+    'Image',
+    class {
+      onload: (() => void) | null = null;
+      src = '';
+      decode = () => new Promise<void>(() => {});
+    }
+  );
   vi.mocked(session.apply).mockResolvedValue(true);
-  const mounted = render(workspace());
+  const mounted = render(
+    workspace(true, 'slide-1', {
+      svg: "<svg xmlns='http://www.w3.org/2000/svg'><g data-element='shape-1'><text>说明</text></g></svg>"
+    })
+  );
   selectBoth();
   const target = object();
   capture(target);
+  const slideImage = mounted.container.querySelector<HTMLImageElement>('.office-preview-slide')!;
   const before = object('说明').parentElement!.style.left;
   pointer(target, 'pointerdown', 100, 100);
   pointer(target, 'pointermove', 120, 110);
   pointer(target, 'pointerup', 120, 110);
   expect(session.apply).toHaveBeenCalledTimes(1);
+  const releasedFrame = slideImage.getAttribute('src');
+  expect(decodeURIComponent(releasedFrame!)).toContain('translate(');
   // The transaction round-trip has not refreshed the document yet: without the
   // optimistic hold the whole group snaps back to its pre-drag position (#95).
   expect(object('说明').parentElement!.style.left).not.toBe(before);
@@ -569,11 +584,14 @@ it('holds the committed drag position until the refreshed render replaces it', (
   }));
   mounted.rerender(
     workspace(true, 'slide-1', {
-      svg: "<svg xmlns='http://www.w3.org/2000/svg' data-revision='2'/>",
+      svg: "<svg xmlns='http://www.w3.org/2000/svg' data-revision='2'><g data-element='shape-1'><text>说明</text></g></svg>",
       slide: { slideId: 'slide-1', elements: moved }
     })
   );
   expect(object('说明').parentElement!.style.left).not.toBe(before);
+  // Keep the just-released visual while the authoritative bitmap decodes. The
+  // first-render bitmap contains the old text position and must never return.
+  expect(slideImage.getAttribute('src')).toBe(releasedFrame);
 });
 it('drops the optimistic hold when the transaction fails', async () => {
   canvas();

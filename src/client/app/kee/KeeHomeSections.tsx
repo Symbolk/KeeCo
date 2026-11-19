@@ -337,12 +337,12 @@ function JournalEntry({
   const incoming = event?.evidence.at(-1);
   const kind =
     row.kind === 'delivery'
-      ? event?.delivery
-        ? '发出提醒'
-        : '形成判断'
-      : row.kind === 'method'
-        ? '记下做法'
-        : labels[row.kind];
+      ? '发出提醒'
+      : row.kind === 'judgment'
+        ? '形成判断'
+        : row.kind === 'method'
+          ? '记下做法'
+          : labels[row.kind];
   return (
     <article className="kee-journal-entry" data-kind={row.kind}>
       <div className="kee-journal-stamp">
@@ -397,12 +397,21 @@ function Journal({
   const activity = select(
     rows,
     'delivery',
+    'judgment',
+    'review',
     'superseded',
     'method',
     'artifact',
     'reply',
     'memory',
     'runtimeDecision'
+  ).filter(
+    (r) =>
+      !(
+        (r.kind === 'judgment' || r.kind === 'review') &&
+        r.eventId &&
+        byId.get(r.eventId)?.delivery
+      )
   );
   for (const row of activity.slice(0, limit)) {
     const date = row.time ? new Date(row.time) : null;
@@ -411,8 +420,7 @@ function Journal({
       date: date ? journalDay.format(date) : '时间未留存',
       groups: []
     };
-    const session =
-      row.kind === 'delivery' ? byId.get(row.key.slice('delivery:'.length))?.sessionId : undefined;
+    const session = row.eventId ? byId.get(row.eventId)?.sessionId : undefined;
     const last = day.groups.at(-1);
     if (session && last?.session === session) last.rows.push(row);
     else day.groups.push({ session, rows: [row] });
@@ -423,7 +431,11 @@ function Journal({
       key={r.key}
       row={r}
       lead={r === activity[0]}
-      event={r.kind === 'delivery' ? byId.get(r.key.slice('delivery:'.length)) : undefined}
+      event={
+        r.eventId && ['delivery', 'judgment', 'review'].includes(r.kind)
+          ? byId.get(r.eventId)
+          : undefined
+      }
     />
   );
   return (
@@ -532,7 +544,7 @@ export function HomeOverview({
               label="提醒类型"
               rows={rows}
               filters={[
-                ['Kee 的提醒', ['judgment', 'review']],
+                ['Kee 的判断', ['judgment', 'review']],
                 ['你的决定', ['source']],
                 ['工作中的选择', ['runtimeDecision']],
                 ['没有发出提醒', ['quiet']],

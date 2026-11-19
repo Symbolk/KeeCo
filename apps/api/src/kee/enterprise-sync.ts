@@ -7,20 +7,28 @@ import { verifyKeeSync } from './signing.js';
 
 // Both the source grant and its issuing device must still be live when reading a private replica.
 const live = ` FROM kee_sync_streams k JOIN identity_peer_grants g ON g.id=k.grant_id AND g.revision=k.grant_revision
+  JOIN sessions s ON s.id=k.session_id AND s.lifecycle<>'tombstoned'
+  JOIN session_memberships m ON m.session_id=s.id AND m.tenant_id=s.tenant_id
+    AND m.principal_type='human' AND m.principal_id=$3 AND m.status='active'
   JOIN identity_login_devices d ON d.id=k.device_id AND d.account_id=k.account_id AND d.blocked_at IS NULL
   JOIN identity_pairing_invitations pair ON pair.id=g.pairing_id AND pair.revoked_at IS NULL AND pair.consumed_device_id=d.id
   JOIN identity_device_credential_generations gen ON gen.device_id=d.id AND gen.generation=k.device_generation AND gen.retired_at IS NULL AND gen.issued_via='pairing:'||pair.id
   WHERE k.account_id=$1 AND k.session_id=$2 AND k.updated_at>clock_timestamp()-interval '2 minutes' AND (k.header->>'issuedAt')::timestamptz>clock_timestamp()-interval '2 minutes' AND k.published_revision>0 AND k.header->>'stopped'='false'
   AND g.revoked_at IS NULL AND g.expires_at>GREATEST(clock_timestamp(),COALESCE((SELECT floor FROM identity_trust_clock WHERE singleton=1),now()))
   AND (gen.expires_at IS NULL OR gen.expires_at>GREATEST(clock_timestamp(),COALESCE((SELECT floor FROM identity_trust_clock WHERE singleton=1),now())))`;
-export async function snapshotRefs(db: PoolClient, accountId: string, sessionId: string) {
+export async function snapshotRefs(
+  db: PoolClient,
+  accountId: string,
+  sessionId: string,
+  userId: string
+) {
   return (
     await db.query<KeeSnapshotRef>(
       `SELECT k.id AS stream,k.published_revision::int AS revision,(k.header->>'parts')::int AS parts,
     k.header->>'digest' AS digest,k.subject_id AS "subjectId",k.session_id AS "sessionId",k.source_session AS "sourceSession",k.title,k.updated_at AS "updatedAt"` +
         live +
-        ' ORDER BY k.updated_at DESC',
-      [accountId, sessionId]
+        ' ORDER BY k.updated_at DESC,k.id',
+      [accountId, sessionId, userId]
     )
   ).rows;
 }
@@ -28,16 +36,17 @@ export async function readSnapshotPart(
   db: PoolClient,
   account: string,
   session: string,
+  userId: string,
   stream: string,
   revision: number,
   part: number
 ) {
   const row = (
     await db.query(
-      'SELECT (SELECT data FROM kee_sync_parts p WHERE p.stream=k.id AND p.revision=k.published_revision AND p.part=$5) AS data' +
+      'SELECT (SELECT data FROM kee_sync_parts p WHERE p.stream=k.id AND p.revision=k.published_revision AND p.part=$6) AS data' +
         live +
-        ' AND k.id=$3 AND k.published_revision=$4',
-      [account, session, stream, revision, part]
+        ' AND k.id=$4 AND k.published_revision=$5',
+      [account, session, userId, stream, revision, part]
     )
   ).rows[0];
   if (typeof row?.data !== 'string') throw new PeerTrustError('kee_snapshot_changed', 409);
@@ -117,7 +126,11 @@ export async function receiveSnapshot(
   )
     throw new PeerTrustError('kee_snapshot_changed', 409);
   if (Number(row.published_revision) === h.revision) {
-    if (row.header?.digest !== h.digest || row.header?.stopped !== h.stopped)
+    if (
+      row.header?.digest !== h.digest ||
+      row.header?.parts !== h.parts ||
+      row.header?.stopped !== h.stopped
+    )
       throw new PeerTrustError('kee_snapshot_changed', 409);
     await db.query(
       "UPDATE kee_sync_streams SET updated_at=clock_timestamp(),header=$2,device_generation=$3 WHERE id=$1 AND (header->>'issuedAt')::timestamptz<=$4::timestamptz",
@@ -136,7 +149,8 @@ export async function receiveSnapshot(
     ]);
   }
   await db.query(
-    'INSERT INTO kee_sync_parts(stream,revision,part,digest,data) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING',
+    `INSERT INTO kee_sync_parts(stream,revision,part,digest,data) VALUES($1,$2,$3,$4,$5)
+     ON CONFLICT(stream,revision,part) DO UPDATE SET digest=excluded.digest,data=excluded.data`,
     [h.stream, h.revision, part, h.digest, data]
   );
   const count = (
@@ -157,8 +171,14 @@ export async function receiveSnapshot(
     count !== h.parts ||
     parts.some((p, i) => p.part !== i) ||
     createHash('sha256').update(raw).digest('hex') !== h.digest
-  )
-    throw new PeerTrustError('kee_snapshot_invalid', 409);
+  ) {
+    // Commit the discard so a full retry can recover this revision.
+    await db.query('DELETE FROM kee_sync_parts WHERE stream=$1 AND revision=$2', [
+      h.stream,
+      h.revision
+    ]);
+    return { revision: h.revision, digest: h.digest, complete: false };
+  }
   let title = '';
   if (!h.stopped) {
     const obj = JSON.parse(gunzipSync(raw, { maxOutputLength: 16 * 1024 * 1024 }).toString('utf8'));

@@ -107,8 +107,8 @@ export function KeeSharedMemory({ snapshots, scope, load }: Props) {
                   ))}
                 </details>
               ))}
-            <Observations rows={query.data.activity} />
-            <ConversationActivity rows={query.data.runtime ?? []} />
+            <Observations rows={query.data.activity} sourceUser="来源用户" />
+            <ConversationActivity rows={query.data.runtime ?? []} sourceUser="来源用户" />
           </>
         ))}
     </section>

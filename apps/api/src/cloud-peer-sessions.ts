@@ -214,6 +214,7 @@ export async function registerCloudPeerSessions(
                   client,
                   proof.accountId,
                   request.sessionId,
+                  actor.userId,
                   request.query.stream!,
                   Number(request.query.revision),
                   Number(request.query.part)
@@ -221,7 +222,12 @@ export async function registerCloudPeerSessions(
               return keeReadPage(
                 {
                   records: await enterpriseKeeRecords(client, actor, request.sessionId),
-                  snapshots: await snapshotRefs(client, proof.accountId, request.sessionId),
+                  snapshots: await snapshotRefs(
+                    client,
+                    proof.accountId,
+                    request.sessionId,
+                    actor.userId
+                  ),
                   ...((
                     await client.query(
                       'SELECT identity_card AS identity, subject_id AS "subjectId" FROM kee_enterprise_subjects WHERE account_id=$1',
@@ -367,7 +373,13 @@ export async function registerCloudPeerSessions(
     guarded(async (request) => {
       const parsed = PeerSessionRequestSchema.safeParse(request.body);
       if (!parsed.success) throw new PeerTrustError('peer_request_invalid', 400);
-      return invoke(await authenticate(request), parsed.data);
+      try {
+        return await invoke(await authenticate(request), parsed.data);
+      } catch (error) {
+        if (error instanceof PeerTrustError && error.code === 'kee_receipt_authority_changed')
+          return { status: 409, body: { error: { code: error.code } } };
+        throw error;
+      }
     })
   );
   app.post(
@@ -475,6 +487,7 @@ export async function registerCloudPeerSessions(
             client,
             proof.accountId,
             input.sessionId,
+            actor.userId,
             input.stream,
             input.revision,
             input.part
@@ -515,10 +528,22 @@ export async function registerCloudPeerSessions(
           await deps.applicationForDevice().withPermissions(actor, ['sessions.read'], async () => {
             for (const row of active.rows) {
               records.push(...(await enterpriseKeeRecords(client, actor, row.session_id)));
-              snapshots.push(...(await snapshotRefs(client, proof.accountId, row.session_id)));
+              snapshots.push(
+                ...(await snapshotRefs(client, proof.accountId, row.session_id, actor.userId))
+              );
             }
           });
         }
+        records.sort(
+          (a, b) =>
+            new Date(b.recordedAt).getTime() - new Date(a.recordedAt).getTime() ||
+            b.id.localeCompare(a.id)
+        );
+        snapshots.sort(
+          (a, b) =>
+            new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime() ||
+            a.stream.localeCompare(b.stream)
+        );
         return { subjectId: own?.subject_id ?? null, records, snapshots };
       } finally {
         client.release();

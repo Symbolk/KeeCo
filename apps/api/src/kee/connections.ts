@@ -32,8 +32,8 @@ const receiptSchema = z.object({
   representedUserId: z.uuidv7().nullable(),
   grantId: z.uuidv7(),
   grantRevision: z.number().int().positive(),
-  membershipId: z.string().min(1).max(180).nullable(),
-  membershipRevision: z.number().int().nonnegative().nullable(),
+  membershipId: z.string().min(1).max(180),
+  membershipRevision: z.number().int().nonnegative(),
   sessionId: z.uuidv7(),
   deviceId: z.uuidv7(),
   recordedAt: z.iso.datetime(),
@@ -203,6 +203,10 @@ export async function registerKeeConnections(
         event.attribution.observerId !== subject)
     )
       return reply.code(409).send({ error: { message: '这条判断缺少可核验的身份或授权记录。' } });
+    if (event?.corrections?.length)
+      return reply
+        .code(409)
+        .send({ error: { message: '这条判断的依据已更正，请选择重新核对后的判断。' } });
     if (event && !(await canRead(actor, event.sessionId)))
       return reply.code(403).send({ error: { message: '原会话的读取授权已变化。' } });
     const requestId = input.requestId ?? newEntityId();
@@ -235,31 +239,29 @@ export async function registerKeeConnections(
         : createHash('sha256')
             .update(JSON.stringify({ ...record, requestId: null }))
             .digest('hex');
+    let row;
     if (input.requestId) {
-      const prior = (
-        await db.query('SELECT record FROM kee_outbound_activity WHERE id=? AND owner_id=?', [
+      row = (
+        await db.query('SELECT id,record FROM kee_outbound_activity WHERE id=? AND owner_id=?', [
           input.requestId,
           actor.ownerId
         ])
       ).rows[0];
       if (
-        !prior ||
-        JSON.stringify(keeContributionSchema.parse(JSON.parse(String(prior.record)))) !==
+        !row ||
+        JSON.stringify(keeContributionSchema.parse(JSON.parse(String(row.record)))) !==
           JSON.stringify(keeContributionSchema.parse(record))
       )
         return reply.code(409).send({ error: { message: '原请求或依据已变化。' } });
+    } else {
+      row = (
+        await db.query(
+          `INSERT INTO kee_outbound_activity(id,owner_id,operation_key,record,requested_at) VALUES(?,?,?,?,?)
+       ON CONFLICT(owner_id,operation_key) DO UPDATE SET operation_key=excluded.operation_key RETURNING id,record`,
+          [requestId, actor.ownerId, operationKey, JSON.stringify(record), new Date().toISOString()]
+        )
+      ).rows[0]!;
     }
-    await db.query(
-      'INSERT INTO kee_outbound_activity(id,owner_id,operation_key,record,requested_at) VALUES(?,?,?,?,?) ON CONFLICT(owner_id,operation_key) DO NOTHING',
-      [requestId, actor.ownerId, operationKey, JSON.stringify(record), new Date().toISOString()]
-    );
-    const row = (
-      await db.query(
-        'SELECT id,record,receipt FROM kee_outbound_activity WHERE owner_id=? AND operation_key=?',
-        [actor.ownerId, operationKey]
-      )
-    ).rows[0]!;
-    if (row.receipt) return { receipt: JSON.parse(String(row.receipt)), records: [] };
     const saved = keeContributionSchema.parse(JSON.parse(String(row.record)));
     if (event) {
       const current = (await store.list(actor, event.sessionId, true)).find(
@@ -267,6 +269,7 @@ export async function registerKeeConnections(
       );
       if (
         !current ||
+        current.corrections?.length ||
         (await sourceOf(actor.ownerId)) ||
         !(await canRead(actor, event.sessionId)) ||
         JSON.stringify([current.delivery, current.evidence, current.summary, current.methods]) !==
@@ -286,6 +289,21 @@ export async function registerKeeConnections(
           body: { record: saved, signature }
         })
       );
+      if (
+        result.status === 409 &&
+        z
+          .object({ error: z.object({ code: z.literal('kee_receipt_authority_changed') }) })
+          .safeParse(result.body).success
+      ) {
+        // Preserve this request for audit and let a fresh publication obtain its own receipt.
+        await db.query(
+          "UPDATE kee_outbound_activity SET operation_key=id,status=CASE WHEN receipt IS NULL THEN 'unconfirmed' ELSE status END WHERE owner_id=? AND id=?",
+          [actor.ownerId, row.id!]
+        );
+        return reply
+          .code(409)
+          .send({ error: { message: '原请求的授权已变更。请按当前身份重新发起协作。' } });
+      }
       if (result.status !== 200)
         throw new PeerTrustError(
           'kee_request_not_confirmed',
@@ -301,7 +319,7 @@ export async function registerKeeConnections(
         r.grantId !== saved.target.grantId ||
         r.mode !== saved.mode ||
         JSON.stringify(r.record) !== JSON.stringify(saved) ||
-        (r.mode === 'self' ? !r.membershipId || r.representedUserId !== null : !r.representedUserId)
+        (r.mode === 'self') !== (r.representedUserId === null)
       )
         throw new PeerTrustError('kee_receipt_mismatch', 502);
       await db.query(

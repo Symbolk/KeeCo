@@ -1,7 +1,8 @@
 // Read-only operator check on the running personal-local host. Optional grant IDs
 // must belong to the intended real paired device or enterprise workspace.
 import assert from 'node:assert/strict';
-import { createPublicKey, randomBytes, verify } from 'node:crypto';
+import { createHash, createPublicKey, randomBytes, verify } from 'node:crypto';
+import { gunzipSync } from 'node:zlib';
 import { parseArgs } from 'node:util';
 import { readKeePages, keeReadMessage } from '@keeco/contracts';
 
@@ -168,18 +169,60 @@ for (const transport of ['device', 'enterprise']) {
     };
   } else {
     const ownReceipts = document.records.filter((r) => r.subjectId === expected);
-    assert(
-      ownReceipts.every((r) => r.grantId && r.grantRevision > 0 && r.sessionId === target.sessionId)
-    );
+    for (const r of ownReceipts) {
+      assert.equal(r.record.identity, expectedCard);
+      assert.equal(r.sessionId, target.sessionId);
+      assert.equal(r.grantId, r.record.target.grantId);
+      assert(
+        r.grantRevision > 0 &&
+          r.membershipId &&
+          r.membershipRevision >= 0 &&
+          r.membershipRevision !== null
+      );
+      assert.equal(r.mode, r.record.mode);
+      assert.equal(r.mode === 'self', r.representedUserId === null);
+    }
+    const copies = [];
+    for (const ref of document.snapshots.filter((s) => s.subjectId === expected)) {
+      assert.equal(ref.sessionId, target.sessionId);
+      assert(Number.isInteger(ref.parts) && ref.parts > 0 && ref.parts <= 1024);
+      const parts = [];
+      for (let part = 0; part < ref.parts; part++) {
+        const reply = await get('/connectors/devices/lan/sessions-request', {
+          version: 1,
+          ...target,
+          method: 'GET',
+          path: '/api/v1/sessions/' + target.sessionId + '/kee/snapshot',
+          query: { stream: ref.stream, revision: String(ref.revision), part: String(part) }
+        });
+        assert.equal(reply.status, 200);
+        assert.equal(reply.transport, transport);
+        assert(typeof reply.body.data === 'string' && reply.body.data.length <= 12000);
+        parts.push(Buffer.from(reply.body.data, 'base64url'));
+      }
+      const raw = Buffer.concat(parts);
+      assert.equal(createHash('sha256').update(raw).digest('hex'), ref.digest);
+      const copy = JSON.parse(
+        gunzipSync(raw, { maxOutputLength: 16 * 1024 * 1024 }).toString('utf8')
+      );
+      assert.equal(copy.identity, expectedCard);
+      assert.equal(copy.subjectId, expected);
+      assert.equal(copy.sessionId, ref.sourceSession);
+      assert(Array.isArray(copy.events) && Array.isArray(copy.activity));
+      copies.push({
+        revision: ref.revision,
+        judgments: copy.events.filter((e) => e.state === 'participated').length,
+        memoryRevision: copy.memory?.revision ?? null
+      });
+    }
     result.enterprise = {
       subjectId: expected,
       grantId,
       sessionId: target.sessionId,
       confirmedReceipts: ownReceipts.length,
       actingModes: [...new Set(ownReceipts.map((r) => r.mode))],
-      privateSyncVersions: document.snapshots
-        .filter((s) => s.subjectId === expected)
-        .map((s) => s.revision)
+      privateSyncVersions: copies.map((c) => c.revision),
+      verifiedCopies: copies
     };
   }
 }

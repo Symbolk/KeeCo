@@ -40,6 +40,9 @@ export function EnterpriseKeeHome({ scope, sessionId }: { scope: string; session
     refetchInterval: 6000,
     retry: false
   });
+  const records = data.data?.records.filter((r) => !sessionId || r.sessionId === sessionId) ?? [];
+  const mine = records.filter((r) => r.subjectId === data.data?.subjectId);
+  const others = records.filter((r) => r.subjectId !== data.data?.subjectId);
   return (
     <section className="kee-reader">
       <h2>企业协作记录</h2>
@@ -67,9 +70,14 @@ export function EnterpriseKeeHome({ scope, sessionId }: { scope: string; session
               )
             }
           />
-          <CollaborationRecords
-            rows={data.data.records.filter((r) => !sessionId || r.sessionId === sessionId)}
-          />
+          <h3>我的 Kee 在企业中的记录</h3>
+          <CollaborationRecords own rows={mine} />
+          {others.length > 0 && (
+            <section>
+              <h3>其他智能体的协作记录</h3>
+              <CollaborationRecords rows={others} />
+            </section>
+          )}
         </>
       )}
     </section>
@@ -283,7 +291,9 @@ export function KeeConnections({
       }),
     onSettled: () => client.invalidateQueries({ queryKey: ['kee-connected-activity', scope] })
   });
-  const eligible = events.filter((e) => e.delivery && e.attribution && e.evidence.length);
+  const eligible = events.filter(
+    (e) => e.delivery && e.attribution && e.evidence.length && !e.corrections?.length
+  );
   return (
     <div className={choice || pinned || native ? 'kee-reader' : 'kee-reader kee-activity-layout'}>
       {!native && !pinned && (
@@ -443,8 +453,8 @@ export function KeeConnections({
                       }}
                     />
                   )}
-                  <Observations rows={remote.data.activity} />
-                  <ConversationActivity rows={remote.data.runtime ?? []} />
+                  <Observations rows={remote.data.activity} sourceUser="来源用户" />
+                  <ConversationActivity rows={remote.data.runtime ?? []} sourceUser="来源用户" />
                   {remote.data.events
                     .filter((e) => e.state === 'participated')
                     .map((e) => (

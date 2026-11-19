@@ -3,7 +3,8 @@ import { ChevronDown } from 'lucide-react';
 import { Button } from '@keeco/components/basic/Controls';
 import { useAuth } from '@keeco/shared/auth';
 import type { KeeActivity, KeeObservationMode, KeeCollaborationReceipt } from '@keeco/contracts';
-export const modeName = (mode: KeeObservationMode) => (mode === 'self' ? 'Kee 自己' : 'Kee 代表你');
+export const modeName = (mode: KeeObservationMode, sourceUser = '你') =>
+  mode === 'self' ? 'Kee 自己' : 'Kee 代表' + sourceUser;
 const authorityNames = {
   membership: '会话成员资格',
   attention: '关注委托',
@@ -19,7 +20,13 @@ const stateNames: Record<string, string> = {
   pending: '等待核对'
 };
 
-export function Observations({ rows }: { rows: KeeActivity[] }) {
+export function Observations({
+  rows,
+  sourceUser = '你'
+}: {
+  rows: KeeActivity[];
+  sourceUser?: string;
+}) {
   const [filter, setFilter] = useState('all');
   const [limit, setLimit] = useState(6);
   if (!rows.length) return <p>暂无核对记录。</p>;
@@ -40,7 +47,7 @@ export function Observations({ rows }: { rows: KeeActivity[] }) {
           [
             ['all', '全部'],
             ['self', 'Kee 自己'],
-            ['represent-owner', '代表我'],
+            ['represent-owner', sourceUser === '你' ? '代表我' : '代表' + sourceUser],
             ['unknown', '身份未留存']
           ] as const
         ).map(([id, label]) => (
@@ -62,6 +69,10 @@ export function Observations({ rows }: { rows: KeeActivity[] }) {
         {visible.slice(0, limit).map((row) => {
           const proof = row.observation,
             delivery = row.delivery;
+          const progress =
+            row.state === 'participated' && !delivery
+              ? '已形成判断，交付待核实'
+              : (stateNames[row.state] ?? row.state);
           return (
             <li key={row.attempt}>
               <details>
@@ -71,11 +82,14 @@ export function Observations({ rows }: { rows: KeeActivity[] }) {
                     <small>
                       <span data-known={!!proof}>
                         {proof
-                          ? modeName(proof.representedUserId ? 'represent-owner' : 'self')
+                          ? modeName(
+                              proof.representedUserId ? 'represent-owner' : 'self',
+                              sourceUser
+                            )
                           : '观察身份未留存'}
                       </span>
                       {proof && <span>{authorityNames[proof.authorityKind]}</span>}
-                      <span>{stateNames[row.state] ?? row.state}</span>
+                      <span>{progress}</span>
                     </small>
                   </span>
                   <ChevronDown aria-hidden />
@@ -83,7 +97,7 @@ export function Observations({ rows }: { rows: KeeActivity[] }) {
                 <dl className="kee-authority-facts">
                   <dt>进展</dt>
                   <dd>
-                    {stateNames[row.state] ?? row.state}
+                    {progress}
                     {delivery && ' · ' + formatTime(delivery.deliveredAt)}
                   </dd>
                   {proof && (
@@ -93,8 +107,8 @@ export function Observations({ rows }: { rows: KeeActivity[] }) {
                         {proof.authorityKind === 'membership'
                           ? 'Kee 是这场会话的成员，可用自己的身份查看。'
                           : proof.authorityKind === 'attention'
-                            ? '你委托 Kee 持续关注这件事。'
-                            : '你允许 Kee 核对这项决定。'}
+                            ? sourceUser + '委托 Kee 持续关注这件事。'
+                            : sourceUser + '允许 Kee 核对这项决定。'}
                       </dd>
                       <dt>授权记录</dt>
                       <dd>
@@ -107,7 +121,7 @@ export function Observations({ rows }: { rows: KeeActivity[] }) {
                     <>
                       <dt>交付身份</dt>
                       <dd>
-                        {modeName(delivery.mode)}
+                        {modeName(delivery.mode, sourceUser)}
                         {delivery.authorityId !== proof?.authorityId && (
                           <>
                             {' '}
@@ -218,9 +232,11 @@ export function CollaborationRecords({
 }
 
 export function ConversationActivity({
-  rows
+  rows,
+  sourceUser = '你'
 }: {
   rows: import('@keeco/contracts').KeeRuntimeActivity[];
+  sourceUser?: string;
 }) {
   if (!rows.length) return null;
   return (
@@ -231,7 +247,8 @@ export function ConversationActivity({
           <li key={r.id}>
             <details>
               <summary>
-                {r.action} · {r.authority ? 'Kee 代表你' : '执行身份未留存'}
+                {r.action} ·{' '}
+                {r.authority ? modeName('represent-owner', sourceUser) : '执行身份未留存'}
               </summary>
               <p>
                 {formatTime(r.time)}

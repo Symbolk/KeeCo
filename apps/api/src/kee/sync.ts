@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { newEntityId } from '@keeco/ids';
 import { keeTargetSchema, type KeeSyncHeader } from '@keeco/contracts';
 import type { SessionSqliteDatabase } from '@keeco/session';
+import { applyDomainMigrations } from '@keeco/storage/driver';
 import type { ConnectedPeerSessions, PeerSessionRequest } from '@keeco/connections';
 import type { LocalActor } from '../app-core.js';
 import type { SessionMemoryStore } from '../session-memory.js';
@@ -23,12 +24,25 @@ export async function registerKeeSync(
     canRead: (actor: LocalActor, sessionId: string) => Promise<boolean>;
   }
 ) {
-  await db.migrate('kee-session-sync', 1, [
+  await applyDomainMigrations(db, 'kee-session-sync', [
     {
-      sql: `CREATE TABLE kee_sync_subscriptions(
+      version: 1,
+      statements: [
+        {
+          sql: `CREATE TABLE kee_sync_subscriptions(
     id TEXT PRIMARY KEY,owner_id TEXT NOT NULL REFERENCES host_owners(owner_id),source_session TEXT NOT NULL,
     target TEXT NOT NULL,enabled INTEGER NOT NULL,revision INTEGER NOT NULL DEFAULT 0,digest TEXT,last_sent TEXT,status TEXT NOT NULL,
     UNIQUE(owner_id,source_session,target))`
+        }
+      ]
+    },
+    {
+      version: 2,
+      statements: [
+        {
+          sql: 'ALTER TABLE kee_sync_subscriptions ADD COLUMN control_revision INTEGER NOT NULL DEFAULT 0'
+        }
+      ]
     }
   ]);
   await db.migrate('kee-sync-history', 1, [
@@ -59,6 +73,7 @@ export async function registerKeeSync(
   const work = async (actor: LocalActor, id: string) => {
     if (active.has(id) || stop.signal.aborted) return;
     active.add(id);
+    let controlRevision: number | undefined;
     try {
       const row = (
         await db.query('SELECT * FROM kee_sync_subscriptions WHERE id=? AND owner_id=?', [
@@ -67,6 +82,7 @@ export async function registerKeeSync(
         ])
       ).rows[0];
       if (!row || row.status === 'stopped') return;
+      controlRevision = Number(row.control_revision);
       const target = keeTargetSchema.parse(JSON.parse(String(row.target))),
         sourceSession = String(row.source_session);
       const subject = await store.identity(actor),
@@ -109,32 +125,32 @@ export async function registerKeeSync(
         stopped: !consent
       };
 
-      await db.query(
-        "UPDATE kee_sync_subscriptions SET revision=?,digest=?,status='sending' WHERE owner_id=? AND id=?",
-        [revision, digest, actor.ownerId, id]
+      const claimed = await db.query(
+        "UPDATE kee_sync_subscriptions SET revision=?,digest=?,status='sending' WHERE owner_id=? AND id=? AND control_revision=?",
+        [revision, digest, actor.ownerId, id, controlRevision]
       );
+      if (!claimed.changes) return;
       await db.query(
         'INSERT INTO kee_sync_history(subscription,revision,subject,withdrawal,requested) VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING',
         [id, revision, subject, consent ? 0 : 1, new Date().toISOString()]
       );
       for (let part = 0; part < parts; part++) {
         if (stop.signal.aborted) return;
+        if (consent && (part === 0 || part === parts - 1) && !raw.equals(await snapshot())) return;
         const live = (
-          await db.query('SELECT enabled FROM kee_sync_subscriptions WHERE owner_id=? AND id=?', [
-            actor.ownerId,
-            id
-          ])
+          await db.query(
+            'SELECT 1 FROM kee_sync_subscriptions WHERE owner_id=? AND id=? AND control_revision=?',
+            [actor.ownerId, id, controlRevision]
+          )
         ).rows[0];
         if (
           !live ||
           (await options.current())?.ownerId !== actor.ownerId ||
           (consent &&
-            (!live.enabled ||
-              (await store.homeSource(actor.ownerId)) ||
+            ((await store.homeSource(actor.ownerId)) ||
               !(await options.canRead(actor, sourceSession))))
         )
           return;
-        if (part === parts - 1 && parts > 1 && consent && !raw.equals(await snapshot())) return;
         header.issuedAt = new Date().toISOString();
         const signature = await signer.sign(subject, header);
         const packet: PeerSessionRequest = {
@@ -170,22 +186,27 @@ export async function registerKeeSync(
         [new Date().toISOString(), id, revision]
       );
       await db.query(
-        'UPDATE kee_sync_subscriptions SET status=?,last_sent=? WHERE owner_id=? AND id=? AND revision=? AND enabled=?',
+        'UPDATE kee_sync_subscriptions SET status=?,last_sent=? WHERE owner_id=? AND id=? AND revision=? AND control_revision=?',
         [
           consent ? 'synced' : row.enabled ? 'unavailable' : 'stopped',
           new Date().toISOString(),
           actor.ownerId,
           id,
           revision,
-          row.enabled!
+          controlRevision
         ]
       );
     } catch (error) {
-      await db.query('UPDATE kee_sync_subscriptions SET status=? WHERE owner_id=? AND id=?', [
-        error instanceof Error && error.message === 'too_large' ? 'too_large' : 'unavailable',
-        actor.ownerId,
-        id
-      ]);
+      if (controlRevision !== undefined)
+        await db.query(
+          'UPDATE kee_sync_subscriptions SET status=? WHERE owner_id=? AND id=? AND control_revision=?',
+          [
+            error instanceof Error && error.message === 'too_large' ? 'too_large' : 'unavailable',
+            actor.ownerId,
+            id,
+            controlRevision
+          ]
+        );
     } finally {
       active.delete(id);
     }
@@ -274,12 +295,12 @@ export async function registerKeeSync(
         return reply.code(409).send({ error: { message: '没有可用的企业同步授权。' } });
       await db.query(
         `INSERT INTO kee_sync_subscriptions(id,owner_id,source_session,target,enabled,status) VALUES(?,?,?,?,1,'queued')
-        ON CONFLICT(owner_id,source_session,target) DO UPDATE SET enabled=1,status=CASE WHEN enabled=0 THEN 'queued' ELSE status END`,
+        ON CONFLICT(owner_id,source_session,target) DO UPDATE SET enabled=1,status='queued',control_revision=control_revision+1 WHERE enabled=0`,
         [newEntityId(), actor.ownerId, input.sourceSessionId, JSON.stringify(input.target)]
       );
     } else
       await db.query(
-        "UPDATE kee_sync_subscriptions SET enabled=0,status='stopping' WHERE owner_id=? AND id=? AND enabled=1",
+        "UPDATE kee_sync_subscriptions SET enabled=0,status='stopping',control_revision=control_revision+1 WHERE owner_id=? AND id=? AND enabled=1",
         [actor.ownerId, input.id]
       );
     tick();

@@ -132,10 +132,24 @@ export async function collaborateWithKee(
     );
   const receipt = (
     await db.query<KeeCollaborationReceipt>(
-      `SELECT ${columns} FROM kee_collaboration_receipts r WHERE signature=$1`,
-      [signature]
+      `SELECT ${columns} FROM kee_collaboration_receipts r
+       JOIN kee_collaboration_audience a ON a.receipt_id=r.id AND a.membership_id=$2 AND a.revision=$3
+       WHERE r.signature=$1 AND r.membership_id=$4 AND r.membership_revision=$5
+       AND r.grant_id=$6 AND r.grant_revision=$7 AND r.device_id=$8 AND r.account_id=$9`,
+      [
+        signature,
+        human.id,
+        human.policy_revision,
+        member.id,
+        member.policy_revision,
+        binding.grantId,
+        binding.revision,
+        binding.deviceId,
+        binding.accountId
+      ]
     )
-  ).rows[0]!;
+  ).rows[0];
+  if (!receipt) throw new PeerTrustError('kee_receipt_authority_changed', 409);
   if (record.operation !== 'observe') return { receipt, records: [] };
   let bytes = 0;
   const observedNow: KeeCollaborationReceipt[] = [];

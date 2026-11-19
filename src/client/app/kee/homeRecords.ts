@@ -42,6 +42,7 @@ export interface HomeRecord {
   to: string;
   time?: string | undefined;
   personId?: string;
+  eventId?: string;
 }
 export interface SessionSource {
   id: string;
@@ -81,11 +82,12 @@ export function eventRecords(events: KeeEvent[]): HomeRecord[] {
       records.push({
         kind,
         key: kind + ':' + e.id,
+        eventId: e.id,
         title,
         detail,
         context: e.sessionTitle,
         to: pathTo(e, e.state === 'participated'),
-        time: e.delivery?.deliveredAt ?? e.occurredAt,
+        time: e.occurredAt,
         ...override
       });
     };
@@ -131,10 +133,10 @@ export function eventRecords(events: KeeEvent[]): HomeRecord[] {
         context: [outcome, e.sessionTitle].filter(Boolean).join(' · ')
       }
     );
-    if (!historical)
+    if (!historical && e.delivery)
       add('delivery', e.title, e.reviewOutcome ? reviewLabels[e.reviewOutcome] : undefined, {
-        context:
-          (e.delivery ? scopeName(e.delivery.mode) + ' · ' : '') + '私人判断 · ' + e.sessionTitle
+        context: scopeName(e.delivery.mode) + ' · 私人判断 · ' + e.sessionTitle,
+        time: e.delivery.deliveredAt
       });
     if (e.attribution) add('identity', scopeName(e.attribution.observationMode), e.title);
     if (e.watch && !historical) add('question', e.watch, e.title);

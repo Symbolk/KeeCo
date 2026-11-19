@@ -215,9 +215,7 @@ it('uses the same settings groups on mobile and enters device connections direct
   state.compact = true;
   setup('/settings');
   expect(screen.queryByRole('link', { name: '记忆' })).toBeNull();
-  expect(screen.getByRole('link', { name: '插件' }).getAttribute('href')).toBe(
-    '/settings/capabilities/plugins'
-  );
+  expect(screen.queryByRole('link', { name: '插件' })).toBeNull();
   for (const group of settingsGroups)
     expect(screen.getByRole('region', { name: group.label })).toBeTruthy();
   fireEvent.click(screen.getByRole('link', { name: '我的设备' }));
@@ -300,10 +298,11 @@ it.each([
 );
 
 it('keeps permission management in each capability without a separate overview entry', () => {
-  setup('/settings/capabilities/plugins');
+  setup('/settings');
   const nav = screen.getByRole('navigation', { name: '设置分类' });
   expect(within(nav).queryByRole('link', { name: '授权管理' })).toBeNull();
-  expect(within(nav).getByRole('link', { name: '插件' }).getAttribute('aria-current')).toBe('page');
+  expect(within(nav).queryByRole('link', { name: '插件' })).toBeNull();
+  expect(screen.queryByText('能力管理')).toBeNull();
 });
 
 it('switches the settings search label and placeholder with the interface language', async () => {

@@ -1016,7 +1016,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                     };
                   },
                   destination:
-                    '/settings/capabilities/plugins?plugin=%40keeco%2Fbundle-enterprise-link'
+                    '/market/plugins?panel=config&plugin=%40keeco%2Fbundle-enterprise-link'
                 });
               if (openPeers)
                 await plugins.register('device-link', {
@@ -1035,7 +1035,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                       await reconcilePeers();
                     };
                   },
-                  destination: '/settings/capabilities/plugins?plugin=%40keeco%2Fbundle-device-link'
+                  destination: '/market/plugins?panel=config&plugin=%40keeco%2Fbundle-device-link'
                 });
               for (const [name, handler] of entries) {
                 const domain = name.startsWith('account.connection.')

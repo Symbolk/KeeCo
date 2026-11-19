@@ -11,7 +11,7 @@ import {
   ProductTags,
   Select
 } from '@keeco/components/basic';
-import { ChevronDown, Ellipsis, Plus, Settings2, SlidersHorizontal } from 'lucide-react';
+import { ChevronDown, Ellipsis, Plus, SlidersHorizontal } from 'lucide-react';
 import { SidebarLink } from '@keeco/components/advanced/SidebarNavigation';
 import { pluginCategoryLabels } from '@keeco/components/basic/ProductTags';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
@@ -24,7 +24,7 @@ import { externalAgentIcons } from '@keeco/shared/assets/logos/coding-agents';
 import { externalAgentProviderSchema } from '@keeco/contracts';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { ListToolbar, PageHeader } from '@keeco/components/advanced/PageSkeletons';
+import { ListToolbar } from '@keeco/components/advanced/PageSkeletons';
 import {
   CapabilityCatalogHeader,
   CapabilitySidebarContent
@@ -203,19 +203,21 @@ export function PluginLibraryPage({
     retry: false,
     queryFn: ({ signal }) => loadPublishedPluginResources(resourceKinds, signal)
   });
-  const base = management ? `/settings/capabilities/${category}` : `/market/${category}`;
+  const base = `/market/${category}`;
   const href = (plugin: string | null, settings = management, tab: string | null = null) =>
     capabilityHref(
       params,
       {
         plugin,
         tab,
+        panel: plugin && settings ? 'config' : null,
+        returnTo: null,
         external: null,
         ...(plugin && plugin === selected
           ? {}
           : { installation: null, member: null, service: null })
       },
-      settings ? `/settings/capabilities/${category}` : `/market/${category}`
+      base
     );
   const change = (values: Record<string, string | null>, replace = false) =>
     setParams(new URLSearchParams(capabilityHref(params, values, '').slice(1)), {
@@ -314,6 +316,7 @@ export function PluginLibraryPage({
         installation: row.installationId,
         member: row.member?.key ?? null,
         service: row.member ? null : 'shared',
+        panel: null,
         external: null,
         tab: null
       },
@@ -645,7 +648,7 @@ export function PluginLibraryPage({
       )}
     </nav>
   );
-  const CatalogHeader = management ? PageHeader : CapabilityCatalogHeader;
+  const CatalogHeader = CapabilityCatalogHeader;
   const page = externalSelected ? (
     <ProPageContainer title={false} className="application-store plugin-library-page">
       {externalAgents}
@@ -704,8 +707,8 @@ export function PluginLibraryPage({
               go(
                 capabilityHref(
                   new URLSearchParams(),
-                  { plugin: pinned.pkg.packageKey },
-                  '/settings/capabilities/plugins'
+                  { plugin: pinned.pkg.packageKey, panel: 'config' },
+                  '/market/plugins'
                 )
               )
             }
@@ -773,13 +776,6 @@ export function PluginLibraryPage({
             }
             actions={
               <>
-                {!management && (
-                  <IconButton
-                    label={copy(labels.settings)}
-                    icon={<Settings2 size={16} />}
-                    onClick={() => go(href(null, true))}
-                  />
-                )}
                 {management ? (
                   <Button onClick={() => go(href(null, false))}>{copy('浏览目录')}</Button>
                 ) : (
@@ -928,7 +924,7 @@ export function PluginLibraryPage({
               <PluginMarketSource busy={busy} operate={operate} install={install} />
             </>
           )}
-          {management && !selected && category === 'plugins' && user && authSubjectId(user) && (
+          {installedOnly && !selected && category === 'plugins' && user && authSubjectId(user) && (
             <ArchivedPackages
               key={user.kind + ':' + authSubjectId(user)}
               owner={user.kind + ':' + authSubjectId(user)}
@@ -1223,7 +1219,6 @@ export function PluginLibraryPage({
       )}
     </ProPageContainer>
   );
-  if (management) return page;
   return (
     <>
       <CapabilitySidebarContent>
@@ -1240,7 +1235,13 @@ export function PluginLibraryPage({
                   key={agent.provider}
                   to={capabilityHref(
                     params,
-                    { plugin: null, external: agent.provider, tab: null },
+                    {
+                      plugin: null,
+                      external: agent.provider,
+                      tab: null,
+                      panel: null,
+                      returnTo: null
+                    },
                     base
                   )}
                   aria-current={
@@ -1282,6 +1283,25 @@ export function PluginLibraryPage({
           </div>
         )}
       </CapabilitySidebarContent>
+      {((detail && !pinned && (detail.resource || !inventoryCategory || !legacyMembers.length)) ||
+        externalSelected) && (
+        <nav className="catalog-view-links" aria-label={copy('详情视图')}>
+          <Link
+            to={capabilityHref(params, { panel: null }, base)}
+            state={location.state}
+            aria-current={!management ? 'page' : undefined}
+          >
+            {copy('概览')}
+          </Link>
+          <Link
+            to={capabilityHref(params, { panel: 'config' }, base)}
+            state={location.state}
+            aria-current={management ? 'page' : undefined}
+          >
+            {copy('配置')}
+          </Link>
+        </nav>
+      )}
       {page}
     </>
   );

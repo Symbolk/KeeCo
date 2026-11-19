@@ -6,7 +6,7 @@ export function LegacyAuthorizationsRedirect() {
   const waiting = new URLSearchParams(location.search).get('view') === 'waiting';
   return (
     <Navigate
-      to={waiting ? '/' : '/settings/capabilities/plugins'}
+      to={waiting ? '/' : '/market/plugins?view=installed'}
       state={location.state}
       replace
     />

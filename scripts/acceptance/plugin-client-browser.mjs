@@ -181,8 +181,8 @@ try {
     await page.getByRole('heading', { name, exact: true }).first().waitFor();
   }
   await page.goto(origin + '/settings/capabilities/applications');
-  await page.waitForURL('**/settings/capabilities/plugins');
-  await page.getByRole('heading', { name: '已安装插件', exact: true }).first().waitFor();
+  await page.waitForURL('**/market/plugins?view=installed');
+  await page.getByRole('heading', { name: '插件目录', exact: true }).first().waitFor();
   assert.deepEqual(retiredRequests, []);
   report.checks.push('retired_catalog_redirects_and_capability_tabs_use_plugins');
   await page.setViewportSize({ width: 390, height: 844 });

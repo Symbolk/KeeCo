@@ -457,6 +457,9 @@ export function createAppWeaveEngineSupervisor(options: AppWeaveEngineSupervisor
       return startPromise;
     },
     async stop(): Promise<void> {
+      // A start() still probing/spawning must settle (or fail) first, so its
+      // children are tracked and swept — never orphaned by this stop.
+      await startPromise?.catch(() => undefined);
       await Promise.all([...tracked.values()].map((row) => killOwned(row)));
       for (const row of tracked.values()) row.log?.end();
       // A later start() runs the ownership probe again instead of replaying

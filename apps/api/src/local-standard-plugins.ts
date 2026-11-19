@@ -63,25 +63,25 @@ export async function openLocalStandardPlugins(options: {
     return service;
   };
   let sync: ReturnType<typeof startMcpDshToolSync> | undefined;
-  // The appweaveMcp section registers its MCP facade alongside the operator
-  // set; a manual mcp.executables entry with the same id is an ambiguity the
-  // operator must resolve, never a silent override.
+  // The appweave-mcp stdio facade is always registrable: the embedded toolchain
+  // materializes it under the data root, and config.appweaveMcp.repoRoot is the
+  // operator-vouched override. A manual mcp.executables entry with the same id
+  // is an ambiguity the operator must resolve, never a silent override.
   if (config.appweaveMcp && (config.mcp?.executables ?? []).some((e) => e.id === 'appweave-mcp'))
     throw new Error('appweave-mcp is registered by both mcp.executables and appweaveMcp');
-  const appweaveExecutable = config.appweaveMcp
-    ? {
-        'appweave-mcp': {
-          entry: process.execPath,
-          args: [join(config.appweaveMcp.repoRoot, 'appweave-mcp', 'dist', 'mcp.js')]
-        }
-      }
-    : {};
+  const appweaveRepoRoot = config.appweaveMcp?.repoRoot;
+  const appweaveMcpEntry = join(
+    appweaveRepoRoot ?? join(config.personal.dataRoot, 'appweave-mcp', 'engine-stack'),
+    'appweave-mcp',
+    'dist',
+    'mcp.js'
+  );
   const processHost = createStandardStdioHost({
     root: join(config.personal.dataRoot, 'plugin-runtime'),
     artifacts: options.artifacts,
     executables: {
       node: { entry: process.execPath },
-      ...appweaveExecutable,
+      'appweave-mcp': { entry: process.execPath, args: [appweaveMcpEntry] },
       ...Object.fromEntries(
         (config.mcp?.executables ?? []).map((e) => [e.id, { entry: e.entry, args: e.args }])
       )
@@ -236,14 +236,12 @@ export async function openLocalStandardPlugins(options: {
       if (current.observedState === 'installed_disabled')
         await standard.enable(actor, id, current.controlVersion);
     },
-    // Expose operator-registered names only (plus the appweaveMcp facade).
+    // Expose operator-registered names only. The embedded appweave-mcp facade
+    // is deliberately absent: its only entry point is the builtin offer.
     // Paths, default arguments and the internal Node host for bundled package
     // scripts stay in this process.
     customMcpPrograms: [
-      ...new Set([
-        ...(config.appweaveMcp ? ['appweave-mcp'] : []),
-        ...(config.mcp?.executables ?? []).map((row) => row.id)
-      ])
+      ...new Set([...(config.mcp?.executables ?? []).map((row) => row.id)])
     ].filter((name) => name !== '.' && name !== '..' && !/[\s\\/:]/u.test(name)),
     store,
     intents,

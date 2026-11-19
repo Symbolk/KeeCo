@@ -26,6 +26,7 @@ import { registerPluginMarketRoutes } from './plugin-market.js';
 import { nativeHostServices } from './cordis-native-services.js';
 import { HostBundleOwner, selectBundleOwner, type HostBundle } from './builtin-bundles.js';
 import { linKeeMemOffer } from './linkeemem-offer.js';
+import { appweaveMcpOffer } from './appweave-mcp-offer.js';
 import type { Composition } from '@keeco/plugins/composition';
 
 /** Explicit composition root. First-party keys and verified accounts come from the host, never package inputs.
@@ -35,6 +36,7 @@ export async function openLocalPluginHost(options: {
   community?: import('./community-plugin-catalog.js').ResolveCommunity;
   mcpRegistry?: StandardPluginRoutesOptions['mcpRegistry'];
   memoryServer?: NonNullable<StandardPluginRoutesOptions['memoryServer']>;
+  appweaveServer?: NonNullable<StandardPluginRoutesOptions['appweaveServer']>;
   sharedMcpPackages?: readonly string[];
   connectedMcp?: NonNullable<StandardPluginRoutesOptions['connectedMcp']>;
   skillOrigins?: NonNullable<StandardPluginRoutesOptions['skillOrigins']>;
@@ -159,6 +161,7 @@ export async function openLocalPluginHost(options: {
   registerStandardPluginRoutes(options.app, {
     documents: artifacts,
     ...(options.memoryServer ? { memoryServer: options.memoryServer } : {}),
+    ...(options.appweaveServer ? { appweaveServer: options.appweaveServer } : {}),
     ...(options.mcpRegistry ? { mcpRegistry: options.mcpRegistry } : {}),
     sharedMcpPackages: options.sharedMcpPackages,
     ...(options.connectedMcp ? { connectedMcp: options.connectedMcp } : {}),
@@ -171,6 +174,7 @@ export async function openLocalPluginHost(options: {
     syncShippedRevisions: true,
     builtins: [
       linKeeMemOffer,
+      appweaveMcpOffer,
       ...(options.hostBundles?.bundles ?? [])
         .filter((bundle) =>
           [

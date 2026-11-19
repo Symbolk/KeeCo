@@ -8,19 +8,18 @@ import { configSchema } from '@keeco/config';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 
 /**
- * Opt-in bridge verification for the AppWeave MCP edition (织语 MCP 版):
- * KeeCo locally launches the real stdio MCP server (`dist/mcp.js` from the
- * appweave-mcp project) through the operator-approved executable path, and a
- * session run drives the real `appweave_status` tool against the real engine
- * services. Nothing here is simulated: the child, the MCP handshake, the tool
- * catalog, the DSH projection and the model loop are all live.
+ * Opt-in bridge verification for the embedded AppWeave MCP edition (织语 MCP 版):
+ * the one-click builtin install starts the supervised engine services (spawning
+ * them from the operator-vouched tree when not already running), auto-approves
+ * the stdio MCP connection (sealed APPWEAVE_REPO, legacy 2025-06-18 profile)
+ * and a session run drives the real `appweave_status` tool against the live
+ * engines. Nothing here is simulated: the children, the MCP handshake, the
+ * tool catalog, the DSH projection and the model loop are all live.
  *
  * Preconditions (deliberately NOT arranged by this file):
  * - APPWEAVE_MCP_DIST=<absolute path to appweave-mcp/appweave-mcp/dist/mcp.js>
- *   (build with: pnpm install --ignore-workspace && pnpm build in that package)
- * - The four engine services running on their default loopback ports
- *   (tracer-webapp :14567, context-model :14569, tracer-db :14570,
- *   build-orchestrator :14571); `node dist/cli.js status` must report 4/4.
+ *   (build with: pnpm install --ignore-workspace && pnpm build in that package;
+ *   the four engine directories must also be installed for supervised start)
  * Skipped when APPWEAVE_MCP_DIST is unset, so `npm run check` never needs the
  * external project.
  */
@@ -53,20 +52,9 @@ const EXPECTED_TOOLS = [
   'skill_export'
 ];
 
-async function requireEngines() {
-  const probe = await fetch('http://127.0.0.1:14567/api/healthz', {
-    signal: AbortSignal.timeout(2000)
-  }).catch(() => null);
-  if (!probe?.ok)
-    throw new Error(
-      'AppWeave engine services are not reachable on 127.0.0.1 (tracer-webapp :14567 first). Start the four services before running this test.'
-    );
-}
-
 it.skipIf(!dist)(
   'launches the real AppWeave stdio MCP server, projects its tools and executes one through a session',
   async () => {
-    await requireEngines();
     const repoRoot = resolve(dirname(resolve(dist!)), '..', '..');
     const root = await mkdtemp(join(tmpdir(), 'keeco-appweave-mcp-'));
     const key = randomBytes(32);
@@ -155,62 +143,42 @@ it.skipIf(!dist)(
         expect(result.statusCode, result.body).toBe(status);
         return result.json();
       };
-      // Operator-approved stdio program registered through the user surface.
-      const registered = await call('POST', '/api/v1/standard-plugins/mcp-registrations', {
-        name: '织语 AppWeave MCP',
-        transport: 'stdio',
-        command: 'appweave-mcp',
-        args: [],
-        idempotencyKey: 'appweave-mcp-bridge-1'
-      });
-      const installationId = registered.plugin.installationId as string;
-      expect(registered.plugin.status).toBe('installed_disabled');
-      const packageKey = registered.plugin.packageKey as string;
-      const inspected = await call(
-        'GET',
-        `/api/v1/standard-plugins/installations/${installationId}`
-      );
-      // stdio approval: empty endpoint fields, the sealed environment carries
-      // APPWEAVE_REPO so the materialized child resolves the workspace root.
-      const approved = await call(
+      // Embedded one-click install: acquisition is skipped (config.repoRoot is
+      // the operator-vouched tree), engines are probed (reused when ours),
+      // the stdio approval with the sealed APPWEAVE_REPO and the legacy
+      // 2025-06-18 profile is created on the user's behalf, and the
+      // installation is driven to active.
+      const installed = await call(
         'POST',
-        '/api/v1/mcp/approvals',
+        '/api/v1/standard-plugins/builtins/appweave-mcp/install',
         {
-          installationId,
-          componentId: 'mcp:service',
-          packageDigest: inspected.revision.digest,
-          expectedRevision: null,
-          url: '',
-          addresses: [],
-          allowPrivateNetwork: false,
-          // The AppWeave MCP edition (SDK 1.20) speaks 2025-06-18; the
-          // default KeeCo profile pins 2026-07-28 and would refuse the handshake.
-          profile: '2025-06-18',
-          tools: EXPECTED_TOOLS,
-          headers: {},
-          environment: { APPWEAVE_REPO: repoRoot }
-        },
-        201
+          idempotencyKey: 'appweave-mcp-bridge-1'
+        }
       );
-      expect(JSON.stringify(approved)).not.toContain(repoRoot);
-      const enabled = await call(
-        'POST',
-        `/api/v1/standard-plugins/installations/${installationId}/enable`,
-        { expectedControlVersion: inspected.installation.controlVersion }
-      );
-      const enabledSnapshot = await call(
-        'GET',
-        `/api/v1/standard-plugins/installations/${installationId}`
-      );
-      expect(
-        enabled.observedState,
-        JSON.stringify(enabledSnapshot.control?.acquisitions ?? [])
-      ).toBe('active');
+      expect(installed, JSON.stringify(installed)).toMatchObject({
+        // The response carries the pre-enable installation record; the live
+        // truth is the server block: engines healthy, 24 tools connected.
+        server: {
+          state: 'running',
+          connection: { tools: EXPECTED_TOOLS.length }
+        }
+      });
+      const engineStates = Object.values(installed.server.engines as Record<string, string>);
+      expect(engineStates).toHaveLength(4);
+      expect(engineStates.every((value) => value === 'healthy')).toBe(true);
+      expect(JSON.stringify(installed)).not.toContain(repoRoot);
+      const installationId = installed.id as string;
+      const packageKey = 'appweave-mcp';
       // The activated binding observed the live catalog: all 24 tools served.
       const approvalView = (await call('GET', '/api/v1/mcp/approvals')).data.find(
         (row: { installationId: string }) => row.installationId === installationId
       );
       expect(approvalView, 'no approval row for the AppWeave installation').toBeDefined();
+      expect(approvalView).toMatchObject({
+        transport: { kind: 'stdio' },
+        profile: '2025-06-18',
+        credentialMethod: 'environment'
+      });
       expect([...approvalView!.tools].sort()).toEqual([...EXPECTED_TOOLS].sort());
       // The tools are composed into sessions as mcp:service#<tool> operations.
       const item = (await call('GET', '/api/v1/session-plugins')).items.find(
@@ -331,5 +299,5 @@ it.skipIf(!dist)(
       await rm(root, { recursive: true, force: true });
     }
   },
-  240_000
+  420_000
 );

@@ -13,12 +13,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: npm
       - &install-linux-dependencies
         name: Install dependencies with the setup-node headers
         run: |
           node_dir=$(dirname "$(dirname "$(node -p process.execPath)")")
-          npm_package_config_node_gyp_nodedir="$node_dir" npm ci
+          npm_package_config_node_gyp_nodedir="$node_dir" npm ci --prefer-offline
       - run: npm run build:server
       - name: Verify local storage and host contracts without a PostgreSQL service
         run: >-
@@ -40,7 +39,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: npm
       - *install-linux-dependencies
       - name: Verify patched packages against pinned upstream releases
         run: python3 scripts/dependency-patches/rebuild.py --check
@@ -61,7 +59,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: npm
       - *install-linux-dependencies
       - run: npm run setup -- --config-only
       - run: npm run build:server
@@ -81,7 +78,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: npm
       - *install-linux-dependencies
       - run: npm run setup -- --config-only
       - run: npm run build:server
@@ -111,6 +107,7 @@ jobs:
         ports:
           - '5432'
         options: >-
+          --tmpfs /var/lib/postgresql/data:rw,size=2g
           --health-cmd "pg_isready -U keeco -d keeco_test"
           --health-interval 5s --health-timeout 3s --health-retries 10
     steps:
@@ -118,7 +115,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: npm
       - *install-linux-dependencies
       - name: Prepare Chromium for browser integration tests
         run: |
@@ -206,6 +202,7 @@ jobs:
         ports:
           - '5432'
         options: >-
+          --tmpfs /var/lib/postgresql/data:rw,size=2g
           --health-cmd "pg_isready -U scanner -d scanner_test"
           --health-interval 5s --health-timeout 3s --health-retries 10
     steps:
@@ -213,7 +210,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: npm
       - *install-linux-dependencies
       - run: npm run setup -- --config-only
       - name: Restore pinned scanner engines and libraries

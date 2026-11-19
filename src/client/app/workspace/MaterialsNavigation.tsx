@@ -1,4 +1,5 @@
 import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
+import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { apiQuery } from '@keeco/shared/api';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
@@ -13,15 +14,6 @@ import {
 } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { CatalogMobileNavigation } from './CatalogMobileNavigation';
-import {
-  Folder,
-  FileText,
-  LayoutTemplate,
-  Presentation,
-  BookOpen,
-  Brain,
-  Star
-} from 'lucide-react';
 
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { UnifiedSearchInput } from '@keeco/components/basic';
@@ -29,24 +21,23 @@ import { NewDocumentButton } from '@keeco/plugins/builtin/office/client/NewDocum
 import { useSignedIn } from '@keeco/shared/auth/useSignedIn';
 import type { FileEntry } from './FileEntries';
 import { personalFileHref } from '@keeco/shared/domain/personalFileHref';
-import { MaterialsImportButton } from './MaterialsImportButton';
 export { personalFileHref };
 
 export const materialSections = [
-  { key: 'all', label: '全部', href: '/files', icon: Folder },
-  { key: 'self', label: '我的文件', href: '/files?section=self', icon: FileText },
+  { key: 'all', label: '全部', href: '/files', icon: spectrumIcons.collection },
+  { key: 'self', label: '我的文件', href: '/files?section=self', icon: spectrumIcons.document },
   {
     key: 'templates',
     label: '模板',
     href: '/files?section=templates',
-    icon: LayoutTemplate
+    icon: spectrumIcons.template
   },
-  { key: 'results', label: '工作成果', href: '/files?section=results', icon: Presentation },
-  { key: 'knowledge', label: '知识库', href: '/knowledge', icon: BookOpen },
-  { key: 'memory', label: '记忆', href: '/memory/personal', icon: Brain },
-  { key: 'highlights', label: '收藏夹', href: '/highlights', icon: Star },
-  { key: 'tenant', label: '共享资料', href: '/files?section=tenant', icon: Folder },
-  { key: 'sources', label: '已接入资料', href: '/files/sources', icon: Folder }
+  { key: 'results', label: '工作成果', href: '/files?section=results', icon: spectrumIcons.office },
+  { key: 'knowledge', label: '知识库', href: '/knowledge', icon: spectrumIcons.knowledge },
+  { key: 'memory', label: '记忆', href: '/memory/personal', icon: spectrumIcons.memory },
+  { key: 'highlights', label: '收藏夹', href: '/highlights', icon: spectrumIcons.favorite },
+  { key: 'tenant', label: '共享资料', href: '/files?section=tenant', icon: spectrumIcons.team },
+  { key: 'sources', label: '已接入资料', href: '/files/sources', icon: spectrumIcons.connection }
 ] as const;
 export function materialSection(pathname: string, search: string) {
   // 会议记录 stays routed but left the Figma sidebar; no category highlights for it.
@@ -150,9 +141,7 @@ export function MaterialHistory({ children }: { children: ReactNode }) {
   );
 }
 
-const categorySections = materialSections.filter(
-  (item) => !['sources', 'templates'].includes(item.key)
-);
+const categorySections = materialSections.filter((item) => item.key !== 'sources');
 
 /** The phone strip follows the Figma mobile order and labels the first entry 全部资料. */
 const mobileCategorySections = [
@@ -208,10 +197,7 @@ export function MaterialsNavigation({ current }: { current: string }) {
   const signedIn = useSignedIn();
   const history = useMaterialHistory();
   const sources = materialSections[materialSections.length - 1]!;
-  // Issue #93: the files sections carry their list search and import here
-  // instead of a page header above the tab host.
   const searchable = ['all', 'self', 'tenant', 'results'].includes(current);
-  const importable = ['all', 'self'].includes(current);
   const [params, setParams] = useSearchParams();
   const term = params.get('q') ?? '';
   return (
@@ -245,13 +231,12 @@ export function MaterialsNavigation({ current }: { current: string }) {
               return true;
             }}
           />
-          {importable && <MaterialsImportButton />}
         </div>
       )}
       <div className="materials-places">
         {categorySections.map(({ key, label, icon: Icon, href }) => (
           <Link key={key} to={href} aria-current={key === current ? 'page' : undefined}>
-            <Icon size={20} strokeWidth={1.75} aria-hidden />
+            <Icon size={24} aria-hidden />
             {interfaceCopy(label)}
           </Link>
         ))}
@@ -281,7 +266,7 @@ export function MaterialsNavigation({ current }: { current: string }) {
         to={sources.href}
         aria-current={current === 'sources' ? 'page' : undefined}
       >
-        <Folder size={20} strokeWidth={1.75} aria-hidden />
+        <spectrumIcons.connection size={24} aria-hidden />
         <span>{interfaceCopy(sources.label)}</span>
       </Link>
     </nav>

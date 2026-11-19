@@ -12,7 +12,6 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { BookOpen, Brain, Star } from 'lucide-react';
 import { Button } from '@keeco/components/basic';
-import { ViewTabs } from '@keeco/components/basic/ViewTabs';
 import { apiQuery } from '@keeco/shared/api';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
@@ -344,18 +343,25 @@ export function MaterialsLibrary() {
         <FileSystemExplorer
           browse
           leading={
-            <ViewTabs
-              id="material-library-views"
-              mode="filters"
-              label={interfaceCopy('全部资料筛选')}
-              value={view}
-              items={views.map((item) => ({ ...item, label: interfaceCopy(item.label) }))}
-              onChange={(key) => {
-                browser?.showDirectory();
-                closePreview();
-                setOption('view', key);
-              }}
-            />
+            <div
+              className="tm-option-pills"
+              role="group"
+              aria-label={interfaceCopy('全部资料筛选')}
+            >
+              {views.map(({ key, label }) => (
+                <Button
+                  key={key}
+                  aria-pressed={view === key}
+                  onClick={() => {
+                    browser?.showDirectory();
+                    closePreview();
+                    setOption('view', key);
+                  }}
+                >
+                  {interfaceCopy(label)}
+                </Button>
+              ))}
+            </div>
           }
           label={interfaceCopy('全部资料')}
           items={entries}

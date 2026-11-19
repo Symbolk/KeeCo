@@ -31,7 +31,7 @@ import {
   type ReactNode
 } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { ChevronDown, ChevronRight, PanelLeftClose, Plus, Search, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, PanelLeft, Plus, Search, X } from 'lucide-react';
 import { NavigationMenuIcon } from '@keeco/components/basic/NavigationMenuIcon';
 import { useAuth } from '@keeco/shared/auth';
 import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
@@ -66,7 +66,6 @@ export interface SessionLayoutContext {
   };
   mobileSidebarHistory?: ReactNode;
   toggleHistory: () => void;
-  closeSettings?: () => void;
   beforeNavigate?: () => boolean;
   historyOpen: boolean;
   refreshHistory: () => void;
@@ -589,7 +588,7 @@ function SessionLayoutHost({
           aria-label={interfaceCopy('收起会话历史')}
           onClick={() => closeHistory()}
         >
-          <PanelLeftClose size={16} strokeWidth={1.75} />
+          <PanelLeft size={16} />
         </SidebarIconButton>
       </div>
       <div className="sess-history-scroll">
@@ -642,7 +641,6 @@ function SessionLayoutHost({
     <SharedSessionLayout.Provider
       value={{
         ...context,
-        closeSettings,
         mobileHistory: mobileHome ? historyContent : undefined,
         recentHistory: {
           sessions: loadedIdentity === identity ? sessions : [],

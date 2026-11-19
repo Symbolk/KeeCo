@@ -2,7 +2,7 @@ import type { KeyboardEvent, ReactNode } from 'react';
 import { Button } from './Controls';
 import './ViewTabs.css';
 
-/** Controlled view choices preserve keyboard access for tabs and list filters. */
+/** Controlled tabs whose panels can stay mounted in their owning view. */
 export function ViewTabs<T extends string>({
   id,
   value,
@@ -10,13 +10,11 @@ export function ViewTabs<T extends string>({
   label,
   items,
   panelId,
-  appearance = 'line',
-  mode = 'tabs'
+  appearance = 'line'
 }: {
   id: string;
   panelId?: string;
   appearance?: 'line' | 'segmented' | 'pills';
-  mode?: 'tabs' | 'filters';
   value: T;
   onChange: (value: T) => void;
   label: string;
@@ -26,18 +24,16 @@ export function ViewTabs<T extends string>({
     <div
       className={appearance === 'pills' ? 'tm-option-pills' : 'keeco-view-tabs'}
       data-appearance={appearance}
-      data-mode={mode}
-      role={mode === 'filters' ? 'group' : 'tablist'}
+      role="tablist"
       aria-label={label}
     >
       {items.map((item, index) => {
         const props = {
           id: `${id}-${item.key}-tab`,
-          role: mode === 'filters' ? undefined : 'tab',
-          'aria-controls': mode === 'filters' ? undefined : (panelId ?? `${id}-${item.key}`),
-          'aria-selected': mode === 'filters' ? undefined : value === item.key,
-          'aria-pressed': mode === 'filters' ? value === item.key : undefined,
-          tabIndex: mode === 'filters' ? undefined : value === item.key ? 0 : -1,
+          role: 'tab',
+          'aria-controls': panelId ?? `${id}-${item.key}`,
+          'aria-selected': value === item.key,
+          tabIndex: value === item.key ? 0 : -1,
           onClick: () => onChange(item.key),
           onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
             if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;

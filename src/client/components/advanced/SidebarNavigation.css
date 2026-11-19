@@ -48,7 +48,7 @@
   outline: 2px solid var(--ant-color-primary);
   outline-offset: -2px;
 }
-.keeco-sidebar-link > span {
+.keeco-sidebar-link:where(:not(.keeco-sidebar-link--rail)) > span {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -161,7 +161,7 @@
   outline: 2px solid var(--keeco-color-primary);
   outline-offset: -2px;
 }
-.keeco-sidebar-link--rail > span,
+.keeco-sidebar-link--rail > span:last-child,
 .keeco-sidebar-rail-button > span {
   max-width: 100%;
   white-space: normal;
@@ -225,18 +225,4 @@
 .keeco-sidebar-rail-button.keeco-button.ant-btn[aria-expanded='true'] {
   color: var(--keeco-color-primary);
   background: var(--keeco-color-primary-soft);
-}
-
-.keeco-sidebar-link--rail[aria-current='page'] {
-  position: relative;
-  background: transparent;
-}
-.keeco-sidebar-link--rail[aria-current='page']::before {
-  content: '';
-  position: absolute;
-  left: -4px;
-  top: var(--keeco-space-3);
-  bottom: var(--keeco-space-3);
-  width: 2px;
-  background: currentColor;
 }

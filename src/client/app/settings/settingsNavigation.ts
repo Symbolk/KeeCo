@@ -1,4 +1,3 @@
-import { i18n } from '@keeco/shared/i18n';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { CircleHelp, Download, PanelsTopLeft } from 'lucide-react';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
@@ -29,12 +28,6 @@ export const settingsGroups = [
     items: [
       { id: 'account', label: '账号', href: '/profile', Icon: spectrumIcons.profile },
       { id: 'devices', label: '我的设备', href: '/profile/devices', Icon: spectrumIcons.desktop },
-      {
-        id: 'connections',
-        label: '连接',
-        href: '/profile/connections',
-        Icon: spectrumIcons.plugin
-      },
       { id: 'api-keys', label: 'API Keys', href: '/profile/api-keys', Icon: spectrumIcons.key },
       { id: 'token', label: 'Token 用量', href: '/profile/token', Icon: spectrumIcons.chart },
       { id: 'billing', label: '费用账单', href: '/profile/billing', Icon: spectrumIcons.billing }
@@ -108,40 +101,21 @@ export function translatedSettingsGroups(options?: {
   const local = options?.local || options?.native;
   return settingsGroups
     .map((group) => ({
-      label: interfaceCopy(local && group.label === '账号与设备' ? '设备与连接' : group.label),
+      label: interfaceCopy(local && group.label === '账号与设备' ? '设备' : group.label),
       items: [
         ...group.items,
         ...(group.label === '账号与设备' && options?.management && !local
           ? [{ id: 'management', label: '管理后台', href: '/admin', Icon: PanelsTopLeft }]
           : [])
       ]
-        .filter(
-          (item) =>
-            !(
-              options?.local &&
-              !options.native &&
-              [
-                'models',
-                'downloads',
-                'capability-agents',
-                'capability-plugins',
-                'capability-skills',
-                'capability-mcp'
-              ].includes(item.id)
-            )
-        )
         .filter((item) => !(local && ['account', 'api-keys', 'token', 'billing'].includes(item.id)))
         .filter(
           (item) =>
             !options?.native ||
-            ['general', 'models', 'devices', 'connections', 'about'].includes(item.id) ||
+            ['general', 'models', 'devices', 'about'].includes(item.id) ||
             item.id.startsWith('capability-')
         )
-        .map((item) => ({
-          ...item,
-          label:
-            item.id === 'general' ? i18n.t('settings.common.general') : interfaceCopy(item.label)
-        }))
+        .map((item) => ({ ...item, label: interfaceCopy(item.label) }))
     }))
     .filter((group) => group.items.length > 0);
 }

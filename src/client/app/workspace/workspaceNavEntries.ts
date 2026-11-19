@@ -1,13 +1,6 @@
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import {
-  MessagesSquare,
-  Folder,
-  Blocks,
-  Workflow,
-  ShieldCheck,
-  type LucideIcon
-} from 'lucide-react';
+import { type LucideIcon } from 'lucide-react';
 
 /**
  * Shared workspace navigation config (phone bottom navigation design,
@@ -38,7 +31,7 @@ const workspaceCatalogEntries: readonly WorkspaceNavEntry[] = [
       return interfaceCopy('会话');
     },
     href: '/',
-    Icon: MessagesSquare,
+    Icon: spectrumIcons.chat,
     matches: homeMatches
   },
   {
@@ -50,7 +43,7 @@ const workspaceCatalogEntries: readonly WorkspaceNavEntry[] = [
       return interfaceCopy('资料');
     },
     href: '/files',
-    Icon: Folder,
+    Icon: spectrumIcons.folder,
     matches: (path: string) => /^\/(files|highlights|memory|knowledge)(\/|$)/.test(path)
   },
   {
@@ -62,7 +55,7 @@ const workspaceCatalogEntries: readonly WorkspaceNavEntry[] = [
       return interfaceCopy('能力');
     },
     href: '/market/protocols',
-    Icon: Blocks,
+    Icon: spectrumIcons.application,
     matches: (path: string) =>
       /^\/(market|plugins|skills|maas)(\/|$)/.test(path) || path === '/profile/model-access'
   },
@@ -75,20 +68,8 @@ const workspaceCatalogEntries: readonly WorkspaceNavEntry[] = [
       return interfaceCopy('自动化任务');
     },
     href: '/automations',
-    Icon: Workflow,
+    Icon: spectrumIcons.calendar,
     matches: (path: string) => path.startsWith('/automations')
-  },
-  {
-    key: 'authorizations',
-    get label() {
-      return interfaceCopy('授权');
-    },
-    get title() {
-      return interfaceCopy('授权');
-    },
-    href: '/authorizations',
-    Icon: ShieldCheck,
-    matches: (path: string) => path === '/authorizations'
   }
 ];
 

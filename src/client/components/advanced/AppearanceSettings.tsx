@@ -59,7 +59,6 @@ export interface AppearanceSettingsProps {
   themeModeDisplay?: 'cards' | 'select';
   sections?: AppearanceSettingsSection[];
   className?: string;
-  labels?: Partial<Record<'themePackage' | 'fontSize', string>>;
   children?: ReactNode;
 }
 
@@ -86,7 +85,6 @@ export function AppearanceSettings({
   sections,
   themeModeDisplay = 'cards',
   className = '',
-  labels,
   children
 }: AppearanceSettingsProps) {
   function show(section: AppearanceSettingsSection) {
@@ -196,10 +194,10 @@ export function AppearanceSettings({
       ) : null}
 
       {show('themePackage') ? (
-        <AppearanceRow title={labels?.themePackage ?? t('settings.appearance.themePackage')}>
+        <AppearanceRow title={t('settings.appearance.themePackage')}>
           <div className="keeco-appearance-color-controls">
             <Select
-              aria-label={labels?.themePackage ?? t('settings.appearance.themePackage')}
+              aria-label={t('settings.appearance.themePackage')}
               value={themePackageId}
               onChange={onThemePackageChange}
               options={[
@@ -283,9 +281,9 @@ export function AppearanceSettings({
         </AppearanceRow>
       ) : null}
       {show('fontSize') ? (
-        <AppearanceRow title={labels?.fontSize ?? t('settings.appearance.fontSize')}>
+        <AppearanceRow title={t('settings.appearance.fontSize')}>
           <Select
-            aria-label={labels?.fontSize ?? t('settings.appearance.fontSize')}
+            aria-label={t('settings.appearance.fontSize')}
             value={fontSize}
             onChange={onFontSizeChange}
             options={appearanceFontSizeLevels.map((value) => ({

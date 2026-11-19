@@ -48,7 +48,6 @@ import {
   marketWorkflowsPath
 } from '../shared/menu/marketRoutes';
 import { LegacyAuthorizationsRedirect } from './pages/LegacyAuthorizationsRedirect';
-const AuthorizationCenter = lazy(() => import('./pages/AuthorizationCenter'));
 import { SettingsCenter } from './settings/SettingsCenter';
 import { isSettingsManagedPath } from './settings/settingsNavigation';
 import { ResourcesCenter } from './workspace/ResourcesCenter';
@@ -240,7 +239,7 @@ const applicationPageRoutes: RouteObject[] = [
   { path: '/asset-conversion', element: <AssetConversionPage /> },
   { path: '/asset-conversion/create', element: <AssetConversionPage /> },
   { path: '/notifications', element: <NotificationsPage /> },
-  { path: '/authorizations', element: <AuthorizationCenter /> },
+  { path: '/authorizations', element: <LegacyAuthorizationsRedirect /> },
   { path: '/settings/authorizations', element: <LegacyAuthorizationsRedirect /> },
   { path: '/settings', element: <SettingsPage /> },
   { path: '/settings/capabilities/:category', element: <CapabilitiesPage /> },

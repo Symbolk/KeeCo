@@ -583,6 +583,69 @@ it('keeps the original SVG base when another drag starts before the refresh', ()
     `translate(${(original.xEmu! + 50 * 9525) / 9525} ${(original.yEmu! + 35 * 9525) / 9525}) scale(1 1) translate(${-original.xEmu! / 9525} ${-original.yEmu! / 9525})`
   );
 });
+it('keeps the newer drag in place when an earlier server refresh arrives', async () => {
+  canvas();
+  const pendingDecodes: { src: string; resolve: () => void }[] = [];
+  vi.stubGlobal(
+    'Image',
+    class {
+      onload: (() => void) | null = null;
+      src = '';
+      decode = () =>
+        new Promise<void>((resolve) => pendingDecodes.push({ src: this.src, resolve }));
+    }
+  );
+  vi.mocked(session.apply).mockResolvedValue(true);
+  const sourceSvg =
+    "<svg xmlns='http://www.w3.org/2000/svg'><g data-element='shape-0'><text>标题</text></g><g data-element='shape-1'><text>说明</text></g></svg>";
+  const mounted = render(workspace(true, 'slide-1', { svg: sourceSvg }));
+  const target = object();
+  capture(target);
+  pointer(target, 'pointerdown', 100, 100);
+  pointer(target, 'pointermove', 120, 110);
+  pointer(target, 'pointerup', 120, 110);
+  pointer(target, 'pointerdown', 120, 110);
+  pointer(target, 'pointermove', 150, 135);
+  pointer(target, 'pointerup', 150, 135);
+  const slideImage = mounted.container.querySelector<HTMLImageElement>('.office-preview-slide')!;
+  const latestLocalFrame = slideImage.src;
+  expect(session.apply).toHaveBeenCalledTimes(2);
+
+  const firstCommit = elements.map((item) => ({
+    ...item,
+    xEmu: item.xEmu! + 20 * 9525,
+    yEmu: item.yEmu! + 10 * 9525
+  }));
+  const firstCommitSession = {
+    ...session,
+    document: { ...session.document, version: 2, digest: 'v2' }
+  } as OfficeSession;
+  mounted.rerender(
+    workspace(true, 'slide-1', {
+      session: firstCommitSession,
+      slide: { slideId: 'slide-1', elements: firstCommit },
+      svg: "<svg xmlns='http://www.w3.org/2000/svg' data-revision='2'><g data-element='shape-0'><text>标题</text></g><g data-element='shape-1'><text>说明</text></g></svg>"
+    })
+  );
+  // Revision 2 contains the first move; the second move must remain overlaid
+  // while its own commit and SVG render are still pending.
+  expect(slideImage.src).toBe(latestLocalFrame);
+  const latestDecode = pendingDecodes.at(-1)!;
+  await act(async () => {
+    latestDecode.resolve();
+    await Promise.resolve();
+  });
+  expect(slideImage.src).toBe(latestDecode.src);
+  const rendered = new DOMParser().parseFromString(
+    decodeURIComponent(slideImage.src.slice(slideImage.src.indexOf(',') + 1)),
+    'image/svg+xml'
+  );
+  const origin = elements[0]!;
+  const first = firstCommit[0]!;
+  expect(rendered.querySelector('[data-element="shape-0"]')?.getAttribute('transform')).toBe(
+    `translate(${(origin.xEmu! + 50 * 9525) / 9525} ${(origin.yEmu! + 35 * 9525) / 9525}) scale(1 1) translate(${-first.xEmu! / 9525} ${-first.yEmu! / 9525})`
+  );
+});
 it('holds the committed drag position and ignores an obsolete decoded render', async () => {
   canvas();
   const pendingDecodes: { src: string; resolve: () => void }[] = [];
@@ -598,7 +661,7 @@ it('holds the committed drag position and ignores an obsolete decoded render', a
   vi.mocked(session.apply).mockResolvedValue(true);
   const mounted = render(
     workspace(true, 'slide-1', {
-      svg: "<svg xmlns='http://www.w3.org/2000/svg'><g data-element='shape-1'><text>说明</text></g></svg>"
+      svg: "<svg xmlns='http://www.w3.org/2000/svg'><g data-element='shape-0'><text>标题</text></g><g data-element='shape-1'><text>说明</text></g></svg>"
     })
   );
   selectBoth();
@@ -622,7 +685,7 @@ it('holds the committed drag position and ignores an obsolete decoded render', a
   }));
   mounted.rerender(
     workspace(true, 'slide-1', {
-      svg: "<svg xmlns='http://www.w3.org/2000/svg' data-revision='2'><g data-element='shape-1'><text>说明</text></g></svg>",
+      svg: "<svg xmlns='http://www.w3.org/2000/svg' data-revision='2'><g data-element='shape-0'><text>标题</text></g><g data-element='shape-1'><text>说明</text></g></svg>",
       slide: { slideId: 'slide-1', elements: moved }
     })
   );
@@ -630,26 +693,26 @@ it('holds the committed drag position and ignores an obsolete decoded render', a
   // Keep the just-released visual while the authoritative bitmap decodes. The
   // first-render bitmap contains the old text position and must never return.
   expect(slideImage.getAttribute('src')).toBe(releasedFrame);
-  expect(pendingDecodes).toHaveLength(1);
+  const obsoleteDecode = pendingDecodes[0]!;
   mounted.rerender(
     workspace(true, 'slide-1', {
-      svg: "<svg xmlns='http://www.w3.org/2000/svg' data-revision='3'><g data-element='shape-1'><text>说明</text></g></svg>",
+      svg: "<svg xmlns='http://www.w3.org/2000/svg' data-revision='3'><g data-element='shape-0'><text>标题</text></g><g data-element='shape-1'><text>说明</text></g></svg>",
       slide: { slideId: 'slide-1', elements: moved }
     })
   );
-  expect(pendingDecodes).toHaveLength(2);
+  const latestDecode = pendingDecodes.at(-1)!;
   await act(async () => {
-    pendingDecodes[0]!.resolve();
+    obsoleteDecode.resolve();
     await Promise.resolve();
   });
   // A slower decode from revision 2 must not replace the still-pending latest
   // revision 3 or release the optimistic position early.
   expect(slideImage.getAttribute('src')).toBe(releasedFrame);
   await act(async () => {
-    pendingDecodes[1]!.resolve();
+    latestDecode.resolve();
     await Promise.resolve();
   });
-  expect(slideImage.getAttribute('src')).toBe(pendingDecodes[1]!.src);
+  expect(slideImage.getAttribute('src')).toBe(latestDecode.src);
 });
 it('drops the optimistic hold when the transaction fails', async () => {
   canvas();

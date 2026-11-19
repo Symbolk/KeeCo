@@ -346,6 +346,9 @@ export function OfficePptEditor({
   // back to where it started (#95).
   const [pendingBounds, setPendingBounds] = useState<Record<string, Bounds>>();
   const [pendingBaseBounds, setPendingBaseBounds] = useState<Record<string, Bounds>>();
+  const pendingBoundsRef = useRef(pendingBounds);
+  pendingBoundsRef.current = pendingBounds;
+  const optimisticSequence = useRef(0);
   const gestureContext = JSON.stringify([
     session.document?.documentId,
     session.document?.version,
@@ -459,12 +462,12 @@ export function OfficePptEditor({
 
   const slideSrc = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(draftSvg)}`;
   const refreshedSrc = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(refreshedSvg)}`;
-  const latestRefresh = useRef({ svg, src: refreshedSrc });
+  const latestRefresh = useRef({ svg, src: refreshedSrc, displaySrc: slideSrc });
   useLayoutEffect(() => {
     // Invalidate callbacks from earlier refreshes during the commit, before
     // passive-effect cleanup gets a chance to run.
-    latestRefresh.current = { svg, src: refreshedSrc };
-  }, [svg, refreshedSrc]);
+    latestRefresh.current = { svg, src: refreshedSrc, displaySrc: slideSrc };
+  }, [svg, refreshedSrc, slideSrc]);
   // The slide renders through an <img> data URL. Swapping src on an
   // authoritative re-render can leave the element blank until the replacement
   // decodes, which reads as the object vanishing before it reappears at its
@@ -479,6 +482,39 @@ export function OfficePptEditor({
     renderedSvg.current = svg;
     holdingSwap.current = true;
   }
+  const svgBase = useRef({ slideId: slide.slideId, svg });
+  useLayoutEffect(() => {
+    const previous = svgBase.current;
+    svgBase.current = { slideId: slide.slideId, svg };
+    if (previous.slideId !== slide.slideId) return;
+    const sourceChanged = previous.svg !== svg;
+    if (!sourceChanged && !holdingSwap.current) return;
+    const pending = pendingBoundsRef.current;
+    if (!pending) return;
+
+    // A refreshed SVG may acknowledge only the first of several quick edits.
+    // Retain later optimistic positions and rebase them onto this newly
+    // authoritative geometry instead of clearing the entire pending layer.
+    const elements = new Map(slide.elements.map((item) => [item.elementId, item]));
+    const remainingBounds: Record<string, Bounds> = {};
+    const rebased: Record<string, Bounds> = {};
+    for (const [id, bounds] of Object.entries(pending)) {
+      const current = elements.get(id);
+      if (!current) continue;
+      const base = geometry(current);
+      if (
+        bounds.xEmu === base.xEmu &&
+        bounds.yEmu === base.yEmu &&
+        bounds.cxEmu === base.cxEmu &&
+        bounds.cyEmu === base.cyEmu
+      )
+        continue;
+      remainingBounds[id] = bounds;
+      rebased[id] = base;
+    }
+    setPendingBounds(Object.keys(remainingBounds).length ? remainingBounds : undefined);
+    setPendingBaseBounds(Object.keys(rebased).length ? rebased : undefined);
+  }, [svg, slide.slideId, slide.elements]);
   // Keep local gesture frames in the <img> during the same React commit.
   // Mirroring every move through shownSrc in a passive effect leaves one or
   // more frames of the previous SVG visible after pointerup, so the object
@@ -499,27 +535,23 @@ export function OfficePptEditor({
         cancelled ||
         adopted ||
         latestRefresh.current.svg !== svg ||
-        latestRefresh.current.src !== refreshedSrc
+        latestRefresh.current.src !== refreshedSrc ||
+        latestRefresh.current.displaySrc !== slideSrc
       )
         return;
       adopted = true;
       holdingSwap.current = false;
-      latestPresentedSrc.current = refreshedSrc;
+      latestPresentedSrc.current = slideSrc;
       forceImageRender();
-      // The decoded authoritative SVG now contains the committed geometry.
-      // Retiring the optimistic overlay in this same update avoids showing
-      // new DOM bounds over the old bitmap while the replacement is loading.
-      setPendingBounds(undefined);
-      setPendingBaseBounds(undefined);
     };
     const image = new window.Image();
     image.onload = adopt;
-    image.src = refreshedSrc;
+    image.src = slideSrc;
     if (typeof image.decode === 'function') image.decode().then(adopt, () => undefined);
     return () => {
       cancelled = true;
     };
-  }, [svg, refreshedSrc]);
+  }, [svg, refreshedSrc, slideSrc]);
   useEffect(() => {
     const node = frame.current;
     if (!node) return;
@@ -749,6 +781,7 @@ export function OfficePptEditor({
     bases: Record<string, Bounds>
   ) => {
     if (!saved) return;
+    const sequence = ++optimisticSequence.current;
     setPendingBounds((previous) => ({ ...previous, ...bounds }));
     setPendingBaseBounds((previous) => {
       // Until the authoritative SVG arrives, every optimistic transform is
@@ -762,7 +795,7 @@ export function OfficePptEditor({
       return next;
     });
     void saved.then((committed) => {
-      if (!committed) {
+      if (!committed && sequence === optimisticSequence.current) {
         setPendingBounds(undefined);
         setPendingBaseBounds(undefined);
       }

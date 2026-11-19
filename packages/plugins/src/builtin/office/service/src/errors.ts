@@ -14,6 +14,7 @@ export type OfficeErrorCode =
   | 'document_invalid' // kernel packageInvalid/packageRejected/documentInvalid
   | 'target_missing' // kernel targetMissing
   | 'permission_denied' // installation/operation authorization refusal
+  | 'document_state_limit' // local document history/receipt index exceeded its write bound
   | 'compute_unavailable' // worker/budget pipeline unavailable
   | 'unavailable'; // unmapped infrastructure failure
 
@@ -117,6 +118,16 @@ export function mapKernelCode(code: string, message: string): OfficeServiceError
  *  map in mixed test runs. */
 export function mapDomainError(error: unknown): never {
   if (error instanceof OfficeServiceError) throw error;
+  if (
+    typeof error === 'object' &&
+    error !== null &&
+    (error as { name?: unknown }).name === 'SqliteOwnerError' &&
+    (error as { code?: unknown }).code === 'sqlite_request_limit'
+  )
+    throw new OfficeServiceError(
+      'document_state_limit',
+      '文档历史与保存回执已达到本地写入容量上限。本次操作未提交，编辑草稿已保留。请更新 KeeCo 后重试。'
+    );
   if (error instanceof Error && error.name === 'DocumentResourceError')
     throw new OfficeResourceError(error.message);
   if (

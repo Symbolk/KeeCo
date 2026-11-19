@@ -1,3 +1,4 @@
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { encodeBase64Text } from '@keeco/contracts/base64';
 import { utf8ByteLength } from '@keeco/contracts/utf8';
 import type { DocumentContentStore, DocumentContentReference } from './content-core.js';
@@ -297,12 +298,22 @@ export class DocumentState implements DocumentStore {
         values.push([id, { ...proposal, content: await external(scope, proposal.content) }]);
       proposals.push([scope, values]);
     }
+    // Receipts repeat the operation result, which often contains a full Office
+    // inspection. Keep the exact replay data, but compress it inside the index
+    // so mature documents do not hit the SQLite worker's request-size limit.
+    const compressedReceipts = gzipSync(
+      Buffer.from(JSON.stringify([...this.receipts].map(([key, values]) => [key, [...values]])))
+    );
+    // Gzip stores mtime in bytes 4–7; zero it so an unchanged state serializes
+    // identically and the SQLite adapter can detect real changes by equality.
+    compressedReceipts.fill(0, 4, 8);
+    const receipts = compressedReceipts.toString('base64');
     return JSON.stringify({
-      storage: 'document-index-v1',
+      storage: 'document-index-v2',
       revisions,
       revisionTimes: [...this.revisionTimes].map(([k, v]) => [k, [...v]]),
       proposals,
-      receipts: [...this.receipts].map(([k, v]) => [k, [...v]])
+      receipts: { encoding: 'gzip-base64-v1', data: receipts }
     });
   }
   private readonly identities = new Map<string, string>();
@@ -378,8 +389,31 @@ export class DocumentState implements DocumentStore {
       revisions: [string, [number, DocumentRevision][]][];
       revisionTimes: [string, [number, string][]][];
       proposals: [string, [string, StoredProposal][]][];
-      receipts: [string, [string, DocumentReceipt][]][];
+      receipts: [string, [string, DocumentReceipt][]][] | { encoding: string; data: string };
     };
+    let receipts: [string, [string, DocumentReceipt][]][];
+    if (Array.isArray(state.receipts)) {
+      // Legacy SQLite indexes and authority handoffs store receipts as JSON.
+      receipts = state.receipts;
+    } else if (
+      state.receipts?.encoding === 'gzip-base64-v1' &&
+      typeof state.receipts.data === 'string'
+    ) {
+      try {
+        const compressed = Buffer.from(state.receipts.data, 'base64');
+        if (compressed.toString('base64') !== state.receipts.data)
+          throw new Error('invalid base64');
+        receipts = JSON.parse(
+          gunzipSync(compressed, { maxOutputLength: MAX_DOCUMENT_HANDOFF_BYTES }).toString('utf8')
+        ) as [string, [string, DocumentReceipt][]][];
+      } catch {
+        throw new DocumentError('document_invalid', 'document: stored receipt index is invalid');
+      }
+      if (!Array.isArray(receipts))
+        throw new DocumentError('document_invalid', 'document: stored receipt index is invalid');
+    } else {
+      throw new DocumentError('document_invalid', 'document: stored receipt index is invalid');
+    }
     const bytes = (value: Uint8Array) => {
       const ref = value as unknown as DocumentContentReference;
       if (ref.storage === 'document-object-v1') {
@@ -395,7 +429,7 @@ export class DocumentState implements DocumentStore {
       this.revisionTimes.set(k, new Map(v.map(([n, d]) => [n, new Date(d)])));
     for (const [k, v] of state.proposals)
       this.proposals.set(k, new Map(v.map(([n, p]) => [n, { ...p, content: bytes(p.content) }])));
-    for (const [k, v] of state.receipts) this.receipts.set(k, new Map(v));
+    for (const [k, v] of receipts) this.receipts.set(k, new Map(v));
   }
   private readonly locks = new Map<string, Promise<unknown>>();
 

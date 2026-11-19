@@ -389,7 +389,7 @@ export const adminThemePackages: Record<ThemePackageId, ThemePackage> = {
   )
 };
 
-export const defaultThemePackageId: ThemePackageId = 'black';
+export const defaultThemePackageId: ThemePackageId = 'deepsea';
 
 export const defaultThemePalette: ThemePalette = themePackagePalette(defaultThemePackageId);
 

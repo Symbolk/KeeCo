@@ -3,11 +3,6 @@ import { Navigate, useLocation, type RouteObject } from 'react-router-dom';
 import { SettingsProfileLayout } from './SettingsCenter';
 
 const ProfilePage = lazy(() => import('../pages/ProfilePage'));
-const ConnectionsPage = lazy(() =>
-  import('../pages/ProfileUnifiedConnection').then((module) => ({
-    default: module.ProfileUnifiedConnection
-  }))
-);
 
 function ModelAccessRedirect() {
   const location = useLocation();
@@ -31,7 +26,7 @@ export const profileRoutes: RouteObject[] = [
       { path: 'card', element: <Navigate to="/profile" replace /> },
       { path: 'insights', element: <ProfilePage /> },
       { path: 'devices', element: <ProfilePage /> },
-      { path: 'connections', element: <ConnectionsPage /> },
+      { path: 'connections', element: <Navigate to="/settings/capabilities/plugins" replace /> },
       { path: 'delegations', element: <Navigate to="/profile" replace /> },
       { path: 'exit', element: <Navigate to="/profile" replace /> }
     ]

@@ -18,8 +18,7 @@
       "configured": "已配置",
       "comingSoon": "即将支持",
       "noMatches": "没有匹配的设置项",
-      "backToApp": "返回应用",
-      "general": "常规"
+      "backToApp": "返回应用"
     },
     "languages": {
       "zh-CN": "Simplified Chinese",
@@ -105,9 +104,7 @@
       "themePreview": "当前主题预览",
       "themePreviewDesc": "当前为「{{package}}」在{{mode}}模式下的成套配色",
       "themePreviewSurface": "表面",
-      "themePreviewSemantic": "语义",
-      "themePackageShort": "主题",
-      "fontSizeShort": "字号"
+      "themePreviewSemantic": "语义"
     },
     "enterprise": {
       "noConfig": "暂无认证配置",

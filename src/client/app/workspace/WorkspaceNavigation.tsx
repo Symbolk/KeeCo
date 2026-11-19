@@ -127,7 +127,7 @@ export function WorkspaceNavigation({
                 aria-label={title}
                 aria-current={active ? 'page' : undefined}
               >
-                <Icon size={20} strokeWidth={1.75} aria-hidden />
+                <Icon size={24} aria-hidden />
                 <span>{label}</span>
               </SidebarLink>
             );
@@ -148,7 +148,7 @@ export function WorkspaceNavigation({
             aria-label={interfaceCopy('搜索全部内容')}
             onClick={() => setSearchOpen(true)}
           >
-            <Search size={20} strokeWidth={1.75} aria-hidden />
+            <Search size={24} aria-hidden />
             <span>{interfaceCopy('搜索')}</span>
           </SidebarRailButton>
           <WorkspaceAccountMenu rail />

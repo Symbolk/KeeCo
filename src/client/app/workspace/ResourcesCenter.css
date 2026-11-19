@@ -14,9 +14,7 @@
 }
 .resources-heading-tools {
   display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: auto;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--keeco-space-2);
   min-width: 0;
@@ -56,7 +54,7 @@
   flex: 0 0 auto;
   width: var(--catalog-sidebar-width);
   padding: var(--keeco-space-4) var(--keeco-space-3);
-  gap: var(--keeco-space-1);
+  gap: var(--keeco-space-3);
   overflow: auto;
   background: var(--keeco-color-bg-fill);
 }
@@ -66,7 +64,6 @@
 }
 .materials-navigation-head {
   display: flex;
-  min-height: 40px;
   align-items: center;
   justify-content: space-between;
   gap: var(--keeco-space-2);
@@ -83,7 +80,6 @@
   font-size: var(--keeco-font-section);
   font-weight: var(--keeco-weight-strong);
 }
-/* Issue #93: create and import share one row in the files navigation. */
 .materials-navigation-create {
   display: flex;
   align-items: center;
@@ -92,9 +88,6 @@
 .materials-navigation-create > :first-child {
   flex: 1;
   min-width: 0;
-}
-.materials-navigation-create .materials-import-control {
-  flex: none;
 }
 .materials-places {
   display: flex;
@@ -106,7 +99,6 @@
   display: flex;
   align-items: center;
   gap: var(--keeco-space-2);
-  min-height: 40px;
   padding: var(--keeco-space-2);
   color: var(--keeco-color-text-body);
   text-decoration: none;
@@ -204,9 +196,4 @@
 }
 .resources-center-content > .materials-library > .material-preview-layout {
   flex: 1;
-}
-
-.materials-places svg,
-.materials-place-sources svg {
-  color: var(--keeco-color-text-secondary);
 }

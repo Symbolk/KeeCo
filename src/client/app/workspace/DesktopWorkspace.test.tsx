@@ -197,7 +197,7 @@ describe('unified application shell', () => {
     fireEvent.click(within(rail).getByRole('link', { name: '能力' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/market/protocols'));
     expect(screen.queryByRole('menu', { name: '能力分类' })).toBeNull();
-    for (const name of ['记忆', '智能体中心', '系统设置'])
+    for (const name of ['记忆', '智能体中心', '系统设置', '授权'])
       expect(within(rail).queryByRole('link', { name })).toBeNull();
     expect(within(rail).getByRole('button', { name: '账户菜单' })).toBeTruthy();
   });
@@ -443,7 +443,8 @@ describe('unified application shell', () => {
     const router = setup('/files?id=first');
     await screen.findByLabelText('文件草稿');
     const categories = screen.getByRole('navigation', { name: '资料分类' });
-    expect(within(categories).queryByRole('link', { name: /^模板$/ })).toBeNull();
+    const templates = within(categories).getByRole('link', { name: '模板' });
+    expect(templates.getAttribute('href')).toBe('/files?section=templates');
     expect(within(categories).getByRole('link', { name: '收藏夹' }).getAttribute('href')).toBe(
       '/highlights'
     );
@@ -466,6 +467,9 @@ describe('unified application shell', () => {
     expect(template.getAttribute('href')).toBe('/files?section=templates');
     fireEvent.click(template);
     await waitFor(() => expect(router.state.location.search).toBe('?section=templates'));
+    expect(
+      within(categories).getByRole('link', { name: '模板' }).getAttribute('aria-current')
+    ).toBe('page');
     expect(screen.getByLabelText('文件地址').textContent).toBe('/files?section=templates');
     expect((screen.getByLabelText('文件草稿') as HTMLInputElement).value).toBe('文件草稿内容');
   });

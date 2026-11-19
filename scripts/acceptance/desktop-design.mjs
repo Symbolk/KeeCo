@@ -98,25 +98,20 @@ export async function firstLaunch({ page, origin, request, evidence, report }) {
     .waitFor({ state: 'visible' });
   await page.getByRole('button', { name: /^(应用菜单|App menu|Application menu)$/ }).click();
   await page.getByRole('menuitem', { name: /^(设置|Settings)$/ }).click();
-  const directory = page.getByRole('navigation', { name: /^(常规设置|General settings)$/ });
-  await directory.waitFor({ state: 'visible' });
-  const englishAppearance = directory.getByRole('link', { name: /^Language and fonts/ });
-  if (await englishAppearance.isVisible()) {
-    await englishAppearance.click();
+  const language = page.getByRole('combobox', { name: /^(界面语言|Interface language)$/ });
+  await language.waitFor({ state: 'visible' });
+  if ((await language.getAttribute('aria-label')) === 'Interface language') {
     await choose(page, 'Interface language', '简体中文');
-    await page
-      .getByRole('navigation', { name: '设置分类', exact: true })
-      .getByRole('link', { name: '常规', exact: true })
-      .click();
   }
-  await directory.waitFor({ state: 'visible' });
-  assert.equal(await directory.getByRole('link').count(), 4);
-  await capture(page, evidence, report, 'settings-index-initial');
-  await directory.getByRole('link', { name: /语言与字体/ }).click();
-  await choose(page, '主题模式', '明亮');
+  await page.getByRole('combobox', { name: '消息追加方式', exact: true }).waitFor();
+  await capture(page, evidence, report, 'general-settings-initial');
+  await page.getByRole('button', { name: '明亮', exact: true }).click();
   await choose(page, '主题', '蓝色');
   await capture(page, evidence, report, 'appearance-light-zh');
-  await page.getByRole('button', { name: '关闭设置', exact: true }).click();
+  await page
+    .getByRole('navigation', { name: '主导航' })
+    .getByRole('link', { name: '会话', exact: true })
+    .click();
   await page.waitForURL(origin + '/');
   await ready(page);
   await page.getByRole('heading', { name: '今天，想做点什么？', exact: true }).waitFor();
@@ -141,8 +136,8 @@ export async function firstLaunch({ page, origin, request, evidence, report }) {
     modelConfiguration: 'unconfigured; no real-model calls',
     routes: [],
     checks: [
-      'general_index_four_destinations',
-      'settings_close_restores_home',
+      'appearance_and_conversation_on_general_settings',
+      'main_navigation_returns_home',
       'home_welcome_without_dashboard'
     ]
   };
@@ -258,13 +253,24 @@ export async function firstLaunch({ page, origin, request, evidence, report }) {
   await ready(page);
   await capture(page, evidence, report, 'todos-populated-light-zh');
   report.design.checks.push('home_todo_create');
-  let importedFile;
+  const fixture = await page.request.post(origin + '/api/self/v1/agent-attachments', {
+    headers: { origin },
+    multipart: {
+      file: {
+        name: 'desktop-design-fixture.txt',
+        mimeType: 'text/plain',
+        buffer: Buffer.from('Isolated desktop file preview fixture.')
+      }
+    }
+  });
+  assert.ok(fixture.ok(), 'Unable to seed the file preview fixture: ' + fixture.status());
+  let previewFile;
   for (const [name, path] of [
-    ['files-43b', '/files'],
+    ['files', '/files'],
     ['capabilities', '/market/protocols'],
     ['automations', '/automations'],
     ['authorizations', '/authorizations'],
-    ['settings-index', '/settings'],
+    ['general-settings', '/settings'],
     ['conversation-preferences', '/settings?section=preferences'],
     ['voice', '/settings?section=voice'],
     ['performance', '/settings?section=performance'],
@@ -274,49 +280,46 @@ export async function firstLaunch({ page, origin, request, evidence, report }) {
     ['notifications', '/notifications'],
     ['version-help', '/settings?section=about']
   ]) {
-    await navigate(page, origin, path);
-    if (name === 'files-43b') {
-      const picker = page.waitForEvent('filechooser');
-      await page.getByRole('button', { name: '导入', exact: true }).click();
-      await (
-        await picker
-      ).setFiles({
-        name: 'desktop-design-fixture.txt',
-        mimeType: 'text/plain',
-        buffer: Buffer.from('Isolated desktop file import fixture.')
-      });
+    if (name === 'files') {
+      await page.goto(origin + path);
+      await page.getByRole('group', { name: '全部资料筛选', exact: true }).waitFor();
+    } else {
+      await navigate(page, origin, path);
+    }
+    if (name === 'authorizations' || name === 'connections') {
+      await page.waitForURL(origin + '/settings/capabilities/plugins');
+    }
+    if (name === 'files') {
+      const categories = page.getByRole('navigation', { name: '资料分类', exact: true });
+      assert.equal(
+        await categories.getByRole('link', { name: '模板', exact: true }).getAttribute('href'),
+        '/files?section=templates'
+      );
       const entry = page.getByRole('button', { name: 'desktop-design-fixture.txt', exact: true });
       await entry.waitFor({ state: 'visible' });
-      importedFile = (
+      previewFile = (
         await request('/api/v1/files?view=library&query=desktop-design-fixture')
       ).data.find((item) => item.name === 'desktop-design-fixture.txt');
-      assert.ok(importedFile);
+      assert.ok(previewFile);
       assert.match(
-        importedFile.id,
+        previewFile.id,
         /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
       );
-      report.design.checks.push('local_file_import_uses_backend_identity');
+      report.design.checks.push('local_file_uses_backend_identity');
       await entry.click();
       await page
-        .getByText('Isolated desktop file import fixture.', { exact: true })
+        .getByText('Isolated desktop file preview fixture.', { exact: true })
         .waitFor({ state: 'visible' });
       await capture(page, evidence, report, 'local-file-preview-zh');
       report.design.checks.push('local_file_preview');
-      await page.getByRole('link', { name: '全部', exact: true }).click();
+      await page.getByRole('button', { name: '返回文件列表', exact: true }).click();
       await page
         .getByRole('button', { name: 'desktop-design-fixture.txt', exact: true })
         .waitFor({ state: 'visible' });
-    }
-    if (name === 'files-43b') {
       const filters = page.getByRole('group', { name: '全部资料筛选', exact: true });
       await filters.getByRole('button', { name: '收藏', exact: true }).click();
+      await filters.getByRole('button', { name: '收藏', exact: true, pressed: true }).waitFor();
       assert.equal(new URL(page.url()).searchParams.get('view'), 'favorites');
-      assert.equal(
-        await filters
-          .getByRole('button', { name: '收藏', exact: true })
-          .getAttribute('aria-pressed'),
-        'true'
-      );
       await filters.getByRole('button', { name: '最近更新', exact: true }).click();
       await page
         .getByRole('button', { name: 'desktop-design-fixture.txt', exact: true })
@@ -327,25 +330,31 @@ export async function firstLaunch({ page, origin, request, evidence, report }) {
     report.design.routes.push({
       name,
       path,
-      title: await page.getByRole('heading', { level: 1 }).first().innerText()
+      title:
+        name === 'files'
+          ? await page
+              .getByRole('navigation', { name: '资料分类', exact: true })
+              .locator('strong')
+              .first()
+              .innerText()
+          : await page.getByRole('heading', { level: 1 }).first().innerText()
     });
   }
   await navigate(page, origin, '/settings?section=advanced');
   await page
     .getByRole('combobox', { name: '消息追加方式', exact: true })
     .waitFor({ state: 'visible' });
-  assert.equal(new URL(page.url()).search, '?section=preferences');
   report.design.checks.push('legacy_advanced_settings_route');
   await navigate(page, origin, '/settings#settings-home-layout');
   await page.getByRole('combobox', { name: '首页应用', exact: true }).waitFor({ state: 'visible' });
-  assert.equal(new URL(page.url()).search, '?section=appearance');
+  assert.equal(new URL(page.url()).hash, '#settings-home-layout');
   report.design.checks.push('legacy_settings_anchor_route');
   await navigate(page, origin, '/settings?section=appearance');
-  await choose(page, '主题模式', '暗色');
+  await page.getByRole('button', { name: '暗色', exact: true }).click();
   await capture(page, evidence, report, 'appearance-dark-zh');
   await choose(page, '界面语言', 'English');
   await page
-    .getByRole('heading', { name: 'Language and fonts', exact: true })
+    .getByRole('heading', { name: 'Appearance', exact: true })
     .waitFor({ state: 'visible' });
   await page.getByRole('combobox', { name: 'Font size', exact: true }).click();
   await page.getByRole('option', { name: /16 px/ }).click();
@@ -353,7 +362,7 @@ export async function firstLaunch({ page, origin, request, evidence, report }) {
   report.design.checks.push('appearance_language_theme_font_save');
   await verifyCompanion(page, evidence, report);
   return {
-    importedFile,
+    previewFile,
     event: (await request('/api/v1/meeting-agenda')).events.find((item) => item.id === saved.id)
   };
 }
@@ -367,19 +376,16 @@ export async function relaunch({ page, origin, request, evidence, report, state 
   );
   assert.deepEqual(saved, state.event);
   const imported = await request(
-    `/api/v1/files/entry?kind=${state.importedFile.kind}&id=${state.importedFile.id}`
+    `/api/v1/files/entry?kind=${state.previewFile.kind}&id=${state.previewFile.id}`
   );
   assert.equal(imported.name, 'desktop-design-fixture.txt');
-  assert.equal(imported.id, state.importedFile.id);
-  report.design.checks.push('relaunch_preserves_imported_file_identity');
+  assert.equal(imported.id, state.previewFile.id);
+  report.design.checks.push('relaunch_preserves_preview_file_identity');
   await navigate(page, origin, '/settings?section=appearance');
   await page
-    .getByRole('heading', { name: 'Language and fonts', exact: true })
+    .getByRole('heading', { name: 'Appearance', exact: true })
     .waitFor({ state: 'visible' });
-  assert.match(
-    await page.getByRole('region', { name: 'Theme mode', exact: true }).innerText(),
-    /Dark/
-  );
+  await page.getByRole('button', { name: 'Dark', exact: true, pressed: true }).waitFor();
   assert.match(
     await page.getByRole('region', { name: 'Font size', exact: true }).innerText(),
     /16 px/

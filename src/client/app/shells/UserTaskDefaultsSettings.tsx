@@ -1,8 +1,6 @@
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { DocumentOperationSettings } from '@keeco/plugins/builtin/office/client/OfficeReferenceSettings';
 import { useSettingsLayout } from '@keeco/components/advanced/SettingsLayout';
-import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
-import { createPortal } from 'react-dom';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { changeInterfaceLanguage } from '@keeco/shared/i18n';
 import {
@@ -23,14 +21,6 @@ import { SettingsSection } from '@keeco/components/advanced/PageSkeletons';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router-dom';
-import { GeneralSettingsIndex } from '../settings/GeneralSettingsIndex';
-import { setHomeDisplayMode } from '../../shared/systemAppearance/homeDisplayMode';
-import {
-  defaultAppearanceFontId,
-  defaultAppearanceFontSizeLevel,
-  defaultCustomThemeColor,
-  defaultThemePackageId
-} from '@keeco/shared/theme';
 import { HomeLayoutSettings } from '../settings/HomeLayoutSettings';
 import { useMessageAppendMode } from '../../shared/systemAppearance/messageAppendMode';
 import {
@@ -137,7 +127,6 @@ export function UserTaskDefaultsSettings({
 
 export function UserTaskDefaultsSettingsPage({ section = 'all' }: { section?: string }) {
   const settingsLayout = useSettingsLayout();
-  const desktopWindow = useDesktopWindow();
   const show = (id: string) =>
     section === 'all' || section === id || (section === 'general' && id !== 'about');
   const interfaceLanguage = useInterfaceLanguage();
@@ -181,10 +170,7 @@ export function UserTaskDefaultsSettingsPage({ section = 'all' }: { section?: st
       voice: 'voice',
       performance: 'performance'
     };
-    const hashAnchor = [...Object.values(anchors), 'home-layout'].find(
-      (id) => location.hash === `#settings-${id}`
-    );
-    const anchor = hashAnchor ?? anchors[requested];
+    const anchor = location.hash === '#settings-about' ? 'about' : anchors[requested];
     if (anchor) {
       document.getElementById(`settings-${anchor}`)?.scrollIntoView?.({ block: 'start' });
     }
@@ -197,10 +183,6 @@ export function UserTaskDefaultsSettingsPage({ section = 'all' }: { section?: st
   const [languageError, setLanguageError] = useState(false);
 
   const appearanceProps = {
-    labels: {
-      themePackage: t('settings.appearance.themePackageShort'),
-      fontSize: t('settings.appearance.fontSizeShort')
-    },
     currentLanguage,
     onLanguageChange: (value: LanguageCode) => {
       setLanguageError(false);
@@ -219,31 +201,8 @@ export function UserTaskDefaultsSettingsPage({ section = 'all' }: { section?: st
     onFontSizeChange: setFontSize
   };
 
-  if (section === 'general') return <GeneralSettingsIndex />;
-  const resetAppearance = () => {
-    try {
-      setThemeMode('system');
-      setThemePackageId(defaultThemePackageId);
-      setCustomThemeColor(defaultCustomThemeColor);
-      setFontId(defaultAppearanceFontId);
-      setFontSize(defaultAppearanceFontSizeLevel);
-      setHomeDisplayMode('list', authSubjectId(user));
-      setPreferenceSaveError(false);
-    } catch {
-      setPreferenceSaveError(true);
-    }
-  };
-
   return (
     <main className="app-settings-page" aria-label={t('settings.common.root')}>
-      {section === 'appearance' &&
-        desktopWindow?.titlebarElement &&
-        createPortal(
-          <Button color="primary" onClick={resetAppearance}>
-            {interfaceCopy('恢复默认')}
-          </Button>,
-          desktopWindow.titlebarElement
-        )}
       <div className="app-settings-page-body">
         {!settingsLayout && (
           <header className="app-settings-page-heading">
@@ -252,43 +211,22 @@ export function UserTaskDefaultsSettingsPage({ section = 'all' }: { section?: st
         )}
         {(show('general') || show('appearance')) && (
           <>
-            <SettingsSection
-              title={section === 'appearance' ? undefined : interfaceCopy('外观')}
-              className="general-settings-card"
-            >
-              {section === 'appearance' && !desktopWindow?.titlebarElement && (
-                <div className="settings-appearance-actions">
-                  <Button color="primary" onClick={resetAppearance}>
-                    {interfaceCopy('恢复默认')}
-                  </Button>
-                </div>
-              )}
+            <SettingsSection title={interfaceCopy('外观')} className="general-settings-card">
               <AppearanceSettings
                 {...appearanceProps}
                 sections={['language', 'themeMode', 'themePackage', 'fontFamily', 'fontSize']}
-                themeModeDisplay="select"
+                themeModeDisplay="cards"
               >
                 {(show('general') || section === 'appearance') && <HomeLayoutSettings />}
               </AppearanceSettings>
-              <section className="settings-appearance-preview" aria-label={interfaceCopy('预览')}>
-                <h2>{interfaceCopy('预览')}</h2>
-                <p>{interfaceCopy('KeeCo 与你一起组织工作')}</p>
-                <p>{interfaceCopy('会议记录、项目文件与后续任务')}</p>
-              </section>
               {languageError ? <p role="alert">{t('errors.language_save_failed')}</p> : null}
-              {preferenceSaveError && <p role="alert">{interfaceCopy('外观恢复失败，请重试。')}</p>}
             </SettingsSection>
           </>
         )}
         {(show('general') || show('preferences')) && (
           <SettingsSection title={interfaceCopy('会话')} className="general-settings-card">
             <div className="keeco-appearance">
-              {section === 'preferences' && (
-                <AppearanceRow title={interfaceCopy('默认模型')}>
-                  <Link to="/settings/models">{interfaceCopy('管理模型')}</Link>
-                </AppearanceRow>
-              )}
-              {(show('general') || show('preferences')) && (
+              {show('general') && (
                 <AppearanceRow title={t('settings.general.messageAppendMode')}>
                   <Select
                     aria-label={t('settings.general.messageAppendMode')}
@@ -394,9 +332,7 @@ export function UserTaskDefaultsSettingsPage({ section = 'all' }: { section?: st
               >
                 {signedIn ? (
                   <>
-                    {!settingsLayout && (
-                      <h2 className="app-settings-subheading">{interfaceCopy('语音输入')}</h2>
-                    )}
+                    <h2 className="app-settings-subheading">{interfaceCopy('语音输入')}</h2>
                     <VoiceInputSettings key={user?.id} showIntro={false} />
                   </>
                 ) : (
@@ -410,9 +346,7 @@ export function UserTaskDefaultsSettingsPage({ section = 'all' }: { section?: st
                 className="app-settings-section general-settings-card"
                 aria-label={interfaceCopy('性能与存储')}
               >
-                {(!settingsLayout || section === 'all') && (
-                  <h2 className="app-settings-subheading">{interfaceCopy('性能与存储')}</h2>
-                )}
+                <h2 className="app-settings-subheading">{interfaceCopy('性能与存储')}</h2>
                 <LocalPerformanceSettings />
               </section>
             )}

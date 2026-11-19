@@ -184,10 +184,6 @@ it('uses the shared conversation and meeting plugin through the online Web compo
   await page.getByRole('button', { name: '保存语音服务' }).click();
   await page.getByText('个人语音服务已保存', { exact: true }).waitFor();
   await page.goto(`${origin}/settings`);
-  await page
-    .getByRole('navigation', { name: '常规设置', exact: true })
-    .getByRole('link', { name: /会话偏好/ })
-    .click();
   await page.getByRole('combobox', { name: '消息追加方式', exact: true }).click();
   await page.getByRole('option', { name: '立即追加', exact: true }).click();
   await page.goto(origin);

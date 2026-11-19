@@ -253,7 +253,7 @@ export function ProfileUnifiedConnection({
           )}
         </header>
       )}
-      {(summary || !cloud) && current.length === 0 && <p>{interfaceCopy('尚未连接企业')}</p>}
+      {summary && current.length === 0 && <p>{interfaceCopy('尚未连接企业')}</p>}
       {cloud && <AccountConnectionCode />}
       {error && !revokeId && <Alert type="error" title={interfaceCopy(error)} />}
       {notice && <Alert type="success" title={notice} />}

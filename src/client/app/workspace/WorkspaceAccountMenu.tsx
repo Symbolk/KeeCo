@@ -224,7 +224,7 @@ export function WorkspaceAccountMenu({
         }}
       >
         {localOwner ? (
-          <Menu size={20} strokeWidth={1.75} aria-hidden />
+          <Menu size={24} aria-hidden />
         ) : (
           <NameAvatar fullText={user?.name} fallbackText="K" size={rail ? 24 : 32} />
         )}

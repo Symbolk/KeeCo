@@ -1,10 +1,5 @@
 // Claude Desktop starts this local adapter using KeeCo's bundled Node executable.
-import {
-  StreamableHTTPClientTransport,
-  isInitializeRequest,
-  isJSONRPCRequest
-} from '@modelcontextprotocol/client';
-import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
+import { startMcpStdioBridge } from '@keeco/protocol-mcp/stdio-bridge';
 
 const url = new URL(process.argv[2] ?? '');
 const token = process.env.KEECO_MCP_TOKEN;
@@ -22,41 +17,11 @@ if (
 ) {
   throw Error('Invalid local KeeCo MCP connection');
 }
-const local = new StdioServerTransport();
-const remote = new StreamableHTTPClientTransport(url, {
+await startMcpStdioBridge({
+  endpoint: url,
   requestInit: { headers: { Authorization: 'Bearer ' + token }, redirect: 'error' },
   fetch(input, init) {
     if (String(input) !== url.href) throw Error('Unexpected MCP endpoint');
     return fetch(input, { ...init, redirect: 'error' });
   }
 });
-let initializeId: string | number | undefined;
-remote.onmessage = (message) => {
-  if (
-    'result' in message &&
-    message.id === initializeId &&
-    typeof message.result.protocolVersion === 'string'
-  ) {
-    remote.setProtocolVersion(message.result.protocolVersion);
-  }
-  void local.send(message);
-};
-local.onmessage = (message) => {
-  if (isJSONRPCRequest(message) && isInitializeRequest(message)) initializeId = message.id;
-  void remote.send(message).catch(() => {
-    if (isJSONRPCRequest(message))
-      void local.send({
-        jsonrpc: '2.0',
-        id: message.id,
-        error: {
-          code: -32603,
-          message: 'KeeCo MCP request failed. Check that KeeCo is running and the grant is active.'
-        }
-      });
-  });
-};
-local.onclose = () => {
-  void remote.close();
-};
-await remote.start();
-await local.start();

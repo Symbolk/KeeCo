@@ -6,7 +6,7 @@ import type {
   McpInputDecisionPort,
   McpLimits,
   McpProcessHost,
-  McpProfile,
+  McpConnectionProfile,
   McpTool
 } from './types.js';
 
@@ -136,7 +136,8 @@ export interface ApproveInstalledMcp {
   /** Explicitly approved socket addresses for that URL's host (empty for stdio). */
   addresses: string[];
   allowPrivateNetwork: boolean;
-  profile?: McpProfile;
+  /** Deprecated input accepted for old clients; installed connections always negotiate automatically. */
+  profile?: McpConnectionProfile;
   /** Ignored when supplied by an older client. */
   tools?: string[];
   /** Outbound secret supplied by an authorized operator; never gateway_api_keys hash material. */

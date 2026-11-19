@@ -36,6 +36,43 @@ async function rendered(root: string): Promise<string[]> {
   return result.violations.map((v) => `${v.file}:${v.line}: ${v.rule}: ${v.message}`);
 }
 
+describe('official MCP SDK ownership', () => {
+  it.each([
+    "import { Client } from '@modelcontextprotocol/client';",
+    "export { McpServer } from '@modelcontextprotocol/server';",
+    "import type { Transport } from '@modelcontextprotocol/client';",
+    "const sdk = import('@modelcontextprotocol/client');",
+    "const sdk = require('@modelcontextprotocol/server/stdio');"
+  ])('rejects SDK access outside the protocol adapter: %s', async (source) => {
+    const root = await fixture('mcp-sdk-import', {
+      'apps/api/src/tool.ts': source,
+      'packages/example/src/tool.ts': source,
+      'packages/protocol-mcp/src/sdk.ts': source,
+      'tests/peer.ts': source
+    });
+    const violations = (await rendered(root)).filter((line) => line.includes('mcp-sdk-boundary'));
+    expect(violations).toHaveLength(2);
+    expect(violations.some((line) => line.startsWith('apps/api/src/tool.ts:'))).toBe(true);
+    expect(violations.some((line) => line.startsWith('packages/example/src/tool.ts:'))).toBe(true);
+  });
+
+  it('rejects SDK dependencies in business workspace manifests', async () => {
+    const root = await fixture('mcp-sdk-manifest', {
+      'package.json': JSON.stringify({ workspaces: ['packages/*', 'apps/*'] }),
+      'packages/example/package.json': manifest('@keeco/example', {
+        '@modelcontextprotocol/client': '2.3.0'
+      }),
+      'apps/api/package.json': manifest('@keeco/api', { '@modelcontextprotocol/server': '2.3.0' }),
+      'packages/protocol-mcp/package.json': manifest('@keeco/protocol-mcp', {
+        '@modelcontextprotocol/client': '2.3.0'
+      })
+    });
+    expect((await rendered(root)).filter((line) => line.includes('mcp-sdk-boundary'))).toHaveLength(
+      2
+    );
+  });
+});
+
 describe('shared browser exports and host configuration', () => {
   it.each([
     "import { Control } from '../components/Control';",

@@ -1,6 +1,11 @@
 import type { Pool } from 'pg';
 import type { StandardResourceContext } from '@keeco/plugin-platform';
-import type { InvocationContext, McpProfile, McpTool } from './types.js';
+import type {
+  InvocationContext,
+  McpConnectionProfile,
+  McpConnectionInfo,
+  McpTool
+} from './types.js';
 
 export type InstalledMcpPrincipal = InvocationContext['principal'];
 
@@ -36,7 +41,7 @@ export interface InstalledMcpApproval {
    * composition root's approved executable set.
    */
   transport?: { kind: 'stdio'; executableId: string; isolationProfile: string };
-  profile: McpProfile;
+  profile: McpConnectionProfile;
   tools: string[];
   /** SecretsBox ciphertext of the header map (http) or environment map (stdio); AAD binds scope/installation/component/origin/revision. */
   sealedHeaders: string;
@@ -46,7 +51,9 @@ export interface InstalledMcpApproval {
   createdAt: string;
   updatedAt: string;
 }
-export type InstalledMcpApprovalView = Omit<InstalledMcpApproval, 'sealedHeaders'>;
+export type InstalledMcpApprovalView = Omit<InstalledMcpApproval, 'sealedHeaders'> & {
+  connectionInfo?: McpConnectionInfo;
+};
 
 /**
  * Durable owner binding for one platform acquisition key.
@@ -80,6 +87,8 @@ export interface InstalledMcpBinding {
   approvalRevision: number | null;
   state: InstalledMcpBindingState;
   tools: McpTool[];
+  /** Last successful, verified handshake; historical evidence, not a liveness assertion. */
+  connectionInfo?: McpConnectionInfo;
   failure: string | null;
   createdAt: string;
   updatedAt: string;

@@ -72,8 +72,6 @@
     "@keeco/traces": "0.1.0",
     "@keeco/usage": "0.1.0",
     "@keeco/websearch": "0.1.0",
-    "@modelcontextprotocol/client": "2.3.0",
-    "@modelcontextprotocol/server": "2.3.0",
     "@napi-rs/canvas": "1.0.9",
     "ajv": "8.20.0",
     "ajv-formats": "3.0.1",

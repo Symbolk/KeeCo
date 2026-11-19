@@ -18,6 +18,11 @@ import {
 
 /** Uses a host-owned child; the SDK never spawns a disposable probe or inherits environment. */
 export class McpStdioTransport implements Transport {
+  // SDK negotiation recognizes stdio by these accessors. The host drains diagnostics
+  // and does not expose a PID; no spawn parameters are supplied, so probes stay in
+  // this already-owned process rather than creating a disposable sibling.
+  readonly stderr = null;
+  readonly pid = undefined;
   onclose?: () => void;
   onerror?: (error: Error) => void;
   onmessage?: (message: JSONRPCMessage) => void;

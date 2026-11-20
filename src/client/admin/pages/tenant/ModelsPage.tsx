@@ -50,6 +50,7 @@ import {
   type UpdateCatalogRequest
 } from '@keeco/shared/api';
 import { rebaseAdminHref, tenantRoute, useAdminRouteQuery } from '../../routing';
+import { scopeCatalogRows } from './modelCatalogScope';
 import { useAuth } from '@keeco/shared/auth';
 import { resolveModelProviderLogo, type BrandLogoRecord } from '@keeco/shared/branding';
 import {
@@ -310,7 +311,14 @@ function ModelsCatalogPage() {
     modelSource: modelFilters.modelSource === 'all' ? undefined : modelFilters.modelSource
   });
   const tableCatalog = catalogTableQuery.data?.data ?? [];
-  const catalogTotal = catalogTableQuery.data?.pagination?.total ?? tableCatalog.length;
+  const scopedCatalog = scopeCatalogRows(tableCatalog, routeTenantId, currentTenantId);
+  const crossTenantScope = Boolean(
+    routeTenantId && currentTenantId && routeTenantId !== currentTenantId
+  );
+  const catalogTotal =
+    crossTenantScope && tableCatalog.length > 0 && scopedCatalog.length === 0
+      ? 0
+      : (catalogTableQuery.data?.pagination?.total ?? tableCatalog.length);
 
   const providerName = (id: string) => providersById.get(id)?.name ?? id.slice(0, 8);
   const providerLogo = (id: string) => {
@@ -1065,7 +1073,7 @@ function ModelsCatalogPage() {
         rowKey="id"
         className="tenant-models-table"
         columns={modelColumns}
-        dataSource={catalogTableQuery.error ? [] : tableCatalog}
+        dataSource={catalogTableQuery.error ? [] : scopedCatalog}
         loading={catalogTableQuery.isLoading}
         columnsStateKey="tenant-model-catalog-protable-v2"
         loadError={
@@ -1113,9 +1121,11 @@ function ModelsCatalogPage() {
           });
         }}
         locale={{
-          emptyText: activeProvider
-            ? `${activeProvider.name} 暂无模型，可从供应商配置中添加`
-            : '暂无模型，请添加模型'
+          emptyText: crossTenantScope
+            ? '当前管理范围暂无模型'
+            : activeProvider
+              ? `${activeProvider.name} 暂无模型，可从供应商配置中添加`
+              : '暂无模型，请添加模型'
         }}
       />
 

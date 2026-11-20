@@ -379,7 +379,7 @@ it('delegates tools and fixed materials through native plugins with remote appro
       const expiryCase = JSON.stringify(body.messages).includes('isolated-expiry-case');
       const toolStep = expiryCase ? 1 : taskCalls;
       const names = (body.tools ?? []).map((t: { function: { name: string } }) => t.function.name);
-      expect(names.slice().sort()).toEqual(['tools_load', 'agent_plan']);
+      expect(names.slice().sort()).toEqual(['agent_plan', 'tools_load']);
       if (taskCalls === 2) expect(names).toContain('agent_plan');
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       const delta =

@@ -1974,6 +1974,24 @@ function EditableOfficeDocument({
             </EditorTabAction>
           )}
           <div className="office-document-statusbar-row" ref={statusRow}>
+            {format === 'pptx' && slides.length > 0 ? (
+              <div className="office-document-statusbar-left">
+                <ControlButton
+                  htmlType="button"
+                  aria-label={
+                    thumbnailsVisible ? interfaceCopy('收起缩略图') : interfaceCopy('展开缩略图')
+                  }
+                  title={
+                    thumbnailsVisible ? interfaceCopy('收起缩略图') : interfaceCopy('展开缩略图')
+                  }
+                  aria-pressed={thumbnailsVisible}
+                  onClick={() => setThumbnailsVisible((value) => !value)}
+                >
+                  <PanelLeft size={15} />
+                </ControlButton>
+                {slide ? <OfficePptPageActions session={session} slide={slide} /> : null}
+              </div>
+            ) : null}
             {compactOffice ? (
               <>
                 {editingActions}
@@ -1981,9 +1999,6 @@ function EditableOfficeDocument({
               </>
             ) : null}
             <span ref={setStatusActions} className="office-document-status-actions" />
-            {format === 'pptx' && slide ? (
-              <OfficePptPageActions session={session} slide={slide} />
-            ) : null}
             {document && (format === 'docx' || format === 'xlsx') ? (
               <span>
                 {format === 'docx'
@@ -1999,19 +2014,6 @@ function EditableOfficeDocument({
             {document ? <OfficeReferenceSettings documentId={document.documentId} /> : null}
             {format === 'pptx' && slides.length > 0 ? (
               <div className="office-slide-view-controls">
-                <ControlButton
-                  htmlType="button"
-                  aria-label={
-                    thumbnailsVisible ? interfaceCopy('收起缩略图') : interfaceCopy('展开缩略图')
-                  }
-                  title={
-                    thumbnailsVisible ? interfaceCopy('收起缩略图') : interfaceCopy('展开缩略图')
-                  }
-                  aria-pressed={thumbnailsVisible}
-                  onClick={() => setThumbnailsVisible((value) => !value)}
-                >
-                  <PanelLeft size={15} />
-                </ControlButton>
                 <ControlButton
                   htmlType="button"
                   aria-label={interfaceCopy('上一页幻灯片')}

@@ -5,7 +5,7 @@ import { OfficePptAdvancedTools, OfficePptPageActions } from './OfficePptAdvance
 
 afterEach(cleanup);
 
-it('changes the current slide onto a layout stored in the presentation', () => {
+it('explains the page actions on hover and changes the current slide layout', async () => {
   const apply = vi.fn();
   render(
     <OfficePptPageActions
@@ -25,6 +25,14 @@ it('changes the current slide onto a layout stored in the presentation', () => {
       slide={{ slideId: 'slide-1', elements: [], layout: 'bullets' }}
     />
   );
+  const layout = screen.getByRole('combobox', { name: '本页版式' });
+  const insert = screen.getByRole('combobox', { name: '新建幻灯片版式' });
+  fireEvent.mouseEnter(layout.closest('.office-ribbon-group')!);
+  expect(await screen.findByText('切换当前幻灯片的版式')).toBeTruthy();
+  fireEvent.mouseLeave(layout.closest('.office-ribbon-group')!);
+  fireEvent.mouseEnter(insert.closest('.office-ribbon-group')!);
+  expect(await screen.findByText('选择版式，在当前幻灯片后新建一页')).toBeTruthy();
+  fireEvent.mouseLeave(insert.closest('.office-ribbon-group')!);
   fireEvent.mouseDown(screen.getByRole('combobox', { name: '本页版式' }));
   fireEvent.click(screen.getByText('对比'));
   expect(apply).toHaveBeenCalledWith(expect.stringMatching(/^layout:/), [

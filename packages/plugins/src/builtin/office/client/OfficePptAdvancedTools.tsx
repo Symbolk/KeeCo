@@ -1,5 +1,10 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { Select as AntSelect, Button as TextButton, Popover } from '@keeco/components/basic';
+import {
+  Select as AntSelect,
+  Button as TextButton,
+  Popover,
+  Tooltip
+} from '@keeco/components/basic';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { MultilineInput, TextInput } from '@keeco/components/basic/TextFields';
 import {
@@ -11,6 +16,7 @@ import {
   PaintRoller,
   Eraser,
   LayoutTemplate,
+  FilePlus,
   Printer,
   WandSparkles,
   Link,
@@ -338,63 +344,70 @@ export function OfficePptPageActions({
   );
   return (
     <div className="office-ppt-page-actions">
-      {(session.document?.result?.inspect?.layouts ?? []).includes('cover') ? (
+      <Tooltip
+        title={interfaceCopy('选择版式，在当前幻灯片后新建一页')}
+        trigger={['hover', 'focus']}
+      >
         <span className="office-ribbon-group">
-          <LayoutTemplate size={14} aria-hidden />
+          <FilePlus size={14} aria-hidden />
           <AntSelect
-            aria-label={interfaceCopy('本页版式')}
+            aria-label={interfaceCopy('新建幻灯片版式')}
             size="small"
             variant="borderless"
             disabled={locked}
-            value={
-              (session.document?.result?.inspect?.layouts ?? []).includes(slide.layout ?? '')
-                ? slide.layout
-                : undefined
+            value=""
+            onChange={(selectedValue) =>
+              session.apply(`slide:${createClientCorrelationToken()}`, [
+                {
+                  type: 'insertSlide',
+                  afterSlideId: slide.slideId,
+                  clientRef: createClientCorrelationToken(),
+                  title: interfaceCopy('新幻灯片'),
+                  theme: 'business',
+                  layout: selectedValue,
+                  bullets: []
+                }
+              ])
             }
-            placeholder={interfaceCopy('本页版式')}
-            onChange={(selectedValue: string) => {
-              if (!selectedValue || selectedValue === slide.layout) return;
-              session.apply(`layout:${createClientCorrelationToken()}`, [
-                { type: 'setSlideLayout', slideId: slide.slideId, layout: selectedValue }
-              ]);
-            }}
-            options={(session.document?.result?.inspect?.layouts ?? []).map((key) => ({
-              value: key,
-              label: <>{officeSlideLayoutLabels[key] ?? key}</>
-            }))}
+            options={[
+              { value: '', label: <>{interfaceCopy('新建幻灯片')}</> },
+              ...insertSlideLayoutIds(session.document?.result?.inspect?.layouts).map((key) => ({
+                value: key,
+                label: <>{officeSlideLayoutLabels[key] ?? key}</>
+              }))
+            ]}
           />
         </span>
-      ) : null}
-      <span className="office-ribbon-group">
-        <LayoutTemplate size={14} aria-hidden />
-        <AntSelect
-          aria-label={interfaceCopy('新建幻灯片版式')}
-          size="small"
-          variant="borderless"
-          disabled={locked}
-          value=""
-          onChange={(selectedValue) =>
-            session.apply(`slide:${createClientCorrelationToken()}`, [
-              {
-                type: 'insertSlide',
-                afterSlideId: slide.slideId,
-                clientRef: createClientCorrelationToken(),
-                title: interfaceCopy('新幻灯片'),
-                theme: 'business',
-                layout: selectedValue,
-                bullets: []
+      </Tooltip>
+      {(session.document?.result?.inspect?.layouts ?? []).includes('cover') ? (
+        <Tooltip title={interfaceCopy('切换当前幻灯片的版式')} trigger={['hover', 'focus']}>
+          <span className="office-ribbon-group">
+            <LayoutTemplate size={14} aria-hidden />
+            <AntSelect
+              aria-label={interfaceCopy('本页版式')}
+              size="small"
+              variant="borderless"
+              disabled={locked}
+              value={
+                (session.document?.result?.inspect?.layouts ?? []).includes(slide.layout ?? '')
+                  ? slide.layout
+                  : undefined
               }
-            ])
-          }
-          options={[
-            { value: '', label: <>{interfaceCopy('新建幻灯片')}</> },
-            ...insertSlideLayoutIds(session.document?.result?.inspect?.layouts).map((key) => ({
-              value: key,
-              label: <>{officeSlideLayoutLabels[key] ?? key}</>
-            }))
-          ]}
-        />
-      </span>
+              placeholder={interfaceCopy('本页版式')}
+              onChange={(selectedValue: string) => {
+                if (!selectedValue || selectedValue === slide.layout) return;
+                session.apply(`layout:${createClientCorrelationToken()}`, [
+                  { type: 'setSlideLayout', slideId: slide.slideId, layout: selectedValue }
+                ]);
+              }}
+              options={(session.document?.result?.inspect?.layouts ?? []).map((key) => ({
+                value: key,
+                label: <>{officeSlideLayoutLabels[key] ?? key}</>
+              }))}
+            />
+          </span>
+        </Tooltip>
+      ) : null}
     </div>
   );
 }

@@ -403,6 +403,7 @@
 .office-ppt-page-actions {
   display: flex;
   flex: 0 0 auto;
+  gap: var(--keeco-space-2);
 }
 .office-ppt-page-actions .office-ribbon-group {
   display: inline-flex;
@@ -410,7 +411,8 @@
   gap: 3px;
 }
 .office-ppt-page-actions .keeco-select {
-  min-width: 130px;
+  width: 116px;
+  min-width: 116px;
 }
 
 .office-ppt-font-menu {

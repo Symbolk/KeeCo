@@ -179,6 +179,15 @@ it('keeps slide layout and insertion controls in the bottom status row when navi
   expect(within(row).getByRole('combobox', { name: '本页版式' })).toBeTruthy();
   expect(within(row).getByRole('combobox', { name: '新建幻灯片版式' })).toBeTruthy();
   expect(container.querySelector('.office-ppt-editor .office-ppt-page-actions')).toBeNull();
+  const left = row.querySelector<HTMLElement>('.office-document-statusbar-left')!;
+  expect(row.firstElementChild).toBe(left);
+  expect(within(left).getByRole('combobox', { name: '本页版式' })).toBeTruthy();
+  expect(within(left).getByRole('combobox', { name: '新建幻灯片版式' })).toBeTruthy();
+  fireEvent.click(within(left).getByRole('button', { name: '收起缩略图' }));
+  expect(within(left).getByRole('button', { name: '展开缩略图' })).toBeTruthy();
+  expect(within(left).queryByRole('button', { name: '下一页幻灯片' })).toBeNull();
+  expect(within(left).queryByRole('button', { name: '保存' })).toBeNull();
+  expect(within(left).queryByRole('combobox', { name: '文档缩放' })).toBeNull();
 
   fireEvent.click(within(row).getByRole('button', { name: '下一页幻灯片' }));
   await screen.findByRole('img', { name: '第 2 页：交接流程' });

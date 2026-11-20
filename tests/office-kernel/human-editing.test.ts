@@ -256,6 +256,35 @@ test('PPT superscript and subscript affect only a selected text range and preser
   expect(reset.certificate.f2).toBe('pass');
 });
 
+test('PPT baseline formatting isolates the first repeated digit in a text run', () => {
+  const text = '输6666入文字';
+  const opened = openDocument(createPresentation(text), testHost);
+  const element = opened.model.slides[0]!.elements.find((item) => item.text === text)!;
+  const candidate = applyCommands(
+    opened,
+    [
+      {
+        type: 'setTextRangeStyle',
+        elementId: element.elementId,
+        range: { startScalar: 1, endScalar: 2 },
+        expectedText: '6',
+        baseline: 30000
+      }
+    ],
+    testHost
+  );
+  const updated = openDocument(candidate.output, testHost);
+  const runs = updated.model.slides[0]!.elements.find((item) => item.elementId === element.elementId)!
+    .paragraphs[0]!.runs;
+  expect(runs.filter((run) => run.baseline === 30000).map((run) => [run.text, run.startScalar])).toEqual([
+    ['6', 1]
+  ]);
+  expect(runs.map((run) => run.text).join('')).toBe(text);
+  const svg = renderSvg(displayList(updated.model, updated.model.slides[0]!.slideId, updated.parts));
+  expect(svg.match(/baseline-shift="30%"/g)).toHaveLength(1);
+  expect(svg).toMatch(/<tspan[^>]*baseline-shift="30%"[^>]*>6<\/tspan>/);
+});
+
 test('a native text box can be inserted, styled via alias, reopened and removed without replacing the slide', () => {
   const opened = openDocument(createPresentation('不变的封面'), testHost);
   const slide = opened.model.slides[0]!;

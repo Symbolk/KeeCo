@@ -310,17 +310,21 @@ it('toggles strikethrough for the selected text shape and exposes its pressed st
 });
 
 it('toggles superscript and subscript on the selected text range and reflects its run style', async () => {
-  const text = '标题';
+  const text = '输6666入文字';
   const firstRun = (baseline?: number) => ({
-    startScalar: 0,
-    endScalar: 1,
+    startScalar: 1,
+    endScalar: 2,
     ...(baseline === undefined ? {} : { baseline })
   });
   const selectedElement: OfficeElement = {
     ...elements[0]!,
     text,
     paragraphs: [
-      { paragraphId: 'paragraph-0', text, runs: [{ startScalar: 0, endScalar: 2 }] }
+      {
+        paragraphId: 'paragraph-0',
+        text,
+        runs: [{ startScalar: 0, endScalar: [...text].length }]
+      }
     ]
   };
   const mounted = render(
@@ -330,7 +334,7 @@ it('toggles superscript and subscript on the selected text range and reflects it
   );
   fireEvent.doubleClick(object('标题'));
   const input = screen.getByRole('textbox', { name: '编辑 标题' }) as HTMLTextAreaElement;
-  input.setSelectionRange(0, 1);
+  input.setSelectionRange(1, 2);
   fireEvent.select(input);
   fireEvent.click(screen.getByRole('button', { name: '字体' }));
   const panel = await screen.findByRole('group', { name: '幻灯片字体工具' });
@@ -346,8 +350,8 @@ it('toggles superscript and subscript on the selected text range and reflects it
       expect.objectContaining({
         type: 'setTextRangeStyle',
         elementId: 'shape-0',
-        range: { startScalar: 0, endScalar: 1 },
-        expectedText: '标',
+        range: { startScalar: 1, endScalar: 2 },
+        expectedText: '6',
         baseline: 30000
       })
     ]),
@@ -366,7 +370,11 @@ it('toggles superscript and subscript on the selected text range and reflects it
                 {
                   paragraphId: 'paragraph-0',
                   text,
-                  runs: [firstRun(baseline), { startScalar: 1, endScalar: 2 }]
+                  runs: [
+                    { startScalar: 0, endScalar: 1 },
+                    firstRun(baseline),
+                    { startScalar: 2, endScalar: [...text].length }
+                  ]
                 }
               ]
             },
@@ -389,8 +397,8 @@ it('toggles superscript and subscript on the selected text range and reflects it
       expect.objectContaining({
         type: 'setTextRangeStyle',
         elementId: 'shape-0',
-        range: { startScalar: 0, endScalar: 1 },
-        expectedText: '标',
+        range: { startScalar: 1, endScalar: 2 },
+        expectedText: '6',
         baseline: -25000
       })
     ]),
@@ -408,8 +416,8 @@ it('toggles superscript and subscript on the selected text range and reflects it
       expect.objectContaining({
         type: 'setTextRangeStyle',
         elementId: 'shape-0',
-        range: { startScalar: 0, endScalar: 1 },
-        expectedText: '标',
+        range: { startScalar: 1, endScalar: 2 },
+        expectedText: '6',
         baseline: 0
       })
     ]),

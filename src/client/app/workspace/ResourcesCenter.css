@@ -197,3 +197,28 @@
 .resources-center-content > .materials-library > .material-preview-layout {
   flex: 1;
 }
+
+.materials-local-folders {
+  display: grid;
+  gap: var(--keeco-space-1);
+  list-style: none;
+  margin: 0 0 var(--keeco-space-1) var(--keeco-space-5);
+  padding: 0 0 0 var(--keeco-space-2);
+  border-inline-start: 1px solid var(--keeco-color-split);
+}
+
+.materials-local-folders li {
+  min-width: 0;
+}
+
+.materials-local-folders .keeco-button {
+  display: flex;
+  width: 100%;
+  justify-content: flex-start;
+  gap: var(--keeco-space-2);
+}
+.materials-local-folders .keeco-button span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

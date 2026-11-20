@@ -1,4 +1,5 @@
 import type {
+  DesktopLocalFiles,
   DesktopCompanionCommand,
   DesktopCompanionHitRegions,
   DesktopCompanionState,
@@ -42,6 +43,11 @@ export const HOST_IPC = {
   menuReady: 'keeco-host:menu-ready',
   chooseDataRoot: 'keeco-host:choose-data-root',
   revealDataRoot: 'keeco-host:reveal-data-root',
+  chooseLocalFolder: 'keeco-host:choose-local-folder',
+  listLocalFolder: 'keeco-host:list-local-folder',
+  trustLocalFolder: 'keeco-host:trust-local-folder',
+  openLocalFile: 'keeco-host:open-local-file',
+  closeLocalFolder: 'keeco-host:close-local-folder',
   pickFiles: 'keeco-host:pick-files'
 } as const;
 
@@ -94,7 +100,7 @@ export interface HostCapabilities {
   localBackend: boolean;
   systemAudioCapture?: boolean;
   osKeychain: boolean;
-  /** The renderer never receives host paths; only user-picked file tokens. */
+  /** File access is scoped to tokens issued for native picker selections. */
   arbitraryFileSystem: false;
   /** The host never executes renderer-supplied commands. */
   shellExecution: false;
@@ -145,6 +151,7 @@ export interface PickFilesOptions {
 
 /** The whole renderer-facing host API. Everything else is denied. */
 export interface DesktopHostBridge {
+  readonly localFiles?: DesktopLocalFiles;
   readonly companionWindow?: boolean;
   getWindowActivity?(): Promise<{ visible: boolean; capturing: boolean }>;
   onWindowActivity?(

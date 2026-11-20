@@ -1,47 +1,61 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-class MockStdioServerTransport {
-  static latest: MockStdioServerTransport | null = null;
-  onmessage?: (message: any) => void;
-  onclose?: () => void;
-  onerror?: (error: Error) => void;
-  readonly start = vi.fn(async () => undefined);
-  readonly close = vi.fn(async () => undefined);
-  readonly send = vi.fn(async (_message: any) => undefined);
-  constructor() {
-    MockStdioServerTransport.latest = this;
-  }
-}
+const mocks = vi.hoisted(() => {
+  const isRecord = (value: unknown): value is Record<string, unknown> =>
+    typeof value === 'object' && value !== null;
 
-class MockStreamableHTTPClientTransport {
-  static latest: MockStreamableHTTPClientTransport | null = null;
-  static failStart = false;
-  onmessage?: (message: any) => void;
-  onclose?: () => void;
-  onerror?: (error: Error) => void;
-  readonly start = vi.fn(async () => {
-    if (MockStreamableHTTPClientTransport.failStart) throw Error('start failed');
-  });
-  readonly close = vi.fn(async () => undefined);
-  readonly send = vi.fn(async (_message: any) => undefined);
-  readonly setProtocolVersion = vi.fn();
-  constructor(_endpoint: URL, _options: unknown) {
-    MockStreamableHTTPClientTransport.latest = this;
+  class MockStdioServerTransport {
+    static latest: MockStdioServerTransport | null = null;
+    onmessage?: (message: Record<string, unknown>) => void;
+    onclose?: () => void;
+    onerror?: (error: Error) => void;
+    readonly start = vi.fn(async () => undefined);
+    readonly close = vi.fn(async () => undefined);
+    readonly send = vi.fn(async (_message: Record<string, unknown>) => undefined);
+    constructor() {
+      MockStdioServerTransport.latest = this;
+    }
   }
-}
+
+  class MockStreamableHTTPClientTransport {
+    static latest: MockStreamableHTTPClientTransport | null = null;
+    static failStart = false;
+    onmessage?: (message: Record<string, unknown>) => void;
+    onclose?: () => void;
+    onerror?: (error: Error) => void;
+    readonly start = vi.fn(async () => {
+      if (MockStreamableHTTPClientTransport.failStart) throw Error('start failed');
+    });
+    readonly close = vi.fn(async () => undefined);
+    readonly send = vi.fn(async (_message: Record<string, unknown>) => undefined);
+    readonly setProtocolVersion = vi.fn();
+    constructor(_endpoint: URL, _options: unknown) {
+      MockStreamableHTTPClientTransport.latest = this;
+    }
+  }
+
+  return {
+    MockStdioServerTransport,
+    MockStreamableHTTPClientTransport,
+    isInitializeRequest: (message: unknown) => isRecord(message) && message.method === 'initialize',
+    isJSONRPCRequest: (message: unknown) =>
+      isRecord(message) && 'id' in message && 'method' in message
+  };
+});
 
 vi.mock('@modelcontextprotocol/server/stdio', () => ({
-  StdioServerTransport: MockStdioServerTransport
+  StdioServerTransport: mocks.MockStdioServerTransport
 }));
 
 vi.mock('@modelcontextprotocol/client', () => ({
-  StreamableHTTPClientTransport: MockStreamableHTTPClientTransport,
-  isInitializeRequest: (message: any) => message?.method === 'initialize',
-  isJSONRPCRequest: (message: any) =>
-    Boolean(message && typeof message === 'object' && 'id' in message && 'method' in message)
+  StreamableHTTPClientTransport: mocks.MockStreamableHTTPClientTransport,
+  isInitializeRequest: mocks.isInitializeRequest,
+  isJSONRPCRequest: mocks.isJSONRPCRequest
 }));
 
 import { startMcpStdioBridge } from '../packages/protocol-mcp/src/stdio-bridge.js';
+
+const { MockStdioServerTransport, MockStreamableHTTPClientTransport } = mocks;
 
 const options = () => ({
   endpoint: new URL('http://127.0.0.1:4173/mcp/plugins/00000000-0000-0000-0000-000000000000'),

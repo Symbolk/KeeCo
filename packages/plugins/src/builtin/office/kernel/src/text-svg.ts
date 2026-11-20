@@ -330,7 +330,7 @@ export function renderText(
           highlightSpans += `<tspan ${highlightAttributes} fill="${escape(span.highlightColor)}" text-decoration="line-through ${(size * 1.15).toFixed(2)}px"><tspan fill-opacity="0">${escape(span.text)}</tspan></tspan>`;
         } else
           highlightSpans += `<tspan ${highlightAttributes} fill-opacity="0">${escape(span.text)}</tspan>`;
-        spans += `<tspan${range}${span.underlineColor ? ' data-underline="true"' : ''} ${span.attributes}>${escape(span.text)}</tspan>`;
+        spans += `<tspan${range} data-highlight-color="${escape(span.highlightColor ?? 'transparent')}"${span.underlineColor ? ' data-underline="true"' : ''} ${span.attributes}>${escape(span.text)}</tspan>`;
         if (span.underlineColor !== underlineColor) {
           if (underlineColor) decoration += '</tspan>';
           underlineColor = span.underlineColor;

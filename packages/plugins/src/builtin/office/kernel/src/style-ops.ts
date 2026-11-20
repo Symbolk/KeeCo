@@ -498,6 +498,9 @@ export function applySetTextRangeStyle(
               fontSizePt: textRun.fontSizePt ?? (element.fontSize ? (element.fontSize * 3) / 4 : 18)
             }
           : {}),
+        ...(command.highlightColor !== undefined
+          ? { highlightColor: textRun.highlightColor ?? 'transparent' }
+          : {}),
         ...(command.textColor !== undefined
           ? { textColor: textRun.color ?? element.textColor ?? '#19344B' }
           : {}),
@@ -595,6 +598,18 @@ function patchRunProperties(
   if (command.italic !== undefined) setAttribute('i', command.italic ? '1' : '0');
   if (command.underline !== undefined) setAttribute('u', command.underline ? 'sng' : 'none');
   if (command.strike !== undefined) setAttribute('strike', command.strike ? 'sng' : 'noStrike');
+  if (command.highlightColor !== undefined) {
+    const q = (local: string) => (prefix ? `${prefix}:${local}` : local);
+    const color =
+      command.highlightColor === 'transparent'
+        ? 'FFFFFF'
+        : command.highlightColor.slice(1).toUpperCase();
+    const alpha = command.highlightColor === 'transparent' ? `<${q('alpha')} val="0"/>` : '';
+    setChild(
+      'highlight',
+      `<${q('highlight')}><${q('srgbClr')} val="${color}">${alpha}</${q('srgbClr')}></${q('highlight')}>`
+    );
+  }
   if (command.textColor !== undefined) {
     const color = command.textColor.slice(1).toUpperCase();
     setChild(

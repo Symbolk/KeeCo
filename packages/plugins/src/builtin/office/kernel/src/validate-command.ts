@@ -25,6 +25,7 @@ const fields: Record<DocumentCommand['type'], string[]> = {
     'baseline',
     'fontSizePt',
     'textColor',
+    'highlightColor',
     'bold',
     'italic',
     'underline',
@@ -615,6 +616,7 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
           'baseline',
           'fontSizePt',
           'textColor',
+          'highlightColor',
           'bold',
           'italic',
           'underline',
@@ -631,6 +633,9 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
             command.fontSizePt < 1 ||
             command.fontSizePt > 400)) ||
         (command.textColor !== undefined && !hex(command.textColor)) ||
+        (command.highlightColor !== undefined &&
+          command.highlightColor !== 'transparent' &&
+          !hex(command.highlightColor)) ||
         ['bold', 'italic', 'underline', 'strike'].some(
           (key) => command[key] !== undefined && typeof command[key] !== 'boolean'
         ) ||

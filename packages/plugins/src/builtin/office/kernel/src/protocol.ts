@@ -231,6 +231,8 @@ export interface SetTextRangeStyleCommand {
   baseline?: number;
   fontSizePt?: number;
   textColor?: string;
+  /** #rrggbb, or transparent to clear highlighting only in this range. */
+  highlightColor?: string;
   bold?: boolean;
   italic?: boolean;
   underline?: boolean;
@@ -461,7 +463,7 @@ export const COMMAND_REGISTRY: Record<
   setTextRangeStyle: {
     edit: true,
     description:
-      'Set character formatting on an exact Unicode-scalar text range in one editable PPT shape. Fields: elementId, range:{startScalar,endScalar}, expectedText and one or more of baseline, fontSizePt, textColor, bold, italic, underline, strike, fontLatin, fontEa. Offsets address the shape text with paragraphs joined by LF; expectedText must match that range.'
+      'Set character formatting on an exact Unicode-scalar text range in one editable PPT shape. Fields: elementId, range:{startScalar,endScalar}, expectedText and one or more of baseline, fontSizePt, textColor, highlightColor (#rrggbb or transparent), bold, italic, underline, strike, fontLatin, fontEa. Offsets address the shape text with paragraphs joined by LF; expectedText must match that range.'
   },
   setParagraphProps: {
     edit: true,

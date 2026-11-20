@@ -1632,6 +1632,12 @@ function assertF2(
             (run.color ?? element.textColor)?.toUpperCase() !== command.textColor.toUpperCase()
           )
             return 'fail';
+          if (
+            command.highlightColor !== undefined &&
+            (run.highlightColor ?? 'transparent').toUpperCase() !==
+              command.highlightColor.toUpperCase()
+          )
+            return 'fail';
           if (command.bold !== undefined && (run.bold ?? element.bold ?? false) !== command.bold)
             return 'fail';
           if (

@@ -58,6 +58,28 @@ it('keeps underline ranges and toolbar styles independent of shifted glyphs and 
   expect(styles.map((style) => style.strike)).toEqual([false, true, false, false]);
 });
 
+it('reads the exact selected highlight including a cleared run without counting background copies', () => {
+  const source: DisplayParagraph[] = [
+    {
+      align: 'left',
+      level: 0,
+      runs: [
+        { text: 'A', fontSizePt: 24, highlightColor: '#ffff00' },
+        { text: '😀', fontSizePt: 18, baseline: 30000, highlightColor: 'transparent' },
+        { text: 'B', fontSizePt: 24, highlightColor: '#00ff00' }
+      ]
+    }
+  ];
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg"><g data-element="shape">${renderText(source, 0, 0, 300, 200, 't', 1)}</g></svg>`;
+  const paragraphs = [{ paragraphId: 'p', text: 'A😀B' }];
+  expect(selectedSvgTextStyles(svg, 'shape', paragraphs, 1, 2)).toEqual([
+    expect.objectContaining({ highlightColor: 'transparent' })
+  ]);
+  expect(
+    selectedSvgTextStyles(svg, 'shape', paragraphs, 0, 3).map((run) => run.highlightColor)
+  ).toEqual(['#ffff00', 'transparent', '#00ff00']);
+});
+
 it.each(['AXCD', 'AB!CD', 'AB😀CD', 'AD', '', '第一段\n\n最后一段\n'])(
   'renders the same draft and acknowledged layout for %s',
   (text) => {

@@ -206,3 +206,98 @@ test.each(['yellow', '#fff', '#GGGGGG', 'url(#paint)', null, 123])(
     ).toMatchObject({ code: 'operationInvalid' });
   }
 );
+
+test('sets, clears and undoes a Unicode selection highlight across styled runs and paragraphs without changing surrounding text', () => {
+  const original = openDocument(createPresentation('A😀B'), testHost);
+  const elementId = original.model.slides[0]!.elements[0]!.elementId;
+  const prepared = applyCommands(
+    original,
+    [
+      {
+        type: 'setTransform',
+        elementId,
+        xEmu: 100000,
+        yEmu: 100000,
+        cxEmu: 8000000,
+        cyEmu: 6000000
+      },
+      {
+        type: 'setTextBody',
+        elementId,
+        paragraphs: [{ runs: [{ text: 'A😀B' }] }, { runs: [{ text: 'CD尾' }] }]
+      },
+      { type: 'setElementStyle', elementId, highlightColor: '#ffff00', characterSpacingPt: 1.5 },
+      {
+        type: 'setTextRangeStyle',
+        elementId,
+        range: { startScalar: 1, endScalar: 3 },
+        expectedText: '😀B',
+        baseline: 30000,
+        underline: true,
+        textColor: '#ff0000'
+      }
+    ],
+    testHost
+  );
+  const source = openDocument(prepared.output, testHost);
+  const characters = (doc: typeof source) =>
+    displayList(doc.model, doc.model.slides[0]!.slideId, doc.parts)
+      .items.find((item) => item.elementId === elementId)!
+      .paragraphs!.flatMap((paragraph) =>
+        paragraph.runs.flatMap((run) => {
+          const { text, ...style } = run;
+          return [...text].map((text) => ({ text, ...style }));
+        })
+      );
+  const before = characters(source);
+  for (const highlightColor of ['#00ff00', 'transparent']) {
+    const result = applyCommands(
+      source,
+      [
+        {
+          type: 'setTextRangeStyle',
+          elementId,
+          range: { startScalar: 1, endScalar: 6 },
+          expectedText: '😀B\nCD',
+          highlightColor
+        }
+      ],
+      testHost
+    );
+    expect(result.certificate.f2).toBe('pass');
+    const reopened = openDocument(result.output, testHost);
+    expect(characters(reopened)).toEqual(
+      before.map((character, index) =>
+        index >= 1 && index < 5 ? { ...character, highlightColor } : character
+      )
+    );
+    expect(reopened.model.slides[0]!.elements[0]!.text).toBe(
+      source.model.slides[0]!.elements[0]!.text
+    );
+    const undone = applyCommands(reopened, result.inverse, testHost);
+    expect(characters(openDocument(undone.output, testHost))).toEqual(before);
+  }
+  for (const patch of [
+    { expectedText: 'stale' },
+    { range: { startScalar: 1, endScalar: 99 } },
+    { highlightColor: '#fff' }
+  ]) {
+    expect(() =>
+      applyCommands(
+        source,
+        [
+          {
+            type: 'setTextRangeStyle',
+            elementId,
+            range: { startScalar: 1, endScalar: 6 },
+            expectedText: '😀B\nCD',
+            highlightColor: '#00ff00',
+            ...patch
+          }
+        ],
+        testHost
+      )
+    ).toThrow();
+  }
+  expect(characters(source)).toEqual(before);
+});

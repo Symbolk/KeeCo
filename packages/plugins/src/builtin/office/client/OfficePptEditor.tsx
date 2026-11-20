@@ -115,6 +115,7 @@ interface Props {
 type Bounds = { xEmu: number; yEmu: number; cxEmu: number; cyEmu: number };
 type PptTextStylePatch = {
   fillColor?: string;
+  highlightColor?: string;
   textColor?: string;
   fontSizePt?: number;
   bold?: boolean;
@@ -757,6 +758,7 @@ export function OfficePptEditor({
   };
   const style = (patch: PptTextStylePatch) => {
     if (!element || locked) return;
+    if (patch.highlightColor !== undefined && textSelection && !selectedTextTarget()) return;
     if (textSelection && selectedTextTarget() && patch.fillColor === undefined) {
       if (patch.align !== undefined) {
         let cursor = 0;
@@ -783,6 +785,7 @@ export function OfficePptEditor({
           elementId: element.elementId,
           range: { startScalar: textSelection.start, endScalar: textSelection.end },
           expectedText: textSelection.text,
+          ...(patch.highlightColor !== undefined ? { highlightColor: patch.highlightColor } : {}),
           ...(patch.textColor !== undefined ? { textColor: patch.textColor } : {}),
           ...(patch.fontSizePt !== undefined ? { fontSizePt: patch.fontSizePt } : {}),
           ...(patch.bold !== undefined ? { bold: patch.bold } : {}),
@@ -1040,17 +1043,6 @@ export function OfficePptEditor({
     ) ?? [0]
   );
   const spacingMixed = spacingValues.size > 1;
-  const highlightValues = new Set(
-    element?.paragraphs.flatMap((paragraph) =>
-      paragraph.runs?.length
-        ? paragraph.runs.map((run) =>
-            (run.highlightColor ?? element.highlightColor ?? 'transparent').toLowerCase()
-          )
-        : [(element.highlightColor ?? 'transparent').toLowerCase()]
-    ) ?? ['transparent']
-  );
-  const highlightMixed = highlightValues.size > 1;
-  const currentHighlight = [...highlightValues][0] ?? 'transparent';
   const currentSpacing = [...spacingValues][0] ?? 0;
   const selectedTextRuns =
     element && textSelection && exactTextTarget && element.elementId === textSelection.id
@@ -1080,6 +1072,26 @@ export function OfficePptEditor({
       Boolean(exactTextTarget)
     ]
   );
+  const highlightValues = new Set(
+    textSelection &&
+      renderedTextRuns.length &&
+      renderedTextRuns.every((run) => run.highlightColor !== undefined)
+      ? renderedTextRuns.map((run) => (run.highlightColor ?? 'transparent').toLowerCase())
+      : textSelection && selectedTextRuns.length
+        ? selectedTextRuns.map((run) =>
+            (run.highlightColor ?? element?.highlightColor ?? 'transparent').toLowerCase()
+          )
+        : (element?.paragraphs.flatMap((paragraph) =>
+            paragraph.runs?.length
+              ? paragraph.runs.map((run) =>
+                  (run.highlightColor ?? element.highlightColor ?? 'transparent').toLowerCase()
+                )
+              : [(element.highlightColor ?? 'transparent').toLowerCase()]
+          ) ?? [])
+  );
+  const highlightMixed = highlightValues.size > 1;
+  const currentHighlight = [...highlightValues][0] ?? 'transparent';
+  const highlightDisabled = styleDisabled || Boolean(textSelection && !exactTextTarget);
   const selectedBaselineKinds = new Set(
     selectedTextRuns.map((run) =>
       (run.baseline ?? 0) > 0 ? 'superscript' : (run.baseline ?? 0) < 0 ? 'subscript' : 'normal'
@@ -1168,19 +1180,10 @@ export function OfficePptEditor({
                   : currentHighlight
             }
             theme={themePalette}
-            disabled={styleDisabled || Boolean(textSelection)}
+            disabled={highlightDisabled}
             allowTransparent
             transparentLabel={interfaceCopy('无高亮')}
-            onChange={(color) => {
-              if (!textSelection)
-                apply(`style:${element.elementId}`, [
-                  {
-                    type: 'setElementStyle',
-                    elementId: element.elementId,
-                    highlightColor: color ?? 'transparent'
-                  }
-                ]);
-            }}
+            onChange={(color) => style({ highlightColor: color ?? 'transparent' })}
           >
             <TextButton
               type="text"
@@ -1188,11 +1191,11 @@ export function OfficePptEditor({
               aria-label={interfaceCopy('文本高亮颜色')}
               aria-description={highlightMixed ? interfaceCopy('混合格式') : undefined}
               title={
-                textSelection
-                  ? interfaceCopy('文本高亮作用于整个文本框，请先取消文字选区')
+                textSelection && !exactTextTarget
+                  ? interfaceCopy('请先保存文字修改，再设置选区高亮')
                   : interfaceCopy('文本高亮颜色')
               }
-              disabled={styleDisabled || Boolean(textSelection)}
+              disabled={highlightDisabled}
               onMouseDown={(event) => event.preventDefault()}
             >
               <Highlighter

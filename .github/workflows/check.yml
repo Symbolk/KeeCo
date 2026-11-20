@@ -182,7 +182,7 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     needs: [source-checks, client-tests, client-builds, backend-tests, deployment-image]
-    if: always()
+    if: ${{ !cancelled() }}
     steps:
       - name: Require every verification job to pass
         env:

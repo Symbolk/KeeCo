@@ -62,7 +62,7 @@ function parseRange(
     };
   }
   const month = query['month'];
-  if (month && /^\d{4}-\d{2}$/.test(month)) {
+  if (month && /^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
     const start = new Date(`${month}-01T00:00:00+08:00`);
     const end = new Date(
       Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 1) - 8 * 3_600_000
@@ -120,6 +120,8 @@ export function registerUsageStatisticsRoutes(
         platform && query.tenantId !== undefined ? query.tenantId.trim() : undefined;
       if (platformTenantId !== undefined && (!platformTenantId || platformTenantId.length > 64))
         return reply.code(400).send({ error: { code: 'invalid_platform_tenant' } });
+      if (query.month !== undefined && !/^\d{4}-(0[1-9]|1[0-2])$/.test(query.month))
+        return reply.code(400).send({ error: { code: 'invalid_month' } });
       const wanted = new Set(
         (query.sections ?? 'totals')
           .split(',')

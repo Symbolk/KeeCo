@@ -1,6 +1,6 @@
 {
-  "release": "keeco-9df2bbbe951f",
-  "sourceDigest": "9df2bbbe951f0b38e9727e5db36d49eb0c13a738a2073d901a120cca77c5f96b",
+  "release": "keeco-95027c4d9be0",
+  "sourceDigest": "95027c4d9be0c850f7e2e65a3454ffd628414dc31de5bd9b3fe7bfa67388c661",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -2348,7 +2348,7 @@
     },
     {
       "file": "apps/desktop/README.md",
-      "sha256": "9bb35ee1fb72c0a453b99e8c55d532a2570b1cd6a6803e8d09ed38ff9281eff7"
+      "sha256": "ab8908f4e62b1c094b326b394b119b79d0990d7f4cfa03ffa2cb2fd13d68b98c"
     },
     {
       "file": "apps/desktop/build/entitlements.mac.plist",
@@ -21455,6 +21455,10 @@
       "sha256": "e9f06a4c60c1e772af3ae27e8008aa3a939ab397d2f6f3b0cda6c9ae1f98cc0f"
     },
     {
+      "file": "src/client/app/components/DownloadPlatformIcon.tsx",
+      "sha256": "2da3c76c4d63483a7066b4a3418371d6a7e8fec28f77963bb2b98fe465e125ec"
+    },
+    {
       "file": "src/client/app/components/EntryContextControl.test.tsx",
       "sha256": "1cac4d358adda6f3fe93e9079658a106882668a5d55a25b1e11c78f40adee415"
     },
@@ -22364,7 +22368,7 @@
     },
     {
       "file": "src/client/app/pages/DesktopDownloadsPage.tsx",
-      "sha256": "05f7685c87f98a6e1794c95a1da6f34358558d2f9841316e7409c6c0b3cebf7c"
+      "sha256": "b3a80caade16207a43df691460564734cfca30cba81d3e48839e6cfadf8abf52"
     },
     {
       "file": "src/client/app/pages/DeviceSessionGrants.tsx",
@@ -25171,6 +25175,10 @@
       "sha256": "4f89e58a6c42353e54a40c3bdbe78d8ae639af98dcfa9e044e75b7680da645e9"
     },
     {
+      "file": "src/client/app/workspace/AccountSubmenu.tsx",
+      "sha256": "3d883df53544eb968e29cde44119033e1a0e4731dd94b5ed483110796986c92d"
+    },
+    {
       "file": "src/client/app/workspace/CapabilitiesWorkspace.css",
       "sha256": "270bd4286764ab3e04b95b54aff27cddb93d75eda95558428c8f24daa16461d7"
     },
@@ -25360,15 +25368,15 @@
     },
     {
       "file": "src/client/app/workspace/WorkspaceAccountMenu.css",
-      "sha256": "508ca5649fff15b687cae76f50a13c7d516a2c3702179265a71fbde3ff5e8bd2"
+      "sha256": "3612ededbb8d904f59d7df65ce499775213a2c002ff7ede88d5968a841d0a52a"
     },
     {
       "file": "src/client/app/workspace/WorkspaceAccountMenu.test.tsx",
-      "sha256": "ebeaeb135ffd5623776170fb26aff7ba61eb593abe932de6075149c188bbc6d4"
+      "sha256": "bea504f108b5face07af802634758cf33dbfe9cbf5f69a2270fbdcf5bbd5e430"
     },
     {
       "file": "src/client/app/workspace/WorkspaceAccountMenu.tsx",
-      "sha256": "0ad84d6c10660e4ecb87d481aadb1358d5f37720f697c252e4e2a34cead33fe1"
+      "sha256": "c0f63d48107a1afc8f397153d23add74be0510a2c7f5063fdce227fe7c4d8429"
     },
     {
       "file": "src/client/app/workspace/WorkspaceAppPanels.css",
@@ -25377,6 +25385,10 @@
     {
       "file": "src/client/app/workspace/WorkspaceAppPanels.tsx",
       "sha256": "526483b7dd8c68e439767dfaab5281b15c2d1f75ec2b697ebe6ce4f71f2ac17f"
+    },
+    {
+      "file": "src/client/app/workspace/WorkspaceApplicationMenu.tsx",
+      "sha256": "04f68dbdc6fc25f1df28b9d3afa09506d26ba8f5a9080ef52f9ceb01dbf29388"
     },
     {
       "file": "src/client/app/workspace/WorkspaceCapabilityMenu.test.tsx",
@@ -28359,6 +28371,10 @@
       "sha256": "8174e65ff71647d5c705c920c953a82bd723d9e3e42887bdd4ffc9dfe51207a0"
     },
     {
+      "file": "src/client/shared/assets/logos/windows.svg",
+      "sha256": "9f3c8bf57ee4b0855021d4da84acdfef3a67148e63f8e1b3f2777afa74051cff"
+    },
+    {
       "file": "src/client/shared/assets/spectrum/acp-24.svg",
       "sha256": "5b2eb45de7a0c238a115d29d9692a33e30631ab5ba6f235491f7873ab8d4aaba"
     },
@@ -29148,7 +29164,7 @@
     },
     {
       "file": "src/client/shared/host/desktopDownloads.ts",
-      "sha256": "0c90fffa6599bf949b2708c6c6658a0abed2f2d7707308c6ff0be29390555f9f"
+      "sha256": "957834186e0a6ed95cbc6d2a095394fc8286d95a7ae777815a491eb422dcaa81"
     },
     {
       "file": "src/client/shared/host/fileCatalogEvents.ts",
@@ -29197,6 +29213,10 @@
     {
       "file": "src/client/shared/host/syncView.ts",
       "sha256": "5f8eec8299aceb2cca74d5112aba09f283efc030a4ff7ada9bd8abe280b90d3a"
+    },
+    {
+      "file": "src/client/shared/host/useApplicationDownloads.ts",
+      "sha256": "79385543db02d2156f5f9ef392f6040dbba24ec7acbc9a123840e6089c4263f9"
     },
     {
       "file": "src/client/shared/host/useDesktopUpdate.ts",

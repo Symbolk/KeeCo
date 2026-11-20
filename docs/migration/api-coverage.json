@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-11-20T18:41:38.945Z",
+  "updatedAt": "2026-11-20T18:42:52.201Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -47716,6 +47716,18 @@
         "kind": "WebSocket"
       },
       {
+        "file": "src/client/shared/host/useApplicationDownloads.ts",
+        "line": 29,
+        "group": "configuration",
+        "kind": "fetch"
+      },
+      {
+        "file": "src/client/shared/host/useApplicationDownloads.ts",
+        "line": 36,
+        "group": "response",
+        "kind": "fetch"
+      },
+      {
         "file": "src/client/shared/scan/agentCard.ts",
         "line": 40,
         "group": "response",
@@ -47798,18 +47810,6 @@
         "line": 376,
         "group": "providers",
         "kind": "apiGet"
-      },
-      {
-        "file": "src/client/app/pages/DesktopDownloadsPage.tsx",
-        "line": 38,
-        "group": "configuration",
-        "kind": "fetch"
-      },
-      {
-        "file": "src/client/app/pages/DesktopDownloadsPage.tsx",
-        "line": 44,
-        "group": "response",
-        "kind": "fetch"
       },
       {
         "file": "src/client/app/pages/DeviceSessionGrants.tsx",

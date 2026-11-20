@@ -10,6 +10,95 @@ let browser: Browser;
 let server: Server;
 let origin: string;
 
+test('scales partial highlight bounds with the SVG image viewport used by slide thumbnails', async () => {
+  const page = await browser.newPage();
+  try {
+    for (const align of ['left', 'center', 'right'] as const) {
+      const text = renderText(
+        [
+          {
+            align,
+            level: 0,
+            runs: [
+              { text: '前文 ', fontSizePt: 24, latin: 'Arial', ea: 'Noto Sans CJK SC' },
+              {
+                text: '高亮 text',
+                fontSizePt: 24,
+                latin: 'Arial',
+                ea: 'Noto Sans CJK SC',
+                highlightColor: '#ffff00'
+              },
+              { text: ' 后文', fontSizePt: 24, latin: 'Arial', ea: 'Noto Sans CJK SC' }
+            ]
+          }
+        ],
+        20,
+        40,
+        560,
+        160,
+        't',
+        1
+      );
+      // Isolate background pixels: at thumbnail size dark glyph antialiasing
+      // otherwise hides the yellow edge pixels we need to measure.
+      const background = text.replace(/<text[^>]*data-paragraph-index[^>]*>[\s\S]*?<\/text>/g, '');
+      const bounds = [];
+      for (const scale of [1, 0.25, 0.15]) {
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 240" width="600" height="240">${background}</svg>`;
+        // Match the actual filmstrip: intrinsic slide-size SVG, rendered as an
+        // img with CSS width:100% inside a narrow thumbnail container.
+        await page.setContent(
+          `<style>body{margin:0}</style><div style="width:${600 * scale}px"><img style="display:block;width:100%;height:auto" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}" /></div>`
+        );
+        await page.locator('img').evaluate((image) => (image as HTMLImageElement).decode());
+        const screenshot = await page.locator('img').screenshot();
+        bounds.push(
+          await page.evaluate(async (png) => {
+            const image = new Image();
+            image.src = `data:image/png;base64,${png}`;
+            await image.decode();
+            const canvas = document.createElement('canvas');
+            canvas.width = image.naturalWidth;
+            canvas.height = image.naturalHeight;
+            const ctx = canvas.getContext('2d')!;
+            ctx.drawImage(image, 0, 0);
+            const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            let left = canvas.width,
+              right = -1,
+              top = canvas.height,
+              bottom = -1;
+            for (let y = 0; y < canvas.height; y++)
+              for (let x = 0; x < canvas.width; x++) {
+                const i = (y * canvas.width + x) * 4;
+                if (
+                  data[i]! > 240 &&
+                  data[i + 1]! > 240 &&
+                  data[i + 2]! < 15 &&
+                  data[i + 3]! > 128
+                ) {
+                  left = Math.min(left, x);
+                  right = Math.max(right, x);
+                  top = Math.min(top, y);
+                  bottom = Math.max(bottom, y);
+                }
+              }
+            return { left, right, top, bottom };
+          }, screenshot.toString('base64'))
+        );
+      }
+      const original = bounds[0]!;
+      for (const [index, scale] of [0.25, 0.15].entries()) {
+        const miniature = bounds[index + 1]!;
+        expect(miniature.right).toBeGreaterThan(miniature.left);
+        for (const edge of ['left', 'right', 'top', 'bottom'] as const)
+          expect(Math.abs(miniature[edge] - original[edge] * scale)).toBeLessThanOrEqual(2);
+      }
+    }
+  } finally {
+    await page.close();
+  }
+});
+
 test('paints solid highlight rectangles only behind highlighted runs, tracking scripts and spacing', async () => {
   const page = await browser.newPage();
   try {

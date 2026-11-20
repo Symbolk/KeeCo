@@ -324,10 +324,10 @@ export function renderText(
           .replace(/ text-decoration="[^"]*"/g, '')
           .replace(/ fill="[^"]*"/g, '');
         if (span.highlightColor) {
-          const size = Number.parseFloat(
-            span.attributes.match(/font-size="([^"]*)"/)?.[1] ?? String(line.fontSize)
-          );
-          highlightSpans += `<tspan ${highlightAttributes} fill="${escape(span.highlightColor)}" text-decoration="line-through ${(size * 1.15).toFixed(2)}px"><tspan fill-opacity="0">${escape(span.text)}</tspan></tspan>`;
+          // SVG images (slide thumbnails) can keep absolute px/em decoration
+          // thickness at device size while scaling text. Percentages follow
+          // the rendered font size in both image and inline SVG viewports.
+          highlightSpans += `<tspan ${highlightAttributes} fill="${escape(span.highlightColor)}" text-decoration="line-through 115%"><tspan fill-opacity="0">${escape(span.text)}</tspan></tspan>`;
         } else
           highlightSpans += `<tspan ${highlightAttributes} fill-opacity="0">${escape(span.text)}</tspan>`;
         spans += `<tspan${range} data-highlight-color="${escape(span.highlightColor ?? 'transparent')}"${span.underlineColor ? ' data-underline="true"' : ''} ${span.attributes}>${escape(span.text)}</tspan>`;

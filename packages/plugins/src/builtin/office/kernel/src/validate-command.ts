@@ -16,7 +16,7 @@ import { THEME_LAYOUTS } from './theme-package.js';
 const fields: Record<DocumentCommand['type'], string[]> = {
   replaceText: ['elementId', 'paragraphId', 'expectedText', 'text'],
   replaceAllText: ['find', 'replacement', 'expectedMatches', 'slideId', 'elementId'],
-  setTextBody: ['elementId', 'paragraphs', 'stylePolicy'],
+  setTextBody: ['elementId', 'paragraphs', 'stylePolicy', 'expectedText'],
   replaceTextRange: ['elementId', 'paragraphId', 'range', 'expectedText', 'text', 'stylePolicy'],
   setTextRangeStyle: [
     'elementId',
@@ -214,6 +214,13 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
     for (const field of allowed) {
       const item = command[field];
       if (item === undefined && optional.has(field)) continue;
+      if (
+        command.type === 'setTextBody' &&
+        field === 'expectedText' &&
+        command.stylePolicy !== 'preserveRuns' &&
+        item === undefined
+      )
+        continue;
       // This command validates baseline below as an optional style patch.
       // Omitting it must preserve existing superscript/subscript formatting.
       if (command.type === 'setTextRangeStyle' && field === 'baseline') continue;
@@ -504,7 +511,14 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       }
     }
     if (command.type === 'setTextBody') {
-      if (command.stylePolicy !== undefined && command.stylePolicy !== 'inheritFirstRun') invalid();
+      if (
+        command.stylePolicy !== undefined &&
+        !['inheritFirstRun', 'preserveRuns'].includes(command.stylePolicy)
+      )
+        invalid();
+      if (command.stylePolicy === 'preserveRuns' && typeof command.expectedText !== 'string')
+        invalid();
+      if (command.stylePolicy !== 'preserveRuns' && command.expectedText !== undefined) invalid();
       if (!Array.isArray(command.paragraphs) || command.paragraphs.length < 1) invalid();
       for (const paragraph of command.paragraphs) {
         if (
@@ -518,6 +532,13 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
             !run ||
             !text(run.text) ||
             Object.keys(run).some((key) => !['text', 'lang', 'fontSizeHundredths'].includes(key))
+          )
+            invalid();
+          if (
+            command.stylePolicy === 'preserveRuns' &&
+            (run.lang !== undefined ||
+              run.fontSizeHundredths !== undefined ||
+              run.text.includes('\n'))
           )
             invalid();
           if (

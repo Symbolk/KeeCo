@@ -1,4 +1,5 @@
 import { MAX_OFFICE_CONTROL_BYTES } from './resource-budget.js';
+import { preserveTextBodyRuns } from './text-body-edit.js';
 import { bytesEqual, utf8Decode, utf8Encode } from './bytes.js';
 import { coerceCommands } from './coerce-commands.js';
 import { standardizeCommands } from './standardize-commands.js';
@@ -676,6 +677,11 @@ function applySetTextBody(
   const txBody = findTxBody(root, element);
   const paragraphs = directChildren(txBody, NS.drawing, 'p');
   const prefix = drawingPrefix(root);
+  if (command.stylePolicy === 'preserveRuns' && command.expectedText !== element.text)
+    throw new OfficeError(
+      'textPreconditionFailed',
+      'Text body does not match expectedText. Nothing was saved.'
+    );
   const inheritStyle =
     command.stylePolicy === 'inheritFirstRun' ||
     (command.stylePolicy === undefined &&
@@ -685,30 +691,38 @@ function applySetTextBody(
         )
       ));
   const replacement =
-    inheritStyle && paragraphs.length
-      ? command.paragraphs
-          .map((item, index) => {
-            const template = paragraphs[Math.min(index, paragraphs.length - 1)] ?? paragraphs[0]!;
-            const pPr =
-              directChildren(template, NS.drawing, 'pPr')[0] ??
-              directChildren(paragraphs[0]!, NS.drawing, 'pPr')[0];
-            const firstRun =
-              elementsByNs(template, NS.drawing, 'r')[0] ??
-              elementsByNs(paragraphs[0]!, NS.drawing, 'r')[0];
-            const rPr = firstRun && directChildren(firstRun, NS.drawing, 'rPr')[0];
-            const q = (name: string) => (prefix ? `${prefix}:${name}` : name);
-            const pPrXml = pPr ? utf8Decode(partBytes.slice(pPr.start, pPr.end)) : '';
-            const rPrXml = rPr ? utf8Decode(partBytes.slice(rPr.start, rPr.end)) : '';
-            const runs = item.runs
-              .map(
-                (run) =>
-                  `<${q('r')}>${rPrXml}<${q('t')} xml:space="preserve">${escapeKeep(run.text)}</${q('t')}></${q('r')}>`
-              )
-              .join('');
-            return `<${q('p')}>${pPrXml}${runs}</${q('p')}>`;
-          })
-          .join('')
-      : command.paragraphs.map((item) => serializeParagraph(prefix, item.runs)).join('');
+    command.stylePolicy === 'preserveRuns'
+      ? preserveTextBodyRuns(
+          partBytes,
+          paragraphs,
+          command.paragraphs
+            .map((paragraph) => paragraph.runs.map((run) => run.text).join(''))
+            .join('\n')
+        )
+      : inheritStyle && paragraphs.length
+        ? command.paragraphs
+            .map((item, index) => {
+              const template = paragraphs[Math.min(index, paragraphs.length - 1)] ?? paragraphs[0]!;
+              const pPr =
+                directChildren(template, NS.drawing, 'pPr')[0] ??
+                directChildren(paragraphs[0]!, NS.drawing, 'pPr')[0];
+              const firstRun =
+                elementsByNs(template, NS.drawing, 'r')[0] ??
+                elementsByNs(paragraphs[0]!, NS.drawing, 'r')[0];
+              const rPr = firstRun && directChildren(firstRun, NS.drawing, 'rPr')[0];
+              const q = (name: string) => (prefix ? `${prefix}:${name}` : name);
+              const pPrXml = pPr ? utf8Decode(partBytes.slice(pPr.start, pPr.end)) : '';
+              const rPrXml = rPr ? utf8Decode(partBytes.slice(rPr.start, rPr.end)) : '';
+              const runs = item.runs
+                .map(
+                  (run) =>
+                    `<${q('r')}>${rPrXml}<${q('t')} xml:space="preserve">${escapeKeep(run.text)}</${q('t')}></${q('r')}>`
+                )
+                .join('');
+              return `<${q('p')}>${pPrXml}${runs}</${q('p')}>`;
+            })
+            .join('')
+        : command.paragraphs.map((item) => serializeParagraph(prefix, item.runs)).join('');
   const start = paragraphs[0]?.start ?? txBody.closeStart;
   const end = paragraphs[paragraphs.length - 1]?.end ?? txBody.closeStart;
   const impact = emptySet();
@@ -721,6 +735,13 @@ function applySetTextBody(
       type: 'setTextBody',
       elementId: element.elementId,
       stylePolicy: command.stylePolicy,
+      ...(command.stylePolicy === 'preserveRuns'
+        ? {
+            expectedText: command.paragraphs
+              .map((paragraph) => paragraph.runs.map((run) => run.text).join(''))
+              .join('\n')
+          }
+        : {}),
       paragraphs: element.paragraphs.map((paragraph) => ({
         runs: paragraph.runs.map((run) => ({ text: run.text }))
       }))

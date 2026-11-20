@@ -256,6 +256,35 @@ test('preserves selection, copying and draft underlines with a separate decorati
   }
 });
 
+test('preserves script formatting when Enter splits a styled paragraph and the draft is acknowledged', async () => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await page.goto(`${origin}/?scripted=1`);
+    await page.locator('#toggle').click();
+    await page.locator('[data-office-text-editor]').waitFor();
+    await page.keyboard.press('Control+Home');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => page.locator('#draft').textContent()).toBe('A\nBCD');
+    const scripts = page.locator('.office-ppt-scene [data-text-start][baseline-shift]');
+    expect(await scripts.allTextContents()).toEqual(['B', 'C']);
+    expect(
+      await scripts.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('baseline-shift')))
+    ).toEqual(['30%', '-25%']);
+    expect(
+      await page
+        .locator('.office-ppt-scene [data-text-start][data-underline="true"]')
+        .allTextContents()
+    ).toEqual(['A', 'B', 'C', 'D']);
+    await page.locator('#ack').click();
+    expect(await scripts.allTextContents()).toEqual(['B', 'C']);
+    expect(await page.locator('.office-ppt-scene text[data-paragraph-index]').count()).toBe(2);
+  } finally {
+    await context.close();
+  }
+});
+
 test('uses SVG hit geometry, keeps native undo through acknowledgement, and paints IME drafts', async () => {
   const context = await browser.newContext();
   try {

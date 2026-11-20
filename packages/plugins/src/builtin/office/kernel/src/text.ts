@@ -16,3 +16,4 @@ export {
   type DisplayRun
 } from './text-layout.js';
 export { restoreFontMetrics, type EmbeddedFontMetrics } from './render-font.js';
+export { planTextBodyEdit } from './text-edit.js';

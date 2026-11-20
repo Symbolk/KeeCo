@@ -35,7 +35,7 @@ it('renders a valid timestamp and skips a malformed one', () => {
   const html = renderToStaticMarkup(
     <HomeTime value="2026-01-12T09:00:00.000Z" formatter={dayFormat} />
   );
-  expect(html).toContain('datetime="2026-01-12T09:00:00.000Z"');
+  expect(html).toContain('dateTime="2026-01-12T09:00:00.000Z"');
   expect(html).toContain(dayFormat.format(new Date('2026-01-12T09:00:00.000Z')));
   const malformed = renderToStaticMarkup(<HomeTime value="not-a-date" formatter={dayFormat} />);
   expect(malformed).not.toContain('<time');

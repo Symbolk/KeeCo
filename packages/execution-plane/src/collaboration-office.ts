@@ -636,6 +636,7 @@ const capability: ToolCapability = {
                 bold: { type: 'boolean' },
                 italic: { type: 'boolean' },
                 underline: { type: 'boolean' },
+                strike: { type: 'boolean' },
                 textColor: { type: 'string' },
                 fontSizePt: { type: 'number' },
                 text: { type: 'string' },

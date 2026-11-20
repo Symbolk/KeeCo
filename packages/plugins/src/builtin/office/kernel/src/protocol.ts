@@ -207,6 +207,7 @@ export interface SetElementStyleCommand {
   bold?: boolean;
   italic?: boolean;
   underline?: boolean;
+  strike?: boolean;
   align?: 'left' | 'center' | 'right';
   /** Latin typeface for ASCII runs, e.g. "Arial"; ≤64 chars. */
   fontLatin?: string;
@@ -430,7 +431,7 @@ export const COMMAND_REGISTRY: Record<
   setElementStyle: {
     edit: true,
     description:
-      'Change explicit shape fill and text style without replacing its text or geometry. Fields: fillColor, textColor, fontSizePt, bold, italic, underline, align, fontLatin, fontEa.'
+      'Change explicit shape fill and text style without replacing its text or geometry. Fields: fillColor, textColor, fontSizePt, bold, italic, underline, strike, align, fontLatin, fontEa.'
   },
   setParagraphProps: {
     edit: true,

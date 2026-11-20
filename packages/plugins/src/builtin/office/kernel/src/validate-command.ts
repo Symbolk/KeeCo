@@ -60,6 +60,7 @@ const fields: Record<DocumentCommand['type'], string[]> = {
     'bold',
     'italic',
     'underline',
+    'strike',
     'align',
     'fontLatin',
     'fontEa'
@@ -106,6 +107,7 @@ const styleFields = [
   'bold',
   'italic',
   'underline',
+  'strike',
   'align',
   'fontLatin',
   'fontEa'
@@ -362,7 +364,7 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       )
         invalid();
       if (
-        ['bold', 'italic', 'underline'].some(
+        ['bold', 'italic', 'underline', 'strike'].some(
           (key) => command[key] !== undefined && typeof command[key] !== 'boolean'
         )
       )

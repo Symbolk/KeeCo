@@ -129,6 +129,46 @@ test('setElementStyle font reset with an empty string restores the theme font', 
   expect(reset.certificate.f2).toBe('pass');
 });
 
+test('PPT strikethrough toggles through OOXML, survives reopening and combines with underline', () => {
+  const opened = openDocument(createPresentation('删除线持久化'), testHost);
+  const element = opened.model.slides[0]!.elements[0]!;
+  const struck = applyCommands(
+    opened,
+    [{ type: 'setElementStyle', elementId: element.elementId, strike: true }],
+    testHost
+  );
+  const reloaded = openDocument(struck.output, testHost);
+  const view = inspectDocument(reloaded).slides[0]!.elements[0]!;
+  expect(view.strike).toBe(true);
+  expect(view.text).toBe(element.text);
+  expect(struck.certificate.f2).toBe('pass');
+  expect(
+    renderSvg(displayList(reloaded.model, reloaded.model.slides[0]!.slideId, reloaded.parts))
+  ).toContain('text-decoration="line-through"');
+
+  const underlinedAndStruck = applyCommands(
+    reloaded,
+    [{ type: 'setElementStyle', elementId: element.elementId, underline: true, strike: true }],
+    testHost
+  );
+  const combinedView = openDocument(underlinedAndStruck.output, testHost);
+  expect(
+    renderSvg(
+      displayList(combinedView.model, combinedView.model.slides[0]!.slideId, combinedView.parts)
+    )
+  ).toContain('text-decoration="underline line-through"');
+
+  const cleared = applyCommands(
+    combinedView,
+    [{ type: 'setElementStyle', elementId: element.elementId, strike: false }],
+    testHost
+  );
+  expect(
+    inspectDocument(openDocument(cleared.output, testHost)).slides[0]!.elements[0]!.strike
+  ).toBe(false);
+  expect(cleared.certificate.f2).toBe('pass');
+});
+
 test('a native text box can be inserted, styled via alias, reopened and removed without replacing the slide', () => {
   const opened = openDocument(createPresentation('不变的封面'), testHost);
   const slide = opened.model.slides[0]!;

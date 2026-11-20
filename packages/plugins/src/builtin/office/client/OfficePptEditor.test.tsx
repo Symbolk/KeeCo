@@ -174,6 +174,9 @@ it('keeps font commands in the flyout and targets the selected object with the e
   expect((within(panel).getByRole('button', { name: '加粗' }) as HTMLButtonElement).disabled).toBe(
     true
   );
+  expect(
+    (within(panel).getByRole('button', { name: '删除线' }) as HTMLButtonElement).disabled
+  ).toBe(true);
   expect(within(panel).getByLabelText('增大字号 · 请先选中可编辑文字对象')).toBeTruthy();
   expect(within(panel).getByLabelText('减小字号 · 请先选中可编辑文字对象')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '字体' }));
@@ -252,6 +255,43 @@ it('steps the selected object font size through the preset ladder', async () => 
     expect.any(String),
     expect.arrayContaining([
       expect.objectContaining({ type: 'setElementStyle', elementId: 'shape-1', fontSizePt: 16 })
+    ]),
+    undefined
+  );
+});
+
+it('toggles strikethrough for the selected text shape and exposes its pressed state', async () => {
+  const mounted = render(
+    workspace(true, 'slide-1', {
+      slide: { slideId: 'slide-1', elements: [{ ...elements[0]!, strike: false }] }
+    })
+  );
+  fireEvent.click(object('标题'));
+  fireEvent.click(screen.getByRole('button', { name: '字体' }));
+  const panel = await screen.findByRole('group', { name: '幻灯片字体工具' });
+  const strike = within(panel).getByRole('button', { name: '删除线' });
+  expect(strike.getAttribute('aria-pressed')).toBe('false');
+  fireEvent.click(strike);
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    expect.arrayContaining([
+      expect.objectContaining({ type: 'setElementStyle', elementId: 'shape-0', strike: true })
+    ]),
+    undefined
+  );
+  mounted.rerender(
+    workspace(true, 'slide-1', {
+      slide: { slideId: 'slide-1', elements: [{ ...elements[0]!, strike: true }] }
+    })
+  );
+  expect(within(panel).getByRole('button', { name: '删除线' }).getAttribute('aria-pressed')).toBe(
+    'true'
+  );
+  fireEvent.click(within(panel).getByRole('button', { name: '删除线' }));
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    expect.arrayContaining([
+      expect.objectContaining({ type: 'setElementStyle', elementId: 'shape-0', strike: false })
     ]),
     undefined
   );

@@ -16,6 +16,7 @@ import {
   Bold,
   ChartColumn,
   ImagePlus,
+  Highlighter,
   Italic,
   Link2,
   MessageSquareText,
@@ -114,6 +115,7 @@ interface Props {
 type Bounds = { xEmu: number; yEmu: number; cxEmu: number; cyEmu: number };
 type PptTextStylePatch = {
   fillColor?: string;
+  highlightColor?: string;
   textColor?: string;
   fontSizePt?: number;
   bold?: boolean;
@@ -756,6 +758,7 @@ export function OfficePptEditor({
   };
   const style = (patch: PptTextStylePatch) => {
     if (!element || locked) return;
+    if (patch.highlightColor !== undefined && textSelection && !selectedTextTarget()) return;
     if (textSelection && selectedTextTarget() && patch.fillColor === undefined) {
       if (patch.align !== undefined) {
         let cursor = 0;
@@ -782,6 +785,7 @@ export function OfficePptEditor({
           elementId: element.elementId,
           range: { startScalar: textSelection.start, endScalar: textSelection.end },
           expectedText: textSelection.text,
+          ...(patch.highlightColor !== undefined ? { highlightColor: patch.highlightColor } : {}),
           ...(patch.textColor !== undefined ? { textColor: patch.textColor } : {}),
           ...(patch.fontSizePt !== undefined ? { fontSizePt: patch.fontSizePt } : {}),
           ...(patch.bold !== undefined ? { bold: patch.bold } : {}),
@@ -1068,6 +1072,26 @@ export function OfficePptEditor({
       Boolean(exactTextTarget)
     ]
   );
+  const highlightValues = new Set(
+    textSelection &&
+      renderedTextRuns.length &&
+      renderedTextRuns.every((run) => run.highlightColor !== undefined)
+      ? renderedTextRuns.map((run) => (run.highlightColor ?? 'transparent').toLowerCase())
+      : textSelection && selectedTextRuns.length
+        ? selectedTextRuns.map((run) =>
+            (run.highlightColor ?? element?.highlightColor ?? 'transparent').toLowerCase()
+          )
+        : (element?.paragraphs.flatMap((paragraph) =>
+            paragraph.runs?.length
+              ? paragraph.runs.map((run) =>
+                  (run.highlightColor ?? element.highlightColor ?? 'transparent').toLowerCase()
+                )
+              : [(element.highlightColor ?? 'transparent').toLowerCase()]
+          ) ?? [])
+  );
+  const highlightMixed = highlightValues.size > 1;
+  const currentHighlight = [...highlightValues][0] ?? 'transparent';
+  const highlightDisabled = styleDisabled || Boolean(textSelection && !exactTextTarget);
   const selectedBaselineKinds = new Set(
     selectedTextRuns.map((run) =>
       (run.baseline ?? 0) > 0 ? 'superscript' : (run.baseline ?? 0) < 0 ? 'subscript' : 'normal'
@@ -1144,6 +1168,51 @@ export function OfficePptEditor({
   const fontTools = (
     <OfficePptFontTools
       fontName={element?.fontEa ?? element?.fontLatin}
+      highlightAction={
+        textStyleEnabled && element?.kind === 'shape' && !element.parentId ? (
+          <OfficeColorPicker
+            label={interfaceCopy('文本高亮颜色')}
+            value={
+              highlightMixed
+                ? 'mixed'
+                : currentHighlight === 'transparent'
+                  ? undefined
+                  : currentHighlight
+            }
+            theme={themePalette}
+            disabled={highlightDisabled}
+            allowTransparent
+            transparentLabel={interfaceCopy('无高亮')}
+            closeOnPick
+            onChange={(color) => style({ highlightColor: color ?? 'transparent' })}
+          >
+            <TextButton
+              type="text"
+              htmlType="button"
+              aria-label={interfaceCopy('文本高亮颜色')}
+              aria-description={highlightMixed ? interfaceCopy('混合格式') : undefined}
+              title={
+                textSelection && !exactTextTarget
+                  ? interfaceCopy('请先保存文字修改，再设置选区高亮')
+                  : interfaceCopy('文本高亮颜色')
+              }
+              disabled={highlightDisabled}
+              onMouseDown={(event) => event.preventDefault()}
+            >
+              <Highlighter
+                size={14}
+                style={{
+                  borderBottom: '2px solid',
+                  borderBottomColor:
+                    highlightMixed || currentHighlight === 'transparent'
+                      ? 'transparent'
+                      : currentHighlight
+                }}
+              />
+            </TextButton>
+          </OfficeColorPicker>
+        ) : undefined
+      }
       spacingAction={
         textStyleEnabled && element?.kind === 'shape' && !element.parentId ? (
           <OfficePptCharacterSpacing

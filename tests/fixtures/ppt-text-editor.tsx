@@ -11,6 +11,47 @@ import {
 } from '../../packages/plugins/src/builtin/office/client/OfficePptTextEditor';
 import { replaceSvgDraftText } from '../../packages/plugins/src/builtin/office/client/officePptTextLayout';
 import type { OfficeElement } from '../../src/client/shared/api/types/office';
+import { OfficeColorPicker } from '../../packages/plugins/src/builtin/office/client/OfficeStylePickers';
+
+function HighlightPickerFixture() {
+  const [color, setColor] = useState<string>();
+  const [saving, setSaving] = useState(false);
+  const [revision, setRevision] = useState(1);
+  return (
+    <>
+      <OfficeColorPicker
+        label="文本高亮颜色"
+        value={color}
+        disabled={saving}
+        allowTransparent
+        transparentLabel="无高亮"
+        closeOnPick
+        onChange={(value) => {
+          setColor(value);
+          setSaving(true);
+        }}
+      >
+        <button type="button" disabled={saving}>
+          高亮
+        </button>
+      </OfficeColorPicker>
+      <button
+        id="finish-save"
+        onClick={() => {
+          setSaving(false);
+          setRevision((value) => value + 1);
+        }}
+      >
+        Finish save
+      </button>
+      <button id="outside" onClick={() => setRevision((value) => value + 1)}>
+        Refresh
+      </button>
+      <span id="revision">{revision}</span>
+      <span id="color">{color ?? 'transparent'}</span>
+    </>
+  );
+}
 
 function Fixture() {
   const query = new URLSearchParams(location.search);
@@ -18,6 +59,7 @@ function Fixture() {
   const anchor = (query.get('anchor') ?? 't') as 't' | 'ctr' | 'b';
   const rotation = Number(query.get('rotation') ?? 0);
   const characterSpacingPt = Number(query.get('spacing') ?? 0);
+  const highlightColor = query.get('highlight') ?? 'transparent';
   const scripted = query.has('scripted');
   const text = scripted ? 'ABCD' : '中文 ABC 😀 混排文字自动换行测试\n\n第二段';
   const paragraphs: DisplayParagraph[] = scripted
@@ -51,7 +93,10 @@ function Fixture() {
         ]
       }));
   for (const paragraph of paragraphs)
-    for (const run of paragraph.runs) run.characterSpacingPt = characterSpacingPt;
+    for (const run of paragraph.runs) {
+      run.characterSpacingPt = characterSpacingPt;
+      run.highlightColor = highlightColor;
+    }
   const [source, setSource] = useState(
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 240"><rect width="400" height="240" fill="white"/><g data-element="shape" transform="rotate(${rotation} 200 120)">${renderText(paragraphs, 30, 20, 300, 190, anchor, 1)}</g></svg>`
   );
@@ -128,4 +173,6 @@ function Fixture() {
     </>
   );
 }
-createRoot(document.getElementById('root')!).render(<Fixture />);
+createRoot(document.getElementById('root')!).render(
+  new URLSearchParams(location.search).has('picker') ? <HighlightPickerFixture /> : <Fixture />
+);

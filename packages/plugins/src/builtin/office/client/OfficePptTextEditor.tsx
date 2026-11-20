@@ -19,6 +19,7 @@ export type RenderedTextStyle = {
   underline: boolean;
   strike: boolean;
   color?: string;
+  highlightColor?: string;
   fontFamily?: string;
   fontSize?: number;
 };
@@ -59,6 +60,9 @@ export function selectedSvgTextStyles(
       italic: span.getAttribute('font-style') === 'italic',
       underline: span.getAttribute('data-underline') === 'true' || decoration.includes('underline'),
       strike: decoration.includes('line-through'),
+      ...(span.hasAttribute('data-highlight-color')
+        ? { highlightColor: span.getAttribute('data-highlight-color')! }
+        : {}),
       ...(span.getAttribute('fill') ? { color: span.getAttribute('fill')! } : {}),
       ...(family ? { fontFamily: family } : {}),
       ...(Number.isFinite(fontSize) && fontSize > 0 ? { fontSize: fontSize / 1.333 } : {})

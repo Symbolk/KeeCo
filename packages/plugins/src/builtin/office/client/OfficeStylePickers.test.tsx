@@ -389,6 +389,72 @@ it('keeps the palette usable without a theme context', () => {
   expect(onChange).toHaveBeenCalledWith('#1677FF');
 });
 
+it('closes a picked highlight and keeps it closed through saving and updated color props', async () => {
+  const onChange = vi.fn();
+  const picker = (disabled: boolean, value?: string) => (
+    <OfficeColorPicker
+      label="文本高亮颜色"
+      value={value}
+      disabled={disabled}
+      allowTransparent
+      transparentLabel="无高亮"
+      closeOnPick
+      onChange={onChange}
+    >
+      <button type="button" disabled={disabled}>
+        高亮
+      </button>
+    </OfficeColorPicker>
+  );
+  const view = render(picker(false));
+  fireEvent.click(screen.getByRole('button', { name: '高亮' }));
+  const palette = await screen.findByRole('listbox', { name: '文本高亮颜色' });
+  fireEvent.click(within(palette).getByRole('option', { name: '#FADB14' }));
+  expect(onChange).toHaveBeenCalledWith('#FADB14');
+  await waitFor(() => expect(screen.queryByRole('listbox', { name: '文本高亮颜色' })).toBeNull());
+  view.rerender(picker(true, '#FADB14'));
+  view.rerender(picker(false, '#FADB14'));
+  expect(screen.queryByRole('listbox', { name: '文本高亮颜色' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '高亮' }));
+  const reopened = await screen.findByRole('listbox', { name: '文本高亮颜色' });
+  expect(
+    within(reopened).getByRole('option', { name: '#FADB14' }).getAttribute('aria-selected')
+  ).toBe('true');
+});
+
+it('forgets an open palette when disabled and returns focus after Escape without reopening on refresh', async () => {
+  const picker = (disabled: boolean, value = '#FADB14') => (
+    <OfficeColorPicker
+      label="文本高亮颜色"
+      value={value}
+      disabled={disabled}
+      closeOnPick
+      onChange={vi.fn()}
+    >
+      <button type="button" disabled={disabled}>
+        高亮
+      </button>
+    </OfficeColorPicker>
+  );
+  const view = render(picker(false));
+  fireEvent.click(screen.getByRole('button', { name: '高亮' }));
+  await screen.findByRole('listbox', { name: '文本高亮颜色' });
+  view.rerender(picker(true));
+  await waitFor(() => expect(screen.queryByRole('listbox', { name: '文本高亮颜色' })).toBeNull());
+  view.rerender(picker(false));
+  expect(screen.queryByRole('listbox', { name: '文本高亮颜色' })).toBeNull();
+  const trigger = screen.getByRole('button', { name: '高亮' });
+  fireEvent.click(trigger);
+  const palette = await screen.findByRole('listbox', { name: '文本高亮颜色' });
+  const color = within(palette).getByRole('option', { name: '#FADB14' });
+  color.focus();
+  fireEvent.keyDown(color, { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('listbox', { name: '文本高亮颜色' })).toBeNull());
+  expect(document.activeElement).toBe(trigger);
+  view.rerender(picker(false, '#52C41A'));
+  expect(screen.queryByRole('listbox', { name: '文本高亮颜色' })).toBeNull();
+});
+
 it('previews combined brand changes before saving the checked candidate', async () => {
   const onPreview = vi.fn().mockResolvedValue('<svg xmlns="http://www.w3.org/2000/svg"/>');
   const onPreflight = vi.fn().mockResolvedValue(passedPreflight);

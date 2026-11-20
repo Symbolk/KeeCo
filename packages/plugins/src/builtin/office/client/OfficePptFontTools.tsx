@@ -29,6 +29,7 @@ export function OfficePptFontTools({
   sizeStepActions,
   styleActions,
   spacingAction,
+  highlightAction,
   colorAction
 }: {
   fontName?: string;
@@ -37,6 +38,7 @@ export function OfficePptFontTools({
   sizeStepActions?: ReactNode;
   styleActions?: ReactNode[];
   spacingAction?: ReactNode;
+  highlightAction?: ReactNode;
   colorAction?: ReactNode;
 }) {
   useInterfaceLanguage();
@@ -159,8 +161,13 @@ export function OfficePptFontTools({
     },
     {
       key: 'highlight',
-      node: (
-        <OfficePendingCommand label={interfaceCopy('文本高亮颜色')} icon={Highlighter} compact />
+      node: highlightAction ?? (
+        <OfficePendingCommand
+          label={interfaceCopy('文本高亮颜色')}
+          icon={Highlighter}
+          reason={interfaceCopy('请先选中可编辑文字对象')}
+          compact
+        />
       )
     },
     {

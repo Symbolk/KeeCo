@@ -4,11 +4,334 @@ import { chromium, type Browser } from 'playwright';
 import { createServer, type Server } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { once } from 'node:events';
+import { resolve } from 'node:path';
 import { renderText } from '../packages/plugins/src/builtin/office/kernel/src/text.js';
 
 let browser: Browser;
 let server: Server;
 let origin: string;
+
+test('keeps the highlight palette closed after picking, saving, outside dismissal and rerender', async () => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await page.goto(`${origin}/?picker=1`);
+    const trigger = page.getByRole('button', { name: '高亮', exact: true });
+    const palette = page.getByRole('listbox', { name: '文本高亮颜色' });
+    await trigger.click();
+    await palette.getByRole('option', { name: '#FADB14', exact: true }).click();
+    await expect.poll(() => palette.isVisible()).toBe(false);
+    expect(await trigger.isDisabled()).toBe(true);
+    await page.locator('#finish-save').click();
+    expect(await trigger.isEnabled()).toBe(true);
+    expect(await palette.isVisible()).toBe(false);
+    await trigger.click();
+    expect(
+      await palette
+        .getByRole('option', { name: '#FADB14', exact: true })
+        .getAttribute('aria-selected')
+    ).toBe('true');
+    await page.locator('#outside').click();
+    await expect.poll(() => palette.isVisible()).toBe(false);
+    await page.locator('#finish-save').click();
+    expect(await palette.isVisible()).toBe(false);
+    await trigger.click();
+    await palette.getByRole('option', { name: '无高亮', exact: true }).click();
+    await page.locator('#finish-save').click();
+    expect(await palette.isVisible()).toBe(false);
+    expect(await page.locator('#color').textContent()).toBe('transparent');
+  } finally {
+    await context.close();
+  }
+});
+
+test('scales partial highlight bounds with the SVG image viewport used by slide thumbnails', async () => {
+  const page = await browser.newPage();
+  try {
+    for (const align of ['left', 'center', 'right'] as const) {
+      const text = renderText(
+        [
+          {
+            align,
+            level: 0,
+            runs: [
+              { text: '前文 ', fontSizePt: 24, latin: 'Arial', ea: 'Noto Sans CJK SC' },
+              {
+                text: '高亮 text',
+                fontSizePt: 24,
+                latin: 'Arial',
+                ea: 'Noto Sans CJK SC',
+                highlightColor: '#ffff00'
+              },
+              { text: ' 后文', fontSizePt: 24, latin: 'Arial', ea: 'Noto Sans CJK SC' }
+            ]
+          }
+        ],
+        20,
+        40,
+        560,
+        160,
+        't',
+        1
+      );
+      // Isolate background pixels: at thumbnail size dark glyph antialiasing
+      // otherwise hides the yellow edge pixels we need to measure.
+      const background = text.replace(/<text[^>]*data-paragraph-index[^>]*>[\s\S]*?<\/text>/g, '');
+      const bounds = [];
+      for (const scale of [1, 0.25, 0.15]) {
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 240" width="600" height="240">${background}</svg>`;
+        // Match the actual filmstrip: intrinsic slide-size SVG, rendered as an
+        // img with CSS width:100% inside a narrow thumbnail container.
+        await page.setContent(
+          `<style>body{margin:0}</style><div style="width:${600 * scale}px"><img style="display:block;width:100%;height:auto" src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}" /></div>`
+        );
+        await page.locator('img').evaluate((image) => (image as HTMLImageElement).decode());
+        const screenshot = await page.locator('img').screenshot();
+        bounds.push(
+          await page.evaluate(async (png) => {
+            const image = new Image();
+            image.src = `data:image/png;base64,${png}`;
+            await image.decode();
+            const canvas = document.createElement('canvas');
+            canvas.width = image.naturalWidth;
+            canvas.height = image.naturalHeight;
+            const ctx = canvas.getContext('2d')!;
+            ctx.drawImage(image, 0, 0);
+            const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            let left = canvas.width,
+              right = -1,
+              top = canvas.height,
+              bottom = -1;
+            for (let y = 0; y < canvas.height; y++)
+              for (let x = 0; x < canvas.width; x++) {
+                const i = (y * canvas.width + x) * 4;
+                if (
+                  data[i]! > 240 &&
+                  data[i + 1]! > 240 &&
+                  data[i + 2]! < 15 &&
+                  data[i + 3]! > 128
+                ) {
+                  left = Math.min(left, x);
+                  right = Math.max(right, x);
+                  top = Math.min(top, y);
+                  bottom = Math.max(bottom, y);
+                }
+              }
+            return { left, right, top, bottom };
+          }, screenshot.toString('base64'))
+        );
+      }
+      const original = bounds[0]!;
+      for (const [index, scale] of [0.25, 0.15].entries()) {
+        const miniature = bounds[index + 1]!;
+        expect(miniature.right).toBeGreaterThan(miniature.left);
+        for (const edge of ['left', 'right', 'top', 'bottom'] as const)
+          expect(Math.abs(miniature[edge] - original[edge] * scale)).toBeLessThanOrEqual(2);
+      }
+    }
+  } finally {
+    await page.close();
+  }
+});
+
+test('paints solid highlight rectangles only behind highlighted runs, tracking scripts and spacing', async () => {
+  const page = await browser.newPage();
+  try {
+    for (const align of ['left', 'center', 'right'] as const) {
+      for (const autofitScale of [1, 0.75]) {
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="140">${renderText(
+          [
+            {
+              align,
+              level: 0,
+              runs: [
+                {
+                  text: 'HH HH',
+                  fontSizePt: 24,
+                  latin: 'Arial',
+                  characterSpacingPt: 1.5,
+                  highlightColor: '#ffff00'
+                },
+                { text: ' HH ', fontSizePt: 24, latin: 'Arial' },
+                {
+                  text: 'HH',
+                  fontSizePt: 18,
+                  latin: 'Arial',
+                  baseline: 30000,
+                  highlightColor: '#00ff00'
+                },
+                {
+                  text: 'HH',
+                  fontSizePt: 18,
+                  latin: 'Arial',
+                  baseline: -25000,
+                  highlightColor: '#ffff00'
+                }
+              ]
+            }
+          ],
+          20,
+          35,
+          360,
+          100,
+          't',
+          autofitScale
+        )}</svg>`;
+        await page.setContent(svg);
+        await page.evaluate(() => document.fonts.ready);
+        const samples = await page.evaluate(async () => {
+          const spans = [...document.querySelectorAll<SVGTSpanElement>('[data-text-start]')];
+          const ranges = spans.map((span) => ({
+            start: span.getStartPositionOfChar(0).x,
+            end: span.getEndPositionOfChar(span.getNumberOfChars() - 1).x,
+            fontSize: Number(span.getAttribute('font-size'))
+          }));
+          const svg = document.querySelector('svg')!.cloneNode(true) as SVGSVGElement;
+          for (const text of svg.querySelectorAll('text'))
+            if (text.getAttribute('data-office-decoration') !== 'highlight') text.remove();
+          const image = new Image();
+          image.src = `data:image/svg+xml,${encodeURIComponent(new XMLSerializer().serializeToString(svg))}`;
+          await image.decode();
+          const canvas = document.createElement('canvas');
+          canvas.width = 400;
+          canvas.height = 140;
+          const ctx = canvas.getContext('2d')!;
+          ctx.drawImage(image, 0, 0);
+          const { data } = ctx.getImageData(0, 0, 400, 140);
+          return ranges.map((range) => {
+            const columns: number[][] = [];
+            for (let x = Math.ceil(range.start + 1); x < Math.floor(range.end - 1); x++) {
+              const ys: number[] = [];
+              for (let y = 0; y < 140; y++) if (data[(y * 400 + x) * 4 + 3]! > 128) ys.push(y);
+              columns.push(ys);
+            }
+            const x = Math.floor((range.start + range.end) / 2);
+            const y = columns.find((column) => column.length)?.[0];
+            const pixel =
+              y === undefined
+                ? []
+                : Array.from(data.slice((y * 400 + x) * 4, (y * 400 + x) * 4 + 3));
+            return { ...range, columns, pixel };
+          });
+        });
+        expect(samples).toHaveLength(4);
+        expect(samples[1]!.columns.every((column) => column.length === 0)).toBe(true);
+        expect(samples[0]!.pixel).toEqual([255, 255, 0]);
+        expect(samples[2]!.pixel).toEqual([0, 255, 0]);
+        expect(samples[3]!.pixel).toEqual([255, 255, 0]);
+        for (const index of [0, 2, 3]) {
+          const sample = samples[index]!;
+          expect(sample.columns.length).toBeGreaterThan(0);
+          const first = sample.columns[0]!;
+          expect(first.length).toBeGreaterThan(sample.fontSize * 0.9);
+          expect(first.length).toBeLessThan(sample.fontSize * 1.4);
+          for (const column of sample.columns) expect(column).toEqual(first);
+        }
+        expect(samples[2]!.columns[0]![0]).toBeLessThan(samples[3]!.columns[0]![0]!);
+      }
+    }
+  } finally {
+    await page.close();
+  }
+});
+
+test('keeps highlight pixels unchanged on entering editing and retains them after Enter, copying and acknowledgement', async () => {
+  const context = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'] });
+  try {
+    const page = await context.newPage();
+    await page.goto(`${origin}/?scripted=1&spacing=1.5&highlight=%23ffff00&rotation=15&scale=1.5`);
+    const highlights = page.locator('.office-ppt-scene [data-office-decoration="highlight"]');
+    await highlights.waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    const board = page.locator('.office-ppt-board');
+    const before = await board.screenshot();
+    await page.locator('#toggle').click();
+    await page.locator('[data-office-text-editor]').waitFor();
+    expect(await board.screenshot()).toEqual(before);
+    await page.locator('#select').click();
+    await page.keyboard.press('Control+c');
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('AB');
+    expect(await page.locator('.office-ppt-text-selection polygon').count()).toBe(2);
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => page.locator('#draft').textContent()).toBe('AB\nCD');
+    expect(await highlights.count()).toBe(2);
+    await page.locator('#ack').click();
+    expect(await highlights.count()).toBe(2);
+    expect(
+      (await page.locator('.office-ppt-scene [data-text-start]').allTextContents()).join('')
+    ).toBe('ABCD');
+  } finally {
+    await context.close();
+  }
+});
+
+test('does not obscure prior-line glyphs with highlight backgrounds at tight line spacing', async () => {
+  const page = await browser.newPage();
+  try {
+    const render = (highlightColor: string) =>
+      `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="160">${renderText(
+        [
+          {
+            align: 'left',
+            level: 0,
+            lineSpacing: 0.85,
+            runs: [
+              {
+                text: 'Hgyp\nHgyp\nHgyp',
+                latin: 'Arial',
+                fontSizePt: 24,
+                color: '#000000',
+                highlightColor
+              }
+            ]
+          }
+        ],
+        20,
+        20,
+        260,
+        140,
+        't',
+        1
+      )}</svg>`;
+    const preserved = await page.evaluate(
+      async ([plain, highlighted]) => {
+        const raster = async (svg: string) => {
+          const image = new Image();
+          image.src = `data:image/svg+xml,${encodeURIComponent(svg)}`;
+          await image.decode();
+          const canvas = document.createElement('canvas');
+          canvas.width = 300;
+          canvas.height = 160;
+          const ctx = canvas.getContext('2d')!;
+          ctx.drawImage(image, 0, 0);
+          return ctx.getImageData(0, 0, 300, 160).data;
+        };
+        const before = await raster(plain!);
+        const after = await raster(highlighted!);
+        let opaqueGlyphPixels = 0;
+        let lost = 0;
+        for (let i = 0; i < before.length; i += 4)
+          if (
+            before[i] === 0 &&
+            before[i + 1] === 0 &&
+            before[i + 2] === 0 &&
+            before[i + 3] === 255
+          ) {
+            opaqueGlyphPixels++;
+            if (after[i] !== 0 || after[i + 1] !== 0 || after[i + 2] !== 0 || after[i + 3] !== 255)
+              lost++;
+          }
+        return { opaqueGlyphPixels, lost };
+      },
+      [render('transparent'), render('#ffff00')]
+    );
+    expect(preserved.opaqueGlyphPixels).toBeGreaterThan(100);
+    expect(preserved.lost).toBe(0);
+  } finally {
+    await page.close();
+  }
+});
 
 test('paints glyph gaps that expand and contract with character spacing in points', async () => {
   const page = await browser.newPage();
@@ -240,8 +563,13 @@ beforeAll(async () => {
     write: false,
     format: 'iife',
     jsx: 'automatic',
+    loader: { '.css': 'empty', '.svg': 'dataurl', '.png': 'dataurl' },
     conditions: ['browser'],
-    define: { 'process.env.NODE_ENV': '"production"' }
+    alias: {
+      '@keeco/components': resolve('src/client/components'),
+      '@keeco/shared': resolve('src/client/shared')
+    },
+    define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': '{}' }
   });
   const css = await readFile('packages/plugins/src/builtin/office/client/OfficeEditor.css', 'utf8');
   const html = `<style>${css}\nbody{margin:0}.office-ppt-scene{width:100%;height:100%}.office-ppt-text-caret{visibility:hidden}output{display:none}</style><div id="root"></div><script>${bundle.outputFiles[0]!.text}</script>`;

@@ -21,6 +21,7 @@ export interface DisplayRun {
   strike?: boolean;
   baseline?: number;
   characterSpacingPt?: number;
+  highlightColor?: string;
   color?: string | undefined;
   latin?: string;
   ea?: string;

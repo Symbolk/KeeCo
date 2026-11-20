@@ -80,6 +80,29 @@ function replaceChild(
         bytes: utf8Encode(opening.slice(0, -2) + '>' + fragment + `</${parent.rawName}>`)
       }
     ]);
+  if (['rPr', 'defRPr', 'endParaRPr'].includes(parent.localName) && names.includes('solidFill'))
+    return insertBeforeChild(
+      bytes,
+      parent,
+      [
+        'effectLst',
+        'effectDag',
+        'highlight',
+        'uLnTx',
+        'uLn',
+        'uFillTx',
+        'uFill',
+        'latin',
+        'ea',
+        'cs',
+        'sym',
+        'hlinkClick',
+        'hlinkMouseOver',
+        'rtl',
+        'extLst'
+      ],
+      fragment
+    );
   // Style property children precede extLst; do not insert after extension data.
   const end = directChildren(parent, NS.drawing, 'extLst')[0]?.start ?? parent.closeStart;
   return applyBytePatches(bytes, [{ start: end, end, bytes: utf8Encode(fragment) }]);
@@ -141,6 +164,39 @@ function patchAttributes(
   return applyBytePatches(bytes, [...merged.values()]);
 }
 
+/** Highlight follows fills/effects and precedes underline properties and fonts. */
+function patchHighlight(bytes: Uint8Array, properties: XmlElement, color: string): Uint8Array {
+  // Clearing needs an explicit transparent color; simply removing this child
+  // would expose a highlight inherited from paragraph/master properties.
+  const value = color === 'transparent' ? 'FFFFFF' : color.slice(1).toUpperCase();
+  const alpha = color === 'transparent' ? '<a:alpha val="0"/>' : '';
+  const fragment = drawing('highlight', `<a:srgbClr val="${value}">${alpha}</a:srgbClr>`);
+  if (
+    directChildren(properties, NS.drawing, 'highlight').length ||
+    utf8Decode(bytes.subarray(properties.start, properties.openEnd)).endsWith('/>')
+  )
+    return replaceChild(bytes, properties, ['highlight'], fragment);
+  return insertBeforeChild(
+    bytes,
+    properties,
+    [
+      'uLnTx',
+      'uLn',
+      'uFillTx',
+      'uFill',
+      'latin',
+      'ea',
+      'cs',
+      'sym',
+      'hlinkClick',
+      'hlinkMouseOver',
+      'rtl',
+      'extLst'
+    ],
+    fragment
+  );
+}
+
 export function applySetElementStyle(
   parts: Parts,
   model: DocumentModel,
@@ -166,6 +222,7 @@ export function applySetElementStyle(
   }
   const hasTextStyle = [
     command.textColor,
+    command.highlightColor,
     command.fontSizePt,
     command.characterSpacingPt,
     command.bold,
@@ -249,6 +306,8 @@ export function applySetElementStyle(
         );
       }
     }
+    if (command.highlightColor !== undefined)
+      mutate((bytes) => patchHighlight(bytes, rPr(), command.highlightColor!));
   }
   // Empty paragraphs and newly typed runs must inherit the same style.
   const paragraphs = () => elementsByNs(shape(), NS.drawing, 'p');
@@ -292,6 +351,18 @@ export function applySetElementStyle(
       const endProperties = () => directChildren(paragraphs()[index]!, NS.drawing, 'endParaRPr')[0];
       if (endProperties())
         mutate((bytes) => patchAttributes(bytes, endProperties()!, { spc: values.spc! }));
+    }
+    if (command.highlightColor !== undefined) {
+      mutate((bytes) =>
+        patchHighlight(
+          bytes,
+          directChildren(properties(), NS.drawing, 'defRPr')[0]!,
+          command.highlightColor!
+        )
+      );
+      const endProperties = () => directChildren(paragraphs()[index]!, NS.drawing, 'endParaRPr')[0];
+      if (endProperties())
+        mutate((bytes) => patchHighlight(bytes, endProperties()!, command.highlightColor!));
     }
     if (command.textColor !== undefined)
       mutate((bytes) =>
@@ -427,6 +498,9 @@ export function applySetTextRangeStyle(
               fontSizePt: textRun.fontSizePt ?? (element.fontSize ? (element.fontSize * 3) / 4 : 18)
             }
           : {}),
+        ...(command.highlightColor !== undefined
+          ? { highlightColor: textRun.highlightColor ?? 'transparent' }
+          : {}),
         ...(command.textColor !== undefined
           ? { textColor: textRun.color ?? element.textColor ?? '#19344B' }
           : {}),
@@ -489,9 +563,7 @@ function patchRunProperties(
       ensureOpen();
       const order = [
         'ln',
-        'highlight',
-        'uFill',
-        'uFillTx',
+        'noFill',
         'solidFill',
         'gradFill',
         'blipFill',
@@ -499,8 +571,11 @@ function patchRunProperties(
         'grpFill',
         'effectLst',
         'effectDag',
-        'uLn',
+        'highlight',
         'uLnTx',
+        'uLn',
+        'uFillTx',
+        'uFill',
         'latin',
         'ea',
         'cs',
@@ -523,6 +598,18 @@ function patchRunProperties(
   if (command.italic !== undefined) setAttribute('i', command.italic ? '1' : '0');
   if (command.underline !== undefined) setAttribute('u', command.underline ? 'sng' : 'none');
   if (command.strike !== undefined) setAttribute('strike', command.strike ? 'sng' : 'noStrike');
+  if (command.highlightColor !== undefined) {
+    const q = (local: string) => (prefix ? `${prefix}:${local}` : local);
+    const color =
+      command.highlightColor === 'transparent'
+        ? 'FFFFFF'
+        : command.highlightColor.slice(1).toUpperCase();
+    const alpha = command.highlightColor === 'transparent' ? `<${q('alpha')} val="0"/>` : '';
+    setChild(
+      'highlight',
+      `<${q('highlight')}><${q('srgbClr')} val="${color}">${alpha}</${q('srgbClr')}></${q('highlight')}>`
+    );
+  }
   if (command.textColor !== undefined) {
     const color = command.textColor.slice(1).toUpperCase();
     setChild(

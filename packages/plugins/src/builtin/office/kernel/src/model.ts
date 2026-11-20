@@ -21,6 +21,7 @@ export interface TextRun {
   underline?: boolean | undefined;
   strike?: boolean | undefined;
   characterSpacingPt?: number | undefined;
+  highlightColor?: string | undefined;
   color?: string | undefined;
   latin?: string | undefined;
   ea?: string | undefined;
@@ -60,6 +61,7 @@ export interface ElementModel {
   underline?: boolean | undefined;
   strike?: boolean | undefined;
   characterSpacingPt?: number | undefined;
+  highlightColor?: string | undefined;
   align?: 'left' | 'center' | 'right' | undefined;
   fontLatin?: string | undefined;
   fontEa?: string | undefined;
@@ -169,6 +171,23 @@ function solidColor(
   return value ? `#${value.toUpperCase()}` : undefined;
 }
 
+function highlightColor(
+  properties: XmlElement | undefined,
+  scheme?: Record<string, string>
+): string | undefined {
+  const highlight = properties && directChildren(properties, NS.drawing, 'highlight')[0];
+  if (!highlight) return undefined;
+  const color = highlight.children.find((child): child is XmlElement => child.kind === 'element');
+  if (!color) return undefined;
+  if (directChildren(color, NS.drawing, 'alpha').some((node) => attr(node, 'val') === '0'))
+    return 'transparent';
+  const hex = attr(color, 'val');
+  if (color.localName === 'srgbClr' && hex && /^[a-f0-9]{6}$/i.test(hex))
+    return `#${hex.toUpperCase()}`;
+  const value = hex && scheme?.[SCHEME_ALIAS[hex] ?? hex];
+  return value ? `#${value.toUpperCase()}` : undefined;
+}
+
 function textOf(element: XmlElement, ns: string, localName: string): string {
   return elementsByNs(element, ns, localName)
     .map((item) =>
@@ -235,6 +254,13 @@ function paragraphsFrom(
         runs.push({
           ...(spacing !== undefined && Number.isFinite(Number(spacing))
             ? { characterSpacingPt: Number(spacing) / 100 }
+            : {}),
+          ...(highlightColor(properties, scheme) !== undefined ||
+          highlightColor(defaults, scheme) !== undefined
+            ? {
+                highlightColor:
+                  highlightColor(properties, scheme) ?? highlightColor(defaults, scheme)
+              }
             : {}),
           runId: stableId(host, 'run', `${elementId}:${paragraphIndex}:${runIndex}`),
           text,
@@ -445,6 +471,7 @@ export function projectSlide(
       bold: runProperties ? attr(runProperties, 'b') === '1' : undefined,
       italic: runProperties ? attr(runProperties, 'i') === '1' : undefined,
       underline: underlineValue !== undefined ? underlineValue !== 'none' : undefined,
+      highlightColor: highlightColor(runProperties, scheme) ?? highlightColor(defaults, scheme),
       characterSpacingPt:
         spacing !== undefined && Number.isFinite(Number(spacing))
           ? Number(spacing) / 100

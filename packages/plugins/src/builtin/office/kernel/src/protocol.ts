@@ -203,6 +203,8 @@ export interface SetElementStyleCommand {
   type: 'setElementStyle';
   elementId: string;
   fillColor?: string;
+  /** #rrggbb, or transparent to clear explicit and inherited text highlighting. */
+  highlightColor?: string;
   textColor?: string;
   /** Extra character advance in points; -20 to 100, rounded to 1/100 pt. Zero is standard. */
   characterSpacingPt?: number;
@@ -229,6 +231,8 @@ export interface SetTextRangeStyleCommand {
   baseline?: number;
   fontSizePt?: number;
   textColor?: string;
+  /** #rrggbb, or transparent to clear highlighting only in this range. */
+  highlightColor?: string;
   bold?: boolean;
   italic?: boolean;
   underline?: boolean;
@@ -454,12 +458,12 @@ export const COMMAND_REGISTRY: Record<
   setElementStyle: {
     edit: true,
     description:
-      'Change explicit shape fill and text style without replacing its text or geometry. Fields: fillColor, textColor, fontSizePt, bold, italic, underline, strike, characterSpacingPt (-20 to 100 pt; 0 standard), align, fontLatin, fontEa.'
+      'Change explicit shape fill and text style without replacing its text or geometry. Fields: fillColor, textColor, highlightColor (#rrggbb or transparent to reset), fontSizePt, bold, italic, underline, strike, characterSpacingPt (-20 to 100 pt; 0 standard), align, fontLatin, fontEa.'
   },
   setTextRangeStyle: {
     edit: true,
     description:
-      'Set character formatting on an exact Unicode-scalar text range in one editable PPT shape. Fields: elementId, range:{startScalar,endScalar}, expectedText and one or more of baseline, fontSizePt, textColor, bold, italic, underline, strike, fontLatin, fontEa. Offsets address the shape text with paragraphs joined by LF; expectedText must match that range.'
+      'Set character formatting on an exact Unicode-scalar text range in one editable PPT shape. Fields: elementId, range:{startScalar,endScalar}, expectedText and one or more of baseline, fontSizePt, textColor, highlightColor (#rrggbb or transparent), bold, italic, underline, strike, fontLatin, fontEa. Offsets address the shape text with paragraphs joined by LF; expectedText must match that range.'
   },
   setParagraphProps: {
     edit: true,

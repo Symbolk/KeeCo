@@ -97,6 +97,7 @@ export interface PositionedTextSpan {
   attributes: string;
   /** Underlines belong to the unshifted line, independently of glyph baseline shifts. */
   underlineColor?: string;
+  highlightColor?: string;
 }
 export interface TextLayoutLine {
   x: number;
@@ -194,6 +195,7 @@ export function layoutText(
       let runText = '';
       let runStyle = '';
       let underlineColor: string | undefined;
+      let highlightColor: string | undefined;
       let runStartScalar = 0;
       let runEndScalar = 0;
       const flush = () => {
@@ -203,7 +205,8 @@ export function layoutText(
             endScalar: runEndScalar,
             text: runText,
             attributes: runStyle,
-            ...(underlineColor ? { underlineColor } : {})
+            ...(underlineColor ? { underlineColor } : {}),
+            ...(highlightColor ? { highlightColor } : {})
           });
         runText = '';
       };
@@ -240,14 +243,24 @@ export function layoutText(
           .filter(Boolean)
           .join(' ');
         const pieceUnderlineColor = run?.underline ? (run.color ?? '#19344B') : undefined;
+        const pieceHighlightColor =
+          run?.highlightColor && run.highlightColor !== 'transparent'
+            ? run.highlightColor
+            : undefined;
         if (!runText) {
           runStyle = style;
           underlineColor = pieceUnderlineColor;
+          highlightColor = pieceHighlightColor;
           runStartScalar = [...paragraphText.slice(0, pieceStart)].length;
-        } else if (style !== runStyle || underlineColor !== pieceUnderlineColor) {
+        } else if (
+          style !== runStyle ||
+          underlineColor !== pieceUnderlineColor ||
+          highlightColor !== pieceHighlightColor
+        ) {
           flush();
           runStyle = style;
           underlineColor = pieceUnderlineColor;
+          highlightColor = pieceHighlightColor;
           runStartScalar = [...paragraphText.slice(0, pieceStart)].length;
         }
         runText += piece;
@@ -289,6 +302,7 @@ export function renderText(
   fonts: EmbeddedFontMetrics[] = []
 ): string {
   const layout = layoutText(paragraphs, x, y, width, height, anchor, autofitScale, fonts);
+  const backgrounds: string[] = [];
   const body = layout.lines
     .map((line) => {
       // Keep the decoration below normal glyph descenders with a small visible
@@ -297,12 +311,26 @@ export function renderText(
       let underlineColor: string | undefined;
       let decoration = '';
       let spans = '';
+      let highlightSpans = '';
       for (const span of line.spans) {
         const range =
           span.startScalar === undefined
             ? ''
             : ` data-text-start="${span.startScalar}" data-text-end="${span.endScalar}"`;
-        spans += `<tspan${range}${span.underlineColor ? ' data-underline="true"' : ''} ${span.attributes}>${escape(span.text)}</tspan>`;
+        // An opaque decoration behind transparent glyphs uses the browser's
+        // exact advances, including spaces, tracking and fallback fonts. Its
+        // thickness forms a rectangular text background without estimated x.
+        const highlightAttributes = span.attributes
+          .replace(/ text-decoration="[^"]*"/g, '')
+          .replace(/ fill="[^"]*"/g, '');
+        if (span.highlightColor) {
+          // SVG images (slide thumbnails) can keep absolute px/em decoration
+          // thickness at device size while scaling text. Percentages follow
+          // the rendered font size in both image and inline SVG viewports.
+          highlightSpans += `<tspan ${highlightAttributes} fill="${escape(span.highlightColor)}" text-decoration="line-through 115%"><tspan fill-opacity="0">${escape(span.text)}</tspan></tspan>`;
+        } else
+          highlightSpans += `<tspan ${highlightAttributes} fill-opacity="0">${escape(span.text)}</tspan>`;
+        spans += `<tspan${range} data-highlight-color="${escape(span.highlightColor ?? 'transparent')}"${span.underlineColor ? ' data-underline="true"' : ''} ${span.attributes}>${escape(span.text)}</tspan>`;
         if (span.underlineColor !== underlineColor) {
           if (underlineColor) decoration += '</tspan>';
           underlineColor = span.underlineColor;
@@ -320,8 +348,14 @@ export function renderText(
       const underlines = line.spans.some((span) => span.underlineColor)
         ? `<text x="${line.x.toFixed(2)}" y="${(line.baselineY + underlineOffset).toFixed(2)}" text-anchor="${line.anchor}" xml:space="preserve" aria-hidden="true" pointer-events="none" data-office-decoration="underline">${decoration}</text>`
         : '';
+      const highlights = line.spans.some((span) => span.highlightColor)
+        ? `<text x="${line.x.toFixed(2)}" y="${line.baselineY.toFixed(2)}" text-anchor="${line.anchor}" xml:space="preserve" aria-hidden="true" pointer-events="none" data-office-decoration="highlight">${highlightSpans}</text>`
+        : '';
+      backgrounds.push(highlights);
       return `${underlines}<text x="${line.x.toFixed(2)}" y="${line.baselineY.toFixed(2)}" text-anchor="${line.anchor}" data-paragraph-index="${line.paragraphIndex}" data-line-index="${line.lineIndex}" data-line-start="${line.startScalar}" data-font-size="${line.fontSize.toFixed(2)}" data-line-height="${(line.lineHeight / line.fontSize).toFixed(4)}" data-indent="${line.indent.toFixed(2)}" xml:space="preserve">${spans}</text>`;
     })
     .join('');
-  return `<g data-office-text-layout="${escape(JSON.stringify(layout.input))}">${body}</g>`;
+  // Paint every background first, so tight line spacing or tall scripts cannot
+  // cover glyphs on a preceding line with a later line's highlight.
+  return `<g data-office-text-layout="${escape(JSON.stringify(layout.input))}">${backgrounds.join('')}${body}</g>`;
 }

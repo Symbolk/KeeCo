@@ -18,9 +18,9 @@ import { personalWorkspaceRegistrations } from '../apps/api/src/local-workspace-
 import { newEntityId } from '@keeco/ids';
 import { projectSourceLimits } from '@keeco/contracts';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteProjects, SqliteSessionStore } from '@keeco/plugins/builtin/sessions';
+import { SqliteProjects, SqliteSessionStore } from '@keeco/plugins/sessions';
 import { unavailableSessionRunPorts } from '@keeco/plugins/composition';
-import { LocalProjectFolders } from '@keeco/plugins/builtin/projects';
+import { LocalProjectFolders } from '@keeco/plugins/projects';
 import { LocalCodeFiles } from '../packages/plugins/dist/modules/project-files/local-files.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 

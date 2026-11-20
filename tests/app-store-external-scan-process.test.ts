@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { runScanProcess } from '../packages/app-store/dist/external-scan-process.js';
+import { runScanProcess } from '../packages/imports/dist/scanning/external-scan-process.js';
 
 // Deterministic child processes test lifecycle/error boundaries only, never scanner detection.
 it('bounds raw output and never includes raw child output in errors', async () => {

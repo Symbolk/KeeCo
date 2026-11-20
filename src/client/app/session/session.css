@@ -534,6 +534,35 @@
   display: none;
 }
 
+.sess-reply-failure-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: 100%;
+  padding: 12px 16px;
+  border: 1px solid var(--sess-border);
+  border-radius: var(--keeco-radius-md, 8px);
+  background: var(--sess-subtle);
+  color: var(--sess-text);
+  font-size: var(--keeco-font-body);
+  line-height: 1.6;
+}
+.sess-reply-failure-card > svg {
+  flex-shrink: 0;
+  margin-block-start: 0.24em;
+  color: var(--keeco-color-warning-on-soft);
+}
+.sess-reply-failure-card strong {
+  font-weight: var(--keeco-weight-medium);
+}
+.sess-reply-failure-card p {
+  margin: 4px 0 0;
+  color: var(--sess-muted);
+  overflow-wrap: anywhere;
+}
+
 /* Failure is a quiet part of the reply, with diagnostics kept off the reading surface. */
 .sess-failure {
   width: 100%;

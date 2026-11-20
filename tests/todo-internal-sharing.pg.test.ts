@@ -5,8 +5,8 @@ import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { createPool, migrate, pgTransaction } from '@keeco/storage';
 import { AccountIdentityService, LoginThrottle } from '@keeco/identity';
-import { InternalTodos } from '@keeco/plugins/builtin/personal-todos';
-import { NotificationService, PgNotificationStore } from '@keeco/notifications';
+import { InternalTodos } from '@keeco/plugins/todos';
+import { NotificationService, PgNotificationStore } from '@keeco/plugins/notifications';
 import { emptyTodoDetails } from '@keeco/contracts';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 it('shares original todo authority with role limits, exact retries, notification receipts and revocation', async () => {

@@ -152,7 +152,7 @@ DSH 的内存 `Session.append` 与持久化插件的 flush 是不同边界。Kee
 
 现有 `SessionEvent`、`SessionProcess` 和 `appendProcessCheckpoint` 是起点，不新增旁路消息总线或另一个会话日志。下一步在这些契约上分清三类信息：
 
-- **宿主身份与权限**：tenant、session、可信 actor、生产者绑定、允许的事件族和受众由宿主确定。插件不能通过 payload 冒充执行主体、提升受众权限、批准调用或结束 Run。应用声明继续走共享 `app.yaml` / `parseAppPackage`，运行状态和授权不进入 manifest。
+- **宿主身份与权限**：tenant、session、可信 actor、生产者绑定、允许的事件族和受众由宿主确定。插件不能通过 payload 冒充执行主体、提升受众权限、批准调用或结束 Run。插件声明由对应的导入器或可信宿主校验，运行状态和授权由宿主保存。
 - **稳定身份与因果关系**：沿用宿主签发的实体 ID；明确操作、轮次、Run、call、attempt、父节点和源事件引用。一个操作的 start / progress / end 指向同一实体；重试、恢复和新尝试显式关联。不能把“最后一个未结束节点”或到达时间当作关联依据。
 - **版本与内容**：事件 schema 版本、生产者修订、执行 generation、投影 `stateVersion` 和 Session 顺序各有用途。生产者给出全值过程检查点；服务端分配提交顺序。新的 schema 必须有明确的历史读取规则，不能仅靠当前插件代码解释所有历史。
 

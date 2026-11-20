@@ -54,7 +54,7 @@
   flex: 1;
   box-sizing: border-box;
   width: 100%;
-  max-width: var(--keeco-width-page);
+  max-width: var(--catalog-max-width);
   margin-inline: auto;
   container-type: inline-size;
   padding: var(--keeco-space-4) var(--catalog-gutter) var(--keeco-space-8);

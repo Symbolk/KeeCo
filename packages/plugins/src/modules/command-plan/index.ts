@@ -18,7 +18,7 @@ export const planCommandDefinition: SessionCommandDefinition = {
     }
   }),
 
-  plugin: '@keeco/plugins/builtin/command-plan',
+  plugin: '@keeco/plugins/command-plan',
   version: '0.1.0',
   action: { type: 'task-mode', mode: 'plan' }
 };

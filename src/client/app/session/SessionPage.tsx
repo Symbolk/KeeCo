@@ -20,7 +20,7 @@ import { NavigationMenuIcon } from '@keeco/components/basic/NavigationMenuIcon';
 import { useTranslation } from 'react-i18next';
 
 import { i18n } from '@keeco/shared/i18n';
-import { RepositoryComparisonWorkspace } from '@keeco/plugins/builtin/projects/client/workspace/RepositoryComparisonWorkspace';
+import { RepositoryComparisonWorkspace } from '@keeco/plugins/projects/client/workspace/RepositoryComparisonWorkspace';
 import {
   WorkspaceResourceView,
   WorkspaceResourceLaunchers
@@ -31,28 +31,22 @@ import {
   repositoryComparisonFromSearch
 } from '../workspace/repositoryComparisonTab';
 import type { RepositoryComparisonReference } from '@keeco/contracts';
-import { ProjectFileUpdates } from '@keeco/plugins/builtin/projects/client/workspace/ProjectFileUpdates';
-import { RepositoryReviewWorkspace } from '@keeco/plugins/builtin/projects/client/workspace/RepositoryReviewWorkspace';
+import { ProjectFileUpdates } from '@keeco/plugins/projects/client/workspace/ProjectFileUpdates';
+import { RepositoryReviewWorkspace } from '@keeco/plugins/projects/client/workspace/RepositoryReviewWorkspace';
 import { repositoryReviewTab, repositoryReviewFromSearch } from '../workspace/repositoryReviewTab';
 import type { RepositoryReviewReference } from '@keeco/contracts';
 import {
   WhiteboardDialog,
   WhiteboardSurface,
   useWhiteboardCommands
-} from '@keeco/plugins/builtin/whiteboard/client';
+} from '@keeco/plugins/whiteboard/client';
 import { FileNavigationRail } from '@keeco/components/advanced/fileExplorer/FileNavigationRail';
 import { useUnifiedMeeting } from './useUnifiedMeeting';
-import {
-  meetingWorkspacePane,
-  useMeetingSessionContribution
-} from '@keeco/plugins/builtin/meeting/client';
+import { meetingWorkspacePane, useMeetingSessionContribution } from '@keeco/plugins/meeting/client';
 import { composeSessionUI } from '@keeco/shared/pluginUI/session';
 import { PluginWorkspaceSurface } from '@keeco/shared/pluginUI/workspace';
-import {
-  MeetingAgendaHandoff,
-  useMeetingAgendaProject
-} from '@keeco/plugins/builtin/meeting-agenda/client';
-import { VoiceInputSettings } from '@keeco/plugins/builtin/speech/client/VoiceInputSettings';
+import { MeetingAgendaHandoff, useMeetingAgendaProject } from '@keeco/plugins/agenda/client';
+import { VoiceInputSettings } from '@keeco/plugins/speech/client/VoiceInputSettings';
 import McpInputRequests from '../genui/McpInputRequests';
 import {
   sessionLaunchContext,
@@ -67,14 +61,14 @@ import { approvedTabCloses } from '../workspace/workspaceTabActions';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { sessionPluginSelectionSchema } from '@keeco/contracts';
 import { readContinuationSummary } from './sessionContinuation';
-import { useSessionOptimizations } from './useSessionOptimizations';
-import { SessionOptimizationCards } from './SessionOptimizationCards';
+import { useSessionOptimizations } from '@keeco/plugins/authoring/client/session/useSessionOptimizations';
+import { SessionAuthoringPanel } from '@keeco/plugins/authoring/client/session';
 import { PersonalCompanionPanel } from './PersonalCompanionPanel';
 import {
   OfficePreviewProvider,
   useOfficePreview
-} from '@keeco/plugins/builtin/office/client/OfficePreview';
-import { OpenOfficeFromNavigation } from '@keeco/plugins/builtin/office/client/openOfficeFromNavigation';
+} from '@keeco/plugins/documents/client/OfficePreview';
+import { OpenOfficeFromNavigation } from '@keeco/plugins/documents/client/openOfficeFromNavigation';
 import {
   consumeWorkspaceDocumentLink,
   consumedWorkspaceDocumentLink
@@ -86,11 +80,11 @@ import {
   fileEntryKey,
   projectFileTabKey
 } from '../../shared/pluginUI/fileNavigation';
-import { ProjectFileEditor } from '@keeco/plugins/builtin/projects/client/workspace/ProjectFileEditor';
-import { ProjectGitWorkspace } from '@keeco/plugins/builtin/projects/client/workspace/ProjectGitWorkspace';
-import { ProjectEnvironment } from '@keeco/plugins/builtin/projects/client/workspace/ProjectEnvironment';
+import { ProjectFileEditor } from '@keeco/plugins/projects/client/workspace/ProjectFileEditor';
+import { ProjectGitWorkspace } from '@keeco/plugins/projects/client/workspace/ProjectGitWorkspace';
+import { ProjectEnvironment } from '@keeco/plugins/projects/client/workspace/ProjectEnvironment';
 import { useWorkspaceGuards } from '../workspace/useWorkspaceGuards';
-import { FileEditingProvider } from '@keeco/plugins/builtin/office/client/FileEditingState';
+import { FileEditingProvider } from '@keeco/plugins/documents/client/FileEditingState';
 import { filePreviewPresentation } from '../workspace/FilePreviewContent';
 import { FilePreviewTab } from '../workspace/FilePreviewTab';
 import { OpenDocumentDialog } from '../workspace/OpenDocumentDialog';
@@ -109,7 +103,7 @@ import {
   type SessionTab,
   type WorkspaceTabOpenOptions
 } from './useSessionTabs';
-import type { PreviewFile } from '@keeco/plugins/builtin/office/client/OfficePreview';
+import type { PreviewFile } from '@keeco/plugins/documents/client/OfficePreview';
 import { SessionViewSwitch } from './SessionViewSwitch';
 import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import '../pages/AgentDocumentLayout.css';
@@ -120,13 +114,13 @@ import { useLocation, useNavigate, useOutletContext, useParams } from 'react-rou
 import { useAuth } from '@keeco/shared/auth';
 import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import { readAgentMentionNavigationState, type AgentLaunchSummary } from '../agentLaunchNavigation';
-import { getProject } from '@keeco/plugins/builtin/projects/client/projectApi';
+import { getProject } from '@keeco/plugins/projects/client/projectApi';
 import {
   ProjectFilesNavigation,
   ProjectFilesHome
-} from '@keeco/plugins/builtin/projects/client/workspace/ProjectFilesNavigation';
-import { ProjectReferencePreview } from '@keeco/plugins/builtin/projects/client/workspace/ProjectReferencePreview';
-import { projectReferenceKey } from '@keeco/plugins/builtin/projects/client/workspace/useProjectReferences';
+} from '@keeco/plugins/projects/client/workspace/ProjectFilesNavigation';
+import { ProjectReferencePreview } from '@keeco/plugins/projects/client/workspace/ProjectReferencePreview';
+import { projectReferenceKey } from '@keeco/plugins/projects/client/workspace/useProjectReferences';
 import { nativeAgentNames } from '../permissions/nativeAgentCatalog';
 import { externalAgentProfile } from '../../shared/assets/logos/coding-agents';
 import { readSkillLaunchSelectionsState } from '../skillLaunchNavigation';
@@ -146,9 +140,7 @@ import ParticipantPane from './ParticipantPane';
 import GoalPane from './GoalPane';
 import ForkPane from './ForkPane';
 import { useSessionView } from './useSessionView';
-import { useSessionCreators } from './useSessionCreators';
-import { AuthoringToolApprovals } from './AuthoringToolApprovals';
-import { SessionCreationCards } from './SessionCreationCards';
+import { useSessionCreators } from '@keeco/plugins/authoring/client/session/useSessionCreators';
 import { useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@keeco/shared/hooks/queryKeys';
 import { ProjectOverview } from './ProjectViews';
@@ -1350,63 +1342,43 @@ function SessionPageContent() {
           }}
         >
           {hasAuthoring ? (
-            <div className="sess-changes-authoring">
-              {sessionId && (
-                <AuthoringToolApprovals
-                  sessionId={sessionId}
-                  enabled={
-                    state.session?.lifecycle === 'open' &&
-                    state.role === 'owner' &&
-                    (creators.creations.some((job) => job.state === 'testing') ||
-                      optimizers.jobs.some((job) => job.state === 'running'))
-                  }
-                />
-              )}
-              <SessionOptimizationCards {...optimizers} />
-              <SessionCreationCards
-                creations={creators.creations}
-                busyId={creators.busyId}
-                error={creators.error}
-                readOnly={state.session?.lifecycle !== 'open' || state.role !== 'owner'}
-                onDecision={creators.onDecision}
-                onPrepare={creators.onPrepare}
-                onExecution={creators.onExecution}
-                onCancel={creators.onCancel}
-                onResume={creators.onResume}
-                cancelBusyId={creators.cancelBusyId}
-                onUse={(artifact) => {
-                  if (!sessionId || !artifact.publication) return;
-                  const agent =
-                    artifact.kind === 'agent'
-                      ? {
-                          id: artifact.entityId,
-                          name: localizedAssetField(artifact, 'name', i18n.language),
-                          subtitle: localizedAssetField(artifact, 'summary', i18n.language)
+            <SessionAuthoringPanel
+              sessionId={sessionId}
+              readOnly={state.session?.lifecycle !== 'open' || state.role !== 'owner'}
+              creators={creators}
+              optimizers={optimizers}
+              onUse={(artifact) => {
+                if (!sessionId || !artifact.publication) return;
+                const agent =
+                  artifact.kind === 'agent'
+                    ? {
+                        id: artifact.entityId,
+                        name: localizedAssetField(artifact, 'name', i18n.language),
+                        subtitle: localizedAssetField(artifact, 'summary', i18n.language)
+                      }
+                    : undefined;
+                saveSessionDraftAgent(user?.id, draftScope, agent);
+                setAgentSelection({ locationKey: location.key, agent });
+                void queryClient.invalidateQueries({ queryKey: queryKeys.selfSkills.skills });
+                setChangesOpen(false);
+                setArtifactPrefill(undefined);
+                setCreatorPrefill({
+                  sessionId,
+                  text: '',
+                  key: `creator-use-${++creatorUseSequence.current}`,
+                  clearSkillSelections: artifact.kind === 'agent',
+                  ...(artifact.kind === 'skill'
+                    ? {
+                        skillReference: {
+                          skillId: artifact.entityId,
+                          revisionId: artifact.publication.revisionId,
+                          name: localizedAssetField(artifact, 'name', i18n.language)
                         }
-                      : undefined;
-                  saveSessionDraftAgent(user?.id, draftScope, agent);
-                  setAgentSelection({ locationKey: location.key, agent });
-                  void queryClient.invalidateQueries({ queryKey: queryKeys.selfSkills.skills });
-                  setChangesOpen(false);
-                  setArtifactPrefill(undefined);
-                  setCreatorPrefill({
-                    sessionId,
-                    text: '',
-                    key: `creator-use-${++creatorUseSequence.current}`,
-                    clearSkillSelections: artifact.kind === 'agent',
-                    ...(artifact.kind === 'skill'
-                      ? {
-                          skillReference: {
-                            skillId: artifact.entityId,
-                            revisionId: artifact.publication.revisionId,
-                            name: localizedAssetField(artifact, 'name', i18n.language)
-                          }
-                        }
-                      : {})
-                  });
-                }}
-              />
-            </div>
+                      }
+                    : {})
+                });
+              }}
+            />
           ) : null}
         </SessionChangesCard>
       );
@@ -1424,7 +1396,7 @@ function SessionPageContent() {
               throw Error(interfaceCopy('当前会话无法继续该工作流。'));
             const result = await session.submit({
               text: interfaceCopy(
-                '我已交还原网页。请继续 Plane 工作流，核对我保存的记录后处理剩余步骤。'
+                '我已交还原网页。请在同一标签通过 run_workflow 的 resume 核对已保存的记录并继续。'
               ),
               kind: state.liveRun ? 'queue' : 'advance',
               attachments: [],
@@ -1433,7 +1405,7 @@ function SessionPageContent() {
                   installationId: continuation.installationId,
                   controlVersion: continuation.controlVersion,
                   versionPolicy: 'pinned',
-                  operations: ['plane_workflow']
+                  operations: ['run_workflow']
                 }
               ]
             });
@@ -1451,6 +1423,7 @@ function SessionPageContent() {
                     ...(sessionId ? { sessionId, replacesResourceId: tab.resourceId } : {})
                   });
                   if (!tabs.isTargetCurrent(replaceTab)) {
+                    if (!tabs.isCurrent()) return;
                     if (
                       latestTabs.current.tabs.some(
                         (item) =>
@@ -1465,9 +1438,15 @@ function SessionPageContent() {
                     );
                     return;
                   }
-                  tabs.open(interactionResourceTab({ ...resource, url, title: tab.title }), {
-                    replaceTab
-                  });
+                  tabs.attach(
+                    interactionResourceTab({
+                      ...resource,
+                      url: resource.url ?? url,
+                      title: tab.title
+                    }),
+                    'background',
+                    tab.key
+                  );
                 }
               : undefined
           }

@@ -1,5 +1,5 @@
 import { apiCommand } from '@keeco/shared/api/client';
-import { FeishuConnectionDialog } from '../../connections/feishu/client/dialog';
+import { FeishuConnectionDialog } from '@keeco/plugins/feishu/client';
 export function CalendarConnectionDialog({
   provider: _provider,
   ...props

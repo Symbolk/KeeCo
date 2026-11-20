@@ -10,6 +10,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { PeerConnectionsStatus } from '@keeco/contracts';
 import { apiRequest } from '@keeco/shared/api/client';
 import { PeerConnectDialog } from './PeerConnectDialog';
+import { ConnectionBrowserButton } from './ConnectionBrowserButton';
 
 export function SystemScanDialog({
   open,
@@ -89,6 +90,22 @@ export function SystemScanDialog({
     };
     // A system scan owns one native request until closed or dispatched.
   }, [open]);
+  if (action?.kind === 'agent-card')
+    return (
+      <Modal
+        open={open}
+        title={interfaceCopy('KeeCo 智能体名片')}
+        onCancel={onClose}
+        footer={null}
+        overlaySize="compact"
+      >
+        <p>{action.origin}</p>
+        <p>{interfaceCopy('将在这个站点查看名片。不会连接设备，也不会共享当前账号。')}</p>
+        <ConnectionBrowserButton url={`${action.origin}/agent-cards/${action.agentId}`}>
+          {interfaceCopy('查看名片')}
+        </ConnectionBrowserButton>
+      </Modal>
+    );
   if (remoteCode)
     return (
       <PeerConnectDialog

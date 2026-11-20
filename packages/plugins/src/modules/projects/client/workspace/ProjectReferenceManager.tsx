@@ -15,7 +15,7 @@ import {
   listProjectMaterials,
   removeProjectMaterial,
   listDocumentFiles
-} from '@keeco/plugins/builtin/projects/client/projectApi';
+} from '@keeco/plugins/projects/client/projectApi';
 import { announceProjectReferencesChanged } from './useProjectReferences';
 import './ProjectReferenceManager.css';
 const message = (error: unknown) =>

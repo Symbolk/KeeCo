@@ -67,7 +67,7 @@ import {
   type WorkflowRuntimeRevisionRecord,
   isGraphAgentSpec,
   type WorkflowSpec
-} from '@keeco/plugins/builtin/agents';
+} from '@keeco/plugins/agents';
 import type { NodeSpec } from '@keeco/contracts/graph-definition';
 import type { WorkflowSubtaskRow } from './workflow-task-target.js';
 import '../agent-run-plugin.js';
@@ -481,7 +481,7 @@ export class WorkflowAgentPinAuthority implements AgentPinAuthority {
   }
 
   private async resolveDebug(
-    runtime: import('@keeco/plugins/builtin/agents').WorkflowDebugRuntimeRevisionRecord
+    runtime: import('@keeco/plugins/agents').WorkflowDebugRuntimeRevisionRecord
   ): Promise<InstalledReleaseView> {
     const { store } = this.deps;
     const snapshot = await store.getWorkflowSnapshot(runtime.tenantId, runtime.snapshotId);

@@ -1,12 +1,9 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import {
-  FileEditingTab,
-  useDirtyFileTabs
-} from '@keeco/plugins/builtin/office/client/FileEditingState';
+import { FileEditingTab, useDirtyFileTabs } from '@keeco/plugins/documents/client/FileEditingState';
 import {
   OfficeViewActive,
   OfficeViewRestoreFocus
-} from '@keeco/plugins/builtin/office/client/officeViewState';
+} from '@keeco/plugins/documents/client/officeViewState';
 import { useTabReorder } from './useTabReorder';
 import {
   canCloseWorkspaceTab,
@@ -22,7 +19,7 @@ import {
   EditorTabList,
   EditorTabMenu
 } from '@keeco/components/advanced';
-import { SplitHandle } from '@keeco/components/basic';
+import { NameAvatar, SplitHandle } from '@keeco/components/basic';
 import { PageErrorBoundary } from '@keeco/components/basic/PageErrorBoundary';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
@@ -43,7 +40,7 @@ import {
   Users,
   PanelRightClose
 } from 'lucide-react';
-import type { OfficePreviewResize } from '@keeco/plugins/builtin/office/client/OfficePreview';
+import type { OfficePreviewResize } from '@keeco/plugins/documents/client/OfficePreview';
 import { type SessionTab, type SessionTool } from './useWorkspaceTabs';
 import '../session/SessionTabs.css';
 import { WorkspaceNewTabButton } from './WorkspaceNewTabButton';
@@ -203,9 +200,28 @@ export function WorkspaceTabs({
       hidden={!active}
       data-resizing={resizing}
       onPointerDownCapture={() => setKeyboardTarget(undefined)}
+      onKeyDownCapture={(event) => {
+        if (
+          !(event.metaKey || event.ctrlKey) ||
+          event.shiftKey ||
+          event.altKey ||
+          event.nativeEvent.isComposing ||
+          event.key.toLowerCase() !== 'l'
+        )
+          return;
+        const address = event.currentTarget.querySelector<HTMLInputElement>(
+          '[role="tabpanel"]:not([hidden]) .workspace-browser-location input:enabled'
+        );
+        if (!address) return;
+        event.preventDefault();
+        event.stopPropagation();
+        address.focus();
+        address.select();
+      }}
       onKeyDown={(event) => {
         if (
           (event.metaKey || event.ctrlKey) &&
+          !event.altKey &&
           event.shiftKey &&
           event.key.toLowerCase() === 't' &&
           onReopen
@@ -282,6 +298,14 @@ export function WorkspaceTabs({
         >
           {tabs.map((tab, index) => {
             const label = workspaceTabLabel(tab, tabs);
+            const site =
+              tab.kind === 'interaction-resource' &&
+              tab.resourceKind === 'browser' &&
+              tab.url &&
+              /^https?:\/\//i.test(tab.url) &&
+              URL.canParse(tab.url)
+                ? new URL(tab.url)
+                : null;
             const fileType = workspaceTabFileType(tab);
             const Icon =
               tab.kind === 'resource'
@@ -337,7 +361,7 @@ export function WorkspaceTabs({
               >
                 <EditorTab
                   title={label.label}
-                  description={label.description}
+                  description={site ? `${label.description} · ${site.host}` : label.description}
                   dirty={dirtyTabs.has(tab.key)}
                   onRename={
                     onRename &&
@@ -370,6 +394,14 @@ export function WorkspaceTabs({
                     tab.kind === 'project-file' ||
                     tab.kind === 'artifact' ? (
                       <FileTypeIcon name={workspaceTabFileName(tab)} />
+                    ) : site ? (
+                      <NameAvatar
+                        className="workspace-site-icon"
+                        fullText={site.hostname.replace(/^www\./i, '')}
+                        size={20}
+                        title={site.host}
+                        aria-hidden
+                      />
                     ) : (
                       <Icon size={15} />
                     )
@@ -519,6 +551,7 @@ export function WorkspaceTabs({
               <div
                 className="sess-tab-panel"
                 role="tabpanel"
+                tabIndex={-1}
                 id={`${id}-panel-${index}`}
                 aria-labelledby={`${id}-tab-${index}`}
                 hidden={active !== tab.key}

@@ -2,7 +2,7 @@ import { Button, Modal, PickerPopover } from '@keeco/components/basic';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ArrowUpRight, Check, X } from 'lucide-react';
 import { useRef, useState, type ReactNode } from 'react';
-import { SpectrumIcon } from '@keeco/shared/icons/SpectrumIcon';
+import { CapabilityCatalogMark } from '@keeco/shared/icons/CapabilityCatalogMark';
 import './SessionPluginReference.css';
 
 export interface SessionPluginReferenceInfo {
@@ -39,7 +39,7 @@ export function SessionPluginReference({
   const identity = (
     <div className="session-plugin-reference__identity">
       <span className="session-plugin-reference__mark">
-        {info.mark ?? <SpectrumIcon name="plugin" size={20} fitArtwork />}
+        {info.mark ?? <CapabilityCatalogMark category="plugins" size={20} />}
       </span>
       <div>
         <strong>{info.name}</strong>
@@ -120,7 +120,7 @@ export function SessionPluginReference({
           }}
         >
           <span className="session-plugin-reference__mini" aria-hidden>
-            {info.mark ?? <SpectrumIcon name="plugin" size={16} fitArtwork />}
+            {info.mark ?? <CapabilityCatalogMark category="plugins" size={16} />}
           </span>
           <span>{label}</span>
         </button>

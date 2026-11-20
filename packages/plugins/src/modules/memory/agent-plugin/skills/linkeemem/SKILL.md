@@ -1,9 +1,9 @@
 ---
 name: linkeemem
-description: 使用 LinKeeMem 共享记忆。回答前召回，出现可长期保留的事实时写入，多步骤任务结束后沉淀技能。适用于任何接入了 linkeemem MCP 的智能体。
+description: 使用 LinkeeMem 共享记忆。回答前召回，出现可长期保留的事实时写入，多步骤任务结束后沉淀技能。适用于任何接入了 linkeemem MCP 的智能体。
 ---
 
-# LinKeeMem
+# LinkeeMem
 
 记忆属于用户，不属于当前这个智能体。写入和召回的是同一份共享库。
 

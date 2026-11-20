@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { agentLifecycleApi } from '@keeco/plugins/builtin/authoring/client/api/agentLifecycle';
+import { agentLifecycleApi } from '@keeco/plugins/authoring/client/api/agentLifecycle';
 import { type EditorDocument } from '@keeco/shared/api/types/agentLifecycle';
 import { setClientApp } from '@keeco/shared/api/clientApp';
 import { markSessionAbsent, markSessionPresent } from '@keeco/shared/api/session';

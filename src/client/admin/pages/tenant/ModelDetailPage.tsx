@@ -1107,7 +1107,9 @@ export default function ModelDetailPage({
   );
 
   if (onExit) {
-    return <div className="tenant-model-detail-page tenant-model-detail-drawer-body">{content}</div>;
+    return (
+      <div className="tenant-model-detail-page tenant-model-detail-drawer-body">{content}</div>
+    );
   }
   return (
     <ProPageContainer surface="admin" className="tenant-model-detail-page">

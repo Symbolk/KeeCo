@@ -1,23 +1,14 @@
 .local-peer {
   display: grid;
-  gap: 12px;
-  margin-block: 20px;
+  gap: var(--keeco-space-3);
+  min-width: 0;
 }
-.local-peer-heading,
 .local-peer-actions,
 .local-peer-grant {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 12px;
-}
-.local-peer-heading h2 {
-  font-size: 16px;
-  margin: 0;
-}
-.local-peer-device {
-  padding-block: 12px;
-  border-top: 1px solid var(--ant-color-border-secondary, var(--border-color, #e5e7eb));
 }
 .local-peer-verification {
   display: grid;
@@ -69,26 +60,9 @@
   width: 100%;
 }
 .local-peer-form > .keeco-button {
-  justify-self: start;
+  justify-self: end;
 }
 
-.local-peer > .local-peer-heading {
-  justify-content: space-between;
-}
-.local-peer-device-summary {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.local-peer-device-summary strong {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.local-peer-device-summary span {
-  color: var(--text-secondary);
-  font-size: 13px;
-}
 .local-peer-device-details {
   display: grid;
   gap: 12px;
@@ -112,14 +86,7 @@
   min-width: 0;
 }
 @media (max-width: 480px) {
-  .local-peer-device-summary {
-    flex-wrap: wrap;
-    gap: 8px;
-  }
   .local-peer-code {
     font-size: 18px;
   }
-}
-.keeco-disclosure > .local-peer-device-summary {
-  display: flex;
 }

@@ -87,6 +87,25 @@ describe('mobile mDNS discovery adapter', () => {
       transport.close();
     }
   });
+  it.each([undefined, false, true])(
+    'advertises relay only with native TLS support=%s',
+    (relayTls) => {
+      const host = native({});
+      const original = host.facility.call.bind(host.facility);
+      host.facility.call = (operation, payload) =>
+        operation === 'capabilities'
+          ? relayTls === undefined
+            ? JSON.stringify({ error: { code: 'peer_request_invalid', status: 400 } })
+            : JSON.stringify({ value: { relayTls } })
+          : original(operation, payload);
+      const transport = mobilePeerPlatform(host.facility);
+      try {
+        expect(transport.relayAvailable()).toBe(relayTls === true);
+      } finally {
+        transport.close();
+      }
+    }
+  );
   it('assembles candidates from poll events and stops the native scan on completion', async () => {
     vi.useFakeTimers();
     const host = native({

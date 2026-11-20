@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ControlEdge } from '@keeco/plugins/builtin/agents/client/lifecycle';
+import type { ControlEdge } from '@keeco/plugins/agents/client/lifecycle';
 import { createCatalogNode } from './agentDraftFactory';
 import {
   isWorkflowBranchPort,

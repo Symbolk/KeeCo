@@ -12,7 +12,12 @@ import type { InteractionIdentityDirectory } from './interaction-compose.js';
 import { computerGrantMessage, type KeeCoComputerGrant } from './interaction-availability.js';
 
 export type HumanLaunchInput = (
-  | { kind: 'browser'; url: string; replacesResourceId?: string | undefined }
+  | {
+      kind: 'browser';
+      url: string;
+      replacesResourceId?: string | undefined;
+      restartOnly?: true | undefined;
+    }
   | { kind: 'computer'; appRef: string }
 ) & { sessionId?: string | undefined };
 export type HumanInteractionPrincipal =
@@ -36,6 +41,8 @@ export function createHumanInteractionLauncher(input: {
   keecoGrant?: (accountId: string) => Promise<KeeCoComputerGrant>;
 }) {
   const launch = async (principal: HumanInteractionPrincipal, request: HumanLaunchInput) => {
+    if (request.kind === 'browser' && request.restartOnly)
+      throw new ClientPortError('view_not_negotiable', '请从原会话恢复网页。');
     const local = 'ownerId' in principal;
     const subjectId = local ? principal.ownerId : principal.accountId;
     const requireOwner = async () => {

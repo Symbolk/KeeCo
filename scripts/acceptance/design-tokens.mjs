@@ -134,6 +134,17 @@ try {
       }
     }
   }
+  await page.goto(origin + '/market/plugins', { waitUntil: 'networkidle' });
+  const directory = page.locator('.plugin-directory');
+  const title = page.locator('.catalog-page-header h1');
+  for (const width of [1440, 1920, 2560]) {
+    await page.setViewportSize({ width, height: 1000 });
+    const contentBox = await directory.boundingBox();
+    const titleBox = await title.boundingBox();
+    assert.ok(contentBox && titleBox, 'Plugin directory and title are visible');
+    assert.equal(contentBox.width, 960, `Plugin directory width at ${width}px`);
+    assert.ok(Math.abs(titleBox.x - contentBox.x) <= 1, 'Directory and title align');
+  }
   assert.deepEqual(report.pageErrors, []);
   report.passed = true;
 } catch (error) {

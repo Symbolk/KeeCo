@@ -7,7 +7,7 @@ import { newEntityId } from '@keeco/ids';
 import { SqliteDocumentStore } from '@keeco/document';
 import { ArtifactService, FsBlobStore, SqliteArtifactMetaStore } from '@keeco/artifacts';
 import { DocumentHostAttachments } from '@keeco/execution-plane';
-import type { DataInvocation, VersionRef } from '@keeco/plugins/builtin/data';
+import type { DataInvocation, VersionRef } from '@keeco/plugins/data';
 import { SqliteFileCatalog } from '../packages/plugins/src/modules/files/sqlite.js';
 import { localDataResources } from '../apps/api/src/local-data-resources.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';

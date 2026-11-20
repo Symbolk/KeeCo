@@ -1,0 +1,443 @@
+import { stringify } from 'yaml';
+import { trustedServiceComponent } from './standard/trusted-service.js';
+import type { AgentPluginBundle } from './standard/types.js';
+import {
+  ASSET_I18N_NAMESPACE,
+  assetLocale,
+  canonicalPluginContract,
+  documentAssetLocalization,
+  normalizeAssetI18n,
+  localizedAsset,
+  parsePluginPackageMetadata,
+  parseResourceIcon,
+  pluginCatalogTagPairs,
+  pluginDeclarationSchema
+} from '@keeco/contracts';
+import {
+  assembleManifestPackage,
+  generatedManifestPatch as targetPatch,
+  type ManifestFile,
+  type ManifestAssembly
+} from './manifest-assembly.js';
+import { toBundlePackageSupply } from './bundle.js';
+import { isLocaleTagLists } from '@keeco/imports/manifest';
+import { parseAgentPluginPackage } from './standard/package.js';
+import { agentPluginResourceDocuments } from './agent-plugin-manifest.js';
+import { parseStandaloneSkillPackage } from './standard/standalone.js';
+import { toStandardPackageSupply } from './standard/supply.js';
+import { isObject, MCP_SCHEMA, PLUGIN_SCHEMA } from './standard/types.js';
+
+export class UnsupportedManifestTarget extends Error {}
+function jsonFile(path: string, document: unknown): ManifestFile {
+  return { path, content: new TextEncoder().encode(JSON.stringify(document)) };
+}
+
+/** Project each resource's presentation into its own catalog dictionary. */
+function catalogManifest(
+  document: Record<string, unknown>,
+  assembly: ManifestAssembly,
+  pathPrefix = ''
+) {
+  const icons: Record<string, string> = {};
+  const existing = documentAssetLocalization(document).i18n;
+  const locales = new Map<string, Record<string, string>>();
+  const taggedBases = new Set<string>();
+  const sourceLocale = existing?.defaultLocale ?? 'und';
+  for (const [key, { resource, display }] of assembly.parts) {
+    const { metadata, kind } = resource;
+    const protocolName = resource.spec.sourceName ?? metadata.name;
+    const icon = parseResourceIcon(metadata.icon);
+    if (icon) {
+      const ref = 'src' in icon ? icon.src : pathPrefix + icon.path;
+      if (key === assembly.root) icons.root = ref;
+      if (kind === 'Skill') icons['skill:' + protocolName] = ref;
+      if (kind === 'Mcp') icons['mcp:' + protocolName] = ref;
+    }
+    const prefix =
+      kind === 'Skill'
+        ? 'skills.' + protocolName + '.'
+        : kind === 'Mcp'
+          ? 'servers.' + protocolName + '.'
+          : '';
+    const bases = new Set([prefix, ...(key === assembly.root ? [''] : [])]);
+    function add(locale: string, field: string, value: string | undefined) {
+      if (!value) return;
+      const labels = locales.get(locale) ?? {};
+      for (const base of bases) labels[base + field] = value;
+      locales.set(locale, labels);
+    }
+    const translations = display.i18n?.translations ?? {};
+    // The authored fallback can differ from an explicit translation in the package's source locale.
+    for (const locale of new Set(['und', sourceLocale])) {
+      add(locale, 'name', metadata.displayName);
+      add(locale, 'description', metadata.summary);
+      for (const [field, value] of Object.entries(translations.und ?? {}))
+        add(locale, field, value);
+    }
+    for (const [locale, fields] of Object.entries(translations)) {
+      if (locale !== 'und')
+        for (const [field, value] of Object.entries(fields)) add(locale, field, value);
+    }
+    if (metadata.tags) for (const base of bases) taggedBases.add(base);
+  }
+  if (Object.keys(icons).length) {
+    const extensions = isObject(document.extensions) ? document.extensions : {};
+    const existing = extensions[ASSET_I18N_NAMESPACE];
+    const own = isObject(existing) ? existing : {};
+    if (!sameValue(own.icons ?? {}, icons))
+      document = {
+        ...document,
+        extensions: { ...extensions, [ASSET_I18N_NAMESPACE]: { ...own, icons } }
+      };
+  }
+  if (!locales.size && !taggedBases.size) return document;
+  // Replace positional tags only for resources that explicitly supplied a tag set.
+  const original = existing?.translations ?? {};
+  const previous =
+    sourceLocale === 'und'
+      ? original
+      : {
+          ...original,
+          und: { ...original[sourceLocale], ...original.und }
+        };
+  for (const [locale, messages] of Object.entries(previous)) {
+    const preserved = Object.entries(messages).filter(([field]) => {
+      const tag = /^(.*\.)?tags\.(?:\d+|count)$/.exec(field);
+      return !tag || !taggedBases.has(tag[1] ?? '');
+    });
+    locales.set(locale, { ...Object.fromEntries(preserved), ...locales.get(locale) });
+  }
+  const extensions = isObject(document.extensions) ? document.extensions : {};
+  const own = extensions[ASSET_I18N_NAMESPACE];
+  const i18n = normalizeAssetI18n({
+    defaultLocale: 'und',
+    translations: Object.fromEntries(locales)
+  });
+  // Reimporting the published dictionary must retain the original manifest bytes and digest.
+  if (isObject(own) && own.i18n && sameValue(own.i18n, i18n)) return document;
+  return {
+    ...document,
+    extensions: { ...extensions, [ASSET_I18N_NAMESPACE]: { ...(isObject(own) ? own : {}), i18n } }
+  };
+}
+
+/** Materialize only representations the installed host can enforce without discarding an edge or permission. */
+export function manifestPackageSupply(
+  files: ManifestFile[],
+  assembly = assembleManifestPackage(files),
+  directories: string[] = []
+) {
+  const root = assembly.resource;
+  if (
+    Object.keys(root.spec.dependencies ?? {}).length ||
+    [...assembly.parts.values()].some((p) => p.uses.length)
+  )
+    throw new UnsupportedManifestTarget('清单已装配。启用此插件需要支持成员依赖绑定的宿主。');
+  const members = [...assembly.parts.values()];
+  if (
+    members.some(
+      (p) =>
+        p.asset.kind === 'Agent' ||
+        p.asset.kind === 'Workflow' ||
+        (p.asset.kind === 'Plugin' && p.owner !== null)
+    )
+  )
+    throw new UnsupportedManifestTarget(
+      '清单已装配。此发行物需要支持原生图或子插件归属的安装宿主。'
+    );
+  const skillNames = members.flatMap(({ asset }) =>
+    asset.kind === 'Skill' ? [asset.skill.name] : []
+  );
+  const mcpServers = members.flatMap(({ asset }) => (asset.kind === 'Mcp' ? [asset.server] : []));
+  if (root.kind === 'Skill' && root.spec.path === 'SKILL.md') {
+    const standalone = parseStandaloneSkillPackage(files);
+    const manifest = catalogManifest(
+      standalone.originalManifest,
+      assembly,
+      'skills/' + root.metadata.name + '/'
+    );
+    const parsed = parseAgentPluginPackage({
+      market: 'agent-plugins',
+      files: standalone.files.map((file) =>
+        file.path === 'plugin.json' ? jsonFile('plugin.json', manifest) : file
+      )
+    });
+    if (!parsed.ok) throw Error(parsed.error);
+    return toStandardPackageSupply(parsed.pkg);
+  }
+  const pkgFile = files.find((f) => f.path === 'package.json');
+  const npm =
+    pkgFile && JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(pkgFile.content));
+  const metadata = pkgFile && parsePluginPackageMetadata(npm);
+  if (root.spec.targets?.dsh && (!metadata?.name || !metadata.version || root.spec.agentPlugins))
+    throw Error('A DSH target belongs to a named and versioned native Bundle');
+  // An Agent Plugins distribution may also ship ordinary npm metadata for its host-owned code.
+  const publication = root.spec.agentPlugins;
+  if (
+    !metadata ||
+    (!metadata.runtime && !npm.dsh && (publication || files.some((f) => f.path === 'plugin.json')))
+  ) {
+    const part = assembly.parts.get(assembly.root)!;
+    if (
+      assembly.patches.length ||
+      (part.asset.kind === 'Plugin' &&
+        (part.asset.contract.capabilities.length ||
+          part.asset.contract.identities.length ||
+          part.asset.contract.connections?.length ||
+          root.spec.permissions ||
+          root.spec.publicActions ||
+          root.spec.operationGroups))
+    )
+      throw Error('Cordis 插件需要在 package.json 中提供模块入口、包名和发行版本。');
+    const target = new Map(
+      files.filter((f) => !publication || f.path !== 'keeco.yaml').map((f) => [f.path, f])
+    );
+    for (const { asset } of members)
+      if (asset.kind === 'Skill') {
+        const prefix = asset.path.slice(0, asset.path.lastIndexOf('/') + 1);
+        if (asset.path !== prefix + 'SKILL.md') throw Error('Skill.path 必须指向 SKILL.md');
+        const canonical = 'skills/' + asset.skill.name + '/';
+        if (prefix === canonical) continue;
+        for (const f of files)
+          if (f.path.startsWith(prefix)) {
+            // A plugin can put SKILL.md at its root. Keep the other skills and the
+            // package descriptors out of this skill, including on reimport.
+            if (
+              !prefix &&
+              (f.path.startsWith('skills/') ||
+                ['plugin.json', 'mcp.json', 'package.json', 'keeco.yaml'].includes(f.path))
+            )
+              continue;
+            const path = canonical + f.path.slice(prefix.length);
+            const existing = target.get(path);
+            if (existing) {
+              // A reimport can already contain the compiler's canonical copy.
+              if (
+                existing.content.length !== f.content.length ||
+                !existing.content.every((byte, i) => byte === f.content[i])
+              )
+                throw Error('技能目标文件重名：' + path);
+              continue;
+            }
+            target.set(path, { ...f, path });
+          }
+      }
+    const pluginFile = target.get('plugin.json');
+    const manifest = publication
+      ? { ...publication, $schema: PLUGIN_SCHEMA }
+      : pluginFile
+        ? JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(pluginFile.content))
+        : {
+            $schema: PLUGIN_SCHEMA,
+            name: root.metadata.name,
+            description: root.metadata.summary ?? root.metadata.name
+          };
+    if (!isObject(manifest)) throw Error('Invalid plugin.json');
+    let localized = manifest;
+    if (publication) {
+      const baseline = parseAgentPluginPackage({
+        market: 'agent-plugins',
+        files: [
+          ...[...target.values()].filter((f) => f.path !== 'plugin.json'),
+          jsonFile('plugin.json', manifest)
+        ],
+        directories
+      });
+      if (!baseline.ok) throw Error(baseline.error);
+      const docs = agentPluginResourceDocuments(baseline.pkg);
+      if (docs[0]?.metadata.name !== root.metadata.name)
+        throw Error('Agent Plugins publication name differs from the root resource');
+      if (
+        docs.some(
+          (doc) =>
+            !sameValue(
+              doc.metadata,
+              assembly.parts.get(doc.kind + '/' + doc.metadata.name)?.resource.metadata ?? null
+            )
+        )
+      )
+        localized = catalogManifest(
+          docs[0]?.metadata.summary === root.metadata.summary
+            ? manifest
+            : { ...manifest, description: root.metadata.summary ?? '' },
+          assembly
+        );
+      if (
+        pluginFile &&
+        !sameValue(JSON.parse(new TextDecoder().decode(pluginFile.content)), localized)
+      )
+        throw Error('plugin.json conflicts with the Agent Plugins publication');
+    } else localized = catalogManifest(manifest, assembly);
+    if (!pluginFile || localized !== manifest)
+      target.set('plugin.json', jsonFile('plugin.json', localized));
+    if (!target.has('mcp.json') && mcpServers.length)
+      target.set(
+        'mcp.json',
+        jsonFile('mcp.json', {
+          $schema: MCP_SCHEMA,
+          mcpServers: Object.fromEntries(mcpServers.map((s) => [s.name, s.config]))
+        })
+      );
+    const parsed = parseAgentPluginPackage({
+      market: 'agent-plugins',
+      files: [...target.values()],
+      directories
+    });
+    if (!parsed.ok) throw Error(parsed.error);
+    const names = (items: string[]) => JSON.stringify(items.sort());
+    if (
+      parsed.pkg.name !== (publication?.name ?? root.metadata.name) ||
+      names(parsed.pkg.skills.map((s) => s.name)) !== names(skillNames) ||
+      names(parsed.pkg.servers.map((s) => s.name)) !== names(mcpServers.map((s) => s.name))
+    )
+      throw Error('现有 Agent Plugins 清单与 keeco.yaml 声明的成员不一致。');
+    for (const { asset } of members)
+      if (
+        asset.kind === 'Mcp' &&
+        !sameValue(
+          asset.server.config,
+          parsed.pkg.servers.find((s) => s.name === asset.server.name)?.config
+        )
+      )
+        throw Error('MCP 目标配置与 ' + asset.path + ' 不一致。');
+    const supply = toStandardPackageSupply(parsed.pkg);
+    if (
+      supply.components.some(
+        (c) =>
+          c.kind !== 'agent-skill' &&
+          c.kind !== 'mcp-server' &&
+          !(publication && c.kind === 'trusted-service')
+      )
+    )
+      throw Error('目标包包含 keeco.yaml 未声明的组件。');
+    return supply;
+  }
+  if (publication) throw Error('Agent Plugins publication requires a content target');
+  if (metadata.format === 'dsh')
+    throw new UnsupportedManifestTarget('请先构建并审阅 KeeCo 宿主目标。');
+  if (!metadata.name || !metadata.version) throw Error('package.json 缺少发行名称或版本。');
+  const rootPart = assembly.parts.get(assembly.root)!;
+  if (rootPart.asset.kind !== 'Plugin')
+    throw Error('带 npm 宿主模块的发行物以 Plugin 作为根资源。');
+  const { identities, ...contract } = rootPart.asset.contract;
+  if (identities.length)
+    throw new UnsupportedManifestTarget('清单已装配。Bundle 1.1 无法保留此清单的身份契约。');
+  // The native declaration can carry paired zh-CN/en labels. The catalog carries full locale lists.
+  const tags = root.metadata.tags;
+  let pairedTags = contract.tags;
+  if (tags && isLocaleTagLists(tags)) {
+    const zh = tags['zh-CN'];
+    pairedTags =
+      zh && tags.en?.length === zh.length
+        ? pluginCatalogTagPairs.safeParse(
+            zh.map((label, i) => ({ 'zh-CN': label, en: tags.en![i] }))
+          ).data
+        : undefined;
+  }
+  const declaration = pluginDeclarationSchema.parse({
+    specVersion: '1.1',
+    ...contract,
+    ...(contract.translations
+      ? {
+          translations: Object.fromEntries(
+            Object.keys(contract.translations).map((locale) => {
+              const text = localizedAsset(rootPart.display, locale);
+              return [
+                assetLocale(locale),
+                { displayName: text.name, summary: text.description || contract.summary }
+              ];
+            })
+          )
+        }
+      : {}),
+    tags: pairedTags,
+    ...(skillNames.length ? { skills: skillNames } : {}),
+    ...(mcpServers.length ? { mcps: mcpServers.map((s) => s.name) } : {})
+  });
+  // The legacy host reads fixed skill/MCP locations. Never bind a different asset with the same name.
+  for (const { asset } of members) {
+    if (asset.kind === 'Skill' && asset.path !== 'skills/' + asset.skill.name + '/SKILL.md')
+      throw Error('Bundle 1.1 技能需要标准 skills/<name>/SKILL.md 路径。');
+    if (asset.kind === 'Mcp' && asset.path !== 'mcp.json')
+      throw Error('Bundle 1.1 MCP 需要根目录的 mcp.json。');
+  }
+  const external = metadata.runtime?.bundle?.patch ?? [];
+  const catalog = catalogManifest(npm, assembly);
+  if (assembly.externalDeclaration) {
+    // The immutable native contract remains authoritative. Both sources must agree before publication.
+    if (!sameValue(declaration, assembly.externalDeclaration))
+      throw Error('原生 patch 与 keeco.yaml 声明不一致。');
+    return toBundlePackageSupply(files, catalog);
+  }
+  if (files.some((f) => f.path === targetPatch))
+    throw Error('生成的 Cordis patch 与包内文件重名。');
+  const runtime = metadata.runtime;
+  const patched = {
+    ...catalog,
+    ...(Array.isArray(npm.files) ? { files: [...new Set([...npm.files, targetPatch])] } : {}),
+    keeco: {
+      ...npm.keeco,
+      runtime: {
+        ...runtime,
+        schemaVersion: 1,
+        bundle: { ...runtime?.bundle, patch: [...external, targetPatch] }
+      }
+    }
+  };
+  const targetFiles = files.map((f) =>
+    f.path === 'package.json' ? jsonFile('package.json', patched) : f
+  );
+  targetFiles.push(
+    jsonFile(targetPatch, [{ keeco: declaration }, ...(external.length ? [] : assembly.patches)])
+  );
+  return toBundlePackageSupply(targetFiles);
+}
+
+function sameValue(a: unknown, b: unknown): boolean {
+  return canonicalPluginContract(a) === canonicalPluginContract(b);
+}
+
+export function importManifestPackage(files: ManifestFile[], directories: string[] = []) {
+  const assembly: ManifestAssembly = assembleManifestPackage(files, { directories });
+  return {
+    rootKind: assembly.resource.kind,
+    supply: manifestPackageSupply(files, assembly, directories)
+  };
+}
+
+/** Emit a standalone Agent Plugins distribution, including its directory inventory. */
+export function manifestToAgentPlugin(files: ManifestFile[], directories: string[] = []) {
+  const { supply } = importManifestPackage(files, directories);
+  if (supply.format !== 'agent-plugins')
+    throw new UnsupportedManifestTarget('Agent Plugins cannot represent this native Bundle');
+  return {
+    files: supply.files.filter((file) => file.path !== 'keeco.yaml'),
+    directories: supply.directories
+  };
+}
+
+/** Convert supplied bytes only. Refuse partial discovery instead of silently publishing fewer components. */
+export function agentPluginToManifest(bundle: AgentPluginBundle) {
+  if (
+    bundle.files.some((f) => f.path === 'keeco.yaml') ||
+    bundle.directories?.includes('keeco.yaml')
+  )
+    throw Error('keeco.yaml already exists in the source package');
+  const parsed = parseAgentPluginPackage(bundle);
+  if (!parsed.ok) throw Error(parsed.error);
+  const issue = parsed.pkg.diagnostics.find(
+    (d) => d.layer === 'component' || d.layer === 'resource'
+  );
+  if (issue) throw Error(issue.path + ': ' + issue.message);
+  trustedServiceComponent(parsed.pkg);
+  const docs = agentPluginResourceDocuments(parsed.pkg);
+  const yaml = docs
+    .map((doc) => stringify(doc, { lineWidth: 0, aliasDuplicateObjects: false }))
+    .join('---\n');
+  const files = [
+    ...parsed.pkg.files.filter((f) => f.path !== 'plugin.json'),
+    { path: 'keeco.yaml', content: new TextEncoder().encode(yaml) }
+  ];
+  manifestToAgentPlugin(files, parsed.pkg.directories);
+  return { files, directories: parsed.pkg.directories };
+}

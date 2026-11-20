@@ -12,7 +12,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { chromium, type BrowserContext, type Page } from 'playwright';
+import { chromium, type BrowserContext, type CDPSession, type Page } from 'playwright';
 import { EgressPolicy, type DevServiceMapping } from './egress.js';
 
 /** Fixed launch configuration; the only place browser args are decided. */
@@ -40,6 +40,7 @@ export interface BrowserSession {
   readonly activationId: string;
   readonly context: BrowserContext;
   readonly page: Page;
+  readonly backgroundWindows?: boolean;
   dispose(): Promise<{ cleanedUp: boolean; leftovers: Array<{ kind: string; ref: string }> }>;
 }
 
@@ -63,6 +64,28 @@ const CHROMIUM_LAUNCH_ARGS: readonly string[] = [
   '--disable-popup-blocking'
 ];
 
+/** Minimize only this owned headless target's native window. Chromium still
+ * renders the page, processes input and streams frames through CDP. */
+export async function minimizeHeadlessWindow(cdp: CDPSession, newlyOpened = false) {
+  const { windowId, bounds } = await cdp.send('Browser.getWindowForTarget');
+  if (bounds.windowState === 'minimized') {
+    if (!newlyOpened) return;
+    // A popup can activate an already minimized window. Sending the same
+    // bounds again does not clear its native key-window state on macOS.
+    await cdp.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'normal' } });
+  }
+  await cdp.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'minimized' } });
+}
+
+async function backgroundWindow(page: Page) {
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    await minimizeHeadlessWindow(cdp, true);
+  } finally {
+    await cdp.detach().catch(() => {});
+  }
+}
+
 /**
  * Launch the isolated browser for one activation. The session registry keyed
  * by activation identity is kept by the provider, not here — this function
@@ -84,8 +107,14 @@ export async function launchIsolatedBrowser(input: {
       : { allowPublicNetwork: input.options.allowPublicNetwork })
   });
 
+  const headless = input.options.headless ?? true;
+  const backgroundWindows = headless && process.platform === 'darwin';
   const context = await chromium.launchPersistentContext(profileDir, {
-    headless: input.options.headless ?? true,
+    headless,
+    // The macOS headless shell takes system-wide Secure Event Input when a
+    // background password field has focus. The pinned full browser's headless
+    // mode keeps that focus local to the streamed page.
+    ...(backgroundWindows ? { channel: 'chromium' } : {}),
     ...(input.options.allowPublicNetwork === false ? { serviceWorkers: 'block' as const } : {}),
     acceptDownloads: true,
     viewport: input.options.viewport ?? { width: 1280, height: 800 },
@@ -105,12 +134,25 @@ export async function launchIsolatedBrowser(input: {
     throw error;
   }
   const page = context.pages()[0] ?? (await context.newPage());
+  if (backgroundWindows) {
+    try {
+      await backgroundWindow(page);
+      context.on('page', (popup) => {
+        // Pages are allowed to close immediately after opening.
+        void backgroundWindow(popup).catch(() => {});
+      });
+    } catch (error) {
+      await context.close().catch(() => {});
+      throw error;
+    }
+  }
 
   const session: LaunchedSession = {
     resourceId: input.resourceId,
     activationId: input.activationId,
     context,
     page,
+    backgroundWindows,
     profileDir,
     downloadsDir,
     egress,

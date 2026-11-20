@@ -1,9 +1,10 @@
+import { meetingRange, withinCalendarMonth } from './meeting-range.js';
 import { z } from 'zod';
 import { newEntityId } from '@keeco/ids';
 import { credentialKey } from '@keeco/credentials';
 import { ConnectorInvokeError, type ConnectorAdapter } from '@keeco/connections';
 import { systemCalendarEvent } from '@keeco/contracts';
-import type { CalendarAuthOptions } from '../feishu/oauth.js';
+import type { CalendarAuthOptions } from '../../feishu/connection/oauth.js';
 import type { CalendarCliDriver } from './calendar-cli-driver.js';
 
 export type CalendarCliAuthOptions = Omit<CalendarAuthOptions, 'localOrigin'> & {
@@ -66,7 +67,16 @@ export function createCalendarCliAuth(
   const adapter: ConnectorAdapter = {
     id: connectorId,
     title: `${label}`,
-    operations: [{ id: 'read-events', title: '读取会议日程', effect: 'none', timeoutMs: 180000 }],
+    operations: [
+      {
+        id: 'read-events',
+        version: '1.1.0',
+        inputSchema: z.toJSONSchema(meetingRange),
+        title: '读取会议日程',
+        effect: 'none',
+        timeoutMs: 180000
+      }
+    ],
     async connect(input) {
       const value = credential.parse(input);
       await actorFor(value.ownerId);
@@ -82,15 +92,7 @@ export function createCalendarCliAuth(
     async invoke(operation, input, request, context) {
       if (operation !== 'read-events') throw fail(`不支持该${label}操作。`);
       const value = credential.parse(input);
-      const range = z
-        .object({ from: z.iso.datetime(), to: z.iso.datetime() })
-        .strict()
-        .refine(
-          (v) =>
-            Date.parse(v.to) > Date.parse(v.from) &&
-            Date.parse(v.to) - Date.parse(v.from) <= 31 * 86400000
-        )
-        .parse(request);
+      const range = meetingRange.refine(withinCalendarMonth).parse(request);
       if (!context.authority || context.authority.ownerId !== value.ownerId)
         throw fail(`${label}连接不属于本机。`);
       await actorFor(value.ownerId);

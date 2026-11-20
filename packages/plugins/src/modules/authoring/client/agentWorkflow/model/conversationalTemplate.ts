@@ -6,7 +6,7 @@ import {
   type ControlEdge,
   type Expression,
   type ModelParameters
-} from '@keeco/plugins/builtin/agents/client/lifecycle';
+} from '@keeco/plugins/agents/client/lifecycle';
 
 /**
  * The conversational authoring surface accepts one exact Agent shape:

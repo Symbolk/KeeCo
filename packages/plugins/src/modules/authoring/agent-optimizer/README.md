@@ -22,7 +22,8 @@
 
 ## 包内容
 
-- `plugin.json`：Agent Plugins 元数据。
+- `keeco.yaml`：插件和随包技能的资源清单。
+- `plugin.json`：Agent Plugins 发行元数据。
 - [技能指令](skills/agent-optimizer/SKILL.md)：本插件实际加载的指导。
 - `skills/agent-optimizer/references/`：按需阅读的流程与限制。
 

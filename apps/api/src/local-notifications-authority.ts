@@ -1,6 +1,6 @@
 import { StandardPluginError } from '@keeco/plugin-platform';
 import type { LocalPluginAuthority } from './local-plugin-authority.js';
-import type { NotificationAdmission } from '@keeco/notifications';
+import type { NotificationAdmission } from '@keeco/plugins/notifications';
 import type { AuthorizationPortService, ResourceEvaluator } from '@keeco/identity';
 import { newEntityId } from '@keeco/ids';
 import { executionValueDigest } from '@keeco/agent-runtime';

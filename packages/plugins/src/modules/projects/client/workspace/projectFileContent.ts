@@ -1,5 +1,5 @@
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { readProjectFile } from '@keeco/plugins/builtin/projects/client/projectApi';
+import { readProjectFile } from '@keeco/plugins/projects/client/projectApi';
 import type { ProjectFileRead, ProjectFileView } from '@keeco/contracts';
 
 /** Full-file saves are allowed only after every page has been read at one version. */

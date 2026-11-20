@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { validGoalProgress } from '@keeco/plugins/builtin/sessions/client/api/collaborationGoalProgress';
+import { validGoalProgress } from '@keeco/plugins/sessions/client/api/collaborationGoalProgress';
 
 const board = {
   id: 'goal',

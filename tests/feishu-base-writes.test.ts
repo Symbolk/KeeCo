@@ -5,8 +5,8 @@ import {
   createFeishuBaseWriter,
   type FeishuBaseWriteBinding,
   type FeishuBaseWriteEvidence
-} from '../packages/plugins/src/modules/connectors/feishu/base-writes.js';
-import { feishuProviderDefinition } from '../packages/plugins/src/modules/connectors/feishu/provider.js';
+} from '../packages/plugins/src/modules/feishu/provider/base-writes.js';
+import { feishuProviderDefinition } from '../packages/plugins/src/modules/feishu/provider/provider.js';
 
 const resource = { appToken: 'app-selected', tableId: 'tbl-selected', recordId: 'rec-selected' };
 const input = { ...resource, fields: { fldText: 'hello', fldNumber: 2, fldCheck: false } };

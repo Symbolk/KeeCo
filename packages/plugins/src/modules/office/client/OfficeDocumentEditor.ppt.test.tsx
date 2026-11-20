@@ -1,12 +1,12 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { invokeOffice } from '@keeco/plugins/builtin/office/client/api/office';
+import { invokeOffice } from '@keeco/plugins/documents/client/api/office';
 import { type OfficeDocument } from '@keeco/shared/api/types/office';
 import { OfficeDocumentEditor } from './OfficeDocumentEditor';
 
-vi.mock('@keeco/plugins/builtin/office/client/api/office', async (importOriginal) => {
+vi.mock('@keeco/plugins/documents/client/api/office', async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import('@keeco/plugins/builtin/office/client/api/office')>();
+    await importOriginal<typeof import('@keeco/plugins/documents/client/api/office')>();
   return {
     ...actual,
     invokeOffice: vi.fn(),

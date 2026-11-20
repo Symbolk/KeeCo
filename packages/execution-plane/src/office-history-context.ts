@@ -8,11 +8,7 @@ import type { AgentContextStrategy } from '@keeco/agent-context';
 import { sessionResultHistoryStrategy } from './session-result-history.js';
 import type { RunStore, RunHistorySource, SessionToolEvidence } from '@keeco/agent-runtime';
 import type { DocumentActor, DocumentStore } from '@keeco/document';
-import {
-  FORMATS,
-  isOfficeFormat,
-  officeAttachmentMediaTypeOfName
-} from '@keeco/plugins/builtin/office';
+import { FORMATS, isOfficeFormat, officeAttachmentMediaTypeOfName } from '@keeco/plugins/documents';
 import type { Pool } from 'pg';
 import { isDeepStrictEqual } from 'node:util';
 import {

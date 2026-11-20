@@ -92,6 +92,7 @@ export class TargetRegistry {
   private readonly byDescriptor = new Map<string, TargetEntry>();
   private readonly frames = new Map<number, SurfaceTarget>();
   private surfaceRevision = 1;
+  transformRevision = 1;
   /**
    * Revision the current frame snapshot (and every element minted inside it)
    * is bound to. Pinned at snapshotFrames() so a mid-observation bump cannot
@@ -101,12 +102,17 @@ export class TargetRegistry {
   private pinnedSnapshotRevision = 1;
   private readonly wiredPages = new Set<Page>();
 
-  constructor(page: Page) {
+  constructor(
+    public page: Page,
+    private onTopologyChange?: () => void,
+    trackContextPages = true
+  ) {
     this.wirePage(page);
-    page.context().on('page', (opened) => {
-      this.wirePage(opened);
-      this.bump();
-    });
+    if (trackContextPages)
+      page.context().on('page', (opened) => {
+        this.wirePage(opened);
+        this.bump();
+      });
   }
 
   /** Revision-bump events for one page. Every topology change is visible. */
@@ -123,9 +129,15 @@ export class TargetRegistry {
     });
   }
 
+  selectPage(page: Page): void {
+    this.wirePage(page);
+    this.page = page;
+    this.noteViewportChanged();
+  }
+
   /** Viewport/DPI changes invalidate coordinate transforms (§8.4). */
   noteViewportChanged(): void {
-    this.bump();
+    this.transformRevision = ++this.surfaceRevision;
   }
 
   /** Monotonic surface revision — the number observations quote. */
@@ -138,8 +150,13 @@ export class TargetRegistry {
     return this.pinnedSnapshotRevision;
   }
 
+  invalidateContent() {
+    this.bump();
+  }
+
   private bump(): void {
     this.surfaceRevision += 1;
+    this.onTopologyChange?.();
   }
 
   /**
@@ -152,6 +169,7 @@ export class TargetRegistry {
     for (const [token, surface] of this.frames) {
       if (surface.frame === frame) this.frames.delete(token);
     }
+    if (frame === this.page.mainFrame()) this.transformRevision = this.surfaceRevision + 1;
     this.bump();
   }
 
@@ -172,6 +190,10 @@ export class TargetRegistry {
    */
   snapshotFrames(): void {
     this.pinnedSnapshotRevision = this.surfaceRevision;
+    this.refreshFrames();
+  }
+
+  refreshFrames(): void {
     const live = new Set<Frame>();
     for (const page of this.sessionPages()) {
       for (const frame of page.frames()) {
@@ -204,30 +226,29 @@ export class TargetRegistry {
    * does not grow with observation count. A revision bump always mints fresh
    * — refs and the observation quoting them must agree (A06).
    */
-  registerElement(descriptor: ElementDescriptor): TargetEntry {
+  registerElement(descriptor: ElementDescriptor, revision = this.snapshotRevision): TargetEntry {
     const key = descriptorKey(descriptor);
     const reusable = this.byDescriptor.get(key);
-    if (
-      reusable &&
-      reusable.revision === this.snapshotRevision &&
-      this.elements.has(reusable.targetRef)
-    ) {
+    if (reusable && reusable.revision === revision && this.elements.has(reusable.targetRef)) {
       return reusable;
     }
     if (this.elements.size >= TARGET_REGISTRY_MAX) {
       const oldest = this.elements.keys().next().value;
       if (oldest !== undefined) {
-        this.byDescriptor.delete(descriptorKey(this.elements.get(oldest)!.descriptor));
+        const oldestKey = descriptorKey(this.elements.get(oldest)!.descriptor);
+        if (this.byDescriptor.get(oldestKey)?.targetRef === oldest)
+          this.byDescriptor.delete(oldestKey);
         this.elements.delete(oldest);
       }
     }
     const entry: TargetEntry = {
       targetRef: nextRef(),
       descriptor,
-      revision: this.snapshotRevision
+      revision
     };
     this.elements.set(entry.targetRef, entry);
-    this.byDescriptor.set(key, entry);
+    if (!reusable || reusable.revision <= revision || !this.elements.has(reusable.targetRef))
+      this.byDescriptor.set(key, entry);
     return entry;
   }
 
@@ -268,7 +289,7 @@ export class TargetRegistry {
         )
       };
     const surface = this.frames.get(entry.descriptor.frameToken);
-    if (!surface || surface.frame.isDetached())
+    if (!surface || surface.page !== this.page || surface.frame.isDetached())
       return {
         resolved: false,
         error: interactionError(
@@ -281,6 +302,7 @@ export class TargetRegistry {
   }
 
   dispose(): void {
+    this.onTopologyChange = undefined;
     this.elements.clear();
     this.byDescriptor.clear();
     this.frames.clear();

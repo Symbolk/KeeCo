@@ -1,4 +1,4 @@
-import type { NativeNodeKind } from '@keeco/plugins/builtin/agents/client/lifecycle';
+import type { NativeNodeKind } from '@keeco/plugins/agents/client/lifecycle';
 import type { WorkflowValidationIssue } from './workflowValidation';
 
 export interface WorkflowIssuePresentation {

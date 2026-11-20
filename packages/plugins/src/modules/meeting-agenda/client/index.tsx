@@ -239,7 +239,7 @@ export function MeetingAgendaSurface() {
   return error ? (
     <div role="alert">
       {error}
-      <Link to="/market/plugins?plugin=%40keeco%2Fbundle-agenda">插件目录</Link>
+      <Link to="/market/plugins?plugin=%40keeco%2Fplugins%2Fagenda">插件目录</Link>
       <Button
         onClick={() => {
           setError('');

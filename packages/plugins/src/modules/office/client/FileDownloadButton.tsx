@@ -2,7 +2,7 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { useEffect, useRef, useState } from 'react';
 import { Download, Share2 } from 'lucide-react';
 import { Button } from '@keeco/components/basic';
-import { invokeOffice } from '@keeco/plugins/builtin/office/client/api/office';
+import { invokeOffice } from '@keeco/plugins/documents/client/api/office';
 import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
 import { downloadAgentAttachment } from '@keeco/shared/api/agentAttachments';
 import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';

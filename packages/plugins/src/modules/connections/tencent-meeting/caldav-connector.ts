@@ -1,3 +1,4 @@
+import { calendarRange, withinCalendarMonth } from './meeting-range.js';
 import { z } from 'zod';
 import { ConnectorInvokeError, type ConnectorAdapter } from '@keeco/connections';
 import {
@@ -21,7 +22,14 @@ export function createCaldavConnector(
     title: `${label}日历`,
     operations: [
       { id: 'list-calendars', title: '读取日历列表', effect: 'none', timeoutMs: 60000 },
-      { id: 'read-events', title: '读取日程', effect: 'none', timeoutMs: 60000 }
+      {
+        id: 'read-events',
+        version: '1.1.0',
+        inputSchema: z.toJSONSchema(calendarRange),
+        title: '读取日程',
+        effect: 'none',
+        timeoutMs: 60000
+      }
     ],
     async connect(input) {
       const login = caldavLogin.parse(input);
@@ -59,19 +67,7 @@ export function createCaldavConnector(
         return { calendars: result.calendars };
       }
       if (operation !== 'read-events') throw new Error('日历操作无效');
-      const request = z
-        .object({
-          calendarId: z.string().min(1).max(1024),
-          from: z.iso.datetime(),
-          to: z.iso.datetime()
-        })
-        .strict()
-        .refine(
-          (value) =>
-            Date.parse(value.to) > Date.parse(value.from) &&
-            Date.parse(value.to) - Date.parse(value.from) <= 31 * 86400000
-        )
-        .parse(input);
+      const request = calendarRange.refine(withinCalendarMonth).parse(input);
       const documents = await api.read(
         credential,
         request.calendarId,

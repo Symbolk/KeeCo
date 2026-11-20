@@ -5,18 +5,18 @@ import type { OnMount } from '@keeco/components/advanced/CodeEditor';
 import { App } from '@keeco/components/basic';
 import { Button } from '@keeco/components/basic/Controls';
 import { Save, Undo2, Redo2, RefreshCw, Eye, Code } from 'lucide-react';
-import { FileTabActions } from '@keeco/plugins/builtin/office/client/FileTabActions';
+import { FileTabActions } from '@keeco/plugins/documents/client/FileTabActions';
 import { ApiError } from '@keeco/shared/api/errors';
-import { useEditorDraft } from '@keeco/plugins/builtin/office/client/editorDraftStorage';
-import { useFileEditingState } from '@keeco/plugins/builtin/office/client/FileEditingState';
-import { writeProjectFile } from '@keeco/plugins/builtin/projects/client/projectApi';
+import { useEditorDraft } from '@keeco/plugins/documents/client/editorDraftStorage';
+import { useFileEditingState } from '@keeco/plugins/documents/client/FileEditingState';
+import { writeProjectFile } from '@keeco/plugins/projects/client/projectApi';
 import { readProjectFileContent } from './projectFileContent';
 import {
   FileTextPreview,
   filePreviewKind
 } from '@keeco/components/advanced/resourceDocument/FileVisualPreview';
 import { useFileReadOnlyPresentation } from '@keeco/shared/hooks/useFileReadOnlyPresentation';
-import '@keeco/plugins/builtin/office/client/OfficeSourceEditor.css';
+import '@keeco/plugins/documents/client/OfficeSourceEditor.css';
 import './WorkspaceFiles.css';
 
 export type RegisterFileGuard = (
@@ -28,7 +28,7 @@ const FileContentDiff = lazy(
   () => import('@keeco/components/advanced/fileExplorer/FileContentDiff')
 );
 const OfficeCodeEditor = lazy(() =>
-  import('@keeco/plugins/builtin/office/client/OfficeCodeEditor').then((module) => ({
+  import('@keeco/plugins/documents/client/OfficeCodeEditor').then((module) => ({
     default: module.OfficeCodeEditor
   }))
 );

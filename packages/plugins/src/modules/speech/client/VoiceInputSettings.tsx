@@ -5,7 +5,7 @@ import { useSpeechModelPreferenceKey } from '@keeco/shared/hooks/useSpeechModelP
 import {
   fetchSpeechModels,
   speechModelSelections
-} from '@keeco/plugins/builtin/speech/client/api/asrStream';
+} from '@keeco/plugins/speech/client/api/asrStream';
 import { type SpeechModelChoice } from '@keeco/shared/api/types/asrStream';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
@@ -13,14 +13,11 @@ import {
   appearanceSelectProps
 } from '@keeco/components/advanced/AppearanceSettings';
 import { SaveButton } from '@keeco/components/basic/Controls';
-import {
-  asrProviderFields,
-  asrProviderKeys
-} from '@keeco/plugins/builtin/speech/client/api/asrSettings';
+import { asrProviderFields, asrProviderKeys } from '@keeco/plugins/speech/client/api/asrSettings';
 import {
   fetchAsrPreference,
   updateAsrPreference
-} from '@keeco/plugins/builtin/speech/client/api/asrStream';
+} from '@keeco/plugins/speech/client/api/asrStream';
 import { type AsrPreference, type AsrPreferenceMode } from '@keeco/shared/api/types/asrStream';
 import { type AsrProviderKey } from '@keeco/shared/api/types/asrSettings';
 import { Button, Input, Select } from '@keeco/components/basic';

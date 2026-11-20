@@ -1,6 +1,6 @@
 import { it, expect } from 'vitest';
-import { createFeishuApi } from '../packages/plugins/src/modules/connections/feishu/api.js';
-import { createFeishuWebAuthorization } from '../packages/plugins/src/modules/connections/feishu/web-auth.js';
+import { createFeishuApi } from '../packages/plugins/src/modules/feishu/connection/api.js';
+import { createFeishuWebAuthorization } from '../packages/plugins/src/modules/feishu/connection/web-auth.js';
 
 const app = { clientId: 'cli_testabcd', clientSecret: 'isolated-app-secret' };
 function auth(timing: Record<string, unknown>) {

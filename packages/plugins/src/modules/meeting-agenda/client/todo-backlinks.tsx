@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { PersonalTodoPage } from '@keeco/contracts';
-import { listLinkedPersonalTodos } from '@keeco/plugins/builtin/personal-todos/client/api/personalTodoLinks';
+import { listLinkedPersonalTodos } from '@keeco/plugins/todos/client/api/personalTodoLinks';
 import { Button } from '@keeco/components/basic';
 export function AgendaTodoBacklinks({
   eventId,

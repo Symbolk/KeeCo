@@ -62,6 +62,7 @@ import {
   invocationOf,
   requiresBindingCommitGuard,
   buildExecutionBinding,
+  isOnDemandSessionTool,
   executionValueDigest,
   isBindingIntact
 } from './execution/binding.js';
@@ -1049,7 +1050,10 @@ export class AgentRunService {
       const selectedTools = run.binding?.tools.filter(
         (tool) =>
           initiallyVisible.includes(tool.capability) ||
-          (tool.sessionPlugin && !('cordis' in tool.sessionPlugin) && tool.plugin)
+          (!isOnDemandSessionTool(tool, run.binding?.pluginComposition) &&
+            tool.sessionPlugin &&
+            !('cordis' in tool.sessionPlugin) &&
+            tool.plugin)
       );
       let discoveredTools = selectedTools?.map((tool) => tool.capability) ?? [];
       if (

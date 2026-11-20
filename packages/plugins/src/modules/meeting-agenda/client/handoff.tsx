@@ -1,9 +1,32 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { takeAgendaRecording, type AgendaRecordingRequest } from './recording-request';
+import {
+  peekAgendaRecording,
+  takeAgendaRecording,
+  type AgendaRecordingRequest
+} from './recording-request';
 import type { AgendaEvent } from '@keeco/contracts';
-import type { UnifiedMeeting } from '@keeco/plugins/builtin/meeting/client';
+import type { UnifiedMeeting } from '@keeco/plugins/meeting/client';
 import { Button } from '@keeco/components/basic';
 import { apiGet, apiCommand } from '@keeco/shared/api/client';
+import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
+
+function agendaPluginUnavailable(cause: unknown) {
+  if (cause instanceof ApiError && apiProblemCode(cause) === 'plugin_unavailable') return true;
+  const message =
+    cause instanceof ApiError ? cause.originalMessage : cause instanceof Error ? cause.message : '';
+  return message.startsWith('日程插件暂不可用');
+}
+
+/** Agenda handoff or a meeting already on this session. Plugin mount is not either of those. */
+function sessionCarriesAgendaOrMeeting(
+  subjectId: string,
+  sessionId: string,
+  meeting: { open?: boolean; recording: boolean; record?: unknown }
+) {
+  return Boolean(
+    peekAgendaRecording(subjectId, sessionId) || meeting.open || meeting.recording || meeting.record
+  );
+}
 
 export interface AgendaHandoffProps {
   subjectId: string;
@@ -11,7 +34,7 @@ export interface AgendaHandoffProps {
   meeting: Pick<
     UnifiedMeeting,
     'start' | 'recording' | 'busy' | 'startError' | 'setOpen' | 'audioSource'
-  > & { record?: UnifiedMeeting['record'] };
+  > & { record?: UnifiedMeeting['record']; open?: boolean };
   assertActive: () => void;
 }
 
@@ -33,6 +56,7 @@ export default function AgendaHandoff({
   active.current = scope;
   const current = () => active.current === scope;
   const pending = useRef(false);
+  const carriesAgendaOrMeeting = sessionCarriesAgendaOrMeeting(subjectId, sessionId, meeting);
   useEffect(() => {
     let stopped = false;
     active.current = scope;
@@ -52,14 +76,17 @@ export default function AgendaHandoff({
           );
       })
       .catch((cause) => {
-        if (!stopped && current())
-          setLoadError(cause instanceof Error ? cause.message : '日程关联读取失败');
+        if (stopped || !current()) return;
+        // Plugin mount belongs to the plugin center. Only a session that already
+        // carries an agenda handoff or a meeting keeps that failure here.
+        if (agendaPluginUnavailable(cause) && !carriesAgendaOrMeeting) return;
+        setLoadError(cause instanceof Error ? cause.message : '日程关联读取失败');
       });
     return () => {
       stopped = true;
       if (current()) active.current = null;
     };
-  }, [scope, attempt]);
+  }, [scope, attempt, carriesAgendaOrMeeting]);
   useEffect(() => {
     if (!handoff || meeting.busy || meeting.recording || pending.current) return;
     const request = takeAgendaRecording(subjectId, sessionId);

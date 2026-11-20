@@ -2,7 +2,7 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { assetLocalization } from '@keeco/contracts';
 import { Button, InlineTabs, Input } from '@keeco/components/basic';
 import { useRef, useState, type ReactNode } from 'react';
-import type { WorkflowSpec } from '@keeco/plugins/builtin/agents/client/lifecycle';
+import type { WorkflowSpec } from '@keeco/plugins/agents/client/lifecycle';
 import { WORKFLOW_PLACEHOLDER_DESCRIPTION } from '../model/workflowListPresentation';
 import {
   presentWorkflowSchemaFields,

@@ -1,6 +1,6 @@
 import { localizedAssetField } from '@keeco/contracts';
 
-import { parseAgentSpec, type AgentSpec } from '@keeco/plugins/builtin/agents/client/lifecycle';
+import { parseAgentSpec, type AgentSpec } from '@keeco/plugins/agents/client/lifecycle';
 import type { AuthorizedModelAuthoringView } from '@keeco/shared/api';
 import { hasEmployeeCallableTrigger } from './agentDraftFactory';
 import { isUnresolvedStudioModelDependency, readModelDependencyId } from './conversationalTemplate';

@@ -1,6 +1,6 @@
 import type { BoundTool } from '@keeco/agent-runtime';
 import { StandardPluginError, type StandardActor } from '@keeco/plugin-platform';
-import { dataChatCapabilities, type DataChatTool } from '@keeco/plugins/builtin/data';
+import { dataChatCapabilities, type DataChatTool } from '@keeco/plugins/data';
 import { LocalPluginAuthority } from './local-plugin-authority.js';
 import {
   dataPluginBindingSchema,
@@ -10,7 +10,7 @@ import {
 
 export class LocalDataPluginAuthority extends LocalPluginAuthority implements DataPluginPort {
   constructor(options: Omit<ConstructorParameters<typeof LocalPluginAuthority>[0], 'packageKey'>) {
-    super({ ...options, packageKey: '@keeco/bundle-data' });
+    super({ ...options, packageKey: '@keeco/plugins/data' });
   }
   protected override parse(binding: unknown): DataPluginBinding {
     return dataPluginBindingSchema.parse(super.parse(binding));
@@ -26,7 +26,7 @@ export class LocalDataPluginAuthority extends LocalPluginAuthority implements Da
     if (!tool.plugin) return null;
     const revision = (await this.options.service().inspect(actor, tool.plugin.installationId))
       .revision;
-    if (revision.packageKey !== '@keeco/bundle-data') return null;
+    if (revision.packageKey !== '@keeco/plugins/data') return null;
     const current = await this.resolve(actor, tool.plugin.installationId);
     const operation = dataChatCapabilities.find(
       (item) => item.id === tool.capability && item.version === tool.capabilityVersion

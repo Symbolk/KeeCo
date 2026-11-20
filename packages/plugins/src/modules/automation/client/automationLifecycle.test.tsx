@@ -2,8 +2,8 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { automationApi } from '@keeco/plugins/builtin/automation/client/api';
-import { useDeleteAutomationTask } from '@keeco/plugins/builtin/automation/client/hooks';
+import { automationApi } from '@keeco/plugins/automation/client/api';
+import { useDeleteAutomationTask } from '@keeco/plugins/automation/client/hooks';
 
 const lifetime = vi.hoisted(() => ({ signal: undefined as AbortSignal | undefined }));
 vi.mock('@keeco/shared/pluginUI', () => ({ useSurfaceSignal: () => lifetime.signal }));

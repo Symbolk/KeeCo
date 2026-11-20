@@ -10,11 +10,11 @@ import { SqliteDatabase } from '@keeco/storage/local';
 import {
   startAgendaReminderPump,
   type AgendaMeetingPort,
-  createMeetingAgendaPlugin,
   createSqliteAgendaStore,
   extractMeetingLinks,
   meetingJoinUrl
-} from '@keeco/plugins/builtin/meeting-agenda';
+} from '@keeco/plugins/agenda';
+import { createMeetingAgendaPlugin } from '@keeco/plugins/agenda';
 import { mountMeetingAgenda } from '../apps/api/src/meeting-agenda.js';
 import {
   groupAgendaOccurrences,

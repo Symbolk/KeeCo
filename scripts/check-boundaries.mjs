@@ -467,6 +467,13 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
   // ---- direct rules -------------------------------------------------------------
   for (const file of graphFiles) {
     const rel = relOf.get(file);
+    const catalogRenderer =
+      rel === 'src/client/app/pages/PluginLibraryRecord.tsx' ||
+      rel === 'src/client/app/pages/ManagedPluginServicePanel.tsx' ||
+      rel === 'src/client/app/plugins/catalog/PluginProductDetail.tsx' ||
+      rel === 'src/client/app/plugins/catalog/PluginBundledContents.tsx';
+    const resourceRenderer =
+      rel.startsWith('src/client/app/pages/plugin-resources/') && !CLIENT_TEST_NOISE.test(rel);
     const isPackage = rel.startsWith('packages/');
     const isContracts = rel.startsWith('packages/contracts/');
     const inContractsClosure = contractsClosure.visited.has(file);
@@ -492,6 +499,33 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
       );
       const uuidGenerator = /^(?:randomUUID(?:v7)?|(?:generate|create)UUID|uuidv[1-8])$/i;
       const visit = (node) => {
+        if (
+          (catalogRenderer || resourceRenderer) &&
+          ts.isBinaryExpression(node) &&
+          [
+            ts.SyntaxKind.EqualsEqualsToken,
+            ts.SyntaxKind.EqualsEqualsEqualsToken,
+            ts.SyntaxKind.ExclamationEqualsToken,
+            ts.SyntaxKind.ExclamationEqualsEqualsToken
+          ].includes(node.operatorToken.kind)
+        ) {
+          const key = ts.isStringLiteralLike(node.right)
+            ? node.left
+            : ts.isStringLiteralLike(node.left)
+              ? node.right
+              : undefined;
+          if (
+            key &&
+            ts.isPropertyAccessExpression(key) &&
+            ['builtin', 'hostKey', 'packageKey', 'brandKey'].includes(key.name.text)
+          )
+            push(
+              rel,
+              sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1,
+              'plugin-detail-owner',
+              'Select a plugin view through its contribution. The shared detail renderer must not branch on product identity.'
+            );
+        }
         const zodValidator =
           node.parent &&
           ts.isPropertyAccessExpression(node.parent) &&
@@ -519,6 +553,18 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
 
     for (const { ref, resolved } of edgesByFile.get(file) ?? []) {
       const spec = ref.specifier;
+      if (
+        catalogRenderer &&
+        (spec?.startsWith('@keeco/plugins/') ||
+          (resolved?.type === 'file' &&
+            relPath(rootDir, resolved.target).startsWith('packages/plugins/')))
+      )
+        push(
+          rel,
+          ref.line,
+          'plugin-detail-owner',
+          'Render declared catalog data or use the catalog contribution registry. Product-specific UI belongs to the plugin.'
+        );
       const owner = protocolSdkOwner(spec);
       if (/^(?:apps|packages)\//.test(rel) && owner && !rel.startsWith(owner.directory))
         push(

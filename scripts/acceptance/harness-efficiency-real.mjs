@@ -19,7 +19,7 @@ const filler = Array.from({ length: 680 }, (_, n) => `Archived row ${n} ${'-'.re
 const tasks = [
   {
     id: 'attachment',
-    prompts: ['请从附件中提取批号与件数，用中文逗号隔开，只返回这两个值。']
+    prompts: ['请从附件中提取批号与件数，用中文逗号隔开。件数只写数字，不加单位。只返回这两个值。']
   },
   {
     id: 'direct',

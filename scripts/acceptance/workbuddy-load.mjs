@@ -7,10 +7,7 @@ import { mkdtemp, mkdir, rm, realpath, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { newEntityId } from '@keeco/ids';
-import {
-  DesktopExternalAgentLibrary,
-  desktopAgentConfig
-} from '@keeco/plugins/builtin/external-agents';
+import { DesktopExternalAgentLibrary, desktopAgentConfig } from '@keeco/plugins/external-agents';
 import { createWorkbuddyNativeHost } from '../../packages/plugins/dist/modules/external-agents/workbuddy-native.js';
 const root = await realpath(await mkdtemp(join(tmpdir(), 'keeco-protocol-inspection-')));
 const report = { modelCalls: 0, passed: false, cleaned: false, providers: {} };

@@ -2,7 +2,7 @@ import type {
   ControlEdge,
   WorkflowNodeSpec,
   WorkflowSpec
-} from '@keeco/plugins/builtin/agents/client/lifecycle';
+} from '@keeco/plugins/agents/client/lifecycle';
 import type { AuthorizationGroup, EditorDocument } from '@keeco/shared/api/types/agentLifecycle';
 
 import type { UCPDAPAuthorizationRecipe } from './ucpDapAuthorizationRecipe';

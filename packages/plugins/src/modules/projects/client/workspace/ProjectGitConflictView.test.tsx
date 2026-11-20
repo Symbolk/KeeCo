@@ -6,8 +6,8 @@ import { FileOpenProvider } from '@keeco/shared/pluginUI/fileNavigation';
 import {
   getProjectGitConflict,
   resolveProjectGitConflict
-} from '@keeco/plugins/builtin/projects/client/projectApi';
-vi.mock('@keeco/plugins/builtin/projects/client/projectApi', () => ({
+} from '@keeco/plugins/projects/client/projectApi';
+vi.mock('@keeco/plugins/projects/client/projectApi', () => ({
   getProjectGitConflict: vi.fn(),
   resolveProjectGitConflict: vi.fn()
 }));

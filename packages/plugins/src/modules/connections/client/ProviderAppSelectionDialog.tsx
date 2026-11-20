@@ -27,7 +27,7 @@ import { connectionScopes, connectionScopeTitles } from './connectionRows';
 /** 登记选项在单选组里的值；不与真实 appId 冲突。 */
 const REGISTER_CHOICE = '__register_personal_app__';
 
-const methodTitles: Record<AuthMethodId, string> = {
+export const methodTitles: Record<AuthMethodId, string> = {
   'device-code': '设备码授权',
   'oauth-pkce': '浏览器授权',
   'client-credentials': '应用身份授权',
@@ -51,6 +51,7 @@ export function ProviderAuthMethodSelection({
   appId,
   connectionId,
   requestedScopes = [],
+  allowedAuthMethods,
   scopeTitles = {},
   onSelect,
   onClose
@@ -59,6 +60,7 @@ export function ProviderAuthMethodSelection({
   appId: string;
   connectionId?: string;
   requestedScopes?: readonly string[];
+  allowedAuthMethods?: readonly AuthMethodId[];
   scopeTitles?: Readonly<Record<string, string>>;
   onSelect(method: AuthMethodId, requestedScopes: string[]): void;
   onClose(): void;
@@ -67,6 +69,7 @@ export function ProviderAuthMethodSelection({
     providerId,
     appId,
     connectionId,
+    allowedAuthMethods,
     [...new Set(requestedScopes)].sort()
   ]);
   const requestedScopeCount = requestedScopes.length;
@@ -90,8 +93,16 @@ export function ProviderAuthMethodSelection({
     setChoice('');
     setState({ binding });
     void listProviderAppAuthMethods(providerId, appId, { connectionId, signal: abort.signal })
-      .then((data) => {
+      .then((result) => {
         if (abort.signal.aborted || liveBinding.current !== binding) return;
+        const data = allowedAuthMethods
+          ? {
+              ...result,
+              methods: result.methods.filter(
+                (method) => supportedMethod(method.id) && allowedAuthMethods.includes(method.id)
+              )
+            }
+          : result;
         currentData.current = data;
         const available = data.methods.filter((method) => method.available);
         setState({ binding, data });
@@ -115,7 +126,7 @@ export function ProviderAuthMethodSelection({
       currentData.current = null;
       abort.abort();
     };
-  }, [providerId, appId, connectionId, binding, reload, requestedScopeCount]);
+  }, [providerId, appId, connectionId, binding, reload, requestedScopeCount, allowedAuthMethods]);
   const current = state.binding === binding ? state : undefined;
   const selected = current?.data?.methods.find(
     (method) => method.id === choice && method.available && supportedMethod(method.id)
@@ -226,12 +237,14 @@ function defaultClientType(
 export function ProviderAppSelectionDialog({
   open,
   contentOnly = false,
+  allowRegistration = true,
   onClose,
   provider,
   apps,
   appsLoading,
   appsError,
   requestedScopes,
+  allowedAuthMethods,
   onRetryApps,
   onConnect,
   onAppSaved
@@ -239,6 +252,7 @@ export function ProviderAppSelectionDialog({
   open: boolean;
   /** Reuse the same form inside an already open shared connection modal. */
   contentOnly?: boolean;
+  allowRegistration?: boolean;
   onClose(): void;
   provider: ProviderCatalogEntry;
   /** 本主体可见的应用（服务端已过滤）；重新打开时从 API 重新加载。 */
@@ -248,6 +262,7 @@ export function ProviderAppSelectionDialog({
   appsError?: boolean | string;
   /** Explicit business scopes for recovery; otherwise use this provider's declared operations. */
   requestedScopes?: readonly string[];
+  allowedAuthMethods?: readonly AuthMethodId[];
   onRetryApps?(): void;
   /** 显式选择或登记成功后进入通用连接对话框；总是携带真实 appId。 */
   onConnect(appId: string, authMethod: AuthMethodId, requestedScopes: string[]): void;
@@ -273,7 +288,7 @@ export function ProviderAppSelectionDialog({
   const providerRef = useRef(provider.providerId);
 
   const activeApps = apps.filter((app) => app.status === 'active');
-  const registerable = allowedTypes.length > 0;
+  const registerable = allowRegistration && allowedTypes.length > 0;
   // OAuth 授权码方式要求应用登记回调地址；设备码等方式可空。提供方
   // 声明了该方式就收集回调——`available` 依赖已就绪的应用（首次登记
   // 前恒为 false），不能据此隐藏必需字段。不替提供方编造已登记地址。
@@ -532,6 +547,7 @@ export function ProviderAppSelectionDialog({
   const displayed =
     open && authTargetValid ? (
       <ProviderAuthMethodSelection
+        {...(allowedAuthMethods && { allowedAuthMethods })}
         key={authTarget.appId}
         providerId={provider.providerId}
         appId={authTarget.appId}

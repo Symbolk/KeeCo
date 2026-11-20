@@ -3,7 +3,7 @@ import {
   UnifiedDataStore,
   exploreData,
   type DataInvocation
-} from '@keeco/plugins/builtin/data';
+} from '@keeco/plugins/data';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -16,8 +16,8 @@ import {
   SqliteProjectFiles,
   SqliteProjects,
   SqliteProjectMaterials
-} from '@keeco/plugins/builtin/sessions';
-import { pptxEngine, type OfficeHost } from '@keeco/plugins/builtin/office';
+} from '@keeco/plugins/sessions';
+import { pptxEngine, type OfficeHost } from '@keeco/plugins/documents';
 import { projectContextContributor } from '@keeco/execution-plane';
 import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
 import { localProjectContextSource } from '../apps/api/src/local-project-context.js';

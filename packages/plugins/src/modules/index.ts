@@ -1,9 +1,9 @@
 /**
- * `@keeco/plugins/builtin` — the builtin module catalogue and the neutral
+ * `@keeco/plugins/catalog` — the builtin module catalogue and the neutral
  * contracts modules share with the host.
  *
  * Individual modules are reached through their own subpath
- * (`@keeco/plugins/builtin/knowledge`); this entry never eagerly imports a
+ * (`@keeco/plugins/knowledge`); this entry never eagerly imports a
  * business module or an optional driver.
  */
 export {

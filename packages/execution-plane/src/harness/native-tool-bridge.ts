@@ -1,3 +1,7 @@
+import {
+  deferredSessionPlugins,
+  loadDiscoveredSessionPlugins
+} from './deferred-session-plugins.js';
 import { nativeToolParameters } from './tool-parameters.js';
 import { withAgentBindingUse, type AgentBindingUseGuard } from '../agent-binding-use.js';
 import { localizedAssetField } from '@keeco/contracts';
@@ -334,7 +338,7 @@ export function defineNativeToolDefinitions(
       // may admit overlap; undeclared stays exclusive (C07.11).
       async execute(args: unknown, exec) {
         const record = (args ?? {}) as Record<string, unknown>;
-        const agent = exec.agent as { id?: string } | undefined;
+        const agent = exec.agent;
         const run = await input.runFor({
           toolName: name,
           args: record,
@@ -351,45 +355,53 @@ export function defineNativeToolDefinitions(
           const signal = lease
             ? AbortSignal.any([exec.signal, lease.cancellation.signal])
             : exec.signal;
-          const toolCatalog =
-            spec.id === 'tools.load' || spec.id === 'catalog.search'
-              ? exec.agent?.ctx.tools.schemas(exec.agent).flatMap((schema) => {
-                  const definition = exec.agent?.ctx.tools.get(schema.name, exec.agent);
-                  const pin = definition?.executionPin;
-                  const sealed = run.binding?.tools.find(
-                    (tool) =>
-                      tool.capability === pin?.capability &&
-                      (pin.operation === undefined || tool.operations.includes(pin.operation))
-                  );
-                  if (
-                    !definition ||
-                    !pin ||
-                    !sealed ||
-                    !taskModeAllowsTool(run.input.sessionContext?.executionOptions?.taskMode, {
-                      sideEffect: definition.sideEffect ?? 'external-unknown',
-                      executionPin: pin
-                    })
-                  )
-                    return [];
-                  return [
-                    {
-                      id: schema.name,
-                      capabilityId: pin.capability,
-                      description: schema.description,
-                      inputSchema:
-                        pin.operation === undefined
-                          ? modelFacingToolSchema(schema.parameters, sealed)
-                          : schema.parameters
-                    }
-                  ];
-                })
-              : undefined;
+          const deferred = agent && deferredSessionPlugins.get(agent);
+          const lookup = spec.id === 'tools.load' || spec.id === 'catalog.search';
+          const schemas = lookup && agent ? agent.ctx.tools.schemas(agent) : undefined;
+          if (schemas && deferred) {
+            const registered = new Set(schemas.map((schema) => schema.name));
+            for (const { name, description, parameters } of deferred.definitions.values())
+              if (!registered.has(name)) schemas.push({ name, description, parameters });
+          }
+          const toolCatalog = schemas?.flatMap((schema) => {
+            const definition =
+              agent?.ctx.tools.get(schema.name, agent) ?? deferred?.definitions.get(schema.name);
+            const pin = definition?.executionPin;
+            const sealed = run.binding?.tools.find(
+              (tool) =>
+                tool.capability === pin?.capability &&
+                (pin.operation === undefined || tool.operations.includes(pin.operation))
+            );
+            if (
+              !definition ||
+              !pin ||
+              !sealed ||
+              !taskModeAllowsTool(run.input.sessionContext?.executionOptions?.taskMode, {
+                sideEffect: definition.sideEffect ?? 'external-unknown',
+                executionPin: pin
+              })
+            )
+              return [];
+            return [
+              {
+                id: schema.name,
+                capabilityId: pin.capability,
+                description: schema.description,
+                inputSchema:
+                  pin.operation === undefined
+                    ? modelFacingToolSchema(schema.parameters, sealed)
+                    : schema.parameters
+              }
+            ];
+          });
           const native = (input.dispatchOf ?? nativeToolDispatchOf)(exec);
           const result = await input.invoke(spec.id, record, run, signal, {
             callId: exec.callId,
             ...(native ? { native } : {}),
             ...(toolCatalog ? { toolCatalog } : {})
           });
+          if (spec.id === 'tools.load' && agent && toolCatalog && run.binding)
+            return loadDiscoveredSessionPlugins(agent, run.binding, toolCatalog, result);
           // Only this trusted first-party capability controls the loop. A
           // plugin returning the same JSON fields cannot end a user's turn.
           if (spec.id === 'session.question' && result['awaitingHuman'] === true)

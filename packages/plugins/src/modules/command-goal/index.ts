@@ -21,7 +21,7 @@ export const goalCommandDefinition: SessionCommandDefinition = {
     }
   }),
 
-  plugin: '@keeco/plugins/builtin/command-goal',
+  plugin: '@keeco/plugins/command-goal',
   version: '0.1.0',
   action: { type: 'goal' }
 };

@@ -9,7 +9,7 @@ import {
   personalContactCreateSchema,
   personalContactUpdateSchema,
   personalContactRemoveSchema
-} from '@keeco/plugins/builtin/directory';
+} from '@keeco/plugins/directory';
 
 export function registerPersonalContactRoutes(
   app: FastifyInstance,

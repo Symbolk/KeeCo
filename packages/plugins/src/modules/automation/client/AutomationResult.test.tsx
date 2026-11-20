@@ -10,7 +10,7 @@ const result = vi.hoisted(() => ({
     reports: [] as { artifactId: string; title: string; previewUrl: string; downloadUrl: string }[]
   }
 }));
-vi.mock('@keeco/plugins/builtin/sessions/client/hooks/executions', () => ({
+vi.mock('@keeco/plugins/sessions/client/hooks/executions', () => ({
   useAgentExecutionResult: () => ({ ...result, isLoading: false, error: null, refetch: vi.fn() })
 }));
 const run = {

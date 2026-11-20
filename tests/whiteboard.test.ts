@@ -8,14 +8,14 @@ import { SqliteDatabase } from '@keeco/storage/local';
 import { newEntityId } from '@keeco/ids';
 import { afterEach, expect, it } from 'vitest';
 import Fastify from 'fastify';
+import { createWhiteboardPlugin } from '@keeco/plugins/whiteboard';
 import {
-  createWhiteboardPlugin,
   createSqliteWhiteboardStore,
   objectBody,
   boardSvg,
   objectSvg,
   type BoardActor
-} from '@keeco/plugins/builtin/whiteboard';
+} from '@keeco/plugins/whiteboard';
 import { drawingHistory } from '../packages/plugins/src/modules/whiteboard/client/history.js';
 import { mountWhiteboards } from '../apps/api/src/whiteboards.js';
 

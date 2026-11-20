@@ -1,4 +1,4 @@
-import { dataChatCapabilities } from '@keeco/plugins/builtin/data';
+import { dataChatCapabilities } from '@keeco/plugins/data';
 import { pluginPermissionScope } from './plugin-permission-scope.js';
 export function dataPluginPermissionScope(
   options: Omit<Parameters<typeof pluginPermissionScope>[0], 'destination' | 'capabilities'>

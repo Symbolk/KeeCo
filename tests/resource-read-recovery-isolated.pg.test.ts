@@ -45,7 +45,7 @@ it('rechecks original file, project and memory access across a Web host restart'
         .json()
         .find(
           (entry: { revision: { packageKey: string } }) =>
-            entry.revision.packageKey === `@keeco/bundle-${domain}`
+            entry.revision.packageKey === `@keeco/plugins/${domain}`
         );
       expect(installed).toBeDefined();
       const enabled = mode === 'allow';

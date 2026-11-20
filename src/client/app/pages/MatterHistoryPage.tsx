@@ -11,8 +11,8 @@ import {
   useMatterFacts,
   useMatterMemory,
   useMatterMembers
-} from '@keeco/plugins/builtin/work-management/client/hooks';
-import '@keeco/plugins/builtin/work-management/client/MattersPage.css';
+} from '@keeco/plugins/work-management/client/hooks';
+import '@keeco/plugins/work-management/client/MattersPage.css';
 import './MatterHistoryPage.css';
 
 /** Old links retain authorized history without reviving the retired workflow. */

@@ -61,6 +61,29 @@ export function RuntimeConfigSection({
           </Form.Item>
         </div>
       ) : null}
+      {showA2A && (
+        <Form.Item noStyle shouldUpdate={(previous, next) => previous.a2a !== next.a2a}>
+          {({ getFieldValue }) =>
+            getFieldValue('a2a') ? (
+              <div className="agent-runtime-row">
+                <div className="agent-runtime-row-copy">
+                  <strong>{interfaceCopy('公开 KeeCo 名片')}</strong>
+                  <Text type="secondary">
+                    {interfaceCopy('发布并安装后，持链接者可查看能力介绍。调用仍需单独授权。')}
+                  </Text>
+                </div>
+                <Form.Item
+                  name="publicCard"
+                  valuePropName="checked"
+                  className="agent-runtime-sandbox-item"
+                >
+                  <Switch aria-label={interfaceCopy('公开 KeeCo 名片')} disabled={disabled} />
+                </Form.Item>
+              </div>
+            ) : null
+          }
+        </Form.Item>
+      )}
       {children}
     </section>
   );

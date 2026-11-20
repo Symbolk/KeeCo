@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { Button, Drawer, Form, Input, Select, Typography } from '@keeco/components/basic';
-import { useSelfSkills } from '@keeco/plugins/builtin/skills/client/hooks/skills';
+import { useSelfSkills } from '@keeco/plugins/skills/client/hooks/skills';
 import { apiCommand } from '@keeco/shared/api/client';
 import { localizedAsset } from '@keeco/contracts';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';

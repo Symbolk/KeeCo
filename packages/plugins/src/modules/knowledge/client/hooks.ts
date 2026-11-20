@@ -5,7 +5,7 @@ import {
   type UseMutationOptions,
   type UseQueryOptions
 } from '@tanstack/react-query';
-import { knowledgeApi } from '@keeco/plugins/builtin/knowledge/client/api/knowledge';
+import { knowledgeApi } from '@keeco/plugins/knowledge/client/api/knowledge';
 import {
   type CreateKnowledgeBaseRequest,
   type KnowledgeBase,

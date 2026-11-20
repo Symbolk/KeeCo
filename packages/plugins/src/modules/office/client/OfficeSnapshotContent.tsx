@@ -6,11 +6,11 @@ import { wordFontFamily, wordTextStyle } from './OfficeWordText';
 import { wordParagraphStyle } from './OfficeWordStyle';
 import { OfficeWordTable } from './OfficeWordTable';
 import { OfficeWordContent, type WordImage } from './OfficeWordContent';
-import { OfficeWordImage } from '@keeco/plugins/builtin/office/client/OfficeWordImage';
+import { OfficeWordImage } from '@keeco/plugins/documents/client/OfficeWordImage';
 import type { DocxBlock, OfficeDocument, XlsxSheet } from '@keeco/shared/api/types/office';
-import { officeWordPages } from '@keeco/plugins/builtin/office/client/OfficeWordTools';
-import { sheetCellPosition } from '@keeco/plugins/builtin/office/client/officeSheetWindow';
-import { sheetColumnName } from '@keeco/plugins/builtin/office/client/officeSheetEditing';
+import { officeWordPages } from '@keeco/plugins/documents/client/OfficeWordTools';
+import { sheetCellPosition } from '@keeco/plugins/documents/client/officeSheetWindow';
+import { sheetColumnName } from '@keeco/plugins/documents/client/officeSheetEditing';
 import './OfficeSnapshotPreview.css';
 
 import type { ReadOfficeSnapshot as ReadSnapshot } from '@keeco/shared/api/office-snapshot';

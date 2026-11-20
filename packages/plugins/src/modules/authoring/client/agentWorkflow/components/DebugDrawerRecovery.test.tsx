@@ -42,7 +42,7 @@ vi.mock('@keeco/shared/hooks', () => ({
   useDecideRuntimeHumanTask: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useSignalRuntimeExecution: () => ({ mutateAsync: vi.fn(), isPending: false })
 }));
-vi.mock('@keeco/plugins/builtin/sessions/client/hooks/executions', () => ({
+vi.mock('@keeco/plugins/sessions/client/hooks/executions', () => ({
   useCompileWorkflowDebugRuntimeRevision: () => ({ mutateAsync: facts.compile, isPending: false }),
   useTriggerWorkflowDebugRuntimeExecution: () => ({ mutateAsync: facts.trigger, isPending: false }),
   useCancelRuntimeExecution: () => ({ mutateAsync: vi.fn(), isPending: false }),
@@ -68,7 +68,7 @@ vi.mock('@keeco/plugins/builtin/sessions/client/hooks/executions', () => ({
   useDecideRuntimeHumanTask: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useSignalRuntimeExecution: () => ({ mutateAsync: vi.fn(), isPending: false })
 }));
-vi.mock('@keeco/plugins/builtin/authoring/client/hooks/agentLifecycle', () => ({
+vi.mock('@keeco/plugins/authoring/client/hooks/agentLifecycle', () => ({
   useCompileWorkflowDebugRuntimeRevision: () => ({ mutateAsync: facts.compile, isPending: false }),
   useTriggerWorkflowDebugRuntimeExecution: () => ({ mutateAsync: facts.trigger, isPending: false }),
   useCancelRuntimeExecution: () => ({ mutateAsync: vi.fn(), isPending: false }),

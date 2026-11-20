@@ -22,7 +22,7 @@ import {
   useAnswerRuntimeWorkflowQuestion,
   useDecideRuntimeHumanTask,
   useSignalRuntimeExecution
-} from '@keeco/plugins/builtin/sessions/client/hooks/executions';
+} from '@keeco/plugins/sessions/client/hooks/executions';
 import { formatFullDateTime } from '@keeco/shared/domain';
 import {
   createEventSignalEvidence,

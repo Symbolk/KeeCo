@@ -52,6 +52,7 @@
   --keeco-width-page: 1280px;
   --keeco-width-workspace: 960px;
   --keeco-workspace-sidebar-width: 240px;
+  --keeco-workspace-sidebar-width-compact: 192px;
   --keeco-workspace-gutter: var(--keeco-space-12);
   --keeco-workspace-inset: max(
     var(--keeco-workspace-gutter),

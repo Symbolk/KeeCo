@@ -1,5 +1,5 @@
 import type { CollaborationRunHistoryItemView, CollaborationRunView } from '@keeco/shared/api';
-import { isAskHumanHelpReply } from '@keeco/plugins/builtin/sessions/client';
+import { isAskHumanHelpReply } from '@keeco/plugins/sessions/client';
 import { collaborationRunContainsAskHumanHelp } from './CollaborationRunMessages';
 
 export function groupCollaborationHumanHelpTurns<

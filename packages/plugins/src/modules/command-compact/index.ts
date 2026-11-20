@@ -21,7 +21,7 @@ export const compactCommandDefinition: SessionCommandDefinition = {
     }
   }),
 
-  plugin: '@keeco/plugins/builtin/command-compact',
+  plugin: '@keeco/plugins/command-compact',
   version: '0.1.0',
   action: { type: 'compact' }
 };

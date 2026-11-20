@@ -3,7 +3,7 @@ import { sameLocalOwnerExecutionAuthority } from '@keeco/contracts';
 import type { RunStore } from '@keeco/agent-runtime';
 import type { DocumentStore, DocumentConsumerGuard } from '@keeco/document';
 import type { SqliteDatabase } from '@keeco/storage';
-import { reviewScopeValid } from '@keeco/plugins/builtin/office';
+import { reviewScopeValid } from '@keeco/plugins/documents';
 import {
   assertSessionMaintenanceRequestScope,
   assertSessionMaintenanceEvidenceScope,

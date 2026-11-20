@@ -44,7 +44,7 @@ import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
 import {
   sameOfficeSelection,
   sameOfficeSelectionLocation
-} from '@keeco/plugins/builtin/office/client/api/office';
+} from '@keeco/plugins/documents/client/api/office';
 import {
   type OfficeCommand,
   type OfficeElement,

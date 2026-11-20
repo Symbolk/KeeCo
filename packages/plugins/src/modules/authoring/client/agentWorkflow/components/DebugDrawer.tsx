@@ -28,17 +28,17 @@ import type {
   ScalarValue,
   ValueSchema,
   WorkflowNodeSpec
-} from '@keeco/plugins/builtin/agents/client/lifecycle';
+} from '@keeco/plugins/agents/client/lifecycle';
 import {
   useCancelRuntimeExecution,
   useRuntimeExecution,
   useRuntimeExecutionObservation,
   useRuntimeExecutionResult
-} from '@keeco/plugins/builtin/sessions/client/hooks/executions';
+} from '@keeco/plugins/sessions/client/hooks/executions';
 import {
   useCompileWorkflowDebugRuntimeRevision,
   useTriggerWorkflowDebugRuntimeExecution
-} from '@keeco/plugins/builtin/authoring/client/hooks/agentLifecycle';
+} from '@keeco/plugins/authoring/client/hooks/agentLifecycle';
 import { AgentInputComposer } from '@keeco/components/advanced';
 import {
   buildWorkflowNodeDisplayLabels,

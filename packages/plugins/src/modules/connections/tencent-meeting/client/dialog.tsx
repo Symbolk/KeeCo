@@ -4,13 +4,13 @@ import {
 } from '@keeco/components/basic/ConnectionDialogTitle';
 import { serviceAccountName } from '../../client/ServiceAccountRow';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Badge, Button, Modal } from '@keeco/components/basic';
+import { Alert, Badge, Button, Modal } from '@keeco/components/basic';
 import { apiCommand, apiGet } from '@keeco/shared/api/client';
 import { ExternalLink, ShieldCheck, Video } from 'lucide-react';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { CaldavConnectionDialog } from './caldav-connection';
 
-import { reserveAuthorizationWindow } from '../../client/authorization-window';
+import { reserveAuthorizationWindow } from '@keeco/shared/authorizationWindow';
 const path = '/api/v1/connectors/tencent-meeting';
 type Status = {
   available: boolean;
@@ -142,6 +142,10 @@ export function TencentConnectionDialog({
       if (status?.phase === 'pending') await apiCommand(path, { action: 'cancel' });
       onClose();
     });
+  const mayAuthorize = status && status.phase !== 'pending' && !status.connections.length;
+  const showCalendar =
+    status?.phase !== 'pending' &&
+    (!returnAfterAuthorization || (mayAuthorize && !status.available));
   return (
     <Modal
       title={
@@ -151,7 +155,57 @@ export function TencentConnectionDialog({
       }
       open
       overlaySize="compact"
-      footer={null}
+      footer={
+        showCalendar || error || (mayAuthorize && status.available) ? (
+          <>
+            {showCalendar && (
+              <Button
+                type={error || (mayAuthorize && status.available) ? 'text' : 'primary'}
+                disabled={busy}
+                onClick={() => setFallback(true)}
+              >
+                {copy('使用日历同步')}
+              </Button>
+            )}
+            {error && (
+              <Button
+                type={mayAuthorize && status.available ? 'text' : 'primary'}
+                disabled={busy}
+                onClick={() =>
+                  void run(async () => {
+                    await load();
+                  })
+                }
+              >
+                {copy('重试')}
+              </Button>
+            )}
+            {mayAuthorize && status.available && (
+              <Button
+                type="primary"
+                icon={<ExternalLink size={16} aria-hidden />}
+                loading={busy}
+                onClick={() =>
+                  void run(async () => {
+                    autoSync.current = true;
+                    authorizationWindow.current = reserveAuthorizationWindow();
+                    try {
+                      await apiCommand(path, { action: 'authorize' });
+                      await load();
+                    } catch (cause) {
+                      authorizationWindow.current?.cancel();
+                      authorizationWindow.current = null;
+                      throw cause;
+                    }
+                  })
+                }
+              >
+                {copy('授权腾讯会议')}
+              </Button>
+            )}
+          </>
+        ) : null
+      }
       onCancel={close}
       closable={!busy}
       mask={{ closable: !busy }}
@@ -219,7 +273,9 @@ export function TencentConnectionDialog({
             {status?.phase === 'failed' && (
               <p role="alert">{status.error || '授权未完成或已超时，请重试。'}</p>
             )}
-            {status && !status.available && <p>{copy('当前设备暂不支持直接授权。')}</p>}
+            {status && !status.available && (
+              <Alert showIcon type="info" title={copy('当前设备暂不支持直接授权。')} />
+            )}
             {status && (
               <dl className="tencent-authorization-scope">
                 <div>
@@ -238,50 +294,7 @@ export function TencentConnectionDialog({
                 </div>
               </dl>
             )}
-            <Button
-              type="primary"
-              icon={<ExternalLink size={16} aria-hidden />}
-              disabled={busy || !status?.available}
-              onClick={() =>
-                void run(async () => {
-                  autoSync.current = true;
-                  authorizationWindow.current = reserveAuthorizationWindow();
-                  try {
-                    await apiCommand(path, { action: 'authorize' });
-                    await load();
-                  } catch (cause) {
-                    authorizationWindow.current?.cancel();
-                    authorizationWindow.current = null;
-                    throw cause;
-                  }
-                })
-              }
-            >
-              {copy('授权腾讯会议')}
-            </Button>
           </>
-        )}
-        {error && (
-          <Button
-            type="text"
-            disabled={busy}
-            onClick={() =>
-              void run(async () => {
-                await load();
-              })
-            }
-          >
-            {copy('重试')}
-          </Button>
-        )}
-        {!returnAfterAuthorization && (
-          <Button
-            type="text"
-            disabled={busy || status?.phase === 'pending'}
-            onClick={() => setFallback(true)}
-          >
-            {copy('使用日历同步')}
-          </Button>
         )}
       </div>
     </Modal>

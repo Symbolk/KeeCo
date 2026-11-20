@@ -6,12 +6,11 @@ declare module '@keeco/cordis' {
   interface Context {
     'knowledge-subscription': { readonly signal: AbortSignal };
     klein: { readonly signal: AbortSignal };
-    appweave: { readonly signal: AbortSignal };
   }
 }
 
 export function createProducerPlugin(
-  name: 'appweave' | 'klein' | 'knowledge-subscription',
+  name: 'klein' | 'knowledge-subscription',
   capabilities: readonly string[],
   instructions: string,
   activate: () => () => Promise<void>,

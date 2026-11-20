@@ -12,7 +12,7 @@ import {
   normalizeClockTime,
   toAutomationTaskRequest,
   type AutomationTask
-} from '@keeco/plugins/builtin/automation/client/automationTaskModel';
+} from '@keeco/plugins/automation/client/automationTaskModel';
 
 function taskFixture(overrides?: Partial<AutomationTask>): AutomationTask {
   return {

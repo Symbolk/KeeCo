@@ -249,7 +249,7 @@ export function ConnectionConfirmation({
         {done ? (
           <>
             <p role="status">{interfaceCopy(result || '设备已连接')}</p>
-            <Button type="text" onClick={onClose}>
+            <Button type="primary" onClick={onClose}>
               {interfaceCopy('完成')}
             </Button>
           </>

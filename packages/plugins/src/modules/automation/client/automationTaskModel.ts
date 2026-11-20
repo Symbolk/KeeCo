@@ -9,7 +9,7 @@ import type {
   AutomationSource as AutomationSourceWire,
   AutomationTask as AutomationTaskWire,
   AutomationTaskRequest
-} from '@keeco/plugins/builtin/automation/client/api';
+} from '@keeco/plugins/automation/client/api';
 
 /**
  * View model for the workspace automation surface, plus the mapping to the

@@ -702,7 +702,9 @@ export default function AgendaPage({
                               ],
                               onClick: ({ key }) => {
                                 if (key === 'store') {
-                                  void navigate('/market/plugins?plugin=%40keeco%2Fbundle-agenda');
+                                  void navigate(
+                                    '/market/plugins?plugin=%40keeco%2Fplugins%2Fagenda'
+                                  );
                                   return;
                                 }
                                 if (!real) return;

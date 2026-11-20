@@ -11,6 +11,7 @@ import {
   updateConnectionOperations
 } from './connectionAttempt';
 import {
+  isBrowserAuthMethod,
   connectionScopes,
   connectionScopeTitles,
   connectionOperationChoices
@@ -65,7 +66,7 @@ export function PluginAccountGrant({
       {!readOnly && row.status !== 'revoked' && row.status !== 'revoke_pending' && (
         <>
           <Button type="text" disabled={!entry || !method} onClick={() => setOpen(true)}>
-            {copy('重新授权')}
+            {copy(method === 'secret-input' ? '更新服务凭据' : '重新授权')}
           </Button>
           <DisconnectAccountButton
             name={row.displayLabel || entry?.title || row.providerId}
@@ -118,6 +119,8 @@ export function PluginAccountGrant({
       {open && entry && method && (
         <GenericConnectionDialog
           open
+          allowAppSetup={false}
+          autoOpenAuthorization={isBrowserAuthMethod(method)}
           providerId={row.providerId}
           providerTitle={entry.title}
           appId={row.appId}

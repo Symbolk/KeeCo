@@ -701,9 +701,9 @@
   flex: 0 0 auto;
   align-items: stretch;
   min-height: 34px;
-  border-top: 1px solid var(--app-border-soft, #e3e7ed);
-  background: var(--app-surface, #fff);
-  color: var(--app-muted, #64748b);
+  border-top: 1px solid var(--keeco-color-split);
+  background: var(--keeco-color-bg-container);
+  color: var(--keeco-color-text-secondary);
   font-size: 12px;
 }
 .office-document-statusbar-row {
@@ -732,16 +732,9 @@
 .office-document-statusbar-row > * {
   flex-shrink: 0;
 }
-.office-statusbar-scroll.ant-btn {
+.office-statusbar-scroll {
   align-self: center;
   flex: none;
-  /* Theme color separates row-scrolling from the white page-turn arrows. */
-  color: var(--app-primary, #3264d6);
-}
-/* Antd's text-variant hover rule outranks a plain class override, so the
-   themed color is pinned for every interactive state. */
-.office-statusbar-scroll.ant-btn:is(:hover, :focus-visible, :active) {
-  color: var(--app-primary, #3264d6) !important;
 }
 .office-statusbar-scroll[data-hidden='true'] {
   visibility: hidden;
@@ -790,7 +783,7 @@
   display: none;
 }
 .office-word-navigation .office-edit-toolbar-group + .office-edit-toolbar-group {
-  border-left: 1px solid var(--app-border-soft, #e3e7ed);
+  border-left: 1px solid var(--keeco-color-split);
 }
 .office-document-editor > .office-preview-head {
   flex-wrap: nowrap;

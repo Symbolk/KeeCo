@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { newSessionToken } from '@keeco/identity';
-import { InternalTodos } from '@keeco/plugins/builtin/personal-todos';
+import { InternalTodos } from '@keeco/plugins/todos';
 import { pgTransaction } from '@keeco/storage';
 import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
 
@@ -34,7 +34,7 @@ it.skipIf(!existsSync(process.env['KEECO_TEST_DATABASE_CONFIG'] ?? '.local/test-
             `SELECT c.account_id,i.id item_id FROM identity_account_credentials c
          JOIN identity_accounts a ON a.id=c.account_id JOIN identity_users u ON u.id=a.owner_user_id
          JOIN plugin_installations i ON i.tenant_id=u.tenant_id
-         JOIN plugin_packages p ON p.id=i.package_id AND p.package_key='@keeco/bundle-todos' WHERE c.email=$1`,
+         JOIN plugin_packages p ON p.id=i.package_id AND p.package_key='@keeco/plugins/todos' WHERE c.email=$1`,
             [email]
           )
         ).rows[0];

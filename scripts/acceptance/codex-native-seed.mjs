@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { userInfo } from 'node:os';
 import { AgentRpc } from '../../packages/plugins/dist/modules/external-agents/rpc.js';
-import { discoverCodexExecutable } from '@keeco/plugins/builtin/external-agents';
+import { discoverCodexExecutable } from '@keeco/plugins/external-agents';
 // A real native conversation, created through App Server with the existing login.
 // Only this owned acceptance thread is archived during cleanup.
 export async function seedCodexConversation(cwd, memory) {

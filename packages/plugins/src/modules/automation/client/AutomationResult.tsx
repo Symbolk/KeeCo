@@ -1,8 +1,8 @@
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { Check, Settings2, TriangleAlert } from 'lucide-react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { useAgentExecutionResult } from '@keeco/plugins/builtin/sessions/client/hooks/executions';
+import { useAgentExecutionResult } from '@keeco/plugins/sessions/client/hooks/executions';
 import { Button, ContentState } from '@keeco/components/basic';
 import { QueryState } from '@keeco/components/basic';
 import { formatScheduleCondition, type AutomationRunRecord } from './automationTaskModel';
@@ -56,6 +56,7 @@ export function AutomationRunDetail({
         ) : null}
         {sessionId && (
           <Button
+            variant="outlined"
             onClick={() =>
               navigate('/session/' + encodeURIComponent(sessionId), {
                 state: { sessionReturnTo: location.pathname + location.search }
@@ -66,10 +67,13 @@ export function AutomationRunDetail({
           </Button>
         )}
         {failed && (
-          <Link className="automation-settings-link" to={taskPath}>
-            <Settings2 size={15} aria-hidden />
+          <Button
+            variant="outlined"
+            icon={<Settings2 size={15} />}
+            onClick={() => navigate(taskPath)}
+          >
             {interfaceCopy('查看任务设置')}
-          </Link>
+          </Button>
         )}
       </section>
       <dl className="automation-detail-fields">

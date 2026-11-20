@@ -67,6 +67,7 @@ internal class TrustedPeerTls(
             if (Build.VERSION.SDK_INT < 29 || (closed && operation != "close")) throw Refusal("peer_transport_unavailable", 503)
             val input = JSONObject(raw)
             val value: Any = when (operation) {
+                "capabilities" -> JSONObject().put("relayTls", false)
                 "addresses" -> addresses()
                 "certificate-create" -> createCertificate(input.getString("deviceId"))
                 "certificate-read" -> certificateView(readCertificate(input.getString("certificate"), input.optLong("now", System.currentTimeMillis())))
@@ -78,6 +79,10 @@ internal class TrustedPeerTls(
                 "stop" -> { stop(input.getLong("id")); true }
                 "discovery-start" -> discoveryStart(input)
                 "discovery-stop" -> { discoveryStop(input.optLong("scanId")); true }
+                // TLS over a relay channel: native SSLEngine-over-job arrives with the
+                // relay data path; until then these refuse explicitly instead of
+                // silently degrading.
+                "request-channel", "accept-channel" -> throw Refusal("peer_transport_unavailable", 503)
                 "close" -> { close(); true }
                 else -> throw Refusal("peer_request_invalid", 400)
             }

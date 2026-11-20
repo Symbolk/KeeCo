@@ -6,7 +6,8 @@
   --catalog-sidebar-width: var(--keeco-workspace-sidebar-width);
 }
 .capabilities-workspace {
-  --catalog-gutter: var(--keeco-workspace-inset);
+  --catalog-gutter: var(--keeco-workspace-gutter);
+  --catalog-max-width: calc(var(--keeco-width-workspace) + 2 * var(--catalog-gutter));
 }
 .catalog-page-header.keeco-page-header {
   flex: none;
@@ -16,7 +17,7 @@
 .catalog-page-header .keeco-page-header-main {
   box-sizing: border-box;
   width: 100%;
-  max-width: var(--keeco-width-page);
+  max-width: var(--catalog-max-width, var(--keeco-width-page));
   margin-inline: auto;
   padding: var(--keeco-space-5) var(--catalog-gutter, var(--keeco-page-padding));
 }

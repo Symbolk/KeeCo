@@ -4,8 +4,8 @@ import { ProjectGitCommitDialog } from './ProjectGitCommitDialog';
 import {
   getProjectCommitPreview,
   commitProjectStaged
-} from '@keeco/plugins/builtin/projects/client/projectApi';
-vi.mock('@keeco/plugins/builtin/projects/client/projectApi', () => ({
+} from '@keeco/plugins/projects/client/projectApi';
+vi.mock('@keeco/plugins/projects/client/projectApi', () => ({
   getProjectCommitPreview: vi.fn(),
   commitProjectStaged: vi.fn()
 }));

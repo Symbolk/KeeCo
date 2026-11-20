@@ -54,16 +54,6 @@
   /* The shared row hover fill; theme-aware, so dark mode keeps readable text. */
   background: var(--keeco-color-bg-fill);
 }
-/* The entry paints one hover surface across the whole row; the inner antd text
-   buttons must not cover it with their own neutral fill (issue #106). */
-.file-system-entries[data-layout]
-  .file-system-entry
-  > .file-system-entry-open:not(:disabled):is(:hover, :active) {
-  background: transparent;
-}
-.file-system-entries[data-layout] .file-system-entry-menu:not(:disabled):is(:hover, :active) {
-  background: color-mix(in srgb, var(--app-primary, #7049dc) 14%, transparent);
-}
 .file-system-entry.is-selected {
   background: color-mix(in srgb, var(--app-primary, #7049dc) 12%, transparent);
 }

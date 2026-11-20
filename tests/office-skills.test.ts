@@ -11,13 +11,13 @@ import { searchToolCatalog } from '../packages/plugins/src/modules/sessions/disc
 import { memoryOfficeTemplateCatalog } from '../packages/plugins/src/modules/office/template-catalog.js';
 import {
   OFFICE_SKILL_ACTOR,
-  createOfficePlugin,
   docxStructureFailures,
   officeSkillDefinitions,
   officeSkillEvaluationTasks,
   pptStructureFailures,
   xlsxStructureFailures
-} from '@keeco/plugins/builtin/office';
+} from '@keeco/plugins/documents';
+import { createOfficePlugin } from '@keeco/plugins/documents';
 import {
   DOCX_AUTHORING_GUIDANCE,
   OFFICE_TOOLS,

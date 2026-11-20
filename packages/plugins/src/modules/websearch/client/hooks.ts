@@ -12,7 +12,7 @@ import type {
   WebSearchOverview,
   WebSearchTenantPolicy
 } from '@keeco/shared/api';
-import { websearchApi } from '@keeco/plugins/builtin/websearch/client/api/endpoints';
+import { websearchApi } from '@keeco/plugins/websearch/client/api/endpoints';
 import { queryKeys } from '@keeco/shared/hooks/queryKeys';
 import { type QueryOpts } from '@keeco/shared/hooks/querySupport';
 

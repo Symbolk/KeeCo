@@ -4,36 +4,26 @@ import type { BoundSessionPlugin, ToolCapability } from '@keeco/agent-runtime';
 import type { PluginRegistration } from '../../composition/mount.js';
 import type { Context } from '@keeco/cordis';
 import type { SystemPrompt } from '@keeco/harness/runtime/context';
-import { projectFilePathSchema, type SessionPluginSelection } from '@keeco/contracts';
+import {
+  canonicalPluginContract,
+  parsePluginPackageMetadata,
+  projectFilePathSchema,
+  type SessionPluginSelection
+} from '@keeco/contracts';
 import { queryInputSchema } from './contracts.js';
-import {
-  dataExplorationSchemas,
-  dataExplorationDescriptions,
-  type DataExplorationTool
-} from './exploration.js';
-import {
-  dataPublicationSchemas,
-  dataPublicationDescriptions,
-  type DataPublicationTool
-} from './publications.js';
-import { dataSqlSchema, dataSqlDescription } from './sql.js';
-import { dataGraphSchemas, dataGraphDescriptions, type DataGraphTool } from './graph.js';
-import {
-  dataSemanticSchemas,
-  dataSemanticDescriptions,
-  type DataSemanticTool
-} from './semantic.js';
-import { dataMethodSchemas, dataMethodDescriptions, type DataMethodTool } from './methods.js';
-import { dataDirectorySchema, dataDirectoryDescription } from './directory.js';
-import {
-  dataCollectionSchemas,
-  dataCollectionDescriptions,
-  type DataCollectionTool
-} from './collections.js';
+import { dataExplorationSchemas } from './exploration.js';
+import { dataPublicationSchemas } from './publications.js';
+import { dataSqlSchema } from './sql.js';
+import { dataGraphSchemas } from './graph.js';
+import { dataSemanticSchemas } from './semantic.js';
+import { dataMethodSchemas } from './methods.js';
+import { dataDirectorySchema } from './directory.js';
+import { dataCollectionSchemas } from './collections.js';
+import { readFileSync } from 'node:fs';
+import { readBundleDeclaration } from '@keeco/harness/bundle-patch';
 import { dataAnswerReferences, dataAnswerDeliveryError } from './delivery.js';
 import type { ToolRuntime } from '@keeco/harness/runtime/tools';
 import type { DataSettings } from './settings.js';
-import { dataPermissionDescriptions } from './permission-presentation.js';
 export const DATA_DISPLAY_NAME = '灵玑 • DataMind';
 /** Default presentation only; every operation retains the existing grant and dispatch checks. */
 export const DATA_INITIAL_TOOLS = [
@@ -86,102 +76,47 @@ export const dataChatSchemas = {
   'data.query': queryInputSchema
 };
 export type DataChatTool = keyof typeof dataChatSchemas;
-const operationNames: Record<DataChatTool, string> = {
-  'data.addText': '保存资料文本',
-  'data.import.records': '导入结构化记录',
-  'data.methods.search': '查找已保存方法',
-  'data.methods.read': '读取已保存方法',
-  'data.directory.sync': '同步项目资料',
-  'data.collection.create': '创建数据集合',
-  'data.collection.list': '查看数据集合',
-  'data.build.status': '查看构建状态',
-  'data.build.verify': '验证数据构建',
-  'data.build.freeze': '冻结数据构建',
-  'data.build.abort': '废弃数据构建',
-  'data.workspace.export': '导出数据版本',
-  'data.workspace.export.release': '释放导出保留',
-  'data.workspace.restore': '恢复数据版本',
-  'data.index.status': '查看文档索引',
-  'data.index.remove': '删除文档索引',
-  'data.index': '建立文档索引',
-  'data.search.semantic': '语义检索',
-  'data.status': '查看已接入资料',
-  'data.remove': '移除已接入资料',
-  'data.ingest': '接入资料',
-  'data.query': '分析资料',
-  'data.sql': '查询表格',
-  'data.sources': '查找资料',
-  'data.read': '读取原文',
-  'data.search': '检索资料',
-  'data.table.describe': '查看表格结构',
-  'data.table.rows': '读取表格记录',
-  'data.graph.schema': '查看关系类型',
-  'data.graph.entities': '查找实体',
-  'data.graph.traverse': '查询关系',
-  'data.graph.replace': '保存来源关系',
-  'data.graph.forget': '撤回来源关系',
-  'data.workspace.prepare': '准备数据版本',
-  'data.workspace.publish': '发布数据版本',
-  'data.workspace.history': '查看数据历史',
-  'data.workspace.rollback': '回滚数据版本',
-  'data.workspace.protect': '设置版本保护',
-  'data.workspace.retention': '设置历史保留',
-  'data.workspace.collect': '清理数据历史',
-  'data.read.begin': '固定读取版本',
-  'data.read.close': '结束版本读取'
-};
-export const dataChatCapabilities: ToolCapability[] = Object.entries(dataChatSchemas).map(
-  ([id, schema]) => ({
-    id,
-    version: '1.0.0',
-    display: {
-      provider: DATA_DISPLAY_NAME,
-      operation: operationNames[id as DataChatTool],
-      summary: dataPermissionDescriptions[id as DataChatTool]
-    },
-    sideEffect:
-      id === 'data.addText' ||
-      id === 'data.import.records' ||
-      id === 'data.ingest' ||
-      id === 'data.directory.sync' ||
-      id === 'data.remove' ||
-      id === 'data.index' ||
-      id === 'data.index.remove' ||
-      id === 'data.collection.create' ||
-      Object.hasOwn(dataGraphSchemas, id) ||
-      (Object.hasOwn(dataPublicationSchemas, id) &&
-        !['data.workspace.history', 'data.build.status', 'data.build.verify'].includes(id))
-        ? 'idempotent'
-        : 'none',
-    description: Object.hasOwn(dataMethodDescriptions, id)
-      ? dataMethodDescriptions[id as DataMethodTool]
-      : id === 'data.directory.sync'
-        ? dataDirectoryDescription
-        : Object.hasOwn(dataCollectionDescriptions, id)
-          ? dataCollectionDescriptions[id as DataCollectionTool]
-          : id === 'data.remove'
-            ? '移除指定来源的 live 文档/表格表示及其派生图关系支持。仅撤回当前账号已接入的数据，不删除原文件或修改已发布版本；需要时再发布不含该来源的新版本。并发变更时拒绝覆盖。'
-            : Object.hasOwn(dataSemanticDescriptions, id)
-              ? dataSemanticDescriptions[id as DataSemanticTool]
-              : Object.hasOwn(dataGraphDescriptions, id)
-                ? dataGraphDescriptions[id as DataGraphTool]
-                : id === 'data.sql'
-                  ? dataSqlDescription
-                  : Object.hasOwn(dataPublicationDescriptions, id)
-                    ? dataPublicationDescriptions[id as DataPublicationTool]
-                    : Object.hasOwn(dataExplorationDescriptions, id)
-                      ? dataExplorationDescriptions[id as DataExplorationTool]
-                      : id === 'data.status'
-                        ? DATA_INSTRUCTIONS
-                        : id === 'data.ingest'
-                          ? '接入用户提供的资料。聊天附件使用 {} 或 {"filename":"文件名"}；本地文件夹项目先用 project.files.list 找到实际路径，再传 {"projectPath":"目录/文件.pptx"}，不需要重新上传。projectPath、filename、documentId 三者只能选择一个。不要嵌套 arguments。默认 {} 只选择最近一次上传的附件；附件为空不说明项目没有文件。版本由系统管理，禁止向用户索要 ID、surface 或 expectedGeneration。documentId 仅兼容系统已知的文档引用。'
-                          : '分析已接入的文档，或对表格/关系做筛选、连接、汇总。question 传用户完整需求；返回带原文引用的结论、确定性计算、原样 reference 和未读范围。只能使用结果支持的事实与单位，失败时如实说明，不自行计算替代。',
-    inputSchema: z.toJSONSchema(schema, { io: 'input' }),
-    run: async () => {
-      throw new Error('data_requires_bound_dispatch');
-    }
-  })
+const packageUrl = new URL(import.meta.resolve('@keeco/plugins/data/package.json'));
+const declaration = readBundleDeclaration(
+  parsePluginPackageMetadata(JSON.parse(readFileSync(packageUrl, 'utf8'))),
+  (path) => readFileSync(new URL(path, packageUrl))
 );
+if (declaration?.specVersion !== '1.1') throw Error('Missing data plugin declaration');
+export const dataChatCapabilities: ToolCapability[] = Object.entries(dataChatSchemas).map(
+  ([id, schema]) => {
+    const cap = declaration.capabilities.find((c) => c.id === id);
+    if (
+      !cap ||
+      cap.kind !== 'session' ||
+      !cap.input ||
+      !cap.effect ||
+      canonicalPluginContract(z.toJSONSchema(schema, { io: 'input' })) !==
+        canonicalPluginContract(cap.input)
+    )
+      throw Error('Data session capability contract mismatch: ' + id);
+    return {
+      id,
+      version: cap.version,
+      display: {
+        provider: DATA_DISPLAY_NAME,
+        operation: cap.title,
+        summary: declaration.permissions?.find((p) => p.id === id)?.description ?? cap.description
+      },
+      sideEffect: cap.effect,
+      description: cap.description,
+      inputSchema: cap.input,
+      run: async () => {
+        throw Error('data_requires_bound_dispatch');
+      }
+    };
+  }
+);
+if (
+  declaration.capabilities.some(
+    (c) => c.kind === 'session' && !Object.hasOwn(dataChatSchemas, c.id)
+  )
+)
+  throw Error('Missing Data session capability implementation');
 export const isDataSelection = (s: SessionPluginSelection) =>
   'cordis' in s &&
   s.cordis.sourceNamespace === 'keeco-data' &&

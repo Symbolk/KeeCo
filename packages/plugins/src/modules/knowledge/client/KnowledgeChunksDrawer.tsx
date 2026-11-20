@@ -24,7 +24,7 @@ import {
   useDeleteKnowledgeChunk,
   useKnowledgeChunks,
   useUpdateKnowledgeChunk
-} from '@keeco/plugins/builtin/knowledge/client/hooks';
+} from '@keeco/plugins/knowledge/client/hooks';
 import { documentTypeLabel, documentStatusLabels } from './knowledgePresentation';
 
 /**
@@ -119,7 +119,7 @@ export function KnowledgeChunksDrawer({
       destroyOnHidden
       extra={
         editable ? (
-          <Button color="primary" icon={<Plus size={14} />} onClick={() => openEdit('new')}>
+          <Button variant="outlined" icon={<Plus size={14} />} onClick={() => openEdit('new')}>
             {interfaceCopy('添加内容')}
           </Button>
         ) : null

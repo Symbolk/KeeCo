@@ -17,7 +17,7 @@ import type {
   UpdateAgentGrantRequest,
   UpgradeAgentGrantRequest
 } from '@keeco/shared/api';
-import { agentCenterApi } from '@keeco/plugins/builtin/agents/client/api/endpoints';
+import { agentCenterApi } from '@keeco/plugins/agents/client/api/endpoints';
 import { useHostFeature } from '@keeco/shared/host/useHostFeature';
 import { queryKeys } from '@keeco/shared/hooks/queryKeys';
 import { unwrap, type QueryOpts } from '@keeco/shared/hooks/querySupport';

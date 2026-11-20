@@ -17,7 +17,7 @@ import { localizedAsset, assetLocalization, type AssetLocalization } from '@keec
 import { ManagementToolbarContext } from '@keeco/shared/auth/ManagementScopeContext';
 import type { Workflow } from '@keeco/shared/api/types/workflow';
 import { ApiError } from '@keeco/shared/api';
-import { useCreateWorkflow } from '@keeco/plugins/builtin/authoring/client/hooks/agentLifecycle';
+import { useCreateWorkflow } from '@keeco/plugins/authoring/client/hooks/agentLifecycle';
 import { buildWorkflowKey } from '../authoringIdentity';
 import { createInitialWorkflowSpec } from '../model/agentDraftFactory';
 import { useContext, useState } from 'react';

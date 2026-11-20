@@ -2,37 +2,34 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createClientCorrelationToken } from '@keeco/shared/api';
-import { runtimeExecutionsApi } from '@keeco/plugins/builtin/workflows/client/api/endpoints';
-import { workflowApi } from '@keeco/plugins/builtin/workflows/client/api/workflow';
-import { workflowInstallationApi } from '@keeco/plugins/builtin/workflows/client/api/workflowInstallations';
+import { runtimeExecutionsApi } from '@keeco/plugins/workflows/client/api/endpoints';
+import { workflowApi } from '@keeco/plugins/workflows/client/api/workflow';
+import { workflowInstallationApi } from '@keeco/plugins/workflows/client/api/workflowInstallations';
 import { type WorkflowProductionRelease } from '@keeco/shared/api/types/workflow';
 import { ApiError } from '@keeco/shared/api/errors';
-import { useRuntimeExecution } from '@keeco/plugins/builtin/sessions/client/hooks/executions';
+import { useRuntimeExecution } from '@keeco/plugins/sessions/client/hooks/executions';
 import { useCurrentUser } from '@keeco/shared/auth';
 import { createInitialWorkflowSpec } from '../model/agentDraftFactory';
 import { WorkflowReleaseRun } from './WorkflowReleaseRun';
 
 vi.mock('@keeco/shared/api', () => ({ createClientCorrelationToken: vi.fn(() => 'attempt-one') }));
-vi.mock('@keeco/plugins/builtin/workflows/client/api/workflow', async (importOriginal) => {
+vi.mock('@keeco/plugins/workflows/client/api/workflow', async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import('@keeco/plugins/builtin/workflows/client/api/workflow')>();
+    await importOriginal<typeof import('@keeco/plugins/workflows/client/api/workflow')>();
   return { ...actual, workflowApi: { getProductionRevision: vi.fn() } };
 });
 
-vi.mock(
-  '@keeco/plugins/builtin/workflows/client/api/workflowInstallations',
-  async (importOriginal) => {
-    const actual =
-      await importOriginal<
-        typeof import('@keeco/plugins/builtin/workflows/client/api/workflowInstallations')
-      >();
-    return { ...actual, workflowInstallationApi: { runContract: vi.fn() } };
-  }
-);
-
-vi.mock('@keeco/plugins/builtin/workflows/client/api/endpoints', async (importOriginal) => {
+vi.mock('@keeco/plugins/workflows/client/api/workflowInstallations', async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import('@keeco/plugins/builtin/workflows/client/api/endpoints')>();
+    await importOriginal<
+      typeof import('@keeco/plugins/workflows/client/api/workflowInstallations')
+    >();
+  return { ...actual, workflowInstallationApi: { runContract: vi.fn() } };
+});
+
+vi.mock('@keeco/plugins/workflows/client/api/endpoints', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@keeco/plugins/workflows/client/api/endpoints')>();
   return {
     ...actual,
     runtimeExecutionsApi: { trigger: vi.fn(), findDelivery: vi.fn(), cancel: vi.fn() }
@@ -40,7 +37,7 @@ vi.mock('@keeco/plugins/builtin/workflows/client/api/endpoints', async (importOr
 });
 
 vi.mock('@keeco/shared/hooks', () => ({ useRuntimeExecution: vi.fn() }));
-vi.mock('@keeco/plugins/builtin/sessions/client/hooks/executions', () => ({
+vi.mock('@keeco/plugins/sessions/client/hooks/executions', () => ({
   useRuntimeExecution: vi.fn()
 }));
 vi.mock('@keeco/shared/auth', () => ({ useCurrentUser: vi.fn() }));

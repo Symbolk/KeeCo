@@ -2,7 +2,7 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { useEffect, useState } from 'react';
 import { Button as TextButton } from '@keeco/components/basic';
 import type { WordImage } from './OfficeWordContent';
-import { invokeOffice } from '@keeco/plugins/builtin/office/client/api/office';
+import { invokeOffice } from '@keeco/plugins/documents/client/api/office';
 import { type OfficeDocument } from '@keeco/shared/api/types/office';
 
 export type ReadWordImage = (target: {

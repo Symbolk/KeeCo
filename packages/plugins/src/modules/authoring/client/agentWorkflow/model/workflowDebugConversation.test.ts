@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ValueSchema } from '@keeco/plugins/builtin/agents/client/lifecycle';
+import type { ValueSchema } from '@keeco/plugins/agents/client/lifecycle';
 import {
   buildWorkflowDebugConversationPayload,
   resolveWorkflowDebugConversationContract,

@@ -63,7 +63,7 @@
 
 ## 依赖与检查
 
-应用通过 `@keeco/plugins/builtin/<domain>/client` 的显式浏览器入口使用业务界面。领域调用直接导入所属模块，不通过 `shared` 或旧页面转发。插件复用认证、请求、资源权限、审计和共用 Session 链路，不另建运行时。
+应用通过 `@keeco/plugins/catalog/<domain>/client` 的显式浏览器入口使用业务界面。领域调用直接导入所属模块，不通过 `shared` 或旧页面转发。插件复用认证、请求、资源权限、审计和共用 Session 链路，不另建运行时。
 
 TypeScript、ESLint、Vitest、Vite 及界面/API 清单自动发现所有内置模块的 `client`。服务端编译排除浏览器实现。架构检查禁止插件反向导入应用、公共组件依赖业务实现，以及 `shared` 导入或转出插件实现。
 

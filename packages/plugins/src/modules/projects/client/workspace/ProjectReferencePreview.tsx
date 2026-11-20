@@ -2,7 +2,7 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@keeco/components/basic';
 import type { OfficeDocument } from '@keeco/shared/api/types/office';
-import { OfficeSnapshotContent } from '@keeco/plugins/builtin/office/client/OfficeSnapshotContent';
+import { OfficeSnapshotContent } from '@keeco/plugins/documents/client/OfficeSnapshotContent';
 import type { ReadOfficeSnapshot as ReadSnapshot } from '@keeco/shared/api/office-snapshot';
 import { useProjectReferences } from './useProjectReferences';
 import { readProjectReference } from './readProjectReference';

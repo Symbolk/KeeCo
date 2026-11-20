@@ -1,18 +1,16 @@
 import { webcrypto } from 'node:crypto';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { conversionApi } from '@keeco/plugins/builtin/conversion/client/api/conversion';
+import { conversionApi } from '@keeco/plugins/conversion/client/api/conversion';
 import { type ExperienceSnapshot, type ConversionJob } from '@keeco/shared/api/types/conversion';
 import { ExperienceSkillDraft } from './ExperienceSkillDraft';
 
 const actor = vi.hoisted(() => ({ tenantId: 'tenant-a', id: 'user-a' }));
 vi.mock('@keeco/shared/auth', () => ({ useCurrentUser: () => actor }));
 
-vi.mock('@keeco/plugins/builtin/conversion/client/api/conversion', async (importOriginal) => {
+vi.mock('@keeco/plugins/conversion/client/api/conversion', async (importOriginal) => {
   const actual =
-    await importOriginal<
-      typeof import('@keeco/plugins/builtin/conversion/client/api/conversion')
-    >();
+    await importOriginal<typeof import('@keeco/plugins/conversion/client/api/conversion')>();
   return {
     ...actual,
     conversionApi: {

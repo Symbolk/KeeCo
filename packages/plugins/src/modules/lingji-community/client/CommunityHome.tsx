@@ -1,7 +1,11 @@
+import {
+  PluginConnectionSection,
+  PluginConnectionMessage
+} from '@keeco/components/advanced/market/PluginAccountRow';
 import { ArrowRight } from 'lucide-react';
 import { SpectrumIcon } from '@keeco/shared/icons/SpectrumIcon';
 import { Link } from 'react-router-dom';
-import { Button, ContentState } from '@keeco/components/basic';
+import { Button } from '@keeco/components/basic';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { CommunityAuthorization } from './CommunityAuthorization';
 import { connectionPhase, useCommunityConnection, useCommunityTime } from './connection';
@@ -44,26 +48,28 @@ export function CommunityHome() {
   const connection = useCommunityConnection();
   const now = useCommunityTime();
   const status = connection.data;
-  if (connection.isError || !status)
+  if (connection.isError || !status?.enabled)
     return (
       <div className="community-home">
+        <PluginConnectionSection label={copy('账号与授权')} title={copy('账号认证')}>
+          <PluginConnectionMessage
+            error={connection.isError}
+            action={
+              connection.isError && (
+                <Button onClick={() => void connection.refetch()}>{copy('重试')}</Button>
+              )
+            }
+          >
+            {copy(
+              connection.isError
+                ? '无法读取社区授权状态'
+                : !status
+                  ? '正在读取社区授权状态'
+                  : '启用灵玑社区后，可浏览三个市场并关联社区账号。'
+            )}
+          </PluginConnectionMessage>
+        </PluginConnectionSection>
         {introduction}
-        {connection.isError ? (
-          <ContentState
-            tone="error"
-            title={copy('无法读取社区授权状态')}
-            actions={<Button onClick={() => void connection.refetch()}>{copy('重试')}</Button>}
-          />
-        ) : (
-          <ContentState busy title={copy('正在读取社区授权状态')} />
-        )}
-      </div>
-    );
-  if (!status.enabled)
-    return (
-      <div className="community-home">
-        {introduction}
-        <p>{copy('启用灵玑社区后，可浏览三个市场并关联社区账号。')}</p>
       </div>
     );
   const directory = (
@@ -87,15 +93,15 @@ export function CommunityHome() {
     </nav>
   );
   const account = (
-    <section key="account" className="community-home-account" aria-label={copy('账号与授权')}>
-      <h2>{copy('账号与授权')}</h2>
+    <PluginConnectionSection key="account" label={copy('账号与授权')} title={copy('账号认证')}>
       <CommunityAuthorization
+        pluginView
         key={JSON.stringify([status.attribution, status.account?.id, status.settingsUrl])}
         status={status}
         now={now}
         reload={() => connection.refetch()}
       />
-    </section>
+    </PluginConnectionSection>
   );
   const active = connectionPhase(status, now) === 'active';
   return (

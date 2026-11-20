@@ -1,7 +1,7 @@
 import { withSessionProcess } from '@keeco/session/process-projection';
 import { defaultCompanionSettings, externalAgentProviderSchema } from '@keeco/contracts';
 import { CompanionNotifications } from '@keeco/h2h';
-import { SqliteNotificationStore } from '@keeco/notifications';
+import { SqliteNotificationStore } from '@keeco/notification-service';
 import { PersistentCompanionSettings } from '../apps/api/src/companion-settings.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { mkdtemp, rm } from 'node:fs/promises';

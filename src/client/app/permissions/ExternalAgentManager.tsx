@@ -3,7 +3,7 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import './ExternalAgentManager.css';
 import { externalAgentIcons } from '../../shared/assets/logos/coding-agents';
 import { Button } from '@keeco/components/basic';
-import { useExternalAgents } from '@keeco/plugins/builtin/external-agents/client/hooks/useExternalAgents';
+import { useExternalAgents } from '@keeco/plugins/external-agents/client/hooks/useExternalAgents';
 import { useAuth } from '../../shared/auth';
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';

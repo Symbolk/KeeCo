@@ -1,15 +1,9 @@
-import { RepositoryAuthorization } from '@keeco/plugins/builtin/projects/client/RepositoryAuthorization';
+import './ConnectServiceForm.css';
+import { RepositoryAuthorization } from '@keeco/plugins/projects/client/RepositoryAuthorization';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useId, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import {
-  Button,
-  Input,
-  Select,
-  Space,
-  Typography,
-  PrimaryActionButton
-} from '@keeco/components/basic';
+import { Button, Input, Select, Typography, PrimaryActionButton } from '@keeco/components/basic';
 import { apiCommand, apiGet } from '@keeco/shared/api';
 import type { ManagedConnection, RepositoryProvider } from '@keeco/contracts';
 
@@ -132,7 +126,7 @@ export function ConnectServiceForm({
             : interfaceCopy('连接服务账号')}
         </h3>
       )}
-      <Space orientation="vertical" style={{ width: '100%' }}>
+      <div className="connection-service-fields">
         {!connection && !fixedProvider && (
           <>
             <label htmlFor={`${fieldId}-provider`}>{interfaceCopy('服务提供方')}</label>
@@ -256,7 +250,7 @@ export function ConnectServiceForm({
             {interfaceCopy('保存连接')}
           </PrimaryActionButton>
         )}
-      </Space>
+      </div>
     </form>
   );
 }

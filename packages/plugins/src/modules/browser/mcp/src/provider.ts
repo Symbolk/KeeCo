@@ -329,11 +329,17 @@ export class McpBrowserProvider implements BrowserDriverProvider {
       );
     const action = validated.action;
     // Honest capability subset: the ref-based tool face cannot express these.
-    if (action.kind === 'scroll' || action.kind === 'pointer' || action.kind === 'drag')
+    if (
+      action.kind === 'scroll' ||
+      action.kind === 'pointer' ||
+      action.kind === 'drag' ||
+      action.kind === 'respond_dialog' ||
+      action.kind === 'switch_page'
+    )
       return refusedReceipt(
         envelope.operationId,
         'capability_unavailable',
-        `${action.kind} carries coordinate semantics the MCP tool face cannot express; use the SDK provider for this action`
+        `${action.kind} is unavailable on this MCP provider; use the SDK provider for this action`
       );
     if (action.kind === 'set_text' && action.mode === 'append')
       return refusedReceipt(

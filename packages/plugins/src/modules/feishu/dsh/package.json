@@ -1,0 +1,20 @@
+{
+  "name": "@keeco/feishu-calendar-port",
+  "version": "1.0.0",
+  "description": "Read Feishu calendars and events through an authorized KeeCo connection.",
+  "type": "module",
+  "exports": "./index.js",
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "README.md"
+  ],
+  "keeco": {
+    "runtime": {
+      "schemaVersion": 1,
+      "bundle": {
+        "patch": "cordis.patch.yml"
+      }
+    }
+  }
+}

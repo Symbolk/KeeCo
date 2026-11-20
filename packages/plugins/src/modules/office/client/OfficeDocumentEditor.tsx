@@ -49,7 +49,7 @@ import {
   downloadOfficeAttachment,
   invokeOffice,
   sameOfficeSelection
-} from '@keeco/plugins/builtin/office/client/api/office';
+} from '@keeco/plugins/documents/client/api/office';
 import {
   isSourceDocumentFormat,
   resolveOfficeDocumentFormat
@@ -494,7 +494,12 @@ function EditableOfficeDocument({
   const generationProgress = useRef('');
   // `slide` is a snapshot of the page this preview belongs to: when that page
   // is deleted, the retained stage still has a self-contained pair to show.
-  const [preview, setPreview] = useState<{ slideId: string; slide?: OfficeSlide; svg: string }>();
+  const [preview, setPreview] = useState<{
+    slideId: string;
+    slide: OfficeSlide;
+    label: string;
+    svg: string;
+  }>();
   const [renderError, setRenderError] = useState('');
   const [renderRetry, setRenderRetry] = useState(0);
   const [proposalIndex, setProposalIndex] = useState(0);
@@ -703,6 +708,7 @@ function EditableOfficeDocument({
     v0: index + 1,
     v1: slide?.elements.find((item) => item.text)?.text || interfaceCopy('幻灯片')
   });
+  const stageLabel = retainedSlide && preview ? preview.label : label;
   const completeTarget = (
     value: Partial<OfficeSelection>,
     fallbackLabel = label
@@ -898,7 +904,7 @@ function EditableOfficeDocument({
     // arrives. `svg` itself stays scoped to the selected slide ID.
     void renderSlide(slide.slideId)
       .then((view) => {
-        if (active) setPreview({ slideId: slide.slideId, slide, svg: view });
+        if (active) setPreview({ slideId: slide.slideId, slide, label, svg: view });
       })
       .catch(() => {
         if (active) setRenderError(interfaceCopy('这一页暂时无法预览，请重试或载入最新版。'));
@@ -1687,7 +1693,7 @@ function EditableOfficeDocument({
                 zoom={zoom / 100}
                 slide={stageSlide}
                 svg={stageSvg}
-                label={label}
+                label={stageLabel}
                 onSelection={setSelection}
                 focusRequest={collaboration.focusRequest}
                 focusedElementId={
@@ -1701,9 +1707,9 @@ function EditableOfficeDocument({
                     {
                       slideId: stageSlide.slideId,
                       elementId: item?.elementId,
-                      label: item ? `${label} · ${officeElementLabel(item)}` : label
+                      label: item ? `${stageLabel} · ${officeElementLabel(item)}` : stageLabel
                     },
-                    label
+                    stageLabel
                   )
                 }
                 onReferenceSelection={(value, items) => onRequestAgentEdit?.(value, items)}
@@ -1965,6 +1971,7 @@ function EditableOfficeDocument({
             <EditorTabAction
               htmlType="button"
               className="office-statusbar-scroll"
+              color="primary"
               data-hidden={!statusEdges.start || undefined}
               tabIndex={!statusEdges.start ? -1 : undefined}
               aria-label={interfaceCopy('向左滚动状态栏')}
@@ -2076,6 +2083,7 @@ function EditableOfficeDocument({
             <EditorTabAction
               htmlType="button"
               className="office-statusbar-scroll"
+              color="primary"
               data-hidden={!statusEdges.end || undefined}
               tabIndex={!statusEdges.end ? -1 : undefined}
               aria-label={interfaceCopy('向右滚动状态栏')}

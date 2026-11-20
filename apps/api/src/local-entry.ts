@@ -1,6 +1,9 @@
+import { createProjectsResourcePlugin } from '@keeco/plugins/projects';
+import { createSessionsResourcePlugin } from '@keeco/plugins/sessions';
+import { createCalendarResourcePlugin } from '@keeco/plugins/calendar';
 import { workspaceSkillProvider } from './workspace-skill-provider.js';
-import { SessionAgentProviders } from '@keeco/plugins/builtin/agents';
-import { SessionSkillProviders } from '@keeco/plugins/builtin/skills';
+import { SessionAgentProviders } from '@keeco/plugins/agents';
+import { SessionSkillProviders } from '@keeco/plugins/skills';
 import { installedSessionSkillProvider } from './session-skill-providers.js';
 import {
   createSessionCatalog,
@@ -11,18 +14,17 @@ import {
   type SessionCatalogStore
 } from './session-catalog.js';
 import type { StandardActor } from '@keeco/plugin-platform';
-import { detectLocalLinKeeMem, openLocalLinKeeMem } from './local-linkeemem.js';
-import { linKeeMemOffer } from './linkeemem-offer.js';
+import { detectLocalLinkeeMem, openLocalLinkeeMem } from './local-linkeemem.js';
+import { isShippedLinkeeMemDigest } from './linkeemem-offer.js';
 import {
   CommunityError,
   communitySkillSource,
-  defaultCommunity,
-  createLingjiCommunityPlugin
-} from '@keeco/plugins/builtin/lingji-community';
+  defaultCommunity
+} from '@keeco/plugins/lingji-community';
+import { createLingjiCommunityPlugin } from '@keeco/plugins/lingji-community';
 import { openFrameworkMcpRegistry } from './framework-mcp-registry.js';
 import { recentRegistryCalls } from './mcp-registry-calls.js';
-import { createLocalDeviceLinkPlugin } from '@keeco/plugins/builtin/device-link';
-import { registerPackageArchive } from './package-archive.js';
+import { createLocalDeviceLinkPlugin } from '@keeco/plugins/device-link';
 import { pluginFilesSchema } from './plugin-upload.js';
 import { registerFeishuPermissionRoutes } from './feishu-plugin-permissions.js';
 import { createModelProviderFetch } from '@keeco/model-gateway';
@@ -32,8 +34,8 @@ import { registerNativeMediaRoutes } from './gateway-native.js';
 import { PluginUnavailableError } from './plugin-errors.js';
 import { z } from 'zod';
 import { ClientPortError } from '@keeco/interaction-view';
-import { AppWeaveHost, type AppWeaveToolchain } from './appweave-host.js';
-import { createKnowledgeSubscriptionPlugin } from '@keeco/plugins/builtin/knowledge-subscription';
+import { AppWeaveHost } from './appweave-host.js';
+import { createKnowledgeSubscriptionPlugin } from '@keeco/plugins/knowledge-subscription';
 import { isKnowledgeSubscription } from '@keeco/contracts';
 import {
   KnowledgeSubscriptionPlans,
@@ -42,10 +44,8 @@ import {
 } from './knowledge-subscription-plans.js';
 import { KnowledgeSubscriptionHost, knowledgeTools } from './knowledge-subscription.js';
 import { kleinTools } from './klein-tools.js';
-import { createKleinPlugin } from '@keeco/plugins/builtin/klein';
-import { appWeaveTools } from './appweave-tools.js';
-import { createAppWeavePlugin } from '@keeco/plugins/builtin/appweave';
-import { PlaneWorkflowHost } from './klein-plane-workflow.js';
+import { createKleinPlugin } from '@keeco/plugins/klein';
+import { KleinWorkflowHost } from './klein-workflow.js';
 import { PluginBrowserHost } from './plugin-browser-host.js';
 import { KleinPluginHost, type KleinToolchain } from './klein-plugin-host.js';
 import { PluginEngineHost } from './plugin-engine-host.js';
@@ -67,18 +67,18 @@ import {
 } from '@keeco/identity';
 import { managementRequestContext } from './management-credentials.js';
 import { hostManagementAuthentication } from './host-management-authentication.js';
-import { deliverTodoReminders, startTodoReminderPump } from '@keeco/plugins/builtin/personal-todos';
+import { deliverTodoReminders, startTodoReminderPump } from '@keeco/plugins/todos';
 import { configurationDeprecations } from '@keeco/config';
 import {
   externalSkillPackageAccess,
-  ExternalSkillAppStoreSource,
+  ExternalSkillPublicationSource,
   FEISHU_APP_REVISION,
   retainsFeishuConfiguration
 } from '@keeco/plugins/composition';
 import {
-  localAppStoreSourceBindings,
+  localResourceSourceBindings,
   type InstalledApplicationSourceAdapter
-} from './app-store-source-bindings.js';
+} from './plugin-resource-source-bindings.js';
 import { localWhiteboardMaterial } from './local-whiteboard-material.js';
 import { localWhiteboardAuthority } from './local-whiteboard-authority.js';
 import { localMeetingAudio, meetingSessionGuards } from './local-meeting-audio.js';
@@ -90,37 +90,34 @@ import { createLocalFileModelInputValidator } from './local-file-model-input.js'
 import { localFileMetadataBatch } from './local-file-metadata-batch.js';
 import { localTodosAuthority } from './local-todos-authority.js';
 import { localNotificationsAuthority } from './local-notifications-authority.js';
+import { createNotificationsPlugin } from '@keeco/plugins/notifications';
+import { notificationTools, notificationToolDefinitions } from '@keeco/plugins/notifications';
+import { createPersonalTodosPlugin } from '@keeco/plugins/todos';
+import { personalTodoTools, personalTodoToolDefinitions } from '@keeco/plugins/todos';
 import {
-  createNotificationsPlugin,
-  notificationTools,
-  notificationToolDefinitions
-} from '@keeco/plugins/builtin/notifications';
-import {
-  createPersonalTodosPlugin,
-  personalTodoTools,
-  personalTodoToolDefinitions
-} from '@keeco/plugins/builtin/personal-todos';
-import { AppStoreError, SqliteAppStoreCredentialReferences } from '@keeco/app-store';
-import { LocalAppStoreCredentialAuthority } from './app-store-credential-authority.js';
+  AppStoreError,
+  SqliteAppStoreCredentialReferences
+} from '@keeco/plugin-platform/resources';
+import { LocalPluginCredentialAuthority } from './plugin-credential-authority.js';
 import { registerFeishuCalendarSources } from './plugin-feishu-calendar-sources.js';
 import { registerApplicationSettingsRoutes } from './application-permissions.js';
 import { createLocalGoalCalendarObserver, calendarDecisionGuard } from './local-goal-calendar.js';
 import { localAgendaAuthority } from './local-agenda-authority.js';
 import { localFeishuAgenda, feishuAgendaCapabilities } from './local-feishu-agenda.js';
-import { installedFeishuPlatform } from './app-store-feishu-platform.js';
+import { installedFeishuPlatform } from './feishu-installed-platform.js';
 import { modelCheckRequest, ModelDescriptorRevisionService } from '@keeco/model-gateway';
-import { ModelAppStoreSource } from '@keeco/plugins/composition';
+import { shippedPermissionDefinitions, ModelPublicationSource } from '@keeco/plugins/composition';
 import { localModelStoreAuthority } from './model-store-authority.js';
 import { registerModelStorePublication } from './model-store-publication.js';
-import { externalArtifactCipher } from './app-store-external.js';
-import { ExternalContentScanner } from '@keeco/app-store';
-import { GenuiInteractions } from '@keeco/plugins/builtin/interactions';
+import { externalArtifactCipher } from './plugin-resource-external.js';
+import { ExternalContentScanner } from '@keeco/plugin-platform/resources';
+import { GenuiInteractions } from '@keeco/plugins/interactions';
 import { createRemoteConnectionTargets } from './remote-connection-targets.js';
-import { registerAppStoreRoutes } from './app-store.js';
+import { registerPluginResourceRoutes } from './plugin-resources.js';
 import {
   installedFeishuCalendarReads,
   installedFeishuCalendarAuthorization
-} from './app-store-feishu-calendars.js';
+} from './feishu-installed-calendars.js';
 import {
   installedSystemCalendar,
   registerInstalledSystemCalendarRoutes
@@ -130,8 +127,8 @@ import { SqliteAuthorizationAuditStore } from '@keeco/identity';
 import { SqliteEgressAuditStore } from '@keeco/connections';
 import { migrateLocalConnectorCredentials } from './local-connector-migration.js';
 import { browsableMemoryLibraries } from './memory-library-content.js';
-import { memoryProjection } from '@keeco/plugins/builtin/memory';
-import { agendaTools } from '@keeco/plugins/builtin/meeting-agenda';
+import { memoryProjection } from '@keeco/plugins/memory';
+import { agendaTools } from '@keeco/plugins/agenda';
 import { PeerSessionBindingSchema } from '@keeco/contracts';
 import { localPeerSessions } from './local-peer-sessions.js';
 import {
@@ -165,7 +162,7 @@ import { sharedPersonalPluginTools } from './shared-personal-plugin-tools.js';
 import { FrameworkSkills } from './framework-skills.js';
 import { registerFrameworkSkillRoutes } from './framework-skill-routes.js';
 import { IntegrationFailure } from './framework-skill-files.js';
-import { codexSkillFramework, NativeRunningAgents } from '@keeco/plugins/builtin/external-agents';
+import { codexSkillFramework, NativeRunningAgents } from '@keeco/plugins/external-agents';
 import { RunningAgents, registerRunningAgentRoutes } from './running-agents.js';
 import { localPeerMemorySync } from './local-peer-memory-sync.js';
 import { isEntityId, newEntityId } from '@keeco/ids';
@@ -178,7 +175,7 @@ import {
   createPeerSyncPlugin,
   createPeerHandoffPlugin,
   type PeerFileAuthority
-} from '@keeco/plugins/builtin/project-files';
+} from '@keeco/plugins/project-files';
 import { createPeerConnectivityPlugin } from './local-peer-relay.js';
 import {
   verifyConnectionInstance,
@@ -216,23 +213,24 @@ import { modelRoutingStore, mountModelRouting } from './model-routing.js';
 import { memoryChangeSourcePlugin } from './memory-changes.js';
 import { registerHighlightsRoutes } from './highlights.js';
 import { PersonalTodos, registerPersonalTodoRoutes } from './personal-todos.js';
-import {
-  PersonalContacts,
-  createPersonalContactsPlugin,
-  personalContactTools
-} from '@keeco/plugins/builtin/directory';
+import { PersonalContacts, personalContactTools } from '@keeco/plugins/directory';
+import { createPersonalContactsPlugin } from '@keeco/plugins/directory';
 import { registerPersonalContactRoutes } from './personal-contacts.js';
 import { localDirectoryAuthority } from './local-directory-authority.js';
 import { LocalDataPluginAuthority } from './local-data-plugin-authority.js';
-import { readHostBundle, initializeHostBundle } from './builtin-bundles.js';
+import {
+  readHostBundle,
+  initializeHostBundle,
+  restoreLocalBundleResources
+} from './builtin-bundles.js';
 import { dataPluginPermissionScope } from './data-plugin-permission-scope.js';
 import { pluginPermissionScope } from './plugin-permission-scope.js';
 import { LocalPluginAuthority } from './local-plugin-authority.js';
 import { localPluginComponents } from './local-plugin-components.js';
-import { SqliteExternalAppContainers } from './app-store-external-containers.js';
-import { localAppStoreInsights } from './app-store-insights.js';
-import { appStoreUsageNavigation } from './app-store-usage-navigation.js';
-import { createDataPluginHost } from './data-plugin-host.js';
+import { SqliteExternalAppContainers } from './plugin-resource-external-containers.js';
+import { localResourceInsights } from './plugin-resource-insights.js';
+import { resourceUsageNavigation } from './plugin-resource-usage-navigation.js';
+import { createDataPluginHost } from '@keeco/plugins/data';
 import { CompanionSettingsService, H2hService, companionPolicyReader } from '@keeco/h2h';
 import { SqlitePersonalCompanion } from '@keeco/session';
 import { registerPersonalCompanionRoutes } from './personal-companion.js';
@@ -241,7 +239,7 @@ import {
   registerCompanionSettingsRoutes,
   manualCompanionRuntime
 } from './companion-settings.js';
-import { NotificationService, SqliteNotificationStore } from '@keeco/notifications';
+import { NotificationService, SqliteNotificationStore } from '@keeco/plugins/notifications';
 import { registerNotificationRoutes } from './notifications.js';
 import { CompanionNotifications } from './companion-notifications.js';
 import { SessionCommandPlugins } from './session-command-plugins.js';
@@ -256,22 +254,26 @@ import {
   automaticCodingContextStrategy,
   sessionResultHistoryStrategy
 } from '@keeco/execution-plane';
-import {
-  createWhiteboardPlugin,
-  createSqliteWhiteboardStore,
-  whiteboardTools
-} from '@keeco/plugins/builtin/whiteboard';
-import { effectiveRole } from '@keeco/plugins/builtin/sessions';
+import { createWhiteboardPlugin } from '@keeco/plugins/whiteboard';
+import { createSqliteWhiteboardStore, whiteboardTools } from '@keeco/plugins/whiteboard';
+import { effectiveRole } from '@keeco/plugins/sessions';
 import { mountWhiteboards } from './whiteboards.js';
-import { ProjectError } from '@keeco/plugins/builtin/sessions';
+import { ProjectError } from '@keeco/plugins/sessions';
 import {
   createLocalRepositoryClonesPlugin,
   createLocalRepositoryPushesPlugin,
   type RepositoryCloneRunner,
   type RepositoryPushTransportFactory
-} from '@keeco/plugins/builtin/project-files';
+} from '@keeco/plugins/project-files';
 import { registerRepositoryCloneRoutes } from './repository-clones.js';
 import { ConnectorInvokeError } from '@keeco/connections';
+import { isRegisteredAgent } from '@keeco/contracts';
+import {
+  openProtocolAgentRegistry,
+  registerProtocolAgentRoutes,
+  type ProtocolAgentRegistry
+} from './protocol-agent-registry.js';
+import { protocolAgentRunTool } from './protocol-agent-execution.js';
 import { externalAgentAuthorized, registerExternalAgentRoutes } from './external-agents.js';
 import {
   GraphSessionCompositions,
@@ -283,6 +285,7 @@ import { projectContextContributor } from '@keeco/execution-plane';
 import { localProjectContextSource } from './local-project-context.js';
 import { connectedAuthoringModels } from './local-authoring-models.js';
 import { openLocalStandardPlugins } from './local-standard-plugins.js';
+import { appweaveMcpOffer } from './appweave-mcp-offer.js';
 import { createAppweaveMcpService, type AppweaveMcpService } from './appweave-mcp-service.js';
 import {
   configureLocalModelTransport,
@@ -328,7 +331,7 @@ import {
   createMemoryContextPlugin,
   memoryWriteContributor,
   createMemoryPlugin
-} from '@keeco/plugins/builtin/memory';
+} from '@keeco/plugins/memory';
 import {
   nativeReferenceRequest,
   nativeCurrentRunContext,
@@ -353,20 +356,14 @@ import { withOfficeHistoryEvidence } from './local-office-history-evidence.js';
 import { createLocalOfficeMaintenanceAuthorizer } from './local-office-maintenance-evidence.js';
 import { createLocalOfficeWorkingResourceContributor } from './local-office-working-context.js';
 import { createLocalMemoryMaintenanceAuthorizer } from './local-memory-maintenance-evidence.js';
-import {
-  appStoreDataDependencies,
-  hasDataSourceDependencies
-} from './app-store-data-dependencies.js';
+import { dataSourceDependencies, hasDataSourceDependencies } from './data-dependencies.js';
 import { LocalRevisionTasks } from './local-revision-tasks.js';
 import { createDelegationSourceReader } from './local-delegation-sources.js';
 import type { DataProjectFilesPort } from './local-data-project-files.js';
-import {
-  isDataSelection,
-  dataChatCapabilities,
-  dataChatSchemas
-} from '@keeco/plugins/builtin/data';
+import { isDataSelection, dataChatCapabilities, dataChatSchemas } from '@keeco/plugins/data';
 import { defineNativeTargetToolDefinitions } from '@keeco/execution-plane';
 import type { SessionPluginSelection } from '@keeco/contracts';
+import { cordisInventory } from './cordis-inventory.js';
 import { bundledPluginCatalog } from './bundled-plugin-catalog.js';
 import { withSessionExecutions } from './cordis-plugin-views.js';
 import {
@@ -385,26 +382,23 @@ import {
 import { localFileArtifacts } from './local-file-artifacts.js';
 import { localDocumentsAuthority } from './local-documents-authority.js';
 import { localFilesAuthority } from './local-files-authority.js';
-import { fileBuiltinTools } from '@keeco/plugins/builtin/files';
+import { fileBuiltinTools } from '@keeco/plugins/files';
 import { mountLocalInteraction } from './local-interaction.js';
 import { mountSessionMeetings } from './session-meetings.js';
 import { mountTencentMeetingConnection } from './tencent-meeting-connection.js';
 import { mountFeishuConnection } from './feishu-connection.js';
 import { mountMeetingAgenda } from './meeting-agenda.js';
-import {
-  createAgendaMeetingPort,
-  createMeetingAgendaPlugin,
-  createSqliteAgendaStore
-} from '@keeco/plugins/builtin/meeting-agenda';
+import { createAgendaMeetingPort, createSqliteAgendaStore } from '@keeco/plugins/agenda';
+import { createMeetingAgendaPlugin } from '@keeco/plugins/agenda';
 import {
   meetingProjection,
   isMeetingContextSection,
-  createMeetingPlugin,
   createSqliteMeetingStore
-} from '@keeco/plugins/builtin/meeting';
-import { createSpeechPlugin } from '@keeco/plugins/builtin/speech';
+} from '@keeco/plugins/meeting';
+import { createMeetingPlugin } from '@keeco/plugins/meeting';
+import { createSpeechPlugin } from '@keeco/plugins/speech';
 import { mountLocalAsr } from './local-asr.js';
-import { officeBuiltinTools } from '@keeco/plugins/builtin/office';
+import { officeBuiltinTools } from '@keeco/plugins/documents';
 import { mountLocalDocumentFiles } from './local-document-files.js';
 import { createLocalOfficePublicationReview } from './local-office-publication-review.js';
 import { mountLocalAgentAttachments } from './local-agent-attachments.js';
@@ -420,8 +414,8 @@ import {
   DesktopExternalAgentDiscovery,
   DesktopExternalAgentSetup,
   openExternalAgentStore
-} from '@keeco/plugins/builtin/external-agents';
-import { permissionSource } from '@keeco/plugins/builtin';
+} from '@keeco/plugins/external-agents';
+import { permissionSource } from '@keeco/plugins/catalog';
 import { createSessionMeetingEvidenceReader } from '@keeco/execution-plane';
 import { registerRunRoutes } from './runs.js';
 import {
@@ -433,20 +427,19 @@ import { registerRuntimeModeRoutes, nativeRuntimeModeReadiness } from './runtime
 import { registerProjectRoutes } from './projects.js';
 import { projectApplicationGuardOf } from './project-application-policy.js';
 import { localPluginPolicy } from './local-plugin-policy.js';
-import { createHostResourcePlugin } from './host-resource-plugin.js';
 import { registerUserTerminalRoutes } from './user-terminals.js';
-import { createUserTerminalPlugin, UserTerminalError } from '@keeco/plugins/builtin/user-terminal';
+import { createUserTerminalPlugin, UserTerminalError } from '@keeco/plugins/user-terminal';
 import { homedir as terminalHomeDirectory } from 'node:os';
 import { LocalFolderRunLedger, originalFolderWrite } from './local-folder-write-recovery.js';
 import { personalWorkspaceRegistrations } from './local-workspace-profile.js';
-import { createLocalProjectFoldersPlugin } from '@keeco/plugins/builtin/projects';
+import { createLocalProjectFoldersPlugin } from '@keeco/plugins/projects';
 import { registerCapabilityPermissionRoutes } from './capability-permissions.js';
 import {
   WorkManagement,
   SqliteWorkManagementReader,
   workManagementToolsFor
-} from '@keeco/plugins/builtin/work-management';
-import { SqliteProjects, SessionTitles, firstInputTextOf } from '@keeco/plugins/builtin/sessions';
+} from '@keeco/plugins/work-management';
+import { SqliteProjects, SessionTitles, firstInputTextOf } from '@keeco/plugins/sessions';
 import {
   CapabilityPermissions,
   applicationDomain,
@@ -460,7 +453,7 @@ import { SqliteRunToolApprovalPort } from '@keeco/plugin-platform';
 import { createExternalFileApproval } from './external-agent-approvals.js';
 import { createExternalMemoryBroker } from './external-agent-memory.js';
 import { registerExternalProjectRoutes } from './external-projects.js';
-import { ExternalProjectGrants } from '@keeco/plugins/builtin/external-agents';
+import { ExternalProjectGrants } from '@keeco/plugins/external-agents';
 import { registerModelCatalogRoutes } from './model-catalog.js';
 import {
   createAssemblyModelCapacity,
@@ -481,11 +474,7 @@ import { registerKeeConnections } from './kee/connections.js';
 import { KeeSigningIdentity } from './kee/signing.js';
 import { KeeStore } from './kee/store.js';
 import { registerKeeWorkspace } from './kee/routes.js';
-import {
-  SessionEventReader,
-  SessionItemProjection,
-  SessionPolicy
-} from '@keeco/plugins/builtin/sessions';
+import { SessionEventReader, SessionItemProjection, SessionPolicy } from '@keeco/plugins/sessions';
 import { SessionModelMessages, SqliteSessionMessageEvidenceSource } from '@keeco/execution-plane';
 import { ModuleResolver } from '@keeco/harness';
 import {
@@ -515,17 +504,17 @@ import {
   SqliteConnectionCoreStore,
   personalHostFacts,
   connectionsProjection
-} from '@keeco/plugins/builtin/connections';
-import { createFeishuPlugin } from '@keeco/plugins/builtin/feishu';
-import { createFeishuAppAuthMethod } from '@keeco/plugins/builtin/connectors/feishu';
-import { createGithubProviderPlugin } from '@keeco/plugins/builtin/connectors/github';
-import { createGiteeProviderPlugin } from '@keeco/plugins/builtin/connectors/gitee';
-import { createHttpRequestProviderPlugin } from '@keeco/plugins/builtin/connectors/http-request';
-import { createTencentMeetingProviderPlugin } from '@keeco/plugins/builtin/connectors/tencent-meeting';
+} from '@keeco/plugins/connections';
+import { createFeishuPlugin } from '@keeco/plugins/feishu';
+import { createFeishuAppAuthMethod } from '@keeco/plugins/feishu';
+import { createGithubProviderPlugin } from '@keeco/plugins/github';
+import { createGiteeProviderPlugin } from '@keeco/plugins/gitee';
+import { createHttpRequestProviderPlugin } from '@keeco/plugins/http-request';
+import { createTencentMeetingConnectionPlugin } from '@keeco/plugins/tencent-meeting';
 import { createAuthorizationPortPlugin, createLocalOwnerPrincipalPlugin } from '@keeco/identity';
 import type { Principal } from '@keeco/contracts';
 import { registerConnectionsV1Routes } from './connections-v1.js';
-import { createCredentialsPlugin, SqliteCredentialStore } from '@keeco/plugins/builtin/credentials';
+import { createCredentialsPlugin, SqliteCredentialStore } from '@keeco/plugins/credentials';
 import { registerConnectorRoutes } from './connectors.js';
 import { fileURLToPath } from 'node:url';
 import { delimiter, dirname, join, resolve as resolvePath } from 'node:path';
@@ -603,7 +592,7 @@ import {
   type PersonalLocalModelCatalogServices,
   type PersonalLocalRunLedgerServices
 } from '@keeco/plugins';
-import { SessionPreviewHub } from '@keeco/plugins/builtin/sessions';
+import { SessionPreviewHub } from '@keeco/plugins/sessions';
 import { SqliteRunLedgerPort, createSqliteSessionPersistencePlugin } from '@keeco/plugin-platform';
 import { SqliteBudgetReservations } from '@keeco/quota';
 import type { SqliteDatabase } from '@keeco/storage/local';
@@ -657,7 +646,6 @@ import {
   sessionTitlePublicationOf,
   sessionTitleRenameOf,
   sessionTitleSourceSnapshotStatements,
-  sessionApplicationDefinitions,
   sessionApplicationGuardOf,
   SessionApplicationUnavailable,
   withSessionTitleDispatchRefusal
@@ -963,14 +951,13 @@ export interface PersonalLocalOptions {
   readonly localPathSearchHome?: string;
   /** Pinned paths for isolated desktop acceptance; never populated from HTTP. */
   readonly kleinToolchain?: KleinToolchain;
-  readonly appweaveToolchain?: AppWeaveToolchain;
   /** 宿主形态（§4.5 平台事实）：桌面缺省；移动宿主显式声明。 */
   readonly hostProfile?: 'desktop' | 'mobile';
   /** Trusted host's read-only protocol adapters (also isolates native profiles in acceptance). */
-  nativeAgentLibrary?: import('@keeco/plugins/builtin/external-agents').DesktopExternalAgentLibrary;
-  readonly feishuConnectionApi?: import('@keeco/plugins/builtin/connections/feishu').FeishuApi;
+  nativeAgentLibrary?: import('@keeco/plugins/external-agents').DesktopExternalAgentLibrary;
+  readonly feishuConnectionApi?: import('@keeco/plugins/feishu').FeishuApi;
   /** Trusted host seam for isolated CLI acceptance, never populated from config or HTTP. */
-  readonly agendaTencentCliDriver?: import('@keeco/plugins/builtin/meeting-agenda').TencentCliDriver;
+  readonly agendaTencentCliDriver?: import('@keeco/plugins/tencent-meeting').TencentCliDriver;
   /** Trusted host adapter injection for isolated LAN acceptance; never read from config/HTTP. */
   readonly peerNetwork?: import('@keeco/connections').HostNetworkPort;
   readonly peerAdvertisement?: import('@keeco/connections').PeerAdvertisementPort;
@@ -1043,7 +1030,7 @@ export interface PersonalLocalOptions {
    * driver acts — never a fabricated result.
    */
   readonly admissionRuns?: boolean;
-  readonly projectDependencies?: () => import('@keeco/plugins/builtin/project-files').ProjectDependencyRuntimePort;
+  readonly projectDependencies?: () => import('@keeco/plugins/project-files').ProjectDependencyRuntimePort;
   /**
    * EC-06a target side (interfaces.md §9.6): present ⇒ this host accepts
    * remote delegation orders over `/api/v1/delegation-orders`. The execution
@@ -1767,7 +1754,7 @@ export async function startPersonalLocal(
   // admitted to the OS worker. This delegate never reads model-owned authority.
   let sandboxModelTarget: ExecutionTarget | null = null;
   let localConnectorTarget: ConnectorToolTarget | undefined;
-  let appStoreCredentialAuthority: LocalAppStoreCredentialAuthority | undefined;
+  let resourceCredentialAuthority: LocalPluginCredentialAuthority | undefined;
   const installedApplicationSources: InstalledApplicationSourceAdapter[] = [];
   let localPermissions: CapabilityPermissions | undefined;
   let localDocumentInput: import('@keeco/document').DocumentConsumerGuard | undefined;
@@ -1859,7 +1846,7 @@ export async function startPersonalLocal(
       }
     });
   let knowledgePlans: KnowledgeSubscriptionPlans | undefined;
-  const lingjiPlugin = localHostPlugin('@keeco/bundle-lingji-community');
+  const lingjiPlugin = localHostPlugin('@keeco/plugins/lingji-community');
   const resolveCommunity: import('./community-plugin-catalog.js').ResolveCommunity = async (
     request
   ) => {
@@ -1873,25 +1860,23 @@ export async function startPersonalLocal(
       return null;
     return { actor, service: runtime.context.lingjiCommunity };
   };
-  const knowledgePlugin = localHostPlugin('@keeco/bundle-knowledge-subscription');
-  const kleinPlugin = localHostPlugin('@keeco/bundle-klein');
-  const appweavePlugin = localHostPlugin('@keeco/bundle-appweave');
-  const todoPlugin = localHostPlugin('@keeco/bundle-todos');
-  const notificationPlugin = localHostPlugin('@keeco/bundle-notifications');
-  const filesPlugin = localHostPlugin('@keeco/bundle-files');
-  const documentsPlugin = localHostPlugin('@keeco/bundle-documents');
-  const directoryPlugin = localHostPlugin('@keeco/bundle-directory');
-  const whiteboardPlugin = localHostPlugin('@keeco/bundle-whiteboard');
-  const meetingPlugin = localHostPlugin('@keeco/bundle-meeting');
-  const agendaPlugin = localHostPlugin('@keeco/bundle-agenda');
-  const calendarPlugin = localHostPlugin('@keeco/bundle-calendar');
-  const feishuPlugin = localHostPlugin('@keeco/bundle-feishu');
-  const sessionsPlugin = localHostPlugin('@keeco/bundle-sessions');
-  const projectsPlugin = localHostPlugin('@keeco/bundle-projects');
+  const knowledgePlugin = localHostPlugin('@keeco/plugins/knowledge-subscription');
+  const kleinPlugin = localHostPlugin('@keeco/plugins/klein');
+  const todoPlugin = localHostPlugin('@keeco/plugins/todos');
+  const notificationPlugin = localHostPlugin('@keeco/plugins/notifications');
+  const filesPlugin = localHostPlugin('@keeco/plugins/files');
+  const documentsPlugin = localHostPlugin('@keeco/plugins/documents');
+  const directoryPlugin = localHostPlugin('@keeco/plugins/directory');
+  const whiteboardPlugin = localHostPlugin('@keeco/plugins/whiteboard');
+  const meetingPlugin = localHostPlugin('@keeco/plugins/meeting');
+  const agendaPlugin = localHostPlugin('@keeco/plugins/agenda');
+  const calendarPlugin = localHostPlugin('@keeco/plugins/calendar');
+  const feishuPlugin = localHostPlugin('@keeco/plugins/feishu');
+  const sessionsPlugin = localHostPlugin('@keeco/plugins/sessions');
+  const projectsPlugin = localHostPlugin('@keeco/plugins/projects');
   const domainPlugins: Partial<Record<string, LocalPluginAuthority>> = {
     'knowledge-subscription': knowledgePlugin,
     klein: kleinPlugin,
-    appweave: appweavePlugin,
     todos: todoPlugin,
     notifications: notificationPlugin,
     files: filesPlugin,
@@ -1906,7 +1891,7 @@ export async function startPersonalLocal(
   const builtinComponentAuthority = (capability: string) =>
     domainPlugins[applicationDomain(capability) ?? ''];
   let localPluginModelClient: import('@keeco/agent-runtime').ModelClient | null = null;
-  let localDataDependencies: ReturnType<typeof appStoreDataDependencies> | undefined;
+  let localDataDependencies: ReturnType<typeof dataSourceDependencies> | undefined;
   let appweaveService: AppweaveMcpService | undefined;
   let localMcp: Awaited<ReturnType<typeof openLocalStandardPlugins>> | undefined;
   let localSkills: Awaited<ReturnType<typeof openLocalSkills>> | undefined;
@@ -1953,14 +1938,14 @@ export async function startPersonalLocal(
               owner: () => owners.current(),
               authority: builtinComponentAuthority
             }),
-            applicationSources: localAppStoreSourceBindings({
+            applicationSources: localResourceSourceBindings({
               installations: runtime.context.pluginResources.installations,
               adapters: () => installedApplicationSources,
               withOwnerCommitGuard: async (principal, task) => {
                 const local = principal.localOwnerAuthentication;
-                if (!local || !appStoreCredentialAuthority)
+                if (!local || !resourceCredentialAuthority)
                   throw new Error('application_source_owner_required');
-                return appStoreCredentialAuthority.consumeOwner(
+                return resourceCredentialAuthority.consumeOwner(
                   { kind: 'local-owner', id: local.ownerId },
                   local.deviceId,
                   task
@@ -2182,7 +2167,7 @@ export async function startPersonalLocal(
         source,
         {
           ownerId: owner.ownerId,
-          itemId: hostInstallationId(`@keeco/bundle-${domain}`)
+          itemId: hostInstallationId(`@keeco/plugins/${domain}`)
         },
         applicationPolicyCapability(capability),
         task
@@ -2242,13 +2227,8 @@ export async function startPersonalLocal(
 
   const owners = runtime.context.device;
   try {
-    await runtime.context.pluginResources.nativeSource.initialize({
-      kind: 'local-owner',
-      id: (await owners.ensure()).ownerId
-    });
+    await owners.ensure();
   } catch (error) {
-    // A failed trusted catalog bootstrap must not leave a serving empty catalog
-    // or retain the SQLite owner lock. The next boot resumes mapped drafts.
     await maintenance.stop();
     await runtime.close();
     throw error;
@@ -2272,7 +2252,6 @@ export async function startPersonalLocal(
     retained: async (fact) =>
       (await videoJobs.retained(fact)) ||
       (await sqlitePluginArtifactRetainer(database).retained(fact)) ||
-      (await runtime.context.pluginResources.packageArchive.retained(fact)) ||
       (await runtime.context.pluginResources.externalStore.retained(fact)) ||
       (await references.retained(fact)) ||
       (await sessionRetainer.retained(fact)) ||
@@ -2301,11 +2280,6 @@ export async function startPersonalLocal(
       () => undefined
     )
     .then(() => artifacts.collectGarbage({ limit: 500 }).catch(() => undefined));
-  if (secrets)
-    runtime.context.pluginResources.packageArchive.attach(
-      artifacts,
-      externalArtifactCipher(secrets)
-    );
   runtime.context.pluginResources.attachExternalPublication(
     artifacts,
     config.appStoreScanner ? new ExternalContentScanner(config.appStoreScanner) : undefined,
@@ -2474,7 +2448,7 @@ export async function startPersonalLocal(
     );
   if (credentialStore)
     await runtime.composition.mount({
-      name: '@keeco/plugins/builtin/credentials',
+      name: '@keeco/plugins/credentials',
       plugin: createCredentialsPlugin(credentialStore)
     });
   // 2026-10-30 身份、设备与连接器的插件设计：统一授权端口（§4.2）+
@@ -2528,7 +2502,7 @@ export async function startPersonalLocal(
     trust: deviceTrust
   });
   await runtime.composition.mount({
-    name: '@keeco/plugins/builtin/connections',
+    name: '@keeco/plugins/connections',
     projection: connectionsProjection,
     plugin: createConnectionsPlugin({
       ...(credentialStore ? {} : { store: null }),
@@ -2609,16 +2583,16 @@ export async function startPersonalLocal(
     )
   );
   await runtime.composition.mount({
-    name: '@keeco/plugins/builtin/connections/host-network',
+    name: '@keeco/plugins/connections/host-network',
     plugin: createHostNetworkPlugin(options.peerNetwork)
   });
   await runtime.composition.mount({
-    name: '@keeco/plugins/builtin/connections/device-discovery',
+    name: '@keeco/plugins/connections/device-discovery',
     plugin: createDeviceDiscoveryPlugin(createMdnsDeviceDiscoveryDriver())
   });
   await runtime.composition.mountAll([
     {
-      name: '@keeco/plugins/builtin/enterprise-link',
+      name: '@keeco/plugins/enterprise-link',
       plugin: createEnterpriseLinkPlugin({
         links: new SqliteAccountConnections(database, outboundSealer),
         credentials: deviceTrust,
@@ -2635,7 +2609,7 @@ export async function startPersonalLocal(
     const peerTrust = await SqlitePeerTrustStore.open(database, outboundSealer);
     await runtime.composition.mountAll([
       {
-        name: '@keeco/plugins/builtin/device-link',
+        name: '@keeco/plugins/device-link',
         plugin: createLocalDeviceLinkPlugin(
           peerTrust,
           options.peerAdvertisement ?? createPeerAdvertisement()
@@ -2645,13 +2619,13 @@ export async function startPersonalLocal(
   }
   if (credentialStore)
     await runtime.composition.mount({
-      name: '@keeco/plugins/builtin/connectors/http-request/connector',
+      name: '@keeco/plugins/http-request',
       plugin: createHttpRequestProviderPlugin()
     });
   if (credentialStore) {
     const mountedConnections = runtime.context.connections;
     if (!mountedConnections.management) throw new Error('connection_management_unavailable');
-    appStoreCredentialAuthority = new LocalAppStoreCredentialAuthority({
+    resourceCredentialAuthority = new LocalPluginCredentialAuthority({
       database,
       store: await SqliteAppStoreCredentialReferences.open(database),
       credentials: credentialStore,
@@ -2684,14 +2658,14 @@ export async function startPersonalLocal(
     });
     runtime.context.pluginResources.attachSecrets({
       authorize: (owner, refs, uses) =>
-        appStoreCredentialAuthority!.authorizeReferences(owner, refs, uses)
+        resourceCredentialAuthority!.authorizeReferences(owner, refs, uses)
     });
     if (options.hostProfile !== 'mobile') {
-      const authority = appStoreCredentialAuthority;
+      const authority = resourceCredentialAuthority;
       await runtime.composition.mount({
-        name: '@keeco/app-store/external-containers',
+        name: '@keeco/plugins/feishu/calendar-containers',
         plugin: {
-          name: 'keeco-app-store-external-containers',
+          name: 'keeco-feishu-calendar-containers',
           inject: ['pluginResources'],
           provide: ['pluginResourceExternalContainers'],
           async apply(ctx) {
@@ -2736,7 +2710,7 @@ export async function startPersonalLocal(
   if (options.hostProfile !== 'mobile')
     await runtime.composition.mountAll([
       {
-        name: '@keeco/plugins/builtin/lingji-community',
+        name: '@keeco/plugins/lingji-community',
         plugin: createLingjiCommunityPlugin(
           config.pluginCommunity ?? defaultCommunity,
           credentialStore
@@ -2750,7 +2724,7 @@ export async function startPersonalLocal(
     ]);
     const submissions = new RepositorySubmissions(database, 'sqlite');
     const clone = options.hostKey?.chooseProjectDirectory
-      ? async (input: import('@keeco/plugins/builtin/project-files').RepositoryCloneStart) => {
+      ? async (input: import('@keeco/plugins/project-files').RepositoryCloneStart) => {
           try {
             return await runtime.context.localRepositoryClones.start(input);
           } catch (error) {
@@ -2787,7 +2761,7 @@ export async function startPersonalLocal(
       : undefined;
     const repositoryDns = repositoryDnsOptions(config.repositoryDnsServers);
     await runtime.composition.mount({
-      name: '@keeco/plugins/builtin/connectors/github/provider',
+      name: '@keeco/plugins/github',
       plugin: createGithubProviderPlugin({
         ...repositoryDns,
         ...options.repositoryHosting?.github,
@@ -2797,7 +2771,7 @@ export async function startPersonalLocal(
       })
     });
     await runtime.composition.mount({
-      name: '@keeco/plugins/builtin/connectors/gitee/provider',
+      name: '@keeco/plugins/gitee',
       plugin: createGiteeProviderPlugin({
         ...repositoryDns,
         ...options.repositoryHosting?.gitee,
@@ -3154,12 +3128,7 @@ export async function startPersonalLocal(
         );
   await frameworkSkills?.initialize();
   registerFrameworkSkillRoutes(app, frameworkSkills);
-  registerPackageArchive(
-    app,
-    () => runtime.context.get('pluginResources')?.packageArchive,
-    () => localMcp?.customMcpPrograms ?? []
-  );
-  registerAppStoreRoutes(app, {
+  registerPluginResourceRoutes(app, {
     calendarSource: async (owner) =>
       (
         await runtime.context
@@ -3179,11 +3148,6 @@ export async function startPersonalLocal(
       )
         return null;
       return { kind: 'local-device', host: actualHost, hostId: current.deviceId };
-    },
-    initialize: async (owner) => {
-      const source = runtime.context.pluginResources?.nativeSource;
-      if (!source) throw new Error('app_store_unavailable');
-      return source.initialize(owner, { excludeSourceKey: 'feishu' });
     }
   });
   registerLocalProductRoutes(app, {
@@ -3197,7 +3161,7 @@ export async function startPersonalLocal(
   });
   if (secrets) {
     await runtime.composition.mount({
-      name: '@keeco/plugins/builtin/speech',
+      name: '@keeco/plugins/speech',
       plugin: createSpeechPlugin({ secrets })
     });
     const speechCatalog = runtime.context.personalLocalModelCatalog.catalog;
@@ -3294,10 +3258,8 @@ export async function startPersonalLocal(
   const projects = await SqliteProjects.open(database);
   await runtime.composition.mountAll([
     {
-      name: '@keeco/plugins/builtin/projects',
-      plugin: createHostResourcePlugin({
-        name: 'keeco-projects',
-        provide: 'projectsPluginHost',
+      name: '@keeco/plugins/projects',
+      plugin: createProjectsResourcePlugin({
         service: projects,
         probe: async () => {
           await database.query('SELECT id FROM projects LIMIT 0');
@@ -3305,10 +3267,8 @@ export async function startPersonalLocal(
       })
     },
     {
-      name: '@keeco/plugins/builtin/sessions',
-      plugin: createHostResourcePlugin({
-        name: 'keeco-sessions',
-        provide: 'sessionsPluginHost',
+      name: '@keeco/plugins/sessions',
+      plugin: createSessionsResourcePlugin({
         service: sessions,
         probe: async () => {
           await database.query('SELECT id FROM sessions LIMIT 0');
@@ -3333,7 +3293,7 @@ export async function startPersonalLocal(
   });
   await runtime.composition.mountAll([
     {
-      name: '@keeco/plugins/builtin/personal-todos',
+      name: '@keeco/plugins/todos',
       plugin: createPersonalTodosPlugin(todoService, todoAuthority.evaluator, 'host')
     }
   ]);
@@ -3369,7 +3329,7 @@ export async function startPersonalLocal(
     });
     await runtime.composition.mountAll([
       {
-        name: '@keeco/plugins/builtin/directory',
+        name: '@keeco/plugins/directory',
         plugin: createPersonalContactsPlugin(contacts, directoryAuthority.evaluator, 'host')
       }
     ]);
@@ -3414,7 +3374,7 @@ export async function startPersonalLocal(
   });
   await runtime.composition.mountAll([
     {
-      name: '@keeco/plugins/builtin/notifications',
+      name: '@keeco/plugins/notifications',
       plugin: createNotificationsPlugin(notifications, notificationAuthority.evaluator, 'host')
     }
   ]);
@@ -3429,7 +3389,7 @@ export async function startPersonalLocal(
         });
   const scanMcpListeners = localMcpListenerScan(options.localMcpListeners);
   const memoryTarget =
-    options.hostProfile !== 'mobile' ? await openLocalLinKeeMem(database) : undefined;
+    options.hostProfile !== 'mobile' ? await openLocalLinkeeMem(database) : undefined;
   let discoveryFailed = false;
   const pluginMcpSharing =
     options.hostProfile !== 'mobile'
@@ -3461,8 +3421,8 @@ export async function startPersonalLocal(
         task: (page: unknown, assertCurrent: () => Promise<void>) => Promise<T>
       ) => Promise<T>)
     | undefined;
-  const planeWorkflows = new PlaneWorkflowHost(database, join(layout.root, 'plane-workflows'));
-  if (options.hostProfile !== 'mobile') await planeWorkflows.initialize();
+  const kleinWorkflows = new KleinWorkflowHost(database, join(layout.root, 'mcp-workflows'));
+  if (options.hostProfile !== 'mobile') await kleinWorkflows.initialize();
   const pluginBrowser = new PluginBrowserHost(
     database,
     () => {
@@ -3478,7 +3438,7 @@ export async function startPersonalLocal(
   if (options.hostProfile !== 'mobile') await pluginBrowser.initialize();
   let kleinPlugins: KleinPluginHost | undefined;
   let appweave: AppWeaveHost | undefined;
-  const producerContributions: Awaited<ReturnType<typeof appWeaveTools>> = [];
+  const producerContributions: Awaited<ReturnType<typeof kleinTools>> = [];
 
   let pluginProjectSource:
     | ((input: PluginEngineCall, value: unknown) => Promise<{ projectId: string; root: string }>)
@@ -3599,6 +3559,16 @@ export async function startPersonalLocal(
                 input,
                 registration,
                 network: pluginNetwork,
+                knowledgePlans: (operation) => {
+                  if (!knowledgePlans) throw Error('app_host_capability_unavailable');
+                  if (operation === 'knowledge.plans.list') return knowledgePlans.list(owner);
+                  if (operation === 'knowledge.sources.preview')
+                    return knowledgePlans.preview(owner, input.arguments, input.signal);
+                  if (operation === 'knowledge.sources.add')
+                    return knowledgePlans.addSource(owner, input.arguments);
+                  const { planId, ...fields } = input.arguments;
+                  return knowledgePlans.save(owner, fields, z.uuidv7().optional().parse(planId));
+                },
                 artifactContext: () => briefContext.context(),
                 readArtifact: (id) => briefContext.read(id),
                 speech: (value) =>
@@ -3622,47 +3592,7 @@ export async function startPersonalLocal(
                     throw new Error('app_host_package_authoring_unavailable');
                   return kleinPlugins.validate(value);
                 },
-                trialPlugin: async (value) => {
-                  if (
-                    !kleinPlugins ||
-                    input.executableId !== 'bundle.klein' ||
-                    input.toolName !== 'klein.trial' ||
-                    !pluginProjectSource ||
-                    !borrowPluginBrowser
-                  )
-                    throw Error('app_host_package_authoring_unavailable');
-                  const trial = kleinPlugins.prepareWebTrial(input.arguments, value, {
-                    tenantId: owner.tenantId,
-                    userId: owner.userId,
-                    producerId: input.installationId
-                  });
-                  const project = () => pluginProjectSource!(input, { projectId: trial.projectId });
-                  await project();
-                  return borrowPluginBrowser({ ...input, useUniqueBrowser: true }, (page, check) =>
-                    trial.run(page as import('playwright').Page, async () => {
-                      await project();
-                      await check();
-                    })
-                  );
-                },
                 installPlugin: async (value) => {
-                  if (appweave && input.executableId === 'bundle.appweave') {
-                    const command = z
-                      .strictObject({
-                        package: z.strictObject({ files: pluginFilesSchema }),
-                        expectedArtifactDigest: z.string()
-                      })
-                      .parse(value);
-                    return appweave.installGenerated({
-                      ...command,
-                      actor: {
-                        tenantId: owner.tenantId,
-                        subjectKind: 'user',
-                        subjectId: owner.userId
-                      },
-                      assertCurrent: input.assertCurrent
-                    });
-                  }
                   if (
                     !kleinPlugins ||
                     !input.bundleGuard ||
@@ -3901,13 +3831,14 @@ export async function startPersonalLocal(
           }
         });
   if (pluginEngines) app.addHook('onClose', () => pluginEngines.close());
+  let registeredAgents: ProtocolAgentRegistry | undefined;
   let externalDiscovery: DesktopExternalAgentDiscovery | undefined;
   if (pluginEngines) {
     const mountProducer = async (
-      name: 'appweave' | 'klein' | 'knowledge-subscription',
-      host: AppWeaveHost | KleinPluginHost | KnowledgeSubscriptionHost,
-      buildTools: typeof appWeaveTools | typeof kleinTools,
-      createPlugin: typeof createAppWeavePlugin,
+      name: 'klein' | 'knowledge-subscription',
+      host: KleinPluginHost | KnowledgeSubscriptionHost,
+      buildTools: typeof kleinTools,
+      createPlugin: typeof createKleinPlugin,
       guidePath: string
     ) => {
       const bundle = await readHostBundle(name);
@@ -3925,7 +3856,7 @@ export async function startPersonalLocal(
       if (!guide) throw Error(`${name}_guide_missing`);
       await runtime.composition.mountAll([
         {
-          name: `@keeco/plugins/builtin/${name}`,
+          name: bundle.supply.packageKey,
           plugin: createPlugin(
             tools.map((tool) => tool.id),
             new TextDecoder().decode(guide.content),
@@ -3942,29 +3873,28 @@ export async function startPersonalLocal(
       ]);
       producerContributions.push(...tools);
     };
-    if (config.knowledgeSubscription) {
-      knowledgePlans = new KnowledgeSubscriptionPlans(
-        database,
-        config.knowledgeSubscription,
-        knowledgePlugin
-      );
-      await knowledgePlans.initialize();
-      registerKnowledgePlanRoutes(app, knowledgePlans);
-      const host = new KnowledgeSubscriptionHost(
-        join(layout.root, 'knowledge-subscription'),
-        config.knowledgeSubscription
-      );
-      await mountProducer(
-        'knowledge-subscription',
-        host,
-        (opts) => knowledgeTools(opts, config.knowledgeSubscription!.networkHosts),
-        createKnowledgeSubscriptionPlugin,
-        'skills/knowledge-subscription/SKILL.md'
-      );
-    }
+    const knowledgeHost = new KnowledgeSubscriptionHost(
+      join(layout.root, 'knowledge-subscription'),
+      config.knowledgeSubscription
+    );
+    await mountProducer(
+      'knowledge-subscription',
+      knowledgeHost,
+      (opts) => knowledgeTools(opts, knowledgeHost.settings.networkHosts, () => knowledgePlans!),
+      createKnowledgeSubscriptionPlugin,
+      'skills/knowledge-subscription/SKILL.md'
+    );
+    knowledgePlans = new KnowledgeSubscriptionPlans(
+      database,
+      knowledgeHost.settings,
+      knowledgePlugin,
+      (listing, actor, check, signal) =>
+        knowledgeHost.preview(listing, pluginNetwork, actor.tenantId, check, signal)
+    );
+    await knowledgePlans.initialize();
+    registerKnowledgePlanRoutes(app, knowledgePlans);
     if (options.hostKey?.chooseProjectDirectory) {
       kleinPlugins = new KleinPluginHost({
-        database,
         browser: pluginBrowser,
         service: () => {
           if (!pluginPlatform) throw Error('plugin_host_unavailable');
@@ -3982,29 +3912,10 @@ export async function startPersonalLocal(
       );
     }
     appweave = new AppWeaveHost({
-      database,
-      ownerId: todoOwner.ownerId,
-      archivedPackage: (digest) =>
-        runtime.context.pluginResources.packageArchive.read(
-          { kind: 'local-owner', id: todoOwner.ownerId },
-          digest
-        ),
       browser: pluginBrowser,
-      service: () => {
-        if (!pluginPlatform) throw Error('plugin_host_unavailable');
-        return pluginPlatform.service;
-      },
       directory: join(layout.root, 'appweave'),
-      evidenceDirectory: join(layout.root, 'application-engine-evidence'),
-      ...(options.appweaveToolchain ? { toolchain: options.appweaveToolchain } : {})
+      evidenceDirectory: join(layout.root, 'application-engine-evidence')
     });
-    await mountProducer(
-      'appweave',
-      appweave,
-      appWeaveTools,
-      createAppWeavePlugin,
-      'skills/appweave/SKILL.md'
-    );
   }
   registerNotificationRoutes(app, {
     service: notifications,
@@ -4452,7 +4363,7 @@ export async function startPersonalLocal(
   });
   await runtime.composition.mountAll([
     {
-      name: '@keeco/plugins/builtin/whiteboard',
+      name: '@keeco/plugins/whiteboard',
       plugin: createWhiteboardPlugin(await createSqliteWhiteboardStore(database), {
         application: (actor, permission, action) =>
           database.withReadConsumerGuard(() => whiteboardApplication(actor, permission, action)),
@@ -4710,7 +4621,7 @@ export async function startPersonalLocal(
   });
   await runtime.composition.mountAll([
     {
-      name: '@keeco/plugins/builtin/meeting',
+      name: '@keeco/plugins/meeting',
       projection: meetingProjection,
       plugin: createMeetingPlugin({
         application: meetingApplication,
@@ -4757,7 +4668,7 @@ export async function startPersonalLocal(
   if (credentialStore)
     await runtime.composition.mountAll([
       {
-        name: '@keeco/plugins/builtin/feishu',
+        name: '@keeco/plugins/feishu',
         plugin: createFeishuPlugin({
           appAuth: authMethodRegistration(
             '@keeco/connections/auth-client-credentials',
@@ -4765,6 +4676,9 @@ export async function startPersonalLocal(
             runtimePluginControls
           ).plugin,
           kind: 'desktop',
+          ...(options.hostKey?.resolveSystemProxy
+            ? { resolveSystemProxy: (url: string) => options.hostKey!.resolveSystemProxy!(url) }
+            : {}),
           connection: {
             ...(options.feishuConnectionApi ? { api: options.feishuConnectionApi } : {}),
             localOrigin: config.identity.localOrigin!,
@@ -4776,12 +4690,12 @@ export async function startPersonalLocal(
         })
       }
     ]);
-  if (credentialStore && appStoreCredentialAuthority && options.hostProfile !== 'mobile') {
+  if (credentialStore && resourceCredentialAuthority && options.hostProfile !== 'mobile') {
     const owner = await owners.current();
     if (!owner) throw new Error('local_owner_required');
     const store = runtime.context.pluginResources;
     const containers = runtime.context.pluginResourceExternalContainers;
-    const authority = appStoreCredentialAuthority;
+    const authority = resourceCredentialAuthority;
     const mounted = runtime.context.connections;
     const feishuActor = {
       tenantId: owner.tenantId,
@@ -4790,7 +4704,7 @@ export async function startPersonalLocal(
     };
     const bundle = feishuPlugin;
     const available = () =>
-      pluginPlatform?.hostBundles?.lifetime('@keeco/bundle-feishu').active === true;
+      pluginPlatform?.hostBundles?.lifetime('@keeco/plugins/feishu').active === true;
     const feishuHost = store.attachFeishuHost({
       owner: { kind: 'local-owner', id: owner.ownerId },
       target: { kind: 'local-device', host: 'desktop', hostId: owner.deviceId },
@@ -4904,8 +4818,18 @@ export async function startPersonalLocal(
         });
       }
     });
+    const resourceOwner = { kind: 'local-owner' as const, id: owner.ownerId };
+    try {
+      await store.feishuSource.ensure(resourceOwner);
+    } catch (error) {
+      if (
+        !(error instanceof AppStoreError) ||
+        !['app_store_unpublished', 'app_store_version_revoked'].includes(error.code)
+      )
+        throw error;
+    }
     const source = await store.catalog.findSource(
-      { kind: 'local-owner', id: owner.ownerId },
+      resourceOwner,
       'keeco.native-descriptions',
       'feishu',
       FEISHU_APP_REVISION
@@ -5029,8 +4953,8 @@ export async function startPersonalLocal(
   }
   if (credentialStore)
     await runtime.composition.mount({
-      name: '@keeco/plugins/builtin/connections/tencent-meeting',
-      plugin: createTencentMeetingProviderPlugin({
+      name: '@keeco/plugins/tencent-meeting',
+      plugin: createTencentMeetingConnectionPlugin({
         root: join(layout.root, 'integrations', 'tencent-meeting-cli'),
         ...(options.agendaTencentCliDriver ? { driver: options.agendaTencentCliDriver } : {}),
         actor: async () => {
@@ -5044,10 +4968,8 @@ export async function startPersonalLocal(
       options.hostKey!.systemCalendar!(request);
     await runtime.composition.mountAll([
       {
-        name: '@keeco/plugins/builtin/system-calendar',
-        plugin: createHostResourcePlugin({
-          name: 'keeco-system-calendar',
-          provide: 'calendarPluginHost',
+        name: '@keeco/plugins/calendar',
+        plugin: createCalendarResourcePlugin({
           // The adapter is installed with the host port. Calendar operations report OS availability.
           service: port
         })
@@ -5084,10 +5006,10 @@ export async function startPersonalLocal(
   }
   const agendaStore = await createSqliteAgendaStore(database);
   const installedAgenda =
-    runtime.context.pluginResources.feishuHost && appStoreCredentialAuthority && connectorRuns
+    runtime.context.pluginResources.feishuHost && resourceCredentialAuthority && connectorRuns
       ? await localFeishuAgenda({
           store: runtime.context.pluginResources,
-          credentials: appStoreCredentialAuthority,
+          credentials: resourceCredentialAuthority,
           containers: () => runtime.context.pluginResourceExternalContainers,
           runs: connectorRuns.store,
           invocation: () => runtime.context.connections.invocation,
@@ -5122,7 +5044,7 @@ export async function startPersonalLocal(
   };
   await runtime.composition.mountAll([
     {
-      name: '@keeco/plugins/builtin/meeting-agenda',
+      name: '@keeco/plugins/agenda',
       plugin: createMeetingAgendaPlugin({
         ...agendaAuthority,
         ...(installedAgenda ? { externalCalendars: installedAgenda.externalCalendars } : {}),
@@ -5247,11 +5169,11 @@ export async function startPersonalLocal(
     | undefined;
   let externalSetup: DesktopExternalAgentSetup | undefined;
   let externalStore: Awaited<ReturnType<typeof openExternalAgentStore>> | undefined;
-  let localFileAdmission: import('@keeco/plugins/builtin/files').FileAdmission | undefined;
+  let localFileAdmission: import('@keeco/plugins/files').FileAdmission | undefined;
   let localFolderRunLedger: LocalFolderRunLedger | undefined;
   let localPermissionStorage: SqliteCapabilityPermissionStorage | undefined;
   let projectApplicationGuard:
-    import('@keeco/plugins/builtin/projects').ProjectApplicationGuard | undefined;
+    import('@keeco/plugins/projects').ProjectApplicationGuard | undefined;
   let restoreBrowserPage:
     Awaited<ReturnType<typeof mountLocalBuiltinTools>>['browserPages']['restore'] | undefined;
   const snapshotReadiness = () =>
@@ -5282,19 +5204,50 @@ export async function startPersonalLocal(
               'lingji-community' as const,
               'http-request' as const,
               'tencent-meeting' as const,
-              'appweave' as const,
-              ...(config.knowledgeSubscription ? ['knowledge-subscription' as const] : []),
-              ...(kleinPlugins ? ['klein' as const] : [])
+              'knowledge-subscription' as const,
+              'klein' as const
             ])
       ] as const
-    ).map(readHostBundle)
+    ).map(async (name) => {
+      const bundle = await readHostBundle(name);
+      const needsDesktop =
+        options.hostProfile === 'mobile' &&
+        bundle.platforms.length === 1 &&
+        bundle.platforms[0] === 'desktop';
+      if (needsDesktop || (name === 'klein' && !kleinPlugins))
+        return { ...bundle, hostRequirement: 'desktop-host' as const };
+      return bundle;
+    })
   );
+  const initializeLocalBundles = async (
+    service: Parameters<typeof initializeHostBundle>[0],
+    actor: StandardActor
+  ) => {
+    await restoreLocalBundleResources(service, actor, hostBundles);
+    for (const bundle of hostBundles) {
+      const available = runtime.composition.snapshot();
+      // First-time use of the bundled news sources starts with the user's Enable action.
+      const enabled =
+        (bundle.supply.packageKey !== '@keeco/plugins/knowledge-subscription' ||
+          !!config.knowledgeSubscription) &&
+        (!bundle.platforms.length || bundle.platforms.includes(options.hostProfile ?? 'desktop')) &&
+        bundle.entries.every((entry) =>
+          available.some((row) => row.id === entry.id && row.name === entry.name && row.registered)
+        );
+      const installation = await initializeHostBundle(service, actor, bundle, {
+        syncShippedRevision: true,
+        enabled
+      });
+      hostInstallationIds.set(bundle.supply.packageKey, installation.id);
+    }
+  };
   const existingMemoryClient = (actor: StandardActor, id: string, url: string) =>
     localMcp?.existingMemoryClient(actor, id, url) ?? Promise.resolve(id);
   const openPluginPlatform = async (
     resourceOwners: NonNullable<Parameters<typeof openLocalPluginHost>[0]['owners']> = {}
   ) => {
     pluginPlatform = await openLocalPluginHost({
+      workspaceId: config.runtime.workspaceId,
       mcpRegistry: {
         outbound: (actor) =>
           recentRegistryCalls(
@@ -5308,6 +5261,7 @@ export async function startPersonalLocal(
               local: async (ownerId: string) => ({
                 ...(await scanMcpListeners()),
                 sources: await frameworkMcpRegistry.list(ownerId),
+                pluginClientNames: await pluginMcpSharing.clientConfigNames(ownerId),
                 calls: await pluginMcpSharing.recentCalls(ownerId)
               }),
               syncFramework: (ownerId, framework, register) =>
@@ -5318,14 +5272,28 @@ export async function startPersonalLocal(
                     framework,
                     config.mcp?.executables
                   );
+                  const pluginClients =
+                    (await pluginMcpSharing.clientConfigNames(ownerId))[framework] ?? [];
+                  const previous = await frameworkMcpRegistry.list(ownerId);
                   const sources = [];
                   for (const peer of peers) {
+                    if (pluginClients.includes(peer.name)) {
+                      // Preserve the receipt of a previously synchronized connector without importing it again.
+                      const old = previous.find(
+                        (item) => item.framework === framework && item.name === peer.name
+                      );
+                      if (old?.installationId)
+                        sources.push({ ...peer, installationId: old.installationId });
+                      continue;
+                    }
                     const registration = registrations.get(peer.name);
                     const installationId = registration && (await register(registration));
                     sources.push(installationId ? { ...peer, installationId } : peer);
                   }
                   await frameworkMcpRegistry.replace(ownerId, framework, sources);
-                  return { count: sources.length };
+                  return {
+                    count: sources.filter((peer) => !pluginClients.includes(peer.name)).length
+                  };
                 }),
               installations: async () =>
                 detectMcpClientInstallations(
@@ -5343,7 +5311,7 @@ export async function startPersonalLocal(
       ...(pluginMcpSharing
         ? {
             memoryServer: {
-              detect: () => detectLocalLinKeeMem(scanMcpListeners),
+              detect: () => detectLocalLinkeeMem(scanMcpListeners),
               async status(actor) {
                 const target = memoryTarget?.selected(actor);
                 if (target && memoryTarget) {
@@ -5450,8 +5418,16 @@ export async function startPersonalLocal(
             }
           }
         : {}),
-      ...(appweaveService ? { appweaveServer: appweaveService.server } : {}),
+      managedOffers: [appweaveMcpOffer(appweaveService?.server)],
       community: resolveCommunity,
+      cordisInventory: (actor) =>
+        cordisInventory({
+          runtime,
+          actor,
+          bundles: hostBundles,
+          processVisible: true,
+          session: localBundles
+        }),
       app,
       sharedMcpPackages: sharedPlugins.map((p) => p.key),
       skillOrigins: async (request) =>
@@ -5486,6 +5462,12 @@ export async function startPersonalLocal(
         host: runtime.harness,
         root: join(layout.root, 'plugins'),
         hostPeers: await nativePluginHostPeers(),
+        access: {
+          withArtifactRead: (p, id, task) =>
+            readPersonalArtifact({ userId: p.subjectId, tenantId: p.tenantId }, id, task),
+          connections: () => runtime.context.connections,
+          principalOf: (id) => agendaPrincipalOf(id)
+        },
         services: async (context, request, catalog, files, browserKind) => [
           ...pluginBrowser.services(
             context,
@@ -5494,8 +5476,8 @@ export async function startPersonalLocal(
             browserKind,
             browserKind === 'page' &&
               catalog &&
-              JSON.parse(new TextDecoder().decode(catalog)).schema === 'keeco.plane-handoff/1'
-              ? await planeWorkflows.mount(files ?? [])
+              JSON.parse(new TextDecoder().decode(catalog)).schema === 'mcp.runtime/2'
+              ? await kleinWorkflows.mount(files ?? [])
               : undefined
           ),
           ...(appweave && files
@@ -5584,8 +5566,7 @@ export async function startPersonalLocal(
         );
         const receipt = installed.find(
           ({ revision, installation }) =>
-            revision.packageKey === linKeeMemOffer.agentPlugin.packageKey &&
-            revision.digest === linKeeMemOffer.agentPlugin.digest &&
+            isShippedLinkeeMemDigest(revision.digest) &&
             installation.scopeKind === 'user' &&
             installation.scopeId === owner.userId &&
             installation.observedState !== 'tombstoned'
@@ -5617,7 +5598,7 @@ export async function startPersonalLocal(
       } catch (cause) {
         discoveryFailed =
           cause instanceof Error && cause.message === 'linkeemem_discovery_unavailable';
-        app.log.warn('Could not restore the installed LinKeeMem service');
+        app.log.warn('Could not restore the installed LinkeeMem service');
       }
     }
     return pluginPlatform;
@@ -5653,131 +5634,16 @@ export async function startPersonalLocal(
               result.push({ key: `agent:${agent.id}:${installation.id}`, name: agent.name });
           }
         return result;
-      }
+      },
+      async (actor, id) => (await localFolders?.sessionFolder(actor, id))?.id ?? null
     );
+    const declaredPermissions = Object.values(shippedPermissionDefinitions('desktop')).flat();
     localPermissions = new CapabilityPermissions(
       localPermissionStorage,
       (id) => {
         const registered = runtime.harness.capabilityCatalog.list(id);
         const registeredIds = new Set(registered.map((definition) => definition.id));
-        return [
-          ...registered,
-
-          ...dataChatCapabilities
-            .map((capability) => ({
-              id: capability.id,
-              capability: capability.id,
-              title:
-                typeof capability.display?.operation === 'string'
-                  ? capability.display.operation
-                  : capability.id,
-              description: capability.display?.summary ?? '',
-              domain: '数据',
-              sideEffect: capability.sideEffect,
-              schema: capability.inputSchema!,
-              registered: true
-            }))
-            .filter((definition) => !registeredIds.has(definition.id)),
-          ...Object.entries({
-            read: '读取通讯录',
-            create: '新建联系人',
-            update: '修改联系人',
-            delete: '删除联系人'
-          })
-            .map(([operation, title]) => ({
-              id: `directory.${operation}`,
-              capability: `directory.${operation}`,
-              title,
-              description: title,
-              domain: '成员与通讯录',
-              sideEffect: operation === 'read' ? ('none' as const) : ('idempotent' as const),
-              schema: { type: 'object', properties: {} },
-              registered: true
-            }))
-            .filter((definition) => !registeredIds.has(definition.id)),
-          ...Object.entries({
-            read: '读取项目',
-            create: '创建项目',
-            manage: '管理项目',
-            'files.read': '读取项目文件',
-            'files.write': '修改项目文件',
-            execute: '执行项目程序',
-            git: '项目版本管理'
-          }).map(([operation, title]) => ({
-            id: `projects.${operation}`,
-            capability: `projects.${operation}`,
-            title,
-            description: title,
-            domain: '项目与代码',
-            sideEffect:
-              operation === 'read' || operation === 'files.read'
-                ? ('none' as const)
-                : ('idempotent' as const),
-            schema: { type: 'object', properties: {} },
-            registered: true
-          })),
-          ...Object.entries({
-            read: '读取白板',
-            create: '新建和导入白板',
-            edit: '编辑白板',
-            notes: '整理和编辑笔记',
-            share: '分享给会话',
-            export: '导出白板和笔记'
-          }).map(([operation, title]) => ({
-            id: `whiteboard.${operation}`,
-            capability: `whiteboard.${operation}`,
-            title,
-            description: title,
-            domain: '白板',
-            sideEffect: operation === 'read' ? ('none' as const) : ('idempotent' as const),
-            schema: { type: 'object', properties: {} },
-            registered: true
-          })),
-          ...Object.entries({
-            read: '读取会议',
-            capture: '录音和保存转写',
-            organize: '整理会议记录',
-            research: '会议跟进'
-          }).map(([operation, title]) => ({
-            id: `meeting.${operation}`,
-            capability: `meeting.${operation}`,
-            title,
-            description: title,
-            domain: '会议',
-            sideEffect: operation === 'read' ? ('none' as const) : ('idempotent' as const),
-            schema: { type: 'object', properties: {} },
-            registered: true
-          })),
-          ...Object.entries({
-            read: '读取文档',
-            create: '新建和导入文档',
-            edit: '编辑文档',
-            review: '文档提案',
-            export: '导出文档',
-            templates: '管理模板和品牌',
-            defaults: '保存文档默认值'
-          }).map(([operation, title]) => ({
-            id: `documents.${operation}`,
-            capability: `documents.${operation}`,
-            title,
-            description: title,
-            domain: '文档',
-            sideEffect: operation === 'read' ? ('none' as const) : ('idempotent' as const),
-            schema: { type: 'object', properties: {} },
-            registered: true
-          })),
-          {
-            id: 'files.import',
-            capability: 'files.import',
-            title: '导入会话附件',
-            description: '将选择的附件保存到当前本机所有者，供会话引用。',
-            domain: '文件',
-            sideEffect: 'external-unknown' as const,
-            schema: { type: 'object', properties: {} },
-            registered: true
-          },
-          ...sessionApplicationDefinitions
-        ]
+        return [...registered, ...declaredPermissions.filter((p) => !registeredIds.has(p.id))]
           .filter((definition) => id === undefined || definition.id === id)
           .map((definition) => ({
             ...definition,
@@ -5797,7 +5663,7 @@ export async function startPersonalLocal(
       }
     );
     const applicationOwner = (await owners.current())!;
-    const resolveDataSourceDependencies: ReturnType<typeof appStoreDataDependencies> = async (
+    const resolveDataSourceDependencies: ReturnType<typeof dataSourceDependencies> = async (
       run,
       capability,
       args
@@ -5863,7 +5729,7 @@ export async function startPersonalLocal(
       capabilities: notificationToolDefinitions.map((entry) => entry.id)
     });
     const pluginScopes = {
-      ...(config.knowledgeSubscription
+      ...(knowledgePlans
         ? {
             'knowledge-subscription': pluginPermissionScope({
               owner: () => owners.current(),
@@ -5881,21 +5747,10 @@ export async function startPersonalLocal(
               destination: (id) =>
                 id === 'klein.install'
                   ? '当前项目的编译产物'
-                  : id === 'klein.trial'
-                    ? '当前项目产物与会话网站标签'
+                  : id === 'klein.observe'
+                    ? '当前会话网站标签'
                     : '当前会话授权的项目源码',
               capabilities: applicationDomains.klein
-            })
-          }
-        : {}),
-      ...(appweave
-        ? {
-            appweave: pluginPermissionScope({
-              owner: () => owners.current(),
-              authority: () => appweavePlugin,
-              destination: (id) =>
-                id === 'appweave.capture' ? '当前会话授权的网站标签' : '本机织语任务与授权资料',
-              capabilities: applicationDomains.appweave
             })
           }
         : {}),
@@ -5977,7 +5832,7 @@ export async function startPersonalLocal(
       Object.keys(pluginScopes).map((domain) => ({
         ownerId: applicationOwner.ownerId,
         get itemId() {
-          return hostInstallationId(`@keeco/bundle-${domain}`);
+          return hostInstallationId(`@keeco/plugins/${domain}`);
         },
         domain: domain as keyof typeof pluginScopes
       })),
@@ -6015,7 +5870,7 @@ export async function startPersonalLocal(
       actor: resolveActor
     });
     await runtime.composition.mount({
-      name: '@keeco/plugins/builtin/memory',
+      name: '@keeco/plugins/memory',
       projection: memoryProjection,
       plugin: runtimePluginControls.wrap(
         'keeco.memory',
@@ -6188,7 +6043,8 @@ export async function startPersonalLocal(
         return localBuiltins.browser.provider.borrowApplicationPage(
           admission.binding,
           assertCurrent,
-          (page) => task(page, assertCurrent)
+          task,
+          { fence: admission.fence, readOnly: access.readOnly }
         );
       };
       if (!input.useUniqueBrowser) return borrow();
@@ -6970,11 +6826,10 @@ export async function startPersonalLocal(
     });
     await runtime.composition.mountAll([
       {
-        name: '@keeco/plugins/builtin/data',
+        name: '@keeco/plugins/data',
         plugin: createDataPluginHost(localData)
       }
     ]);
-    await pluginPlatform.service.restoreProcessResources(['bundle-host']);
     const bundleActor = {
       tenantId: applicationOwner.tenantId,
       subjectId: applicationOwner.userId,
@@ -6997,20 +6852,7 @@ export async function startPersonalLocal(
         app.log.warn({ err: error }, 'AppWeave engine restore check failed');
       }
     }
-    for (const bundle of hostBundles) {
-      const installation = await initializeHostBundle(pluginPlatform.service, bundleActor, bundle, {
-        syncShippedRevision: true,
-        enabled:
-          (!bundle.platforms.length ||
-            bundle.platforms.includes(options.hostProfile ?? 'desktop')) &&
-          bundle.entries.every((entry) =>
-            runtime.composition
-              .snapshot()
-              .some((row) => row.id === entry.id && row.name === entry.name && row.registered)
-          )
-      });
-      hostInstallationIds.set(bundle.supply.packageKey, installation.id);
-    }
+    await initializeLocalBundles(pluginPlatform.service, bundleActor);
     registerApplicationSettingsRoutes(
       app,
       async (request, id) => {
@@ -7038,7 +6880,7 @@ export async function startPersonalLocal(
       hostBundle: (digest) => pluginPlatform?.hostBundles?.ownsDigest(digest) === true
     });
     const dependencyDataHost = localData;
-    localDataDependencies = appStoreDataDependencies({
+    localDataDependencies = dataSourceDependencies({
       archiveAccess: { artifacts, permissions: localPermissions },
       directoryAccess: {
         permissions: localPermissions,
@@ -7099,11 +6941,11 @@ export async function startPersonalLocal(
       actor: resolveActor
     });
     runtime.context.pluginResources.attachInsights(
-      localAppStoreInsights({
+      localResourceInsights({
         db: database,
         catalog: runtime.context.pluginResources.catalog,
         currentOwner: () => owners.current(),
-        navigation: appStoreUsageNavigation({
+        navigation: resourceUsageNavigation({
           db: database,
           sessions: sessions.store,
           application: () => sessionApplicationGuard,
@@ -7122,7 +6964,7 @@ export async function startPersonalLocal(
         owner: { kind: 'local-owner', id: applicationOwner.ownerId },
         target: { kind: 'local-device', host: 'desktop', hostId: applicationOwner.deviceId },
         tenantId: applicationOwner.tenantId,
-        externalSource: new ExternalSkillAppStoreSource(
+        externalSource: new ExternalSkillPublicationSource(
           runtime.context.pluginResources.catalog,
           runtime.context.pluginResources.externalPublication!.source,
           service,
@@ -7407,7 +7249,8 @@ export async function startPersonalLocal(
         )
           throw new ClientPortError('resource_use_forbidden', '当前会话不可编辑。');
       },
-      (tenant, user, resource, fence) => planeWorkflows.handback(tenant, user, resource, fence)
+      (tenant, user, resource, fence) => kleinWorkflows.handback(tenant, user, resource, fence),
+      (tenant, user, resource) => kleinWorkflows.requestTakeover(tenant, user, resource)
     );
     registerProjectRoutes(
       app,
@@ -7496,7 +7339,7 @@ export async function startPersonalLocal(
             join(userInfo().homedir, '.npm-global', 'bin')
           ].join(delimiter)
         : '';
-    const externalTools: import('@keeco/plugins/builtin').BuiltinToolContribution[] = [];
+    const externalTools: import('@keeco/plugins/catalog').BuiltinToolContribution[] = [];
     if (options.hostKey && secrets) {
       externalDiscovery = new DesktopExternalAgentDiscovery(
         config.personal?.externalAgents ?? {},
@@ -7517,6 +7360,12 @@ export async function startPersonalLocal(
         nativeLibrary,
         nativeCatalogLinks
       );
+      registeredAgents = await openProtocolAgentRegistry(
+        database,
+        externalAgentPath,
+        localProviderFetch
+      );
+      registerProtocolAgentRoutes(app, registeredAgents);
       const projectGrants = new ExternalProjectGrants(database, layout.root);
       await projectGrants.initialize();
       if (options.hostKey.chooseProjectDirectory)
@@ -7542,7 +7391,7 @@ export async function startPersonalLocal(
       const store = await openExternalAgentStore(database);
       externalStore = store;
       const permissions = localPermissions;
-      const authority: import('@keeco/plugins/builtin/external-agents').ExternalAgentAuthority = {
+      const authority: import('@keeco/plugins/external-agents').ExternalAgentAuthority = {
         memory: createExternalMemoryBroker({
           database,
           runs: runs.store,
@@ -7734,7 +7583,7 @@ export async function startPersonalLocal(
           resolveConfig: async (accountId) => {
             await discovery.require('opencode');
             return setup.configuration(accountId, 'opencode') as Promise<
-              import('@keeco/plugins/builtin/external-agents').OpenCodeConnectionConfig
+              import('@keeco/plugins/external-agents').OpenCodeConnectionConfig
             >;
           }
         })
@@ -7745,6 +7594,14 @@ export async function startPersonalLocal(
         app.addHook('onClose', () => fiber.dispose());
       }
       externalTools.push(
+        protocolAgentRunTool({
+          registry: registeredAgents,
+          workspaceRoot: join(layout.root, 'protocol-agents'),
+          fetch: localProviderFetch,
+          store,
+          authority,
+          runs: runs.store
+        }),
         ...runtime.context.codexConnection.tools,
         ...runtime.context.claudeConnection.tools,
         ...runtime.context.openCodeConnection.tools,
@@ -8210,26 +8067,13 @@ export async function startPersonalLocal(
   }
   if (!pluginPlatform) {
     pluginPlatform = await openPluginPlatform();
-    await pluginPlatform!.service.restoreProcessResources(['bundle-host']);
     const owner = (await owners.current())!;
     const actor = {
       tenantId: owner.tenantId,
       subjectId: owner.userId,
       subjectKind: 'user' as const
     };
-    const available = runtime.composition.snapshot();
-    for (const bundle of hostBundles) {
-      const enabled =
-        (!bundle.platforms.length || bundle.platforms.includes(options.hostProfile ?? 'desktop')) &&
-        bundle.entries.every((entry) =>
-          available.some((row) => row.id === entry.id && row.name === entry.name && row.registered)
-        );
-      const installation = await initializeHostBundle(pluginPlatform!.service, actor, bundle, {
-        syncShippedRevision: true,
-        enabled
-      });
-      hostInstallationIds.set(bundle.supply.packageKey, installation.id);
-    }
+    await initializeLocalBundles(pluginPlatform.service, actor);
   }
   if (!runtime.context.personalLocalRuns)
     registerProjectRoutes(app, {
@@ -9047,7 +8891,7 @@ export async function startPersonalLocal(
           const service = runtime.context.get('dataPluginHost')?.service;
           if (!localData || service !== localData)
             throw new Error('data_history_source_unavailable');
-          const result = await service.authorizeMaintenanceSources(...args);
+          const result = await localData.authorizeMaintenanceSources(...args);
           if (runtime.context.get('dataPluginHost')?.service !== service)
             throw new Error('data_history_source_unavailable');
           return result;
@@ -9077,7 +8921,7 @@ export async function startPersonalLocal(
           const service = runtime.context.get('dataPluginHost')?.service;
           if (!localData || service !== localData)
             throw new Error('data_history_source_unavailable');
-          return service.authorizeHistorySources(...args);
+          return localData.authorizeHistorySources(...args);
         },
         lineage
       )
@@ -9434,7 +9278,9 @@ export async function startPersonalLocal(
               // Seal exactly the tools provided by the mounted plugin owners.
               // Producer tools enter a Run through the operations selected for this session.
               nativeTools: (localTools?.capabilities ?? []).filter(
-                (id) => !producerContributions.some((tool) => tool.id === id)
+                (id) =>
+                  id !== 'external.registered.run' &&
+                  !producerContributions.some((tool) => tool.id === id)
               ),
               catalogDelegates: localDelegates,
               namedSkill: async (principal, reference) =>
@@ -9456,6 +9302,18 @@ export async function startPersonalLocal(
                 ? {
                     externalAgents: {
                       require: async (principal, provider) => {
+                        if (isRegisteredAgent(provider)) {
+                          if (!registeredAgents || principal.subject.kind !== 'user')
+                            throw new Error('external_agent_authorization_required');
+                          const owner = await localPermissions!.identity(
+                            permissionSource(principal)
+                          );
+                          await registeredAgents.get(
+                            { tenantId: principal.tenantId, ownerId: owner.subjectId },
+                            provider.slice('registered:'.length)
+                          );
+                          return;
+                        }
                         await externalDiscovery!.require(provider);
                         if (
                           principal.subject.kind !== 'user' ||
@@ -10294,7 +10152,7 @@ export async function startPersonalLocal(
     });
     const modelSourceAuthority = localModelStoreAuthority(resolveActor);
     const modelDescriptors = new ModelDescriptorRevisionService(catalog);
-    const modelStoreSource = new ModelAppStoreSource(
+    const modelStoreSource = new ModelPublicationSource(
       runtime.context.pluginResources.catalog,
       modelDescriptors,
       modelSourceAuthority
@@ -11215,11 +11073,11 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolvePath(process.ar
     process.exit(1);
   });
 }
-import { createEnterpriseLinkPlugin } from '@keeco/plugins/builtin/enterprise-link';
+import { createEnterpriseLinkPlugin } from '@keeco/plugins/enterprise-link';
 import { registerLocalAccountConnection } from './local-account-connection.js';
 import { registerLocalAccountResources } from './local-account-resources.js';
 import { registerDeviceDiscoveryRoutes } from './device-discovery.js';
-import { createPeerFilesPlugin } from '@keeco/plugins/builtin/project-files';
+import { createPeerFilesPlugin } from '@keeco/plugins/project-files';
 import { registerPeerConnectionRoutes } from './peer-connections.js';
 import { SqlitePeerTrustStore } from '@keeco/identity';
 import { SqliteAccountConnections, newSessionToken } from '@keeco/identity';

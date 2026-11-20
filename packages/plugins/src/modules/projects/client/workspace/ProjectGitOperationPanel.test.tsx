@@ -6,8 +6,8 @@ import { FileOpenProvider } from '@keeco/shared/pluginUI/fileNavigation';
 import {
   getProjectGitOperation,
   actProjectGitOperation
-} from '@keeco/plugins/builtin/projects/client/projectApi';
-vi.mock('@keeco/plugins/builtin/projects/client/projectApi', () => ({
+} from '@keeco/plugins/projects/client/projectApi';
+vi.mock('@keeco/plugins/projects/client/projectApi', () => ({
   getProjectGitOperation: vi.fn(),
   actProjectGitOperation: vi.fn()
 }));

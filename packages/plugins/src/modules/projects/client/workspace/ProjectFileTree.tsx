@@ -49,8 +49,8 @@ import {
   copyProjectFileNode,
   copyProjectFileToProject,
   removeProjectFileNode
-} from '@keeco/plugins/builtin/projects/client/projectApi';
-import { useEditorDraft } from '@keeco/plugins/builtin/office/client/editorDraftStorage';
+} from '@keeco/plugins/projects/client/projectApi';
+import { useEditorDraft } from '@keeco/plugins/documents/client/editorDraftStorage';
 import { prepareProjectDraftMove } from './projectFileDraftMove';
 import { useProjectOpen } from '@keeco/shared/pluginUI/fileNavigation';
 import { ProjectFileQuickOpen } from './ProjectFileQuickOpen';

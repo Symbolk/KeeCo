@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { InMemoryDocumentStore } from '@keeco/document';
 import { ComputeHost, OfficeService, builtinTemplateManifest } from '@keeco/office';
-import { firstPartyOfficeAuthorizer } from '@keeco/plugins/builtin/office';
+import { firstPartyOfficeAuthorizer } from '@keeco/plugins/documents';
 import { memoryOfficeTemplateCatalog } from '../../packages/plugins/src/modules/office/template-catalog.js';
 import { DocxFormatEngine } from '../../packages/plugins/src/modules/office/service/src/docx-format.js';
 import { OoxmlPackage } from '../../packages/plugins/src/modules/office/service/src/ooxml-package.js';

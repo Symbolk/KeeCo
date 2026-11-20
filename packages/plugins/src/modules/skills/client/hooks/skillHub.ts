@@ -5,7 +5,7 @@
  * is a local receipt, never a remote counter.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { skillHubApi } from '@keeco/plugins/builtin/skills/client/api/skillHub';
+import { skillHubApi } from '@keeco/plugins/skills/client/api/skillHub';
 import {
   type SkillHubAcquisitionPreview,
   type SkillHubAcquisitionView,
@@ -19,7 +19,7 @@ import {
   type SkillHubUseFactView
 } from '@keeco/shared/api/types/skillHub';
 import { ApiError } from '@keeco/shared/api/errors';
-import { queryKeys } from '@keeco/shared/hooks/queryKeys';
+import { installedSkillCatalogKey, queryKeys } from '@keeco/shared/hooks/queryKeys';
 
 type QueryOptions<T> = Omit<
   import('@tanstack/react-query').UseQueryOptions<T, ApiError>,
@@ -142,7 +142,10 @@ export function useSkillHubAcquisition() {
   >({
     mutationFn: async (input) => {
       const result = unwrap(await skillHubApi.confirmAcquisition(input));
-      await queryClient.invalidateQueries({ queryKey: queryKeys.skillHub.installed });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.skillHub.installed }),
+        queryClient.invalidateQueries({ queryKey: installedSkillCatalogKey })
+      ]);
       await queryClient.invalidateQueries({ queryKey: ['skillHub', 'search'] });
       await queryClient.invalidateQueries({ queryKey: queryKeys.selfSkills.skills });
       return result;

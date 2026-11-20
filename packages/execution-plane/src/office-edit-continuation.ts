@@ -1,5 +1,5 @@
 import type { CallCorrelationRecord } from '@keeco/harness';
-import type { ReviewScope } from '@keeco/plugins/builtin/office';
+import type { ReviewScope } from '@keeco/plugins/documents';
 
 const record = (v: unknown): v is Record<string, unknown> =>
   v !== null && typeof v === 'object' && !Array.isArray(v);

@@ -3,7 +3,7 @@ import { ApiError } from '@keeco/shared/api/errors';
 import { setClientApp } from '@keeco/shared/api/clientApp';
 import { markSessionAbsent, markSessionPresent } from '@keeco/shared/api/session';
 import { setActiveTenantScope } from '@keeco/shared/api/tenantScope';
-import { workflowApi } from '@keeco/plugins/builtin/workflows/client/api/workflow';
+import { workflowApi } from '@keeco/plugins/workflows/client/api/workflow';
 
 const fetchMock = vi.fn();
 

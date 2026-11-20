@@ -5,20 +5,17 @@ import { AgentMessageContent, splitAgentMessageContent } from './AgentMessageCon
 import {
   OfficePreviewDock,
   OfficePreviewProvider
-} from '@keeco/plugins/builtin/office/client/OfficePreview';
+} from '@keeco/plugins/documents/client/OfficePreview';
 import { downloadAgentAttachment, getAgentAttachment } from '@keeco/shared/api/agentAttachments';
-import {
-  downloadOfficeAttachment,
-  invokeOffice
-} from '@keeco/plugins/builtin/office/client/api/office';
+import { downloadOfficeAttachment, invokeOffice } from '@keeco/plugins/documents/client/api/office';
 
 vi.mock('@keeco/shared/api/agentAttachments', () => ({
   downloadAgentAttachment: vi.fn(),
   getAgentAttachment: vi.fn()
 }));
-vi.mock('@keeco/plugins/builtin/office/client/api/office', async (importOriginal) => {
+vi.mock('@keeco/plugins/documents/client/api/office', async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import('@keeco/plugins/builtin/office/client/api/office')>();
+    await importOriginal<typeof import('@keeco/plugins/documents/client/api/office')>();
   return {
     ...actual,
     downloadOfficeAttachment: vi.fn(),

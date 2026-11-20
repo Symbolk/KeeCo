@@ -1,4 +1,4 @@
-import { officeAnnotationMatches } from '@keeco/plugins/builtin/office/client/api/office';
+import { officeAnnotationMatches } from '@keeco/plugins/documents/client/api/office';
 import {
   type OfficeModificationAnnotation,
   type OfficeSelection

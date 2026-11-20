@@ -5,7 +5,7 @@ import {
   type UseMutationOptions,
   type UseQueryOptions
 } from '@tanstack/react-query';
-import { conversionApi } from '@keeco/plugins/builtin/conversion/client/api/conversion';
+import { conversionApi } from '@keeco/plugins/conversion/client/api/conversion';
 import { type ConversionJob, type ConversionJobRequest } from '@keeco/shared/api/types/conversion';
 import { ApiError } from '@keeco/shared/api/errors';
 import { queryKeys } from '@keeco/shared/hooks/queryKeys';

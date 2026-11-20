@@ -22,7 +22,7 @@ import {
 } from '@keeco/components/basic';
 import { Rocket, ShieldCheck } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { workflowApi } from '@keeco/plugins/builtin/workflows/client/api/workflow';
+import { workflowApi } from '@keeco/plugins/workflows/client/api/workflow';
 import {
   type WorkflowProductionRelease,
   type WorkflowProductionRuntimeRevision,

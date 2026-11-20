@@ -236,7 +236,7 @@ describe('application routes', () => {
 });
 
 it.each(['agents', 'plugins', 'skills', 'mcp', 'applications'])(
-  'retains legacy capability %s routes outside SettingsCenter',
+  'registers capability settings %s inside SettingsCenter',
   (category) => {
     const host = router.routes[0].children?.find(
       (route) => (route.handle as { surface?: string } | undefined)?.surface === 'app'
@@ -246,6 +246,6 @@ it.each(['agents', 'plugins', 'skills', 'mcp', 'applications'])(
     expect(matches?.at(-1)?.route.path).toBe('/settings/capabilities/:category');
     expect(
       matches?.some((match) => (match.route.element as { type?: unknown })?.type === SettingsCenter)
-    ).toBe(false);
+    ).toBe(true);
   }
 );

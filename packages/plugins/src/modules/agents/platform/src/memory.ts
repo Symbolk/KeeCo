@@ -82,7 +82,7 @@ import type {
   PluginResolutionRecord,
   WorkflowPluginResolutionRecord
 } from './plugin-resolution.js';
-import type { AgentPlatformStore, WorkflowListOptions } from './store.js';
+import type { AgentPlatformStore, AuthoringListOptions, WorkflowListOptions } from './store.js';
 import type {
   AgentDraftRecord,
   AgentRecord,
@@ -335,11 +335,20 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
     return Promise.resolve(null);
   }
 
-  listAgents(tenantId: string, options: { limit?: number } = {}): Promise<AgentRecord[]> {
+  listAgents(tenantId: string, options: AuthoringListOptions = {}): Promise<AgentRecord[]> {
     const limit = Math.min(Math.max(options.limit ?? 50, 1), 200);
     const rows = [...this.agents.values()]
-      .filter((agent) => agent.tenantId === tenantId)
-      .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
+      .filter(
+        (agent) =>
+          agent.tenantId === tenantId &&
+          (!options.createdBy || agent.createdBy === options.createdBy) &&
+          (!options.beforeId || agent.id < options.beforeId)
+      )
+      .sort((a, b) =>
+        options.order === 'id'
+          ? b.id.localeCompare(a.id)
+          : b.updatedAt.getTime() - a.updatedAt.getTime() || b.id.localeCompare(a.id)
+      )
       .slice(0, limit);
     return Promise.resolve(structuredClone(rows));
   }

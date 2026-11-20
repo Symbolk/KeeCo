@@ -148,7 +148,11 @@
   text-align: center;
 }
 .local-device-authorization {
-  margin-block: 16px;
+  min-width: 0;
+}
+.local-device-authorization label {
+  display: grid;
+  gap: var(--keeco-space-2);
 }
 .local-device-authorization p {
   color: var(--app-muted, #64748b);
@@ -172,9 +176,10 @@
 .local-device-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  justify-content: flex-end;
+  gap: var(--keeco-space-2);
   flex-wrap: wrap;
-  margin-top: 20px;
+  margin-top: var(--keeco-space-4);
 }
 @media (max-width: 560px) {
   .device-authorization-page {

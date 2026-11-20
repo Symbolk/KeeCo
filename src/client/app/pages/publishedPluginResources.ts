@@ -23,13 +23,14 @@ async function publishedResources(kind: PublishedPluginKind, signal: AbortSignal
 
 export async function loadPublishedPluginResources(
   kinds: PublishedPluginKind[],
-  signal: AbortSignal
+  signal: AbortSignal,
+  includeInstallations = true
 ) {
   const groups = await Promise.all(
     kinds.map(async (kind) => {
       const [items, all] = await Promise.all([
         publishedResources(kind, signal),
-        pluginResourcesApi.installations(signal, kind)
+        includeInstallations ? pluginResourcesApi.installations(signal, kind) : []
       ]);
       const listedIds = [...items.keys()];
       const installations = all.filter((row) => row.realizationState !== 'uninstalled');

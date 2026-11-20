@@ -7,7 +7,7 @@
  * bundle needs exactly the first-party orchestration mode registry and its
  * catalog projection (`runtime.modes` entry) — pure descriptor data +
  * digests, Node-free since runtime-modes.ts moved to the portable contracts
- * hash. The bundle build aliases `@keeco/plugins/builtin/agents` to THIS
+ * hash. The bundle build aliases `@keeco/plugins/agents` to THIS
  * file; every Node consumer keeps the real barrels unchanged.
  */
 export {

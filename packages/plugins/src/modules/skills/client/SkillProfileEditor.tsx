@@ -3,7 +3,7 @@ import { localizedAsset, assetLocalization, type AssetLocalization } from '@keec
 import { App, Button, Form, Modal } from '@keeco/components/basic';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useUpdateTenantSkillProfile } from '@keeco/plugins/builtin/skills/client/hooks/skills';
+import { useUpdateTenantSkillProfile } from '@keeco/plugins/skills/client/hooks/skills';
 import type { TenantSkillView } from '@keeco/shared/api';
 import { AssetLocalizationFields } from '@keeco/components/advanced/AssetLocalizationFields';
 

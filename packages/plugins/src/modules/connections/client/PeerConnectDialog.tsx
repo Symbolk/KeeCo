@@ -1,3 +1,5 @@
+import { CapabilityRecordHeader } from '@keeco/components/advanced/market/PluginDetailLayout';
+import { SpectrumIcon } from '@keeco/shared/icons/SpectrumIcon';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { LocalDeviceAuthorization } from './LocalDeviceAuthorization';
@@ -7,6 +9,7 @@ import {
   type PeerNetworkService
 } from '@keeco/contracts';
 import { PeerPairingStatus } from './PeerPairingStatus';
+import { PeerNearbyDevices } from './PeerNearbyDevices';
 import { nativeCodeScanner, scannerError } from '@keeco/shared/scan/codeScanner';
 import { resolveScanContent } from '@keeco/shared/scan/scanContent';
 import './LocalPeerConnections.css';
@@ -234,7 +237,13 @@ export function PeerConnectDialog({
   return (
     <>
       <Modal
-        title={interfaceCopy('连接设备')}
+        title={
+          <CapabilityRecordHeader
+            compact
+            name={interfaceCopy('连接设备')}
+            icon={<SpectrumIcon name="desktop" size={32} />}
+          />
+        }
         open
         overlaySize="compact"
         footer={null}
@@ -259,7 +268,8 @@ export function PeerConnectDialog({
                   key: 'join',
                   label: interfaceCopy(nativeCodeScanner() ? '扫描或输入' : '输入连接码'),
                   disabled: busy
-                }
+                },
+                { key: 'nearby', label: interfaceCopy('附近的设备'), disabled: busy }
               ]}
             />
           )}
@@ -301,7 +311,7 @@ export function PeerConnectDialog({
               )}
               {activePair && (
                 <Button
-                  color="primary"
+                  type="primary"
                   disabled={busy}
                   onClick={() => {
                     onChanged();
@@ -316,6 +326,32 @@ export function PeerConnectDialog({
                 </Button>
               )}
             </>
+          ) : tab === 'nearby' ? (
+            <PeerNearbyDevices
+              status={
+                progress.data ?? {
+                  available: true,
+                  listener: 'off',
+                  error: null,
+                  endpoint: null,
+                  device: null,
+                  settings: null,
+                  pairs: []
+                }
+              }
+              busy={busy}
+              onInvite={() => {
+                setTab('invite');
+                setError('');
+                setNotice('');
+              }}
+              onJoin={() => {
+                setTab('join');
+                setError('');
+                setNotice('');
+              }}
+              onPairUpdated={() => void progress.refetch()}
+            />
           ) : tab === 'invite' ? (
             invitation ? (
               <>
@@ -467,7 +503,7 @@ export function PeerConnectDialog({
                 </>
               )}
               <Button
-                type="text"
+                type="primary"
                 loading={busy}
                 disabled={
                   !code.trim() ||

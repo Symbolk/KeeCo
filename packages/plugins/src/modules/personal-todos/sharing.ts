@@ -12,7 +12,7 @@ import {
   type personalTodoUpdateSchema
 } from '@keeco/contracts';
 import type { z } from 'zod';
-import type { NotificationService } from '@keeco/notifications';
+import type { NotificationService } from '@keeco/plugins/notifications';
 import { PersonalTodos, TodoError } from './service.js';
 /** Internal collaboration uses the original todo row and account authority. Sharing is explicit and never moves local content. */
 export class InternalTodos {

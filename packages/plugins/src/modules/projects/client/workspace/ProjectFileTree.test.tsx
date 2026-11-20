@@ -13,9 +13,9 @@ import {
   moveProjectFileNode,
   copyProjectFileNode,
   copyProjectFileToProject
-} from '@keeco/plugins/builtin/projects/client/projectApi';
+} from '@keeco/plugins/projects/client/projectApi';
 
-vi.mock('@keeco/plugins/builtin/projects/client/projectApi', () => ({
+vi.mock('@keeco/plugins/projects/client/projectApi', () => ({
   getProjectRecovery: async () => ({
     available: false,
     revision: '',
@@ -126,8 +126,10 @@ it('protects unsaved editors when dragging to root and uses the freshly observed
   const dragToRoot = async () => {
     const row = await screen.findByRole('treeitem', { name: 'main.ts' });
     const dataTransfer = { setData: vi.fn(), effectAllowed: 'all', dropEffect: 'none' };
-    fireEvent.dragStart(row.querySelector('[draggable="true"]') ?? row, { dataTransfer });
+    const source = row.querySelector('[draggable="true"]') ?? row;
+    fireEvent.dragStart(source, { dataTransfer });
     fireEvent.drop(screen.getByLabelText('移到根目录'), { dataTransfer });
+    fireEvent.dragEnd(source, { dataTransfer });
     await waitFor(() =>
       expect(screen.getByRole('region', { name: '项目文件' }).getAttribute('aria-busy')).toBe(
         'false'

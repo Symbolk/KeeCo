@@ -11,7 +11,7 @@ const api = vi.hoisted(() => ({
   update: vi.fn(),
   remove: vi.fn()
 }));
-vi.mock('@keeco/plugins/builtin/directory/client/api/personalContacts', () => ({
+vi.mock('@keeco/plugins/directory/client/api/personalContacts', () => ({
   personalContactsApi: api
 }));
 vi.mock('@keeco/shared/auth', () => ({

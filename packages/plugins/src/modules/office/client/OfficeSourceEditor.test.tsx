@@ -1,12 +1,12 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { invokeOffice } from '@keeco/plugins/builtin/office/client/api/office';
+import { invokeOffice } from '@keeco/plugins/documents/client/api/office';
 import { type OfficeDocument } from '@keeco/shared/api/types/office';
 import { OfficeSourceEditor } from './OfficeSourceEditor';
 import type { OfficeSession } from './useOfficeSession';
 
-vi.mock('@keeco/plugins/builtin/office/client/api/office', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@keeco/plugins/builtin/office/client/api/office')>()),
+vi.mock('@keeco/plugins/documents/client/api/office', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@keeco/plugins/documents/client/api/office')>()),
   invokeOffice: vi.fn()
 }));
 

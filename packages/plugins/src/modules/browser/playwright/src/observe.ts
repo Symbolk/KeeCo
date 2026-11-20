@@ -172,7 +172,8 @@ export async function buildObservation(input: ObserveInput): Promise<Observation
   // this observation binds to it, so refs and observation always agree (A06).
   const revision = input.registry.snapshotRevision;
   const parts: ObservationPart[] = [];
-  const surfaces = input.registry.listSurfaces();
+  const surfaces = input.registry.listSurfaces().filter((surface) => surface.page === input.page);
+  const primary = surfaces.find((surface) => surface.frame === input.page.mainFrame());
   let domNodes = 0;
   let truncated = false;
   const textBudget = input.request.textBudgetBytes ?? DEFAULT_TEXT_BUDGET_BYTES;
@@ -207,13 +208,16 @@ export async function buildObservation(input: ObserveInput): Promise<Observation
         break;
       }
       textUsed += nameLen;
-      const entry = input.registry.registerElement({
-        frameToken: surface.frameToken,
-        role: node.role,
-        ...(node.name ? { name: node.name.slice(0, NAME_MAX) } : {}),
-        ...(node.testId ? { stableFallback: `[data-testid="${node.testId}"]` } : {}),
-        ...(node.structuralPath ? { structuralPath: node.structuralPath } : {})
-      });
+      const entry = input.registry.registerElement(
+        {
+          frameToken: surface.frameToken,
+          role: node.role,
+          ...(node.name ? { name: node.name.slice(0, NAME_MAX) } : {}),
+          ...(node.testId ? { stableFallback: `[data-testid="${node.testId}"]` } : {}),
+          ...(node.structuralPath ? { structuralPath: node.structuralPath } : {})
+        },
+        revision
+      );
       nodes.push({
         ref: entry.targetRef,
         role: node.role,
@@ -245,7 +249,7 @@ export async function buildObservation(input: ObserveInput): Promise<Observation
   }
 
   if (input.request.modes.includes('image')) {
-    const image = await captureImagePart(input, newId);
+    const image = await captureImagePart(input, newId, revision);
     if ('part' in image) parts.push(image.part);
     else truncated = true;
   }
@@ -257,7 +261,7 @@ export async function buildObservation(input: ObserveInput): Promise<Observation
     generation: input.envelope.binding.generation,
     capturedAt: new Date().toISOString(),
     revision,
-    targetRef: surfaces[0] ? `frame:${surfaces[0].frameToken}` : 'page:none',
+    targetRef: primary ? `frame:${primary.frameToken}` : 'page:none',
     parts:
       parts.length > 0
         ? parts
@@ -268,8 +272,11 @@ export async function buildObservation(input: ObserveInput): Promise<Observation
 
 async function captureImagePart(
   input: ObserveInput,
-  newId: () => string
+  newId: () => string,
+  revision: number
 ): Promise<{ part: ImageObservationPart } | { refused: string }> {
+  if (revision !== input.registry.revision) return { refused: 'surface changed before capture' };
+  const transformRevision = input.registry.transformRevision;
   const viewport = input.page.viewportSize() ?? { width: 1280, height: 800 };
   let bytes = await input.page.screenshot({ type: 'png' });
   let mimeType: 'image/png' | 'image/jpeg' = 'image/png';
@@ -277,6 +284,7 @@ async function captureImagePart(
     bytes = await input.page.screenshot({ type: 'jpeg', quality: 70 });
     mimeType = 'image/jpeg';
   }
+  if (revision !== input.registry.revision) return { refused: 'surface changed during capture' };
   const admitted = await admitMedia({
     ownerSubjectId: input.envelope.subjectId,
     runId: input.envelope.runId,
@@ -300,7 +308,7 @@ async function captureImagePart(
       widthPx: admitted.width,
       heightPx: admitted.height,
       transform: {
-        transformRevision: input.registry.revision,
+        transformRevision,
         origin: { x: 0, y: 0 },
         scale,
         rotation: '0',

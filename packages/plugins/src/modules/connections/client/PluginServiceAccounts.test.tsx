@@ -48,14 +48,14 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
 });
-function setup(readOnly = false) {
+function setup(readOnly = false, compact = false) {
   return render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
       <ConfigProvider theme={{ token: { motion: false } }}>
         <MemoryRouter>
-          <PluginServiceAccounts provider="gitee" readOnly={readOnly} />
+          <PluginServiceAccounts provider="gitee" readOnly={readOnly} compact={compact} />
         </MemoryRouter>
       </ConfigProvider>
     </QueryClientProvider>
@@ -65,12 +65,35 @@ it('keeps expired accounts recoverable through the fixed provider without claimi
   setup();
   await screen.findByText('owner');
   expect(screen.getByText('未记录')).toBeTruthy();
+  expect(screen.queryByRole('switch')).toBeNull();
   expect(screen.getByText('读取仓库')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '重新授权' }));
   const dialog = await screen.findByRole('dialog');
   expect(await within(dialog).findByRole('button', { name: '重新授权 Gitee' })).toBeTruthy();
   expect(within(dialog).queryByRole('combobox')).toBeNull();
   expect(within(dialog).queryByLabelText('访问令牌')).toBeNull();
+});
+it('persists an active owner’s operation choice and reloads the account grant', async () => {
+  rows = [{ ...connection, status: 'active', grantedOperations: [] }];
+  const other = request.getMockImplementation()!;
+  request.mockImplementation(async (path: string, body) => {
+    if (path.endsWith('/operations')) {
+      rows = [
+        { ...connection, status: 'active', grantedOperations: body.allowed ? body.operations : [] }
+      ];
+      return {};
+    }
+    return other(path);
+  });
+  setup();
+  const toggle = await screen.findByRole('switch', { name: '读取仓库' });
+  expect(toggle.getAttribute('aria-checked')).toBe('false');
+  fireEvent.click(toggle);
+  await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
+  expect(request).toHaveBeenCalledWith(
+    '/api/v1/connections/' + connection.connectionId + '/operations',
+    { operations: ['repositories'], allowed: true }
+  );
 });
 it('reauthorizes an indexed grant with its original supported method and disables unknown methods', async () => {
   const indexed = {
@@ -124,6 +147,7 @@ it('isolates providers and leaves shared accounts read-only', async () => {
     {
       ...connection,
       visibility: 'organization',
+      status: 'active',
       ownerAccountId: '019a15af-3605-7402-91ec-ffc8191cc668',
       authorizationMethod: 'oauth'
     },
@@ -132,6 +156,7 @@ it('isolates providers and leaves shared accounts read-only', async () => {
   setup();
   await screen.findByText('owner');
   expect(screen.getByText('企业共享')).toBeTruthy();
+  expect(screen.queryByRole('switch')).toBeNull();
   expect(screen.queryByText('Other provider')).toBeNull();
   expect(screen.queryByRole('button', { name: '重新授权' })).toBeNull();
   expect(screen.queryByRole('button', { name: '断开连接' })).toBeNull();
@@ -208,6 +233,37 @@ it('opens Tencent account management without offering or triggering meeting sync
   expect(request.mock.calls.every(([path]) => !String(path).includes('/sync'))).toBe(true);
 });
 
+it('uses a solid theme button for calendar setup in the authorization dialog', async () => {
+  request.mockImplementation(async (path: string) => {
+    if (path === '/api/v1/connectors')
+      return {
+        connectors: [
+          { connectorId: 'tencent-meeting-cli', kind: 'service', operations: [] },
+          { connectorId: 'tencent-meeting-calendar', kind: 'service', operations: [] }
+        ]
+      };
+    if (path === '/api/v1/connections' || path === '/api/v1/connectors/tencent-meeting/calendar')
+      return { connections: [] };
+    throw Error('unexpected request');
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <MemoryRouter>
+          <PluginServiceAccounts provider="tencent-meeting" compact />
+        </MemoryRouter>
+      </ConfigProvider>
+    </QueryClientProvider>
+  );
+  fireEvent.click(await screen.findByRole('button', { name: /操作授权/ }));
+  const setup = await within(await screen.findByRole('dialog', { name: '操作授权' })).findByRole(
+    'button',
+    { name: '配置日历同步' }
+  );
+  expect(setup.classList.contains('ant-btn-color-primary')).toBe(true);
+  expect(setup.classList.contains('ant-btn-variant-solid')).toBe(true);
+});
+
 it('opens calendar sync directly from settings and keeps unavailable web authorization disabled', async () => {
   request.mockImplementation(async (path: string) => {
     if (path === '/api/v1/connectors')
@@ -256,4 +312,30 @@ it('confirms a specific owner account and refreshes the list only after disconne
   fireEvent.click(within(confirm).getByRole('button', { name: '断开连接' }));
   await screen.findByText('尚未连接账号');
   expect(request.mock.calls.filter(([path]) => path === endpoint)).toHaveLength(1);
+});
+
+it('keeps a repository account compact and reveals its real access in the permission panel', async () => {
+  setup(false, true);
+  await screen.findByText('owner');
+  expect(screen.getByRole('button', { name: '连接另一个账号' })).toBeTruthy();
+  expect(screen.queryByText('读取仓库')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: /代码仓库访问权限.*管理权限/ }));
+  expect(within(await screen.findByRole('dialog')).getByText('读取仓库')).toBeTruthy();
+});
+
+it('keeps a connected account manageable when service discovery fails and restores the connect action on retry', async () => {
+  const original = request.getMockImplementation()!;
+  let unavailable = true;
+  request.mockImplementation(async (path, options) => {
+    if (path === '/api/v1/connectors' && unavailable) throw Error('offline');
+    return original(path, options);
+  });
+  setup(false, true);
+  const section = within(await screen.findByRole('region', { name: '已连接的账号' }));
+  await section.findByText('无法读取可连接的服务。');
+  expect(section.getByRole('button', { name: /owner的更多操作/ })).toBeTruthy();
+  expect(section.queryByRole('button', { name: '连接另一个账号' })).toBeNull();
+  unavailable = false;
+  fireEvent.click(section.getByRole('button', { name: '重试' }));
+  expect(await section.findByRole('button', { name: '连接另一个账号' })).toBeTruthy();
 });

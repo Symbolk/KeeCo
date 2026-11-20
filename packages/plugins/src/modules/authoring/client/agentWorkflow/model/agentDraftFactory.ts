@@ -22,7 +22,7 @@ import {
   type ValueSchema,
   type WorkflowNodeSpec,
   type WorkflowSpec
-} from '@keeco/plugins/builtin/agents/client/lifecycle';
+} from '@keeco/plugins/agents/client/lifecycle';
 
 export const TENANT_APPROVAL_POLICY_REF = 'policy://approval/tenant-default';
 export const MEMORY_RECALL_REQUEST_SCHEMA_REF = '#/schemas/MemoryRecallRequest';

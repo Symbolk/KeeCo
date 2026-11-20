@@ -3,10 +3,7 @@ import { Link } from 'react-router-dom';
 import { CalendarClock } from 'lucide-react';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useAuth } from '@keeco/shared/auth';
-import {
-  useAutomationTasks,
-  useAutomationRuns
-} from '@keeco/plugins/builtin/automation/client/hooks';
+import { useAutomationTasks, useAutomationRuns } from '@keeco/plugins/automation/client/hooks';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { automationSectionHref, automationSections, type AutomationSection } from './sections';

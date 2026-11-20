@@ -13,7 +13,12 @@ import type {
   Principal,
   ResolveResultView
 } from '@keeco/contracts';
-import { decisionStatus, principalScope, operationScopes } from '@keeco/contracts';
+import {
+  decisionStatus,
+  principalScope,
+  operationScopes,
+  pluginPermissionConnectorId
+} from '@keeco/contracts';
 import type {
   ConnectorDefinition,
   ConnectorRegistry,
@@ -21,6 +26,7 @@ import type {
   SealedCallAuthority
 } from './registry.js';
 import { hostRequirementDenial } from './registry.js';
+import { readDisabledConnectionModules } from './module-access.js';
 import {
   EgressError,
   runWithAuthorizedFetch,
@@ -134,6 +140,13 @@ export interface ConnectionInvocationAuthorityContext {
 
 export interface InvokeInput extends ResolveInput {
   readonly principal: Principal;
+  /** Trusted Bundle host only; never accepted by the HTTP API or a connector. */
+  readonly bundlePermission?: {
+    binding: import('@keeco/contracts').PluginComponentBinding;
+    operation: string;
+    index: number;
+    argumentsDigest: string;
+  };
   readonly operationId: string;
   readonly input: unknown;
   readonly call: SealedCallAuthority;
@@ -236,6 +249,27 @@ function assertCredentialIdentity(
 
 export class ConnectionInvocationService {
   constructor(private readonly options: ConnectionInvocationOptions) {}
+
+  private async assertModuleEnabled(
+    provider: ProviderDefinition,
+    connection: ConnectionIndexRecord,
+    operation: OperationManifest
+  ) {
+    const group = provider.hooks.permissionModule?.(operation.id);
+    if (
+      group &&
+      (
+        await readDisabledConnectionModules(
+          this.options.credentials,
+          connection.tenantId,
+          connection.connectionId,
+          undefined,
+          provider.hooks.defaultDisabledModules
+        )
+      ).includes(group)
+    )
+      throw new ConnectionInvokeError('connection_scope', '此账号已在 KeeCo 停用该模块。');
+  }
 
   private now(): Date {
     return this.options.now ? this.options.now() : new Date();
@@ -479,6 +513,7 @@ export class ConnectionInvocationService {
     ];
     // Explicitly disabled operations remain a resource restriction even when
     // the credential is also expired; reconnecting cannot enable the operation.
+    await this.assertModuleEnabled(provider, connection, operation);
     if (connection.enabledOperations.length && !connection.enabledOperations.includes(operation.id))
       throw new ConnectionInvokeError('connection_scope', '该连接未启用此操作');
     assertCredentialIdentity(operation, provider, connection);
@@ -694,6 +729,23 @@ export class ConnectionInvocationService {
       throw new ConnectionInvokeError('connector_operation_updated', '操作已更新，请重新发起', 409);
     const provider = this.requireProvider(connector);
     const assertRead = () => {
+      if (connector.bundlePermissionOnly || input.bundlePermission) {
+        const proof = input.bundlePermission;
+        if (
+          !connector.bundlePermissionOnly ||
+          !proof ||
+          !input.validateResourceAuthority ||
+          !input.connectionId ||
+          input.linkId ||
+          pluginPermissionConnectorId(
+            proof.binding.installationId,
+            proof.binding.packageDigest,
+            proof.operation,
+            proof.index
+          ) !== connector.id
+        )
+          throw new ConnectionInvokeError('authorization_refused', '缺少插件的操作与资源授权', 403);
+      }
       if (connector.applicationOnly && !input.applicationRequest)
         throw new ConnectionInvokeError('authorization_refused', '此能力须经原应用权限调用', 403);
       if (
@@ -814,6 +866,7 @@ export class ConnectionInvocationService {
       throw new ConnectionInvokeError('connection_forbidden', '连接不存在或不属于当前归属');
     if (connection.status === 'revoked' || connection.status === 'revoke_pending')
       throw new ConnectionInvokeError('connection_reauth', '连接已断开或正在断开');
+    await this.assertModuleEnabled(provider, connection, operation);
     if (connection.status === 'reauth_required')
       throw new ConnectionInvokeError('connection_reauth', '连接需要重新授权');
     if (provider.hooks.credentialSourceAllowed?.({ authMethod: connection.authMethod }) === false)
@@ -837,6 +890,16 @@ export class ConnectionInvocationService {
         scope: { tenantId: connection.tenantId, userId: connection.userId }
       },
       context: {
+        ...(input.bundlePermission
+          ? {
+              pluginComponent: input.bundlePermission.binding,
+              bundlePermission: {
+                operation: input.bundlePermission.operation,
+                index: input.bundlePermission.index,
+                argumentsDigest: input.bundlePermission.argumentsDigest
+              }
+            }
+          : {}),
         operation: operation.id,
         capabilityId: `connector.${connector.id}.${operation.id}`,
         ...(input.call.operationVersion ? { operationVersion: input.call.operationVersion } : {}),
@@ -926,6 +989,7 @@ export class ConnectionInvocationService {
       const current = await this.options.store.connectionOf(connection.connectionId);
       if (!current || current.status !== 'active')
         throw new ConnectionInvokeError('connection_reauth', '连接已断开或需要重新授权');
+      await this.assertModuleEnabled(provider, current, operation);
       if (provider.hooks.credentialSourceAllowed?.({ authMethod: current.authMethod }) === false)
         throw new ConnectionInvokeError('connection_reauth', '此授权来源需要重新验证，请重新授权');
       assertCredentialIdentity(operation, provider, current);

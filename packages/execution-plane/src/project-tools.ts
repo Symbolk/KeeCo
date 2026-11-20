@@ -1,9 +1,9 @@
-import type { ProjectApplicationGuard } from '@keeco/plugins/builtin/projects';
-import type { SessionServiceOptions } from '@keeco/plugins/builtin/sessions';
+import type { ProjectApplicationGuard } from '@keeco/plugins/projects';
+import type { SessionServiceOptions } from '@keeco/plugins/sessions';
 import type { Pool } from 'pg';
 import type { DocumentStore, DocumentConsumerGuard } from '@keeco/document';
 import { DocumentError } from '@keeco/document';
-import { projectMaterialForRead, searchProjectSessions } from '@keeco/plugins/builtin/sessions';
+import { projectMaterialForRead, searchProjectSessions } from '@keeco/plugins/sessions';
 
 /** Session-domain project tools: every call rechecks ownership and source state. */
 export interface ProjectToolsAccess {

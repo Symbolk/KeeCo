@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { AuthAttemptView, ConnectionIndexView } from '@keeco/contracts';
 import { GenericConnectionDialog } from './GenericConnectionDialog';
@@ -400,54 +400,63 @@ it('recovers a completed authorization whose account lookup failed without start
   view.unmount();
 });
 
-it('renders the device code step, opens the verification page, and completes via polling', async () => {
-  mocks.begin.mockResolvedValue(
-    attemptOf({
-      step: {
-        kind: 'show-code',
-        userCode: 'ABCD-EFGH',
-        verificationUri: 'https://provider.example/verify',
-        intervalSec: 1,
-        expiresAt: '2030-01-01T00:00:00Z'
-      }
-    })
-  );
-  mocks.view.mockResolvedValueOnce(attemptOf({ status: 'completed', connectionId: 'conn-1' }));
-  const windowOpen = vi.spyOn(window, 'open').mockReturnValue(null);
-  const onConnected = vi.fn();
-  const view = render(
-    <GenericConnectionDialog
-      open
-      onClose={vi.fn()}
-      providerId="github"
-      providerTitle="GitHub"
-      requestedScopes={['repo']}
-      returnToKind="settings"
-      onConnected={onConnected}
-    />
-  );
+it.each([false, true])(
+  'opens device verification and completes via polling (automatic=%s)',
+  async (autoOpen) => {
+    mocks.begin.mockResolvedValue(
+      attemptOf({
+        step: {
+          kind: 'show-code',
+          userCode: 'ABCD-EFGH',
+          verificationUri: 'https://provider.example/verify',
+          intervalSec: 1,
+          expiresAt: '2030-01-01T00:00:00Z'
+        }
+      })
+    );
+    mocks.view.mockResolvedValueOnce(attemptOf({ status: 'completed', connectionId: 'conn-1' }));
+    const windowOpen = vi.spyOn(window, 'open').mockReturnValue(null);
+    const onConnected = vi.fn();
+    const view = render(
+      <GenericConnectionDialog
+        open
+        onClose={vi.fn()}
+        providerId="github"
+        autoOpenAuthorization={autoOpen}
+        providerTitle="GitHub"
+        requestedScopes={['repo']}
+        returnToKind="settings"
+        onConnected={onConnected}
+      />
+    );
 
-  await flush();
-  expect(screen.getByText('ABCD-EFGH')).toBeTruthy();
-  expect(mocks.begin).toHaveBeenCalledWith({
-    providerId: 'github',
-    requestedScopes: ['repo'],
-    returnTo: { kind: 'settings' }
-  });
-  fireEvent.click(screen.getByRole('button', { name: '打开验证页面' }));
-  expect(windowOpen).toHaveBeenCalledWith('https://provider.example/verify', '_blank', 'noopener');
-  expect(mocks.cancel).not.toHaveBeenCalled();
+    await flush();
+    expect(screen.getByText('ABCD-EFGH')).toBeTruthy();
+    expect(mocks.begin).toHaveBeenCalledWith({
+      providerId: 'github',
+      requestedScopes: ['repo'],
+      returnTo: { kind: 'settings' }
+    });
+    expect(windowOpen).toHaveBeenCalledTimes(autoOpen ? 1 : 0);
+    fireEvent.click(screen.getByRole('button', { name: '打开验证页面' }));
+    expect(windowOpen).toHaveBeenCalledWith(
+      'https://provider.example/verify',
+      '_blank',
+      'noopener'
+    );
+    expect(mocks.cancel).not.toHaveBeenCalled();
 
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(1000);
-  });
-  expect(screen.getByText('已连接')).toBeTruthy();
-  // 完成事实来自真实列表行，不是编造的连接视图。
-  expect(onConnected).toHaveBeenCalledWith(connection);
-  expect(mocks.cancel).not.toHaveBeenCalled();
-  windowOpen.mockRestore();
-  view.unmount();
-});
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(screen.getByText('已连接')).toBeTruthy();
+    // 完成事实来自真实列表行，不是编造的连接视图。
+    expect(onConnected).toHaveBeenCalledWith(connection);
+    expect(mocks.cancel).not.toHaveBeenCalled();
+    windowOpen.mockRestore();
+    view.unmount();
+  }
+);
 
 it.each([
   [['repo'], ['offline_access', 'repo']],
@@ -822,6 +831,7 @@ it('recovers a missing application through the shared selector and retries with 
 });
 
 it('does not offer changing the application of an existing connection when reauthorization fails', async () => {
+  const register = vi.fn();
   vi.useRealTimers();
   mocks.begin.mockRejectedValue(
     new ApiError(409, '原应用已失效', { error: { code: 'app_missing' } })
@@ -832,10 +842,12 @@ it('does not offer changing the application of an existing connection when reaut
       onClose={vi.fn()}
       providerId="github"
       connectionId="existing"
+      onAppMissing={register}
       requestedScopes={['repo']}
     />
   );
   expect((await screen.findByRole('alert')).textContent).toContain('原应用已失效');
+  expect(register).not.toHaveBeenCalled();
   expect(mocks.apps).not.toHaveBeenCalled();
   expect(mocks.providers).not.toHaveBeenCalled();
   expect(screen.queryByLabelText('客户端 ID')).toBeNull();
@@ -992,4 +1004,24 @@ it('opens the configured provider authorization once, preserves manual reopening
   await flush();
   expect(mocks.cancel).toHaveBeenCalledWith('attempt-1');
   open.mockRestore();
+});
+
+it('can hand a new account to provider-hosted registration without showing a credential form', async () => {
+  vi.useRealTimers();
+  const register = vi.fn();
+  mocks.begin.mockRejectedValue(new ApiError(409, '需要应用', { error: { code: 'app_missing' } }));
+  render(
+    <GenericConnectionDialog
+      open
+      providerId="feishu"
+      authMethod="device-code"
+      requestedScopes={[]}
+      allowAppSetup={false}
+      onAppMissing={register}
+      onClose={vi.fn()}
+    />
+  );
+  await waitFor(() => expect(register).toHaveBeenCalledTimes(1));
+  expect(mocks.apps).not.toHaveBeenCalled();
+  expect(screen.queryByRole('textbox')).toBeNull();
 });

@@ -1,3 +1,4 @@
+import { ListItemButton } from '@keeco/components/basic/ListItemButton';
 import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -26,6 +27,8 @@ export interface FileSystemItem {
   id: string;
   name: string;
   folder?: boolean;
+  /** Version-pinned resources can be opened but are outside the editable file catalog. */
+  previewOnly?: boolean;
   mediaType?: string;
   icon?: ReactNode;
   modified?: string;
@@ -172,6 +175,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
     onLayoutChange?.(next);
   }
   function ask(action: FileSystemAction, targets: T[] = []) {
+    if (targets.some((item) => item.previewOnly)) return;
     setNotice('');
     setName(
       action === 'rename'
@@ -214,6 +218,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
       setClipboard(undefined);
   }
   function copy(targets: T[], cut: boolean) {
+    if (targets.some((item) => item.previewOnly)) return;
     setClipboard({ items: targets, cut });
     setNotice(
       interfaceCopy('已{{v0}} {{v1}} 个项目，可进入目标文件夹后粘贴', {
@@ -238,6 +243,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
   }
   function menu(targets: T[]): MenuProps {
     const writable = Boolean(onOperation) && !busy;
+    const editableSelection = targets.every((item) => !item.previewOnly);
     return {
       items: (
         [
@@ -249,6 +255,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
           },
           ...(onDraft &&
           !readOnly &&
+          editableSelection &&
           targets.length &&
           targets.length <= 15 &&
           targets.every((item) => !item.folder)
@@ -306,14 +313,14 @@ export function FileSystemExplorer<T extends FileSystemItem>({
             key: 'cut',
             label: interfaceCopy('剪切'),
             icon: <Scissors size={15} />,
-            disabled: !writable || !targets.length,
+            disabled: !writable || !editableSelection || !targets.length,
             onClick: () => copy(targets, true)
           },
           {
             key: 'copy',
             label: interfaceCopy('复制'),
             icon: <Copy size={15} />,
-            disabled: !writable || !targets.length,
+            disabled: !writable || !editableSelection || !targets.length,
             onClick: () => copy(targets, false)
           },
           {
@@ -326,10 +333,10 @@ export function FileSystemExplorer<T extends FileSystemItem>({
             key: 'rename',
             label: interfaceCopy('重命名'),
             icon: <Pencil size={15} />,
-            disabled: !writable || targets.length !== 1,
+            disabled: !writable || !editableSelection || targets.length !== 1,
             onClick: () => ask('rename', targets)
           },
-          ...(onDownload
+          ...(onDownload && editableSelection
             ? [
                 {
                   key: 'download',
@@ -346,7 +353,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
             label: interfaceCopy('删除'),
             danger: true,
             icon: <Trash2 size={15} />,
-            disabled: !writable || !targets.length,
+            disabled: !writable || !editableSelection || !targets.length,
             onClick: () => ask('delete', targets)
           }
         ] satisfies NonNullable<MenuProps['items']>
@@ -544,9 +551,9 @@ export function FileSystemExplorer<T extends FileSystemItem>({
                       if (!selected.includes(item.id)) setSelected([item.id]);
                     }}
                   >
-                    <ControlButton
+                    <ListItemButton
                       className="file-system-entry-open"
-                      htmlType="button"
+                      variant="row"
                       title={item.name}
                       aria-label={item.name}
                       aria-pressed={selected.includes(item.id)}
@@ -619,13 +626,14 @@ export function FileSystemExplorer<T extends FileSystemItem>({
                           </small>
                         )
                       )}
-                    </ControlButton>
+                    </ListItemButton>
                     <Dropdown
                       trigger={['click']}
                       menu={menu(selected.includes(item.id) ? selection : [item])}
                     >
                       <ControlButton
                         className="file-system-entry-menu"
+                        color="primary"
                         htmlType="button"
                         aria-label={interfaceCopy('更多操作')}
                         title={interfaceCopy('更多操作')}

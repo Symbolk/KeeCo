@@ -1,6 +1,6 @@
 import type { RunRecord } from '@keeco/agent-runtime';
 import type { Agent } from '@keeco/harness/runtime/agent';
-import type { SessionStore } from '@keeco/plugins/builtin/sessions';
+import type { SessionStore } from '@keeco/plugins/sessions';
 
 /** Project existing Harness decisions into their run's ordinary process history.
  * This is a read projection: it neither evaluates policies nor changes execution.

@@ -1,6 +1,7 @@
 import {
   pluginComponentBindingSchema,
   sessionPresetIdSchema,
+  sessionPluginSelectionKey,
   localizedAssetField,
   appInvocationReferenceSchema,
   appCapabilityDisplaySchema,
@@ -546,6 +547,8 @@ export function requiresBindingCommitGuard(
 }
 
 export interface BoundSessionPlugin {
+  /** Mount this catalog candidate only when its tools are requested. */
+  readonly onDemand?: true;
   readonly sessionPluginProduct?: import('@keeco/contracts').SessionPluginProduct;
   /** Installed modules retain an exact generation reference; credentials and
    * installation configuration stay with that trusted runtime. */
@@ -559,6 +562,18 @@ export interface BoundSessionPlugin {
   readonly entry: { readonly id: string; readonly name: string; readonly config?: unknown };
   readonly provide: readonly string[];
   readonly inject: readonly string[];
+}
+
+export function isOnDemandSessionTool(
+  tool: BoundTool,
+  composition: ExecutionBinding['pluginComposition']
+): boolean {
+  if (tool.automaticSessionPlugin) return true;
+  if (!tool.sessionPlugin || !composition?.length) return false;
+  const key = sessionPluginSelectionKey(tool.sessionPlugin);
+  return composition.some(
+    (entry) => entry.onDemand && sessionPluginSelectionKey(entry.selection) === key
+  );
 }
 
 /**

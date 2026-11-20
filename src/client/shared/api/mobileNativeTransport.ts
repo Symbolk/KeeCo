@@ -810,6 +810,11 @@ export async function handleMobileNativeApiRequest(
   const route = `${method} ${barePath}`;
   if (barePath.startsWith('/api/v1/standard-plugins/')) {
     try {
+      if (route === 'GET /api/v1/standard-plugins/cordis')
+        return jsonResponse(
+          200,
+          await bridge.request('plugin.packages.list', { inventory: 'cordis' }, options)
+        );
       if (route === 'GET /api/v1/standard-plugins/capabilities')
         return jsonResponse(200, { import: false, catalog: true });
       if (

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mergePreparationStages } from '@keeco/plugins/builtin/sessions/client/api/collaborationPreparation';
+import { mergePreparationStages } from '@keeco/plugins/sessions/client/api/collaborationPreparation';
 
 describe('durable preparation stages', () => {
   it('merges replay and refresh by event cursor without duplicating or reversing progress', () => {

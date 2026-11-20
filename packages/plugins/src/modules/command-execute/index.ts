@@ -18,7 +18,7 @@ export const executeCommandDefinition: SessionCommandDefinition = {
     }
   }),
 
-  plugin: '@keeco/plugins/builtin/command-execute',
+  plugin: '@keeco/plugins/command-execute',
   version: '0.1.0',
   action: { type: 'task-mode', mode: 'execute' }
 };

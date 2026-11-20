@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   ASR_PREFERENCE_CHANGED,
   fetchAsrPreference
-} from '@keeco/plugins/builtin/speech/client/api/asrStream';
+} from '@keeco/plugins/speech/client/api/asrStream';
 
 export type SpeechConfiguration = 'loading' | 'configured' | 'missing' | 'browser' | 'unavailable';
 

@@ -121,8 +121,8 @@ export function TemplateDraftDialog({
         <label>
           {copy('参考资料')}
           <UnifiedSearchInput
-            aria-label={copy('搜索我的文件')}
-            placeholder={copy('搜索我的文件')}
+            aria-label={copy('搜索会话产物')}
+            placeholder={copy('搜索会话产物')}
             value={query}
             maxLength={200}
             disabled={busy}

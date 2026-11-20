@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage/local';
-import { RepositoryPushStore, RepositoryPushVerifier } from '@keeco/plugins/builtin/project-files';
+import { RepositoryPushStore, RepositoryPushVerifier } from '@keeco/plugins/project-files';
 import type { RemoteRepositoryView, RepositoryPushReview } from '@keeco/contracts';
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {

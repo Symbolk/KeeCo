@@ -4,8 +4,8 @@ import { Modal, Select, Tag, Typography } from '@keeco/components/basic';
 import { BookOpen } from 'lucide-react';
 import { useId } from 'react';
 import { Link } from 'react-router-dom';
-import { knowledgeBaseCanRetrieve } from '@keeco/plugins/builtin/knowledge/client/api/knowledge';
-import { useKnowledgeBases } from '@keeco/plugins/builtin/knowledge/client/hooks';
+import { knowledgeBaseCanRetrieve } from '@keeco/plugins/knowledge/client/api/knowledge';
+import { useKnowledgeBases } from '@keeco/plugins/knowledge/client/hooks';
 import './KnowledgeSourcePicker.css';
 
 export function KnowledgeSourcePicker({

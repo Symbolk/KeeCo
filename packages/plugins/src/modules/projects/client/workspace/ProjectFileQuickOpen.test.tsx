@@ -2,8 +2,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, expect, it, vi } from 'vitest';
 import { ProjectFileQuickOpen } from './ProjectFileQuickOpen';
 import { FileOpenProvider } from '@keeco/shared/pluginUI/fileNavigation';
-import { listProjectFilePaths } from '@keeco/plugins/builtin/projects/client/projectApi';
-vi.mock('@keeco/plugins/builtin/projects/client/projectApi', () => ({
+import { listProjectFilePaths } from '@keeco/plugins/projects/client/projectApi';
+vi.mock('@keeco/plugins/projects/client/projectApi', () => ({
   listProjectFilePaths: vi.fn()
 }));
 afterEach(() => {

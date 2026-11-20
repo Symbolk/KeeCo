@@ -1,6 +1,6 @@
 # 凭据存储
 
-公开入口：`@keeco/plugins/builtin/credentials`，Cordis 服务：`ctx.credentials`。
+公开入口：`@keeco/plugins/credentials`，Cordis 服务：`ctx.credentials`。
 
 源码与编译单元都在本目录的 `service/`。`@keeco/credentials` 是本目录的私有编译单元，供受信宿主和业务插件依赖；实现只有一份。
 

@@ -215,3 +215,80 @@ it('keeps the short remote code and offers service authorization before metadata
   expect((screen.getByRole('button', { name: '继续' }) as HTMLButtonElement).disabled).toBe(true);
   expect(request.mock.calls.some(([url]) => url.endsWith('/remote-join'))).toBe(false);
 });
+
+it('lists nearby discovery candidates without identity claims and identifies paired devices only via verification', async () => {
+  request.mockImplementation(async (url: string) => {
+    if (url.endsWith('/discovery/interfaces'))
+      return {
+        addresses: [
+          {
+            interfaceName: 'en0',
+            address: '192.0.2.10',
+            family: 'IPv4',
+            cidr: '192.0.2.0/24',
+            internal: false,
+            discoveryAvailable: true
+          }
+        ]
+      };
+    if (url.endsWith('/discovery/scan'))
+      return {
+        candidates: [
+          {
+            serviceName: 'KeeCo-a1b2c3',
+            interfaceName: 'en0',
+            localAddress: '192.0.2.10',
+            address: '192.0.2.20',
+            port: 4311,
+            discoveryVersion: '1',
+            supportedDiscoveryVersion: true,
+            verified: false,
+            expiresAt: '2030-01-01T00:00:00Z'
+          },
+          {
+            serviceName: 'KeeCo-unknown',
+            interfaceName: 'en0',
+            localAddress: '192.0.2.10',
+            address: '192.0.2.30',
+            port: 4311,
+            discoveryVersion: '9',
+            supportedDiscoveryVersion: false,
+            verified: false,
+            expiresAt: '2030-01-01T00:00:00Z'
+          }
+        ],
+        completedAt: '2030-01-01T00:00:00Z'
+      };
+    if (url.endsWith('/nearby-verify'))
+      return {
+        identified: [
+          {
+            pairingId: '019a1234-0000-7000-8000-000000000201',
+            deviceId: '019a1234-0000-7000-8000-000000000202',
+            label: '家里的电脑',
+            endpoint: 'https://192.0.2.20:4311',
+            candidate: { address: '192.0.2.20', port: 4311 }
+          }
+        ]
+      };
+    return {};
+  });
+  mount();
+  fireEvent.click(screen.getByRole('tab', { name: '附近的设备' }));
+  fireEvent.click(await screen.findByRole('button', { name: '扫描附近设备' }));
+  await screen.findByText('KeeCo-a1b2c3 · 192.0.2.20:4311');
+  await screen.findByText(/家里的电脑/);
+  // The unsupported-version row stays present but is never sent to verification.
+  expect(request.mock.calls.some(([url]) => url.endsWith('/nearby-verify'))).toBe(true);
+  expect(request).toHaveBeenCalledWith('/api/v1/connectors/devices/lan/nearby-verify', {
+    method: 'POST',
+    body: { candidates: [{ address: '192.0.2.20', port: 4311 }] }
+  });
+  expect(screen.getByText('版本不兼容')).toBeTruthy();
+  // Assist actions keep the invitation handshake as the only pairing path.
+  fireEvent.click(screen.getByRole('button', { name: '让对方扫描此码' }));
+  await screen.findByRole('button', { name: '生成连接码' });
+  fireEvent.click(screen.getByRole('tab', { name: '附近的设备' }));
+  fireEvent.click(screen.getByRole('button', { name: '我有对方的连接码' }));
+  await screen.findByLabelText('连接码');
+});

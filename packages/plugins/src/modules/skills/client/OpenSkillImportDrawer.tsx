@@ -28,7 +28,7 @@ import {
   useOpenSkillMarkets,
   usePreviewSkillImport,
   useSearchSkillImports
-} from '@keeco/plugins/builtin/skills/client/hooks/skills';
+} from '@keeco/plugins/skills/client/hooks/skills';
 
 const { Paragraph, Text } = Typography;
 

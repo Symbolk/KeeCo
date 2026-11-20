@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { invokeOffice, listOfficeProposals } from '@keeco/plugins/builtin/office/client/api/office';
+import { invokeOffice, listOfficeProposals } from '@keeco/plugins/documents/client/api/office';
 import { type OfficeDocument, type OfficeSelection } from '@keeco/shared/api/types/office';
 import { useCallback, useMemo, useState } from 'react';
 import {
@@ -36,9 +36,9 @@ vi.mock('pdfjs-dist', () => ({
   },
   GlobalWorkerOptions: { workerSrc: '' }
 }));
-vi.mock('@keeco/plugins/builtin/office/client/api/office', async (importOriginal) => {
+vi.mock('@keeco/plugins/documents/client/api/office', async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import('@keeco/plugins/builtin/office/client/api/office')>();
+    await importOriginal<typeof import('@keeco/plugins/documents/client/api/office')>();
   return {
     ...actual,
     invokeOffice: vi.fn(),

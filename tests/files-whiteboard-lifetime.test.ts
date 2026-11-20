@@ -7,7 +7,7 @@ import { SqliteDocumentStore } from '@keeco/document';
 import { ArtifactService, FsBlobStore, SqliteArtifactMetaStore } from '@keeco/artifacts';
 import { newEntityId } from '@keeco/ids';
 import type { ApplicationInvocation } from '@keeco/contracts';
-import { PersonalFilesService, SqliteFileCatalog } from '@keeco/plugins/builtin/files';
+import { PersonalFilesService, SqliteFileCatalog } from '@keeco/plugins/files';
 import {
   WhiteboardService,
   type BoardActor

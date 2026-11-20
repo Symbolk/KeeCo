@@ -59,7 +59,7 @@ export function highlightSourceLabel(view: HighlightView): string {
     case 'session_item':
       return view.source.available ? '会话消息' : '会话消息（来源已不可用）';
     case 'artifact_version':
-      return view.source.available ? '会话文件' : '会话文件（来源已不可用）';
+      return view.source.available ? '会话产物' : '会话产物（来源已不可用）';
     case 'tool_approval':
       return view.source.available ? '授权记录' : '授权记录（来源已不可用）';
     case 'memory_record':

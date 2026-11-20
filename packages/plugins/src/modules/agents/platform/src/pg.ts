@@ -107,7 +107,7 @@ import {
 } from './plugin-resolution.js';
 import type { AgentSpec } from './spec.js';
 import { fingerprintSpec } from './spec.js';
-import type { AgentPlatformStore, WorkflowListOptions } from './store.js';
+import type { AgentPlatformStore, AuthoringListOptions, WorkflowListOptions } from './store.js';
 import type {
   AgentDraftRecord,
   AgentRecord,
@@ -1001,11 +1001,14 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
     return row ? toAgent(row) : null;
   }
 
-  async listAgents(tenantId: string, options: { limit?: number } = {}): Promise<AgentRecord[]> {
+  async listAgents(tenantId: string, options: AuthoringListOptions = {}): Promise<AgentRecord[]> {
     const limit = Math.min(Math.max(options.limit ?? 50, 1), 200);
     const result = await this.pool.query<AgentRow>(
-      'SELECT * FROM agents WHERE tenant_id = $1 ORDER BY updated_at DESC LIMIT $2',
-      [tenantId, limit]
+      `SELECT * FROM agents WHERE tenant_id = $1
+       AND ($3::text IS NULL OR created_by = $3)
+       AND ($4::text IS NULL OR id < $4)
+       ORDER BY ${options.order === 'id' ? 'id DESC' : 'updated_at DESC, id DESC'} LIMIT $2`,
+      [tenantId, limit, options.createdBy ?? null, options.beforeId ?? null]
     );
     return result.rows.map(toAgent);
   }

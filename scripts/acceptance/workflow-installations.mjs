@@ -13,7 +13,7 @@ import {
   SqliteAgentPlatformStore,
   WorkflowAuthoringService,
   WorkflowLifecycleService
-} from '@keeco/plugins/builtin/agents';
+} from '@keeco/plugins/agents';
 import {
   definition,
   start,

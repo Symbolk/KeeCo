@@ -3,21 +3,27 @@ import { Context } from '@keeco/cordis';
 import { InMemoryCredentialStore } from '@keeco/credentials';
 import {
   ConnectionsHost,
+  createConnectionsToolsPlugin,
   ConnectionInvokeError,
   connectorToolCapabilities,
   type ConnectionInvocationService,
   type ConnectorExec
 } from '@keeco/connections';
 import { InMemoryRunStore } from '@keeco/agent-runtime';
-import { ConnectorToolTarget, sessionPluginComposition } from '@keeco/execution-plane';
+import {
+  connectionToolPins,
+  ConnectorToolTarget,
+  HarnessBootstrap,
+  sessionPluginComposition
+} from '@keeco/execution-plane';
 import { ToolRuntime } from '@keeco/harness/runtime/tools';
 import { SystemPrompt } from '@keeco/harness/runtime/context';
 import type { ExecutionBinding } from '@keeco/agent-runtime';
-import { createFeishuCalendarConnector } from '../packages/plugins/src/modules/connections/feishu/adapter.js';
+import { createFeishuCalendarConnector } from '../packages/plugins/src/modules/feishu/connection/adapter.js';
 import {
   createFeishuProviderPlugin,
   createFeishuProviderManifestPlugin
-} from '../packages/plugins/src/modules/connectors/feishu/provider.js';
+} from '../packages/plugins/src/modules/feishu/provider/provider.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -109,22 +115,35 @@ describe('native Feishu calendar', () => {
       ]
     });
     expect(f.host.registry.connectorOf('feishu-approvals-personal')).toBeNull();
-    const tools = connectorToolCapabilities(f.host.registry, {
-      profile: 'desktop',
-      platform: 'darwin',
-      arch: 'arm64',
+    const facts = {
+      profile: 'desktop' as const,
+      platform: 'darwin' as const,
+      arch: 'arm64' as const,
       publicIngress: false,
       loopbackCallback: true,
-      keystore: 'keychain',
+      keystore: 'keychain' as const,
       clis: {}
-    });
+    };
+    await f.context.plugin(
+      createConnectionsToolsPlugin({ registry: () => f.host.registry, host: () => facts })
+    );
+    const catalog = new HarnessBootstrap({
+      role: 'api',
+      ownerId: 'test',
+      lifecycleOwner: f.context
+    }).capabilityCatalog;
+    const wiki = 'connector.feishu-workspace.list-wiki-spaces';
+    expect(catalog.list(wiki)).toMatchObject([{ id: wiki, registered: true, sideEffect: 'none' }]);
+    expect(catalog.list('connector.feishu-documents-personal.read-document')).toEqual([]);
+    const tools = connectorToolCapabilities(f.host.registry, facts);
     expect(tools.some((tool) => entries.some((entry) => entry.id === tool.connectorId))).toBe(
       false
     );
     await f.fiber.dispose();
+    expect(catalog.list(wiki)).toEqual([]);
     expect(f.host.registry.connectorsAll()).toHaveLength(0);
   });
-  it('mounts calendar tools when native and historical credential paths coexist', async () => {
+  it('mounts session calendar, document and wiki tools while retaining historical calendar credentials', async () => {
     const f = await fixture(true);
     f.host.register(createFeishuCalendarConnector());
     const lane = {
@@ -137,21 +156,33 @@ describe('native Feishu calendar', () => {
       connectionInvocation: () => lane
     });
     cleanup.push(() => target.close());
-    const tools = f.connector.operations.map((operation) => {
-      const capability = `connector.feishu-calendar.${operation.id}`;
-      expect(target.describeCapability(capability)).toMatchObject({
-        version: operation.version,
-        inputSchema: operation.inputSchema,
-        sideEffect: operation.effect
-      });
-      return {
-        capability,
-        capabilityVersion: operation.version,
-        plugin: null,
-        operations: [operation.id],
-        connector: { connectorId: 'feishu-calendar', unbound: true }
-      };
+    const tools = connectionToolPins(f.host.registry, {
+      profile: 'desktop',
+      platform: 'darwin',
+      arch: 'arm64',
+      publicIngress: false,
+      loopbackCallback: true,
+      keystore: 'keychain',
+      clis: {}
     });
+    expect([...new Set(tools.map((tool) => tool.connector?.connectorId))].sort()).toEqual([
+      'feishu-calendar',
+      'feishu-workspace'
+    ]);
+    expect(tools.map((tool) => tool.capability)).toContain(
+      'connector.feishu-workspace.get-wiki-node'
+    );
+    expect(tools.map((tool) => tool.capability)).toContain(
+      'connector.feishu-workspace.append-paragraphs'
+    );
+    for (const tool of tools) {
+      const op = lane.operationOf(tool.connector!.connectorId, tool.operations[0]!)!;
+      expect(target.describeCapability(tool.capability)).toMatchObject({
+        version: op.version,
+        inputSchema: op.inputSchema,
+        sideEffect: op.effect
+      });
+    }
     const scope = new Context();
     cleanup.push(() => scope.fiber.dispose());
     await scope.plugin(SystemPrompt, { includeHarnessIdentity: false });

@@ -1,4 +1,8 @@
-import { SESSION_TOOL_USE_GUIDANCE, sessionContextDisplaySections } from '@keeco/agent-runtime';
+import {
+  isOnDemandSessionTool,
+  SESSION_TOOL_USE_GUIDANCE,
+  sessionContextDisplaySections
+} from '@keeco/agent-runtime';
 import {
   applicationDeclarationOf,
   rememberApplicationDeclaration
@@ -31,6 +35,7 @@ import { resumeHostInterruptedModel } from './native-host-recovery.js';
 import { nativeResponseRecoveryPlan, consumeNativeResponse } from './native-response-recovery.js';
 import { runtimePolicyDiagnostics } from './runtime-diagnostics.js';
 import { snapshotLoadedSkills } from './skill-snapshot.js';
+import { deferredSessionPlugins } from './deferred-session-plugins.js';
 import { bindMcpTools } from './mcp-tool-selection.js';
 import { SessionPluginBindingError } from './session-plugin-error.js';
 import { nativeFinalizationRefusal, nativePlanProgressReminder } from './plan-progress.js';
@@ -771,7 +776,15 @@ export class AgentRunBridge {
                 ...(input.sessionContext.executionOptions?.initialTools ?? []),
                 ...agentCtx.tools
                   .definitions(agent)
-                  .filter((tool) => tool.initiallyVisible === true)
+                  .filter(
+                    (tool) =>
+                      tool.initiallyVisible === true &&
+                      !input.executionBinding?.tools.some(
+                        (pin) =>
+                          isOnDemandSessionTool(pin, input.executionBinding?.pluginComposition) &&
+                          pin.capability === tool.executionPin?.capability
+                      )
+                  )
                   .map((tool) => tool.name)
               ])
             : undefined;
@@ -795,17 +808,47 @@ export class AgentRunBridge {
             (name) => agentCtx.tools.get(name, agent),
             signal
           );
+        const deferred = deferredSessionPlugins.get(agent);
+        if (deferred && visibility && input.executionBinding) {
+          const lookup = (name: string) =>
+            agentCtx.tools.get(name, agent) ?? deferred.definitions.get(name);
+          const candidates = [
+            ...new Set([
+              ...visibility.loadedTools(),
+              ...(continuedNames ?? []),
+              ...(input.executionBinding.sessionPreset?.initialTools ?? [])
+            ])
+          ].filter((name) => {
+            const capability = lookup(name)?.executionPin?.capability;
+            return capability && !deferred.isReady(capability);
+          });
+          if (candidates.length) {
+            const allowed = await discoverContinuedTools(
+              candidates,
+              input.executionBinding,
+              ownership.runId,
+              lookup
+            );
+            // One withdrawn optional module cannot prevent a continuation from using its other tools.
+            await Promise.allSettled(
+              [...allowed].map((name) => deferred.load(lookup(name)!.executionPin!.capability))
+            );
+          }
+        }
         type Assembly = import('@keeco/harness/runtime/context').AssembleContext;
         const readSurface = async (assembly: Assembly) => {
           const binding = input.executionBinding!;
           const registered = agentCtx.tools.definitions(agent);
           const discovery = agentCtx.tools.get('tools.load', agent);
           const hasPolicy = hasDiscoveryFilter(discovery);
+          const controlledPlugins: string[] = [];
           const pluginNames = registered.flatMap((def) => {
-            const pin = def.executionPin;
-            const bound = binding.tools.find((t) => t.capability === pin?.capability);
-            if (!hasPolicy && !bound?.automaticSessionPlugin) return [];
-            return bound?.plugin || bound?.cordis || bound?.sessionPlugin ? [def.name] : [];
+            const bound = binding.tools.find((t) => t.capability === def.executionPin?.capability);
+            if (!bound || !(bound.plugin || bound.cordis || bound.sessionPlugin)) return [];
+            const onDemand = isOnDemandSessionTool(bound, binding.pluginComposition);
+            if (!hasPolicy && !onDemand) return [];
+            controlledPlugins.push(def.name);
+            return !onDemand || visibility?.includes(def.name) ? [def.name] : [];
           });
           const catalog = await currentRuntimeCatalog(
             agentCtx.tools.get('tools.load', agent),
@@ -814,7 +857,7 @@ export class AgentRunBridge {
           );
           const initialTools = binding.sessionPreset?.initialTools ?? [];
           const controlled = new Set([
-            ...pluginNames,
+            ...controlledPlugins,
             ...initialTools,
             'catalog.consult',
             'skill.read'
@@ -871,6 +914,12 @@ export class AgentRunBridge {
             if (surface?.controlled.has(schema.name) && !surface.visible.has(schema.name))
               return false;
             const definition = scopedTools?.get(schema.name, agent);
+            if (
+              definition?.executionPin &&
+              deferred &&
+              !deferred.isReady(definition.executionPin.capability)
+            )
+              return false;
             return taskModeAllowsTool(
               input.sessionContext?.executionOptions?.taskMode,
               definition

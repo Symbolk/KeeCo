@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./keeco.yaml": "./keeco.yaml",
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
@@ -11,6 +12,8 @@
   },
   "files": [
     "dist",
+    "keeco.yaml",
+    "icon.svg",
     "plugin.json",
     "README.md",
     "skills"

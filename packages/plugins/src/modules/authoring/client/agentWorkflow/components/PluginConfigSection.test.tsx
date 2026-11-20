@@ -1,9 +1,10 @@
+import { capabilityMarks } from '@keeco/shared/assets/logos/capabilities';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { App as AntApp } from 'antd';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { agentLifecycleApi } from '@keeco/plugins/builtin/authoring/client/api/agentLifecycle';
+import { agentLifecycleApi } from '@keeco/plugins/authoring/client/api/agentLifecycle';
 import { type AgentPluginView } from '@keeco/shared/api/types/agentLifecycle';
 import { type TenantSkillView } from '@keeco/shared/api';
 import { createInitialAgentSpec } from '../model/agentDraftFactory';
@@ -17,11 +18,9 @@ vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ user: { id: 'test-user', tenantId: 'tenant-1' } })
 }));
 
-vi.mock('@keeco/plugins/builtin/authoring/client/api/agentLifecycle', async (importOriginal) => {
+vi.mock('@keeco/plugins/authoring/client/api/agentLifecycle', async (importOriginal) => {
   const actual =
-    await importOriginal<
-      typeof import('@keeco/plugins/builtin/authoring/client/api/agentLifecycle')
-    >();
+    await importOriginal<typeof import('@keeco/plugins/authoring/client/api/agentLifecycle')>();
   return { ...actual, agentLifecycleApi: { ...actual.agentLifecycleApi, listMcpTools: vi.fn() } };
 });
 
@@ -54,7 +53,7 @@ vi.mock('@keeco/shared/hooks', () => ({
     mutateAsync: hookState.createWorkflow
   })
 }));
-vi.mock('@keeco/plugins/builtin/authoring/client/hooks/agentLifecycle', () => ({
+vi.mock('@keeco/plugins/authoring/client/hooks/agentLifecycle', () => ({
   useWorkflows: (options?: { enabled?: boolean }) => {
     hookState.workflowsOptions(options);
     return {
@@ -663,7 +662,8 @@ describe('plugin binding revision safety', () => {
     ]);
     const onChange = renderSection(vi.fn(), [], undefined, undefined, [tenantPlugin, officePlugin]);
     fireEvent.click(screen.getByRole('button', { name: '选择 MCP' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: /天气查询/ })).toBeTruthy());
+    const mcpOption = await screen.findByRole('button', { name: /天气查询/ });
+    expect(mcpOption.querySelector('img')?.getAttribute('src')).toBe(capabilityMarks.mcp);
     expect(screen.queryByRole('button', { name: /KeeCo-Office/ })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /天气查询/ }));
     expect(onChange).toHaveBeenCalledWith(

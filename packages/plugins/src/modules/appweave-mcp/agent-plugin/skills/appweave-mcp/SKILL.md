@@ -3,9 +3,15 @@ name: appweave-mcp
 description: 使用织语 AppWeave 完成网站行为采集、数据库结构探查与六层建模流水线（证据→数据库→语境→语义→技能→任务）。网站转 Skill 需要生成实现、校验、真实业务回放、收卷与导出；受阻时报告具体原因。
 ---
 
-# 织语 AppWeave MCP 使用指南
+# 织语使用指南
 
-本指南属于独立的「织语 AppWeave MCP」安装。开始前确认本会话可调用 appweave_status、workspace_files、skill_execute；缺少时说明连接或会话选择未就绪，等待修复。原生「灵玑•织语」的 appweave.* 工具使用另一套任务协议，不能替代本指南中的调用。
+织语由一份 Skill 和一个 MCP 服务组成。开始建模前，检查当前会话能否调用 `appweave_status`、`workspace_files` 和 `skill_execute`。
+
+## 使用 KeeCo 当前会话的浏览器
+
+用户要查看或调试已在 KeeCo 打开的页面时，先用会话工具 `browser.tabs` 列出当前浏览器资源的标签。如果目标标签未选中，用 `browser.act` 的 `switch_page` 切换到返回的目标引用，再调用 `browser.observe`、`browser.act` 或 `browser.read`。操作后重新观察页面确认结果。如果工具不可用，提示用户在同一会话打开浏览器并确认工具权限。不要从其他会话借用标签。
+
+需要录制用于 03 层建模的请求时，使用下面的 MCP 录制流程。当前 MCP 只接收本会话由 `browser_launch` 建立的连接；KeeCo 标签的资源标识、截图和诊断记录均不能作为录制的 evidenceId。用户要求复用 KeeCo 已登录的标签时，说明这个限制，切换浏览器前告知用户可能需要重新登录。
 
 ## 完成标准
 

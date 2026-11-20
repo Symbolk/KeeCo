@@ -32,6 +32,7 @@ final class KeePeerTls {
         if closed && operation != "close" { throw Refusal(code: "peer_service_closed", status: 503) }
         let value: Any
         switch operation {
+        case "capabilities": value = ["relayTls": false]
         case "addresses": value = addresses()
         case "certificate-create": value = try createCertificate(string(input, "deviceId"))
         case "certificate-read": value = try certificate(string(input, "certificate"), now: (input["now"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) } ?? Date()).view
@@ -43,6 +44,9 @@ final class KeePeerTls {
         case "stop": stop(integer(input, "id")); value = true
         case "discovery-start": value = try discoveryStart(input)
         case "discovery-stop": discoveryStop(integer(input, "scanId")); value = true
+        // TLS over a relay channel: native stream-over-job arrives with the
+        // relay data path; until then these refuse explicitly.
+        case "request-channel", "accept-channel": throw Refusal(code: "peer_transport_unavailable", status: 503)
         case "close": closeOnQueue(); value = true
         default: throw Refusal(code: "peer_request_invalid", status: 400)
         }

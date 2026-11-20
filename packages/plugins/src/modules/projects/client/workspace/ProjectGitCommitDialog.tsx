@@ -10,7 +10,7 @@ import {
 import {
   commitProjectStaged,
   getProjectCommitPreview
-} from '@keeco/plugins/builtin/projects/client/projectApi';
+} from '@keeco/plugins/projects/client/projectApi';
 
 export function ProjectGitCommitDialog({
   projectId,

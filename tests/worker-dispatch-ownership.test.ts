@@ -147,6 +147,44 @@ describe('capability ownership: run claim filter', () => {
 });
 
 describe('capability ownership: session lane admission gate', () => {
+  it('admits a restricted service turn and rechecks a changed queue after claiming', async () => {
+    const research = { id: 'research-input', actorType: 'service', actorId: 'meeting-research' };
+    const human = { id: 'human-input', actorType: 'human', actorId: 'alice' };
+    let head = research;
+    const requeued: string[] = [];
+    const admission = {
+      canExecuteSession: async () => true,
+      listInputs: async () => [head],
+      claimNextQueued: async () => ({ input: head }),
+      requeueIfUnclaimed: async (_scope: unknown, _session: string, inputId: string) => {
+        requeued.push(inputId);
+        return true;
+      }
+    } as unknown as SessionAdmissionStore;
+    const gated = createCapabilityGatedAdmission({
+      admission,
+      mainlineFacts: async () => null,
+      firstTurnCapabilities: () => ['skill.list_installed'],
+      firstInputCapabilities: (input) =>
+        input.actorType === 'service' && input.actorId === 'meeting-research'
+          ? ['session.meeting.read']
+          : null,
+      canServeCapabilities: (capabilities) =>
+        capabilities.every((id) => id === 'session.meeting.read')
+    });
+    expect(await gated.canExecuteSession!(scope, 'session')).toBe(true);
+    expect(
+      (await gated.claimNextQueued(scope, 'session', 'unknown', 'first', new Date()))?.input.id
+    ).toBe('research-input');
+    // The previously eligible research input was withdrawn before the claim.
+    head = human;
+    expect(
+      await gated.claimNextQueued(scope, 'session', 'unknown', 'changed', new Date())
+    ).toBeNull();
+    expect(requeued).toEqual(['human-input']);
+    expect(await gated.canExecuteSession!(scope, 'session')).toBe(false);
+  });
+
   const factsWithTools = (tools: readonly { capability: string }[]): RunFacts =>
     ({
       runId: 'main-run',

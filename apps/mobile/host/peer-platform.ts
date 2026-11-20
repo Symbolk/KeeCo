@@ -1,3 +1,4 @@
+import type { Duplex } from 'node:stream';
 import { PeerTrustError, type PeerCertificate } from '@keeco/identity/portable';
 import type { HostNetworkAddress } from '@keeco/contracts';
 import type { PeerPlatform } from '@keeco/connections/portable';
@@ -140,8 +141,41 @@ export function mobilePeerPlatform(facility: TrustedPeerFacility) {
       }
     },
     async request(input) {
-      if (closed || input.socket || input.binaryResponse)
+      if (closed || input.binaryResponse)
         throw new PeerTrustError('peer_transport_unavailable', 503);
+      // TLS over a relay channel: the native facility drives SSLEngine/NSURLSession
+      // over the socket-facility job's byte flow, with pin verification during
+      // the handshake exactly like the direct-request path.
+      if (input.socket) {
+        const channel = input.socket;
+        if (
+          !('socketId' in channel) ||
+          typeof channel.socketId !== 'number' ||
+          input.signal?.aborted
+        )
+          throw new PeerTrustError('peer_transport_unavailable', 503);
+        if (pending.size >= 16) throw new PeerTrustError('peer_rate_limited', 429);
+        const { socket: _dropped, signal: _signal, ...rest } = input;
+        const id = call<number>('request-channel', {
+          ...rest,
+          socketId: channel.socketId
+        });
+        const abort = () => {
+          const work = pending.get(id);
+          pending.delete(id);
+          call('cancel', { id });
+          work?.reject(new PeerTrustError('peer_transport_cancelled', 499));
+        };
+        try {
+          return await new Promise((resolve, reject) => {
+            pending.set(id, { resolve, reject });
+            input.signal?.addEventListener('abort', abort, { once: true });
+            if (input.signal?.aborted) abort();
+          });
+        } finally {
+          input.signal?.removeEventListener('abort', abort);
+        }
+      }
       if (input.signal?.aborted) throw new PeerTrustError('peer_transport_cancelled', 499);
       if (pending.size >= 16) throw new PeerTrustError('peer_rate_limited', 429);
       const id = call<number>('request', { ...input, socket: undefined, signal: undefined });
@@ -184,7 +218,13 @@ export function mobilePeerPlatform(facility: TrustedPeerFacility) {
       }
       return {
         port: value.port,
-        accept() {
+        accept(channel: Duplex) {
+          // A relay channel attaches natively: server-side TLS runs over the
+          // socket-facility job exactly as a LAN connection would.
+          if (channel && 'socketId' in channel && typeof channel.socketId === 'number') {
+            call('accept-channel', { socketId: channel.socketId, listenerId: value.id });
+            return;
+          }
           throw new PeerTrustError('peer_transport_unavailable', 503);
         },
         async close() {
@@ -196,6 +236,15 @@ export function mobilePeerPlatform(facility: TrustedPeerFacility) {
   };
   return {
     platform,
+    relayAvailable() {
+      if (closed) return false;
+      try {
+        return call<{ relayTls?: boolean } | null>('capabilities')?.relayTls === true;
+      } catch {
+        // Older hosts expose no capability query and cannot carry relay TLS.
+        return false;
+      }
+    },
     network: { addresses: () => call<HostNetworkAddress[]>('addresses') },
     /** Register a subscriber for non-request events (discovery candidates). */
     onEvent(tap: (event: Record<string, unknown>) => void): () => void {

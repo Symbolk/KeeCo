@@ -6,8 +6,8 @@ import {
   getProjectRecovery,
   getProjectRecoveryFile,
   resolveProjectRecovery
-} from '@keeco/plugins/builtin/projects/client/projectApi';
-vi.mock('@keeco/plugins/builtin/projects/client/projectApi', () => ({
+} from '@keeco/plugins/projects/client/projectApi';
+vi.mock('@keeco/plugins/projects/client/projectApi', () => ({
   getProjectRecovery: vi.fn(),
   getProjectRecoveryFile: vi.fn(),
   resolveProjectRecovery: vi.fn()

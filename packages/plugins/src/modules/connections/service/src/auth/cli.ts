@@ -21,7 +21,7 @@ export function createCliAuthMethod(options: { command: string }): AuthMethodDef
       host: HostFacts
     ): boolean {
       // CLI 登录要求本机存在宿主 CLI 通道；host.clis 里登记才可用。
-      return provider.authMethods.includes('cli') && Object.keys(host.clis).length > 0;
+      return provider.authMethods.includes('cli') && Object.hasOwn(host.clis, options.command);
     },
     async begin(attempt: AttemptHandle): Promise<AuthStep> {
       await attempt.putSecret('cli_started_at', new Date().toISOString());

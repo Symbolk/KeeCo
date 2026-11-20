@@ -46,7 +46,7 @@ import {
   validateAgentSpec,
   type ValidationIssue
 } from './spec.js';
-import type { AgentPlatformStore } from './store.js';
+import type { AgentPlatformStore, AuthoringListOptions } from './store.js';
 import {
   AgentPlatformError,
   type AgentDraftRecord,
@@ -397,7 +397,7 @@ export class AgentAuthoringService {
     return this.store.getCreationEvidence(tenantId, agentId);
   }
 
-  listAgents(tenantId: string, options: { limit?: number } = {}): Promise<AgentRecord[]> {
+  listAgents(tenantId: string, options: AuthoringListOptions = {}): Promise<AgentRecord[]> {
     return this.store.listAgents(tenantId, options);
   }
 

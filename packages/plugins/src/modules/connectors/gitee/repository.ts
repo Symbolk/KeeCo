@@ -3,7 +3,7 @@ import { createRepositoryReadConnector } from '@keeco/connections';
 
 export function createGiteeRepositoryPlugin(): Plugin.Object {
   return {
-    name: '@keeco/plugins/builtin/connectors/gitee/repository',
+    name: '@keeco/plugins/gitee/repository',
     inject: ['connections'],
     apply(ctx) {
       ctx.connections.connector(createRepositoryReadConnector('gitee'));

@@ -1,7 +1,7 @@
 # projects 浏览器界面
 
 此目录由 projects 插件维护，负责仓库浏览、克隆、拉取、推送和合并请求交互。
-应用通过 package.json 中声明的 `@keeco/plugins/builtin/projects/client` 浏览器入口使用。
+应用通过 package.json 中声明的 `@keeco/plugins/projects/client` 浏览器入口使用。
 
 复用 `@keeco/components` 控件以及 `@keeco/shared` 请求、认证与宿主 UI 契约，
 不得导入应用页面、服务端入口或数据库实现。路由装配由应用负责。

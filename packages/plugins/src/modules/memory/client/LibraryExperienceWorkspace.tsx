@@ -307,7 +307,9 @@ export function LibraryExperienceWorkspace({
           actions={
             <>
               <Button onClick={() => void query.refetch()}>{copy('重试')}</Button>
-              <Button onClick={onSettings}>{copy('连接设置')}</Button>
+              <Button variant="outlined" onClick={onSettings}>
+                {copy('连接设置')}
+              </Button>
             </>
           }
         />
@@ -326,7 +328,10 @@ export function LibraryExperienceWorkspace({
               {skill.data.body}
             </ReactMarkdown>
             {access.sections.includes('experiences') && skill.data.experienceId && (
-              <Button onClick={() => open('experience', skill.data!.experienceId!)}>
+              <Button
+                variant="outlined"
+                onClick={() => open('experience', skill.data!.experienceId!)}
+              >
                 {copy('查看来源经验')}
               </Button>
             )}
@@ -403,7 +408,7 @@ export function LibraryExperienceWorkspace({
               </PrimaryActionButton>
             )}
             {related.map((item) => (
-              <Button key={item.name} onClick={() => open('skill', item.name)}>
+              <Button key={item.name} variant="outlined" onClick={() => open('skill', item.name)}>
                 {copy('查看 Skill')} · {item.name}
               </Button>
             ))}

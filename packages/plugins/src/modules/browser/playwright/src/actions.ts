@@ -15,6 +15,7 @@ import type { Locator, Page } from 'playwright';
 import {
   interactionError,
   type ActionReceipt,
+  type HumanWheelAction,
   type SemanticAction,
   type WaitRequest
 } from '@keeco/interaction-contracts';
@@ -124,7 +125,11 @@ export function toPlaywrightKey(token: string): string {
 
 export interface ActInput {
   readonly registry: TargetRegistry;
-  readonly action: SemanticAction;
+  readonly action:
+    Exclude<SemanticAction, { kind: 'switch_page' | 'respond_dialog' }> | HumanWheelAction;
+  readonly point?: ((point: { x: number; y: number }) => void) | undefined;
+  /** Set when the preceding wheel already positioned this page's Playwright mouse. */
+  readonly wheelAtPointer?: boolean;
   readonly operationId: string;
   /** Revision of the observation the act request was validated against. */
   readonly currentObservationRevision: number;
@@ -158,6 +163,7 @@ export async function executeAction(input: ActInput): Promise<ActOutcome> {
       .find((row) => `frame:${row.frameToken}` === action.target.targetRef);
     if (
       !surface ||
+      surface.page !== registry.page ||
       surface.frame.isDetached() ||
       action.target.revision !== input.currentObservationRevision ||
       registry.revision !== action.target.revision
@@ -168,7 +174,10 @@ export async function executeAction(input: ActInput): Promise<ActOutcome> {
       };
     try {
       if (action.kind === 'key')
-        for (const key of action.keys) await surface.page.keyboard.press(toPlaywrightKey(key));
+        for (const key of action.keys) {
+          input.signal.throwIfAborted();
+          await surface.page.keyboard.press(toPlaywrightKey(key));
+        }
       else if (action.kind === 'scroll')
         await surface.page.mouse.wheel(
           action.axis === 'x' ? action.delta : 0,
@@ -194,6 +203,11 @@ export async function executeAction(input: ActInput): Promise<ActOutcome> {
   const resolved = await resolveForAction(registry, action, input.currentObservationRevision);
   if ('error' in resolved) return { error: resolved.error, effectHappened: false };
   const { locator, page } = resolved;
+  if (page !== registry.page || input.signal.aborted)
+    return {
+      error: interactionError('target_changed', 'page switched before input', false),
+      effectHappened: false
+    };
   const base = {
     operationId: input.operationId,
     attachmentIds: []
@@ -201,7 +215,57 @@ export async function executeAction(input: ActInput): Promise<ActOutcome> {
   try {
     switch (action.kind) {
       case 'activate': {
-        await locator.click({ timeout: 10_000 });
+        if (input.point) {
+          // Capture the trusted hit in viewport coordinates, including after auto-scroll.
+          const report = input.point;
+          void locator
+            .evaluate(
+              (el) =>
+                new Promise<{ x: number; y: number } | null>((resolve) => {
+                  const controller = new AbortController();
+                  const timer = setTimeout(() => {
+                    controller.abort();
+                    resolve(null);
+                  }, 2000);
+                  el.addEventListener(
+                    'pointerdown',
+                    (event) => {
+                      if (!event.isTrusted) return;
+                      const e = event as PointerEvent;
+                      clearTimeout(timer);
+                      controller.abort();
+                      let x = e.clientX,
+                        y = e.clientY,
+                        view = el.ownerDocument.defaultView;
+                      try {
+                        while (view && view !== view.top) {
+                          const frame = view.frameElement as HTMLElement | null;
+                          if (!frame || !frame.offsetWidth || !frame.offsetHeight) {
+                            resolve(null);
+                            return;
+                          }
+                          const rect = frame.getBoundingClientRect();
+                          x = rect.left + ((x + frame.clientLeft) * rect.width) / frame.offsetWidth;
+                          y = rect.top + ((y + frame.clientTop) * rect.height) / frame.offsetHeight;
+                          view = frame.ownerDocument.defaultView;
+                        }
+                        resolve({ x, y });
+                      } catch {
+                        resolve(null);
+                      }
+                    },
+                    { capture: true, signal: controller.signal }
+                  );
+                }),
+              undefined,
+              { timeout: 2000, signal: input.signal }
+            )
+            .then((hit) => {
+              if (hit) report(hit);
+            })
+            .catch(() => {});
+        }
+        await locator.click({ timeout: 10_000, signal: input.signal });
         return {
           receipt: {
             ...base,
@@ -213,13 +277,16 @@ export async function executeAction(input: ActInput): Promise<ActOutcome> {
       }
       case 'set_text': {
         if (action.mode === 'replace') {
-          await locator.fill(action.text, { timeout: 10_000 });
+          await locator.fill(action.text, { timeout: 10_000, signal: input.signal });
         } else {
-          await locator.focus({ timeout: 10_000 });
+          await locator.focus({ timeout: 10_000, signal: input.signal });
+          input.signal.throwIfAborted();
           await page.keyboard.insertText(action.text);
         }
         // Read-back verification: the effect (text present) is confirmable.
-        const value = await locator.inputValue({ timeout: 5_000 }).catch(() => null);
+        const value = await locator
+          .inputValue({ timeout: 5_000, signal: input.signal })
+          .catch(() => null);
         const verified =
           value !== null &&
           (action.mode === 'replace'
@@ -235,9 +302,9 @@ export async function executeAction(input: ActInput): Promise<ActOutcome> {
         };
       }
       case 'select': {
-        await locator.selectOption([...action.values], { timeout: 10_000 });
+        await locator.selectOption([...action.values], { timeout: 10_000, signal: input.signal });
         const selected = await locator
-          .inputValue({ timeout: 5_000 })
+          .inputValue({ timeout: 5_000, signal: input.signal })
           .then((value) => [value])
           .catch(() => [] as string[]);
         const verified = action.values.every((value) => selected.includes(value));
@@ -251,10 +318,14 @@ export async function executeAction(input: ActInput): Promise<ActOutcome> {
         };
       }
       case 'scroll': {
-        const box = await locator.boundingBox({ timeout: 5_000 });
+        const box = await locator.boundingBox({ timeout: 5_000, signal: input.signal });
         if (box) {
-          await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+          input.signal.throwIfAborted();
+          const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+          await page.mouse.move(point.x, point.y);
+          input.point?.(point);
         }
+        input.signal.throwIfAborted();
         await page.mouse.wheel(
           action.axis === 'x' ? action.delta : 0,
           action.axis === 'y' ? action.delta : 0
@@ -269,8 +340,11 @@ export async function executeAction(input: ActInput): Promise<ActOutcome> {
         };
       }
       case 'key': {
-        await locator.focus({ timeout: 10_000 });
-        for (const token of action.keys) await page.keyboard.press(toPlaywrightKey(token));
+        await locator.focus({ timeout: 10_000, signal: input.signal });
+        for (const token of action.keys) {
+          input.signal.throwIfAborted();
+          await page.keyboard.press(toPlaywrightKey(token));
+        }
         return {
           receipt: {
             ...base,
@@ -317,18 +391,18 @@ async function executeCoordinateAction(input: ActInput): Promise<ActOutcome> {
       error: interactionError('capability_unavailable', 'not a coordinate action', false),
       effectHappened: false
     };
-  const page = registry.listSurfaces()[0]?.page;
-  if (!page)
+  // The screencast belongs to the resource's page. A DOM snapshot can be
+  // empty during navigation or start with an iframe or popup.
+  const page = registry.page;
+  if (page.isClosed())
     return {
       error: interactionError('target_changed', 'no live surface for coordinate input', false),
       effectHappened: false
     };
-  const currentRevision = registry.revision;
+  const quotedTransform =
+    action.kind === 'scroll' ? action.at!.transformRevision : action.transformRevision;
   // The coordinate transform revision must still be the current revision.
-  if (
-    (action.kind === 'scroll' ? action.at!.transformRevision : action.transformRevision) !==
-    currentRevision
-  )
+  if (quotedTransform !== registry.transformRevision && quotedTransform !== registry.revision)
     return {
       error: interactionError(
         'observation_stale',
@@ -339,19 +413,29 @@ async function executeCoordinateAction(input: ActInput): Promise<ActOutcome> {
     };
   try {
     if (action.kind === 'scroll') {
-      await page.mouse.move(action.at!.x, action.at!.y);
+      if (!input.wheelAtPointer) await page.mouse.move(action.at!.x, action.at!.y);
+      input.signal.throwIfAborted();
+      input.point?.(action.at!);
       await page.mouse.wheel(
-        action.axis === 'x' ? action.delta : 0,
+        action.axis === 'x' ? action.delta : 'deltaX' in action ? action.deltaX : 0,
         action.axis === 'y' ? action.delta : 0
       );
     } else if (action.kind === 'pointer') {
+      input.point?.({ x: action.x, y: action.y });
       if (action.action === 'double_click') await page.mouse.dblclick(action.x, action.y);
       else await page.mouse.click(action.x, action.y);
     } else {
       await page.mouse.move(action.from.x, action.from.y);
+      input.point?.(action.from);
+      input.signal.throwIfAborted();
       await page.mouse.down();
-      await page.mouse.move(action.to.x, action.to.y, { steps: 8 });
-      await page.mouse.up();
+      try {
+        input.signal.throwIfAborted();
+        await page.mouse.move(action.to.x, action.to.y, { steps: 8 });
+        input.point?.(action.to);
+      } finally {
+        await page.mouse.up();
+      }
     }
     return {
       receipt: {
@@ -386,58 +470,59 @@ export async function executeWait(
     locate?: () => Promise<Locator | null>;
     networkQuiet?: () => number;
     pollMs?: number;
+    current?: () => boolean;
+    completedDownload?: () => boolean;
+    targetAbsent?: () => boolean;
   } = {}
 ): Promise<WaitResult> {
-  const timeout = request.timeoutMs;
-  switch (request.condition) {
-    case 'navigation_committed': {
-      try {
-        await page.waitForLoadState('domcontentloaded', { timeout });
-        return { condition: request.condition, outcome: 'met' };
-      } catch {
-        return { condition: request.condition, outcome: 'timeout' };
-      }
-    }
-    case 'network_quiet': {
-      if (!options.networkQuiet) return { condition: request.condition, outcome: 'timeout' };
-      // Quiet = zero in-flight requests held for one poll interval. The poll
-      // is clamped to the budget so a short timeout still gets its checks.
-      const poll = Math.min(options.pollMs ?? 250, Math.max(50, Math.floor(timeout / 4)));
-      const deadline = Date.now() + timeout;
-      let quietSince: number | null = null;
-      while (Date.now() < deadline) {
-        await page.waitForTimeout(Math.min(poll, Math.max(10, deadline - Date.now())));
-        if (options.networkQuiet() === 0) {
-          quietSince ??= Date.now();
-          if (Date.now() - quietSince >= poll)
-            return { condition: request.condition, outcome: 'met' };
-        } else {
-          quietSince = null;
+  const { condition, timeoutMs } = request;
+  const deadline = Date.now() + timeoutMs;
+  const interval = Math.min(options.pollMs ?? 100, Math.max(20, Math.floor(timeoutMs / 4)));
+  let previous = request.previousValue;
+  let quietSince: number | undefined;
+  const current = () => !page.isClosed() && (options.current?.() ?? true);
+  while (Date.now() < deadline && current()) {
+    let met = false;
+    const slice = Math.max(1, Math.min(interval, deadline - Date.now()));
+    switch (condition) {
+      case 'navigation_committed':
+        met = await page.waitForLoadState('domcontentloaded', { timeout: slice }).then(
+          () => true,
+          () => false
+        );
+        break;
+      case 'network_quiet':
+        if (options.networkQuiet?.() === 0) quietSince ??= Date.now();
+        else quietSince = undefined;
+        met = quietSince !== undefined && Date.now() - quietSince >= interval;
+        break;
+      case 'download_finished':
+        met = options.completedDownload?.() ?? false;
+        break;
+      default: {
+        const locator = await options.locate?.();
+        if (condition === 'value_changed' && locator) {
+          const value = await locator.inputValue({ timeout: slice }).catch(() => undefined);
+          if (value !== undefined) {
+            previous ??= value;
+            met = previous !== value;
+          }
+        } else if (condition === 'target_gone') {
+          met = locator
+            ? await locator.isHidden().catch(() => false)
+            : options.targetAbsent?.() === true;
+        } else if (condition === 'target_visible') {
+          met = !!locator && (await locator.isVisible().catch(() => false));
         }
       }
-      return { condition: request.condition, outcome: 'timeout' };
     }
-    case 'target_visible':
-    case 'target_gone': {
-      const locator = options.locate ? await options.locate() : null;
-      if (!locator) return { condition: request.condition, outcome: 'timeout' };
-      try {
-        await locator.waitFor({
-          state: request.condition === 'target_visible' ? 'visible' : 'hidden',
-          timeout
-        });
-        return { condition: request.condition, outcome: 'met' };
-      } catch {
-        return { condition: request.condition, outcome: 'timeout' };
-      }
-    }
-    case 'value_changed':
-    case 'download_finished': {
-      // These conditions are completed by the service layer with its own
-      // value/download registry; without one they are honest timeouts.
-      return { condition: request.condition, outcome: 'timeout' };
-    }
+    if (!current()) break;
+    if (met) return { condition, outcome: 'met' };
+    await new Promise((resolve) =>
+      setTimeout(resolve, Math.min(interval, Math.max(0, deadline - Date.now())))
+    );
   }
+  return { condition, outcome: current() ? 'timeout' : 'cancelled' };
 }
 
 function bounded(error: unknown): string {

@@ -7,16 +7,6 @@ import {
   type AgendaService,
   type AgendaServiceOptions
 } from './service.js';
-export * from './calendar-cli-driver.js';
-export * from './tencent-cli-driver.js';
-export * from './tencent-cli-auth.js';
-export * from './caldav-auth.js';
-export * from './caldav-api.js';
-export * from './caldav-connector.js';
-export * from './feishu-auth.js';
-export * from './feishu-api.js';
-export * from './feishu-connector.js';
-export * from './feishu-callback.js';
 export * from './service.js';
 export { agendaSyncFailure } from './sync-failure.js';
 export * from './store.js';

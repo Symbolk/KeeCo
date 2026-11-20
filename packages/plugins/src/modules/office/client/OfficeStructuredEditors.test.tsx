@@ -7,7 +7,7 @@ import {
   invokeOffice,
   fetchOfficeCapabilities,
   listOfficeProposals
-} from '@keeco/plugins/builtin/office/client/api/office';
+} from '@keeco/plugins/documents/client/api/office';
 import { resolveOfficeDocumentFormat } from '@keeco/shared/domain/documentFormat';
 import {
   type OfficeDocument,
@@ -19,9 +19,9 @@ import { wordFontFamily } from './OfficeWordText';
 import { EditorDraftScope } from './editorDraftStorage';
 import { OfficeViewActive } from './officeViewState';
 
-vi.mock('@keeco/plugins/builtin/office/client/api/office', async (importOriginal) => {
+vi.mock('@keeco/plugins/documents/client/api/office', async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import('@keeco/plugins/builtin/office/client/api/office')>();
+    await importOriginal<typeof import('@keeco/plugins/documents/client/api/office')>();
   return {
     ...actual,
     invokeOffice: vi.fn(),

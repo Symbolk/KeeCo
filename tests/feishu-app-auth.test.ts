@@ -17,8 +17,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Context } from '@keeco/cordis';
 import type { AuthStepInput, HostFacts, ProviderAppView } from '@keeco/contracts';
 import { EgressService, type AttemptHandle, type ProviderDefinition } from '@keeco/connections';
-import { createFeishuAppAuthMethod } from '../packages/plugins/src/modules/connectors/feishu/app-auth.js';
-import { feishuProviderDefinition } from '../packages/plugins/src/modules/connectors/feishu/provider.js';
+import { createFeishuAppAuthMethod } from '../packages/plugins/src/modules/feishu/provider/app-auth.js';
+import { feishuProviderDefinition } from '../packages/plugins/src/modules/feishu/provider/provider.js';
 
 const close: (() => Promise<unknown>)[] = [];
 afterEach(async () => {

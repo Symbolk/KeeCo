@@ -823,16 +823,37 @@ export class BrowserUseService {
       resourceId: input.resourceId
     });
     if ('refused' in guard) return { error: guard.refused };
+    const controller = new AbortController();
+    const current = async () => {
+      const lease = await this.deps.store.getLease(claimed.leaseId);
+      return (
+        lease?.status === 'active' &&
+        Number(lease.fence) === claimed.fence &&
+        Date.parse(lease.deadlineAt) > Date.now()
+      );
+    };
+    let timer: ReturnType<typeof setTimeout>;
+    const check = async () => {
+      if (!(await current().catch(() => false))) controller.abort();
+      if (!controller.signal.aborted) timer = setTimeout(() => void check(), 200);
+    };
+    timer = setTimeout(() => void check(), 200);
     try {
       const result = await this.deps.provider.wait(
         claimed.binding,
         parsed.data,
         this.envelope(input.context, claimed.binding, claimed.leaseId, claimed.fence),
-        new AbortController().signal
+        controller.signal
       );
-      return { outcome: result.outcome, condition: result.condition };
+      return {
+        outcome: (await current()) ? result.outcome : ('cancelled' as const),
+        condition: result.condition
+      };
     } catch (error) {
       return { error: driverError(error) };
+    } finally {
+      controller.abort();
+      clearTimeout(timer);
     }
   }
 

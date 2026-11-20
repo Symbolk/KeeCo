@@ -4,10 +4,10 @@ import type { WorkspaceResourceTab } from './workspaceResourceRegistry';
 import type { PluginWorkspaceTab } from '@keeco/shared/pluginUI/workspace';
 import { readWorkspaceLayout, writeWorkspaceLayout } from './workspaceTabStorage';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { PreviewFile } from '@keeco/plugins/builtin/office/client/OfficePreview';
+import type { PreviewFile } from '@keeco/plugins/documents/client/OfficePreview';
 import type { FileEntry } from './FileEntries';
 import { fileEntryKey, projectFileTabKey } from '../../shared/pluginUI/fileNavigation';
-import type { EditorScopeContinuation } from '@keeco/plugins/builtin/office/client/editorDraftStorage';
+import type { EditorScopeContinuation } from '@keeco/plugins/documents/client/editorDraftStorage';
 import type { RepositoryReviewReference } from '@keeco/contracts';
 import { canCloseWorkspaceTab } from './workspaceTabActions';
 
@@ -278,7 +278,6 @@ export function useWorkspaceTabs(
     (tab: SessionTab, presentation?: 'foreground' | 'background', replacesKey?: string) => {
       update((previous) => {
         if (
-          previous.tabs.some((item) => item.key === tab.key) ||
           previous.closed.some((item) => item.tab.key === tab.key) ||
           previous.dismissed.includes(tab.key)
         )
@@ -290,16 +289,17 @@ export function useWorkspaceTabs(
           )
             return previous;
           const idx = previous.tabs.findIndex((item) => item.key === replacesKey);
-          if (idx >= 0)
+          if (idx >= 0 && replacesKey !== tab.key)
             return {
               ...previous,
-              tabs: previous.tabs.map((item, i) =>
-                i === idx ? { ...tab, title: item.title } : item
-              ),
+              tabs: previous.tabs
+                .filter((item) => item.key !== tab.key)
+                .map((item) => (item.key === replacesKey ? { ...tab, title: item.title } : item)),
               active: previous.active === replacesKey ? tab.key : previous.active,
               lastActive: previous.lastActive === replacesKey ? tab.key : previous.lastActive
             };
         }
+        if (previous.tabs.some((item) => item.key === tab.key)) return previous;
         let active = previous.active;
         if (presentation === 'foreground' || (!presentation && !active)) active = tab.key;
         return {

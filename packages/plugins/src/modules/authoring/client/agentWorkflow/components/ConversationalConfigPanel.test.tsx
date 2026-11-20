@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AgentSpec } from '@keeco/plugins/builtin/agents/client/lifecycle';
+import type { AgentSpec } from '@keeco/plugins/agents/client/lifecycle';
 import { createInitialAgentSpec } from '../model/agentDraftFactory';
 import { ConversationalConfigPanel } from './ConversationalConfigPanel';
 

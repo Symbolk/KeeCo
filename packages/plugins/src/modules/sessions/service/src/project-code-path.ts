@@ -5,6 +5,11 @@ const ignored = new Set([
   '.svn',
   '.hg',
   '.keeco',
+  '.local',
+  '.claude',
+  '.codex',
+  '.zcode',
+  '.git-credentials',
   '.ssh',
   '.aws',
   '.azure',
@@ -22,7 +27,7 @@ export function allowedCodePath(path: string) {
     .every(
       (part) =>
         !ignored.has(part.toLowerCase()) &&
-        !part.toLowerCase().startsWith('.keeco-write-') &&
+        !part.toLowerCase().startsWith('.keeco') &&
         !/^(?:\.env(?:\.|$)|\.npmrc$|\.pypirc$|\.netrc$|credentials(?:\.|$)|id_rsa(?:\.|$)|id_ed25519(?:\.|$))/i.test(
           part
         ) &&

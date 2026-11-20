@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { describe, it, expect, vi } from 'vitest';
-import { skillTools } from '@keeco/plugins/builtin/skills';
+import { skillTools } from '@keeco/plugins/skills';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
@@ -45,7 +45,11 @@ describe('community Skill adapter', () => {
       skillHub: async () =>
         ({
           target: { operatingSystem: 'darwin', clientType: 'desktop' },
-          client: { listSources: () => [{ key: 'community' }], searchMcp },
+          client: {
+            listSources: () => [{ key: 'community' }],
+            searchMcp,
+            publicSkills: { searchRepositories: async () => [] }
+          },
           acquisitions: { listInstalled: async () => [], preview, confirm }
         }) as never
     });
@@ -75,7 +79,7 @@ describe('community Skill adapter', () => {
     ).toMatchObject({
       installed: false,
       status: 'awaiting_human_installation',
-      reviewUrl: expect.stringContaining(`hubVersion=1.2.0&hubSession=${sessionId}`)
+      reviewUrl: `/session/${sessionId}?skillAcquisition=${(await preview.mock.results[0]!.value).record.id}`
     });
     expect(preview).toHaveBeenCalledWith({
       tenantId,

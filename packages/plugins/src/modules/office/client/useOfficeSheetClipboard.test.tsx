@@ -1,10 +1,10 @@
 import { act, renderHook, waitFor, cleanup } from '@testing-library/react';
 import { Blob as NodeBlob } from 'node:buffer';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { invokeOffice } from '@keeco/plugins/builtin/office/client/api/office';
+import { invokeOffice } from '@keeco/plugins/documents/client/api/office';
 import { type OfficeDocument } from '@keeco/shared/api/types/office';
 import { useOfficeSheetClipboard } from './useOfficeSheetClipboard';
-vi.mock('@keeco/plugins/builtin/office/client/api/office', () => ({ invokeOffice: vi.fn() }));
+vi.mock('@keeco/plugins/documents/client/api/office', () => ({ invokeOffice: vi.fn() }));
 let view: OfficeDocument;
 let finish: (value: OfficeDocument) => void;
 let write: ReturnType<typeof vi.fn>;

@@ -81,6 +81,18 @@ it('does not contact services for cancelled or unknown QR results', async () => 
   await screen.findByText('暂不支持此二维码');
   expect(request).not.toHaveBeenCalled();
 });
+it('recognizes a public agent card without contacting it or granting access', async () => {
+  const agentId = '019f5aa0-1234-7000-8000-123456789abd';
+  const link = 'https://publisher.example/api/public/v1/agent-cards/' + agentId + '/card.json';
+  mount();
+  paste(link + '#token=private');
+  await screen.findByText('暂不支持此二维码');
+  paste(link);
+  expect((await screen.findByRole('link', { name: '查看名片' })).getAttribute('href')).toBe(
+    'https://publisher.example/agent-cards/' + agentId
+  );
+  expect(request).not.toHaveBeenCalled();
+});
 it('keeps manual recovery available after camera permission denial', async () => {
   scan.mockRejectedValue(new Error('camera_denied'));
   mount(true);

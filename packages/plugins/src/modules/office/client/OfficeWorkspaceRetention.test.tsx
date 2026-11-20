@@ -4,12 +4,12 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { App } from '@keeco/components/basic';
 import { restoreWordRange } from './OfficeWordText';
 import { SessionTabs } from '../../../../../../src/client/app/session/SessionTabs';
-import { invokeOffice } from '@keeco/plugins/builtin/office/client/api/office';
+import { invokeOffice } from '@keeco/plugins/documents/client/api/office';
 import { EditorDraftScope } from './editorDraftStorage';
 import { OfficePreviewDock, OfficePreviewProvider, useOfficePreview } from './OfficePreview';
 
-vi.mock('@keeco/plugins/builtin/office/client/api/office', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@keeco/plugins/builtin/office/client/api/office')>()),
+vi.mock('@keeco/plugins/documents/client/api/office', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@keeco/plugins/documents/client/api/office')>()),
   invokeOffice: vi.fn(),
   listOfficeProposals: vi.fn(async () => []),
   fetchOfficeCapabilities: vi.fn(async () => ({}))

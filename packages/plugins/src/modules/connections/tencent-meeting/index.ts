@@ -32,7 +32,7 @@ declare module '@keeco/cordis' {
   }
 }
 
-/** 新模型提供方清单（§12 `…/connectors/tencent-meeting/provider`）。 */
+/** 腾讯会议提供方清单。 */
 export function tencentMeetingProviderDefinition(): ProviderDefinition {
   return {
     id: 'tencent-meeting',
@@ -42,8 +42,7 @@ export function tencentMeetingProviderDefinition(): ProviderDefinition {
     // CLI 承载登录（受信内置工具）；CalDAV 秘密表单承载日历账号。
     authMethods: ['cli', 'secret-input'],
     scopes: {
-      'meeting:read': { title: '读取会议与日历', dataClasses: ['personal-read'] },
-      'meeting:write': { title: '创建与修改会议', dataClasses: ['external-write', 'message-send'] }
+      'meeting:read': { title: '读取会议与日历', dataClasses: ['personal-read'] }
     },
     endpoints: {
       origins: ['https://api.meeting.tencent.cn']

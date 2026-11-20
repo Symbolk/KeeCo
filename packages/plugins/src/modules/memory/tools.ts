@@ -36,7 +36,7 @@ export function memoryTools(options: {
 }): BuiltinToolContribution[] {
   const server = {
     key: memoryManagement.key,
-    name: 'LinKeeMem',
+    name: 'LinkeeMem',
     upstream: 'https://gitee.com/tlaic/link-to-memory',
     version: memoryManagement.version,
     managementPath: '/market/plugins?plugin=linkeemem'

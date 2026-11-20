@@ -4,7 +4,7 @@ import type {
   ProjectApplicationGuard,
   ProjectApplicationPrincipal,
   ProjectApplicationPermission
-} from '@keeco/plugins/builtin/projects';
+} from '@keeco/plugins/projects';
 
 /** The host supplies the existing current application authority, never a second grant store. */
 export const projectApplicationGuardOf = (

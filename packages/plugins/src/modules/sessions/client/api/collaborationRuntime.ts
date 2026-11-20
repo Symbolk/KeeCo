@@ -2,11 +2,11 @@ import { apiBaseUrl, apiQuery } from '@keeco/shared/api/client';
 import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
 import { ApiError } from '@keeco/shared/api/errors';
 import { parsePluginLifecycle } from '@keeco/shared/api/pluginLifecycle';
-import { validGoalProgress } from '@keeco/plugins/builtin/sessions/client/api/collaborationGoalProgress';
+import { validGoalProgress } from '@keeco/plugins/sessions/client/api/collaborationGoalProgress';
 import { isRuntimeModeView } from '@keeco/shared/api/runtimeModes';
 import { getActiveTenantScope } from '@keeco/shared/api/tenantScope';
 import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
-import { mergePreparationStages } from '@keeco/plugins/builtin/sessions/client/api/collaborationPreparation';
+import { mergePreparationStages } from '@keeco/plugins/sessions/client/api/collaborationPreparation';
 import {
   parseEntryPlan,
   parseEntryPlanRef,

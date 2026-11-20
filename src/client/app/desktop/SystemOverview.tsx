@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { apiGet } from '@keeco/shared/api';
 import { hostSummary, readHostBridge, type HostStatusSnapshot } from '../../shared/host/hostBridge';
 import { useLocalRuntimeStatus } from '../../shared/host/localRuntimeStatus';
-import { useConnections } from '@keeco/plugins/builtin/connections/client/host/connectionsStatus';
+import { useConnections } from '@keeco/plugins/connections/client/host/connectionsStatus';
 import { useSyncStatusView, type SyncStatusIdentity } from '../../shared/host/syncStatus';
 import './SystemOverview.css';
 
@@ -48,7 +48,7 @@ export function SystemOverview({
   // Paired-source facts from the identity authority. A cloud node that has no
   // connection surface answers 404 and this renders nothing; a failed source
   // is named here only as its own scope (never a global sign-out).
-  const connections = useConnections(signedIn);
+  const connections = useConnections(signedIn, identity);
   return (
     <section
       className="system-overview"

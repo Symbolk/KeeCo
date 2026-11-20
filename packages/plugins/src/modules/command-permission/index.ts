@@ -18,7 +18,7 @@ export const permissionCommandDefinition: SessionCommandDefinition = {
     }
   }),
 
-  plugin: '@keeco/plugins/builtin/command-permission',
+  plugin: '@keeco/plugins/command-permission',
   version: '0.1.0',
   action: { type: 'permission' }
 };

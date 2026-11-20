@@ -9,7 +9,7 @@ import { TemplatesSection } from './TemplatesSection';
 const invokeOffice = vi.hoisted(() => vi.fn());
 const openOfficePreview = vi.hoisted(() => vi.fn(async () => false));
 const uploadAgentAttachment = vi.hoisted(() => vi.fn());
-vi.mock('@keeco/plugins/builtin/office/client/api/office', () => ({ invokeOffice }));
+vi.mock('@keeco/plugins/documents/client/api/office', () => ({ invokeOffice }));
 vi.mock('@keeco/shared/api/agentAttachments', () => ({ uploadAgentAttachment }));
 vi.mock('./OfficePreview', () => ({
   useOfficePreview: () => ({ openOfficePreview })
@@ -708,11 +708,14 @@ it('pages through the printed Word revision and keeps the reader on its page aft
 it('shows an empty catalog and a missing catalog as different states', async () => {
   invokeOffice.mockResolvedValueOnce({ templates: [] });
   const { unmount } = render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={['/files?section=templates']}>
       <TemplatesSection />
     </MemoryRouter>
   );
-  expect(await screen.findByText('没有模板')).toBeTruthy();
+  expect((await screen.findByText('没有模板')).closest('.content-state--fill')).toBeTruthy();
+  expect(
+    screen.getByRole('button', { name: '上传模板' }).closest('.content-state--fill')
+  ).toBeTruthy();
   unmount();
   invokeOffice.mockRejectedValueOnce(new Error('Office 插件未启用'));
   render(

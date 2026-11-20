@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { subscribeCollaborationEvents } from '@keeco/plugins/builtin/sessions/client/api/collaborationChannel';
+import { subscribeCollaborationEvents } from '@keeco/plugins/sessions/client/api/collaborationChannel';
 import { setActiveTenantScope } from '@keeco/shared/api/tenantScope';
 
 class Socket extends EventTarget {

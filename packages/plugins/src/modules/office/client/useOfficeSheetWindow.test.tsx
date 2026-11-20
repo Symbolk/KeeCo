@@ -1,10 +1,10 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { invokeOffice } from '@keeco/plugins/builtin/office/client/api/office';
+import { invokeOffice } from '@keeco/plugins/documents/client/api/office';
 import { type OfficeDocument } from '@keeco/shared/api/types/office';
 import { useOfficeSheetWindow } from './useOfficeSheetWindow';
 
-vi.mock('@keeco/plugins/builtin/office/client/api/office', () => ({
+vi.mock('@keeco/plugins/documents/client/api/office', () => ({
   invokeOffice: vi.fn(),
   fetchOfficeCapabilities: vi.fn(async () => ({}))
 }));

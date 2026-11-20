@@ -5,7 +5,7 @@ import {
   downloadOfficeAttachment,
   invokeOffice,
   listOfficeProposals
-} from '@keeco/plugins/builtin/office/client/api/office';
+} from '@keeco/plugins/documents/client/api/office';
 import { type OfficeDocument } from '@keeco/shared/api/types/office';
 import { useOfficeSession } from './useOfficeSession';
 import type { ReactNode } from 'react';
@@ -23,7 +23,7 @@ vi.mock('@keeco/components/basic', async (original) => {
   };
 });
 
-vi.mock('@keeco/plugins/builtin/office/client/api/office', () => ({
+vi.mock('@keeco/plugins/documents/client/api/office', () => ({
   invokeOffice: vi.fn(),
   isSourceDocumentFormat: (format?: string) => ['markdown', 'text', 'code'].includes(format ?? ''),
   fetchOfficeCapabilities: vi.fn(async () => ({})),

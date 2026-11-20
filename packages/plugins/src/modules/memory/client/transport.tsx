@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { useSurfaceSignal } from '@keeco/shared/pluginUI/index';
-import { scopedMemoryApi as scoped } from '@keeco/plugins/builtin/memory/client/api/scopedMemory';
-import { projectMemoryApi as project } from '@keeco/plugins/builtin/projects/client/api/projectMemory';
+import { scopedMemoryApi as scoped } from '@keeco/plugins/memory/client/api/scopedMemory';
+import { projectMemoryApi as project } from '@keeco/plugins/projects/client/api/projectMemory';
 /** Network authority stays in the shared authenticated client and server owners. */
 export function useMemoryTransport() {
   const signal = useSurfaceSignal();

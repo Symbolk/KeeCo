@@ -14,7 +14,7 @@ const createWorkflow = vi.hoisted(() => ({
 vi.mock('@keeco/shared/hooks', () => ({
   useCreateWorkflow: () => createWorkflow
 }));
-vi.mock('@keeco/plugins/builtin/authoring/client/hooks/agentLifecycle', () => ({
+vi.mock('@keeco/plugins/authoring/client/hooks/agentLifecycle', () => ({
   useCreateWorkflow: () => createWorkflow
 }));
 

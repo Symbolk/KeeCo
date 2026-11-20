@@ -18,6 +18,7 @@ import { actionArgsDigest } from '@keeco/interaction-runtime';
 import type { InteractionStore, TrustedExecutionEnvelope } from '@keeco/interaction-runtime';
 import type {
   ActionReceipt,
+  HumanControlAction,
   ObservedTarget,
   ResourceBinding,
   SemanticAction
@@ -35,7 +36,13 @@ export interface BrowserHumanPortDeps {
   readonly store: InteractionStore;
   readonly provider: Pick<
     BrowserDriverProvider,
-    'act' | 'observe' | 'describe' | 'surfaceRevision'
+    | 'act'
+    | 'observe'
+    | 'describe'
+    | 'surfaceRevision'
+    | 'transformRevision'
+    | 'humanDrag'
+    | 'cancelHumanDrag'
   >;
   readonly native?: boolean;
   readonly prepareAction?: (
@@ -71,7 +78,7 @@ export class BrowserHumanPort implements ControlExecutor, TransformLookup {
 
   /** ControlExecutor: run one CAS-admitted human action on the live browser. */
   async execute(input: {
-    action: SemanticAction;
+    action: HumanControlAction;
     controllerToken: ControllerToken;
   }): Promise<{ receipt: ActionReceipt } | { refused: { code: string; message: string } }> {
     const guard = await this.guardFor(input.controllerToken.resourceId, {
@@ -93,10 +100,25 @@ export class BrowserHumanPort implements ControlExecutor, TransformLookup {
       argsDigest: actionArgsDigest(input.action),
       policyRevision: `human-control:${input.controllerToken.fence}`,
       deadline: new Date(Date.now() + HUMAN_ACTION_TIMEOUT_MS).toISOString(),
+      initiator: 'human',
       grantRef: `controller-lease:${input.controllerToken.leaseId}`
     };
     try {
-      const action = (await this.deps.prepareAction?.(input.action, envelope)) ?? input.action;
+      if (this.deps.native && input.action.kind === 'scroll' && 'deltaX' in input.action)
+        return {
+          refused: {
+            code: 'capability_unavailable',
+            message: 'Native window scroll requires a single axis'
+          }
+        };
+      const liveDrag =
+        input.action.kind === 'drag' && 'stream' in input.action ? input.action : null;
+      if (liveDrag && (this.deps.native || !this.deps.provider.humanDrag))
+        return {
+          refused: { code: 'capability_unavailable', message: 'Live browser drag unavailable' }
+        };
+      const action =
+        liveDrag ?? (await this.deps.prepareAction?.(input.action, envelope)) ?? input.action;
       const currentGuard = await this.guardFor(input.controllerToken.resourceId, {
         subjectId: input.controllerToken.subjectId
       });
@@ -119,6 +141,14 @@ export class BrowserHumanPort implements ControlExecutor, TransformLookup {
         !['ready', 'active'].includes(resource.status)
       )
         return { refused: { code: 'not_controller', message: '控制权已改变，请重新接管。' } };
+      if (liveDrag && this.deps.provider.humanDrag)
+        return {
+          receipt: await this.deps.provider.humanDrag(
+            liveDrag,
+            envelope,
+            AbortSignal.timeout(HUMAN_ACTION_TIMEOUT_MS)
+          )
+        };
       const receipt = await this.deps.provider.act(
         { action },
         { ...envelope, argsDigest: actionArgsDigest(action), expected: targetOf(action) },
@@ -134,6 +164,7 @@ export class BrowserHumanPort implements ControlExecutor, TransformLookup {
 
   /** observeFresh for ClientPortService.resume: the agent continues from here. */
   async observeFresh(resourceId: string): Promise<{ observationId: string }> {
+    await this.deps.provider.cancelHumanDrag?.(resourceId);
     const observation = await this.observeLive(resourceId, ['dom']);
     return { observationId: observation.observationId };
   }
@@ -165,6 +196,7 @@ export class BrowserHumanPort implements ControlExecutor, TransformLookup {
       argsDigest: '0'.repeat(64),
       policyRevision: `handback:${Number(resource?.fence ?? 0)}`,
       deadline: new Date(Date.now() + HUMAN_ACTION_TIMEOUT_MS).toISOString(),
+      initiator: 'human',
       grantRef: `resource-owner:${resourceId}`
     };
     return this.deps.provider.observe(
@@ -214,7 +246,10 @@ export class BrowserHumanPort implements ControlExecutor, TransformLookup {
 
   /** Live surface revision; null when no live browser session. */
   currentTransformRevision(resourceId: string): number | null {
-    return this.deps.provider.surfaceRevision(resourceId);
+    return (
+      this.deps.provider.transformRevision?.(resourceId) ??
+      this.deps.provider.surfaceRevision(resourceId)
+    );
   }
 
   private sessionId(leaseId: string): string {

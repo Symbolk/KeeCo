@@ -10,7 +10,7 @@ import type {
   WorkflowObservationTimelineEvent
 } from '@keeco/shared/api';
 import { formatActivityDateTime } from '@keeco/shared/domain';
-import { useRuntimeExecutionPages } from '@keeco/plugins/builtin/sessions/client/hooks/executions';
+import { useRuntimeExecutionPages } from '@keeco/plugins/sessions/client/hooks/executions';
 import {
   presentWorkflowDebugNodes,
   presentWorkflowDebugSummary,

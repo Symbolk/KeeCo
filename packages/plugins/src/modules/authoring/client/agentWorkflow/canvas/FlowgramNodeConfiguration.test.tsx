@@ -4,7 +4,7 @@ import {
   parseWorkflowSpec,
   type Expression,
   type ModelCallConfig
-} from '@keeco/plugins/builtin/agents/client/lifecycle';
+} from '@keeco/plugins/agents/client/lifecycle';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { createCatalogNode, createInitialWorkflowSpec } from '../model/agentDraftFactory';

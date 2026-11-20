@@ -10,7 +10,7 @@ export type { MemoryUIHost } from './host';
 
 /** Browser-only entry: no engine/storage imports. The host chooses this installed version. */
 export function createMemoryUIPlugin(
-  host: MemoryUIHost & { loadLibraries: () => Promise<ComponentType> }
+  host: MemoryUIHost & { loadLibraries?: () => Promise<ComponentType> }
 ): Plugin.Object {
   const common = {
     pluginKey: memoryManagement.key,
@@ -30,7 +30,12 @@ export function createMemoryUIPlugin(
       id: 'linkeemem.libraries',
       slot: 'market.section',
       matches: () => !hasMobileNativeCarrier(),
-      load: host.loadLibraries
+      load:
+        host.loadLibraries ??
+        (async () => {
+          const { MemoryLibraries } = await import('./MemoryLibraries');
+          return () => <MemoryLibraries />;
+        })
     },
     {
       ...common,

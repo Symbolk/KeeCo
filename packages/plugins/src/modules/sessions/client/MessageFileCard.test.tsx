@@ -13,12 +13,12 @@ import {
   OfficeDocumentReferenceProvider,
   OfficePreviewDock,
   OfficePreviewProvider
-} from '@keeco/plugins/builtin/office/client/OfficePreview';
-import { invokeOffice } from '@keeco/plugins/builtin/office/client/api/office';
+} from '@keeco/plugins/documents/client/OfficePreview';
+import { invokeOffice } from '@keeco/plugins/documents/client/api/office';
 
-vi.mock('@keeco/plugins/builtin/office/client/api/office', async (importOriginal) => {
+vi.mock('@keeco/plugins/documents/client/api/office', async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import('@keeco/plugins/builtin/office/client/api/office')>();
+    await importOriginal<typeof import('@keeco/plugins/documents/client/api/office')>();
   return {
     ...actual,
     invokeOffice: vi.fn(),

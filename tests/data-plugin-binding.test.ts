@@ -10,7 +10,7 @@ import {
 
 const binding = () => ({
   installationId: newEntityId(),
-  packageKey: '@keeco/bundle-data' as const,
+  packageKey: '@keeco/plugins/data' as const,
   componentId: 'host' as const,
   packageId: newEntityId(),
   packageDigest: `sha256:${'c'.repeat(64)}`,

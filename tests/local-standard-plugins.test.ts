@@ -215,13 +215,13 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
       expect.objectContaining({
         kind: 'embedded',
         role: 'server-and-client',
-        name: 'LinKeeMem',
+        name: 'LinkeeMem',
         tools: ['memory.read', 'memory.write']
       }),
       expect.objectContaining({
         kind: 'publication',
         role: 'server',
-        packageKey: '@keeco/bundle-todos'
+        packageKey: '@keeco/plugins/todos'
       })
     ])
   );
@@ -465,7 +465,7 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
   expect(await page.locator('body').innerText()).not.toContain('hidden-argument');
   await page.getByRole('textbox', { name: '搜索MCP' }).fill('');
   await page.getByRole('link', { name: '注册中心', exact: true }).click();
-  const embedded = page.getByRole('listitem').filter({ hasText: 'LinKeeMem' });
+  const embedded = page.getByRole('listitem').filter({ hasText: 'LinkeeMem' });
   await embedded.getByText('Server', { exact: true }).waitFor();
   await embedded.getByText('Client', { exact: true }).waitFor();
   expect(await embedded.innerText()).toContain('memory.write');

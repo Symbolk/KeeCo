@@ -1,14 +1,14 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useState } from 'react';
-import { useOfficePreview } from '@keeco/plugins/builtin/office/client';
-import { invokeOffice } from '@keeco/plugins/builtin/office/client/api/office';
-import { OfficeGenerationProgress } from '@keeco/plugins/builtin/office/client/OfficeGenerationProgress';
+import { useOfficePreview } from '@keeco/plugins/documents/client';
+import { invokeOffice } from '@keeco/plugins/documents/client/api/office';
+import { OfficeGenerationProgress } from '@keeco/plugins/documents/client/OfficeGenerationProgress';
 import {
   officeGenerationReceipt,
   officeGenerationReference,
   officeLatestGenerationPage
-} from '@keeco/plugins/builtin/office/client/officeGeneration';
+} from '@keeco/plugins/documents/client/officeGeneration';
 
 export function OfficeGenerationActivity({
   output,

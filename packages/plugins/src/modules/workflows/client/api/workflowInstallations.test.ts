@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { workflowInstallationApi } from '@keeco/plugins/builtin/workflows/client/api/workflowInstallations';
+import { workflowInstallationApi } from '@keeco/plugins/workflows/client/api/workflowInstallations';
 import { type WorkflowInstallation } from '@keeco/shared/api/types/workflowInstallations';
 import { setActiveTenantScope } from '@keeco/shared/api/tenantScope';
 import { setClientApp } from '@keeco/shared/api/clientApp';

@@ -1,6 +1,6 @@
 # 统一连接器
 
-公开入口：`@keeco/plugins/builtin/connections`。Cordis 服务：`ctx.connections`。
+公开入口：`@keeco/plugins/connections`。Cordis 服务：`ctx.connections`。
 
 这个插件统一管理外部服务账号和 KeeCo 设备连接。允许智能体执行某项操作仍由现有 `ctx.approval` 和执行绑定控制；连接服务不替用户打开能力开关，也不增加外部账号本身的资源权限。
 
@@ -21,7 +21,7 @@
 ## 添加服务插件
 
 ```ts
-import { createConnectorPlugin } from '@keeco/plugins/builtin/connections';
+import { createConnectorPlugin } from '@keeco/plugins/connections';
 
 export const plugin = createConnectorPlugin({
   id: 'example-service',
@@ -60,7 +60,7 @@ export const plugin = createConnectorPlugin({
 
 ## 设备连接器
 
-公开入口 `@keeco/plugins/builtin/connections/devices`。设备与外部服务共用 `ctx.connections` 注册表、Cordis 生命周期、目录和连接列表；保活源码从 `plugins/edge` 收进 `connections/devices/supervisor.ts`。
+公开入口 `@keeco/plugins/connections/devices`。设备与外部服务共用 `ctx.connections` 注册表、Cordis 生命周期、目录和连接列表；保活源码从 `plugins/edge` 收进 `connections/devices/supervisor.ts`。
 
 本地入口通过同一注册器装配设备和外部服务。外部服务凭据使用本地主库和宿主主密钥；设备认证继续复用身份系统的 DeviceTrustPort，不复制记录、不重新分配设备 ID。没有密钥库时设备仍可运行，但不能保存外部服务凭据。
 
@@ -78,7 +78,7 @@ export const plugin = createConnectorPlugin({
 
 ## 飞书个人日历连接
 
-`connections/feishu` 独立 Cordis 插件负责 网页应用配置、用户设备授权、既有 PKCE 回调兼容、账号身份校验、令牌续期、断开及日历读取。它注入共享 `connections` 和 `credentials`；日程插件只接收 `FeishuCalendarPort`，卸载日程不会注销飞书连接器或清空凭据。
+`@keeco/plugins/feishu` 插件负责网页应用配置、用户设备授权、既有 PKCE 回调兼容、账号身份校验、令牌续期、断开及日历读取。它注入共享 `connections` 和 `credentials`；日程插件只接收 `FeishuCalendarPort`，卸载日程不会注销飞书连接器或清空凭据。
 
 入口为 `/api/v1/connectors/feishu` 和 `/calendars`，请求范围是读取日历、读取日程及离线续期。应用 App Secret、OAuth 尝试、access/refresh token 统一写入加密凭据服务，由桌面宿主密钥库保护主密钥；不读取或搬运官方 CLI 缓存。默认通过飞书网页完成首次应用配置，随后以设备授权读取日历；已有应用配置直接进入设备授权，不依赖桌面随机端口回调。仅主动打开“手动应用配置”时显示安全表单，不回传已保存密钥。设备码、轮询间隔与期限写入同一账号的加密记录；状态读取按提供方间隔推进，取消后不再交换或发布连接，已换取的凭据可在存储失败后恢复落库。v3 设备授权令牌沿用 v3 续期，旧授权保持原路径。
 

@@ -1,8 +1,8 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { readProjectFile } from '@keeco/plugins/builtin/projects/client/projectApi';
+import { readProjectFile } from '@keeco/plugins/projects/client/projectApi';
 import { readProjectFileContent } from './projectFileContent';
 import { parseGitEntry } from './gitEntry';
-vi.mock('@keeco/plugins/builtin/projects/client/projectApi', () => ({ readProjectFile: vi.fn() }));
+vi.mock('@keeco/plugins/projects/client/projectApi', () => ({ readProjectFile: vi.fn() }));
 beforeEach(() => vi.resetAllMocks());
 const file = {
   path: 'src/a.ts',

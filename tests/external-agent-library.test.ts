@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import Fastify from 'fastify';
 import { DesktopExternalAgentLibrary } from '../packages/plugins/src/modules/external-agents/library.js';
 import { registerExternalAgentRoutes } from '../apps/api/src/external-agents.js';
-import type { DesktopExternalAgentDiscovery } from '@keeco/plugins/builtin/external-agents';
+import type { DesktopExternalAgentDiscovery } from '@keeco/plugins/external-agents';
 import type { CapabilityPermissions } from '@keeco/execution-plane';
 import { newEntityId } from '@keeco/ids';
 

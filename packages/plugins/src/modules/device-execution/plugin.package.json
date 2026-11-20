@@ -1,0 +1,33 @@
+{
+  "name": "@keeco/plugins",
+  "version": "1.0.0",
+  "private": true,
+  "description": "设备操作",
+  "type": "module",
+  "main": "./dist/plugin.mjs",
+  "exports": {
+    "./computer": {
+      "keeco-source": "./entry.ts",
+      "import": "./dist/plugin.mjs"
+    },
+    "./computer/mobile": {
+      "keeco-source": "./mobile.ts",
+      "import": "./dist/mobile.mjs"
+    },
+    "./computer/package.json": "./package.json"
+  },
+  "files": ["keeco.yaml", "icon.svg", "cordis.patch.yml", "dist/plugin.mjs", "dist/mobile.mjs"],
+  "keeco": {
+    "runtime": {
+      "schemaVersion": 1,
+      "bundle": {
+        "platforms": ["mobile"],
+        "patch": ["cordis.patch.yml"],
+        "entry": "./computer"
+      }
+    }
+  },
+  "peerDependencies": {
+    "@keeco/plugin-metadata": "0.1.0"
+  }
+}

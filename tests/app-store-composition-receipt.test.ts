@@ -16,10 +16,10 @@ import {
   PgAppStoreInstallations,
   type AppStoreCatalog,
   type AppStoreInstallations
-} from '../packages/app-store/dist/index.js';
+} from '@keeco/plugin-platform/resources';
 import { isolatedAppStorePg } from './helpers/app-store-pg.js';
 import { testHost, testScope, testReceipt } from './helpers/app-store-preparation.js';
-import { preparationReceipt } from '../packages/app-store/dist/preparation-binding.js';
+import { preparationReceipt } from '../packages/plugin-platform/dist/resources/preparation-binding.js';
 
 const legacy: AppStoreManifest = {
   schemaVersion: 1,

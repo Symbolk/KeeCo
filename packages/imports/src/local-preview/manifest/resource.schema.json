@@ -1,0 +1,1204 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "KeeCo resource manifest v1alpha1",
+  "description": "Author syntax for one KeeCo resource. Omit unused optional fields. Named collections accept the documented list form or the original keyed form. Check package-wide references separately.",
+  "type": "object",
+  "required": ["apiVersion", "kind", "metadata"],
+  "properties": {
+    "apiVersion": {
+      "const": "keeco.dev/v1alpha1"
+    },
+    "kind": {
+      "enum": ["Plugin", "Agent", "Skill", "Mcp", "Workflow"]
+    },
+    "metadata": {
+      "$ref": "#/$defs/metadata"
+    },
+    "spec": {
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "Plugin"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "spec": {
+            "$ref": "#/$defs/plugin"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "spec": {
+            "$ref": "#/$defs/fileResource"
+          }
+        },
+        "required": ["spec"]
+      }
+    }
+  ],
+  "$defs": {
+    "value": {
+      "anyOf": [
+        {
+          "type": ["null", "string", "boolean", "number"]
+        },
+        {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/value"
+          }
+        }
+      ]
+    },
+    "name": {
+      "type": "string",
+      "maxLength": 253,
+      "pattern": "^[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?)*$"
+    },
+    "path": {
+      "type": "string",
+      "pattern": "^(?!/)(?!.*(?:^|/)\\.{1,2}(?:/|$))(?!.*//)(?!.*\\/$)[^\\\\:#%?\\u0000-\\u001f\\u007f]+$"
+    },
+    "empty": {
+      "type": "object",
+      "additionalProperties": false
+    },
+    "set": {
+      "oneOf": [
+        {
+          "type": "object",
+          "propertyNames": {
+            "minLength": 1
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/empty"
+          }
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        }
+      ]
+    },
+    "metadata": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "displayName": {
+          "type": "string",
+          "pattern": "\\S",
+          "maxLength": 256
+        },
+        "summary": {
+          "type": "string",
+          "pattern": "\\S",
+          "maxLength": 4096
+        },
+        "icon": {
+          "type": "string",
+          "pattern": "\\S",
+          "maxLength": 49152,
+          "anyOf": [
+            {
+              "pattern": "^(?:\\./)?(?!/)(?!.*(?:^|/)\\.{1,2}(?:/|$))(?!.*//)[^\\\\:#%?\\u0000-\\u001f\\u007f]+$"
+            },
+            {
+              "type": "string",
+              "format": "uri",
+              "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://[^/\\s\\\\]"
+            },
+            { "pattern": "^\\s*<svg(?:\\s|/?>)" },
+            {
+              "pattern": "^data:image/(?:svg\\+xml|png|jpeg|webp|gif|avif|x-icon);base64,[A-Za-z0-9+/]+={0,2}$"
+            }
+          ],
+          "description": "Package-relative image file, HTTP(S) image URL, inline SVG or base64 image data URL."
+        },
+        "purpose": {
+          "enum": ["integrations", "content", "tasks", "agents", "platform", "other"]
+        },
+        "section": {
+          "enum": ["lingji", "builtin", "apps", "other"]
+        },
+        "labels": {
+          "type": "object",
+          "propertyNames": {
+            "minLength": 1
+          },
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "annotations": {
+          "type": "object",
+          "propertyNames": {
+            "minLength": 1
+          },
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "i18n": {
+          "$ref": "#/$defs/i18n"
+        },
+        "tags": {
+          "anyOf": [
+            {
+              "type": "object",
+              "propertyNames": {
+                "type": "string",
+                "maxLength": 64,
+                "pattern": "^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$"
+              },
+              "additionalProperties": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "\\S"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "propertyNames": {
+                "minLength": 1
+              },
+              "additionalProperties": {
+                "$ref": "#/$defs/tag"
+              }
+            }
+          ]
+        }
+      },
+      "required": ["name"],
+      "additionalProperties": false
+    },
+    "dependency": {
+      "type": "object",
+      "properties": {
+        "package": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": ["package", "version"],
+      "additionalProperties": false
+    },
+    "usage": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "dependency": {
+          "$ref": "#/$defs/name"
+        }
+      },
+      "additionalProperties": false
+    },
+    "containedResources": {
+      "type": "object",
+      "properties": {
+        "plugins": {
+          "$ref": "#/$defs/memberGroup"
+        },
+        "agents": {
+          "$ref": "#/$defs/memberGroup"
+        },
+        "skills": {
+          "$ref": "#/$defs/memberGroup"
+        },
+        "mcps": {
+          "$ref": "#/$defs/memberGroup"
+        },
+        "workflows": {
+          "$ref": "#/$defs/memberGroup"
+        }
+      },
+      "additionalProperties": false
+    },
+    "uses": {
+      "type": "object",
+      "properties": {
+        "plugins": {
+          "$ref": "#/$defs/useGroup"
+        },
+        "agents": {
+          "$ref": "#/$defs/useGroup"
+        },
+        "skills": {
+          "$ref": "#/$defs/useGroup"
+        },
+        "mcps": {
+          "$ref": "#/$defs/useGroup"
+        },
+        "workflows": {
+          "$ref": "#/$defs/useGroup"
+        }
+      },
+      "additionalProperties": false
+    },
+    "ordered": {
+      "type": "object",
+      "properties": {
+        "order": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": false
+    },
+    "entry": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "order": {
+          "type": "integer"
+        },
+        "inject": {
+          "$ref": "#/$defs/value"
+        },
+        "config": {
+          "$ref": "#/$defs/value"
+        },
+        "group": {
+          "type": "boolean"
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "intercept": {
+          "$ref": "#/$defs/value"
+        },
+        "isolate": {
+          "$ref": "#/$defs/value"
+        }
+      },
+      "required": ["name"],
+      "additionalProperties": false
+    },
+    "patch": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "insert": {
+          "type": "object",
+          "propertyNames": {
+            "minLength": 1
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/entry"
+          }
+        },
+        "order": {
+          "type": "integer"
+        },
+        "config": {
+          "$ref": "#/$defs/value"
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "group": {
+          "type": "boolean"
+        },
+        "inject": {
+          "$ref": "#/$defs/value"
+        },
+        "intercept": {
+          "$ref": "#/$defs/value"
+        },
+        "isolate": {
+          "$ref": "#/$defs/value"
+        }
+      },
+      "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": ["id"]
+        },
+        {
+          "required": ["insert"]
+        }
+      ]
+    },
+    "tag": {
+      "type": "object",
+      "properties": {
+        "order": {
+          "type": "integer"
+        }
+      },
+      "additionalProperties": {
+        "type": "string"
+      }
+    },
+    "identity": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": ["user", "app"]
+        },
+        "service": {
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": ["kind", "service", "title"],
+      "additionalProperties": false
+    },
+    "pointer": {
+      "type": "string",
+      "pattern": "^/(?:[^~]|~[01])*$"
+    },
+    "target": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "input": {
+              "$ref": "#/$defs/pointer"
+            }
+          },
+          "required": ["input"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "parts": {
+              "type": "object",
+              "propertyNames": {
+                "minLength": 1
+              },
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "input": {
+                    "$ref": "#/$defs/pointer"
+                  },
+                  "order": {
+                    "type": "integer"
+                  }
+                },
+                "required": ["input"],
+                "additionalProperties": false
+              },
+              "minProperties": 1
+            }
+          },
+          "required": ["parts"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "permission": {
+      "type": "object",
+      "properties": {
+        "identity": {
+          "type": "string",
+          "minLength": 1
+        },
+        "resourceType": {
+          "type": "string",
+          "minLength": 1
+        },
+        "action": {
+          "type": "string",
+          "minLength": 1
+        },
+        "target": {
+          "$ref": "#/$defs/target"
+        },
+        "scopeAlternatives": {
+          "type": "object",
+          "propertyNames": {
+            "minLength": 1
+          },
+          "additionalProperties": {
+            "oneOf": [
+              {
+                "type": "object",
+                "propertyNames": {
+                  "minLength": 1
+                },
+                "additionalProperties": {
+                  "$ref": "#/$defs/empty"
+                },
+                "minProperties": 1
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "uniqueItems": true,
+                "minItems": 1
+              }
+            ]
+          },
+          "minProperties": 1
+        },
+        "connection": {
+          "type": "string",
+          "minLength": 1
+        },
+        "identities": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": ["user", "app"]
+          }
+        }
+      },
+      "required": ["resourceType", "action"],
+      "additionalProperties": false,
+      "dependentRequired": {
+        "identities": ["connection"]
+      },
+      "not": {
+        "required": ["identity", "connection"]
+      }
+    },
+    "input": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "$ref": {
+              "type": "string",
+              "pattern": "^(?!/)(?!.*(?:^|/)\\.{1,2}(?:/|#|$))(?!.*//)[^\\\\:#%?\\u0000-\\u001f\\u007f]+(?:#(?:/[^#]*)?)?$"
+            }
+          },
+          "required": ["$ref"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "dialect": {
+              "type": "string",
+              "minLength": 1
+            },
+            "type": {
+              "enum": ["object", "array", "string", "number", "integer", "boolean", "null"]
+            },
+            "properties": {
+              "type": "object",
+              "propertyNames": {
+                "minLength": 1
+              },
+              "additionalProperties": {
+                "$ref": "#/$defs/input"
+              }
+            },
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "$ref": "#/$defs/input"
+                }
+              ]
+            },
+            "requiredFields": {
+              "$ref": "#/$defs/set"
+            },
+            "anyOfVariants": {
+              "type": "object",
+              "propertyNames": {
+                "minLength": 1
+              },
+              "additionalProperties": {
+                "$ref": "#/$defs/input"
+              },
+              "minProperties": 1
+            },
+            "items": {
+              "$ref": "#/$defs/input"
+            },
+            "minimum": {
+              "type": "number"
+            },
+            "maximum": {
+              "type": "number"
+            },
+            "minLength": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "maxLength": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "format": {
+              "type": "string",
+              "minLength": 1
+            },
+            "pattern": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": {
+              "type": "string",
+              "minLength": 1
+            },
+            "title": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "permissionDefinition": {
+      "type": "object",
+      "properties": {
+        "resourceType": { "type": "string", "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}$" },
+        "title": { "type": "string", "pattern": "\\S", "maxLength": 8192 },
+        "description": { "type": "string", "pattern": "\\S", "maxLength": 8192 },
+        "group": { "type": "string", "pattern": "\\S", "maxLength": 8192 },
+        "effect": { "enum": ["none", "idempotent", "external-unknown"] },
+        "hosts": {
+          "type": "array",
+          "items": { "enum": ["desktop", "web", "mobile"] },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "order": { "type": "integer" }
+      },
+      "required": ["resourceType", "title", "description", "group", "effect"],
+      "additionalProperties": false
+    },
+    "operation": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "enum": ["tool", "connector", "service", "session", "application"]
+        },
+        "entry": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1
+        },
+        "effect": {
+          "enum": ["none", "idempotent", "external-unknown"]
+        },
+        "permissions": {
+          "type": "object",
+          "propertyNames": {
+            "minLength": 1
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/permission"
+          }
+        },
+        "input": {
+          "$ref": "#/$defs/input"
+        },
+        "output": {
+          "$ref": "#/$defs/input"
+        },
+        "availability": {
+          "enum": ["host"]
+        },
+        "operation": {
+          "type": "string",
+          "minLength": 1
+        },
+        "connector": {
+          "type": "string",
+          "minLength": 1
+        },
+        "service": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": ["kind", "entry", "version", "title", "description"],
+      "additionalProperties": false
+    },
+    "action": {
+      "type": "object",
+      "properties": {
+        "requirements": {
+          "type": "string",
+          "minLength": 1
+        },
+        "implementations": {
+          "$ref": "#/$defs/orderedNames"
+        },
+        "order": {
+          "type": "integer"
+        },
+        "metadata": {
+          "type": "object",
+          "properties": {
+            "i18n": {
+              "$ref": "#/$defs/i18n"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "operationGroup": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1
+        },
+        "operations": {
+          "$ref": "#/$defs/orderedNames"
+        },
+        "order": {
+          "type": "integer"
+        },
+        "metadata": {
+          "type": "object",
+          "properties": {
+            "i18n": {
+              "$ref": "#/$defs/i18n"
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": ["title", "operations"],
+      "additionalProperties": false
+    },
+    "plugin": {
+      "type": "object",
+      "properties": {
+        "targets": {
+          "type": "object",
+          "properties": {
+            "dsh": {
+              "type": "object",
+              "properties": { "path": { "$ref": "#/$defs/path" } },
+              "required": ["path"],
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        "agentPlugins": {
+          "type": "object",
+          "required": ["name"],
+          "properties": { "name": { "type": "string" }, "$schema": false },
+          "description": "Agent Plugins publication metadata carried by the content target."
+        },
+        "uses": {
+          "$ref": "#/$defs/uses"
+        },
+        "dependencies": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/name"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/dependency"
+          }
+        },
+        "contains": {
+          "$ref": "#/$defs/containedResources",
+          "description": "Package-local resources delivered directly by this plugin, grouped by kind."
+        },
+        "patches": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/nativePatch"
+            },
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/nativePatch"
+              }
+            },
+            {
+              "type": "object",
+              "propertyNames": {
+                "minLength": 1
+              },
+              "additionalProperties": {
+                "$ref": "#/$defs/patch"
+              }
+            }
+          ]
+        },
+        "identities": {
+          "type": "object",
+          "propertyNames": {
+            "minLength": 1
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/identity"
+          }
+        },
+        "publicActions": {
+          "oneOf": [
+            {
+              "type": "object",
+              "propertyNames": {
+                "minLength": 1
+              },
+              "additionalProperties": {
+                "$ref": "#/$defs/action"
+              }
+            },
+            {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "uniqueItems": true
+            }
+          ]
+        },
+        "operationGroups": {
+          "type": "object",
+          "propertyNames": {
+            "minLength": 1
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/operationGroup"
+          }
+        },
+        "operations": {
+          "type": "object",
+          "propertyNames": {
+            "minLength": 1
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/operation"
+          }
+        },
+        "connections": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/connection"
+          }
+        },
+        "permissions": {
+          "type": "object",
+          "maxProperties": 4096,
+          "propertyNames": { "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}$" },
+          "additionalProperties": { "$ref": "#/$defs/permissionDefinition" }
+        }
+      },
+      "additionalProperties": false
+    },
+    "fileResource": {
+      "type": "object",
+      "properties": {
+        "sourceName": {
+          "type": "string",
+          "description": "Original Skill or MCP protocol name when it differs from the resource ID."
+        },
+        "uses": {
+          "$ref": "#/$defs/uses"
+        },
+        "dependencies": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/name"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/dependency"
+          }
+        },
+        "path": {
+          "$ref": "#/$defs/path"
+        }
+      },
+      "required": ["path"],
+      "additionalProperties": false
+    },
+    "i18n": {
+      "type": "object",
+      "propertyNames": {
+        "minLength": 1
+      },
+      "additionalProperties": {
+        "type": "object",
+        "propertyNames": {
+          "minLength": 1
+        },
+        "additionalProperties": {
+          "type": "string"
+        }
+      }
+    },
+    "useGroup": {
+      "oneOf": [
+        {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/name"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/usage"
+          }
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/name"
+          },
+          "uniqueItems": true
+        }
+      ]
+    },
+    "memberGroup": {
+      "oneOf": [
+        {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/name"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/empty"
+          }
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/name"
+          },
+          "uniqueItems": true
+        }
+      ]
+    },
+    "orderedNames": {
+      "oneOf": [
+        {
+          "type": "object",
+          "propertyNames": {
+            "minLength": 1
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/ordered"
+          }
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        }
+      ]
+    },
+    "nativeEntry": {
+      "$ref": "#/$defs/nativePatch",
+      "required": ["id", "name"],
+      "not": {
+        "required": ["insert"]
+      }
+    },
+    "nativePatch": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "config": {},
+        "group": {
+          "type": ["boolean", "null"]
+        },
+        "disabled": {
+          "type": ["boolean", "null"]
+        },
+        "inject": {},
+        "intercept": {},
+        "isolate": {},
+        "insert": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/nativeEntry"
+          }
+        }
+      },
+      "anyOf": [
+        {
+          "required": ["id"]
+        },
+        {
+          "required": ["insert"]
+        }
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "required": ["group", "config"],
+            "properties": {
+              "group": {
+                "const": true
+              },
+              "config": {
+                "type": "array"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "config": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/nativeEntry"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "connection": {
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        },
+        "appTypes": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["product", "enterprise", "personal"]
+          }
+        },
+        "clientTypes": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["public", "confidential"]
+          }
+        },
+        "authMethods": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "device-code",
+              "oauth-pkce",
+              "client-credentials",
+              "secret-input",
+              "cli",
+              "mcp"
+            ]
+          }
+        },
+        "applicationRequired": {
+          "type": "boolean"
+        },
+        "secretInput": {
+          "type": "object",
+          "properties": {
+            "fields": {
+              "minItems": 1,
+              "maxItems": 32,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}$"
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 8192
+                  },
+                  "secret": {
+                    "type": "boolean"
+                  }
+                },
+                "required": ["name", "label", "secret"],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": ["fields"],
+          "additionalProperties": false
+        },
+        "scopes": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192
+          },
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 8192
+              },
+              "dataClasses": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "personal-read",
+                    "personal-write",
+                    "enterprise-read",
+                    "enterprise-write",
+                    "external-write",
+                    "message-send"
+                  ]
+                }
+              }
+            },
+            "required": ["title", "dataClasses"],
+            "additionalProperties": false
+          }
+        },
+        "authorizationScopes": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192
+          }
+        },
+        "authorizationScopesByMethod": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 8192
+            }
+          }
+        },
+        "endpoints": {
+          "type": "object",
+          "properties": {
+            "authorize": {
+              "type": "string",
+              "format": "uri"
+            },
+            "token": {
+              "type": "string",
+              "format": "uri"
+            },
+            "deviceCode": {
+              "type": "string",
+              "format": "uri"
+            },
+            "revoke": {
+              "type": "string",
+              "format": "uri"
+            },
+            "origins": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "uri"
+              }
+            }
+          },
+          "required": ["origins"],
+          "additionalProperties": false
+        },
+        "accountInfo": {
+          "type": "object",
+          "properties": {
+            "url": {
+              "type": "string",
+              "format": "uri"
+            },
+            "subject": {
+              "type": "string",
+              "pattern": "^(?:\\/(?:[^~/]|~[01])+)+$"
+            },
+            "label": {
+              "type": "string",
+              "pattern": "^(?:\\/(?:[^~/]|~[01])+)+$"
+            }
+          },
+          "required": ["url", "subject"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["title", "appTypes", "clientTypes", "authMethods", "scopes", "endpoints"],
+      "additionalProperties": false
+    }
+  }
+}

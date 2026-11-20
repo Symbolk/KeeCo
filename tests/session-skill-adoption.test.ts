@@ -160,6 +160,72 @@ describe('skill adoption from durable model inputs', () => {
     expect(await f.project('plugin.applied')).toEqual(first);
   });
   it.each([
+    {
+      capabilityId: 'tools.load',
+      status: 'succeeded',
+      loadedTools: ['browser.open'],
+      expectPlugin: false
+    },
+    {
+      capabilityId: 'other.capability',
+      status: 'succeeded',
+      loadedTools: ['optional.search'],
+      expectPlugin: false
+    },
+    {
+      capabilityId: 'tools.load',
+      status: 'failed',
+      loadedTools: ['optional.search'],
+      expectPlugin: false
+    },
+    {
+      capabilityId: 'tools.load',
+      status: 'succeeded',
+      loadedTools: ['optional.search'],
+      expectPlugin: true
+    }
+  ] as const)(
+    'records an automatic installation only for a confirmed load: %j',
+    async (scenario) => {
+      const plugin = {
+        installationId: 'optional-installation',
+        installationControlVersion: 1,
+        packageKey: 'optional-product',
+        packageVersion: '1.0',
+        packageDigest: 'a'.repeat(64)
+      };
+      const f = await fixture({}, 'model', true, [
+        {
+          capability: 'optional.search',
+          capabilityVersion: '1',
+          operations: ['read'],
+          plugin,
+          sessionPlugin: {
+            installationId: plugin.installationId,
+            controlVersion: 1,
+            operations: ['read']
+          },
+          automaticSessionPlugin: true
+        }
+      ]);
+      f.calls.push({
+        ...f.calls[0]!,
+        id: 'lookup',
+        kind: 'tool',
+        capabilityId: scenario.capabilityId,
+        status: scenario.status,
+        result: { toolDiscovery: 'catalog-v2', loadedTools: scenario.loadedTools }
+      });
+      const rows = await f.project('plugin.applied');
+      expect(rows).toHaveLength(scenario.expectPlugin ? 1 : 0);
+      if (scenario.expectPlugin)
+        expect(rows[0]?.payload).toMatchObject({
+          title: '载入插件 optional-product',
+          timelineAt: f.calls[1]!.updatedAt.toISOString()
+        });
+    }
+  );
+  it.each([
     { instructions: ['historical skill text'] },
     { context: { appliedSkills: [{ skillId: 'other', revisionId: 'revision' }] } },
     { context: { appliedSkills: [{ skillId: 'internal-skill-id', revisionId: 'other' }] } },

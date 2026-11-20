@@ -10,6 +10,7 @@ import { SqliteCredentialStore, credentialKey } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import type { HostFacts, Principal } from '@keeco/contracts';
 import {
+  setConnectionModuleAccess,
   ConnectionAuthService,
   ConnectionInvocationService,
   ConnectionRefreshService,
@@ -20,8 +21,8 @@ import {
   createOAuthPkceAuthMethod,
   createDeviceCodeAuthMethod
 } from '@keeco/connections';
-import { feishuProviderDefinition } from '../packages/plugins/src/modules/connectors/feishu/provider.js';
-import { createFeishuNativeCalendarConnector } from '../packages/plugins/src/modules/connectors/feishu/calendar.js';
+import { feishuProviderDefinition } from '../packages/plugins/src/modules/feishu/provider/provider.js';
+import { createFeishuNativeCalendarConnector } from '../packages/plugins/src/modules/feishu/provider/calendar.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -287,6 +288,26 @@ async function fixture(profile: 'web' | 'desktop' = 'web') {
     principal
   };
 }
+
+it('enforces KeeCo module denial at invocation and before network dispatch, even after OAuth renewal', async () => {
+  const f = await fixture();
+  const id = await f.connect();
+  const access = (module: string, enabled: boolean) =>
+    setConnectionModuleAccess(f.credentials, f.scope.tenantId, id, module, enabled);
+  await access('documents', false);
+  await expect(f.invoke(id)).resolves.toMatchObject({ outcome: 'succeeded' });
+  await access('calendar', false);
+  expect(await f.connect(oauthScopes, id)).toBe(id);
+  await expect(f.invoke(id)).rejects.toMatchObject({ code: 'connection_scope' });
+  expect(f.state.sent).toHaveLength(0);
+  await access('calendar', true);
+  f.state.beforeSend = () => access('calendar', false);
+  await expect(f.invoke(id)).rejects.toThrow();
+  expect(f.state.sent).toHaveLength(0);
+  f.state.beforeSend = async () => {};
+  await access('calendar', true);
+  await expect(f.invoke(id)).resolves.toMatchObject({ outcome: 'succeeded' });
+});
 
 it('uses the shared persisted device-code attempt to connect a trusted Web app', async () => {
   const f = await fixture();

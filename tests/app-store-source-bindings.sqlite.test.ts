@@ -1,8 +1,8 @@
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
-import { SqliteAppStoreInstallations } from '@keeco/app-store';
+import { SqliteAppStoreInstallations } from '@keeco/plugin-platform/resources';
 import type { ExecutionPrincipal, BoundTool } from '@keeco/agent-runtime';
-import { localAppStoreSourceBindings } from '../apps/api/src/app-store-source-bindings.js';
+import { localResourceSourceBindings } from '../apps/api/src/plugin-resource-source-bindings.js';
 import { credentialConsumptionFixture } from './helpers/app-store-credential-consumption.js';
 import { testReceipt } from './helpers/app-store-preparation.js';
 
@@ -68,7 +68,7 @@ async function fixture() {
     );
     return committed.installation.id;
   };
-  const bindings = localAppStoreSourceBindings({
+  const bindings = localResourceSourceBindings({
     installations,
     withOwnerCommitGuard: (_principal, task) =>
       f.authority.consumeOwner(f.owner, f.local.deviceId, task),

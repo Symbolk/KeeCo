@@ -22,6 +22,11 @@ import {
 import type { SqliteDatabase, SqliteStatement, SqliteValue } from '@keeco/storage/local';
 import type { OfficeTemplateMutation } from '@keeco/office/portable';
 
+const kernelAssets = new URL(
+  'kernel/',
+  import.meta.resolve('@keeco/plugins/documents/package.json')
+);
+
 export const OFFICE_TEMPLATE_ACTOR = 'system:office-templates';
 type OfficeTemplateOrigin = OfficeTemplateSummary['origin'];
 type BuiltinCatalogCopy = Required<
@@ -688,7 +693,7 @@ export class OfficeTemplateCatalog implements OfficeTemplatePort {
   }
 
   async materializeBuiltins(tenantId: string): Promise<void> {
-    const directory = new URL('../../../src/modules/office/kernel/themes/', import.meta.url);
+    const directory = new URL('themes/', kernelAssets);
     let names: string[];
     try {
       names = readdirSync(directory);
@@ -719,7 +724,7 @@ export class OfficeTemplateCatalog implements OfficeTemplatePort {
         bytes
       });
     }
-    const content = new URL('../../../src/modules/office/kernel/templates/', import.meta.url);
+    const content = new URL('templates/', kernelAssets);
     let contentNames: string[];
     try {
       contentNames = readdirSync(content);

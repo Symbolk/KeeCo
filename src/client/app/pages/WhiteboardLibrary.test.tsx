@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { WhiteboardSurface } from '@keeco/plugins/builtin/whiteboard/client';
+import { WhiteboardSurface } from '@keeco/plugins/whiteboard/client';
 vi.mock('../../../../packages/plugins/src/modules/whiteboard/client/Canvas', () => ({
   WhiteboardCanvas: () => null
 }));

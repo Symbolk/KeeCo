@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { join, resolve } from 'node:path';
 const root = fileURLToPath(
-  new URL('../../../packages/plugins/bundles/knowledge-subscription/', import.meta.url)
+  new URL('../../../packages/plugins/src/modules/knowledge-subscription/', import.meta.url)
 );
 const sha256 = async (path) =>
   createHash('sha256')

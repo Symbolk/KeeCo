@@ -12,6 +12,10 @@
   min-height: 0;
   min-width: 0;
 }
+.resources-center-main:has(> .resources-center-content > [data-empty-catalog])
+  > .catalog-page-header {
+  display: none;
+}
 .resources-heading-tools {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -52,7 +56,7 @@
   display: flex;
   flex-direction: column;
   flex: 0 0 auto;
-  width: var(--catalog-sidebar-width);
+  width: var(--keeco-workspace-sidebar-width-compact);
   padding: var(--keeco-space-4) var(--keeco-space-3);
   gap: var(--keeco-space-3);
   overflow: auto;
@@ -61,33 +65,6 @@
 .materials-navigation a svg,
 .materials-place-sources svg {
   flex: none;
-}
-.materials-navigation-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--keeco-space-2);
-}
-.materials-navigation-search {
-  flex: none;
-  width: 100%;
-  min-width: 0;
-}
-.materials-navigation-head strong {
-  display: block;
-  padding-inline: var(--keeco-space-2);
-  color: var(--keeco-color-text-heading);
-  font-size: var(--keeco-font-section);
-  font-weight: var(--keeco-weight-strong);
-}
-.materials-navigation-create {
-  display: flex;
-  align-items: center;
-  gap: var(--keeco-space-2);
-}
-.materials-navigation-create > :first-child {
-  flex: 1;
-  min-width: 0;
 }
 .materials-places {
   display: flex;

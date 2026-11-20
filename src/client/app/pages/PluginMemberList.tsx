@@ -1,7 +1,12 @@
+import { ResourceIconImage } from '@keeco/shared/icons/ResourceIconImage';
+import { PluginMemberTags } from './PluginMemberTags';
+import { useNavigate, useLocation } from 'react-router-dom';
+import { pluginMemberHref } from './capabilities/capabilityNavigation';
 import { ListItemButton } from '@keeco/components/basic/ListItemButton';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Bot, BookOpen, ChevronRight } from 'lucide-react';
+import { Bot, ChevronRight, Workflow } from 'lucide-react';
+import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { Button, ContentState, Modal } from '@keeco/components/basic';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
@@ -15,20 +20,24 @@ import {
   type PluginPackage
 } from './pluginLibraryPresentation';
 
-type Kind = 'agent' | 'skill';
+type Kind = 'agent' | 'skill' | 'workflow';
 
 export function PluginMemberList({
   pkg,
   kind,
-  members
+  members,
+  installationId
 }: {
   pkg: PluginPackage;
   kind: Kind;
+  installationId?: string | undefined;
   members: PluginMember[];
 }) {
   const language = useInterfaceLanguage();
-  const Icon = kind === 'skill' ? BookOpen : Bot;
+  const Icon = kind === 'skill' ? spectrumIcons.skill : kind === 'workflow' ? Workflow : Bot;
   const [selected, setSelected] = useState<PluginMember>();
+  const navigate = useNavigate();
+  const location = useLocation();
   return (
     <>
       <ul className="plugin-member-list" data-kind={kind}>
@@ -37,16 +46,35 @@ export function PluginMemberList({
             <ListItemButton
               variant="navigation"
               className="plugin-member-open"
-              onClick={() => setSelected(member)}
+              onClick={() => {
+                if (kind === 'skill' || !pkg.resource)
+                  navigate(
+                    pluginMemberHref(pkg.packageKey, kind, {
+                      installation: installationId,
+                      member: member.key,
+                      digest: pkg.digest
+                    }),
+                    {
+                      state: {
+                        memberReturn: location.pathname + location.search,
+                        catalogState: location.state
+                      }
+                    }
+                  );
+                else setSelected(member);
+              }}
             >
               <span className="plugin-member-mark">
-                <Icon size={19} aria-hidden />
+                <ResourceIconImage src={member.icon} size={19}>
+                  <Icon size={19} aria-hidden />
+                </ResourceIconImage>
               </span>
               <span className="plugin-member-copy">
                 <strong>{localText(member.name, language)}</strong>
                 {localText(member.summary, language) && (
                   <span>{localText(member.summary, language)}</span>
                 )}
+                <PluginMemberTags tags={member.localizedTags} />
               </span>
               <ChevronRight className="plugin-member-arrow" size={16} aria-hidden />
             </ListItemButton>
@@ -80,7 +108,7 @@ function MemberDetail({
   const language = useInterfaceLanguage();
   const name = localText(member.name, language);
   const summary = localText(member.summary, language);
-  const Icon = kind === 'skill' ? BookOpen : Bot;
+  const Icon = kind === 'skill' ? spectrumIcons.skill : Bot;
   return (
     <Modal
       open
@@ -91,7 +119,9 @@ function MemberDetail({
       title={
         <div className="plugin-member-heading" data-kind={kind}>
           <span className="plugin-member-mark">
-            <Icon size={22} aria-hidden />
+            <ResourceIconImage src={member.icon} size={22}>
+              <Icon size={22} aria-hidden />
+            </ResourceIconImage>
           </span>
           <div>
             <span className="plugin-member-context">
@@ -103,6 +133,7 @@ function MemberDetail({
       }
     >
       {summary && <p className="plugin-member-summary">{summary}</p>}
+      <PluginMemberTags tags={member.localizedTags} />
       <PluginMemberContent member={member} pkg={pkg} kind={kind} />
     </Modal>
   );
@@ -119,12 +150,13 @@ export function PluginMemberContent({
 }) {
   const language = useInterfaceLanguage();
   const name = localText(member.name, language);
-  const key = member.key.replace(kind === 'skill' ? /^skill:/ : /^agent:/, '');
-  const folder = (kind === 'skill' ? 'skills/' : 'agents/') + key + '/';
+  const key = member.key.replace(new RegExp('^' + kind + ':'), '');
+  const folder = kind + 's/' + key + '/';
   const files = (pkg.documentationFiles ?? []).filter((file) =>
     (file.documentPath ?? file.path).startsWith(folder)
   );
-  const path = folder + (kind === 'skill' ? 'SKILL.md' : 'AGENT.md');
+  const path =
+    folder + (kind === 'skill' ? 'SKILL.md' : kind === 'agent' ? 'AGENT.md' : 'README.md');
   const hasFile = files.some((file) => (file.documentPath ?? file.path) === path);
   const artifact = member.documentArtifactId;
   const { user } = useAuth();
@@ -142,7 +174,7 @@ export function PluginMemberContent({
     retry: false,
     gcTime: 0,
     queryFn: async ({ signal }) => {
-      if (kind === 'agent') {
+      if (kind !== 'skill') {
         const response = await apiResponse(
           '/api/v1/artifacts/' + encodeURIComponent(artifact!) + '/content',
           { signal }

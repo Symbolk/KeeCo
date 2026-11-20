@@ -8,7 +8,7 @@ import {
 } from '@keeco/connections';
 
 /**
- * `@keeco/plugins/builtin/connectors/http-request/connector`（§12）。
+ * `@keeco/plugins/http-request`（§12）。
  * 用户自带 HTTPS 服务的第一方连接器：来源不是静态目录而是每条连接
  * 自己的 audience，由统一出站网关逐次核验；连接器只持有受限 fetch。
  */
@@ -132,7 +132,7 @@ export function createHttpRequestProviderPlugin(
   options: HttpRequestConnectorOptions = {}
 ): Plugin.Object {
   return {
-    name: '@keeco/plugins/builtin/connectors/http-request/connector',
+    name: '@keeco/plugins/http-request',
     inject: ['connections'],
     apply(ctx) {
       ctx.connections.provider(httpRequestProviderDefinition(options));

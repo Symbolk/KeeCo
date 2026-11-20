@@ -8,6 +8,7 @@ import { useMemo, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Button,
+  ContentState,
   Disclosure,
   Input,
   Modal,
@@ -29,7 +30,7 @@ import { personalFileHref } from '@keeco/shared/domain/personalFileHref';
 import { FILE_CATALOG_CHANGED } from '@keeco/shared/host/fileCatalogEvents';
 import { useFileReadOnlyPresentation } from '@keeco/shared/hooks/useFileReadOnlyPresentation';
 import type { SurfaceProps } from '@keeco/shared/pluginUI';
-import { invokeOffice as callOffice } from '@keeco/plugins/builtin/office/client/api/office';
+import { invokeOffice as callOffice } from '@keeco/plugins/documents/client/api/office';
 import { type OfficeDocument } from '@keeco/shared/api/types/office';
 import { useOfficePreview } from './OfficePreview';
 import './TemplatesSection.css';
@@ -1129,16 +1130,21 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
     }
   }
 
+  const stateLayout = location.pathname === '/files' ? 'fill' : 'section';
   if (error)
     return (
-      <div role="alert">
-        <p>{error}</p>
-        <Button onClick={() => setLoadAttempt((value) => value + 1)}>
-          {interfaceCopy('重试')}
-        </Button>
-      </div>
+      <ContentState
+        layout={stateLayout}
+        tone="error"
+        title={error}
+        actions={
+          <Button onClick={() => setLoadAttempt((value) => value + 1)}>
+            {interfaceCopy('重试')}
+          </Button>
+        }
+      />
     );
-  if (!rows) return <p role="status">{interfaceCopy('正在读取')}</p>;
+  if (!rows) return <ContentState layout={stateLayout} busy title={interfaceCopy('正在读取')} />;
 
   if (brandsOpen) {
     const accent = brandAccent.trim() === '' ? undefined : accentColor(brandAccent);
@@ -1530,7 +1536,7 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
             >
               {interfaceCopy('确认用途')}
             </Button>
-            <Button type="text" disabled={busy} onClick={() => void createFrom(selected)}>
+            <Button variant="outlined" disabled={busy} onClick={() => void createFrom(selected)}>
               {interfaceCopy('用此模板新建')}
             </Button>
           </div>
@@ -1575,6 +1581,21 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
       </div>
     );
   }
+
+  if (!rows.length)
+    return (
+      <ContentState
+        layout={stateLayout}
+        title={interfaceCopy('模板')}
+        description={
+          <>
+            {interfaceCopy('没有模板')}
+            {notice && <p role="status">{notice}</p>}
+          </>
+        }
+        actions={catalogActions}
+      />
+    );
 
   const available = templateFormats.filter((format) => rows.some((row) => row.format === format));
   const activeFormat = available.find((format) => format === params.get('templateFormat')) ?? 'all';
@@ -1627,16 +1648,15 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
           />
         )}
       </ListToolbar>
-      {query && rows.length > 0 && !visible.length && (
-        <div className="template-gallery-empty">
-          <p role="status">{interfaceCopy('没有匹配的结果')}</p>
-          <Button type="text" onClick={() => setSearch('')}>
-            {interfaceCopy('清除搜索')}
-          </Button>
-        </div>
-      )}
       {notice && <p role="status">{notice}</p>}
-      {rows.length === 0 && <p>{interfaceCopy('没有模板')}</p>}
+      {!visible.length && (
+        <ContentState
+          layout={stateLayout}
+          title={interfaceCopy('模板')}
+          description={<span role="status">{interfaceCopy('没有匹配的结果')}</span>}
+          actions={<Button onClick={() => setSearch('')}>{interfaceCopy('清除搜索')}</Button>}
+        />
+      )}
       {(['template', 'theme'] as const).map((kind) => {
         const group = visible.filter((row) => row.kind === kind);
         if (!group.length) return null;

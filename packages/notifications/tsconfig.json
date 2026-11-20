@@ -15,6 +15,15 @@
     },
     {
       "path": "../storage"
+    },
+    {
+      "path": "../identity"
+    },
+    {
+      "path": "../plugin-metadata"
+    },
+    {
+      "path": "../agent-runtime"
     }
   ]
 }

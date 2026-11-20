@@ -12,7 +12,7 @@ import {
   LocalCodeExecution,
   LocalProjectEnvironments,
   type ProjectDependencyRuntimePort
-} from '@keeco/plugins/builtin/project-files';
+} from '@keeco/plugins/project-files';
 import {
   createLocalCodeSandbox,
   createNativeCodeSandbox,

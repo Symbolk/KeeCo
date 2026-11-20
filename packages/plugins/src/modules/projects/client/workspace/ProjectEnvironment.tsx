@@ -12,7 +12,7 @@ import {
   getProjectEnvironment,
   getProjectEnvironmentCache,
   prepareProjectEnvironment
-} from '@keeco/plugins/builtin/projects/client/projectApi';
+} from '@keeco/plugins/projects/client/projectApi';
 import './ProjectEnvironment.css';
 
 const message = (error: unknown) =>

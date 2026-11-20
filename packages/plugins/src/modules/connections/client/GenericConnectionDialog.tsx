@@ -1,5 +1,6 @@
+import type { reserveAuthorizationWindow } from '@keeco/shared/authorizationWindow';
 import { ConnectionDialogTitle } from '@keeco/components/basic/ConnectionDialogTitle';
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react';
 import {
   Alert,
   Button,
@@ -54,9 +55,11 @@ export function GenericConnectionDialog({
   providerId,
   providerTitle,
   requestedScopes,
+  includeGrantedScopes = false,
   scopeTitles,
   appId,
   authMethod,
+  allowedAuthMethods,
   connectionId,
   returnToKind,
   onConnected,
@@ -65,18 +68,23 @@ export function GenericConnectionDialog({
   onBusyChange,
   fieldHints,
   allowAppSetup = true,
-  autoOpenAuthorization = false
+  onAppMissing,
+  autoOpenAuthorization = false,
+  authorizationWindow,
+  renderBrowserStep
 }: {
   open: boolean;
   onClose(): void;
   providerId: string;
   providerTitle?: string;
   requestedScopes: string[];
+  includeGrantedScopes?: boolean;
   scopeTitles?: Readonly<Record<string, string>>;
   /** 显式选择的提供方应用；应用切换时旧尝试作废，不串到新应用。 */
   appId?: string | null;
   /** Explicitly selected method; omission preserves server-side default selection. */
   authMethod?: AuthMethodId;
+  allowedAuthMethods?: readonly AuthMethodId[];
   /** 重新授权绑定的既有连接（不是新建连接）。 */
   connectionId?: string | null;
   /** 授权完成后前端返回的位置（§6 returnTo）；设置页与插件详情按入口填。 */
@@ -90,12 +98,18 @@ export function GenericConnectionDialog({
   fieldHints?: Readonly<Record<string, { placeholder?: string; help?: string }>>;
   /** Product authorization entries use configured apps without exposing developer setup. */
   allowAppSetup?: boolean;
+  /** A provider with browser registration can complete setup without exposing credentials. */
+  onAppMissing?: () => void;
   /** Open the provider page once, retaining a manual link for blocked popups. */
   autoOpenAuthorization?: boolean;
+  authorizationWindow?: ReturnType<typeof reserveAuthorizationWindow> | null;
+  renderBrowserStep?: (url: string | null, userCode?: string) => ReactNode;
 }) {
   useInterfaceLanguage();
   const fieldId = useId();
   const [appRecovery, setAppRecovery] = useState<number | null>(null);
+  const missingApp = useRef(onAppMissing);
+  missingApp.current = onAppMissing;
   const selectedAppRef = useRef<string | undefined>(undefined);
   const selectedMethodRef = useRef<AuthMethodId | undefined>(undefined);
   const selectedScopesRef = useRef<string[] | undefined>(undefined);
@@ -231,6 +245,7 @@ export function GenericConnectionDialog({
       const begun = await beginConnectionAttempt({
         providerId,
         requestedScopes: selectedScopesRef.current ?? requestedScopes,
+        ...(includeGrantedScopes && { includeGrantedScopes: true }),
         ...(selectedMethod !== undefined ? { authMethod: selectedMethod } : {}),
         ...(selectedAppId !== undefined && selectedAppId !== null ? { appId: selectedAppId } : {}),
         ...(connectionId !== undefined && connectionId !== null ? { connectionId } : {}),
@@ -255,6 +270,21 @@ export function GenericConnectionDialog({
       if (epochRef.current !== epoch) return;
       const code = cause instanceof ApiError ? apiProblemCode(cause) : undefined;
       if (
+        code === 'app_missing' &&
+        !connectionId &&
+        !appId &&
+        !selectedAppRef.current &&
+        missingApp.current
+      ) {
+        missingApp.current();
+      } else if (
+        code === 'app_choice_required' &&
+        !connectionId &&
+        !appId &&
+        allowedAuthMethods?.length
+      ) {
+        setAppRecovery(epoch);
+      } else if (
         !allowAppSetup &&
         (code === 'app_missing' ||
           code === 'app_choice_required' ||
@@ -281,13 +311,15 @@ export function GenericConnectionDialog({
   }, [
     providerId,
     requestedScopes,
+    includeGrantedScopes,
     appId,
     authMethod,
     connectionId,
     returnToKind,
     schedulePoll,
     finishFromPoll,
-    allowAppSetup
+    allowAppSetup,
+    allowedAuthMethods
   ]);
 
   useEffect(() => {
@@ -315,6 +347,7 @@ export function GenericConnectionDialog({
       appId ?? null,
       authMethod ?? null,
       connectionId ?? null,
+      includeGrantedScopes,
       [...new Set(requestedScopes)].sort()
     ]);
     if (!startedRef.current) {
@@ -348,6 +381,7 @@ export function GenericConnectionDialog({
     authMethod,
     connectionId,
     requestedScopes,
+    includeGrantedScopes,
     begin,
     stopPolling,
     preserveDraftOnClose
@@ -432,7 +466,11 @@ export function GenericConnectionDialog({
     : interfaceCopy('连接服务');
   const step = attempt?.status === 'pending' ? attempt.step : null;
   const openedAuthorizationRef = useRef<string | null>(null);
-  const authorizationUrl = step?.kind === 'open-url' ? step.url : null;
+  const authorizationUrl =
+    step?.kind === 'open-url' ? step.url : step?.kind === 'show-code' ? step.verificationUri : null;
+  useEffect(() => {
+    if (error) authorizationWindow?.cancel();
+  }, [error, authorizationWindow]);
   useEffect(() => {
     if (!open || !attempt) {
       openedAuthorizationRef.current = null;
@@ -442,9 +480,17 @@ export function GenericConnectionDialog({
     const key = `${attempt.attemptId}:${authorizationUrl}`;
     if (openedAuthorizationRef.current === key) return;
     openedAuthorizationRef.current = key;
-    window.open(authorizationUrl, '_blank', 'noopener');
-  }, [open, attempt, authorizationUrl, autoOpenAuthorization]);
+    if (authorizationWindow) authorizationWindow.navigate(authorizationUrl);
+    else window.open(authorizationUrl, '_blank', 'noopener');
+  }, [open, attempt, authorizationUrl, autoOpenAuthorization, authorizationWindow]);
   const displayedScopes = attempt?.requestedScopes ?? selectedScopesRef.current ?? requestedScopes;
+  const browserStatus =
+    open && appRecovery === null && !completedFacts && !error && (!attempt || authorizationUrl)
+      ? renderBrowserStep?.(
+          authorizationUrl,
+          step?.kind === 'show-code' ? step.userCode : undefined
+        )
+      : null;
   const failureCopy: Record<string, string> = {
     failed: interfaceCopy('连接未完成'),
     cancelled: interfaceCopy('已取消连接'),
@@ -453,7 +499,10 @@ export function GenericConnectionDialog({
 
   const content = (
     <div className="generic-connection-content">
-      {appRecovery === null && !completedFacts && displayedScopes.length > 0 ? (
+      {appRecovery === null &&
+      !completedFacts &&
+      !renderBrowserStep &&
+      displayedScopes.length > 0 ? (
         <section className="generic-connection-scopes" aria-label={interfaceCopy('授权范围')}>
           <span>{interfaceCopy('授权范围')}</span>
           <ul>
@@ -465,6 +514,8 @@ export function GenericConnectionDialog({
       ) : null}
       {open && appRecovery !== null ? (
         <ProviderAppRecovery
+          {...(allowedAuthMethods && { allowedAuthMethods })}
+          allowRegistration={allowAppSetup}
           key={providerId}
           providerId={providerId}
           requestedScopes={requestedScopes}
@@ -527,45 +578,37 @@ export function GenericConnectionDialog({
             <p className="generic-connection-meta">{attempt.failureCode}</p>
           ) : null}
           <div className="generic-connection-dialog-actions">
-            <Button
-              type="text"
-              disabled={busy}
-              onClick={() => {
-                void retry();
-              }}
-            >
-              {interfaceCopy('重试')}
-            </Button>
             <Button type="text" onClick={onClose}>
               {interfaceCopy('关闭')}
             </Button>
+            <PrimaryActionButton disabled={busy} onClick={() => void retry()}>
+              {interfaceCopy('重试')}
+            </PrimaryActionButton>
           </div>
         </div>
       ) : error && !attempt ? (
         <div className="generic-connection-dialog">
           <Alert type="error" title={error} />
           <div className="generic-connection-dialog-actions">
-            <Button
-              type="text"
-              disabled={busy}
-              onClick={() => {
-                void begin();
-              }}
-            >
-              {interfaceCopy('重试')}
-            </Button>
             <Button type="text" onClick={onClose}>
               {interfaceCopy('关闭')}
             </Button>
+            <PrimaryActionButton disabled={busy} onClick={() => void begin()}>
+              {interfaceCopy('重试')}
+            </PrimaryActionButton>
           </div>
         </div>
+      ) : browserStatus ? (
+        browserStatus
       ) : !step ? (
         <div className="generic-connection-dialog">
           <p role="status">{busy ? interfaceCopy('正在发起授权…') : interfaceCopy('正在等待…')}</p>
           {error ? <Alert type="error" title={error} /> : null}
-          <Button type="text" onClick={onClose}>
-            {interfaceCopy('取消')}
-          </Button>
+          <div className="generic-connection-dialog-actions">
+            <Button type="text" onClick={onClose}>
+              {interfaceCopy('取消')}
+            </Button>
+          </div>
         </div>
       ) : step.kind === 'confirm' ? (
         <div className="generic-connection-dialog">
@@ -589,7 +632,13 @@ export function GenericConnectionDialog({
         </div>
       ) : step.kind === 'show-code' ? (
         <div className="generic-connection-dialog">
-          <p>{interfaceCopy('在打开的页面中输入以下验证码完成授权。')}</p>
+          <p>
+            {interfaceCopy(
+              autoOpenAuthorization
+                ? '请在服务方网页确认授权。如需验证码，使用下方代码。'
+                : '在打开的页面中输入以下验证码完成授权。'
+            )}
+          </p>
           <Typography.Text copyable={{ text: step.userCode }}>
             <span className="generic-connection-code">{step.userCode}</span>
           </Typography.Text>
@@ -702,9 +751,11 @@ export function GenericConnectionDialog({
         <div className="generic-connection-dialog">
           <p role="status">{interfaceCopy('正在等待提供方响应…')}</p>
           {error ? <Alert type="error" title={error} /> : null}
-          <Button type="text" onClick={onClose}>
-            {interfaceCopy('取消')}
-          </Button>
+          <div className="generic-connection-dialog-actions">
+            <Button type="text" onClick={onClose}>
+              {interfaceCopy('取消')}
+            </Button>
+          </div>
         </div>
       )}
     </div>

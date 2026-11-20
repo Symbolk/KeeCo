@@ -16,7 +16,7 @@ import { FormActions, FormHelpText } from '@keeco/components/basic/FormLayout';
 import { PrimaryActionButton } from '@keeco/components/basic/Controls';
 import { Globe2 } from 'lucide-react';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
-import { listProjects } from '@keeco/plugins/builtin/projects/client/projectApi';
+import { listProjects } from '@keeco/plugins/projects/client/projectApi';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import dayjs from 'dayjs';
@@ -25,8 +25,8 @@ import timezone from 'dayjs/plugin/timezone';
 import { useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useSurfaceSignal } from '@keeco/shared/pluginUI/index';
-import { scopedMemoryApi } from '@keeco/plugins/builtin/memory/client/api/scopedMemory';
-import { useAgentCatalog } from '@keeco/plugins/builtin/agents/client/hooks/catalog';
+import { scopedMemoryApi } from '@keeco/plugins/memory/client/api/scopedMemory';
+import { useAgentCatalog } from '@keeco/plugins/agents/client/hooks/catalog';
 import { useSelfModels } from '@keeco/shared/hooks';
 import {
   defaultAutomationFrequency,

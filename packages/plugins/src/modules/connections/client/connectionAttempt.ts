@@ -89,6 +89,7 @@ export async function migrateLegacyConnection(connectionId: string): Promise<{
 export function beginConnectionAttempt(input: {
   providerId: string;
   requestedScopes: string[];
+  includeGrantedScopes?: boolean;
   authMethod?: string;
   /** 显式选择的提供方应用；省略时由服务端按归属解析。 */
   appId?: string;
@@ -99,6 +100,7 @@ export function beginConnectionAttempt(input: {
   return apiCommand<AuthAttemptView>('/api/v1/connections/attempts', {
     providerId: input.providerId,
     requestedScopes: input.requestedScopes,
+    ...(input.includeGrantedScopes && { includeGrantedScopes: true }),
     ...(input.authMethod !== undefined ? { authMethod: input.authMethod } : {}),
     ...(input.appId !== undefined ? { appId: input.appId } : {}),
     ...(input.connectionId !== undefined ? { connectionId: input.connectionId } : {}),

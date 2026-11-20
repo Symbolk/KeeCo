@@ -13,7 +13,7 @@ import type {
   LingjiCommunityAuthorization as CommunityAuthorization
 } from '@keeco/contracts';
 
-export const communityPackage = '@keeco/bundle-lingji-community';
+export const communityPackage = '@keeco/plugins/lingji-community';
 export type CommunityActor = { tenantId: string; subjectId: string };
 const session = z.object({
   connectionId: z.uuid(),

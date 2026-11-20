@@ -43,7 +43,7 @@ it.skipIf(!existsSync(process.env['KEECO_TEST_DATABASE_CONFIG'] ?? '.local/test-
       for (const [name, route] of routes) {
         const entry = installations.find(
           (row: { revision: { packageKey: string } }) =>
-            row.revision.packageKey === `@keeco/bundle-${name}`
+            row.revision.packageKey === `@keeco/plugins/${name}`
         );
         expect(entry).toBeTruthy();
         const path = `/api/v1/standard-plugins/installations/${entry.installation.id}`;

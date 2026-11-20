@@ -18,6 +18,7 @@ export interface ConnectorToolDescriptor {
   readonly description?: string;
   readonly inputSchema: Record<string, unknown>;
   readonly connectorId: string;
+  readonly providerTitle: string;
   readonly operationId: string;
 }
 
@@ -28,8 +29,9 @@ export function connectorToolCapabilities(
 ): readonly ConnectorToolDescriptor[] {
   const descriptors: ConnectorToolDescriptor[] = [];
   for (const connector of registry.connectorsAll()) {
-    if (connector.applicationOnly) continue;
-    if (!registry.providerOf(connector.provider)) continue;
+    if (connector.applicationOnly || connector.bundlePermissionOnly) continue;
+    const provider = registry.providerOf(connector.provider);
+    if (!provider) continue;
     if (hostRequirementDenial(connector.hostRequirements, host)) continue;
     for (const operation of connector.operations) {
       descriptors.push({
@@ -40,6 +42,7 @@ export function connectorToolCapabilities(
         ...(operation.outputSchema ? { description: operation.title } : {}),
         inputSchema: operation.inputSchema,
         connectorId: connector.id,
+        providerTitle: provider.title,
         operationId: operation.id
       });
     }

@@ -159,7 +159,7 @@ export function AutomationTaskDetail({
       <section className="automation-detail-section" aria-label={interfaceCopy('最近运行')}>
         <div className="automation-section-heading">
           <Title level={3}>{interfaceCopy('最近运行')}</Title>
-          <Button icon={<History size={15} />} onClick={() => onAllRuns(task)}>
+          <Button variant="outlined" icon={<History size={15} />} onClick={() => onAllRuns(task)}>
             {interfaceCopy('运行记录')}
           </Button>
         </div>
@@ -185,6 +185,7 @@ export function AutomationTaskDetail({
       <div className="automation-detail-actions">
         {task.enabled ? (
           <Button
+            variant="outlined"
             icon={<Pause size={15} />}
             loading={changing}
             onClick={() => setConfirmation({ kind: 'pause', task })}
@@ -193,6 +194,7 @@ export function AutomationTaskDetail({
           </Button>
         ) : (
           <Button
+            variant="outlined"
             icon={<Play size={15} />}
             loading={changing}
             onClick={() => {

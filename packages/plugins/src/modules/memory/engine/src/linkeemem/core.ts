@@ -3,9 +3,9 @@ import type { CoreMemoryPort } from '../core-memory.js';
 import { CoreMemoryError } from '../core-memory-contract.js';
 import { saveDocument, forgetDocument } from '@keeco/linkeemem';
 
-/** The LinKeeMem store uses a singleton document per authorized KeeCo resource.
+/** The LinkeeMem store uses a singleton document per authorized KeeCo resource.
  * The host retains the command lock, UUID, revision, handoff and audit transaction. */
-export function openLinKeeMem<Actor>(store: CoreMemoryPort<Actor>): CoreMemoryPort<Actor> {
+export function openLinkeeMem<Actor>(store: CoreMemoryPort<Actor>): CoreMemoryPort<Actor> {
   const key = (scope: MemoryScopeRef) => JSON.stringify([scope.kind, scope.id]);
   const save = <T extends { id: string }>(
     resource: MemoryScopeRef,

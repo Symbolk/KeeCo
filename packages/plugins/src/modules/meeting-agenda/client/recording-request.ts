@@ -33,9 +33,13 @@ export function queueAgendaRecording(
     }, 30_000)
   };
 }
-export function takeAgendaRecording(subjectId: string, sessionId: string) {
+export function peekAgendaRecording(subjectId: string, sessionId: string) {
   if (!pending || pending.subjectId !== subjectId || pending.sessionId !== sessionId) return;
-  const value = pending;
+  return pending.request;
+}
+export function takeAgendaRecording(subjectId: string, sessionId: string) {
+  if (!peekAgendaRecording(subjectId, sessionId)) return;
+  const value = pending!;
   pending = undefined;
   clearTimeout(value.timer);
   return value.request;

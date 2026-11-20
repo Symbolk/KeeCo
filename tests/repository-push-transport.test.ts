@@ -21,8 +21,8 @@ import {
   RepositoryPushStore,
   NativeRepositoryPushTransport,
   repositoryPushOutcome
-} from '@keeco/plugins/builtin/project-files';
-import type { NativeRepositoryPushInput } from '@keeco/plugins/builtin/project-files';
+} from '@keeco/plugins/project-files';
+import type { NativeRepositoryPushInput } from '@keeco/plugins/project-files';
 import { SqliteDatabase } from '@keeco/storage/local';
 import { newEntityId } from '@keeco/ids';
 import { runRepositoryGit } from '../packages/plugins/dist/modules/project-files/repository-git-process-client.js';

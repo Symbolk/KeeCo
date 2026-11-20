@@ -4,7 +4,7 @@ import fuzzysort from 'fuzzysort';
 import { Input, Modal } from '@keeco/components/basic';
 import { Button } from '@keeco/components/basic/Controls';
 import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
-import { listProjectFilePaths } from '@keeco/plugins/builtin/projects/client/projectApi';
+import { listProjectFilePaths } from '@keeco/plugins/projects/client/projectApi';
 import { useProjectOpen } from '@keeco/shared/pluginUI/fileNavigation';
 import './ProjectFileQuickOpen.css';
 import type { ProjectMaterialView } from '@keeco/contracts';

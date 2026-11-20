@@ -12,7 +12,7 @@ import { queryErrorPresentation } from '@keeco/components/basic/QueryState';
 import { useAuth } from '@keeco/shared/auth';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
-import { listProjects } from '@keeco/plugins/builtin/projects/client/projectApi';
+import { listProjects } from '@keeco/plugins/projects/client/projectApi';
 
 function dateBoundary(value: string, nextDay = false): string | undefined {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined;

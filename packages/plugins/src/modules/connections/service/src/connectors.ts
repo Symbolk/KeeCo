@@ -7,6 +7,7 @@ import {
   type CredentialMutationReader
 } from '@keeco/credentials';
 import type { ConnectionCoreStore } from './connection-core-store.js';
+import { readDisabledConnectionModules } from './module-access.js';
 
 /** Connection instances belong to authoritative accounts. Credentials stay in the host store. */
 export const CONNECTION_SCOPE = 'connection';
@@ -96,6 +97,7 @@ export interface ConnectorInvokeContext {
 
 /** First-party adapter for one external service (operator-composed). */
 export interface ConnectorAdapter {
+  readonly permissionModule?: string;
   /** Lowercase dot-free identifier; capability ids are `connector.<id>.<op>`. */
   readonly id: string;
   readonly title: string;
@@ -840,12 +842,13 @@ export class ConnectionsService {
     return viewOf(await this.parseRecord(updated, connectionId));
   }
 
-  /** Explicit owner consent adds supported operations; token replacement never expands grants. */
+  /** Apply an owner's changes atomically to the current legacy grant. */
   async grantOperations(
     tenantId: string,
     userId: string,
     connectionId: string,
-    operations: readonly string[]
+    operations: readonly string[],
+    allowed = true
   ): Promise<ConnectionView> {
     const updated = await this.modifyLegacyRecord(
       tenantId,
@@ -855,24 +858,30 @@ export class ConnectionsService {
           throw new ConnectionError('connector_not_found', 'Connection was not found');
         const record = await this.parseRecord(current, connectionId, reader);
         if (!(await this.isOwner(tenantId, userId, record, undefined, reader)))
-          throw new ConnectionError('connector_unauthorized', '只有连接所有者可以增加授权。');
+          throw new ConnectionError('connector_unauthorized', '只有连接所有者可以修改授权。');
         if (effectiveConnectionStatus(record) !== 'active')
           throw new ConnectionError('connector_revoked', '连接当前不可用，请先更新凭据。');
         const adapter = this.requireAdapter(record.connectorId);
         if (
           !operations.length ||
-          operations.some(
-            (operation) => !adapter.operations.some((entry) => entry.id === operation)
-          )
+          (allowed &&
+            operations.some(
+              (operation) => !adapter.operations.some((entry) => entry.id === operation)
+            ))
         )
           throw new ConnectionError(
             'connector_scope_insufficient',
             '请求包含当前服务不支持的操作。'
           );
-        return {
-          ...record,
-          grantedOperations: [...new Set([...record.grantedOperations, ...operations])]
-        };
+        const grantedOperations = allowed
+          ? [...new Set([...record.grantedOperations, ...operations])]
+          : record.grantedOperations.filter((id) => !operations.includes(id));
+        if (!grantedOperations.length)
+          throw new ConnectionError(
+            'connector_scope_insufficient',
+            '如需停用所有操作，请断开此连接。'
+          );
+        return { ...record, grantedOperations };
       }
     );
     return viewOf(await this.parseRecord(updated, connectionId));
@@ -943,6 +952,18 @@ export class ConnectionsService {
       throw new ConnectionError('connector_revoked', 'This connection was disconnected');
     if (status === 'expired')
       throw new ConnectionError('connector_expired', 'This connection has expired');
+    if (
+      adapter.permissionModule &&
+      (
+        await readDisabledConnectionModules(
+          reader ?? this.store,
+          tenantId,
+          record.connectionId,
+          mutationReader ?? reader?.database
+        )
+      ).includes(adapter.permissionModule)
+    )
+      throw new ConnectionError('connector_scope_insufficient', '此账号已在 KeeCo 停用该模块。');
     if (
       !selection.operations.length ||
       selection.operations.some((op) => !record.grantedOperations.includes(op))

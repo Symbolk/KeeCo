@@ -4,11 +4,11 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteAppStoreCredentialReferences } from '@keeco/app-store';
+import { SqliteAppStoreCredentialReferences } from '@keeco/plugin-platform/resources';
 import {
   sqliteCredentialReferenceSchema,
   sqliteCredentialReferenceIdentitySchema
-} from '../packages/app-store/src/credential-reference-schema.js';
+} from '../packages/plugin-platform/src/resources/credential-reference-schema.js';
 
 it('reopens historical credential v2 without changing references or migration history', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-credential-v2-'));

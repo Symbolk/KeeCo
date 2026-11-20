@@ -1094,6 +1094,9 @@ export class CuaProvider implements Provider {
       delivery_mode: 'background'
     };
     switch (action.kind) {
+      case 'switch_page':
+      case 'respond_dialog':
+        throw interactionError('capability_unavailable', 'browser action on native window', false);
       case 'activate': {
         const descriptor = this.descriptorOf(session, action.target.targetRef);
         const result = await this.expect(

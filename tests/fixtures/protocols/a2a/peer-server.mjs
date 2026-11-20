@@ -33,7 +33,7 @@ import {
  *   url: string,
  *   cardJson: object,
  *   close: () => Promise<void>,
- *   seen: { methods: string[], auth: (string|null)[], messages: string[] }
+ *   seen: { methods: string[], auth: (string|null)[], messages: string[], contexts: string[] }
  * }>} everything the regression needs to observe the wire.
  */
 export async function startIndependentPeer(options = {}) {
@@ -41,7 +41,7 @@ export async function startIndependentPeer(options = {}) {
   const bearer = options.bearer ?? null;
 
   // Observed wire facts (the interop record this fixture produces).
-  const seen = { methods: [], auth: [], messages: [] };
+  const seen = { methods: [], auth: [], messages: [], contexts: [] };
   const taskMessages = new Map();
 
   const executor = {
@@ -50,6 +50,7 @@ export async function startIndependentPeer(options = {}) {
       const contextId = requestContext.contextId;
       const userMessage = requestContext.userMessage;
       seen.messages.push(userMessage.messageId);
+      seen.contexts.push(contextId);
       const timestamp = new Date().toISOString();
       const seenCount = (taskMessages.get(taskId) ?? 0) + 1;
       taskMessages.set(taskId, seenCount);

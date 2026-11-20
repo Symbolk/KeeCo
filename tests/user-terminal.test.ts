@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage/local';
-import { UserTerminalService } from '@keeco/plugins/builtin/user-terminal';
+import { UserTerminalService } from '@keeco/plugins/user-terminal';
 import type { UserTerminalFrame } from '@keeco/contracts';
 describe.skipIf(process.platform === 'win32')('POSIX native terminal', () => {
   let root: string, db: SqliteDatabase, service: UserTerminalService, shell: string;

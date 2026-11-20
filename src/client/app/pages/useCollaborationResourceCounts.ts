@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiQuery } from '@keeco/shared/api';
-import { subscribeCollaborationEvents } from '@keeco/plugins/builtin/sessions/client/api/collaborationChannel';
+import { subscribeCollaborationEvents } from '@keeco/plugins/sessions/client/api/collaborationChannel';
 
 export function useCollaborationResourceCounts(collaborationId?: string, enabled = true) {
   const qc = useQueryClient();

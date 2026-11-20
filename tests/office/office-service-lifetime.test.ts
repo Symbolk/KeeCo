@@ -5,7 +5,7 @@ import { afterEach, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import { SqliteDocumentStore } from '@keeco/document';
 import { ComputeHost, OfficeService, type OfficeServiceOptions } from '@keeco/office';
-import { firstPartyOfficeAuthorizer } from '@keeco/plugins/builtin/office';
+import { firstPartyOfficeAuthorizer } from '@keeco/plugins/documents';
 import { ensureTestLocalOwner } from '../helpers/local-owner.js';
 import {
   sqliteOfficeTemplateCatalog,

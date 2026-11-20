@@ -1,12 +1,12 @@
 import type { Pool } from 'pg';
-import type { AgentAppStoreAuthority } from '@keeco/plugins/composition';
-import type { AgentAuthoringAuthorization } from '@keeco/plugins/builtin/agents';
+import type { AgentPublicationAuthority } from '@keeco/plugins/composition';
+import type { AgentAuthoringAuthorization } from '@keeco/plugins/agents';
 
 /** Original resource scope determines ownership; present actor rights are checked separately. */
 export function pgAgentStoreAuthority(
   pool: Pool,
   authorizeAuthoring: AgentAuthoringAuthorization
-): AgentAppStoreAuthority {
+): AgentPublicationAuthority {
   return {
     async authorize(principal, agent) {
       if (principal.kind !== 'account') return false;

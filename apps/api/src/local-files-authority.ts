@@ -1,6 +1,6 @@
 import { StandardPluginError } from '@keeco/plugin-platform';
 import type { LocalPluginAuthority } from './local-plugin-authority.js';
-import type { FileAdmission } from '@keeco/plugins/builtin/files';
+import type { FileAdmission } from '@keeco/plugins/files';
 import type { AuthorizationPortService, ResourceEvaluator } from '@keeco/identity';
 import { newEntityId } from '@keeco/ids';
 import { executionValueDigest } from '@keeco/agent-runtime';

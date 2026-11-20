@@ -1,6 +1,15 @@
 import type { MemoryScope } from '@keeco/contracts';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { linkeeMemConnection, type LibrarySection } from '../public';
+
+export const librarySections = [
+  { value: 'graph', label: '关系图谱', search: '搜索实体' },
+  { value: 'memories', label: '记忆', search: '搜索记忆正文' },
+  { value: 'passages', label: '文档', search: '搜索文档片段' },
+  { value: 'experiences', label: '经验', search: '' },
+  { value: 'skills', label: 'Skill', search: '' }
+] as const;
 
 export const scopedMemorySections = [
   {
@@ -58,6 +67,28 @@ export function memoryWritingHint(kind: (typeof scopedMemorySections)[number]['v
   );
 }
 
-export function memoryScopeHref(kind: MemoryScope, id?: string) {
-  return '/memory/personal?' + new URLSearchParams({ section: kind, ...(id ? { scope: id } : {}) });
+function scopeParams(kind?: MemoryScope, id?: string) {
+  return { ...(kind ? { section: kind } : {}), ...(id ? { scope: id } : {}) };
+}
+
+export function memoryScopeHref(kind?: MemoryScope, id?: string) {
+  const params = new URLSearchParams(scopeParams(kind, id));
+  return '/memory/personal' + (params.size ? '?' + params : '');
+}
+
+export function pluginMemoryScopeHref(kind?: MemoryScope, id?: string) {
+  return (
+    '/market/plugins?' +
+    new URLSearchParams({
+      plugin: linkeeMemConnection.serverName,
+      panel: 'memory',
+      ...scopeParams(kind, id)
+    })
+  );
+}
+
+export function pluginMemoryLibraryHref(id?: string | null, view?: LibrarySection) {
+  const params = new URLSearchParams(id ? { library: id } : { view: 'libraries' });
+  if (id && view) params.set('view', view);
+  return pluginMemoryScopeHref() + '&' + params;
 }

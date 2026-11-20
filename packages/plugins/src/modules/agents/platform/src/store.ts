@@ -65,13 +65,15 @@ import type {
  * service computes, the store guarantees. Revisions are append-only: this
  * port deliberately exposes no revision mutation.
  */
-export interface WorkflowListOptions {
+export interface AuthoringListOptions {
   limit?: number;
   /** Stable resource order for paged catalogs; existing authoring lists retain updated order. */
   order?: 'id';
   beforeId?: string;
   createdBy?: string;
 }
+
+export type WorkflowListOptions = AuthoringListOptions;
 
 export interface AgentPlatformStore {
   /** Trusted source consumption only; absent adapters cannot issue guarded preparation receipts. */
@@ -102,7 +104,7 @@ export interface AgentPlatformStore {
   getCreationEvidence(tenantId: string, agentId: string): Promise<AgentCreationEvidence | null>;
   getAgent(tenantId: string, id: string): Promise<AgentRecord | null>;
   findAgentByIdempotencyKey(tenantId: string, key: string): Promise<AgentRecord | null>;
-  listAgents(tenantId: string, options?: { limit?: number }): Promise<AgentRecord[]>;
+  listAgents(tenantId: string, options?: AuthoringListOptions): Promise<AgentRecord[]>;
 
   getDraft(
     tenantId: string,

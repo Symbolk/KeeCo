@@ -2,7 +2,7 @@ import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, Select } from '@keeco/components/basic';
 import { ApiError } from '@keeco/shared/api/errors';
-import { invokeOffice } from '@keeco/plugins/builtin/office/client/api/office';
+import { invokeOffice } from '@keeco/plugins/documents/client/api/office';
 import { isSourceDocumentFormat } from '@keeco/shared/domain/documentFormat';
 import { type OfficeDocument } from '@keeco/shared/api/types/office';
 import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';

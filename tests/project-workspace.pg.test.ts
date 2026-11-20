@@ -17,7 +17,7 @@ import {
   projectWorkspaceDirectory,
   workspaceGitAvailable
 } from '@keeco/execution-plane';
-import { PgProjectFiles } from '@keeco/plugins/builtin/sessions';
+import { PgProjectFiles } from '@keeco/plugins/sessions';
 import { projectWorkspaceFacts } from '@keeco/session';
 import { buildApp } from '../apps/api/src/app.js';
 import { mkDockerMountableDir } from './helpers/docker-mountable.js';

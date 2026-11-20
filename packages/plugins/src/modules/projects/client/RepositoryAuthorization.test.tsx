@@ -11,10 +11,11 @@ afterEach(cleanup);
 it('shows unavailable web authorization without requesting an app secret, password or token', async () => {
   state.get.mockResolvedValue({ available: false, phase: 'idle' });
   render(<RepositoryAuthorization provider="github" onConnected={vi.fn()} />);
-  expect(await screen.findByRole('button', { name: '连接 GitHub' })).toHaveProperty(
-    'disabled',
-    true
-  );
+  await screen.findByText('此服务的网页授权尚未启用。');
+  expect(screen.queryByRole('button', { name: '连接 GitHub' })).toBeNull();
+  state.get.mockResolvedValue({ available: true, phase: 'idle' });
+  fireEvent.click(screen.getByRole('button', { name: '重试' }));
+  expect(await screen.findByRole('button', { name: '连接 GitHub' })).toBeTruthy();
   expect(screen.queryByRole('textbox')).toBeNull();
   expect(state.command).not.toHaveBeenCalled();
 });

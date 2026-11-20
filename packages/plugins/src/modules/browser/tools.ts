@@ -149,6 +149,25 @@ const semanticActionJsonSchema = {
   oneOf: [
     {
       type: 'object',
+      description: '切换到 browser.tabs 列出的页面，与用户共享同一当前页。',
+      properties: { kind: { enum: ['switch_page'] }, target: actionTargetJsonSchema },
+      required: ['kind', 'target'],
+      additionalProperties: false
+    },
+    {
+      type: 'object',
+      description: '处理当前页原生对话框，target 取自 browser.tabs 的 dialog.target。',
+      properties: {
+        kind: { enum: ['respond_dialog'] },
+        target: actionTargetJsonSchema,
+        decision: { enum: ['accept', 'dismiss'] },
+        promptText: { type: 'string', maxLength: 20000 }
+      },
+      required: ['kind', 'target', 'decision'],
+      additionalProperties: false
+    },
+    {
+      type: 'object',
       description: '点击/激活目标',
       properties: { kind: { type: 'string', enum: ['activate'] }, target: actionTargetJsonSchema },
       required: ['kind', 'target'],
@@ -284,7 +303,8 @@ export const BROWSER_TOOL_WHITELIST: readonly BrowserToolSpec[] = [
   },
   {
     id: 'browser.tabs',
-    description: '列举当前资源已打开的标签页（targetRef、URL、标题），不列出整机浏览器。',
+    description:
+      '列举当前资源已打开的标签页（targetRef、URL、标题），返回当前页标志、可切换的 target 及待处理的 dialog。使用 browser.act 的 switch_page 或 respond_dialog。',
     sideEffect: 'read',
     schema: { type: 'object', properties: {}, additionalProperties: false }
   },
@@ -310,7 +330,7 @@ export const BROWSER_TOOL_WHITELIST: readonly BrowserToolSpec[] = [
   {
     id: 'browser.act',
     description:
-      '执行单个语义动作，action 按 kind 判别（activate/set_text/select/scroll/key/pointer/drag），其完整形状见 action 参数的 schema。target 三字段（observationId/targetRef/revision）逐字引用最近一次观察结果；页面变化后需重新观察。',
+      '执行单个语义动作，action 按 kind 判别（activate/set_text/select/scroll/key/pointer/drag/switch_page/respond_dialog），其完整形状见 action 参数的 schema。target 三字段（observationId/targetRef/revision）逐字引用最近一次观察结果；页面变化后需重新观察。',
     sideEffect: 'write',
     schema: {
       type: 'object',
@@ -342,6 +362,11 @@ export const BROWSER_TOOL_WHITELIST: readonly BrowserToolSpec[] = [
           ]
         },
         target: { type: 'object' },
+        previousValue: {
+          type: 'string',
+          maxLength: 20000,
+          description: 'value_changed 的已知原值；省略时以开始等待时的值为准。'
+        },
         timeoutMs: { type: 'integer', minimum: 100, maximum: 60000 }
       },
       required: ['condition', 'timeoutMs'],

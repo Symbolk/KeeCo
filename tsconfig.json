@@ -5,9 +5,6 @@
       "path": "./packages/dsh-conversation-core"
     },
     {
-      "path": "./packages/app-store"
-    },
-    {
       "path": "./packages/plugins/src/modules/computer/cua"
     },
     {

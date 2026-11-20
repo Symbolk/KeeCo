@@ -1,5 +1,5 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { useEditorDraft } from '@keeco/plugins/builtin/office/client/editorDraftStorage';
+import { useEditorDraft } from '@keeco/plugins/documents/client/editorDraftStorage';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import type {
   ProjectRecoveryReview,
@@ -18,7 +18,7 @@ import {
   getProjectRecovery,
   getProjectRecoveryFile,
   resolveProjectRecovery
-} from '@keeco/plugins/builtin/projects/client/projectApi';
+} from '@keeco/plugins/projects/client/projectApi';
 import { useProjectOpen } from '@keeco/shared/pluginUI/fileNavigation';
 import './ProjectRecoveryPanel.css';
 const Diff = lazy(() => import('./ProjectRecoveryDiff'));

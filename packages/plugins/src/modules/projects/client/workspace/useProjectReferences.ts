@@ -1,10 +1,7 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useState } from 'react';
 import type { ProjectMaterialView } from '@keeco/contracts';
-import {
-  getProject,
-  listProjectMaterials
-} from '@keeco/plugins/builtin/projects/client/projectApi';
+import { getProject, listProjectMaterials } from '@keeco/plugins/projects/client/projectApi';
 
 const changedEvent = 'keeco-project-references-changed';
 export function announceProjectReferencesChanged(projectId: string) {

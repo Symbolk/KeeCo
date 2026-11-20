@@ -53,23 +53,24 @@ it('packages workspaces without links while preserving module URL, singleton and
 });
 
 it.each([
-  'builtin/meeting-agenda/occurrences',
-  'builtin/whiteboard/model',
-  'builtin/connections/feishu/authorization-url'
-])('resolves %s without TypeScript sources in the desktop package', async (subpath) => {
+  [
+    'packages/plugins',
+    '@keeco/plugins/agenda/occurrences',
+    'dist/modules/meeting-agenda/occurrences.js'
+  ],
+  ['packages/plugins', '@keeco/plugins/whiteboard/model', 'dist/modules/whiteboard/model.js'],
+  [
+    'packages/plugins',
+    '@keeco/plugins/feishu/authorization-url',
+    'dist/releases/feishu/dist/authorization-url.mjs'
+  ]
+])('resolves a compiled desktop export from %s (%s)', async (directory, specifier, compiled) => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-plugin-export-'));
   try {
-    const plugin = join(root, 'node_modules/@keeco/plugins');
-    const compiled = `dist/${subpath.replace(/^builtin\//, 'modules/')}.js`;
+    const plugin = join(root, 'node_modules', ...specifier.split('/').slice(0, 2));
     await mkdir(dirname(join(plugin, compiled)), { recursive: true });
-    await copyFile(
-      new URL('../packages/plugins/package.json', import.meta.url),
-      join(plugin, 'package.json')
-    );
-    await copyFile(
-      new URL(`../packages/plugins/${compiled}`, import.meta.url),
-      join(plugin, compiled)
-    );
+    await copyFile(join(directory, 'package.json'), join(plugin, 'package.json'));
+    await copyFile(join(directory, compiled), join(plugin, compiled));
     const check = spawnSync(
       process.execPath,
       [
@@ -77,7 +78,7 @@ it.each([
         '-e',
         `import assert from 'node:assert/strict';
          import { accessSync } from 'node:fs';
-         const target = import.meta.resolve(${JSON.stringify(`@keeco/plugins/${subpath}`)});
+         const target = import.meta.resolve(${JSON.stringify(specifier)});
          accessSync(new URL(target));
          assert.ok(target.endsWith(${JSON.stringify(`/${compiled}`)}), target);`
       ],

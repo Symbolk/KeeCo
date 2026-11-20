@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { EgressService, type ConnectorExec, type ProviderDefinition } from '@keeco/connections';
-import { createFeishuDomainWriter } from '../packages/plugins/src/modules/connectors/feishu/domain-writers.js';
-import { feishuProviderDefinition } from '../packages/plugins/src/modules/connectors/feishu/provider.js';
+import { createFeishuDomainWriter } from '../packages/plugins/src/modules/feishu/provider/domain-writers.js';
+import { feishuProviderDefinition } from '../packages/plugins/src/modules/feishu/provider/provider.js';
 
 const selected = { spreadsheetToken: 'sheet-token', sheetId: 'sheet1', range: 'B2:C3' };
 const sheetInput = {

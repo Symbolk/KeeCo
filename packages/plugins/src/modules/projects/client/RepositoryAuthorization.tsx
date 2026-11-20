@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ExternalLink, KeyRound, ShieldCheck } from 'lucide-react';
+import { ExternalLink, KeyRound, ShieldCheck, RefreshCw } from 'lucide-react';
 import './RepositoryAuthorization.css';
-import { Button } from '@keeco/components/basic';
+import { Alert, Button } from '@keeco/components/basic';
 import { apiCommand, apiGet } from '@keeco/shared/api';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { ManagedConnection, RepositoryProvider } from '@keeco/contracts';
-import { reserveAuthorizationWindow } from '@keeco/plugins/builtin/connections/client/authorization-window';
+import { reserveAuthorizationWindow } from '@keeco/shared/authorizationWindow';
 
 type Status = {
   available: boolean;
@@ -151,6 +151,24 @@ export function RepositoryAuthorization({
   const waitingForConsent =
     status && ['pending', 'exchanging', 'ready', 'saving'].includes(status.phase);
   const url = safeUrl(provider, status?.authorizeUrl);
+  const problem = error || status?.error;
+  const unavailable = status && !status.available && !waitingForConsent;
+  const retry = (
+    <Button
+      variant="outlined"
+      icon={<RefreshCw size={15} aria-hidden />}
+      disabled={disabled}
+      loading={busy}
+      onClick={() =>
+        void run(async () => {
+          await load();
+        })
+      }
+    >
+      {interfaceCopy('重试')}
+    </Button>
+  );
+
   return (
     <div className="repository-authorization">
       {!status && !error && <p role="status">{interfaceCopy('正在读取授权状态…')}</p>}
@@ -180,90 +198,109 @@ export function RepositoryAuthorization({
               </dd>
             </div>
           </dl>
-          {!status.available && <p role="status">{interfaceCopy('此服务的网页授权尚未启用。')}</p>}
           {waitingForConsent ? (
             <>
               <p role="status">{interfaceCopy('等待 {{v0}} 授权', { v0: name })}</p>
-              {url && (
-                <a href={url} target="_blank" rel="noreferrer">
-                  {interfaceCopy('打开 {{v0}} 授权', { v0: name })}
-                </a>
-              )}
-              <Button
-                type="text"
-                disabled={busy || disabled || status.phase === 'saving'}
-                onClick={() =>
-                  void run(async () => {
-                    await apiCommand(path, { action: 'cancel', attemptId: attempt.current });
-                    waiting.current = false;
-                    attempt.current = undefined;
-                    popup.current?.cancel();
-                    await load();
-                  })
-                }
-              >
-                {interfaceCopy('取消授权')}
-              </Button>
+              <div className="repository-authorization-actions">
+                <Button
+                  type="text"
+                  disabled={busy || disabled || status.phase === 'saving'}
+                  onClick={() =>
+                    void run(async () => {
+                      await apiCommand(path, { action: 'cancel', attemptId: attempt.current });
+                      waiting.current = false;
+                      attempt.current = undefined;
+                      popup.current?.cancel();
+                      await load();
+                    })
+                  }
+                >
+                  {interfaceCopy('取消授权')}
+                </Button>
+                {url && (
+                  <Button
+                    type="primary"
+                    href={url}
+                    target="_blank"
+                    rel="noreferrer"
+                    icon={<ExternalLink size={16} aria-hidden />}
+                  >
+                    {interfaceCopy('打开 {{v0}} 授权', { v0: name })}
+                  </Button>
+                )}
+              </div>
             </>
           ) : (
-            <Button
-              type="primary"
-              icon={<ExternalLink size={16} aria-hidden />}
-              loading={busy}
-              disabled={disabled || !status.available}
-              onClick={() =>
-                void run(async () => {
-                  delivered.current = false;
-                  attempt.current = undefined;
-                  popup.current = reserveAuthorizationWindow();
-                  try {
-                    const result = await apiCommand<{ authorizeUrl: string; attemptId: string }>(
-                      path,
-                      {
-                        action: 'start',
-                        ...(connectionId ? { connectionId } : {})
+            status.available && (
+              <div className="repository-authorization-actions">
+                <Button
+                  type="primary"
+                  icon={<ExternalLink size={16} aria-hidden />}
+                  loading={busy}
+                  disabled={disabled}
+                  onClick={() =>
+                    void run(async () => {
+                      delivered.current = false;
+                      attempt.current = undefined;
+                      popup.current = reserveAuthorizationWindow();
+                      try {
+                        const result = await apiCommand<{
+                          authorizeUrl: string;
+                          attemptId: string;
+                        }>(path, {
+                          action: 'start',
+                          ...(connectionId ? { connectionId } : {})
+                        });
+                        attempt.current = result.attemptId;
+                        if (!mounted.current) {
+                          popup.current?.cancel();
+                          await apiCommand(path, { action: 'cancel', attemptId: result.attemptId });
+                          return;
+                        }
+                        waiting.current = true;
+                        const target = safeUrl(provider, result.authorizeUrl);
+                        if (!target) throw new Error('授权地址无效，请重试。');
+                        popup.current.navigate(target);
+                        popup.current = null;
+                        await load();
+                      } catch (cause) {
+                        popup.current?.cancel();
+                        popup.current = null;
+                        throw cause;
                       }
-                    );
-                    attempt.current = result.attemptId;
-                    if (!mounted.current) {
-                      popup.current?.cancel();
-                      await apiCommand(path, { action: 'cancel', attemptId: result.attemptId });
-                      return;
-                    }
-                    waiting.current = true;
-                    const target = safeUrl(provider, result.authorizeUrl);
-                    if (!target) throw new Error('授权地址无效，请重试。');
-                    popup.current.navigate(target);
-                    popup.current = null;
-                    await load();
-                  } catch (cause) {
-                    popup.current?.cancel();
-                    popup.current = null;
-                    throw cause;
+                    })
                   }
-                })
-              }
-            >
-              {connectionId
-                ? interfaceCopy('重新授权 {{v0}}', { v0: name })
-                : interfaceCopy('连接 {{v0}}', { v0: name })}
-            </Button>
+                >
+                  {connectionId
+                    ? interfaceCopy('重新授权 {{v0}}', { v0: name })
+                    : interfaceCopy('连接 {{v0}}', { v0: name })}
+                </Button>
+              </div>
+            )
           )}
         </>
       )}
-      {(error || status?.error) && <p role="alert">{error || status?.error}</p>}
-      {(error || (status && !status.available)) && (
-        <Button
-          type="text"
-          disabled={busy || disabled}
-          onClick={() =>
-            void run(async () => {
-              await load();
-            })
+      {(problem || unavailable) && (
+        <Alert
+          className={
+            problem
+              ? 'repository-authorization-notice'
+              : 'repository-authorization-notice repository-authorization-notice-with-description'
           }
-        >
-          {interfaceCopy('重试')}
-        </Button>
+          classNames={{
+            icon: 'repository-notice-icon',
+            title: 'repository-notice-title',
+            description: 'repository-notice-description',
+            actions: 'repository-notice-actions'
+          }}
+          showIcon
+          type={problem ? 'error' : 'warning'}
+          title={problem || interfaceCopy('此服务的网页授权尚未启用。')}
+          description={
+            !problem && interfaceCopy('请在服务端配置 {{v0}} 网页授权，然后重试。', { v0: name })
+          }
+          action={retry}
+        />
       )}
     </div>
   );

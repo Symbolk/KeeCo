@@ -1,4 +1,6 @@
+import { SettingsSection, SettingsRow } from '@keeco/components/advanced/PageSkeletons';
 import type { ExternalAgentAvailability } from '@keeco/contracts';
+import { useId } from 'react';
 import { Button, ContentState, Switch } from '@keeco/components/basic';
 import { Settings, MessageCircle } from 'lucide-react';
 import { useSelfModels } from '@keeco/shared/hooks';
@@ -38,6 +40,7 @@ export function ExternalAgentDetail({
   onHistory(): void;
   onRefresh(): void;
 }) {
+  const enableId = useId();
   const modelProvider =
     agent.provider === 'deepseek-harness' ||
     agent.provider === 'openclaw' ||
@@ -70,27 +73,26 @@ export function ExternalAgentDetail({
         <>
           {agent.message && <p role="status">{agent.message}</p>}
           {modelProvider && (
-            <section className="capability-detail-section">
-              <h2>{copy('模型设置')}</h2>
+            <SettingsSection title={copy('模型设置')}>
               <ExternalAgentModelSource
                 provider={modelProvider}
                 models={models.data ?? []}
                 disabled={checking}
               />
-            </section>
+            </SettingsSection>
           )}
           {agent.installed && agent.state !== 'unsupported' && (
-            <section className="capability-detail-section">
-              <label>
-                {copy('启用智能体')}{' '}
+            <SettingsSection>
+              <SettingsRow htmlFor={enableId} label={copy('启用智能体')}>
                 <Switch
+                  id={enableId}
                   aria-label={copy('启用智能体')}
                   checked={setting.data?.enabled === true}
                   loading={toggle.isPending || setting.isPending}
                   disabled={!setting.data || setting.isError}
                   onChange={(enabled) => toggle.mutate(enabled)}
                 />
-              </label>
+              </SettingsRow>
               {(setting.isError || toggle.isError) && (
                 <ContentState
                   tone="error"
@@ -98,7 +100,7 @@ export function ExternalAgentDetail({
                   actions={<Button onClick={() => void setting.refetch()}>{copy('重试')}</Button>}
                 />
               )}
-            </section>
+            </SettingsSection>
           )}
         </>
       )
@@ -106,15 +108,19 @@ export function ExternalAgentDetail({
   else if (agent.installed)
     sections.push({
       key: 'history',
-      children: <Button onClick={onHistory}>{copy('查看项目与会话')}</Button>
+      children: (
+        <Button variant="outlined" onClick={onHistory}>
+          {copy('查看项目与会话')}
+        </Button>
+      )
     });
   return (
     <article className={management ? 'plugin-settings-record' : 'plugin-record'}>
       <PluginDetailLayout
         resourceKind="agent"
         onBack={onBack}
-        backLabel={copy('返回智能体目录')}
-        backInlineLabel={copy('智能体')}
+        backLabel={copy(management ? '智能体设置' : '返回智能体目录')}
+        backInlineLabel={copy(management ? '智能体设置' : '智能体')}
         name={agent.name}
         publisher={copy('本机外部智能体')}
         description={copy(agentDescriptions[agent.provider])}
@@ -122,14 +128,16 @@ export function ExternalAgentDetail({
         actions={
           management ? (
             <>
-              <Button onClick={onDetails}>{copy('查看详情')}</Button>
-              <Button loading={checking} onClick={onRefresh}>
+              <Button variant="outlined" onClick={onDetails}>
+                {copy('查看详情')}
+              </Button>
+              <Button variant="outlined" loading={checking} onClick={onRefresh}>
                 {copy('检查连接')}
               </Button>
             </>
           ) : (
             <>
-              <Button icon={<Settings size={16} />} onClick={onManage}>
+              <Button variant="outlined" icon={<Settings size={16} />} onClick={onManage}>
                 {copy('管理')}
               </Button>
               {agent.available && !checking && !error && (

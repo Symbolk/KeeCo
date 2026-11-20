@@ -30,6 +30,9 @@ export interface PeerIcePolicy {
   publicOnly: boolean;
   subnet?: string;
   stun?: readonly [string, number];
+  /** Runtime-resolved TURN relay; never persisted. Relayed candidates are only
+   * accepted while this is set, and only when they sit on this server. */
+  turn?: { address: readonly [string, number]; username: string; password: string };
   signal?: AbortSignal;
   valid?: () => Promise<boolean>;
 }
@@ -44,6 +47,10 @@ export function allowedIceAddress(address: string, policy: PeerIcePolicy): boole
   }
   return address === policy.address;
 }
+/** A relayed transport address always lives on the configured TURN server. */
+export function allowedRelayAddress(address: string, policy: PeerIcePolicy): boolean {
+  return Boolean(policy.turn) && address === policy.turn!.address[0] && isIPv4(address);
+}
 /** Resolve once; only this pinned numeric destination is passed into ICE. No mDNS or redirects. */
 export async function resolvePeerStun(server: string): Promise<readonly [string, number]> {
   const match = /^stun:([a-zA-Z0-9.-]+):(\d{1,5})$/.exec(server);
@@ -55,6 +62,31 @@ export async function resolvePeerStun(server: string): Promise<readonly [string,
   if (!hosts.length || hosts.some((host) => !publicPeerAddress(host.address)))
     throw new PeerTrustError('peer_ice_server_invalid', 400);
   return [hosts[0]!.address, Number(match[2])];
+}
+export interface PeerIceServer {
+  url: string;
+  username?: string | undefined;
+  credential?: string | undefined;
+}
+/** TURN credentials ride the authenticated relay control channel and stay in memory. */
+export async function resolvePeerIceServer(
+  server: PeerIceServer
+): Promise<{ address: readonly [string, number]; username: string; password: string }> {
+  const match = /^turn:([a-zA-Z0-9.-]+):(\d{1,5})$/.exec(server.url);
+  if (!match || Number(match[2]) < 1024 || Number(match[2]) > 65535)
+    throw new PeerTrustError('peer_ice_server_invalid', 400);
+  if (!server.username || !server.credential)
+    throw new PeerTrustError('peer_ice_server_invalid', 400);
+  const hosts = isIPv4(match[1]!)
+    ? [{ address: match[1]! }]
+    : await lookup(match[1]!, { family: 4, all: true });
+  if (!hosts.length || hosts.some((host) => !publicPeerAddress(host.address)))
+    throw new PeerTrustError('peer_ice_server_invalid', 400);
+  return {
+    address: [hosts[0]!.address, Number(match[2])],
+    username: server.username,
+    password: server.credential
+  };
 }
 function candidate(line: string, policy: PeerIcePolicy) {
   const parts = line.slice('a=candidate:'.length).trim().split(/\s+/);
@@ -68,10 +100,17 @@ function candidate(line: string, policy: PeerIcePolicy) {
     !/^\d+$/.test(parts[5]!) ||
     Number(parts[5]) < 1024 ||
     Number(parts[5]) > 65535 ||
-    parts[6] !== 'typ' ||
-    !['host', 'srflx', 'prflx'].includes(parts[7]!) ||
-    !allowedIceAddress(parts[4]!, policy)
+    parts[6] !== 'typ'
   )
+    throw new PeerTrustError('peer_ice_candidate_denied', 403);
+  // A relay candidate is accepted only when TURN is explicitly configured and
+  // its transport address is the configured TURN server itself.
+  if (parts[7] === 'relay') {
+    if (!allowedRelayAddress(parts[4]!, policy))
+      throw new PeerTrustError('peer_ice_candidate_denied', 403);
+    return;
+  }
+  if (!['host', 'srflx', 'prflx'].includes(parts[7]!) || !allowedIceAddress(parts[4]!, policy))
     throw new PeerTrustError('peer_ice_candidate_denied', 403);
 }
 export function validatePeerSdp(sdp: string, policy: PeerIcePolicy): void {

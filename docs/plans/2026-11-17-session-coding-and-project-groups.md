@@ -25,9 +25,14 @@ node --import tsx scripts/acceptance/session-coding-real.ts create
 node --import tsx scripts/acceptance/session-coding-real.ts feature
 node --import tsx scripts/acceptance/session-coding-real.ts bug
 node --import tsx scripts/acceptance/session-coding-real.ts resume
+node --import tsx scripts/acceptance/session-coding-real.ts self
 ```
 
-在 Docker 命令与套接字都不可用的 Mac 环境，前三项普通会话任务已用 DeepSeek-Flash-1017 通过，另从全新沙箱复验了最终版本。Linux 在 Alpine 普通用户环境实际运行了 bubblewrap 的 npm 子进程、摘要不匹配、目录外读取和断网用例。原生沙箱目前没有 Docker 式的 CPU、内存和磁盘硬限额。单次源码快照仍限制为 2,000 个文件、32 MiB。[边界测试](../../tests/native-code-sandbox.test.ts) · [快照限制](../../packages/execution-plane/src/local-snapshot-sandbox.ts)
+`self` 从本地完整仓库克隆提交 `61841f60`。macOS 普通会话中的真实模型已自行定位知识库 MIME 显示问题，添加回归测试，在修复前后运行同一条命令，并查看 Git diff。验收器另外测试未出现在提示中的输入，再临时还原旧实现，确认新增测试能报错。可在本次运行的输出目录核对 `report.json`、`session.json` 和 `fix.patch`。[独立断言](../../scripts/acceptance/self-coding-verification.ts)
+
+从仓库根目录准备 npm 依赖后，沙箱可以运行前端 workspace 的 Vitest 用例。快照会排除凭据路径，包括 KeeCo 中名为 `credentials` 的源码目录。引用该目录的根 TypeScript 工程和需要 PostgreSQL、Docker 的提交检查应在独立测试检出目录运行。[路径规则](../../packages/plugins/src/modules/sessions/service/src/project-code-path.ts) · [提交检查](../../CONTRIBUTING.md)
+
+在 Docker 命令与套接字都不可用的 Mac 环境，前三项普通会话任务已用 DeepSeek-Flash-1017 通过，另从全新沙箱复验了最终版本。Linux 在 Alpine 普通用户环境实际运行了 bubblewrap 的 npm 子进程、摘要不匹配、目录外读取和断网用例。原生沙箱目前没有 Docker 式的 CPU、内存和磁盘硬限额。单次源码快照支持 32,000 个文件、256 MiB，单文件最大 16 MiB。[边界测试](../../tests/native-code-sandbox.test.ts) · [快照限制](../../packages/execution-plane/src/local-snapshot-sandbox.ts)
 
 ## 把 Coding 作为长程任务的第一套验收
 
@@ -152,7 +157,7 @@ Session 选择目录时建立资源绑定。每次运行命令时，宿主根据
 
 ## 从改完文件到跑对测试
 
-当前本地原目录 Shell 依赖 macOS 沙箱，部分 npm 生命周期子进程受限。隔离测试会从绑定根准备源码，排除 Git 元数据、凭据和宿主依赖缓存，容器内生成物会丢弃。当前快照有 2,000 个文件、总计 32 MiB 的上限，单改命令的 cwd 并不能缩小根快照。**解除 Project 依赖与支持大型仓库要分别交付、分别验收。** [Shell 边界](../../packages/execution-plane/src/project-shell-sandbox.ts) · [快照生成](../../packages/plugins/src/modules/project-files/local-files.ts) · [容器接收端](../../packages/execution-plane/src/local-snapshot-sandbox.ts)
+当前本地原目录 Shell 依赖 macOS 沙箱，部分 npm 生命周期子进程受限。隔离测试会从绑定根准备源码，排除 Git 元数据、凭据和宿主依赖缓存，容器内生成物会丢弃。执行器保留完整的工作树快照以支持跨包引用，并按 Git 规则排除未跟踪的生成物。命令的 cwd 只改变启动目录。**解除 Project 依赖与支持大型仓库要分别交付、分别验收。** [Shell 边界](../../packages/execution-plane/src/project-shell-sandbox.ts) · [快照生成](../../packages/plugins/src/modules/project-files/local-files.ts) · [容器接收端](../../packages/execution-plane/src/local-snapshot-sandbox.ts)
 
 1. **首版的小型仓库**沿用两个现有执行器。先在绑定根上取得 Git 基线，包含用户已有的暂存、未暂存和未跟踪文件。在隔离环境对原源码执行测试，记录可归因到目标缺陷的失败。修改后重新取源码与依赖摘要，在同一 cwd、同一运行时用同一命令复测。最终从真实工作树读取差异。执行记录明确 `sourceCurrent` 的核验时间；后续文件漂移会使旧成功记录失去对当前版本的证明力。
 2. **大型仓库**增加按内容摘要复用的隔离源码物化。首选完整的获准源码清单，增量传输有变动的内容，保留未提交修改、未跟踪源码、目录结构、可执行位及明确排除项。主机签发清单，容器核对条目和摘要后才运行；资源上限覆盖发送端和接收端。工作副本有独立可写层，命令产物不会进入原仓库。允许用户明确选择只测子包，但测试报告必须列清输入范围、workspace 锁文件和共享包，缺少依赖输入时提示补全。真实的大仓根命令通过前，产品只承诺已验证的范围。

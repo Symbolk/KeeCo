@@ -1,11 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { listProjectMaterials } from '@keeco/plugins/builtin/projects/client/projectApi';
-import { invokeOffice } from '@keeco/plugins/builtin/office/client/api/office';
+import { listProjectMaterials } from '@keeco/plugins/projects/client/projectApi';
+import { invokeOffice } from '@keeco/plugins/documents/client/api/office';
 import { readProjectReference } from './readProjectReference';
-vi.mock('@keeco/plugins/builtin/projects/client/projectApi', () => ({
+vi.mock('@keeco/plugins/projects/client/projectApi', () => ({
   listProjectMaterials: vi.fn()
 }));
-vi.mock('@keeco/plugins/builtin/office/client/api/office', () => ({ invokeOffice: vi.fn() }));
+vi.mock('@keeco/plugins/documents/client/api/office', () => ({ invokeOffice: vi.fn() }));
 afterEach(() => vi.resetAllMocks());
 const material = {
   id: 'reference',

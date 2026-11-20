@@ -6,7 +6,7 @@ import type {
   SchemaFormat,
   SchemaType,
   ValueSchema
-} from '@keeco/plugins/builtin/agents/client/lifecycle';
+} from '@keeco/plugins/agents/client/lifecycle';
 
 export const FLOWGRAM_OUTPUT_SCHEMA_META_KEY = 'keecoOutputSchema';
 export const FLOWGRAM_SCHEMA_REGISTRY_META_KEY = 'keecoSchemaRegistry';

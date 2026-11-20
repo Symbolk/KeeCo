@@ -1,13 +1,13 @@
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { assetDisplayView } from '@keeco/shared/assetLocalization';
 import type { AgentPluginView } from '@keeco/shared/api/types/agentLifecycle';
-import { parseValueSchema } from '@keeco/plugins/builtin/agents/client/lifecycle';
+import { parseValueSchema } from '@keeco/plugins/agents/client/lifecycle';
 import type {
   WorkflowSpec,
   ConditionBranch,
   Expression,
   ValueSchema
-} from '@keeco/plugins/builtin/agents/client/lifecycle';
+} from '@keeco/plugins/agents/client/lifecycle';
 import { isStructuredJoinSourceKind, structuredJoinBranchNames } from './workflowPorts';
 import { pluginInstallationLabel } from './pluginInstallationLabel';
 

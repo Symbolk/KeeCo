@@ -25,12 +25,12 @@ import { z } from 'zod';
 import type { AgendaStore } from './store.js';
 import { extractMeetingLinks, meetingJoinUrl } from './links.js';
 import type { AgendaMeetingPort } from './meeting-port.js';
-import type { FeishuCalendarPort } from '../connections/feishu/index.js';
+import type { FeishuCalendarPort } from '../feishu/connection/index.js';
 import type {
   TencentCaldavPort,
   TencentCliCalendarPort
 } from '../connections/tencent-meeting/index.js';
-import { TENCENT_CLI_CALENDAR } from './tencent-cli-driver.js';
+import { TENCENT_CLI_CALENDAR } from '../connections/tencent-meeting/tencent-cli-driver.js';
 import { groupAgendaOccurrences } from './occurrences.js';
 import { discoverCalendars, calendarReferenceKey } from './discovery.js';
 import type { AgendaCalendarReference, AgendaBatchConnection } from '@keeco/contracts';

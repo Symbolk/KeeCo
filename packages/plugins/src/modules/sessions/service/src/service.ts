@@ -47,7 +47,7 @@ export interface SessionExecutionPort {
     /** Explicit fixed skill revisions; the execution port re-verifies and seals them. */
     skills?: readonly { skillId: string; revisionId: string }[];
     modelId?: string;
-    externalAgent?: import('@keeco/contracts').ExternalAgentProvider;
+    externalAgent?: import('@keeco/contracts').ExternalAgentSelection;
     externalProjectGrantId?: string;
     agentId?: string;
     agentInstallationId?: string;
@@ -204,7 +204,7 @@ export type SubmitBody = {
   connectors?: SessionConnectorSelection[] | undefined;
   skills?: { skillId: string; revisionId: string }[] | undefined;
   modelId?: string | undefined;
-  externalAgent?: import('@keeco/contracts').ExternalAgentProvider | undefined;
+  externalAgent?: import('@keeco/contracts').ExternalAgentSelection | undefined;
   externalProjectGrantId?: string | undefined;
   agentId?: string | undefined;
   agentInstallationId?: string | undefined;

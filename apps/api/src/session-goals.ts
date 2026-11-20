@@ -11,7 +11,7 @@ import {
   SessionError,
   type SessionGoalContinuation,
   type SessionAdmissionStore
-} from '@keeco/plugins/builtin/sessions';
+} from '@keeco/plugins/sessions';
 
 export function registerSessionGoalRoutes(
   app: FastifyInstance,

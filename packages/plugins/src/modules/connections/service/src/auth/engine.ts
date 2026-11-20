@@ -100,6 +100,8 @@ export interface BeginAuthInput {
   readonly appId?: string;
   readonly authMethod?: string;
   readonly requestedScopes: readonly string[];
+  /** Extend the scopes of the bound connection using its stored grant and revision. */
+  readonly includeGrantedScopes?: boolean;
   readonly returnTo?: ReturnTo | null;
   /** 重授权：既有连接行。 */
   readonly connectionId?: string;
@@ -415,6 +417,7 @@ export class ConnectionAuthService {
     //   换应用会造成引用与凭据不一致；如需换应用请新建连接；
     // - 未传 appId 时沿用原 appId，走与显式选择完全相同的归属校验。
     let effective = input;
+    let requestedScopes = input.requestedScopes;
     let connectionSnapshot: AuthAttemptRecord['connectionSnapshot'] = null;
     if (input.connectionId !== undefined) {
       const existing = await this.options.store.connectionOf(input.connectionId);
@@ -446,6 +449,8 @@ export class ConnectionAuthService {
       if (input.appId === undefined && existing.providerAppId)
         effective = { ...input, appId: existing.providerAppId };
       connectionSnapshot = { revision: existing.credentialRevision, status: existing.status };
+      if (input.includeGrantedScopes)
+        requestedScopes = [...new Set([...input.requestedScopes, ...existing.grantedScopes])];
     }
     const { view, appId } = await this.resolveApp(provider, effective);
     // 所有应用种类统一过宿主/提供方声明边界：机密客户端需要受信宿主
@@ -478,6 +483,14 @@ export class ConnectionAuthService {
         'auth_method_unavailable',
         '当前宿主没有可用的认证方式：请检查应用配置或选择其他认证方式'
       );
+    if (
+      input.includeGrantedScopes &&
+      (!input.connectionId || (method.id !== 'device-code' && method.id !== 'oauth-pkce'))
+    )
+      throw new ConnectionAuthError(
+        'auth_method_unavailable',
+        '补充授权需要使用原账号的网页授权。'
+      );
     if (input.connectionId) {
       const original = await this.options.store.connectionOf(input.connectionId);
       if (!original) throw new ConnectionAuthError('connection_conflict', '原连接已不存在');
@@ -503,7 +516,7 @@ export class ConnectionAuthService {
         methodControl,
         connectionId: input.connectionId ?? null,
         connectionSnapshot,
-        requestedScopes: [...input.requestedScopes],
+        requestedScopes: [...requestedScopes],
         stateHash: null,
         returnTo: input.returnTo ?? null,
         status: 'pending',

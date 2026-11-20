@@ -39,6 +39,7 @@ export * from './registry.js';
 export * from './host-facts.js';
 export * from './egress.js';
 export * from './connection-core-store.js';
+export * from './module-access.js';
 export type {
   ConnectionMigrationStore,
   LegacyMigrationReader,
@@ -75,6 +76,8 @@ export * from './peer-tls.js';
 export * from './peer-connections.js';
 export * from './peer-advertisement.js';
 export * from './peer-relay.js';
+export * from './peer-relay-hub.js';
+import './peer-relay-node.js';
 export * from './peer-webrtc.js';
 
 export * from './peer-sessions.js';

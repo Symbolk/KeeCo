@@ -8,7 +8,7 @@ import {
   documentFormatOf,
   isPreviewableFormat
 } from './attachmentPresentation';
-import { useOfficePreview } from '@keeco/plugins/builtin/office/client/OfficePreview';
+import { useOfficePreview } from '@keeco/plugins/documents/client/OfficePreview';
 import './MessageFileGroup.css';
 
 export interface GroupedFile {

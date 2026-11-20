@@ -4,10 +4,10 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { OfficeWordTable } from './OfficeWordTable';
 import { OfficeWordText } from './OfficeWordText';
 import { OfficeWordImage } from './OfficeWordImage';
-import { invokeOffice } from '@keeco/plugins/builtin/office/client/api/office';
+import { invokeOffice } from '@keeco/plugins/documents/client/api/office';
 import { type DocxBlock, type OfficeDocument } from '@keeco/shared/api/types/office';
 
-vi.mock('@keeco/plugins/builtin/office/client/api/office', () => ({ invokeOffice: vi.fn() }));
+vi.mock('@keeco/plugins/documents/client/api/office', () => ({ invokeOffice: vi.fn() }));
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubGlobal(

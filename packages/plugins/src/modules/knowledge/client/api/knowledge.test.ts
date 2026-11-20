@@ -8,7 +8,7 @@ import {
   knowledgeSelectionGrant,
   selfKnowledgeApi,
   tenantKnowledgeApi
-} from '@keeco/plugins/builtin/knowledge/client/api/knowledge';
+} from '@keeco/plugins/knowledge/client/api/knowledge';
 import { type KnowledgeBase } from '@keeco/shared/api/types/knowledge';
 
 const fetchMock = vi.fn();

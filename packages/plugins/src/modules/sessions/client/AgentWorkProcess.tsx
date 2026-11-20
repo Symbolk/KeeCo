@@ -1,4 +1,5 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import {
   Boxes,
@@ -8,8 +9,6 @@ import {
   CircleAlert,
   Database,
   LoaderCircle,
-  PlugZap,
-  Sparkles,
   Workflow,
   Wrench
 } from 'lucide-react';
@@ -33,9 +32,9 @@ const STEP_FALLBACK: Record<AgentProcessKind, string> = {
 const STEP_KIND_ICON: Record<AgentProcessKind, typeof BrainCircuit> = {
   reasoning: BrainCircuit,
   memory: Database,
-  skill_call: Sparkles,
+  skill_call: spectrumIcons.skill,
   tool_call: Wrench,
-  plugin_call: PlugZap,
+  plugin_call: spectrumIcons.plugin,
   workflow_call: Workflow,
   artifact_call: Boxes
 };

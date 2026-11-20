@@ -4,7 +4,7 @@ import type { RunRecord } from '@keeco/agent-runtime';
 import type { SessionItemView } from '@keeco/contracts';
 import type { CallCorrelationRecord } from '@keeco/harness';
 import type { SessionInputRecord } from '@keeco/session';
-import type { SqliteAgentPlatformStore } from '@keeco/plugins/builtin/agents';
+import type { SqliteAgentPlatformStore } from '@keeco/plugins/agents';
 import {
   hydrateSessionItems,
   localSessionAgentProfile
@@ -431,11 +431,7 @@ it('recovers the submitter of an old resolved question within its own session', 
   const getQuestion = vi.fn(
     async () =>
       ({ answeredByType: 'human', answeredById: 'recorded-user' }) as NonNullable<
-        Awaited<
-          ReturnType<
-            import('@keeco/plugins/builtin/sessions').SessionDelegationStore['getQuestion']
-          >
-        >
+        Awaited<ReturnType<import('@keeco/plugins/sessions').SessionDelegationStore['getQuestion']>>
       >
   );
   const resolved = {

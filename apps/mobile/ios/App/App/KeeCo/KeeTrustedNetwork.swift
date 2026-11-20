@@ -415,10 +415,10 @@ final class KeeTrustedSocket: NSObject, URLSessionWebSocketDelegate {
   }
   func urlSession(
     _ session: URLSession, webSocketTask: URLSessionWebSocketTask,
-    didOpenWithProtocol protocol: String?
+    didOpenWithProtocol selectedProtocol: String?
   ) {
     if let job = jobs[webSocketTask.taskIdentifier] {
-      event(job, ["kind": "ready"])
+      event(job, ["kind": "ready", "protocol": selectedProtocol ?? ""])
       receive(job)
     }
   }

@@ -1,9 +1,167 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { localizedAssetField } from '@keeco/contracts';
+import { isLocalSkillPackage, localizedAssetField } from '@keeco/contracts';
 import { Button, ContentState } from '@keeco/components/basic';
 import { apiGet, apiCommand } from '@keeco/shared/api/client';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { FrameworkSkillDisclosure } from './FrameworkSkills';
+
+import {
+  CapabilityList,
+  CapabilityListItem
+} from '@keeco/components/advanced/market/CapabilityList';
+import type { InstalledSkillEntry } from '@keeco/contracts';
+import { CapabilitySourceTag } from './CapabilitySourceTag';
+import { Link } from 'react-router-dom';
+import { capabilityHref } from './capabilities/capabilityNavigation';
+import { PluginDetailLayout } from '@keeco/components/advanced/market/PluginDetailLayout';
+import { PluginCatalogStatus } from './PluginCatalogStatus';
+import { CapabilityCatalogMark } from '@keeco/shared/icons/CapabilityCatalogMark';
+
+export function installedSkillRow(entry: InstalledSkillEntry, language: string) {
+  const { source } = entry;
+  const native = source.kind === 'standard';
+  const market = source.kind === 'published';
+  const remoteAssetId = native || market ? '' : source.remoteAssetId;
+  const url = URL.parse(remoteAssetId);
+  const sourceName = native
+    ? (source.framework ?? localizedAssetField(source.publisher, 'name', language))
+    : market
+      ? [copy('技能市场'), source.publisher].filter(Boolean).join(' · ')
+      : url?.protocol === 'https:'
+        ? url.host + url.pathname
+        : [source.kind === 'community' ? source.sourceKey : '', remoteAssetId]
+            .filter(Boolean)
+            .join(' · ');
+  const plugin = native
+    ? source.packageKey
+    : market
+      ? 'resource:' + source.itemId
+      : 'skill:' + entry.skillId;
+  const key = native
+    ? JSON.stringify([source.installationId, source.memberKey])
+    : market
+      ? source.installationId
+      : plugin;
+  const sourceHref = native
+    ? source.framework
+      ? capabilityHref(
+          new URLSearchParams(),
+          { view: 'frameworks', origin: source.packageId },
+          '/market/skills'
+        )
+      : null
+    : market
+      ? capabilityHref(new URLSearchParams(), { plugin }, '/market/skills')
+      : null;
+  return {
+    key,
+    packageId: native ? source.packageId : null,
+    plugin,
+    icon: entry.icon,
+    source: sourceName,
+    sourceHref,
+    remoteAssetId,
+    state: entry.state,
+    versions: entry.versions,
+    group: market ? 'other' : 'external-skills',
+    slug: native ? source.slug : '',
+    member: native ? source.memberKey : null,
+    installation: native || market ? source.installationId : null,
+    name: localizedAssetField(entry, 'name', language),
+    nativeSelection:
+      native && entry.invocation?.user !== false && entry.versions[0]?.selections.length === 1
+        ? entry.versions[0].selections[0]
+        : undefined,
+    description: localizedAssetField(entry, 'description', language)
+  };
+}
+export type InstalledSkillRow = ReturnType<typeof installedSkillRow>;
+
+export function InstalledSkillSection({
+  rows,
+  href,
+  context
+}: {
+  rows: InstalledSkillRow[];
+  href: (row: InstalledSkillRow) => string;
+  context: (key: string) => { pluginFocus: string; pluginScroll: number };
+}) {
+  return (
+    <CapabilityList title={copy('已安装')}>
+      {rows.map((row) => (
+        <CapabilityListItem
+          key={row.key}
+          name={row.name}
+          link={{ to: href(row), state: context(row.key) }}
+          focusKey={row.key}
+          icon={<CapabilityCatalogMark category="skills" src={row.icon} />}
+          status={<PluginCatalogStatus state={row.state} />}
+          description={row.description}
+          identifier={row.slug !== row.name ? row.slug : undefined}
+          meta={
+            row.versions.length
+              ? copy('可用版本') + ' · ' + row.versions.map((v) => v.label).join(', ')
+              : copy('暂无可用版本')
+          }
+          actions={
+            row.member && (
+              <>
+                {row.nativeSelection && (
+                  <Link
+                    to="/session"
+                    state={{ launchInstalledSkill: { ...row.nativeSelection, name: row.name } }}
+                  >
+                    {copy('在会话中使用')}
+                  </Link>
+                )}
+                <Link to={href(row)} state={context(row.key)}>
+                  {copy('管理')}
+                </Link>
+              </>
+            )
+          }
+          source={
+            row.sourceHref ? (
+              <CapabilitySourceTag source={row.source} to={row.sourceHref} />
+            ) : (
+              copy('来源 {{source}}', { source: row.source })
+            )
+          }
+        />
+      ))}
+    </CapabilityList>
+  );
+}
+export function InstalledSkillRecord({
+  row,
+  onBack
+}: {
+  row: InstalledSkillRow;
+  onBack: () => void;
+}) {
+  return (
+    <div className="plugin-record">
+      <PluginDetailLayout
+        resourceKind="skill"
+        name={row.name}
+        icon={<CapabilityCatalogMark category="skills" src={row.icon} />}
+        description={row.description}
+        publisher={copy('来源 {{source}}', { source: row.source })}
+        titleTags={<PluginCatalogStatus state={row.state} />}
+        onBack={onBack}
+        backLabel={copy('返回技能目录')}
+        backInlineLabel={copy('技能')}
+        facts={[
+          {
+            label: copy('可用版本'),
+            value: row.versions.map((v) => v.label).join(', ') || copy('暂无可用版本')
+          }
+        ]}
+        sections={[]}
+      />
+    </div>
+  );
+}
 
 type Skill = {
   id: string;
@@ -25,8 +183,18 @@ type SkillLink = {
   framework: string;
   destination: string;
   skillId?: string;
+  packageKey?: string;
+  sourceVersion?: string;
 };
 const root = '/api/v1/standard-plugins/frameworks/links';
+export function useRegisteredSkillLinks(owner: string | undefined, enabled: boolean) {
+  return useQuery({
+    queryKey: ['registered-skill-links', owner],
+    queryFn: ({ signal }) => apiGet<SkillLink[]>(root, { signal }),
+    enabled: enabled && !!owner,
+    retry: false
+  });
+}
 export function useSkillRegistry(
   enabled: boolean,
   identity: string,
@@ -51,12 +219,7 @@ export function useSkillRegistry(
     enabled,
     retry: false
   });
-  const links = useQuery({
-    queryKey: ['registered-skill-links', owner],
-    queryFn: ({ signal }) => apiGet<SkillLink[]>(root, { signal }),
-    enabled: enabled && !!owner,
-    retry: false
-  });
+  const links = useRegisteredSkillLinks(owner, enabled);
   const term = search.trim().toLocaleLowerCase();
   const createdRows =
     created.data
@@ -70,7 +233,8 @@ export function useSkillRegistry(
       ) ?? [];
   const linkedRows =
     links.data
-      ?.map((link) => {
+      ?.filter((link) => !link.packageKey || isLocalSkillPackage(link.packageKey))
+      .map((link) => {
         const source = link.skillId && created.data?.find((skill) => skill.id === link.skillId);
         return source ? { ...link, name: localizedAssetField(source, 'name', language) } : link;
       })
@@ -101,36 +265,44 @@ export function CreatedSkills({
     );
   if (!rows.length) return null;
   return (
-    <section className="application-catalog-group">
-      <h2>{copy('KeeCo 创建的技能')}</h2>
-      <ul className="application-list">
-        {rows.map(({ skill, name, description }) => (
-          <li key={skill.id} className="application-row">
-            <div className="application-row-copy">
-              <strong>{name}</strong>
-              {description && <span className="plugin-card-summary">{description}</span>}
-              <span>
-                {copy('版本')} {skill.latestRevisionNumber}
-              </span>
-              {frameworkOwner && (
-                <FrameworkSkillDisclosure
-                  key={skill.latestRevisionId}
-                  owner={frameworkOwner}
-                  initiallyOpen={false}
-                  detail={{ skillId: skill.id, revisionId: skill.latestRevisionId! }}
-                />
-              )}
-            </div>
-          </li>
-        ))}
-      </ul>
-    </section>
+    <CapabilityList title={copy('KeeCo 创建的技能')}>
+      {rows.map(({ skill, name, description }) => (
+        <CapabilityListItem
+          key={skill.id}
+          name={name}
+          description={description}
+          icon={<CapabilityCatalogMark category="skills" />}
+          meta={copy('版本') + ' ' + skill.latestRevisionNumber}
+        >
+          {frameworkOwner && (
+            <FrameworkSkillDisclosure
+              key={skill.latestRevisionId}
+              owner={frameworkOwner}
+              initiallyOpen={false}
+              detail={{ skillId: skill.id, revisionId: skill.latestRevisionId! }}
+            />
+          )}
+        </CapabilityListItem>
+      ))}
+    </CapabilityList>
   );
 }
 
 export function RegisteredSkillLinks({ registry, owner }: { registry: Registry; owner: string }) {
-  const client = useQueryClient();
   const { links, linkedRows: rows } = registry;
+  return <SkillLinksList owner={owner} links={links} rows={rows} />;
+}
+
+export function SkillLinksList({
+  owner,
+  links,
+  rows
+}: {
+  owner: string;
+  links: ReturnType<typeof useRegisteredSkillLinks>;
+  rows: SkillLink[];
+}) {
+  const client = useQueryClient();
   const remove = useMutation({
     mutationFn: (key: string) => apiCommand(root + '/remove', { key }),
     onSettled: async () => {
@@ -150,17 +322,18 @@ export function RegisteredSkillLinks({ registry, owner }: { registry: Registry; 
     );
   if (!rows.length && !remove.isError) return null;
   return (
-    <section className="application-catalog-group">
-      <h2>{copy('已链接到外部智能体')}</h2>
-      <ul className="application-list">
-        {rows.map((row) => (
-          <li key={row.key} className="application-row">
-            <div className="application-row-copy">
-              <strong>
-                {row.name} · {row.framework}
-              </strong>
-              <code className="capability-member-slug">{row.destination}</code>
-            </div>
+    <CapabilityList
+      title={copy('已链接到外部智能体')}
+      notice={remove.isError && <p role="alert">{remove.error.message}</p>}
+    >
+      {rows.map((row) => (
+        <CapabilityListItem
+          key={row.key}
+          name={row.name}
+          icon={<CapabilityCatalogMark category="skills" />}
+          identifier={row.destination}
+          meta={row.framework}
+          actions={
             <Button
               disabled={remove.isPending}
               loading={remove.isPending && remove.variables === row.key}
@@ -168,10 +341,9 @@ export function RegisteredSkillLinks({ registry, owner }: { registry: Registry; 
             >
               {copy('移除链接')}
             </Button>
-          </li>
-        ))}
-      </ul>
-      {remove.isError && <p role="alert">{remove.error.message}</p>}
-    </section>
+          }
+        />
+      ))}
+    </CapabilityList>
   );
 }

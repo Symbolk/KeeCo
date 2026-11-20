@@ -36,6 +36,19 @@ async function rendered(root: string): Promise<string[]> {
   return result.violations.map((v) => `${v.file}:${v.line}: ${v.rule}: ${v.message}`);
 }
 
+it('excludes the packaged iOS carrier while checking its source and other Generated directories', async () => {
+  const source = 'export const value = process.env.EXAMPLE;';
+  const root = await fixture('native-build-output', {
+    'apps/mobile/ios/App/Generated/keeco-trusted-carrier.js': source,
+    'apps/mobile/host/carrier.ts': source,
+    'apps/mobile/Generated/source.ts': source
+  });
+  const violations = (await rendered(root)).filter((line) => line.includes('yaml-config'));
+  expect(violations).toHaveLength(2);
+  expect(violations.some((line) => line.startsWith('apps/mobile/host/carrier.ts:'))).toBe(true);
+  expect(violations.some((line) => line.startsWith('apps/mobile/Generated/source.ts:'))).toBe(true);
+});
+
 describe('official MCP SDK ownership', () => {
   it.each([
     "import { Client } from '@modelcontextprotocol/client';",
@@ -135,6 +148,29 @@ describe('shared browser exports and host configuration', () => {
     expect(
       (await rendered(root)).some((line) => line.includes('shared-component-dependency'))
     ).toBe(true);
+  });
+  it('keeps plugin browser implementations out of the shared catalog detail renderer', async () => {
+    const root = await fixture('plugin-detail-owner', {
+      'src/client/app/pages/PluginLibraryRecord.tsx':
+        "export { Page } from '@keeco/plugins/example/client';",
+      'src/client/app/plugins/catalog/bundledDetail.ts':
+        "export { Page } from '@keeco/plugins/example/client';"
+    });
+    const hits = (await rendered(root)).filter((line) => line.includes('plugin-detail-owner'));
+    expect(hits).toHaveLength(1);
+    expect(hits[0]).toContain('src/client/app/pages/PluginLibraryRecord.tsx');
+  });
+  it('rejects hardcoded product identity checks while allowing capability checks in a detail view', async () => {
+    const root = await fixture('plugin-detail-identity', {
+      'src/client/app/pages/PluginLibraryRecord.tsx':
+        "const custom = pkg?.builtin === 'example'; const declared = pkg.purpose === 'agents';",
+      'src/client/app/pages/plugin-resources/ResourceInstallActions.tsx':
+        "const custom = detail.brandKey === 'example';",
+      'src/client/app/plugins/catalog/PluginProductDetail.tsx':
+        "const title = doc.packageKey === 'example' ? 'example' : '';"
+    });
+    const hits = (await rendered(root)).filter((line) => line.includes('plugin-detail-owner'));
+    expect(hits).toHaveLength(3);
   });
   it('rejects recreating retired implementations or forwarding modules', async () => {
     const root = await fixture('retired-client-owner', {

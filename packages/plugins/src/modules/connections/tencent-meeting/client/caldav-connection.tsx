@@ -2,7 +2,7 @@ import {
   ConnectionDialogTitle,
   DisconnectAccountButton
 } from '@keeco/components/basic/ConnectionDialogTitle';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Button, Input, Modal } from '@keeco/components/basic';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { apiCommand, apiGet } from '@keeco/shared/api/client';
@@ -26,6 +26,7 @@ export function CaldavConnectionDialog({
   onSelectCalendar: (connectionId: string, calendarId: string) => Promise<void>;
 }) {
   useInterfaceLanguage();
+  const formId = useId();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [connections, setConnections] = useState<Connection[]>();
@@ -110,7 +111,13 @@ export function CaldavConnectionDialog({
       }}
       closable={!busy}
       mask={{ closable: !busy }}
-      footer={null}
+      footer={
+        returnAfterAuthorization && (connections || error) ? (
+          <Button type="primary" form={formId} htmlType="submit" loading={busy}>
+            {copy('连接账号')}
+          </Button>
+        ) : null
+      }
     >
       {error && (
         <div role="alert">
@@ -127,6 +134,7 @@ export function CaldavConnectionDialog({
       ) : (
         <>
           <form
+            id={formId}
             className="tencent-connection-form"
             onSubmit={(event) => {
               event.preventDefault();
@@ -173,9 +181,11 @@ export function CaldavConnectionDialog({
                 onChange={(event) => setPassword(event.target.value)}
               />
             </label>
-            <Button type="primary" htmlType="submit" loading={busy}>
-              {copy(returnAfterAuthorization ? '连接账号' : '连接并读取日历')}
-            </Button>
+            {!returnAfterAuthorization && (
+              <Button type="primary" htmlType="submit" loading={busy}>
+                {copy('连接并读取日历')}
+              </Button>
+            )}
           </form>
           {!returnAfterAuthorization && !!connections?.length && (
             <>

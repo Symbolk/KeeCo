@@ -44,11 +44,16 @@ export function isSourceFileName(name) {
 /** Walk a tree collecting files; skips the usual generated/vendor directories. */
 export async function walkFiles(root, { skipDirs = DEFAULT_SKIP_DIRS } = {}) {
   const files = [];
+  // Native packaging copies the trusted carrier and web assets here. Keep this
+  // exclusion scoped to the build output; a source directory named Generated
+  // elsewhere must still be checked.
+  const nativeOutput = resolve(root, 'apps/mobile/ios/App/Generated');
   async function walk(directory) {
     for (const entry of await readdir(directory, { withFileTypes: true })) {
       if (entry.name.startsWith('.') && entry.name !== '.github') continue;
       if (skipDirs.includes(entry.name)) continue;
       const path = join(directory, entry.name);
+      if (path === nativeOutput) continue;
       if (entry.isDirectory()) await walk(path);
       else if (entry.isFile()) files.push(path);
     }

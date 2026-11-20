@@ -56,8 +56,8 @@ import type {
   WaitConfig,
   WorkflowNativeNodeKind,
   WorkflowNodeSpec
-} from '@keeco/plugins/builtin/agents/client/lifecycle';
-import { parseValueSchema } from '@keeco/plugins/builtin/agents/client/lifecycle';
+} from '@keeco/plugins/agents/client/lifecycle';
+import { parseValueSchema } from '@keeco/plugins/agents/client/lifecycle';
 import type { AuthorizedModelAuthoringView, MemberGovernanceItem } from '@keeco/shared/api';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import {

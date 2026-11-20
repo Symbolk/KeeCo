@@ -21,12 +21,13 @@ import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { arch as osArch, platform as osPlatform } from 'node:os';
 import { join } from 'node:path';
-import { chromium, type CDPSession, type Download, type Locator } from 'playwright';
+import { chromium, type CDPSession, type Download, type Page } from 'playwright';
 import { newEntityId } from '@keeco/ids';
 import {
   BROWSER_FRAME_MAX_EDGE_PX,
   browserViewportSchema,
   type BrowserViewport,
+  type HumanDragAction,
   interactionError,
   PROTOCOL_MAJOR,
   PROTOCOL_MINOR,
@@ -51,11 +52,23 @@ import type {
 import { buildObservation } from './observe.js';
 import { executeAction, executeWait, locateElement } from './actions.js';
 import { attachRegisteredBrowser, resolveAttachEndpoint, type AttachOptions } from './attach.js';
-import { launchIsolatedBrowser, type BrowserSession, type LaunchOptions } from './launch.js';
+import {
+  launchIsolatedBrowser,
+  minimizeHeadlessWindow,
+  type BrowserSession,
+  type LaunchOptions
+} from './launch.js';
+import { HeldBrowserDrag } from './human-drag.js';
+import { BrowserPages } from './pages.js';
 import { TargetRegistry } from './targets.js';
 import { DiagnosticsCollector } from './diagnostics.js';
 import { stageDownload, stageUpload } from './files.js';
-import { startScreencast, type ScreencastCapture, type ScreencastHandle } from './screencast.js';
+import {
+  startScreencast,
+  type CaptureInput,
+  type ScreencastCapture,
+  type ScreencastHandle
+} from './screencast.js';
 
 export const PLAYWRIGHT_PROVIDER_ID = 'playwright';
 const FALLBACK_PROVIDER_VERSION = '1.64.0';
@@ -82,6 +95,10 @@ export interface PlaywrightProviderOptions {
 
 interface DriverSession {
   readonly session: BrowserSession;
+  readonly pages: BrowserPages;
+  readonly completeDownloads: WeakSet<Download>;
+  humanDrag?: HeldBrowserDrag;
+  rebindCast?: () => void;
   readonly registry: TargetRegistry;
   readonly diagnostics: DiagnosticsCollector;
   /** Activation binding the service recorded after provision. */
@@ -89,9 +106,14 @@ interface DriverSession {
   /** Revision of the last successful observation for this session. */
   lastObservationRevision: number;
   readonly downloadQueue: Download[];
-  viewportCdp?: CDPSession;
+  /** Only observations minted for this resource can supply agent coordinates. */
+  readonly inputObservations: Map<string, number>;
+  viewportCdp?: Promise<CDPSession>;
+  wheelAnchor?: { x: number; y: number; page: Page; transform: number; fence: number };
   screencast?: ScreencastHandle;
   viewport?: BrowserViewport;
+  requestedViewport?: BrowserViewport;
+  resizing?: { page: Page; done: Promise<void> };
 }
 
 /** Live-session lifecycle the frame source subscribes to (§12.1). */
@@ -156,6 +178,7 @@ export class PlaywrightProvider implements BrowserDriverProvider {
     const existing = this.sessions.get(spec.resourceId);
     if (existing) {
       this.sessions.delete(spec.resourceId);
+      await existing.humanDrag?.cancel();
       await existing.session.dispose();
       existing.registry.dispose();
       this.emitSessionChange({ resourceId: spec.resourceId, kind: 'stopped' });
@@ -196,14 +219,54 @@ export class PlaywrightProvider implements BrowserDriverProvider {
       });
       handleRef = `playwright:${spec.resourceId}`;
     }
-    const registry = new TargetRegistry(session.page);
+    const registry = new TargetRegistry(
+      session.page,
+      () => {
+        void driver.humanDrag?.cancel();
+        // A popup or subframe can change the input revision without repainting
+        // the streamed page. Publish current pixels even on a static document.
+        void driver.screencast?.refresh?.().catch(() => undefined);
+      },
+      !diagnosticsScope
+    );
+    const pages = new BrowserPages(
+      registry,
+      !diagnosticsScope,
+      () => {
+        if (this.sessions.get(spec.resourceId) !== driver) return;
+        void driver.humanDrag?.cancel();
+        driver.lastObservationRevision = 0;
+        const previousCdp = driver.viewportCdp;
+        delete driver.viewportCdp;
+        const viewport = driver.requestedViewport;
+        delete driver.viewport;
+        driver.rebindCast?.();
+        void previousCdp?.then((cdp) => cdp.detach()).catch(() => {});
+        if (viewport && driver.binding)
+          void this.resizeViewport(
+            {
+              ...driver.binding,
+              resourceId: spec.resourceId,
+              nodeId: spec.nodeId,
+              providerId: spec.providerId,
+              providerVersion: spec.providerVersion
+            },
+            viewport
+          ).catch(() => {});
+      },
+      () => sessionGone(),
+      session.backgroundWindows
+    );
     const diagnostics = new DiagnosticsCollector(session.context, diagnosticsScope);
     const driver: DriverSession = {
       session,
+      pages,
+      completeDownloads: new WeakSet(),
       registry,
       diagnostics,
       binding: null,
       lastObservationRevision: 0,
+      inputObservations: new Map(),
       downloadQueue: []
     };
     session.context.on('download', (download) => {
@@ -211,6 +274,12 @@ export class PlaywrightProvider implements BrowserDriverProvider {
       // belonging to the tab this resource created (their tabs are not ours).
       if (diagnosticsScope && download.page() !== diagnosticsScope.onlyPage) return;
       driver.downloadQueue.push(download);
+      void download
+        .failure()
+        .then((reason) => {
+          if (reason === null) driver.completeDownloads.add(download);
+        })
+        .catch(() => {});
     });
     // Unexpected-death wiring (WP09 step 3): when OUR tab is closed or the
     // browser/context under it vanishes, the session dies NOW — element refs
@@ -221,6 +290,7 @@ export class PlaywrightProvider implements BrowserDriverProvider {
     const sessionGone = (): void => {
       if (this.sessions.get(spec.resourceId) !== driver) return;
       this.sessions.delete(spec.resourceId);
+      void driver.humanDrag?.cancel();
       driver.registry.dispose();
       this.emitSessionChange({ resourceId: spec.resourceId, kind: 'stopped' });
       // Best-effort teardown of our side only: for an attached session this is
@@ -228,7 +298,6 @@ export class PlaywrightProvider implements BrowserDriverProvider {
       // profile and the user's tabs are never touched by this path.
       void driver.session.dispose().catch(() => undefined);
     };
-    session.page.on('close', sessionGone);
     session.context.on('close', sessionGone);
     this.sessions.set(spec.resourceId, driver);
     this.emitSessionChange({ resourceId: spec.resourceId, kind: 'started' });
@@ -259,9 +328,12 @@ export class PlaywrightProvider implements BrowserDriverProvider {
 
   surfaceRevision(resourceId: string): number | null {
     const driver = this.sessions.get(resourceId);
-    // The registry revision moves on every DOM/navigation change — it is the
-    // live transform revision; the last-observation revision lags it by design.
+    // Includes subframe topology changes as well as geometry and selection changes.
     return driver ? driver.registry.revision : null;
+  }
+
+  transformRevision(resourceId: string) {
+    return this.sessions.get(resourceId)?.registry.transformRevision ?? null;
   }
 
   async observe(
@@ -273,15 +345,152 @@ export class PlaywrightProvider implements BrowserDriverProvider {
     const driver = this.requireSession(binding);
     this.checkBinding(driver, envelope);
     signal.throwIfAborted();
-    const observation = await buildObservation({
-      page: driver.session.page,
-      registry: driver.registry,
-      request,
-      envelope,
-      deps: { attachments: this.options.attachments }
-    });
-    driver.lastObservationRevision = observation.revision;
+    const page = driver.registry.page;
+    const activity = envelope.initiator
+      ? undefined
+      : driver.pages.activity('observe', envelope.fence);
+    const observedTransform = driver.registry.transformRevision;
+    const dialogObservation = (): Observation => {
+      const dialog = driver.pages.tabs().find((tab) => tab.active)?.dialog;
+      if (!dialog) throw Error('target_changed: dialog has closed');
+      return {
+        observationId: dialog.target.observationId,
+        resourceId: binding.resourceId,
+        activationId: binding.activationId,
+        generation: binding.generation,
+        capturedAt: new Date().toISOString(),
+        revision: dialog.target.revision,
+        targetRef: dialog.target.targetRef,
+        truncated: false,
+        parts: [
+          {
+            mode: 'dom',
+            frameRef: dialog.target.targetRef,
+            nodes: [
+              {
+                ref: dialog.target.targetRef,
+                role: 'dialog',
+                name: dialog.message.slice(0, 1000),
+                actionable: true
+              }
+            ],
+            truncated: dialog.message.length > 1000
+          }
+        ]
+      };
+    };
+    const observation = await driver.pages
+      .untilDialog(
+        page,
+        () =>
+          buildObservation({
+            page: driver.registry.page,
+            registry: driver.registry,
+            request,
+            envelope,
+            deps: { attachments: this.options.attachments }
+          }),
+        dialogObservation
+      )
+      .finally(activity?.finish);
+    if (page !== driver.registry.page) throw Error('target_changed: page switched; reobserve');
+    if (envelope.initiator === 'human' && !driver.pages.blocked)
+      void driver.screencast?.refresh?.(true).catch(() => {});
+    if (!driver.pages.blocked && observedTransform === driver.registry.transformRevision) {
+      driver.inputObservations.set(observation.observationId, observedTransform);
+      if (driver.inputObservations.size > 128)
+        driver.inputObservations.delete(driver.inputObservations.keys().next().value!);
+    }
+    driver.lastObservationRevision = Math.max(driver.lastObservationRevision, observation.revision);
     return observation;
+  }
+
+  async cancelHumanDrag(resourceId: string) {
+    await this.sessions.get(resourceId)?.humanDrag?.cancel();
+  }
+
+  async humanDrag(
+    action: HumanDragAction,
+    envelope: TrustedExecutionEnvelope,
+    signal: AbortSignal
+  ): Promise<ActionReceipt> {
+    const driver = this.requireSession(envelope.binding);
+    this.checkBinding(driver, envelope);
+    const page = driver.registry.page;
+    const current = () =>
+      this.sessions.get(envelope.binding.resourceId) === driver &&
+      driver.registry.page === page &&
+      !page.isClosed() &&
+      !driver.pages.blocked &&
+      driver.registry.transformRevision === action.transformRevision &&
+      driver.registry.revision === action.target.revision;
+    const { key, phase } = action.stream;
+    delete driver.wheelAnchor;
+    let held = driver.humanDrag;
+    let capture: CaptureInput | undefined;
+    if (envelope.initiator !== 'human') throw Error('not_controller: human input required');
+    if (phase === 'start') {
+      if (
+        !current() ||
+        driver.inputObservations.get(action.target.observationId) !== action.transformRevision
+      )
+        throw Error('observation_stale: drag frame changed');
+      await held?.cancel();
+      signal.throwIfAborted();
+      const cdp = await page.context().newCDPSession(page);
+      capture = driver.screencast?.beginInput?.();
+      held = new HeldBrowserDrag(
+        cdp,
+        key,
+        envelope.leaseId,
+        envelope.fence,
+        action.from,
+        current,
+        (afterRelease) => {
+          capture?.finish(!afterRelease);
+          if (driver.humanDrag === held) delete driver.humanDrag;
+        }
+      );
+      driver.humanDrag = held;
+    }
+    if (
+      !held ||
+      held.key !== key ||
+      held.leaseId !== envelope.leaseId ||
+      held.fence !== envelope.fence
+    )
+      throw Error('target_changed: drag is no longer active');
+    try {
+      signal.throwIfAborted();
+      const gesture = held;
+      if (phase === 'cancel') await gesture.cancel();
+      else
+        await driver.pages.untilDialog(
+          page,
+          async () => {
+            if (phase === 'start') {
+              await capture?.ready;
+              signal.throwIfAborted();
+              await gesture.press();
+            }
+            await gesture.move(action.to);
+            if (phase === 'end') await gesture.end();
+          },
+          () => {
+            void gesture.cancel();
+          }
+        );
+      return {
+        operationId: envelope.operationId,
+        execution: 'completed',
+        effect: 'possible',
+        verification: 'not_checked',
+        attachmentIds: []
+      };
+    } catch (error) {
+      await held.cancel();
+      throw error;
+    }
   }
 
   async act(
@@ -311,7 +520,55 @@ export class PlaywrightProvider implements BrowserDriverProvider {
         'target_changed',
         'binding belongs to a replaced activation; reobserve on the new one'
       );
+    await driver.humanDrag?.cancel();
+    const action = validated.action;
+    const previousWheel = driver.wheelAnchor;
+    delete driver.wheelAnchor;
+    if (action.kind === 'respond_dialog' || action.kind === 'switch_page') {
+      try {
+        if (await driver.pages.apply(action)) {
+          if (action.kind === 'respond_dialog' && driver.requestedViewport)
+            void this.resizeViewport(envelope.binding, driver.requestedViewport).catch(() => {});
+          return {
+            operationId: envelope.operationId,
+            execution: 'completed',
+            effect: 'confirmed',
+            verification: 'passed',
+            attachmentIds: []
+          };
+        }
+      } catch {
+        /* The page or dialog can close while Chromium answers. */
+      }
+      return refusedReceipt(
+        envelope.operationId,
+        'target_changed',
+        'Page or dialog changed; refresh browser.tabs'
+      );
+    }
+    if (driver.pages.blocked)
+      return refusedReceipt(
+        envelope.operationId,
+        'target_changed',
+        'Native dialog pending; inspect browser.tabs'
+      );
+    const coordinate =
+      action.kind === 'pointer' ||
+      action.kind === 'drag' ||
+      (action.kind === 'scroll' && !!action.at);
     if (
+      coordinate &&
+      !envelope.initiator &&
+      driver.inputObservations.get(action.target.observationId) !==
+        driver.registry.transformRevision
+    )
+      return refusedReceipt(
+        envelope.operationId,
+        'observation_stale',
+        'Coordinates belong to another page or transform; reobserve'
+      );
+    if (
+      !coordinate &&
       envelope.expected !== undefined &&
       envelope.expected.revision !== driver.lastObservationRevision
     ) {
@@ -321,13 +578,70 @@ export class PlaywrightProvider implements BrowserDriverProvider {
         'a newer observation exists; reobserve'
       );
     }
-    const outcome = await executeAction({
-      registry: driver.registry,
-      action: validated.action,
-      operationId: envelope.operationId,
-      currentObservationRevision: driver.lastObservationRevision,
-      signal
-    });
+    const activity = envelope.initiator
+      ? undefined
+      : driver.pages.activity(
+          action.kind === 'drag'
+            ? 'drag'
+            : action.kind === 'scroll'
+              ? 'scroll'
+              : action.kind === 'activate' || action.kind === 'pointer'
+                ? 'click'
+                : 'type',
+          envelope.fence
+        );
+    const modal = new AbortController();
+    const actionSignal = AbortSignal.any([signal, driver.pages.selectionSignal, modal.signal]);
+    const capture = driver.screencast?.beginInput?.(
+      action.kind === 'scroll' ? 'scroll' : undefined
+    );
+    const outcome = await driver.pages
+      .untilDialog(
+        driver.registry.page,
+        async () => {
+          await capture?.ready;
+          const at = action.kind === 'scroll' && action.at;
+          const page = driver.registry.page;
+          const transform = driver.registry.transformRevision;
+          const result = await executeAction({
+            registry: driver.registry,
+            action,
+            wheelAtPointer: Boolean(
+              at &&
+              previousWheel &&
+              previousWheel.page === page &&
+              previousWheel.fence === envelope.fence &&
+              previousWheel.transform === transform &&
+              previousWheel.x === at.x &&
+              previousWheel.y === at.y
+            ),
+            operationId: envelope.operationId,
+            point: activity?.point,
+            currentObservationRevision: driver.lastObservationRevision,
+            signal: actionSignal
+          });
+          if (at && 'receipt' in result && !actionSignal.aborted) {
+            driver.wheelAnchor = { x: at.x, y: at.y, page, transform, fence: envelope.fence };
+          }
+          return result;
+        },
+        () => {
+          modal.abort();
+          return {
+            receipt: {
+              operationId: envelope.operationId,
+              execution: 'completed',
+              effect: 'possible',
+              verification: 'not_checked',
+              attachmentIds: []
+            } satisfies ActionReceipt
+          };
+        }
+      )
+      .finally(() => {
+        capture?.finish();
+        activity?.finish();
+      });
     if ('receipt' in outcome) return outcome.receipt;
     return {
       operationId: envelope.operationId,
@@ -344,21 +658,51 @@ export class PlaywrightProvider implements BrowserDriverProvider {
     binding: ResourceBinding,
     request: WaitRequest,
     envelope: TrustedExecutionEnvelope,
-    _signal: AbortSignal
+    signal: AbortSignal
   ): Promise<WaitResult> {
     const driver = this.requireSession(binding);
     this.checkBinding(driver, envelope);
-    return executeWait(driver.session.page, request, {
-      networkQuiet: () => driver.diagnostics.inflight(),
-      locate: async () => {
-        if (!request.target) return null;
-        const resolution = driver.registry.resolve(request.target, driver.lastObservationRevision);
-        if (!resolution.resolved) return null;
-        return resolution.surface.frame
-          .getByRole(resolution.element.descriptor.role as Parameters<Locator['getByRole']>[0])
-          .first();
-      }
-    });
+    const page = driver.registry.page;
+    const activity = envelope.initiator ? undefined : driver.pages.activity('wait', envelope.fence);
+    const initialRevision = driver.registry.revision;
+    let absent = false;
+    const selection = driver.pages.selectionSignal;
+    return driver.pages
+      .untilDialog<WaitResult>(
+        page,
+        () =>
+          executeWait(page, request, {
+            current: () =>
+              !signal.aborted &&
+              !selection.aborted &&
+              this.sessions.get(binding.resourceId) === driver &&
+              driver.registry.page === page &&
+              !driver.pages.blocked &&
+              (!request.target ||
+                (request.target.revision === initialRevision &&
+                  driver.registry.revision === initialRevision)),
+            networkQuiet: () => driver.diagnostics.inflight(page),
+            completedDownload: () =>
+              driver.downloadQueue.some(
+                (d) => d.page() === page && driver.completeDownloads.has(d)
+              ),
+            targetAbsent: () => absent,
+            locate: async () => {
+              absent = false;
+              if (!request.target) return null;
+              const resolution = driver.registry.resolve(
+                request.target,
+                driver.lastObservationRevision
+              );
+              if (!resolution.resolved) return null;
+              const result = await locateElement(resolution);
+              absent = 'miss' in result;
+              return 'locator' in result ? result.locator : null;
+            }
+          }),
+        () => ({ condition: request.condition, outcome: 'cancelled' })
+      )
+      .finally(activity?.finish);
   }
 
   async navigate(
@@ -367,103 +711,167 @@ export class PlaywrightProvider implements BrowserDriverProvider {
     options?: { timeoutMs?: number }
   ): Promise<{ url: string; revision: number }> {
     const driver = this.requireSession(binding);
-    const response = await driver.session.page.goto(url, {
-      waitUntil: 'domcontentloaded',
-      timeout: options?.timeoutMs ?? 30_000
-    });
+    await driver.humanDrag?.cancel();
+    const page = driver.registry.page;
+    if (driver.pages.blocked) throw Error('native_dialog_pending');
+    const response = await driver.pages.untilDialog(
+      page,
+      () =>
+        page.goto(url, {
+          waitUntil: 'domcontentloaded',
+          timeout: options?.timeoutMs ?? 30_000
+        }),
+      () => null
+    );
+    if (page !== driver.registry.page) throw Error('target_changed: page switched');
+    if (driver.pages.blocked) return { url: page.url(), revision: driver.registry.revision };
     // Blocked navigations abort with net::ERR_BLOCKED_BY_CLIENT — surface the
     // egress refusal instead of pretending the page loaded.
     if (response === null) {
-      const finalUrl = driver.session.page.url();
+      const finalUrl = driver.registry.page.url();
       if (finalUrl !== url && finalUrl.startsWith('about:'))
         throw new Error(
           'capability_unavailable: navigation blocked by the egress policy for this resource'
         );
     }
-    return { url: driver.session.page.url(), revision: driver.registry.revision };
+    return { url: driver.registry.page.url(), revision: driver.registry.revision };
   }
 
   async resizeViewport(binding: ResourceBinding, requested: BrowserViewport): Promise<void> {
-    const viewport = browserViewportSchema.parse(requested);
     const driver = this.requireSession(binding);
-    if (
-      driver.viewport &&
-      Object.keys(viewport).every(
-        (key) =>
-          viewport[key as keyof BrowserViewport] === driver.viewport?.[key as keyof BrowserViewport]
+    driver.requestedViewport = browserViewportSchema.parse(requested);
+    if (driver.pages.blocked) return;
+    const page = driver.registry.page;
+    // A native dialog can suspend both layout and screenshots. Release the
+    // controller lane as soon as it opens so its answer can reach Chromium.
+    await driver.pages.untilDialog(
+      page,
+      async () => {
+        if (driver.resizing?.page === page) return driver.resizing.done;
+        const done = this.applyViewport(driver, page);
+        driver.resizing = { page, done };
+        try {
+          await done;
+        } finally {
+          if (driver.resizing?.done === done) delete driver.resizing;
+        }
+      },
+      () => undefined
+    );
+  }
+
+  private async applyViewport(driver: DriverSession, page: Page): Promise<void> {
+    while (driver.registry.page === page && !page.isClosed() && !driver.pages.blocked) {
+      const viewport = driver.requestedViewport;
+      if (
+        !viewport ||
+        (driver.viewport?.width === viewport.width &&
+          driver.viewport.height === viewport.height &&
+          driver.viewport.deviceScaleFactor === viewport.deviceScaleFactor)
       )
-    )
-      return;
-    const page = driver.session.page;
-    driver.viewportCdp ??= await page.context().newCDPSession(page);
-    // Invalidate old click coordinates before changing the layout, including failure paths.
-    driver.registry.noteViewportChanged();
-    delete driver.viewport;
-    await page.setViewportSize({ width: viewport.width, height: viewport.height });
-    await driver.viewportCdp.send('Emulation.setDeviceMetricsOverride', {
-      width: viewport.width,
-      height: viewport.height,
-      deviceScaleFactor: Math.min(
-        viewport.deviceScaleFactor,
-        BROWSER_FRAME_MAX_EDGE_PX / Math.max(viewport.width, viewport.height)
-      ),
-      mobile: false
-    });
-    driver.viewport = viewport;
-    driver.registry.noteViewportChanged();
-    await driver.screencast?.refresh?.();
+        return;
+      const cdp = await this.viewportSession(driver);
+      if (driver.registry.page !== page || driver.pages.blocked) return;
+      await driver.humanDrag?.cancel();
+      driver.registry.noteViewportChanged();
+      delete driver.viewport;
+      try {
+        await page.setViewportSize({ width: viewport.width, height: viewport.height });
+        // Playwright restores the native window while updating its cached viewport.
+        if (driver.session.backgroundWindows) await minimizeHeadlessWindow(cdp);
+        if (driver.registry.page !== page) return;
+        await cdp.send('Emulation.setDeviceMetricsOverride', {
+          width: viewport.width,
+          height: viewport.height,
+          deviceScaleFactor: Math.min(
+            viewport.deviceScaleFactor,
+            BROWSER_FRAME_MAX_EDGE_PX / Math.max(viewport.width, viewport.height)
+          ),
+          mobile: false
+        });
+        if (driver.registry.page === page) driver.viewport = viewport;
+      } finally {
+        if (driver.registry.page === page) {
+          driver.registry.noteViewportChanged();
+          void driver.screencast?.refresh?.().catch(() => {});
+        }
+      }
+    }
   }
 
   async navigationInfo(binding: ResourceBinding) {
-    const page = this.requireSession(binding).session.page;
-    const cdp = await page.context().newCDPSession(page);
-    try {
-      const history = await cdp.send('Page.getNavigationHistory');
+    const driver = this.requireSession(binding);
+    const page = driver.registry.page;
+    const modalInfo = () => {
+      const tabs = driver.pages.tabs();
+      const current = tabs.find((tab) => tab.active);
       return {
-        url: page.url(),
-        title: await page.title(),
-        canGoBack: history.currentIndex > 0,
-        canGoForward: history.currentIndex < history.entries.length - 1
+        url: driver.registry.page.url(),
+        title: current?.title ?? '',
+        canGoBack: false,
+        canGoForward: false,
+        tabs
       };
-    } finally {
-      await cdp.detach();
-    }
+    };
+    return driver.pages.untilDialog(
+      page,
+      async () => {
+        const cdp = await this.viewportSession(driver);
+        const history = await cdp.send('Page.getNavigationHistory').catch((error) => {
+          if (driver.registry.page !== page) return null;
+          throw error;
+        });
+        if (!history || driver.registry.page !== page) return modalInfo();
+        const current = history.entries[history.currentIndex];
+        return {
+          url: current?.url ?? page.url(),
+          title: current?.title ?? '',
+          canGoBack: history.currentIndex > 0,
+          canGoForward: history.currentIndex < history.entries.length - 1,
+          tabs: driver.pages.tabs()
+        };
+      },
+      modalInfo
+    );
   }
 
   async navigateHistory(binding: ResourceBinding, command: 'back' | 'forward' | 'reload') {
-    const page = this.requireSession(binding).session.page;
+    const driver = this.requireSession(binding);
+    await driver.humanDrag?.cancel();
+    const page = driver.registry.page;
+    if (driver.pages.blocked) throw Error('native_dialog_pending');
     const options = { waitUntil: 'domcontentloaded' as const, timeout: 30_000 };
-    if (command === 'back') await page.goBack(options);
-    else if (command === 'forward') await page.goForward(options);
-    else await page.reload(options);
+    await driver.pages.untilDialog(
+      page,
+      async () => {
+        if (command === 'back') await page.goBack(options);
+        else if (command === 'forward') await page.goForward(options);
+        else await page.reload(options);
+      },
+      () => undefined
+    );
   }
 
-  async tabs(
-    binding: ResourceBinding
-  ): Promise<Array<{ targetRef: string; url: string; title: string }>> {
-    const driver = this.requireSession(binding);
-    driver.registry.snapshotFrames();
-    const tabs: Array<{ targetRef: string; url: string; title: string }> = [];
-    for (const surface of driver.registry.listSurfaces()) {
-      if (surface.frame !== surface.page.mainFrame()) continue;
-      const url = surface.frame.url();
-      if (url === 'about:blank' && tabs.length > 0) continue;
-      tabs.push({
-        targetRef: `frame:${surface.frameToken}`,
-        url: url.slice(0, 2_048),
-        title: (await surface.frame.title().catch(() => '')).slice(0, 200)
-      });
-    }
-    return tabs;
+  async tabs(binding: ResourceBinding) {
+    return this.requireSession(binding).pages.tabs();
   }
 
   async read(
     binding: ResourceBinding,
-    _envelope: TrustedExecutionEnvelope,
+    envelope: TrustedExecutionEnvelope,
     budgetChars = READ_BUDGET_CHARS
   ): Promise<{ text: string; truncated: boolean; revision: number }> {
     const driver = this.requireSession(binding);
-    const snapshot = await driver.session.page.locator('body').ariaSnapshot();
+    const page = driver.registry.page;
+    const activity = envelope.initiator ? undefined : driver.pages.activity('read', envelope.fence);
+    const snapshot = await driver.pages
+      .untilDialog(
+        page,
+        () => page.locator('body').ariaSnapshot(),
+        () => driver.pages.tabs().find((tab) => tab.active)?.dialog?.message ?? ''
+      )
+      .finally(activity?.finish);
+    if (page !== driver.registry.page) throw Error('target_changed: page switched');
     return {
       text: snapshot.slice(0, budgetChars),
       truncated: snapshot.length > budgetChars,
@@ -562,6 +970,7 @@ export class PlaywrightProvider implements BrowserDriverProvider {
       };
     }
     this.sessions.delete(binding.resourceId);
+    await driver.humanDrag?.cancel();
     driver.registry.dispose();
     this.emitSessionChange({ resourceId: binding.resourceId, kind: 'stopped' });
     const disposal = await driver.session.dispose();
@@ -602,6 +1011,7 @@ export class PlaywrightProvider implements BrowserDriverProvider {
     await Promise.all(
       entries.map(async ([, driver]) => {
         try {
+          await driver.humanDrag?.cancel();
           const disposal = await driver.session.dispose();
           if (!disposal.cleanedUp) leftovers += disposal.leftovers.length;
         } catch {
@@ -644,45 +1054,146 @@ export class PlaywrightProvider implements BrowserDriverProvider {
   ): Promise<ScreencastHandle | null> {
     const driver = this.sessions.get(resourceId);
     if (!driver) return null;
-    driver.viewportCdp ??= await driver.session.page.context().newCDPSession(driver.session.page);
-    const handle = await startScreencast(
-      driver.session.page,
-      {
-        cdpSession: driver.viewportCdp,
-        surfaceRevision: () => driver.registry.revision,
-        deviceScaleFactor: () => driver.viewport?.deviceScaleFactor ?? 1
+    let generation = 0;
+    let current: ScreencastHandle | undefined;
+    let stopped = false;
+    const bind = async () => {
+      const version = ++generation;
+      const page = driver.registry.page;
+      const cdpSession = this.viewportSession(driver);
+      const old = current;
+      current = undefined;
+      await old?.stop();
+      if (stopped || version !== generation) return;
+      const handle = await startScreencast(
+        page,
+        {
+          cdpSession: await cdpSession,
+          surfaceRevision: () => driver.registry.revision,
+          deviceScaleFactor: () => driver.viewport?.deviceScaleFactor ?? 1,
+          earliestMotionPaint: () =>
+            driver.humanDrag && 'profileDir' in driver.session
+              ? (driver.humanDrag.firstMoveAt ?? Infinity)
+              : undefined
+        },
+        (capture) => {
+          if (!stopped && version === generation && page === driver.registry.page)
+            onCapture({ ...capture, transformRevision: driver.registry.transformRevision });
+        }
+      );
+      if (stopped || version !== generation) await handle.stop();
+      else current = handle;
+    };
+    let binding: Promise<void>;
+    const rebind = () => {
+      binding = bind().catch(() => {
+        if (!stopped && this.sessions.get(resourceId) === driver && driver.rebindCast === rebind) {
+          this.emitSessionChange({ resourceId, kind: 'stopped' });
+          this.emitSessionChange({ resourceId, kind: 'started' });
+        }
+      });
+    };
+    const stream: ScreencastHandle = {
+      beginInput: (kind) => {
+        const active = current?.beginInput?.(kind);
+        if (active) return active;
+        let pending: CaptureInput | undefined;
+        let finished = false;
+        return {
+          ready: binding.then(async () => {
+            if (finished || stopped) return;
+            pending = current?.beginInput?.(kind);
+            await pending?.ready;
+          }),
+          finish: (immediate) => {
+            finished = true;
+            pending?.finish(immediate);
+          }
+        };
       },
-      onCapture
-    );
-    driver.screencast = handle;
-    return handle;
+      refresh: async (onlyIfStale) => {
+        await current?.refresh?.(onlyIfStale);
+      },
+      stop: async () => {
+        stopped = true;
+        if (driver.rebindCast === rebind) delete driver.rebindCast;
+        if (driver.screencast === stream) delete driver.screencast;
+        await current?.stop();
+      }
+    };
+    driver.rebindCast = rebind;
+    driver.screencast = stream;
+    try {
+      binding = bind();
+      await binding;
+    } catch (error) {
+      await stream.stop();
+      throw error;
+    }
+    return stream;
   }
 
   artifactsDir(resourceId: string): string {
     return join(this.options.launch.rootDir, 'artifacts', resourceId);
   }
 
+  private viewportSession(driver: DriverSession): Promise<CDPSession> {
+    const page = driver.registry.page;
+    return (driver.viewportCdp ??= page
+      .context()
+      .newCDPSession(page)
+      .catch((error) => {
+        if (page === driver.registry.page) delete driver.viewportCdp;
+        throw error;
+      }));
+  }
+
   /** Trusted desktop composition only. Never exposed as a browser tool or CDP endpoint. */
   async borrowApplicationPage<T>(
     binding: ResourceBinding,
     assertCurrent: () => Promise<void>,
-    consume: (page: unknown) => Promise<T>
+    consume: (page: unknown, check: () => Promise<void>) => Promise<T>,
+    workflow?: { fence: number; readOnly: boolean }
   ): Promise<T> {
     const driver = this.requireSession(binding);
+    const page = driver.registry.page;
+    const selection = driver.pages.selectionSignal;
     const check = async () => {
       await assertCurrent();
       if (
         this.sessions.get(binding.resourceId) !== driver ||
-        driver.session.page.isClosed() ||
+        selection.aborted ||
+        page !== driver.registry.page ||
+        page.isClosed() ||
         driver.binding?.activationId !== binding.activationId ||
         driver.binding?.generation !== binding.generation
       )
         throw new Error('target_changed: application browser binding expired');
     };
     await check();
-    const result = await consume(driver.session.page);
-    await check();
-    return result;
+    const activity =
+      workflow && driver.pages.activity(workflow.readOnly ? 'read' : 'workflow', workflow.fence);
+    const capture = workflow && !workflow.readOnly ? driver.screencast?.beginInput?.() : undefined;
+    delete driver.wheelAnchor;
+    try {
+      if (capture) {
+        await driver.pages.untilDialog(
+          page,
+          () => capture.ready,
+          () => {
+            throw Error('native_dialog_pending');
+          }
+        );
+        await check();
+      }
+      const result = await consume(page, check);
+      await check();
+      return result;
+    } finally {
+      delete driver.wheelAnchor;
+      capture?.finish();
+      activity?.finish();
+    }
   }
 
   private requireSession(binding: ResourceBinding): DriverSession {

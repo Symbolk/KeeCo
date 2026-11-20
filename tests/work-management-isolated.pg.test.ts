@@ -18,9 +18,9 @@ import {
   callBuiltinMcp,
   currentLocationContributor
 } from '@keeco/execution-plane';
-import { WorkManagement, workManagementSpecs } from '@keeco/plugins/builtin/work-management';
-import { projectManagementTools } from '@keeco/plugins/builtin/projects';
-import { sessionManagementTools } from '@keeco/plugins/builtin/session-management';
+import { WorkManagement, workManagementSpecs } from '@keeco/plugins/work-management';
+import { projectManagementTools } from '@keeco/plugins/projects';
+import { sessionManagementTools } from '@keeco/plugins/session-management';
 import { PgRunStore, createCallApproval, type RunRecord } from '@keeco/agent-runtime';
 import { buildApp } from '../apps/api/src/app.js';
 
@@ -209,7 +209,7 @@ suite('project/session management through real permissions and MCP in an isolate
           .json()
           .find(
             (row: { revision: { packageKey: string } }) =>
-              row.revision.packageKey === '@keeco/bundle-projects'
+              row.revision.packageKey === '@keeco/plugins/projects'
           );
         const saved = await api!.app.inject({
           method: 'POST',

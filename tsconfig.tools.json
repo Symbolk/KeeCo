@@ -4,11 +4,14 @@
     "target": "ES2024",
     "noEmit": true,
     "paths": {
+      "@keeco/plugins/documents": ["./packages/plugins/dist/modules/office/entry.d.ts"],
+      "@keeco/plugins/documents/portable": ["./packages/plugins/dist/modules/office/portable.d.ts"],
       "@keeco/shared/*": ["./src/client/shared/*"],
       "@keeco/components/*": ["./src/client/components/*"],
       "@keeco/features/*": ["./src/client/features/*"]
     }
   },
+  "references": [{ "path": "packages/plugins" }, { "path": "packages/notifications" }],
   "exclude": ["scripts/public-projection/overrides"],
   "include": [
     "scripts/**/*.ts",

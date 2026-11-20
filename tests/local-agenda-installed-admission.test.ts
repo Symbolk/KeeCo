@@ -8,10 +8,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import {
-  createSqliteAgendaStore,
-  type AgendaInvocation
-} from '@keeco/plugins/builtin/meeting-agenda';
+import { createSqliteAgendaStore, type AgendaInvocation } from '@keeco/plugins/agenda';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import { localAgendaAuthority } from '../apps/api/src/local-agenda-authority.js';
 

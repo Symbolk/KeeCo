@@ -23,6 +23,6 @@
 
 ## 共创指导与插件文档
 
-`authoring-guidance`（`@keeco/authoring-guidance`）提供需求、资源、评测、交付四项版本化指导 Skill。四个 Creator／Optimizer 插件从真实 `skills/<name>/SKILL.md` 加载指令，发布代码归档同时携带声明的 `README.md`、`plugin.json` 和 `skills/`，历史任务恢复固定版本。
+`authoring-guidance`（`@keeco/authoring-guidance`）提供需求、资源、评测、交付四项版本化指导 Skill。四个 Creator／Optimizer 插件从真实 `skills/<name>/SKILL.md` 加载指令，发布代码归档同时携带声明的 `README.md`、`keeco.yaml`、`plugin.json` 和 `skills/`，历史任务恢复固定版本。
 
-每个插件按 Agent Plugins 布局提供 `plugin.json`、`README.md`、`skills/<name>/SKILL.md` 和技能内 `references/`；应用商店详情直接读取这些随包文件并支持相对文档链接。清单通过仓库 Agent Plugins 解析器校验，不代表所有外部宿主均能运行 KeeCo 的宿主工具。
+每个插件在 `keeco.yaml` 中以 `spec.contains.skills` 声明随包技能，按 Agent Plugins 布局提供 `plugin.json`、`README.md`、`skills/<name>/SKILL.md` 和技能内 `references/`；应用商店详情直接读取这些随包文件并支持相对文档链接。清单通过仓库 Agent Plugins 解析器校验，不代表所有外部宿主均能运行 KeeCo 的宿主工具。

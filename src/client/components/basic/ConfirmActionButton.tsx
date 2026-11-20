@@ -12,6 +12,7 @@ export interface ConfirmActionButtonProps extends Omit<
   confirmTitle?: ReactNode;
   confirmLabel?: string;
   confirmContent?: ReactNode;
+  renderTrigger?: (requestConfirmation: () => void) => ReactNode;
   describeError?: (error: unknown) => string;
 }
 
@@ -21,6 +22,7 @@ export function ConfirmActionButton({
   confirmTitle,
   confirmLabel,
   confirmContent = interfaceCopy('请确认后继续。'),
+  renderTrigger,
   describeError,
   children,
   type = 'text',
@@ -34,23 +36,30 @@ export function ConfirmActionButton({
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<{ description?: string | undefined } | null>(null);
   const running = useRef(false);
+  const requestConfirmation = () => {
+    setFailure(null);
+    setOpen(true);
+  };
   return (
     <>
-      <Button
-        autoInsertSpace={false}
-        {...props}
-        type={type}
-        danger={danger}
-        disabled={disabled}
-        loading={loading || pending}
-        onClick={(event) => {
-          event.stopPropagation();
-          setFailure(null);
-          setOpen(true);
-        }}
-      >
-        {children}
-      </Button>
+      {renderTrigger ? (
+        renderTrigger(requestConfirmation)
+      ) : (
+        <Button
+          autoInsertSpace={false}
+          {...props}
+          type={type}
+          danger={danger}
+          disabled={disabled}
+          loading={loading || pending}
+          onClick={(event) => {
+            event.stopPropagation();
+            requestConfirmation();
+          }}
+        >
+          {children}
+        </Button>
+      )}
       <Modal
         open={open}
         title={
@@ -63,7 +72,7 @@ export function ConfirmActionButton({
         }
         okText={confirmLabel ?? interfaceCopy('确认')}
         cancelText={interfaceCopy('取消')}
-        okButtonProps={{ danger }}
+        okButtonProps={{ danger, disabled }}
         cancelButtonProps={{ type: 'text', disabled: pending }}
         confirmLoading={pending}
         closable={!pending}

@@ -14,12 +14,16 @@ import {
 export function ProviderAppRecovery({
   providerId,
   requestedScopes,
+  allowedAuthMethods,
+  allowRegistration,
   isCurrent,
   onClose,
   onConnect
 }: {
   providerId: string;
   requestedScopes: readonly string[];
+  allowRegistration: boolean;
+  allowedAuthMethods?: readonly AuthMethodId[];
   isCurrent(): boolean;
   onClose(): void;
   onConnect(appId: string, authMethod: AuthMethodId, requestedScopes: string[]): void;
@@ -63,6 +67,8 @@ export function ProviderAppRecovery({
   if (state.provider)
     return (
       <ProviderAppSelectionDialog
+        {...(allowedAuthMethods && { allowedAuthMethods })}
+        allowRegistration={allowRegistration}
         contentOnly
         open
         onClose={onClose}

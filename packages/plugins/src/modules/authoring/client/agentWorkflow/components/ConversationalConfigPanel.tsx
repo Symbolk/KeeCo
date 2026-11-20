@@ -16,7 +16,7 @@ import { InlineTabs } from '@keeco/components/basic/InlineTabs';
 import { AssetTranslationField } from '@keeco/components/advanced/LocalizedTextInput';
 import { ArrowLeft, ChevronDown, ImagePlus, Rocket, Save } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import type { AgentSpec } from '@keeco/plugins/builtin/agents/client/lifecycle';
+import type { AgentSpec } from '@keeco/plugins/agents/client/lifecycle';
 import type { AuthorizedModelAuthoringView, TenantSkillView } from '@keeco/shared/api';
 import type { AgentPluginView } from '@keeco/shared/api/types/agentLifecycle';
 import { DEFAULT_AGENT_AVATARS } from '@keeco/components/advanced';
@@ -132,6 +132,7 @@ interface ConfigFormValues extends Omit<AssetLocalization, 'name' | 'description
   modelCatalogId?: string;
   sandbox: boolean;
   a2a: boolean;
+  publicCard: boolean;
 }
 
 function valuesFromSpec(
@@ -157,6 +158,7 @@ function valuesFromSpec(
     systemPrompt: spec.instructions.system,
     modelCatalogId: selectedModel?.modelCatalogId,
     a2a: spec.protocolPolicy?.a2a === true,
+    publicCard: spec.protocolPolicy?.publicCard === true,
     sandbox: Boolean(spec.executionRequirements.sandbox)
   } satisfies ConfigFormValues;
 }
@@ -286,7 +288,10 @@ export function ConversationalConfigPanel({
         ...spec.executionRequirements,
         sandbox
       },
-      protocolPolicy: { a2a: values.a2a },
+      protocolPolicy: {
+        a2a: values.a2a,
+        ...(values.a2a && values.publicCard ? { publicCard: true } : {})
+      },
       experience: {
         ...spec.experience,
         surfaces: spec.experience.surfaces.map((surface) =>

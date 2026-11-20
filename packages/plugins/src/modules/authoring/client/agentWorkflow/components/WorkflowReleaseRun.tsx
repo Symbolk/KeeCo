@@ -12,15 +12,15 @@ import {
   type PlatformJsonValue,
   type TriggerWorkflowExecutionRequest
 } from '@keeco/shared/api';
-import { runtimeExecutionsApi } from '@keeco/plugins/builtin/workflows/client/api/endpoints';
-import { workflowApi } from '@keeco/plugins/builtin/workflows/client/api/workflow';
-import { workflowInstallationApi } from '@keeco/plugins/builtin/workflows/client/api/workflowInstallations';
+import { runtimeExecutionsApi } from '@keeco/plugins/workflows/client/api/endpoints';
+import { workflowApi } from '@keeco/plugins/workflows/client/api/workflow';
+import { workflowInstallationApi } from '@keeco/plugins/workflows/client/api/workflowInstallations';
 import { type WorkflowInstallation } from '@keeco/shared/api/types/workflowInstallations';
 import { type WorkflowProductionRelease } from '@keeco/shared/api/types/workflow';
 import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
-import { useRuntimeExecution } from '@keeco/plugins/builtin/sessions/client/hooks/executions';
+import { useRuntimeExecution } from '@keeco/plugins/sessions/client/hooks/executions';
 import { useCurrentUser } from '@keeco/shared/auth';
-import type { ValueSchema, WorkflowSpec } from '@keeco/plugins/builtin/agents/client/lifecycle';
+import type { ValueSchema, WorkflowSpec } from '@keeco/plugins/agents/client/lifecycle';
 
 interface RunIntent {
   request: TriggerWorkflowExecutionRequest;

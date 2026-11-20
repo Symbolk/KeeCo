@@ -25,7 +25,7 @@ it('omits optional account tools without an account proof but refuses replay of 
     pool: { query } as unknown as Pool,
     bundles: [
       {
-        packageKey: '@keeco/bundle-probe',
+        packageKey: '@keeco/probe',
         digest: packageDigest,
         capabilities: ['test.echo'],
         current: () => service
@@ -39,7 +39,7 @@ it('omits optional account tools without an account proof but refuses replay of 
     component: {
       installationId: newEntityId(),
       packageId: newEntityId(),
-      packageKey: '@keeco/bundle-probe',
+      packageKey: '@keeco/probe',
       packageDigest,
       controlVersion: 1,
       componentId: 'host',

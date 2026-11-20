@@ -57,6 +57,41 @@ it('scans the selected project and imports the selected skill once', async () =>
     projectId: 'project-id'
   });
 });
+it('installs every skill chosen with the checkboxes', async () => {
+  vi.mocked(apiGet).mockResolvedValue(target);
+  const installed = new Set<string>();
+  vi.mocked(apiCommand).mockImplementation(async (path, body) => {
+    if (path.endsWith('/previous-links')) return [];
+    if (path.endsWith('/scan'))
+      return ['one', 'two'].map((key) => ({
+        key,
+        name: key,
+        description: key,
+        scope: 'user',
+        path: '/' + key,
+        enabled: true,
+        state: installed.has(key) ? 'installed' : 'available'
+      }));
+    if (path.endsWith('/import')) {
+      installed.add((body as { key: string }).key);
+      return {};
+    }
+    throw new Error('unexpected request');
+  });
+  mount(<FrameworkSkills owner="local-owner:test" />);
+  fireEvent.click(await screen.findByRole('button', { name: '扫描 Codex' }));
+  fireEvent.click(await screen.findByRole('checkbox', { name: '全选' }));
+  fireEvent.click(screen.getByRole('button', { name: '安装所选' }));
+  expect(await screen.findAllByText('已安装')).toHaveLength(2);
+  expect(apiCommand).toHaveBeenCalledWith('/api/v1/standard-plugins/frameworks/import', {
+    key: 'one',
+    framework: 'codex'
+  });
+  expect(apiCommand).toHaveBeenCalledWith('/api/v1/standard-plugins/frameworks/import', {
+    key: 'two',
+    framework: 'codex'
+  });
+});
 it('shows the observed source and offers removal after link verification', async () => {
   const detail = {
     packageId: 'example-package',
@@ -105,7 +140,7 @@ it('requires tool selection, shows the token once and removes the revoked client
     active = true;
     return { id: 'grant', url, token: 'test-only' };
   });
-  mount(<PluginMcpSharing installationId="install" packageKey="@keeco/bundle-todos" />);
+  mount(<PluginMcpSharing installationId="install" packageKey="@keeco/plugins/todos" />);
   const create = await screen.findByRole('button', { name: '仅授权' });
   expect((create as HTMLButtonElement).disabled).toBe(true);
   fireEvent.click(screen.getByRole('checkbox', { name: '读取待办' }));
@@ -122,7 +157,7 @@ it('requires tool selection, shows the token once and removes the revoked client
   expect(await screen.findByText(/export KEECO_MCP_grant=test-only/)).toBeTruthy();
   expect(apiCommand).toHaveBeenCalledWith('/api/v1/plugin-mcp/installations/install', {
     client: 'Codex',
-    key: '@keeco/bundle-todos',
+    key: '@keeco/plugins/todos',
     tools: ['todos_read']
   });
   fireEvent.click(screen.getByRole('button', { name: '隐藏令牌' }));
@@ -174,4 +209,37 @@ it('selects a named client and retries a failed installation without issuing a s
   expect(apiCommand).toHaveBeenCalledWith('/api/v1/plugin-mcp/clients/grant-id/install', {
     consent: true
   });
+});
+
+it('issues only the memory tools corresponding to the explicitly selected scope rights', async () => {
+  vi.mocked(apiGet).mockResolvedValue({
+    tools: [
+      { name: 'memory.read', title: '读取' },
+      { name: 'memory.write', title: '写入' }
+    ],
+    scopes: [{ kind: 'project', id: 'project-id', label: '项目资料', writable: false }],
+    clients: [],
+    listenerError: ''
+  });
+  vi.mocked(apiCommand).mockResolvedValue({
+    id: 'grant',
+    url: 'http://localhost/mcp/grant',
+    token: 'test-only'
+  });
+  mount(<PluginMcpSharing installationId="install" packageKey="keeco.memory" drawer />);
+  const read = await screen.findByRole('checkbox', { name: '项目资料 读取' });
+  expect(
+    (screen.getByRole('checkbox', { name: '项目资料 写入' }) as HTMLInputElement).disabled
+  ).toBe(true);
+  fireEvent.click(read);
+  expect(screen.getByText('已选 1 个记忆范围 · 读取')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '仅授权' }));
+  await waitFor(() =>
+    expect(apiCommand).toHaveBeenCalledWith('/api/v1/plugin-mcp/installations/install', {
+      client: 'Codex',
+      key: 'keeco.memory',
+      tools: ['memory.read'],
+      scopes: [{ kind: 'project', id: 'project-id', read: true, write: false }]
+    })
+  );
 });

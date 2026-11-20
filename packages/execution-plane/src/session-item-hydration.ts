@@ -1,4 +1,4 @@
-import type { GenuiStore } from '@keeco/plugins/builtin/interactions';
+import type { GenuiStore } from '@keeco/plugins/interactions';
 import type { RunRecord, CallRecord } from '@keeco/agent-runtime';
 import type { SessionItemView } from '@keeco/contracts';
 import { withSessionProcess } from '@keeco/session/process-projection';
@@ -12,7 +12,7 @@ import type {
   SessionAdmissionStore,
   SessionDelegationStore,
   SessionTenantScope
-} from '@keeco/plugins/builtin/sessions';
+} from '@keeco/plugins/sessions';
 
 type MessageRun = Pick<RunRecord, 'id' | 'tenantId' | 'output' | 'status' | 'failure'> & {
   input: { sessionContext?: { sessionId: string } };

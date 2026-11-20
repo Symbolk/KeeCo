@@ -88,8 +88,14 @@ const friendlyDocumentTypes: Record<string, string> = {
   'application/json': 'JSON'
 };
 
+function normalizeMimeType(mimeType: string): string {
+  // Drop MIME parameters (`; charset=utf-8`) and compare the essence case-insensitively.
+  const [essence] = mimeType.split(';', 1);
+  return essence.trim().toLowerCase();
+}
+
 export function documentTypeLabel(mimeType: string): string {
-  return friendlyDocumentTypes[mimeType] ?? mimeType;
+  return friendlyDocumentTypes[normalizeMimeType(mimeType)] ?? mimeType;
 }
 
 export function formatBytes(bytes: number): string {

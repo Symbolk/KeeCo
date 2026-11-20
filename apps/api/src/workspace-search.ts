@@ -79,7 +79,7 @@ const sources: SearchSource[] = [
         ORDER BY document_id, version DESC
       ), entries AS (
         SELECT id, 'folder'::text AS kind, name AS title, ''::text AS excerpt,
-          '我的文件'::text AS location, created_at AS updated_at,
+          '会话产物'::text AS location, created_at AS updated_at,
           'title'::text AS matched_field, parent_id,
           NULL::text AS scope
         FROM file_directories WHERE tenant_id=$1 AND owner_user_id=$2
@@ -88,7 +88,7 @@ const sources: SearchSource[] = [
         SELECT d.id, 'document', COALESCE(p.name, d.title),
           CASE WHEN d.format IN ('md','txt') AND octet_length(d.content)<1048576
             THEN left(convert_from(d.content, 'UTF8'), 180) ELSE '' END,
-          '我的文件', d.created_at,
+          '会话产物', d.created_at,
           CASE WHEN strpos(lower(COALESCE(p.name, d.title)), $3)>0 THEN 'title' ELSE 'content' END,
           p.parent_id, NULL
         FROM latest_documents d
@@ -99,7 +99,7 @@ const sources: SearchSource[] = [
             AND strpos(lower(convert_from(d.content, 'UTF8')), $3)>0)
         UNION ALL
         SELECT substring(a.idempotency_key from length('document-host:' || $2 || ':') + 1),
-          'attachment', COALESCE(p.name, a.name), '', '我的文件', a.updated_at,
+          'attachment', COALESCE(p.name, a.name), '', '会话产物', a.updated_at,
           'title', p.parent_id, NULL
         FROM artifacts a
         LEFT JOIN file_placements p ON p.tenant_id=$1 AND p.owner_user_id=$2
@@ -270,7 +270,7 @@ const filesWithoutDirectories = `
     SELECT id, 'document'::text AS kind, title,
       CASE WHEN format IN ('md','txt') AND octet_length(content)<1048576
         THEN left(convert_from(content, 'UTF8'), 180) ELSE '' END AS excerpt,
-      '我的文件'::text AS location, created_at AS updated_at,
+      '会话产物'::text AS location, created_at AS updated_at,
       CASE WHEN strpos(lower(title), $3)>0 THEN 'title' ELSE 'content' END AS matched_field,
       NULL::text AS parent_id, NULL::text AS scope
     FROM latest_documents
@@ -279,7 +279,7 @@ const filesWithoutDirectories = `
         AND strpos(lower(convert_from(content, 'UTF8')), $3)>0)
     UNION ALL
     SELECT substring(idempotency_key from length('document-host:' || $2 || ':') + 1),
-      'attachment', name, '', '我的文件', updated_at, 'title', NULL, NULL
+      'attachment', name, '', '会话产物', updated_at, 'title', NULL, NULL
     FROM artifacts
     WHERE tenant_id=$1 AND created_by=$2 AND status='available'
       AND starts_with(idempotency_key, 'document-host:' || $2 || ':')

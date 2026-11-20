@@ -6,7 +6,7 @@ import { basename, dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { pipeline } from 'node:stream/promises';
 import { Readable } from 'node:stream';
-import type { CodeSandboxPort } from '@keeco/plugins/builtin/project-files';
+import type { CodeSandboxPort } from '@keeco/plugins/project-files';
 import { snapshotLines, SNAPSHOT_BOOTSTRAP } from './local-snapshot-sandbox.js';
 import { buildCommandEnv, OutputCollector, validateCommandArgv } from './project-workspace.js';
 import {

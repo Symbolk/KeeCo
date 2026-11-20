@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url';
 import { createServer } from 'node:http';
 import { chromium } from 'playwright';
 import { newEntityId } from '@keeco/ids';
-import { runtimeTools } from '../../../packages/plugins/bundles/appweave/runtime/contract.mjs';
+import { runtimeTools } from '../../../packages/plugins/src/modules/appweave/runtime/contract.mjs';
 
 test(
   'generated skill executes in OS isolation through the existing authenticated tab',
@@ -48,7 +48,7 @@ test(
       ]
     };
     await cp(
-      new URL('../../../packages/plugins/bundles/appweave/runtime', import.meta.url),
+      new URL('../../../packages/plugins/src/modules/appweave/runtime', import.meta.url),
       join(root, 'runtime'),
       { recursive: true }
     );

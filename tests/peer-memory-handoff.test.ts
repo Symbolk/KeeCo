@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteCoreMemory } from '@keeco/plugins/builtin/memory';
+import { SqliteCoreMemory } from '@keeco/plugins/memory';
 import { SqliteHandoffStore } from '@keeco/session';
 import type { ScopedMemoryActor } from '@keeco/execution-plane';
 import { LocalMemoryHandoff } from '../apps/api/src/local-memory-handoff.js';

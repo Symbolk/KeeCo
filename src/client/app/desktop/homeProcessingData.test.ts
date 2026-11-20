@@ -80,10 +80,10 @@ it('keeps schedule confirmation tied to the real pending call rather than detect
   ] as SessionItemView[];
   const [todo] = homeTodos(detail, items);
   expect(todo).toMatchObject({
-    kind: 'schedule',
+    kind: 'approval',
     title: '产品评审',
     approval: { runId: 'run', callId: 'call', requestDigest: 'sha256:request' },
-    schedule: { destination: 'KeeCo 日程' },
+    display: { facts: [{ label: '建议时间' }, { label: '将写入', text: 'KeeCo 日程' }] },
     sourceQuote: '下周五评审'
   });
   items[0]!.payload = {

@@ -1,0 +1,902 @@
+# 飞书插件清单（个人账号方案，设计评审用）
+# 1.2-draft 是拟议格式。实际安装仍读取插件目录中的 1.1 清单。
+# 所有 YAML 字段均由插件发布。账号连接、凭据、委托授权和已选资源见同目录的 runtime-example.yaml。
+- keeco:
+    specVersion: 1.2-draft
+    displayName: 飞书
+    summary: 让智能体用你的飞书账号查看和管理日程。
+    translations:
+      en:
+        displayName: Feishu
+        summary: Let an agent view and manage events using your Feishu account.
+    purpose: integrations
+    section: apps
+    tags:
+      - zh-CN: 日程
+        en: Calendars
+      - zh-CN: 通讯录
+        en: Directory
+    # 首次使用时显示“连接飞书账号”。连接成功后，每个已连接账号各占一行。
+    identities:
+      - id: feishu-user
+        service: feishu
+        kind: user
+        title: 飞书账号
+    # 打开“管理权限”后展示以下 4 个公开操作，逐项授权。
+    publicActions:
+      - id: calendar.list-calendars
+        requirements: 连接飞书账号，并允许智能体读取此账号可见的日历列表。
+        implementations:
+          - feishu-calendar.list-calendars
+          - feishu-application-calendar.list-calendars
+        translations:
+          en:
+            title: List calendars
+            description: Choose a calendar from the personal, shared and resource calendars visible to the connected identity.
+            requirements: Connect your Feishu account and allow access to the calendar list.
+      - id: calendar.read-events
+        requirements: 选择此账号可访问的日历，允许指定智能体读取其中的日程。
+        implementations:
+          - feishu-calendar.read-events
+          - feishu-application-calendar.read-events
+        translations:
+          en:
+            title: View events
+            description: See events in a selected calendar for a given time range.
+            requirements: Choose a calendar you can access and allow the selected agent to read its events.
+      - id: calendar.update-event
+        requirements: 使用有编辑权的飞书用户账号，单独允许智能体修改日程。
+        implementations:
+          - feishu-application-calendar-write.update-event
+        translations:
+          en:
+            title: Edit an event
+            description: Ask the desktop agent to change the title, time or location of a previously read event in its original calendar.
+            requirements: Use a Feishu user account with edit access and grant the agent permission to update events.
+      - id: calendar.delete-event
+        requirements: 使用有删除权的飞书用户账号，单独允许智能体删除日程。
+        implementations:
+          - feishu-application-calendar-write.delete-event
+        translations:
+          en:
+            title: Delete an event
+            description: Ask the desktop agent to delete a previously read event from its original calendar.
+            requirements: Use a Feishu user account with delete access and grant the agent permission to delete events.
+    # 详情页按组展示权限入口，管理面板按组内顺序列出操作。
+    operationGroups:
+      - id: calendar
+        title: 日历访问权限
+        summary: 选择智能体可以访问的日历和允许执行的操作。
+        translations:
+          en:
+            title: Calendar access
+            summary: Choose which calendars an agent can access and what it can do.
+        operations:
+          - calendar.list-calendars
+          - calendar.read-events
+          - calendar.update-event
+          - calendar.delete-event
+    # 调用时须同时满足公开操作及选中实现的权限要求。访问飞书的操作统一使用 feishu-user。
+    # scopeAlternatives 的外层任选一组，组内全部满足。实际使用的账号由授权记录指定。
+    # target.input 来自已校验的输入。target.inputs 按顺序提供一个复合资源键的各部分。
+    # 宿主将目标解析为当前租户及连接下的资源，检查所选资源和操作。
+    operations:
+      - kind: application
+        id: calendar.list-calendars
+        entry: keeco-feishu
+        version: 1.0.0
+        title: 查看日历列表
+        description: 列出已连接身份可见的个人日历、共享日历和资源日历，供你选择日程来源。
+        effect: none
+        permissions:
+          - resourceType: agenda
+            action: agenda.events.read
+          - identity: feishu-user
+            resourceType: feishu.calendar
+            action: list-calendars
+            scopeAlternatives:
+              - ['calendar:calendar:read']
+              - ['calendar:calendar:readonly']
+              - ['calendar:calendar']
+        operation: list-calendars
+        availability: host
+        input:
+          type: object
+          properties: {}
+          additionalProperties: false
+      - kind: application
+        # 查看日程同时要求本机日程权限和绑定到具体飞书日历的读取权限。
+        id: calendar.read-events
+        entry: keeco-feishu
+        version: 1.0.0
+        title: 查看日程
+        description: 按时间范围查看所选日历里的日程。
+        effect: none
+        permissions:
+          - resourceType: agenda
+            action: agenda.events.read
+          - identity: feishu-user
+            resourceType: feishu.calendar
+            action: read-events
+            scopeAlternatives:
+              - ['calendar:calendar.event:read']
+              - ['calendar:calendar:readonly']
+              - ['calendar:calendar']
+            target:
+              input: /calendarId
+        operation: read-events
+        availability: host
+        input:
+          type: object
+          properties:
+            calendarId:
+              type: string
+              minLength: 1
+              maxLength: 1024
+            from:
+              type: string
+              format: date-time
+            to:
+              type: string
+              format: date-time
+          required:
+            - calendarId
+            - from
+            - to
+          additionalProperties: false
+      - kind: application
+        # 宿主从已读取的原日程解析写入目标，具体连接器使用日历和事件组成的资源键。
+        id: calendar.update-event
+        entry: keeco-feishu
+        version: 1.0.0
+        title: 修改日程
+        description: 让桌面端智能体修改已读取日程的标题、时间或地点，并写回原日历。
+        effect: external-unknown
+        permissions:
+          - resourceType: agenda
+            action: agenda.events.update
+            identity: feishu-user
+        operation: update-event
+        availability: host
+      - kind: application
+        id: calendar.delete-event
+        entry: keeco-feishu
+        version: 1.0.0
+        title: 删除日程
+        description: 让桌面端智能体从原日历删除一条已读取的日程。
+        effect: external-unknown
+        permissions:
+          - resourceType: agenda
+            action: agenda.events.delete
+            identity: feishu-user
+        operation: delete-event
+        availability: host
+      - kind: connector
+        id: feishu-calendar.list-calendars
+        entry: keeco-feishu
+        version: 2.0.0
+        title: 查询已连接账号的日历
+        description: 查询已连接账号的日历
+        permissions:
+          - identity: feishu-user
+            resourceType: feishu.calendar
+            action: list-calendars
+            scopeAlternatives:
+              - ['calendar:calendar:read']
+        connector: feishu-calendar
+        operation: list-calendars
+        input:
+          type: object
+          properties: {}
+          additionalProperties: false
+        effect: none
+        availability: host
+      - kind: connector
+        id: feishu-calendar.read-events
+        entry: keeco-feishu
+        version: 2.0.0
+        title: 查询已连接账号的日程
+        description: 查询已连接账号的日程
+        permissions:
+          - identity: feishu-user
+            resourceType: feishu.calendar
+            action: read-events
+            scopeAlternatives:
+              - ['calendar:calendar.event:read']
+            target:
+              input: /calendarId
+        connector: feishu-calendar
+        operation: read-events
+        input:
+          type: object
+          properties:
+            calendarId:
+              type: string
+              minLength: 1
+              maxLength: 1024
+            from:
+              type: string
+              format: date-time
+            to:
+              type: string
+              format: date-time
+          required:
+            - calendarId
+            - from
+            - to
+          additionalProperties: false
+        effect: none
+        availability: host
+      - kind: connector
+        id: feishu-application-calendar-write.update-event
+        entry: keeco-feishu
+        version: 1.0.0
+        title: 更新飞书日程
+        description: 更新飞书日程
+        permissions:
+          - identity: feishu-user
+            resourceType: feishu.calendar-event
+            action: update-event
+            scopeAlternatives:
+              - ['calendar:calendar.event:update']
+              - ['calendar:calendar']
+            target:
+              inputs:
+                - /calendarId
+                - /eventId
+        connector: feishu-application-calendar-write
+        operation: update-event
+        input:
+          $schema: https://json-schema.org/draft/2020-12/schema
+          type: object
+          properties:
+            calendarId:
+              type: string
+              minLength: 1
+              maxLength: 1024
+              pattern: ^[A-Za-z0-9_.@-]+$
+            eventId:
+              type: string
+              minLength: 1
+              maxLength: 1024
+              pattern: ^[A-Za-z0-9_-]+$
+            changes:
+              type: object
+              properties:
+                summary:
+                  type: string
+                  minLength: 1
+                  maxLength: 1000
+                location:
+                  type: object
+                  properties:
+                    name:
+                      type: string
+                      minLength: 1
+                      maxLength: 512
+                    address:
+                      type: string
+                      minLength: 1
+                      maxLength: 255
+                  required:
+                    - name
+                  additionalProperties: false
+                startTime:
+                  anyOf:
+                    - type: object
+                      properties:
+                        date:
+                          type: string
+                          format: date
+                          pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))$
+                      required:
+                        - date
+                      additionalProperties: false
+                    - type: object
+                      properties:
+                        timestamp:
+                          type: string
+                          pattern: ^(0|[1-9]\d{0,11})$
+                        timezone:
+                          type: string
+                          minLength: 1
+                          maxLength: 100
+                      required:
+                        - timestamp
+                        - timezone
+                      additionalProperties: false
+                endTime:
+                  anyOf:
+                    - type: object
+                      properties:
+                        date:
+                          type: string
+                          format: date
+                          pattern: ^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))$
+                      required:
+                        - date
+                      additionalProperties: false
+                    - type: object
+                      properties:
+                        timestamp:
+                          type: string
+                          pattern: ^(0|[1-9]\d{0,11})$
+                        timezone:
+                          type: string
+                          minLength: 1
+                          maxLength: 100
+                      required:
+                        - timestamp
+                        - timezone
+                      additionalProperties: false
+              additionalProperties: false
+          required:
+            - calendarId
+            - eventId
+            - changes
+          additionalProperties: false
+        effect: external-unknown
+        availability: host
+      - kind: connector
+        id: feishu-application-calendar-write.delete-event
+        entry: keeco-feishu
+        version: 1.0.0
+        title: 删除飞书日程
+        description: 删除飞书日程
+        permissions:
+          - identity: feishu-user
+            resourceType: feishu.calendar-event
+            action: delete-event
+            scopeAlternatives:
+              - ['calendar:calendar.event:delete']
+              - ['calendar:calendar']
+            target:
+              inputs:
+                - /calendarId
+                - /eventId
+        connector: feishu-application-calendar-write
+        operation: delete-event
+        input:
+          $schema: https://json-schema.org/draft/2020-12/schema
+          type: object
+          properties:
+            calendarId:
+              type: string
+              minLength: 1
+              maxLength: 1024
+              pattern: ^[A-Za-z0-9_.@-]+$
+            eventId:
+              type: string
+              minLength: 1
+              maxLength: 1024
+              pattern: ^[A-Za-z0-9_-]+$
+          required:
+            - calendarId
+            - eventId
+          additionalProperties: false
+        effect: external-unknown
+        availability: host
+      - kind: connector
+        id: feishu-application-calendar.list-calendars
+        entry: keeco-feishu
+        version: 1.0.0
+        title: 列出应用可访问的日历
+        description: 列出应用可访问的日历
+        permissions:
+          - identity: feishu-user
+            resourceType: feishu.calendar
+            action: list-calendars
+            scopeAlternatives:
+              - ['calendar:calendar:read']
+              - ['calendar:calendar:readonly']
+              - ['calendar:calendar']
+        connector: feishu-application-calendar
+        operation: list-calendars
+        input:
+          type: object
+          properties: {}
+          additionalProperties: false
+        effect: none
+        availability: host
+      - kind: connector
+        id: feishu-application-calendar.read-events
+        entry: keeco-feishu
+        version: 1.0.0
+        title: 读取应用可访问的日程
+        description: 读取应用可访问的日程
+        permissions:
+          - identity: feishu-user
+            resourceType: feishu.calendar
+            action: read-events
+            scopeAlternatives:
+              - ['calendar:calendar.event:read']
+              - ['calendar:calendar:readonly']
+              - ['calendar:calendar']
+            target:
+              input: /calendarId
+        connector: feishu-application-calendar
+        operation: read-events
+        input:
+          type: object
+          properties:
+            calendarId:
+              type: string
+              minLength: 1
+              maxLength: 1024
+            from:
+              type: string
+              format: date-time
+            to:
+              type: string
+              format: date-time
+          required:
+            - calendarId
+            - from
+            - to
+          additionalProperties: false
+        effect: none
+        availability: host
+      - kind: connector
+        id: feishu-documents-personal.read-document
+        entry: keeco-feishu
+        version: 1.0.0
+        title: 阅读个人文档
+        description: 阅读个人文档
+        permissions:
+          - identity: feishu-user
+            resourceType: feishu.document
+            action: read-document
+            scopeAlternatives:
+              - ['docx:document:readonly']
+              - ['docx:document']
+            target:
+              input: /documentId
+        connector: feishu-documents-personal
+        operation: read-document
+        input:
+          $schema: https://json-schema.org/draft/2020-12/schema
+          type: object
+          properties:
+            documentId:
+              type: string
+              minLength: 1
+              maxLength: 100
+              pattern: ^[A-Za-z0-9_-]+$
+          required:
+            - documentId
+          additionalProperties: false
+        effect: none
+        availability: host
+      - kind: connector
+        id: feishu-documents-enterprise.read-document
+        entry: keeco-feishu
+        version: 1.0.0
+        title: 阅读企业文档
+        description: 阅读企业文档
+        permissions:
+          - identity: feishu-user
+            resourceType: feishu.document
+            action: read-document
+            scopeAlternatives:
+              - ['docx:document:readonly']
+              - ['docx:document']
+            target:
+              input: /documentId
+        connector: feishu-documents-enterprise
+        operation: read-document
+        input:
+          $schema: https://json-schema.org/draft/2020-12/schema
+          type: object
+          properties:
+            documentId:
+              type: string
+              minLength: 1
+              maxLength: 100
+              pattern: ^[A-Za-z0-9_-]+$
+          required:
+            - documentId
+          additionalProperties: false
+        effect: none
+        availability: host
+      - kind: connector
+        id: feishu-files-personal.list-files
+        entry: keeco-feishu
+        version: 1.0.0
+        title: 列出个人文件夹内容
+        description: 列出个人文件夹内容
+        permissions:
+          - identity: feishu-user
+            resourceType: feishu.folder
+            action: list-files
+            scopeAlternatives:
+              - ['space:document:retrieve']
+              - ['drive:drive:readonly']
+              - ['drive:drive']
+            target:
+              input: /folderToken
+        connector: feishu-files-personal
+        operation: list-files
+        input:
+          $schema: https://json-schema.org/draft/2020-12/schema
+          type: object
+          properties:
+            folderToken:
+              type: string
+              minLength: 1
+              maxLength: 100
+              pattern: ^[A-Za-z0-9_-]+$
+          required:
+            - folderToken
+          additionalProperties: false
+        effect: none
+        availability: host
+      - kind: connector
+        id: feishu-files-enterprise.list-files
+        entry: keeco-feishu
+        version: 1.0.0
+        title: 列出企业文件夹内容
+        description: 列出企业文件夹内容
+        permissions:
+          - identity: feishu-user
+            resourceType: feishu.folder
+            action: list-files
+            scopeAlternatives:
+              - ['space:document:retrieve']
+              - ['drive:drive:readonly']
+              - ['drive:drive']
+            target:
+              input: /folderToken
+        connector: feishu-files-enterprise
+        operation: list-files
+        input:
+          $schema: https://json-schema.org/draft/2020-12/schema
+          type: object
+          properties:
+            folderToken:
+              type: string
+              minLength: 1
+              maxLength: 100
+              pattern: ^[A-Za-z0-9_-]+$
+          required:
+            - folderToken
+          additionalProperties: false
+        effect: none
+        availability: host
+      - kind: connector
+        id: feishu-data-personal.read-sheet-range
+        entry: keeco-feishu
+        version: 1.0.0
+        title: 读取个人电子表格单元格
+        description: 读取个人电子表格单元格
+        permissions:
+          - identity: feishu-user
+            resourceType: feishu.spreadsheet
+            action: read-sheet-range
+            scopeAlternatives:
+              - ['sheets:spreadsheet:readonly']
+              - ['sheets:spreadsheet']
+              - ['drive:drive:readonly']
+              - ['drive:drive']
+            target:
+              input: /spreadsheetToken
+        connector: feishu-data-personal
+        operation: read-sheet-range
+        input:
+          $schema: https://json-schema.org/draft/2020-12/schema
+          type: object
+          properties:
+            spreadsheetToken:
+              type: string
+              minLength: 1
+              maxLength: 100
+              pattern: ^[A-Za-z0-9_-]+$
+            range:
+              type: string
+              maxLength: 100
+              pattern: ^[A-Za-z0-9_-]+![A-Z]{1,3}[1-9]\d{0,6}:[A-Z]{1,3}[1-9]\d{0,6}$
+          required:
+            - spreadsheetToken
+            - range
+          additionalProperties: false
+        effect: none
+        availability: host
+      - kind: connector
+        id: feishu-data-personal.read-base-records
+        entry: keeco-feishu
+        version: 1.0.0
+        title: 读取个人多维表格记录
+        description: 读取个人多维表格记录
+        permissions:
+          - identity: feishu-user
+            resourceType: feishu.base-table
+            action: read-base-records
+            scopeAlternatives:
+              - ['base:record:retrieve']
+            target:
+              inputs:
+                - /appToken
+                - /tableId
+        connector: feishu-data-personal
+        operation: read-base-records
+        input:
+          $schema: https://json-schema.org/draft/2020-12/schema
+          type: object
+          properties:
+            appToken:
+              type: string
+              minLength: 1
+              maxLength: 100
+              pattern: ^[A-Za-z0-9_-]+$
+            tableId:
+              type: string
+              minLength: 1
+              maxLength: 50
+              pattern: ^[A-Za-z0-9_-]+$
+          required:
+            - appToken
+            - tableId
+          additionalProperties: false
+        effect: none
+        availability: host
+      - kind: connector
+        id: feishu-data-enterprise.read-sheet-range
+        entry: keeco-feishu
+        version: 1.0.0
+        title: 读取企业电子表格单元格
+        description: 读取企业电子表格单元格
+        permissions:
+          - identity: feishu-user
+            resourceType: feishu.spreadsheet
+            action: read-sheet-range
+            scopeAlternatives:
+              - ['sheets:spreadsheet:readonly']
+              - ['sheets:spreadsheet']
+              - ['drive:drive:readonly']
+              - ['drive:drive']
+            target:
+              input: /spreadsheetToken
+        connector: feishu-data-enterprise
+        operation: read-sheet-range
+        input:
+          $schema: https://json-schema.org/draft/2020-12/schema
+          type: object
+          properties:
+            spreadsheetToken:
+              type: string
+              minLength: 1
+              maxLength: 100
+              pattern: ^[A-Za-z0-9_-]+$
+            range:
+              type: string
+              maxLength: 100
+              pattern: ^[A-Za-z0-9_-]+![A-Z]{1,3}[1-9]\d{0,6}:[A-Z]{1,3}[1-9]\d{0,6}$
+          required:
+            - spreadsheetToken
+            - range
+          additionalProperties: false
+        effect: none
+        availability: host
+      - kind: connector
+        id: feishu-data-enterprise.read-base-records
+        entry: keeco-feishu
+        version: 1.0.0
+        title: 读取企业多维表格记录
+        description: 读取企业多维表格记录
+        permissions:
+          - identity: feishu-user
+            resourceType: feishu.base-table
+            action: read-base-records
+            scopeAlternatives:
+              - ['base:record:retrieve']
+            target:
+              inputs:
+                - /appToken
+                - /tableId
+        connector: feishu-data-enterprise
+        operation: read-base-records
+        input:
+          $schema: https://json-schema.org/draft/2020-12/schema
+          type: object
+          properties:
+            appToken:
+              type: string
+              minLength: 1
+              maxLength: 100
+              pattern: ^[A-Za-z0-9_-]+$
+            tableId:
+              type: string
+              minLength: 1
+              maxLength: 50
+              pattern: ^[A-Za-z0-9_-]+$
+          required:
+            - appToken
+            - tableId
+          additionalProperties: false
+        effect: none
+        availability: host
+      - kind: connector
+        id: feishu-todos-personal.read-task
+        entry: keeco-feishu
+        version: 1.0.0
+        title: 查看个人任务详情
+        description: 查看个人任务详情
+        permissions:
+          - identity: feishu-user
+            resourceType: feishu.task
+            action: read-task
+            scopeAlternatives:
+              - ['task:task:read']
+              - ['task:task:write']
+            target:
+              input: /taskGuid
+        connector: feishu-todos-personal
+        operation: read-task
+        input:
+          $schema: https://json-schema.org/draft/2020-12/schema
+          type: object
+          properties:
+            taskGuid:
+              type: string
+              minLength: 1
+              maxLength: 100
+              pattern: ^[A-Za-z0-9_-]+$
+          required:
+            - taskGuid
+          additionalProperties: false
+        effect: none
+        availability: host
+      - kind: connector
+        id: feishu-todos-enterprise.read-task
+        entry: keeco-feishu
+        version: 1.0.0
+        title: 查看企业任务详情
+        description: 查看企业任务详情
+        permissions:
+          - identity: feishu-user
+            resourceType: feishu.task
+            action: read-task
+            scopeAlternatives:
+              - ['task:task:read']
+              - ['task:task:write']
+            target:
+              input: /taskGuid
+        connector: feishu-todos-enterprise
+        operation: read-task
+        input:
+          $schema: https://json-schema.org/draft/2020-12/schema
+          type: object
+          properties:
+            taskGuid:
+              type: string
+              minLength: 1
+              maxLength: 100
+              pattern: ^[A-Za-z0-9_-]+$
+          required:
+            - taskGuid
+          additionalProperties: false
+        effect: none
+        availability: host
+      - kind: connector
+        id: feishu-meetings-personal.read-transcript
+        entry: keeco-feishu
+        version: 1.0.0
+        title: 读取个人妙记转写
+        description: 读取个人妙记转写
+        permissions:
+          - identity: feishu-user
+            resourceType: feishu.minute
+            action: read-transcript
+            scopeAlternatives:
+              - ['minutes:minutes.transcript:export']
+            target:
+              input: /minuteToken
+        connector: feishu-meetings-personal
+        operation: read-transcript
+        input:
+          $schema: https://json-schema.org/draft/2020-12/schema
+          type: object
+          properties:
+            minuteToken:
+              type: string
+              minLength: 24
+              maxLength: 24
+              pattern: ^[A-Za-z0-9_-]+$
+          required:
+            - minuteToken
+          additionalProperties: false
+        effect: none
+        availability: host
+      - kind: connector
+        id: feishu-meetings-enterprise.read-transcript
+        entry: keeco-feishu
+        version: 1.0.0
+        title: 读取企业妙记转写
+        description: 读取企业妙记转写
+        permissions:
+          - identity: feishu-user
+            resourceType: feishu.minute
+            action: read-transcript
+            scopeAlternatives:
+              - ['minutes:minutes.transcript:export']
+            target:
+              input: /minuteToken
+        connector: feishu-meetings-enterprise
+        operation: read-transcript
+        input:
+          $schema: https://json-schema.org/draft/2020-12/schema
+          type: object
+          properties:
+            minuteToken:
+              type: string
+              minLength: 24
+              maxLength: 24
+              pattern: ^[A-Za-z0-9_-]+$
+          required:
+            - minuteToken
+          additionalProperties: false
+        effect: none
+        availability: host
+      - kind: connector
+        id: feishu-whiteboards-personal.read-nodes
+        entry: keeco-feishu
+        version: 1.0.0
+        title: 读取个人画板节点
+        description: 读取个人画板节点
+        permissions:
+          - identity: feishu-user
+            resourceType: feishu.whiteboard
+            action: read-nodes
+            scopeAlternatives:
+              - ['board:whiteboard:node:read']
+            target:
+              input: /whiteboardId
+        connector: feishu-whiteboards-personal
+        operation: read-nodes
+        input:
+          $schema: https://json-schema.org/draft/2020-12/schema
+          type: object
+          properties:
+            whiteboardId:
+              type: string
+              minLength: 22
+              maxLength: 27
+              pattern: ^[A-Za-z0-9_-]+$
+          required:
+            - whiteboardId
+          additionalProperties: false
+        effect: none
+        availability: host
+      - kind: connector
+        id: feishu-whiteboards-enterprise.read-nodes
+        entry: keeco-feishu
+        version: 1.0.0
+        title: 读取企业画板节点
+        description: 读取企业画板节点
+        permissions:
+          - identity: feishu-user
+            resourceType: feishu.whiteboard
+            action: read-nodes
+            scopeAlternatives:
+              - ['board:whiteboard:node:read']
+            target:
+              input: /whiteboardId
+        connector: feishu-whiteboards-enterprise
+        operation: read-nodes
+        input:
+          $schema: https://json-schema.org/draft/2020-12/schema
+          type: object
+          properties:
+            whiteboardId:
+              type: string
+              minLength: 22
+              maxLength: 27
+              pattern: ^[A-Za-z0-9_-]+$
+          required:
+            - whiteboardId
+          additionalProperties: false
+        effect: none
+        availability: host
+# Cordis 入口装配飞书接入实现。OAuth 端点、登录协议和凭据刷新由接入实现负责。
+- insert:
+    - id: keeco-feishu
+      name: '@keeco/plugins/feishu'

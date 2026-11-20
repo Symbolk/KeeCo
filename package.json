@@ -70,6 +70,7 @@
     "setup": "node scripts/setup.mjs",
     "dev": "npm run build:server && tsx scripts/dev.ts",
     "dev:client": "npm run dev -w @keeco/client",
+    "plugin:convert": "node scripts/convert-plugin.mjs",
     "build:server": "npm run bundles:build && tsc -b",
     "build:client": "npm run build -w @keeco/client",
     "build:docs": "docusaurus build src/documentation --out-dir ../../dist/documentation",
@@ -82,7 +83,7 @@
     "cli": "node apps/cli/dist/index.js",
     "typecheck": "npm run build:test && node --max-old-space-size=8192 node_modules/typescript/bin/tsc -p tsconfig.tools.json --noEmit && npm run typecheck -w @keeco/client",
     "test": "npm run build:test && vitest run",
-    "test:client": "npm run test -w @keeco/client",
+    "test:client": "node --test \"packages/plugins/src/modules/**/client/**/*.test.mjs\" && npm run test -w @keeco/client",
     "check:documentation": "node scripts/check-documentation-boundaries.mjs",
     "lint": "npm run check:public-source && npm run check:documentation && eslint . && node scripts/check-boundaries.mjs && node scripts/check-style-tokens.mjs && npm run lint -w @keeco/client && npm run test:node -w @keeco/client",
     "format": "prettier --write .",
@@ -96,8 +97,8 @@
     "check:public-source": "node scripts/check-public-source.mjs",
     "test:scanner:install": "tsx scripts/install-test-scanner.mjs",
     "frontend:check": "npm run test -w @keeco/client -- shared/api/client.test.ts shared/api/errors.test.ts shared/api/tenantScope.test.ts shared/api/credentialAudience.test.ts ../../packages/plugins/src/modules/sessions/client/api/collaborationChannel.test.ts apiProxyTarget.test.ts",
-    "bundles:build": "tsc -b packages/cordis-plugin-loader && tsc -b packages/imports packages/harness && node scripts/build-plugin-bundles.mjs",
-    "bundles:check": "tsc -b packages/cordis-plugin-loader && tsc -b packages/imports packages/harness && node scripts/build-plugin-bundles.mjs --check"
+    "bundles:build": "tsc -b packages/cordis-plugin-loader && tsc -b packages/imports packages/harness packages/notifications && node scripts/build-plugin-bundles.mjs",
+    "bundles:check": "tsc -b packages/cordis-plugin-loader && tsc -b packages/imports packages/harness packages/notifications && node scripts/build-plugin-bundles.mjs --check"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
@@ -115,7 +116,8 @@
     "ws": "8.21.3",
     "zod": "4.6.6",
     "@modelcontextprotocol/client": "2.3.0",
-    "@modelcontextprotocol/server": "2.3.0"
+    "@modelcontextprotocol/server": "2.3.0",
+    "esbuild": "0.28.2"
   },
   "allowScripts": {
     "core-js@3.50.0": true,

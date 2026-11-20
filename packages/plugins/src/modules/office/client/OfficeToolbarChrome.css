@@ -2,7 +2,7 @@
   flex: 0 0 auto;
   min-width: 0;
   background: var(--app-surface, #fff);
-  border-bottom: 1px solid var(--app-border-soft, #e3e7ed);
+  border-bottom: 1px solid var(--keeco-color-split);
 }
 .office-command-tabs {
   display: flex;
@@ -10,7 +10,7 @@
   padding: 0 10px;
   overflow-x: auto;
   scrollbar-width: thin;
-  border-bottom: 1px solid var(--app-border-soft, #e3e7ed);
+  border-bottom: 1px solid var(--keeco-color-split);
 }
 .office-command-tabs > button {
   position: relative;
@@ -37,7 +37,7 @@
   min-width: 0;
 }
 .office-command-group + .office-command-group {
-  border-left: 1px solid var(--app-border-soft, #e3e7ed);
+  border-left: 1px solid var(--keeco-color-split);
 }
 .office-command-group-items {
   display: flex;
@@ -159,7 +159,7 @@
   min-width: 0;
   min-height: 40px;
   align-items: center;
-  border-bottom: 1px solid var(--app-border-soft, #e3e7ed);
+  border-bottom: 1px solid var(--keeco-color-split);
   background: var(--app-surface, #fff);
 }
 .office-sheet-toolbar-quick {
@@ -172,7 +172,6 @@
 .office-sheet-toolbar-shell.is-hidden {
   justify-content: flex-end;
   min-height: 26px;
-  padding-inline: 6px;
 }
 .office-sheet-visible-tools > .office-sheet-font-actions {
   flex: 0 0 auto;
@@ -207,7 +206,7 @@
 }
 .office-sheet-extended-group {
   padding-left: 6px;
-  border-left: 1px solid var(--app-border-soft, #e3e7ed);
+  border-left: 1px solid var(--keeco-color-split);
 }
 .office-sheet-extended-group > .keeco-select {
   width: 88px;
@@ -265,7 +264,7 @@
   height: 3px;
   inset: auto 1px 1px;
   border-radius: 1px;
-  box-shadow: 0 0 0 0.5px var(--app-border-soft, #e3e7ed);
+  box-shadow: 0 0 0 0.5px var(--keeco-color-split);
 }
 .office-sheet-more-font,
 .office-sheet-more-range {
@@ -386,7 +385,7 @@
   grid-template-columns: repeat(2, 26px);
   gap: 1px;
   padding-right: 5px;
-  border-right: 1px solid var(--app-border-soft, #e3e7ed);
+  border-right: 1px solid var(--keeco-color-split);
 }
 .office-ppt-history-tools .office-suite-toolbar {
   display: contents;
@@ -432,16 +431,14 @@
   width: 64px;
 }
 /* #91: pin the command footprint so a control going live (pending placeholder
- * → enabled button) never resizes its toolbar row and moves the canvas. The
- * .ant-btn compound outspecifies the runtime-injected control-height reset. */
-.office-ppt-font-menu .keeco-button.ant-btn,
-.office-ppt-paragraph-menu .keeco-button.ant-btn,
-.office-ppt-drawing-grid .keeco-button.ant-btn {
+ * → enabled button) never resizes its toolbar row and moves the canvas. The compact tools keep a common height. */
+.office-ppt-font-menu .keeco-button,
+.office-ppt-paragraph-menu .keeco-button,
+.office-ppt-drawing-grid .keeco-button {
   height: 28px;
   min-height: 28px;
-  padding-inline: 6px;
 }
-.office-ppt-font-menu .keeco-button.ant-btn {
+.office-ppt-font-menu .keeco-button {
   width: 30px;
   min-width: 30px;
 }
@@ -467,9 +464,9 @@
   width: max-content;
   max-width: calc(100% - 24px);
   padding: 3px 8px;
-  border: 1px solid var(--app-border-soft, #e5e7eb);
-  border-radius: 10px;
-  box-shadow: 0 8px 24px rgb(15 23 42 / 0.12);
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-lg);
+  box-shadow: var(--keeco-shadow-popup);
 }
 
 .office-ppt-tool-row {
@@ -726,7 +723,7 @@
 }
 .office-ppt-table-menu > .office-pending-command {
   padding-top: 6px;
-  border-top: 1px solid var(--app-border-soft, #e3e7ed);
+  border-top: 1px solid var(--keeco-color-split);
 }
 .office-ppt-start-toolbar .office-ppt-textbox-split > .office-ppt-split-arrow,
 .office-ppt-tool-row .office-ppt-textbox-split > .office-ppt-split-arrow {
@@ -738,7 +735,7 @@
   align-items: center;
   min-height: 54px;
   padding-inline: 8px;
-  border-inline: 1px solid var(--app-border-soft, #e3e7ed);
+  border-inline: 1px solid var(--keeco-color-split);
 }
 .office-ppt-expanded-group + .office-ppt-expanded-group {
   border-left: 0;
@@ -782,7 +779,7 @@
   gap: 3px;
   min-height: 46px;
   padding: 6px 76px 6px 8px;
-  border-bottom: 1px solid var(--app-border-soft, #e3e7ed);
+  border-bottom: 1px solid var(--keeco-color-split);
   overflow-x: auto;
   scrollbar-width: thin;
 }
@@ -801,7 +798,7 @@
   display: flex;
   align-items: center;
   padding-inline: 3px;
-  border-inline: 1px solid var(--app-border-soft, #e3e7ed);
+  border-inline: 1px solid var(--keeco-color-split);
 }
 .office-ppt-compact-history .office-suite-toolbar {
   display: contents;
@@ -908,12 +905,12 @@
 }
 .office-ppt-compact-toolbar > .office-ppt-compact-paragraph {
   padding-inline-start: 6px;
-  border-inline-start: 1px solid var(--app-border-soft, #e3e7ed);
+  border-inline-start: 1px solid var(--keeco-color-split);
 }
 .office-ppt-compact-more > .office-ppt-compact-paragraph {
   flex-basis: 100%;
   padding-bottom: 6px;
-  border-bottom: 1px solid var(--app-border-soft, #e3e7ed);
+  border-bottom: 1px solid var(--keeco-color-split);
 }
 .office-ppt-compact-alignment {
   display: flex;

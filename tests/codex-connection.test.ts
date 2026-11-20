@@ -14,7 +14,7 @@ import {
   CODEX_RUN_CAPABILITY,
   type CodexConnectionConfig,
   type CodexRpcFactory
-} from '@keeco/plugins/builtin/external-agents';
+} from '@keeco/plugins/external-agents';
 import { AgentRpc } from '../packages/plugins/src/modules/external-agents/rpc.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -399,7 +399,7 @@ it('persists stable presentation identities, does not duplicate completed dispat
 
 it('publishes before terminal completion and converges duplicate and late events to one final message', async () => {
   const w = await world('presentation');
-  const updates: import('@keeco/plugins/builtin/external-agents').StoredExternalActivity[] = [];
+  const updates: import('@keeco/plugins/external-agents').StoredExternalActivity[] = [];
   let settled = false;
   const job = w.connection.run({
     ...w.input,

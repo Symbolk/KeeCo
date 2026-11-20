@@ -9,7 +9,7 @@ import {
 import { createGithubRepositoryPlugin } from './repository.js';
 
 /**
- * `@keeco/plugins/builtin/connectors/github/provider`（§12）。
+ * `@keeco/plugins/github`（§12）。
  * 提供方清单、原生只读仓库条目与尚待迁移的兼容宿主操作。
  */
 
@@ -152,7 +152,7 @@ export function createGithubProviderPlugin(
 ): Plugin.Object {
   const adapter = createRepositoryHostingConnector('github', options);
   return {
-    name: '@keeco/plugins/builtin/connectors/github/provider',
+    name: '@keeco/plugins/github',
     inject: ['connections'],
     async apply(ctx) {
       // 旧路径（封存派发经 ConnectionsService）保持不变。

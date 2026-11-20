@@ -5,7 +5,7 @@
  * Per resource: on session-started (browser.open / restart replacement) it
  * attaches a screencast; every capture is rate-gated (headless frames are
  * invalidation-driven, so the gate bounds artifact churn, not liveness),
- * written as an owner-attributed attachment, and ingested with the live
+ * stored as a bounded live frame or owner-attributed attachment, and ingested with the live
  * surface revision and a derived coordinate transform. Session-stopped
  * (close/restart) detaches and forgets per-resource state. A use-boundary
  * guard (enterprise revocation) is re-verified throttled on the frame path:
@@ -26,8 +26,12 @@ import {
   type InteractionStore,
   type OwnedAttachmentPort
 } from '@keeco/interaction-runtime';
-import { BROWSER_FRAME_MAX_EDGE_PX, BROWSER_FRAME_INTERVAL_MS } from '@keeco/interaction-contracts';
-import type { ScreenFrame } from '@keeco/interaction-view';
+import {
+  BROWSER_DRAG_INPUT_INTERVAL_MS,
+  BROWSER_FRAME_MAX_EDGE_PX,
+  BROWSER_FRAME_INTERVAL_MS
+} from '@keeco/interaction-contracts';
+import type { FrameHub, ScreenFrame } from '@keeco/interaction-view';
 import type {
   ScreencastCapture,
   ScreencastHandle,
@@ -87,7 +91,6 @@ interface ResourceCast {
   lastIngestedAt: number;
   /** Last use-boundary re-check (revocation gate); 0 = check on first frame. */
   lastGuardCheckedAt: number;
-  lastAttachmentId: string | null;
   lastCaptureKey?: string;
   frameSessionId: string;
   sequence: number;
@@ -105,6 +108,8 @@ interface ResourceCast {
  * gone and the client resyncs (A27 keep-latest discipline).
  */
 const REAP_WINDOW = 16;
+// At most 4 MiB of transient motion pixels in an eight-frame resource ring.
+const MAX_MOTION_FRAME_BYTES = 512 * 1024;
 /** Cast attach retries against a tab still mid-navigation (see attach()). */
 const ATTACH_RETRY_LIMIT = 4;
 const ATTACH_RETRY_DELAY_MS = 500;
@@ -112,15 +117,14 @@ const ATTACH_RETRY_DELAY_MS = 500;
 export class BrowserFrameSource {
   private readonly casts = new Map<string, ResourceCast>();
   private unsubscribe: (() => void) | null = null;
-  private readonly minFrameIntervalMs: number;
   private readonly guardRecheckIntervalMs: number;
 
   constructor(
     private readonly deps: BrowserFrameSourceDeps,
     /** FrameHub.ingest — the single sink ingested frames reach. */
-    private readonly ingest: (resourceId: string, frame: Omit<ScreenFrame, 'frameId'>) => void
+    private readonly sink:
+      Pick<FrameHub, 'ingest'> | ((resourceId: string, frame: Omit<ScreenFrame, 'frameId'>) => void)
   ) {
-    this.minFrameIntervalMs = deps.minFrameIntervalMs ?? BROWSER_FRAME_INTERVAL_MS;
     this.guardRecheckIntervalMs = deps.guardRecheckIntervalMs ?? 1_000;
   }
 
@@ -164,7 +168,6 @@ export class BrowserFrameSource {
       processing: false,
       lastIngestedAt: 0,
       lastGuardCheckedAt: 0,
-      lastAttachmentId: null,
       frameSessionId: newEntityId(),
       sequence: 0,
       liveAttachmentIds: []
@@ -230,7 +233,10 @@ export class BrowserFrameSource {
     entry.chain = (async () => {
       try {
         while (entry.pending && this.casts.get(resourceId) === entry) {
-          const wait = this.minFrameIntervalMs - (Date.now() - entry.lastIngestedAt);
+          const interval =
+            this.deps.minFrameIntervalMs ??
+            (entry.pending.motion ? BROWSER_DRAG_INPUT_INTERVAL_MS : BROWSER_FRAME_INTERVAL_MS);
+          const wait = interval - (Date.now() - entry.lastIngestedAt);
           if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
           const latest = entry.pending;
           delete entry.pending;
@@ -319,56 +325,31 @@ export class BrowserFrameSource {
       // geometry change must publish a fresh frame even when pixels match.
       const captureKey = `${capture.digest}:${revision}:${resource.fence}:${capture.deviceWidth}:${capture.deviceHeight}`;
       if (captureKey === entry.lastCaptureKey) return;
-      const written = await this.deps.attachments.write({
-        ownerSubjectId: resource.ownerSubjectId,
-        runId: entry.frameSessionId,
-        mimeType: capture.mimeType,
-        byteSize: capture.byteSize,
-        digest: capture.digest,
-        bytes: capture.bytes
-      });
+      const motionPixels =
+        typeof this.sink !== 'function' &&
+        capture.motion &&
+        capture.byteSize <= MAX_MOTION_FRAME_BYTES;
+      const dataRef = motionPixels
+        ? newEntityId()
+        : await this.writeAttachment(resourceId, entry, capture, resource.ownerSubjectId, revision);
       if (
+        !dataRef ||
         this.casts.get(resourceId) !== entry ||
         revision !== this.deps.provider.surfaceRevision(resourceId)
-      ) {
-        // Content addressing may reuse an attachment still served by the ring.
-        if (!entry.liveAttachmentIds.includes(written.attachmentId))
-          await this.deps.attachments
-            .remove?.({
-              attachmentId: written.attachmentId,
-              ownerSubjectId: resource.ownerSubjectId
-            })
-            .catch(() => undefined);
+      )
         return;
-      }
       entry.sequence += 1;
       entry.lastIngestedAt = Date.now();
-      entry.lastAttachmentId = written.attachmentId;
       entry.lastCaptureKey = captureKey;
-      // Reap window maintenance: a repeated digest keeps one id (content
-      // addressing dedupes); ids leaving the window are removed best-effort.
-      // Reaping never blocks the frame — a failed remove drops to the next
-      // frame's sweep, and absence of a remove port means "keep everything".
-      const window = entry.liveAttachmentIds.filter((id) => id !== written.attachmentId);
-      window.push(written.attachmentId);
-      const reaped = window.splice(0, Math.max(0, window.length - REAP_WINDOW));
-      entry.liveAttachmentIds = window;
-      if (reaped.length > 0 && this.deps.attachments.remove) {
-        for (const attachmentId of reaped) {
-          await this.deps.attachments
-            .remove({ attachmentId, ownerSubjectId: resource.ownerSubjectId })
-            .catch(() => undefined);
-        }
-      }
       const surfaceRevision = revision;
-      this.ingest(resourceId, {
+      const frame: Omit<ScreenFrame, 'frameId'> = {
         revision: surfaceRevision ?? 1,
         frameRef: `cdp:${resourceId}:${entry.sequence}`,
         mimeType: capture.mimeType,
         byteSize: capture.byteSize,
-        dataRef: written.attachmentId,
+        dataRef,
         transform: {
-          transformRevision: surfaceRevision ?? 1,
+          transformRevision: capture.transformRevision ?? surfaceRevision ?? 1,
           origin: { x: 0, y: 0 },
           scale: dimensions.width / capture.deviceWidth,
           rotation: '0',
@@ -378,7 +359,9 @@ export class BrowserFrameSource {
           logicalHeight: capture.deviceHeight
         },
         capturedAt: capture.capturedAt
-      });
+      };
+      if (typeof this.sink === 'function') this.sink(resourceId, frame);
+      else this.sink.ingest(resourceId, frame, motionPixels ? capture.bytes : undefined);
     } catch (error) {
       // A failed frame pipeline step drops that frame; casting continues —
       // but never invisibly: the composition's rate-limited log hears it.
@@ -389,5 +372,50 @@ export class BrowserFrameSource {
           String(error instanceof Error ? error.message : error)
       );
     }
+  }
+
+  private async writeAttachment(
+    resourceId: string,
+    entry: ResourceCast,
+    capture: ScreencastCapture,
+    ownerSubjectId: string,
+    revision: number | null
+  ): Promise<string | undefined> {
+    const written = await this.deps.attachments.write({
+      ownerSubjectId,
+      runId: entry.frameSessionId,
+      mimeType: capture.mimeType,
+      byteSize: capture.byteSize,
+      digest: capture.digest,
+      bytes: capture.bytes
+    });
+    if (
+      this.casts.get(resourceId) !== entry ||
+      revision !== this.deps.provider.surfaceRevision(resourceId)
+    ) {
+      // Content addressing may reuse an attachment still served by the ring.
+      if (!entry.liveAttachmentIds.includes(written.attachmentId))
+        await this.deps.attachments
+          .remove?.({
+            attachmentId: written.attachmentId,
+            ownerSubjectId
+          })
+          .catch(() => undefined);
+      return;
+    }
+    // Reap window maintenance: a repeated digest keeps one id (content
+    // addressing dedupes); ids leaving the window are removed best-effort.
+    // Reaping never blocks the frame — a failed remove drops to the next
+    // frame's sweep, and absence of a remove port means "keep everything".
+    const window = entry.liveAttachmentIds.filter((id) => id !== written.attachmentId);
+    window.push(written.attachmentId);
+    const reaped = window.splice(0, Math.max(0, window.length - REAP_WINDOW));
+    entry.liveAttachmentIds = window;
+    if (reaped.length > 0 && this.deps.attachments.remove) {
+      for (const attachmentId of reaped) {
+        await this.deps.attachments.remove({ attachmentId, ownerSubjectId }).catch(() => undefined);
+      }
+    }
+    return written.attachmentId;
   }
 }

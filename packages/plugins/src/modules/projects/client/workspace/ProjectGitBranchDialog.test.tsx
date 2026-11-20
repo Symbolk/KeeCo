@@ -2,11 +2,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ProjectGitBranchDialog } from './ProjectGitBranchDialog';
 import { FileOpenProvider } from '@keeco/shared/pluginUI/fileNavigation';
-import {
-  changeProjectBranch,
-  getProjectBranches
-} from '@keeco/plugins/builtin/projects/client/projectApi';
-vi.mock('@keeco/plugins/builtin/projects/client/projectApi', () => ({
+import { changeProjectBranch, getProjectBranches } from '@keeco/plugins/projects/client/projectApi';
+vi.mock('@keeco/plugins/projects/client/projectApi', () => ({
   changeProjectBranch: vi.fn(),
   getProjectBranches: vi.fn()
 }));

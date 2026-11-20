@@ -16,8 +16,8 @@ import {
   type RunRecord
 } from '@keeco/agent-runtime';
 import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
-import { SqliteCoreMemory, memoryTools } from '@keeco/plugins/builtin/memory';
-import { agentRuntimeTools } from '@keeco/plugins/builtin/sessions';
+import { SqliteCoreMemory, memoryTools } from '@keeco/plugins/memory';
+import { agentRuntimeTools } from '@keeco/plugins/sessions';
 import {
   NativeAgentTools,
   CapabilityPermissions,

@@ -7,7 +7,7 @@ import {
   useDeleteKnowledgeBase,
   useKnowledgeBase,
   useKnowledgeBases
-} from '@keeco/plugins/builtin/knowledge/client/hooks';
+} from '@keeco/plugins/knowledge/client/hooks';
 import { QueryState } from '@keeco/components/basic';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { App as AntdApp, Button } from '@keeco/components/basic';
@@ -22,7 +22,7 @@ import type { KnowledgeUIHost } from './host';
 import {
   KnowledgeEntries,
   knowledgeSections
-} from '@keeco/plugins/builtin/knowledge/client/KnowledgeBrowser';
+} from '@keeco/plugins/knowledge/client/KnowledgeBrowser';
 import { KnowledgeBaseDetail } from './KnowledgeBaseDetail';
 import { KnowledgeBaseFormModal, type KnowledgeBaseFormValues } from './KnowledgeBaseFormModal';
 import './KnowledgeHubPage.css';

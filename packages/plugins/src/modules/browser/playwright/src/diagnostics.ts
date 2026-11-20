@@ -53,7 +53,7 @@ interface MutableNetworkEntry extends Omit<NetworkEntry, 'status' | 'failure'> {
 export class DiagnosticsCollector {
   private readonly consoleEntries: ConsoleEntry[] = [];
   private readonly networkEntries: MutableNetworkEntry[] = [];
-  private readonly inflightRequests = new Set<Request>();
+  private readonly inflightRequests = new Map<Request, Page>();
   private tracing = false;
 
   constructor(
@@ -71,7 +71,7 @@ export class DiagnosticsCollector {
   private wire(page: Page): void {
     page.on('console', (message) => this.recordConsole(message));
     page.on('request', (request) => {
-      this.inflightRequests.add(request);
+      this.inflightRequests.set(request, page);
       this.recordRequest(request);
     });
     page.on('requestfinished', (request) => this.inflightRequests.delete(request));
@@ -126,7 +126,8 @@ export class DiagnosticsCollector {
   }
 
   /** Live in-flight count — the network_quiet wait condition's source. */
-  inflight(): number {
+  inflight(page?: Page): number {
+    if (page) return [...this.inflightRequests.values()].filter((owner) => owner === page).length;
     return this.inflightRequests.size;
   }
 

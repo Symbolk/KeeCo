@@ -22,8 +22,8 @@ import type {
   TenantSkillRevisionView,
   TenantSkillView
 } from '@keeco/shared/api';
-import { selfSkillsApi, tenantSkillsApi } from '@keeco/plugins/builtin/skills/client/api/endpoints';
-import { queryKeys } from '@keeco/shared/hooks/queryKeys';
+import { selfSkillsApi, tenantSkillsApi } from '@keeco/plugins/skills/client/api/endpoints';
+import { installedSkillCatalogKey, queryKeys } from '@keeco/shared/hooks/queryKeys';
 import { unwrap, type QueryOpts } from '@keeco/shared/hooks/querySupport';
 
 export function useTenantSkills(options?: QueryOpts<TenantSkillView[]>) {
@@ -106,6 +106,7 @@ export function useUpdateTenantSkillProfile() {
     mutationFn: ({ id, ...body }: Partial<CreateTenantSkillRequest> & { id: string }) =>
       tenantSkillsApi.updateSkillProfile(id, body),
     onSuccess: (_, input) => {
+      void qc.invalidateQueries({ queryKey: installedSkillCatalogKey });
       void qc.invalidateQueries({ queryKey: queryKeys.tenantSkills.skills });
       void qc.invalidateQueries({ queryKey: queryKeys.selfSkills.skills });
       void qc.invalidateQueries({ queryKey: queryKeys.selfSkills.skill(input.id) });
@@ -133,13 +134,14 @@ export function useDeleteTenantSkill(
 ) {
   const qc = useQueryClient();
   return useMutation<void, ApiError, { skillId: string }>({
+    ...options,
     mutationFn: ({ skillId }) => tenantSkillsApi.deleteSkill(skillId),
     onSuccess: (...args) => {
+      void qc.invalidateQueries({ queryKey: installedSkillCatalogKey });
       qc.invalidateQueries({ queryKey: queryKeys.tenantSkills.skills });
       qc.invalidateQueries({ queryKey: queryKeys.selfSkills.skills });
       options?.onSuccess?.(...args);
-    },
-    ...options
+    }
   });
 }
 
@@ -179,16 +181,17 @@ export function useRevokeTenantSkillRevision(
     ApiError,
     { revisionId: string } & RevokeTenantSkillRevisionRequest
   >({
+    ...options,
     mutationFn: ({ revisionId, reasonCode }) =>
       tenantSkillsApi.revokeSkillRevision(revisionId, { reasonCode }),
     onSuccess: (...args) => {
+      void qc.invalidateQueries({ queryKey: installedSkillCatalogKey });
       qc.invalidateQueries({ queryKey: queryKeys.tenantSkills.skills });
       qc.invalidateQueries({
         queryKey: queryKeys.tenantSkills.skillRevisions(args[1].revisionId)
       });
       options?.onSuccess?.(...args);
-    },
-    ...options
+    }
   });
 }
 
@@ -247,12 +250,13 @@ export function useImportOpenSkill(
 ) {
   const qc = useQueryClient();
   return useMutation<SkillImportResultView, ApiError, SkillImportRequest>({
+    ...options,
     mutationFn: (body) => tenantSkillsApi.importSkill(body),
     onSuccess: (...args) => {
+      void qc.invalidateQueries({ queryKey: installedSkillCatalogKey });
       qc.invalidateQueries({ queryKey: queryKeys.tenantSkills.skills });
       qc.invalidateQueries({ queryKey: queryKeys.selfSkills.skills });
       options?.onSuccess?.(...args);
-    },
-    ...options
+    }
   });
 }

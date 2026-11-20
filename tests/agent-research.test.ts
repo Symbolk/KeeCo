@@ -2,11 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import Fastify from 'fastify';
 import { agentResearchSchema, researchAllows } from '@keeco/contracts';
 import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
-import {
-  ResearchTools,
-  renderResearchReport,
-  researchReportSchema
-} from '@keeco/plugins/builtin/research';
+import { ResearchTools, renderResearchReport, researchReportSchema } from '@keeco/plugins/research';
 import { registerReportRoutes } from '../apps/api/src/reports.js';
 import { registerArtifactRoutes } from '../apps/api/src/artifacts.js';
 import { SafeWebTransport } from '@keeco/websearch';

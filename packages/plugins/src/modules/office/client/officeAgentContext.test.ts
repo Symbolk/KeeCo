@@ -5,7 +5,7 @@ import {
   officeAgentGrants,
   visibleOfficeAgentMessage
 } from './officeAgentContext';
-import { sameOfficeSelection } from '@keeco/plugins/builtin/office/client/api/office';
+import { sameOfficeSelection } from '@keeco/plugins/documents/client/api/office';
 import {
   type OfficeModificationAnnotation,
   type OfficeSelection

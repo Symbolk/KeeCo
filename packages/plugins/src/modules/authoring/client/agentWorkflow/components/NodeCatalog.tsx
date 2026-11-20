@@ -1,5 +1,6 @@
+import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import type { WorkflowNativeNodeKind } from '@keeco/plugins/builtin/agents/client/lifecycle';
+import type { WorkflowNativeNodeKind } from '@keeco/plugins/agents/client/lifecycle';
 import type { WorkflowSecurityMaterial } from '@keeco/shared/api/types/agentLifecycle';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { Button, Empty, Tooltip, Typography } from '@keeco/components/basic';
@@ -29,7 +30,6 @@ import {
   MessageSquareText,
   OctagonPause,
   PackageCheck,
-  Plug,
   RadioTower,
   Repeat2,
   Route,
@@ -121,7 +121,7 @@ const NODE_MATERIAL_ICONS: Record<WorkflowNativeNodeKind, NodeMaterial['icon']> 
   EventReceive: RadioTower,
   HumanApproval: UserCheck,
   Question: CircleHelp,
-  PluginCall: Plug,
+  PluginCall: spectrumIcons.plugin,
   WebhookCall: Webhook,
   SendEmail: Mail,
   SendMessage: MessageSquare,

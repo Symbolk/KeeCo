@@ -1,10 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
+import { installedSkillCatalogKey } from '@keeco/shared/api/installedSkillCatalog';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, ContentState, Select } from '@keeco/components/basic';
+import { Button, ChoiceInput, ContentState, Select } from '@keeco/components/basic';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { apiCommand, apiGet } from '@keeco/shared/api/client';
+import { externalAgentIcons } from '@keeco/shared/assets/logos/coding-agents';
+import { FolderSearch } from 'lucide-react';
 import type { PluginPackage } from './pluginLibraryPresentation';
+import './FrameworkSkills.css';
 
 type SkillPackage =
   Pick<PluginPackage, 'packageId' | 'components'> | { skillId: string; revisionId: string };
@@ -52,14 +56,44 @@ const stateLabel = (state: string) =>
     )[state] ?? state
   );
 
+function frameworkMark(key: string) {
+  return Object.hasOwn(externalAgentIcons, key)
+    ? externalAgentIcons[key as keyof typeof externalAgentIcons]
+    : undefined;
+}
+
 export function FrameworkSkillDisclosure({
   owner,
   initiallyOpen,
-  detail
+  detail,
+  presentation = 'inline'
 }: {
   owner: string;
   initiallyOpen: boolean;
   detail?: SkillPackage | undefined;
+  presentation?: 'inline' | 'section';
+}) {
+  if (presentation === 'section' && !detail) return <FrameworkSkills owner={owner} />;
+  return (
+    <CollapsibleFrameworkSkills
+      owner={owner}
+      initiallyOpen={initiallyOpen}
+      detail={detail}
+      presentation={presentation}
+    />
+  );
+}
+
+function CollapsibleFrameworkSkills({
+  owner,
+  initiallyOpen,
+  detail,
+  presentation
+}: {
+  owner: string;
+  initiallyOpen: boolean;
+  detail?: SkillPackage | undefined;
+  presentation: 'inline' | 'section';
 }) {
   const [open, setOpen] = useState(initiallyOpen);
   const summary = useRef<HTMLElement>(null);
@@ -67,7 +101,11 @@ export function FrameworkSkillDisclosure({
     if (initiallyOpen) summary.current?.focus();
   }, [initiallyOpen]);
   return (
-    <Disclosure open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+    <Disclosure
+      className={presentation === 'section' ? 'framework-discover' : undefined}
+      open={open}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
       <Disclosure.Summary ref={summary}>
         {copy(detail ? '链接到外部智能体' : '从外部智能体发现')}
       </Disclosure.Summary>
@@ -104,15 +142,18 @@ export function FrameworkSkills({
     );
   if (!detail && targets.isPending) return <ContentState busy title={copy('正在读取目录')} />;
   if (!detail && !targets.data?.length) return <ContentState title={copy('暂无可用的外部框架')} />;
+  if (!targets.data?.length) return null;
   return (
-    targets.data?.map((target) => (
-      <FrameworkTarget
-        key={JSON.stringify([target.key, revisionKey(detail)])}
-        target={target}
-        owner={owner}
-        detail={detail}
-      />
-    )) ?? null
+    <div className="framework-sources">
+      {targets.data.map((target) => (
+        <FrameworkTarget
+          key={JSON.stringify([target.key, revisionKey(detail)])}
+          target={target}
+          owner={owner}
+          detail={detail}
+        />
+      ))}
+    </div>
   );
 }
 function FrameworkTarget({
@@ -146,27 +187,24 @@ function FrameworkTarget({
       }>(root + '/origin/' + packageId)
   });
   const source = origin.data?.origin;
+  const heading = useId();
+  const mark = frameworkMark(target.key);
   return (
-    <section className="capability-detail-section">
-      <h2>{detail ? target.label : copy('从 {{name}} 发现技能', { name: target.label })}</h2>
-      {source?.framework === target.key && (
-        <p>
-          {copy('发现来源')} · {target.label} · {scopeLabel(source.scope)} {source.plugin}{' '}
-          {source.path && <code>{source.path}</code>}
-        </p>
-      )}
-      <div className="application-form">
-        <span>{project ? project.path : copy('本机用户目录')}</span>
-        {target.projects && (
-          <Button
-            type="text"
-            loading={pick.isPending}
-            onClick={() => (project ? setProject(null) : pick.mutate())}
-          >
-            {copy(project ? '切换到用户目录' : '选择项目目录')}
-          </Button>
+    <section className="framework-source" aria-labelledby={heading}>
+      <span className="framework-source-icon" aria-hidden>
+        {mark ? <img src={mark} alt="" /> : <FolderSearch />}
+      </span>
+      <div className="framework-source-copy">
+        <h2 id={heading}>
+          {detail ? target.label : copy('从 {{name}} 发现技能', { name: target.label })}
+        </h2>
+        <p>{project ? project.path : copy('本机用户目录')}</p>
+        {source?.framework === target.key && (
+          <p className="framework-source-origin">
+            {copy('发现来源')} · {target.label} · {scopeLabel(source.scope)} {source.plugin}{' '}
+            {source.path && <code>{source.path}</code>}
+          </p>
         )}
-        {pick.isError && <p role="alert">{pick.error.message}</p>}
       </div>
       <FrameworkActions
         key={project?.id ?? 'user'}
@@ -174,6 +212,11 @@ function FrameworkTarget({
         target={target}
         project={project}
         detail={detail}
+        picking={pick.isPending}
+        pickError={pick.error}
+        onToggleProject={
+          target.projects ? () => (project ? setProject(null) : pick.mutate()) : undefined
+        }
       />
     </section>
   );
@@ -182,12 +225,18 @@ function FrameworkActions({
   target,
   owner,
   project,
-  detail
+  detail,
+  picking,
+  pickError,
+  onToggleProject
 }: {
   target: Target;
   owner: string;
   project: Project | null;
   detail?: SkillPackage | undefined;
+  picking: boolean;
+  pickError: Error | null;
+  onToggleProject?: () => void;
 }) {
   const client = useQueryClient();
   const props = { framework: target.key, ...(project ? { projectId: project.id } : {}) };
@@ -224,15 +273,25 @@ function FrameworkActions({
     onError: () => status.refetch()
   });
   const scan = useMutation({ mutationFn: () => apiCommand<Candidate[]>(root + '/scan', props) });
+  const [selected, setSelected] = useState<string[]>([]);
+  const refreshInstalled = async () => {
+    await Promise.all([
+      client.invalidateQueries({ queryKey: ['plugin-installations'] }),
+      client.invalidateQueries({ queryKey: installedSkillCatalogKey }),
+      client.invalidateQueries({ queryKey: ['session-store-skills'] })
+    ]);
+    scan.mutate();
+  };
   const add = useMutation({
     mutationFn: (key: string) => apiCommand(root + '/import', { ...props, key }),
-    onSuccess: async () => {
-      await Promise.all([
-        client.invalidateQueries({ queryKey: ['plugin-installations'] }),
-        client.invalidateQueries({ queryKey: ['session-store-skills'] })
-      ]);
-      scan.mutate();
-    }
+    onSuccess: () => refreshInstalled()
+  });
+  const addMany = useMutation({
+    mutationFn: async (keys: string[]) => {
+      for (const key of keys) await apiCommand(root + '/import', { ...props, key });
+    },
+    onSuccess: () => setSelected([]),
+    onSettled: () => refreshInstalled()
   });
   const previous = useQuery({
     enabled: !detail,
@@ -248,36 +307,57 @@ function FrameworkActions({
   const error =
     action.error ??
     add.error ??
+    addMany.error ??
     scan.error ??
     status.error ??
     previous.error ??
-    removePrevious.error;
+    removePrevious.error ??
+    pickError;
+  const installable = (scan.data ?? []).filter((row) =>
+    ['available', 'updated'].includes(row.state)
+  );
+  const installableKeys = installable.map((row) => row.key).join('\0');
+  useEffect(() => {
+    const allowed = new Set(installableKeys ? installableKeys.split('\0') : []);
+    setSelected((current) => {
+      const next = current.filter((key) => allowed.has(key));
+      return next.length === current.length ? current : next;
+    });
+  }, [installableKeys]);
+  const installing = add.isPending || addMany.isPending;
+  const linked = ['installed', 'disabled', 'other-version', 'previous', 'unconfirmed'].includes(
+    state ?? ''
+  );
+  const hasResults = !!scan.data?.length;
+  const hasPrevious = !!previous.data?.length;
+  const hasBody =
+    (detail && components.length > 1) ||
+    hasPrevious ||
+    hasResults ||
+    scan.data?.length === 0 ||
+    !!error;
   return (
-    <div className="application-form">
-      {detail ? (
-        <>
-          {components.length > 1 && (
-            <Select
-              aria-label={copy('技能')}
-              value={component}
-              onChange={setComponent}
-              options={components.map((c) => ({ value: c.id, label: c.name }))}
-            />
-          )}
-          <div>
+    <>
+      <div className="framework-source-actions">
+        {onToggleProject && (
+          <Button type="text" loading={picking} onClick={onToggleProject}>
+            {copy(project ? '切换到用户目录' : '选择项目目录')}
+          </Button>
+        )}
+        {detail ? (
+          <>
             {state && state !== 'available' && (
               <span role="status">
-                {state === 'installed' ? copy('已链接') : stateLabel(state)}{' '}
+                {state === 'installed' ? copy('已链接') : stateLabel(state)}
               </span>
             )}
-            {['installed', 'disabled', 'other-version', 'previous', 'unconfirmed'].includes(
-              state ?? ''
-            ) ? (
-              <Button loading={action.isPending} onClick={() => action.mutate('remove')}>
+            {linked ? (
+              <Button danger loading={action.isPending} onClick={() => action.mutate('remove')}>
                 {copy('移除链接')}
               </Button>
             ) : (
               <Button
+                variant="outlined"
                 disabled={state !== 'available'}
                 loading={action.isPending}
                 onClick={() => action.mutate('install')}
@@ -288,54 +368,137 @@ function FrameworkActions({
             {(status.isError || state === 'unconfirmed') && (
               <Button onClick={() => void status.refetch()}>{copy('重试')}</Button>
             )}
-          </div>
-        </>
-      ) : (
-        <>
-          <Button disabled={add.isPending} loading={scan.isPending} onClick={() => scan.mutate()}>
+          </>
+        ) : (
+          <Button
+            variant="outlined"
+            disabled={add.isPending}
+            loading={scan.isPending}
+            onClick={() => scan.mutate()}
+          >
             {copy('扫描 {{name}}', { name: target.label })}
           </Button>
-          {previous.data?.map((link) => (
-            <div key={link.key}>
-              <span>{link.name}</span>
-              <Button
-                disabled={removePrevious.isPending}
-                onClick={() => removePrevious.mutate(link.key)}
-              >
-                {copy('移除旧链接')}
-              </Button>
-            </div>
-          ))}
-          {scan.data?.length === 0 && <p role="status">{copy('未发现技能')}</p>}
-          {scan.data && (
-            <ul className="plugin-features">
-              {scan.data.map((row) => (
-                <li key={row.key}>
-                  <strong>{row.name}</strong>
-                  {row.description && <p>{row.description}</p>}
-                  <span>
-                    {scopeLabel(row.scope)} · {row.path}
-                    {row.pluginId ? ' · ' + row.pluginId : ''}
-                  </span>
-                  {!row.enabled && <span>{copy('框架中已停用')}</span>}
-                  {['available', 'updated'].includes(row.state) ? (
+        )}
+      </div>
+      {hasBody && (
+        <div className="framework-source-body">
+          {detail && components.length > 1 && (
+            <Select
+              className="framework-skill-select"
+              aria-label={copy('技能')}
+              value={component}
+              onChange={setComponent}
+              options={components.map((c) => ({ value: c.id, label: c.name }))}
+            />
+          )}
+          {hasPrevious && (
+            <ul className="framework-scan-list">
+              {previous.data?.map((link) => (
+                <li key={link.key}>
+                  <div className="framework-scan-copy">
+                    <strong>{link.name}</strong>
+                  </div>
+                  <div className="framework-scan-actions">
                     <Button
-                      disabled={add.isPending || scan.isPending}
-                      loading={add.isPending && add.variables === row.key}
-                      onClick={() => add.mutate(row.key)}
+                      danger
+                      disabled={removePrevious.isPending}
+                      onClick={() => removePrevious.mutate(link.key)}
                     >
-                      {copy(row.state === 'updated' ? '导入新版本' : '安装到 KeeCo')}
+                      {copy('移除旧链接')}
                     </Button>
-                  ) : (
-                    <span>{stateLabel(row.state)}</span>
-                  )}
+                  </div>
                 </li>
               ))}
             </ul>
           )}
-        </>
+          {scan.data?.length === 0 && <p role="status">{copy('未发现技能')}</p>}
+          {hasResults && (
+            <>
+              {installable.length > 0 && (
+                <div className="framework-scan-toolbar">
+                  <ChoiceInput
+                    checked={selected.length === installable.length}
+                    indeterminate={selected.length > 0 && selected.length < installable.length}
+                    disabled={installing || scan.isPending}
+                    onChange={(event) =>
+                      setSelected(event.target.checked ? installable.map((row) => row.key) : [])
+                    }
+                  >
+                    {copy('全选')}
+                  </ChoiceInput>
+                  {selected.length > 0 && (
+                    <Button
+                      variant="outlined"
+                      disabled={installing || scan.isPending}
+                      loading={addMany.isPending}
+                      onClick={() => addMany.mutate(selected)}
+                    >
+                      {copy('安装所选')}
+                    </Button>
+                  )}
+                </div>
+              )}
+              <ul
+                className={
+                  installable.length > 0 ? 'framework-scan-list has-checks' : 'framework-scan-list'
+                }
+              >
+                {scan.data?.map((row) => {
+                  const ready = ['available', 'updated'].includes(row.state);
+                  return (
+                    <li key={row.key}>
+                      {installable.length > 0 && (
+                        <span className="framework-scan-check">
+                          {ready && (
+                            <ChoiceInput
+                              aria-label={row.name}
+                              checked={selected.includes(row.key)}
+                              disabled={installing || scan.isPending}
+                              onChange={(event) =>
+                                setSelected((current) =>
+                                  event.target.checked
+                                    ? [...current, row.key]
+                                    : current.filter((key) => key !== row.key)
+                                )
+                              }
+                            />
+                          )}
+                        </span>
+                      )}
+                      <div className="framework-scan-copy">
+                        <strong>{row.name}</strong>
+                        {row.description && <p>{row.description}</p>}
+                        <p className="framework-scan-meta">
+                          {scopeLabel(row.scope)} · {row.path}
+                          {row.pluginId ? ' · ' + row.pluginId : ''}
+                        </p>
+                        {!row.enabled && (
+                          <p className="framework-scan-note">{copy('框架中已停用')}</p>
+                        )}
+                      </div>
+                      <div className="framework-scan-actions">
+                        {ready ? (
+                          <Button
+                            variant="outlined"
+                            disabled={installing || scan.isPending}
+                            loading={add.isPending && add.variables === row.key}
+                            onClick={() => add.mutate(row.key)}
+                          >
+                            {copy(row.state === 'updated' ? '导入新版本' : '安装到 KeeCo')}
+                          </Button>
+                        ) : (
+                          <span>{stateLabel(row.state)}</span>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
+          )}
+          {error && <p role="alert">{error.message}</p>}
+        </div>
       )}
-      {error && <p role="alert">{error.message}</p>}
-    </div>
+    </>
   );
 }

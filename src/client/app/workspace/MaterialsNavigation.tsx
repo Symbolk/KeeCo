@@ -1,6 +1,3 @@
-import { folderShortcutLabel, useLocalFolders } from './LocalFolders';
-import { Folder, HardDrive } from 'lucide-react';
-import { readHostBridge } from '@keeco/shared/host/hostBridge';
 import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { apiQuery } from '@keeco/shared/api';
@@ -16,20 +13,19 @@ import {
   useState,
   type ReactNode
 } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { CatalogMobileNavigation } from './CatalogMobileNavigation';
 
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { Button, UnifiedSearchInput } from '@keeco/components/basic';
-import { NewDocumentButton } from '@keeco/plugins/builtin/office/client/NewDocumentButton';
-import { useSignedIn } from '@keeco/shared/auth/useSignedIn';
+import { folderShortcutLabel, useLocalFolders } from './LocalFolders';
+import { Folder, HardDrive } from 'lucide-react';
+import { Button } from '@keeco/components/basic';
+import { readHostBridge } from '@keeco/shared/host/hostBridge';
 import type { FileEntry } from './FileEntries';
-import { personalFileHref } from '@keeco/shared/domain/personalFileHref';
-export { personalFileHref };
+export { personalFileHref } from '@keeco/shared/domain/personalFileHref';
 
 export const materialSections = [
-  { key: 'all', label: '全部', href: '/files', icon: spectrumIcons.collection },
-  { key: 'self', label: '我的文件', href: '/files?section=self', icon: spectrumIcons.document },
+  { key: 'self', label: '会话产物', href: '/files?section=self', icon: spectrumIcons.document },
   { key: 'local', label: '本机文件', href: '/files?section=local', icon: spectrumIcons.computer },
   {
     key: 'templates',
@@ -37,7 +33,6 @@ export const materialSections = [
     href: '/files?section=templates',
     icon: spectrumIcons.template
   },
-  { key: 'results', label: '工作成果', href: '/files?section=results', icon: spectrumIcons.office },
   { key: 'knowledge', label: '知识库', href: '/knowledge', icon: spectrumIcons.knowledge },
   { key: 'memory', label: '记忆', href: '/memory/personal', icon: spectrumIcons.memory },
   { key: 'highlights', label: '收藏夹', href: '/highlights', icon: spectrumIcons.favorite },
@@ -50,9 +45,17 @@ export function materialSection(pathname: string, search: string) {
   const params = new URLSearchParams(search);
   if (pathname === '/files') {
     const section = params.get('section');
-    if (section === 'templates' || section === 'local') return section;
-    if (section === 'tenant' || section === 'results' || section === 'self') return section;
-    return ['folderId', 'fileId', 'type'].some((k) => params.has(k)) ? 'self' : 'all';
+    if (section === 'templates' || section === 'local' || section === 'tenant') return section;
+    // Existing bookmarks to a specific library filter retain their view.
+    if (
+      !section &&
+      !params.has('folderId') &&
+      !params.has('fileId') &&
+      !params.has('type') &&
+      ['recent', 'favorites', 'mine', 'shared'].includes(params.get('view') ?? '')
+    )
+      return 'all';
+    return 'self';
   }
   return materialSections.find((item) => item.href.split('?')[0] === pathname)?.key ?? 'all';
 }
@@ -150,15 +153,12 @@ const visibleSection = (item: { key: string }) =>
   item.key !== 'local' || Boolean(readHostBridge()?.localFiles);
 const categorySections = materialSections.filter((item) => item.key !== 'sources');
 
-/** The phone strip follows the Figma mobile order and labels the first entry 全部资料. */
 const mobileCategorySections = [
-  { key: 'all', label: '全部资料', href: '/files' },
-  { key: 'self', label: '我的文件', href: '/files?section=self' },
+  { key: 'self', label: '会话产物', href: '/files?section=self' },
   { key: 'local', label: '本机文件', href: '/files?section=local' },
   { key: 'templates', label: '模板', href: '/files?section=templates' },
   { key: 'tenant', label: '共享资料', href: '/files?section=tenant' },
   { key: 'knowledge', label: '知识库', href: '/knowledge' },
-  { key: 'results', label: '工作成果', href: '/files?section=results' },
   { key: 'highlights', label: '收藏夹', href: '/highlights' },
   { key: 'memory', label: '记忆', href: '/memory/personal' },
   { key: 'sources', label: '已接入资料', href: '/files/sources' }
@@ -202,46 +202,11 @@ export function MaterialsMobileHead({ current }: { current: string }) {
 
 export function MaterialsNavigation({ current }: { current: string }) {
   const navigate = useNavigate();
-  const signedIn = useSignedIn();
   const folders = useLocalFolders();
-  const history = useMaterialHistory();
+  const recent = useMaterialHistory()?.items ?? [];
   const sources = materialSections[materialSections.length - 1]!;
-  const searchable = ['all', 'self', 'tenant', 'results'].includes(current);
-  const [params, setParams] = useSearchParams();
-  const term = params.get('q') ?? '';
   return (
     <nav className="materials-navigation" aria-label={interfaceCopy('资料分类')}>
-      <div className="materials-navigation-head">
-        <strong>{interfaceCopy('资料空间')}</strong>
-      </div>
-      {searchable && (
-        <UnifiedSearchInput
-          className="materials-navigation-search"
-          presentation="navigation"
-          type="search"
-          aria-label={interfaceCopy('搜索资料')}
-          placeholder={interfaceCopy('搜索资料')}
-          value={term}
-          onChange={(q) => {
-            const next = new URLSearchParams(params);
-            if (q) next.set('q', q);
-            else next.delete('q');
-            setParams(next, { replace: true });
-          }}
-          allowClear
-        />
-      )}
-      {signedIn && (
-        <div className="materials-navigation-create">
-          <NewDocumentButton
-            subtle
-            onOpen={(entry) => {
-              navigate(personalFileHref(entry));
-              return true;
-            }}
-          />
-        </div>
-      )}
       <div className="materials-places">
         {categorySections.filter(visibleSection).map(({ key, label, icon: Icon, href }) => (
           <Fragment key={key}>
@@ -291,25 +256,17 @@ export function MaterialsNavigation({ current }: { current: string }) {
           </Fragment>
         ))}
       </div>
-      {/* The navigation search filters every materials list it can reach,
-          including the recent list here (issue #93). */}
-      {(() => {
-        const needle = term.trim().toLocaleLowerCase();
-        const recent = (history?.items ?? []).filter((item) =>
-          item.name.toLocaleLowerCase().includes(needle)
-        );
-        return Boolean(recent.length) ? (
-          <div className="materials-recent">
-            <h2>{interfaceCopy('最近')}</h2>
-            {recent.map((item) => (
-              <Link key={item.href} to={item.href} title={item.name}>
-                <FileTypeIcon name={item.name} size={24} />
-                <span>{item.name}</span>
-              </Link>
-            ))}
-          </div>
-        ) : null;
-      })()}
+      {recent.length > 0 && (
+        <div className="materials-recent">
+          <h2>{interfaceCopy('最近')}</h2>
+          {recent.map((item) => (
+            <Link key={item.href} to={item.href} title={item.name}>
+              <FileTypeIcon name={item.name} size={24} />
+              <span>{item.name}</span>
+            </Link>
+          ))}
+        </div>
+      )}
       <div className="materials-navigation-space" aria-hidden />
       <Link
         className="materials-place-sources"

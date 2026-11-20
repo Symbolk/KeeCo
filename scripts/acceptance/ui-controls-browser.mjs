@@ -50,7 +50,7 @@ import { App, Button, ComponentsProvider as ConfigProvider, Input, InputNumber, 
 import { AgentInputComposer, DesktopDock, ApplicationWindow, ApplicationTitlebar, WindowControls, ChartCanvas } from '@keeco/components/advanced';
 import { SessionPluginComposer } from './app/plugins/catalog/SessionPluginComposer';
 import { AgentInputRequestCard } from './app/pages/AgentInputRequestCard';
-import { AskHumanHelpCard } from '@keeco/plugins/builtin/sessions/client/AskHumanHelpCard';
+import { AskHumanHelpCard } from '@keeco/plugins/sessions/client/AskHumanHelpCard';
 import { ModalForm, DrawerForm } from '@keeco/components/advanced/OverlayForms';
 import '@keeco/components/mobile';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';

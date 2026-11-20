@@ -9,7 +9,7 @@ import {
   useDeleteAutomationTask,
   useSetAutomationTaskEnabled,
   useUpdateAutomationTask
-} from '@keeco/plugins/builtin/automation/client/hooks';
+} from '@keeco/plugins/automation/client/hooks';
 import { QueryState, Select } from '@keeco/components/basic';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { PrimaryActionButton } from '@keeco/components/basic/Controls';
@@ -21,7 +21,7 @@ import { automationApi, type AutomationTask as AutomationTaskWire } from './api'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ViewTabs } from '@keeco/components/basic/ViewTabs';
 import { WindowToolbar } from '@keeco/components/advanced/WindowToolbar';
-import { useAgentCatalog } from '@keeco/plugins/builtin/agents/client/hooks/catalog';
+import { useAgentCatalog } from '@keeco/plugins/agents/client/hooks/catalog';
 
 import { automationSections, type AutomationSection } from './sections';
 import { AutomationEditorPage } from './AutomationEditorPage';

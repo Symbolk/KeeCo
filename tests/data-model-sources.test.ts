@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import type { RunToolEvidence } from '@keeco/agent-runtime';
-import type { VersionRef } from '@keeco/plugins/builtin/data';
+import type { VersionRef } from '@keeco/plugins/data';
 import { createLocalDataModelSourceValidator } from '../apps/api/src/local-data-model-sources.js';
 
 const source = (): VersionRef => ({

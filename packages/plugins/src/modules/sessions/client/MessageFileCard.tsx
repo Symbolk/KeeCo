@@ -21,7 +21,7 @@ import {
   attachmentTypeBadge,
   formatAttachmentSize
 } from '@keeco/components/advanced/composerAttachments';
-import { useOfficePreview } from '@keeco/plugins/builtin/office/client/OfficePreview';
+import { useOfficePreview } from '@keeco/plugins/documents/client/OfficePreview';
 import './MessageFileCard.css';
 
 /** Reader position pinned to the content+parse version it was opened with. */

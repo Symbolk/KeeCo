@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { scopedMemoryApi } from '@keeco/plugins/builtin/memory/client/api/scopedMemory';
+import { scopedMemoryApi } from '@keeco/plugins/memory/client/api/scopedMemory';
 const api = vi.hoisted(() => ({ apiQuery: vi.fn(), apiCommand: vi.fn() }));
 vi.mock('@keeco/shared/api/client', () => api);
 beforeEach(() => vi.resetAllMocks());

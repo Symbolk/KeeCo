@@ -7,7 +7,7 @@ import {
   fetchOfficeCapabilities,
   invokeOffice,
   listOfficeProposals
-} from '@keeco/plugins/builtin/office/client/api/office';
+} from '@keeco/plugins/documents/client/api/office';
 import { isSourceDocumentFormat } from '@keeco/shared/domain/documentFormat';
 import {
   type OfficeCapabilities,

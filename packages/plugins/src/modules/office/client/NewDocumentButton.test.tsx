@@ -4,7 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { NewDocumentButton } from './NewDocumentButton';
 
 const api = vi.hoisted(() => ({ capabilities: vi.fn(), invoke: vi.fn(), mobile: false }));
-vi.mock('@keeco/plugins/builtin/office/client/api/office', () => ({
+vi.mock('@keeco/plugins/documents/client/api/office', () => ({
   fetchOfficeCapabilities: api.capabilities,
   invokeOffice: api.invoke
 }));

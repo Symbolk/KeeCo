@@ -9,7 +9,7 @@ import {
   startCollaborationRun,
   sendCollaborationMessage,
   subscribeCollaboration
-} from '@keeco/plugins/builtin/sessions/client/api/collaborationRuntime';
+} from '@keeco/plugins/sessions/client/api/collaborationRuntime';
 import type {
   CollaborationRunActivityView,
   CollaborationRunPresentationView,
@@ -798,7 +798,7 @@ describe('Collaboration Runtime Channel', () => {
   it('does not let a late admission receipt overwrite a newer completed projection', async () => {
     vi.resetModules();
     vi.stubGlobal('WebSocket', FakeWebSocket);
-    const runtime = await import('@keeco/plugins/builtin/sessions/client/api/collaborationRuntime');
+    const runtime = await import('@keeco/plugins/sessions/client/api/collaborationRuntime');
     const onRun = vi.fn();
     const result = runtime.sendCollaborationMessage({ message: 'start' } as never, { onRun });
     const socket = FakeWebSocket.instances[0]!;
@@ -824,7 +824,7 @@ describe('Collaboration Runtime Channel', () => {
   it('cancels the admitted run when the user stops before the admission receipt arrives', async () => {
     vi.resetModules();
     vi.stubGlobal('WebSocket', FakeWebSocket);
-    const runtime = await import('@keeco/plugins/builtin/sessions/client/api/collaborationRuntime');
+    const runtime = await import('@keeco/plugins/sessions/client/api/collaborationRuntime');
     const controller = new AbortController();
     const onRun = vi.fn();
     const result = runtime.sendCollaborationMessage(

@@ -12,16 +12,10 @@ import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import type { LibraryAccess } from '../public';
 import type { LibraryContent, LibraryRead } from '../library-content';
+import { librarySections as sections } from './sections';
 import './MemoryDocument.css';
 import './MemoryLibraryBrowser.css';
 
-const sections = [
-  { value: 'graph', label: '关系图谱', search: '搜索实体' },
-  { value: 'memories', label: '记忆', search: '搜索记忆正文' },
-  { value: 'passages', label: '文档', search: '搜索文档片段' },
-  { value: 'experiences', label: '经验', search: '' },
-  { value: 'skills', label: 'Skill', search: '' }
-] as const;
 type Section = (typeof sections)[number]['value'];
 
 function libraryRead(
@@ -246,7 +240,7 @@ export function MemoryLibraryBrowser({
     problem === 'document_source_unavailable'
       ? '无法定位这份文档的索引来源'
       : problem === 'library_index_rebuild_required'
-        ? '记忆库索引需要在 LinKeeMem 中重建'
+        ? '记忆库索引需要在 LinkeeMem 中重建'
         : undefined;
   const unavailable =
     !documentError &&

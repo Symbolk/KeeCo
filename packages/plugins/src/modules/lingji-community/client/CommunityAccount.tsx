@@ -4,7 +4,7 @@ import { useMutation } from '@tanstack/react-query';
 import { Button, Drawer, Form, Input, Select, Space } from '@keeco/components/basic';
 import { apiCommand } from '@keeco/shared/api/client';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
-import { SkillCommunityContribution } from '@keeco/plugins/builtin/skills/client';
+import { SkillCommunityContribution } from '@keeco/plugins/skills/client';
 import {
   communityPath,
   type Connection,

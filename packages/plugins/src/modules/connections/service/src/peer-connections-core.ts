@@ -24,6 +24,7 @@ import {
   PeerConfigureSchema,
   PeerPrepareSchema,
   PeerJoinSchema,
+  PeerNearbyVerifySchema,
   PeerLocalRefSchema,
   PeerDecisionSchema,
   PeerGrantSchema,
@@ -32,7 +33,8 @@ import {
   PeerCredentialSchema,
   PeerStatusResourceSchema,
   type HostNetworkAddress,
-  type PeerConnectionsStatus
+  type PeerConnectionsStatus,
+  type PeerNearbyIdentification
 } from '@keeco/contracts';
 import {
   PeerTrustError,
@@ -51,6 +53,7 @@ import type { PeerTlsListener } from './peer-tls.js';
 /** Native hosts implement transport/OS facilities. Trust and authorization remain in this owner. */
 export interface PeerPlatform {
   sessionResponseBytes?: number;
+  resolveIceServer?: typeof import('./peer-ice-policy.js').resolvePeerIceServer;
   generateCertificate: typeof import('./peer-tls.js').generatePeerCertificate;
   readCertificate: typeof import('./peer-tls.js').readPeerCertificate;
   certificateLifecycle?: typeof import('./peer-tls.js').peerCertificateLifecycle;
@@ -131,6 +134,9 @@ export interface PeerAlternateTransport {
   connectPending?(pair: PeerPair): Promise<Duplex>;
   command?(token: string, action: string, input: unknown): Promise<unknown>;
   exchange?(pair: PeerPair, input: unknown): Promise<unknown>;
+  /** TURN entries advertised live by an enabled relay client (v4 protocol).
+   * Credentials are never persisted; consumers resolve them per policy. */
+  iceServers?(): import('./peer-relay.js').PeerRelayIceServer[];
   refresh(): Promise<void>;
   close(): Promise<void>;
 }
@@ -1021,6 +1027,8 @@ export class PeerConnectionsCore {
           throw new PeerTrustError('peer_not_authorized');
         return result;
       }
+      case 'nearby-verify':
+        return this.nearbyVerify(token, parse(PeerNearbyVerifySchema, input));
       default:
         if (action.startsWith('remote-') && this.alternate?.command)
           return this.alternate.command(token, action, input);
@@ -1120,6 +1128,8 @@ export class PeerConnectionsCore {
     NonNullable<import('@keeco/contracts').PeerConnectionView['connection']>
   >();
   private readonly negotiations = new Map<string, number>();
+  /** Resolved TURN servers keyed by advertised signature; memory only. */
+  private readonly turnResolutions = new Map<string, PeerIcePolicy['turn']>();
   /** Pick the current address on the explicitly approved interface, without opening a LAN listener. */
   directInterface(): string {
     if (!this.webRtc) throw new PeerTrustError('peer_webrtc_unavailable', 503);
@@ -1161,11 +1171,35 @@ export class PeerConnectionsCore {
           .some((a) => a.interfaceName === address.interfaceName && a.address === address.address)
       );
     };
+    // Live TURN from the relay control channel (v4). Resolved once per server
+    // signature and never persisted; the persisted policy keeps only STUN.
+    let turn: PeerIcePolicy['turn'];
+    if (policy?.mode === 'direct-preferred' && this.alternate?.iceServers) {
+      const advertised = this.alternate
+        .iceServers()
+        .find((server) => server.urls.startsWith('turn:'));
+      if (advertised) {
+        if (!this.platform.resolveIceServer)
+          throw new PeerTrustError('peer_ice_server_unavailable', 503);
+        const signature = JSON.stringify(advertised);
+        const cached = this.turnResolutions.get(signature);
+        turn =
+          cached ??
+          (await this.platform.resolveIceServer({
+            url: advertised.urls,
+            ...(advertised.username !== undefined ? { username: advertised.username } : {}),
+            ...(advertised.credential !== undefined ? { credential: advertised.credential } : {})
+          }));
+        if (cached) this.turnResolutions.delete(signature);
+        this.turnResolutions.set(signature, turn);
+      }
+    }
     return {
       address: address.address,
       publicOnly: policy?.mode === 'direct-preferred',
       ...(address.cidr ? { subnet: address.cidr } : {}),
       ...(policy?.stun ? { stun: policy.stun } : {}),
+      ...(turn ? { turn } : {}),
       ...(signal ? { signal } : {}),
       valid
     };
@@ -1469,6 +1503,75 @@ export class PeerConnectionsCore {
   }
 
   private readonly discoveryAttempts = new Map<string, number>();
+  private nearbyVerifyWork: Promise<unknown> | undefined;
+  private nearbyVerifyAt: number | null = null;
+  /** Read-only identification of discovery candidates. A candidate is only
+   * reported when the already-paired pinned certificate answers /v1/hello with
+   * the paired deviceId — discovery itself never establishes identity. */
+  private async nearbyVerify(
+    token: string,
+    request: z.infer<typeof PeerNearbyVerifySchema>
+  ): Promise<{ identified: PeerNearbyIdentification[] }> {
+    if (this.nearbyVerifyWork) throw new PeerTrustError('peer_transfer_busy', 409);
+    const work = this.serialized(async () => {
+      if (this.closed) throw new PeerTrustError('peer_service_closed', 503);
+      // The trust clock keeps the probe budget honest under a moved clock.
+      const now = Date.parse(await this.trust.time());
+      if (this.nearbyVerifyAt !== null && now < this.nearbyVerifyAt + 5000)
+        throw new PeerTrustError('peer_rate_limited', 429);
+      this.nearbyVerifyAt = now;
+      const local = await this.trust.local(token);
+      if (!local) throw new PeerTrustError('peer_local_auth_required', 401);
+      const keys = await this.trust.key(local.deviceId);
+      const pairs = (await this.trust.pairs(token)).filter((pair) => pair.state === 'paired');
+      const identified: PeerNearbyIdentification[] = [];
+      for (const candidate of request.candidates) {
+        const endpoint = `https://${candidate.address}:${candidate.port}`;
+        if (!this.configured?.settings.enabled || !this.listener) continue;
+        if (
+          !this.platform.containsAddress(
+            this.selected(this.configured.settings).cidr!,
+            candidate.address
+          )
+        )
+          continue;
+        for (const pair of pairs) {
+          try {
+            const hello = parse(
+              PeerHelloSchema,
+              await this.platform.request({
+                endpoint,
+                localAddress: this.destination(endpoint),
+                certificate: keys.device.certificate,
+                privateKey: keys.privateKey,
+                peerCertificate: pair.peerCertificate,
+                path: '/v1/hello',
+                body: { version: 1, capabilities: [] }
+              })
+            );
+            if (hello.deviceId !== pair.peerDeviceId) continue;
+            identified.push({
+              pairingId: pair.id,
+              deviceId: pair.peerDeviceId,
+              label: pair.label,
+              endpoint,
+              candidate
+            });
+            break;
+          } catch {
+            /* An unreachable or non-matching candidate stays unidentified. */
+          }
+        }
+      }
+      return { identified };
+    });
+    this.nearbyVerifyWork = work;
+    try {
+      return (await work) as { identified: PeerNearbyIdentification[] };
+    } finally {
+      this.nearbyVerifyWork = undefined;
+    }
+  }
   private async rediscover(pair: PeerPair, signal?: AbortSignal): Promise<PeerPair | null> {
     if (!this.discovery || pair.state !== 'paired' || !this.configured || !this.listener)
       return null;

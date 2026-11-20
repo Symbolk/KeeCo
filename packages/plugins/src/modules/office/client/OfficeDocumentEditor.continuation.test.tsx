@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { invokeOffice, listOfficeProposals } from '@keeco/plugins/builtin/office/client/api/office';
+import { invokeOffice, listOfficeProposals } from '@keeco/plugins/documents/client/api/office';
 import {
   type OfficeDocument,
   type OfficeProposalSummary,
@@ -10,8 +10,8 @@ import { OfficeDocumentEditor, type OfficeProposalReviewActions } from './Office
 import type { OfficeEditorProps } from './officeUI/contracts';
 import { ApiError } from '@keeco/shared/api/errors';
 
-vi.mock('@keeco/plugins/builtin/office/client/api/office', async (original) => ({
-  ...(await original<typeof import('@keeco/plugins/builtin/office/client/api/office')>()),
+vi.mock('@keeco/plugins/documents/client/api/office', async (original) => ({
+  ...(await original<typeof import('@keeco/plugins/documents/client/api/office')>()),
   invokeOffice: vi.fn(),
   fetchOfficeCapabilities: vi.fn(async () => ({})),
   listOfficeProposals: vi.fn()

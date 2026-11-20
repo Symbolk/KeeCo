@@ -1,0 +1,407 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: sessions
+  icon: icon.svg
+  displayName: 会话
+  summary: 维护会话、输入队列与执行记录，供已授权的会话插件使用。
+  purpose: agents
+  section: builtin
+  i18n:
+    en:
+      displayName: Shared sessions
+      summary: Maintain sessions, input queues and execution records for authorized session plugins.
+  tags:
+    zh-CN:
+      - 会话
+      - 协作
+    en:
+      - Sessions
+      - Collaboration
+spec:
+  permissions:
+    sessions.read:
+      order: 1
+      resourceType: sessions
+      title: 读取会话
+      description: 读取会话
+      group: 会话与消息
+      effect: none
+      hosts:
+        - desktop
+        - web
+    sessions.create:
+      order: 2
+      resourceType: sessions
+      title: 新建会话
+      description: 新建会话
+      group: 会话与消息
+      effect: idempotent
+      hosts:
+        - desktop
+        - web
+    sessions.send:
+      order: 3
+      resourceType: sessions
+      title: 发送与继续
+      description: 发送与继续
+      group: 会话与消息
+      effect: idempotent
+      hosts:
+        - desktop
+        - web
+    sessions.manage:
+      order: 4
+      resourceType: sessions
+      title: 管理会话
+      description: 管理会话
+      group: 会话与消息
+      effect: idempotent
+      hosts:
+        - desktop
+        - web
+  operations:
+    sessions.createDraft:
+      kind: application
+      entry: keeco-sessions
+      version: 1.0.0
+      title: 会话与消息 · createDraft
+      description: 会话与消息 · createDraft
+      operation: createDraft
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: sessions.create
+    sessions.submit:
+      kind: application
+      entry: keeco-sessions
+      version: 1.0.0
+      title: 会话与消息 · submit
+      description: 会话与消息 · submit
+      operation: submit
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: sessions.send
+    sessions.control:
+      kind: application
+      entry: keeco-sessions
+      version: 1.0.0
+      title: 会话与消息 · control
+      description: 会话与消息 · control
+      operation: control
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: sessions.manage
+    tools.load:
+      kind: session
+      entry: keeco-sessions
+      version: 1.0.0
+      title: tools.load
+      description: tools.load
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: tools.load
+    catalog.search:
+      kind: session
+      entry: keeco-sessions
+      version: 1.0.0
+      title: catalog.search
+      description: catalog.search
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: catalog.search
+    catalog.consult:
+      kind: session
+      entry: keeco-sessions
+      version: 1.0.0
+      title: catalog.consult
+      description: catalog.consult
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: catalog.consult
+    catalog.result:
+      kind: session
+      entry: keeco-sessions
+      version: 1.0.0
+      title: catalog.result
+      description: catalog.result
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: catalog.result
+    agent.plan:
+      kind: session
+      entry: keeco-sessions
+      version: 1.0.0
+      title: agent.plan
+      description: agent.plan
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: agent.plan
+    agent.finish:
+      kind: session
+      entry: keeco-sessions
+      version: 1.0.0
+      title: agent.finish
+      description: agent.finish
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: agent.finish
+    agent.result:
+      kind: session
+      entry: keeco-sessions
+      version: 1.0.0
+      title: agent.result
+      description: agent.result
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: agent.result
+    session.prompt:
+      kind: session
+      entry: keeco-sessions
+      version: 1.0.0
+      title: session.prompt
+      description: session.prompt
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: session.prompt
+    intent.suggest:
+      kind: session
+      entry: keeco-sessions
+      version: 1.0.0
+      title: intent.suggest
+      description: intent.suggest
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: intent.suggest
+    session.continuation:
+      kind: session
+      entry: keeco-sessions
+      version: 1.0.0
+      title: session.continuation
+      description: session.continuation
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: session.continuation
+    session.model.media:
+      kind: session
+      entry: keeco-sessions
+      version: 1.0.0
+      title: session.model.media
+      description: session.model.media
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: session.model.media
+    session.model.embed:
+      kind: session
+      entry: keeco-sessions
+      version: 1.0.0
+      title: session.model.embed
+      description: session.model.embed
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: session.model.embed
+    session.attachment.read:
+      kind: session
+      entry: keeco-sessions
+      version: 1.0.0
+      title: session.attachment.read
+      description: session.attachment.read
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: session.attachment.read
+    session.evidence.read:
+      kind: session
+      entry: keeco-sessions
+      version: 1.0.0
+      title: session.evidence.read
+      description: session.evidence.read
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: session.evidence.read
+    session.meeting.read:
+      kind: session
+      entry: keeco-sessions
+      version: 1.0.0
+      title: session.meeting.read
+      description: session.meeting.read
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: session.meeting.read
+    session.meeting.next:
+      kind: session
+      entry: keeco-sessions
+      version: 1.0.0
+      title: session.meeting.next
+      description: session.meeting.next
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: session.meeting.next
+    session.meeting.update:
+      kind: session
+      entry: keeco-sessions
+      version: 1.0.0
+      title: session.meeting.update
+      description: session.meeting.update
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: session.meeting.update
+    session.targets:
+      kind: session
+      entry: keeco-sessions
+      version: 1.0.0
+      title: session.targets
+      description: session.targets
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: session.targets
+    session.delegation.events:
+      kind: session
+      entry: keeco-sessions
+      version: 1.0.0
+      title: session.delegation.events
+      description: session.delegation.events
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: session.delegation.events
+    session.delegation.respond:
+      kind: session
+      entry: keeco-sessions
+      version: 1.0.0
+      title: session.delegation.respond
+      description: session.delegation.respond
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: session.delegation.respond
+    session.delegation.cancel:
+      kind: session
+      entry: keeco-sessions
+      version: 1.0.0
+      title: session.delegation.cancel
+      description: session.delegation.cancel
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: session.delegation.cancel
+    session.delegate:
+      kind: session
+      entry: keeco-sessions
+      version: 1.0.0
+      title: session.delegate
+      description: session.delegate
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: session.delegate
+    session.continue.remote:
+      kind: session
+      entry: keeco-sessions
+      version: 1.0.0
+      title: session.continue.remote
+      description: session.continue.remote
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: session.continue.remote
+    session.delegations:
+      kind: session
+      entry: keeco-sessions
+      version: 1.0.0
+      title: session.delegations
+      description: session.delegations
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: session.delegations
+    session.surface.publish:
+      kind: session
+      entry: keeco-sessions
+      version: 1.0.0
+      title: session.surface.publish
+      description: session.surface.publish
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: session.surface.publish
+    session.resource.read:
+      kind: session
+      entry: keeco-sessions
+      version: 1.0.0
+      title: session.resource.read
+      description: session.resource.read
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: session.resource.read
+    session.resource.link:
+      kind: session
+      entry: keeco-sessions
+      version: 1.0.0
+      title: session.resource.link
+      description: session.resource.link
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: session.resource.link
+    session.title:
+      kind: session
+      entry: keeco-sessions
+      version: 1.0.0
+      title: session.title
+      description: session.title
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: session.title

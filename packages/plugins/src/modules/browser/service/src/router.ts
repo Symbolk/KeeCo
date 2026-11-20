@@ -2,6 +2,7 @@ import type {
   ActionReceipt,
   CloseReceipt,
   InteractionError,
+  HumanDragAction,
   Observation,
   ProviderCapabilities,
   ResourceBinding,
@@ -147,6 +148,20 @@ export class ProviderRouter implements BrowserDriverProvider {
     return await this.routed(envelope.binding.providerId).act(validated, envelope, signal);
   }
 
+  async humanDrag(
+    action: HumanDragAction,
+    envelope: TrustedExecutionEnvelope,
+    signal: AbortSignal
+  ) {
+    const driver = this.routed(envelope.binding.providerId);
+    if (!driver.humanDrag) throw new Error('capability_unavailable: live drag unavailable');
+    return driver.humanDrag(action, envelope, signal);
+  }
+
+  async cancelHumanDrag(resourceId: string) {
+    await this.ownerOf(resourceId).cancelHumanDrag?.(resourceId);
+  }
+
   async wait(
     binding: ResourceBinding,
     request: WaitRequest,
@@ -178,9 +193,7 @@ export class ProviderRouter implements BrowserDriverProvider {
     await provider.navigateHistory(binding, command);
   }
 
-  async tabs(
-    binding: ResourceBinding
-  ): Promise<Array<{ targetRef: string; url: string; title: string }>> {
+  async tabs(binding: ResourceBinding) {
     return await this.routed(binding.providerId).tabs(binding);
   }
 
@@ -217,6 +230,11 @@ export class ProviderRouter implements BrowserDriverProvider {
 
   noteBinding(resourceId: string, binding: { activationId: string; generation: number }): void {
     this.ownerOf(resourceId).noteBinding(resourceId, binding);
+  }
+
+  transformRevision(resourceId: string) {
+    const owner = this.ownerOf(resourceId);
+    return owner.transformRevision?.(resourceId) ?? owner.surfaceRevision(resourceId);
   }
 
   surfaceRevision(resourceId: string): number | null {

@@ -5,7 +5,7 @@ import {
   type WorkflowSpec,
   type Expression,
   type WorkflowNodeSpec
-} from '@keeco/plugins/builtin/agents/client/lifecycle';
+} from '@keeco/plugins/agents/client/lifecycle';
 import {
   createGuidedWorkflowSpec,
   createInitialWorkflowSpec,

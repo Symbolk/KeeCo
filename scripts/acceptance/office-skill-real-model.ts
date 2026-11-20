@@ -173,9 +173,13 @@ let injectedRefusals = 0;
 try {
   provider = await openConnectedCodingModel(
     acceptancePath(),
-    process.env.ACCEPTANCE_MODEL_ID ?? 'sophnet/DeepSeek-V4-Flash',
+    process.env.ACCEPTANCE_MODEL_ID ??
+      (process.env.ACCEPTANCE_CONTROL_ROOT ? undefined : 'sophnet/DeepSeek-V4-Flash'),
     {
       maxOutputTokens: 8192,
+      ...(process.env.ACCEPTANCE_CONTROL_ROOT
+        ? { controlRoot: process.env.ACCEPTANCE_CONTROL_ROOT, requireContextLength: false }
+        : {}),
       ...(process.env.OFFICE_ACCEPTANCE_INJECT_RECOVERY === '1'
         ? {
             refuseRequest: async (hasTools: boolean) => {

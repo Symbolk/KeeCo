@@ -11,7 +11,7 @@ import { PluginUnavailableError } from './plugin-errors.js';
 /** Shared Fibers are deployment-owned. Pin each use to the tenant's committed
  * installation; any replica can check it without owning the activation process. */
 export function webFeishuInstallation(pool: Pool, digest: string, available: () => boolean) {
-  return webAccountPluginInstallation(pool, digest, available, '@keeco/bundle-feishu', '飞书');
+  return webAccountPluginInstallation(pool, digest, available, '@keeco/plugins/feishu', '飞书');
 }
 export function webAccountPluginInstallation(
   pool: Pool,
@@ -64,7 +64,7 @@ async function readPin(
   tenantId: string,
   owner: { kind: string; id: string },
   userId?: string,
-  packageKey = '@keeco/bundle-feishu',
+  packageKey = '@keeco/plugins/feishu',
   label = '飞书'
 ) {
   const result = await reader.query<{ id: string; revision: number; resource: string }>(

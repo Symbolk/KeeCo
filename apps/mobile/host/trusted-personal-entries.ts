@@ -3,10 +3,13 @@ import {
   PersonalContactRepository,
   personalContactsMigration,
   type ContactRow
-} from '@keeco/plugins/builtin/directory/personal-repository';
-import { createSqliteAgendaStore } from '@keeco/plugins/builtin/meeting-agenda/sqlite';
-import { personalAgenda } from '@keeco/plugins/builtin/meeting-agenda/personal';
-import { NotificationService, SqliteNotificationStore } from '@keeco/notifications/portable';
+} from '@keeco/plugins/directory/personal-repository';
+import { createSqliteAgendaStore } from '@keeco/plugins/agenda/sqlite';
+import { personalAgenda } from '@keeco/plugins/agenda/personal';
+import {
+  NotificationService,
+  SqliteNotificationStore
+} from '@keeco/plugins/notifications/portable';
 import { openTrustedBuiltin, type TrustedBuiltinInput } from './trusted-builtin-plugin.js';
 import type { TrustedEntryHandler } from './trusted-engine-core.js';
 export async function openTrustedPersonalApplications(input: TrustedBuiltinInput) {

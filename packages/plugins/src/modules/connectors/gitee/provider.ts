@@ -8,7 +8,7 @@ import {
 } from '@keeco/connections';
 import { createGiteeRepositoryPlugin } from './repository.js';
 
-/** `@keeco/plugins/builtin/connectors/gitee/provider`（§12）。 */
+/** `@keeco/plugins/gitee`（§12）。 */
 export function giteeProviderDefinition(
   options: Pick<RepositoryHostingOptions, 'resolveAddresses'> = {}
 ): ProviderDefinition {
@@ -64,7 +64,7 @@ export function giteeProviderDefinition(
 export function createGiteeProviderPlugin(options: RepositoryHostingOptions = {}): Plugin.Object {
   const adapter = createRepositoryHostingConnector('gitee', options);
   return {
-    name: '@keeco/plugins/builtin/connectors/gitee/provider',
+    name: '@keeco/plugins/gitee',
     inject: ['connections'],
     async apply(ctx) {
       ctx.connections.register(adapter);

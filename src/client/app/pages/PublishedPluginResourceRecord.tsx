@@ -1,3 +1,5 @@
+import { SettingsSection } from '@keeco/components/advanced/PageSkeletons';
+import { installedSkillCatalogKey } from '@keeco/shared/api/installedSkillCatalog';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
@@ -15,10 +17,11 @@ import type { PluginDetailSection } from '@keeco/components/advanced/market/Plug
 import { ChevronRight, Settings2 } from 'lucide-react';
 import { catalogCopy, type CatalogCategory } from '../workspace/capabilitySections';
 import { CapabilitySourceTag } from './CapabilitySourceTag';
+import { packagePurpose, packageSection, pluginPurposes, pluginSections } from './pluginDirectory';
 import { PluginCatalogStatus } from './PluginCatalogStatus';
-import { AppStoreInstallActions } from './AppStoreInstallActions';
-import { AppStoreInstallationSettings } from './AppStoreInstallationSettings';
-import { installationStatus } from './appStoreNavigation';
+import { ResourceInstallActions } from './plugin-resources/ResourceInstallActions';
+import { ResourceInstallationSettings } from './plugin-resources/ResourceInstallationSettings';
+import { installationStatus } from '@keeco/shared/pluginUI/installationStatus';
 
 export function PublishedPluginResourceRecord({
   detail,
@@ -55,7 +58,7 @@ export function PublishedPluginResourceRecord({
       management={management}
     />
   ));
-  const install = <AppStoreInstallActions detail={detail} installations={[]} queryScope={scope} />;
+  const install = <ResourceInstallActions detail={detail} installations={[]} queryScope={scope} />;
   const manifest = detail.version.manifest;
   const sections: PluginDetailSection[] = [];
   if (!management) {
@@ -117,8 +120,8 @@ export function PublishedPluginResourceRecord({
         }
         description={detail.item.summary}
         icon={icon}
-        backLabel={copy(labels.back)}
-        backInlineLabel={copy(labels.name)}
+        backLabel={copy(management ? labels.settings : labels.back)}
+        backInlineLabel={copy(management ? labels.settings : labels.name)}
         onBack={onBack}
         actions={
           management ? (
@@ -136,7 +139,15 @@ export function PublishedPluginResourceRecord({
         sections={sections}
         factsHeading={copy('关于')}
         facts={[
-          { label: copy('类别'), value: copy(detail.item.kind === 'agent' ? '智能体' : '技能') },
+          ...(category === 'plugins'
+            ? [{ label: copy('分区'), value: copy(pluginSections[packageSection(pkg)]) }]
+            : []),
+          category === 'plugins'
+            ? { label: copy('用途'), value: copy(pluginPurposes[packagePurpose(pkg)]) }
+            : {
+                label: copy('类别'),
+                value: copy(detail.item.kind === 'agent' ? '智能体' : '技能')
+              },
           { label: copy('版本'), value: detail.version.label }
         ]}
       />
@@ -309,7 +320,7 @@ function PublishedInstallation({
       if (action !== 'use')
         await Promise.all([
           client.invalidateQueries({ queryKey: scope }),
-          client.invalidateQueries({ queryKey: ['session-skills'] }),
+          client.invalidateQueries({ queryKey: installedSkillCatalogKey }),
           client.invalidateQueries({ queryKey: ['session-installed-agents'] })
         ]);
       pending.current = false;
@@ -317,8 +328,7 @@ function PublishedInstallation({
     }
   }
   return (
-    <section className="plugin-setting-section">
-      <h2>{copy('安装状态')}</h2>
+    <SettingsSection className="plugin-setting-section" title={copy('安装状态')}>
       <p>
         {copy(installationStatus(current))} {result?.effective?.version?.label}
       </p>
@@ -349,7 +359,7 @@ function PublishedInstallation({
         </>
       )}
       {management && (
-        <AppStoreInstallActions
+        <ResourceInstallActions
           detail={detail}
           installations={[current]}
           queryScope={scope}
@@ -358,13 +368,13 @@ function PublishedInstallation({
       )}
       {management &&
         result?.effective?.plan.graph.some((node) => node.manifest.configuration?.length) && (
-          <AppStoreInstallationSettings
+          <ResourceInstallationSettings
             installation={result}
             queryScope={scope}
             unavailable={busy || state.isError}
           />
         )}
       {error && <p role="alert">{error}</p>}
-    </section>
+    </SettingsSection>
   );
 }

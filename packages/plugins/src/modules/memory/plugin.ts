@@ -47,7 +47,7 @@ export class CoreMemoryHost extends Service {
 
 export function createMemoryPlugin(deps: MemoryPluginDeps): PluginObject<MemoryConfig> {
   return {
-    name: 'LinKeeMem',
+    name: 'LinkeeMem',
     session: {
       capabilities: ['memory.read', 'memory.write'],
       plugin: {

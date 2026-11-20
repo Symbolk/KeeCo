@@ -10,6 +10,6 @@ Existing requirements are reused. Low-impact missing details use explicit assump
 
 ## Package and instructions
 
-The package includes plugin.json, [runtime skill instructions](../skills/agent-optimizer/SKILL.md), and workflow and limit references. These execution instructions retain their original language and bytes; changing the interface language does not change execution. Cordis registration, data permissions and budgets remain host-owned.
+The package includes the [KeeCo manifest](../keeco.yaml), Agent Plugins metadata, [runtime skill instructions](../skills/agent-optimizer/SKILL.md), and workflow and limit references. These execution instructions retain their original language and bytes; changing the interface language does not change execution. Cordis registration, data permissions and budgets remain host-owned.
 
 [Configuration and task settings](configuration.md)

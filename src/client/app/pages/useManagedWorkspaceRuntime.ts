@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { agentCenterApi } from '@keeco/plugins/builtin/agents/client/api/endpoints';
+import { agentCenterApi } from '@keeco/plugins/agents/client/api/endpoints';
 import { ApiError, apiProblemCode, type AgentLaunchResult } from '@keeco/shared/api';
 
 // Shared app client for the installation launch contract. Runtime state

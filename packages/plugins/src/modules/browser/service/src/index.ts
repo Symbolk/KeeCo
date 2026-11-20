@@ -3,7 +3,7 @@
  * provider registry, the service composing WP03 lifecycle + WP04 authority
  * with the Playwright driver, and the remote-provider seams. The fixed tool
  * whitelist and the plugin bundle/Cordis lifecycle live in the browser
- * builtin module (`@keeco/plugins/builtin/browser`), which composes this
+ * builtin module (`@keeco/plugins/browser`), which composes this
  * package.
  */
 

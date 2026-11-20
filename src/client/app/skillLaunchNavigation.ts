@@ -1,3 +1,5 @@
+import { z } from 'zod';
+import { entityIdSchema } from '@keeco/contracts/interaction/identity';
 import { appStoreSessionSelectionSchema } from '@keeco/contracts';
 
 /**
@@ -45,9 +47,19 @@ export function readSkillLaunchNavigationState(state: unknown): SkillLaunchSelec
   return { ...selection.data.skills[0]!, name };
 }
 
-/** A composition is handed off whole; invalid members never become a partial selection. */
-export function readSkillLaunchSelectionsState(state: unknown): SkillLaunchSelection[] | undefined {
+const installedSkillLaunchSchema = z.strictObject({
+  skillId: entityIdSchema,
+  revisionId: entityIdSchema,
+  name: z.string().trim().min(1)
+});
+
+/** Standard members use native revision pins. A published composition carries all its store pins. */
+export function readSkillLaunchSelectionsState(state: unknown) {
   if (!isRecord(state)) return undefined;
+  if ('launchInstalledSkill' in state) {
+    const result = installedSkillLaunchSchema.safeParse(state.launchInstalledSkill);
+    return result.success ? [result.data] : undefined;
+  }
   if (!('launchSkills' in state)) {
     const single = readSkillLaunchNavigationState(state);
     return single ? [single] : undefined;

@@ -1,20 +1,21 @@
 import { localizedAssetField, sessionPluginSelectionKey } from '@keeco/contracts';
 import { assetLocalization, type AssetLocalization } from '@keeco/contracts';
-import type {
-  SessionAdmissionStore,
-  SessionService,
-  SessionStore
-} from '@keeco/plugins/builtin/sessions';
+import type { SessionAdmissionStore, SessionService, SessionStore } from '@keeco/plugins/sessions';
 import {
   readingPositionOf,
   SessionRunProjection,
   steerTextOf,
   validateSteerAnnotations,
   type RunSettlementFacts
-} from '@keeco/plugins/builtin/sessions';
+} from '@keeco/plugins/sessions';
 import { reconcileSessionGoalCompletion } from './session-goal-completion.js';
 import { hasEnteredMemory } from './session-memory-event.js';
-import type { BoundSessionPlugin, BoundTool, ModelContentPart } from '@keeco/agent-runtime';
+import {
+  isOnDemandSessionTool,
+  type BoundSessionPlugin,
+  type BoundTool,
+  type ModelContentPart
+} from '@keeco/agent-runtime';
 import { skillActivationSnapshotSchema } from '@keeco/contracts';
 import {
   projectSessionModelMessage,
@@ -139,11 +140,11 @@ export interface SteerAttachmentPorts {
   understand?(
     actor: import('@keeco/document').DocumentActor,
     id: string
-  ): Promise<import('@keeco/plugins/builtin/office').AttachmentUnderstanding>;
+  ): Promise<import('@keeco/plugins/documents').AttachmentUnderstanding>;
   extractText?(
     actor: import('@keeco/document').DocumentActor,
     id: string
-  ): Promise<import('@keeco/plugins/builtin/office').AttachmentTextExtraction>;
+  ): Promise<import('@keeco/plugins/documents').AttachmentTextExtraction>;
 }
 
 /** The sealed binding a steer input carries in its authority ceiling. */
@@ -210,7 +211,7 @@ export interface SessionAdvanceOptions {
   readonly currentCodingSource?: Parameters<
     typeof reconcileSessionGoalCompletion
   >[0]['currentCodingSource'];
-  readonly goals?: import('@keeco/plugins/builtin/sessions').SessionGoalStore;
+  readonly goals?: import('@keeco/plugins/sessions').SessionGoalStore;
   readonly service: SessionService;
   readonly admission: SessionAdmissionStore;
   readonly store: SessionStore;
@@ -225,7 +226,7 @@ export interface SessionAdvanceOptions {
    */
   readonly steerAttachments?: SteerAttachmentPorts | undefined;
   readonly delegations?: Pick<
-    import('@keeco/plugins/builtin/sessions').SessionDelegationStore,
+    import('@keeco/plugins/sessions').SessionDelegationStore,
     'listDelegations'
   >;
   /**
@@ -450,14 +451,56 @@ function boundPluginAdoption(tool: BoundTool, composition: readonly BoundSession
   };
 }
 
-/**
- * G3 plugin adoption facts: one timeline row per plugin installation the
- * run's OWN durable binding sealed — the same ledger facts the call
- * projection annotates, so a plugin selected at admission and actually bound
- * leaves evidence even before any call dispatches against it. Ambient
- * host capabilities without a session plugin grant do not produce a row. Idempotent by event
- * id; a re-bound control version is a new adoption fact by design.
- */
+/** Earliest confirmed load or successful use. A catalog listing grants no visibility. */
+function pluginLoadTimes(calls: RunFacts['calls'], nativeCalls: RunFacts['nativeCalls']) {
+  const times = new Map<string, Date>();
+  function record(capability: string, at: Date, discovery?: unknown) {
+    const value = discovery as {
+      toolDiscovery?: unknown;
+      loadedTools?: unknown;
+      loadedPluginCapabilities?: unknown;
+    } | null;
+    const loaded =
+      capability === 'tools.load' &&
+      value?.toolDiscovery === 'catalog-v2' &&
+      Array.isArray(value.loadedTools)
+        ? Array.isArray(value.loadedPluginCapabilities)
+          ? value.loadedPluginCapabilities
+          : value.loadedTools
+        : [capability];
+    for (const name of loaded) {
+      if (typeof name === 'string' && (!times.has(name) || at < times.get(name)!))
+        times.set(name, at);
+    }
+  }
+  for (const call of calls ?? []) {
+    if (call.kind === 'tool' && call.status === 'succeeded')
+      record(call.capabilityId, call.updatedAt, call.result);
+  }
+  for (const call of nativeCalls ?? []) {
+    const result = call.receipt?.result as { isError?: unknown; value?: unknown } | undefined;
+    const pin = call.intent?.executionPin;
+    if (
+      call.kind !== 'tool' ||
+      !pin ||
+      call.intent?.notDispatched ||
+      call.dispatchState !== 'completed' ||
+      !call.receiptRecordedAt ||
+      call.receipt?.outcome !== 'succeeded' ||
+      call.receipt.toolResultVersion !== 'native-tool-result-v1' ||
+      result?.isError !== false
+    )
+      continue;
+    record(
+      pin.capability,
+      new Date(call.receiptRecordedAt),
+      pin.operation === undefined ? result.value : undefined
+    );
+  }
+  return times;
+}
+
+/** Explicit bindings are recorded at admission. An automatic candidate needs a durable load or use. */
 export async function recordSessionPluginAdoption(
   store: SessionStore,
   input: {
@@ -468,15 +511,27 @@ export async function recordSessionPluginAdoption(
     answeringInputSeq?: number | null;
     tools: readonly BoundTool[];
     pluginComposition?: readonly BoundSessionPlugin[];
+    calls?: RunFacts['calls'];
+    nativeCalls?: RunFacts['nativeCalls'];
   }
 ): Promise<void> {
-  const seen = new Set<string>();
+  const times = pluginLoadTimes(input.calls, input.nativeCalls);
+  const applied = new Map<
+    string,
+    { plugin: NonNullable<ReturnType<typeof boundPluginAdoption>>; loadedAt: Date | undefined }
+  >();
   for (const tool of input.tools) {
+    const onDemand = isOnDemandSessionTool(tool, input.pluginComposition);
+    const loadedAt = onDemand ? times.get(tool.capability) : undefined;
+    if (onDemand && !loadedAt) continue;
     const plugin = boundPluginAdoption(tool, input.pluginComposition ?? []);
     if (!plugin) continue;
+    const previous = applied.get(plugin.installationId);
+    if (!previous || (loadedAt && previous.loadedAt && loadedAt < previous.loadedAt))
+      applied.set(plugin.installationId, { plugin, loadedAt });
+  }
+  for (const { plugin, loadedAt } of applied.values()) {
     const controlVersion = plugin.installationControlVersion;
-    if (seen.has(plugin.installationId)) continue;
-    seen.add(plugin.installationId);
     const eventId = `plugin:${input.runId}:${plugin.installationId}:${controlVersion}:bound`;
     await store.appendEvents({ tenantId: input.tenantId }, input.sessionId, [
       {
@@ -488,6 +543,7 @@ export async function recordSessionPluginAdoption(
         payload: {
           runId: input.runId,
           title: `载入插件 ${plugin.name}`,
+          ...(loadedAt ? { timelineAt: loadedAt.toISOString() } : {}),
           status: 'succeeded',
           ...(input.sourceInputSeq !== null && input.sourceInputSeq !== undefined
             ? { sourceInputSeq: input.sourceInputSeq }
@@ -499,10 +555,10 @@ export async function recordSessionPluginAdoption(
             controlVersion,
             operations: [...plugin.operations],
             packageVersion: plugin.packageVersion,
-            adoption: 'execution_binding'
+            adoption: loadedAt ? 'tool_load' : 'execution_binding'
           })
         },
-        occurredAt: new Date()
+        occurredAt: loadedAt ?? new Date()
       }
     ]);
   }
@@ -602,7 +658,9 @@ export class SessionAdvance {
           sourceInputSeq: run.sourceInputSeq ?? null,
           answeringInputSeq: run.answeringInputSeq ?? null,
           tools: run.tools ?? [],
-          pluginComposition: run.pluginComposition ?? []
+          pluginComposition: run.pluginComposition ?? [],
+          calls: run.calls,
+          nativeCalls: run.nativeCalls
         });
       }
       if (run && TERMINAL.has(run.status)) {
@@ -806,7 +864,9 @@ export class SessionAdvance {
       sourceInputSeq: run.sourceInputSeq ?? null,
       answeringInputSeq: run.answeringInputSeq ?? null,
       tools: run.tools ?? [],
-      pluginComposition: run.pluginComposition ?? []
+      pluginComposition: run.pluginComposition ?? [],
+      calls: run.calls,
+      nativeCalls: run.nativeCalls
     });
   }
 
@@ -1297,7 +1357,7 @@ export class SessionAdvance {
   }
 
   private async allInputs(scope: { tenantId: string }, sessionId: string) {
-    const inputs: import('@keeco/plugins/builtin/sessions').SessionInputRecord[] = [];
+    const inputs: import('@keeco/plugins/sessions').SessionInputRecord[] = [];
     let afterSeq = 0;
     for (;;) {
       const page = await this.admission.listInputs(scope, sessionId, { afterSeq, limit: 1000 });

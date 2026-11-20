@@ -13,7 +13,7 @@ import {
   OfficeServiceError,
   builtinTemplateManifest
 } from '@keeco/office';
-import { firstPartyOfficeAuthorizer } from '@keeco/plugins/builtin/office';
+import { firstPartyOfficeAuthorizer } from '@keeco/plugins/documents';
 import { SqliteDatabase } from '@keeco/storage';
 import {
   applyCommands,

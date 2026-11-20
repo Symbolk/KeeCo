@@ -25,7 +25,8 @@ import {
   composeExecutionWorker,
   createAgentRunSessionExecutionPort
 } from '@keeco/execution-plane';
-import { createOfficePlugin, type OfficeHost } from '@keeco/plugins/builtin/office';
+import { createOfficePlugin } from '@keeco/plugins/documents';
+import { type OfficeHost } from '@keeco/plugins/documents';
 import { buildApp } from '../apps/api/src/app.js';
 
 const describePg = existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml')

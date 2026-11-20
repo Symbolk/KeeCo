@@ -27,8 +27,8 @@ import type {
   WorkflowHumanTaskView,
   WorkflowWaitSubscriptionView
 } from '@keeco/shared/api';
-import { agentExecutionsApi } from '@keeco/plugins/builtin/agents/client/api/endpoints';
-import { runtimeExecutionsApi } from '@keeco/plugins/builtin/workflows/client/api/endpoints';
+import { agentExecutionsApi } from '@keeco/plugins/agents/client/api/endpoints';
+import { runtimeExecutionsApi } from '@keeco/plugins/workflows/client/api/endpoints';
 import { queryKeys } from '@keeco/shared/hooks/queryKeys';
 import { type QueryOpts } from '@keeco/shared/hooks/querySupport';
 

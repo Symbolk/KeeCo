@@ -6,7 +6,7 @@ import {
   type UseQueryOptions
 } from '@tanstack/react-query';
 import type { AgentSpec, WorkflowSpec } from '@keeco/contracts/graph-definition';
-import { agentLifecycleApi } from '@keeco/plugins/builtin/authoring/client/api/agentLifecycle';
+import { agentLifecycleApi } from '@keeco/plugins/authoring/client/api/agentLifecycle';
 import {
   type Agent,
   type AgentAdmissionResult,
@@ -27,7 +27,7 @@ import {
   type ValidationEvidence
 } from '@keeco/shared/api/types/agentLifecycle';
 import type { ApiError } from '@keeco/shared/api/errors';
-import { workflowApi } from '@keeco/plugins/builtin/workflows/client/api/workflow';
+import { workflowApi } from '@keeco/plugins/workflows/client/api/workflow';
 import {
   type CompileWorkflowDebugRuntimeRevisionRequest,
   type ImportWorkflowRequest,

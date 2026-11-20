@@ -6,8 +6,8 @@ import type {
   AgentSpec,
   DependencyRequirement,
   PluginBinding
-} from '@keeco/plugins/builtin/agents/client/lifecycle';
-import { agentLifecycleApi } from '@keeco/plugins/builtin/authoring/client/api/agentLifecycle';
+} from '@keeco/plugins/agents/client/lifecycle';
+import { agentLifecycleApi } from '@keeco/plugins/authoring/client/api/agentLifecycle';
 import { type AgentPluginView } from '@keeco/shared/api/types/agentLifecycle';
 import { type TenantSkillView } from '@keeco/shared/api';
 import { assetDisplayView } from '@keeco/shared/assetLocalization';
@@ -15,9 +15,10 @@ import {
   useBindAgentWorkflow,
   useUnbindAgentWorkflow,
   useWorkflows
-} from '@keeco/plugins/builtin/authoring/client/hooks/agentLifecycle';
+} from '@keeco/plugins/authoring/client/hooks/agentLifecycle';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { Code2, Compass, GitBranch, Puzzle, Sparkles, X } from 'lucide-react';
+import { Code2, Compass, GitBranch, X } from 'lucide-react';
+import { SpectrumIcon, spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { useEffect, useMemo, useState } from 'react';
 import { PluginIdentity, PluginStatus } from '@keeco/components/advanced/PluginVisual';
 import { applyConversationalPluginBindings } from '../model/conversationalTemplate';
@@ -217,7 +218,7 @@ function pluginDisplayName(
 ) {
   if (project?.plugin?.displayName.trim()) return project.plugin.displayName;
   if (project?.name.trim()) return project.name;
-  if (dependencyId.trim().toLowerCase() === 'memory') return '记忆（LinKeeMem）';
+  if (dependencyId.trim().toLowerCase() === 'memory') return '记忆（LinkeeMem）';
   return kind === 'skill' ? '已配置技能' : kind === 'mcp' ? '已配置 MCP 工具' : '已配置插件';
 }
 
@@ -683,7 +684,7 @@ export function PluginConfigSection({
 
   function renderPluginSource(kind: PluginSource) {
     const projects = kind === 'plugin' ? allPluginProjects : skillProjects;
-    const Icon = kind === 'plugin' ? Puzzle : Sparkles;
+    const Icon = spectrumIcons[kind];
     const title = kind === 'plugin' ? '插件' : 'Skill 技能';
     const description =
       kind === 'plugin' ? '选择已安装且可用于此智能体的插件' : '选择可复用的技能指令';
@@ -852,7 +853,7 @@ export function PluginConfigSection({
         <>
           <div className="agent-plugin-row">
             <span className="agent-plugin-row-icon" aria-hidden>
-              <Puzzle size={16} />
+              <SpectrumIcon name="mcp" size={16} />
             </span>
             <div className="agent-plugin-row-copy">
               <strong>{interfaceCopy('MCP 工具')}</strong>
@@ -983,7 +984,8 @@ export function PluginConfigSection({
                     <PluginIdentity
                       plugin={{
                         name: project.name,
-                        category: picker?.kind === 'skill' ? 'skill' : 'tool'
+                        category:
+                          project.plugin?.protocol === 'mcp' ? 'mcp' : (picker?.kind ?? 'plugin')
                       }}
                       summary={project.description || '暂无说明'}
                       badges={

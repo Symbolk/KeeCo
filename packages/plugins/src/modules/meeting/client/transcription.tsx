@@ -1,4 +1,4 @@
-import { speechServices } from '@keeco/plugins/builtin/speech/client/services';
+import { speechServices } from '@keeco/plugins/speech/client/services';
 import {
   StreamingSpeechCapture,
   type SpeechAudioSource,

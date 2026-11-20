@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import { sessionToolEvidence } from '@keeco/agent-runtime';
-import { sessionItemEvidence } from '@keeco/plugins/builtin/sessions';
+import { sessionItemEvidence } from '@keeco/plugins/sessions';
 import { SessionEvidenceReader } from '../packages/execution-plane/src/session-evidence.js';
 import { evidenceFixture } from './fixtures/session-evidence.js';
 

@@ -32,7 +32,7 @@ const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
   location: { search: '?project=project-a' }
 }));
-vi.mock('@keeco/plugins/builtin/projects/client/api/projectMemory', () => ({
+vi.mock('@keeco/plugins/projects/client/api/projectMemory', () => ({
   projectMemoryApi: {
     read: vi
       .fn()
@@ -53,8 +53,8 @@ vi.mock('./projectSessionQueries', async (original) => ({
     };
   }
 }));
-vi.mock('@keeco/plugins/builtin/projects/client/projectApi', async (original) => ({
-  ...(await original<typeof import('@keeco/plugins/builtin/projects/client/projectApi')>()),
+vi.mock('@keeco/plugins/projects/client/projectApi', async (original) => ({
+  ...(await original<typeof import('@keeco/plugins/projects/client/projectApi')>()),
   listProjects: mocks.list,
   getProject: mocks.get,
   listProjectSessions: mocks.sessions,

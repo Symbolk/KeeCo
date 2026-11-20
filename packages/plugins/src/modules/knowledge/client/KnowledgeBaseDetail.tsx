@@ -28,7 +28,7 @@ import type {
   KnowledgeRetrievalResult,
   KnowledgeScope
 } from '@keeco/shared/api/types/knowledge';
-import { knowledgeBaseCanRetrieve } from '@keeco/plugins/builtin/knowledge/client/api/knowledge';
+import { knowledgeBaseCanRetrieve } from '@keeco/plugins/knowledge/client/api/knowledge';
 import { formatFullDateTime } from '@keeco/shared/domain';
 import {
   useDeleteKnowledgeBase,
@@ -39,7 +39,7 @@ import {
   useRetrieveKnowledge,
   useUpdateKnowledgeBase,
   useUploadKnowledgeDocument
-} from '@keeco/plugins/builtin/knowledge/client/hooks';
+} from '@keeco/plugins/knowledge/client/hooks';
 import { ContentState, CopyableText, QueryState } from '@keeco/components/basic';
 import { marketWorkflowEditorHref } from '@keeco/shared/menu/marketRoutes';
 import { KnowledgeChunksDrawer } from './KnowledgeChunksDrawer';
@@ -497,7 +497,7 @@ function SettingsTab({
             <h2>{interfaceCopy('基本信息')}</h2>
           </div>
           {canManage ? (
-            <Button type="text" icon={<Pencil size={14} />} onClick={onEdit}>
+            <Button variant="outlined" icon={<Pencil size={14} />} onClick={onEdit}>
               {interfaceCopy('编辑')}
             </Button>
           ) : null}

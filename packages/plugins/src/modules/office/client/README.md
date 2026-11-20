@@ -2,7 +2,7 @@
 
 Office 插件拥有文档编辑、预览、批注、草稿、版本历史和模板界面，以及 `officeUI`
 中的编辑器注册、版本绑定和生命周期。应用通过
-`@keeco/plugins/builtin/office/client` 及 package.json 中声明的浏览器子入口复用这些实现。
+`@keeco/plugins/documents/client` 及 package.json 中声明的浏览器子入口复用这些实现。
 用户应用只负责导航、页面容器和宿主装配，不另存 Office 编辑器实现。
 
 `styles` 中的样式随 Office 界面维护。共享控件、无状态 HTML/PDF/文件渲染仍使用

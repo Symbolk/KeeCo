@@ -63,6 +63,9 @@ export type ProviderRefreshResult =
   | { readonly kind: 'expired' | 'unavailable' };
 
 export interface ProviderDefinitionHooks {
+  /** Historical OAuth scopes do not opt an account into newly introduced effects. */
+  readonly defaultDisabledModules?: readonly string[];
+  permissionModule?(operation: string): string | undefined;
   /** Pure classification of the original authentication method. Unknown kinds
    * cannot replace an existing connection; callers must authorize a new one. */
   credentialIdentityKind?(input: { readonly authMethod: string }): 'user' | 'app' | null;
@@ -184,6 +187,7 @@ export interface ConnectorDefinition {
   /** Domain implementation owned by an installed application. Never offered as
    * a standalone connector tool or invoked through generic connector authority. */
   readonly applicationOnly?: boolean;
+  readonly bundlePermissionOnly?: boolean;
   resultFailure?(operation: string, output: unknown): ConnectorFailure | null;
   invoke(operation: string, input: unknown, exec: ConnectorExec): Promise<unknown>;
 }
@@ -500,6 +504,7 @@ export function providerCatalog(
   return registry.providersAll().map((provider) => {
     const connectors: ProviderCatalogConnectorView[] = registry
       .connectorsOfProvider(provider.id)
+      .filter((connector) => !connector.bundlePermissionOnly)
       .map((connector) => {
         const denial = hostRequirementDenial(connector.hostRequirements, host);
         return {

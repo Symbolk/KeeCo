@@ -1,4 +1,12 @@
 import { z } from 'zod';
+import {
+  pluginDeclarationSchema,
+  pluginClientMembers,
+  pluginDirectoryMetadata,
+  pluginPublicActions,
+  type PluginDeclaration
+} from './plugin-capability-declaration.js';
+export * from './plugin-capability-declaration.js';
 
 export const pluginEntityIdSchema = z
   .string()
@@ -35,6 +43,47 @@ export const pluginComponentBindingSchema = z.strictObject({
 });
 export type PluginComponentBinding = z.infer<typeof pluginComponentBindingSchema>;
 
+// Historical package coordinates are immutable. Only these shipped products changed names.
+const renamedBuiltins = new Set([
+  'agenda',
+  'appweave',
+  'calendar',
+  'computer',
+  'contacts',
+  'data',
+  'device-actions',
+  'device-link',
+  'directory',
+  'documents',
+  'enterprise-link',
+  'feishu',
+  'files',
+  'gitee',
+  'github',
+  'http-request',
+  'klein',
+  'knowledge-subscription',
+  'lingji-community',
+  'meeting',
+  'notifications',
+  'photos',
+  'projects',
+  'sessions',
+  'sms',
+  'tencent-meeting',
+  'todos',
+  'whiteboard'
+]);
+
+export function storedBuiltinPackageName(name: string): string {
+  const match = /^@keeco\/(?:bundle-)?([a-z0-9-]+)$/.exec(name);
+  return match && renamedBuiltins.has(match[1]!) ? '@keeco/plugins/' + match[1] : name;
+}
+
+export function isWithdrawnBuiltinPackage(name: string): boolean {
+  return storedBuiltinPackageName(name) === '@keeco/plugins/appweave';
+}
+
 export const pluginPackageNameSchema = z
   .string()
   .min(1)
@@ -57,7 +106,30 @@ export const pluginPackagePathSchema = z
     'Expected a contained package-relative path'
   );
 
+const pluginExportSchema = z.string().regex(/^\.\/[a-z0-9][a-z0-9-]*$/);
+const profileSelection =
+  /^((?:@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*)(?:\/([a-z0-9][a-z0-9-]*))?$/;
+export function profileBundlePackageName(selection: string): string {
+  const match = profileSelection.exec(selection);
+  if (!match) throw new Error('Invalid Profile Bundle selection');
+  return match[1]!;
+}
+
+/** Return a contained manifest path inside the package pinned by the Profile lock. */
+export function profileBundleManifestPath(selection: string, manifest: unknown): string {
+  const metadata = parsePluginPackageMetadata(manifest);
+  if (metadata.name !== profileBundlePackageName(selection))
+    throw new Error('Profile selection does not belong to the pinned package');
+  if (selection === metadata.packageKey || selection === metadata.name) return 'package.json';
+  const exports = record(record(manifest, 'package.json').exports, 'package.json.exports');
+  const key = '.' + selection.slice(metadata.name.length) + '/package.json';
+  const path = pluginPackagePathSchema.parse(exports[key]);
+  if (!path.endsWith('/package.json')) throw new Error('Expected an exported Bundle manifest');
+  return path;
+}
 const bundleSchema = z.strictObject({
+  /** Node export subpath for a standalone release from a shared npm package. */
+  entry: pluginExportSchema.optional(),
   /** Sealed GET contracts executed on a browser resource selected in the current Session. */
   browserReads: pluginPackagePathSchema.optional(),
   browserPages: pluginPackagePathSchema.optional(),
@@ -69,7 +141,7 @@ const bundleSchema = z.strictObject({
 });
 const profileSchema = z.strictObject({
   bundles: z
-    .array(pluginPackageNameSchema)
+    .array(z.string().min(1).max(214).regex(profileSelection))
     .max(1024)
     .refine((names) => new Set(names).size === names.length, 'Duplicate Bundle selection')
     .default([])
@@ -93,10 +165,108 @@ export const pluginRuntimeMetadataSchema = z
   });
 export type PluginRuntimeMetadata = z.infer<typeof pluginRuntimeMetadataSchema>;
 
+/** A bounded, host-generated failure that lifecycle owners can report without exposing plugin errors. */
+export class PluginCapabilityMismatch extends Error {}
+
+function hasManifestPluginDeclaration(manifest: Record<string, unknown>): boolean {
+  const keeco = manifest.keeco;
+  return !!keeco && typeof keeco === 'object' && Object.hasOwn(keeco, 'plugin');
+}
+
+export class UnsupportedManifestPluginDeclaration extends PluginCapabilityMismatch {
+  readonly reason = 'manifest_plugin_declaration_unsupported' as const;
+  constructor() {
+    super('Move package.json keeco.plugin to the keeco row in the Bundle Cordis patch');
+  }
+}
+
+interface BundleRelease {
+  originalManifest: Record<string, unknown>;
+  components: readonly { kind: string; descriptor?: Record<string, unknown> }[];
+}
+
+export function hasUnsupportedBundleDeclaration(release: BundleRelease): boolean {
+  return (
+    hasManifestPluginDeclaration(release.originalManifest) &&
+    release.components.some((part) => part.kind === 'bundle-host')
+  );
+}
+
+function patchDeclarationValue(release: BundleRelease): unknown {
+  return release.components.find((part) => part.kind === 'bundle-host')?.descriptor?.declaration;
+}
+
+const tagListsSchema = z.record(z.string(), z.array(z.string()));
+
+export function releasePluginDeclaration(release: BundleRelease): PluginDeclaration | undefined {
+  if (hasUnsupportedBundleDeclaration(release)) throw new UnsupportedManifestPluginDeclaration();
+  const value = patchDeclarationValue(release);
+  return value === undefined ? undefined : pluginDeclarationSchema.parse(value);
+}
+
+export function releasePluginDirectoryMetadata(
+  release: BundleRelease,
+  declaration = releasePluginDeclaration(release)
+) {
+  const lists = release.components.find((part) => part.kind === 'bundle-host')?.descriptor
+    ?.tagLists;
+  return pluginDirectoryMetadata(
+    declaration,
+    lists === undefined ? undefined : tagListsSchema.safeParse(lists).data
+  );
+}
+
+/** Historical releases remain browsable without presenting obsolete cached declarations. */
+export function pluginDeclarationDisplay(release: BundleRelease) {
+  if (hasUnsupportedBundleDeclaration(release)) return undefined;
+  const value = patchDeclarationValue(release);
+  if (value === undefined) return undefined;
+  const result = pluginDeclarationSchema.safeParse(value);
+  if (!result.success) return undefined;
+  const translations = result.data.specVersion === '1.1' ? result.data.translations : undefined;
+  const members = result.data.specVersion === '1.1' ? pluginClientMembers(result.data) : [];
+  function localized(
+    original: string,
+    field: 'displayName' | 'summary'
+  ): string | Record<string, string> {
+    if (!translations) return original;
+    return Object.fromEntries([
+      ['zh-CN', original],
+      ...Object.entries(translations).map(([language, t]) => [language, t[field]])
+    ]);
+  }
+  return {
+    name: localized(result.data.displayName, 'displayName'),
+    summary: localized(result.data.summary, 'summary'),
+    purpose: result.data.purpose,
+    declaredCapabilities: result.data.capabilities,
+    publicActions: pluginPublicActions(
+      result.data.capabilities,
+      result.data.specVersion === '1.1' ? result.data.publicActions : undefined
+    ),
+    ...(result.data.specVersion === '1.1'
+      ? {
+          ...(members.length ? { clientMembers: members } : {}),
+          ...releasePluginDirectoryMetadata(release, result.data),
+          ...(result.data.skills || result.data.mcps || result.data.agents || result.data.workflows
+            ? { declaredSkills: result.data.skills ?? [] }
+            : {}),
+          declaredConnections: result.data.connections ?? [],
+          ...(result.data.capabilityGroups?.length
+            ? { capabilityGroups: result.data.capabilityGroups }
+            : {}),
+          declaredPermissions: result.data.permissions ?? []
+        }
+      : {})
+  };
+}
+
 export interface PluginPackageMetadata {
   readonly name?: string;
   /** Original publisher version; Agent Plugins versions need not be SemVer. */
   readonly version?: string;
+  /** Identity of the independently installable release. */
+  readonly packageKey?: string;
   readonly runtime?: PluginRuntimeMetadata;
   readonly format: 'keeco' | 'dsh' | 'package';
 }
@@ -113,6 +283,7 @@ function record(value: unknown, path: string): Record<string, unknown> {
 /** Read metadata only. This does not load code, trust publishers or grant permissions. */
 export function parsePluginPackageMetadata(value: unknown): PluginPackageMetadata {
   const manifest = record(value, 'package.json');
+  if (hasManifestPluginDeclaration(manifest)) throw new UnsupportedManifestPluginDeclaration();
   const name =
     manifest.name === undefined ? undefined : pluginPackageNameSchema.parse(manifest.name);
   const version =
@@ -154,8 +325,12 @@ export function parsePluginPackageMetadata(value: unknown): PluginPackageMetadat
     }
   }
   const runtime = native && upstream ? { ...upstream, ...native } : (native ?? upstream);
+  const entry = runtime?.bundle?.entry;
+  if (entry && (!name || !Object.hasOwn(record(manifest.exports, 'package.json.exports'), entry)))
+    throw new Error('Bundle entry must be an export of the named npm package');
   return {
     ...(name === undefined ? {} : { name }),
+    ...(name && runtime ? { packageKey: entry ? name + entry.slice(1) : name } : {}),
     ...(version === undefined ? {} : { version }),
     ...(runtime === undefined ? {} : { runtime }),
     format: native ? 'keeco' : upstream ? 'dsh' : 'package'
@@ -198,6 +373,13 @@ export type PluginContributionStatus = 'disabled' | 'preparing' | 'active' | 'fa
 export const pluginClientModuleSchema = z
   .object({
     installationId: pluginEntityIdSchema,
+    members: z
+      .array(
+        z.strictObject({ id: z.string().min(1).max(128), kind: z.enum(['agent', 'workflow']) })
+      )
+      .min(1)
+      .max(256)
+      .optional(),
     moduleId: z.string().min(1).max(214),
     version: z.string().min(1).max(512),
     generation: z.string().min(1).max(512),

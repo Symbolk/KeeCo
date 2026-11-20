@@ -247,7 +247,7 @@ vi.mock('@keeco/shared/hooks', () => ({
     mutateAsync: answerQuestion
   })
 }));
-vi.mock('@keeco/plugins/builtin/sessions/client/hooks/executions', () => ({
+vi.mock('@keeco/plugins/sessions/client/hooks/executions', () => ({
   useCompileWorkflowDebugRuntimeRevision: () => ({
     isPending: false,
     mutateAsync: compileRevision
@@ -295,7 +295,7 @@ vi.mock('@keeco/plugins/builtin/sessions/client/hooks/executions', () => ({
     mutateAsync: answerQuestion
   })
 }));
-vi.mock('@keeco/plugins/builtin/authoring/client/hooks/agentLifecycle', () => ({
+vi.mock('@keeco/plugins/authoring/client/hooks/agentLifecycle', () => ({
   useCompileWorkflowDebugRuntimeRevision: () => ({
     isPending: false,
     mutateAsync: compileRevision

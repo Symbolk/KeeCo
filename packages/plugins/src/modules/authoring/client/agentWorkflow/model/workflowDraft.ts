@@ -8,7 +8,7 @@ import {
   type WorkflowNativeNodeKind,
   type WorkflowNodeSpec,
   type WorkflowSpec
-} from '@keeco/plugins/builtin/agents/client/lifecycle';
+} from '@keeco/plugins/agents/client/lifecycle';
 import {
   WorkflowCanvasAdapter,
   type WorkflowSemanticCommand

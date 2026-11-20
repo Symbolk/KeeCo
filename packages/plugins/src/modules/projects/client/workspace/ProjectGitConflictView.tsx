@@ -5,11 +5,11 @@ import { Checkbox, Tabs } from '@keeco/components/basic';
 import { Button } from '@keeco/components/basic/Controls';
 import CodeEditor from '@keeco/components/advanced/CodeEditor';
 import { Check, FilePenLine, RefreshCw } from 'lucide-react';
-import { officeCodeLanguage } from '@keeco/plugins/builtin/office/client/OfficeCodeEditor';
+import { officeCodeLanguage } from '@keeco/plugins/documents/client/OfficeCodeEditor';
 import {
   getProjectGitConflict,
   resolveProjectGitConflict
-} from '@keeco/plugins/builtin/projects/client/projectApi';
+} from '@keeco/plugins/projects/client/projectApi';
 import { useProjectOpen } from '@keeco/shared/pluginUI/fileNavigation';
 import './ProjectGitConflictView.css';
 

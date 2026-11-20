@@ -21,10 +21,16 @@ import {
   merge,
   reconcile,
   record
-} from './journal.js';
-import { applyPatches, ensureIds, ensureInsertIds, PatchOptions, routeJournal } from './patch.js';
-import { entryListSchema as schema } from './portable.js';
-export { entryListSchema, applyEntryPatches, type PatchOptions } from './portable.js';
+} from './portable/journal.js';
+import {
+  applyPatches,
+  ensureIds,
+  ensureInsertIds,
+  PatchOptions,
+  routeJournal
+} from './portable/patch.js';
+import { entryListSchema as schema } from './portable/index.js';
+export { entryListSchema, applyEntryPatches, type PatchOptions } from './portable/index.js';
 
 const types: Record<string, string> = {
   '.json': 'application/json',

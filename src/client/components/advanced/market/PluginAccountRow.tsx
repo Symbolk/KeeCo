@@ -1,0 +1,147 @@
+import type { ReactNode, Ref } from 'react';
+import { Ellipsis, Plus } from 'lucide-react';
+import { Button, IconButton, NameAvatar } from '@keeco/components/basic';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import './PluginConnectionSection.css';
+
+export function PluginConnectionSection({
+  title,
+  label = title,
+  children
+}: {
+  title: string;
+  label?: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="plugin-accounts-section" aria-label={label}>
+      <h2>{title}</h2>
+      <div className="plugin-account-box">{children}</div>
+    </section>
+  );
+}
+
+export function PluginConnectionMessage({
+  children,
+  action,
+  error
+}: {
+  children: ReactNode;
+  action?: ReactNode;
+  error?: boolean;
+}) {
+  return (
+    <div className="plugin-connection-message">
+      <span role={error ? 'alert' : 'status'}>{children}</span>
+      {action}
+    </div>
+  );
+}
+
+type IdentityProps = { name: string; status?: ReactNode; icon?: ReactNode; heading?: boolean };
+
+export function PluginConnectionIdentity({ name, status, icon, heading }: IdentityProps) {
+  return (
+    <>
+      {icon ? (
+        <span className="plugin-connection-icon" aria-hidden>
+          {icon}
+        </span>
+      ) : (
+        <NameAvatar fullText={name} size={32} aria-hidden />
+      )}
+      <span className="plugin-account-identity">
+        {heading ? (
+          <strong role="heading" aria-level={3}>
+            {name}
+          </strong>
+        ) : (
+          <strong>{name}</strong>
+        )}
+        {status && <small>{status}</small>}
+      </span>
+    </>
+  );
+}
+
+export function PluginAccountRow({
+  children,
+  onManage,
+  ...identity
+}: IdentityProps & {
+  children?: ReactNode;
+  onManage?: () => void;
+}) {
+  return (
+    <div className="plugin-personal-account">
+      <PluginConnectionIdentity {...identity} />
+      {children}
+      {onManage && (
+        <IconButton
+          label={interfaceCopy('{{v0}}的更多操作', { v0: identity.name })}
+          aria-haspopup="dialog"
+          icon={<Ellipsis size={18} />}
+          onClick={onManage}
+        />
+      )}
+    </div>
+  );
+}
+
+export function ConnectAccountRow({
+  label,
+  onConnect,
+  href,
+  centered = false,
+  disabled,
+  buttonRef,
+  loading,
+  hint
+}: {
+  label: string;
+  centered?: boolean;
+  disabled?: boolean;
+  loading?: boolean;
+  hint?: ReactNode;
+  buttonRef?: Ref<HTMLButtonElement>;
+} & ({ onConnect: () => void; href?: never } | { href: string; onConnect?: never })) {
+  if (centered)
+    return (
+      <div className="plugin-account-empty">
+        {hint && <span className="plugin-connection-hint">{hint}</span>}
+        <Button
+          ref={buttonRef}
+          type="primary"
+          href={href}
+          disabled={disabled}
+          loading={loading}
+          onClick={onConnect}
+        >
+          {label}
+        </Button>
+      </div>
+    );
+  const content = (
+    <>
+      <Plus size={18} aria-hidden />
+      {label}
+    </>
+  );
+  if (href)
+    return (
+      <a className="plugin-connect-account" href={href}>
+        {content}
+      </a>
+    );
+  return (
+    <button
+      ref={buttonRef}
+      type="button"
+      className="plugin-connect-account"
+      disabled={disabled || loading}
+      onClick={onConnect}
+    >
+      {content}
+    </button>
+  );
+}

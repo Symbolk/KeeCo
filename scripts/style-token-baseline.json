@@ -506,7 +506,7 @@
       "color": 2,
       "radius": 1
     },
-    "src/client/app/session/BenchmarkEvaluation.css": {
+    "packages/plugins/src/modules/authoring/client/session/BenchmarkEvaluation.css": {
       "color": 9,
       "font-size": 2,
       "radius": 3
@@ -534,7 +534,7 @@
     "src/client/app/session/ReplyFeedback.css": {
       "color": 3
     },
-    "src/client/app/session/SessionCreationCards.css": {
+    "packages/plugins/src/modules/authoring/client/session/SessionCreationCards.css": {
       "color": 2,
       "font-size": 1
     },
@@ -923,7 +923,7 @@
     "src/client/components/advanced/fileExplorer/FileNavigator.tsx": {
       "legacy-alias": 1
     },
-    "src/client/components/advanced/genui/SearchCard.css": {
+    "packages/plugins/src/modules/interactions/client/SearchCard.css": {
       "color": 4,
       "radius": 1,
       "legacy-alias": 4

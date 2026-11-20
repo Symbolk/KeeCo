@@ -1,4 +1,4 @@
-import { Button, Disclosure } from '@keeco/components/basic';
+import { Button } from '@keeco/components/basic';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { CalendarDays, Video } from 'lucide-react';
 import './connection.css';
@@ -16,7 +16,7 @@ export function TencentConnectionMethods({
   onWeb: () => void;
   onCalendar: () => void;
 }) {
-  const methods = (
+  return (
     <ul className="tencent-connection-methods" aria-label={copy('连接方式')}>
       {!hasWebAccount && (
         <li>
@@ -45,13 +45,5 @@ export function TencentConnectionMethods({
         </Button>
       </li>
     </ul>
-  );
-  return hasWebAccount ? (
-    <Disclosure>
-      <Disclosure.Summary>{copy('其他连接方式')}</Disclosure.Summary>
-      {methods}
-    </Disclosure>
-  ) : (
-    methods
   );
 }

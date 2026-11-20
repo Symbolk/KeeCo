@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   automationConversationPath,
   automationTemplates as templates
-} from '@keeco/plugins/builtin/automation/client/automationTemplates';
-import { formatFrequency } from '@keeco/plugins/builtin/automation/client/automationTaskModel';
+} from '@keeco/plugins/automation/client/automationTemplates';
+import { formatFrequency } from '@keeco/plugins/automation/client/automationTaskModel';
 
 describe('automation center', () => {
   it('provides three conversation-oriented suggestions', () => {

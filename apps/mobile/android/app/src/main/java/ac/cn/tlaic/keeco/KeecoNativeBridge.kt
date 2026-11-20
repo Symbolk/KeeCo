@@ -559,8 +559,15 @@ object KeecoNativeBridge {
                 }
                 TrustedWire.write(payload)
             }
+            "plugin.packages.list" -> {
+                if (payload != null && payload != mapOf("inventory" to "cordis")) {
+                    reply(failureResponse(key, "mobile_bridge_malformed_envelope"))
+                    return
+                }
+                if (payload == null) "null" else TrustedWire.write(payload)
+            }
             "project.list", "owner.current", "model.settings.get", "model.default.get", "agent.catalog",
-            "session.draft.create", "runtime.modes", "runtime.ui.snapshot", "plugin.packages.list", "plugin.installations.list",
+            "session.draft.create", "runtime.modes", "runtime.ui.snapshot", "plugin.installations.list",
             "account.connection.list", "account.connection.authorization.status",
             "account.connection.authorization.cancel" -> {
                 if (payload != null) {

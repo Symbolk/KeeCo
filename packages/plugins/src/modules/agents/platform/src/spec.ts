@@ -75,7 +75,9 @@ export const legacyAgentSpecSchema = z.strictObject({
     description: compatibleTextSchema().default(''),
     tags: z.array(z.string()).default([])
   }),
-  protocolPolicy: z.strictObject({ a2a: z.boolean() }).optional(),
+  protocolPolicy: z
+    .strictObject({ a2a: z.boolean(), publicCard: z.boolean().optional() })
+    .optional(),
   interface: z
     .strictObject({
       inputSchemaRef: z.string().default(''),

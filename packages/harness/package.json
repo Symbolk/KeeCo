@@ -12,6 +12,11 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./bundle-patch": {
+      "types": "./dist/bundle-patch.d.ts",
+      "browser": "./src/bundle-patch.ts",
+      "import": "./dist/bundle-patch.js"
+    },
     "./portable": {
       "types": "./dist/portable.d.ts",
       "import": "./dist/portable.js"
@@ -58,7 +63,8 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "src/bundle-patch.ts"
   ],
   "dependencies": {
     "@keeco/linkeemem": "0.1.0",

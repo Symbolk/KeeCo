@@ -8,10 +8,7 @@ import {
   type ProjectGitBranchesReview,
   type ProjectGitBranchResult
 } from '@keeco/contracts';
-import {
-  changeProjectBranch,
-  getProjectBranches
-} from '@keeco/plugins/builtin/projects/client/projectApi';
+import { changeProjectBranch, getProjectBranches } from '@keeco/plugins/projects/client/projectApi';
 import { useProjectOpen } from '@keeco/shared/pluginUI/fileNavigation';
 import './WorkspaceFiles.css';
 

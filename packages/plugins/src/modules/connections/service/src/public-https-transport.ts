@@ -1,3 +1,5 @@
+import { hostNetworkRoute, type HostNetworkResolver } from '@keeco/contracts';
+import { HttpsProxyAgent } from 'https-proxy-agent';
 import { lookup } from 'node:dns/promises';
 import { request as httpsRequest } from 'node:https';
 import type { ClientRequest } from 'node:http';
@@ -6,6 +8,11 @@ import type { EgressTransport } from './registry.js';
 
 export interface PublicHttpsTransportOptions {
   readonly resolveAddresses?: (hostname: string) => Promise<{ address: string }[]>;
+  /** Only the desktop host can delegate DNS for these fixed provider origins to its OS proxy. */
+  readonly systemProxy?: {
+    readonly origins: readonly string[];
+    readonly resolve: HostNetworkResolver;
+  };
   readonly maxRequestBytes?: number;
   readonly maxResponseBytes?: number;
   readonly timeoutMs?: number;
@@ -27,15 +34,21 @@ export function createPublicHttpsTransport(
       const target = new URL(request.url);
       const signal = AbortSignal.any([request.signal, AbortSignal.timeout(timeoutMs)]);
       const body = await readRequestBody(request.clone(), requestLimit, signal);
-      const address = await abortable(
-        () =>
-          resolvePublicAddress(
-            target.hostname,
-            options.resolveAddresses ??
-              ((hostname) => lookup(hostname, { all: true, verbatim: true }))
-          ),
-        signal
-      );
+      const proxy = options.systemProxy;
+      const proxyUrl = proxy?.origins.includes(target.origin)
+        ? hostNetworkRoute.parse(await abortable(() => proxy.resolve(target.href), signal)).proxyUrl
+        : null;
+      const address = proxyUrl
+        ? target.hostname
+        : await abortable(
+            () =>
+              resolvePublicAddress(
+                target.hostname,
+                options.resolveAddresses ??
+                  ((hostname) => lookup(hostname, { all: true, verbatim: true }))
+              ),
+            signal
+          );
       signal.throwIfAborted();
       let used = false;
       return {
@@ -73,7 +86,7 @@ export function createPublicHttpsTransport(
                   hostname: address,
                   servername: target.hostname,
                   rejectUnauthorized: true,
-                  agent: false,
+                  agent: proxyUrl ? new HttpsProxyAgent(proxyUrl, { signal: liveSignal }) : false,
                   port: Number(target.port || 443),
                   path: `${target.pathname}${target.search}`,
                   method: authorized.method,

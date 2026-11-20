@@ -10,10 +10,10 @@ it('keeps device settings as shortcuts to two independent native plugins', () =>
     </MemoryRouter>
   );
   expect(screen.getByRole('link', { name: 'KeeCo 企业连接' }).getAttribute('href')).toContain(
-    'bundle-enterprise-link'
+    encodeURIComponent('@keeco/plugins/enterprise-link')
   );
   expect(screen.getByRole('link', { name: 'KeeCo 设备连接' }).getAttribute('href')).toContain(
-    'bundle-device-link'
+    encodeURIComponent('@keeco/plugins/device-link')
   );
   expect(screen.queryByRole('button')).toBeNull();
 });

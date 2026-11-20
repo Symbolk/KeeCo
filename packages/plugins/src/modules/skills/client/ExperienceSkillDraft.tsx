@@ -6,7 +6,7 @@ import { BookOpen } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import { ApiError, apiProblemCode, createClientIdempotencyKey } from '@keeco/shared/api';
-import { conversionApi } from '@keeco/plugins/builtin/conversion/client/api/conversion';
+import { conversionApi } from '@keeco/plugins/conversion/client/api/conversion';
 import {
   type ConversionJob,
   type ConversionJobRequest,

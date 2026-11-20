@@ -6,15 +6,15 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import AutomationPage from './AutomationPage';
-import { AutomationEditorPage } from '@keeco/plugins/builtin/automation/client/AutomationEditorPage';
-import { fromAutomationTaskWire } from '@keeco/plugins/builtin/automation/client/automationTaskModel';
+import { AutomationEditorPage } from '@keeco/plugins/automation/client/AutomationEditorPage';
+import { fromAutomationTaskWire } from '@keeco/plugins/automation/client/automationTaskModel';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type {
   AutomationEnablementRequest,
   AutomationTask,
   AutomationRun,
   AutomationTaskRequest
-} from '@keeco/plugins/builtin/automation/client/api';
+} from '@keeco/plugins/automation/client/api';
 
 // The page reads and writes automation tasks through the platform API. The
 // hook module is mocked with an in-memory tenant so the assertions describe
@@ -35,7 +35,7 @@ const projectId = '01942255-7ab1-7112-8d38-8fbdb6c46512';
 vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ user: { accountId: 'owner', tenantId: 'tenant-1' } })
 }));
-vi.mock('@keeco/plugins/builtin/projects/client/projectApi', () => ({
+vi.mock('@keeco/plugins/projects/client/projectApi', () => ({
   listProjects: async () => ({
     projects: [{ id: projectId, name: '工程项目', lifecycle: 'active' }]
   })
@@ -118,7 +118,7 @@ vi.mock('@keeco/shared/hooks', () => ({
     }
   })
 }));
-vi.mock('@keeco/plugins/builtin/agents/client/hooks/catalog', () => ({
+vi.mock('@keeco/plugins/agents/client/hooks/catalog', () => ({
   useAgentCatalog: () => ({
     data: [{ id: 'agent-existing', name: '验收执行智能体', status: 'enabled' }],
     isLoading: false
@@ -195,7 +195,7 @@ vi.mock('@keeco/plugins/builtin/agents/client/hooks/catalog', () => ({
     }
   })
 }));
-vi.mock('@keeco/plugins/builtin/sessions/client/hooks/executions', () => ({
+vi.mock('@keeco/plugins/sessions/client/hooks/executions', () => ({
   useAgentCatalog: () => ({
     data: [{ id: 'agent-existing', name: '验收执行智能体', status: 'enabled' }],
     isLoading: false
@@ -272,7 +272,7 @@ vi.mock('@keeco/plugins/builtin/sessions/client/hooks/executions', () => ({
     }
   })
 }));
-vi.mock('@keeco/plugins/builtin/automation/client/hooks', () => ({
+vi.mock('@keeco/plugins/automation/client/hooks', () => ({
   useAutomationResourceChoices: () => ({
     data: tenant.resources,
     isError: false,
@@ -354,7 +354,7 @@ vi.mock('@keeco/plugins/builtin/automation/client/hooks', () => ({
     }
   })
 }));
-vi.mock('@keeco/plugins/builtin/automation/client/api', () => ({
+vi.mock('@keeco/plugins/automation/client/api', () => ({
   useAgentCatalog: () => ({
     data: [{ id: 'agent-existing', name: '验收执行智能体', status: 'enabled' }],
     isLoading: false

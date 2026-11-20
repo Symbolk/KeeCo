@@ -17,7 +17,7 @@ import {
   resolveDataCollection,
   type DataInvocation,
   type VersionRef
-} from '@keeco/plugins/builtin/data';
+} from '@keeco/plugins/data';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import {
   validateRecordedDataSource,

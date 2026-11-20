@@ -1,8 +1,8 @@
 import { z } from 'zod';
 import type { RunRecord } from '@keeco/agent-runtime';
-import { validNotificationId, type NotificationService } from '@keeco/notifications';
-import type { BuiltinToolContribution } from '../types.js';
-import type { ApplicationInvocation } from '../application-invocation.js';
+import { validNotificationId } from '@keeco/notification-service';
+import type { NotificationService } from '@keeco/notification-service';
+import type { ApplicationInvocation, NativeToolDispatchReference } from '@keeco/contracts';
 
 export const notificationToolDefinitions = [
   {
@@ -35,11 +35,16 @@ export function notificationTools(
     userId: string;
     invocation: Extract<ApplicationInvocation, { kind: 'agent' }>;
   }>
-): BuiltinToolContribution[] {
+) {
   return notificationToolDefinitions.map((definition) => ({
     ...definition,
     display: { operation: definition.title, provider: '通知', summary: definition.title },
-    async run(raw, run, signal, dispatch) {
+    async run(
+      raw: Record<string, unknown>,
+      run: RunRecord,
+      signal?: AbortSignal,
+      dispatch?: { callId: string; native?: NativeToolDispatchReference }
+    ) {
       const input = definition.schema.parse(raw);
       const native = dispatch?.native;
       if (!native || native.runId !== run.id || native.callId !== `tool:${dispatch?.callId}`)

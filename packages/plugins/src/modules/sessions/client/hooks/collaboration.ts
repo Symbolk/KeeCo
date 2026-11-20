@@ -25,9 +25,9 @@ import type {
 import {
   collaborationRunsApi,
   collaborationsApi
-} from '@keeco/plugins/builtin/sessions/client/api/endpoints';
+} from '@keeco/plugins/sessions/client/api/endpoints';
 import { getAgentAttachment, uploadAgentAttachment } from '@keeco/shared/api/agentAttachments';
-import { subscribeCollaborationEvents } from '@keeco/plugins/builtin/sessions/client/api/collaborationChannel';
+import { subscribeCollaborationEvents } from '@keeco/plugins/sessions/client/api/collaborationChannel';
 import {
   appendCollaborationInput,
   cancelCollaborationRun,
@@ -44,7 +44,7 @@ import {
   sendCollaborationMessage,
   startCollaborationRun,
   subscribeCollaboration
-} from '@keeco/plugins/builtin/sessions/client/api/collaborationRuntime';
+} from '@keeco/plugins/sessions/client/api/collaborationRuntime';
 import {
   type AppendCollaborationInputRequest,
   type CollaborationContextCompactionResult,

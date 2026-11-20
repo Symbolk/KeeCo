@@ -1,7 +1,13 @@
 import { connectionIndexViewSchema, type ConnectionIndexView } from '@keeco/contracts';
 
-const indexedRowSchema = connectionIndexViewSchema.strip();
 import type { ConnectionListRow, ProviderCatalogEntry } from './connectionAttempt';
+
+export const browserAuthMethods = ['oauth-pkce', 'device-code'] as const;
+export function isBrowserAuthMethod(method: string): method is (typeof browserAuthMethods)[number] {
+  return method === 'oauth-pkce' || method === 'device-code';
+}
+
+const indexedRowSchema = connectionIndexViewSchema.strip();
 
 /** Legacy service rows also carry connectionId/status; only native rows have these fields. */
 export function isIndexedConnection(row: ConnectionListRow): row is ConnectionIndexView {

@@ -12,7 +12,7 @@ import {
 import { useRemoteSession } from './SessionAccess';
 import { interfaceCopy as copy } from '../../shared/interfaceCopy';
 import remarkGfm from 'remark-gfm';
-import { remarkLineBreakTags } from '@keeco/plugins/builtin/sessions/client/remarkLineBreakTags';
+import { remarkLineBreakTags } from '@keeco/plugins/sessions/client/remarkLineBreakTags';
 import SessionCodeBlock from './SessionCodeBlock';
 import { agentVisibleText } from '../pages/agentVisibleText';
 

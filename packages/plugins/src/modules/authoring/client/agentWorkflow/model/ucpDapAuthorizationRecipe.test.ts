@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseWorkflowSpec } from '@keeco/plugins/builtin/agents/client/lifecycle';
+import { parseWorkflowSpec } from '@keeco/plugins/agents/client/lifecycle';
 import { createInitialWorkflowSpec } from './agentDraftFactory';
 import { validateWorkflowSpecDraft } from './workflowValidation';
 import {

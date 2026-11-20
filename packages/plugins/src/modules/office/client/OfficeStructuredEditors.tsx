@@ -81,7 +81,7 @@ import {
 import {
   sameOfficeSelections,
   officeAnnotationSelections
-} from '@keeco/plugins/builtin/office/client/api/office';
+} from '@keeco/plugins/documents/client/api/office';
 import {
   OfficeInlineProposalReview,
   type OfficeInlineProposal

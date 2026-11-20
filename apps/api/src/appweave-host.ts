@@ -1,25 +1,12 @@
-import { createRequire } from 'node:module';
-import { mkdir, readFile, writeFile, lstat, realpath, symlink } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, lstat, realpath } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { createHash } from 'node:crypto';
-import { toBundlePackageSupply } from '@keeco/imports';
-import type { HostBundle } from '@keeco/plugins/composition';
-import type { SqliteDatabase } from '@keeco/storage';
 import type { Plugin } from '@keeco/cordis';
-import type {
-  StandardActor,
-  StandardPluginService,
-  StandardResourceContext
-} from '@keeco/plugin-platform';
+import type { StandardResourceContext } from '@keeco/plugin-platform';
 import { z } from 'zod';
 import type { PluginBrowserHost } from './plugin-browser-host.js';
 import type { PluginEngine } from './plugin-engine-host.js';
-import { installGeneratedBundle } from './generated-bundle.js';
-import { decodePluginFiles, pluginFilesSchema } from './plugin-upload.js';
-import { appweaveToolchainPath } from './appweave-toolchain-path.js';
-
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 type BundleFile = { path: string; bytes: Uint8Array };
 const manifestSchema = z
@@ -37,15 +24,8 @@ interface Tool {
   name: string;
   annotations: { readOnlyHint: boolean };
 }
-export interface AppWeaveToolchain {
-  upstreamRoot: string;
-  upstreamSeal?: string;
-  databaseSourcesFile?: string;
-}
-
-/** The producer may install its exact generated wrapper. Business code runs only inside the isolated worker. */
+/** Restores previously generated business plugins using the trusted worker shipped with KeeCo. */
 export class AppWeaveHost {
-  private producer = new Map<string, string>();
   private runtime?: {
     entryDigest: string;
     runtimeTools(manifest: Manifest): Tool[];
@@ -59,49 +39,24 @@ export class AppWeaveHost {
     private readonly options: {
       directory: string;
       evidenceDirectory: string;
-      database: SqliteDatabase;
-      archivedPackage(
-        digest: string
-      ): Promise<{ files: { path: string; base64: string }[] } | null>;
-      ownerId: string;
-      service(): StandardPluginService;
       browser: PluginBrowserHost;
-      toolchain?: AppWeaveToolchain;
     }
   ) {}
 
-  async initialize(bundle: HostBundle) {
-    await this.options.database.migrate('appweave-plugin-recovery', 1, [
-      {
-        sql: `CREATE TABLE appweave_plugin_recovery (
-        owner_id TEXT NOT NULL, previous_installation_id TEXT NOT NULL, previous_version_id TEXT NOT NULL,
-        installation_id TEXT NOT NULL, package_id TEXT NOT NULL,
-        PRIMARY KEY(owner_id,previous_installation_id,previous_version_id,installation_id,package_id))`
-      }
+  private async loadRuntime() {
+    if (this.runtime) return this.runtime;
+    const entry = import.meta.resolve('@keeco/plugins/appweave-runtime/plugin.mjs');
+    const [template, contract, adapter] = await Promise.all([
+      readFile(new URL(entry)),
+      import(new URL('./contract.mjs', entry).href),
+      import(new URL('./host-adapter.mjs', entry).href)
     ]);
-    const files = bundle.supply.files.map(({ path, content }) => ({ path, bytes: content }));
-    const directory = await this.materializeFiles(bundle.supply.digest, files, true);
-    this.producer = new Map(files.map((f) => [join(directory, f.path), hash(f.bytes)]));
-    const entryDigest = this.producer.get(join(directory, 'runtime/plugin.mjs'));
-    if (!entryDigest) throw Error('appweave_runtime_template_missing');
-    const contract = await import(pathToFileURL(join(directory, 'runtime/contract.mjs')).href);
-    const adapter = await import(pathToFileURL(join(directory, 'runtime/host-adapter.mjs')).href);
-    this.runtime = {
-      entryDigest,
+    return (this.runtime = {
+      entryDigest: hash(template),
       runtimeTools: contract.runtimeTools,
       generatedLayout: contract.generatedLayout,
       createPluginEngine: adapter.createPluginEngine
-    };
-    return {
-      directory,
-      configuration: {
-        ...(this.options.toolchain ?? {
-          upstreamRoot: join(this.options.directory, 'toolchain/upstream'),
-          databaseSourcesFile: join(this.options.directory, 'database-sources.json')
-        }),
-        path: appweaveToolchainPath()
-      }
-    };
+    });
   }
 
   private verify(files: readonly BundleFile[]) {
@@ -157,10 +112,10 @@ export class AppWeaveHost {
     const pkg = files.find((file) => file.path === 'package.json');
     if (!pkg || JSON.parse(new TextDecoder().decode(pkg.bytes)).keeco?.generatedBy !== 'AppWeave')
       return [];
+    const adapter = await this.loadRuntime();
     const { manifest, tools } = this.verify(files);
     if (!tools.length) return [];
     const directory = await this.materializeFiles(context.revisionDigest, files);
-    const adapter = this.runtime!;
     const browser = this.options.browser;
     const evidenceDirectory = join(this.options.evidenceDirectory, context.installationId);
     return [
@@ -200,105 +155,9 @@ export class AppWeaveHost {
     ];
   }
 
-  async installGenerated(input: {
-    actor: StandardActor;
-    package: { files: z.infer<typeof pluginFilesSchema> };
-    expectedArtifactDigest: string;
-    assertCurrent(): Promise<void>;
-  }) {
-    const { actor } = input;
-    const files = decodePluginFiles(input.package.files);
-    const supply = toBundlePackageSupply(files);
-    const { manifest, tools } = this.verify(
-      files.map(({ path, content }) => ({ path, bytes: content }))
-    );
-    if (!tools.length) throw Error('appweave_runtime_adaptation_required');
-    if (supply.digest !== input.expectedArtifactDigest) throw Error('appweave_package_changed');
-    await input.assertCurrent();
-    const result = await installGeneratedBundle(this.options.service(), this.options.browser, {
-      actor,
-      supply,
-      origin: new URL(manifest.site.baseUrl).origin,
-      producer: 'appweave',
-      receipt: supply.digest,
-      assertCurrent: input.assertCurrent
-    });
-    const previousInstallations = await this.recordRecovery(
-      supply.packageKey,
-      manifest.id,
-      files,
-      result.installationId,
-      result.packageId
-    );
-    return {
-      ...result,
-      ...(previousInstallations.length ? { previousInstallations } : {}),
-      operations: tools.map((tool) => tool.name),
-      runtimeVerified: false
-    };
-  }
-
-  /** An explicit reinstall links matching retained source bytes; historical sessions keep their original pins. */
-  private async recordRecovery(
-    key: string,
-    skillId: string,
-    files: { path: string; content: Uint8Array }[],
-    installationId: string,
-    packageId: string
-  ) {
-    const { database, ownerId } = this.options;
-    const legacy = await database.query(
-      "SELECT 1 FROM sqlite_master WHERE type='table' AND name='appweave_application_engines'"
-    );
-    if (!legacy.rows.length) return [];
-    const rows = await database.query(
-      `SELECT e.installation_id,e.version_id,e.artifact_digest
-      FROM appweave_application_engines e JOIN applications a ON a.id=e.app_id
-      WHERE e.owner_id=? AND a.owner_kind='local-owner' AND a.owner_id=? AND a.app_key=?`,
-      [ownerId, ownerId, key]
-    );
-    const previous = [];
-    const source = (path: string) =>
-      path.startsWith('skills/' + skillId + '/') || path === 'provenance.json';
-    const sources = files.filter((f) => source(f.path));
-    for (const row of rows.rows) {
-      const saved = await this.options.archivedPackage(String(row.artifact_digest));
-      const archived = saved?.files.filter((f) => source(f.path));
-      if (
-        !archived ||
-        archived.length !== sources.length ||
-        !sources.every((f) =>
-          archived.some(
-            (a) => a.path === f.path && a.base64 === Buffer.from(f.content).toString('base64')
-          )
-        )
-      )
-        continue;
-      const id = String(row.installation_id),
-        versionId = String(row.version_id);
-      await database.query('INSERT OR IGNORE INTO appweave_plugin_recovery VALUES(?,?,?,?,?)', [
-        ownerId,
-        id,
-        versionId,
-        installationId,
-        packageId
-      ]);
-      previous.push({ installationId: id, versionId });
-    }
-    return previous;
-  }
-
-  async validateProgram(id: string) {
-    if (id !== 'bundle.appweave') throw Error('appweave_plugin_dispatch_required');
-    for (const [path, digest] of this.producer)
-      if ((await lstat(path)).isSymbolicLink() || hash(await readFile(path)) !== digest)
-        throw Error('appweave_package_materialization_changed');
-  }
-
   private async materializeFiles(
     digest: string,
-    files: readonly { path: string; bytes: Uint8Array }[],
-    producer = false
+    files: readonly { path: string; bytes: Uint8Array }[]
   ) {
     const directory = join(this.options.directory, 'packages', digest.slice(7));
     await mkdir(directory, { recursive: true, mode: 0o700 });
@@ -327,19 +186,6 @@ export class AppWeaveHost {
         await writeFile(location, file.bytes, { flag: 'wx', mode: 0o600 });
       }
     }
-    if (!producer) return directory;
-    const dependencies = dirname(
-      dirname(createRequire(import.meta.url).resolve('tsx/package.json'))
-    );
-    const link = join(directory, 'node_modules');
-    try {
-      // Windows directory symlinks require privileges; junctions work for local dependencies.
-      await symlink(dependencies, link, process.platform === 'win32' ? 'junction' : 'dir');
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-    }
-    if ((await realpath(link)) !== (await realpath(dependencies)))
-      throw Error('appweave_dependencies_changed');
     return directory;
   }
 }

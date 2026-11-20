@@ -14,7 +14,7 @@ import { ListRow, ListToolbar, PageHeader, ProPageContainer } from '@keeco/compo
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
-import { personalContactsApi } from '@keeco/plugins/builtin/directory/client/api/personalContacts';
+import { personalContactsApi } from '@keeco/plugins/directory/client/api/personalContacts';
 import {
   type PersonalContact,
   type PersonalContactFields

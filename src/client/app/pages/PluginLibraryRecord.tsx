@@ -1,57 +1,55 @@
-import { isLinKeeMemRegistration } from '@keeco/plugins/builtin/memory/public';
-import { CommunityHome } from '@keeco/plugins/builtin/lingji-community/client';
-import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
-import { KnowledgePlanManager } from '../plugins/catalog/KnowledgeSubscriptionPlans';
+import { ResourceIconImage } from '@keeco/shared/icons/ResourceIconImage';
+import { PluginMemberTags } from './PluginMemberTags';
+import { DeclaredPluginCapabilities, DeclaredPluginContracts } from './DeclaredPluginCapabilities';
+import { DeclaredOperationGrant, DeclaredPluginConnections } from './DeclaredPluginAccess';
 import { PluginMemberList } from './PluginMemberList';
 import { catalogCopy, type CatalogCategory } from '../workspace/capabilitySections';
 import { PluginCatalogStatus, catalogStatus } from './PluginCatalogStatus';
-import { FrameworkSkills } from './FrameworkSkills';
-import { MemoryCoreServer } from './MemoryCoreServer';
-import { AppweaveServerPanel } from './AppweaveServerPanel';
-import { MemoryPluginOverview } from './MemoryPluginOverview';
+import { pluginMemberHref, registeredMcpHref } from './capabilities/capabilityNavigation';
+import { bundledCatalogDetail } from '../plugins/catalog/bundledDetail';
+import { ManagedPluginServicePanel } from './ManagedPluginServicePanel';
 import { PluginMcpAccessSummary } from './PluginMcpAccessSummary';
 import { PluginMcpSharing } from './PluginMcpSharing';
 import { useAuth } from '@keeco/shared/auth';
-import { useLayoutEffect, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { Cable, Workflow, ChevronLeft, ChevronRight, MessageCircle, Settings2 } from 'lucide-react';
-import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
-import { Button, ProductTags } from '@keeco/components/basic';
-import { officeActions } from '@keeco/shared/domain/officeActions';
-import { Disclosure } from '@keeco/components/basic/Disclosure';
+import { authSubjectId } from '@keeco/shared/auth/subject';
+import { useRef, useState, type ReactNode } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { MessageCircle, Settings2, Download, BookOpen } from 'lucide-react';
+import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
+import { Button, Modal, ProductTags } from '@keeco/components/basic';
 import {
   PluginDetailLayout,
   type PluginDetailSection
 } from '@keeco/components/advanced/market/PluginDetailLayout';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { PluginServiceAccounts } from '@keeco/plugins/builtin/connections/client/PluginServiceAccounts';
 import { PluginScenarioShowcase } from '../plugins/catalog/PluginScenarioShowcase';
-import { bundledAccountProvider } from '../plugins/catalog/pluginCapabilities';
-import { pluginScenarios } from '../plugins/catalog/pluginScenarios';
-import { PluginOnlineConfiguration } from '../plugins/catalog/PluginOnlineConfiguration';
-import { LocalPeerConnections } from '@keeco/plugins/builtin/connections/client/LocalPeerConnections';
+import { PluginMarketActions } from './PluginMarketActions';
+import type { CatalogInstall } from './capabilityInventory';
 import { ProfileUnifiedConnection } from './ProfileUnifiedConnection';
-import { FeishuCalendarSources } from './FeishuCalendarSources';
-import { FeishuPluginPermissions } from './FeishuPluginPermissions';
-import { PluginAccountSlot } from './PluginAccountSlot';
+import {
+  PluginAccessPanel,
+  PluginOperationList
+} from '@keeco/components/advanced/market/PluginAccessPanel';
 import { PluginDocumentation } from './PluginDocumentation';
 import { StandardPluginManagement } from './StandardPluginManagement';
+import { PluginEnableSwitch } from './PluginEnableSwitch';
 import { PluginMark } from './PluginLibraryMark';
-import { productTagLabel } from '@keeco/components/basic/ProductTags';
+import type { PluginInstallControl } from './pluginEnablement';
+import { packagePurpose, packageSection, pluginPurposes, pluginSections } from './pluginDirectory';
 import {
+  activePackageInstall,
+  packageExamples,
   componentMembers,
   pluginMembers,
   groups,
   localText,
   packageProductTags,
   packageKeywords,
-  pluginCategory,
   pluginGroup,
   pluginName,
   type PluginPackage
 } from './pluginLibraryPresentation';
 
-type Install = { installation: { id: string; observedState: string }; revision: PluginPackage };
 export function PluginLibraryRecord({
   pkg,
   installations,
@@ -61,127 +59,209 @@ export function PluginLibraryRecord({
   onDetail,
   onManage,
   onInstall,
+  onSetEnabled,
+  enablement,
+  runtimeModules,
   busy
 }: {
   pkg: PluginPackage;
-  installations: Install[];
+  installations: CatalogInstall[];
   management: boolean;
   category: CatalogCategory;
   onBack: () => void;
   onDetail: () => void;
   onManage: () => void;
   onInstall: (endpoint?: string) => void;
+  onSetEnabled?: (enabled: boolean) => void;
+  enablement?: PluginInstallControl;
+  runtimeModules?: ReactNode;
   busy: boolean;
 }) {
   const labels = catalogCopy[category];
   const language = useInterfaceLanguage();
   const { user } = useAuth();
   const go = useNavigate();
-  const [uninstallSlot, setUninstallSlot] = useState<HTMLSpanElement | null>(null);
-  const root = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    if (!management) return;
-    const scroller = root.current?.closest('.capabilities-content');
-    if (scroller) scroller.scrollTop = 0;
-    root.current?.querySelector('h1')?.focus({ preventScroll: true });
-  }, [management]);
+  const [headerActions, setHeaderActions] = useState<HTMLDivElement | null>(null);
   const name = pluginName(pkg, language),
     summary = localText(pkg.summary, language);
+  const moreButton = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
+  const factsRef = useRef<HTMLElement>(null);
   const matching = installations.filter((row) => row.revision.digest === pkg.digest);
-  const active = matching.find((row) => row.installation.observedState === 'active');
+  const active = activePackageInstall(pkg, installations);
   const enabled = matching.find((row) =>
     ['active', 'partially_active'].includes(row.installation.observedState)
   );
   const features = pkg.features ?? [];
-  const examples = pkg.command
-    ? [pkg.command]
-    : features.flatMap((feature) =>
-        pluginScenarios({ sourceNamespace: 'bundled', packageKey: feature.key })
-      );
+  const examples = packageExamples(pkg);
   const draft = (launchPrompt: string) => go('/session', { state: { launchPrompt } });
-  const keywords = packageKeywords(pkg, category);
+  const keywords = packageKeywords(pkg, category, language);
   const categoryLabel =
-    category === 'plugins' ? productTagLabel(pluginCategory(pkg)) : copy(groups[pluginGroup(pkg)]);
+    category === 'plugins'
+      ? copy(pluginPurposes[packagePurpose(pkg)])
+      : copy(groups[pluginGroup(pkg)]);
+  const servicePanel = pkg.builtin && pkg.servicePanel;
+  const servers = componentMembers(pkg, ['mcp-server']);
+  const accountManagement = management || category === 'plugins';
+  const detail = bundledCatalogDetail({
+    pkg,
+    serverIds: servers.map((s) => s.key),
+    matchingIds: matching.map((row) => row.installation.id),
+    installed: installations.length > 0,
+    enabledId: enabled?.installation.id,
+    active: !!active,
+    localOwner: user?.kind === 'local-owner',
+    management,
+    manageAccounts: accountManagement,
+    onInstall,
+    onManage,
+    busy,
+    hostAccountConnection: <ProfileUnifiedConnection />
+  });
+  const accountPage =
+    category === 'plugins' &&
+    (!!pkg.declaredConnections?.length || !!servicePanel || !!detail.accountLayout);
+  const { hash } = useLocation();
+  const [showDetails, setShowDetails] = useState(accountPage && hash === '#runtime-modules');
   const facts = [
-    { label: copy('类别'), value: categoryLabel },
-    ...(keywords.length ? [{ label: copy('标签'), value: keywords.join(' · ') }] : []),
-    ...(pkg.publisher ? [{ label: copy('发布者'), value: pkg.publisher }] : []),
-    { label: copy('版本'), value: pkg.originalVersion ?? copy('未声明版本') }
+    ...(category === 'plugins'
+      ? [{ label: copy('分区'), value: copy(pluginSections[packageSection(pkg)]) }]
+      : []),
+    { label: copy(!accountPage && category === 'plugins' ? '用途' : '类别'), value: categoryLabel },
+    ...((!accountPage || pkg.localizedTags) && keywords.length
+      ? [{ label: copy('标签'), value: keywords.join(' · ') }]
+      : []),
+    ...(pkg.publisher
+      ? [{ label: copy(accountPage ? '开发者' : '发布者'), value: pkg.publisher }]
+      : []),
+    ...(!accountPage || pkg.originalVersion
+      ? [{ label: copy('版本'), value: pkg.originalVersion ?? copy('未声明版本') }]
+      : [])
   ];
   const mark = <PluginMark pkg={pkg} />;
   const install = (
-    <Button type="primary" disabled={busy} onClick={() => onInstall()}>
+    <Button
+      type="primary"
+      icon={<Download size={16} />}
+      disabled={busy}
+      onClick={() => onInstall()}
+    >
       {copy('安装插件')}
     </Button>
   );
-  const coreMemory = pkg.builtin === 'memory';
-  const coreAppweave = pkg.builtin === 'appweave-mcp';
   const status = <PluginCatalogStatus state={catalogStatus(installations, pkg)} />;
-  const provider = bundledAccountProvider(pkg.hostKey ?? pkg.builtin ?? '');
-  const repositoryProvider = provider === 'github' || provider === 'gitee';
-  const accountSettings = repositoryProvider || provider === 'tencent-meeting';
-  const link = pkg.hostKey ?? pkg.builtin;
-  const community = link === 'lingji-community' ? <CommunityHome /> : null;
-  const subscriptionPlans =
-    link === 'knowledge-subscription' && enabled && user?.kind === 'local-owner' ? (
-      <KnowledgePlanManager />
-    ) : null;
-  const nativeLink = link === 'enterprise-link' || link === 'device-link';
-  const connection = (inSettings: boolean) =>
-    nativeLink ? (
-      !enabled ? (
-        <p>{copy('启用插件后可管理连接。')}</p>
-      ) : link === 'enterprise-link' || user?.kind !== 'local-owner' ? (
-        <ProfileUnifiedConnection />
-      ) : (
-        <LocalPeerConnections />
-      )
-    ) : (
-      <PluginConnection pkg={pkg} provider={provider} enabled={enabled} management={inSettings} />
-    );
   const skills = pluginMembers(pkg, 'skills');
   const agents = pluginMembers(pkg, 'agents');
-  const servers = componentMembers(pkg, ['mcp-server']);
-  const memoryWorkspace =
-    !hasMobileNativeCarrier() &&
-    servers.some((s) => isLinKeeMemRegistration(pkg.packageKey, s.key));
-  const listedServers = memoryWorkspace
-    ? servers.filter((s) => !isLinKeeMemRegistration(pkg.packageKey, s.key))
-    : servers;
-  const workflows = componentMembers(pkg, ['workflow']);
+  const listedServers = servers.filter((s) => !detail.representedServers?.includes(s.key));
+  const workflows = pluginMembers(pkg, 'workflows');
   const components = pkg.components.filter(
     (c) =>
       !['agent', 'agent-adapter', 'agent-skill', 'skill', 'mcp-server', 'workflow'].includes(c.kind)
   );
   const sections: PluginDetailSection[] = [];
-  if (community) sections.push({ key: 'community', children: community });
-  if (subscriptionPlans) sections.push({ key: 'subscription-plans', children: subscriptionPlans });
-  if (provider || nativeLink) {
-    sections.push({ key: 'connection', children: connection(false) });
-  }
-  const coreServer = coreMemory && (
-    <MemoryCoreServer installed={matching.length > 0} busy={busy} start={onInstall} />
-  );
-  if (coreServer && !management) sections.push({ key: 'memory-server', children: coreServer });
-  const appweavePanel = coreAppweave && (
-    <AppweaveServerPanel installed={matching.length > 0} busy={busy} start={onInstall} />
-  );
-  if (appweavePanel && !management)
-    sections.push({ key: 'appweave-server', children: appweavePanel });
-  if (memoryWorkspace && !management && !coreMemory) {
-    const library = (
-      <MemoryPluginOverview
-        digest={pkg.digest}
-        installationIds={matching.map((r) => r.installation.id)}
-        installed={installations.length > 0}
-        onInstall={onInstall}
-        onManage={onManage}
-        busy={busy}
+  const accounts =
+    detail.accounts ||
+    (pkg.declaredConnections?.length ? (
+      <DeclaredPluginConnections
+        pkg={pkg}
+        installationId={enabled?.installation.id}
+        management={accountManagement}
       />
-    );
+    ) : null);
+  if (pkg.declaredPermissions?.length)
     sections.push({
-      key: 'memory-workspace',
-      children: library
+      key: 'declared-permissions',
+      label: copy('插件权限'),
+      children: (
+        <ul className="plugin-features">
+          {pkg.declaredPermissions.map((p) => (
+            <li key={p.id}>
+              <strong>{p.title}</strong> <code>{p.id}</code>
+              {p.description !== p.title && <p>{p.description}</p>}
+            </li>
+          ))}
+        </ul>
+      )
+    });
+  const capabilities = pkg.declaredCapabilities ?? [];
+  const hasPublicActions =
+    pkg.publicActions?.length ?? capabilities.some((cap) => cap.kind === 'tool');
+  const protectedTools = capabilities.filter(
+    (cap) => cap.kind === 'tool' && cap.permissions.length
+  );
+  const hasOperationGrants = accountManagement && enabled && protectedTools.length > 0;
+  const declaredAccess =
+    pkg.declaredConnections?.length && !detail.handlesDeclaredAccess
+      ? capabilities.filter(
+          (cap) => cap.permissions.length && !(hasOperationGrants && cap.kind === 'tool')
+        )
+      : [];
+  const connectionAndAccess = (accounts || hasOperationGrants || declaredAccess.length > 0) && (
+    <div
+      className="plugin-access-section"
+      key={JSON.stringify([
+        authSubjectId(user),
+        user?.tenantId,
+        enabled?.installation.id,
+        pkg.digest
+      ])}
+    >
+      {accounts}
+      {(hasOperationGrants || declaredAccess.length > 0) && (
+        <PluginAccessPanel
+          title={detail.accessTitle ?? copy('操作授权')}
+          action={copy(hasOperationGrants ? '管理权限' : '查看权限')}
+        >
+          {declaredAccess.length > 0 && <PluginOperationList operations={declaredAccess} />}
+          {hasOperationGrants &&
+            protectedTools.map((cap) => (
+              <DeclaredOperationGrant
+                key={enabled.installation.id + pkg.digest + cap.id}
+                pkg={pkg}
+                installationId={enabled.installation.id}
+                capability={cap}
+              />
+            ))}
+        </PluginAccessPanel>
+      )}
+    </div>
+  );
+  const setupNotice = pkg.hostRequirement && (
+    <p>{copy('请在具备此插件运行能力的 KeeCo 桌面端启用。')}</p>
+  );
+  if (setupNotice) sections.push({ key: 'host-setup', children: setupNotice });
+  const enablePrompt = detail.enablePrompt;
+  const installControls = !detail.ownsLifecycle && installations.length > 0 && (
+    <StandardPluginManagement
+      packageKey={pkg.packageKey}
+      packageId={pkg.packageId}
+      {...(pkg.hostRequirement ? { unavailableDigest: pkg.digest } : {})}
+      headerActions={headerActions}
+      enablePrompt={enablePrompt}
+      hideRemove={category === 'plugins' && (!management || accountPage)}
+      hideToggle={!management && !!enablement && !enablePrompt && installations.length === 1}
+      showConnectionEditors={false}
+    />
+  );
+  const managedService = pkg.builtin && servicePanel && (
+    <ManagedPluginServicePanel
+      builtin={pkg.builtin}
+      panel={servicePanel}
+      installed={matching.length > 0}
+      busy={busy}
+      start={onInstall}
+    />
+  );
+  if (detail.accountLayout) sections.push(...(detail.sections ?? []));
+  if (hasPublicActions) {
+    sections.push({
+      key: 'capabilities',
+      label: copy('功能概览'),
+      children: (
+        <DeclaredPluginCapabilities
+          pkg={pkg}
+          compact={accountPage && !detail.capabilitiesInDetails}
+        />
+      )
     });
   }
   if (listedServers.length)
@@ -189,7 +269,10 @@ export function PluginLibraryRecord({
       key: 'mcp-access',
       children: (
         <PluginMcpAccessSummary
-          servers={listedServers}
+          servers={listedServers.map((server) => ({
+            key: server.key,
+            name: localText(server.displayName, language)
+          }))}
           installationIds={matching.map((row) => row.installation.id)}
           digest={pkg.digest}
         />
@@ -203,41 +286,83 @@ export function PluginLibraryRecord({
       sections.push({
         key,
         label: copy(kind === 'agent' ? '智能体' : '技能'),
-        children: <PluginMemberList pkg={pkg} kind={kind} members={rows} />
-      });
-  }
-  for (const [key, label, Icon, rows] of [
-    ['mcp', 'MCP 服务', Cable, listedServers],
-    ['workflows', '工作流', Workflow, workflows]
-  ] as const) {
-    if (rows.length)
-      sections.push({
-        key,
-        label: copy(label),
         children: (
-          <ul className="plugin-features plugin-resource-list">
-            {rows.map((item) => (
-              <li key={item.key}>
-                <Icon size={16} aria-hidden />
-                <div>
-                  <strong>{localText(item.name, language)}</strong>
-                  {localText(item.summary, language) && <p>{localText(item.summary, language)}</p>}
-                </div>
-              </li>
-            ))}
-          </ul>
+          <PluginMemberList
+            pkg={pkg}
+            kind={kind}
+            members={rows}
+            installationId={matching.length === 1 ? matching[0]!.installation.id : undefined}
+          />
         )
       });
   }
-  if (user?.kind === 'local-owner' && pkg.sharesMcpTools && active) {
+  if (listedServers.length)
+    sections.push({
+      key: 'mcp',
+      label: copy('MCP 服务'),
+      children: (
+        <ul className="plugin-features plugin-resource-list">
+          {listedServers.map((item) => (
+            <li key={item.key}>
+              <ResourceIconImage src={item.icon} size={16}>
+                <spectrumIcons.mcp size={16} aria-hidden />
+              </ResourceIconImage>
+              <div>
+                <Link
+                  to={
+                    matching.length === 1 && matching[0]!.standaloneMcp
+                      ? registeredMcpHref(matching[0]!.installation.id, item.key)
+                      : pluginMemberHref(pkg.packageKey, 'mcp', {
+                          member: item.key,
+                          installation: matching.length === 1 ? matching[0]!.installation.id : null,
+                          digest: pkg.digest
+                        })
+                  }
+                >
+                  {localText(item.displayName, language)}
+                </Link>
+                {localText(item.summary, language) && <p>{localText(item.summary, language)}</p>}
+                <PluginMemberTags tags={item.localizedTags} />
+              </div>
+            </li>
+          ))}
+        </ul>
+      )
+    });
+  if (workflows.length)
+    sections.push({
+      key: 'workflows',
+      label: copy('工作流'),
+      children: (
+        <PluginMemberList
+          pkg={pkg}
+          kind="workflow"
+          members={workflows}
+          installationId={matching.length === 1 ? matching[0]!.installation.id : undefined}
+        />
+      )
+    });
+  if (pkg.sharesMcpTools && matching.length && !detail.ownsLifecycle) {
     sections.push({
       key: 'shared-mcp',
       children: (
-        <PluginMcpSharing
-          installationId={active.installation.id}
-          packageKey={pkg.packageKey}
-          readOnly
-        />
+        <>
+          <Link
+            to={pluginMemberHref(pkg.packageKey, 'sharing', {
+              installation: matching.length === 1 ? matching[0]!.installation.id : null,
+              digest: pkg.digest
+            })}
+          >
+            {copy('管理共享')}
+          </Link>
+          {user?.kind === 'local-owner' && matching.length === 1 && (
+            <PluginMcpSharing
+              installationId={matching[0]!.installation.id}
+              packageKey={pkg.packageKey}
+              readOnly
+            />
+          )}
+        </>
       )
     });
   }
@@ -249,8 +374,8 @@ export function PluginLibraryRecord({
   );
   if (packageDocs?.length) {
     sections.push({
-      key: 'features',
-      label: copy('提供的功能'),
+      key: 'documentation',
+      label: copy('插件文档'),
       children: (
         <PluginDocumentation
           presentation="reading"
@@ -260,6 +385,7 @@ export function PluginLibraryRecord({
       )
     });
   } else if (
+    !hasPublicActions &&
     !pkg.contents?.tools.length &&
     (featureRows.length || (!features.length && components.length))
   ) {
@@ -285,61 +411,31 @@ export function PluginLibraryRecord({
       )
     });
   }
-  if (pkg.contents) {
-    const { templateLibrary, tools } = pkg.contents;
-    if (templateLibrary)
-      sections.push({
-        key: 'templates',
-        label: copy('模板库'),
-        children: active ? (
-          <>
-            <PluginSurface slot="plugin.detail" id="office-template-preview" />
-            <Link
-              to={templateLibrary}
-              state={{ officePluginReturn: location.pathname + location.search }}
-            >
-              {copy('打开模板库')}
-            </Link>
-          </>
-        ) : (
-          <p>{copy('启用 KeeCo-Office 后可打开模板库。')}</p>
-        )
-      });
-    if (tools.length)
-      sections.push({
-        key: 'tools',
-        label: copy('工具'),
-        children: (
-          <Disclosure>
-            <Disclosure.Summary>
-              {copy('内置 MCP 工具（{{count}}）', { count: tools.length })}
-            </Disclosure.Summary>
-            <ul className="plugin-tool-list">
-              {tools.map((op) => (
-                <li key={op}>
-                  {officeActions[op] ? copy(officeActions[op]!) : op} <code>office.{op}</code>
-                </li>
-              ))}
-            </ul>
-          </Disclosure>
-        )
-      });
-  }
-  if (
-    user?.kind === 'local-owner' &&
-    pkg.packageId &&
-    pkg.components.some((c) => c.kind === 'agent-skill')
-  ) {
+  if (!detail.accountLayout) sections.push(...(detail.sections ?? []));
+  if (pkg.contents?.tools.length && !sections.some((section) => section.key === 'tools')) {
+    const { tools } = pkg.contents;
     sections.push({
-      key: 'frameworks',
-      label: memoryWorkspace ? undefined : copy('外部框架'),
-      children: memoryWorkspace ? (
-        <Disclosure>
-          <Disclosure.Summary>{copy('外部框架')}</Disclosure.Summary>
-          <FrameworkSkills owner={`local-owner:${user.ownerId}`} detail={pkg} />
-        </Disclosure>
+      key: 'tools',
+      label: copy('内置 MCP 工具（{{count}}）', { count: tools.length }),
+      children: (
+        <ul className="plugin-tool-list">
+          {tools.map((tool) => (
+            <li key={tool}>
+              <code>{tool}</code>
+            </li>
+          ))}
+        </ul>
+      )
+    });
+  }
+  if (pkg.contents?.templateLibrary && !sections.some((section) => section.key === 'templates')) {
+    sections.push({
+      key: 'templates',
+      label: copy('模板库'),
+      children: active ? (
+        <Link to={pkg.contents.templateLibrary}>{copy('打开模板库')}</Link>
       ) : (
-        <FrameworkSkills owner={`local-owner:${user.ownerId}`} detail={pkg} />
+        <p>{copy('启用插件后可使用此成员。')}</p>
       )
     });
   }
@@ -349,169 +445,182 @@ export function PluginLibraryRecord({
       label: copy('使用示例'),
       children: <PluginScenarioShowcase examples={examples} {...(active ? { onTry: draft } : {})} />
     });
+  if (runtimeModules)
+    sections.push({
+      key: 'runtime-modules',
+      label: copy('运行模块'),
+      children: runtimeModules
+    });
+  if (capabilities.length)
+    sections.push({
+      key: 'public-contracts',
+      label: copy('接口契约（{{count}}）', { count: capabilities.length }),
+      children: <DeclaredPluginContracts pkg={pkg} />
+    });
+  const primaryKeys = new Set([
+    'host-setup',
+    'agents',
+    'workflows',
+    ...(detail.primarySections ?? []),
+    ...(servicePanel ? ['skills', 'mcp', 'shared-mcp'] : []),
+    ...(!detail.capabilitiesInDetails && pkg.capabilityGroups?.length ? ['capabilities'] : [])
+  ]);
+  const primarySections = accountPage ? sections.filter((s) => primaryKeys.has(s.key)) : sections;
+  const secondarySections = accountPage ? sections.filter((s) => !primaryKeys.has(s.key)) : [];
+  const detailSections = (
+    <Modal
+      open
+      title={copy('插件详情')}
+      overlaySize="standard"
+      mobileFullscreen
+      footer={null}
+      onCancel={() => {
+        setShowDetails(false);
+        requestAnimationFrame(() => moreButton.current?.focus({ preventScroll: true }));
+      }}
+      afterOpenChange={(open) => {
+        if (open && hash === '#runtime-modules')
+          document.getElementById('runtime-modules')?.focus();
+      }}
+    >
+      {secondarySections.map((section) => (
+        <section key={section.key} className="plugin-detail-section">
+          {section.label && <h2>{section.label}</h2>}
+          {section.children}
+        </section>
+      ))}
+    </Modal>
+  );
+  const openDetails = () =>
+    accountPage && secondarySections.length ? setShowDetails(true) : factsRef.current?.focus();
+  const moreActions = (
+    <PluginMarketActions
+      triggerRef={moreButton}
+      name={name}
+      pkg={pkg}
+      installations={installations}
+      busy={busy}
+      onDetail={openDetails}
+    />
+  );
+  const description = detail.description ?? summary;
   if (!management)
     return (
-      <div className="plugin-record">
+      <div className="plugin-record" data-account-page={accountPage || undefined}>
         <PluginDetailLayout
           name={name}
           titleTags={
-            <>
-              <ProductTags tags={packageProductTags(pkg, category)} />
-              {status}
-            </>
+            !accountPage && (
+              <>
+                <ProductTags tags={packageProductTags(pkg, category)} />
+                {status}
+              </>
+            )
           }
           icon={mark}
-          publisher={pkg.publisher ?? ''}
+          publisher={accountPage ? undefined : pkg.publisher}
           onBack={onBack}
           backLabel={copy(labels.back)}
           backInlineLabel={copy(labels.name)}
-          description={
-            coreMemory
-              ? copy(
-                  'KeeCo 的内置记忆引擎，为会话保存和召回记忆，也可通过 MCP 为已授权的客户端提供服务。'
-                )
-              : summary !== name
-                ? summary
-                : undefined
-          }
+          description={description !== name ? description : undefined}
           facts={facts}
+          factsRef={factsRef}
           factsHeading={copy('关于')}
           actions={
             installations.length ? (
               <>
-                <Button variant="outlined" icon={<Settings2 size={16} />} onClick={onManage}>
-                  {copy('管理')}
-                </Button>
-                {active && examples[0] && (
-                  <Button
-                    type="primary"
-                    icon={<MessageCircle size={16} />}
-                    onClick={() => draft(examples[0]!)}
-                  >
-                    {copy('立即试用')}
+                {enablement && !enablePrompt && installations.length === 1 && (
+                  <PluginEnableSwitch
+                    row={enablement}
+                    name={name}
+                    busy={busy}
+                    onChange={onSetEnabled}
+                  />
+                )}
+                <div className="plugin-header-install-slot" ref={setHeaderActions} />
+                {category !== 'plugins' && (
+                  <Button variant="outlined" icon={<Settings2 size={16} />} onClick={onManage}>
+                    {copy('管理')}
                   </Button>
                 )}
+                {category === 'plugins'
+                  ? moreActions
+                  : active &&
+                    examples[0] && (
+                      <Button
+                        type="primary"
+                        icon={<MessageCircle size={16} />}
+                        onClick={() => draft(examples[0]!)}
+                      >
+                        {copy('立即试用')}
+                      </Button>
+                    )}
               </>
-            ) : memoryWorkspace ? null : (
-              install
+            ) : detail.ownsLifecycle || servicePanel ? (
+              accountPage && moreActions
+            ) : (
+              <>
+                {install}
+                {accountPage && moreActions}
+              </>
             )
           }
-          sections={sections}
-        />
+          sections={primarySections}
+        >
+          {connectionAndAccess}
+          {showDetails && detailSections}
+          {installControls}
+          {detail.body}
+          {managedService}
+        </PluginDetailLayout>
       </div>
     );
   return (
     <div
-      ref={root}
       className="plugin-settings-record"
-      data-account-settings={accountSettings || undefined}
+      data-account-settings={detail.settingsStyle || undefined}
+      data-account-page={accountPage || undefined}
     >
-      <nav className="plugin-crumb" aria-label={copy('详情导航')}>
-        <Button type="text" icon={<ChevronLeft size={15} />} onClick={onBack}>
-          {copy(labels.back)}
-        </Button>
-        <ChevronRight size={13} aria-hidden />
-        <span>{name}</span>
-      </nav>
-      <header className="plugin-detail-header">
-        <div className="plugin-detail-icon" aria-hidden>
-          {mark}
-        </div>
-        <div className="plugin-detail-identity">
-          <div className="plugin-detail-title">
-            <h1 tabIndex={-1}>{name}</h1>
-            {status}
-          </div>
-          <span>{repositoryProvider ? copy('浏览已连接账号的仓库和分支。') : summary}</span>
-        </div>
-        <div className="plugin-detail-actions">
-          <Button variant="outlined" onClick={onDetail}>
-            {copy('查看详情')}
-          </Button>
-          {!coreMemory && !coreAppweave && !installations.length && install}
-        </div>
-      </header>
-      {coreServer}
-      {appweavePanel}
-      {community}
-      {subscriptionPlans}
-      {accountSettings && enabled && connection(true)}
-      {!coreMemory && installations.length > 0 && (
-        <StandardPluginManagement
-          packageKey={pkg.packageKey}
-          packageId={pkg.packageId}
-          uninstallSlot={uninstallSlot}
-        />
-      )}
-      {installations.length > 0 &&
-        (provider || nativeLink) &&
-        !(accountSettings && enabled) &&
-        connection(true)}
-      {user?.kind === 'local-owner' &&
-        pkg.sharesMcpTools &&
-        installations.map((row) => (
-          <PluginMcpSharing
-            key={row.installation.id}
-            installationId={row.installation.id}
-            packageKey={pkg.packageKey}
-          />
-        ))}
-      {installations.length === 1 && (
-        <div className="plugin-uninstall-action" ref={setUninstallSlot} />
-      )}
+      <PluginDetailLayout
+        name={name}
+        icon={mark}
+        onBack={onBack}
+        backLabel={copy(category === 'plugins' ? '返回插件详情' : labels.settings)}
+        backInlineLabel={category === 'plugins' ? name : copy(labels.settings)}
+        titleTags={!accountPage && status}
+        facts={accountPage ? facts : []}
+        factsRef={factsRef}
+        factsHeading={copy('关于')}
+        description={description}
+        sections={sections.filter(
+          (s) =>
+            ['skills', 'mcp', 'shared-mcp'].includes(s.key) ||
+            (accountPage && s.key === 'capabilities')
+        )}
+        actions={
+          <>
+            <div className="plugin-header-install-slot" ref={setHeaderActions} />
+            {category !== 'plugins' && (
+              <Button variant="outlined" icon={<BookOpen size={16} />} onClick={onDetail}>
+                {copy('查看详情')}
+              </Button>
+            )}
+            {!detail.ownsLifecycle && !servicePanel && !installations.length && install}
+            {accountPage && moreActions}
+          </>
+        }
+      >
+        {detail.body}
+        {managedService}
+        {setupNotice}
+        {showDetails && detailSections}
+        {connectionAndAccess}
+        {installControls}
+      </PluginDetailLayout>
     </div>
   );
 }
 
-function PluginConnection({
-  pkg,
-  enabled,
-  provider,
-  management
-}: {
-  pkg: PluginPackage;
-  enabled: Install | undefined;
-  provider: ReturnType<typeof bundledAccountProvider>;
-  management: boolean;
-}) {
-  if (!provider) return null;
-  const accountsHeading =
-    enabled && (provider === 'github' || provider === 'gitee' || provider === 'tencent-meeting');
-  return (
-    <section className="plugin-setting-section">
-      {!accountsHeading && (provider !== 'feishu' || !enabled) && <h2>{copy('连接')}</h2>}
-      {provider === 'feishu' ? (
-        enabled ? (
-          <>
-            <FeishuPluginPermissions
-              key={enabled.installation.id}
-              management={management}
-              installationId={enabled.installation.id}
-            />
-            {management && pkg.calendarSource && (
-              <FeishuCalendarSources
-                key={enabled.installation.id}
-                pluginInstallationId={enabled.installation.id}
-                itemId={pkg.calendarSource}
-              />
-            )}
-            {management && pkg.enterpriseId && (
-              <PluginOnlineConfiguration tenantId={pkg.enterpriseId} configurationKey="feishu" />
-            )}
-          </>
-        ) : (
-          <p>{copy('启用飞书插件后可查看权限')}</p>
-        )
-      ) : !enabled ? (
-        <p>{copy('启用插件后可连接账号。')}</p>
-      ) : (
-        <PluginAccountSlot>
-          <PluginServiceAccounts provider={provider} embedded={!accountsHeading} />
-        </PluginAccountSlot>
-      )}
-    </section>
-  );
-}
 const componentLabels: Record<string, string> = {
   'bundle-host': '宿主扩展',
   'session-command': '会话指令',

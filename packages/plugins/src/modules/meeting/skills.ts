@@ -8,6 +8,8 @@ import {
 } from '@keeco/skills';
 import type { Context } from '@keeco/cordis';
 
+const skillRoot = new URL('skills/', import.meta.resolve('@keeco/plugins/meeting/package.json'));
+
 /** Retained publication identity so existing skills keep their IDs and immutable revisions. */
 export const MEETING_SKILL_ACTOR = 'system:meeting-skills';
 export interface MeetingSkillDefinition extends Omit<AssetLocalization, 'name' | 'description'> {
@@ -62,10 +64,7 @@ const definitions = [
 /** Source assets are shipped with this package; source and dist use the same verified documents. */
 export const meetingSkillDefinitions: readonly MeetingSkillDefinition[] = definitions.map(
   ([key, name, description]) => {
-    const skill = loadAuthoringSkill(
-      new URL(`../../../src/modules/meeting/skills/${key}/SKILL.md`, import.meta.url),
-      key
-    );
+    const skill = loadAuthoringSkill(new URL(`${key}/SKILL.md`, skillRoot), key);
     return {
       key: `builtin.meeting.${key}`,
       slug: skill.name,

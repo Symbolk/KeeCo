@@ -3,14 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   fetchAsrPreference,
   updateAsrPreference
-} from '@keeco/plugins/builtin/speech/client/api/asrStream';
+} from '@keeco/plugins/speech/client/api/asrStream';
 import { AuthContext, type AuthContextValue } from '@keeco/shared/auth/AuthContext';
-import { fetchSpeechModels } from '@keeco/plugins/builtin/speech/client/api/asrStream';
+import { fetchSpeechModels } from '@keeco/plugins/speech/client/api/asrStream';
 import { VoiceInputSettings } from './VoiceInputSettings';
 
-vi.mock('@keeco/plugins/builtin/speech/client/api/asrStream', async (importOriginal) => {
+vi.mock('@keeco/plugins/speech/client/api/asrStream', async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import('@keeco/plugins/builtin/speech/client/api/asrStream')>();
+    await importOriginal<typeof import('@keeco/plugins/speech/client/api/asrStream')>();
   return {
     ...actual,
     fetchAsrPreference: vi.fn(),

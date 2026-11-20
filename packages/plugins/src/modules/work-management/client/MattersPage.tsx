@@ -4,7 +4,7 @@ import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import type { MatterListParams, MatterState } from '@keeco/shared/api';
 import { useAuth } from '@keeco/shared/auth';
-import { useMatters } from '@keeco/plugins/builtin/work-management/client/hooks';
+import { useMatters } from '@keeco/plugins/work-management/client/hooks';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { Alert, Button, Select, Skeleton } from '@keeco/components/basic';
 import { ArrowDown, ListTodo, Search, SquarePen, UserRound } from 'lucide-react';

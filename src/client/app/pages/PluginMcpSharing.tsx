@@ -1,4 +1,5 @@
 import './McpRegistry.css';
+import { memorySharingPolicy } from '@keeco/plugins/memory/client/sharingPolicy';
 import { Cable, ListChecks, Plus, QrCode, ShieldOff, UserRound } from 'lucide-react';
 import { McpConnectionField, McpGrantReceipt } from './McpGrantReceipt';
 import { mcpFrameworkNames, mcpFrameworkForClient } from '@keeco/contracts';
@@ -71,13 +72,8 @@ export function PluginMcpSharing({
       }>(path, { signal, query: { key: packageKey } }),
     retry: false
   });
-  const isMemory = packageKey === 'keeco.memory';
-  const tools = isMemory
-    ? [
-        ...(rights.some((s) => s.read) ? ['memory.read'] : []),
-        ...(rights.some((s) => s.write) ? ['memory.write'] : [])
-      ]
-    : selected;
+  const policy = memorySharingPolicy(packageKey);
+  const tools = policy ? policy.tools(rights) : selected;
   const changeRight = (kind: string, id: string, right: 'read' | 'write', checked: boolean) =>
     setRights((previous) => {
       const before = previous.find((s) => s.id === id && s.kind === kind) ?? {
@@ -97,7 +93,7 @@ export function PluginMcpSharing({
         client: name.trim(),
         key: packageKey,
         tools,
-        ...(isMemory ? { scopes: rights } : {})
+        ...(policy ? { scopes: rights } : {})
       });
       if (!install) return grant;
       try {
@@ -113,7 +109,7 @@ export function PluginMcpSharing({
     onMutate: () => onIssuing?.(true),
     onSettled: () => onIssuing?.(false),
     onSuccess: async (result) => {
-      const permissions = isMemory
+      const permissions = policy
         ? rights.map((grant) => {
             const scope = access.data?.scopes?.find(
               (row) => row.id === grant.id && row.kind === grant.kind
@@ -134,7 +130,9 @@ export function PluginMcpSharing({
       setCopyFailed(false);
       setSelected([]);
       setRights([]);
-      await client.invalidateQueries({ queryKey: key });
+      await client.invalidateQueries({
+        queryKey: ['plugin-mcp-sharing', installationId, packageKey]
+      });
     }
   });
   const revoke = useMutation({
@@ -145,7 +143,9 @@ export function PluginMcpSharing({
     onSuccess: async (_, id) => {
       setRevokeTarget(null);
       if (created?.id === id) setCreated(null);
-      await client.invalidateQueries({ queryKey: key });
+      await client.invalidateQueries({
+        queryKey: ['plugin-mcp-sharing', installationId, packageKey]
+      });
     }
   });
   if (access.isLoading)
@@ -197,7 +197,6 @@ export function PluginMcpSharing({
           <div className="mcp-client-heading mcp-provider-client" key={c.id}>
             <UserRound size={16} aria-hidden />
             <strong>{c.client}</strong>
-            {disconnect(c)}
           </div>
         ))}
       </section>
@@ -255,7 +254,7 @@ export function PluginMcpSharing({
   const grantButton = (
     <>
       <Button
-        type="text"
+        variant="outlined"
         disabled={!tools.length || create.isPending}
         onClick={() => create.mutate(false)}
       >
@@ -282,7 +281,7 @@ export function PluginMcpSharing({
             {drawer
               ? clientList
                 ? copy('已授权客户端')
-                : copy(isMemory ? '按记忆范围授权' : '授权本机客户端')
+                : copy(policy?.title ?? '授权本机客户端')
               : copy('通过 MCP 共享工具')}
           </h2>
           {clientList && !!access.data?.tools.length && (
@@ -298,9 +297,7 @@ export function PluginMcpSharing({
         </header>
         {drawer && showForm && (
           <p className="mcp-help">
-            {copy(
-              isMemory ? '为每个范围单独选择读取和写入权限。' : '选择这个客户端可以调用的工具。'
-            )}
+            {copy(policy?.description ?? '选择这个客户端可以调用的工具。')}
           </p>
         )}
         {access.data && (
@@ -322,16 +319,16 @@ export function PluginMcpSharing({
                     {copy('将服务地址和访问凭证写入本机 {{name}} 的用户配置。', { name })}
                   </p>
                 </div>
-                {isMemory ? (
+                {policy ? (
                   <fieldset disabled={create.isPending} className="mcp-permissions">
                     <legend className={drawer ? 'mcp-visually-hidden' : undefined}>
-                      {copy('按记忆范围授权')}
+                      {copy(policy.title)}
                     </legend>
                     <div className="mcp-rights-frame">
                       <table className="mcp-rights">
                         <thead>
                           <tr>
-                            <th scope="col">{copy('记忆范围')}</th>
+                            <th scope="col">{copy(policy.scopeLabel)}</th>
                             <th scope="col">{copy('读取')}</th>
                             <th scope="col">{copy('写入')}</th>
                           </tr>
@@ -341,17 +338,7 @@ export function PluginMcpSharing({
                             <tr key={s.kind + '/' + s.id}>
                               <th scope="row" title={s.kind + ' · ' + s.id}>
                                 {s.label}
-                                {drawer && (
-                                  <small>
-                                    {copy(
-                                      s.kind === 'personal'
-                                        ? '个人'
-                                        : s.kind === 'project'
-                                          ? '项目'
-                                          : s.kind
-                                    )}
-                                  </small>
-                                )}
+                                {drawer && <small>{copy(policy.kindLabel(s.kind))}</small>}
                               </th>
                               {(['read', 'write'] as const).map((right) => (
                                 <td key={right}>
@@ -492,14 +479,8 @@ export function PluginMcpSharing({
       {drawer && showForm && (
         <footer className="mcp-grant-footer">
           <span aria-live="polite">
-            {isMemory
-              ? [
-                  copy('已选 {{count}} 个记忆范围', { count: rights.length }),
-                  tools.includes('memory.read') && copy('读取'),
-                  tools.includes('memory.write') && copy('写入')
-                ]
-                  .filter(Boolean)
-                  .join(' · ')
+            {policy
+              ? policy.selectionLabel(rights)
               : copy('已选 {{count}} 项工具', { count: tools.length })}
           </span>
           <div className="mcp-grant-actions">

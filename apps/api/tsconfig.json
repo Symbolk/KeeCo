@@ -134,6 +134,9 @@
       "path": "../../packages/plugins"
     },
     {
+      "path": "../../packages/protocol-acp"
+    },
+    {
       "path": "../../packages/protocol-a2a"
     },
     {
@@ -189,9 +192,6 @@
     },
     {
       "path": "../../packages/plugin-metadata"
-    },
-    {
-      "path": "../../packages/app-store"
     }
   ]
 }

@@ -15,23 +15,23 @@ export const memoryProjection = {
 } as const;
 
 // This identifies the connection preset, never proof of identity or authority.
-export const linKeeMemConnection = {
+export const linkeeMemConnection = {
   serverName: 'linkeemem',
   profile: '2025-06-18'
 } as const;
 
-export function linKeeMemWorkspaceHref(libraryId?: string | null, view?: LibrarySection) {
-  const query = new URLSearchParams({ section: linKeeMemConnection.serverName });
+export function linkeeMemWorkspaceHref(libraryId?: string | null, view?: LibrarySection) {
+  const query = new URLSearchParams({ section: linkeeMemConnection.serverName });
   if (libraryId) query.set('library', libraryId);
   if (libraryId && view) query.set('view', view);
   return '/market/plugins?' + query;
 }
 
-export function isLinKeeMemRegistration(packageKey: string, componentId: string) {
+export function isLinkeeMemRegistration(packageKey: string, componentId: string) {
   return (
-    (packageKey === linKeeMemConnection.serverName ||
+    (packageKey === linkeeMemConnection.serverName ||
       /^custom-mcp-[a-f0-9]{40}$/.test(packageKey)) &&
-    componentId === 'mcp:' + linKeeMemConnection.serverName
+    componentId === 'mcp:' + linkeeMemConnection.serverName
   );
 }
 

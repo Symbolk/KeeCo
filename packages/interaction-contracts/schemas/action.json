@@ -42,6 +42,26 @@
       "additionalProperties": false,
       "required": ["kind", "target"],
       "properties": {
+        "kind": { "const": "switch_page" },
+        "target": { "$ref": "#/$defs/observedTarget" }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "target", "decision"],
+      "properties": {
+        "kind": { "const": "respond_dialog" },
+        "target": { "$ref": "#/$defs/observedTarget" },
+        "decision": { "enum": ["accept", "dismiss"] },
+        "promptText": { "type": "string", "maxLength": 20000 }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "target"],
+      "properties": {
         "kind": { "const": "activate" },
         "target": { "$ref": "#/$defs/observedTarget" }
       }

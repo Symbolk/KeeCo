@@ -1,7 +1,7 @@
 # data 浏览器界面
 
 此目录由 data 插件维护，负责数据插件的模型设置。
-应用通过 package.json 中声明的 `@keeco/plugins/builtin/data/client` 浏览器入口使用。
+应用通过 package.json 中声明的 `@keeco/plugins/data/client` 浏览器入口使用。
 
 复用 `@keeco/components` 控件以及 `@keeco/shared` 请求、认证与宿主 UI 契约，
 不得导入应用页面、服务端入口或数据库实现。路由装配由应用负责。

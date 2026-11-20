@@ -20,6 +20,7 @@ import {
 import { buildTrustedChatEntries, type TrustedChatServices } from './trusted-chat-entries.js';
 import { mobilePeerPlatform } from './peer-platform.js';
 import { mobileDiscovery } from './mobile-discovery.js';
+import { MobileRelayTransport } from './mobile-relay.js';
 import type { MobileSqliteDriver } from './sqlite-driver.js';
 import type { TrustedLocalOwnerView } from './trusted-entries.js';
 import type { TrustedEntryHandler } from './trusted-engine-core.js';
@@ -39,6 +40,8 @@ export async function openTrustedPeers(deps: {
     import('./trusted-account-connection-entries.js').TrustedAccountConnectionServices,
     'links' | 'credentials'
   >;
+  /** WSS facility; without it no relay transport is attached (LAN + discovery only). */
+  sockets?: import('../src/trusted-socket.js').TrustedSocketFacility;
 }) {
   const trust = await SqlitePeerTrustStore.open(
     deps.db,
@@ -60,6 +63,27 @@ export async function openTrustedPeers(deps: {
     undefined,
     discovery
   );
+  // WSS control alone cannot carry peer TLS. Advertise remote connections only
+  // when the native host can also request and accept TLS over relay channels.
+  let relay: MobileRelayTransport | undefined;
+  if (deps.sockets && deps.connections && transport.relayAvailable()) {
+    relay = new MobileRelayTransport({
+      peer: {
+        trust,
+        resolveInvitationCode: (token, code, connectionId) =>
+          peer.resolveInvitationCode(token, code, connectionId),
+        sync: (token, pairingId) => peer.sync(token, pairingId)
+      },
+      sockets: deps.sockets,
+      links: deps.connections.links,
+      credentials: deps.connections.credentials,
+      resolve: async () => {
+        const account = await deps.resolve();
+        return account ? { ownerId: account.ownerId, scope: account.scope } : null;
+      }
+    });
+    peer.attachTransport(relay);
+  }
   const owner = async () => {
     const account = await deps.resolve();
     const local = await trust.configured();
@@ -370,6 +394,7 @@ export async function openTrustedPeers(deps: {
     releaseAuthorization: unbind,
     async close(options?: { preserveAuthorization?: boolean }) {
       try {
+        await relay?.close();
         await peer.close();
       } finally {
         if (!options?.preserveAuthorization) unbind();

@@ -1,0 +1,1206 @@
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, relative, resolve } from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+import { Context, type Plugin } from '@keeco/cordis';
+import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
+import {
+  parsePluginPackageMetadata,
+  pluginDeclarationDisplay,
+  UnsupportedManifestPluginDeclaration,
+  releasePluginDeclaration,
+  type PluginDeclaration
+} from '@keeco/contracts';
+import { HarnessBootstrap } from '@keeco/execution-plane';
+import { composeProfileLayers, PackageStore } from '@keeco/harness';
+import { parseBundlePatch, readBundleDeclaration } from '@keeco/harness/bundle-patch';
+import { SystemPrompt } from '@keeco/harness/runtime/context';
+import { declaredBundleAccess } from '../apps/api/src/declared-bundle-access.js';
+import {
+  nativeInvocation,
+  executeAdmittedNativeTool,
+  nativeHostServices
+} from '../apps/api/src/cordis-native-services.js';
+import type { InvocationContext } from '@keeco/agent-runtime';
+import { ToolRuntime, type ToolRunContext, type ToolExecution } from '@keeco/harness/runtime/tools';
+import {
+  parseAgentPluginPackage,
+  toBundlePackageSupply,
+  toStandardPackageSupply
+} from '@keeco/imports';
+import { newEntityId } from '@keeco/ids';
+import {
+  BundleHostOwner,
+  InMemoryPluginPlatformStore,
+  StandardPluginService
+} from '@keeco/plugin-platform';
+import { HostBundleOwner, openComposition, selectBundleOwner } from '@keeco/plugins/composition';
+import { standardPluginCatalogEntry } from '../apps/api/src/standard-plugin-catalog-entry.js';
+import { linkeeMemInstallRevision, linkeeMemOffer } from '../apps/api/src/linkeemem-offer.js';
+
+const key = '@test/text-kit';
+const input = { type: 'object', properties: { text: { type: 'string' } } };
+const operation = {
+  kind: 'tool',
+  id: 'text.count',
+  entry: 'kit',
+  version: '1.0.0',
+  title: 'Count',
+  description: 'Count text',
+  input,
+  output: { type: 'integer' },
+  effect: 'none',
+  permissions: []
+} satisfies PluginDeclaration['capabilities'][number];
+const declaration: PluginDeclaration = {
+  specVersion: '1.1',
+  displayName: 'Text kit',
+  summary: 'Text utilities',
+  purpose: 'content',
+  capabilities: [operation]
+};
+const tool = {
+  name: operation.id,
+  description: operation.description,
+  parameters: input,
+  sideEffect: 'none' as const,
+  output: { schema: { type: 'integer' as const }, render: () => [] },
+  execute: async () => 2
+};
+const scope = { tenantId: 'isolated', subjectId: 'owner', subjectKind: 'user' as const };
+// The published implementation is deliberately independent from its manifest.
+const entry = `export default { async apply(ctx) {
+  await ctx.plugin({inject:['tools'],apply(child) {child.tools.register({
+    name:'text.count', description:'Count text', parameters:${JSON.stringify(input)}, sideEffect:'none',
+    output:{schema:{type:'integer'},render:()=>[]},execute:async()=>2
+  });}});
+} };`;
+const boundEntry = `export default { async apply(ctx) {
+  await ctx.plugin({ inject: ['tools'], apply(child) {
+    child.tools.bind('text.count', ({text}) => text.length);
+  } });
+} };`;
+function supply(
+  plugin: unknown,
+  implementation = entry,
+  version = '1.0.0',
+  files: { path: string; content: Uint8Array }[] = []
+) {
+  return toBundlePackageSupply([
+    ...Object.entries({
+      'package.json': JSON.stringify({
+        name: key,
+        version,
+        type: 'module',
+        exports: './index.js',
+        keeco: {
+          runtime: { schemaVersion: 1, bundle: { patch: 'cordis.patch.yml' } }
+        }
+      }),
+      'cordis.patch.yml': JSON.stringify([
+        { keeco: plugin },
+        { insert: [{ id: 'kit', name: key }] }
+      ]),
+      'index.js': implementation
+    }).map(([path, content]) => ({ path, content: Buffer.from(content) })),
+    ...files
+  ]);
+}
+
+it('requires an approved client format for declared member views and rejects ambiguous member ids', () => {
+  const agent = { id: 'review', kind: 'agent', title: 'Review', description: 'Review records' };
+  expect(() => supply({ ...declaration, clientMembers: [agent] })).toThrow(
+    'require a native web client'
+  );
+  expect(() =>
+    supply({ ...declaration, clientMembers: [agent, { ...agent, kind: 'workflow' }] })
+  ).toThrow('Duplicate client member id');
+});
+
+it('reads legacy and grouped client declarations through the same catalog projection', () => {
+  const agent = { id: 'review', title: 'Review', description: 'Review records' };
+  const project = (fields: object) =>
+    pluginDeclarationDisplay({
+      originalManifest: {},
+      components: [
+        { kind: 'bundle-host', descriptor: { declaration: { ...declaration, ...fields } } }
+      ]
+    });
+  expect(project({ agents: [agent], workflows: [] })?.clientMembers).toEqual(
+    project({ clientMembers: [{ ...agent, kind: 'agent' }] })?.clientMembers
+  );
+  expect(() => supply({ ...declaration, agents: [agent], workflows: [agent] })).toThrow(
+    'Duplicate client member id'
+  );
+  expect(() =>
+    supply({ ...declaration, agents: [agent], clientMembers: [{ ...agent, kind: 'agent' }] })
+  ).toThrow('either grouped');
+  expect(() => supply({ ...declaration, agents: [agent] })).toThrow('native web client');
+  expect(() =>
+    supply({ ...declaration, agents: null, workflows: null, skills: null, mcps: null })
+  ).not.toThrow();
+});
+
+it('imports an author-declared catalog section and bilingual tags with the release', () => {
+  const tags = [{ 'zh-CN': '字符统计', en: 'Character counts' }];
+  const imported = supply({ ...declaration, section: 'apps', tags });
+  expect(releasePluginDeclaration(imported)).toMatchObject({ section: 'apps', tags });
+  expect(pluginDeclarationDisplay(imported)).toMatchObject({
+    section: 'apps',
+    localizedTags: tags
+  });
+  expect(pluginDeclarationDisplay(supply(declaration))).not.toHaveProperty('section');
+  expect(() => supply({ ...declaration, section: 'unknown' })).toThrow();
+  expect(() => supply({ ...declaration, tags: [{ en: 'Character counts' }] })).toThrow();
+});
+
+it('keeps an existing LinkeeMem installation pinned when another user imports the manifest release', async () => {
+  const root = import.meta.resolve('@keeco/plugins/memory/agent-plugin/plugin.json');
+  const files = await Promise.all(
+    ['plugin.json', 'mcp.json', 'skills/linkeemem/SKILL.md'].map(async (path) => ({
+      path,
+      content: await readFile(new URL(path, root))
+    }))
+  );
+  const previous = parseAgentPluginPackage({ market: 'agent-plugins', files });
+  if (!previous.ok) throw Error(previous.error);
+  const service = new StandardPluginService(new InMemoryPluginPlatformStore(), {
+    artifacts: new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore()),
+    authority: { authorize: async () => true }
+  });
+  const archived = await service.importPackage(
+    scope,
+    toStandardPackageSupply(previous.pkg),
+    'before-manifest'
+  );
+  const installed = await service.install(scope, {
+    packageId: archived.packageId,
+    scopeKind: 'user',
+    scopeId: scope.subjectId,
+    idempotencyKey: 'existing'
+  });
+  const fresh = await linkeeMemInstallRevision(service, { ...scope, subjectId: 'new-owner' });
+  expect(fresh.digest).toBe(linkeeMemOffer.agentPlugin.digest);
+  expect(fresh.packageId).not.toBe(archived.packageId);
+  expect((await linkeeMemInstallRevision(service, scope)).packageId).toBe(archived.packageId);
+  expect((await service.inspect(scope, installed.id)).revision.digest).toBe(archived.digest);
+});
+
+it('resolves LinkeeMem skill and MCP names from sealed files and admits only selected members', async () => {
+  const standard = linkeeMemOffer.agentPlugin;
+  const assets = standard.files.filter((file) => file.path !== 'plugin.json');
+  const name = 'linkeemem';
+  const pack = supply({ ...declaration, skills: [name], mcps: [name] }, entry, '1.0.0', [
+    ...assets,
+    {
+      path: 'skills/private/SKILL.md',
+      content: Buffer.from('---\nname: private\ndescription: Private\n---\nPrivate')
+    }
+  ]);
+  const members = pack.components.filter((part) =>
+    ['agent-skill', 'mcp-server'].includes(part.kind)
+  );
+  expect(members.map(({ id }) => id)).toEqual(['skill:linkeemem', 'mcp:linkeemem']);
+  for (const member of members) {
+    const source = standard.components.find((part) => part.id === member.id)!;
+    expect(member.kind).toBe(source.kind);
+    if (source.kind === 'mcp-server') {
+      expect(member.descriptor.config).toEqual(source.descriptor.config);
+    } else if (source.kind === 'agent-skill') {
+      expect(member.descriptor.path).toBe(source.descriptor.path);
+      expect(member.descriptor.metadata).toEqual(source.descriptor.metadata);
+    }
+  }
+  expect(
+    standardPluginCatalogEntry(pack, [], pack).contents?.skills.map((skill) => skill.key)
+  ).toEqual(['skill:linkeemem']);
+  const onlyMcp = supply({ ...declaration, mcps: [name] }, entry, '1.0.0', assets);
+  expect(standardPluginCatalogEntry(onlyMcp, [], onlyMcp).contents?.skills ?? []).toEqual([]);
+  const service = new StandardPluginService(new InMemoryPluginPlatformStore(), {
+    artifacts: new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore()),
+    authority: { authorize: async () => true }
+  });
+  const wrong = structuredClone(pack);
+  wrong.components.find((part) => part.kind === 'mcp-server')!.descriptor.config = {
+    type: 'stdio',
+    command: 'unlisted'
+  };
+  await expect(service.importPackage(scope, wrong, 'wrong')).rejects.toMatchObject({
+    code: 'invalid_package'
+  });
+  const revision = await service.importPackage(scope, pack, 'good');
+  expect(releasePluginDeclaration(revision)).toMatchObject({ skills: [name], mcps: [name] });
+  for (const field of ['skills', 'mcps']) {
+    expect(() => supply({ ...declaration, [field]: [name] })).toThrow(
+      /declared skill|declared MCP/
+    );
+    expect(() => supply({ ...declaration, [field]: [name, name] })).toThrow(
+      'Duplicate member name'
+    );
+  }
+});
+
+it('projects the patch declaration before either host runs the module', () => {
+  expect(() => supply({ ...declaration, capabilities: [operation, operation] })).toThrow(
+    /Duplicate/
+  );
+  expect(() => supply({ ...declaration, specVersion: '2.0' })).toThrow();
+  const pack = supply(declaration);
+  for (const hosts of [
+    [],
+    [{ supply: pack, entries: [{ id: 'kit', name: key }], platforms: [] }]
+  ]) {
+    expect(standardPluginCatalogEntry(pack, hosts)).toMatchObject({
+      name: 'Text kit',
+      purpose: 'content',
+      declaredCapabilities: [operation]
+    });
+  }
+});
+
+it('rebuilds the declaration from sealed files and requires a verifying host', async () => {
+  const pack = supply(declaration);
+  const service = new StandardPluginService(new InMemoryPluginPlatformStore(), {
+    artifacts: new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore()),
+    authority: { authorize: async () => true }
+  });
+  await expect(
+    service.importPackage(scope, { ...pack, components: [] }, 'no-host')
+  ).rejects.toMatchObject({ code: 'invalid_package' });
+  pack.components[0]!.descriptor.declaration = { ...declaration, capabilities: [] };
+  const revision = await service.importPackage(scope, { ...pack, originalManifest: {} }, 'import');
+  expect(revision.originalManifest.keeco).not.toHaveProperty('plugin');
+  expect(releasePluginDeclaration(revision)).toEqual(declaration);
+});
+
+it('requires a current public contract on new Bundle imports, including assembly-only releases', async () => {
+  const service = new StandardPluginService(new InMemoryPluginPlatformStore(), {
+    artifacts: new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore()),
+    authority: { authorize: async () => true }
+  });
+  const release = supply(declaration);
+  for (const metadata of [
+    [],
+    [{ keeco: { ...declaration, specVersion: '1.0', capabilities: [] } }]
+  ]) {
+    const files = release.files.map((file) =>
+      file.path === 'cordis.patch.yml'
+        ? {
+            ...file,
+            content: Buffer.from(
+              JSON.stringify([...metadata, { insert: [{ id: 'kit', name: key }] }])
+            )
+          }
+        : file
+    );
+    await expect(
+      service.importPackage(scope, toBundlePackageSupply(files), 'import')
+    ).rejects.toMatchObject({ code: 'invalid_package', reason: 'bundle_contract_required' });
+  }
+  const empty = await service.importPackage(
+    scope,
+    supply({ ...declaration, capabilities: [] }),
+    'import'
+  );
+  expect(releasePluginDeclaration(empty)?.capabilities).toEqual([]);
+});
+
+it('checks the contract of each selected Bundle in an imported Profile', async () => {
+  const service = new StandardPluginService(new InMemoryPluginPlatformStore(), {
+    artifacts: new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore()),
+    authority: { authorize: async () => true }
+  });
+  const profile = '@test/profile';
+  const pin = { version: '1.0.0', contentDigest: 'a'.repeat(64), dependencies: {} };
+  const child = supply(declaration).files;
+  const files = [
+    {
+      path: 'package.json',
+      content: Buffer.from(
+        JSON.stringify({
+          name: profile,
+          version: pin.version,
+          keeco: { runtime: { schemaVersion: 1, profile: { bundles: [key] } } }
+        })
+      )
+    },
+    {
+      path: 'keeco.lock.json',
+      content: Buffer.from(
+        JSON.stringify({
+          version: 1,
+          root: { ...pin, name: profile, dependencies: { [key]: pin.version } },
+          packages: [{ ...pin, name: key, prefix: '.keeco-packages/p0/' }]
+        })
+      )
+    },
+    ...child.map((file) => ({ path: '.keeco-packages/p0/' + file.path, content: file.content }))
+  ];
+  const missing = files.map((file) =>
+    file.path.endsWith('/cordis.patch.yml') ? { ...file, content: Buffer.from('[]') } : file
+  );
+  await expect(
+    service.importPackage(scope, toBundlePackageSupply(missing), 'missing')
+  ).rejects.toMatchObject({ reason: 'bundle_contract_required' });
+  expect(
+    (await service.importPackage(scope, toBundlePackageSupply(files), 'valid')).packageKey
+  ).toBe(profile);
+});
+
+it.each([
+  { legacy: declaration, patch: false },
+  { legacy: declaration, patch: true },
+  { legacy: null, patch: true }
+])(
+  'rejects the retired manifest key at import even if a patch is present ($patch)',
+  ({ legacy, patch }) => {
+    const valid = supply(declaration);
+    const raw = {
+      ...valid.originalManifest,
+      keeco: { ...valid.originalManifest.keeco, plugin: legacy }
+    };
+    const files = valid.files.map((file) => ({
+      ...file,
+      content:
+        file.path === 'package.json'
+          ? Buffer.from(JSON.stringify(raw))
+          : !patch && file.path === 'cordis.patch.yml'
+            ? Buffer.from('- insert: [{id: kit, name: text-kit}]')
+            : file.content
+    }));
+    expect(() => parsePluginPackageMetadata(raw)).toThrow(UnsupportedManifestPluginDeclaration);
+    expect(() => toBundlePackageSupply(files)).toThrow(UnsupportedManifestPluginDeclaration);
+  }
+);
+
+it.each([false, true])(
+  'prevents old stored declarations from granting capabilities (already active = %s)',
+  async (active) => {
+    const store = new InMemoryPluginPlatformStore();
+    const acquire = vi.fn(async ({ acquisitionKey }: { acquisitionKey: string }) => ({
+      resourceId: newEntityId(),
+      acquisitionKey
+    }));
+    const service = new StandardPluginService(store, {
+      artifacts: new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore()),
+      authority: { authorize: async () => true },
+      owners: { 'bundle-host': { acquire, release: async () => {} } }
+    });
+    const rev = await service.importPackage(scope, supply(declaration), 'import');
+    await service.setCodeApproval(scope, rev.packageId, rev.digest, true);
+    const installed = await service.install(scope, {
+      packageId: rev.packageId,
+      idempotencyKey: 'install'
+    });
+    const row = active
+      ? await service.enable(scope, installed.id, installed.controlVersion)
+      : installed;
+    const legacy = await store.transactStandard(scope.tenantId, (state) => {
+      const historical = state.revisions.find((x) => x.packageId === rev.packageId)!;
+      (historical.originalManifest.keeco as Record<string, unknown>).plugin = declaration;
+      return historical;
+    });
+    expect(standardPluginCatalogEntry(legacy, [])).not.toHaveProperty('declaredCapabilities');
+    expect(() => releasePluginDeclaration(legacy)).toThrow(UnsupportedManifestPluginDeclaration);
+    const reason = { code: 'invalid_package', reason: 'manifest_plugin_declaration_unsupported' };
+    await expect(
+      service.install(scope, { packageId: rev.packageId, idempotencyKey: 'again' })
+    ).rejects.toMatchObject(reason);
+    if (active) {
+      await expect(
+        service.authorizeComponent(scope, row.id, 'host', row.controlVersion, rev.digest)
+      ).rejects.toMatchObject(reason);
+      await expect(service.restoreProcessResources(['bundle-host'])).resolves.toEqual({
+        restored: 0,
+        failed: 1
+      });
+      expect((await service.inspect(scope, row.id)).installation.lastError).toBe(reason.reason);
+      expect(acquire).toHaveBeenCalledTimes(1);
+    } else {
+      await expect(service.enable(scope, row.id, row.controlVersion)).rejects.toMatchObject(reason);
+      expect((await service.inspect(scope, row.id)).installation.controlVersion).toBe(
+        row.controlVersion
+      );
+      expect(acquire).not.toHaveBeenCalled();
+    }
+  }
+);
+
+it('reads one static declaration across ordered patches and rejects conflicting or executable metadata', () => {
+  const metadata = parsePluginPackageMetadata({
+    keeco: {
+      runtime: {
+        schemaVersion: 1,
+        bundle: { patch: ['base.yml', 'tools.yml'] }
+      }
+    }
+  });
+  const files = new Map([
+    ['base.yml', Buffer.from('- insert: [{id: kit, name: text-kit}]')],
+    ['tools.yml', Buffer.from(JSON.stringify([{ keeco: declaration }]))]
+  ]);
+  const read = (path: string) => files.get(path);
+  expect(readBundleDeclaration(metadata, read)).toEqual(declaration);
+  files.set('base.yml', files.get('tools.yml')!);
+  expect(() => readBundleDeclaration(metadata, read)).toThrow(/only one/);
+  expect(() => parseBundlePatch('- keeco: {summary: !!js "1"}', 'tools.yml', true)).toThrow(
+    /expression/
+  );
+  expect(() => parseBundlePatch('- keeco: {}\n  insert: []', 'tools.yml', false)).toThrow(
+    /standalone/
+  );
+});
+
+it('a neighboring Cordis entry cannot bind a tool from a preloaded Bundle', async () => {
+  const ctx = new Context();
+  const own = { id: 'kit', name: key };
+  const neighbor = { id: 'neighbor', name: '@test/neighbor' };
+  const pack = supply(declaration, boundEntry);
+  const composition = openComposition(ctx, [own, neighbor], [{ entries: [own], supply: pack }]);
+  try {
+    await ctx.plugin(SystemPrompt);
+    await ctx.plugin(ToolRuntime);
+    await composition.mountAll([
+      {
+        name: own.name,
+        plugin: (
+          await import('data:text/javascript;base64,' + Buffer.from(boundEntry).toString('base64'))
+        ).default
+      },
+      {
+        name: neighbor.name,
+        plugin: {
+          inject: ['tools'],
+          apply(neighborCtx) {
+            expect(() => neighborCtx.tools.bind(operation.id, () => 0)).toThrow(/calling Bundle/);
+          }
+        }
+      }
+    ]);
+    expect(ctx.tools.get(operation.id)?.parameters).toEqual(operation.input);
+    composition.verifyCapabilities([own.id], declaration);
+    const invoke = (callId: string, args: unknown) =>
+      ctx.tools.execute({
+        callId: callId as never,
+        name: operation.id,
+        arguments: args,
+        signal: new AbortController().signal
+      });
+    expect(await invoke('before-approval', { text: 'abc' })).toMatchObject({
+      isError: true,
+      error: { message: 'tool_approval_unavailable' }
+    });
+    ctx.provide('approval', { check: async () => ({ kind: 'allow' as const }) });
+    expect(await invoke('approved', { text: 'abc' })).toMatchObject({ value: 3 });
+    expect(await invoke('invalid-input', { text: 3 })).toMatchObject({ isError: true });
+  } finally {
+    await composition.dispose();
+    await ctx.fiber.dispose();
+  }
+});
+
+it('keeps each selected Bundle contract on its own entries after a Profile overlay', () => {
+  const layer = (id: string) => ({
+    origin: { kind: 'bundle' as const, packageName: id, patchPath: 'cordis.patch.yml' },
+    expressionsApproved: false,
+    patches: [{ insert: [{ id, name: id }] }],
+    declaration: { ...declaration, displayName: id }
+  });
+  const compiled = composeProfileLayers([
+    layer('first'),
+    layer('second'),
+    {
+      origin: { kind: 'installation', installationId: 'test' },
+      expressionsApproved: false,
+      patches: [{ id: 'first', config: { enabled: true } }]
+    }
+  ]);
+  expect(
+    compiled.bundleContracts?.map(({ declaration, entryIds }) => [
+      declaration.displayName,
+      entryIds
+    ])
+  ).toEqual([
+    ['first', ['first']],
+    ['second', ['second']]
+  ]);
+});
+
+describe.each(['shipped', 'imported'] as const)('%s Bundle declaration', (source) => {
+  it.each([
+    'matches',
+    'bind',
+    'portable-protected',
+    'unknown-binding',
+    'missing',
+    'extra',
+    'input',
+    'output',
+    'effect',
+    'permission'
+  ] as const)(
+    'checks live child registrations before admitting the installation (%s)',
+    async (condition) => {
+      const capabilities =
+        condition === 'extra'
+          ? []
+          : [
+              {
+                ...operation,
+                ...(condition === 'portable-protected'
+                  ? { entry: 'kit', permissions: [{ resourceType: 'text', action: 'count' }] }
+                  : {}),
+                ...(condition === 'input' ? { input: { type: 'object' } } : {}),
+                ...(condition === 'output' ? { output: { type: 'string' } } : {}),
+                ...(condition === 'effect' ? { effect: 'idempotent' as const } : {}),
+                ...(condition === 'permission'
+                  ? { permissions: [{ resourceType: 'test', action: 'read' }] }
+                  : {})
+              },
+              ...(condition === 'missing' ? [{ ...operation, id: 'host.other' }] : [])
+            ];
+      const implementation =
+        condition === 'unknown-binding'
+          ? boundEntry.replace('text.count', 'host.other')
+          : condition === 'bind' || condition === 'portable-protected'
+            ? boundEntry
+            : entry;
+      const pack = supply(
+        {
+          ...declaration,
+          ...(condition === 'portable-protected' ? { specVersion: '1.1' } : {}),
+          capabilities
+        },
+        implementation
+      );
+      expect(pack.originalManifest.keeco).not.toHaveProperty('plugin');
+      expect(releasePluginDeclaration(pack)?.capabilities).toEqual(capabilities);
+      const root = await mkdtemp(join(tmpdir(), 'keeco-capability-'));
+      const ctx = new Context();
+      const host = new HarnessBootstrap({ role: 'api', ownerId: 'isolated' });
+      const entries = [{ id: 'kit', name: key }];
+      const composition = openComposition(
+        ctx,
+        entries.map((row) => ({ ...row, disabled: true })),
+        [{ entries, supply: pack }]
+      );
+      const artifacts = new ArtifactService(
+        new InMemoryArtifactMetaStore(),
+        new InMemoryBlobStore()
+      );
+      const sibling: Plugin.Object = {
+        inject: ['tools'],
+        apply(ctx) {
+          ctx.tools.register({ ...tool, name: 'host.other' });
+        }
+      };
+      const external: BundleHostOwner = new BundleHostOwner({
+        host,
+        store: new PackageStore(join(root, 'store')),
+        runtimeRoot: join(root, 'runtime'),
+        hostPeers: [],
+        services: async (context, request) => [
+          sibling,
+          ...nativeHostServices(
+            request,
+            scope.tenantId,
+            () => null,
+            undefined,
+            declaredBundleAccess(context, {
+              platform: () => service,
+              connections: () => undefined,
+              principalOf: async () => null,
+              isShipped: () => source === 'shipped'
+            })
+          )
+        ],
+        service: () => service,
+        read: async (context, id) => {
+          const { stream } = await artifacts.open(context.actor.tenantId, id);
+          const chunks: Buffer[] = [];
+          for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+          return Buffer.concat(chunks);
+        }
+      });
+      const builtin: HostBundleOwner = new HostBundleOwner({
+        bundles: [{ supply: pack, entries, platforms: [] }],
+        composition,
+        platform: 'web',
+        service: () => service
+      });
+      const service: StandardPluginService = new StandardPluginService(
+        new InMemoryPluginPlatformStore(),
+        {
+          artifacts,
+          authority: { authorize: async () => true },
+          owners: {
+            'bundle-host': source === 'shipped' ? selectBundleOwner(builtin, external) : external
+          }
+        }
+      );
+      try {
+        if (source === 'shipped') {
+          await ctx.plugin(SystemPrompt);
+          await ctx.plugin(ToolRuntime);
+          await ctx.plugin(sibling);
+          const module = await import(
+            'data:text/javascript;base64,' + Buffer.from(implementation).toString('base64')
+          );
+          await composition.mountAll([{ name: key, plugin: module.default }]);
+        }
+        const revision = await service.importPackage(scope, pack, 'import');
+        await service.setCodeApproval(scope, revision.packageId, revision.digest, true);
+        const installed = await service.install(scope, {
+          packageId: revision.packageId,
+          idempotencyKey: 'install'
+        });
+        const enabling = service.enable(scope, installed.id, installed.controlVersion);
+        if (condition === 'matches' || condition === 'bind' || condition === 'portable-protected') {
+          const active = await enabling;
+          expect(active.observedState).toBe('active');
+          if (condition === 'portable-protected') {
+            const generation = host.installationGeneration(active.id)!;
+            const runtime = generation.internalContext().get('tools') as ToolRuntime;
+            const args = { text: 'abc' };
+            const invoke = () => {
+              const signal = new AbortController().signal;
+              const invocation: InvocationContext = {
+                runId: newEntityId(),
+                callId: newEntityId(),
+                attemptId: newEntityId(),
+                generation: 1,
+                bindingDigest: null,
+                modelIdentifier: null,
+                modelCatalogId: null,
+                modelSemanticDigest: null,
+                agentReleaseId: null,
+                tool: null,
+                principal: { ...scope, workspaceId: 'default', source: 'http-session' }
+              };
+              return nativeInvocation.run(
+                {
+                  invocation,
+                  installationId: active.id,
+                  publicationId: generation.publicationId,
+                  signal,
+                  operation: { name: operation.id, argumentsJson: JSON.stringify(args) }
+                },
+                () =>
+                  executeAdmittedNativeTool(
+                    runtime,
+                    {
+                      tenantId: scope.tenantId,
+                      installationId: active.id,
+                      publicationId: generation.publicationId
+                    },
+                    {
+                      name: operation.id,
+                      callId: invocation.callId as never,
+                      arguments: args,
+                      signal
+                    }
+                  )
+              );
+            };
+            expect(await invoke()).toMatchObject({ isError: true });
+            const change = {
+              allowed: true,
+              choices: [{}],
+              digest: revision.digest,
+              capability: operation.id
+            };
+            await service.capabilityAccess(scope, active.id, operation.id, revision.digest, change);
+            expect(await invoke()).toMatchObject({ value: 3 });
+            await service.capabilityAccess(scope, active.id, operation.id, revision.digest, {
+              ...change,
+              allowed: false,
+              choices: []
+            });
+            expect(await invoke()).toMatchObject({ isError: true });
+          }
+          await service.disable(scope, active.id, active.controlVersion);
+        } else {
+          await expect(enabling).rejects.toMatchObject({
+            code: 'activation_failed',
+            reason: 'capability_contract_mismatch'
+          });
+          expect((await service.inspect(scope, installed.id)).installation.observedState).toBe(
+            'failed'
+          );
+        }
+        expect(host.installationGeneration(installed.id)).toBeUndefined();
+        if (source === 'shipped') {
+          expect(ctx.tools.get('text.count')).toBeUndefined();
+          expect(ctx.tools.get('host.other')).toBeDefined();
+        }
+      } finally {
+        await external.close();
+        await host.closeAndConfirm();
+        await composition.dispose();
+        await ctx.fiber.dispose();
+        await rm(root, { recursive: true, force: true });
+      }
+    }
+  );
+});
+
+const resourceCapability = {
+  ...operation,
+  entry: 'kit',
+  permissions: [{ resourceType: 'artifact', action: 'read', target: { input: '/text' } }]
+};
+const resourceDeclaration = {
+  ...declaration,
+  specVersion: '1.1' as const,
+  capabilities: [resourceCapability]
+};
+it('reads permission targets and owning inserts from the same release before loading code', () => {
+  const pack = supply(resourceDeclaration);
+  expect(standardPluginCatalogEntry(pack, [])).toMatchObject({
+    declaredCapabilities: [resourceCapability],
+    declaredConnections: []
+  });
+  expect(() =>
+    supply({ ...resourceDeclaration, capabilities: [{ ...resourceCapability, entry: 'neighbor' }] })
+  ).toThrow(/owning Cordis insert/);
+  expect(() =>
+    supply({
+      ...resourceDeclaration,
+      capabilities: [
+        {
+          ...resourceCapability,
+          permissions: [{ resourceType: 'artifact', action: 'read', target: { input: '/missing' } }]
+        }
+      ]
+    })
+  ).toThrow(/string input/);
+  expect(() =>
+    supply({
+      ...resourceDeclaration,
+      capabilities: [
+        {
+          ...resourceCapability,
+          permissions: [{ resourceType: 'document', action: 'read', connection: 'missing' }]
+        }
+      ]
+    })
+  ).toThrow(/Unknown connection/);
+});
+
+it('enforces subject, resource and revocation on the registered handler for the exact installation', async () => {
+  const ctx = new Context(),
+    entries = [{ id: 'kit', name: key }],
+    pack = supply(resourceDeclaration, boundEntry);
+  const composition = openComposition(ctx, entries, [{ entries, supply: pack }]);
+  const artifacts = new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore());
+  const { record } = await artifacts.put({
+    tenantId: scope.tenantId,
+    createdBy: scope.subjectId,
+    name: 'owned file',
+    mediaType: 'text/plain',
+    content: (async function* () {
+      yield Buffer.from('A');
+    })()
+  });
+  const service = new StandardPluginService(new InMemoryPluginPlatformStore(), {
+    authority: { authorize: async () => true },
+    artifacts,
+    owners: {
+      'bundle-host': {
+        acquire: async ({ acquisitionKey }) => ({ acquisitionKey, resourceId: newEntityId() }),
+        release: async () => {}
+      }
+    }
+  });
+  try {
+    const revision = await service.importPackage(scope, pack, 'import');
+    await service.setCodeApproval(scope, revision.packageId, revision.digest, true);
+    const installation = await service.install(scope, {
+      packageId: revision.packageId,
+      idempotencyKey: 'install'
+    });
+    const active = await service.enable(scope, installation.id, installation.controlVersion);
+    const change = {
+      digest: revision.digest,
+      capability: operation.id,
+      allowed: true,
+      choices: [{ resourceId: record.id }]
+    };
+    await ctx.plugin(SystemPrompt);
+    await ctx.plugin(ToolRuntime);
+    const handler = vi.fn(async (_args: unknown, exec: ToolRunContext) => {
+      expect(await exec.requestResource!(0)).toEqual({
+        mediaType: 'text/plain',
+        contentBase64: 'QQ=='
+      });
+      return 1;
+    });
+    await composition.mountAll([
+      {
+        name: key,
+        plugin: {
+          inject: ['tools'],
+          apply(ctx) {
+            ctx.tools.bind(operation.id, handler);
+          }
+        }
+      }
+    ]);
+    composition.verifyCapabilities(['kit'], resourceDeclaration);
+    let actor = scope;
+    const resource = await service.authorizeComponent(
+      scope,
+      active.id,
+      'host',
+      active.controlVersion,
+      revision.digest
+    );
+    let ownerAllows = true;
+    const access = declaredBundleAccess(resource, {
+      platform: () => service,
+      connections: () => undefined,
+      principalOf: async () => null,
+      isShipped: () => false,
+      artifacts,
+      async withArtifactRead(_principal, _id, read) {
+        if (!ownerAllows) throw Error('owner refused');
+        return read();
+      }
+    })!;
+    await access.activate(ctx);
+    ctx.provide('approval', {
+      check: async () => ({ kind: 'allow' as const }),
+      authorizeDeclared: (exec: ToolExecution) =>
+        access.authorize(exec, nativeInvocation.getStore())
+    });
+    const invoke = (text: string) => {
+      const signal = new AbortController().signal,
+        args = { text };
+      const invocation: InvocationContext = {
+        runId: newEntityId(),
+        callId: newEntityId(),
+        attemptId: newEntityId(),
+        generation: 1,
+        bindingDigest: null,
+        modelIdentifier: null,
+        modelCatalogId: null,
+        modelSemanticDigest: null,
+        agentReleaseId: null,
+        tool: null,
+        principal: { ...actor, workspaceId: 'default', source: 'http-session' }
+      };
+      return nativeInvocation.run(
+        {
+          invocation,
+          publicationId: revision.digest,
+          installationId: active.id,
+          operation: { name: operation.id, argumentsJson: JSON.stringify(args) },
+          signal
+        },
+        () =>
+          ctx.tools.execute({
+            callId: newEntityId() as never,
+            name: operation.id,
+            arguments: args,
+            signal
+          })
+      );
+    };
+    expect(await invoke(record.id)).toMatchObject({ isError: true });
+    await service.capabilityAccess(scope, active.id, operation.id, revision.digest, change);
+    expect(await invoke(record.id)).toMatchObject({ value: 1 });
+    expect(await invoke('B')).toMatchObject({ isError: true });
+    ownerAllows = false;
+    expect(await invoke(record.id)).toMatchObject({ isError: true });
+    ownerAllows = true;
+    actor = { ...scope, subjectId: 'another' };
+    expect(await invoke(record.id)).toMatchObject({ isError: true });
+    actor = scope;
+    await service.capabilityAccess(scope, active.id, operation.id, revision.digest, {
+      ...change,
+      allowed: false,
+      choices: []
+    });
+    expect(await invoke(record.id)).toMatchObject({ isError: true });
+    expect(handler).toHaveBeenCalledTimes(1);
+  } finally {
+    await composition.dispose();
+    await ctx.fiber.dispose();
+  }
+});
+
+it('checks required native service and session registrations on the owning insert', async () => {
+  const ctx = new Context(),
+    entries = [{ name: key, id: 'kit' }];
+  const declared = {
+    ...declaration,
+    specVersion: '1.1' as const,
+    capabilities: [
+      {
+        kind: 'service' as const,
+        id: 'reader.get',
+        entry: 'kit',
+        service: 'reader',
+        operation: 'get',
+        version: '1.0.0',
+        title: 'Get',
+        description: 'Get',
+        permissions: []
+      },
+      {
+        kind: 'session' as const,
+        id: 'reader.session',
+        entry: 'kit',
+        version: '1.0.0',
+        title: 'Read',
+        description: 'Read',
+        permissions: []
+      }
+    ]
+  };
+  const composition = openComposition(ctx, entries, [{ entries, supply: supply(declared) }]);
+  try {
+    await composition.mountAll([
+      {
+        name: key,
+        plugin: {
+          provide: ['reader'],
+          apply(ctx) {
+            ctx.provide('reader' as never, { get: () => true });
+          },
+          session: { capabilities: ['reader.session'], plugin: { apply() {} } }
+        }
+      }
+    ]);
+    expect(() => composition.verifyCapabilities(['kit'], declared)).not.toThrow();
+    const missing = {
+      ...declared,
+      capabilities: [{ ...declared.capabilities[0]!, operation: 'missing' }]
+    };
+    expect(() => composition.verifyCapabilities(['kit'], missing)).toThrow(/Missing owned/);
+  } finally {
+    await composition.dispose();
+    await ctx.fiber.dispose();
+  }
+});
+
+it('imports every shipped public capability with the same owning insert as the shipped release', async () => {
+  const { glob, readFile, readdir } = await import('node:fs/promises');
+  const { readHostBundle } = await import('@keeco/plugins/composition');
+  const bundles = await readdir('dist/plugins', { withFileTypes: true });
+  const sourceBundles = [];
+  for await (const path of glob('packages/plugins/src/modules/**/plugin.package.json')) {
+    const manifest = parsePluginPackageMetadata(JSON.parse(await readFile(path, 'utf8')));
+    sourceBundles.push(manifest.runtime!.bundle!.entry!.slice(2));
+  }
+  expect(sourceBundles).toContain('feishu');
+  expect(
+    bundles
+      .filter((b) => b.isDirectory())
+      .map((b) => b.name)
+      .sort()
+  ).toEqual(sourceBundles.sort());
+  for (const key of bundles.filter((b) => b.isDirectory()).map((b) => b.name)) {
+    const bundle = await readHostBundle(key as Parameters<typeof readHostBundle>[0]);
+    const directory = join('dist/plugins', key);
+    const files = [];
+    for await (const item of glob('**/*', { cwd: directory, withFileTypes: true })) {
+      if (!item.isFile()) continue;
+      const path = relative(resolve(directory), join(item.parentPath, item.name));
+      files.push({ path, content: await readFile(join(directory, path)) });
+    }
+    const imported = toBundlePackageSupply(files);
+    expect(imported.packageKey).toBe('@keeco/plugins/' + key);
+    expect(imported.digest).toBe(bundle.supply.digest);
+    expect(bundle.entries.map((entry) => entry.name)).toEqual([imported.packageKey]);
+    expect(imported.files.some((file) => './' + file.path === imported.originalManifest.main)).toBe(
+      true
+    );
+    if (key === 'whiteboard') expect(bundle.platforms).toEqual(['desktop']);
+    const declaration = releasePluginDeclaration(imported);
+    expect(declaration?.specVersion, key).toBe('1.1');
+    if (declaration?.specVersion !== '1.1') throw Error(key);
+    expect(declaration.capabilities.length, key).toBeGreaterThan(0);
+    const entryIds = bundle.entries.map((e) => e.id);
+    expect(
+      declaration.capabilities.every((c) => c.entry && entryIds.includes(c.entry)),
+      key
+    ).toBe(true);
+    expect(standardPluginCatalogEntry(imported, []).declaredCapabilities, key).toEqual(
+      standardPluginCatalogEntry(bundle.supply, [bundle]).declaredCapabilities
+    );
+    if (
+      [
+        'github',
+        'gitee',
+        'device-link',
+        'enterprise-link',
+        'lingji-community',
+        'knowledge-subscription',
+        'tencent-meeting'
+      ].includes(key)
+    ) {
+      const catalog = standardPluginCatalogEntry(imported, []);
+      const actions = catalog.publicActions ?? [];
+      expect(catalog.capabilityGroups?.flatMap((group) => group.capabilities).sort(), key).toEqual(
+        actions.map((action) => action.id).sort()
+      );
+      expect(
+        actions.flatMap((action) => [action.id, ...(action.implementations ?? [])]).sort(),
+        key
+      ).toEqual(declaration.capabilities.map((cap) => cap.id).sort());
+    }
+    if (key === 'feishu') {
+      const catalog = standardPluginCatalogEntry(imported, []);
+      const bundled = standardPluginCatalogEntry(bundle.supply, [bundle]);
+      expect(catalog.publicActions).toEqual(bundled.publicActions);
+      expect(catalog.capabilityGroups).toEqual(bundled.capabilityGroups);
+      expect(catalog.declaredCapabilities).toHaveLength(38);
+      expect(catalog.publicActions).toHaveLength(16);
+      expect(catalog.capabilityGroups?.flatMap((group) => group.capabilities).sort()).toEqual(
+        catalog.publicActions!.map((action) => action.id).sort()
+      );
+      const calendars = catalog.publicActions!.filter((action) =>
+        action.id.startsWith('calendar.')
+      );
+      expect(calendars.map((action) => action.title)).toEqual([
+        '查看日历列表',
+        '查看日程',
+        '修改日程',
+        '删除日程'
+      ]);
+      expect(
+        calendars.flatMap((action) => [action.id, ...(action.implementations ?? [])])
+      ).toHaveLength(10);
+      expect(
+        catalog.declaredCapabilities?.find((cap) => cap.id === 'calendar.delete-event')?.permissions
+      ).toContainEqual({ resourceType: 'agenda', action: 'agenda.events.delete' });
+    }
+  }
+});
+
+it('validates capability group references while allowing partial and absent presentation groups', () => {
+  const group = { id: 'text', title: '文字', summary: '文本处理', capabilities: [operation.id] };
+  expect(() => supply({ ...declaration, capabilityGroups: [group] })).not.toThrow();
+  expect(() =>
+    supply({ ...declaration, capabilityGroups: [{ ...group, capabilities: ['missing'] }] })
+  ).toThrow(/Unknown grouped capability/);
+  expect(() =>
+    supply({ ...declaration, capabilityGroups: [group, { ...group, id: 'other' }] })
+  ).toThrow(/Repeated grouped capability/);
+});
+
+it('only publishes declared business actions and rejects ambiguous or mismatched bindings', () => {
+  const alternate = { ...operation, id: 'text.secondary' };
+  const internal = {
+    ...operation,
+    kind: 'service',
+    id: 'text.internal',
+    service: 'text',
+    operation: 'get'
+  };
+  const caps = [operation, alternate, internal];
+  const action = {
+    id: operation.id,
+    implementations: [alternate.id],
+    requirements: 'Choose a document.'
+  };
+  const release = { ...declaration, capabilities: caps, publicActions: [action] };
+  const entry = standardPluginCatalogEntry(supply(release), []);
+  expect(entry.publicActions).toEqual([
+    { ...action, title: operation.title, description: operation.description }
+  ]);
+  expect(entry.declaredCapabilities).toHaveLength(3);
+  expect(
+    standardPluginCatalogEntry(supply({ ...release, publicActions: [] }), []).publicActions
+  ).toEqual([]);
+  expect(
+    standardPluginCatalogEntry(
+      supply({ ...declaration, capabilities: caps }),
+      []
+    ).publicActions?.map((a) => a.id)
+  ).toEqual([operation.id, alternate.id]);
+  expect(() => supply({ ...release, publicActions: [{ id: 'missing' }] })).toThrow(
+    /Unknown public action/
+  );
+  expect(() => supply({ ...release, publicActions: [action, { id: alternate.id }] })).toThrow(
+    /Repeated public action/
+  );
+  expect(() =>
+    supply({ ...release, capabilities: [operation, { ...alternate, effect: 'external-unknown' }] })
+  ).toThrow(/same declared effect/);
+  expect(() =>
+    supply({
+      ...release,
+      capabilityGroups: [
+        { id: 'docs', title: 'Docs', summary: 'Documents', capabilities: [internal.id] }
+      ]
+    })
+  ).toThrow(/must reference a public action/);
+});
+
+it('retains an unchanged grant on upgrade and requires consent for new or widened operations', async () => {
+  const service = new StandardPluginService(new InMemoryPluginPlatformStore(), {
+    authority: { authorize: async () => true },
+    artifacts: new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore()),
+    owners: {
+      'bundle-host': {
+        acquire: async (c) => ({ acquisitionKey: c.acquisitionKey, resourceId: newEntityId() }),
+        release: async () => {}
+      }
+    }
+  });
+  const publish = async (
+    declaration: unknown,
+    version: string,
+    previousDigest: string | null = null
+  ) => {
+    const rev = await service.importPackage(
+      scope,
+      supply(declaration, boundEntry, version),
+      version,
+      previousDigest
+    );
+    await service.setCodeApproval(scope, rev.packageId, rev.digest, true);
+    return rev;
+  };
+  const initial = await publish(resourceDeclaration, '1.0.0');
+  const installed = await service.install(scope, {
+    packageId: initial.packageId,
+    idempotencyKey: 'install'
+  });
+  const first = await service.enable(scope, installed.id, installed.controlVersion);
+  await service.capabilityAccess(scope, first.id, operation.id, initial.digest, {
+    digest: initial.digest,
+    capability: operation.id,
+    choices: [{ resourceId: 'x' }],
+    allowed: true
+  });
+  const write = {
+    ...resourceCapability,
+    id: 'text.write',
+    effect: 'external-unknown',
+    permissions: [{ resourceType: 'artifact', action: 'write', target: { input: '/text' } }]
+  };
+  const added = await publish(
+    { ...resourceDeclaration, capabilities: [resourceCapability, write] },
+    '1.1.0',
+    initial.digest
+  );
+  const second = await service.upgrade(scope, first.id, first.controlVersion, added.packageId);
+  expect(
+    (await service.capabilityAccess(scope, second.id, operation.id, added.digest)).allowed
+  ).toBe(true);
+  expect((await service.capabilityAccess(scope, second.id, write.id, added.digest)).allowed).toBe(
+    false
+  );
+  const widened = await publish(
+    { ...resourceDeclaration, capabilities: [{ ...write, id: operation.id }] },
+    '2.0.0',
+    added.digest
+  );
+  await service.upgrade(scope, second.id, second.controlVersion, widened.packageId);
+  expect(
+    (await service.capabilityAccess(scope, second.id, operation.id, widened.digest)).allowed
+  ).toBe(false);
+});

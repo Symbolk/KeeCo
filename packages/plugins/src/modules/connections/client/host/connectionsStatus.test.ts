@@ -45,6 +45,30 @@ describe('connection view parsing', () => {
     expect(parseConnections({ connections: [managedRow()] })).toHaveLength(1);
   });
 
+  it('counts migrated accounts once and keeps device and native status visible together', () => {
+    const native = {
+      connectionId: 'native',
+      providerId: 'github',
+      providerTitle: 'GitHub',
+      appId: null,
+      authMethod: 'device-code',
+      externalAccountId: null,
+      status: 'reauth_required',
+      expiresAt: null,
+      grantedScopes: [],
+      enabledOperations: ['tags'],
+      credentialRevision: 1
+    };
+    const summaries = parseConnections({ connections: [native, managedRow(), native] });
+    expect(summaries).toHaveLength(2);
+    expect(summaries[0]).toMatchObject({
+      status: 'expired',
+      peer: { kind: 'service', label: 'GitHub' },
+      lastSeenAt: null
+    });
+    expect(describeConnections(summaries).activeCount).toBe(1);
+  });
+
   it('renders external services alongside devices without inventing device credential facts', () => {
     const { device: _device, ...service } = managedRow();
     const rows = parseConnections({
@@ -52,6 +76,7 @@ describe('connection view parsing', () => {
         managedRow(),
         {
           ...service,
+          connectionId: '019a1234-1234-7123-8123-123456789abe',
           kind: 'service',
           connectorId: 'http-request',
           accountLabel: '资料服务',

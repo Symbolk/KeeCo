@@ -586,3 +586,25 @@ it('does not continue a saved application after the selector is unmounted', asyn
   expect(onConnect).not.toHaveBeenCalled();
   expect(onAppSaved).not.toHaveBeenCalled();
 });
+
+it('does not offer or automatically start an application identity from a personal connection entry', async () => {
+  const onSelect = vi.fn();
+  mocks.methods.mockResolvedValue({
+    providerId: 'feishu',
+    appId: 'app',
+    connectionId: null,
+    methods: [{ id: 'client-credentials', available: true, requiredScopes: [] }]
+  });
+  render(
+    <ProviderAuthMethodSelection
+      providerId="feishu"
+      appId="app"
+      allowedAuthMethods={['device-code', 'oauth-pkce']}
+      onSelect={onSelect}
+      onClose={vi.fn()}
+    />
+  );
+  await screen.findByText('暂无可用授权方式。');
+  expect(screen.queryByRole('radio')).toBeNull();
+  expect(onSelect).not.toHaveBeenCalled();
+});

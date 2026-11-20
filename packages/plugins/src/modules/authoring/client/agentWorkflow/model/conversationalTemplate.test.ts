@@ -1,4 +1,4 @@
-import type { AgentSpec } from '@keeco/plugins/builtin/agents/client/lifecycle';
+import type { AgentSpec } from '@keeco/plugins/agents/client/lifecycle';
 import { describe, expect, it } from 'vitest';
 import {
   createInitialAgentSpec,

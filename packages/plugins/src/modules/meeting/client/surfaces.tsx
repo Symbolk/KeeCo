@@ -1,5 +1,5 @@
 import { ViewTabs } from '@keeco/components/basic/ViewTabs';
-import { speechModelSelections } from '@keeco/plugins/builtin/speech/client/api/asrStream';
+import { speechModelSelections } from '@keeco/plugins/speech/client/api/asrStream';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { ModelLabel } from '@keeco/components/basic/ModelLabel';
 import { ProductStatus } from '@keeco/components/basic/ProductStatus';

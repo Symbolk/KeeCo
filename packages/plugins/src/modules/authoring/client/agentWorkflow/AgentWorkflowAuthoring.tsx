@@ -37,8 +37,8 @@ import {
   type ConditionBranch,
   type WorkflowNativeNodeKind,
   type WorkflowSpec
-} from '@keeco/plugins/builtin/agents/client/lifecycle';
-import { agentLifecycleApi } from '@keeco/plugins/builtin/authoring/client/api/agentLifecycle';
+} from '@keeco/plugins/agents/client/lifecycle';
+import { agentLifecycleApi } from '@keeco/plugins/authoring/client/api/agentLifecycle';
 import {
   ApiError,
   maasGatewayApi,
@@ -48,7 +48,7 @@ import {
   type AuthorizedModelAuthoringView,
   type GatewayModelView
 } from '@keeco/shared/api';
-import { workflowApi } from '@keeco/plugins/builtin/workflows/client/api/workflow';
+import { workflowApi } from '@keeco/plugins/workflows/client/api/workflow';
 import {
   type Agent,
   type EditorDocument,
@@ -56,8 +56,8 @@ import {
   type WorkflowSecurityMaterial
 } from '@keeco/shared/api/types/agentLifecycle';
 import { queryKeys, useSelfModelsAuthoring } from '@keeco/shared/hooks';
-import { useTenantAgentGrants } from '@keeco/plugins/builtin/agents/client/hooks/catalog';
-import { useSelfSkills, useTenantSkills } from '@keeco/plugins/builtin/skills/client/hooks/skills';
+import { useTenantAgentGrants } from '@keeco/plugins/agents/client/hooks/catalog';
+import { useSelfSkills, useTenantSkills } from '@keeco/plugins/skills/client/hooks/skills';
 import {
   useAgent,
   useAgentDraft,
@@ -80,7 +80,7 @@ import {
   useWorkflowDraft,
   useWorkflowEditorDocument,
   useWorkflows
-} from '@keeco/plugins/builtin/authoring/client/hooks/agentLifecycle';
+} from '@keeco/plugins/authoring/client/hooks/agentLifecycle';
 import { useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Focus, LayoutGrid, Link2, Sparkles } from 'lucide-react';
 import {
@@ -826,7 +826,7 @@ function AgentCreateStudio({
             publishLoading={createAgent.isPending}
             headerExtra={
               screens.xl ? null : (
-                <Button type="text" onClick={() => setPreviewDrawerOpen(true)}>
+                <Button variant="outlined" onClick={() => setPreviewDrawerOpen(true)}>
                   {interfaceCopy('调试')}
                 </Button>
               )
@@ -3390,7 +3390,11 @@ function AuthoringWorkbench({
                   '为避免覆盖他人修改，当前保存已暂停。加载最新版本前会保留一份本地恢复点。'
                 )}
                 action={
-                  <Button loading={conflictReloading} onClick={() => void reloadConflict()}>
+                  <Button
+                    variant="outlined"
+                    loading={conflictReloading}
+                    onClick={() => void reloadConflict()}
+                  >
                     {interfaceCopy('加载最新版本')}
                   </Button>
                 }
@@ -3406,7 +3410,7 @@ function AuthoringWorkbench({
                 )}
                 action={
                   <Space size={4}>
-                    <Button color="primary" onClick={restoreConflictRecovery}>
+                    <Button variant="outlined" onClick={restoreConflictRecovery}>
                       {interfaceCopy('恢复本地修改')}
                     </Button>
                     <Button type="text" onClick={() => setConflictRecovery(undefined)}>
@@ -3496,7 +3500,7 @@ function AuthoringWorkbench({
               saveDisabled={!draftDirty && !identityDirty}
               headerExtra={
                 compact ? (
-                  <Button type="text" onClick={() => setPreviewDrawerOpen(true)}>
+                  <Button variant="outlined" onClick={() => setPreviewDrawerOpen(true)}>
                     {interfaceCopy('调试')}
                   </Button>
                 ) : null
@@ -3701,6 +3705,7 @@ function AuthoringWorkbench({
                               )}
                               action={
                                 <Button
+                                  variant="outlined"
                                   loading={conflictReloading}
                                   onClick={() => void reloadConflict()}
                                 >
@@ -3721,7 +3726,7 @@ function AuthoringWorkbench({
                               )}
                               action={
                                 <Space size={4}>
-                                  <Button color="primary" onClick={restoreConflictRecovery}>
+                                  <Button variant="outlined" onClick={restoreConflictRecovery}>
                                     {interfaceCopy('恢复本地修改')}
                                   </Button>
                                   <Button
@@ -3751,7 +3756,7 @@ function AuthoringWorkbench({
                                 </small>
                               </span>
                               <Button
-                                color="primary"
+                                variant="outlined"
                                 size="small"
                                 aria-label={interfaceCopy('按画布顺序串联')}
                                 onClick={connectCanvasInSerialOrder}

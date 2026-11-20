@@ -3,7 +3,7 @@ import {
   ConnectServiceForm,
   type ServiceProvider,
   type ServiceCredentialTarget
-} from '@keeco/plugins/builtin/connections/client/ConnectServiceForm';
+} from '@keeco/plugins/connections/client/ConnectServiceForm';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import { useAuth } from '@keeco/shared/auth';
 import { useState } from 'react';
@@ -19,7 +19,7 @@ import {
 } from '@keeco/components/basic';
 import { Compass, X } from 'lucide-react';
 import { apiGet } from '@keeco/shared/api';
-import type { AgentSpec } from '@keeco/plugins/builtin/agents/client/lifecycle';
+import type { AgentSpec } from '@keeco/plugins/agents/client/lifecycle';
 
 interface Account {
   kind: 'service' | 'device';

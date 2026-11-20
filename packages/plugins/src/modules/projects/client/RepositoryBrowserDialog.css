@@ -264,3 +264,27 @@ ul.repository-browser-list {
 .repository-project-link-summary + label {
   margin-top: 8px;
 }
+
+.repository-release-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.repository-release-list li {
+  padding-block: var(--keeco-space-3);
+  border-bottom: 1px solid var(--keeco-color-split);
+  overflow-wrap: anywhere;
+}
+.repository-release-list li > :is(code, small) {
+  margin-inline-start: var(--keeco-space-2);
+  color: var(--keeco-color-text-secondary);
+}
+.repository-release-list details {
+  margin-block-start: var(--keeco-space-2);
+}
+.repository-release-list summary {
+  cursor: pointer;
+}
+.repository-release-list p {
+  white-space: pre-wrap;
+}

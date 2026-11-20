@@ -27,7 +27,7 @@ vi.mock('@keeco/shared/api', () => ({
   apiQuery: mocks.query,
   uploadMeetingAudio: mocks.upload
 }));
-vi.mock('@keeco/plugins/builtin/speech/client/api/asrStream', () => ({
+vi.mock('@keeco/plugins/speech/client/api/asrStream', () => ({
   fetchAsrPreference: async () => ({ mode: 'stream', configured: true }),
   fetchSpeechModels: mocks.speechModels
 }));

@@ -10,7 +10,7 @@ import {
   DataSemanticIndex,
   DataSettingsStore,
   textDigest
-} from '@keeco/plugins/builtin/data';
+} from '@keeco/plugins/data';
 import { initializeDataChunkSchema } from '../packages/plugins/src/modules/data/owner-schema.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 

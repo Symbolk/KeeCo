@@ -21,7 +21,7 @@ export const askCommandDefinition: SessionCommandDefinition = {
     }
   }),
 
-  plugin: '@keeco/plugins/builtin/command-ask',
+  plugin: '@keeco/plugins/command-ask',
   version: '0.1.0',
   action: { type: 'task-mode', mode: 'ask' }
 };

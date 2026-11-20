@@ -15,8 +15,8 @@ import {
   type PgConnectionCoreStore,
   type SqliteConnectionCoreStore
 } from '@keeco/connections';
-import { feishuProviderDefinition } from '../../packages/plugins/src/modules/connectors/feishu/provider.js';
-import { createFeishuNativeCalendarConnector } from '../../packages/plugins/src/modules/connectors/feishu/calendar.js';
+import { feishuProviderDefinition } from '../../packages/plugins/src/modules/feishu/provider/provider.js';
+import { createFeishuNativeCalendarConnector } from '../../packages/plugins/src/modules/feishu/provider/calendar.js';
 
 /** Same actual service/auth/transaction contract on isolated SQLite and PostgreSQL.
  * OAuth exchange and user_info use isolated protocol data; no model is invoked. */

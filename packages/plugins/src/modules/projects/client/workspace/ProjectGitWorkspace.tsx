@@ -1,6 +1,6 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ProjectRecoveryPanel } from './ProjectRecoveryPanel';
-import { RepositoryBrowserDialog } from '@keeco/plugins/builtin/projects/client/RepositoryBrowserDialog';
+import { RepositoryBrowserDialog } from '@keeco/plugins/projects/client/RepositoryBrowserDialog';
 import { ProjectGitOperationPanel } from './ProjectGitOperationPanel';
 import { ProjectGitBranchDialog } from './ProjectGitBranchDialog';
 import { ProjectGitCommitDialog } from './ProjectGitCommitDialog';
@@ -16,7 +16,7 @@ import {
   RefreshCw,
   PanelLeft
 } from 'lucide-react';
-import { FileTabActions } from '@keeco/plugins/builtin/office/client/FileTabActions';
+import { FileTabActions } from '@keeco/plugins/documents/client/FileTabActions';
 import {
   getProjectWorkspace,
   getProjectGitIndex,
@@ -24,7 +24,7 @@ import {
   getProjectWorkspaceDiff,
   getProjectWorkspaceLog,
   type ProjectWorkspaceStatus
-} from '@keeco/plugins/builtin/projects/client/projectApi';
+} from '@keeco/plugins/projects/client/projectApi';
 import { parseGitEntry } from './gitEntry';
 import { ProjectDiffViewer } from '@keeco/components/advanced/fileExplorer/ProjectDiffViewer';
 import { ProjectChangesTree } from './ProjectChangesTree';

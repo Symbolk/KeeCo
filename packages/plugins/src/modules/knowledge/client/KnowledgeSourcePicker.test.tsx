@@ -6,7 +6,7 @@ import { KnowledgeSourcePicker } from './KnowledgeSourcePicker';
 
 const queries = vi.hoisted(() => ({ list: vi.fn(), refetch: vi.fn() }));
 vi.mock('@keeco/shared/hooks', () => ({ useKnowledgeBases: queries.list }));
-vi.mock('@keeco/plugins/builtin/knowledge/client/hooks', () => ({
+vi.mock('@keeco/plugins/knowledge/client/hooks', () => ({
   useKnowledgeBases: queries.list
 }));
 

@@ -6,12 +6,12 @@ import type {
   DocumentAttachments,
   DocumentConsumerGuard
 } from '@keeco/document';
-import type { AttachmentTextExtraction } from '@keeco/plugins/builtin/office';
+import type { AttachmentTextExtraction } from '@keeco/plugins/documents';
 import {
   documentResources,
   type DataInvocation,
   type DataResourceOwner
-} from '@keeco/plugins/builtin/data';
+} from '@keeco/plugins/data';
 import { localDataAttachments } from './local-data-attachments.js';
 import { localDataProjectFiles, type DataProjectFilesPort } from './local-data-project-files.js';
 

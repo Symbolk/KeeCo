@@ -29,7 +29,7 @@ vi.mock('@keeco/shared/hooks', () => ({
     return { data: mocks.data, error: mocks.error, isLoading: false, refetch: mocks.refetch };
   }
 }));
-vi.mock('@keeco/plugins/builtin/work-management/client/hooks', () => ({
+vi.mock('@keeco/plugins/work-management/client/hooks', () => ({
   useMatter: () => ({ data: mocks.data.data[0] }),
   useMatterMemory: () => ({ data: { text: '保留的历史正文' } }),
   useMatterFacts: () => ({ data: { data: [] } }),

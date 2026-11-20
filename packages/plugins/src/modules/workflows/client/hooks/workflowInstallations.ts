@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { workflowInstallationApi } from '@keeco/plugins/builtin/workflows/client/api/workflowInstallations';
+import { workflowInstallationApi } from '@keeco/plugins/workflows/client/api/workflowInstallations';
 import { type WorkflowInstallation } from '@keeco/shared/api/types/workflowInstallations';
 import type { ApiError } from '@keeco/shared/api/errors';
 import { queryKeys } from '@keeco/shared/hooks/queryKeys';

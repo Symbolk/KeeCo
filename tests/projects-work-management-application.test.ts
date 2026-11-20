@@ -1,6 +1,6 @@
 import { createProjectToolsAccess } from '../packages/execution-plane/src/project-tools.js';
 import { createProjectFileToolsAccess } from '../packages/execution-plane/src/project-file-tools.js';
-import { SqliteProjectFiles } from '@keeco/plugins/builtin/sessions';
+import { SqliteProjectFiles } from '@keeco/plugins/sessions';
 import { localProjectContextSource } from '../apps/api/src/local-project-context.js';
 import { projectContextContributor } from '@keeco/execution-plane';
 import { mkdtemp, rm } from 'node:fs/promises';

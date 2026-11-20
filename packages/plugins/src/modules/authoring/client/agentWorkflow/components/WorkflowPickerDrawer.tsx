@@ -9,7 +9,7 @@ import { type Workflow } from '@keeco/shared/api/types/workflow';
 import {
   useCreateWorkflow,
   useWorkflows
-} from '@keeco/plugins/builtin/authoring/client/hooks/agentLifecycle';
+} from '@keeco/plugins/authoring/client/hooks/agentLifecycle';
 import { buildWorkflowKey } from '../authoringIdentity';
 import { createInitialWorkflowSpec, createRunnableWorkflowSpec } from '../model/agentDraftFactory';
 import {

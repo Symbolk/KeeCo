@@ -1,4 +1,4 @@
-import type { SessionAdmissionStore } from '@keeco/plugins/builtin/sessions';
+import type { SessionAdmissionStore, SessionInputRecord } from '@keeco/plugins/sessions';
 import type { RunFacts } from './session-advance.js';
 
 /**
@@ -46,22 +46,54 @@ export interface SessionCapabilityGateOptions {
    * empty, first turns advance on any process (documented window).
    */
   readonly firstTurnCapabilities?: () => Promise<readonly string[]> | readonly string[];
+  /** Trusted service lanes can seal a narrower first-turn face. The claimed
+   * input is checked again, so a queue change never admits an ordinary turn
+   * using another input's capability exception. This grants no authority. */
+  readonly firstInputCapabilities?: (input: SessionInputRecord) => readonly string[] | null;
   /** True when this process's mounted targets can execute every capability. */
   readonly canServeCapabilities: (capabilities: readonly string[]) => boolean;
 }
 
 /**
- * Wraps an admission so its canExecuteSession ALSO requires this process to
- * serve every capability of the session's current mainline tool face. All
- * other properties (including the scheduler's scan) forward bound to the
- * original admission.
+ * Requires this process to serve the mainline or declared first-turn face.
+ * A restricted service lane is checked against the actual queue claim as well.
+ * Remaining methods (including the scheduler's scan) forward to the owner.
  */
 export function createCapabilityGatedAdmission(
   options: SessionCapabilityGateOptions
 ): SessionAdmissionStore {
   const { admission, mainlineFacts, firstTurnCapabilities, canServeCapabilities } = options;
+  const canServe = async (
+    scope: { tenantId: string },
+    sessionId: string,
+    input?: SessionInputRecord
+  ) => {
+    const facts = await mainlineFacts(scope, sessionId);
+    if (facts) return canServeCapabilities((facts.tools ?? []).map((tool) => tool.capability));
+    const intended = firstTurnCapabilities ? await firstTurnCapabilities() : [];
+    if (!intended.length || canServeCapabilities(intended)) return true;
+    if (!options.firstInputCapabilities) return false;
+    const candidate =
+      input ?? (await admission.listInputs(scope, sessionId, { pendingOnly: true, limit: 1 }))[0];
+    const restricted = candidate ? options.firstInputCapabilities(candidate) : null;
+    return restricted !== null && canServeCapabilities(restricted);
+  };
   return new Proxy(admission, {
     get(target, property, _receiver) {
+      if (property === 'claimNextQueued' && options.firstInputCapabilities) {
+        return async (...args: Parameters<SessionAdmissionStore['claimNextQueued']>) => {
+          const claimed = await target.claimNextQueued(...args);
+          if (!claimed) return null;
+          let allowed = false;
+          try {
+            allowed = await canServe(args[0], args[1], claimed.input);
+            return allowed ? claimed : null;
+          } finally {
+            if (!allowed)
+              await target.requeueIfUnclaimed(args[0], args[1], claimed.input.id, args[4]);
+          }
+        };
+      }
       if (property !== 'canExecuteSession') {
         const value = Reflect.get(target, property, target);
         return typeof value === 'function'
@@ -71,16 +103,7 @@ export function createCapabilityGatedAdmission(
       return async (scope: { tenantId: string }, sessionId: string): Promise<boolean> => {
         const inner = target.canExecuteSession;
         if (inner && !(await inner.call(target, scope, sessionId))) return false;
-        const facts = await mainlineFacts(scope, sessionId);
-        if (!facts) {
-          // First turn: no durable tool face exists yet. Gate on the
-          // deployment's declared face when the composition supplies one.
-          const intended = firstTurnCapabilities ? await firstTurnCapabilities() : [];
-          if (intended.length === 0) return true;
-          return canServeCapabilities(intended);
-        }
-        const capabilities = (facts.tools ?? []).map((tool) => tool.capability);
-        return canServeCapabilities(capabilities);
+        return canServe(scope, sessionId);
       };
     }
   });

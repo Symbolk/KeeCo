@@ -2,10 +2,7 @@ import { PgVideoJobStore } from '@keeco/model-gateway';
 import { createGovernedVideoGateway } from './model-video-governance.js';
 import { pgProjectFileToolStorage } from './project-file-tools-pg.js';
 import { webTodoRuntime } from './web-todos.js';
-import {
-  createPersonalTodosPlugin,
-  type PersonalTodos
-} from '@keeco/plugins/builtin/personal-todos';
+import { createPersonalTodosPlugin, type PersonalTodos } from '@keeco/plugins/todos';
 import { ConnectorToolPreparation } from './connector-preparation.js';
 import { PgAuthorizationAuditStore, pgPluginOwner } from '@keeco/identity';
 import { PgEgressAuditStore } from '@keeco/connections';
@@ -25,8 +22,8 @@ import { BoundSessionEntry } from './session-entry.js';
 import { createSkillEvaluationComposition } from './skill-evaluation.js';
 import { createH2hPlugin } from '@keeco/h2h';
 import { createIntentRouterPlugin } from '@keeco/intent-router';
-import { createGenuiPlugin, PgGenuiStore } from '@keeco/plugins/builtin/interactions';
-import { createGenuiActionHandlers } from '@keeco/plugins/builtin/interactions';
+import { createGenuiPlugin, PgGenuiStore } from '@keeco/plugins/interactions';
+import { createGenuiActionHandlers } from '@keeco/plugins/interactions';
 import {
   readResourceIdentity,
   readResourceUserAccount,
@@ -36,7 +33,7 @@ import {
   createMeetingEvidenceReader,
   createMeetingService,
   createPgMeetingStore
-} from '@keeco/plugins/builtin/meeting';
+} from '@keeco/plugins/meeting';
 import { createMeetingTaskPort } from './meeting-task.js';
 import {
   createSessionMeetingEvidenceReader,
@@ -60,11 +57,8 @@ import { retainBuiltinCreatorCode } from './creator-code.js';
 import { createAgentCreatorPlugin } from '@keeco/agent-creator';
 import { createSkillCreatorPlugin } from '@keeco/skill-creator';
 import { createPersonalCreatorServices } from './creator-platform.js';
-import { ResearchTools } from '@keeco/plugins/builtin/research';
-import {
-  creatorSessionOwnedTools,
-  optimizationSessionOwnedTools
-} from '@keeco/plugins/builtin/authoring';
+import { ResearchTools } from '@keeco/plugins/research';
+import { creatorSessionOwnedTools, optimizationSessionOwnedTools } from '@keeco/plugins/authoring';
 import {
   ModelPublicationRevisionService,
   PgModelPublicationRevisionStore
@@ -98,7 +92,7 @@ import {
   nativeSessionHistoryContext,
   type NativeSessionHistoryContext
 } from './harness/context.js';
-import { createMemoryContextPlugin, memoryWriteContributor } from '@keeco/plugins/builtin/memory';
+import { createMemoryContextPlugin, memoryWriteContributor } from '@keeco/plugins/memory';
 import { createAutomationCreatorPlugin, createSessionAutomationTools } from '@keeco/automation';
 import { coreMemoryInputGuard, withCoreMemoryEvidence } from './core-memory-input.js';
 import { officeHistoryInputGuard } from './office-history-input.js';
@@ -121,7 +115,7 @@ import { ProjectWorkspaceManager } from './project-workspace.js';
 import { ProjectRepositories } from './project-repositories.js';
 import { ProjectRepositoryClones } from './repository-clones.js';
 import { createProjectToolsAccess } from './project-tools.js';
-import { WorkManagement } from '@keeco/plugins/builtin/work-management';
+import { WorkManagement } from '@keeco/plugins/work-management';
 import { currentLocationContributor } from './current-location-context.js';
 import { createProjectFileToolsAccess } from './project-file-tools.js';
 import { SessionEvidenceReader } from './session-evidence.js';
@@ -147,7 +141,7 @@ import {
   createWebSearchPlugin,
   createWebSearchUsageAdapter,
   type WebSearchService
-} from '@keeco/plugins/builtin/websearch';
+} from '@keeco/plugins/websearch';
 import { createPgRateWindows } from '@keeco/quota';
 import { RedisNamespace, connectRedis, createRateLimiter } from '@keeco/redis';
 import { PgUsageStore, PgUsageOutboxStore } from '@keeco/usage';
@@ -173,7 +167,7 @@ import {
   OFFICE_DEPLOYMENT_INSTALLATION,
   type OfficeHost,
   type OfficePluginOptions
-} from '@keeco/plugins/builtin/office';
+} from '@keeco/plugins/documents';
 import type { Pool } from 'pg';
 import type { AppConfig } from '@keeco/config';
 import type { Context, Fiber, Plugin } from '@keeco/cordis';
@@ -231,7 +225,7 @@ import {
   SkillHubClient,
   SkillPublicationService,
   SkillService
-} from '@keeco/plugins/builtin/skills';
+} from '@keeco/plugins/skills';
 import {
   PgPluginPlatformStore,
   StandardPluginService,
@@ -257,7 +251,7 @@ import {
   AgentLifecycleService,
   CandidateConfigurationService,
   PgAgentPlatformStore
-} from '@keeco/plugins/builtin/agents';
+} from '@keeco/plugins/agents';
 import {
   accountAuthorityOf,
   agentPinAuthorityOf,
@@ -278,17 +272,17 @@ import {
   connectionToolPins,
   resolveSessionConnectors
 } from './connector-target.js';
-import { PgCredentialStore, createCredentialsPlugin } from '@keeco/plugins/builtin/credentials';
+import { PgCredentialStore, createCredentialsPlugin } from '@keeco/plugins/credentials';
 import {
   createConnectionsPlugin,
   createConnectionsToolsPlugin,
   createEgressPlugin,
   createHostFactsPlugin,
   PgConnectionCoreStore
-} from '@keeco/plugins/builtin/connections';
-import { createHttpRequestProviderPlugin } from '@keeco/plugins/builtin/connectors/http-request';
-import { createGithubProviderPlugin } from '@keeco/plugins/builtin/connectors/github';
-import { createGiteeProviderPlugin } from '@keeco/plugins/builtin/connectors/gitee';
+} from '@keeco/plugins/connections';
+import { createHttpRequestProviderPlugin } from '@keeco/plugins/http-request';
+import { createGithubProviderPlugin } from '@keeco/plugins/github';
+import { createGiteeProviderPlugin } from '@keeco/plugins/gitee';
 import { createAuthorizationPortPlugin } from '@keeco/identity';
 import type { HostFacts } from '@keeco/contracts';
 import { startMcpDshToolSync } from './harness/mcp-sync.js';
@@ -315,7 +309,7 @@ import {
   SessionTitles,
   firstInputTextOf,
   createSessionCallProvenance
-} from '@keeco/plugins/builtin/sessions';
+} from '@keeco/plugins/sessions';
 import { PgSessionResourceAuthority } from './session-resource-authority.js';
 import { createAgentRunSessionExecutionPort } from './session-run-port.js';
 import { createSessionAutoCompaction } from './session-auto-compaction.js';
@@ -534,7 +528,7 @@ export interface ExecutionWorkerOptions {
     Record<'github' | 'gitee', Pick<RepositoryHostingOptions, 'transport'>>
   >;
   /** Trusted runtime fixture; task arguments never select a clone runner. */
-  repositoryCloneRunner?: import('@keeco/plugins/builtin/project-files').RepositoryCloneRunner;
+  repositoryCloneRunner?: import('@keeco/plugins/project-files').RepositoryCloneRunner;
   /**
    * Owner-mounted capability services consumed instead of locally mounted
    * (B01 consume-refactor): the published owner composition mounts the
@@ -1109,7 +1103,7 @@ async function composeExecutionWorkerWithPool(
     // 2026-10-30 身份、设备与连接器的插件设计：worker 只调用已有连接，
     // 不装认证方式；统一授权端口（§3.1 worker 装 enterprise 评估器）。
     await mountConnectionRegistration({
-      name: '@keeco/plugins/builtin/credentials',
+      name: '@keeco/plugins/credentials',
       plugin: createCredentialsPlugin(connectionCredentials)
     });
     await mountConnectionRegistration({
@@ -1139,7 +1133,7 @@ async function composeExecutionWorkerWithPool(
     });
     const registrations = [
       {
-        name: '@keeco/plugins/builtin/connections',
+        name: '@keeco/plugins/connections',
         plugin: createConnectionsPlugin({
           coreStore: new PgConnectionCoreStore(pool, databaseConfig.schema),
           egress: connectionScope.egress,
@@ -1152,11 +1146,11 @@ async function composeExecutionWorkerWithPool(
         })
       },
       {
-        name: '@keeco/plugins/builtin/connectors/http-request/connector',
+        name: '@keeco/plugins/http-request',
         plugin: createHttpRequestProviderPlugin()
       },
       {
-        name: '@keeco/plugins/builtin/connectors/github/provider',
+        name: '@keeco/plugins/github',
         plugin: createGithubProviderPlugin({
           ...options.repositoryHosting?.github,
           ...cloneOptions,
@@ -1165,7 +1159,7 @@ async function composeExecutionWorkerWithPool(
         })
       },
       {
-        name: '@keeco/plugins/builtin/connectors/gitee/provider',
+        name: '@keeco/plugins/gitee',
         plugin: createGiteeProviderPlugin({
           ...options.repositoryHosting?.gitee,
           ...cloneOptions,
@@ -1649,7 +1643,7 @@ async function composeExecutionWorkerWithPool(
   if (webTodos) {
     const todoScope = contextOwner.isolate('personalTodos');
     const registration = {
-      name: '@keeco/plugins/builtin/personal-todos',
+      name: '@keeco/plugins/todos',
       plugin: createPersonalTodosPlugin(webTodos.service)
     };
     const fiber = options.mountCapability
@@ -2864,5 +2858,5 @@ export async function runExecutionWorker(options: ExecutionWorkerOptions): Promi
     process.once('SIGTERM', () => stop('SIGTERM'));
   });
 }
-import { createKnowledgeService } from '@keeco/plugins/builtin/knowledge';
+import { createKnowledgeService } from '@keeco/plugins/knowledge';
 import { PgProtocolRouteGraphReader } from '@keeco/model-gateway';

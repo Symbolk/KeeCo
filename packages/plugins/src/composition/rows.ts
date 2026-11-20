@@ -1,5 +1,5 @@
 import { agentContextConfigSchema, agentContextPlugin } from '@keeco/agent-context';
-import { createDirectoryPlugin } from '../modules/directory/index.js';
+import { createDirectoryPlugin } from '@keeco/plugins/directory';
 import { createKnowledgePlugin, type KnowledgePluginOptions } from '../modules/knowledge/index.js';
 import { createSkillsPlugin, type AkoServiceOptions } from '@keeco/skills';
 import {
@@ -26,11 +26,8 @@ import {
 } from '../modules/memory/index.js';
 import { GovernedGatewayKeyServiceHost } from '@keeco/model-gateway';
 import { monitorPlugin } from '@keeco/monitor';
-import {
-  createOfficePlugin,
-  officeProjection,
-  type OfficePluginOptions
-} from '../modules/office/index.js';
+import { createOfficePlugin } from '@keeco/plugins/documents';
+import { officeProjection, type OfficePluginOptions } from '../modules/office/index.js';
 import { createTagsPlugin, type TagsServiceDeps } from '@keeco/tags';
 import { createWebSearchPlugin, type WebSearchOptions } from '@keeco/websearch';
 import type { Pool } from 'pg';
@@ -72,7 +69,7 @@ export function teamSpacesRegistration(pool: Pool): PluginRegistration {
 
 export function officeRegistration(options: OfficePluginOptions): PluginRegistration {
   return {
-    name: '@keeco/plugins/builtin/office',
+    name: '@keeco/plugins/documents',
     plugin: createOfficePlugin(options),
     projection: officeProjection
   };
@@ -80,7 +77,7 @@ export function officeRegistration(options: OfficePluginOptions): PluginRegistra
 
 export function memoryRegistration(deps: MemoryPluginDeps): PluginRegistration {
   return {
-    name: '@keeco/plugins/builtin/memory',
+    name: '@keeco/plugins/memory',
     projection: memoryProjection,
     plugin: createMemoryPlugin(deps),
     config: memoryConfigSchema.parse({})
@@ -89,7 +86,7 @@ export function memoryRegistration(deps: MemoryPluginDeps): PluginRegistration {
 
 export function automationRegistration(options: AutomationPluginOptions): PluginRegistration {
   return {
-    name: '@keeco/automation',
+    name: '@keeco/plugins/automation',
     plugin: createAutomationPlugin(options),
     projection: automationProjection
   };
@@ -97,7 +94,7 @@ export function automationRegistration(options: AutomationPluginOptions): Plugin
 
 /** Builtin knowledge module: service ownership and lifecycle polling. */
 export function knowledgeRegistration(options: KnowledgePluginOptions): PluginRegistration {
-  return { name: '@keeco/plugins/builtin/knowledge', plugin: createKnowledgePlugin(options) };
+  return { name: '@keeco/plugins/knowledge', plugin: createKnowledgePlugin(options) };
 }
 
 /** Builtin directory module: tenant-scoped people/team reads. */
@@ -106,7 +103,7 @@ export function directoryRegistration(
   permissions: CapabilityPermissionPort
 ): PluginRegistration {
   return {
-    name: '@keeco/plugins/builtin/directory',
+    name: '@keeco/plugins/directory',
     plugin: createDirectoryPlugin(pool, permissions)
   };
 }

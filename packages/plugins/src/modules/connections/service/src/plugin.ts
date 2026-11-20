@@ -2,6 +2,10 @@ import { Service, type Context, type Plugin } from '@keeco/cordis';
 import type { CredentialStore } from '@keeco/credentials';
 import { newEntityId } from '@keeco/ids';
 import {
+  canonicalPluginContract,
+  providerManifestOf,
+  pluginContractOf,
+  pluginEntryOf,
   principalScope,
   type AuthorizationRequest,
   type ConnectionIndexView,
@@ -152,6 +156,15 @@ export interface ConnectionsNewModelOptions {
 /** Cordis owns the registry. Providers own their registration, accounts outlive provider unload. */
 export class ConnectionsHost extends Service {
   private live = true;
+  private readonly connectorOwners = new WeakMap<ConnectorDefinition, object>();
+  ownsOperation(entry: object, connector: string, operation: string): boolean {
+    const actual = this.registry.connectorOf(connector);
+    return (
+      !!actual &&
+      this.connectorOwners.get(actual) === entry &&
+      actual.operations.some((op) => op.id === operation)
+    );
+  }
   /** The core owner is mounted; individual providers/auth methods may still be unavailable. */
   get available(): boolean {
     return this.live;
@@ -336,10 +349,84 @@ export class ConnectionsHost extends Service {
   // ---- 新模型注册面（§4.3）：返回撤销函数，Fiber 释放即撤回 ----
 
   provider(def: ProviderDefinition): () => void {
+    const declaration = pluginContractOf(this.ctx.fiber);
+    if (declaration?.specVersion === '1.1') {
+      const declared = declaration.connections?.find((c) => c.id === def.id);
+      if (!declared || !('endpoints' in declared))
+        throw Error('Undeclared Cordis provider: ' + def.id);
+      const implementation: Pick<
+        ProviderDefinition,
+        'hooks' | 'productApp' | 'deviceAuthorizationClientAuth' | 'transport' | 'redirectPolicy'
+      > = {
+        hooks: def.hooks,
+        ...(def.productApp ? { productApp: def.productApp } : {}),
+        ...(def.deviceAuthorizationClientAuth
+          ? { deviceAuthorizationClientAuth: def.deviceAuthorizationClientAuth }
+          : {}),
+        ...(def.transport ? { transport: def.transport } : {}),
+        ...(def.redirectPolicy ? { redirectPolicy: def.redirectPolicy } : {})
+      };
+      return this.ctx.effect(() =>
+        this.registry.provider({ ...implementation, ...providerManifestOf(declared) })
+      );
+    }
     return this.ctx.effect(() => this.registry.provider(def));
   }
 
   connector(def: ConnectorDefinition): () => void {
+    const declaration = pluginContractOf(this.ctx.fiber);
+    if (declaration?.specVersion === '1.1') {
+      const entry = pluginEntryOf(this.ctx.fiber);
+      const declared = declaration.capabilities.filter(
+        (c) => c.kind === 'connector' && c.connector === def.id && c.entry === entry?.options.id
+      );
+      if (
+        declared.some(
+          (c) =>
+            c.kind === 'connector' &&
+            c.availability !== 'host' &&
+            !def.operations.some((o) => o.id === c.operation)
+        )
+      )
+        throw Error('Connector operation inventory mismatch: ' + def.id);
+      const operations = def.operations.map((operation) => {
+        const cap = declared.find((c) => c.kind === 'connector' && c.operation === operation.id);
+        const perm = cap?.permissions[0];
+        if (
+          !cap ||
+          cap.kind !== 'connector' ||
+          cap.permissions.length !== 1 ||
+          !perm ||
+          perm.connection !== def.provider ||
+          !cap.effect ||
+          !cap.input ||
+          cap.version !== operation.version ||
+          perm.resourceType !== operation.resourceType ||
+          cap.effect !== operation.effect ||
+          canonicalPluginContract(cap.input) !== canonicalPluginContract(operation.inputSchema) ||
+          canonicalPluginContract(cap.output) !== canonicalPluginContract(operation.outputSchema)
+        )
+          throw Error('Connector operation contract mismatch: ' + def.id + '.' + operation.id);
+        const groups =
+          operation.requiredScopeAlternatives?.map((g) => [
+            ...new Set([...operation.requiredScopes, ...g])
+          ]) ?? (operation.requiredScopes.length ? [operation.requiredScopes] : undefined);
+        if (
+          canonicalPluginContract(groups) !== canonicalPluginContract(perm.scopeAlternatives) ||
+          canonicalPluginContract(operation.credentialIdentities) !==
+            canonicalPluginContract(perm.identities)
+        )
+          throw Error('Connector operation permissions mismatch: ' + cap.id);
+        return {
+          ...operation,
+          title: cap.title,
+          inputSchema: cap.input,
+          ...(cap.output ? { outputSchema: cap.output } : {})
+        };
+      });
+      def = { ...def, operations };
+      if (entry) this.connectorOwners.set(def, entry);
+    }
     // 连接器注册即把它各操作资源类型的评估器接到统一授权端口
     // （§4.2）：归属内默认允许、归属外拒绝；`agent-run` 由端口取交集。
     const port = this.evaluatorPort;

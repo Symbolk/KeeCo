@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { Button } from '@keeco/components/basic';
 import type { AgendaSnapshot } from '@keeco/contracts';
-import { linkedAgendaOverlaps } from '@keeco/plugins/builtin/meeting-agenda/occurrences';
+import { linkedAgendaOverlaps } from '@keeco/plugins/agenda/occurrences';
 import { apiGet } from '@keeco/shared/api';
 import { formatDateTime } from '@keeco/shared/dateTime';
 

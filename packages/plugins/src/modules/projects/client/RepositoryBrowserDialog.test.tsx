@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, expect, it, vi } from 'vitest';
 import { RepositoryBrowserDialog } from './RepositoryBrowserDialog';
-import { ConnectServiceForm } from '@keeco/plugins/builtin/connections/client/ConnectServiceForm';
+import { ConnectServiceForm } from '@keeco/plugins/connections/client/ConnectServiceForm';
 import { apiGet, apiCommand } from '@keeco/shared/api';
 import { MemoryRouter } from 'react-router-dom';
 vi.mock('@keeco/shared/api', () => ({ apiGet: vi.fn(), apiCommand: vi.fn() }));
@@ -51,7 +51,27 @@ afterEach(() => {
 });
 it('browses real account-scoped repository and branch responses with explicit pagination', async () => {
   vi.mocked(apiGet).mockImplementation(async (path, options) => {
-    if (path === '/api/v1/connections') return { connections: [connection] };
+    if (path === '/api/v1/connections')
+      return {
+        connections: [
+          {
+            providerId: 'github',
+            providerTitle: 'GitHub',
+            connectionId: 'native',
+            appId: null,
+            externalAccountId: null,
+            authMethod: 'device-code',
+            grantedScopes: [],
+            enabledOperations: [],
+            status: 'active',
+            credentialRevision: 1,
+            expiresAt: null
+          },
+          { ...connection, grantedOperations: [...connection.grantedOperations, 'tags'] }
+        ]
+      };
+    if (path === '/api/v1/repositories/tags')
+      return { tags: [{ name: 'v1', commit: 'b'.repeat(40) }], page: 1, hasMore: false };
     if (path === '/api/v1/repositories')
       return {
         repositories:
@@ -82,6 +102,12 @@ it('browses real account-scoped repository and branch responses with explicit pa
   const branchCall = vi
     .mocked(apiGet)
     .mock.calls.find(([path]) => path === '/api/v1/repositories/branches');
+  expect(vi.mocked(apiGet).mock.calls.some(([path]) => path.endsWith('/tags'))).toBe(false);
+  fireEvent.click(screen.getByRole('tab', { name: '版本标签' }));
+  await screen.findByText('v1');
+  fireEvent.click(screen.getByRole('tab', { name: '发布版本' }));
+  await screen.findByText('此账号尚未授权读取发布版本。');
+  expect(vi.mocked(apiGet).mock.calls.some(([path]) => path.endsWith('/releases'))).toBe(false);
   expect(branchCall?.[1]?.query).toMatchObject({
     connectionId: connection.connectionId,
     provider: 'github',

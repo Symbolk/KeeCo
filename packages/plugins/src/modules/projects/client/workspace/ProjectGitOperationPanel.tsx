@@ -7,7 +7,7 @@ import { projectGitOperationActionSchema, type ProjectGitOperationReview } from 
 import {
   getProjectGitOperation,
   actProjectGitOperation
-} from '@keeco/plugins/builtin/projects/client/projectApi';
+} from '@keeco/plugins/projects/client/projectApi';
 import { useProjectOpen } from '@keeco/shared/pluginUI/fileNavigation';
 import './ProjectGitOperationPanel.css';
 

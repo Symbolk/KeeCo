@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { observeProjectFiles } from '@keeco/plugins/builtin/projects/client/projectApi';
+import { observeProjectFiles } from '@keeco/plugins/projects/client/projectApi';
 
 /** One observer per open project. Hints fan out to the existing version-aware readers. */
 export function ProjectFileUpdates({ projectId }: { projectId: string }) {

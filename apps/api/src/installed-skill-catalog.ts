@@ -13,9 +13,9 @@ import {
   SkillError,
   type SkillService,
   type SkillHubAcquisitionService
-} from '@keeco/plugins/builtin/skills';
-import type { AppStoreManagementService } from '@keeco/app-store';
-import type { AppStoreRequestPrincipal } from './app-store.js';
+} from '@keeco/plugins/skills';
+import type { AppStoreManagementService } from '@keeco/plugin-platform/resources';
+import type { PluginResourceRequestPrincipal } from './plugin-resources.js';
 import { standardPluginCatalogEntry } from './standard-plugin-catalog-entry.js';
 import type { StandardPluginRoutesOptions } from './standard-plugin-import.js';
 
@@ -42,7 +42,7 @@ function packageText(text: string | Record<string, string | undefined> | undefin
 async function standardEntries(
   options: InstalledCatalogOptions,
   actor: Actor,
-  principalOwner: AppStoreRequestPrincipal | null
+  principalOwner: PluginResourceRequestPrincipal | null
 ) {
   if (!options.standard || !options.service) return [];
   const principal = {
@@ -84,6 +84,7 @@ async function standardEntries(
         .map((c) => ({
           key: c.id,
           slug: c.name,
+          icon: 'icon' in c ? c.icon : undefined,
           name: 'displayName' in c ? c.displayName : c.name,
           summary: 'summary' in c ? c.summary : '',
           component: revision.components.find((part) => part.id === c.id)
@@ -101,8 +102,10 @@ async function standardEntries(
       const framework = origins?.find(
         (o) => o.installationId === installation.id && o.packageId === revision.packageId
       )?.label;
+      const icon = ('icon' in member && typeof member.icon === 'string' && member.icon) || pkg.icon;
       const entry: InstalledSkillEntry = {
         ...text,
+        ...(icon ? { icon } : {}),
         name: text.name || member.slug,
         skillId: null,
         state: installation.observedState,
@@ -169,7 +172,7 @@ async function standardEntries(
 
 async function publishedEntries(
   options: InstalledCatalogOptions,
-  principal: AppStoreRequestPrincipal | null
+  principal: PluginResourceRequestPrincipal | null
 ) {
   const service = options.resourceManagement?.();
   if (!principal) return [];
@@ -290,7 +293,7 @@ async function importedEntries(options: InstalledCatalogOptions, actor: Actor) {
 export async function installedSkillCatalog(
   options: InstalledCatalogOptions,
   actor: Actor,
-  principal: AppStoreRequestPrincipal | null,
+  principal: PluginResourceRequestPrincipal | null,
   canReadPlugins: boolean
 ): Promise<InstalledSkillCatalog> {
   const sources = ['standard', 'published', 'community', 'imported'] as const;

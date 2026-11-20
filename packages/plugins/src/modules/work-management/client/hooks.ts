@@ -19,8 +19,8 @@ import type {
   MatterStatsView,
   MatterView
 } from '@keeco/shared/api';
-import { mattersApi } from '@keeco/plugins/builtin/work-management/client/api/endpoints';
-import { subscribeCollaborationEvents } from '@keeco/plugins/builtin/sessions/client/api/collaborationChannel';
+import { mattersApi } from '@keeco/plugins/work-management/client/api/endpoints';
+import { subscribeCollaborationEvents } from '@keeco/plugins/sessions/client/api/collaborationChannel';
 import { queryKeys } from '@keeco/shared/hooks/queryKeys';
 import { type QueryOpts } from '@keeco/shared/hooks/querySupport';
 

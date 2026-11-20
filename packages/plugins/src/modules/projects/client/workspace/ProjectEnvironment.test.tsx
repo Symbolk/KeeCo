@@ -2,8 +2,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ProjectEnvironmentReview } from '@keeco/contracts';
 import { ProjectEnvironment } from './ProjectEnvironment';
-import * as api from '@keeco/plugins/builtin/projects/client/projectApi';
-vi.mock('@keeco/plugins/builtin/projects/client/projectApi', () => ({
+import * as api from '@keeco/plugins/projects/client/projectApi';
+vi.mock('@keeco/plugins/projects/client/projectApi', () => ({
   getProjectEnvironment: vi.fn(),
   getProjectEnvironmentCache: vi.fn(),
   prepareProjectEnvironment: vi.fn(),

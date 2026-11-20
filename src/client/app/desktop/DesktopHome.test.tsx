@@ -39,7 +39,7 @@ vi.mock('@keeco/shared/api/client', async (importOriginal) => ({
   apiCommand: mocks.whiteboardCreate
 }));
 vi.mock('../../../../packages/plugins/src/modules/whiteboard/client/Editor', () => ({
-  default: (props: import('@keeco/plugins/builtin/whiteboard/client').WhiteboardEditorProps) => (
+  default: (props: import('@keeco/plugins/whiteboard/client').WhiteboardEditorProps) => (
     <button
       onClick={() => props.onAsk('', [new File(['drawing'], '草图.png', { type: 'image/png' })])}
     >
@@ -109,7 +109,7 @@ vi.mock('@keeco/shared/auth/authChallengeContext', async (importOriginal) => {
   return { ...actual, useAuthChallenge: () => ({ requestLogin: mocks.login }) };
 });
 
-vi.mock('@keeco/plugins/builtin/office/client/OfficePreview', () => ({
+vi.mock('@keeco/plugins/documents/client/OfficePreview', () => ({
   useOfficePreview: () => ({ open: vi.fn() }),
   OfficePreviewProvider: ({ children }: { children: import('react').ReactNode }) => children
 }));

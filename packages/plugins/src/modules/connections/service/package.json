@@ -24,6 +24,7 @@
     "@keeco/ids": "0.1.0",
     "@keeco/storage": "0.1.0",
     "@types/multicast-dns": "7.2.4",
+    "https-proxy-agent": "9.1.0",
     "multicast-dns": "7.2.5",
     "pg": "8.23.0",
     "selfsigned": "5.5.0",

@@ -1,0 +1,105 @@
+{
+  "$defs": {
+    "knowledge.brief": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "request": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000,
+          "description": "主题、关注点与简报要求"
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "minItems": 1,
+          "maxItems": 12,
+          "uniqueItems": true,
+          "description": "可选：宿主订阅来源名称，不接受 URL 或密钥"
+        },
+        "days": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 30,
+          "default": 3
+        }
+      },
+      "required": ["request"]
+    },
+    "knowledge.video": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {},
+      "required": []
+    },
+    "knowledge.plans.save": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "sources": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 12,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          }
+        },
+        "focus": {
+          "type": "string",
+          "maxLength": 1200,
+          "description": "用户关心的主题；未指定时填空字符串"
+        },
+        "planId": {
+          "type": "string",
+          "format": "uuid",
+          "description": "修改时使用已查询的方案标识"
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "修改时使用已查询的版本"
+        }
+      },
+      "required": ["name", "sources", "focus"]
+    },
+    "knowledge.sources.preview": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "listing": {
+          "type": "string",
+          "maxLength": 2048
+        }
+      },
+      "required": ["listing"]
+    },
+    "knowledge.sources.add": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "listing": {
+          "type": "string",
+          "maxLength": 2048
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        }
+      },
+      "required": ["listing", "name"]
+    }
+  }
+}

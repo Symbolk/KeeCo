@@ -8,7 +8,7 @@ import {
   sameOfficeSelection,
   sameOfficeSelections,
   officeAnnotationSelections
-} from '@keeco/plugins/builtin/office/client/api/office';
+} from '@keeco/plugins/documents/client/api/office';
 import {
   type OfficeAnnotationSaveResult,
   type OfficeModificationAnnotation,

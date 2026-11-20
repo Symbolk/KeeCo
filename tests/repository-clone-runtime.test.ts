@@ -19,10 +19,7 @@ import {
   ContainerRepositoryGitRuntime,
   type RepositoryCloneContainer
 } from '@keeco/execution-plane';
-import type {
-  RepositoryCloneRunner,
-  RepositoryGitCommand
-} from '@keeco/plugins/builtin/project-files';
+import type { RepositoryCloneRunner, RepositoryGitCommand } from '@keeco/plugins/project-files';
 import { mkDockerMountableDir } from './helpers/docker-mountable.js';
 
 vi.mock('node:dns/promises', () => ({ lookup: async () => [{ address: '8.8.8.8' }] }));

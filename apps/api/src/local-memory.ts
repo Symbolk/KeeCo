@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { Context } from '@keeco/cordis';
 import type { SqliteDatabase } from '@keeco/storage';
-import { SqliteCoreMemory } from '@keeco/plugins/builtin/memory';
+import { SqliteCoreMemory } from '@keeco/plugins/memory';
 import { openLocalMemoryOwner } from '@keeco/execution-plane/memory-portable';
 import { registerCoreMemoryRoutes } from './core-memory.js';
 

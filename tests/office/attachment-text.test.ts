@@ -5,7 +5,7 @@ import { newEntityId } from '@keeco/ids';
 import { describe, expect, it, vi } from 'vitest';
 import { DocumentError, InMemoryDocumentStore } from '@keeco/document';
 import { ComputeHost, attachmentTextFromInspection, type AttachmentsPort } from '@keeco/office';
-import { createOfficePlugin } from '@keeco/plugins/builtin/office';
+import { createOfficePlugin } from '@keeco/plugins/documents';
 import { DocxFormatEngine } from '../../packages/plugins/src/modules/office/service/src/docx-format.js';
 
 describe('attachment extraction using the existing Office host', () => {

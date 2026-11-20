@@ -9,8 +9,8 @@ import {
   getProjectGitIndex,
   updateProjectGitIndex,
   getProjectGitConflict
-} from '@keeco/plugins/builtin/projects/client/projectApi';
-vi.mock('@keeco/plugins/builtin/projects/client/projectApi', () => ({
+} from '@keeco/plugins/projects/client/projectApi';
+vi.mock('@keeco/plugins/projects/client/projectApi', () => ({
   getProjectRecovery: async () => ({
     available: false,
     revision: '',

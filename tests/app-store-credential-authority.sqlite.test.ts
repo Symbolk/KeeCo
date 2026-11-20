@@ -6,17 +6,20 @@ import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { SqliteCredentialStore, credentialKey } from '@keeco/credentials';
-import { SqliteAppStoreCatalog, SqliteAppStoreCredentialReferences } from '@keeco/app-store';
+import {
+  SqliteAppStoreCatalog,
+  SqliteAppStoreCredentialReferences
+} from '@keeco/plugin-platform/resources';
 import {
   SqliteConnectionCoreStore,
   ConnectionManagementGate,
   ConnectorRegistry
 } from '@keeco/connections';
 import { httpAppDescription } from './fixtures/retired-http-application.js';
-import { nativeAppStoreDescriptions } from '../packages/plugins/dist/composition/app-store-native-definitions.js';
-import { feishuProviderDefinition } from '../packages/plugins/dist/modules/connectors/feishu/provider.js';
+import { feishuAppDescription } from '../packages/plugins/dist/modules/feishu/calendar-releases.js';
+import { feishuProviderDefinition } from '../packages/plugins/dist/modules/feishu/provider/provider.js';
 import type { Principal, AppStoreOwner } from '@keeco/contracts';
-import { LocalAppStoreCredentialAuthority } from '../apps/api/src/app-store-credential-authority.js';
+import { LocalPluginCredentialAuthority } from '../apps/api/src/plugin-credential-authority.js';
 
 it('fixes Feishu user/app identities to their original owned app and account without decrypting', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-feishu-reference-'));
@@ -32,7 +35,7 @@ it('fixes Feishu user/app identities to their original owned app and account wit
   const core = new SqliteConnectionCoreStore(db);
   await core.migrate();
   const catalog = await SqliteAppStoreCatalog.open(db);
-  const source = nativeAppStoreDescriptions().find((source) => source.sourceKey === 'feishu')!;
+  const source = feishuAppDescription();
   const reserved = await catalog.reserveSource(owner, source);
   const item = reserved.item;
   const http = (await catalog.reserveSource(owner, httpAppDescription())).item;
@@ -58,7 +61,7 @@ it('fixes Feishu user/app identities to their original owned app and account wit
     }
   });
   let current = true;
-  const authority = new LocalAppStoreCredentialAuthority(
+  const authority = new LocalPluginCredentialAuthority(
     Object.assign(
       {
         store: references,

@@ -3,7 +3,7 @@ import type {
   ControlEdge,
   Expression,
   WorkflowNodeSpec
-} from '@keeco/plugins/builtin/agents/client/lifecycle';
+} from '@keeco/plugins/agents/client/lifecycle';
 import { controlInputPorts, controlOutputPorts, structuredJoinBranchNames } from './workflowPorts';
 
 export type SerialInsertionMode = 'after-anchor' | 'before-end' | 'on-edge' | 'unconnected';

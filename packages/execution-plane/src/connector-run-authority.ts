@@ -1,3 +1,4 @@
+import { pluginPermissionConnectorId } from '@keeco/contracts';
 import { nativeToolParameters } from './harness/tool-parameters.js';
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
@@ -171,6 +172,97 @@ export function createConnectorRunAuthority(
         )
           return deny();
         const parsed = parseConnectorCapability(context.capabilityId);
+        if (context.bundlePermission) {
+          const proof = context.bundlePermission,
+            binding = context.pluginComponent;
+          if (
+            !binding ||
+            context.operation !== 'use' ||
+            binding.componentId !== 'host' ||
+            !parsed ||
+            parsed.operationId !== 'use' ||
+            parsed.connectorId !==
+              pluginPermissionConnectorId(
+                binding.installationId,
+                binding.packageDigest,
+                proof.operation,
+                proof.index
+              ) ||
+            request.resource.type !== parsed.connectorId
+          )
+            return deny();
+          const operation = options.operationOf(parsed.connectorId, 'use');
+          if (
+            !operation ||
+            operation.version !== context.operationVersion ||
+            operation.resourceType !== request.resource.type
+          )
+            return deny();
+          const bound = run.binding!.tools.find(
+            (t) =>
+              t.capability === 'plugin.native-' + binding.installationId &&
+              t.plugin?.installationId === binding.installationId &&
+              t.operations.includes(proof.operation) &&
+              t.plugin.packageKey === binding.packageKey &&
+              t.plugin.packageDigest === binding.packageDigest &&
+              t.plugin.installationControlVersion === binding.controlVersion
+          );
+          if (!bound) return deny();
+          const calls = await options.store.listCalls(run.id, ['dispatched']);
+          const call = calls.find(
+            (c) =>
+              c.id === context.callId &&
+              c.kind === 'tool' &&
+              c.capabilityId === bound.capability &&
+              c.capabilityVersion === bound.capabilityVersion &&
+              c.input.operation === proof.operation &&
+              executionValueDigest(c.input.arguments) === proof.argumentsDigest
+          );
+          const attempt = await options.store.getAttempt(context.attemptId);
+          if (
+            !call ||
+            !attempt ||
+            attempt.callId !== call.id ||
+            attempt.runId !== run.id ||
+            attempt.status !== 'in-flight' ||
+            attempt.generation !== run.leaseGeneration ||
+            !(await options.store.isDispatchCurrent({
+              runId: run.id,
+              callId: call.id,
+              attemptId: attempt.id,
+              generation: run.leaseGeneration,
+              bindingDigest: run.binding!.closureDigest
+            }))
+          )
+            return deny();
+          const latest = await restore(run.id);
+          if (
+            !latest ||
+            latest.run.leaseGeneration !== run.leaseGeneration ||
+            !isDeepStrictEqual(latest.sealed, sealed) ||
+            !(await options.store.isDispatchCurrent({
+              runId: run.id,
+              callId: call.id,
+              attemptId: attempt.id,
+              generation: run.leaseGeneration,
+              bindingDigest: run.binding!.closureDigest
+            }))
+          )
+            return deny();
+          const expiry = Math.min(
+            call.deadlineAt?.getTime() ?? Infinity,
+            attempt.leaseExpiresAt.getTime(),
+            runDeadlineAt(run) ?? Infinity
+          );
+          if (expiry <= now().getTime()) return deny();
+          return {
+            effect: 'allow',
+            decisionId,
+            policyVersion: 'bundle-permission/v1',
+            expiresAt: new Date(expiry).toISOString(),
+            obligations: [{ kind: 'audit' }]
+          };
+        }
         const tool = run.binding!.tools.find((entry) => entry.capability === context.capabilityId);
         if (
           !parsed ||

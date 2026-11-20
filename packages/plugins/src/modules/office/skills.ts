@@ -11,6 +11,8 @@ import {
 } from '@keeco/skills';
 import type { Context } from '@keeco/cordis';
 
+const skillRoot = new URL('skills/', import.meta.resolve('@keeco/plugins/documents/package.json'));
+
 /** Retained publication identity so upgrades keep skill IDs and old revisions. */
 export const OFFICE_SKILL_ACTOR = 'system:office-skills';
 export const OFFICE_SKILL_PLUGIN_KEYS = ['keeco-office'] as const;
@@ -88,10 +90,7 @@ const definitions = [
 ] as const;
 
 function skillFiles(key: string): InstructionSkillFile[] {
-  const directory = new URL(
-    `../../../src/modules/office/skills/${key}/references/`,
-    import.meta.url
-  );
+  const directory = new URL(`${key}/references/`, skillRoot);
   return readdirSync(directory)
     .filter((name) => !name.startsWith('.'))
     .sort()
@@ -109,10 +108,7 @@ function skillFiles(key: string): InstructionSkillFile[] {
 /** Source assets ship with this package; source and dist read the same files. */
 export const officeSkillDefinitions: readonly OfficeSkillDefinition[] = definitions.map(
   ([key, name, description]) => {
-    const skill = loadAuthoringSkill(
-      new URL(`../../../src/modules/office/skills/${key}/SKILL.md`, import.meta.url),
-      key
-    );
+    const skill = loadAuthoringSkill(new URL(`${key}/SKILL.md`, skillRoot), key);
     return {
       key: `builtin.office.${key}`,
       slug: skill.name,

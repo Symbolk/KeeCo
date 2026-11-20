@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { ShareAgentCard } from './ShareAgentCard';
 import { Button } from '@keeco/components/basic';
 import type { Agent, AgentRelease } from '@keeco/shared/api/types/agentLifecycle';
 import type { AvailableAgentGrant } from '@keeco/shared/api';
@@ -151,6 +152,9 @@ export function AgentConsoleReleasePanel({
         </div>
       ) : null}
       <p>当前版本的使用范围 {grantScope(grant, grantsPending, grantsFailed)}</p>
+      {rows[0] && rows.some((row) => row.audience === 'store') && (
+        <ShareAgentCard key={rows[0].agentId} agentId={rows[0].agentId} />
+      )}
       {grantHref ? (
         <Link to={grantHref}>调整使用范围</Link>
       ) : (

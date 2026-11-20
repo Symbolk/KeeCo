@@ -11,7 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { SessionMeeting, MeetingSource, MeetingCaptureIssue } from '@keeco/contracts';
 import { mergeMeetingSnapshot, type MeetingSnapshot } from '@keeco/contracts';
 import { apiCommand, apiQuery, uploadMeetingAudio } from '@keeco/shared/api';
-import { fetchSpeechModels } from '@keeco/plugins/builtin/speech/client/api/asrStream';
+import { fetchSpeechModels } from '@keeco/plugins/speech/client/api/asrStream';
 import { type SpeechModelChoice } from '@keeco/shared/api/types/asrStream';
 import { MeetingTranscriptionController, type MeetingRecordingResult } from './transcription';
 import { MeetingAudioJournal, openMeetingAudioStore, lockMeetingAudio } from './audioJournal';

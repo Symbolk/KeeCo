@@ -5,10 +5,7 @@ import { tmpdir } from 'node:os';
 import { afterEach, expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage/local';
-import {
-  DesktopAgentConnection,
-  openExternalAgentStore
-} from '@keeco/plugins/builtin/external-agents';
+import { DesktopAgentConnection, openExternalAgentStore } from '@keeco/plugins/external-agents';
 import type { DesktopHostFactory } from '../packages/plugins/src/modules/external-agents/desktop-host.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];

@@ -139,10 +139,16 @@ export const repositoryReadOperations: readonly ConnectorOperation[] = [
       additionalProperties: false
     }
   },
-  {
-    id: 'branches',
-    title: '读取仓库分支',
-    effect: 'none',
+  ...(
+    [
+      ['branches', '读取仓库分支'],
+      ['tags', '查看版本标签'],
+      ['releases', '查看发布版本']
+    ] as const
+  ).map(([id, title]) => ({
+    id,
+    title,
+    effect: 'none' as const,
     version: '1.0.0',
     inputSchema: {
       type: 'object',
@@ -150,7 +156,7 @@ export const repositoryReadOperations: readonly ConnectorOperation[] = [
       required: ['owner', 'repo'],
       additionalProperties: false
     }
-  }
+  }))
 ];
 
 /** Pure provider protocol; the caller supplies its already authorized HTTP boundary. */
@@ -165,7 +171,7 @@ export async function invokeRepositoryRead(
       ? repositoryPageSchema
       : operation === 'repository'
         ? repositoryRefSchema
-        : operation === 'branches'
+        : ['branches', 'tags', 'releases'].includes(operation)
           ? repositoryBranchesQuerySchema
           : null;
   const parsed = schema?.safeParse(input);
@@ -183,7 +189,7 @@ export async function invokeRepositoryRead(
   const path =
     operation === 'repositories'
       ? '/user/repos'
-      : `/repos/${encodeURIComponent((params as { owner: string }).owner)}/${encodeURIComponent((params as { repo: string }).repo)}/branches`;
+      : `/repos/${encodeURIComponent((params as { owner: string }).owner)}/${encodeURIComponent((params as { repo: string }).repo)}/${operation}`;
   const query = new URLSearchParams({ page: String(page), per_page: String(perPage) });
   if (operation === 'repositories') {
     query.set('sort', 'updated');
@@ -199,10 +205,30 @@ export async function invokeRepositoryRead(
       : result.json.length === perPage;
   if (operation === 'repositories')
     return { repositories: result.json.map((row) => repository(provider, row)), page, hasMore };
+  if (operation === 'releases') {
+    const releases = result.json.map((value) => {
+      const row = object(value);
+      if (!row || !externalId(row.id) || typeof row.tag_name !== 'string' || !row.tag_name)
+        throw invalid();
+      return {
+        id: externalId(row.id),
+        tag: text(row.tag_name, 255),
+        name: text(row.name, 500),
+        notes: text(row.body, 4096),
+        notesTruncated: typeof row.body === 'string' && row.body.length > 4096,
+        prerelease: row.prerelease === true,
+        draft: row.draft === true
+      };
+    });
+    return { releases, page, hasMore };
+  }
   return {
-    branches: result.json.map((value) => {
+    [operation]: result.json.map((value) => {
       const row = object(value),
-        commit = object(row?.commit);
+        commit = oid(
+          object(row?.commit)?.sha ??
+            (provider === 'gitee' && operation === 'tags' ? row?.commit : null)
+        );
       if (
         !row ||
         typeof row.name !== 'string' ||
@@ -211,10 +237,14 @@ export async function invokeRepositoryRead(
         [...row.name].some(
           (character) => character.charCodeAt(0) < 32 || character.charCodeAt(0) === 127
         ) ||
-        !oid(commit?.sha)
+        !commit
       )
         throw invalid();
-      return { name: row.name, commit: oid(commit?.sha)!, protected: row.protected === true };
+      return {
+        name: row.name,
+        commit,
+        ...(operation === 'branches' && { protected: row.protected === true })
+      };
     }),
     page,
     hasMore

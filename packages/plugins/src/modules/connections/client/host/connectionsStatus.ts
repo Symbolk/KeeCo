@@ -22,12 +22,13 @@
  */
 
 import { useQuery } from '@tanstack/react-query';
-import { connectionsListSchema, type ConnectionSummary } from '@keeco/contracts';
+import { connectionDirectorySchema, type ConnectionSummary } from '@keeco/contracts';
 import { apiRequest } from '@keeco/shared/api/client';
 import {
   connectionSummary,
   connectionViewFromWire,
   type ConnectionView,
+  type ConnectionDisplayFacts,
   type ViewSummary
 } from '@keeco/shared/host/connectionView';
 import {
@@ -39,24 +40,63 @@ import {
 export const CONNECTIONS_PATH = '/api/v1/connections';
 
 /** Strict boundary: any drifted row rejects the whole payload. */
-export function parseConnections(value: unknown): readonly ConnectionSummary[] {
-  const result = connectionsListSchema.safeParse(value);
+function readDirectory(value: unknown) {
+  const result = connectionDirectorySchema.safeParse(value);
   if (!result.success) throw new Error('connections_view_invalid');
-  return result.data.connections.map((connection) => ({
-    id: connection.connectionId,
-    direction: connection.kind === 'device' ? connection.device.direction : 'outbound',
-    peer:
-      connection.kind === 'device'
-        ? connection.device.peer
-        : { kind: 'service', label: connection.accountLabel },
-    status: connection.status,
-    scopes: connection.grantedOperations,
-    credentialGeneration: connection.kind === 'device' ? connection.device.credentialGeneration : 0,
-    establishedAt: connection.connectedAt,
-    lastSeenAt:
-      connection.kind === 'device' ? connection.device.lastSeenAt : connection.connectedAt,
-    expiresAt: connection.expiresAt
-  }));
+  return result.data.connections;
+}
+
+function connectionFacts(directory: ReturnType<typeof readDirectory>) {
+  const rows = new Map<string, ConnectionDisplayFacts>();
+  for (const connection of directory) {
+    if (!('kind' in connection)) {
+      rows.set(connection.connectionId, {
+        id: connection.connectionId,
+        direction: 'outbound',
+        peer: {
+          kind: 'service',
+          label: connection.displayLabel ?? connection.providerTitle ?? connection.providerId
+        },
+        status:
+          connection.status === 'revoke_pending'
+            ? 'pending'
+            : connection.status === 'reauth_required' ||
+                (connection.status === 'active' &&
+                  connection.expiresAt &&
+                  Date.parse(connection.expiresAt) <= Date.now())
+              ? 'expired'
+              : connection.status,
+        credentialGeneration: connection.credentialRevision,
+        scopes: connection.enabledOperations,
+        providerScoped: !connection.enabledOperations.length,
+        lastSeenAt: null,
+        expiresAt: connection.expiresAt
+      });
+      continue;
+    }
+    if (rows.has(connection.connectionId)) continue;
+    rows.set(connection.connectionId, {
+      id: connection.connectionId,
+      direction: connection.kind === 'device' ? connection.device.direction : 'outbound',
+      peer:
+        connection.kind === 'device'
+          ? connection.device.peer
+          : { kind: 'service', label: connection.accountLabel },
+      status: connection.status,
+      scopes: connection.grantedOperations,
+      credentialGeneration:
+        connection.kind === 'device' ? connection.device.credentialGeneration : 0,
+      establishedAt: connection.connectedAt,
+      lastSeenAt:
+        connection.kind === 'device' ? connection.device.lastSeenAt : connection.connectedAt,
+      expiresAt: connection.expiresAt
+    });
+  }
+  return [...rows.values()];
+}
+
+export function parseConnections(value: unknown): readonly ConnectionDisplayFacts[] {
+  return connectionFacts(readDirectory(value));
 }
 
 export interface ConnectionRow {
@@ -97,7 +137,9 @@ export interface ConnectionsDisplay {
   total: number;
 }
 
-export function describeConnections(summaries: readonly ConnectionSummary[]): ConnectionsDisplay {
+export function describeConnections(
+  summaries: readonly ConnectionDisplayFacts[]
+): ConnectionsDisplay {
   const rows: ConnectionRow[] = summaries.map((summary) => {
     const view = connectionViewFromWire(summary);
     return { id: summary.id, view, summary: connectionSummary(view), status: summary.status };
@@ -153,9 +195,12 @@ export function describeConnections(summaries: readonly ConnectionSummary[]): Co
  * a missing surface (cloud node without the identity route) answers 404 and
  * the caller renders nothing.
  */
-export function useConnections(enabled: boolean) {
+export function useConnections(
+  enabled: boolean,
+  identity?: { tenantId?: string | undefined; userId?: string | undefined }
+) {
   return useQuery({
-    queryKey: ['connections-view'],
+    queryKey: ['connections-view', 'overview', identity?.tenantId, identity?.userId],
     enabled,
     retry: false,
     staleTime: 15_000,
@@ -163,9 +208,10 @@ export function useConnections(enabled: boolean) {
     refetchOnWindowFocus: true,
     queryFn: async ({ signal }: { signal: AbortSignal }) => {
       const raw = await apiRequest<unknown>(CONNECTIONS_PATH, { signal });
+      const directory = readDirectory(raw);
       return {
-        ...describeConnections(parseConnections(raw)),
-        connections: connectionsListSchema.parse(raw).connections
+        ...describeConnections(connectionFacts(directory)),
+        connections: directory.filter((row) => 'kind' in row)
       };
     }
   });

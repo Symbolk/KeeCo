@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import { textDigest, type DataInvocation, type VersionRef } from '@keeco/plugins/builtin/data';
+import { textDigest, type DataInvocation, type VersionRef } from '@keeco/plugins/data';
 import { SqliteDataRepository } from '../packages/plugins/src/modules/data/repository-sqlite.js';
 import { UnifiedDataStore } from '../packages/plugins/src/modules/data/store.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';

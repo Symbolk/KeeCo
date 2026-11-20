@@ -66,6 +66,7 @@ export function scoreHarnessTask({ id, turns, tools }) {
     const pages = tools.filter((tool) => tool.name === 'agent.result');
     if (
       pages.length !== 1 ||
+      tools.indexOf(pages[0]) < tools.indexOf(catalog[0]) ||
       !(pages[0].modelResultCharacters > 0 && pages[0].modelResultCharacters <= 4096)
     )
       return false;

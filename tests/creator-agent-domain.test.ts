@@ -32,7 +32,7 @@ import { skillCreatorContribution } from '@keeco/skill-creator';
 import { createCreatorAgentDomain } from '../packages/plugins/src/modules/authoring/agent-creator/src/domain.js';
 import { createCreatorSkillDomain } from '../packages/plugins/src/modules/authoring/skill-creator/src/domain.js';
 import { assertExecutableGraphPlan } from '../packages/execution-plane/dist/harness/workflow-runtime.js';
-import { createCreatorMcpServer } from '@keeco/plugins/builtin/authoring';
+import { createCreatorMcpServer } from '@keeco/plugins/authoring';
 import { createCreatorAgentOriginReader } from '@keeco/execution-plane';
 
 function setup() {

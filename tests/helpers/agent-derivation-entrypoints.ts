@@ -15,7 +15,7 @@ import {
   agentAuthoringTools,
   agentCreationArgumentsSchema,
   agentCreationArgumentsWithoutSourceSchema
-} from '@keeco/plugins/builtin/agents';
+} from '@keeco/plugins/agents';
 import {
   createAgentCreationProvenanceReader,
   createCreatorAgentOriginReader

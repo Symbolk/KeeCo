@@ -3,14 +3,14 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ProjectFileEditor } from './ProjectFileEditor';
 import { readProjectFileContent } from './projectFileContent';
-import { writeProjectFile } from '@keeco/plugins/builtin/projects/client/projectApi';
+import { writeProjectFile } from '@keeco/plugins/projects/client/projectApi';
 import { ApiError } from '@keeco/shared/api/errors';
 const presentation = vi.hoisted(() => ({ readOnly: false }));
 vi.mock('@keeco/shared/hooks/useFileReadOnlyPresentation', () => ({
   useFileReadOnlyPresentation: () => presentation.readOnly
 }));
 vi.mock('./projectFileContent', () => ({ readProjectFileContent: vi.fn() }));
-vi.mock('@keeco/plugins/builtin/projects/client/projectApi', () => ({ writeProjectFile: vi.fn() }));
+vi.mock('@keeco/plugins/projects/client/projectApi', () => ({ writeProjectFile: vi.fn() }));
 vi.mock('@keeco/components/advanced/fileExplorer/FileContentDiff', () => ({
   default: ({ original, modified }: { original: string; modified: string }) => (
     <section aria-label="文件版本对照">
@@ -19,7 +19,7 @@ vi.mock('@keeco/components/advanced/fileExplorer/FileContentDiff', () => ({
     </section>
   )
 }));
-vi.mock('@keeco/plugins/builtin/office/client/OfficeCodeEditor', () => ({
+vi.mock('@keeco/plugins/documents/client/OfficeCodeEditor', () => ({
   OfficeCodeEditor: ({
     value,
     onChange,
@@ -222,7 +222,7 @@ it('refreshes an agent-written file, but keeps concurrent typing and its baselin
 
 it('preserves a durable draft when a confirmed reload fails', async () => {
   const { EditorDraftScope, editorDraftKey } =
-    await import('@keeco/plugins/builtin/office/client/editorDraftStorage');
+    await import('@keeco/plugins/documents/client/editorDraftStorage');
   localStorage.clear();
   const actions = document.createElement('div');
   document.body.append(actions);
@@ -302,7 +302,7 @@ it('preserves a conflicting draft and guards closing until the user decides to d
 
 it('recovers failed-save content after remount, keeps the old baseline and blocks conflicting overwrite', async () => {
   const { EditorDraftScope, editorDraftKey } =
-    await import('@keeco/plugins/builtin/office/client/editorDraftStorage');
+    await import('@keeco/plugins/documents/client/editorDraftStorage');
   localStorage.clear();
   const view = () => (
     <App>

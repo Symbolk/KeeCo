@@ -5,7 +5,7 @@
  * One CDP session per resource page. Frames are INVALIDATION-DRIVEN in
  * headless (WP01 spike: the frame rhythm follows content change, not vsync —
  * `view.live_frames` must never promise a fixed fps), so this module only
- * forwards what Chromium sends: lossless PNG bytes plus the layout metadata
+ * forwards settled screenshots or native motion frames plus the layout metadata
  * needed to derive the coordinate transform. The CAPTURE runner acknowledges
  * every frame to Chromium even when the consumer drops it — a missing ack
  * stalls the stream permanently.
@@ -15,9 +15,14 @@
  * knowledge of the interaction store or the artifact plane.
  */
 
-import { BROWSER_FRAME_MAX_EDGE_PX, BROWSER_FRAME_INTERVAL_MS } from '@keeco/interaction-contracts';
+import {
+  BROWSER_DRAG_FRAME_INTERVAL_MS,
+  BROWSER_DRAG_INPUT_INTERVAL_MS,
+  BROWSER_FRAME_MAX_EDGE_PX,
+  BROWSER_FRAME_INTERVAL_MS
+} from '@keeco/interaction-contracts';
 import { createHash } from 'node:crypto';
-import type { BrowserContext, CDPSession, Page } from 'playwright';
+import type { BrowserContext, CDPSession, Frame, Page } from 'playwright';
 
 /** One captured frame, decoded and digested, with CDP layout metadata. */
 export interface ScreencastCapture {
@@ -27,17 +32,26 @@ export interface ScreencastCapture {
   /** sha256:<hex> over the frame bytes. */
   readonly digest: string;
   readonly capturedAt: string;
+  readonly motion?: true;
   /** CSS layout viewport at capture (the logical coordinate space). */
   readonly deviceWidth: number;
   readonly deviceHeight: number;
   readonly surfaceRevision?: number;
+  readonly transformRevision?: number;
+}
+
+export interface CaptureInput {
+  readonly ready: Promise<void>;
+  finish(settleImmediately?: boolean): void;
 }
 
 export interface ScreencastHandle {
   /** Stop casting and detach the CDP session; idempotent. */
   stop(): Promise<void>;
   /** Request a settled paint after a viewport change, even on a static page. */
-  refresh?(): Promise<void>;
+  refresh?(onlyIfStale?: boolean): Promise<void>;
+  /** Reserve compositor-only capture during an input. Release after the last event. */
+  beginInput?(kind?: 'scroll'): CaptureInput;
 }
 
 export interface ScreencastOptions {
@@ -45,6 +59,9 @@ export interface ScreencastOptions {
   readonly cdpSession?: CDPSession;
   readonly surfaceRevision?: () => number;
   readonly deviceScaleFactor?: () => number;
+  /** Local Chromium swap timestamps share the host clock. Ignore a queued
+   * pre-gesture paint which would otherwise consume the first motion interval. */
+  readonly earliestMotionPaint?: () => number | undefined;
   /** Lossless by default: text edges must survive live viewing. */
   readonly format?: 'png' | 'jpeg';
   /** JPEG quality 1–100 when explicitly selecting JPEG. */
@@ -59,6 +76,7 @@ interface ScreencastFrameParams {
   readonly refresh?: boolean;
   readonly sessionId?: number;
   readonly metadata?: {
+    readonly timestamp?: number;
     readonly deviceWidth?: number;
     readonly deviceHeight?: number;
   };
@@ -78,91 +96,252 @@ export async function startScreencast(
   const cdp: CDPSession = options.cdpSession ?? (await context.newCDPSession(page));
   let stopped = false;
   const format = options.format ?? 'png';
-  let pending: ScreencastFrameParams | undefined;
-  let capturing = false;
-  let lastCapturedAt = 0;
-  const deliver = async () => {
-    if (capturing || stopped) return;
-    capturing = true;
-    try {
-      while (pending && !stopped) {
-        const wait = BROWSER_FRAME_INTERVAL_MS - (Date.now() - lastCapturedAt);
-        if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
-        if (stopped) return;
-        const params = pending;
-        pending = undefined;
-        const viewport = page.viewportSize();
-        const revision = options.surfaceRevision?.();
-        let data = params.data!;
-        // CDP screencast is always CSS-resolution. A screenshot retains device
-        // pixels; the screencast is its invalidation signal, not a polling loop.
-        if (
-          params.refresh ||
-          (options.deviceScaleFactor?.() ?? 1) > 1 ||
-          (viewport &&
-            (viewport.width !== params.metadata?.deviceWidth ||
-              viewport.height !== params.metadata?.deviceHeight))
-        ) {
-          const screenshot = await cdp.send('Page.captureScreenshot', {
-            format,
-            captureBeyondViewport: false,
-            ...(format === 'jpeg' ? { quality: options.quality ?? 90 } : {})
-          });
-          data = screenshot.data;
-        }
-        if (stopped || revision !== options.surfaceRevision?.()) continue;
-        const bytes = Buffer.from(data, 'base64');
-        lastCapturedAt = Date.now();
-        onCapture({
-          bytes: new Uint8Array(bytes),
-          mimeType: format === 'png' ? 'image/png' : 'image/jpeg',
-          byteSize: bytes.length,
-          digest: `sha256:${createHash('sha256').update(bytes).digest('hex')}`,
-          capturedAt: new Date().toISOString(),
-          deviceWidth: viewport?.width ?? params.metadata?.deviceWidth ?? 0,
-          deviceHeight: viewport?.height ?? params.metadata?.deviceHeight ?? 0,
-          ...(revision === undefined ? {} : { surfaceRevision: revision })
-        });
-      }
-    } catch {
-      // Navigation may interrupt a capture; the next invalidation retries it.
-    } finally {
-      capturing = false;
+  let inputs = 0;
+  let motion = false;
+  let scrolling = false;
+  let lastScrollPaint = 0;
+  let motionStartedAt = 0;
+  let generation = 0;
+  let settleTimer: ReturnType<typeof setTimeout> | undefined;
+  let deliverTimer: ReturnType<typeof setTimeout> | undefined;
+  let pending: (ScreencastFrameParams & { revision: number | undefined }) | undefined;
+  let snapshot: Promise<void> | undefined;
+  let abandonSnapshot: (() => void) | undefined;
+  let documentSequence = 0;
+  let snapshotDocument = 0;
+  let publishedRevision: number | undefined;
+  let lastIdlePaint: string | undefined;
+  // Provision starts the cast before navigating from about:blank. Let that
+  // first document commit before requesting a lossless compositor snapshot.
+  let lastPublishedAt = Date.now();
+  let stillFailures = 0;
+
+  function publish(
+    data: string,
+    moving: boolean,
+    revision: number | undefined,
+    params: ScreencastFrameParams
+  ) {
+    const viewport = page.viewportSize();
+    const bytes = Buffer.from(data, 'base64');
+    lastPublishedAt = Date.now();
+    publishedRevision = revision;
+    onCapture({
+      bytes,
+      mimeType: moving || format === 'jpeg' ? 'image/jpeg' : 'image/png',
+      byteSize: bytes.length,
+      digest: `sha256:${createHash('sha256').update(bytes).digest('hex')}`,
+      capturedAt: new Date().toISOString(),
+      ...(moving ? { motion: true } : {}),
+      deviceWidth: viewport?.width ?? params.metadata?.deviceWidth ?? 0,
+      deviceHeight: viewport?.height ?? params.metadata?.deviceHeight ?? 0,
+      ...(revision === undefined ? {} : { surfaceRevision: revision })
+    });
+  }
+
+  function deliver() {
+    if (!pending || stopped || snapshot || deliverTimer) return;
+    const interval = !motion
+      ? BROWSER_FRAME_INTERVAL_MS
+      : scrolling || Date.now() - motionStartedAt < BROWSER_FRAME_INTERVAL_MS
+        ? BROWSER_DRAG_INPUT_INTERVAL_MS
+        : BROWSER_DRAG_FRAME_INTERVAL_MS;
+    const wait = interval - (Date.now() - lastPublishedAt);
+    if (wait > 0) {
+      deliverTimer = setTimeout(() => {
+        deliverTimer = undefined;
+        deliver();
+      }, wait);
+      return;
     }
-  };
+    const params = pending;
+    pending = undefined;
+    const revision = options.surfaceRevision?.();
+    if (motion) {
+      if (params.data && revision === params.revision) publish(params.data, true, revision, params);
+      return;
+    }
+    // A screenshot can invalidate the compositor. An unchanged paint echoed
+    // back by Chromium must not trigger an endless series of still captures.
+    const idlePaint =
+      params.data &&
+      [
+        revision,
+        options.deviceScaleFactor?.(),
+        createHash('sha256').update(params.data).digest('hex')
+      ].join(':');
+    if (!params.refresh && idlePaint && lastIdlePaint === idlePaint) return;
+    const version = generation;
+    const documentAtCapture = documentSequence;
+    snapshotDocument = documentAtCapture;
+    const documentGone = new Promise<void>((resolve) => {
+      abandonSnapshot = resolve;
+    });
+    const capture = cdp
+      .send('Page.captureScreenshot', {
+        format,
+        captureBeyondViewport: false,
+        optimizeForSpeed: true,
+        ...(format === 'jpeg' ? { quality: options.quality ?? 90 } : {})
+      })
+      .then(({ data }) => {
+        if (
+          !stopped &&
+          generation === version &&
+          documentSequence === documentAtCapture &&
+          revision === options.surfaceRevision?.()
+        ) {
+          stillFailures = 0;
+          lastIdlePaint = idlePaint;
+          publish(data, false, revision, params);
+        }
+      })
+      .catch(() => {
+        // Starting during a navigation can lose both the still and the only
+        // invalidation of a static page. Retry briefly even if nothing repaints.
+        if (!stopped && generation === version && !motion && ++stillFailures <= 3) {
+          pending ??= { refresh: true, revision: options.surfaceRevision?.() };
+          lastPublishedAt = Date.now();
+        }
+      });
+    snapshot = Promise.race([capture, documentGone]).finally(() => {
+      snapshot = undefined;
+      abandonSnapshot = undefined;
+      deliver();
+    });
+  }
+
+  function resetPending() {
+    generation++;
+    clearTimeout(deliverTimer);
+    deliverTimer = undefined;
+    pending = undefined;
+    lastPublishedAt = 0;
+  }
+
+  function settle() {
+    if (inputs || stopped) return;
+    motion = false;
+    scrolling = false;
+    resetPending();
+    pending = { refresh: true, revision: options.surfaceRevision?.() };
+    deliver();
+  }
+
   const onFrame = (params: ScreencastFrameParams) => {
-    void cdp
-      .send('Page.screencastFrameAck', { sessionId: params.sessionId ?? 0 })
-      .catch(() => undefined);
-    if (stopped || typeof params.data !== 'string' || !params.data) return;
-    pending = pending?.refresh ? { ...params, refresh: true } : params;
-    void deliver();
+    void cdp.send('Page.screencastFrameAck', { sessionId: params.sessionId ?? 0 }).catch(() => {});
+    if (stopped || !params.data) return;
+    if (scrolling) lastScrollPaint = Date.now();
+    const earliest = motion ? options.earliestMotionPaint?.() : undefined;
+    if (
+      earliest !== undefined &&
+      (params.metadata?.timestamp ?? Date.now() / 1000) * 1000 < earliest
+    )
+      return;
+    pending = {
+      ...params,
+      refresh: pending?.refresh === true,
+      revision: options.surfaceRevision?.()
+    };
+    deliver();
   };
+  // Chromium can leave a screenshot from a replaced document unanswered.
+  // Ignore DOMContentLoaded for the document being captured: its HiDPI
+  // screenshot still has to finish restoring viewport metrics before input.
+  const onNavigate = (frame: Frame) => {
+    if (frame === page.mainFrame()) documentSequence++;
+  };
+  const onDocument = () => {
+    stillFailures = 0;
+    if (!abandonSnapshot || snapshotDocument === documentSequence || stopped) return;
+    generation++;
+    abandonSnapshot();
+    if (!motion) pending = { refresh: true, revision: options.surfaceRevision?.() };
+  };
+  page.on('framenavigated', onNavigate);
+  page.on('domcontentloaded', onDocument);
   cdp.on('Page.screencastFrame', onFrame);
   try {
+    // Keep a single native compositor stream ready for the first input. Its
+    // invalidations also drive the full-resolution stills used while reading.
     await cdp.send('Page.startScreencast', {
-      format,
-      ...(format === 'jpeg' ? { quality: options.quality ?? 90 } : {}),
-      maxWidth: options.maxWidth ?? BROWSER_FRAME_MAX_EDGE_PX,
-      maxHeight: options.maxHeight ?? BROWSER_FRAME_MAX_EDGE_PX
+      format: 'jpeg',
+      quality: 68,
+      maxWidth: Math.min(1600, options.maxWidth ?? BROWSER_FRAME_MAX_EDGE_PX),
+      maxHeight: Math.min(1600, options.maxHeight ?? BROWSER_FRAME_MAX_EDGE_PX)
     });
   } catch (error) {
     stopped = true;
+    page.off('framenavigated', onNavigate);
+    page.off('domcontentloaded', onDocument);
     cdp.off('Page.screencastFrame', onFrame);
-    if (!options.cdpSession) await cdp.detach().catch(() => undefined);
+    if (!options.cdpSession) await cdp.detach().catch(() => {});
     throw error;
   }
 
+  if (publishedRevision === undefined && !snapshot) {
+    pending = { refresh: true, revision: options.surfaceRevision?.() };
+    deliver();
+  }
+
   return {
-    async refresh() {
-      if (stopped) return;
-      pending = { refresh: true };
-      await deliver();
+    beginInput(kind) {
+      clearTimeout(settleTimer);
+      scrolling = kind === 'scroll';
+      if (!motion) {
+        resetPending();
+        motion = true;
+        motionStartedAt = Date.now();
+      }
+      inputs++;
+      // Still capture can temporarily change HiDPI metrics. Drain only the
+      // already-running capture before dispatching a real coordinate.
+      let released = false;
+      return {
+        ready: snapshot ?? Promise.resolve(),
+        finish(immediate) {
+          if (released || stopped) return;
+          released = true;
+          if (--inputs) return;
+          if (immediate) return settle();
+          // Scroll snapping and compositor animations can continue after the
+          // final wheel event. Restore the sharp still once paints go quiet,
+          // with a deadline for pages that also contain continuous animation.
+          const deadline = Date.now() + 500;
+          const afterScroll = () => {
+            const wait =
+              Math.min(lastScrollPaint + BROWSER_FRAME_INTERVAL_MS, deadline) - Date.now();
+            if (wait > 0) settleTimer = setTimeout(afterScroll, wait);
+            else settle();
+          };
+          settleTimer = setTimeout(scrolling ? afterScroll : settle, BROWSER_FRAME_INTERVAL_MS);
+        }
+      };
+    },
+    async refresh(onlyIfStale) {
+      const revision = options.surfaceRevision?.();
+      if (
+        stopped ||
+        inputs ||
+        (onlyIfStale && revision !== undefined && revision === publishedRevision)
+      )
+        return;
+      clearTimeout(settleTimer);
+      if (motion) settle();
+      else {
+        pending = { refresh: true, revision };
+        deliver();
+      }
+      await snapshot;
     },
     async stop() {
       if (stopped) return;
       stopped = true;
-      pending = undefined;
+      clearTimeout(settleTimer);
+      resetPending();
+      abandonSnapshot?.();
+      page.off('framenavigated', onNavigate);
+      page.off('domcontentloaded', onDocument);
       cdp.off('Page.screencastFrame', onFrame);
       await cdp.send('Page.stopScreencast').catch(() => undefined);
       if (!options.cdpSession) await cdp.detach().catch(() => undefined);

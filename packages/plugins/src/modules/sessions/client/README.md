@@ -1,7 +1,7 @@
 # sessions 浏览器界面
 
 此目录由 sessions 插件维护，负责消息正文、附件卡片、执行过程和消息交互。
-应用通过 package.json 中声明的 `@keeco/plugins/builtin/sessions/client` 浏览器入口使用。
+应用通过 package.json 中声明的 `@keeco/plugins/sessions/client` 浏览器入口使用。
 
 复用 `@keeco/components` 控件以及 `@keeco/shared` 请求、认证与宿主 UI 契约，
 不得导入应用页面、服务端入口或数据库实现。路由装配由应用负责。

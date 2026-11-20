@@ -7,7 +7,7 @@ import { Modal, Select, Tabs, UnifiedSearchInput } from '@keeco/components/basic
 import { Button } from '@keeco/components/basic/Controls';
 import { ArrowLeft, BookMarked, ChevronRight, GitBranch, LockKeyhole, Plus } from 'lucide-react';
 import {
-  connectionsListSchema,
+  connectionDirectorySchema,
   repositoryRefSchema,
   type ManagedConnection,
   type RemoteRepositoryPage,
@@ -16,7 +16,8 @@ import {
   type RepositoryProvider
 } from '@keeco/contracts';
 import { RepositoryCloneControls, RepositoryCloneJobs } from './RepositoryCloneControls';
-import { ConnectServiceForm } from '@keeco/plugins/builtin/connections/client/ConnectServiceForm';
+import { ConnectServiceForm } from '@keeco/plugins/connections/client/ConnectServiceForm';
+import { RepositoryVersions } from './RepositoryVersions';
 import { RepositoryPullList } from './RepositoryPullList';
 import { RepositoryPushControls, useRepositoryPushCapability } from './RepositoryPushControls';
 import {
@@ -130,9 +131,12 @@ function RepositoryBrowser({
     queryKey: ['repository-connections'],
     retry: false,
     queryFn: async ({ signal }) => {
-      const result = connectionsListSchema.parse(await apiGet('/api/v1/connections', { signal }));
+      const result = connectionDirectorySchema.parse(
+        await apiGet('/api/v1/connections', { signal })
+      );
       return result.connections.filter(
         (item): item is RepositoryConnection =>
+          'kind' in item &&
           item.kind === 'service' &&
           ['github', 'gitee'].includes(item.connectorId) &&
           item.status !== 'revoked'
@@ -563,6 +567,18 @@ function RepositoryDetail({
               </>
             )
           },
+          ...(['tags', 'releases'] as const).map((kind) => ({
+            key: kind,
+            label: interfaceCopy(kind === 'tags' ? '版本标签' : '发布版本'),
+            children: (
+              <RepositoryVersions
+                kind={kind}
+                connection={connection}
+                repository={repository}
+                onOpenSettings={onOpenReview}
+              />
+            )
+          })),
           ...(project && fetchAvailable
             ? [
                 {

@@ -1,7 +1,7 @@
 import { migrateLocalOwnerTables } from '@keeco/identity/portable';
 import type { SqliteDatabase } from '@keeco/storage/local';
 import { newEntityId } from '@keeco/ids';
-import type { ExternalAgentActivity } from '@keeco/contracts';
+import { isRegisteredAgent, type ExternalAgentActivity } from '@keeco/contracts';
 
 export interface StoredExternalActivity {
   provider?: import('@keeco/contracts').ExternalAgentProvider;
@@ -36,7 +36,7 @@ export interface ExternalAgentStore {
     value: ExternalAgentActivity
   ): Promise<StoredExternalActivity>;
   activities(sessionId: string): Promise<StoredExternalActivity[]>;
-  forProvider(provider: import('@keeco/contracts').ExternalAgentProvider): ExternalAgentStore;
+  forProvider(provider: import('@keeco/contracts').ExternalAgentSelection): ExternalAgentStore;
   coordinate<T>(key: string, work: () => Promise<T>): Promise<T>;
   forRun(runId: string): Promise<ExternalCall[]>;
   ownedTurns?(sessionId: string, threadId: string): Promise<string[]>;
@@ -124,7 +124,7 @@ export async function openExternalAgentStore(db: SqliteDatabase): Promise<Extern
     output: row.output === null ? null : String(row.output)
   });
   const scope = (
-    provider: import('@keeco/contracts').ExternalAgentProvider
+    provider: import('@keeco/contracts').ExternalAgentSelection
   ): ExternalAgentStore => ({
     forProvider: scope,
     async saveActivity(sessionId, externalCallId, value) {
@@ -171,7 +171,7 @@ export async function openExternalAgentStore(db: SqliteDatabase): Promise<Extern
             id
           ]);
         return {
-          provider,
+          ...(!isRegisteredAgent(provider) ? { provider } : {}),
           id,
           sessionId,
           externalCallId: prior ? (prior.external_call_id as string | null) : externalCallId,
@@ -190,7 +190,7 @@ export async function openExternalAgentStore(db: SqliteDatabase): Promise<Extern
           [provider, sessionId]
         )
       ).rows.map((row) => ({
-        provider,
+        ...(!isRegisteredAgent(provider) ? { provider } : {}),
         id: String(row.id),
         sessionId,
         externalCallId: row.external_call_id as string | null,

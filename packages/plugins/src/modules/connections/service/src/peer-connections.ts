@@ -3,6 +3,7 @@ import { BlockList } from 'node:net';
 import { Service, type Context, type Plugin } from '@keeco/cordis';
 import type { SqlitePeerTrustStore } from '@keeco/identity';
 import type { DeviceDiscoveryPort, HostNetworkPort } from './network-facilities.js';
+import { resolvePeerIceServer } from './peer-ice-policy.js';
 import { PeerWebRtc } from './peer-webrtc.js';
 import {
   generatePeerCertificate,
@@ -20,6 +21,7 @@ import {
 export * from './peer-connections-core.js';
 
 export const nodePeerPlatform: PeerPlatform = {
+  resolveIceServer: resolvePeerIceServer,
   generateCertificate: generatePeerCertificate,
   readCertificate: readPeerCertificate,
   certificateLifecycle: peerCertificateLifecycle,

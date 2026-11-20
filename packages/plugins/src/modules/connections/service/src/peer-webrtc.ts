@@ -4,6 +4,7 @@ import { RTCPeerConnection, type RTCDataChannel } from 'werift';
 import { PeerTrustError } from '@keeco/identity';
 import {
   allowedIceAddress,
+  allowedRelayAddress,
   publicPeerSdp,
   validatePeerSdp,
   type PeerIcePolicy
@@ -82,9 +83,11 @@ export class PeerWebRtc {
       iceAdditionalHostAddresses: [address],
       iceInterfaceAddresses: { udp4: address },
       iceFilterCandidatePair: (pair) =>
-        allowedIceAddress(pair.remoteCandidate.host, policy) && pair.remoteCandidate.port >= 1024,
+        (allowedIceAddress(pair.remoteCandidate.host, policy) ||
+          allowedRelayAddress(pair.remoteCandidate.host, policy)) &&
+        pair.remoteCandidate.port >= 1024,
       iceFilterStunResponse: (_message, [host, port]) =>
-        allowedIceAddress(host, policy) && port >= 1024
+        (allowedIceAddress(host, policy) || allowedRelayAddress(host, policy)) && port >= 1024
     });
     this.peers.add(pc);
     const cancel = () => {
@@ -133,6 +136,13 @@ export class PeerWebRtc {
       if (policy.stun) transport.connection.stunServer = [...policy.stun];
       transport.connection.options.stunGatherTimeout = 2;
       delete transport.connection.turnServer;
+      // TURN is set only from the explicitly advertised server; credentials stay
+      // in memory for this gathering and are never persisted.
+      if (policy.turn) {
+        transport.connection.turnServer = [...policy.turn.address];
+        transport.connection.options.turnUsername = policy.turn.username;
+        transport.connection.options.turnPassword = policy.turn.password;
+      }
     }
   }
   async answer(
@@ -215,10 +225,14 @@ export class PeerWebRtc {
       const channel = pc.createDataChannel(protocol, { ordered: true, protocol });
       // Attach immediately so an early opening cannot lose the completion event.
       const opened = new Promise<Duplex>((resolve, reject) => {
-        const timer = (openingTimer = setTimeout(() => {
-          void pc.close();
-          reject(new PeerTrustError('peer_webrtc_unavailable', 503));
-        }, 5000));
+        // A TURN allocation adds round trips before the channel can open.
+        const timer = (openingTimer = setTimeout(
+          () => {
+            void pc.close();
+            reject(new PeerTrustError('peer_webrtc_unavailable', 503));
+          },
+          policy.turn ? 10000 : 5000
+        ));
         channel.onopen = () => {
           clearTimeout(timer);
           resolve(dataStream(pc, channel));
@@ -251,9 +265,21 @@ export class PeerWebRtc {
       await pc.setRemoteDescription({ type: 'answer', sdp });
       const stream = await opened;
       const selected = pc.iceTransports[0]?.getSelectedCandidatePair();
+      if (!selected) {
+        stream.destroy();
+        throw new PeerTrustError('peer_ice_path_invalid', 403);
+      }
+      // Without an explicitly configured TURN server a relayed pair is never
+      // acceptable; with one, both relayed candidates must sit on that server.
+      const relayed = [selected.local, selected.remote].filter((c) =>
+        / typ relay(?: |$)/.test(c.candidate)
+      );
+      const candidateHost = (line: string) => line.trim().split(/\s+/)[4] ?? '';
       if (
-        !selected ||
-        [selected.local, selected.remote].some((c) => / typ relay(?: |$)/.test(c.candidate))
+        relayed.length &&
+        (!policy.turn ||
+          relayed.length < 2 ||
+          relayed.some((c) => !allowedRelayAddress(candidateHost(c.candidate), policy)))
       ) {
         stream.destroy();
         throw new PeerTrustError('peer_ice_path_invalid', 403);

@@ -2,7 +2,7 @@ import {
   automationApi,
   type AutomationTask,
   type AutomationTaskRequest
-} from '@keeco/plugins/builtin/automation/client/api';
+} from '@keeco/plugins/automation/client/api';
 import { getActiveTenantScope } from '@keeco/shared/api/tenantScope';
 
 export type ConfirmedAutomationRequest = AutomationTaskRequest & { idempotencyKey: string };

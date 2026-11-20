@@ -1,7 +1,7 @@
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { invokeOffice } from '@keeco/plugins/builtin/office/client/api/office';
+import { invokeOffice } from '@keeco/plugins/documents/client/api/office';
 import { type OfficeDocument } from '@keeco/shared/api/types/office';
-import { listProjectMaterials } from '@keeco/plugins/builtin/projects/client/projectApi';
+import { listProjectMaterials } from '@keeco/plugins/projects/client/projectApi';
 import type { ReadOfficeSnapshot as ReadSnapshot } from '@keeco/shared/api/office-snapshot';
 
 /** Both APIs retain their server-side project/document authorization. Never read latest. */

@@ -3,10 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import { Button, Form, Input, Modal, Select } from '@keeco/components/basic';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import {
-  fetchOfficeCapabilities,
-  invokeOffice
-} from '@keeco/plugins/builtin/office/client/api/office';
+import { fetchOfficeCapabilities, invokeOffice } from '@keeco/plugins/documents/client/api/office';
 import { type OfficeCapabilities } from '@keeco/shared/api/types/office';
 import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
 import { useFileReadOnlyPresentation } from '@keeco/shared/hooks/useFileReadOnlyPresentation';
@@ -177,7 +174,7 @@ export function NewDocumentButton({
           </Form.Item>
         </Form>
         <p>
-          {interfaceCopy('位置')}：{interfaceCopy('我的文件')}
+          {interfaceCopy('位置')}：{interfaceCopy('会话产物')}
         </p>
         {loading && <p role="status">{interfaceCopy('正在加载文档格式…')}</p>}
         {error && (

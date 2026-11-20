@@ -624,7 +624,7 @@ describe('US04 session convergence (projection, advance, scheduler)', () => {
     const component = {
       installationId: 'inst-2',
       packageId: 'pkg-2',
-      packageKey: '@keeco/bundle-klein',
+      packageKey: '@keeco/plugins/klein',
       controlVersion: 4,
       packageDigest: 'b'.repeat(64),
       componentId: 'mcp',
@@ -692,7 +692,7 @@ describe('US04 session convergence (projection, advance, scheduler)', () => {
       payload: { title: '载入插件 Klein', status: 'succeeded' }
     });
     expect(JSON.parse((events[0]!.payload as { detail: string }).detail)).toMatchObject({
-      pluginId: '@keeco/bundle-klein',
+      pluginId: '@keeco/plugins/klein',
       operations,
       packageVersion: 'v2'
     });

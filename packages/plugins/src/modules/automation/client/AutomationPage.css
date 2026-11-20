@@ -143,8 +143,7 @@
 }
 .automation-status,
 .automation-zone,
-.automation-detail-meta,
-.automation-settings-link {
+.automation-detail-meta {
   display: inline-flex;
   align-items: center;
   gap: var(--keeco-space-2);
@@ -270,8 +269,7 @@
 .automation-recent-run time {
   margin-inline-end: auto;
 }
-.automation-recent-run,
-.automation-settings-link {
+.automation-recent-run {
   color: var(--keeco-color-text-body);
   text-decoration: none;
 }

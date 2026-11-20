@@ -1,11 +1,9 @@
 import { useKeeSelection } from './useKeeSelection';
-import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowUpRight, Image as Picture } from 'lucide-react';
+import { ArrowUpRight } from 'lucide-react';
 import { Button, Select } from '@keeco/components/basic';
 import type { KeeEvent } from '@keeco/contracts';
 import { pathTo, reviewLabels } from './KeeSessionFeed';
-import panorama from './assets/kee-panorama-continuity.webp';
 
 interface Step {
   label: string;
@@ -120,6 +118,8 @@ function ExperienceSteps({ steps }: { steps: Step[] }) {
           <Button
             type="text"
             className="kee-story-step"
+            variant={current === s ? 'filled' : 'text'}
+            color={current === s ? 'primary' : 'default'}
             aria-expanded={current === s}
             onClick={() => select(stepKey(s))}
           >
@@ -148,30 +148,5 @@ function ExperienceSteps({ steps }: { steps: Step[] }) {
         </li>
       ))}
     </ol>
-  );
-}
-export function OriginalPanorama() {
-  const [zoom, setZoom] = useState(false);
-  return (
-    <section className="kee-panorama">
-      <div className="kee-section-heading">
-        <h2>
-          <Picture aria-hidden />
-          同一个 Kee 如何随经历改变
-        </h2>
-        <Button aria-pressed={zoom} onClick={() => setZoom(!zoom)}>
-          {zoom ? '适应宽度' : '原始尺寸'}
-        </Button>
-      </div>
-      <div className="kee-panorama-scroll" tabIndex={0} aria-label="原长图，可滚动查看">
-        <img
-          data-zoom={zoom}
-          src={panorama}
-          width={1536}
-          height={5377}
-          alt="Kee 原设计长图，含五个系统、二十个子模块、六十项职责，以及一次经历对认识、方法和承诺的影响。"
-        />
-      </div>
-    </section>
   );
 }

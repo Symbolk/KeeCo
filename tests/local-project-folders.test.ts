@@ -23,11 +23,11 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { configSchema } from '@keeco/config';
-import { LocalCodeExecution, type CodeSandboxPort } from '@keeco/plugins/builtin/project-files';
+import { LocalCodeExecution, type CodeSandboxPort } from '@keeco/plugins/project-files';
 import { newEntityId } from '@keeco/ids';
 import { createLocalCodeSandbox, createProjectFileToolsAccess } from '@keeco/execution-plane';
-import { SqliteProjectFiles } from '@keeco/plugins/builtin/sessions';
-import { ExternalProjectGrants } from '@keeco/plugins/builtin/external-agents';
+import { SqliteProjectFiles } from '@keeco/plugins/sessions';
+import { ExternalProjectGrants } from '@keeco/plugins/external-agents';
 import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
 
 const execute = promisify(execFile);

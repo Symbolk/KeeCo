@@ -7,7 +7,7 @@ import { newEntityId } from '@keeco/ids';
 import { InMemoryDocumentStore } from '@keeco/document';
 import { ComputeHost, OfficeService } from '@keeco/office';
 import { officeThemePackage } from '@keeco/office-kernel';
-import { firstPartyOfficeAuthorizer } from '@keeco/plugins/builtin/office';
+import { firstPartyOfficeAuthorizer } from '@keeco/plugins/documents';
 import {
   memoryOfficeTemplateCatalog,
   sqliteOfficeTemplateCatalog,

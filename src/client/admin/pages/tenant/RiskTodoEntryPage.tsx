@@ -11,7 +11,7 @@ import { useCan } from '@keeco/shared/auth';
 import { useObservabilitySummary, useRecordObservabilityAlertAction } from '@keeco/shared/hooks';
 import { restoredManagementCapabilities } from '../../../shared/menu/restoredCapabilities';
 import { rebaseAdminHref, tenantRoute, useAdminRouteQuery } from '../../routing';
-import './ConsolePolicy.css';
+import '@keeco/components/advanced/ConsolePolicy.css';
 
 const unavailableStatus =
   restoredManagementCapabilities.find((item) => item.scope === 'tenant' && item.path === 'risks')

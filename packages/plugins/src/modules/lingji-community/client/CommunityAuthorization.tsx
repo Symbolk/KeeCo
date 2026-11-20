@@ -1,8 +1,12 @@
+import {
+  ConnectAccountRow,
+  PluginAccountRow
+} from '@keeco/components/advanced/market/PluginAccountRow';
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { ExternalLink, Fingerprint, ShieldCheck } from 'lucide-react';
 import { Button } from '@keeco/components/basic';
-import { reserveAuthorizationWindow } from '@keeco/plugins/builtin/connections/authorization-window';
+import { reserveAuthorizationWindow } from '@keeco/shared/authorizationWindow';
 import { apiCommand } from '@keeco/shared/api/client';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import type { LingjiCommunityStatus as CommunityStatus } from '@keeco/contracts';
@@ -20,10 +24,12 @@ const guidance = {
 
 export function CommunityAuthorization({
   status,
+  pluginView = false,
   now,
   reload
 }: {
   status: CommunityStatus;
+  pluginView?: boolean;
   now: number;
   reload: () => Promise<unknown>;
 }) {
@@ -61,17 +67,36 @@ export function CommunityAuthorization({
         .filter(Boolean)
         .join(' · ')
     : '';
+  const connect = () => launch.mutate(reserveAuthorizationWindow());
+  const firstConnection = pluginView && phase === 'unpaired' && !request && !status.account;
+  const identityStatus = copy(request ? '等待你在社区确认授权' : guidance[phase]);
   return (
-    <div className="community-authorization">
-      <div className="community-identity">
-        <span className="community-identity-mark">
-          <Icon size={23} aria-hidden />
-        </span>
-        <div className="community-identity-copy">
-          <h3>{status.account?.username ?? copy('关联灵玑社区账号')}</h3>
-          <p role="status">{copy(request ? '等待你在社区确认授权' : guidance[phase])}</p>
+    <div className="community-authorization" data-plugin-view={pluginView || undefined}>
+      {firstConnection ? (
+        <ConnectAccountRow
+          centered
+          hint={identityStatus}
+          label={copy('前往社区授权')}
+          loading={launch.isPending}
+          disabled={!status.credentialStorage}
+          onConnect={connect}
+        />
+      ) : pluginView ? (
+        <PluginAccountRow
+          name={status.account?.username ?? copy('关联灵玑社区账号')}
+          status={identityStatus}
+        />
+      ) : (
+        <div className="community-identity">
+          <span className="community-identity-mark">
+            <Icon size={23} aria-hidden />
+          </span>
+          <div className="community-identity-copy">
+            <h3>{status.account?.username ?? copy('关联灵玑社区账号')}</h3>
+            <p role="status">{identityStatus}</p>
+          </div>
         </div>
-      </div>
+      )}
       <div className="community-account-body">
         {status.authorizationNotice && (
           <p role="status">
@@ -98,12 +123,13 @@ export function CommunityAuthorization({
               {copy('继续社区授权')} <ExternalLink size={14} />
             </Button>
           ) : (
+            !firstConnection &&
             ['unpaired', 'expired', 'reconnect'].includes(phase) && (
               <Button
                 type="primary"
                 loading={launch.isPending}
                 disabled={!status.credentialStorage}
-                onClick={() => launch.mutate(reserveAuthorizationWindow())}
+                onClick={connect}
               >
                 {copy('前往社区授权')} <ExternalLink size={14} />
               </Button>

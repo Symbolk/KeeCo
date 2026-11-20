@@ -1,6 +1,6 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { ManagedConnection } from '@keeco/contracts';
-import { Badge, NameAvatar } from '@keeco/components/basic';
+import { Badge, NameAvatar, Switch } from '@keeco/components/basic';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { Check, ShieldCheck, UserRound } from 'lucide-react';
 
@@ -31,6 +31,7 @@ export function ServiceAccountRow({
   ownership,
   method,
   operations,
+  onChangeOperation,
   children
 }: {
   connection: ManagedConnection;
@@ -38,8 +39,11 @@ export function ServiceAccountRow({
   ownership: string;
   method: string;
   operations: { id: string; title: string }[];
+  onChangeOperation?: ((id: string, allowed: boolean) => Promise<void>) | undefined;
   children?: ReactNode;
 }) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
   const name = serviceAccountName(connection.accountLabel, connection.connectorId);
   return (
     <li className="service-account">
@@ -67,13 +71,36 @@ export function ServiceAccountRow({
       <div className="service-account-access">
         <span>
           <ShieldCheck size={16} aria-hidden />
-          {interfaceCopy('已授权操作')}
+          {interfaceCopy(onChangeOperation ? '管理权限' : '已授权操作')}
         </span>
         {operations.length ? (
-          <ul aria-label={interfaceCopy('已授权操作')}>
+          <ul aria-label={interfaceCopy(onChangeOperation ? '管理权限' : '已授权操作')}>
             {operations.map((op) => (
               <li key={op.id}>
-                <Check size={14} aria-hidden />
+                {onChangeOperation ? (
+                  <Switch
+                    aria-label={op.title}
+                    checked={connection.grantedOperations.includes(op.id)}
+                    disabled={saving}
+                    onChange={async (allowed) => {
+                      setSaving(true);
+                      setError('');
+                      try {
+                        await onChangeOperation(op.id, allowed);
+                      } catch (failure) {
+                        setError(
+                          failure instanceof Error
+                            ? failure.message
+                            : interfaceCopy('权限保存失败，请重试。')
+                        );
+                      } finally {
+                        setSaving(false);
+                      }
+                    }}
+                  />
+                ) : (
+                  <Check size={14} aria-hidden />
+                )}
                 {op.title}
               </li>
             ))}
@@ -81,6 +108,7 @@ export function ServiceAccountRow({
         ) : (
           <span>{interfaceCopy('未授权')}</span>
         )}
+        {error && <p role="alert">{error}</p>}
       </div>
     </li>
   );

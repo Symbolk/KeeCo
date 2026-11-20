@@ -1,3 +1,5 @@
+import { CapabilityRecordHeader } from '@keeco/components/advanced/market/PluginDetailLayout';
+import { SpectrumIcon } from '@keeco/shared/icons/SpectrumIcon';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -152,10 +154,37 @@ export function LocalDeviceAuthorization({
   const expired = ['expired', 'canceled', 'idle'].includes(status.data?.state ?? '');
   return (
     <Modal
-      title={interfaceCopy(enterpriseCode ? '加入企业' : '连接 KeeCo 账号')}
+      title={
+        <CapabilityRecordHeader
+          compact
+          name={interfaceCopy(enterpriseCode ? '加入企业' : '连接 KeeCo 账号')}
+          icon={<SpectrumIcon name="directory" size={32} />}
+        />
+      }
       open={open}
       overlaySize="standard"
-      footer={null}
+      footer={
+        pending ? (
+          <Button
+            type={expired ? 'primary' : 'text'}
+            loading={busy}
+            onClick={() =>
+              expired
+                ? start()
+                : void run(async () => {
+                    await request('cancel');
+                    setPending(null);
+                  })
+            }
+          >
+            {expired ? interfaceCopy('重新生成授权码') : interfaceCopy('取消本次授权')}
+          </Button>
+        ) : (
+          <Button type="primary" loading={busy} disabled={!origin.trim()} onClick={start}>
+            {interfaceCopy(enterpriseCode ? '登录并加入企业' : guided ? '继续' : '生成设备授权码')}
+          </Button>
+        )
+      }
       onCancel={() => {
         if (!busy) close();
       }}
@@ -182,13 +211,6 @@ export function LocalDeviceAuthorization({
                 />
               </>
             )}
-            <div className="local-device-actions">
-              <Button type="primary" loading={busy} disabled={!origin.trim()} onClick={start}>
-                {interfaceCopy(
-                  enterpriseCode ? '登录并加入企业' : guided ? '继续' : '生成设备授权码'
-                )}
-              </Button>
-            </div>
           </>
         ) : (
           <>
@@ -213,9 +235,6 @@ export function LocalDeviceAuthorization({
                   </p>
                 )}
                 <div className="local-device-actions">
-                  <ConnectionBrowserButton url={verificationUrl} icon={<ExternalLink size={16} />}>
-                    {interfaceCopy(enterpriseCode || guided ? '登录并确认' : '打开 KeeCo Web 授权')}
-                  </ConnectionBrowserButton>
                   {!enterpriseCode && !guided && (
                     <Button
                       type="text"
@@ -231,6 +250,9 @@ export function LocalDeviceAuthorization({
                       {copied ? interfaceCopy('已复制') : interfaceCopy('复制授权码')}
                     </Button>
                   )}
+                  <ConnectionBrowserButton url={verificationUrl} icon={<ExternalLink size={16} />}>
+                    {interfaceCopy(enterpriseCode || guided ? '登录并确认' : '打开 KeeCo Web 授权')}
+                  </ConnectionBrowserButton>
                 </div>
               </>
             )}
@@ -261,20 +283,6 @@ export function LocalDeviceAuthorization({
             ) : (
               <p role="status">{interfaceCopy('等待授权确认…')}</p>
             )}
-            <Button
-              type={expired ? 'primary' : 'text'}
-              loading={busy}
-              onClick={() =>
-                expired
-                  ? start()
-                  : void run(async () => {
-                      await request('cancel');
-                      setPending(null);
-                    })
-              }
-            >
-              {expired ? interfaceCopy('重新生成授权码') : interfaceCopy('取消本次授权')}
-            </Button>
           </>
         )}
       </div>

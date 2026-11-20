@@ -95,6 +95,8 @@ export interface PositionedTextSpan {
   text: string;
   /** Escaped presentation attributes produced only by this module. */
   attributes: string;
+  /** Underlines belong to the unshifted line, independently of glyph baseline shifts. */
+  underlineColor?: string;
 }
 export interface TextLayoutLine {
   x: number;
@@ -191,6 +193,7 @@ export function layoutText(
       }
       let runText = '';
       let runStyle = '';
+      let underlineColor: string | undefined;
       let runStartScalar = 0;
       let runEndScalar = 0;
       const flush = () => {
@@ -199,7 +202,8 @@ export function layoutText(
             startScalar: runStartScalar,
             endScalar: runEndScalar,
             text: runText,
-            attributes: runStyle
+            attributes: runStyle,
+            ...(underlineColor ? { underlineColor } : {})
           });
         runText = '';
       };
@@ -227,19 +231,20 @@ export function layoutText(
           run?.baseline ? `baseline-shift="${Number((run.baseline / 1000).toFixed(3))}%"` : '',
           run?.bold ? 'font-weight="700"' : '',
           run?.italic ? 'font-style="italic"' : '',
-          run?.underline || run?.strike
-            ? `text-decoration="${[run?.underline && 'underline', run?.strike && 'line-through'].filter(Boolean).join(' ')}"`
-            : '',
+          run?.strike ? 'text-decoration="line-through"' : '',
           `fill="${escape(run?.color ?? '#19344B')}"`
         ]
           .filter(Boolean)
           .join(' ');
+        const pieceUnderlineColor = run?.underline ? (run.color ?? '#19344B') : undefined;
         if (!runText) {
           runStyle = style;
+          underlineColor = pieceUnderlineColor;
           runStartScalar = [...paragraphText.slice(0, pieceStart)].length;
-        } else if (style !== runStyle) {
+        } else if (style !== runStyle || underlineColor !== pieceUnderlineColor) {
           flush();
           runStyle = style;
+          underlineColor = pieceUnderlineColor;
           runStartScalar = [...paragraphText.slice(0, pieceStart)].length;
         }
         runText += piece;
@@ -283,16 +288,36 @@ export function renderText(
   const layout = layoutText(paragraphs, x, y, width, height, anchor, autofitScale, fonts);
   const body = layout.lines
     .map((line) => {
-      const spans = line.spans
-        .map((span) => {
-          const range =
-            span.startScalar === undefined
-              ? ''
-              : ` data-text-start="${span.startScalar}" data-text-end="${span.endScalar}"`;
-          return `<tspan${range} ${span.attributes}>${escape(span.text)}</tspan>`;
-        })
-        .join('');
-      return `<text x="${line.x.toFixed(2)}" y="${line.baselineY.toFixed(2)}" text-anchor="${line.anchor}" data-paragraph-index="${line.paragraphIndex}" data-line-index="${line.lineIndex}" data-line-start="${line.startScalar}" data-font-size="${line.fontSize.toFixed(2)}" data-line-height="${(line.lineHeight / line.fontSize).toFixed(4)}" data-indent="${line.indent.toFixed(2)}" xml:space="preserve">${spans}</text>`;
+      // Keep the decoration below normal glyph descenders with a small visible
+      // gap. Translate only this layer so text layout and hit geometry stay put.
+      const underlineOffset = Math.max(2, Math.round(line.fontSize * autofitScale * 0.25));
+      let underlineColor: string | undefined;
+      let decoration = '';
+      let spans = '';
+      for (const span of line.spans) {
+        const range =
+          span.startScalar === undefined
+            ? ''
+            : ` data-text-start="${span.startScalar}" data-text-end="${span.endScalar}"`;
+        spans += `<tspan${range}${span.underlineColor ? ' data-underline="true"' : ''} ${span.attributes}>${escape(span.text)}</tspan>`;
+        if (span.underlineColor !== underlineColor) {
+          if (underlineColor) decoration += '</tspan>';
+          underlineColor = span.underlineColor;
+          if (underlineColor)
+            decoration += `<tspan text-decoration="underline ${Math.max(1, (line.fontSize * autofitScale) / 16).toFixed(2)}px" font-size="${Math.max(4, line.fontSize * autofitScale).toFixed(2)}" fill="${escape(underlineColor)}">`;
+        }
+        // Reuse the browser's exact glyph advances, without painting glyphs or
+        // shifting their baseline. Decoration is painted by the opaque parent.
+        const attributes = span.attributes
+          .replace(/ baseline-shift="[^"]*"/g, '')
+          .replace(/ text-decoration="[^"]*"/g, '');
+        decoration += `<tspan ${attributes} fill-opacity="0">${escape(span.text)}</tspan>`;
+      }
+      if (underlineColor) decoration += '</tspan>';
+      const underlines = line.spans.some((span) => span.underlineColor)
+        ? `<text x="${line.x.toFixed(2)}" y="${(line.baselineY + underlineOffset).toFixed(2)}" text-anchor="${line.anchor}" xml:space="preserve" aria-hidden="true" pointer-events="none" data-office-decoration="underline">${decoration}</text>`
+        : '';
+      return `${underlines}<text x="${line.x.toFixed(2)}" y="${line.baselineY.toFixed(2)}" text-anchor="${line.anchor}" data-paragraph-index="${line.paragraphIndex}" data-line-index="${line.lineIndex}" data-line-start="${line.startScalar}" data-font-size="${line.fontSize.toFixed(2)}" data-line-height="${(line.lineHeight / line.fontSize).toFixed(4)}" data-indent="${line.indent.toFixed(2)}" xml:space="preserve">${spans}</text>`;
     })
     .join('');
   return `<g data-office-text-layout="${escape(JSON.stringify(layout.input))}">${body}</g>`;

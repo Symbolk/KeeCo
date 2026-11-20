@@ -1,14 +1,14 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { OfficeSession } from './useOfficeSession';
-import { OfficePptAdvancedTools } from './OfficePptAdvancedTools';
+import { OfficePptAdvancedTools, OfficePptPageActions } from './OfficePptAdvancedTools';
 
 afterEach(cleanup);
 
-it('changes the current slide onto a layout stored in the presentation', () => {
+it('explains the page actions on hover and changes the current slide layout', async () => {
   const apply = vi.fn();
   render(
-    <OfficePptAdvancedTools
+    <OfficePptPageActions
       session={
         {
           apply,
@@ -23,11 +23,16 @@ it('changes the current slide onto a layout stored in the presentation', () => {
         } as unknown as OfficeSession
       }
       slide={{ slideId: 'slide-1', elements: [], layout: 'bullets' }}
-      pageWidth={9144000}
-      pageHeight={5143500}
-      theme=""
     />
   );
+  const layout = screen.getByRole('combobox', { name: '本页版式' });
+  const insert = screen.getByRole('combobox', { name: '新建幻灯片版式' });
+  fireEvent.mouseEnter(layout.closest('.office-ribbon-group')!);
+  expect(await screen.findByText('切换当前幻灯片的版式')).toBeTruthy();
+  fireEvent.mouseLeave(layout.closest('.office-ribbon-group')!);
+  fireEvent.mouseEnter(insert.closest('.office-ribbon-group')!);
+  expect(await screen.findByText('选择版式，在当前幻灯片后新建一页')).toBeTruthy();
+  fireEvent.mouseLeave(insert.closest('.office-ribbon-group')!);
   fireEvent.mouseDown(screen.getByRole('combobox', { name: '本页版式' }));
   fireEvent.click(screen.getByText('对比'));
   expect(apply).toHaveBeenCalledWith(expect.stringMatching(/^layout:/), [
@@ -49,7 +54,6 @@ it('shows shapes that stayed on the page after a layout change', () => {
       slide={{ slideId: 'slide-1', elements: [], layout: 'cover' }}
       pageWidth={9144000}
       pageHeight={5143500}
-      theme=""
     />
   );
   expect(screen.getByRole('status').textContent).toBe('留在页上：Body 1');

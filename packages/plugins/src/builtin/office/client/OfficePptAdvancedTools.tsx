@@ -1,5 +1,10 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { Select as AntSelect, Button as TextButton, Popover } from '@keeco/components/basic';
+import {
+  Select as AntSelect,
+  Button as TextButton,
+  Popover,
+  Tooltip
+} from '@keeco/components/basic';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { MultilineInput, TextInput } from '@keeco/components/basic/TextFields';
 import {
@@ -11,6 +16,7 @@ import {
   PaintRoller,
   Eraser,
   LayoutTemplate,
+  FilePlus,
   Printer,
   WandSparkles,
   Link,
@@ -127,7 +133,6 @@ export function OfficePptAdvancedTools({
   session,
   slide,
   element,
-  theme,
   leadingActions,
   insertActions,
   imageAction,
@@ -143,7 +148,6 @@ export function OfficePptAdvancedTools({
   element?: OfficeElement;
   pageWidth: number;
   pageHeight: number;
-  theme: string;
   leadingActions?: ReactNode;
   insertActions?: ReactNode;
   imageAction?: ReactNode;
@@ -267,65 +271,6 @@ export function OfficePptAdvancedTools({
         ) : null}
       </OfficePptToolbarFrame>
       {session.layoutNotice ? <p role="status">{session.layoutNotice}</p> : null}
-      <div className="office-ppt-page-actions">
-        {(session.document?.result?.inspect?.layouts ?? []).includes('cover') ? (
-          <span className="office-ribbon-group">
-            <LayoutTemplate size={14} aria-hidden />
-            <AntSelect
-              aria-label={interfaceCopy('本页版式')}
-              size="small"
-              variant="borderless"
-              disabled={locked}
-              value={
-                (session.document?.result?.inspect?.layouts ?? []).includes(slide.layout ?? '')
-                  ? slide.layout
-                  : undefined
-              }
-              placeholder={interfaceCopy('本页版式')}
-              onChange={(selectedValue: string) => {
-                if (!selectedValue || selectedValue === slide.layout) return;
-                session.apply(`layout:${createClientCorrelationToken()}`, [
-                  { type: 'setSlideLayout', slideId: slide.slideId, layout: selectedValue }
-                ]);
-              }}
-              options={(session.document?.result?.inspect?.layouts ?? []).map((key) => ({
-                value: key,
-                label: <>{officeSlideLayoutLabels[key] ?? key}</>
-              }))}
-            />
-          </span>
-        ) : null}
-        <span className="office-ribbon-group">
-          <LayoutTemplate size={14} aria-hidden />
-          <AntSelect
-            aria-label={interfaceCopy('新建幻灯片版式')}
-            size="small"
-            variant="borderless"
-            disabled={locked}
-            value=""
-            onChange={(selectedValue) =>
-              session.apply(`slide:${createClientCorrelationToken()}`, [
-                {
-                  type: 'insertSlide',
-                  afterSlideId: slide.slideId,
-                  clientRef: createClientCorrelationToken(),
-                  title: interfaceCopy('新幻灯片'),
-                  theme: theme || 'business',
-                  layout: selectedValue,
-                  bullets: []
-                }
-              ])
-            }
-            options={[
-              { value: '', label: <>{interfaceCopy('新建幻灯片')}</> },
-              ...insertSlideLayoutIds(session.document?.result?.inspect?.layouts).map((key) => ({
-                value: key,
-                label: <>{officeSlideLayoutLabels[key] ?? key}</>
-              }))
-            ]}
-          />
-        </span>
-      </div>
       {notesOpen ? (
         <label className="office-speaker-notes">
           <span>{interfaceCopy('本页演讲者备注')}</span>
@@ -383,5 +328,86 @@ export function OfficePptAdvancedTools({
         </Disclosure>
       ) : null}
     </>
+  );
+}
+
+export function OfficePptPageActions({
+  session,
+  slide
+}: {
+  session: OfficeSession;
+  slide: OfficeSlide;
+}) {
+  useInterfaceLanguage();
+  const locked = Boolean(
+    session.busy || session.conflict || session.uncertain || session.awaitingRefresh
+  );
+  return (
+    <div className="office-ppt-page-actions">
+      <Tooltip
+        title={interfaceCopy('选择版式，在当前幻灯片后新建一页')}
+        trigger={['hover', 'focus']}
+      >
+        <span className="office-ribbon-group">
+          <FilePlus size={14} aria-hidden />
+          <AntSelect
+            aria-label={interfaceCopy('新建幻灯片版式')}
+            size="small"
+            variant="borderless"
+            disabled={locked}
+            value=""
+            onChange={(selectedValue) =>
+              session.apply(`slide:${createClientCorrelationToken()}`, [
+                {
+                  type: 'insertSlide',
+                  afterSlideId: slide.slideId,
+                  clientRef: createClientCorrelationToken(),
+                  title: interfaceCopy('新幻灯片'),
+                  theme: 'business',
+                  layout: selectedValue,
+                  bullets: []
+                }
+              ])
+            }
+            options={[
+              { value: '', label: <>{interfaceCopy('新建幻灯片')}</> },
+              ...insertSlideLayoutIds(session.document?.result?.inspect?.layouts).map((key) => ({
+                value: key,
+                label: <>{officeSlideLayoutLabels[key] ?? key}</>
+              }))
+            ]}
+          />
+        </span>
+      </Tooltip>
+      {(session.document?.result?.inspect?.layouts ?? []).includes('cover') ? (
+        <Tooltip title={interfaceCopy('切换当前幻灯片的版式')} trigger={['hover', 'focus']}>
+          <span className="office-ribbon-group">
+            <LayoutTemplate size={14} aria-hidden />
+            <AntSelect
+              aria-label={interfaceCopy('本页版式')}
+              size="small"
+              variant="borderless"
+              disabled={locked}
+              value={
+                (session.document?.result?.inspect?.layouts ?? []).includes(slide.layout ?? '')
+                  ? slide.layout
+                  : undefined
+              }
+              placeholder={interfaceCopy('本页版式')}
+              onChange={(selectedValue: string) => {
+                if (!selectedValue || selectedValue === slide.layout) return;
+                session.apply(`layout:${createClientCorrelationToken()}`, [
+                  { type: 'setSlideLayout', slideId: slide.slideId, layout: selectedValue }
+                ]);
+              }}
+              options={(session.document?.result?.inspect?.layouts ?? []).map((key) => ({
+                value: key,
+                label: <>{officeSlideLayoutLabels[key] ?? key}</>
+              }))}
+            />
+          </span>
+        </Tooltip>
+      ) : null}
+    </div>
   );
 }

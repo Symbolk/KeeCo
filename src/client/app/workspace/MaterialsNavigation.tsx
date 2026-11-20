@@ -1,3 +1,6 @@
+import { folderShortcutLabel, useLocalFolders } from './LocalFolders';
+import { Folder, HardDrive } from 'lucide-react';
+import { readHostBridge } from '@keeco/shared/host/hostBridge';
 import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { apiQuery } from '@keeco/shared/api';
@@ -5,6 +8,7 @@ import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import {
   createContext,
+  Fragment,
   useCallback,
   useContext,
   useEffect,
@@ -16,7 +20,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { CatalogMobileNavigation } from './CatalogMobileNavigation';
 
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { UnifiedSearchInput } from '@keeco/components/basic';
+import { Button, UnifiedSearchInput } from '@keeco/components/basic';
 import { NewDocumentButton } from '@keeco/plugins/builtin/office/client/NewDocumentButton';
 import { useSignedIn } from '@keeco/shared/auth/useSignedIn';
 import type { FileEntry } from './FileEntries';
@@ -26,6 +30,7 @@ export { personalFileHref };
 export const materialSections = [
   { key: 'all', label: '全部', href: '/files', icon: spectrumIcons.collection },
   { key: 'self', label: '我的文件', href: '/files?section=self', icon: spectrumIcons.document },
+  { key: 'local', label: '本机文件', href: '/files?section=local', icon: spectrumIcons.computer },
   {
     key: 'templates',
     label: '模板',
@@ -45,7 +50,7 @@ export function materialSection(pathname: string, search: string) {
   const params = new URLSearchParams(search);
   if (pathname === '/files') {
     const section = params.get('section');
-    if (section === 'templates') return 'templates';
+    if (section === 'templates' || section === 'local') return section;
     if (section === 'tenant' || section === 'results' || section === 'self') return section;
     return ['folderId', 'fileId', 'type'].some((k) => params.has(k)) ? 'self' : 'all';
   }
@@ -141,12 +146,15 @@ export function MaterialHistory({ children }: { children: ReactNode }) {
   );
 }
 
+const visibleSection = (item: { key: string }) =>
+  item.key !== 'local' || Boolean(readHostBridge()?.localFiles);
 const categorySections = materialSections.filter((item) => item.key !== 'sources');
 
 /** The phone strip follows the Figma mobile order and labels the first entry 全部资料. */
 const mobileCategorySections = [
   { key: 'all', label: '全部资料', href: '/files' },
   { key: 'self', label: '我的文件', href: '/files?section=self' },
+  { key: 'local', label: '本机文件', href: '/files?section=local' },
   { key: 'templates', label: '模板', href: '/files?section=templates' },
   { key: 'tenant', label: '共享资料', href: '/files?section=tenant' },
   { key: 'knowledge', label: '知识库', href: '/knowledge' },
@@ -165,7 +173,7 @@ export function MaterialCategories({
 }) {
   return (
     <>
-      {mobileCategorySections.map(({ key, label, href }) => (
+      {mobileCategorySections.filter(visibleSection).map(({ key, label, href }) => (
         <Link
           key={key}
           to={href}
@@ -195,6 +203,7 @@ export function MaterialsMobileHead({ current }: { current: string }) {
 export function MaterialsNavigation({ current }: { current: string }) {
   const navigate = useNavigate();
   const signedIn = useSignedIn();
+  const folders = useLocalFolders();
   const history = useMaterialHistory();
   const sources = materialSections[materialSections.length - 1]!;
   const searchable = ['all', 'self', 'tenant', 'results'].includes(current);
@@ -234,11 +243,52 @@ export function MaterialsNavigation({ current }: { current: string }) {
         </div>
       )}
       <div className="materials-places">
-        {categorySections.map(({ key, label, icon: Icon, href }) => (
-          <Link key={key} to={href} aria-current={key === current ? 'page' : undefined}>
-            <Icon size={24} aria-hidden />
-            {interfaceCopy(label)}
-          </Link>
+        {categorySections.filter(visibleSection).map(({ key, label, icon: Icon, href }) => (
+          <Fragment key={key}>
+            <Link to={href} aria-current={key === current ? 'page' : undefined}>
+              <Icon size={24} aria-hidden />
+              {interfaceCopy(label)}
+            </Link>
+            {key === 'local' &&
+              folders &&
+              (folders.shortcuts.length > 1 ||
+                (folders.shortcuts.length === 1 && !folders.shortcuts[0]?.isVolumeRoot)) && (
+                <ul
+                  className="materials-local-folders"
+                  aria-label={interfaceCopy('已打开的文件夹')}
+                >
+                  {folders.shortcuts.map((root) => {
+                    const label = folderShortcutLabel(root, folders.shortcuts);
+                    const RootIcon = root.isVolumeRoot ? HardDrive : Folder;
+                    return (
+                      <li key={root.token}>
+                        <Button
+                          title={label}
+                          size="small"
+                          variant={
+                            current === 'local' && folders.selected?.token === root.token
+                              ? 'filled'
+                              : 'text'
+                          }
+                          aria-current={
+                            current === 'local' && folders.selected?.token === root.token
+                              ? 'location'
+                              : undefined
+                          }
+                          onClick={() => {
+                            folders.select(root.token);
+                            if (current !== 'local') navigate(href);
+                          }}
+                        >
+                          <RootIcon size={16} aria-hidden />
+                          <span>{label}</span>
+                        </Button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+          </Fragment>
         ))}
       </div>
       {/* The navigation search filters every materials list it can reach,

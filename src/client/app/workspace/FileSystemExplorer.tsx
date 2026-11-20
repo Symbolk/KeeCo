@@ -2,7 +2,7 @@ import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIc
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { Dropdown, Input, Modal, type MenuProps } from '@keeco/components/basic';
+import { ContentState, Dropdown, Input, Modal, type MenuProps } from '@keeco/components/basic';
 import {
   ChevronRight,
   Copy,
@@ -62,10 +62,14 @@ export interface FileSystemExplorerProps<T extends FileSystemItem> {
   children?: ReactNode;
   compact?: boolean;
   showItemCount?: boolean;
+  rememberScroll?: boolean;
   browse?: boolean;
   /** Render the shared window toolbar above the list; catalog-style pages pass false. */
   chrome?: boolean;
   emptyText?: string;
+  /** Present an empty page in the center of the file pane. */
+  centerEmpty?: boolean;
+  emptyActions?: ReactNode;
   /** List columns after the name. Defaults to source, modified time and size. */
   columns?: ReadonlyArray<string>;
   /** Headers for columns beyond the builtin type/source/modified/size. */
@@ -95,11 +99,17 @@ export function FileSystemExplorer<T extends FileSystemItem>({
   browse = false,
   chrome = true,
   emptyText,
+  centerEmpty = false,
+  emptyActions,
   showItemCount = !compact,
+  rememberScroll = true,
   columns,
   columnLabels
 }: FileSystemExplorerProps<T>) {
   useInterfaceLanguage();
+  const empty = !error && !loading && !items.length;
+  const centered = centerEmpty && empty;
+  const countVisible = showItemCount && !centered;
   const readOnly = useFileReadOnlyPresentation();
   const onOperation = readOnly ? undefined : requestedOperation;
   const [localLayout, setLocalLayout] = useState<'grid' | 'list'>(browse ? 'list' : 'grid');
@@ -118,7 +128,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
   }, [location]);
   useEffect(() => {
     const node = surface.current;
-    if (!node) return;
+    if (!node || !rememberScroll) return;
     const key = `keeco.materials.scroll:${label}:${location}`;
     const saved = (() => {
       try {
@@ -137,7 +147,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
     };
     node.addEventListener('scroll', remember, { passive: true });
     return () => node.removeEventListener('scroll', remember);
-  }, [label, location]);
+  }, [label, location, rememberScroll]);
   const selection = items.filter((item) => selected.includes(item.id));
   const fields = [...(columns ?? ['source', 'modified', 'size'])];
   const fieldLabel: Record<string, string> = {
@@ -503,6 +513,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
             }}
           >
             <div
+              hidden={centered}
               className="file-system-entries"
               data-layout={layout}
               data-columns={fields.join(' ')}
@@ -631,15 +642,24 @@ export function FileSystemExplorer<T extends FileSystemItem>({
                 {interfaceCopy('正在加载文件…')}
               </p>
             )}
-            {!error && !loading && !items.length && (
-              <p className="file-system-empty">{emptyText || interfaceCopy('这里还没有文件')}</p>
+            {centered ? (
+              <ContentState
+                layout="fill"
+                title={label}
+                description={emptyText ?? interfaceCopy('这里还没有文件')}
+                actions={emptyActions}
+              />
+            ) : (
+              empty && (
+                <p className="file-system-empty">{emptyText || interfaceCopy('这里还没有文件')}</p>
+              )
             )}
           </div>
         </Dropdown>
       )}
-      {showItemCount || footer ? (
+      {countVisible || footer ? (
         <footer className="file-system-status">
-          {showItemCount ? (
+          {countVisible ? (
             <span>
               {items.length} {interfaceCopy(' 个项目')}
               {selection.length

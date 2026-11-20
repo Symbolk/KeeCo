@@ -44,7 +44,13 @@ const elements: OfficeElement[] = ['标题', '说明'].map((name, index) => ({
   text: name,
   kind: 'shape',
   capability: 'editableVerified',
-  paragraphs: [{ paragraphId: `paragraph-${index}`, text: name }],
+  paragraphs: [
+    {
+      paragraphId: `paragraph-${index}`,
+      text: name,
+      runs: [{ startScalar: 0, endScalar: [...name].length }]
+    }
+  ],
   transformEditable: true,
   xEmu: 100_000,
   yEmu: 100_000 + index * 600_000,
@@ -303,33 +309,73 @@ it('toggles strikethrough for the selected text shape and exposes its pressed st
   );
 });
 
-it('toggles superscript and subscript for the selected shape and reflects the baseline state', async () => {
+it('toggles superscript and subscript on the selected text range and reflects its run style', async () => {
+  const text = '标题';
+  const firstRun = (baseline?: number) => ({
+    startScalar: 0,
+    endScalar: 1,
+    ...(baseline === undefined ? {} : { baseline })
+  });
+  const selectedElement: OfficeElement = {
+    ...elements[0]!,
+    text,
+    paragraphs: [
+      { paragraphId: 'paragraph-0', text, runs: [{ startScalar: 0, endScalar: 2 }] }
+    ]
+  };
   const mounted = render(
     workspace(true, 'slide-1', {
-      slide: { slideId: 'slide-1', elements: [{ ...elements[0]!, baseline: 0 }] }
+      slide: { slideId: 'slide-1', elements: [selectedElement, elements[1]!] }
     })
   );
-  fireEvent.click(object('标题'));
+  fireEvent.doubleClick(object('标题'));
+  const input = screen.getByRole('textbox', { name: '编辑 标题' }) as HTMLTextAreaElement;
+  input.setSelectionRange(0, 1);
+  fireEvent.select(input);
   fireEvent.click(screen.getByRole('button', { name: '字体' }));
   const panel = await screen.findByRole('group', { name: '幻灯片字体工具' });
   const superscript = within(panel).getByRole('button', { name: '上标' });
   const subscript = within(panel).getByRole('button', { name: '下标' });
   expect(superscript.getAttribute('aria-pressed')).toBe('false');
   expect(subscript.getAttribute('aria-pressed')).toBe('false');
+  expect((superscript as HTMLButtonElement).disabled).toBe(false);
   fireEvent.click(superscript);
   expect(session.apply).toHaveBeenLastCalledWith(
     expect.any(String),
     expect.arrayContaining([
-      expect.objectContaining({ type: 'setElementStyle', elementId: 'shape-0', baseline: 30000 })
+      expect.objectContaining({
+        type: 'setTextRangeStyle',
+        elementId: 'shape-0',
+        range: { startScalar: 0, endScalar: 1 },
+        expectedText: '标',
+        baseline: 30000
+      })
     ]),
     undefined
   );
 
-  mounted.rerender(
-    workspace(true, 'slide-1', {
-      slide: { slideId: 'slide-1', elements: [{ ...elements[0]!, baseline: 30000 }] }
-    })
-  );
+  const rerenderWithBaseline = (baseline?: number) =>
+    mounted.rerender(
+      workspace(true, 'slide-1', {
+        slide: {
+          slideId: 'slide-1',
+          elements: [
+            {
+              ...selectedElement,
+              paragraphs: [
+                {
+                  paragraphId: 'paragraph-0',
+                  text,
+                  runs: [firstRun(baseline), { startScalar: 1, endScalar: 2 }]
+                }
+              ]
+            },
+            elements[1]!
+          ]
+        }
+      })
+    );
+  rerenderWithBaseline(30000);
   expect(within(panel).getByRole('button', { name: '上标' }).getAttribute('aria-pressed')).toBe(
     'true'
   );
@@ -340,19 +386,18 @@ it('toggles superscript and subscript for the selected shape and reflects the ba
   expect(session.apply).toHaveBeenLastCalledWith(
     expect.any(String),
     expect.arrayContaining([
-      expect.objectContaining({ type: 'setElementStyle', elementId: 'shape-0', baseline: -25000 })
+      expect.objectContaining({
+        type: 'setTextRangeStyle',
+        elementId: 'shape-0',
+        range: { startScalar: 0, endScalar: 1 },
+        expectedText: '标',
+        baseline: -25000
+      })
     ]),
     undefined
   );
 
-  mounted.rerender(
-    workspace(true, 'slide-1', {
-      slide: { slideId: 'slide-1', elements: [{ ...elements[0]!, baseline: -25000 }] }
-    })
-  );
-  expect(within(panel).getByRole('button', { name: '上标' }).getAttribute('aria-pressed')).toBe(
-    'false'
-  );
+  rerenderWithBaseline(-25000);
   expect(within(panel).getByRole('button', { name: '下标' }).getAttribute('aria-pressed')).toBe(
     'true'
   );
@@ -360,7 +405,13 @@ it('toggles superscript and subscript for the selected shape and reflects the ba
   expect(session.apply).toHaveBeenLastCalledWith(
     expect.any(String),
     expect.arrayContaining([
-      expect.objectContaining({ type: 'setElementStyle', elementId: 'shape-0', baseline: 0 })
+      expect.objectContaining({
+        type: 'setTextRangeStyle',
+        elementId: 'shape-0',
+        range: { startScalar: 0, endScalar: 1 },
+        expectedText: '标',
+        baseline: 0
+      })
     ]),
     undefined
   );

@@ -169,40 +169,69 @@ test('PPT strikethrough toggles through OOXML, survives reopening and combines w
   expect(cleared.certificate.f2).toBe('pass');
 });
 
-test('PPT superscript and subscript persist, shift the SVG baseline and scale run text', () => {
+test('PPT superscript and subscript affect only a selected text range and preserve run formatting', () => {
   const opened = openDocument(createPresentation('上下标持久化'), testHost);
   const element = opened.model.slides[0]!.elements[0]!;
   const slideId = opened.model.slides[0]!.slideId;
-  const initialRun = displayList(opened.model, slideId, opened.parts).items[0]!.paragraphs![0]!
-    .runs[0]!;
+  const selectedText = [...element.text].slice(1, 3).join('');
+  const range = { startScalar: 1, endScalar: 3 };
+  const command = (baseline: number) => ({
+    type: 'setTextRangeStyle' as const,
+    elementId: element.elementId,
+    range,
+    expectedText: selectedText,
+    baseline
+  });
+  const initialDisplayRuns = displayList(opened.model, slideId, opened.parts).items[0]!
+    .paragraphs![0]!.runs;
+  const initialRun = initialDisplayRuns[0]!;
 
   const raised = applyCommands(
     opened,
-    [{ type: 'setElementStyle', elementId: element.elementId, baseline: 30000 }],
+    [command(30000)],
     testHost
   );
   const raisedDocument = openDocument(raised.output, testHost);
   const raisedView = inspectDocument(raisedDocument).slides[0]!.elements[0]!;
-  const raisedRun = displayList(raisedDocument.model, slideId, raisedDocument.parts).items[0]!
-    .paragraphs![0]!.runs[0]!;
-  expect(raisedView.baseline).toBe(30000);
+  const raisedRuns = raisedView.paragraphs[0]!.runs;
+  const raisedDisplayRuns = displayList(raisedDocument.model, slideId, raisedDocument.parts)
+    .items[0]!.paragraphs![0]!.runs;
+  const raisedRun = raisedDisplayRuns.find((run) => run.text === selectedText)!;
+  expect(raisedView.text).toBe(element.text);
+  expect(raisedRuns.filter((run) => run.baseline === 30000)).toEqual([
+    { startScalar: 1, endScalar: 3, baseline: 30000 }
+  ]);
+  expect(
+    raisedDocument.model.slides[0]!.elements[0]!.paragraphs[0]!.runs
+      .filter((run) => run.baseline === 30000)
+      .map((run) => run.text)
+  ).toEqual([selectedText]);
+  expect(
+    raisedRuns
+      .filter((run) => run.baseline === 30000)
+      .every((run) => run.startScalar >= range.startScalar && run.endScalar <= range.endScalar)
+  ).toBe(true);
   expect(raisedRun.baseline).toBe(30000);
   expect(raisedRun.fontSizePt).toBeCloseTo(initialRun.fontSizePt * 0.65, 4);
   expect(renderSvg(displayList(raisedDocument.model, slideId, raisedDocument.parts))).toContain(
     'baseline-shift="30%"'
   );
   expect(raised.certificate.f2).toBe('pass');
+  const undone = openDocument(applyCommands(raisedDocument, raised.inverse, testHost).output, testHost);
+  const undoneRuns = undone.model.slides[0]!.elements[0]!.paragraphs[0]!.runs;
+  expect(undoneRuns.map((run) => run.text).join('')).toBe(element.text);
+  expect(undoneRuns.every((run) => !run.baseline || run.baseline === 0)).toBe(true);
 
   const lowered = applyCommands(
     raisedDocument,
-    [{ type: 'setElementStyle', elementId: element.elementId, baseline: -25000 }],
+    [command(-25000)],
     testHost
   );
   const loweredDocument = openDocument(lowered.output, testHost);
   const loweredView = inspectDocument(loweredDocument).slides[0]!.elements[0]!;
   const loweredRun = displayList(loweredDocument.model, slideId, loweredDocument.parts).items[0]!
-    .paragraphs![0]!.runs[0]!;
-  expect(loweredView.baseline).toBe(-25000);
+    .paragraphs![0]!.runs.find((run) => run.text === selectedText)!;
+  expect(loweredView.paragraphs[0]!.runs.find((run) => run.startScalar === 1)?.baseline).toBe(-25000);
   expect(loweredRun.baseline).toBe(-25000);
   expect(loweredRun.fontSizePt).toBeCloseTo(initialRun.fontSizePt * 0.65, 4);
   expect(renderSvg(displayList(loweredDocument.model, slideId, loweredDocument.parts))).toContain(
@@ -212,11 +241,15 @@ test('PPT superscript and subscript persist, shift the SVG baseline and scale ru
 
   const reset = applyCommands(
     loweredDocument,
-    [{ type: 'setElementStyle', elementId: element.elementId, baseline: 0 }],
+    [command(0)],
     testHost
   );
   const resetDocument = openDocument(reset.output, testHost);
-  expect(inspectDocument(resetDocument).slides[0]!.elements[0]!.baseline).toBe(0);
+  expect(
+    inspectDocument(resetDocument).slides[0]!.elements[0]!.paragraphs[0]!.runs.find(
+      (run) => run.startScalar === 1
+    )?.baseline
+  ).toBe(0);
   expect(renderSvg(displayList(resetDocument.model, slideId, resetDocument.parts))).not.toContain(
     'baseline-shift='
   );
@@ -267,7 +300,7 @@ test('invalid style batches fail without changing the source', () => {
   for (const command of [
     { type: 'setElementStyle', elementId },
     { type: 'setElementStyle', elementId, bold: 'yes' },
-    { type: 'setElementStyle', elementId, baseline: 100001 },
+    { type: 'setTextRangeStyle', elementId, range: { startScalar: 0, endScalar: 1 }, expectedText: '原', baseline: 100001 },
     {
       type: 'setElementStyle',
       elementId,

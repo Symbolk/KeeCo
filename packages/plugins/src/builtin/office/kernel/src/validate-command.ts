@@ -18,6 +18,7 @@ const fields: Record<DocumentCommand['type'], string[]> = {
   replaceAllText: ['find', 'replacement', 'expectedMatches', 'slideId', 'elementId'],
   setTextBody: ['elementId', 'paragraphs', 'stylePolicy'],
   replaceTextRange: ['elementId', 'paragraphId', 'range', 'expectedText', 'text', 'stylePolicy'],
+  setTextRangeStyle: ['elementId', 'range', 'expectedText', 'baseline'],
   setNotes: ['slideId', 'text'],
   insertSlide: ['clientRef', 'title', 'afterSlideId', 'theme', 'layout', 'bullets', 'headline'],
   duplicateSlide: ['sourceSlideId', 'titleElementId', 'bodyElementId', 'afterSlideId', 'clientRef'],
@@ -61,7 +62,6 @@ const fields: Record<DocumentCommand['type'], string[]> = {
     'italic',
     'underline',
     'strike',
-    'baseline',
     'align',
     'fontLatin',
     'fontEa'
@@ -109,7 +109,6 @@ const styleFields = [
   'italic',
   'underline',
   'strike',
-  'baseline',
   'align',
   'fontLatin',
   'fontEa'
@@ -246,6 +245,7 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
         if (!integer(item) || item < 1) invalid();
         continue;
       }
+      if (command.type === 'setTextRangeStyle' && field === 'baseline') continue;
       if (styleFields.includes(field)) continue;
       if (paragraphFields.includes(field)) continue;
       if (['xEmu', 'yEmu', 'cxEmu', 'cyEmu', 'row', 'column', 'rows', 'columns'].includes(field)) {
@@ -363,13 +363,6 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       if (
         command.fontSizePt !== undefined &&
         (!Number.isFinite(command.fontSizePt) || command.fontSizePt < 1 || command.fontSizePt > 400)
-      )
-        invalid();
-      if (
-        command.baseline !== undefined &&
-        (!Number.isInteger(command.baseline) ||
-          command.baseline < -100000 ||
-          command.baseline > 100000)
       )
         invalid();
       if (
@@ -551,6 +544,23 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
         range.startScalar < 0 ||
         range.endScalar < range.startScalar ||
         command.stylePolicy !== 'inheritRangeStart'
+      )
+        invalid();
+    }
+    if (command.type === 'setTextRangeStyle') {
+      const range = command.range;
+      if (
+        !range ||
+        Object.keys(range).some((key) => !['startScalar', 'endScalar'].includes(key)) ||
+        !integer(range.startScalar) ||
+        !integer(range.endScalar) ||
+        range.startScalar < 0 ||
+        range.endScalar <= range.startScalar ||
+        typeof command.expectedText !== 'string' ||
+        !command.expectedText ||
+        !Number.isInteger(command.baseline) ||
+        command.baseline < -100000 ||
+        command.baseline > 100000
       )
         invalid();
     }

@@ -44,7 +44,13 @@ const elements: OfficeElement[] = ['标题', '说明'].map((name, index) => ({
   text: name,
   kind: 'shape',
   capability: 'editableVerified',
-  paragraphs: [{ paragraphId: `paragraph-${index}`, text: name }],
+  paragraphs: [
+    {
+      paragraphId: `paragraph-${index}`,
+      text: name,
+      runs: [{ startScalar: 0, endScalar: [...name].length }]
+    }
+  ],
   transformEditable: true,
   xEmu: 100_000,
   yEmu: 100_000 + index * 600_000,
@@ -177,6 +183,12 @@ it('keeps font commands in the flyout and targets the selected object with the e
   expect(
     (within(panel).getByRole('button', { name: '删除线' }) as HTMLButtonElement).disabled
   ).toBe(true);
+  expect((within(panel).getByRole('button', { name: '上标' }) as HTMLButtonElement).disabled).toBe(
+    true
+  );
+  expect((within(panel).getByRole('button', { name: '下标' }) as HTMLButtonElement).disabled).toBe(
+    true
+  );
   expect(within(panel).getByLabelText('增大字号 · 请先选中可编辑文字对象')).toBeTruthy();
   expect(within(panel).getByLabelText('减小字号 · 请先选中可编辑文字对象')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '字体' }));
@@ -292,6 +304,122 @@ it('toggles strikethrough for the selected text shape and exposes its pressed st
     expect.any(String),
     expect.arrayContaining([
       expect.objectContaining({ type: 'setElementStyle', elementId: 'shape-0', strike: false })
+    ]),
+    undefined
+  );
+});
+
+it('toggles superscript and subscript on the selected text range and reflects its run style', async () => {
+  const text = '输6666入文字';
+  const firstRun = (baseline?: number) => ({
+    startScalar: 1,
+    endScalar: 2,
+    ...(baseline === undefined ? {} : { baseline })
+  });
+  const selectedElement: OfficeElement = {
+    ...elements[0]!,
+    text,
+    paragraphs: [
+      {
+        paragraphId: 'paragraph-0',
+        text,
+        runs: [{ startScalar: 0, endScalar: [...text].length }]
+      }
+    ]
+  };
+  const mounted = render(
+    workspace(true, 'slide-1', {
+      slide: { slideId: 'slide-1', elements: [selectedElement, elements[1]!] }
+    })
+  );
+  fireEvent.doubleClick(object('标题'));
+  const input = screen.getByRole('textbox', { name: '编辑 标题' }) as HTMLTextAreaElement;
+  input.setSelectionRange(1, 2);
+  fireEvent.select(input);
+  fireEvent.click(screen.getByRole('button', { name: '字体' }));
+  const panel = await screen.findByRole('group', { name: '幻灯片字体工具' });
+  const superscript = within(panel).getByRole('button', { name: '上标' });
+  const subscript = within(panel).getByRole('button', { name: '下标' });
+  expect(superscript.getAttribute('aria-pressed')).toBe('false');
+  expect(subscript.getAttribute('aria-pressed')).toBe('false');
+  expect((superscript as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(superscript);
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    expect.arrayContaining([
+      expect.objectContaining({
+        type: 'setTextRangeStyle',
+        elementId: 'shape-0',
+        range: { startScalar: 1, endScalar: 2 },
+        expectedText: '6',
+        baseline: 30000
+      })
+    ]),
+    undefined
+  );
+
+  const rerenderWithBaseline = (baseline?: number) =>
+    mounted.rerender(
+      workspace(true, 'slide-1', {
+        slide: {
+          slideId: 'slide-1',
+          elements: [
+            {
+              ...selectedElement,
+              paragraphs: [
+                {
+                  paragraphId: 'paragraph-0',
+                  text,
+                  runs: [
+                    { startScalar: 0, endScalar: 1 },
+                    firstRun(baseline),
+                    { startScalar: 2, endScalar: [...text].length }
+                  ]
+                }
+              ]
+            },
+            elements[1]!
+          ]
+        }
+      })
+    );
+  rerenderWithBaseline(30000);
+  expect(within(panel).getByRole('button', { name: '上标' }).getAttribute('aria-pressed')).toBe(
+    'true'
+  );
+  expect(within(panel).getByRole('button', { name: '下标' }).getAttribute('aria-pressed')).toBe(
+    'false'
+  );
+  fireEvent.click(within(panel).getByRole('button', { name: '下标' }));
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    expect.arrayContaining([
+      expect.objectContaining({
+        type: 'setTextRangeStyle',
+        elementId: 'shape-0',
+        range: { startScalar: 1, endScalar: 2 },
+        expectedText: '6',
+        baseline: -25000
+      })
+    ]),
+    undefined
+  );
+
+  rerenderWithBaseline(-25000);
+  expect(within(panel).getByRole('button', { name: '下标' }).getAttribute('aria-pressed')).toBe(
+    'true'
+  );
+  fireEvent.click(within(panel).getByRole('button', { name: '下标' }));
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    expect.arrayContaining([
+      expect.objectContaining({
+        type: 'setTextRangeStyle',
+        elementId: 'shape-0',
+        range: { startScalar: 1, endScalar: 2 },
+        expectedText: '6',
+        baseline: 0
+      })
     ]),
     undefined
   );

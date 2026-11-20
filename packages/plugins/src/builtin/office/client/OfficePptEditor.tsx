@@ -21,6 +21,8 @@ import {
   Link2,
   MessageSquareText,
   Sparkles,
+  Subscript,
+  Superscript,
   Strikethrough,
   Trash2,
   Underline
@@ -808,6 +810,18 @@ export function OfficePptEditor({
       { type: 'setElementStyle', elementId: element.elementId, ...patch }
     ]);
   };
+  const styleSelectedTextBaseline = (baseline: number) => {
+    if (!element || locked || !textSelection || !selectedTextTarget()) return;
+    apply(`style:${element.elementId}`, [
+      {
+        type: 'setTextRangeStyle',
+        elementId: element.elementId,
+        range: { startScalar: textSelection.start, endScalar: textSelection.end },
+        expectedText: textSelection.text,
+        baseline
+      }
+    ]);
+  };
   const transform = (item: OfficeElement, bounds: Bounds) => {
     const saved = apply(`position:${item.elementId}`, [
       { type: 'setTransform', elementId: item.elementId, ...bounds }
@@ -1034,6 +1048,25 @@ export function OfficePptEditor({
   const textStyleEnabled =
     element?.capability === 'editableVerified' && element.paragraphs.length > 0;
   const styleDisabled = locked || Boolean(textSelection);
+  const selectedBaselineRuns =
+    element && textSelection && exactTextTarget && element.elementId === textSelection.id
+      ? element.paragraphs
+          .flatMap((paragraph) => paragraph.runs ?? [])
+          .filter(
+            (run) => run.startScalar < textSelection.end && run.endScalar > textSelection.start
+          )
+      : [];
+  const selectedBaselineKinds = new Set(
+    selectedBaselineRuns.map((run) =>
+      (run.baseline ?? 0) > 0 ? 'superscript' : (run.baseline ?? 0) < 0 ? 'subscript' : 'normal'
+    )
+  );
+  const selectedBaselineState = (kind: 'superscript' | 'subscript'): boolean | 'mixed' => {
+    if (!selectedBaselineRuns.length) return false;
+    if (selectedBaselineKinds.size > 1) return 'mixed';
+    return selectedBaselineKinds.has(kind);
+  };
+  const baselineStyleDisabled = locked || !selectedBaselineRuns.length;
   const currentFontSizePt = element?.fontSizePt ?? 18;
   const largerFontSize = FONT_SIZES.find((value) => value > currentFontSizePt);
   const smallerFontSize = [...FONT_SIZES].reverse().find((value) => value < currentFontSizePt);
@@ -1178,6 +1211,40 @@ export function OfficePptEditor({
                 type="text"
               >
                 <Strikethrough size={14} />
+              </TextButton>,
+              <TextButton
+                key="superscript"
+                autoInsertSpace={false}
+                htmlType="button"
+                data-control="font-superscript"
+                aria-label={interfaceCopy('上标')}
+                aria-pressed={selectedBaselineState('superscript')}
+                disabled={baselineStyleDisabled}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() =>
+                  styleSelectedTextBaseline(
+                    selectedBaselineState('superscript') === true ? 0 : 30000
+                  )
+                }
+                type="text"
+              >
+                <Superscript size={14} />
+              </TextButton>,
+              <TextButton
+                key="subscript"
+                autoInsertSpace={false}
+                htmlType="button"
+                data-control="font-subscript"
+                aria-label={interfaceCopy('下标')}
+                aria-pressed={selectedBaselineState('subscript')}
+                disabled={baselineStyleDisabled}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() =>
+                  styleSelectedTextBaseline(selectedBaselineState('subscript') === true ? 0 : -25000)
+                }
+                type="text"
+              >
+                <Subscript size={14} />
               </TextButton>
             ]
           : undefined

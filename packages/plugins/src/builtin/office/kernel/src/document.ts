@@ -77,6 +77,7 @@ import {
   applyInsertShapes,
   applyMasterBackground,
   applySetElementStyle,
+  applySetTextRangeStyle,
   applySetParagraphProps,
   applyTheme,
   applyThemeColors,
@@ -143,7 +144,11 @@ export interface InspectView {
       fontLatin?: string | undefined;
       fontEa?: string | undefined;
       text: string;
-      paragraphs: Array<{ paragraphId: string; text: string }>;
+      paragraphs: Array<{
+        paragraphId: string;
+        text: string;
+        runs: Array<{ startScalar: number; endScalar: number; baseline?: number | undefined }>;
+      }>;
       rowCount?: number | undefined;
       columnCount?: number | undefined;
       cells?:
@@ -475,7 +480,12 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
           text: element.text,
           paragraphs: element.paragraphs.map((paragraph) => ({
             paragraphId: paragraph.paragraphId,
-            text: paragraph.text
+            text: paragraph.text,
+            runs: paragraph.runs.map((run) => ({
+              startScalar: run.startScalar,
+              endScalar: run.endScalar,
+              baseline: run.baseline
+            }))
           })),
           cells,
           rowCount: cells ? Math.max(0, ...cells.map((cell) => cell.row + 1)) : undefined,
@@ -1078,6 +1088,7 @@ export function applyCommands(
     const command = resolveTextCommand(resolveAllocated(raw, allocatedIds), model);
     const beforeModel = model;
     const beforePartMap = new Map(parts);
+    let commandInverses: DocumentCommand[] | undefined;
     if (command.type === 'setTextBody' || command.type === 'replaceTextRange') {
       const { element } = findElement(model, command.elementId);
       assertTextFits(element, command);
@@ -1132,6 +1143,8 @@ export function applyCommands(
       applySetTableCell(parts, model, command);
     } else if (command.type === 'setElementStyle') {
       applySetElementStyle(parts, model, command);
+    } else if (command.type === 'setTextRangeStyle') {
+      commandInverses = applySetTextRangeStyle(parts, model, command);
     } else if (command.type === 'setParagraphProps') {
       applySetParagraphProps(parts, model, command);
     } else if (command.type === 'insertTable') {
@@ -1230,7 +1243,8 @@ export function applyCommands(
       const slide = model.slides.find((item) => item.slideId === command.slideId)!;
       for (const layer of slide.elements.slice(-command.layers.length))
         inverse.push({ type: 'deleteElement', elementId: layer.elementId });
-    } else inverse.push(inverseFor(command, allocatedIds));
+    } else if (commandInverses) inverse.push(...commandInverses);
+    else inverse.push(inverseFor(command, allocatedIds));
     const touched = emptySet();
     const objectId =
       'elementId' in command && typeof command.elementId === 'string'
@@ -1499,6 +1513,22 @@ function assertF2(
       }
       if (command.align !== undefined && element.align !== command.align) return 'fail';
       if (element.text !== findElement(before, command.elementId).element.text) return 'fail';
+    }
+    if (command.type === 'setTextRangeStyle') {
+      const element = findElement(model, command.elementId).element;
+      const previous = findElement(before, command.elementId).element;
+      if (element.text !== previous.text) return 'fail';
+      let touched = 0;
+      for (const paragraph of element.paragraphs) {
+        for (const run of paragraph.runs) {
+          const left = Math.max(command.range.startScalar, run.startScalar);
+          const right = Math.min(command.range.endScalar, run.endScalar);
+          if (left >= right) continue;
+          if (run.baseline !== command.baseline) return 'fail';
+          touched += right - left;
+        }
+      }
+      if (touched !== [...command.expectedText.replaceAll('\n', '')].length) return 'fail';
     }
     // Theme- and master-level restyling must not touch content or geometry.
     const shapeFingerprint = (view: typeof model) =>

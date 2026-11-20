@@ -501,6 +501,8 @@ function renderText(
   let out = '';
   for (const block of blocks) {
     const { paragraph, size, lineHeight, wrapped } = block;
+    const paragraphText = paragraph.runs.map((run) => run.text).join('');
+    let paragraphTextCursor = 0;
     offsetY += paragraph.spaceBeforePx ?? 0;
     let numberValue = 0;
     if (paragraph.bullet?.kind === 'number') {
@@ -541,14 +543,26 @@ function renderText(
         runText = '';
       };
       for (const piece of line) {
-        const run =
-          paragraph.runs.find((candidate) => candidate.text.includes(piece)) ?? paragraph.runs[0];
+        // Resolve each visual piece at its exact position. Searching every run
+        // independently with includes() assigns repeated text to its first
+        // occurrence (for example, every "6" after a selected first "6").
+        const pieceStart = paragraphText.indexOf(piece, paragraphTextCursor);
+        const pieceEnd = pieceStart < 0 ? -1 : pieceStart + piece.length;
+        if (pieceStart >= 0) paragraphTextCursor = pieceEnd;
+        let runOffset = 0;
+        const run = paragraph.runs.find((candidate) => {
+          const runEnd = runOffset + candidate.text.length;
+          const containsPiece = pieceStart >= runOffset && pieceEnd <= runEnd;
+          runOffset = runEnd;
+          return containsPiece;
+        }) ?? paragraph.runs[0];
         const fontSize = Math.max(4, (run?.fontSizePt ?? size / 1.333) * 1.333 * autofitScale);
         const font = run?.latin ?? 'Arial';
         const ea = run?.ea ?? '微软雅黑';
         const style = [
           `font-family="${escape(cssFontFamily(font, ea, piece))}"`,
           `font-size="${fontSize.toFixed(2)}"`,
+          run?.baseline ? `baseline-shift="${Number((run.baseline / 1000).toFixed(3))}%"` : '',
           run?.bold ? 'font-weight="700"' : '',
           run?.italic ? 'font-style="italic"' : '',
           run?.underline || run?.strike

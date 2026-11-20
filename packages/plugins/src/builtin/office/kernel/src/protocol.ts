@@ -215,6 +215,16 @@ export interface SetElementStyleCommand {
   fontEa?: string;
 }
 
+/** Set the OOXML baseline shift on an exact Unicode-scalar range of shape text. */
+export interface SetTextRangeStyleCommand {
+  type: 'setTextRangeStyle';
+  elementId: string;
+  range: { startScalar: number; endScalar: number };
+  expectedText: string;
+  /** OOXML baseline shift in 1/1000 percent; 30000 is superscript, -25000 subscript, 0 baseline. */
+  baseline: number;
+}
+
 export interface SetParagraphPropsCommand {
   type: 'setParagraphProps';
   elementId: string;
@@ -358,6 +368,7 @@ export type DocumentCommand =
   | SetTransformCommand
   | SetTableCellCommand
   | SetElementStyleCommand
+  | SetTextRangeStyleCommand
   | SetParagraphPropsCommand
   | InsertTableCommand
   | ApplyThemeCommand
@@ -432,6 +443,11 @@ export const COMMAND_REGISTRY: Record<
     edit: true,
     description:
       'Change explicit shape fill and text style without replacing its text or geometry. Fields: fillColor, textColor, fontSizePt, bold, italic, underline, strike, align, fontLatin, fontEa.'
+  },
+  setTextRangeStyle: {
+    edit: true,
+    description:
+      'Set superscript, subscript or normal baseline on an exact Unicode-scalar text range in one editable PPT shape. Fields: elementId, range:{startScalar,endScalar}, expectedText, baseline. Offsets address the shape text with paragraphs joined by LF; expectedText must match that range.'
   },
   setParagraphProps: {
     edit: true,

@@ -1,7 +1,7 @@
 import { THEME_COLOR_ROLES } from './theme-ids.js';
 import { drawingXml } from './drawing.js';
 import { utf8Decode, utf8Encode } from './bytes.js';
-import { findElement, type DocumentModel } from './model.js';
+import { findElement, scalarCount, scalarSlice, type DocumentModel } from './model.js';
 import { nativeElement } from './package-ops.js';
 import {
   OfficeError,
@@ -10,6 +10,7 @@ import {
   type InsertTextBoxCommand,
   type InsertDrawingCommand,
   type SetElementStyleCommand,
+  type SetTextRangeStyleCommand,
   type SetMasterBackgroundCommand,
   type SetParagraphPropsCommand,
   type SetThemeColorsCommand,
@@ -29,6 +30,7 @@ import {
   attr,
   directChildren,
   elementsByNs,
+  escapeXmlText,
   NS,
   parseXml,
   type XmlElement
@@ -316,6 +318,139 @@ export function applySetElementStyle(
       }
     }
   }
+}
+
+/** Apply baseline formatting to only the selected characters, splitting OOXML
+ * runs at the two range boundaries so all surrounding run properties survive. */
+export function applySetTextRangeStyle(
+  parts: Parts,
+  model: DocumentModel,
+  command: SetTextRangeStyleCommand
+): SetTextRangeStyleCommand[] {
+  const { element } = findElement(model, command.elementId);
+  if (
+    element.kind !== 'shape' ||
+    element.parentId ||
+    element.capability !== 'editableVerified'
+  )
+    throw new OfficeError('unsupportedFeature', 'Range formatting requires editable shape text.');
+  const { startScalar, endScalar } = command.range;
+  const fullLength = scalarCount(element.text);
+  if (
+    !Number.isSafeInteger(startScalar) ||
+    !Number.isSafeInteger(endScalar) ||
+    startScalar < 0 ||
+    endScalar <= startScalar ||
+    endScalar > fullLength
+  )
+    throw new OfficeError('textPreconditionFailed', 'Text style range is outside the target.');
+  const actual = scalarSlice(element.text, startScalar, endScalar);
+  if (actual !== command.expectedText)
+    throw new OfficeError(
+      'textPreconditionFailed',
+      'Text range does not match expectedText. Nothing was saved.',
+      { elementId: element.elementId, expectedText: command.expectedText, actual }
+    );
+
+  const shape = nativeElement(parts, element);
+  const txBody = directChildren(shape, NS.presentation, 'txBody')[0];
+  if (!txBody)
+    throw new OfficeError('unsupportedFeature', 'This shape has no editable text body.');
+  const paragraphs = directChildren(txBody, NS.drawing, 'p');
+  const source = parts.get(element.partName);
+  if (!source) throw new OfficeError('targetMissing', `Part ${element.partName} is missing.`);
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = [];
+  const inverse: SetTextRangeStyleCommand[] = [];
+  let touchedCharacters = 0;
+
+  for (const [paragraphIndex, paragraph] of element.paragraphs.entries()) {
+    const paragraphNode = paragraphs[paragraphIndex];
+    if (!paragraphNode) continue;
+    const xmlRuns = paragraphNode.children.filter(
+      (child): child is XmlElement =>
+        child.kind === 'element' &&
+        child.ns === NS.drawing &&
+        ['r', 'fld', 'br'].includes(child.localName)
+    );
+    for (const [runIndex, textRun] of paragraph.runs.entries()) {
+      const left = Math.max(startScalar, textRun.startScalar);
+      const right = Math.min(endScalar, textRun.endScalar);
+      if (left >= right) continue;
+      if (textRun.startScalar < 0 || textRun.endScalar > fullLength)
+        throw new OfficeError('unsupportedFeature', 'Text run offsets are not safely mapped.');
+      const run = xmlRuns[runIndex];
+      if (!run || run.localName !== 'r')
+        throw new OfficeError(
+          'unsupportedFeature',
+          'The selected text includes a field or break that cannot be formatted safely.'
+        );
+      if (scalarCount(textRun.text) !== textRun.endScalar - textRun.startScalar)
+        throw new OfficeError('unsupportedFeature', 'Text run offsets are not safely mapped.');
+      const rPr = directChildren(run, NS.drawing, 'rPr')[0];
+      const textNode = directChildren(run, NS.drawing, 't')[0];
+      if (!textNode)
+        throw new OfficeError('unsupportedFeature', 'Selected text has no native text run.');
+      const localStart = left - textRun.startScalar;
+      const localEnd = right - textRun.startScalar;
+      const pieces = [
+        { start: 0, end: localStart, baseline: textRun.baseline },
+        { start: localStart, end: localEnd, baseline: command.baseline },
+        { start: localEnd, end: scalarCount(textRun.text), baseline: textRun.baseline }
+      ].filter((piece) => piece.start < piece.end);
+      const rPrXml = rPr ? utf8Decode(source.subarray(rPr.start, rPr.end)) : undefined;
+      const textOpening = utf8Decode(source.subarray(textNode.start, textNode.openEnd));
+      const makeRun = (piece: (typeof pieces)[number]) => {
+        const value = scalarSlice(textRun.text, piece.start, piece.end);
+        const properties = baselineProperties(rPrXml, run.prefix, piece.baseline);
+        const opening = preserveTextSpace(textOpening);
+        return `<${run.rawName}>${properties}${opening}${escapeXmlText(value)}</${textNode.rawName}></${run.rawName}>`;
+      };
+      patches.push({
+        start: run.start,
+        end: run.end,
+        bytes: utf8Encode(pieces.map(makeRun).join(''))
+      });
+      const selectedText = scalarSlice(textRun.text, localStart, localEnd);
+      inverse.push({
+        type: 'setTextRangeStyle',
+        elementId: command.elementId,
+        range: { startScalar: left, endScalar: right },
+        expectedText: selectedText,
+        baseline: textRun.baseline ?? 0
+      });
+      touchedCharacters += right - left;
+    }
+  }
+  if (touchedCharacters !== scalarCount(actual.replaceAll('\n', '')))
+    throw new OfficeError(
+      'unsupportedFeature',
+      'The selected text crosses content that cannot be formatted safely.'
+    );
+  parts.set(element.partName, applyBytePatches(source, patches));
+  return inverse;
+}
+
+function baselineProperties(
+  original: string | undefined,
+  prefix: string,
+  baseline: number | undefined
+): string {
+  const name = prefix ? `${prefix}:rPr` : 'rPr';
+  const value = baseline ?? 0;
+  if (!original) return `<${name} baseline="${value}"/>`;
+  const end = original.indexOf('>');
+  if (end < 0) throw new OfficeError('fidelityViolation', 'Malformed run properties.');
+  const opening = original.slice(0, end + 1);
+  const nextOpening = /\sbaseline\s*=\s*(['"])[\s\S]*?\1/.test(opening)
+    ? opening.replace(/\sbaseline\s*=\s*(['"])[\s\S]*?\1/, ` baseline="${value}"`)
+    : opening.replace(/\s*\/?\s*>$/, (tail) => ` baseline="${value}"${tail}`);
+  return nextOpening + original.slice(end + 1);
+}
+
+function preserveTextSpace(opening: string): string {
+  if (/\bxml:space\s*=/.test(opening))
+    return opening.replace(/\bxml:space\s*=\s*(['"])[\s\S]*?\1/, 'xml:space="preserve"');
+  return opening.replace(/\s*\/?>$/, (tail) => ` xml:space="preserve"${tail}`);
 }
 
 /** Rewrites one paragraph's spacing/alignment/bullet properties without

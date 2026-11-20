@@ -6,7 +6,11 @@ export interface OfficeElement {
   name: string;
   capability: string;
   text: string;
-  paragraphs: { paragraphId: string; text: string }[];
+  paragraphs: {
+    paragraphId: string;
+    text: string;
+    runs?: { startScalar: number; endScalar: number; baseline?: number }[];
+  }[];
   xEmu?: number;
   yEmu?: number;
   cxEmu?: number;

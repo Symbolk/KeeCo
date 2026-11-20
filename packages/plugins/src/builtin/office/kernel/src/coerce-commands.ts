@@ -10,7 +10,8 @@ const INTEGER_FIELDS = new Set([
   'column',
   'rows',
   'columns',
-  'indentLevel'
+  'indentLevel',
+  'baseline'
 ]);
 const NUMBER_FIELDS = new Set([
   'fontSizePt',

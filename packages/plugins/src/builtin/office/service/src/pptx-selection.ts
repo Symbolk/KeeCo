@@ -99,32 +99,43 @@ export function pptxTextBatchCoverage(
     }
     if (
       !element ||
-      command.type !== 'replaceTextRange' ||
-      !record(command.range) ||
-      typeof command.text !== 'string'
+      !['replaceTextRange', 'setTextRangeStyle'].includes(command.type) ||
+      !record(command.range)
     )
       return undefined;
-    const paragraph = element.paragraphs.find((p) => p.paragraphId === command.paragraphId);
     const { startScalar, endScalar } = command.range;
-    if (!paragraph || !Number.isSafeInteger(startScalar) || !Number.isSafeInteger(endScalar))
+    if (!Number.isSafeInteger(startScalar) || !Number.isSafeInteger(endScalar))
       return undefined;
     const start = startScalar as number,
       end = endScalar as number;
-    const chars = [...paragraph.text];
+    let left: number;
+    let right: number;
+    let chars: string[];
+    let paragraph: Paragraph | undefined;
+    if (command.type === 'setTextRangeStyle') {
+      chars = [...element.paragraphs.map((p) => p.text).join('\n')];
+      left = start;
+      right = end;
+    } else {
+      if (typeof command.text !== 'string') return undefined;
+      paragraph = element.paragraphs.find((p) => p.paragraphId === command.paragraphId);
+      if (!paragraph) return undefined;
+      chars = [...paragraph.text];
+      let offset = 0;
+      for (const p of element.paragraphs) {
+        if (p === paragraph) break;
+        offset += [...p.text].length + 1;
+      }
+      left = offset + start;
+      right = offset + end;
+    }
     if (
       start < 0 ||
       end < start ||
-      end > chars.length ||
+      end > (command.type === 'setTextRangeStyle' ? chars.length : [...paragraph!.text].length) ||
       command.expectedText !== chars.slice(start, end).join('')
     )
       return undefined;
-    let offset = 0;
-    for (const p of element.paragraphs) {
-      if (p === paragraph) break;
-      offset += [...p.text].length + 1;
-    }
-    const left = offset + start,
-      right = offset + end;
     const owners = moving.flatMap((s, i) => {
       if (s.slideId !== element.slideId || s.elementId !== element.elementId) return [];
       const allowed = hasPptxTextRange(scopes[i]!)
@@ -134,7 +145,10 @@ export function pptxTextBatchCoverage(
     });
     if (!owners.length) return undefined;
     owners.forEach((i) => covered.add(i));
-    const length = [...command.text].length,
+    if (command.type === 'setTextRangeStyle') continue;
+    if (!paragraph || typeof command.text !== 'string') return undefined;
+    const replacementText = command.text;
+    const length = [...replacementText].length,
       delta = length - (right - left);
     for (const [i, s] of moving.entries()) {
       if (
@@ -154,7 +168,7 @@ export function pptxTextBatchCoverage(
         s.endCharacter = Math.max(left + length, b + delta);
       }
     }
-    paragraph.text = [...chars.slice(0, start), command.text, ...chars.slice(end)].join('');
+    paragraph.text = [...chars.slice(0, start), replacementText, ...chars.slice(end)].join('');
   }
   return scopes.filter((_, i) => covered.has(i));
 }

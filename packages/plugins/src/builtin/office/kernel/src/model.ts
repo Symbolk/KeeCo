@@ -14,6 +14,7 @@ export interface TextRun {
   text: string;
   startScalar: number;
   endScalar: number;
+  baseline?: number | undefined;
 }
 
 export interface Paragraph {
@@ -184,6 +185,7 @@ function paragraphsFrom(host: KernelHost, txBody: XmlElement, elementId: string)
   const paragraphs: Paragraph[] = [];
   let cursor = 0;
   directChildren(txBody, NS.drawing, 'p').forEach((paragraph, paragraphIndex) => {
+    if (paragraphIndex > 0) cursor++;
     const runs: TextRun[] = [];
     let paragraphText = '';
     paragraph.children
@@ -197,11 +199,17 @@ function paragraphsFrom(host: KernelHost, txBody: XmlElement, elementId: string)
         const text = run.localName === 'br' ? '\n' : textOf(run, NS.drawing, 't');
         const start = cursor;
         cursor += scalarCount(text);
+        const properties = directChildren(run, NS.drawing, 'rPr')[0];
+        const baselineValue = properties ? attr(properties, 'baseline') : undefined;
+        const baseline = baselineValue === undefined ? undefined : Number(baselineValue);
         runs.push({
           runId: stableId(host, 'run', `${elementId}:${paragraphIndex}:${runIndex}`),
           text,
           startScalar: start,
-          endScalar: cursor
+          endScalar: cursor,
+          ...(baseline !== undefined && Number.isInteger(baseline) && Math.abs(baseline) <= 100000
+            ? { baseline }
+            : {})
         });
         paragraphText += text;
       });

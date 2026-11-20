@@ -214,6 +214,9 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
     for (const field of allowed) {
       const item = command[field];
       if (item === undefined && optional.has(field)) continue;
+      // This command validates baseline below as an optional style patch.
+      // Omitting it must preserve existing superscript/subscript formatting.
+      if (command.type === 'setTextRangeStyle' && field === 'baseline') continue;
       if (
         command.type === 'replaceAllText' &&
         ['slideId', 'elementId'].includes(field) &&
@@ -258,7 +261,6 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
         if (!integer(item) || item < 1) invalid();
         continue;
       }
-      if (command.type === 'setTextRangeStyle' && field === 'baseline') continue;
       if (styleFields.includes(field)) continue;
       if (paragraphFields.includes(field)) continue;
       if (['xEmu', 'yEmu', 'cxEmu', 'cyEmu', 'row', 'column', 'rows', 'columns'].includes(field)) {

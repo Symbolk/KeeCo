@@ -944,12 +944,38 @@
   pointer-events: none;
   fill: var(--app-primary, #3264d6);
 }
-.office-ppt-text-selection > g {
+.office-ppt-text-highlight {
   opacity: 0.25;
 }
 .office-ppt-text-caret {
-  stroke: var(--app-text, #19344b);
-  stroke-width: 1.5;
+  stroke: var(--app-primary, #3264d6);
+  stroke-width: 2;
+  stroke-linecap: round;
+  animation: office-ppt-caret-breathe 1200ms ease-in-out 600ms infinite;
+}
+.office-ppt-text-caret-glow {
+  stroke-width: 4;
+  opacity: 0.3;
+  filter: blur(1px);
+}
+.office-ppt-text-caret.is-composing {
+  animation: none;
+}
+@keyframes office-ppt-caret-breathe {
+  0%,
+  25%,
+  100% {
+    opacity: 1;
+  }
+  55%,
+  75% {
+    opacity: 0.15;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .office-ppt-text-caret {
+    animation: none;
+  }
 }
 .office-ppt-object.is-editing {
   z-index: 2;

@@ -688,7 +688,7 @@ export function OfficePptTextEditor({
         aria-disabled={disabled || undefined}
       />
       <svg className="office-ppt-text-selection" aria-hidden="true">
-        <g>
+        <g className="office-ppt-text-highlight">
           {overlay.geometry.glyphs
             .filter((glyph) => glyph.start < end && glyph.end > start)
             .map((glyph, index) => (
@@ -699,13 +699,24 @@ export function OfficePptTextEditor({
             ))}
         </g>
         {overlay.active && start === end && caret && (
-          <line
-            className="office-ppt-text-caret"
-            x1={caret.top.x}
-            y1={caret.top.y}
-            x2={caret.bottom.x}
-            y2={caret.bottom.y}
-          />
+          <g
+            key={`${overlay.focus}:${caret.top.x}:${caret.top.y}:${element.text}`}
+            className={`office-ppt-text-caret${composing.current ? ' is-composing' : ''}`}
+          >
+            <line
+              className="office-ppt-text-caret-glow"
+              x1={caret.top.x}
+              y1={caret.top.y}
+              x2={caret.bottom.x}
+              y2={caret.bottom.y}
+            />
+            <line
+              x1={caret.top.x}
+              y1={caret.top.y}
+              x2={caret.bottom.x}
+              y2={caret.bottom.y}
+            />
+          </g>
         )}
       </svg>
     </div>

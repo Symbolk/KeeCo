@@ -73,6 +73,54 @@ describe('official MCP SDK ownership', () => {
   });
 });
 
+// The MCP adapter owns one official SDK; ACP and A2A must follow the same
+// ownership rule. Business modules reach a protocol through its adapter's
+// contract, while tests may still bind the SDK for independent peers.
+describe('official ACP and A2A SDK ownership', () => {
+  const owners: Array<[string, string, string, string, string]> = [
+    ['a2a', '@a2a-js/sdk', 'packages/protocol-a2a', '@keeco/protocol-a2a', 'a2a-sdk-boundary'],
+    [
+      'acp',
+      '@agentclientprotocol/sdk',
+      'packages/protocol-acp',
+      '@keeco/protocol-acp',
+      'acp-sdk-boundary'
+    ]
+  ];
+
+  it.each(owners)(
+    'rejects %s SDK imports outside the owning adapter',
+    async (_label, sdk, ownerDir, _workspace, rule) => {
+      const source = `import { Peer } from '${sdk}';`;
+      const root = await fixture('protocol-sdk-import', {
+        'apps/api/src/tool.ts': source,
+        'packages/example/src/tool.ts': source,
+        [`${ownerDir}/src/sdk.ts`]: source,
+        'tests/peer.ts': source
+      });
+      const violations = (await rendered(root)).filter((line) => line.includes(rule));
+      expect(violations).toHaveLength(2);
+      expect(violations.some((line) => line.startsWith('apps/api/src/tool.ts:'))).toBe(true);
+      expect(violations.some((line) => line.startsWith('packages/example/src/tool.ts:'))).toBe(
+        true
+      );
+    }
+  );
+
+  it.each(owners)(
+    'rejects %s SDK manifest dependencies outside the owning adapter',
+    async (_label, sdk, ownerDir, workspace, rule) => {
+      const root = await fixture('protocol-sdk-manifest', {
+        'package.json': JSON.stringify({ workspaces: ['packages/*', 'apps/*'] }),
+        'packages/example/package.json': manifest('@keeco/example', { [sdk]: '1.0.0' }),
+        'apps/api/package.json': manifest('@keeco/api', { [sdk]: '1.0.0' }),
+        [`${ownerDir}/package.json`]: manifest(workspace, { [sdk]: '1.0.0' })
+      });
+      expect((await rendered(root)).filter((line) => line.includes(rule))).toHaveLength(2);
+    }
+  );
+});
+
 describe('shared browser exports and host configuration', () => {
   it.each([
     "import { Control } from '../components/Control';",

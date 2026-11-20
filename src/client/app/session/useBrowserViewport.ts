@@ -17,9 +17,10 @@ export function useBrowserViewport(
     let pending: BrowserViewport | undefined;
     let last = '';
     let sending = false;
+    let foreground = document.hasFocus();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const flush = async () => {
-      if (cancelled || sending || !pending) return;
+      if (cancelled || sending || !pending || !foreground || document.hidden) return;
       const viewport = pending;
       pending = undefined;
       const key = JSON.stringify(viewport);
@@ -32,7 +33,7 @@ export function useBrowserViewport(
         if (!cancelled) onError(cause instanceof Error ? cause.message : String(cause));
       } finally {
         sending = false;
-        if (!cancelled && pending) void flush();
+        if (!cancelled && pending && timer === undefined) void flush();
       }
     };
     const measure = () => {
@@ -49,8 +50,29 @@ export function useBrowserViewport(
         deviceScaleFactor: Math.max(1, Math.min(3, window.devicePixelRatio || 1))
       };
       clearTimeout(timer);
-      timer = setTimeout(() => void flush(), 150);
+      timer = setTimeout(() => {
+        timer = undefined;
+        void flush();
+      }, 150);
     };
+    const focus = () => {
+      foreground = true;
+      last = '';
+      measure();
+    };
+    const blur = () => {
+      foreground = false;
+      pending = undefined;
+      clearTimeout(timer);
+      timer = undefined;
+    };
+    const visibility = () => {
+      if (document.hidden) blur();
+      else if (document.hasFocus()) focus();
+    };
+    window.addEventListener('focus', focus);
+    window.addEventListener('blur', blur);
+    document.addEventListener('visibilitychange', visibility);
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     window.addEventListener('resize', measure);
@@ -58,6 +80,9 @@ export function useBrowserViewport(
     return () => {
       cancelled = true;
       clearTimeout(timer);
+      window.removeEventListener('focus', focus);
+      window.removeEventListener('blur', blur);
+      document.removeEventListener('visibilitychange', visibility);
       observer.disconnect();
       window.removeEventListener('resize', measure);
     };

@@ -21,6 +21,89 @@ function submit() {
   });
   fireEvent.click(screen.getByRole('button', { name: '打开网页' }));
 }
+it('offers settings before launch and remembers the address engine without a Google sign-in entry', async () => {
+  const launch = vi.spyOn(interactionsApi, 'launch').mockResolvedValue(resource);
+  const props = { onOpen: () => true, sessionId: 'current-session' };
+  const key = 'keeco.browser.preferences.v1:guest';
+  try {
+    const view = render(<BrowserTabStart {...props} />);
+    expect(screen.queryByRole('button', { name: '登录 Google' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '更多操作' }));
+    const settings = await screen.findByRole('menuitem', { name: '浏览器设置' });
+    expect(screen.queryByRole('menuitem', { name: '登录 Google' })).toBeNull();
+    fireEvent.click(settings);
+    fireEvent.click(await screen.findByRole('radio', { name: 'Bing' }));
+    fireEvent.click(screen.getByRole('switch', { name: '显示完整网址' }));
+    expect(launch).not.toHaveBeenCalled();
+    view.unmount();
+    render(<BrowserTabStart {...props} />);
+    expect(screen.getByPlaceholderText('搜索 Bing 或输入网址')).toBeTruthy();
+    const input = screen.getByRole<HTMLInputElement>('textbox', { name: '浏览器地址' });
+    fireEvent.change(input, { target: { value: 'A & B' } });
+    fireEvent.submit(input.form!);
+    await waitFor(() =>
+      expect(launch).toHaveBeenCalledWith({
+        kind: 'browser',
+        url: 'https://www.bing.com/search?q=A+%26+B',
+        sessionId: props.sessionId
+      })
+    );
+  } finally {
+    localStorage.removeItem(key);
+  }
+});
+it('keeps Google Search local until submission, then opens the encoded query in the same session', async () => {
+  const launch = vi.spyOn(interactionsApi, 'launch').mockResolvedValue(resource);
+  const open = vi.fn(() => true);
+  render(<BrowserTabStart onOpen={open} sessionId="current-session" />);
+  const search = screen.getByRole<HTMLInputElement>('searchbox', { name: 'Google 搜索' });
+  fireEvent.submit(search.form!);
+  fireEvent.change(search, { target: { value: '  例子 C++ & C#  ' } });
+  expect(launch).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '使用 Google 搜索' }));
+  await waitFor(() => expect(open).toHaveBeenCalledTimes(1));
+  const url = new URL('https://www.google.com/search');
+  url.searchParams.set('q', '例子 C++ & C#');
+  expect(launch).toHaveBeenCalledExactlyOnceWith({
+    kind: 'browser',
+    sessionId: 'current-session',
+    url: url.href
+  });
+});
+
+it.each([
+  ['KeeCo', 'https://www.google.com/search?q=KeeCo'],
+  [
+    'site:example.com 文档',
+    'https://www.google.com/search?q=site%3Aexample.com+%E6%96%87%E6%A1%A3'
+  ],
+  ['docs.example.org/a?q=x', 'https://docs.example.org/a?q=x'],
+  ['localhost:9900', 'https://localhost:9900'],
+  ['[::1]:8080/app', 'https://[::1]:8080/app'],
+  ['http://devbox:9900', 'http://devbox:9900']
+])('resolves address-bar input %s', async (value, url) => {
+  const launch = vi.spyOn(interactionsApi, 'launch').mockResolvedValue(resource);
+  render(<BrowserTabStart onOpen={() => true} />);
+  const input = screen.getByRole<HTMLInputElement>('textbox', { name: '浏览器地址' });
+  fireEvent.change(input, { target: { value } });
+  fireEvent.submit(input.form!);
+  await waitFor(() => expect(launch).toHaveBeenCalledExactlyOnceWith({ kind: 'browser', url }));
+});
+
+it('keeps an unsupported address out of search and accepts the next valid edit', async () => {
+  const launch = vi.spyOn(interactionsApi, 'launch').mockResolvedValue(resource);
+  render(<BrowserTabStart onOpen={() => true} />);
+  const input = screen.getByRole<HTMLInputElement>('textbox', { name: '浏览器地址' });
+  fireEvent.change(input, { target: { value: 'file:///private/notes' } });
+  fireEvent.submit(input.form!);
+  expect(input.validity.customError).toBe(true);
+  expect(launch).not.toHaveBeenCalled();
+  fireEvent.change(input, { target: { value: 'example.com' } });
+  expect(input.validity.customError).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: '打开网页' }));
+  await waitFor(() => expect(launch).toHaveBeenCalledTimes(1));
+});
+
 it('opens the address directly without browsing other resource sessions', async () => {
   const list = vi.spyOn(interactionsApi, 'listResources');
   vi.spyOn(interactionsApi, 'launch').mockResolvedValue(resource);

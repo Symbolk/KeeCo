@@ -2,7 +2,61 @@ import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-li
 import { afterEach, expect, it, vi } from 'vitest';
 import { SessionTabs, SessionTabStart } from './SessionTabs';
 import { useSessionTabs } from './useSessionTabs';
+import { BrowserToolbar } from '@keeco/components/advanced/BrowserToolbar';
 afterEach(cleanup);
+
+it('focuses only the active browser address and restores the latest page after Escape', () => {
+  const navigate = vi.fn();
+  function Tabs({ url, readOnly = false }: { url: string; readOnly?: boolean }) {
+    return (
+      <SessionTabs
+        tabs={['first', 'second'].map((key) => ({
+          key,
+          kind: 'interaction-resource',
+          resourceKind: 'browser',
+          resourceId: key,
+          title: key,
+          url: key === 'first' ? 'https://other.test/' : url
+        }))}
+        active="second"
+        full={false}
+        onSelect={vi.fn()}
+        onClose={vi.fn()}
+        onHide={vi.fn()}
+        documentPane={null}
+        renderTab={(tab) =>
+          tab.kind === 'interaction-resource' && (
+            <BrowserToolbar address={tab.url!} onNavigate={navigate} readOnly={readOnly} />
+          )
+        }
+      />
+    );
+  }
+  const original = 'https://example.test/news?q=test';
+  const view = render(<Tabs url={original} />);
+  const tab = screen.getByRole('tab', { name: 'second' });
+  expect(tab.title).toContain('example.test');
+  fireEvent.keyDown(tab, { key: 'l', metaKey: true });
+  const input = screen.getByRole<HTMLInputElement>('textbox', { name: '浏览器地址' });
+  expect(document.activeElement).toBe(input);
+  expect(input.value.slice(input.selectionStart!, input.selectionEnd!)).toBe(original);
+  fireEvent.change(input, { target: { value: 'pending.test' } });
+  const latest = 'https://updated.test:8443/path';
+  view.rerender(<Tabs url={latest} />);
+  expect(input.value).toBe('pending.test');
+  fireEvent.keyDown(input, { key: 'Escape' });
+  expect(input.value).toBe(latest);
+  expect(screen.getByText('updated.test:8443')).toBeTruthy();
+  expect(navigate).not.toHaveBeenCalled();
+
+  view.rerender(<Tabs url={latest} readOnly />);
+  fireEvent.keyDown(tab, { key: 'l', ctrlKey: true });
+  const observerInput = screen.getByRole<HTMLInputElement>('textbox', { name: '浏览器地址' });
+  expect(document.activeElement).toBe(observerInput);
+  expect(observerInput.readOnly).toBe(true);
+  fireEvent.submit(observerInput.form!);
+  expect(navigate).not.toHaveBeenCalled();
+});
 
 it('hides duplicate add and close affordances on the sole guide, keeping collapse available', () => {
   const props = {

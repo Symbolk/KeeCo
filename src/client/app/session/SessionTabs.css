@@ -119,6 +119,14 @@
   pointer-events: none !important;
 }
 
+.keeco-editor-tab .workspace-site-icon {
+  --name-avatar-font-size: var(--keeco-font-caption);
+  --name-avatar-font-weight: var(--keeco-weight-strong);
+  --name-avatar-background: var(--keeco-color-bg-fill);
+  --name-avatar-color: var(--ant-color-text-secondary);
+  border-radius: var(--keeco-radius-sm);
+}
+
 /* Layout controls stay at the edge; shared tab chrome owns the tab geometry. */
 .workspace-tab-controls-spacer {
   flex: 1 1 0;

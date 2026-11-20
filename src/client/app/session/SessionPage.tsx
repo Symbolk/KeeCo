@@ -1414,12 +1414,13 @@ function SessionPageContent() {
           onLocation={(url) => tabs.updateBrowserLocation(tab.key, url)}
           onReopen={
             tab.resourceKind === 'browser'
-              ? async (url) => {
+              ? async (url, restartOnly) => {
                   const replaceTab = tabs.captureTarget(tab.key);
                   if (!tabs.isTargetCurrent(replaceTab)) return;
                   const resource = await interactionsApi.launch({
                     kind: 'browser',
                     url,
+                    ...(restartOnly ? { restartOnly } : {}),
                     ...(sessionId ? { sessionId, replacesResourceId: tab.resourceId } : {})
                   });
                   if (!tabs.isTargetCurrent(replaceTab)) {

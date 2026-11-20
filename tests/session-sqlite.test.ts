@@ -1,9 +1,13 @@
 import { withSessionProcess } from '@keeco/session/process-projection';
-import { externalAgentProviderSchema } from '@keeco/contracts';
+import { defaultCompanionSettings, externalAgentProviderSchema } from '@keeco/contracts';
+import { CompanionNotifications } from '@keeco/h2h';
+import { SqliteNotificationStore } from '@keeco/notifications';
+import { PersistentCompanionSettings } from '../apps/api/src/companion-settings.js';
+import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import {
   appendProcessCheckpoint,
@@ -648,6 +652,106 @@ describe('restart re-entrancy', () => {
     await restarted.initialize();
     expect((await restarted.getSession({ tenantId: 'tenant-a' }, 'kept'))?.id).toBe('kept');
   });
+
+  it('refuses to reopen a v6 sessions database with the v5 runtime', async () => {
+    await database.migrate('sessions', 6, [
+      { sql: 'CREATE TABLE future_session_data(id TEXT PRIMARY KEY)' }
+    ]);
+    await database.close();
+    database = await SqliteDatabase.open(join(directory, 'owner.db'));
+    const restarted = new SqliteSessionStore(database, bindingPort({}).port);
+    await expect(restarted.initialize()).rejects.toMatchObject({
+      code: 'sqlite_domain_schema_newer_than_runtime'
+    });
+  });
+
+  it('indexes run-raised pending questions when upgrading an existing v4 database', async () => {
+    const path = join(directory, 'v4.db');
+    await database.close();
+    database = await SqliteDatabase.open(path);
+    // Build the old schema with the original migration statements and checksums.
+    const migrate = database.migrate.bind(database);
+    const legacy = vi
+      .spyOn(database, 'migrate')
+      .mockImplementation(async (domain, version, steps) => {
+        if (domain !== 'sessions' || version <= 4) await migrate(domain, version, steps);
+      });
+    store = new SqliteSessionStore(database, bindingPort({}).port);
+    await store.initialize();
+    legacy.mockRestore();
+    await create('history');
+    const questionId = newEntityId();
+    await database.query(
+      `INSERT INTO session_questions
+       (tenant_id,session_id,question_id,question,blocking,status,asked_by_run,created_at)
+       VALUES ('tenant-a','history',?,'Pending','none','asked','run-1',0)`,
+      [questionId]
+    );
+    const pendingIndex = () =>
+      database.query(
+        "SELECT sql FROM sqlite_schema WHERE name='session_questions_companion_pending_idx'"
+      );
+    expect((await pendingIndex()).rows).toHaveLength(0);
+
+    await database.close();
+    database = await SqliteDatabase.open(path);
+    store = new SqliteSessionStore(database, bindingPort({}).port);
+    await store.initialize();
+    expect((await pendingIndex()).rows[0]?.['sql']).toMatch(
+      /WHERE\s+status\s*=\s*'asked'\s+AND\s+asked_by_run IS NOT NULL/i
+    );
+    expect(
+      (await database.query('PRAGMA index_info(session_questions_companion_pending_idx)')).rows.map(
+        (row) => row['name']
+      )
+    ).toEqual(['tenant_id', 'session_id', 'question_id']);
+    expect(
+      (await database.query("SELECT 1 FROM sqlite_schema WHERE name='session_questions_open_idx'"))
+        .rows
+    ).toHaveLength(1);
+    await store.initialize();
+    expect((await database.query('SELECT question_id,status FROM session_questions')).rows).toEqual(
+      [{ question_id: questionId, status: 'asked' }]
+    );
+  });
+});
+
+it('uses the pending-question index for the companion notification sweep over answered history', async () => {
+  const { tenantId, userId, ownerId } = await ensureTestLocalOwner(database);
+  const sessionId = newEntityId();
+  await create(sessionId, {
+    tenantId,
+    ownerId: userId,
+    aliases: [{ sourceKind: 'personal-companion', sourceId: ownerId }]
+  });
+  const settings = await PersistentCompanionSettings.sqlite(database);
+  await settings.save(ownerId, { expectedRevision: 0, settings: defaultCompanionSettings() });
+  await SqliteNotificationStore.open(database);
+  await database.query(
+    `INSERT INTO session_questions
+     (tenant_id,session_id,question_id,question,blocking,status,asked_by_run,created_at)
+     SELECT ?,?,value,'History','none','answered',?,0 FROM json_each(?)`,
+    [
+      tenantId,
+      sessionId,
+      newEntityId(),
+      JSON.stringify(Array.from({ length: 1000 }, () => newEntityId()))
+    ]
+  );
+
+  const queries = vi.spyOn(database, 'query');
+  await CompanionNotifications.sqlite(database, {
+    notifications: { create: vi.fn() },
+    readable: vi.fn(),
+    onError: vi.fn()
+  }).pump();
+  const scan = queries.mock.calls.find(([sql]) => /\bsession_questions\b/i.test(sql));
+  expect(scan).toBeDefined();
+  const [sql, params] = scan!;
+  const plan = await database.query(`EXPLAIN QUERY PLAN ${sql}`, params);
+  expect(plan.rows.map((row) => row['detail'])).toContainEqual(
+    expect.stringMatching(/\bUSING (?:COVERING )?INDEX session_questions_companion_pending_idx\b/i)
+  );
 });
 
 it('rebuilds a terminal extension checkpoint from SQLite after its definition is unloaded', async () => {

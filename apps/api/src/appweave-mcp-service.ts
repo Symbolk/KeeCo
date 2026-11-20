@@ -90,6 +90,7 @@ export function createAppweaveMcpService(options: {
         (row) =>
           row.installationId === installationId &&
           row.componentId === 'mcp:service' &&
+          row.packageDigest === snapshot.revision.digest &&
           row.principal.subjectId === actor.subjectId &&
           row.principal.subjectKind === actor.subjectKind &&
           row.principal.workspaceId === config.runtime.workspaceId
@@ -108,12 +109,20 @@ export function createAppweaveMcpService(options: {
       // newer protocol revision and would refuse the handshake.
       profile: '2025-06-18',
       headers: {},
-      environment: { APPWEAVE_REPO: layout.repoRoot }
+      environment: {
+        APPWEAVE_REPO: layout.workspaceRoot,
+        APPWEAVE_TRACER_URL: `http://127.0.0.1:${config.appweaveMcp?.ports?.tracer ?? defaultAppWeaveEnginePorts.tracer}`,
+        APPWEAVE_CONTEXT_MODEL_URL: `http://127.0.0.1:${config.appweaveMcp?.ports?.contextModel ?? defaultAppWeaveEnginePorts.contextModel}`,
+        APPWEAVE_TRACER_DB_URL: `http://127.0.0.1:${config.appweaveMcp?.ports?.tracerDb ?? defaultAppWeaveEnginePorts.tracerDb}`,
+        APPWEAVE_ORCHESTRATOR_URL: `http://127.0.0.1:${config.appweaveMcp?.ports?.orchestrator ?? defaultAppWeaveEnginePorts.orchestrator}`
+      }
     });
     const principal = principalOf(actor);
     const bound = await localMcp.owner.availableComponents(principal);
     if (bound.some((row) => row.installationId === installationId)) return;
-    let current = snapshot.installation;
+    // Approval withdrawal may have changed the acquisition/control state.
+    // Continue from the live installation, not the pre-approval snapshot.
+    let current = (await service.inspect(actor, installationId)).installation;
     if (current.observedState === 'failed')
       current = await service.recover(actor, installationId, current.controlVersion);
     if (['active', 'partially_active'].includes(current.observedState))
@@ -141,13 +150,19 @@ export function createAppweaveMcpService(options: {
       try {
         const localMcp = requireLocalMcp();
         const rows = await options.service().listInstallations(actor, 'mcp-server');
-        const installed = rows.find((row) => row.revision.packageKey === 'appweave-mcp');
+        const installed = rows.find(
+          (row) =>
+            row.revision.packageKey === 'appweave-mcp' &&
+            row.installation.observedState !== 'tombstoned'
+        );
         if (installed)
           connection = await localMcp.store.transact(actor.tenantId, (state) => {
             const approval = state.approvals.find(
               (row) =>
                 row.installationId === installed.installation.id &&
-                row.componentId === 'mcp:service'
+                row.componentId === 'mcp:service' &&
+                row.packageDigest === installed.revision.digest &&
+                row.status === 'approved'
             );
             const binding = approval
               ? state.bindings.find(

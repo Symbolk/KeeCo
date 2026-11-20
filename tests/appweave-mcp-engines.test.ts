@@ -154,7 +154,7 @@ describe('AppWeave engine service env contract', () => {
     ).toMatchObject({
       TRACER_SERVER_PORT: '14567',
       TRACER_SERVER_HOST: '127.0.0.1',
-      TRACER_SERVE_STATIC: 'true',
+      TRACER_SERVE_STATIC: 'false',
       TRACER_OUTPUT_ROOT: join(workspace, 'outputs', '01-evidence')
     });
     expect(
@@ -228,6 +228,9 @@ describe('AppWeave engine supervisor', () => {
     });
     expect(await second.start()).toMatchObject({ started: [], reused: ['alpha'] });
     await second.stop();
+    const otherWorkspace = supervisorOf(root, join(root, 'other-workspace'), [service]);
+    await expect(otherWorkspace.start()).rejects.toThrow('appweave_engine_workspace_unverified');
+    await otherWorkspace.stop();
     // Releasing the reuser must not kill the original owner's child.
     expect(supervisor.status()).toMatchObject({ alpha: 'healthy' });
     await supervisor.stop();

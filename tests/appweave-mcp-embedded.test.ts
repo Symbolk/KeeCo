@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
 import Fastify from 'fastify';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -10,6 +11,7 @@ import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@
 import { StandardPluginService, SqliteStandardPluginStore } from '@keeco/plugin-platform';
 import { linKeeMemOffer } from '../apps/api/src/linkeemem-offer.js';
 import { appweaveMcpOffer } from '../apps/api/src/appweave-mcp-offer.js';
+import { parseAgentPluginPackage, toStandardPackageSupply } from '@keeco/imports';
 import { registerStandardPluginRoutes } from '../apps/api/src/standard-plugin-import.js';
 import type { AppweaveServerStatus } from '../apps/api/src/standard-plugin-import.js';
 
@@ -20,7 +22,7 @@ import type { AppweaveServerStatus } from '../apps/api/src/standard-plugin-impor
 // the memoryServer doubles in tests/custom-mcp-connector.test.ts.
 
 interface Harness {
-  start: ReturnType<typeof vi.fn>;
+  start: ReturnType<typeof vi.fn<(actor: unknown, installationId: string) => Promise<void>>>;
   statusState: AppweaveServerStatus;
 }
 
@@ -77,6 +79,24 @@ it('serves the embedded AppWeave offer: catalog, one-click install, failure taxo
     return result;
   };
   try {
+    const old = parseAgentPluginPackage({
+      market: 'agent-plugins',
+      files: ['plugin.json', 'mcp.json'].map((path) => ({
+        path,
+        content: Buffer.from(
+          readFileSync(
+            new URL(
+              '../packages/plugins/src/builtin/appweave-mcp/agent-plugin/' + path,
+              import.meta.url
+            ),
+            'utf8'
+          ).replace('"version": "1.0.0"', '"version": "0.0.1"')
+        )
+      }))
+    });
+    expect(old.ok).toBe(true);
+    if (!old.ok) throw new Error('old package fixture invalid');
+    await service.importPackage(original, toStandardPackageSupply(old.pkg), 'older-appweave');
     // The offer is a builtin catalog entry with its skill document.
     const packagesResponse = await call('GET', '/api/v1/standard-plugins/packages');
     const packages = packagesResponse.json();
@@ -85,10 +105,10 @@ it('serves the embedded AppWeave offer: catalog, one-click install, failure taxo
     expect(offer).toMatchObject({
       packageKey: 'appweave-mcp',
       contents: {
-        skills: [expect.objectContaining({ key: 'appweave' })]
+        skills: [expect.objectContaining({ key: 'appweave-mcp' })]
       },
       components: expect.arrayContaining([
-        expect.objectContaining({ id: 'skill:appweave', kind: 'agent-skill' }),
+        expect.objectContaining({ id: 'skill:appweave-mcp', kind: 'agent-skill' }),
         expect.objectContaining({ id: 'mcp:service', kind: 'mcp-server' })
       ])
     });

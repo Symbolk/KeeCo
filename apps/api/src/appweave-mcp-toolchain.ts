@@ -3,6 +3,7 @@ import { promisify } from 'node:util';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile, readdir, lstat, rename, rm } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
+import { appweaveToolchainPath } from './appweave-toolchain-path.js';
 
 /**
  * Pinned acquisition for the AppWeave MCP edition (织语 MCP 版) engine stack.
@@ -150,7 +151,7 @@ async function runToolchain(options: {
   // these on Windows (HOME is usually unset there; OpenSSH uses USERPROFILE).
   const scrubbed = (): NodeJS.ProcessEnv => {
     const env: Record<string, string> = {
-      PATH: process.env.PATH ?? '',
+      PATH: appweaveToolchainPath(),
       ...(process.env.HOME ? { HOME: process.env.HOME } : {}),
       GIT_TERMINAL_PROMPT: '0',
       COREPACK_ENABLE_PROJECT_SPEC: '0',

@@ -1,6 +1,8 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createWriteStream, type WriteStream } from 'node:fs';
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
 import { get as httpGet } from 'node:http';
 import { delimiter, dirname, join } from 'node:path';
 import { execPath } from 'node:process';
@@ -138,7 +140,7 @@ export function appWeaveServiceEnv(
         ...shared,
         TRACER_SERVER_PORT: String(def.port),
         TRACER_SERVER_HOST: APPWEAVE_ENGINE_HOST,
-        TRACER_SERVE_STATIC: 'true',
+        TRACER_SERVE_STATIC: 'false',
         TRACER_OUTPUT_ROOT: join(workspaceRoot, 'outputs', '01-evidence')
       };
     default:
@@ -291,8 +293,19 @@ export function createAppWeaveEngineSupervisor(options: AppWeaveEngineSupervisor
       log: undefined,
       exited: undefined
     };
-    const cwd = join(options.repoRoot, def.engine);
-    const argv = [...(def.useTsx ? ['--import', 'tsx'] : []), def.entry, ...(def.args ?? [])];
+    const engineRoot = join(options.repoRoot, def.engine);
+    // The tracer resolves relative evidence paths three directories above cwd.
+    // The orchestrator resolves task material under cwd. Both must share this workspace.
+    const cwd =
+      def.id === 'tracer-webapp'
+        ? join(options.workspaceRoot, '.runtime', 'tracer', 'server')
+        : options.workspaceRoot;
+    const require = createRequire(join(engineRoot, def.entry));
+    const argv = [
+      ...(def.useTsx ? ['--import', pathToFileURL(require.resolve('tsx')).href] : []),
+      join(engineRoot, def.entry),
+      ...(def.args ?? [])
+    ];
     const environment: NodeJS.ProcessEnv = {
       ...process.env,
       ...appWeaveServiceEnv(def, ports, options.workspaceRoot, dotenv),
@@ -398,6 +411,7 @@ export function createAppWeaveEngineSupervisor(options: AppWeaveEngineSupervisor
     await mkdir(join(options.workspaceRoot, 'outputs', '01-evidence'), { recursive: true });
     await mkdir(join(options.workspaceRoot, 'outputs', '03-db-schema'), { recursive: true });
     await mkdir(join(options.workspaceRoot, 'logs', 'app'), { recursive: true });
+    await mkdir(join(options.workspaceRoot, '.runtime', 'tracer', 'server'), { recursive: true });
     const started: string[] = [];
     const reused: string[] = [];
     const ownership = await Promise.all(
@@ -405,6 +419,25 @@ export function createAppWeaveEngineSupervisor(options: AppWeaveEngineSupervisor
     );
     for (const { def, ownership: own } of ownership) {
       if (own === 'ours') {
+        const receipt = await readFile(
+          join(options.workspaceRoot, 'logs', 'app', `${def.id}.owner.json`),
+          'utf8'
+        )
+          .then((text) => JSON.parse(text) as { port: number; pid: number })
+          .catch(() => null);
+        let alive = false;
+        if (receipt?.port === def.port) {
+          try {
+            process.kill(receipt.pid, 0);
+            alive = true;
+          } catch {
+            /* stale owner */
+          }
+        }
+        if (!alive)
+          throw new Error(
+            `appweave_engine_workspace_unverified: ${def.id} :${def.port}; select unused managed ports`
+          );
         tracked.get(def.id)!.state = 'healthy';
         reused.push(def.id);
         continue;
@@ -436,7 +469,13 @@ export function createAppWeaveEngineSupervisor(options: AppWeaveEngineSupervisor
       if (own !== 'free') continue;
       const entry = tracked.get(def.id)!;
       if (!(await waitHealthy(entry, deadline))) missing.push(def.id);
-      else entry.state = 'healthy';
+      else {
+        entry.state = 'healthy';
+        await writeFile(
+          join(options.workspaceRoot, 'logs', 'app', `${def.id}.owner.json`),
+          JSON.stringify({ port: def.port, pid: entry.child?.pid })
+        );
+      }
     }
     if (missing.length > 0) {
       await Promise.all(
@@ -450,7 +489,8 @@ export function createAppWeaveEngineSupervisor(options: AppWeaveEngineSupervisor
   return {
     start(): Promise<AppWeaveEngineStartReport> {
       // Overlapping callers share one run; a failed run may be retried.
-      startPromise ??= runStart().catch((error: unknown) => {
+      startPromise ??= runStart().catch(async (error: unknown) => {
+        await Promise.all([...tracked.values()].filter((row) => row.child).map(killOwned));
         startPromise = undefined;
         throw error;
       });

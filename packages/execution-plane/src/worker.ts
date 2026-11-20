@@ -1376,6 +1376,11 @@ async function composeExecutionWorkerWithPool(
       if (registerTools) {
         const mcpDshSync = startMcpDshToolSync({
           owner: installedMcp,
+          writeMedia: documentModelOutputWriter(
+            artifacts && artifactMeta
+              ? new DocumentHostAttachments(artifacts, artifactMeta)
+              : undefined
+          ),
           runFor: createLedgerNativeRunResolver(pool, runStore),
           register: registerTools,
           onError: (error) => log(`installed MCP tool sync failed: ${String(error)}`),
@@ -1764,7 +1769,7 @@ async function composeExecutionWorkerWithPool(
               kind: 'references' as const,
               composer: agentContextService,
               requestFor: nativeReferenceRequest(createLedgerNativeRunResolver(pool, runStore)),
-              timeoutMs: 5_000,
+              timeoutMs: contextConfig.contributorTimeoutMs,
               required: true
             }
           ]

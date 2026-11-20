@@ -327,7 +327,7 @@ export function registerStandardPluginRoutes(
       const revisions = await options.service.listRevisions(actor);
       // An imported head keeps its own manifest and installation/upgrade path.
       const catalogOffers = offers.filter((offer) => {
-        if ('bundle' in offer) return true;
+        if ('bundle' in offer || offer === appweaveOffer) return true;
         const head = revisions.find((revision) => revision.packageKey === offer.supply.packageKey);
         return !head || head.digest === offer.supply.digest;
       });
@@ -459,10 +459,21 @@ export function registerStandardPluginRoutes(
             .parse(request.body ?? {});
           let installation;
           try {
+            // The install click selects the current shipped MCP edition. Keep
+            // the old immutable revision, and advance its head with a CAS.
+            const appweaveHead =
+              host === appweaveOffer
+                ? ((await options.service.listRevisions(actor))
+                    .filter((row) => row.packageKey === host.supply.packageKey)
+                    .sort((a, b) => b.sequence - a.sequence)[0]?.digest ?? null)
+                : null;
             const revision = await options.service.importPackage(
               actor,
               host.supply,
-              'shipped:' + host.supply.digest
+              'shipped:' +
+                host.supply.digest +
+                (host === appweaveOffer ? ':' + (appweaveHead ?? 'new') : ''),
+              appweaveHead
             );
             installation = await options.service.install(actor, {
               packageId: revision.packageId,

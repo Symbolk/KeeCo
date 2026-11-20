@@ -21,6 +21,7 @@ import type { SecretsBox } from '@keeco/secrets';
 import type { SqliteDatabase } from '@keeco/storage';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { registerAgentPluginRoutes } from './agent-plugins.js';
 import type { CordisCatalogReader } from './cordis-plugin-views.js';
 import { McpInputDecisionRegistry, registerMcpAdminRoutes } from './mcp-admin.js';
@@ -46,6 +47,7 @@ export async function openLocalStandardPlugins(options: {
   commandReady?(id: string): boolean;
   skillReady?(tenantId: string, revisionId: string): Promise<boolean>;
   runFor: NativeRunResolver;
+  writeMedia?: Parameters<typeof startMcpDshToolSync>[0]['writeMedia'];
   register: Parameters<typeof startMcpDshToolSync>[0]['register'];
 }) {
   const { app, database, config } = options;
@@ -81,13 +83,20 @@ export async function openLocalStandardPlugins(options: {
     artifacts: options.artifacts,
     executables: {
       node: { entry: process.execPath },
-      'appweave-mcp': { entry: process.execPath, args: [appweaveMcpEntry] },
+      'appweave-mcp': {
+        entry: process.execPath,
+        args: [
+          fileURLToPath(new URL('../dist/appweave-mcp-adapter.js', import.meta.url)),
+          appweaveMcpEntry
+        ]
+      },
       ...Object.fromEntries(
         (config.mcp?.executables ?? []).map((e) => [e.id, { entry: e.entry, args: e.args }])
       )
     }
   });
   const owner = new InstalledMcpOwner({
+    holdSession: (packageKey) => packageKey === 'appweave-mcp',
     store,
     intents,
     artifacts: options.artifacts,
@@ -291,6 +300,7 @@ export async function openLocalStandardPlugins(options: {
         capabilities: mcpRuntimeCapabilityStatement
       });
       sync = startMcpDshToolSync({
+        ...(options.writeMedia ? { writeMedia: options.writeMedia } : {}),
         owner,
         runFor: options.runFor,
         register: options.register,

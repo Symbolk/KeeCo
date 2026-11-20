@@ -1,11 +1,14 @@
 import { expect, it } from 'vitest';
 import { createServer } from 'node:http';
+import { createServer as createSocketServer } from 'node:net';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join, resolve, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { configSchema } from '@keeco/config';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
+import { Client } from '@modelcontextprotocol/client';
+import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 
 /**
  * Opt-in bridge verification for the embedded AppWeave MCP edition (织语 MCP 版):
@@ -13,8 +16,9 @@ import { startPersonalLocal } from '../apps/api/src/local-entry.js';
  * them from the operator-vouched tree when not already running), auto-approves
  * the stdio MCP connection (sealed APPWEAVE_REPO, legacy 2025-06-18 profile)
  * and a session run drives the real `appweave_status` tool against the live
- * engines. Nothing here is simulated: the children, the MCP handshake, the
- * tool catalog, the DSH projection and the model loop are all live.
+ * engines. The children, MCP handshake, tool catalog and DSH projection are
+ * real; the model HTTP endpoint below is a scripted fixture. This verifies
+ * the bridge, not a real model's ability to generate an executable Skill.
  *
  * Preconditions (deliberately NOT arranged by this file):
  * - APPWEAVE_MCP_DIST=<absolute path to appweave-mcp/appweave-mcp/dist/mcp.js>
@@ -25,6 +29,58 @@ import { startPersonalLocal } from '../apps/api/src/local-entry.js';
  */
 
 const dist = process.env.APPWEAVE_MCP_DIST;
+it.skipIf(!dist)(
+  'keeps implicit browser calls on the launched random port and preserves explicit ports',
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), 'keeco-appweave-browser-'));
+    const client = new Client({ name: 'keeco-port-test', version: '1' });
+    try {
+      await client.connect(
+        new StdioClientTransport({
+          command: process.execPath,
+          args: [resolve('apps/api/dist/appweave-mcp-adapter.js'), resolve(dist!)],
+          cwd: root,
+          env: { ...process.env, APPWEAVE_REPO: root } as Record<string, string>,
+          stderr: 'pipe'
+        })
+      );
+      const catalog = await client.listTools();
+      expect(
+        catalog.tools.find((tool) => tool.name === 'skill_execute')?.inputSchema.properties?.[
+          'input'
+        ]
+      ).toMatchObject({ type: 'object' });
+      const launched = await client.callTool({
+        name: 'browser_launch',
+        arguments: { port: 0, visible: false, startUrl: 'about:blank' }
+      });
+      expect(launched.isError).not.toBe(true);
+      const pages = await client.callTool({ name: 'browser_list_pages', arguments: {} });
+      expect(pages.isError).not.toBe(true);
+      expect(JSON.stringify(pages)).toContain('about:blank');
+      const unavailable = await client.callTool({
+        name: 'browser_list_pages',
+        arguments: { cdpPort: await unusedPort() }
+      });
+      expect(unavailable.isError).toBe(true);
+    } finally {
+      await client.callTool({ name: 'browser_close', arguments: {} }).catch(() => undefined);
+      await client.close();
+      await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    }
+  },
+  90_000
+);
+
+async function unusedPort() {
+  const listener = createSocketServer();
+  await new Promise<void>((resolve) => listener.listen(0, '127.0.0.1', resolve));
+  const port = (listener.address() as { port: number }).port;
+  await new Promise<void>((resolve, reject) =>
+    listener.close((error) => (error ? reject(error) : resolve()))
+  );
+  return port;
+}
 const EXPECTED_TOOLS = [
   'appweave_status',
   'list_layers',
@@ -49,7 +105,9 @@ const EXPECTED_TOOLS = [
   'layer_task_package',
   'layer_collect',
   'layer_fail',
-  'skill_export'
+  'skill_export',
+  'workspace_files',
+  'skill_execute'
 ];
 
 it.skipIf(!dist)(
@@ -76,12 +134,37 @@ it.skipIf(!dist)(
         (message: { tool_calls?: { function: { name: string } }[] }) =>
           message.tool_calls?.some((call) => call.function.name === tool?.function?.name)
       );
+      const files = (body.tools ?? []).find(
+        (candidate: { function?: { description?: string } }) =>
+          candidate.function?.description?.includes('读取网站采集材料') === true
+      );
+      const filesAnswered = (body.messages ?? []).some(
+        (message: { tool_calls?: { function: { name: string } }[] }) =>
+          message.tool_calls?.some((call) => call.function.name === files?.function?.name)
+      );
       const call =
-        tool && !answered ? { name: tool.function.name, arguments: JSON.stringify({}) } : null;
+        tool && !answered
+          ? { name: tool.function.name, arguments: JSON.stringify({}) }
+          : files && !filesAnswered
+            ? {
+                name: files.function.name,
+                arguments: JSON.stringify({ action: 'list', path: 'outputs' })
+              }
+            : null;
       response.writeHead(200, { 'content-type': 'text/event-stream' });
       const delta = call
         ? {
-            tool_calls: [{ index: 0, id: 'appweave-bridge-call', type: 'function', function: call }]
+            tool_calls: [
+              {
+                index: 0,
+                id:
+                  call.name === files?.function?.name
+                    ? 'appweave-bridge-files'
+                    : 'appweave-bridge-call',
+                type: 'function',
+                function: call
+              }
+            ]
           }
         : { content: '织语 MCP 桥接验证完成' };
       response.end(
@@ -120,7 +203,15 @@ it.skipIf(!dist)(
         // The appweaveMcp section registers the stdio facade executable AND
         // attaches the engine supervisor, which must classify the four running
         // engines as ours and reuse them (host restarts never fight engines).
-        appweaveMcp: { repoRoot },
+        appweaveMcp: {
+          repoRoot,
+          ports: {
+            tracer: await unusedPort(),
+            contextModel: await unusedPort(),
+            tracerDb: await unusedPort(),
+            orchestrator: await unusedPort()
+          }
+        },
         logging: { level: 'error' }
       });
       host = await startPersonalLocal(config, options);
@@ -157,7 +248,7 @@ it.skipIf(!dist)(
       );
       expect(installed, JSON.stringify(installed)).toMatchObject({
         // The response carries the pre-enable installation record; the live
-        // truth is the server block: engines healthy, 24 tools connected.
+        // truth is the server block: engines healthy, including the host workspace tools.
         server: {
           state: 'running',
           connection: { tools: EXPECTED_TOOLS.length }
@@ -168,8 +259,19 @@ it.skipIf(!dist)(
       expect(engineStates.every((value) => value === 'healthy')).toBe(true);
       expect(JSON.stringify(installed)).not.toContain(repoRoot);
       const installationId = installed.id as string;
+      // Reconnecting an active installation must not reuse an acquisition
+      // whose approval revision was just withdrawn.
+      const restarted = await call(
+        'POST',
+        '/api/v1/standard-plugins/builtins/appweave-mcp/install',
+        { idempotencyKey: 'appweave-mcp-bridge-reconnect' }
+      );
+      expect(restarted.server).toMatchObject({
+        state: 'running',
+        connection: { installationId, tools: EXPECTED_TOOLS.length }
+      });
       const packageKey = 'appweave-mcp';
-      // The activated binding observed the live catalog: all 24 tools served.
+      // The activated binding observed the full live catalog.
       const approvalView = (await call('GET', '/api/v1/mcp/approvals')).data.find(
         (row: { installationId: string }) => row.installationId === installationId
       );
@@ -221,7 +323,9 @@ it.skipIf(!dist)(
             modelId: 'appweave-bridge',
             name: '隔离模型',
             upstreamModelId: 'appweave-bridge',
-            protocol: 'openai.chat'
+            protocol: 'openai.chat',
+            maxOutputTokens: 4096,
+            contextLength: 65536
           },
           201
         )
@@ -248,10 +352,14 @@ it.skipIf(!dist)(
             const { approvals } = await call('GET', `/api/v1/runs/${runId}/approvals`);
             const approval = approvals.find(
               (row: { actionable: boolean; capabilityId: string }) =>
-                row.actionable && row.capabilityId.includes('appweave_status')
+                row.actionable && /appweave_status|workspace_files/.test(row.capabilityId)
             );
             if (approval) {
-              expect(approval.arguments).toEqual({});
+              expect(approval.arguments).toEqual(
+                approval.capabilityId.includes('workspace_files')
+                  ? { action: 'list', path: 'outputs' }
+                  : {}
+              );
               await call('POST', `/api/v1/runs/${runId}/approvals/${approval.callId}`, {
                 decision: 'approved',
                 requestDigest: approval.requestDigest
@@ -284,9 +392,34 @@ it.skipIf(!dist)(
       expect(
         JSON.stringify(toolTurn),
         JSON.stringify(
-          seen.flatMap((request) => (request.tools ?? []).map((t) => t.function?.name))
+          seen.flatMap((request) =>
+            ((request as { tools?: { function?: { name?: string } }[] }).tools ?? []).map(
+              (tool) => tool.function?.name
+            )
+          )
         )
       ).toContain('服务在线');
+      // Defaults are optional INPUT fields: omitting offset must reach the peer,
+      // rather than fail the host's tool-argument validator before dispatch.
+      const fileRequest = seen.find((request) =>
+        (request as { tools?: { function?: { description?: string } }[] }).tools?.some((tool) =>
+          tool.function?.description?.includes('读取网站采集材料')
+        )
+      ) as { tools: { function: { description: string; parameters: { required?: string[] } } }[] };
+      expect(
+        fileRequest.tools.find((tool) => tool.function.description.includes('读取网站采集材料'))
+          ?.function.parameters.required
+      ).not.toContain('offset');
+      const toolMessages = (seen as { messages?: { role: string; content: unknown }[] }[])
+        .flatMap((request) => request.messages ?? [])
+        .filter((message) => message.role === 'tool')
+        .map((message) => JSON.stringify(message.content));
+      expect(toolMessages.some((content) => content.includes('items'))).toBe(true);
+      expect(toolMessages.some((content) => content.includes('invalid arguments'))).toBe(false);
+      const systemMessages = (seen as { messages?: { role: string; content: unknown }[] }[])
+        .flatMap((request) => request.messages ?? [])
+        .filter((message) => message.role === 'system');
+      expect(JSON.stringify(systemMessages)).not.toContain('首次使用先调用 appweave.setup');
       const current = await call('GET', `/api/v1/standard-plugins/installations/${installationId}`);
       await call('POST', `/api/v1/standard-plugins/installations/${installationId}/disable`, {
         expectedControlVersion: current.installation.controlVersion

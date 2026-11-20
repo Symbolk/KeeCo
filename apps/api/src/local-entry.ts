@@ -5986,7 +5986,7 @@ export async function startPersonalLocal(
         kind: 'references',
         composer: runtime.agentContext,
         requestFor: nativeReferenceRequest(nativeRunFor),
-        timeoutMs: 5_000,
+        timeoutMs: config.runtime.context?.contributorTimeoutMs ?? 10_000,
         required: true
       }
     ]);
@@ -6682,6 +6682,7 @@ export async function startPersonalLocal(
     });
     if (secrets)
       localMcp = await openLocalStandardPlugins({
+        writeMedia: documentModelOutputWriter(sessionAttachments),
         ...(memoryTarget ? { resolveHttpEndpoint: memoryTarget.resolve } : {}),
         commandReady: (id) => commandPlugins.isOwnedReady(id),
         skillReady: (tenantId, revisionId) =>

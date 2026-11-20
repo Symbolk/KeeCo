@@ -18,6 +18,7 @@ import type { PluginBrowserHost } from './plugin-browser-host.js';
 import type { PluginEngine } from './plugin-engine-host.js';
 import { installGeneratedBundle } from './generated-bundle.js';
 import { decodePluginFiles, pluginFilesSchema } from './plugin-upload.js';
+import { appweaveToolchainPath } from './appweave-toolchain-path.js';
 
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 type BundleFile = { path: string; bytes: Uint8Array };
@@ -98,7 +99,7 @@ export class AppWeaveHost {
           upstreamRoot: join(this.options.directory, 'toolchain/upstream'),
           databaseSourcesFile: join(this.options.directory, 'database-sources.json')
         }),
-        path: [dirname(process.execPath), process.env.PATH ?? ''].join(':')
+        path: appweaveToolchainPath()
       }
     };
   }

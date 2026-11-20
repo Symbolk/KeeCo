@@ -2718,6 +2718,9 @@ async function buildAppCore(
   if (installedMcp) {
     const mcpDshSync = startMcpDshToolSync({
       owner: installedMcp,
+      writeMedia: documentModelOutputWriter(
+        artifacts && artifactMeta ? new DocumentHostAttachments(artifacts, artifactMeta) : undefined
+      ),
       runFor: (input) => nativeRunResolver(input),
       register: (definitions) => runtime.harness.registerCapabilityTools(definitions),
       onError: (error) =>
@@ -5967,7 +5970,7 @@ async function buildAppCore(
         kind: 'references',
         composer: runtime.agentContext,
         requestFor: nativeReferenceRequest(createLedgerNativeRunResolver(pool, runStore)),
-        timeoutMs: 5_000,
+        timeoutMs: config.runtime.context?.contributorTimeoutMs ?? 10_000,
         required: true
       }
     ]);

@@ -9,9 +9,14 @@ import {
 import type { OfficeElement } from '@keeco/shared/api/types/office';
 
 type TextRange = { start: number; end: number; text: string; fullText: string };
-type RenderedRun = { start: number; end: number; text: string; style: CSSProperties };
-const EDITOR_BASELINE_CORRECTION_EM = 0.5;
-const editorBaselineTop = (baselineEm = 0) => `${EDITOR_BASELINE_CORRECTION_EM - baselineEm}em`;
+type RenderedRun = {
+  start: number;
+  end: number;
+  text: string;
+  style: CSSProperties;
+  lineIndex: number;
+};
+const editorBaselineTop = (baselineEm = 0) => `${-baselineEm}em`;
 export type RenderedTextStyle = {
   bold: boolean;
   italic: boolean;
@@ -30,6 +35,7 @@ function renderedSvgText(svg: string, elementId: string, svgScale: number) {
   );
   if (!group) return undefined;
   const runs: RenderedRun[][] = [];
+  const lineCounts: number[] = [];
   const align: Array<'left' | 'center' | 'right'> = [];
   const lineHeights: number[] = [];
   const indents: number[] = [];
@@ -38,6 +44,8 @@ function renderedSvgText(svg: string, elementId: string, svgScale: number) {
     const index = Number(line.getAttribute('data-paragraph-index'));
     if (!Number.isSafeInteger(index) || index < 0) continue;
     runs[index] ??= [];
+    const lineIndex = lineCounts[index] ?? 0;
+    lineCounts[index] = lineIndex + 1;
     const anchor = line.getAttribute('text-anchor');
     if (!align[index] && anchor)
       align[index] = anchor === 'middle' ? 'center' : anchor === 'end' ? 'right' : 'left';
@@ -92,10 +100,10 @@ function renderedSvgText(svg: string, elementId: string, svgScale: number) {
           ? { fontFamily: span.getAttribute('font-family')! }
           : {})
       };
-      runs[index]!.push({ start, end, text, style });
+      runs[index]!.push({ start, end, text, style, lineIndex });
     }
   }
-  return { runs, align, lineHeights, indents, bullets };
+  return { runs, lineCounts, align, lineHeights, indents, bullets };
 }
 
 export function selectedSvgTextStyles(
@@ -190,54 +198,57 @@ function paragraphHtml(
               run
             };
           });
-      const spans = sourceRuns
-        .flatMap((run) => {
-          const localStart = run.start;
-          const localEnd = run.end;
-          if (localEnd <= localStart) return [];
-          const value = run.text;
-          const renderedRun = 'style' in run;
-          const source = 'run' in run ? run.run : undefined;
-          const size = source?.fontSizePt ?? element.fontSizePt ?? 18;
-          const runStyle: CSSProperties = renderedRun
-            ? run.style
-            : {
-                ...(source?.fontSizePt !== undefined
-                  ? { fontSize: `${Math.max(4, size * 12700 * fontScale)}px` }
-                  : {}),
-                ...(source?.color ? { color: source.color } : {}),
-                ...(source?.bold !== undefined ? { fontWeight: source.bold ? 700 : 400 } : {}),
-                ...(source?.italic !== undefined
-                  ? { fontStyle: source.italic ? 'italic' : 'normal' }
-                  : {}),
-                ...(source?.underline !== undefined || source?.strike !== undefined
-                  ? {
-                      textDecoration:
-                        [source?.underline && 'underline', source?.strike && 'line-through']
-                          .filter(Boolean)
-                          .join(' ') || 'none'
-                    }
-                  : {}),
-                ...(source?.latin || source?.ea
-                  ? {
-                      fontFamily: [source.ea, source.latin, 'sans-serif']
+      const lineSpans: string[][] = [];
+      for (const run of sourceRuns) {
+        const localStart = run.start;
+        const localEnd = run.end;
+        if (localEnd <= localStart) continue;
+        const value = run.text;
+        const renderedRun = 'style' in run;
+        const source = 'run' in run ? run.run : undefined;
+        const size = source?.fontSizePt ?? element.fontSizePt ?? 18;
+        const runStyle: CSSProperties = renderedRun
+          ? run.style
+          : {
+              ...(source?.fontSizePt !== undefined
+                ? { fontSize: `${Math.max(4, size * 12700 * fontScale)}px` }
+                : {}),
+              ...(source?.color ? { color: source.color } : {}),
+              ...(source?.bold !== undefined ? { fontWeight: source.bold ? 700 : 400 } : {}),
+              ...(source?.italic !== undefined
+                ? { fontStyle: source.italic ? 'italic' : 'normal' }
+                : {}),
+              ...(source?.underline !== undefined || source?.strike !== undefined
+                ? {
+                    textDecoration:
+                      [source?.underline && 'underline', source?.strike && 'line-through']
                         .filter(Boolean)
-                        .map((font) => {
-                          const escaped = font!.replaceAll('\\', '\\\\').replaceAll("'", "\\'");
-                          return /[\s\u0080-\uffff]/u.test(font!) ? `'${escaped}'` : escaped;
-                        })
-                        .join(', ')
-                    }
-                  : {})
-              };
-          const style: CSSProperties = {
-            ...runStyle,
-            position: 'relative',
-            top: renderedRun ? runStyle.top : editorBaselineTop((source?.baseline ?? 0) / 100000)
-          };
-          return [`<span style="${escapeHtml(cssText(style))}">${escapeHtml(value)}</span>`];
-        })
-        .join('');
+                        .join(' ') || 'none'
+                  }
+                : {}),
+              ...(source?.latin || source?.ea
+                ? {
+                    fontFamily: [source.ea, source.latin, 'sans-serif']
+                      .filter(Boolean)
+                      .map((font) => {
+                        const escaped = font!.replaceAll('\\', '\\\\').replaceAll("'", "\\'");
+                        return /[\s\u0080-\uffff]/u.test(font!) ? `'${escaped}'` : escaped;
+                      })
+                      .join(', ')
+                  }
+                : {})
+            };
+        const style: CSSProperties = {
+          ...runStyle,
+          position: 'relative',
+          top: renderedRun ? runStyle.top : editorBaselineTop((source?.baseline ?? 0) / 100000)
+        };
+        const lineIndex = 'lineIndex' in run ? run.lineIndex : 0;
+        lineSpans[lineIndex] ??= [];
+        lineSpans[lineIndex]!.push(
+          `<span style="${escapeHtml(cssText(style))}">${escapeHtml(value)}</span>`
+        );
+      }
       const paragraphAlign =
         paragraph.align ?? rendered?.align[paragraphIndex] ?? element.align ?? 'left';
       const paragraphStyle: CSSProperties = {
@@ -270,7 +281,18 @@ function paragraphHtml(
       const bulletHtml = bullet
         ? `<span data-office-decoration="true" contenteditable="false" style="${escapeHtml(cssText(bullet.style))}">${escapeHtml(bullet.text)}</span>`
         : '';
-      return `<div data-office-paragraph="true" style="${escapeHtml(cssText(paragraphStyle))}">${bulletHtml}${spans}</div>`;
+      const lineCount = Math.max(
+        1,
+        rendered?.lineCounts[paragraphIndex] ?? 0,
+        lineSpans.length,
+        bullet ? 1 : 0
+      );
+      const lines = Array.from({ length: lineCount }, (_, lineIndex) => {
+        const lineBullet = lineIndex === 0 ? bulletHtml : '';
+        const spans = lineSpans[lineIndex]?.join('') ?? '';
+        return `<span data-office-visual-line="true" style="display:block">${lineBullet}${spans}</span>`;
+      }).join('');
+      return `<div data-office-paragraph="true" style="${escapeHtml(cssText(paragraphStyle))}">${lines}</div>`;
     })
     .join('');
 }

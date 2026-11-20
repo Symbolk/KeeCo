@@ -123,10 +123,12 @@ it('scales rendered SVG font sizes to the slide CSS width while editing', () => 
       onKeyDown={vi.fn()}
     />
   );
-  const runStyle = container.querySelector('[data-office-text-editor] span')?.getAttribute('style');
+  const runStyle = container
+    .querySelector('[data-office-visual-line] > span')
+    ?.getAttribute('style');
   expect(runStyle).toContain('font-size:24px');
   expect(runStyle).toContain('position:relative');
-  expect(runStyle).toContain('top:0.5em');
+  expect(runStyle).toContain('top:0em');
 });
 it('maps rendered superscript and subscript baselines to em offsets', () => {
   const text = 'ABC';
@@ -152,10 +154,42 @@ it('maps rendered superscript and subscript baselines to em offsets', () => {
       onKeyDown={vi.fn()}
     />
   );
-  const tops = [...container.querySelectorAll('[data-office-text-editor] span')].map(
+  const tops = [...container.querySelectorAll('[data-office-visual-line] > span')].map(
     (span) => span.getAttribute('style')?.match(/top:([^;]+)/)?.[1]
   );
-  expect(tops).toEqual(['0.5em', '0.2em', '0.75em']);
+  expect(tops).toEqual(['0em', '-0.3em', '0.25em']);
+});
+it('preserves rendered visual lines without adding logical text or selection offsets', () => {
+  const text = 'ABCD';
+  const element: OfficeElement = {
+    ...elements[0]!,
+    text,
+    paragraphs: [{ paragraphId: 'paragraph-0', text }]
+  };
+  const onInput = vi.fn();
+  const onSelect = vi.fn();
+  const { container } = render(
+    <OfficePptTextEditor
+      element={element}
+      svg={`<svg><g data-element="${element.elementId}"><text data-paragraph-index="0"><tspan data-text-start="0" data-text-end="2">AB</tspan></text><text data-paragraph-index="0"><tspan data-text-start="2" data-text-end="4">CD</tspan></text></g></svg>`}
+      fontScale={1 / 9525}
+      svgScale={1}
+      style={{}}
+      ariaLabel="编辑 ABCD"
+      onInput={onInput}
+      onSelect={onSelect}
+      onBlur={vi.fn()}
+      onCompositionStart={vi.fn()}
+      onCompositionEnd={vi.fn()}
+      onKeyDown={vi.fn()}
+    />
+  );
+  const editor = container.querySelector('[data-office-text-editor]') as HTMLDivElement;
+  expect(editor.querySelectorAll('[data-office-visual-line]')).toHaveLength(2);
+  fireEvent.input(editor);
+  expect(onInput).toHaveBeenLastCalledWith(text);
+  selectEditorText(editor, 1, 3);
+  expect(onSelect).toHaveBeenLastCalledWith({ start: 1, end: 3, text: 'BC', fullText: text });
 });
 it.each([
   { anchor: 'center' as const, expected: 'safe center' },

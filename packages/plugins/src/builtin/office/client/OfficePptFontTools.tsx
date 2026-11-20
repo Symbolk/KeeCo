@@ -28,6 +28,7 @@ export function OfficePptFontTools({
   sizeAction,
   sizeStepActions,
   styleActions,
+  spacingAction,
   colorAction
 }: {
   fontName?: string;
@@ -35,6 +36,7 @@ export function OfficePptFontTools({
   sizeAction?: ReactNode;
   sizeStepActions?: ReactNode;
   styleActions?: ReactNode[];
+  spacingAction?: ReactNode;
   colorAction?: ReactNode;
 }) {
   useInterfaceLanguage();
@@ -146,7 +148,14 @@ export function OfficePptFontTools({
     },
     {
       key: 'spacing',
-      node: <OfficePendingCommand label={interfaceCopy('字符间距')} icon={ALargeSmall} compact />
+      node: spacingAction ?? (
+        <OfficePendingCommand
+          label={interfaceCopy('字符间距')}
+          icon={ALargeSmall}
+          reason={interfaceCopy('请先选中可编辑文字对象')}
+          compact
+        />
+      )
     },
     {
       key: 'highlight',

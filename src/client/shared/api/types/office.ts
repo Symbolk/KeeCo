@@ -22,6 +22,7 @@ export interface OfficeElement {
       italic?: boolean;
       underline?: boolean;
       strike?: boolean;
+      characterSpacingPt?: number;
       color?: string;
       latin?: string;
       ea?: string;
@@ -40,6 +41,7 @@ export interface OfficeElement {
   italic?: boolean;
   underline?: boolean;
   strike?: boolean;
+  characterSpacingPt?: number;
   align?: 'left' | 'center' | 'right';
   fontLatin?: string;
   fontEa?: string;

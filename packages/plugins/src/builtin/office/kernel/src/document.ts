@@ -141,6 +141,7 @@ export interface InspectView {
       italic?: boolean | undefined;
       underline?: boolean | undefined;
       strike?: boolean | undefined;
+      characterSpacingPt?: number | undefined;
       align?: ElementModel['align'] | undefined;
       fontLatin?: string | undefined;
       fontEa?: string | undefined;
@@ -159,6 +160,7 @@ export interface InspectView {
           italic?: boolean | undefined;
           underline?: boolean | undefined;
           strike?: boolean | undefined;
+          characterSpacingPt?: number | undefined;
           color?: string | undefined;
           latin?: string | undefined;
           ea?: string | undefined;
@@ -493,6 +495,7 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
           italic: element.italic,
           underline: element.underline,
           strike: element.strike,
+          characterSpacingPt: element.characterSpacingPt,
           align: element.align,
           fontLatin: element.fontLatin,
           fontEa: element.fontEa,
@@ -505,6 +508,9 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
             runs: paragraph.runs.map((run) => ({
               startScalar: run.startScalar,
               endScalar: run.endScalar,
+              ...(run.characterSpacingPt !== undefined || element.characterSpacingPt !== undefined
+                ? { characterSpacingPt: run.characterSpacingPt ?? 0 }
+                : {}),
               ...(run.baseline !== undefined ? { baseline: run.baseline } : {}),
               ...(run.fontSizePt !== undefined &&
               run.fontSizePt !== (element.fontSize ? (element.fontSize * 3) / 4 : undefined)
@@ -1580,6 +1586,11 @@ function assertF2(
         if (command.bold !== undefined && element.bold !== command.bold) return 'fail';
         if (command.italic !== undefined && element.italic !== command.italic) return 'fail';
         if (command.strike !== undefined && element.strike !== command.strike) return 'fail';
+        if (
+          command.characterSpacingPt !== undefined &&
+          element.characterSpacingPt !== Math.round(command.characterSpacingPt * 100) / 100
+        )
+          return 'fail';
       }
       if (command.align !== undefined && element.align !== command.align) return 'fail';
       if (element.text !== findElement(before, command.elementId).element.text) return 'fail';

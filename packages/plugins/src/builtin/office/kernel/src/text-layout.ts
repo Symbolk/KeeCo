@@ -1,3 +1,4 @@
+import { graphemeSegments } from 'unicode-segmenter/grapheme';
 import { advanceWithFonts, type EmbeddedFontMetrics } from './render-font.js';
 
 export type DisplayAlign = 'left' | 'center' | 'right' | 'justify';
@@ -19,6 +20,7 @@ export interface DisplayRun {
   underline?: boolean;
   strike?: boolean;
   baseline?: number;
+  characterSpacingPt?: number;
   color?: string | undefined;
   latin?: string;
   ea?: string;
@@ -95,20 +97,27 @@ export function wrapParagraph(
         const pieces: string[] = isSpace
           ? [segment]
           : [...segment].some((char) => (char.codePointAt(0) ?? 0) > 0x2e7f)
-            ? [...segment]
+            ? [...graphemeSegments(segment)].map((part) => part.segment)
             : segment.length > 20
               ? (segment.match(/.{1,10}/gs) ?? [segment])
               : [segment];
         const measure = (piece: string) =>
-          advanceWithFonts(
-            piece,
-            size,
-            fonts,
-            (text, next) => metrics.advance(text, next) * (run.bold ? 1.08 : 1)
+          Math.max(
+            0,
+            advanceWithFonts(
+              piece,
+              size,
+              fonts,
+              (text, next) => metrics.advance(text, next) * (run.bold ? 1.08 : 1)
+            ) +
+              [...graphemeSegments(piece)].length * (run.characterSpacingPt ?? 0) * 1.333
           );
         for (const piece of pieces) {
           // A single long Latin word must also wrap within its actual box.
-          const fittingPieces = measure(piece) > maxWidth && !isSpace ? [...piece] : [piece];
+          const fittingPieces =
+            measure(piece) > maxWidth && !isSpace
+              ? [...graphemeSegments(piece)].map((part) => part.segment)
+              : [piece];
           for (const fittingPiece of fittingPieces) {
             const advance = measure(fittingPiece);
             if (line.length && used + advance > maxWidth && !isSpace) push();

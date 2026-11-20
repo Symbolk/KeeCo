@@ -14,6 +14,7 @@ const INTEGER_FIELDS = new Set([
   'baseline'
 ]);
 const NUMBER_FIELDS = new Set([
+  'characterSpacingPt',
   'fontSizePt',
   'lineSpacingPercent',
   'spaceBeforePt',

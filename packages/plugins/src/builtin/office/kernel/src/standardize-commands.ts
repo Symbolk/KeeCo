@@ -108,6 +108,8 @@ function splitInsertSlide(command: InsertSlideCommand, used: Set<string>): Inser
 }
 
 function canonicalizeSetTextBody(command: SetTextBodyCommand): DocumentCommand {
+  // Empty source text is a required precondition when preserving native styles.
+  if (command.stylePolicy === 'preserveRuns') return command;
   const record = command as SetTextBodyCommand & { expectedText?: unknown; text?: unknown };
   if (!canonicalKeys(record, ['elementId', 'paragraphs', 'stylePolicy', 'expectedText', 'text']))
     return command;

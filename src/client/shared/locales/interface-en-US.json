@@ -10081,5 +10081,13 @@
   "请先点击「解析地址」，或填写允许的 IP 地址，才能保存连接配置。": "Resolve the server address or enter the allowed IP addresses before saving the connection settings.",
   "当前固定为 {{v0}}": "Currently pinned to {{v0}}",
   "恢复自动协商": "Restore automatic negotiation",
-  "高级兼容设置": "Advanced compatibility settings"
+  "高级兼容设置": "Advanced compatibility settings",
+  "很紧": "Very tight",
+  "紧": "Tight",
+  "松": "Loose",
+  "很松": "Very loose",
+  "字符间距（磅）": "Character spacing (points)",
+  "字符间距作用于整个文本框，请先取消文字选区": "Character spacing applies to the entire text box. Clear the text selection first.",
+  "混合格式": "Mixed formatting",
+  "当前字符间距：{{value}}": "Current character spacing: {{value}}"
 }

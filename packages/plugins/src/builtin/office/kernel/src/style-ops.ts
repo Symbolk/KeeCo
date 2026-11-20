@@ -167,6 +167,7 @@ export function applySetElementStyle(
   const hasTextStyle = [
     command.textColor,
     command.fontSizePt,
+    command.characterSpacingPt,
     command.bold,
     command.italic,
     command.underline,
@@ -183,6 +184,8 @@ export function applySetElementStyle(
     throw new OfficeError('unsupportedFeature', 'This shape has no editable text.');
   const runs = () => elementsByNs(shape(), NS.drawing, 'r');
   const values: Record<string, string> = {};
+  if (command.characterSpacingPt !== undefined)
+    values.spc = String(Math.round(command.characterSpacingPt * 100));
   if (command.fontSizePt !== undefined) values.sz = String(Math.round(command.fontSizePt * 100));
   if (command.bold !== undefined) values.b = command.bold ? '1' : '0';
   if (command.italic !== undefined) values.i = command.italic ? '1' : '0';
@@ -285,6 +288,11 @@ export function applySetElementStyle(
     mutate((bytes) =>
       patchAttributes(bytes, directChildren(properties(), NS.drawing, 'defRPr')[0]!, values)
     );
+    if (command.characterSpacingPt !== undefined) {
+      const endProperties = () => directChildren(paragraphs()[index]!, NS.drawing, 'endParaRPr')[0];
+      if (endProperties())
+        mutate((bytes) => patchAttributes(bytes, endProperties()!, { spc: values.spc! }));
+    }
     if (command.textColor !== undefined)
       mutate((bytes) =>
         replaceChild(

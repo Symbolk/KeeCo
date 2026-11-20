@@ -20,6 +20,7 @@ export interface TextRun {
   italic?: boolean | undefined;
   underline?: boolean | undefined;
   strike?: boolean | undefined;
+  characterSpacingPt?: number | undefined;
   color?: string | undefined;
   latin?: string | undefined;
   ea?: string | undefined;
@@ -58,6 +59,7 @@ export interface ElementModel {
   italic?: boolean | undefined;
   underline?: boolean | undefined;
   strike?: boolean | undefined;
+  characterSpacingPt?: number | undefined;
   align?: 'left' | 'center' | 'right' | undefined;
   fontLatin?: string | undefined;
   fontEa?: string | undefined;
@@ -226,7 +228,14 @@ function paragraphsFrom(
         const size = properties && Number(attr(properties, 'sz')) / 100;
         const underline = properties && attr(properties, 'u');
         const strike = properties && attr(properties, 'strike');
+        const pPr = directChildren(paragraph, NS.drawing, 'pPr')[0];
+        const defaults = pPr && directChildren(pPr, NS.drawing, 'defRPr')[0];
+        const spacing =
+          (properties && attr(properties, 'spc')) ?? (defaults && attr(defaults, 'spc'));
         runs.push({
+          ...(spacing !== undefined && Number.isFinite(Number(spacing))
+            ? { characterSpacingPt: Number(spacing) / 100 }
+            : {}),
           runId: stableId(host, 'run', `${elementId}:${paragraphIndex}:${runIndex}`),
           text,
           startScalar: start,
@@ -399,6 +408,9 @@ export function projectSlide(
     const fontSize = runProperties ? (Number(attr(runProperties, 'sz')) * 4) / 300 : 0;
     const underlineValue = runProperties ? attr(runProperties, 'u') : undefined;
     const strikeValue = runProperties ? attr(runProperties, 'strike') : undefined;
+    const defaults = txBody && elementsByNs(txBody, NS.drawing, 'defRPr')[0];
+    const spacing =
+      (runProperties && attr(runProperties, 'spc')) ?? (defaults && attr(defaults, 'spc'));
     const latinNode = runProperties
       ? directChildren(runProperties, NS.drawing, 'latin')[0]
       : undefined;
@@ -433,6 +445,10 @@ export function projectSlide(
       bold: runProperties ? attr(runProperties, 'b') === '1' : undefined,
       italic: runProperties ? attr(runProperties, 'i') === '1' : undefined,
       underline: underlineValue !== undefined ? underlineValue !== 'none' : undefined,
+      characterSpacingPt:
+        spacing !== undefined && Number.isFinite(Number(spacing))
+          ? Number(spacing) / 100
+          : undefined,
       strike: strikeValue !== undefined ? strikeValue !== 'noStrike' : undefined,
       align: paragraphProperties
         ? ({ l: 'left', ctr: 'center', r: 'right' } as const)[
@@ -530,7 +546,11 @@ export function layoutOverflow(element: ElementModel): {
  * a KPI card and a full-page body box therefore receive different limits. */
 export function textOccupancy(
   element: ElementModel,
-  paragraphs: Array<{ text: string; fontSizePt?: number | undefined }>
+  paragraphs: Array<{
+    text: string;
+    fontSizePt?: number | undefined;
+    runs?: ReadonlyArray<{ text: string; characterSpacingPt?: number | undefined }>;
+  }>
 ): {
   ratio: number;
   estimatedHeightPt: number;
@@ -556,14 +576,33 @@ export function textOccupancy(
   let estimatedLines = 0;
   for (const paragraph of paragraphs) {
     const fontSize = Math.max(8, Math.min(96, paragraph.fontSizePt ?? inheritedSize));
+    const spacing = paragraph.runs?.length
+      ? paragraph.runs.flatMap((run) =>
+          [...graphemeSegments(run.text)].map((part) => ({
+            text: part.segment,
+            spacing: run.characterSpacingPt ?? 0
+          }))
+        )
+      : [...graphemeSegments(paragraph.text)].map((part) => ({
+          text: part.segment,
+          spacing: element.characterSpacingPt ?? 0
+        }));
+    const extraByLine: number[] = [0];
+    for (const part of spacing) {
+      if (part.text === '\n') extraByLine.push(0);
+      else extraByLine[extraByLine.length - 1]! += part.spacing;
+    }
     const segments = paragraph.text.split('\n');
     let visualLines = 0;
-    for (const segment of segments) {
+    for (const [index, segment] of segments.entries()) {
       const width = [...segment].reduce((sum, char) => {
         if (/\s/u.test(char)) return sum + fontSize * 0.34;
         return sum + fontSize * (char.codePointAt(0)! > 255 ? 1 : 0.56);
       }, 0);
-      visualLines += Math.max(1, Math.ceil(width / availableWidthPt));
+      visualLines += Math.max(
+        1,
+        Math.ceil(Math.max(0, width + (extraByLine[index] ?? 0)) / availableWidthPt)
+      );
     }
     estimatedHeightPt += visualLines * fontSize * 1.24 + Math.min(8, fontSize * 0.28);
     estimatedLines += visualLines;

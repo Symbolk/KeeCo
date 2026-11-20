@@ -59,6 +59,7 @@ import { replaceSvgDraftText } from './officePptTextLayout';
 import { OfficeChartComposer } from './OfficeChartComposer';
 import { OfficePptTextBoxTools } from './OfficePptInsertMenus';
 import { OfficePptFontTools } from './OfficePptFontTools';
+import { OfficePptCharacterSpacing } from './OfficePptCharacterSpacing';
 import { OfficePptAdvancedTools } from './OfficePptAdvancedTools';
 import {
   OfficeColorPicker,
@@ -1030,6 +1031,15 @@ export function OfficePptEditor({
   const textStyleEnabled =
     element?.capability === 'editableVerified' && element.paragraphs.length > 0;
   const styleDisabled = locked;
+  const spacingValues = new Set(
+    element?.paragraphs.flatMap((paragraph) =>
+      paragraph.runs?.length
+        ? paragraph.runs.map((run) => run.characterSpacingPt ?? element.characterSpacingPt ?? 0)
+        : [element.characterSpacingPt ?? 0]
+    ) ?? [0]
+  );
+  const spacingMixed = spacingValues.size > 1;
+  const currentSpacing = [...spacingValues][0] ?? 0;
   const selectedTextRuns =
     element && textSelection && exactTextTarget && element.elementId === textSelection.id
       ? element.paragraphs
@@ -1134,6 +1144,31 @@ export function OfficePptEditor({
   const fontTools = (
     <OfficePptFontTools
       fontName={element?.fontEa ?? element?.fontLatin}
+      spacingAction={
+        textStyleEnabled && element?.kind === 'shape' && !element.parentId ? (
+          <OfficePptCharacterSpacing
+            key={element.elementId}
+            value={currentSpacing}
+            mixed={spacingMixed}
+            disabled={styleDisabled || Boolean(textSelection)}
+            disabledReason={
+              textSelection
+                ? interfaceCopy('字符间距作用于整个文本框，请先取消文字选区')
+                : undefined
+            }
+            onChange={(value) => {
+              if (!textSelection)
+                apply(`style:${element.elementId}`, [
+                  {
+                    type: 'setElementStyle',
+                    elementId: element.elementId,
+                    characterSpacingPt: value
+                  }
+                ]);
+            }}
+          />
+        ) : undefined
+      }
       fontAction={
         textStyleEnabled ? (
           <AntSelect

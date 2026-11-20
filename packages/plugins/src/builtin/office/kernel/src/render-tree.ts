@@ -581,10 +581,19 @@ function spacingRatio(value: number): number {
 function runProperties(
   node: XmlElement | undefined,
   theme: ThemeContext,
-  fallback: { sizePt: number; color?: string | undefined; latin: string; ea: string }
+  fallback: {
+    sizePt: number;
+    color?: string | undefined;
+    latin: string;
+    ea: string;
+    characterSpacingPt?: number | undefined;
+  }
 ): DisplayRun {
   const run: DisplayRun = {
     text: '',
+    ...(fallback.characterSpacingPt !== undefined
+      ? { characterSpacingPt: fallback.characterSpacingPt }
+      : {}),
     fontSizePt: fallback.sizePt,
     color: fallback.color,
     latin: sanitizeFont(fallback.latin),
@@ -596,6 +605,9 @@ function runProperties(
       const value = Number(size) / 100;
       if (value > 0 && value <= 720) run.fontSizePt = value;
     }
+    const spacing = attr(node, 'spc');
+    if (spacing !== undefined && Number.isFinite(Number(spacing)))
+      run.characterSpacingPt = Number(spacing) / 100;
     const bold = attr(node, 'b');
     if (bold !== undefined) run.bold = bold === '1';
     const italic = attr(node, 'i');
@@ -635,6 +647,7 @@ function runText(node: XmlElement): string {
 }
 
 interface TextDefaults {
+  characterSpacingPt?: number | undefined;
   sizePt: number;
   color?: string | undefined;
   latin: string;
@@ -678,7 +691,12 @@ function paragraphOf(
   const fonts = TITLE_PH.has(phType ?? '')
     ? { latin: theme.majorLatin, ea: theme.majorEa }
     : { latin: theme.minorLatin, ea: theme.minorEa };
+  const inheritedSpacing =
+    (ownDefRPr && attr(ownDefRPr, 'spc')) ?? (chainLevel?.defRPr && attr(chainLevel.defRPr, 'spc'));
   const base: TextDefaults = {
+    ...(inheritedSpacing !== undefined && Number.isFinite(Number(inheritedSpacing))
+      ? { characterSpacingPt: Number(inheritedSpacing) / 100 }
+      : {}),
     sizePt: defaults.sizePt,
     color: defaults.color,
     latin: defaults.latin || fonts.latin,
@@ -708,7 +726,7 @@ function paragraphOf(
   }
   if (!runs.length) {
     const endPr = directChildren(paragraph, NS.drawing, 'endParaRPr')[0];
-    runs.push(runProperties(endPr, theme, base));
+    runs.push(runProperties(endPr ?? defRPr, theme, base));
   }
   const result: DisplayParagraph = {
     runs,

@@ -18,7 +18,7 @@ const NUMBER_FIELDS = new Set([
   'spaceBeforePt',
   'spaceAfterPt'
 ]);
-const BOOLEAN_FIELDS = new Set(['bold', 'italic', 'underline']);
+const BOOLEAN_FIELDS = new Set(['bold', 'italic', 'underline', 'strike']);
 const STRING_ARRAY_FIELDS = new Set(['bullets', 'categories']);
 const JSON_FIELDS = new Set(['paragraphs', 'colors', 'series', 'range']);
 

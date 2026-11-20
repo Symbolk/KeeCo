@@ -21,6 +21,7 @@ import {
   Link2,
   MessageSquareText,
   Sparkles,
+  Strikethrough,
   Trash2,
   Underline
 } from 'lucide-react';
@@ -1164,6 +1165,19 @@ export function OfficePptEditor({
                 type="text"
               >
                 <Underline size={14} />
+              </TextButton>,
+              <TextButton
+                key="strike"
+                autoInsertSpace={false}
+                htmlType="button"
+                data-control="font-strike"
+                aria-label={interfaceCopy('删除线')}
+                aria-pressed={Boolean(element.strike)}
+                disabled={styleDisabled}
+                onClick={() => style({ strike: !element.strike })}
+                type="text"
+              >
+                <Strikethrough size={14} />
               </TextButton>
             ]
           : undefined
@@ -1491,7 +1505,10 @@ export function OfficePptEditor({
               color: item.textColor,
               fontWeight: item.bold ? 700 : 400,
               fontStyle: item.italic ? 'italic' : 'normal',
-              textDecoration: item.underline ? 'underline' : undefined,
+              textDecoration:
+                [item.underline && 'underline', item.strike && 'line-through']
+                  .filter(Boolean)
+                  .join(' ') || undefined,
               fontFamily: [
                 item.fontEa,
                 item.fontLatin,

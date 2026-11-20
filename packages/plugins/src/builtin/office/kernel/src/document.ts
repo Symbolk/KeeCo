@@ -138,6 +138,7 @@ export interface InspectView {
       bold?: boolean | undefined;
       italic?: boolean | undefined;
       underline?: boolean | undefined;
+      strike?: boolean | undefined;
       align?: ElementModel['align'] | undefined;
       fontLatin?: string | undefined;
       fontEa?: string | undefined;
@@ -467,6 +468,7 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
           bold: element.bold,
           italic: element.italic,
           underline: element.underline,
+          strike: element.strike,
           align: element.align,
           fontLatin: element.fontLatin,
           fontEa: element.fontEa,
@@ -1493,6 +1495,7 @@ function assertF2(
           return 'fail';
         if (command.bold !== undefined && element.bold !== command.bold) return 'fail';
         if (command.italic !== undefined && element.italic !== command.italic) return 'fail';
+        if (command.strike !== undefined && element.strike !== command.strike) return 'fail';
       }
       if (command.align !== undefined && element.align !== command.align) return 'fail';
       if (element.text !== findElement(before, command.elementId).element.text) return 'fail';

@@ -44,6 +44,7 @@ export interface ElementModel {
   bold?: boolean | undefined;
   italic?: boolean | undefined;
   underline?: boolean | undefined;
+  strike?: boolean | undefined;
   align?: 'left' | 'center' | 'right' | undefined;
   fontLatin?: string | undefined;
   fontEa?: string | undefined;
@@ -324,6 +325,7 @@ export function projectSlide(
     const paragraphProperties = txBody && elementsByNs(txBody, NS.drawing, 'pPr')[0];
     const fontSize = runProperties ? (Number(attr(runProperties, 'sz')) * 4) / 300 : 0;
     const underlineValue = runProperties ? attr(runProperties, 'u') : undefined;
+    const strikeValue = runProperties ? attr(runProperties, 'strike') : undefined;
     const latinNode = runProperties
       ? directChildren(runProperties, NS.drawing, 'latin')[0]
       : undefined;
@@ -358,6 +360,7 @@ export function projectSlide(
       bold: runProperties ? attr(runProperties, 'b') === '1' : undefined,
       italic: runProperties ? attr(runProperties, 'i') === '1' : undefined,
       underline: underlineValue !== undefined ? underlineValue !== 'none' : undefined,
+      strike: strikeValue !== undefined ? strikeValue !== 'noStrike' : undefined,
       align: paragraphProperties
         ? ({ l: 'left', ctr: 'center', r: 'right' } as const)[
             attr(paragraphProperties, 'algn') as 'l'

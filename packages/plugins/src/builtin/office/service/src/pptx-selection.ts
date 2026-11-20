@@ -146,7 +146,9 @@ export function pptxTextBatchCoverage(
     if (!owners.length) return undefined;
     owners.forEach((i) => covered.add(i));
     if (command.type === 'setTextRangeStyle') continue;
-    const length = [...command.text].length,
+    if (!paragraph || typeof command.text !== 'string') return undefined;
+    const replacementText = command.text;
+    const length = [...replacementText].length,
       delta = length - (right - left);
     for (const [i, s] of moving.entries()) {
       if (
@@ -166,7 +168,7 @@ export function pptxTextBatchCoverage(
         s.endCharacter = Math.max(left + length, b + delta);
       }
     }
-    paragraph!.text = [...chars.slice(0, start), command.text, ...chars.slice(end)].join('');
+    paragraph.text = [...chars.slice(0, start), replacementText, ...chars.slice(end)].join('');
   }
   return scopes.filter((_, i) => covered.has(i));
 }

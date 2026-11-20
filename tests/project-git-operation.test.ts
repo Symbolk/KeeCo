@@ -13,15 +13,19 @@ afterEach(async () => {
 async function fixture(kind: 'merge' | 'rebase' | 'cherry-pick' | 'revert' = 'merge') {
   const root = await mkdtemp(join(tmpdir(), 'keeco-git-operation-'));
   roots.push(root);
-  const git: ProjectGitIndexPort['run'] = async (args, index, author) => {
+  const runGit = async (
+    args: string[],
+    index?: string,
+    author?: { name: string; email: string; preserveAuthor?: boolean },
+    defaultAuthor = false
+  ) => {
     try {
       const result = await execute(
         'git',
         [
-          '-c',
-          'user.name=Original Author',
-          '-c',
-          'user.email=original@example.invalid',
+          ...(defaultAuthor
+            ? ['-c', 'user.name=Original Author', '-c', 'user.email=original@example.invalid']
+            : []),
           '-c',
           'core.hooksPath=/dev/null',
           ...args
@@ -53,6 +57,8 @@ async function fixture(kind: 'merge' | 'rebase' | 'cherry-pick' | 'revert' = 'me
       return { text: e.stdout ?? '', exitCode: e.code };
     }
   };
+  const git: ProjectGitIndexPort['run'] = (args, index, author) =>
+    runGit(args, index, author, true);
   const write = (path: string, value: string) => writeFile(join(root, path), value);
   const commit = async () => {
     expect((await git(['add', '-A'])).exitCode).toBe(0);
@@ -78,7 +84,7 @@ async function fixture(kind: 'merge' | 'rebase' | 'cherry-pick' | 'revert' = 'me
     gitDir: join(root, '.git'),
     identity: root,
     validate: async () => {},
-    run: git
+    run: (args, index, author) => runGit(args, index, author, false)
   };
   const operation = new ProjectGitOperation(port);
   const act = async (action: 'continue' | 'abort') => {
@@ -110,7 +116,7 @@ it.each(['merge', 'rebase', 'cherry-pick', 'revert'] as const)(
     expect(review.continueUnavailable).toBeUndefined();
     expect(await f.act('continue')).toMatchObject({ state: 'complete', review: { kind: null } });
     expect((await f.git(['log', '-1', '--format=%an <%ae> | %cn <%ce>'])).text.trim()).toBe(
-      `${kind === 'merge' ? 'Reviewer <reviewer@example.invalid>' : 'Original Author <original@example.invalid>'} | Reviewer <reviewer@example.invalid>`
+      `${['merge', 'revert'].includes(kind) ? 'Reviewer <reviewer@example.invalid>' : 'Original Author <original@example.invalid>'} | Reviewer <reviewer@example.invalid>`
     );
   }
 );

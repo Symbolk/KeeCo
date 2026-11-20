@@ -404,7 +404,10 @@ export class ProjectGitOperation {
         command,
         undefined,
         input.action === 'continue'
-          ? { ...input.author, preserveAuthor: before.kind !== 'merge' }
+          ? {
+              ...input.author,
+              preserveAuthor: before.kind === 'rebase' || before.kind === 'cherry-pick'
+            }
           : undefined
       );
       ok = result.exitCode === 0;

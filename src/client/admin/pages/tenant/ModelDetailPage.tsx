@@ -53,7 +53,6 @@ import {
   formatModelTokenPrice,
   formatTokenWindow,
   hasOpenProtocolRoute,
-  modelPriceFromMinorPer1k,
   normalizeProtocolRouteProtocol,
   parseTokenWindow,
   protocolRouteStrategyLabel,
@@ -572,10 +571,7 @@ export default function ModelDetailPage({
               }
               meta={
                 <>
-                  <Tag
-                    color={record.status === 'enabled' ? 'success' : 'default'}
-                    variant="filled"
-                  >
+                  <Tag color={record.status === 'enabled' ? 'success' : 'default'} variant="filled">
                     {record.status === 'enabled' ? '启用' : '停用'}
                   </Tag>
                   <Text type="secondary">调用标识</Text>
@@ -806,7 +802,8 @@ export default function ModelDetailPage({
                                 options={[
                                   {
                                     value: 'all',
-                                    label: key === 'ingressProtocol' ? '全部入口协议' : '全部上游协议'
+                                    label:
+                                      key === 'ingressProtocol' ? '全部入口协议' : '全部上游协议'
                                   },
                                   ...routeFilterOptions(graph.edges, key)
                                 ]}
@@ -992,7 +989,10 @@ export default function ModelDetailPage({
                             {formatInputTokenRange(tier.minInputTokens, tier.maxInputTokens)}
                           </DataProDescriptions.Item>
                           <DataProDescriptions.Item label="输出区间">
-                            {formatOutputTokenRange(tier.minOutputTokens ?? 0, tier.maxOutputTokens)}
+                            {formatOutputTokenRange(
+                              tier.minOutputTokens ?? 0,
+                              tier.maxOutputTokens
+                            )}
                           </DataProDescriptions.Item>
                           <DataProDescriptions.Item label="输入">
                             {formatTierPrice(
@@ -1107,7 +1107,9 @@ export default function ModelDetailPage({
   );
 
   if (onExit) {
-    return <div className="tenant-model-detail-page tenant-model-detail-drawer-body">{content}</div>;
+    return (
+      <div className="tenant-model-detail-page tenant-model-detail-drawer-body">{content}</div>
+    );
   }
   return (
     <ProPageContainer surface="admin" className="tenant-model-detail-page">

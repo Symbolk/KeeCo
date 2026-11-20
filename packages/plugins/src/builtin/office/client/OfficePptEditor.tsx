@@ -7,7 +7,6 @@ import {
 } from '@keeco/components/basic';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import { FilePicker } from '@keeco/components/basic/SpecialFields';
-import { MultilineInput } from '@keeco/components/basic/TextFields';
 import {
   AArrowDown,
   AArrowUp,
@@ -32,7 +31,6 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
-  useReducer,
   useRef,
   useState,
   type CSSProperties,
@@ -56,6 +54,8 @@ import {
   type OfficeSlide,
   type OfficeThemeInfo
 } from '@keeco/shared/api/types/office';
+import { OfficePptScene } from './OfficePptScene';
+import { replaceSvgDraftText } from './officePptTextLayout';
 import { OfficeChartComposer } from './OfficeChartComposer';
 import { OfficePptTextBoxTools } from './OfficePptInsertMenus';
 import { OfficePptFontTools } from './OfficePptFontTools';
@@ -69,6 +69,11 @@ import { pptTextCommands } from './officeTextEdit';
 import type { OfficeSession } from './useOfficeSession';
 import { OfficeSuiteToolbar } from './OfficeSuiteToolbar';
 import { OfficeAnnotationChrome } from './OfficeAnnotationChrome';
+import {
+  OfficePptTextEditor,
+  selectedSvgTextStyles,
+  selectOfficeTextRange
+} from './OfficePptTextEditor';
 
 interface Props {
   zoom?: number;
@@ -106,6 +111,18 @@ interface Props {
   toolbarContainer?: HTMLElement | null;
 }
 type Bounds = { xEmu: number; yEmu: number; cxEmu: number; cyEmu: number };
+type PptTextStylePatch = {
+  fillColor?: string;
+  textColor?: string;
+  fontSizePt?: number;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  strike?: boolean;
+  align?: 'left' | 'center' | 'right';
+  fontLatin?: string;
+  fontEa?: string;
+};
 const geometry = (element: OfficeElement): Bounds => ({
   xEmu: element.xEmu ?? 0,
   yEmu: element.yEmu ?? 0,
@@ -120,7 +137,6 @@ function composeSlideSvg(
     moveBounds?: Record<string, Bounds>;
     pendingBounds?: Record<string, Bounds>;
     pendingBaseBounds?: Record<string, Bounds>;
-    editing: string;
     values: Record<string, string | undefined>;
     includePendingBounds: boolean;
   }
@@ -162,12 +178,9 @@ function composeSlideSvg(
         `translate(${preview.xEmu / 9525} ${preview.yEmu / 9525}) scale(${preview.cxEmu / current.cxEmu} ${preview.cyEmu / current.cyEmu}) translate(${-x} ${-y})`
       );
     }
-    if (
-      options.editing === original.elementId ||
-      (options.values[`text:${original.elementId}`] !== undefined &&
-        options.values[`text:${original.elementId}`] !== original.text)
-    )
-      node.querySelector('text')?.setAttribute('visibility', 'hidden');
+    const text = options.values[`text:${original.elementId}`];
+    if (text !== undefined && text !== original.text)
+      replaceSvgDraftText(parsed, node, original, text);
   }
   return new XMLSerializer().serializeToString(parsed);
 }
@@ -339,6 +352,8 @@ export function OfficePptEditor({
   const publishSelection = useRef(onSelection);
   publishSelection.current = onSelection;
   const [editing, setEditing] = useState('');
+  const [textEntryPoint, setTextEntryPoint] = useState<{ x: number; y: number }>();
+  const [localText, setLocalText] = useState<Record<string, string>>({});
   const [annotationRequest, setAnnotationRequest] = useState<object>();
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [dragBounds, setDragBounds] = useState<{ id: string; bounds: Bounds }>();
@@ -359,7 +374,6 @@ export function OfficePptEditor({
     slide.slideId
   ]);
   const theme = '';
-  const [draftText, setDraftText] = useState<{ id: string; text: string }>();
   const textDraft = useRef<{ id: string; text: string; submitted?: string }>(undefined);
   const composition = useRef<{ id: string; blurred: boolean }>(undefined);
   const [textSelection, setTextSelection] = useState<{
@@ -405,6 +419,7 @@ export function OfficePptEditor({
   const pageHeight = inspect?.pageHeightEmu ?? 5143500;
   const width = Math.max(0, Math.min(size.width, (size.height * pageWidth) / pageHeight)) * zoom;
   const height = (width * pageHeight) / pageWidth;
+  const svgViewBoxWidth = Math.max(1, Math.round(pageWidth / 9525));
   const locked = Boolean(
     session.busy || session.conflict || session.uncertain || session.awaitingRefresh
   );
@@ -419,6 +434,16 @@ export function OfficePptEditor({
     if (dragBounds?.id === element.elementId) Object.assign(next, dragBounds.bounds);
     return next;
   });
+  useEffect(() => {
+    setLocalText((current) => {
+      const next = { ...current };
+      for (const item of slide.elements) {
+        const key = `text:${item.elementId}`;
+        if (next[key] === item.text) delete next[key];
+      }
+      return Object.keys(next).length === Object.keys(current).length ? current : next;
+    });
+  }, [slide.elements]);
   const selected = selectedIds.at(-1) ?? '';
   const element =
     selectedIds.length === 1 ? projected.find((item) => item.elementId === selected) : undefined;
@@ -435,8 +460,7 @@ export function OfficePptEditor({
         moveBounds,
         pendingBounds,
         pendingBaseBounds,
-        editing,
-        values: session.values,
+        values: { ...session.values, ...localText },
         includePendingBounds: true
       }),
     [
@@ -446,52 +470,17 @@ export function OfficePptEditor({
       moveBounds,
       pendingBounds,
       pendingBaseBounds,
-      editing,
-      session.values
+      session.values,
+      localText
     ]
   );
-  // While the new server render is decoded, do not bake the optimistic bounds
-  // into it. The server render already contains the committed geometry, which
-  // may also include canonicalization such as slide-edge clamping.
-  const refreshedSvg = useMemo(
-    () =>
-      composeSlideSvg(svg, slide.elements, {
-        editing,
-        values: session.values,
-        includePendingBounds: false
-      }),
-    [svg, slide.elements, editing, session.values]
-  );
-
-  const slideSrc = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(draftSvg)}`;
-  const refreshedSrc = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(refreshedSvg)}`;
-  const latestRefresh = useRef({ svg, src: refreshedSrc, displaySrc: slideSrc });
-  useLayoutEffect(() => {
-    // Invalidate callbacks from earlier refreshes during the commit, before
-    // passive-effect cleanup gets a chance to run.
-    latestRefresh.current = { svg, src: refreshedSrc, displaySrc: slideSrc };
-  }, [svg, refreshedSrc, slideSrc]);
-  // The slide renders through an <img> data URL. Swapping src on an
-  // authoritative re-render can leave the element blank until the replacement
-  // decodes, which reads as the object vanishing before it reappears at its
-  // new position (#95). Hold the previous bitmap until the next server render
-  // has decoded; local recomputations (gesture transforms, text overlays)
-  // still swap inline so they stay in lockstep with their DOM overlays.
-  const latestPresentedSrc = useRef(slideSrc);
-  const [, forceImageRender] = useReducer((revision: number) => revision + 1, 0);
-  const holdingSwap = useRef(false);
-  const renderedSvg = useRef(svg);
-  if (renderedSvg.current !== svg) {
-    renderedSvg.current = svg;
-    holdingSwap.current = true;
-  }
   const svgBase = useRef({ slideId: slide.slideId, svg });
   useLayoutEffect(() => {
     const previous = svgBase.current;
     svgBase.current = { slideId: slide.slideId, svg };
     if (previous.slideId !== slide.slideId) return;
     const sourceChanged = previous.svg !== svg;
-    if (!sourceChanged && !holdingSwap.current) return;
+    if (!sourceChanged) return;
     const pending = pendingBoundsRef.current;
     if (!pending) return;
 
@@ -518,43 +507,6 @@ export function OfficePptEditor({
     setPendingBounds(Object.keys(remainingBounds).length ? remainingBounds : undefined);
     setPendingBaseBounds(Object.keys(rebased).length ? rebased : undefined);
   }, [svg, slide.slideId, slide.elements]);
-  // Keep local gesture frames in the <img> during the same React commit.
-  // Mirroring every move through shownSrc in a passive effect leaves one or
-  // more frames of the previous SVG visible after pointerup, so the object
-  // appears to drift away and then snap back to the release position.
-  const imageSrc = holdingSwap.current ? latestPresentedSrc.current : slideSrc;
-  useLayoutEffect(() => {
-    // The live image switches synchronously to each local frame. Keep the
-    // handoff source in step before paint so an authoritative refresh never
-    // resurrects a pre-drag bitmap while its replacement decodes.
-    if (!holdingSwap.current) latestPresentedSrc.current = slideSrc;
-  }, [slideSrc]);
-  useEffect(() => {
-    if (!holdingSwap.current) return;
-    let cancelled = false;
-    let adopted = false;
-    const adopt = () => {
-      if (
-        cancelled ||
-        adopted ||
-        latestRefresh.current.svg !== svg ||
-        latestRefresh.current.src !== refreshedSrc ||
-        latestRefresh.current.displaySrc !== slideSrc
-      )
-        return;
-      adopted = true;
-      holdingSwap.current = false;
-      latestPresentedSrc.current = slideSrc;
-      forceImageRender();
-    };
-    const image = new window.Image();
-    image.onload = adopt;
-    image.src = slideSrc;
-    if (typeof image.decode === 'function') image.decode().then(adopt, () => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [svg, refreshedSrc, slideSrc]);
   useEffect(() => {
     const node = frame.current;
     if (!node) return;
@@ -567,8 +519,9 @@ export function OfficePptEditor({
   }, []);
   useEffect(() => {
     setEditing('');
+    setTextEntryPoint(undefined);
+    setLocalText({});
     selectionAnchor.current = '';
-    setDraftText(undefined);
     textDraft.current = undefined;
     composition.current = undefined;
     setTextSelection(undefined);
@@ -611,17 +564,13 @@ export function OfficePptEditor({
       });
       if (editing !== item.elementId) {
         textDraft.current = { id: item.elementId, text: item.text };
-        setDraftText(textDraft.current);
         setEditing(item.elementId);
         return;
       }
-      const input = frame.current?.querySelector<HTMLTextAreaElement>('textarea');
+      const input = frame.current?.querySelector<HTMLElement>('[data-office-text-editor]');
       if (!input) return;
       input.focus({ preventScroll: true });
-      input.setSelectionRange(
-        chars.slice(0, start).join('').length,
-        chars.slice(0, end).join('').length
-      );
+      selectOfficeTextRange(input, start, end);
       input.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
       focusedRequest.current = focusRequest?.id;
       return;
@@ -804,8 +753,46 @@ export function OfficePptEditor({
       }
     });
   };
-  const style = (patch: Record<string, unknown>) => {
+  const style = (patch: PptTextStylePatch) => {
     if (!element || locked) return;
+    if (textSelection && selectedTextTarget() && patch.fillColor === undefined) {
+      if (patch.align !== undefined) {
+        let cursor = 0;
+        const commands = element.paragraphs.flatMap((paragraph) => {
+          const start = cursor;
+          cursor += [...paragraph.text].length + 1;
+          return start < textSelection.end && cursor - 1 > textSelection.start
+            ? [
+                {
+                  type: 'setParagraphProps' as const,
+                  elementId: element.elementId,
+                  paragraphId: paragraph.paragraphId,
+                  align: patch.align!
+                }
+              ]
+            : [];
+        });
+        if (commands.length) apply(`style:${element.elementId}`, commands);
+        return;
+      }
+      apply(`style:${element.elementId}`, [
+        {
+          type: 'setTextRangeStyle',
+          elementId: element.elementId,
+          range: { startScalar: textSelection.start, endScalar: textSelection.end },
+          expectedText: textSelection.text,
+          ...(patch.textColor !== undefined ? { textColor: patch.textColor } : {}),
+          ...(patch.fontSizePt !== undefined ? { fontSizePt: patch.fontSizePt } : {}),
+          ...(patch.bold !== undefined ? { bold: patch.bold } : {}),
+          ...(patch.italic !== undefined ? { italic: patch.italic } : {}),
+          ...(patch.underline !== undefined ? { underline: patch.underline } : {}),
+          ...(patch.strike !== undefined ? { strike: patch.strike } : {}),
+          ...(patch.fontLatin !== undefined ? { fontLatin: patch.fontLatin } : {}),
+          ...(patch.fontEa !== undefined ? { fontEa: patch.fontEa } : {})
+        }
+      ]);
+      return;
+    }
     apply(`style:${element.elementId}`, [
       { type: 'setElementStyle', elementId: element.elementId, ...patch }
     ]);
@@ -937,8 +924,8 @@ export function OfficePptEditor({
   };
   const editText = (item: OfficeElement, text: string) => {
     setTextSelection(undefined);
+    setLocalText((current) => ({ ...current, [`text:${item.elementId}`]: text }));
     textDraft.current = { ...textDraft.current, id: item.elementId, text };
-    setDraftText({ id: item.elementId, text });
     const key = `text:${item.elementId}`;
     const timer = textTimers.current.get(key);
     if (timer) window.clearTimeout(timer);
@@ -977,17 +964,12 @@ export function OfficePptEditor({
       return;
     }
     textDraft.current = { id: item.elementId, text: item.text };
-    setDraftText(textDraft.current);
     setEditing(item.elementId);
     requestAnimationFrame(() => {
-      const input = frame.current?.querySelector<HTMLTextAreaElement>('textarea');
+      const input = frame.current?.querySelector<HTMLElement>('[data-office-text-editor]');
       if (!input) return;
       input.focus({ preventScroll: true });
-      const chars = [...item.text];
-      input.setSelectionRange(
-        chars.slice(0, textSelection.start).join('').length,
-        chars.slice(0, textSelection.end).join('').length
-      );
+      selectOfficeTextRange(input, textSelection.start, textSelection.end);
     });
   };
   const canAnnotate =
@@ -1001,8 +983,8 @@ export function OfficePptEditor({
     }
     if (textDraft.current?.id === item.elementId) commitTextNow(item, textDraft.current.text);
     textDraft.current = undefined;
-    setDraftText(undefined);
     setEditing('');
+    setTextEntryPoint(undefined);
     if (restoreFocus) requestAnimationFrame(() => focusObject(item.elementId));
   };
 
@@ -1047,8 +1029,8 @@ export function OfficePptEditor({
   );
   const textStyleEnabled =
     element?.capability === 'editableVerified' && element.paragraphs.length > 0;
-  const styleDisabled = locked || Boolean(textSelection);
-  const selectedBaselineRuns =
+  const styleDisabled = locked;
+  const selectedTextRuns =
     element && textSelection && exactTextTarget && element.elementId === textSelection.id
       ? element.paragraphs
           .flatMap((paragraph) => paragraph.runs ?? [])
@@ -1056,21 +1038,99 @@ export function OfficePptEditor({
             (run) => run.startScalar < textSelection.end && run.endScalar > textSelection.start
           )
       : [];
+  const renderedTextRuns = useMemo(
+    () =>
+      element && textSelection && exactTextTarget
+        ? selectedSvgTextStyles(
+            svg,
+            element.elementId,
+            element.paragraphs,
+            textSelection.start,
+            textSelection.end
+          )
+        : [],
+    [
+      svg,
+      element?.elementId,
+      element?.paragraphs,
+      textSelection?.start,
+      textSelection?.end,
+      Boolean(exactTextTarget)
+    ]
+  );
   const selectedBaselineKinds = new Set(
-    selectedBaselineRuns.map((run) =>
+    selectedTextRuns.map((run) =>
       (run.baseline ?? 0) > 0 ? 'superscript' : (run.baseline ?? 0) < 0 ? 'subscript' : 'normal'
     )
   );
+  const selectedRunState = (
+    key: 'bold' | 'italic' | 'underline' | 'strike',
+    fallback?: boolean
+  ): boolean | 'mixed' => {
+    if (!selectedTextRuns.length) return Boolean(fallback);
+    const values = new Set(
+      renderedTextRuns.length
+        ? renderedTextRuns.map((run) => run[key])
+        : selectedTextRuns.map((run) => run[key] ?? fallback ?? false)
+    );
+    return values.size > 1 ? 'mixed' : Boolean(values.values().next().value);
+  };
   const selectedBaselineState = (kind: 'superscript' | 'subscript'): boolean | 'mixed' => {
-    if (!selectedBaselineRuns.length) return false;
+    if (!selectedTextRuns.length) return false;
     if (selectedBaselineKinds.size > 1) return 'mixed';
     return selectedBaselineKinds.has(kind);
   };
-  const baselineStyleDisabled = locked || !selectedBaselineRuns.length;
-  const currentFontSizePt = element?.fontSizePt ?? 18;
+  const baselineStyleDisabled = locked || !selectedTextRuns.length;
+  const currentFontSizePt =
+    (selectedTextRuns.length ? selectedTextRuns[0]?.fontSizePt : undefined) ??
+    element?.fontSizePt ??
+    18;
+  const selectedFontSizes = new Set(
+    renderedTextRuns.length
+      ? renderedTextRuns.map((run) => run.fontSize ?? element?.fontSizePt ?? 18)
+      : selectedTextRuns.map((run) => run.fontSizePt ?? element?.fontSizePt ?? 18)
+  );
+  const fontSizeMixed = selectedFontSizes.size > 1;
   const largerFontSize = FONT_SIZES.find((value) => value > currentFontSizePt);
   const smallerFontSize = [...FONT_SIZES].reverse().find((value) => value < currentFontSizePt);
-  const selectedFont = element?.fontEa ?? element?.fontLatin ?? '';
+  const selectedFont =
+    (selectedTextRuns.length
+      ? (selectedTextRuns[0]?.ea ?? selectedTextRuns[0]?.latin)
+      : undefined) ??
+    element?.fontEa ??
+    element?.fontLatin ??
+    '';
+  const selectedFonts = new Set(
+    renderedTextRuns.length
+      ? renderedTextRuns.map((run) => run.fontFamily ?? selectedFont)
+      : selectedTextRuns.map((run) => run.ea ?? run.latin ?? selectedFont)
+  );
+  const fontNameMixed = selectedFonts.size > 1;
+  const selectedTextColor =
+    (renderedTextRuns.length
+      ? renderedTextRuns[0]?.color
+      : selectedTextRuns.length
+        ? selectedTextRuns[0]?.color
+        : undefined) ?? element?.textColor;
+  const textColorMixed =
+    new Set(
+      renderedTextRuns.length
+        ? renderedTextRuns.map((run) => run.color ?? selectedTextColor ?? '')
+        : selectedTextRuns.map((run) => run.color ?? selectedTextColor ?? '')
+    ).size > 1;
+  let paragraphCursor = 0;
+  const selectedParagraphAlignments =
+    element && textSelection
+      ? element.paragraphs.flatMap((paragraph) => {
+          const start = paragraphCursor;
+          const end = start + [...paragraph.text].length;
+          paragraphCursor = end + 1;
+          return start < textSelection.end && end > textSelection.start
+            ? [paragraph.align ?? element.align ?? 'left']
+            : [];
+        })
+      : [];
+  const selectedParagraphAlignmentKinds = new Set(selectedParagraphAlignments);
   const fontTools = (
     <OfficePptFontTools
       fontName={element?.fontEa ?? element?.fontLatin}
@@ -1080,12 +1140,16 @@ export function OfficePptEditor({
             size="small"
             data-control="font-name"
             aria-label={interfaceCopy('幻灯片字体')}
-            value={selectedFont}
+            value={fontNameMixed ? 'mixed' : selectedFont}
             disabled={styleDisabled}
             onChange={(value) =>
+              value !== 'mixed' &&
               style(value ? { fontEa: value, fontLatin: value } : { fontEa: '', fontLatin: '' })
             }
             options={[
+              ...(fontNameMixed
+                ? [{ value: 'mixed', label: <>{interfaceCopy('混合格式')}</> }]
+                : []),
               { value: '', label: <>{interfaceCopy('跟随当前主题')}</> },
               ...(selectedFont &&
               ![...OFFICE_THEME_EA_FONTS, ...OFFICE_THEME_LATIN_FONTS].includes(selectedFont)
@@ -1144,16 +1208,19 @@ export function OfficePptEditor({
             size="small"
             data-control="font-size"
             aria-label={interfaceCopy('字号')}
-            value={String(element.fontSizePt ?? 18)}
+            value={fontSizeMixed ? 'mixed' : String(currentFontSizePt)}
             disabled={styleDisabled}
             onChange={(selectedValue) => {
               const value = Number(selectedValue);
               if (value >= 1 && value <= 400) style({ fontSizePt: value });
             }}
             options={[
-              ...(FONT_SIZES.includes(element.fontSizePt ?? 18)
+              ...(fontSizeMixed
+                ? [{ value: 'mixed', label: <>{interfaceCopy('混合格式')}</> }]
+                : []),
+              ...(FONT_SIZES.includes(currentFontSizePt)
                 ? FONT_SIZES
-                : [element.fontSizePt ?? 18, ...FONT_SIZES]
+                : [currentFontSizePt, ...FONT_SIZES]
               ).map((value) => ({ value: String(value), label: <>{value}</> }))
             ]}
           />
@@ -1168,9 +1235,9 @@ export function OfficePptEditor({
                 htmlType="button"
                 data-control="font-bold"
                 aria-label={interfaceCopy('加粗')}
-                aria-pressed={Boolean(element.bold)}
+                aria-pressed={selectedRunState('bold', element.bold)}
                 disabled={styleDisabled}
-                onClick={() => style({ bold: !element.bold })}
+                onClick={() => style({ bold: selectedRunState('bold', element.bold) !== true })}
                 type="text"
               >
                 <Bold size={14} />
@@ -1180,9 +1247,11 @@ export function OfficePptEditor({
                 autoInsertSpace={false}
                 htmlType="button"
                 aria-label={interfaceCopy('斜体')}
-                aria-pressed={Boolean(element.italic)}
+                aria-pressed={selectedRunState('italic', element.italic)}
                 disabled={styleDisabled}
-                onClick={() => style({ italic: !element.italic })}
+                onClick={() =>
+                  style({ italic: selectedRunState('italic', element.italic) !== true })
+                }
                 type="text"
               >
                 <Italic size={14} />
@@ -1192,9 +1261,11 @@ export function OfficePptEditor({
                 autoInsertSpace={false}
                 htmlType="button"
                 aria-label={interfaceCopy('下划线')}
-                aria-pressed={Boolean(element.underline)}
+                aria-pressed={selectedRunState('underline', element.underline)}
                 disabled={styleDisabled}
-                onClick={() => style({ underline: !element.underline })}
+                onClick={() =>
+                  style({ underline: selectedRunState('underline', element.underline) !== true })
+                }
                 type="text"
               >
                 <Underline size={14} />
@@ -1205,9 +1276,11 @@ export function OfficePptEditor({
                 htmlType="button"
                 data-control="font-strike"
                 aria-label={interfaceCopy('删除线')}
-                aria-pressed={Boolean(element.strike)}
+                aria-pressed={selectedRunState('strike', element.strike)}
                 disabled={styleDisabled}
-                onClick={() => style({ strike: !element.strike })}
+                onClick={() =>
+                  style({ strike: selectedRunState('strike', element.strike) !== true })
+                }
                 type="text"
               >
                 <Strikethrough size={14} />
@@ -1240,7 +1313,9 @@ export function OfficePptEditor({
                 disabled={baselineStyleDisabled}
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() =>
-                  styleSelectedTextBaseline(selectedBaselineState('subscript') === true ? 0 : -25000)
+                  styleSelectedTextBaseline(
+                    selectedBaselineState('subscript') === true ? 0 : -25000
+                  )
                 }
                 type="text"
               >
@@ -1253,7 +1328,7 @@ export function OfficePptEditor({
         textStyleEnabled ? (
           <OfficeColorPicker
             label={interfaceCopy('文字颜色')}
-            value={element.textColor}
+            value={selectedTextColor}
             theme={themePalette}
             disabled={styleDisabled}
             onChange={(color) => style({ textColor: color ?? '#19344B' })}
@@ -1262,13 +1337,14 @@ export function OfficePptEditor({
               autoInsertSpace={false}
               htmlType="button"
               aria-label={interfaceCopy('文字颜色')}
+              aria-description={textColorMixed ? interfaceCopy('选区包含混合文字颜色') : undefined}
               disabled={styleDisabled}
               type="text"
             >
               <span className="office-color-dot" aria-hidden>
                 <span
                   className="office-color-dot-fill"
-                  style={{ background: element.textColor ?? '#19344B' }}
+                  style={{ background: selectedTextColor ?? '#19344B' }}
                 />
               </span>
             </TextButton>
@@ -1301,7 +1377,13 @@ export function OfficePptEditor({
                   key={align}
                   htmlType="button"
                   aria-label={title}
-                  aria-pressed={(element.align ?? 'left') === align}
+                  aria-pressed={
+                    selectedParagraphAlignmentKinds.size > 1
+                      ? 'mixed'
+                      : selectedParagraphAlignments.length
+                        ? selectedParagraphAlignments[0] === align
+                        : (element.align ?? 'left') === align
+                  }
                   disabled={styleDisabled}
                   onClick={() => style({ align })}
                   type="text"
@@ -1523,11 +1605,9 @@ export function OfficePptEditor({
             aspectRatio: `${pageWidth}/${pageHeight}`
           }}
         >
-          <img
-            className="office-preview-slide"
-            src={imageSrc}
-            alt={label}
-            draggable={false}
+          <OfficePptScene
+            svg={draftSvg}
+            label={label}
             onClick={() => {
               if (editing) finishText(projected.find((item) => item.elementId === editing)!);
               select();
@@ -1564,10 +1644,19 @@ export function OfficePptEditor({
               width: `${(item.cxEmu * 100) / pageWidth}%`,
               height: `${(item.cyEmu * 100) / pageHeight}%`
             };
-            const pendingText = session.values[`text:${item.elementId}`];
-            const draftValue =
-              draftText?.id === item.elementId ? draftText.text : (pendingText ?? item.text);
+            const pendingText =
+              localText[`text:${item.elementId}`] ?? session.values[`text:${item.elementId}`];
             const textStyle: CSSProperties = {
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent:
+                item.textAnchor === 'center'
+                  ? 'safe center'
+                  : item.textAnchor === 'bottom'
+                    ? 'safe flex-end'
+                    : 'flex-start',
+              boxSizing: 'border-box',
+              padding: `${(((item.textInsetsEmu?.top ?? 45720) * width) / pageWidth).toFixed(2)}px ${(((item.textInsetsEmu?.right ?? 91440) * width) / pageWidth).toFixed(2)}px ${(((item.textInsetsEmu?.bottom ?? 45720) * width) / pageWidth).toFixed(2)}px ${(((item.textInsetsEmu?.left ?? 91440) * width) / pageWidth).toFixed(2)}px`,
               fontSize: Math.max(8, ((item.fontSizePt ?? 18) * 12700 * width) / pageWidth),
               color: item.textColor,
               fontWeight: item.bold ? 700 : 400,
@@ -1588,8 +1677,7 @@ export function OfficePptEditor({
               textAlign: item.align,
               lineHeight: 1.2,
               whiteSpace: 'pre-wrap',
-              background:
-                item.fillColor && item.fillColor !== 'transparent' ? item.fillColor : '#ffffff'
+              background: 'transparent'
             };
             return (
               <div
@@ -1598,35 +1686,32 @@ export function OfficePptEditor({
                 style={rect}
               >
                 {editing === item.elementId ? (
-                  <MultilineInput
-                    autoFocus
-                    aria-label={interfaceCopy('编辑 {{v0}}', {
+                  <OfficePptTextEditor
+                    element={pendingText === undefined ? item : { ...item, text: pendingText }}
+                    svg={svg}
+                    svgScale={width / svgViewBoxWidth}
+                    ariaLabel={interfaceCopy('编辑 {{v0}}', {
                       v0: item.name || item.text.slice(0, 32) || interfaceCopy('图形')
                     })}
-                    className="office-ppt-text-input"
+                    autoFocus
+                    initialPoint={textEntryPoint}
                     style={textStyle}
                     disabled={frozen}
-                    value={draftValue}
-                    onChange={(event) => editText(item, event.target.value)}
-                    onSelect={(event) => {
+                    onInput={(text) => editText(item, text)}
+                    onSelect={(range) => {
                       if (composition.current) return;
-                      const input = event.currentTarget;
-                      if (input.selectionStart === input.selectionEnd) {
-                        setTextSelection(undefined);
-                        return;
-                      }
-                      const start = [...input.value.slice(0, input.selectionStart)].length;
-                      const end = [...input.value.slice(0, input.selectionEnd)].length;
-                      const text = input.value.slice(input.selectionStart, input.selectionEnd);
-                      setTextSelection({
-                        id: item.elementId,
-                        start,
-                        end,
-                        text,
-                        fullText: input.value
-                      });
+                      setTextSelection(range ? { id: item.elementId, ...range } : undefined);
                     }}
-                    onBlur={() => finishText(item)}
+                    onBlur={(event) => {
+                      const target = event.relatedTarget;
+                      const toolbar = event.currentTarget.closest('.office-ppt-editor');
+                      const focusTarget = target instanceof HTMLElement ? target : undefined;
+                      const popover = focusTarget?.closest(
+                        '.ant-select-dropdown, .ant-color-picker, [role="dialog"], [role="menu"], [role="listbox"]'
+                      );
+                      if (focusTarget && (toolbar?.contains(focusTarget) || popover)) return;
+                      finishText(item);
+                    }}
                     onCompositionStart={() => {
                       setTextSelection(undefined);
                       // Flush only the text confirmed before the new IME session.
@@ -1634,11 +1719,11 @@ export function OfficePptEditor({
                         commitTextNow(item, textDraft.current.text);
                       composition.current = { id: item.elementId, blurred: false };
                     }}
-                    onCompositionEnd={(event) => {
+                    onCompositionEnd={(text) => {
                       if (composition.current?.id !== item.elementId) return;
                       const blurred = composition.current.blurred;
                       composition.current = undefined;
-                      editText(item, event.currentTarget.value);
+                      editText(item, text);
                       if (blurred) finishText(item);
                     }}
                     onKeyDown={(event) => {
@@ -1686,14 +1771,14 @@ export function OfficePptEditor({
                         else if (!selectedIds.includes(item.elementId) || selectedIds.length === 1)
                           select(item);
                       }}
-                      onDoubleClick={() => {
+                      onDoubleClick={(event) => {
                         if (textEditable && !frozen) {
                           select(item);
+                          setTextEntryPoint({ x: event.clientX, y: event.clientY });
                           textDraft.current = {
                             id: item.elementId,
                             text: pendingText ?? item.text
                           };
-                          setDraftText(textDraft.current);
                           setEditing(item.elementId);
                         }
                       }}
@@ -1826,11 +1911,11 @@ export function OfficePptEditor({
                         }
                         if (event.key === 'Enter' && textEditable) {
                           event.preventDefault();
+                          setTextEntryPoint(undefined);
                           textDraft.current = {
                             id: item.elementId,
                             text: pendingText ?? item.text
                           };
-                          setDraftText(textDraft.current);
                           setEditing(item.elementId);
                           return;
                         }
@@ -1853,20 +1938,6 @@ export function OfficePptEditor({
                         moveObjects(members, dx, dy);
                       }}
                     />
-                    {pendingText !== undefined && pendingText !== item.text ? (
-                      <div
-                        className="office-ppt-draft-text"
-                        style={{
-                          ...textStyle,
-                          position: 'absolute',
-                          inset: 0,
-                          pointerEvents: 'none'
-                        }}
-                        aria-hidden
-                      >
-                        {pendingText}
-                      </div>
-                    ) : null}
                   </>
                 )}
                 {selectedIds.length === 1 && selected === item.elementId && !editing && !locked

@@ -15,6 +15,14 @@ export interface TextRun {
   startScalar: number;
   endScalar: number;
   baseline?: number | undefined;
+  fontSizePt?: number | undefined;
+  bold?: boolean | undefined;
+  italic?: boolean | undefined;
+  underline?: boolean | undefined;
+  strike?: boolean | undefined;
+  color?: string | undefined;
+  latin?: string | undefined;
+  ea?: string | undefined;
 }
 
 export interface Paragraph {
@@ -22,6 +30,10 @@ export interface Paragraph {
   paragraphId: string;
   runs: TextRun[];
   text: string;
+  align?: 'left' | 'center' | 'right' | 'justify' | undefined;
+  lineSpacing?: number | undefined;
+  spaceBeforePt?: number | undefined;
+  spaceAfterPt?: number | undefined;
 }
 
 export interface ElementModel {
@@ -49,6 +61,8 @@ export interface ElementModel {
   align?: 'left' | 'center' | 'right' | undefined;
   fontLatin?: string | undefined;
   fontEa?: string | undefined;
+  textInsetsEmu?: { left: number; right: number; top: number; bottom: number } | undefined;
+  textAnchor?: 'top' | 'center' | 'bottom' | undefined;
   transformEditable: boolean;
 }
 
@@ -181,7 +195,12 @@ function primaryRunProperties(txBody: XmlElement): XmlElement | undefined {
   );
 }
 
-function paragraphsFrom(host: KernelHost, txBody: XmlElement, elementId: string): Paragraph[] {
+function paragraphsFrom(
+  host: KernelHost,
+  txBody: XmlElement,
+  elementId: string,
+  scheme?: Record<string, string>
+): Paragraph[] {
   const paragraphs: Paragraph[] = [];
   let cursor = 0;
   directChildren(txBody, NS.drawing, 'p').forEach((paragraph, paragraphIndex) => {
@@ -202,6 +221,11 @@ function paragraphsFrom(host: KernelHost, txBody: XmlElement, elementId: string)
         const properties = directChildren(run, NS.drawing, 'rPr')[0];
         const baselineValue = properties ? attr(properties, 'baseline') : undefined;
         const baseline = baselineValue === undefined ? undefined : Number(baselineValue);
+        const latin = properties && directChildren(properties, NS.drawing, 'latin')[0];
+        const ea = properties && directChildren(properties, NS.drawing, 'ea')[0];
+        const size = properties && Number(attr(properties, 'sz')) / 100;
+        const underline = properties && attr(properties, 'u');
+        const strike = properties && attr(properties, 'strike');
         runs.push({
           runId: stableId(host, 'run', `${elementId}:${paragraphIndex}:${runIndex}`),
           text,
@@ -209,20 +233,60 @@ function paragraphsFrom(host: KernelHost, txBody: XmlElement, elementId: string)
           endScalar: cursor,
           ...(baseline !== undefined && Number.isInteger(baseline) && Math.abs(baseline) <= 100000
             ? { baseline }
-            : {})
+            : {}),
+          ...(size && Number.isFinite(size) && size > 0 && size <= 5334
+            ? { fontSizePt: size }
+            : {}),
+          ...(properties && attr(properties, 'b') !== undefined
+            ? { bold: attr(properties, 'b') === '1' }
+            : {}),
+          ...(properties && attr(properties, 'i') !== undefined
+            ? { italic: attr(properties, 'i') === '1' }
+            : {}),
+          ...(underline !== undefined ? { underline: underline !== 'none' } : {}),
+          ...(strike !== undefined ? { strike: strike !== 'noStrike' } : {}),
+          ...(properties && solidColor(properties, scheme)
+            ? { color: solidColor(properties, scheme) }
+            : {}),
+          ...(latin && attr(latin, 'typeface') ? { latin: attr(latin, 'typeface') } : {}),
+          ...(ea && attr(ea, 'typeface') ? { ea: attr(ea, 'typeface') } : {})
         });
         paragraphText += text;
       });
     const sizes = elementsByNs(paragraph, NS.drawing, 'rPr')
       .map((run) => Number(attr(run, 'sz')) / 100)
       .filter((size) => Number.isFinite(size) && size > 0);
+    const pPr = directChildren(paragraph, NS.drawing, 'pPr')[0];
+    const spacing = (name: 'spcBef' | 'spcAft') => {
+      const node = pPr && directChildren(pPr, NS.drawing, name)[0];
+      const points = node && directChildren(node, NS.drawing, 'spcPts')[0];
+      const value = points && Number(attr(points, 'val')) / 100;
+      return value && Number.isFinite(value) ? value : undefined;
+    };
+    const lineSpacing = pPr && directChildren(pPr, NS.drawing, 'lnSpc')[0];
+    const percent = lineSpacing && directChildren(lineSpacing, NS.drawing, 'spcPct')[0];
+    const points = lineSpacing && directChildren(lineSpacing, NS.drawing, 'spcPts')[0];
     paragraphs.push({
       ...(sizes.length
         ? { fontSizePt: sizes.reduce((largest, size) => Math.max(largest, size), 0) }
         : {}),
       paragraphId: stableId(host, 'para', `${elementId}:${paragraphIndex}`),
       runs,
-      text: paragraphText
+      text: paragraphText,
+      ...(pPr && attr(pPr, 'algn')
+        ? {
+            align: (
+              { l: 'left', ctr: 'center', r: 'right', just: 'justify', dist: 'justify' } as const
+            )[attr(pPr, 'algn') as 'l']
+          }
+        : {}),
+      ...(percent && Number.isFinite(Number(attr(percent, 'val')))
+        ? { lineSpacing: Number(attr(percent, 'val')) / 100000 }
+        : points && Number.isFinite(Number(attr(points, 'val')))
+          ? { lineSpacing: Number(attr(points, 'val')) / 100 / Math.max(1, sizes[0] ?? 18) }
+          : {}),
+      ...(spacing('spcBef') !== undefined ? { spaceBeforePt: spacing('spcBef') } : {}),
+      ...(spacing('spcAft') !== undefined ? { spaceAfterPt: spacing('spcAft') } : {})
     });
   });
   return paragraphs;
@@ -327,7 +391,8 @@ export function projectSlide(
     const txBody =
       directChildren(element, NS.presentation, 'txBody')[0] ??
       directChildren(element, NS.drawing, 'txBody')[0];
-    const paragraphs = txBody ? paragraphsFrom(host, txBody, elementId) : [];
+    const paragraphs = txBody ? paragraphsFrom(host, txBody, elementId, scheme) : [];
+    const bodyProperties = txBody && directChildren(txBody, NS.drawing, 'bodyPr')[0];
     const shapeProperties = directChildren(element, NS.presentation, 'spPr')[0];
     const runProperties = txBody && primaryRunProperties(txBody);
     const paragraphProperties = txBody && elementsByNs(txBody, NS.drawing, 'pPr')[0];
@@ -376,6 +441,20 @@ export function projectSlide(
         : undefined,
       fontLatin: (latinNode && attr(latinNode, 'typeface')) || undefined,
       fontEa: (eaNode && attr(eaNode, 'typeface')) || undefined,
+      textInsetsEmu: bodyProperties
+        ? {
+            left: Number(attr(bodyProperties, 'lIns') ?? 91440),
+            right: Number(attr(bodyProperties, 'rIns') ?? 91440),
+            top: Number(attr(bodyProperties, 'tIns') ?? 45720),
+            bottom: Number(attr(bodyProperties, 'bIns') ?? 45720)
+          }
+        : undefined,
+      textAnchor:
+        bodyProperties && attr(bodyProperties, 'anchor')
+          ? ({ t: 'top', ctr: 'center', b: 'bottom', just: 'center', dist: 'center' } as const)[
+              attr(bodyProperties, 'anchor') as 't'
+            ]
+          : undefined,
       transformEditable: Boolean(
         xfrm &&
         off &&

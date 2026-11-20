@@ -1,5 +1,7 @@
 export interface EmbeddedFontMetrics {
   advance(char: string, sizePx: number): number | undefined;
+  /** Normalized advances travel with an SVG so browser drafts use the same metrics. */
+  advances?: Record<string, number>;
 }
 
 function view(data: Uint8Array): DataView {
@@ -90,7 +92,11 @@ export function parseEmbeddedFont(data: Uint8Array): EmbeddedFontMetrics | undef
     advances.set(glyph, hv.getUint16(offset, false));
   }
   const last = advances.get(numberOfHMetrics - 1) ?? units;
+  const normalized = Object.fromEntries(
+    [...glyphs].map(([code, glyph]) => [String(code), (advances.get(glyph) ?? last) / units])
+  );
   return {
+    advances: normalized,
     advance(char: string, sizePx: number): number | undefined {
       const code = char.codePointAt(0);
       if (code === undefined) return undefined;
@@ -100,6 +106,16 @@ export function parseEmbeddedFont(data: Uint8Array): EmbeddedFontMetrics | undef
       return (width / units) * sizePx;
     }
   };
+}
+
+export function restoreFontMetrics(tables: Record<string, number>[]): EmbeddedFontMetrics[] {
+  return tables.map((advances) => ({
+    advances,
+    advance(char, sizePx) {
+      const width = advances[String(char.codePointAt(0))];
+      return width === undefined ? undefined : width * sizePx;
+    }
+  }));
 }
 
 export function fontsFromParts(parts: Map<string, Uint8Array>): EmbeddedFontMetrics[] {

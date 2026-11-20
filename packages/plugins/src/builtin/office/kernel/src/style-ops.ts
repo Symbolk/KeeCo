@@ -320,7 +320,7 @@ export function applySetElementStyle(
   }
 }
 
-/** Apply baseline formatting to only the selected characters, splitting OOXML
+/** Apply character formatting to only the selected characters, splitting OOXML
  * runs at the two range boundaries so all surrounding run properties survive. */
 export function applySetTextRangeStyle(
   parts: Parts,
@@ -328,11 +328,7 @@ export function applySetTextRangeStyle(
   command: SetTextRangeStyleCommand
 ): SetTextRangeStyleCommand[] {
   const { element } = findElement(model, command.elementId);
-  if (
-    element.kind !== 'shape' ||
-    element.parentId ||
-    element.capability !== 'editableVerified'
-  )
+  if (element.kind !== 'shape' || element.parentId || element.capability !== 'editableVerified')
     throw new OfficeError('unsupportedFeature', 'Range formatting requires editable shape text.');
   const { startScalar, endScalar } = command.range;
   const fullLength = scalarCount(element.text);
@@ -354,8 +350,7 @@ export function applySetTextRangeStyle(
 
   const shape = nativeElement(parts, element);
   const txBody = directChildren(shape, NS.presentation, 'txBody')[0];
-  if (!txBody)
-    throw new OfficeError('unsupportedFeature', 'This shape has no editable text body.');
+  if (!txBody) throw new OfficeError('unsupportedFeature', 'This shape has no editable text body.');
   const paragraphs = directChildren(txBody, NS.drawing, 'p');
   const source = parts.get(element.partName);
   if (!source) throw new OfficeError('targetMissing', `Part ${element.partName} is missing.`);
@@ -393,15 +388,17 @@ export function applySetTextRangeStyle(
       const localStart = left - textRun.startScalar;
       const localEnd = right - textRun.startScalar;
       const pieces = [
-        { start: 0, end: localStart, baseline: textRun.baseline },
-        { start: localStart, end: localEnd, baseline: command.baseline },
-        { start: localEnd, end: scalarCount(textRun.text), baseline: textRun.baseline }
+        { start: 0, end: localStart, selected: false },
+        { start: localStart, end: localEnd, selected: true },
+        { start: localEnd, end: scalarCount(textRun.text), selected: false }
       ].filter((piece) => piece.start < piece.end);
       const rPrXml = rPr ? utf8Decode(source.subarray(rPr.start, rPr.end)) : undefined;
       const textOpening = utf8Decode(source.subarray(textNode.start, textNode.openEnd));
       const makeRun = (piece: (typeof pieces)[number]) => {
         const value = scalarSlice(textRun.text, piece.start, piece.end);
-        const properties = baselineProperties(rPrXml, run.prefix, piece.baseline);
+        const properties = piece.selected
+          ? patchRunProperties(rPrXml, run.prefix, command)
+          : (rPrXml ?? '');
         const opening = preserveTextSpace(textOpening);
         return `<${run.rawName}>${properties}${opening}${escapeXmlText(value)}</${textNode.rawName}></${run.rawName}>`;
       };
@@ -416,7 +413,29 @@ export function applySetTextRangeStyle(
         elementId: command.elementId,
         range: { startScalar: left, endScalar: right },
         expectedText: selectedText,
-        baseline: textRun.baseline ?? 0
+        ...(command.baseline !== undefined ? { baseline: textRun.baseline ?? 0 } : {}),
+        ...(command.fontSizePt !== undefined
+          ? {
+              fontSizePt: textRun.fontSizePt ?? (element.fontSize ? (element.fontSize * 3) / 4 : 18)
+            }
+          : {}),
+        ...(command.textColor !== undefined
+          ? { textColor: textRun.color ?? element.textColor ?? '#19344B' }
+          : {}),
+        ...(command.bold !== undefined ? { bold: textRun.bold ?? element.bold ?? false } : {}),
+        ...(command.italic !== undefined
+          ? { italic: textRun.italic ?? element.italic ?? false }
+          : {}),
+        ...(command.underline !== undefined
+          ? { underline: textRun.underline ?? element.underline ?? false }
+          : {}),
+        ...(command.strike !== undefined
+          ? { strike: textRun.strike ?? element.strike ?? false }
+          : {}),
+        ...(command.fontLatin !== undefined
+          ? { fontLatin: textRun.latin ?? element.fontLatin ?? '' }
+          : {}),
+        ...(command.fontEa !== undefined ? { fontEa: textRun.ea ?? element.fontEa ?? '' } : {})
       });
       touchedCharacters += right - left;
     }
@@ -430,21 +449,99 @@ export function applySetTextRangeStyle(
   return inverse;
 }
 
-function baselineProperties(
+function patchRunProperties(
   original: string | undefined,
   prefix: string,
-  baseline: number | undefined
+  command: SetTextRangeStyleCommand
 ): string {
   const name = prefix ? `${prefix}:rPr` : 'rPr';
-  const value = baseline ?? 0;
-  if (!original) return `<${name} baseline="${value}"/>`;
-  const end = original.indexOf('>');
-  if (end < 0) throw new OfficeError('fidelityViolation', 'Malformed run properties.');
-  const opening = original.slice(0, end + 1);
-  const nextOpening = /\sbaseline\s*=\s*(['"])[\s\S]*?\1/.test(opening)
-    ? opening.replace(/\sbaseline\s*=\s*(['"])[\s\S]*?\1/, ` baseline="${value}"`)
-    : opening.replace(/\s*\/?\s*>$/, (tail) => ` baseline="${value}"${tail}`);
-  return nextOpening + original.slice(end + 1);
+  let xml = original ?? `<${name}/>`;
+  const setAttribute = (key: string, value: string) => {
+    const end = xml.indexOf('>');
+    if (end < 0) throw new OfficeError('fidelityViolation', 'Malformed run properties.');
+    const opening = xml.slice(0, end + 1);
+    const attribute = new RegExp(`\\s${key}\\s*=\\s*(['"])[\\s\\S]*?\\1`, 'u');
+    const next = attribute.test(opening)
+      ? opening.replace(attribute, ` ${key}="${value}"`)
+      : opening.replace(/\s*\/?\s*>$/u, (tail) => ` ${key}="${value}"${tail}`);
+    xml = next + xml.slice(end + 1);
+  };
+  const ensureOpen = () => {
+    const selfClosing = xml.match(/^<([\w:.-]+)([^>]*)\/>$/u);
+    if (selfClosing) xml = `<${selfClosing[1]}${selfClosing[2]}></${selfClosing[1]}>`;
+  };
+  const setChild = (localName: string, replacement: string | undefined) => {
+    const escapedName = localName.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+    const child = new RegExp(
+      `<(?:[\\w.-]+:)?${escapedName}\\b[^>]*(?:\\/>|>[\\s\\S]*?<\\/(?:[\\w.-]+:)?${escapedName}\\s*>)`,
+      'u'
+    );
+    if (child.test(xml)) xml = xml.replace(child, replacement ?? '');
+    else if (replacement) {
+      ensureOpen();
+      const order = [
+        'ln',
+        'highlight',
+        'uFill',
+        'uFillTx',
+        'solidFill',
+        'gradFill',
+        'blipFill',
+        'pattFill',
+        'grpFill',
+        'effectLst',
+        'effectDag',
+        'uLn',
+        'uLnTx',
+        'latin',
+        'ea',
+        'cs',
+        'sym',
+        'hlinkClick',
+        'hlinkMouseOver'
+      ];
+      const rank = order.indexOf(localName);
+      const later = [...xml.matchAll(/<(?:[\w.-]+:)?([A-Za-z][\w.-]*)\b/gu)].find(
+        (match) => order.indexOf(match[1]!) > rank && match.index !== undefined
+      );
+      const insertion = later?.index ?? xml.lastIndexOf(`</${name}>`);
+      xml = insertion < 0 ? xml : `${xml.slice(0, insertion)}${replacement}${xml.slice(insertion)}`;
+    }
+  };
+  if (command.baseline !== undefined) setAttribute('baseline', String(command.baseline));
+  if (command.fontSizePt !== undefined)
+    setAttribute('sz', String(Math.round(command.fontSizePt * 100)));
+  if (command.bold !== undefined) setAttribute('b', command.bold ? '1' : '0');
+  if (command.italic !== undefined) setAttribute('i', command.italic ? '1' : '0');
+  if (command.underline !== undefined) setAttribute('u', command.underline ? 'sng' : 'none');
+  if (command.strike !== undefined) setAttribute('strike', command.strike ? 'sng' : 'noStrike');
+  if (command.textColor !== undefined) {
+    const color = command.textColor.slice(1).toUpperCase();
+    setChild(
+      'solidFill',
+      `<${prefix ? `${prefix}:` : ''}solidFill><${prefix ? `${prefix}:` : ''}srgbClr val="${color}"/></${prefix ? `${prefix}:` : ''}solidFill>`
+    );
+    setChild('noFill', undefined);
+  }
+  for (const [field, value] of [
+    ['latin', command.fontLatin],
+    ['ea', command.fontEa]
+  ] as const) {
+    if (value === undefined) continue;
+    const escaped = value
+      .replaceAll('&', '&amp;')
+      .replaceAll('"', '&quot;')
+      .replaceAll('<', '&lt;');
+    setChild(
+      field,
+      value ? `<${prefix ? `${prefix}:` : ''}${field} typeface="${escaped}"/>` : undefined
+    );
+  }
+  if (!original && xml.endsWith('></' + name + '>')) {
+    const body = xml.slice(xml.indexOf('>') + 1, xml.lastIndexOf('</'));
+    if (!body) xml = xml.replace(`></${name}>`, '/>');
+  }
+  return xml;
 }
 
 function preserveTextSpace(opening: string): string {

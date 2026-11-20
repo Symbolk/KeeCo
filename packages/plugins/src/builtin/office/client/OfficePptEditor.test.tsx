@@ -4,6 +4,7 @@ import { selectOption } from '@keeco/shared/test/selectOption';
 import type { ComponentProps } from 'react';
 import type { OfficeElement, OfficeSelection } from '@keeco/shared/api/types/office';
 import { OfficePptEditor } from './OfficePptEditor';
+import { OfficePptTextEditor, selectOfficeTextRange, editorText } from './OfficePptTextEditor';
 import { insertSlideLayoutIds } from './OfficePptAdvancedTools';
 import { OfficeViewActive } from './officeViewState';
 import type { OfficeSession } from './useOfficeSession';
@@ -102,6 +103,78 @@ function workspace(
 }
 const object = (name = '标题') => screen.getByRole('button', { name: `选择 ${name}` });
 const comment = (name = '标题') => screen.getByRole('button', { name: `给 ${name} 添加批注` });
+const textEditor = (name = '标题') =>
+  screen.getByRole('textbox', { name: `编辑 ${name}` }) as HTMLDivElement;
+it.each(['标题', '\nA😀\n\nB\n'])(
+  'uses a transparent native input buffer without changing logical text: %s',
+  (text) => {
+    const element: OfficeElement = {
+      ...elements[0]!,
+      text,
+      paragraphs: text.split('\n').map((text, index) => ({ paragraphId: `p-${index}`, text }))
+    };
+    const onInput = vi.fn();
+    const onSelect = vi.fn();
+    const { container } = render(
+      <OfficePptTextEditor
+        element={element}
+        svg="<svg/>"
+        svgScale={1}
+        style={{}}
+        ariaLabel="编辑 标题"
+        onInput={onInput}
+        onSelect={onSelect}
+        onBlur={vi.fn()}
+        onCompositionStart={vi.fn()}
+        onCompositionEnd={vi.fn()}
+        onKeyDown={vi.fn()}
+      />
+    );
+    const input = container.querySelector('[data-office-text-editor]') as HTMLDivElement;
+    expect(input.style.color).toBe('transparent');
+    expect(input.style.caretColor).toBe('transparent');
+    expect(editorText(input)).toBe(text);
+    fireEvent.input(input);
+    expect(onInput).toHaveBeenLastCalledWith(text);
+    selectEditorText(input, 0, [...text].length);
+    expect(onSelect).toHaveBeenLastCalledWith({
+      start: 0,
+      end: [...text].length,
+      text,
+      fullText: text
+    });
+  }
+);
+it('keeps the same visible SVG text nodes when entering and leaving editing', () => {
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg"><g data-element="shape-0"><text data-paragraph-index="0"><tspan data-text-start="0" data-text-end="1">标</tspan></text><text data-paragraph-index="0"><tspan data-text-start="1" data-text-end="2">题</tspan></text></g></svg>';
+  const mounted = render(workspace(true, 'slide-1', { svg }));
+  const lines = [...mounted.container.querySelectorAll('.office-ppt-scene text')];
+  fireEvent.doubleClick(object());
+  expect([...mounted.container.querySelectorAll('.office-ppt-scene text')]).toEqual(lines);
+  for (const line of lines) expect(line.getAttribute('visibility')).toBeNull();
+  fireEvent.keyDown(textEditor(), { key: 'Escape' });
+  expect([...mounted.container.querySelectorAll('.office-ppt-scene text')]).toEqual(lines);
+});
+it('paints draft text immediately and keeps it through blur until acknowledged', () => {
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg"><g data-element="shape-0"><text>标题</text></g></svg>';
+  const mounted = render(workspace(true, 'slide-1', { svg }));
+  fireEvent.doubleClick(object());
+  changeEditorText(textEditor(), '新标题');
+  const scene = mounted.container.querySelector('.office-ppt-scene')!;
+  expect(scene.querySelector('[data-element="shape-0"]')?.textContent).toBe('新标题');
+  fireEvent.keyDown(textEditor(), { key: 'Escape' });
+  expect(scene.querySelector('[data-element="shape-0"]')?.textContent).toBe('新标题');
+});
+function selectEditorText(input: HTMLDivElement, start: number, end: number) {
+  selectOfficeTextRange(input, start, end);
+  fireEvent.mouseUp(input);
+}
+function changeEditorText(input: HTMLDivElement, text: string) {
+  input.textContent = text;
+  fireEvent.input(input);
+}
 async function openComment() {
   fireEvent.click(comment());
   return screen.findByRole('region', { name: '文档批注' });
@@ -333,9 +406,8 @@ it('toggles superscript and subscript on the selected text range and reflects it
     })
   );
   fireEvent.doubleClick(object('标题'));
-  const input = screen.getByRole('textbox', { name: '编辑 标题' }) as HTMLTextAreaElement;
-  input.setSelectionRange(1, 2);
-  fireEvent.select(input);
+  const input = textEditor();
+  selectEditorText(input, 1, 2);
   fireEvent.click(screen.getByRole('button', { name: '字体' }));
   const panel = await screen.findByRole('group', { name: '幻灯片字体工具' });
   const superscript = within(panel).getByRole('button', { name: '上标' });
@@ -744,8 +816,7 @@ it('keeps the original SVG base when another drag starts before the refresh', ()
     }
   ]);
   const slideImage = mounted.container.querySelector<HTMLImageElement>('.office-preview-slide')!;
-  const svg = decodeURIComponent(slideImage.src.slice(slideImage.src.indexOf(',') + 1));
-  const rendered = new DOMParser().parseFromString(svg, 'image/svg+xml');
+  const rendered = slideImage;
   const original = elements[0]!;
   expect(rendered.querySelector('[data-element="shape-0"]')?.getAttribute('transform')).toBe(
     `translate(${(original.xEmu! + 50 * 9525) / 9525} ${(original.yEmu! + 35 * 9525) / 9525}) scale(1 1) translate(${-original.xEmu! / 9525} ${-original.yEmu! / 9525})`
@@ -753,16 +824,6 @@ it('keeps the original SVG base when another drag starts before the refresh', ()
 });
 it('keeps the newer drag in place when an earlier server refresh arrives', async () => {
   canvas();
-  const pendingDecodes: { src: string; resolve: () => void }[] = [];
-  vi.stubGlobal(
-    'Image',
-    class {
-      onload: (() => void) | null = null;
-      src = '';
-      decode = () =>
-        new Promise<void>((resolve) => pendingDecodes.push({ src: this.src, resolve }));
-    }
-  );
   vi.mocked(session.apply).mockResolvedValue(true);
   const sourceSvg =
     "<svg xmlns='http://www.w3.org/2000/svg'><g data-element='shape-0'><text>标题</text></g><g data-element='shape-1'><text>说明</text></g></svg>";
@@ -776,7 +837,6 @@ it('keeps the newer drag in place when an earlier server refresh arrives', async
   pointer(target, 'pointermove', 150, 135);
   pointer(target, 'pointerup', 150, 135);
   const slideImage = mounted.container.querySelector<HTMLImageElement>('.office-preview-slide')!;
-  const latestLocalFrame = slideImage.src;
   expect(session.apply).toHaveBeenCalledTimes(2);
 
   const firstCommit = elements.map((item) => ({
@@ -795,92 +855,48 @@ it('keeps the newer drag in place when an earlier server refresh arrives', async
       svg: "<svg xmlns='http://www.w3.org/2000/svg' data-revision='2'><g data-element='shape-0'><text>标题</text></g><g data-element='shape-1'><text>说明</text></g></svg>"
     })
   );
-  // Revision 2 contains the first move; the second move must remain overlaid
-  // while its own commit and SVG render are still pending.
-  expect(slideImage.src).toBe(latestLocalFrame);
-  const latestDecode = pendingDecodes.at(-1)!;
-  await act(async () => {
-    latestDecode.resolve();
-    await Promise.resolve();
-  });
-  expect(slideImage.src).toBe(latestDecode.src);
-  const rendered = new DOMParser().parseFromString(
-    decodeURIComponent(slideImage.src.slice(slideImage.src.indexOf(',') + 1)),
-    'image/svg+xml'
-  );
+  // The inline scene adopts the authoritative base synchronously and retains
+  // the later optimistic move, with no bitmap decode or stale frame handoff.
+  const rendered = slideImage;
   const origin = elements[0]!;
   const first = firstCommit[0]!;
   expect(rendered.querySelector('[data-element="shape-0"]')?.getAttribute('transform')).toBe(
     `translate(${(origin.xEmu! + 50 * 9525) / 9525} ${(origin.yEmu! + 35 * 9525) / 9525}) scale(1 1) translate(${-first.xEmu! / 9525} ${-first.yEmu! / 9525})`
   );
 });
-it('holds the committed drag position and ignores an obsolete decoded render', async () => {
+it('adopts authoritative inline scene revisions without decoding or losing committed geometry', () => {
   canvas();
-  const pendingDecodes: { src: string; resolve: () => void }[] = [];
-  vi.stubGlobal(
-    'Image',
-    class {
-      onload: (() => void) | null = null;
-      src = '';
-      decode = () =>
-        new Promise<void>((resolve) => pendingDecodes.push({ src: this.src, resolve }));
-    }
-  );
   vi.mocked(session.apply).mockResolvedValue(true);
-  const mounted = render(
-    workspace(true, 'slide-1', {
-      svg: "<svg xmlns='http://www.w3.org/2000/svg'><g data-element='shape-0'><text>标题</text></g><g data-element='shape-1'><text>说明</text></g></svg>"
-    })
-  );
+  const svg = (revision: number) =>
+    `<svg xmlns="http://www.w3.org/2000/svg" data-revision="${revision}"><g data-element="shape-0"><text>标题</text></g><g data-element="shape-1"><text>说明</text></g></svg>`;
+  const mounted = render(workspace(true, 'slide-1', { svg: svg(1) }));
   selectBoth();
   const target = object();
   capture(target);
-  const slideImage = mounted.container.querySelector<HTMLImageElement>('.office-preview-slide')!;
-  const before = object('说明').parentElement!.style.left;
   pointer(target, 'pointerdown', 100, 100);
   pointer(target, 'pointermove', 120, 110);
   pointer(target, 'pointerup', 120, 110);
-  expect(session.apply).toHaveBeenCalledTimes(1);
-  const releasedFrame = slideImage.getAttribute('src');
-  expect(decodeURIComponent(releasedFrame!)).toContain('translate(');
-  // The transaction round-trip has not refreshed the document yet: without the
-  // optimistic hold the whole group snaps back to its pre-drag position (#95).
-  expect(object('说明').parentElement!.style.left).not.toBe(before);
+  const releasedLeft = object('说明').parentElement!.style.left;
   const moved = elements.map((item) => ({
     ...item,
     xEmu: item.xEmu! + 20 * 9525,
     yEmu: item.yEmu! + 10 * 9525
   }));
-  mounted.rerender(
-    workspace(true, 'slide-1', {
-      svg: "<svg xmlns='http://www.w3.org/2000/svg' data-revision='2'><g data-element='shape-0'><text>标题</text></g><g data-element='shape-1'><text>说明</text></g></svg>",
-      slide: { slideId: 'slide-1', elements: moved }
-    })
-  );
-  expect(object('说明').parentElement!.style.left).not.toBe(before);
-  // Keep the just-released visual while the authoritative bitmap decodes. The
-  // first-render bitmap contains the old text position and must never return.
-  expect(slideImage.getAttribute('src')).toBe(releasedFrame);
-  const obsoleteDecode = pendingDecodes[0]!;
-  mounted.rerender(
-    workspace(true, 'slide-1', {
-      svg: "<svg xmlns='http://www.w3.org/2000/svg' data-revision='3'><g data-element='shape-0'><text>标题</text></g><g data-element='shape-1'><text>说明</text></g></svg>",
-      slide: { slideId: 'slide-1', elements: moved }
-    })
-  );
-  const latestDecode = pendingDecodes.at(-1)!;
-  await act(async () => {
-    obsoleteDecode.resolve();
-    await Promise.resolve();
-  });
-  // A slower decode from revision 2 must not replace the still-pending latest
-  // revision 3 or release the optimistic position early.
-  expect(slideImage.getAttribute('src')).toBe(releasedFrame);
-  await act(async () => {
-    latestDecode.resolve();
-    await Promise.resolve();
-  });
-  expect(slideImage.getAttribute('src')).toBe(latestDecode.src);
+  for (const revision of [2, 3]) {
+    mounted.rerender(
+      workspace(true, 'slide-1', {
+        svg: svg(revision),
+        slide: { slideId: 'slide-1', elements: moved }
+      })
+    );
+    expect(object('说明').parentElement!.style.left).toBe(releasedLeft);
+    expect(
+      mounted.container.querySelector('.office-ppt-scene > svg')?.getAttribute('data-revision')
+    ).toBe(String(revision));
+    expect(
+      mounted.container.querySelector('[data-element="shape-0"]')?.getAttribute('transform')
+    ).toBeNull();
+  }
 });
 it('drops the optimistic hold when the transaction fails', async () => {
   canvas();
@@ -941,17 +957,17 @@ it('keeps IME candidates out of autosave and leaves confirmation keys to the inp
   vi.useFakeTimers();
   render(workspace());
   fireEvent.doubleClick(object());
-  const input = screen.getByRole('textbox', { name: '编辑 标题' });
+  const input = textEditor();
   fireEvent.compositionStart(input);
-  fireEvent.change(input, { target: { value: '标题zhong' } });
+  changeEditorText(input, '标题zhong');
   act(() => vi.advanceTimersByTime(700));
   expect(session.apply).not.toHaveBeenCalled();
   fireEvent.keyDown(input, { key: 'Escape' });
   fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true, isComposing: true });
   expect(screen.getByRole('textbox', { name: '编辑 标题' })).toBe(input);
-  fireEvent.change(input, { target: { value: '标题中文' } });
+  changeEditorText(input, '标题中文');
   fireEvent.compositionEnd(input, { data: '中文' });
-  fireEvent.change(input, { target: { value: '标题中文' } });
+  changeEditorText(input, '标题中文');
   act(() => vi.advanceTimersByTime(500));
   expect(session.apply).toHaveBeenCalledTimes(1);
   expect(vi.mocked(session.apply).mock.calls[0][2]).toBe('标题中文');
@@ -963,15 +979,15 @@ it.each(['blur-first', 'end-first'])(
     vi.useFakeTimers();
     render(workspace());
     fireEvent.doubleClick(object());
-    const input = screen.getByRole('textbox', { name: '编辑 标题' });
+    const input = textEditor();
     fireEvent.compositionStart(input);
-    fireEvent.change(input, { target: { value: '标题zhong' } });
+    changeEditorText(input, '标题zhong');
     if (order === 'blur-first') {
       fireEvent.blur(input);
       expect(session.apply).not.toHaveBeenCalled();
       expect(screen.getByRole('textbox', { name: '编辑 标题' })).toBe(input);
     }
-    fireEvent.change(input, { target: { value: '标题中文' } });
+    changeEditorText(input, '标题中文');
     fireEvent.compositionEnd(input, { data: '中文' });
     if (order === 'end-first') fireEvent.blur(input);
     act(() => vi.advanceTimersByTime(700));
@@ -985,15 +1001,15 @@ it('flushes confirmed typing before composition and never saves a canceled candi
   vi.useFakeTimers();
   render(workspace());
   fireEvent.doubleClick(object());
-  const input = screen.getByRole('textbox', { name: '编辑 标题' });
-  fireEvent.change(input, { target: { value: '标题 OK' } });
+  const input = textEditor();
+  changeEditorText(input, '标题 OK');
   fireEvent.compositionStart(input);
   expect(session.apply).toHaveBeenCalledTimes(1);
   expect(vi.mocked(session.apply).mock.calls[0][2]).toBe('标题 OK');
-  fireEvent.change(input, { target: { value: '标题 OKzhong' } });
+  changeEditorText(input, '标题 OKzhong');
   act(() => vi.advanceTimersByTime(700));
   expect(session.apply).toHaveBeenCalledTimes(1);
-  fireEvent.change(input, { target: { value: '标题 OK' } });
+  changeEditorText(input, '标题 OK');
   fireEvent.compositionEnd(input, { data: '' });
   fireEvent.blur(input);
   act(() => vi.advanceTimersByTime(700));
@@ -1004,9 +1020,8 @@ it('annotates the selected text instead of the entire text box and restores its 
   const add = vi.fn();
   render(workspace(true, 'slide-1', { onAddAnnotation: add }));
   fireEvent.doubleClick(object());
-  const input = screen.getByRole('textbox', { name: '编辑 标题' }) as HTMLTextAreaElement;
-  input.setSelectionRange(0, 1);
-  fireEvent.select(input);
+  const input = textEditor();
+  selectEditorText(input, 0, 1);
   expect(comment()).toBeTruthy();
   fireEvent.keyDown(input, { key: 'm', code: 'KeyM', ctrlKey: true, altKey: true });
   const panel = await screen.findByRole('region', { name: '文档批注' });
@@ -1022,11 +1037,10 @@ it('annotates the selected text instead of the entire text box and restores its 
     '只改这个字'
   );
   fireEvent.keyDown(within(panel).getByRole('textbox'), { key: 'Escape' });
-  await waitFor(() =>
-    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: '编辑 标题' }))
-  );
-  expect(input.selectionStart).toBe(0);
-  expect(input.selectionEnd).toBe(1);
+  await waitFor(() => {
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: '编辑 标题' }));
+    expect(document.getSelection()?.toString()).toBe('标');
+  });
 });
 it('references a saved exact text range and does not widen an unsaved selection to the whole object', async () => {
   const reference = vi.fn();
@@ -1036,9 +1050,8 @@ it('references a saved exact text range and does not widen an unsaved selection 
   });
   render(workspace(true, 'slide-1', { onReferenceSelection: reference }));
   fireEvent.doubleClick(object());
-  const input = screen.getByRole('textbox', { name: '编辑 标题' }) as HTMLTextAreaElement;
-  input.setSelectionRange(1, 2);
-  fireEvent.select(input);
+  const input = textEditor();
+  selectEditorText(input, 1, 2);
   fireEvent.click(screen.getByRole('button', { name: '引用选中文字' }));
   await waitFor(() =>
     expect(reference).toHaveBeenCalledWith(
@@ -1047,19 +1060,32 @@ it('references a saved exact text range and does not widen an unsaved selection 
   );
   fireEvent.click(screen.getByRole('button', { name: '字体' }));
   await screen.findByRole('group', { name: '幻灯片字体工具' });
-  expect((screen.getByRole('button', { name: '加粗' }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole('button', { name: '加粗' }) as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: '加粗' }));
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    expect.arrayContaining([
+      expect.objectContaining({
+        type: 'setTextRangeStyle',
+        elementId: 'shape-0',
+        range: { startScalar: 1, endScalar: 2 },
+        expectedText: '题',
+        bold: true
+      })
+    ]),
+    undefined
+  );
   fireEvent.click(screen.getByRole('button', { name: '字体' }));
   reference.mockClear();
-  fireEvent.change(input, { target: { value: '新标题' } });
-  input.setSelectionRange(0, 1);
-  fireEvent.select(input);
+  changeEditorText(input, '新标题');
+  selectEditorText(input, 0, 1);
   expect(screen.queryByRole('button', { name: '引用选中文字' })).toBeNull();
   expect((screen.getByRole('button', { name: '引用对象' }) as HTMLButtonElement).disabled).toBe(
     true
   );
   expect(reference).not.toHaveBeenCalled();
 });
-it('returns a scalar text reference to its native UTF-16 textarea selection, including repeated navigation', async () => {
+it('restores a scalar selection after an emoji and repeated focus navigation', async () => {
   const text = 'A😀重点尾';
   const selected = { ...elements[0], text, paragraphs: [{ paragraphId: 'p1', text }] };
   const target = { ...selection(selected), startCharacter: 2, endCharacter: 4 };
@@ -1068,16 +1094,13 @@ it('returns a scalar text reference to its native UTF-16 textarea selection, inc
     focusRequest: { id: 'first', selection: target }
   };
   const mounted = render(workspace(true, 'slide-1', extra));
-  const input = (await screen.findByRole('textbox', { name: '编辑 标题' })) as HTMLTextAreaElement;
-  await waitFor(() => expect(input.selectionStart).toBe(3));
-  expect(input.selectionEnd).toBe(5);
-  input.setSelectionRange(0, 0);
-  fireEvent.select(input);
+  const input = textEditor();
+  await waitFor(() => expect(document.getSelection()?.toString()).toBe('重点'));
+  selectEditorText(input, 0, 0);
   mounted.rerender(
     workspace(true, 'slide-1', { ...extra, focusRequest: { id: 'again', selection: target } })
   );
-  await waitFor(() => expect(input.selectionStart).toBe(3));
-  expect(input.selectionEnd).toBe(5);
+  await waitFor(() => expect(document.getSelection()?.toString()).toBe('重点'));
 });
 
 it('restores the selected toolbar mode and keeps compact formatting bound to the selected object', async () => {

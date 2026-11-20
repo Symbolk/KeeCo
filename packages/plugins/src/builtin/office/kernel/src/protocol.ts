@@ -222,7 +222,15 @@ export interface SetTextRangeStyleCommand {
   range: { startScalar: number; endScalar: number };
   expectedText: string;
   /** OOXML baseline shift in 1/1000 percent; 30000 is superscript, -25000 subscript, 0 baseline. */
-  baseline: number;
+  baseline?: number;
+  fontSizePt?: number;
+  textColor?: string;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  strike?: boolean;
+  fontLatin?: string;
+  fontEa?: string;
 }
 
 export interface SetParagraphPropsCommand {
@@ -447,7 +455,7 @@ export const COMMAND_REGISTRY: Record<
   setTextRangeStyle: {
     edit: true,
     description:
-      'Set superscript, subscript or normal baseline on an exact Unicode-scalar text range in one editable PPT shape. Fields: elementId, range:{startScalar,endScalar}, expectedText, baseline. Offsets address the shape text with paragraphs joined by LF; expectedText must match that range.'
+      'Set character formatting on an exact Unicode-scalar text range in one editable PPT shape. Fields: elementId, range:{startScalar,endScalar}, expectedText and one or more of baseline, fontSizePt, textColor, bold, italic, underline, strike, fontLatin, fontEa. Offsets address the shape text with paragraphs joined by LF; expectedText must match that range.'
   },
   setParagraphProps: {
     edit: true,

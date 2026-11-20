@@ -893,21 +893,6 @@
       0 0 0 3px color-mix(in srgb, var(--app-primary, #3264d6) 9%, transparent);
   }
 }
-.office-ppt-draft-text {
-  display: block;
-  width: 100%;
-  height: 100%;
-  padding: 0;
-  border: 0;
-  margin: 0;
-  box-shadow: none;
-  resize: none;
-  border-radius: 0;
-  white-space: pre-wrap;
-  overflow: hidden;
-  font-family: '微软雅黑', 'Microsoft YaHei', 'PingFang SC', Arial, sans-serif;
-  line-height: 1.2;
-}
 .office-ppt-text-input {
   display: block;
   width: 100%;
@@ -925,6 +910,46 @@
   caret-color: currentColor;
   user-select: text;
   cursor: text;
+}
+.office-ppt-scene > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.office-ppt-scene {
+  user-select: none;
+}
+.office-ppt-text-overlay {
+  position: absolute;
+  inset: 0;
+  cursor: text;
+}
+.office-ppt-text-overlay .office-ppt-text-input {
+  pointer-events: none;
+  color: transparent;
+  caret-color: transparent;
+  text-decoration: none;
+}
+.office-ppt-text-input::selection,
+.office-ppt-text-input *::selection {
+  color: transparent;
+  background: transparent;
+}
+.office-ppt-text-selection {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  fill: var(--app-primary, #3264d6);
+}
+.office-ppt-text-selection > g {
+  opacity: 0.25;
+}
+.office-ppt-text-caret {
+  stroke: var(--app-text, #19344b);
+  stroke-width: 1.5;
 }
 .office-ppt-object.is-editing {
   z-index: 2;

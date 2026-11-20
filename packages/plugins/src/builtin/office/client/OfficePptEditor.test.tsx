@@ -4,7 +4,7 @@ import { selectOption } from '@keeco/shared/test/selectOption';
 import type { ComponentProps } from 'react';
 import type { OfficeElement, OfficeSelection } from '@keeco/shared/api/types/office';
 import { OfficePptEditor } from './OfficePptEditor';
-import { OfficePptTextEditor, selectOfficeTextRange } from './OfficePptTextEditor';
+import { OfficePptTextEditor, selectOfficeTextRange, editorText } from './OfficePptTextEditor';
 import { insertSlideLayoutIds } from './OfficePptAdvancedTools';
 import { OfficeViewActive } from './officeViewState';
 import type { OfficeSession } from './useOfficeSession';
@@ -105,142 +105,67 @@ const object = (name = '标题') => screen.getByRole('button', { name: `选择 $
 const comment = (name = '标题') => screen.getByRole('button', { name: `给 ${name} 添加批注` });
 const textEditor = (name = '标题') =>
   screen.getByRole('textbox', { name: `编辑 ${name}` }) as HTMLDivElement;
-it('scales rendered SVG font sizes to the slide CSS width while editing', () => {
-  const element = elements[0]!;
-  const { container } = render(
-    <OfficePptTextEditor
-      element={element}
-      svg={`<svg><g data-element="${element.elementId}"><text data-paragraph-index="0" data-line-height="1.2" data-indent="0"><tspan data-text-start="0" data-text-end="2" font-size="24.00" fill="#19344B">标题</tspan></text></g></svg>`}
-      fontScale={1 / 9525}
-      svgScale={1}
-      style={{}}
-      ariaLabel="编辑 标题"
-      onInput={vi.fn()}
-      onSelect={vi.fn()}
-      onBlur={vi.fn()}
-      onCompositionStart={vi.fn()}
-      onCompositionEnd={vi.fn()}
-      onKeyDown={vi.fn()}
-    />
-  );
-  const runStyle = container
-    .querySelector('[data-office-visual-line] > span')
-    ?.getAttribute('style');
-  expect(runStyle).toContain('font-size:24px');
-  expect(runStyle).toContain('position:relative');
-  expect(runStyle).toContain('top:0em');
-  const paragraph = container.querySelector('[data-office-paragraph]') as HTMLElement;
-  expect(paragraph.style.lineHeight).toBe('1.2');
-});
-it.each([0.5, 1])('preserves unitless fallback line height and bold at scale %s', (scale) => {
-  const element: OfficeElement = {
-    ...elements[0]!,
-    paragraphs: [
-      {
-        ...elements[0]!.paragraphs[0]!,
-        lineSpacing: 1.5,
-        runs: [{ startScalar: 0, endScalar: 2, fontSizePt: 18, bold: true }]
-      }
-    ]
-  };
-  const { container } = render(
-    <OfficePptTextEditor
-      element={element}
-      svg="<svg/>"
-      fontScale={scale / 9525}
-      svgScale={scale}
-      style={{}}
-      ariaLabel="编辑 标题"
-      onInput={vi.fn()}
-      onSelect={vi.fn()}
-      onBlur={vi.fn()}
-      onCompositionStart={vi.fn()}
-      onCompositionEnd={vi.fn()}
-      onKeyDown={vi.fn()}
-    />
-  );
-  const paragraph = container.querySelector('[data-office-paragraph]') as HTMLElement;
-  const run = container.querySelector('[data-office-visual-line] > span') as HTMLElement;
-  expect(paragraph.style.lineHeight).toBe('1.5');
-  expect(run.style.fontWeight).toBe('700');
-  expect(Number.parseFloat(run.style.fontSize)).toBeCloseTo(24 * scale);
-});
-it('maps rendered superscript and subscript baselines to em offsets', () => {
-  const text = 'ABC';
-  const element: OfficeElement = {
-    ...elements[0]!,
-    text,
-    paragraphs: [{ paragraphId: 'paragraph-0', text }]
-  };
-  const svg = `<svg><g data-element="${element.elementId}"><text data-paragraph-index="0" data-line-height="1.2" data-indent="0"><tspan data-text-start="0" data-text-end="1" font-size="24" fill="#19344B">A</tspan><tspan data-text-start="1" data-text-end="2" font-size="24" baseline-shift="30%" fill="#19344B">B</tspan><tspan data-text-start="2" data-text-end="3" font-size="24" baseline-shift="-25%" fill="#19344B">C</tspan></text></g></svg>`;
-  const { container } = render(
-    <OfficePptTextEditor
-      element={element}
-      svg={svg}
-      fontScale={1 / 9525}
-      svgScale={1}
-      style={{}}
-      ariaLabel="编辑 ABC"
-      onInput={vi.fn()}
-      onSelect={vi.fn()}
-      onBlur={vi.fn()}
-      onCompositionStart={vi.fn()}
-      onCompositionEnd={vi.fn()}
-      onKeyDown={vi.fn()}
-    />
-  );
-  const tops = [...container.querySelectorAll('[data-office-visual-line] > span')].map(
-    (span) => span.getAttribute('style')?.match(/top:([^;]+)/)?.[1]
-  );
-  expect(tops).toEqual(['0em', '-0.3em', '0.25em']);
-});
-it('preserves rendered visual lines without adding logical text or selection offsets', () => {
-  const text = 'ABCD';
-  const element: OfficeElement = {
-    ...elements[0]!,
-    text,
-    paragraphs: [{ paragraphId: 'paragraph-0', text }]
-  };
-  const onInput = vi.fn();
-  const onSelect = vi.fn();
-  const { container } = render(
-    <OfficePptTextEditor
-      element={element}
-      svg={`<svg><g data-element="${element.elementId}"><text data-paragraph-index="0"><tspan data-text-start="0" data-text-end="2">AB</tspan></text><text data-paragraph-index="0"><tspan data-text-start="2" data-text-end="4">CD</tspan></text></g></svg>`}
-      fontScale={1 / 9525}
-      svgScale={1}
-      style={{}}
-      ariaLabel="编辑 ABCD"
-      onInput={onInput}
-      onSelect={onSelect}
-      onBlur={vi.fn()}
-      onCompositionStart={vi.fn()}
-      onCompositionEnd={vi.fn()}
-      onKeyDown={vi.fn()}
-    />
-  );
-  const editor = container.querySelector('[data-office-text-editor]') as HTMLDivElement;
-  expect(editor.querySelectorAll('[data-office-visual-line]')).toHaveLength(2);
-  fireEvent.input(editor);
-  expect(onInput).toHaveBeenLastCalledWith(text);
-  selectEditorText(editor, 1, 3);
-  expect(onSelect).toHaveBeenLastCalledWith({ start: 1, end: 3, text: 'BC', fullText: text });
-});
-it.each([
-  { anchor: 'center' as const, expected: 'safe center' },
-  { anchor: 'bottom' as const, expected: 'safe flex-end' }
-])('keeps overflowing $anchor text inside the editor viewport', ({ anchor, expected }) => {
-  const element = { ...elements[0]!, textAnchor: anchor };
-  render(
-    workspace(true, 'slide-1', {
-      slide: { slideId: 'slide-1', elements: [element, elements[1]!] }
-    })
-  );
+it.each(['标题', '\nA😀\n\nB\n'])(
+  'uses a transparent native input buffer without changing logical text: %s',
+  (text) => {
+    const element: OfficeElement = {
+      ...elements[0]!,
+      text,
+      paragraphs: text.split('\n').map((text, index) => ({ paragraphId: `p-${index}`, text }))
+    };
+    const onInput = vi.fn();
+    const onSelect = vi.fn();
+    const { container } = render(
+      <OfficePptTextEditor
+        element={element}
+        svg="<svg/>"
+        svgScale={1}
+        style={{}}
+        ariaLabel="编辑 标题"
+        onInput={onInput}
+        onSelect={onSelect}
+        onBlur={vi.fn()}
+        onCompositionStart={vi.fn()}
+        onCompositionEnd={vi.fn()}
+        onKeyDown={vi.fn()}
+      />
+    );
+    const input = container.querySelector('[data-office-text-editor]') as HTMLDivElement;
+    expect(input.style.color).toBe('transparent');
+    expect(input.style.caretColor).toBe('transparent');
+    expect(editorText(input)).toBe(text);
+    fireEvent.input(input);
+    expect(onInput).toHaveBeenLastCalledWith(text);
+    selectEditorText(input, 0, [...text].length);
+    expect(onSelect).toHaveBeenLastCalledWith({
+      start: 0,
+      end: [...text].length,
+      text,
+      fullText: text
+    });
+  }
+);
+it('keeps the same visible SVG text nodes when entering and leaving editing', () => {
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg"><g data-element="shape-0"><text data-paragraph-index="0"><tspan data-text-start="0" data-text-end="1">标</tspan></text><text data-paragraph-index="0"><tspan data-text-start="1" data-text-end="2">题</tspan></text></g></svg>';
+  const mounted = render(workspace(true, 'slide-1', { svg }));
+  const lines = [...mounted.container.querySelectorAll('.office-ppt-scene text')];
   fireEvent.doubleClick(object());
-  const editor = textEditor();
-  expect(editor.style.justifyContent).toBe(expected);
-  expect(editor.style.overflow).toBe('visible');
-  expect(editor.firstElementChild?.getAttribute('style')).toContain('flex:0 0 auto');
+  expect([...mounted.container.querySelectorAll('.office-ppt-scene text')]).toEqual(lines);
+  for (const line of lines) expect(line.getAttribute('visibility')).toBeNull();
+  fireEvent.keyDown(textEditor(), { key: 'Escape' });
+  expect([...mounted.container.querySelectorAll('.office-ppt-scene text')]).toEqual(lines);
+});
+it('paints draft text immediately and keeps it through blur until acknowledged', () => {
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg"><g data-element="shape-0"><text>标题</text></g></svg>';
+  const mounted = render(workspace(true, 'slide-1', { svg }));
+  fireEvent.doubleClick(object());
+  changeEditorText(textEditor(), '新标题');
+  const scene = mounted.container.querySelector('.office-ppt-scene')!;
+  expect(scene.querySelector('[data-element="shape-0"]')?.textContent).toBe('新标题');
+  fireEvent.keyDown(textEditor(), { key: 'Escape' });
+  expect(scene.querySelector('[data-element="shape-0"]')?.textContent).toBe('新标题');
 });
 function selectEditorText(input: HTMLDivElement, start: number, end: number) {
   selectOfficeTextRange(input, start, end);
@@ -891,8 +816,7 @@ it('keeps the original SVG base when another drag starts before the refresh', ()
     }
   ]);
   const slideImage = mounted.container.querySelector<HTMLImageElement>('.office-preview-slide')!;
-  const svg = decodeURIComponent(slideImage.src.slice(slideImage.src.indexOf(',') + 1));
-  const rendered = new DOMParser().parseFromString(svg, 'image/svg+xml');
+  const rendered = slideImage;
   const original = elements[0]!;
   expect(rendered.querySelector('[data-element="shape-0"]')?.getAttribute('transform')).toBe(
     `translate(${(original.xEmu! + 50 * 9525) / 9525} ${(original.yEmu! + 35 * 9525) / 9525}) scale(1 1) translate(${-original.xEmu! / 9525} ${-original.yEmu! / 9525})`
@@ -900,16 +824,6 @@ it('keeps the original SVG base when another drag starts before the refresh', ()
 });
 it('keeps the newer drag in place when an earlier server refresh arrives', async () => {
   canvas();
-  const pendingDecodes: { src: string; resolve: () => void }[] = [];
-  vi.stubGlobal(
-    'Image',
-    class {
-      onload: (() => void) | null = null;
-      src = '';
-      decode = () =>
-        new Promise<void>((resolve) => pendingDecodes.push({ src: this.src, resolve }));
-    }
-  );
   vi.mocked(session.apply).mockResolvedValue(true);
   const sourceSvg =
     "<svg xmlns='http://www.w3.org/2000/svg'><g data-element='shape-0'><text>标题</text></g><g data-element='shape-1'><text>说明</text></g></svg>";
@@ -923,7 +837,6 @@ it('keeps the newer drag in place when an earlier server refresh arrives', async
   pointer(target, 'pointermove', 150, 135);
   pointer(target, 'pointerup', 150, 135);
   const slideImage = mounted.container.querySelector<HTMLImageElement>('.office-preview-slide')!;
-  const latestLocalFrame = slideImage.src;
   expect(session.apply).toHaveBeenCalledTimes(2);
 
   const firstCommit = elements.map((item) => ({
@@ -942,92 +855,48 @@ it('keeps the newer drag in place when an earlier server refresh arrives', async
       svg: "<svg xmlns='http://www.w3.org/2000/svg' data-revision='2'><g data-element='shape-0'><text>标题</text></g><g data-element='shape-1'><text>说明</text></g></svg>"
     })
   );
-  // Revision 2 contains the first move; the second move must remain overlaid
-  // while its own commit and SVG render are still pending.
-  expect(slideImage.src).toBe(latestLocalFrame);
-  const latestDecode = pendingDecodes.at(-1)!;
-  await act(async () => {
-    latestDecode.resolve();
-    await Promise.resolve();
-  });
-  expect(slideImage.src).toBe(latestDecode.src);
-  const rendered = new DOMParser().parseFromString(
-    decodeURIComponent(slideImage.src.slice(slideImage.src.indexOf(',') + 1)),
-    'image/svg+xml'
-  );
+  // The inline scene adopts the authoritative base synchronously and retains
+  // the later optimistic move, with no bitmap decode or stale frame handoff.
+  const rendered = slideImage;
   const origin = elements[0]!;
   const first = firstCommit[0]!;
   expect(rendered.querySelector('[data-element="shape-0"]')?.getAttribute('transform')).toBe(
     `translate(${(origin.xEmu! + 50 * 9525) / 9525} ${(origin.yEmu! + 35 * 9525) / 9525}) scale(1 1) translate(${-first.xEmu! / 9525} ${-first.yEmu! / 9525})`
   );
 });
-it('holds the committed drag position and ignores an obsolete decoded render', async () => {
+it('adopts authoritative inline scene revisions without decoding or losing committed geometry', () => {
   canvas();
-  const pendingDecodes: { src: string; resolve: () => void }[] = [];
-  vi.stubGlobal(
-    'Image',
-    class {
-      onload: (() => void) | null = null;
-      src = '';
-      decode = () =>
-        new Promise<void>((resolve) => pendingDecodes.push({ src: this.src, resolve }));
-    }
-  );
   vi.mocked(session.apply).mockResolvedValue(true);
-  const mounted = render(
-    workspace(true, 'slide-1', {
-      svg: "<svg xmlns='http://www.w3.org/2000/svg'><g data-element='shape-0'><text>标题</text></g><g data-element='shape-1'><text>说明</text></g></svg>"
-    })
-  );
+  const svg = (revision: number) =>
+    `<svg xmlns="http://www.w3.org/2000/svg" data-revision="${revision}"><g data-element="shape-0"><text>标题</text></g><g data-element="shape-1"><text>说明</text></g></svg>`;
+  const mounted = render(workspace(true, 'slide-1', { svg: svg(1) }));
   selectBoth();
   const target = object();
   capture(target);
-  const slideImage = mounted.container.querySelector<HTMLImageElement>('.office-preview-slide')!;
-  const before = object('说明').parentElement!.style.left;
   pointer(target, 'pointerdown', 100, 100);
   pointer(target, 'pointermove', 120, 110);
   pointer(target, 'pointerup', 120, 110);
-  expect(session.apply).toHaveBeenCalledTimes(1);
-  const releasedFrame = slideImage.getAttribute('src');
-  expect(decodeURIComponent(releasedFrame!)).toContain('translate(');
-  // The transaction round-trip has not refreshed the document yet: without the
-  // optimistic hold the whole group snaps back to its pre-drag position (#95).
-  expect(object('说明').parentElement!.style.left).not.toBe(before);
+  const releasedLeft = object('说明').parentElement!.style.left;
   const moved = elements.map((item) => ({
     ...item,
     xEmu: item.xEmu! + 20 * 9525,
     yEmu: item.yEmu! + 10 * 9525
   }));
-  mounted.rerender(
-    workspace(true, 'slide-1', {
-      svg: "<svg xmlns='http://www.w3.org/2000/svg' data-revision='2'><g data-element='shape-0'><text>标题</text></g><g data-element='shape-1'><text>说明</text></g></svg>",
-      slide: { slideId: 'slide-1', elements: moved }
-    })
-  );
-  expect(object('说明').parentElement!.style.left).not.toBe(before);
-  // Keep the just-released visual while the authoritative bitmap decodes. The
-  // first-render bitmap contains the old text position and must never return.
-  expect(slideImage.getAttribute('src')).toBe(releasedFrame);
-  const obsoleteDecode = pendingDecodes[0]!;
-  mounted.rerender(
-    workspace(true, 'slide-1', {
-      svg: "<svg xmlns='http://www.w3.org/2000/svg' data-revision='3'><g data-element='shape-0'><text>标题</text></g><g data-element='shape-1'><text>说明</text></g></svg>",
-      slide: { slideId: 'slide-1', elements: moved }
-    })
-  );
-  const latestDecode = pendingDecodes.at(-1)!;
-  await act(async () => {
-    obsoleteDecode.resolve();
-    await Promise.resolve();
-  });
-  // A slower decode from revision 2 must not replace the still-pending latest
-  // revision 3 or release the optimistic position early.
-  expect(slideImage.getAttribute('src')).toBe(releasedFrame);
-  await act(async () => {
-    latestDecode.resolve();
-    await Promise.resolve();
-  });
-  expect(slideImage.getAttribute('src')).toBe(latestDecode.src);
+  for (const revision of [2, 3]) {
+    mounted.rerender(
+      workspace(true, 'slide-1', {
+        svg: svg(revision),
+        slide: { slideId: 'slide-1', elements: moved }
+      })
+    );
+    expect(object('说明').parentElement!.style.left).toBe(releasedLeft);
+    expect(
+      mounted.container.querySelector('.office-ppt-scene > svg')?.getAttribute('data-revision')
+    ).toBe(String(revision));
+    expect(
+      mounted.container.querySelector('[data-element="shape-0"]')?.getAttribute('transform')
+    ).toBeNull();
+  }
 });
 it('drops the optimistic hold when the transaction fails', async () => {
   canvas();

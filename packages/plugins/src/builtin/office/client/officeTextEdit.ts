@@ -40,24 +40,14 @@ export function pptTextCommands(element: OfficeElement, text: string): OfficeCom
             }
           ]
     );
-  // Explicit paragraph restructuring; preserve the selected text style after
-  // setTextBody rather than silently resetting it to a default run.
+  // The kernel preserves each template paragraph's properties and first-run
+  // formatting. Do not flatten them with a subsequent shape-wide style command.
   return [
     {
       type: 'setTextBody',
       elementId: element.elementId,
+      stylePolicy: 'inheritFirstRun',
       paragraphs: paragraphs.map((line) => ({ runs: [{ text: line }] }))
-    },
-    {
-      type: 'setElementStyle',
-      elementId: element.elementId,
-      fontSizePt: element.fontSizePt ?? 18,
-      ...(element.textColor && element.textColor !== 'transparent'
-        ? { textColor: element.textColor }
-        : {}),
-      bold: element.bold ?? false,
-      italic: element.italic ?? false,
-      align: element.align ?? 'left'
     }
   ];
 }

@@ -31,7 +31,6 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
-  useReducer,
   useRef,
   useState,
   type CSSProperties,
@@ -55,6 +54,8 @@ import {
   type OfficeSlide,
   type OfficeThemeInfo
 } from '@keeco/shared/api/types/office';
+import { OfficePptScene } from './OfficePptScene';
+import { replaceSvgDraftText } from './officePptTextLayout';
 import { OfficeChartComposer } from './OfficeChartComposer';
 import { OfficePptTextBoxTools } from './OfficePptInsertMenus';
 import { OfficePptFontTools } from './OfficePptFontTools';
@@ -136,7 +137,6 @@ function composeSlideSvg(
     moveBounds?: Record<string, Bounds>;
     pendingBounds?: Record<string, Bounds>;
     pendingBaseBounds?: Record<string, Bounds>;
-    editing: string;
     values: Record<string, string | undefined>;
     includePendingBounds: boolean;
   }
@@ -178,12 +178,9 @@ function composeSlideSvg(
         `translate(${preview.xEmu / 9525} ${preview.yEmu / 9525}) scale(${preview.cxEmu / current.cxEmu} ${preview.cyEmu / current.cyEmu}) translate(${-x} ${-y})`
       );
     }
-    if (
-      options.editing === original.elementId ||
-      (options.values[`text:${original.elementId}`] !== undefined &&
-        options.values[`text:${original.elementId}`] !== original.text)
-    )
-      node.querySelector('text')?.setAttribute('visibility', 'hidden');
+    const text = options.values[`text:${original.elementId}`];
+    if (text !== undefined && text !== original.text)
+      replaceSvgDraftText(parsed, node, original, text);
   }
   return new XMLSerializer().serializeToString(parsed);
 }
@@ -355,6 +352,8 @@ export function OfficePptEditor({
   const publishSelection = useRef(onSelection);
   publishSelection.current = onSelection;
   const [editing, setEditing] = useState('');
+  const [textEntryPoint, setTextEntryPoint] = useState<{ x: number; y: number }>();
+  const [localText, setLocalText] = useState<Record<string, string>>({});
   const [annotationRequest, setAnnotationRequest] = useState<object>();
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [dragBounds, setDragBounds] = useState<{ id: string; bounds: Bounds }>();
@@ -435,6 +434,16 @@ export function OfficePptEditor({
     if (dragBounds?.id === element.elementId) Object.assign(next, dragBounds.bounds);
     return next;
   });
+  useEffect(() => {
+    setLocalText((current) => {
+      const next = { ...current };
+      for (const item of slide.elements) {
+        const key = `text:${item.elementId}`;
+        if (next[key] === item.text) delete next[key];
+      }
+      return Object.keys(next).length === Object.keys(current).length ? current : next;
+    });
+  }, [slide.elements]);
   const selected = selectedIds.at(-1) ?? '';
   const element =
     selectedIds.length === 1 ? projected.find((item) => item.elementId === selected) : undefined;
@@ -451,8 +460,7 @@ export function OfficePptEditor({
         moveBounds,
         pendingBounds,
         pendingBaseBounds,
-        editing,
-        values: session.values,
+        values: { ...session.values, ...localText },
         includePendingBounds: true
       }),
     [
@@ -462,52 +470,17 @@ export function OfficePptEditor({
       moveBounds,
       pendingBounds,
       pendingBaseBounds,
-      editing,
-      session.values
+      session.values,
+      localText
     ]
   );
-  // While the new server render is decoded, do not bake the optimistic bounds
-  // into it. The server render already contains the committed geometry, which
-  // may also include canonicalization such as slide-edge clamping.
-  const refreshedSvg = useMemo(
-    () =>
-      composeSlideSvg(svg, slide.elements, {
-        editing,
-        values: session.values,
-        includePendingBounds: false
-      }),
-    [svg, slide.elements, editing, session.values]
-  );
-
-  const slideSrc = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(draftSvg)}`;
-  const refreshedSrc = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(refreshedSvg)}`;
-  const latestRefresh = useRef({ svg, src: refreshedSrc, displaySrc: slideSrc });
-  useLayoutEffect(() => {
-    // Invalidate callbacks from earlier refreshes during the commit, before
-    // passive-effect cleanup gets a chance to run.
-    latestRefresh.current = { svg, src: refreshedSrc, displaySrc: slideSrc };
-  }, [svg, refreshedSrc, slideSrc]);
-  // The slide renders through an <img> data URL. Swapping src on an
-  // authoritative re-render can leave the element blank until the replacement
-  // decodes, which reads as the object vanishing before it reappears at its
-  // new position (#95). Hold the previous bitmap until the next server render
-  // has decoded; local recomputations (gesture transforms, text overlays)
-  // still swap inline so they stay in lockstep with their DOM overlays.
-  const latestPresentedSrc = useRef(slideSrc);
-  const [, forceImageRender] = useReducer((revision: number) => revision + 1, 0);
-  const holdingSwap = useRef(false);
-  const renderedSvg = useRef(svg);
-  if (renderedSvg.current !== svg) {
-    renderedSvg.current = svg;
-    holdingSwap.current = true;
-  }
   const svgBase = useRef({ slideId: slide.slideId, svg });
   useLayoutEffect(() => {
     const previous = svgBase.current;
     svgBase.current = { slideId: slide.slideId, svg };
     if (previous.slideId !== slide.slideId) return;
     const sourceChanged = previous.svg !== svg;
-    if (!sourceChanged && !holdingSwap.current) return;
+    if (!sourceChanged) return;
     const pending = pendingBoundsRef.current;
     if (!pending) return;
 
@@ -534,43 +507,6 @@ export function OfficePptEditor({
     setPendingBounds(Object.keys(remainingBounds).length ? remainingBounds : undefined);
     setPendingBaseBounds(Object.keys(rebased).length ? rebased : undefined);
   }, [svg, slide.slideId, slide.elements]);
-  // Keep local gesture frames in the <img> during the same React commit.
-  // Mirroring every move through shownSrc in a passive effect leaves one or
-  // more frames of the previous SVG visible after pointerup, so the object
-  // appears to drift away and then snap back to the release position.
-  const imageSrc = holdingSwap.current ? latestPresentedSrc.current : slideSrc;
-  useLayoutEffect(() => {
-    // The live image switches synchronously to each local frame. Keep the
-    // handoff source in step before paint so an authoritative refresh never
-    // resurrects a pre-drag bitmap while its replacement decodes.
-    if (!holdingSwap.current) latestPresentedSrc.current = slideSrc;
-  }, [slideSrc]);
-  useEffect(() => {
-    if (!holdingSwap.current) return;
-    let cancelled = false;
-    let adopted = false;
-    const adopt = () => {
-      if (
-        cancelled ||
-        adopted ||
-        latestRefresh.current.svg !== svg ||
-        latestRefresh.current.src !== refreshedSrc ||
-        latestRefresh.current.displaySrc !== slideSrc
-      )
-        return;
-      adopted = true;
-      holdingSwap.current = false;
-      latestPresentedSrc.current = slideSrc;
-      forceImageRender();
-    };
-    const image = new window.Image();
-    image.onload = adopt;
-    image.src = slideSrc;
-    if (typeof image.decode === 'function') image.decode().then(adopt, () => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [svg, refreshedSrc, slideSrc]);
   useEffect(() => {
     const node = frame.current;
     if (!node) return;
@@ -583,6 +519,8 @@ export function OfficePptEditor({
   }, []);
   useEffect(() => {
     setEditing('');
+    setTextEntryPoint(undefined);
+    setLocalText({});
     selectionAnchor.current = '';
     textDraft.current = undefined;
     composition.current = undefined;
@@ -986,6 +924,7 @@ export function OfficePptEditor({
   };
   const editText = (item: OfficeElement, text: string) => {
     setTextSelection(undefined);
+    setLocalText((current) => ({ ...current, [`text:${item.elementId}`]: text }));
     textDraft.current = { ...textDraft.current, id: item.elementId, text };
     const key = `text:${item.elementId}`;
     const timer = textTimers.current.get(key);
@@ -1045,6 +984,7 @@ export function OfficePptEditor({
     if (textDraft.current?.id === item.elementId) commitTextNow(item, textDraft.current.text);
     textDraft.current = undefined;
     setEditing('');
+    setTextEntryPoint(undefined);
     if (restoreFocus) requestAnimationFrame(() => focusObject(item.elementId));
   };
 
@@ -1665,11 +1605,9 @@ export function OfficePptEditor({
             aspectRatio: `${pageWidth}/${pageHeight}`
           }}
         >
-          <img
-            className="office-preview-slide"
-            src={imageSrc}
-            alt={label}
-            draggable={false}
+          <OfficePptScene
+            svg={draftSvg}
+            label={label}
             onClick={() => {
               if (editing) finishText(projected.find((item) => item.elementId === editing)!);
               select();
@@ -1706,7 +1644,8 @@ export function OfficePptEditor({
               width: `${(item.cxEmu * 100) / pageWidth}%`,
               height: `${(item.cyEmu * 100) / pageHeight}%`
             };
-            const pendingText = session.values[`text:${item.elementId}`];
+            const pendingText =
+              localText[`text:${item.elementId}`] ?? session.values[`text:${item.elementId}`];
             const textStyle: CSSProperties = {
               display: 'flex',
               flexDirection: 'column',
@@ -1748,14 +1687,14 @@ export function OfficePptEditor({
               >
                 {editing === item.elementId ? (
                   <OfficePptTextEditor
-                    element={item}
+                    element={pendingText === undefined ? item : { ...item, text: pendingText }}
                     svg={svg}
-                    fontScale={width / pageWidth}
                     svgScale={width / svgViewBoxWidth}
                     ariaLabel={interfaceCopy('编辑 {{v0}}', {
                       v0: item.name || item.text.slice(0, 32) || interfaceCopy('图形')
                     })}
                     autoFocus
+                    initialPoint={textEntryPoint}
                     style={textStyle}
                     disabled={frozen}
                     onInput={(text) => editText(item, text)}
@@ -1832,9 +1771,10 @@ export function OfficePptEditor({
                         else if (!selectedIds.includes(item.elementId) || selectedIds.length === 1)
                           select(item);
                       }}
-                      onDoubleClick={() => {
+                      onDoubleClick={(event) => {
                         if (textEditable && !frozen) {
                           select(item);
+                          setTextEntryPoint({ x: event.clientX, y: event.clientY });
                           textDraft.current = {
                             id: item.elementId,
                             text: pendingText ?? item.text
@@ -1971,6 +1911,7 @@ export function OfficePptEditor({
                         }
                         if (event.key === 'Enter' && textEditable) {
                           event.preventDefault();
+                          setTextEntryPoint(undefined);
                           textDraft.current = {
                             id: item.elementId,
                             text: pendingText ?? item.text
@@ -1997,20 +1938,6 @@ export function OfficePptEditor({
                         moveObjects(members, dx, dy);
                       }}
                     />
-                    {pendingText !== undefined && pendingText !== item.text ? (
-                      <div
-                        className="office-ppt-draft-text"
-                        style={{
-                          ...textStyle,
-                          position: 'absolute',
-                          inset: 0,
-                          pointerEvents: 'none'
-                        }}
-                        aria-hidden
-                      >
-                        {pendingText}
-                      </div>
-                    ) : null}
                   </>
                 )}
                 {selectedIds.length === 1 && selected === item.elementId && !editing && !locked

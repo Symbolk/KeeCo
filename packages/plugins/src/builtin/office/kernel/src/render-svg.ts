@@ -1,14 +1,7 @@
+import { renderText } from './text-svg.js';
 import { chartLayout } from './chart-layout.js';
 import type { DisplayChart, DisplaySmartArt } from './render-chart.js';
-import {
-  paragraphLineHeight,
-  paragraphSize,
-  wrapParagraph,
-  type DisplayFill,
-  type DisplayItem,
-  type DisplayList,
-  type DisplayParagraph
-} from './render-tree.js';
+import { type DisplayFill, type DisplayItem, type DisplayList } from './render-tree.js';
 
 function escape(text: string): string {
   return text
@@ -18,71 +11,7 @@ function escape(text: string): string {
     .replaceAll('"', '&quot;');
 }
 
-const CJK_FONT_ALIASES: Record<string, string[]> = {
-  微软雅黑: ['Microsoft YaHei', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC'],
-  宋体: ['SimSun', 'Songti SC', 'STSong'],
-  黑体: ['SimHei', 'Heiti SC', 'STHeiti'],
-  楷体: ['KaiTi', 'Kaiti SC'],
-  仿宋: ['FangSong', 'STFangsong']
-};
-
-function quoteFont(name: string): string {
-  return /[\s\u0080-\uffff]/.test(name) ? `'${name}'` : name;
-}
-
-export function cssFontFamily(latin?: string, ea?: string, sample = ''): string {
-  const cjk = /[\u3400-\u9fff]/.test(sample);
-  const aliases = CJK_FONT_ALIASES[ea ?? ''] ?? [];
-  const names = (cjk ? [ea, ...aliases, latin] : [latin, ea, ...aliases]).filter(
-    (name): name is string => Boolean(name && name.trim())
-  );
-  const unique = [...new Set(names)];
-  unique.push('sans-serif');
-  return unique.map(quoteFont).join(', ');
-}
-
-function numberLabel(type: string, value: number): string {
-  const roman = (num: number): string => {
-    const table: Array<[number, string]> = [
-      [1000, 'M'],
-      [900, 'CM'],
-      [500, 'D'],
-      [400, 'CD'],
-      [100, 'C'],
-      [90, 'XC'],
-      [50, 'L'],
-      [40, 'XL'],
-      [10, 'X'],
-      [9, 'IX'],
-      [5, 'V'],
-      [4, 'IV'],
-      [1, 'I']
-    ];
-    let out = '';
-    for (const [amount, glyph] of table) {
-      while (num >= amount) {
-        out += glyph;
-        num -= amount;
-      }
-    }
-    return out;
-  };
-  switch (type) {
-    case 'alphaLcPeriod':
-    case 'alphaLcParenBoth':
-    case 'alphaLcParenR':
-      return `${String.fromCharCode(97 + ((value - 1) % 26))}.`;
-    case 'alphaUcPeriod':
-      return `${String.fromCharCode(65 + ((value - 1) % 26))}.`;
-    case 'romanLcPeriod':
-      return `${roman(value).toLowerCase()}.`;
-    case 'romanUcPeriod':
-      return `${roman(value)}.`;
-    default:
-      return `${value}.`;
-  }
-}
-
+export { cssFontFamily } from './text-svg.js';
 function fillSvg(
   fill: DisplayFill | undefined,
   index: number
@@ -393,7 +322,8 @@ export function renderSvg(list: DisplayList): string {
               Math.max(4, cell.width - 8),
               Math.max(4, cell.height - 4),
               't',
-              1
+              1,
+              list.fonts
             );
           }
         }
@@ -426,7 +356,8 @@ export function renderSvg(list: DisplayList): string {
           Math.max(4, item.width - item.body.insetL - item.body.insetR),
           Math.max(4, item.height - item.body.insetT - item.body.insetB),
           item.body.anchor,
-          item.body.autofitScale
+          item.body.autofitScale,
+          list.fonts
         );
       }
       return `${open}${body}</g>`;
@@ -458,147 +389,9 @@ export function renderSvg(list: DisplayList): string {
     backdrop = `<image href="${list.backgroundImage}" x="0" y="0" width="${list.width}" height="${list.height}" preserveAspectRatio="none"/>`;
   }
   const defsBlock = defs.length ? `<defs>${defs.join('')}</defs>` : '';
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${list.width}" height="${list.height}" viewBox="0 0 ${list.width} ${list.height}" data-profile="${list.profile}">${backdrop}${defsBlock}${items}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${list.width}" height="${list.height}" viewBox="0 0 ${list.width} ${list.height}" data-office-fonts="${escape(JSON.stringify((list.fonts ?? []).map((font) => font.advances ?? {})))}" data-profile="${list.profile}">${backdrop}${defsBlock}${items}</svg>`;
 }
 
 export function emitSvg(list: DisplayList): string {
   return renderSvg(list);
-}
-
-function renderText(
-  paragraphs: DisplayParagraph[],
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-  anchor: 't' | 'ctr' | 'b',
-  autofitScale: number
-): string {
-  const blocks = paragraphs.map((paragraph) => {
-    const size = paragraphSize(paragraph);
-    return {
-      paragraph,
-      size,
-      lineHeight: paragraphLineHeight(paragraph),
-      wrapped: wrapParagraph(paragraph, Math.max(4, width - (paragraph.marginLeftPx ?? 0)))
-    };
-  });
-  const totalHeight = blocks.reduce(
-    (sum, block) =>
-      sum +
-      block.wrapped.length * block.lineHeight +
-      (block.paragraph.spaceBeforePx ?? 0) +
-      (block.paragraph.spaceAfterPx ?? 0),
-    0
-  );
-  let offsetY =
-    anchor === 'ctr'
-      ? y + Math.max(0, (height - totalHeight) / 2)
-      : anchor === 'b'
-        ? y + Math.max(0, height - totalHeight)
-        : y;
-  let counters = new Map<number, number>();
-  let out = '';
-  for (const block of blocks) {
-    const { paragraph, size, lineHeight, wrapped } = block;
-    const paragraphText = paragraph.runs.map((run) => run.text).join('');
-    let paragraphTextCursor = 0;
-    offsetY += paragraph.spaceBeforePx ?? 0;
-    let numberValue = 0;
-    if (paragraph.bullet?.kind === 'number') {
-      numberValue = (counters.get(paragraph.level) ?? 0) + 1;
-      counters.set(paragraph.level, numberValue);
-    } else if (!paragraph.bullet) {
-      counters = new Map();
-    }
-    let lineIndex = 0;
-    for (const line of wrapped) {
-      const indent = paragraph.marginLeftPx ?? 0;
-      const bulletPrefix =
-        paragraph.bullet && lineIndex === 0
-          ? paragraph.bullet.kind === 'char'
-            ? `${paragraph.bullet.char ?? '•'} `
-            : `${numberLabel(paragraph.bullet.numberType ?? 'arabicPeriod', numberValue)} `
-          : '';
-      let startX = x + indent;
-      let textAnchor = 'start';
-      if (paragraph.align === 'center') {
-        startX = x + width / 2;
-        textAnchor = 'middle';
-      } else if (paragraph.align === 'right') {
-        startX = x + width;
-        textAnchor = 'end';
-      }
-      const baseline = offsetY + size * 0.85;
-      const spans: string[] = [];
-      const paragraphIndex = blocks.indexOf(block);
-      if (bulletPrefix) {
-        spans.push(
-          `<tspan font-size="${size.toFixed(2)}" fill="${paragraph.bullet?.color ?? '#5B6B7C'}">${escape(bulletPrefix)}</tspan>`
-        );
-      }
-      let runText = '';
-      let runStyle = '';
-      let runStartScalar = 0;
-      let runEndScalar = 0;
-      const flush = () => {
-        if (runText)
-          spans.push(
-            `<tspan data-text-start="${runStartScalar}" data-text-end="${runEndScalar}" ${runStyle}>${escape(runText)}</tspan>`
-          );
-        runText = '';
-      };
-      for (const piece of line) {
-        // Resolve each visual piece at its exact position. Searching every run
-        // independently with includes() assigns repeated text to its first
-        // occurrence (for example, every "6" after a selected first "6").
-        const pieceStart = paragraphText.indexOf(piece, paragraphTextCursor);
-        const pieceEnd = pieceStart < 0 ? -1 : pieceStart + piece.length;
-        if (pieceStart >= 0) paragraphTextCursor = pieceEnd;
-        let runOffset = 0;
-        const run =
-          paragraph.runs.find((candidate) => {
-            const runEnd = runOffset + candidate.text.length;
-            const containsPiece = pieceStart >= runOffset && pieceEnd <= runEnd;
-            runOffset = runEnd;
-            return containsPiece;
-          }) ?? paragraph.runs[0];
-        const fontSize = Math.max(4, (run?.fontSizePt ?? size / 1.333) * 1.333 * autofitScale);
-        const font = run?.latin ?? 'Arial';
-        const ea = run?.ea ?? '微软雅黑';
-        const style = [
-          `font-family="${escape(cssFontFamily(font, ea, piece))}"`,
-          `font-size="${fontSize.toFixed(2)}"`,
-          run?.baseline ? `baseline-shift="${Number((run.baseline / 1000).toFixed(3))}%"` : '',
-          run?.bold ? 'font-weight="700"' : '',
-          run?.italic ? 'font-style="italic"' : '',
-          run?.underline || run?.strike
-            ? `text-decoration="${[run?.underline && 'underline', run?.strike && 'line-through'].filter(Boolean).join(' ')}"`
-            : '',
-          `fill="${run?.color ?? '#19344B'}"`
-        ]
-          .filter(Boolean)
-          .join(' ');
-        if (!runText) {
-          runStyle = style;
-          runStartScalar = [...paragraphText.slice(0, pieceStart)].length;
-        } else if (style !== runStyle) {
-          flush();
-          runStyle = style;
-          runStartScalar = [...paragraphText.slice(0, pieceStart)].length;
-        }
-        runText += piece;
-        runEndScalar = [...paragraphText.slice(0, pieceEnd)].length;
-      }
-      flush();
-      // The browser has the actual fallback-font metrics. Resetting every
-      // mixed-script span to an estimated x can paint it over the prior glyph.
-      // Position each wrapped line once and let its styled spans flow together.
-      out += `<text x="${startX.toFixed(2)}" y="${baseline.toFixed(2)}" text-anchor="${textAnchor}" data-paragraph-index="${paragraphIndex}" data-line-height="${(lineHeight / size).toFixed(4)}" data-indent="${indent.toFixed(2)}" xml:space="preserve">${spans.join('')}</text>`;
-      offsetY += lineHeight;
-      lineIndex += 1;
-    }
-    offsetY += paragraph.spaceAfterPx ?? 0;
-  }
-  return out;
 }

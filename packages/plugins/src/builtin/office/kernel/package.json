@@ -4,6 +4,11 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./text": {
+      "browser": "./dist/text.js",
+      "types": "./dist/text.d.ts",
+      "import": "./dist/text.js"
+    },
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"

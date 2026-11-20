@@ -1,22 +1,18 @@
 import {
   useLayoutEffect,
+  useEffect,
+  useState,
   useMemo,
   useRef,
   type CSSProperties,
+  type ClipboardEvent,
   type FocusEvent,
   type KeyboardEvent
 } from 'react';
+import { svgTextGeometry, nearestTextCaret, type TextGeometry } from './officePptTextGeometry';
 import type { OfficeElement } from '@keeco/shared/api/types/office';
 
 type TextRange = { start: number; end: number; text: string; fullText: string };
-type RenderedRun = {
-  start: number;
-  end: number;
-  text: string;
-  style: CSSProperties;
-  lineIndex: number;
-};
-const editorBaselineTop = (baselineEm = 0) => `${-baselineEm}em`;
 export type RenderedTextStyle = {
   bold: boolean;
   italic: boolean;
@@ -26,85 +22,6 @@ export type RenderedTextStyle = {
   fontFamily?: string;
   fontSize?: number;
 };
-
-function renderedSvgText(svg: string, elementId: string, svgScale: number) {
-  if (typeof DOMParser === 'undefined') return undefined;
-  const parsed = new DOMParser().parseFromString(svg, 'image/svg+xml');
-  const group = [...parsed.querySelectorAll('[data-element]')].find(
-    (node) => node.getAttribute('data-element') === elementId
-  );
-  if (!group) return undefined;
-  const runs: RenderedRun[][] = [];
-  const lineCounts: number[] = [];
-  const align: Array<'left' | 'center' | 'right'> = [];
-  const lineHeights: number[] = [];
-  const indents: number[] = [];
-  const bullets: Array<{ text: string; style: CSSProperties } | undefined> = [];
-  for (const line of group.querySelectorAll('text[data-paragraph-index]')) {
-    const index = Number(line.getAttribute('data-paragraph-index'));
-    if (!Number.isSafeInteger(index) || index < 0) continue;
-    runs[index] ??= [];
-    const lineIndex = lineCounts[index] ?? 0;
-    lineCounts[index] = lineIndex + 1;
-    const anchor = line.getAttribute('text-anchor');
-    if (!align[index] && anchor)
-      align[index] = anchor === 'middle' ? 'center' : anchor === 'end' ? 'right' : 'left';
-    const lineHeight = Number.parseFloat(line.getAttribute('data-line-height') ?? '');
-    if (!lineHeights[index] && Number.isFinite(lineHeight) && lineHeight > 0)
-      lineHeights[index] = lineHeight;
-    const indent = Number.parseFloat(line.getAttribute('data-indent') ?? '');
-    if (!indents[index] && Number.isFinite(indent) && indent > 0) indents[index] = indent;
-    for (const span of line.querySelectorAll('tspan')) {
-      const text = span.textContent ?? '';
-      if (!span.hasAttribute('data-text-start') || !span.hasAttribute('data-text-end')) {
-        if (text && bullets[index] === undefined) {
-          const size = Number.parseFloat(span.getAttribute('font-size') ?? '');
-          bullets[index] = {
-            text,
-            style: {
-              position: 'relative',
-              top: editorBaselineTop(),
-              ...(Number.isFinite(size) && size > 0
-                ? { fontSize: `${Math.max(4, size * svgScale)}px` }
-                : {}),
-              ...(span.getAttribute('fill') ? { color: span.getAttribute('fill')! } : {}),
-              ...(span.getAttribute('font-family')
-                ? { fontFamily: span.getAttribute('font-family')! }
-                : {})
-            }
-          };
-        }
-        continue;
-      }
-      const start = Number(span.getAttribute('data-text-start'));
-      const end = Number(span.getAttribute('data-text-end'));
-      if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end <= start || !text)
-        continue;
-      const fontSize = Number.parseFloat(span.getAttribute('font-size') ?? '');
-      const baseline = span.getAttribute('baseline-shift');
-      const baselinePercent = Number.parseFloat(baseline ?? '');
-      const decoration = span.getAttribute('text-decoration');
-      const style: CSSProperties = {
-        position: 'relative',
-        top: editorBaselineTop(Number.isFinite(baselinePercent) ? baselinePercent / 100 : 0),
-        ...(Number.isFinite(fontSize) && fontSize > 0
-          ? { fontSize: `${Math.max(4, fontSize * svgScale)}px` }
-          : {}),
-        ...(span.getAttribute('fill') ? { color: span.getAttribute('fill')! } : {}),
-        ...(span.getAttribute('font-weight')
-          ? { fontWeight: span.getAttribute('font-weight')! }
-          : {}),
-        ...(span.getAttribute('font-style') ? { fontStyle: span.getAttribute('font-style')! } : {}),
-        ...(decoration ? { textDecoration: decoration } : {}),
-        ...(span.getAttribute('font-family')
-          ? { fontFamily: span.getAttribute('font-family')! }
-          : {})
-      };
-      runs[index]!.push({ start, end, text, style, lineIndex });
-    }
-  }
-  return { runs, lineCounts, align, lineHeights, indents, bullets };
-}
 
 export function selectedSvgTextStyles(
   svg: string,
@@ -159,146 +76,11 @@ function escapeHtml(value: string) {
     .replaceAll("'", '&#39;');
 }
 
-function cssText(style: CSSProperties) {
-  return Object.entries(style)
-    .filter(([, value]) => value !== undefined && value !== null && value !== '')
-    .map(([key, value]) => {
-      const property = key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
-      // These numeric values are ratios/weights, not lengths. In particular,
-      // turning a 1.2 line-height into 1.2px collapses the editor's line boxes
-      // and moves its text above the SVG baseline.
-      const unitless = key === 'lineHeight' || key === 'fontWeight';
-      const rendered =
-        typeof value === 'number' && value !== 0 && !unitless ? `${value}px` : String(value);
-      return `${property}:${rendered}`;
-    })
-    .join(';');
-}
-
-function paragraphHtml(
-  element: OfficeElement,
-  fontScale: number,
-  svgScale: number,
-  rendered?: ReturnType<typeof renderedSvgText>
-) {
-  let paragraphOffset = 0;
-  return element.paragraphs
-    .map((paragraph, paragraphIndex) => {
-      const text = paragraph.text;
-      const start = paragraphOffset;
-      paragraphOffset += [...text].length + 1;
-      const runs = paragraph.runs?.length
-        ? paragraph.runs
-        : [{ startScalar: start, endScalar: start + [...text].length }];
-      const renderedRuns = rendered?.runs[paragraphIndex];
-      const sourceRuns = renderedRuns?.length
-        ? renderedRuns
-        : runs.map((run) => {
-            const localStart = Math.max(0, run.startScalar - start);
-            const localEnd = Math.min([...text].length, run.endScalar - start);
-            return {
-              start: localStart,
-              end: localEnd,
-              text: [...text].slice(localStart, localEnd).join(''),
-              run
-            };
-          });
-      const lineSpans: string[][] = [];
-      for (const run of sourceRuns) {
-        const localStart = run.start;
-        const localEnd = run.end;
-        if (localEnd <= localStart) continue;
-        const value = run.text;
-        const renderedRun = 'style' in run;
-        const source = 'run' in run ? run.run : undefined;
-        const size = source?.fontSizePt ?? element.fontSizePt ?? 18;
-        const runStyle: CSSProperties = renderedRun
-          ? run.style
-          : {
-              ...(source?.fontSizePt !== undefined
-                ? { fontSize: `${Math.max(4, size * 12700 * fontScale)}px` }
-                : {}),
-              ...(source?.color ? { color: source.color } : {}),
-              ...(source?.bold !== undefined ? { fontWeight: source.bold ? 700 : 400 } : {}),
-              ...(source?.italic !== undefined
-                ? { fontStyle: source.italic ? 'italic' : 'normal' }
-                : {}),
-              ...(source?.underline !== undefined || source?.strike !== undefined
-                ? {
-                    textDecoration:
-                      [source?.underline && 'underline', source?.strike && 'line-through']
-                        .filter(Boolean)
-                        .join(' ') || 'none'
-                  }
-                : {}),
-              ...(source?.latin || source?.ea
-                ? {
-                    fontFamily: [source.ea, source.latin, 'sans-serif']
-                      .filter(Boolean)
-                      .map((font) => {
-                        const escaped = font!.replaceAll('\\', '\\\\').replaceAll("'", "\\'");
-                        return /[\s\u0080-\uffff]/u.test(font!) ? `'${escaped}'` : escaped;
-                      })
-                      .join(', ')
-                  }
-                : {})
-            };
-        const style: CSSProperties = {
-          ...runStyle,
-          position: 'relative',
-          top: renderedRun ? runStyle.top : editorBaselineTop((source?.baseline ?? 0) / 100000)
-        };
-        const lineIndex = 'lineIndex' in run ? run.lineIndex : 0;
-        lineSpans[lineIndex] ??= [];
-        lineSpans[lineIndex]!.push(
-          `<span style="${escapeHtml(cssText(style))}">${escapeHtml(value)}</span>`
-        );
-      }
-      const paragraphAlign =
-        paragraph.align ?? rendered?.align[paragraphIndex] ?? element.align ?? 'left';
-      const paragraphStyle: CSSProperties = {
-        display: 'block',
-        flex: '0 0 auto',
-        margin: 0,
-        textAlign: paragraphAlign,
-        ...(rendered?.lineHeights[paragraphIndex] || paragraph.lineSpacing
-          ? {
-              lineHeight: Math.min(
-                3,
-                Math.max(
-                  0.85,
-                  rendered?.lineHeights[paragraphIndex] ?? paragraph.lineSpacing ?? 1.2
-                )
-              )
-            }
-          : {}),
-        ...(paragraphAlign === 'left' && (rendered?.indents[paragraphIndex] ?? 0) > 0
-          ? { paddingInlineStart: `${rendered!.indents[paragraphIndex]! * svgScale}px` }
-          : {}),
-        ...(paragraph.spaceBeforePt
-          ? { marginTop: `${paragraph.spaceBeforePt * 12700 * fontScale}px` }
-          : {}),
-        ...(paragraph.spaceAfterPt
-          ? { marginBottom: `${paragraph.spaceAfterPt * 12700 * fontScale}px` }
-          : {})
-      };
-      const bullet = rendered?.bullets[paragraphIndex];
-      const bulletHtml = bullet
-        ? `<span data-office-decoration="true" contenteditable="false" style="${escapeHtml(cssText(bullet.style))}">${escapeHtml(bullet.text)}</span>`
-        : '';
-      const lineCount = Math.max(
-        1,
-        rendered?.lineCounts[paragraphIndex] ?? 0,
-        lineSpans.length,
-        bullet ? 1 : 0
-      );
-      const lines = Array.from({ length: lineCount }, (_, lineIndex) => {
-        const lineBullet = lineIndex === 0 ? bulletHtml : '';
-        const spans = lineSpans[lineIndex]?.join('') ?? '';
-        return `<span data-office-visual-line="true" style="display:block">${lineBullet}${spans}</span>`;
-      }).join('');
-      return `<div data-office-paragraph="true" style="${escapeHtml(cssText(paragraphStyle))}">${lines}</div>`;
-    })
+/** The native DOM is an input buffer, not another visible text renderer. */
+function inputHtml(text: string) {
+  return text
+    .split('\n')
+    .map((line) => `<div data-office-paragraph="true">${escapeHtml(line) || '<br>'}</div>`)
     .join('');
 }
 
@@ -347,13 +129,12 @@ function appendNodeText(node: Node, chunks: string[]) {
   }
   for (let index = 0; index < node.childNodes.length; index++) {
     const child = node.childNodes[index]!;
-    if (index && isBlock(child) && chunks.join('').length && !chunks.join('').endsWith('\n'))
-      chunks.push('\n');
+    if (index && isBlock(child)) chunks.push('\n');
     appendNodeText(child, chunks);
   }
 }
 
-function editorText(root: HTMLElement) {
+export function editorText(root: HTMLElement) {
   const chunks: string[] = [];
   appendNodeText(root, chunks);
   return chunks.join('');
@@ -375,8 +156,7 @@ function logicalOffset(root: HTMLElement, target: Node, targetOffset: number): n
       else {
         for (let index = 0; index < Math.min(targetOffset, node.childNodes.length); index++) {
           const child = node.childNodes[index]!;
-          if (index && isBlock(child) && chunks.join('').length && !chunks.join('').endsWith('\n'))
-            chunks.push('\n');
+          if (index && isBlock(child)) chunks.push('\n');
           appendNodeText(child, chunks);
         }
       }
@@ -396,8 +176,7 @@ function logicalOffset(root: HTMLElement, target: Node, targetOffset: number): n
     }
     for (let index = 0; index < node.childNodes.length; index++) {
       const child = node.childNodes[index]!;
-      if (index && isBlock(child) && chunks.join('').length && !chunks.join('').endsWith('\n'))
-        chunks.push('\n');
+      if (index && isBlock(child)) chunks.push('\n');
       visit(child);
       if (found) return;
     }
@@ -440,11 +219,11 @@ function domPointAt(root: HTMLElement, wanted: number): [Node, number] | undefin
     }
     for (let index = 0; index < node.childNodes.length; index++) {
       const child = node.childNodes[index]!;
-      if (index && isBlock(child) && position && wanted <= position) {
+      if (index && isBlock(child) && wanted <= position) {
         found = [node, index];
         return;
       }
-      if (index && isBlock(child) && position) position++;
+      if (index && isBlock(child)) position++;
       visit(child);
       if (found) return;
     }
@@ -472,13 +251,12 @@ export function selectOfficeTextRange(root: HTMLElement, start: number, end: num
 interface Props {
   element: OfficeElement;
   svg: string;
-  /** CSS pixels per EMU, used when SVG text metadata is unavailable. */
-  fontScale: number;
   /** CSS pixels per SVG viewBox unit. */
   svgScale: number;
   style: CSSProperties;
   ariaLabel: string;
   autoFocus?: boolean;
+  initialPoint?: { x: number; y: number };
   disabled?: boolean;
   onInput: (text: string) => void;
   onSelect: (range?: TextRange) => void;
@@ -491,11 +269,11 @@ interface Props {
 export function OfficePptTextEditor({
   element,
   svg,
-  fontScale,
   svgScale,
   style,
   ariaLabel,
   autoFocus,
+  initialPoint,
   disabled,
   onInput,
   onSelect,
@@ -505,22 +283,33 @@ export function OfficePptTextEditor({
   onKeyDown
 }: Props) {
   const ref = useRef<HTMLDivElement>(null);
+  const surface = useRef<HTMLDivElement>(null);
+  const composing = useRef(false);
+  const dragAnchor = useRef<number | undefined>(undefined);
+  const scenePointer = useRef<(event: PointerEvent) => void>(() => {});
+  const [overlay, setOverlay] = useState<{
+    geometry: TextGeometry;
+    anchor: number;
+    focus: number;
+    active: boolean;
+  }>({ geometry: { carets: [], glyphs: [] }, anchor: 0, focus: 0, active: false });
+  const preferredX = useRef<number | undefined>(undefined);
+  const affinity = useRef<number | undefined>(undefined);
   const autoFocusedElement = useRef('');
   const previousHtml = useRef<string | undefined>(undefined);
-  const html = useMemo(
-    () =>
-      paragraphHtml(
-        element,
-        fontScale,
-        svgScale,
-        renderedSvgText(svg, element.elementId, svgScale)
-      ),
-    [element, fontScale, svg, svgScale]
-  );
+  const html = useMemo(() => inputHtml(element.text), [element.text]);
+  const localInput = useRef<string | undefined>(undefined);
   useLayoutEffect(() => {
     const node = ref.current;
     if (!node) return;
-    if (previousHtml.current !== html || editorText(node) !== element.text) {
+    const focused = node.ownerDocument.activeElement === node;
+    if (localInput.current === element.text) localInput.current = undefined;
+    const hasLocalInput = localInput.current !== undefined;
+    if (
+      !composing.current &&
+      !(focused && hasLocalInput) &&
+      (previousHtml.current === undefined || editorText(node) !== element.text)
+    ) {
       const oldText = editorText(node);
       const selection = node.ownerDocument.getSelection();
       const anchor =
@@ -534,16 +323,28 @@ export function OfficePptTextEditor({
       const oldStart = anchor === undefined ? undefined : scalarOffset(oldText, anchor);
       const oldEnd = focus === undefined ? undefined : scalarOffset(oldText, focus);
       node.innerHTML = html;
-      previousHtml.current = html;
       if (oldStart !== undefined && oldEnd !== undefined && oldText === element.text)
         selectOfficeTextRange(node, oldStart, oldEnd);
     }
+    previousHtml.current = html;
     if (autoFocus && autoFocusedElement.current !== element.elementId) {
       autoFocusedElement.current = element.elementId;
       node.focus({ preventScroll: true });
-      selectOfficeTextRange(node, [...element.text].length, [...element.text].length);
+      const host = surface.current;
+      const rect = host?.getBoundingClientRect();
+      const caret =
+        initialPoint && host && rect
+          ? nearestTextCaret(
+              svgTextGeometry(host, element.elementId, editorText(node)),
+              initialPoint.x - rect.left,
+              initialPoint.y - rect.top
+            )
+          : undefined;
+      affinity.current = caret?.line;
+      const offset = caret?.offset ?? [...element.text].length;
+      selectOfficeTextRange(node, offset, offset);
     }
-  }, [element.elementId, element.text, html, autoFocus]);
+  }, [element.elementId, element.text, html, autoFocus, initialPoint]);
   const publishSelection = () => {
     const node = ref.current;
     const selection = node?.ownerDocument.getSelection();
@@ -563,27 +364,350 @@ export function OfficePptTextEditor({
     const text = [...fullText].slice(start, end).join('');
     onSelect(text ? { start, end, text, fullText } : undefined);
   };
+  const refreshOverlay = () => {
+    const node = ref.current;
+    const host = surface.current;
+    const selection = node?.ownerDocument.getSelection();
+    if (
+      !node ||
+      !host ||
+      !selection?.anchorNode ||
+      !selection.focusNode ||
+      !node.contains(selection.anchorNode) ||
+      !node.contains(selection.focusNode)
+    ) {
+      setOverlay((current) => (current.active ? { ...current, active: false } : current));
+      return;
+    }
+    const text = editorText(node);
+    const anchor = logicalOffset(node, selection.anchorNode, selection.anchorOffset);
+    const focus = logicalOffset(node, selection.focusNode, selection.focusOffset);
+    if (anchor === undefined || focus === undefined) return;
+    const geometry = svgTextGeometry(host, element.elementId, text);
+    const scalarAnchor = scalarOffset(text, anchor);
+    const scalarFocus = scalarOffset(text, focus);
+    setOverlay({
+      geometry,
+      anchor: scalarAnchor,
+      focus: scalarFocus,
+      active: node.ownerDocument.activeElement === node
+    });
+    // Keep the native composition/candidate anchor at the painted SVG caret.
+    const caret =
+      geometry.carets.find(
+        (caret) =>
+          caret.offset === scalarFocus &&
+          (affinity.current === undefined || caret.line === affinity.current)
+      ) ?? geometry.carets.find((caret) => caret.offset === scalarFocus);
+    if (caret && selection.isCollapsed) {
+      const range = selection.getRangeAt(0);
+      const native =
+        typeof range.getBoundingClientRect === 'function'
+          ? range.getBoundingClientRect()
+          : undefined;
+      if (native && native.height) {
+        const hostRect = host.getBoundingClientRect();
+        const priorX = Number(node.dataset.inputOffsetX ?? 0);
+        const priorY = Number(node.dataset.inputOffsetY ?? 0);
+        const x = priorX + hostRect.left + caret.top.x - native.left;
+        const y = priorY + hostRect.top + caret.bottom.y - native.bottom;
+        node.dataset.inputOffsetX = String(x);
+        node.dataset.inputOffsetY = String(y);
+        node.style.transform = `translate(${x}px, ${y}px)`;
+      }
+    }
+  };
+  const refresh = useRef(refreshOverlay);
+  refresh.current = refreshOverlay;
+  useLayoutEffect(() => {
+    refresh.current();
+  }, [element, svg, svgScale, html]);
+  useEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    let disposed = false;
+    const changed = () => {
+      if (!disposed) refresh.current();
+    };
+    node.ownerDocument.addEventListener('selectionchange', changed);
+    // Scene nodes can change on optimistic drafts without a server SVG change.
+    const scene = surface.current?.closest('.office-ppt-board')?.querySelector('.office-ppt-scene');
+    const board = scene?.closest('.office-ppt-board');
+    const isPaintedText = (target: EventTarget | null) =>
+      target instanceof Element &&
+      target.closest('.office-ppt-scene [data-element]')?.getAttribute('data-element') ===
+        element.elementId;
+    const pointer = (event: Event) => {
+      if (!isPaintedText(event.target)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      scenePointer.current(event as PointerEvent);
+    };
+    const clicked = (event: Event) => {
+      if (!isPaintedText(event.target)) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    // Rotated/overflowing glyphs may extend beyond the object's HTML bounds.
+    board?.addEventListener('pointerdown', pointer, true);
+    board?.addEventListener('click', clicked, true);
+    const observer = new MutationObserver(changed);
+    if (scene)
+      observer.observe(scene, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        characterData: true
+      });
+    const resized = new ResizeObserver(changed);
+    if (surface.current) resized.observe(surface.current);
+    window.addEventListener('resize', changed);
+    window.addEventListener('scroll', changed, true);
+    node.ownerDocument.fonts?.addEventListener('loadingdone', changed);
+    void node.ownerDocument.fonts?.ready.then(changed);
+    return () => {
+      disposed = true;
+      node.ownerDocument.removeEventListener('selectionchange', changed);
+      board?.removeEventListener('pointerdown', pointer, true);
+      board?.removeEventListener('click', clicked, true);
+      observer.disconnect();
+      resized.disconnect();
+      window.removeEventListener('resize', changed);
+      window.removeEventListener('scroll', changed, true);
+      node.ownerDocument.fonts?.removeEventListener('loadingdone', changed);
+    };
+  }, [element.elementId]);
+  const setSelection = (anchor: number, focus: number) => {
+    const node = ref.current;
+    if (!node) return;
+    const value = editorText(node);
+    const point = (offset: number) => domPointAt(node, [...value].slice(0, offset).join('').length);
+    const from = point(anchor);
+    const to = point(focus);
+    if (!from || !to) return;
+    node.ownerDocument.getSelection()?.setBaseAndExtent(...from, ...to);
+    refresh.current();
+    publishSelection();
+  };
+  const pointAt = (clientX: number, clientY: number) => {
+    const host = surface.current;
+    const node = ref.current;
+    if (!host || !node) return;
+    const rect = host.getBoundingClientRect();
+    return nearestTextCaret(
+      svgTextGeometry(host, element.elementId, editorText(node)),
+      clientX - rect.left,
+      clientY - rect.top
+    );
+  };
+  const start = Math.min(overlay.anchor, overlay.focus);
+  scenePointer.current = (event) => {
+    if (disabled || composing.current || event.button !== 0) return;
+    const caret = pointAt(event.clientX, event.clientY);
+    if (!caret) return;
+    ref.current?.focus({ preventScroll: true });
+    affinity.current = caret.line;
+    preferredX.current = undefined;
+    dragAnchor.current = event.shiftKey ? overlay.anchor : caret.offset;
+    setSelection(dragAnchor.current, caret.offset);
+    surface.current?.setPointerCapture(event.pointerId);
+  };
+  const end = Math.max(overlay.anchor, overlay.focus);
+  const copySelection = (event: ClipboardEvent<HTMLDivElement>) => {
+    const selection = event.currentTarget.ownerDocument.getSelection();
+    if (!selection || selection.isCollapsed) return;
+    const text = editorText(event.currentTarget);
+    const anchor =
+      selection.anchorNode &&
+      logicalOffset(event.currentTarget, selection.anchorNode, selection.anchorOffset);
+    const focus =
+      selection.focusNode &&
+      logicalOffset(event.currentTarget, selection.focusNode, selection.focusOffset);
+    if (anchor == null || focus == null) return;
+    event.preventDefault();
+    event.clipboardData.setData(
+      'text/plain',
+      text.slice(Math.min(anchor, focus), Math.max(anchor, focus))
+    );
+  };
+  const caret =
+    overlay.geometry.carets.find(
+      (caret) =>
+        caret.offset === overlay.focus &&
+        (affinity.current === undefined || caret.line === affinity.current)
+    ) ?? overlay.geometry.carets.find((caret) => caret.offset === overlay.focus);
   return (
     <div
-      ref={ref}
-      className="office-ppt-text-input"
-      data-office-text-editor="true"
-      role="textbox"
-      aria-label={ariaLabel}
-      aria-multiline="true"
-      contentEditable={!disabled}
-      suppressContentEditableWarning
-      spellCheck={false}
-      style={{ ...style, whiteSpace: 'pre-wrap', overflow: 'visible' }}
-      onInput={(event) => onInput(editorText(event.currentTarget))}
-      onMouseUp={publishSelection}
-      onKeyUp={publishSelection}
-      onSelect={publishSelection}
-      onBlur={onBlur}
-      onCompositionStart={onCompositionStart}
-      onCompositionEnd={(event) => onCompositionEnd(editorText(event.currentTarget))}
-      onKeyDown={onKeyDown}
-      aria-disabled={disabled || undefined}
-    />
+      ref={surface}
+      className="office-ppt-text-overlay"
+      onPointerDown={(event) => {
+        if (disabled || composing.current || event.button !== 0) return;
+        const caret = pointAt(event.clientX, event.clientY);
+        if (!caret) return;
+        event.preventDefault();
+        ref.current?.focus({ preventScroll: true });
+        affinity.current = caret.line;
+        preferredX.current = undefined;
+        dragAnchor.current = event.shiftKey ? overlay.anchor : caret.offset;
+        setSelection(dragAnchor.current, caret.offset);
+        event.currentTarget.setPointerCapture(event.pointerId);
+      }}
+      onPointerMove={(event) => {
+        if (dragAnchor.current === undefined) return;
+        const caret = pointAt(event.clientX, event.clientY);
+        if (!caret) return;
+        affinity.current = caret.line;
+        setSelection(dragAnchor.current, caret.offset);
+      }}
+      onPointerUp={(event) => {
+        dragAnchor.current = undefined;
+        if (event.currentTarget.hasPointerCapture(event.pointerId))
+          event.currentTarget.releasePointerCapture(event.pointerId);
+      }}
+      onPointerCancel={() => {
+        dragAnchor.current = undefined;
+      }}
+      onLostPointerCapture={() => {
+        dragAnchor.current = undefined;
+      }}
+      onDoubleClick={(event) => {
+        const caret = pointAt(event.clientX, event.clientY);
+        const node = ref.current;
+        if (!caret || !node) return;
+        event.preventDefault();
+        const text = editorText(node);
+        for (const segment of new Intl.Segmenter(undefined, { granularity: 'word' }).segment(
+          text
+        )) {
+          const start = scalarOffset(text, segment.index);
+          const end = start + [...segment.segment].length;
+          if (caret.offset >= start && caret.offset < end) {
+            setSelection(start, end);
+            break;
+          }
+        }
+      }}
+    >
+      <div
+        ref={ref}
+        className="office-ppt-text-input"
+        data-office-text-editor="true"
+        role="textbox"
+        aria-label={ariaLabel}
+        aria-multiline="true"
+        contentEditable={!disabled}
+        suppressContentEditableWarning
+        spellCheck={false}
+        style={{
+          ...style,
+          whiteSpace: 'pre-wrap',
+          overflow: 'visible',
+          color: 'transparent',
+          caretColor: 'transparent',
+          WebkitTextFillColor: 'transparent'
+        }}
+        onInput={(event) => {
+          const text = editorText(event.currentTarget);
+          localInput.current = text;
+          onInput(text);
+          refresh.current();
+        }}
+        onCopy={copySelection}
+        onCut={(event) => {
+          copySelection(event);
+          if (event.defaultPrevented && !disabled)
+            event.currentTarget.ownerDocument.execCommand('delete');
+        }}
+        onPaste={(event) => {
+          event.preventDefault();
+          // Native insertText participates in the browser's undo/IME transaction history.
+          event.currentTarget.ownerDocument.execCommand(
+            'insertText',
+            false,
+            event.clipboardData.getData('text/plain')
+          );
+        }}
+        onMouseUp={publishSelection}
+        onKeyUp={publishSelection}
+        onSelect={publishSelection}
+        onFocus={() => refresh.current()}
+        onBlur={(event) => {
+          onBlur(event);
+          refresh.current();
+        }}
+        onCompositionStart={() => {
+          composing.current = true;
+          onCompositionStart();
+        }}
+        onCompositionEnd={(event) => {
+          composing.current = false;
+          const text = editorText(event.currentTarget);
+          localInput.current = text;
+          onCompositionEnd(text);
+          refresh.current();
+        }}
+        onKeyDown={(event) => {
+          onKeyDown(event);
+          if (event.defaultPrevented || composing.current || event.nativeEvent.isComposing) return;
+          const geometry = overlay.geometry;
+          const current = caret;
+          if (
+            !current ||
+            !['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key) ||
+            event.altKey
+          ) {
+            preferredX.current = undefined;
+            affinity.current = undefined;
+            return;
+          }
+          if (event.ctrlKey || event.metaKey) return;
+          event.preventDefault();
+          let target;
+          if (event.key === 'Home' || event.key === 'End') {
+            const line = geometry.carets.filter((caret) => caret.line === current.line);
+            target = event.key === 'Home' ? line[0] : line.at(-1);
+          } else {
+            preferredX.current ??= current.top.x;
+            const line = current.line + (event.key === 'ArrowUp' ? -1 : 1);
+            const candidates = geometry.carets.filter((caret) => caret.line === line);
+            target = candidates.reduce<typeof current | undefined>(
+              (nearest, caret) =>
+                !nearest ||
+                Math.abs(caret.top.x - preferredX.current!) <
+                  Math.abs(nearest.top.x - preferredX.current!)
+                  ? caret
+                  : nearest,
+              undefined
+            );
+          }
+          if (target) {
+            affinity.current = target.line;
+            setSelection(event.shiftKey ? overlay.anchor : target.offset, target.offset);
+          }
+        }}
+        aria-disabled={disabled || undefined}
+      />
+      <svg className="office-ppt-text-selection" aria-hidden="true">
+        <g>
+          {overlay.geometry.glyphs
+            .filter((glyph) => glyph.start < end && glyph.end > start)
+            .map((glyph, index) => (
+              <polygon
+                key={index}
+                points={glyph.points.map((point) => `${point.x},${point.y}`).join(' ')}
+              />
+            ))}
+        </g>
+        {overlay.active && start === end && caret && (
+          <line
+            className="office-ppt-text-caret"
+            x1={caret.top.x}
+            y1={caret.top.y}
+            x2={caret.bottom.x}
+            y2={caret.bottom.y}
+          />
+        )}
+      </svg>
+    </div>
   );
 }

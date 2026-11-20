@@ -6,54 +6,24 @@ import {
   type DisplayChart,
   type DisplaySmartArt
 } from './render-chart.js';
-import { advanceWithFonts, fontsFromParts, type EmbeddedFontMetrics } from './render-font.js';
+import { fontsFromParts, type EmbeddedFontMetrics } from './render-font.js';
 import { renderMetafile } from './render-metafile.js';
 import { attr, directChildren, elementsByNs, NS, parseXml, type XmlElement } from './xml.js';
 
 // High-fidelity render tree. The slide, layout, master and theme resolve into
 // one inheritance chain; editors keep targeting the same stable element IDs.
 
-export type DisplayAlign = 'left' | 'center' | 'right' | 'justify';
-
-// With no a:lnSpc, OOXML derives line spacing from the largest text size on
-// the line. SVG does not expose the source font's line metrics, so use a
-// compact Latin estimate and a taller CJK estimate until font metrics are
-// available. Explicit paragraph spacing always wins.
-export function paragraphLineHeight(paragraph: DisplayParagraph): number {
-  const hasCJK = paragraph.runs.some((run) => /[\u3400-\u9FFF\uF900-\uFAFF]/u.test(run.text));
-  return paragraphSize(paragraph) * (paragraph.lineSpacing ?? (hasCJK ? 1.2 : 1));
-}
-
-export interface DisplayRun {
-  text: string;
-  fontSizePt: number;
-  bold?: boolean;
-  italic?: boolean;
-  underline?: boolean;
-  strike?: boolean;
-  baseline?: number;
-  color?: string | undefined;
-  latin?: string;
-  ea?: string;
-}
-
-export interface DisplayBullet {
-  kind: 'char' | 'number';
-  char?: string;
-  numberType?: string;
-  color?: string | undefined;
-}
-
-export interface DisplayParagraph {
-  runs: DisplayRun[];
-  align: DisplayAlign;
-  level: number;
-  bullet?: DisplayBullet;
-  marginLeftPx?: number;
-  lineSpacing?: number;
-  spaceBeforePx?: number | undefined;
-  spaceAfterPx?: number | undefined;
-}
+export type { DisplayAlign, DisplayRun, DisplayBullet, DisplayParagraph } from './text-layout.js';
+import {
+  paragraphLineHeight,
+  paragraphSize,
+  wrapParagraph,
+  type DisplayParagraph,
+  type DisplayRun,
+  type DisplayAlign,
+  type DisplayBullet
+} from './text-layout.js';
+export { paragraphLineHeight, paragraphSize, wrapParagraph, advanceText } from './text-layout.js';
 
 export interface DisplayCrop {
   l: number;
@@ -1404,6 +1374,7 @@ function parseTheme(
 }
 
 interface SlideContext {
+  fonts?: EmbeddedFontMetrics[];
   slide: XmlElement;
   slidePart: string;
   layout?: XmlElement | undefined;
@@ -1895,7 +1866,7 @@ function convertShape(
     let used = 0;
     for (const paragraph of item.paragraphs) {
       used += (paragraph.spaceBeforePx ?? 0) + (paragraph.spaceAfterPx ?? 0);
-      for (const _line of wrapParagraph(paragraph, innerWidth)) {
+      for (const _line of wrapParagraph(paragraph, innerWidth, context.fonts)) {
         used += paragraphLineHeight(paragraph);
         void _line;
       }
@@ -1909,11 +1880,6 @@ function convertShape(
 
 function hasComplexScript(paragraph: DisplayParagraph): boolean {
   return paragraph.runs.some((run) => /[\u0590-\u08FF\u200F]/.test(run.text));
-}
-
-export function paragraphSize(paragraph: DisplayParagraph): number {
-  const max = paragraph.runs.reduce((value, run) => Math.max(value, run.fontSizePt), 0);
-  return Math.max(4, max * 1.333);
 }
 
 // ---------------------------------------------------------------------------
@@ -2131,7 +2097,7 @@ export function displayList(model: DocumentModel, slideId: string, parts: PartMa
   const context = contextForSlide(model, slideId, parts);
   const ids = modelElementIds(model, slideId);
   const fonts = fontsFromParts(parts);
-  activeFonts = fonts;
+  context.fonts = fonts;
   const visuals = new Set<string>();
   const decorations = [
     ...(context.layout
@@ -2185,93 +2151,4 @@ export function displayList(model: DocumentModel, slideId: string, parts: PartMa
 
 export function buildRenderTree(model: DocumentModel, slideId: string, parts: PartMap): RenderTree {
   return displayList(model, slideId, parts);
-}
-
-// ---------------------------------------------------------------------------
-// Text measurement and wrapping
-
-let activeFonts: EmbeddedFontMetrics[] = [];
-
-const metrics = {
-  advance(text: string, size: number): number {
-    let total = 0;
-    for (const char of text) {
-      const code = char.codePointAt(0) ?? 0;
-      if (code > 0x2e7f || char === '—' || char === '…') total += size;
-      else if (char === ' ') total += size * 0.28;
-      else if ("iljI.,:;'`|!".includes(char)) total += size * 0.3;
-      else if ('ftr-()[]{}'.includes(char)) total += size * 0.4;
-      else if ('MW'.includes(char)) total += size;
-      else if ('mw'.includes(char)) total += size * 0.85;
-      else if (char >= 'A' && char <= 'Z') total += size * 0.68;
-      else if (char >= 'a' && char <= 'z') total += size * 0.53;
-      else if (char >= '0' && char <= '9') total += size * 0.556;
-      else total += size * 0.5;
-    }
-    return total;
-  }
-};
-
-export function wrapParagraph(
-  paragraph: DisplayParagraph,
-  maxWidth: number,
-  fonts: EmbeddedFontMetrics[] = activeFonts
-): string[][] {
-  const lines: string[][] = [];
-  let line: string[] = [];
-  let used = 0;
-  const push = () => {
-    if (line.length) lines.push(line);
-    line = [];
-    used = 0;
-  };
-  for (const run of paragraph.runs) {
-    const size = run.fontSizePt * 1.333;
-    for (const chunk of run.text.split(/(\n)/)) {
-      if (chunk === '\n') {
-        push();
-        continue;
-      }
-      for (const segment of chunk.split(/(\s+)/)) {
-        if (segment === '') continue;
-        const isSpace = /^\s+$/.test(segment);
-        const pieces: string[] = isSpace
-          ? [segment]
-          : [...segment].some((char) => (char.codePointAt(0) ?? 0) > 0x2e7f)
-            ? [...segment]
-            : segment.length > 20
-              ? (segment.match(/.{1,10}/gs) ?? [segment])
-              : [segment];
-        const measure = (piece: string) =>
-          advanceWithFonts(
-            piece,
-            size,
-            fonts,
-            (text, next) => metrics.advance(text, next) * (run.bold ? 1.08 : 1)
-          );
-        for (const piece of pieces) {
-          // A single long Latin word must also wrap within its actual box.
-          const fittingPieces = measure(piece) > maxWidth && !isSpace ? [...piece] : [piece];
-          for (const fittingPiece of fittingPieces) {
-            const advance = measure(fittingPiece);
-            if (line.length && used + advance > maxWidth && !isSpace) push();
-            if (isSpace && !line.length) continue;
-            line.push(fittingPiece);
-            used += advance;
-          }
-        }
-      }
-    }
-  }
-  push();
-  if (!lines.length) lines.push(['']);
-  return lines;
-}
-
-export function advanceText(
-  text: string,
-  size: number,
-  fonts: EmbeddedFontMetrics[] = activeFonts
-): number {
-  return advanceWithFonts(text, size, fonts, (next, px) => metrics.advance(next, px));
 }

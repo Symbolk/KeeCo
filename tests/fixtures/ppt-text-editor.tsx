@@ -1,0 +1,116 @@
+import { useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import {
+  renderText,
+  type DisplayParagraph
+} from '../../packages/plugins/src/builtin/office/kernel/src/text';
+import { OfficePptScene } from '../../packages/plugins/src/builtin/office/client/OfficePptScene';
+import {
+  OfficePptTextEditor,
+  selectOfficeTextRange
+} from '../../packages/plugins/src/builtin/office/client/OfficePptTextEditor';
+import { replaceSvgDraftText } from '../../packages/plugins/src/builtin/office/client/officePptTextLayout';
+import type { OfficeElement } from '../../src/client/shared/api/types/office';
+
+function Fixture() {
+  const query = new URLSearchParams(location.search);
+  const scale = Number(query.get('scale') ?? 1);
+  const anchor = (query.get('anchor') ?? 't') as 't' | 'ctr' | 'b';
+  const rotation = Number(query.get('rotation') ?? 0);
+  const text = '中文 ABC 😀 混排文字自动换行测试\n\n第二段';
+  const paragraphs: DisplayParagraph[] = text
+    .split('\n')
+    .map((text, index) => ({
+      align: index === 2 ? 'right' : 'left',
+      level: 0,
+      lineSpacing: 1.2,
+      spaceBeforePx: 4,
+      spaceAfterPx: 6,
+      runs: [
+        {
+          text,
+          fontSizePt: index === 2 ? 24 : 18,
+          latin: 'Arial',
+          ea: 'Noto Sans CJK SC',
+          bold: index === 2,
+          baseline: index === 2 ? 30000 : 0
+        }
+      ]
+    }));
+  const [source, setSource] = useState(
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 240"><rect width="400" height="240" fill="white"/><g data-element="shape" transform="rotate(${rotation} 200 120)">${renderText(paragraphs, 30, 20, 300, 190, anchor, 1)}</g></svg>`
+  );
+  const [element, setElement] = useState<OfficeElement>({
+    elementId: 'shape',
+    kind: 'shape',
+    name: 'text',
+    capability: 'editableVerified',
+    text,
+    paragraphs: text.split('\n').map((text, index) => ({ paragraphId: `p-${index}`, text }))
+  });
+  const [draft, setDraft] = useState<string>();
+  const [editing, setEditing] = useState(false);
+  const [composing, setComposing] = useState(false);
+  const doc = new DOMParser().parseFromString(source, 'image/svg+xml');
+  if (draft !== undefined && draft !== element.text)
+    replaceSvgDraftText(doc, doc.querySelector('[data-element]')!, element, draft);
+  const svg = new XMLSerializer().serializeToString(doc);
+  const noop = () => {};
+  return (
+    <>
+      <button id="toggle" onClick={() => setEditing((current) => !current)}>
+        Edit
+      </button>
+      <button
+        id="ack"
+        onClick={() => {
+          setSource(svg);
+          setElement({ ...element, text: draft ?? element.text });
+          setDraft(undefined);
+        }}
+      >
+        Acknowledge
+      </button>
+      <button
+        id="select"
+        onClick={() => {
+          const input = document.querySelector<HTMLElement>('[data-office-text-editor]')!;
+          input.focus();
+          selectOfficeTextRange(input, 0, 2);
+        }}
+      >
+        Select
+      </button>
+      <output id="draft">{draft ?? element.text}</output>
+      <output id="composition">{String(composing)}</output>
+      <div
+        className="office-ppt-board"
+        style={{ position: 'relative', width: 400 * scale, height: 240 * scale }}
+      >
+        <OfficePptScene svg={svg} label="slide" onClick={noop} />
+        {editing && (
+          <div style={{ position: 'absolute', inset: 0 }}>
+            <OfficePptTextEditor
+              element={{ ...element, text: draft ?? element.text }}
+              svg={source}
+              svgScale={scale}
+              style={{ fontSize: 24 * scale, fontFamily: 'Arial', lineHeight: 1.2 }}
+              ariaLabel="text"
+              autoFocus
+              onInput={setDraft}
+              onSelect={noop}
+              onBlur={noop}
+              onCompositionStart={() => setComposing(true)}
+              onCompositionEnd={(text) => {
+                setComposing(false);
+                setDraft(text);
+              }}
+              onKeyDown={noop}
+            />
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+createRoot(document.getElementById('root')!).render(<Fixture />);

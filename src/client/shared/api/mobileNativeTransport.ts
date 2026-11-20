@@ -931,7 +931,8 @@ export async function handleMobileNativeApiRequest(
   if (
     method === 'POST' &&
     (barePath.startsWith('/api/v1/connectors/devices/lan/') ||
-      barePath === '/api/v1/connectors/devices/discovery/interfaces')
+      barePath === '/api/v1/connectors/devices/discovery/interfaces' ||
+      barePath === '/api/v1/connectors/devices/discovery/scan')
   ) {
     try {
       const outcome = await bridge.request(
@@ -939,7 +940,9 @@ export async function handleMobileNativeApiRequest(
         {
           action: barePath.endsWith('/discovery/interfaces')
             ? 'interfaces'
-            : barePath.slice('/api/v1/connectors/devices/lan/'.length),
+            : barePath.endsWith('/discovery/scan')
+              ? 'discovery-scan'
+              : barePath.slice('/api/v1/connectors/devices/lan/'.length),
           input: body ?? {}
         },
         options

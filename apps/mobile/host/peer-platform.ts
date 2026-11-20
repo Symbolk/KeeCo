@@ -11,6 +11,9 @@ export function mobilePeerPlatform(facility: TrustedPeerFacility) {
     { resolve(value: unknown): void; reject(error: unknown): void }
   >();
   const listeners = new Map<number, Parameters<PeerPlatform['listen']>[0]['handle']>();
+  /** Shared poll subscribers (e.g. the mDNS discovery driver). Events with an
+   * unknown kind and no pending request id are delivered to every tap. */
+  const eventTaps = new Set<(event: Record<string, unknown>) => void>();
   function call<T>(
     operation: Parameters<TrustedPeerFacility['call']>[0],
     payload: unknown = {}
@@ -26,7 +29,12 @@ export function mobilePeerPlatform(facility: TrustedPeerFacility) {
     if (closed) return;
     let events: Array<{
       kind: string;
-      id: number;
+      id?: number;
+      scanId?: number;
+      serviceName?: string;
+      address?: string;
+      port?: number;
+      version?: string;
       listenerId?: number;
       value?: unknown;
       code?: string;
@@ -45,6 +53,11 @@ export function mobilePeerPlatform(facility: TrustedPeerFacility) {
       return;
     }
     for (const event of events) {
+      if (event.kind === 'discovery' || event.kind === 'discovery-end') {
+        for (const tap of eventTaps) tap(event as Record<string, unknown>);
+        continue;
+      }
+      if (typeof event.id !== 'number') continue;
       if (event.kind === 'incoming') {
         const handle = listeners.get(event.listenerId!);
         void Promise.resolve()
@@ -184,6 +197,15 @@ export function mobilePeerPlatform(facility: TrustedPeerFacility) {
   return {
     platform,
     network: { addresses: () => call<HostNetworkAddress[]>('addresses') },
+    /** Register a subscriber for non-request events (discovery candidates). */
+    onEvent(tap: (event: Record<string, unknown>) => void): () => void {
+      eventTaps.add(tap);
+      return () => eventTaps.delete(tap);
+    },
+    /** Direct facility call for sibling adapters sharing this transport. */
+    facilityCall<T>(operation: Parameters<TrustedPeerFacility['call']>[0], payload: unknown): T {
+      return call<T>(operation, payload);
+    },
     close() {
       if (closed) return;
       closed = true;
@@ -192,6 +214,7 @@ export function mobilePeerPlatform(facility: TrustedPeerFacility) {
         work.reject(new PeerTrustError('peer_service_closed', 503));
       pending.clear();
       listeners.clear();
+      eventTaps.clear();
       call('close');
     }
   };

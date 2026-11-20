@@ -1,0 +1,163 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { mobileDiscovery } from '../apps/mobile/host/mobile-discovery.js';
+import { mobilePeerPlatform } from '../apps/mobile/host/peer-platform.js';
+import type { TrustedPeerFacility } from '../apps/mobile/src/trusted-peer.js';
+import type { HostNetworkAddress } from '@keeco/contracts';
+
+const interfaceAddress: HostNetworkAddress = {
+  interfaceName: 'wlan0',
+  address: '192.0.2.30',
+  family: 'IPv4',
+  cidr: '192.0.2.0/24',
+  internal: false,
+  discoveryAvailable: true
+};
+
+/** Scripted native facility: discovery events are queued and drained via poll,
+ * exactly as the Kotlin/Swift hosts deliver them. */
+function native(script: {
+  candidates?: Array<{ serviceName: string; address: string; port: number; version: string }>;
+  endAfterPolls?: number;
+  startFails?: string;
+  endError?: string;
+}) {
+  const events: Array<Record<string, unknown>> = [];
+  const calls: Array<{ operation: string; payload: Record<string, unknown> }> = [];
+  let scans = 0;
+  let pendingEnd: number | undefined;
+  const facility: TrustedPeerFacility = {
+    call(operation, json) {
+      const payload = JSON.parse(json) as Record<string, unknown>;
+      calls.push({ operation, payload });
+      if (operation === 'addresses') return JSON.stringify({ value: [interfaceAddress] });
+      if (operation === 'discovery-start') {
+        scans++;
+        if (script.startFails)
+          return JSON.stringify({ error: { code: script.startFails, status: 503 } });
+        if (scans > 1) return JSON.stringify({ error: { code: 'discovery_busy', status: 409 } });
+        for (const candidate of script.candidates ?? [])
+          events.push({ kind: 'discovery', ...candidate });
+        if (script.endAfterPolls === 0)
+          events.push({ kind: 'discovery-end', code: script.endError });
+        else if (script.endAfterPolls !== undefined)
+          // Terminate after the given number of poll drains.
+          pendingEnd = script.endAfterPolls;
+        return JSON.stringify({ value: { scanId: 7 } });
+      }
+      if (operation === 'poll') {
+        const drained = events.splice(0, 16);
+        if (pendingEnd !== undefined && drained.length === 0 && --pendingEnd <= 0) {
+          pendingEnd = undefined;
+          drained.push({ kind: 'discovery-end', scanId: 7 });
+        }
+        return JSON.stringify({ value: drained });
+      }
+      if (operation === 'discovery-stop') {
+        events.push({ kind: 'discovery-end' });
+        return JSON.stringify({ value: true });
+      }
+      return JSON.stringify({ value: null });
+    }
+  };
+  // Tag queued events with the scan id once started.
+  const original = events.push.bind(events);
+  events.push = (...items: Array<Record<string, unknown>>) => {
+    for (const item of items) if (!('scanId' in item)) item['scanId'] = 7;
+    return original(...items);
+  };
+  return { facility, calls };
+}
+
+afterEach(() => vi.useRealTimers());
+describe('mobile mDNS discovery adapter', () => {
+  it('reports native scan failures instead of returning an empty successful result', async () => {
+    vi.useFakeTimers();
+    const host = native({ endAfterPolls: 0, endError: 'discovery_network_failed' });
+    const transport = mobilePeerPlatform(host.facility);
+    try {
+      const scanning = mobileDiscovery(transport).scan({
+        interfaceName: 'wlan0',
+        address: '192.0.2.30'
+      });
+      const rejected = expect(scanning).rejects.toMatchObject({ code: 'discovery_network_failed' });
+      await vi.advanceTimersByTimeAsync(100);
+      await rejected;
+      expect(host.calls.some((call) => call.operation === 'discovery-stop')).toBe(true);
+    } finally {
+      transport.close();
+    }
+  });
+  it('assembles candidates from poll events and stops the native scan on completion', async () => {
+    vi.useFakeTimers();
+    const host = native({
+      candidates: [
+        { serviceName: 'KeeCo-a1b2c3', address: '192.0.2.20', port: 4311, version: '1' },
+        { serviceName: 'KeeCo-old', address: '192.0.2.40', port: 4311, version: '9' }
+      ],
+      endAfterPolls: 1
+    });
+    const transport = mobilePeerPlatform(host.facility);
+    const discovery = mobileDiscovery(transport);
+    const scanning = discovery.scan({ interfaceName: 'wlan0', address: '192.0.2.30' });
+    await vi.advanceTimersByTimeAsync(100);
+    const result = await scanning;
+    expect(result.candidates).toHaveLength(2);
+    const first = result.candidates.find((c) => c.serviceName === 'KeeCo-a1b2c3')!;
+    expect(first).toMatchObject({
+      address: '192.0.2.20',
+      port: 4311,
+      supportedDiscoveryVersion: true,
+      verified: false,
+      interfaceName: 'wlan0',
+      localAddress: '192.0.2.30'
+    });
+    expect(
+      result.candidates.find((c) => c.serviceName === 'KeeCo-old')!.supportedDiscoveryVersion
+    ).toBe(false);
+    expect(host.calls.some((call) => call.operation === 'discovery-stop')).toBe(true);
+    transport.close();
+  });
+  it('enforces the single-flight scan from the portable service', async () => {
+    vi.useFakeTimers();
+    const host = native({ candidates: [], endAfterPolls: 1 });
+    const transport = mobilePeerPlatform(host.facility);
+    const discovery = mobileDiscovery(transport);
+    const first = discovery.scan({ interfaceName: 'wlan0', address: '192.0.2.30' });
+    await expect(
+      discovery.scan({ interfaceName: 'wlan0', address: '192.0.2.30' })
+    ).rejects.toMatchObject({ code: 'discovery_busy' });
+    await vi.advanceTimersByTimeAsync(100);
+    await first;
+    transport.close();
+  });
+  it('rejects an interface that is not discovery-available and aborts on signal', async () => {
+    vi.useFakeTimers();
+    const host = native({ candidates: [] });
+    const transport = mobilePeerPlatform(host.facility);
+    const discovery = mobileDiscovery(transport);
+    await expect(
+      discovery.scan({ interfaceName: 'wlan0', address: '192.0.2.99' })
+    ).rejects.toMatchObject({ code: 'discovery_interface_unavailable' });
+    const controller = new AbortController();
+    const scanning = discovery.scan(
+      { interfaceName: 'wlan0', address: '192.0.2.30' },
+      controller.signal
+    );
+    controller.abort();
+    await expect(scanning).rejects.toMatchObject({ code: 'peer_transport_cancelled' });
+    transport.close();
+  });
+  it('returns the same result when the native window closes without an explicit end event', async () => {
+    vi.useFakeTimers();
+    const host = native({
+      candidates: [{ serviceName: 'KeeCo-x', address: '192.0.2.50', port: 5000, version: '1' }]
+    });
+    const transport = mobilePeerPlatform(host.facility);
+    const discovery = mobileDiscovery(transport);
+    const scanning = discovery.scan({ interfaceName: 'wlan0', address: '192.0.2.30' });
+    await vi.advanceTimersByTimeAsync(3100);
+    const result = await scanning;
+    expect(result.candidates.map((c) => c.serviceName)).toEqual(['KeeCo-x']);
+    transport.close();
+  });
+});

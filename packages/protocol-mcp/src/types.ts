@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
 import type { InvocationContext } from '@keeco/agent-runtime';
-import type { McpProfile } from '@keeco/contracts';
+import type { McpConnectionProfile } from '@keeco/contracts';
 import type { Readable, Writable } from 'node:stream';
 
 export type { InvocationContext } from '@keeco/agent-runtime';
-export type { McpProfile } from '@keeco/contracts';
+export type { McpProfile, McpConnectionProfile, McpConnectionInfo } from '@keeco/contracts';
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 export type McpOperation = 'connect' | 'list' | 'call' | 'input' | 'recover';
 export interface ApprovedMcpConnection {
@@ -12,7 +12,7 @@ export interface ApprovedMcpConnection {
   readonly id: string;
   readonly revision: string;
   readonly installationId: string;
-  readonly profile?: McpProfile;
+  readonly profile?: McpConnectionProfile;
   readonly credentialRef: string | null;
   readonly oauth?: {
     readonly issuer: string;

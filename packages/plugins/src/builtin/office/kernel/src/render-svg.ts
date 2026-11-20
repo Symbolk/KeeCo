@@ -551,8 +551,9 @@ function renderText(
           `font-size="${fontSize.toFixed(2)}"`,
           run?.bold ? 'font-weight="700"' : '',
           run?.italic ? 'font-style="italic"' : '',
-          run?.underline ? 'text-decoration="underline"' : '',
-          run?.strike ? 'text-decoration="line-through"' : '',
+          run?.underline || run?.strike
+            ? `text-decoration="${[run?.underline && 'underline', run?.strike && 'line-through'].filter(Boolean).join(' ')}"`
+            : '',
           `fill="${run?.color ?? '#19344B'}"`
         ]
           .filter(Boolean)

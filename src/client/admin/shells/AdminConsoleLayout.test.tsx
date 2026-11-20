@@ -71,8 +71,11 @@ describe('AdminConsoleLayout', () => {
     expect(main.contains(screen.getByRole('banner'))).toBe(false);
     expect(main.contains(screen.getByRole('navigation', { name: '平台控制台导航' }))).toBe(false);
     expect(main.contains(screen.getByRole('tablist'))).toBe(false);
+    const tabs = screen.getAllByRole('tab');
+    expect(tabs[0]).toBe(screen.getByRole('tab', { name: '首页' }));
     expect(screen.getByRole('tab', { name: '企业' }).getAttribute('aria-selected')).toBe('true');
-    expect(screen.queryByRole('button', { name: /关闭标签页/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /关闭标签页：首页/ })).toBeNull();
+    expect(screen.getByRole('button', { name: '关闭标签页：企业' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'KeeCo · 返回应用' }).getAttribute('href')).toBe('/');
     expect(screen.getByRole('textbox', { name: '搜索管理页面' })).toBeTruthy();
     const docsButton = screen.getByRole('link', { name: '帮助文档' });
@@ -141,7 +144,8 @@ describe('AdminConsoleLayout', () => {
       </MemoryRouter>
     );
     fireEvent.click(screen.getByRole('link', { name: '打开编辑页' }));
-    expect(screen.getAllByRole('tab')).toHaveLength(1);
+    expect(screen.getAllByRole('tab')).toHaveLength(2);
+    expect(screen.getByRole('tab', { name: '首页' }).getAttribute('aria-selected')).toBe('false');
     expect(screen.getByRole('tab', { name: '新增模型' }).getAttribute('aria-selected')).toBe(
       'true'
     );
@@ -369,6 +373,8 @@ describe('management page close operations', () => {
     fireEvent.keyDown(screen.getByRole('tab', { name: '成员' }), { key: 'Home' });
     expect(screen.getByRole('tab', { name: '首页' }).getAttribute('aria-selected')).toBe('true');
     fireEvent.keyDown(screen.getByRole('tab', { name: '首页' }), { key: 'End' });
+    fireEvent.keyDown(screen.getByRole('tab', { name: '首页' }), { key: 'Delete' });
+    expect(screen.getAllByRole('tab')).toHaveLength(3);
     fireEvent.keyDown(screen.getByRole('tab', { name: '成员' }), { key: 'Delete' });
     expect(screen.getByTestId('current-path').textContent).toBe('/platform/models?search=keeco');
     expect(document.activeElement).toBe(screen.getByRole('tab', { name: '模型' }));

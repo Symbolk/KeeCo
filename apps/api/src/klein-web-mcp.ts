@@ -1,5 +1,4 @@
-import { Client } from '@modelcontextprotocol/client';
-import { InMemoryTransport, McpServer } from '@modelcontextprotocol/server';
+import { createMcpToolServer, connectMcpInMemory } from '@keeco/protocol-mcp/sdk';
 import type { Page } from 'playwright';
 import { z } from 'zod';
 
@@ -198,7 +197,7 @@ export async function callWebMcp(
       structuredContent: state
     };
   };
-  const server = new McpServer({ name: 'klein-web', version: '1.0.0' });
+  const server = createMcpToolServer({ name: 'klein-web', version: '1.0.0' });
   server.registerTool('web_inspect', { inputSchema: z.strictObject({}) }, () => render());
   server.registerTool(
     'web_menu',
@@ -319,11 +318,8 @@ export async function callWebMcp(
       return render();
     }
   );
-  const client = new Client({ name: 'keeco-klein', version: '1.0.0' });
-  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const client = await connectMcpInMemory(server, { name: 'keeco-klein', version: '1.0.0' });
   try {
-    await server.connect(serverTransport);
-    await client.connect(clientTransport);
     const list = await client.listTools();
     if (!list.tools.some((t) => t.name === name)) throw Error('MCP page operation unavailable');
     const { resourceId: _resource, ...arguments_ } = args;

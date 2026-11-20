@@ -1174,7 +1174,6 @@
     "@keeco/storage": "0.1.0",
     "@keeco/tags": "0.1.0",
     "@keeco/websearch": "0.1.0",
-    "@modelcontextprotocol/server": "2.3.0",
     "@xmldom/xmldom": "0.9.12",
     "@xterm/addon-serialize": "0.14.0",
     "@xterm/headless": "6.0.0",
@@ -1190,6 +1189,7 @@
     "typescript": "5.9.3",
     "ws": "8.21.3",
     "zod": "4.6.6",
-    "@keeco/imports": "0.1.0"
+    "@keeco/imports": "0.1.0",
+    "@keeco/protocol-mcp": "0.1.0"
   }
 }

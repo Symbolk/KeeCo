@@ -267,7 +267,7 @@ export class PgPeerSessionAuthorization {
   async guard<T>(
     binding: CloudPeerSessionBinding,
     action: NonNullable<PeerGrant['session']>['actions'][number],
-    work: () => Promise<T>
+    work: (client: PoolClient) => Promise<T>
   ): Promise<T> {
     const client = await this.pool.connect();
     try {
@@ -318,7 +318,7 @@ export class PgPeerSessionAuthorization {
             })
           ]
         );
-      const value = await work();
+      const value = await work(client);
       await client.query('COMMIT');
       return value;
     } catch (error) {

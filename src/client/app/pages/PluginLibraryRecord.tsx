@@ -408,7 +408,7 @@ export function PluginLibraryRecord({
     >
       <nav className="plugin-crumb" aria-label={copy('详情导航')}>
         <Button type="text" icon={<ChevronLeft size={15} />} onClick={onBack}>
-          {copy(labels.settings)}
+          {copy(labels.back)}
         </Button>
         <ChevronRight size={13} aria-hidden />
         <span>{name}</span>

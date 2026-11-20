@@ -1,5 +1,6 @@
-import { encodeBase64Text } from '@keeco/contracts/base64';
-import { utf8ByteLength } from '@keeco/contracts/utf8';
+import { gunzipSync, gzipSync } from 'fflate';
+import { decodeBase64Text, encodeBase64Text } from '@keeco/contracts/base64';
+import { decodeUtf8Bytes, utf8ByteLength } from '@keeco/contracts/utf8';
 import type { DocumentContentStore, DocumentContentReference } from './content-core.js';
 import {
   documentHandoffState,
@@ -297,12 +298,22 @@ export class DocumentState implements DocumentStore {
         values.push([id, { ...proposal, content: await external(scope, proposal.content) }]);
       proposals.push([scope, values]);
     }
+    // Receipts repeat the operation result, which often contains a full Office
+    // inspection. Keep the exact replay data, but compress it inside the index
+    // so mature documents do not hit the SQLite worker's request-size limit.
+    const compressedReceipts = gzipSync(
+      new TextEncoder().encode(
+        JSON.stringify([...this.receipts].map(([key, values]) => [key, [...values]]))
+      ),
+      { mtime: 0 }
+    );
+    const receipts = encodeBase64Text(compressedReceipts);
     return JSON.stringify({
-      storage: 'document-index-v1',
+      storage: 'document-index-v2',
       revisions,
       revisionTimes: [...this.revisionTimes].map(([k, v]) => [k, [...v]]),
       proposals,
-      receipts: [...this.receipts].map(([k, v]) => [k, [...v]])
+      receipts: { encoding: 'gzip-base64-v1', data: receipts }
     });
   }
   private readonly identities = new Map<string, string>();
@@ -378,8 +389,35 @@ export class DocumentState implements DocumentStore {
       revisions: [string, [number, DocumentRevision][]][];
       revisionTimes: [string, [number, string][]][];
       proposals: [string, [string, StoredProposal][]][];
-      receipts: [string, [string, DocumentReceipt][]][];
+      receipts: [string, [string, DocumentReceipt][]][] | { encoding: string; data: string };
     };
+    let receipts: [string, [string, DocumentReceipt][]][];
+    if (Array.isArray(state.receipts)) {
+      // Legacy SQLite indexes and authority handoffs store receipts as JSON.
+      receipts = state.receipts;
+    } else if (
+      state.receipts?.encoding === 'gzip-base64-v1' &&
+      typeof state.receipts.data === 'string'
+    ) {
+      try {
+        const compressed = decodeBase64Text(state.receipts.data);
+        if (encodeBase64Text(compressed) !== state.receipts.data) throw new Error('invalid base64');
+        // fflate's synchronous decoder accepts a caller-provided output buffer.
+        // One extra byte lets us detect an oversized stream without allocating
+        // unbounded memory from an untrusted persisted index.
+        const decoded = gunzipSync(compressed, {
+          out: new Uint8Array(MAX_DOCUMENT_HANDOFF_BYTES + 1)
+        });
+        if (decoded.length > MAX_DOCUMENT_HANDOFF_BYTES) throw new Error('receipt index too large');
+        receipts = JSON.parse(decodeUtf8Bytes(decoded)) as [string, [string, DocumentReceipt][]][];
+      } catch {
+        throw new DocumentError('document_invalid', 'document: stored receipt index is invalid');
+      }
+      if (!Array.isArray(receipts))
+        throw new DocumentError('document_invalid', 'document: stored receipt index is invalid');
+    } else {
+      throw new DocumentError('document_invalid', 'document: stored receipt index is invalid');
+    }
     const bytes = (value: Uint8Array) => {
       const ref = value as unknown as DocumentContentReference;
       if (ref.storage === 'document-object-v1') {
@@ -395,7 +433,7 @@ export class DocumentState implements DocumentStore {
       this.revisionTimes.set(k, new Map(v.map(([n, d]) => [n, new Date(d)])));
     for (const [k, v] of state.proposals)
       this.proposals.set(k, new Map(v.map(([n, p]) => [n, { ...p, content: bytes(p.content) }])));
-    for (const [k, v] of state.receipts) this.receipts.set(k, new Map(v));
+    for (const [k, v] of receipts) this.receipts.set(k, new Map(v));
   }
   private readonly locks = new Map<string, Promise<unknown>>();
 

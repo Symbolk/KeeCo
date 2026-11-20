@@ -83,8 +83,6 @@ const tenantMenuLayout: MenuNode[] = [
     children: [
       { itemKey: 'endpoints', label: '供应商' },
       { itemKey: 'models', label: '模型' },
-      { itemKey: 'speech-recognition', label: '语音识别' },
-      { itemKey: 'gateway-security', label: '安全' },
       { itemKey: 'traces', label: '模型请求' }
     ]
   },

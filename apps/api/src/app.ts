@@ -8540,7 +8540,7 @@ async function buildAppCore(
         await registerCloudPeerSessions(app, {
           pool,
           devices: deviceTrust,
-          applicationForDevice: applicationPolicy.forSession,
+          applicationForPrincipal: applicationPolicy.forSession,
           sessions: peerSessionRoutes,
           events: peerEventRoutes,
           runs: peerRunRoutes,

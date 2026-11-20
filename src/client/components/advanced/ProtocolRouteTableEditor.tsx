@@ -1,14 +1,13 @@
-import { Button, Select } from '@keeco/components/basic';
+import { Button, Select, Tooltip } from '@keeco/components/basic';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
   isValidProtocolRouteEdge,
   normalizeProtocolRouteProtocol,
   openProtocolRouteEdges,
-  protocolRouteStrategyLabel,
-  type ProtocolRouteProtocol
+  protocolRouteStrategyLabel
 } from '@keeco/shared/domain';
 import type { ProtocolRouteEdge, ProtocolRouteStrategy } from '@keeco/shared/api';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import './ProtocolRouteTableEditor.css';
 
 export interface ProtocolRouteVerifyRow {
@@ -18,40 +17,41 @@ export interface ProtocolRouteVerifyRow {
   message?: string;
 }
 
+/** Optional table view filters; undefined fields mean "all". */
+export interface ProtocolRouteFilterState {
+  ingressProtocol?: string;
+  upstreamProtocol?: string;
+  strategy?: ProtocolRouteStrategy;
+}
+
 export function ProtocolRouteTableEditor({
   edges,
   disabled,
   verification,
+  filters,
   onChange
 }: {
   edges: ProtocolRouteEdge[];
   disabled?: boolean;
   verification?: readonly ProtocolRouteVerifyRow[] | null;
+  filters?: ProtocolRouteFilterState;
   onChange: (edges: ProtocolRouteEdge[]) => void;
 }) {
   useInterfaceLanguage();
-  const protocols = useMemo(() => protocolsIn(edges), [edges]);
   const openEdges = openProtocolRouteEdges(edges);
   const rejectedCount = edges.length - openEdges.length;
   const [showRejected, setShowRejected] = useState(false);
-  const [ingress, setIngress] = useState<string | undefined>(protocols[0]);
-  const [upstream, setUpstream] = useState<string | undefined>(protocols[0]);
-  const [strategy, setStrategy] = useState<ProtocolRouteStrategy | undefined>('native');
-  const [formError, setFormError] = useState('');
+  // 行内编辑：正在改策略的那条边（ingress\0upstream），其余行保持展示态。
+  const [editingKey, setEditingKey] = useState<string>();
 
-  const strategies = validOpenStrategies(ingress, upstream);
-  const selectedStrategy = strategies.includes(strategy as ProtocolRouteStrategy)
-    ? strategy
-    : strategies[0];
-  const visibleEdges = showRejected ? edges : openEdges;
+  const visibleEdges = (showRejected ? edges : openEdges).filter(
+    (edge) =>
+      (!filters?.ingressProtocol || edge.ingressProtocol === filters.ingressProtocol) &&
+      (!filters?.upstreamProtocol || edge.upstreamProtocol === filters.upstreamProtocol) &&
+      (!filters?.strategy || edge.strategy === filters.strategy)
+  );
 
-  const applyStrategy = (nextStrategy: ProtocolRouteStrategy) => {
-    const pair = normalizedPair(ingress, upstream);
-    if (!pair || !isValidProtocolRouteEdge({ ...pair, strategy: nextStrategy })) {
-      setFormError(interfaceCopy('该协议组合不能使用此策略'));
-      return;
-    }
-    setFormError('');
+  const applyPairStrategy = (pair: { ingressProtocol: string; upstreamProtocol: string }, nextStrategy: ProtocolRouteStrategy) => {
     onChange(
       edges.map((edge) => {
         const current = normalizedPair(edge.ingressProtocol, edge.upstreamProtocol);
@@ -64,76 +64,29 @@ export function ProtocolRouteTableEditor({
     );
   };
 
-  const loadEdge = (edge: ProtocolRouteEdge) => {
+  const rowHandlers = (edge: ProtocolRouteEdge) => {
     const pair = normalizedPair(edge.ingressProtocol, edge.upstreamProtocol);
-    if (!pair) return;
-    setIngress(pair.ingressProtocol);
-    setUpstream(pair.upstreamProtocol);
-    const nextStrategies = validOpenStrategies(pair.ingressProtocol, pair.upstreamProtocol);
-    setStrategy(
-      edge.strategy !== 'reject' && nextStrategies.includes(edge.strategy)
-        ? edge.strategy
-        : nextStrategies[0]
-    );
-    setFormError('');
+    return {
+      onEdit: () => setEditingKey(edgeKey(edge)),
+      onCancel: () => setEditingKey(undefined),
+      onApply: (strategy: ProtocolRouteStrategy) => {
+        if (pair) applyPairStrategy(pair, strategy);
+        setEditingKey(undefined);
+      }
+    };
   };
 
   return (
     <div className="protocol-route-editor">
-      <div className="protocol-route-editor-add">
-        <Select
-          aria-label={interfaceCopy('入口协议')}
-          value={ingress}
-          disabled={disabled || protocols.length === 0}
-          options={protocols.map((protocol) => ({
-            value: protocol,
-            label: `${interfaceCopy('入口')}：${protocol}`
-          }))}
-          onChange={(value) => {
-            setIngress(value);
-            setFormError('');
-          }}
-        />
-        <Select
-          aria-label={interfaceCopy('上游协议')}
-          value={upstream}
-          disabled={disabled || protocols.length === 0}
-          options={protocols.map((protocol) => ({
-            value: protocol,
-            label: `${interfaceCopy('上游')}：${protocol}`
-          }))}
-          onChange={(value) => {
-            setUpstream(value);
-            setFormError('');
-          }}
-        />
-        <Select
-          aria-label={interfaceCopy('策略')}
-          value={selectedStrategy}
-          disabled={disabled || strategies.length === 0}
-          options={strategies.map((value) => ({
-            value,
-            label: protocolRouteStrategyLabel(value)
-          }))}
-          onChange={(value) => {
-            setStrategy(value);
-            setFormError('');
-          }}
-        />
-        <Button
-          disabled={disabled || !selectedStrategy}
-          onClick={() => selectedStrategy && applyStrategy(selectedStrategy)}
-        >
-          {interfaceCopy('添加路由')}
-        </Button>
-      </div>
-      {formError ? <p className="protocol-route-editor-error">{formError}</p> : null}
-
       <div className="protocol-route-table" role="table" aria-label={interfaceCopy('协议路由')}>
         <div className="protocol-route-row protocol-route-head" role="row">
           <span role="columnheader">{interfaceCopy('入口协议')}</span>
           <span role="columnheader">{interfaceCopy('上游协议')}</span>
-          <span role="columnheader">{interfaceCopy('策略')}</span>
+          <span role="columnheader">
+            <Tooltip title={strategyRulesHelp()}>
+              <span className="protocol-route-strategy-help">{interfaceCopy('策略')}</span>
+            </Tooltip>
+          </span>
           <span role="columnheader">{interfaceCopy('验证')}</span>
           <span role="columnheader">{interfaceCopy('操作')}</span>
         </div>
@@ -142,47 +95,23 @@ export function ProtocolRouteTableEditor({
             key={edgeKey(edge)}
             edge={edge}
             disabled={disabled}
+            editing={editingKey === edgeKey(edge)}
             verification={verificationLabel(edge, verification)}
-            onEdit={() => loadEdge(edge)}
-            onReject={() => applyLoadedReject(edges, edge, onChange)}
+            {...rowHandlers(edge)}
           />
         ))}
       </div>
 
       <div className="protocol-route-cards">
         {visibleEdges.map((edge) => (
-          <article key={edgeKey(edge)} className="protocol-route-card">
-            <p>
-              <span>{interfaceCopy('入口协议')}</span>
-              <strong>{edgeLabel(edge.ingressProtocol)}</strong>
-            </p>
-            <p>
-              <span>{interfaceCopy('上游协议')}</span>
-              <strong>{edgeLabel(edge.upstreamProtocol)}</strong>
-            </p>
-            <p>
-              <span>{interfaceCopy('策略')}</span>
-              <strong>{protocolRouteStrategyLabel(edge.strategy)}</strong>
-            </p>
-            <p>
-              <span>{interfaceCopy('验证')}</span>
-              <strong>{verificationLabel(edge, verification)}</strong>
-            </p>
-            <div className="protocol-route-actions">
-              <Button type="text" disabled={disabled} onClick={() => loadEdge(edge)}>
-                {interfaceCopy('修改')}
-              </Button>
-              {edge.strategy !== 'reject' ? (
-                <Button
-                  type="text"
-                  disabled={disabled}
-                  onClick={() => applyLoadedReject(edges, edge, onChange)}
-                >
-                  {interfaceCopy('拒绝')}
-                </Button>
-              ) : null}
-            </div>
-          </article>
+          <ProtocolRouteCard
+            key={edgeKey(edge)}
+            edge={edge}
+            disabled={disabled}
+            editing={editingKey === edgeKey(edge)}
+            verification={verificationLabel(edge, verification)}
+            {...rowHandlers(edge)}
+          />
         ))}
       </div>
 
@@ -201,49 +130,150 @@ export function ProtocolRouteTableEditor({
   );
 }
 
-function ProtocolRouteRow({
+/** 策略单元格：展示态是文案，编辑态是当行内联下拉（选项已按组合合法性过滤）。 */
+function StrategyCell({
   edge,
   disabled,
-  verification,
-  onEdit,
-  onReject
+  editing,
+  onApply,
+  onCancel
 }: {
   edge: ProtocolRouteEdge;
   disabled?: boolean;
+  editing: boolean;
+  onApply: (strategy: ProtocolRouteStrategy) => void;
+  onCancel: () => void;
+}) {
+  const pair = normalizedPair(edge.ingressProtocol, edge.upstreamProtocol);
+  const open = pair ? validOpenStrategies(pair.ingressProtocol, pair.upstreamProtocol) : [];
+  // 拒绝也是策略之一：开放策略之后附上拒绝，编辑行因此始终有真实可选项。
+  const options = [...open, 'reject'] as ProtocolRouteStrategy[];
+  if (!editing || open.length === 0) {
+    return <>{protocolRouteStrategyLabel(edge.strategy)}</>;
+  }
+  return (
+    <Select<ProtocolRouteStrategy>
+      aria-label={interfaceCopy('策略')}
+      className="protocol-route-strategy-select"
+      size="small"
+      autoFocus
+      defaultOpen
+      disabled={disabled}
+      // 如实显示当前策略：antd 单选 Select 点选与当前值相同的项不触发 onChange，
+      // 预设目标值会让“拒绝→开放”变成静默无操作，用户点不动。
+      value={options.includes(edge.strategy) ? edge.strategy : open[0]}
+      options={options.map((value) => ({ value, label: protocolRouteStrategyLabel(value) }))}
+      onChange={onApply}
+      // 未选择就失焦（点击他处/Esc）时放弃修改，不落任何数据变更。
+      onBlur={onCancel}
+    />
+  );
+}
+
+function ProtocolRouteRow({
+  edge,
+  disabled,
+  editing,
+  verification,
+  onEdit,
+  onCancel,
+  onApply
+}: {
+  edge: ProtocolRouteEdge;
+  disabled?: boolean;
+  editing: boolean;
   verification: string;
   onEdit: () => void;
-  onReject: () => void;
+  onCancel: () => void;
+  onApply: (strategy: ProtocolRouteStrategy) => void;
 }) {
   useInterfaceLanguage();
   return (
     <div className="protocol-route-row" role="row">
       <span role="cell">{edgeLabel(edge.ingressProtocol)}</span>
       <span role="cell">{edgeLabel(edge.upstreamProtocol)}</span>
-      <span role="cell">{protocolRouteStrategyLabel(edge.strategy)}</span>
+      <span role="cell">
+        <StrategyCell
+            edge={edge}
+            disabled={disabled}
+            editing={editing}
+            onApply={onApply}
+            onCancel={onCancel}
+          />
+      </span>
       <span role="cell">{verification}</span>
       <span className="protocol-route-actions" role="cell">
-        <Button type="text" disabled={disabled} onClick={onEdit}>
-          {interfaceCopy('修改')}
-        </Button>
-        {edge.strategy !== 'reject' ? (
-          <Button type="text" disabled={disabled} onClick={onReject}>
-            {interfaceCopy('拒绝')}
+        {editing ? (
+          <Button type="text" disabled={disabled} onClick={onCancel}>
+            {interfaceCopy('取消')}
           </Button>
-        ) : null}
+        ) : (
+          <Button type="text" disabled={disabled} onClick={onEdit}>
+            {interfaceCopy('修改')}
+          </Button>
+        )}
       </span>
     </div>
   );
 }
 
-function protocolsIn(edges: ProtocolRouteEdge[]): ProtocolRouteProtocol[] {
-  const found = new Set<ProtocolRouteProtocol>();
-  for (const edge of edges) {
-    const ingress = normalizeProtocolRouteProtocol(edge.ingressProtocol);
-    const upstream = normalizeProtocolRouteProtocol(edge.upstreamProtocol);
-    if (ingress) found.add(ingress);
-    if (upstream) found.add(upstream);
-  }
-  return [...found];
+function ProtocolRouteCard({
+  edge,
+  disabled,
+  editing,
+  verification,
+  onEdit,
+  onCancel,
+  onApply
+}: {
+  edge: ProtocolRouteEdge;
+  disabled?: boolean;
+  editing: boolean;
+  verification: string;
+  onEdit: () => void;
+  onCancel: () => void;
+  onApply: (strategy: ProtocolRouteStrategy) => void;
+}) {
+  useInterfaceLanguage();
+  return (
+    <article className="protocol-route-card">
+      <p>
+        <span>{interfaceCopy('入口协议')}</span>
+        <strong>{edgeLabel(edge.ingressProtocol)}</strong>
+      </p>
+      <p>
+        <span>{interfaceCopy('上游协议')}</span>
+        <strong>{edgeLabel(edge.upstreamProtocol)}</strong>
+      </p>
+      <p>
+        <span>{interfaceCopy('策略')}</span>
+        <strong>
+          <StrategyCell
+            edge={edge}
+            disabled={disabled}
+            editing={editing}
+            onApply={onApply}
+            onCancel={onCancel}
+          />
+        </strong>
+      </p>
+      <p>
+        <span>{interfaceCopy('验证')}</span>
+        <strong>{verification}</strong>
+      </p>
+      <div className="protocol-route-actions">
+        {editing ? (
+          <Button type="text" disabled={disabled} onClick={onCancel}>
+            {interfaceCopy('取消')}
+          </Button>
+        ) : (
+          <Button type="text" disabled={disabled} onClick={onEdit}>
+            {interfaceCopy('修改')}
+          </Button>
+        )}
+      </div>
+    </article>
+  );
 }
 
 function normalizedPair(ingress?: string, upstream?: string) {
@@ -253,30 +283,22 @@ function normalizedPair(ingress?: string, upstream?: string) {
   return { ingressProtocol, upstreamProtocol };
 }
 
+/** 策略列头悬浮说明：开放策略的合法性规则。 */
+function strategyRulesHelp() {
+  return (
+    <div className="protocol-route-strategy-rules">
+      <p>{interfaceCopy('原生：同协议直连；openai.chat 与 ark.chat 共享线协议，互为原生')}</p>
+      <p>{interfaceCopy('通路：跨协议转换，限五个生成式协议互转，或 embedding / video 的专用翻译对')}</p>
+      <p>{interfaceCopy('拒绝：该协议组合不开放调用')}</p>
+    </div>
+  );
+}
+
 function validOpenStrategies(ingress?: string, upstream?: string): ProtocolRouteStrategy[] {
   const pair = normalizedPair(ingress, upstream);
   if (!pair) return [];
   return (['native', 'pass'] as const).filter((strategy) =>
     isValidProtocolRouteEdge({ ...pair, strategy })
-  );
-}
-
-function applyLoadedReject(
-  edges: ProtocolRouteEdge[],
-  edge: ProtocolRouteEdge,
-  onChange: (edges: ProtocolRouteEdge[]) => void
-) {
-  const pair = normalizedPair(edge.ingressProtocol, edge.upstreamProtocol);
-  if (!pair) return;
-  onChange(
-    edges.map((item) => {
-      const current = normalizedPair(item.ingressProtocol, item.upstreamProtocol);
-      return current &&
-        current.ingressProtocol === pair.ingressProtocol &&
-        current.upstreamProtocol === pair.upstreamProtocol
-        ? { ...pair, strategy: 'reject' }
-        : item;
-    })
   );
 }
 

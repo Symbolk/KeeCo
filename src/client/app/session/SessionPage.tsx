@@ -1,3 +1,6 @@
+import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
+import { EnterpriseKeeHome } from '../kee/KeeActivity';
+import { KeeSessionFeed } from '../kee/KeeSessionFeed';
 import { createdAutomationTaskId } from '../genui/approvalPresentation';
 import { sessionReturnPath } from './sessionReturnPath';
 import { AgentDraftSessionActions } from './AgentDraftSessionActions';
@@ -1102,20 +1105,31 @@ function SessionPageContent() {
       await session.refresh();
     }
   };
+  const keeSession =
+    !hasMobileNativeCarrier() &&
+    !remoteSession &&
+    !!user &&
+    sessionId &&
+    state.session?.id === sessionId &&
+    state.connection !== 'revoked';
+  useEffect(() => {
+    if (keeSession) tabs.attach({ kind: 'kee', key: 'kee', title: 'Kee' }, 'background');
+  }, [keeSession, sessionId, tabs.attach]);
   const panelJumpDone = useRef('');
   useEffect(() => {
     const panel = new URLSearchParams(location.search).get('panel');
     if (
       !state.session ||
-      (panel !== 'goals' && panel !== 'participants') ||
+      (panel !== 'goals' && panel !== 'participants' && !(panel === 'kee' && keeSession)) ||
       (panel === 'participants' && state.session.personalCompanion)
     )
       return;
     const key = `${sessionId}:${location.key}`;
     if (panelJumpDone.current === key) return;
     panelJumpDone.current = key;
-    openTool(panel);
-  }, [sessionId, location.key, location.search, state.session, openTool]);
+    if (panel === 'kee') tabs.open({ kind: 'kee', key: 'kee', title: 'Kee' });
+    else openTool(panel);
+  }, [sessionId, location.key, location.search, state.session, openTool, keeSession, tabs.open]);
   useEffect(() => {
     if (!highlightNotice) return;
     const timer = window.setTimeout(() => setHighlightNotice(undefined), 6000);
@@ -1170,6 +1184,22 @@ function SessionPageContent() {
   const renderTab = (tab: SessionTab, actionsContainer: HTMLElement | null) => {
     if (state.connection === 'revoked')
       return <p className="sess-muted">{interfaceCopy('会话访问权限已失效')}</p>;
+    if (tab.kind === 'kee')
+      return keeSession && state.session && sessionId ? (
+        user?.kind !== 'local-owner' ? (
+          <EnterpriseKeeHome
+            key={workspaceScope}
+            scope={user?.accountId ?? workspaceScope}
+            sessionId={sessionId}
+          />
+        ) : (
+          <KeeSessionFeed
+            key={workspaceScope}
+            sessionId={sessionId}
+            policyRevision={state.policyRevision}
+          />
+        )
+      ) : null;
     if (tab.kind === 'resource')
       return (
         <WorkspaceResourceView

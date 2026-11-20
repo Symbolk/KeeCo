@@ -1,8 +1,8 @@
+import { createMcpToolServer, type McpToolServer } from '@keeco/protocol-mcp/sdk';
 import { localizedAssetField } from '@keeco/contracts';
 
 import { currentModelInvocationOrigin } from '@keeco/agent-runtime';
 import { authoringRequirementsSchema } from '@keeco/authoring-guidance';
-import { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import {
   creatorToolNames,
@@ -258,8 +258,8 @@ export function createCreatorMcpServer(
   options: CreatorMcpOptions,
   commandName: string,
   actor: CreatorActor
-): McpServer {
-  const server = new McpServer({ name: `keeco-${commandName}`, version: '0.1.0' });
+): McpToolServer {
+  const server = createMcpToolServer({ name: `keeco-${commandName}`, version: '0.1.0' });
   for (const tool of creatorMcpTools(options, commandName))
     server.registerTool(
       tool.name,
@@ -271,7 +271,7 @@ export function createCreatorMcpServer(
       },
       async (args, context) => {
         try {
-          const result = await tool.run(actor, tool.schema.parse(args), context.mcpReq.signal);
+          const result = await tool.run(actor, tool.schema.parse(args), context.signal);
           return {
             structuredContent: result,
             content: [{ type: 'text' as const, text: JSON.stringify(result) }]

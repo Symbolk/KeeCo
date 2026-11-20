@@ -113,7 +113,14 @@ export function OfficePptFontTools({
     },
     {
       key: 'strike',
-      node: <OfficePendingCommand label={interfaceCopy('删除线')} icon={Strikethrough} compact />
+      node: styleActions?.[3] ?? (
+        <OfficePendingCommand
+          label={interfaceCopy('删除线')}
+          icon={Strikethrough}
+          reason={interfaceCopy('请先选中可编辑文字对象')}
+          compact
+        />
+      )
     },
     {
       key: 'super',

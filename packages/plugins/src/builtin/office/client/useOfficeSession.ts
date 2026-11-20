@@ -1,6 +1,6 @@
 import { App } from '@keeco/components/basic';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ApiError } from '@keeco/shared/api/errors';
+import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
 import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
 import {
   downloadOfficeAttachment,
@@ -28,6 +28,10 @@ export interface OfficeSource {
 }
 type Pending = { operation: OfficeOperation; input: Record<string, unknown>; key: string };
 type Draft = { staged: Record<string, OfficeCommand[]>; values: Record<string, string> };
+
+function isDefinitiveStorageLimit(reason: unknown): boolean {
+  return reason instanceof ApiError && apiProblemCode(reason) === 'document_state_limit';
+}
 
 type RecoveryDraft = {
   baseline: OfficeDocument;
@@ -707,7 +711,8 @@ export function useOfficeSession(source: OfficeSource) {
         result = await invokeOffice(request.operation, request.input, request.key);
       } catch (reason) {
         const unknown =
-          !(reason instanceof ApiError) || reason.status === 0 || reason.status >= 500;
+          !isDefinitiveStorageLimit(reason) &&
+          (!(reason instanceof ApiError) || reason.status === 0 || reason.status >= 500);
         if (!unknown) throw reason;
         // The same persisted receipt resolves a lost response without duplicating the edit.
         result = await invokeOffice(request.operation, request.input, request.key);
@@ -774,6 +779,7 @@ export function useOfficeSession(source: OfficeSource) {
       const isConflict = reason instanceof ApiError && reason.status === 409;
       const ambiguous =
         Boolean(pending.current) &&
+        !isDefinitiveStorageLimit(reason) &&
         (!(reason instanceof ApiError) || reason.status === 0 || reason.status >= 500);
       if (!ambiguous) pending.current = undefined;
       setConflict(isConflict);

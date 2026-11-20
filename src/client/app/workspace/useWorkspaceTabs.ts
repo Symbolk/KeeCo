@@ -40,7 +40,7 @@ export type SessionTab =
     }
   | { key: string; kind: 'repository-review'; title: string; reference: RepositoryReviewReference }
   | { key: string; kind: 'whiteboard'; title: string; boardId?: string }
-  | { key: string; kind: SessionTool | 'start'; title: string }
+  | { key: string; kind: SessionTool | 'kee' | 'start'; title: string }
   | {
       key: string;
       kind: 'interaction-resource';

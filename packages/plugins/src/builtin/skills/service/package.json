@@ -21,7 +21,7 @@
     "zod": "4.6.6",
     "@keeco/storage": "0.1.0",
     "@keeco/contracts": "0.1.0",
-    "@modelcontextprotocol/client": "2.3.0",
-    "yaml": "2.9.1"
+    "yaml": "2.9.1",
+    "@keeco/protocol-mcp": "0.1.0"
   }
 }

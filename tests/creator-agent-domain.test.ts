@@ -1,6 +1,5 @@
+import { connectMcpInMemory } from '@keeco/protocol-mcp/sdk';
 import { describe, expect, it, vi } from 'vitest';
-import { Client } from '@modelcontextprotocol/client';
-import { InMemoryTransport } from '@modelcontextprotocol/server';
 import { newEntityId } from '@keeco/ids';
 import {
   AgentAuthoringService,
@@ -411,10 +410,10 @@ describe('Agent Creator domain integration', () => {
       'agent-creator',
       f.actor
     );
-    const client = new Client({ name: 'agent-creator-contract', version: '0.1.0' });
-    const [local, remote] = InMemoryTransport.createLinkedPair();
-    await server.connect(remote);
-    await client.connect(local);
+    const client = await connectMcpInMemory(server, {
+      name: 'agent-creator-contract',
+      version: '0.1.0'
+    });
     try {
       const tools = await client.listTools();
       expect(tools.tools.map((tool) => tool.name)).toContain('agent_creator_create');

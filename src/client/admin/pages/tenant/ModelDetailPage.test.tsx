@@ -330,13 +330,14 @@ describe('ModelDetailPage', () => {
     );
     expect(screen.getByText('美元 USD · $ / 人民币 CNY · 元')).toBeTruthy();
     const values = new Map(
-      Array.from(container.querySelectorAll('.price-tier-card-row'), (row) => [
-        row.querySelector('.price-tier-card-label')?.textContent,
-        row.querySelector('.price-tier-card-value')?.textContent
+      Array.from(container.querySelectorAll('.ant-descriptions-item'), (row) => [
+        row.querySelector('.ant-descriptions-item-label')?.textContent,
+        row.querySelector('.ant-descriptions-item-content')?.textContent
       ])
     );
-    expect(values.get('输入')).toBe('USD 1.2345');
-    expect(values.get('输出')).toBe('CNY 0.00');
+    // 混合币种下各组价格仍带各自货币符号（$ / ￥）。
+    expect(values.get('输入')).toBe('$1.2345/1M');
+    expect(values.get('输出')).toBe('￥0.00/1M');
     expect(values.get('推理输出')).toBe('未配置');
   });
 
@@ -354,9 +355,9 @@ describe('ModelDetailPage', () => {
     expect(screen.getByRole('heading', { name: 'Token 价格' })).toBeTruthy();
     expect(screen.getByText('人民币 CNY · 元')).toBeTruthy();
     expect(screen.getByText('/ 百万 Token')).toBeTruthy();
-    expect(screen.getByRole('columnheader', { name: '输入区间' })).toBeTruthy();
-    expect(screen.getByRole('columnheader', { name: '输出区间' })).toBeTruthy();
-    expect(screen.getByRole('columnheader', { name: '缓存创建' })).toBeTruthy();
+    expect(screen.getByText('输入区间')).toBeTruthy();
+    expect(screen.getByText('输出区间')).toBeTruthy();
+    expect(screen.getByText('缓存创建')).toBeTruthy();
     expect(screen.getByRole('button', { name: '编辑价格' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '切换为千 Token' })).toBeTruthy();
 

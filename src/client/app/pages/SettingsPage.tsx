@@ -27,7 +27,7 @@ export default function SettingsPage() {
 export function migratedSettingsHref(search: string): string | undefined {
   switch (new URLSearchParams(search).get('section')) {
     case 'authorizations':
-      return '/settings/capabilities/plugins';
+      return '/market/plugins?view=installed';
     case 'external-agents':
       return '/market/agents?tab=local';
     case 'models':

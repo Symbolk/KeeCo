@@ -12,8 +12,7 @@ it.each([
   ['/market/workflow', 'workflows'],
   ['/market/models/detail', 'models'],
   ['/market/agents/detail', 'agents'],
-  ['/market/workflows/detail', 'workflows'],
-  ['/settings/capabilities/plugins', 'capability-plugins']
+  ['/market/workflows/detail', 'workflows']
 ])('retains the settings category for nested destination %s', (path, section) => {
   expect(settingsSectionFor(path)).toBe(section);
 });
@@ -70,18 +69,17 @@ it('exposes a dedicated model destination on Web, desktop and native hosts', () 
 });
 
 it.each(['agents', 'plugins', 'skills', 'mcp'])(
-  'exposes %s management on all hosts without conflating discovery',
+  'keeps %s management out of settings on every host',
   (category) => {
     const path = `/settings/capabilities/${category}`;
-    expect(isSettingsManagedPath(path)).toBe(true);
+    expect(isSettingsManagedPath(path)).toBe(false);
     expect(isSettingsManagedPath(`/market/${category}`)).toBe(false);
-    expect(settingsSectionFor(path)).toBe(`capability-${category}`);
     for (const options of [{}, { local: true }, { native: true }])
       expect(
         translatedSettingsGroups(options)
           .flatMap((group) => group.items)
           .some((item) => item.href === path)
-      ).toBe(true);
+      ).toBe(false);
   }
 );
 

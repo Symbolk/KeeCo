@@ -74,6 +74,30 @@ function writePluginToolFailure(
   return reply.code(status).send({ code, ...(message ? { message } : {}) });
 }
 
+/** Keep internal failures diagnosable without writing request or document data to logs. */
+function safeFailureDetails(error: unknown): Record<string, unknown> {
+  if (!(error instanceof Error)) return { errorType: typeof error };
+  const candidate = error as Error & { code?: unknown; kernelCode?: unknown };
+  const code =
+    typeof candidate.code === 'string' && /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(candidate.code)
+      ? candidate.code
+      : typeof candidate.kernelCode === 'string' &&
+          /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(candidate.kernelCode)
+        ? candidate.kernelCode
+        : undefined;
+  const stackFrames = candidate.stack
+    ?.split('\n')
+    .slice(1, 5)
+    .map((frame) => frame.trim().slice(0, 240));
+  return {
+    errorName: /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(candidate.name)
+      ? candidate.name
+      : 'Error',
+    ...(code ? { errorCode: code } : {}),
+    ...(stackFrames?.length ? { stackFrames } : {})
+  };
+}
+
 /** Legacy pluginToolPathValue (post-decode, see deviation note). */
 function validPluginToolPathValue(value: string): boolean {
   return (
@@ -149,6 +173,10 @@ export function registerPluginToolRoutes(
         return writePluginToolFailure(reply, 404, 'plugin_tool_not_found');
       }
       if (invoker === null) {
+        request.log.error(
+          { tool: params.tool, failurePhase: 'invoker_unavailable' },
+          'plugin tool invocation unavailable'
+        );
         return writePluginToolFailure(reply, 503, 'plugin_tool_unavailable');
       }
       const body = request.body;
@@ -162,6 +190,7 @@ export function registerPluginToolRoutes(
         return writePluginToolFailure(reply, 400, 'invalid_request');
       }
       const idempotencyHeader = request.headers['idempotency-key'];
+      let failurePhase = 'invoke';
       try {
         const payload = await invoker.invokePluginTool({
           ...((request as { keecoPrincipal?: Principal | null }).keecoPrincipal
@@ -175,18 +204,49 @@ export function registerPluginToolRoutes(
           input: body['input'] as Record<string, unknown>
         });
         if (payload === undefined) {
+          request.log.error(
+            { tool: params.tool, failurePhase: 'empty_result' },
+            'plugin tool invocation unavailable'
+          );
           return writePluginToolFailure(reply, 503, 'plugin_tool_unavailable');
         }
+        failurePhase = 'send_response';
         await reply.send(payload);
       } catch (error) {
+        const failure = error instanceof PluginToolFailure ? error : undefined;
         if (
-          error instanceof PluginToolFailure &&
-          error.status >= 400 &&
-          error.status <= 599 &&
-          error.code !== ''
+          failure &&
+          failure.status >= 400 &&
+          failure.status <= 599 &&
+          failure.code !== ''
         ) {
-          return writePluginToolFailure(reply, error.status, error.code, error.publicMessage);
+          if (failure.status >= 500) {
+            request.log.error(
+              {
+                tool: params.tool,
+                failurePhase,
+                failureCode: failure.code,
+                failureStatus: failure.status,
+                cause: safeFailureDetails(failure.cause)
+              },
+              'plugin tool invocation unavailable'
+            );
+          }
+          return writePluginToolFailure(
+            reply,
+            failure.status,
+            failure.code,
+            failure.publicMessage
+          );
         }
+        request.log.error(
+          {
+            tool: params.tool,
+            failurePhase,
+            cause: safeFailureDetails(error)
+          },
+          'plugin tool invocation unavailable'
+        );
         return writePluginToolFailure(reply, 503, 'plugin_tool_unavailable');
       }
     };

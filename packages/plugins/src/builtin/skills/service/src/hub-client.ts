@@ -1,6 +1,6 @@
 import type { PublicSkillSource } from './public-skill-source.js';
 import { documentAssetLocalization, mergeAssetLocalization } from '@keeco/contracts';
-import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { createMcpHttpClient } from '@keeco/protocol-mcp/sdk';
 import { z } from 'zod';
 import { type HubTarget } from './hub-converter.js';
 import { isIP } from 'node:net';
@@ -399,8 +399,9 @@ export class SkillHubClient {
   ): Promise<HubSearchPage> {
     const source = this.source(sourceKey);
     const endpoint = new URL('/api/skills/mcp', source.origin);
-    const client = new Client({ name: 'keeco-skill-hub', version: '1.0.0' });
-    const transport = new StreamableHTTPClientTransport(endpoint, {
+    const client = createMcpHttpClient({
+      identity: { name: 'keeco-skill-hub', version: '1.0.0' },
+      endpoint,
       fetch: async (url, init) => {
         if (String(url) !== endpoint.toString())
           throw new SkillHubError('hub_redirect_refused', 'MCP endpoint changed.');
@@ -429,7 +430,7 @@ export class SkillHubClient {
       }
     });
     try {
-      await client.connect(transport);
+      await client.connect();
       const inventory = await client.listTools();
       const tool = inventory.tools.find((item) => item.name === 'search_skills');
       if (

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { defaultMcpProfile, mcpProfiles } from '@keeco/contracts';
+import { defaultMcpProfile, mcpConnectionProfiles } from '@keeco/contracts';
 import {
   Client,
   StreamableHTTPClientTransport,
@@ -32,6 +32,7 @@ import {
   type McpProcessHost,
   type McpTool
 } from './types.js';
+import type { McpConnectionInfo } from './types.js';
 
 export interface McpRuntimeDeps {
   readonly authority: McpAuthority;
@@ -40,6 +41,8 @@ export interface McpRuntimeDeps {
   readonly host?: McpProcessHost;
   readonly decisions?: McpInputDecisionPort;
   readonly limits?: Partial<McpLimits>;
+  /** Records verified handshake facts under the resource owner's existing fences. */
+  readonly onConnection?: (info: McpConnectionInfo) => Promise<void>;
 }
 export interface McpCall {
   readonly invocation: InvocationContext;
@@ -284,7 +287,7 @@ export class McpClientRuntime {
       installationId !== approved.installationId
     )
       throw new McpBoundaryError('not_authorized');
-    if (approved.profile !== undefined && !mcpProfiles.includes(approved.profile))
+    if (approved.profile !== undefined && !mcpConnectionProfiles.includes(approved.profile))
       throw new McpBoundaryError('unsupported_profile');
     if (expected && digest(expected) !== digest(approved))
       throw new McpBoundaryError('connection_changed');
@@ -379,10 +382,18 @@ export class McpClientRuntime {
     const client = new Client(
       { name: 'keeco', version: '0.1.0' },
       {
-        supportedProtocolVersions: [profile],
+        ...(profile !== 'auto' ? { supportedProtocolVersions: [profile] } : {}),
         versionNegotiation: {
-          mode: profile === '2026-07-28' ? { pin: profile } : 'legacy',
-          probe: { maxRetries: 0, timeoutMs: this.limits.timeoutMs }
+          mode:
+            profile === 'auto' ? 'auto' : profile === '2026-07-28' ? { pin: profile } : 'legacy',
+          probe: {
+            maxRetries: 0,
+            // Leave time for legacy initialize when an older stdio server ignores discovery.
+            timeoutMs:
+              profile === 'auto' && approved.transport.kind === 'stdio'
+                ? Math.max(1, Math.min(1000, Math.floor(this.limits.timeoutMs / 3)))
+                : this.limits.timeoutMs
+          }
         },
         inputRequired: { autoFulfill: false, maxRounds: this.limits.maxInputRounds },
         capabilities: this.deps.decisions ? { elicitation: { form: {} } } : {},
@@ -476,7 +487,7 @@ export class McpClientRuntime {
       http = new McpPinnedHttp(approved.transport, this.limits, refresh, signal);
       transport = new StreamableHTTPClientTransport(new URL(approved.transport.url), {
         fetch: http.fetch,
-        protocolVersion: profile,
+        ...(profile !== 'auto' ? { protocolVersion: profile } : {}),
         onInsufficientScope: 'throw',
         reconnectionOptions: {
           maxRetries: 0,
@@ -542,10 +553,22 @@ export class McpClientRuntime {
       )
         throw new McpBoundaryError('server_identity_mismatch');
       if (
-        client.getNegotiatedProtocolVersion() !== profile ||
-        client.getProtocolEra() !== (profile === '2026-07-28' ? 'modern' : 'legacy')
+        profile !== 'auto' &&
+        (client.getNegotiatedProtocolVersion() !== profile ||
+          client.getProtocolEra() !== (profile === '2026-07-28' ? 'modern' : 'legacy'))
       )
         throw new McpBoundaryError('version_mismatch');
+      const protocolVersion = client.getNegotiatedProtocolVersion();
+      const server = client.getServerVersion();
+      if (!protocolVersion || !server) throw new McpBoundaryError('connect_failed');
+      await this.deps.onConnection?.({
+        protocolVersion,
+        server: {
+          name: String(redact(server.name, [...secrets])).slice(0, 160),
+          version: String(redact(server.version, [...secrets])).slice(0, 64)
+        },
+        connectedAt: new Date().toISOString()
+      });
       return session;
     } catch (error) {
       await session.close();

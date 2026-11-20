@@ -12,8 +12,7 @@ import { useSharedSessionLayout } from '../session/SessionLayout';
 import { WorkspaceAccountMenu } from './WorkspaceAccountMenu';
 import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import { WorkspaceMobileNav } from './WorkspaceMobileNav';
-import { workspaceEntriesForHost } from './workspaceNavEntries';
-import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
+import { workspaceNavEntries } from './workspaceNavEntries';
 import { usePluginUpdates } from '../pages/usePluginUpdates';
 import { WorkspaceCapabilityMenu } from './WorkspaceCapabilityMenu';
 
@@ -30,8 +29,8 @@ export function WorkspaceNavigation({
   const location = useLocation();
   const mobile = useCompactViewport();
   const updates = usePluginUpdates(!mobile);
-  const entries = workspaceEntriesForHost(hasMobileNativeCarrier());
   const { status } = useAuth();
+  const entries = workspaceNavEntries;
   const { requestLogin } = useAuthChallenge();
   const history = useSharedSessionLayout();
   const canToggleHistory = homeActive && history;

@@ -113,8 +113,8 @@ export function ExternalAgentDetail({
       <PluginDetailLayout
         resourceKind="agent"
         onBack={onBack}
-        backLabel={copy(management ? '智能体设置' : '返回智能体目录')}
-        backInlineLabel={copy(management ? '智能体设置' : '智能体')}
+        backLabel={copy('返回智能体目录')}
+        backInlineLabel={copy('智能体')}
         name={agent.name}
         publisher={copy('本机外部智能体')}
         description={copy(agentDescriptions[agent.provider])}

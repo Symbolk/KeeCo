@@ -5,7 +5,7 @@ import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import './ProfileConnectionsSection.css';
 
 export function nativeLinkSettings(key: 'enterprise-link' | 'device-link') {
-  return '/settings/capabilities/plugins?plugin=' + encodeURIComponent('@keeco/bundle-' + key);
+  return '/market/plugins?panel=config&plugin=' + encodeURIComponent('@keeco/bundle-' + key);
 }
 
 /** Bookmarks and account settings open the owning plugin, without a second pairing flow. */

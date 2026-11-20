@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { keePublicIdentity } from './kee-workspace.js';
 
 const id = z.uuidv7().regex(/^[a-f0-9-]+$/);
 const certificate = z.string().min(200).max(8192);
@@ -14,13 +15,34 @@ const fileAction = z.enum([
 export const PeerSessionScopeSchema = z
   .strictObject({
     sessionIds: z.array(id).min(1).max(32),
+    keeIdentity: keePublicIdentity.optional(),
     actions: z
       .array(
-        z.enum(['read', 'input.submit', 'control.stop', 'approval.respond', 'attachment.submit'])
+        z.enum([
+          'read',
+          'input.submit',
+          'control.stop',
+          'approval.respond',
+          'attachment.submit',
+          'kee.read',
+          'kee.contribute',
+          'kee.guide',
+          'kee.sync'
+        ])
       )
       .min(1)
-      .max(5)
+      .max(9)
   })
+  .refine(
+    (scope) => !scope.actions.includes('kee.guide') || scope.actions.includes('kee.read'),
+    'Guiding Kee requires reading its current session'
+  )
+  .refine(
+    (scope) =>
+      (scope.actions.includes('kee.contribute') || scope.actions.includes('kee.sync')) ===
+      !!scope.keeIdentity,
+    'A contributing Kee must be named in the grant'
+  )
   .refine((scope) => scope.actions.includes('read'), 'Session access requires read')
   .refine(
     (scope) =>

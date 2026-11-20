@@ -174,6 +174,9 @@ it('keeps font commands in the flyout and targets the selected object with the e
   expect((within(panel).getByRole('button', { name: '加粗' }) as HTMLButtonElement).disabled).toBe(
     true
   );
+  expect(
+    (within(panel).getByRole('button', { name: '删除线' }) as HTMLButtonElement).disabled
+  ).toBe(true);
   expect(within(panel).getByLabelText('增大字号 · 请先选中可编辑文字对象')).toBeTruthy();
   expect(within(panel).getByLabelText('减小字号 · 请先选中可编辑文字对象')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '字体' }));
@@ -252,6 +255,43 @@ it('steps the selected object font size through the preset ladder', async () => 
     expect.any(String),
     expect.arrayContaining([
       expect.objectContaining({ type: 'setElementStyle', elementId: 'shape-1', fontSizePt: 16 })
+    ]),
+    undefined
+  );
+});
+
+it('toggles strikethrough for the selected text shape and exposes its pressed state', async () => {
+  const mounted = render(
+    workspace(true, 'slide-1', {
+      slide: { slideId: 'slide-1', elements: [{ ...elements[0]!, strike: false }] }
+    })
+  );
+  fireEvent.click(object('标题'));
+  fireEvent.click(screen.getByRole('button', { name: '字体' }));
+  const panel = await screen.findByRole('group', { name: '幻灯片字体工具' });
+  const strike = within(panel).getByRole('button', { name: '删除线' });
+  expect(strike.getAttribute('aria-pressed')).toBe('false');
+  fireEvent.click(strike);
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    expect.arrayContaining([
+      expect.objectContaining({ type: 'setElementStyle', elementId: 'shape-0', strike: true })
+    ]),
+    undefined
+  );
+  mounted.rerender(
+    workspace(true, 'slide-1', {
+      slide: { slideId: 'slide-1', elements: [{ ...elements[0]!, strike: true }] }
+    })
+  );
+  expect(within(panel).getByRole('button', { name: '删除线' }).getAttribute('aria-pressed')).toBe(
+    'true'
+  );
+  fireEvent.click(within(panel).getByRole('button', { name: '删除线' }));
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    expect.arrayContaining([
+      expect.objectContaining({ type: 'setElementStyle', elementId: 'shape-0', strike: false })
     ]),
     undefined
   );
@@ -522,6 +562,211 @@ it('previews and commits a group drag once without collapsing the selection on t
       cyEmu: item.cyEmu
     }))
   );
+});
+it('commits the pointer release position after a rapid long drag without a final move event', () => {
+  canvas();
+  render(workspace());
+  const target = object();
+  capture(target);
+  pointer(target, 'pointerdown', 100, 100);
+  pointer(target, 'pointermove', 120, 110);
+  pointer(target, 'pointermove', 180, 140);
+  pointer(target, 'pointermove', 260, 190);
+  // Browsers can deliver pointerup at the final location without a matching
+  // pointermove at that exact point when events are coalesced during a fast drag.
+  pointer(target, 'pointerup', 400, 350);
+  expect(session.apply).toHaveBeenCalledTimes(1);
+  expect(vi.mocked(session.apply).mock.calls[0]![1]).toEqual([
+    {
+      type: 'setTransform',
+      elementId: elements[0]!.elementId,
+      xEmu: elements[0]!.xEmu! + 300 * 9525,
+      yEmu: elements[0]!.yEmu! + 250 * 9525,
+      cxEmu: elements[0]!.cxEmu,
+      cyEmu: elements[0]!.cyEmu
+    }
+  ]);
+});
+it('keeps the original SVG base when another drag starts before the refresh', () => {
+  canvas();
+  vi.mocked(session.apply).mockResolvedValue(true);
+  const mounted = render(
+    workspace(true, 'slide-1', {
+      svg: "<svg xmlns='http://www.w3.org/2000/svg'><g data-element='shape-0'><text>标题</text></g><g data-element='shape-1'><text>说明</text></g></svg>"
+    })
+  );
+  const target = object();
+  capture(target);
+  pointer(target, 'pointerdown', 100, 100);
+  pointer(target, 'pointermove', 120, 110);
+  pointer(target, 'pointerup', 120, 110);
+  pointer(target, 'pointerdown', 120, 110);
+  pointer(target, 'pointermove', 150, 135);
+  pointer(target, 'pointerup', 150, 135);
+
+  expect(session.apply).toHaveBeenCalledTimes(2);
+  expect(vi.mocked(session.apply).mock.calls[1]![1]).toEqual([
+    {
+      type: 'setTransform',
+      elementId: 'shape-0',
+      xEmu: elements[0]!.xEmu! + 50 * 9525,
+      yEmu: elements[0]!.yEmu! + 35 * 9525,
+      cxEmu: elements[0]!.cxEmu,
+      cyEmu: elements[0]!.cyEmu
+    }
+  ]);
+  const slideImage = mounted.container.querySelector<HTMLImageElement>('.office-preview-slide')!;
+  const svg = decodeURIComponent(slideImage.src.slice(slideImage.src.indexOf(',') + 1));
+  const rendered = new DOMParser().parseFromString(svg, 'image/svg+xml');
+  const original = elements[0]!;
+  expect(rendered.querySelector('[data-element="shape-0"]')?.getAttribute('transform')).toBe(
+    `translate(${(original.xEmu! + 50 * 9525) / 9525} ${(original.yEmu! + 35 * 9525) / 9525}) scale(1 1) translate(${-original.xEmu! / 9525} ${-original.yEmu! / 9525})`
+  );
+});
+it('keeps the newer drag in place when an earlier server refresh arrives', async () => {
+  canvas();
+  const pendingDecodes: { src: string; resolve: () => void }[] = [];
+  vi.stubGlobal(
+    'Image',
+    class {
+      onload: (() => void) | null = null;
+      src = '';
+      decode = () =>
+        new Promise<void>((resolve) => pendingDecodes.push({ src: this.src, resolve }));
+    }
+  );
+  vi.mocked(session.apply).mockResolvedValue(true);
+  const sourceSvg =
+    "<svg xmlns='http://www.w3.org/2000/svg'><g data-element='shape-0'><text>标题</text></g><g data-element='shape-1'><text>说明</text></g></svg>";
+  const mounted = render(workspace(true, 'slide-1', { svg: sourceSvg }));
+  const target = object();
+  capture(target);
+  pointer(target, 'pointerdown', 100, 100);
+  pointer(target, 'pointermove', 120, 110);
+  pointer(target, 'pointerup', 120, 110);
+  pointer(target, 'pointerdown', 120, 110);
+  pointer(target, 'pointermove', 150, 135);
+  pointer(target, 'pointerup', 150, 135);
+  const slideImage = mounted.container.querySelector<HTMLImageElement>('.office-preview-slide')!;
+  const latestLocalFrame = slideImage.src;
+  expect(session.apply).toHaveBeenCalledTimes(2);
+
+  const firstCommit = elements.map((item) => ({
+    ...item,
+    xEmu: item.xEmu! + 20 * 9525,
+    yEmu: item.yEmu! + 10 * 9525
+  }));
+  const firstCommitSession = {
+    ...session,
+    document: { ...session.document, version: 2, digest: 'v2' }
+  } as OfficeSession;
+  mounted.rerender(
+    workspace(true, 'slide-1', {
+      session: firstCommitSession,
+      slide: { slideId: 'slide-1', elements: firstCommit },
+      svg: "<svg xmlns='http://www.w3.org/2000/svg' data-revision='2'><g data-element='shape-0'><text>标题</text></g><g data-element='shape-1'><text>说明</text></g></svg>"
+    })
+  );
+  // Revision 2 contains the first move; the second move must remain overlaid
+  // while its own commit and SVG render are still pending.
+  expect(slideImage.src).toBe(latestLocalFrame);
+  const latestDecode = pendingDecodes.at(-1)!;
+  await act(async () => {
+    latestDecode.resolve();
+    await Promise.resolve();
+  });
+  expect(slideImage.src).toBe(latestDecode.src);
+  const rendered = new DOMParser().parseFromString(
+    decodeURIComponent(slideImage.src.slice(slideImage.src.indexOf(',') + 1)),
+    'image/svg+xml'
+  );
+  const origin = elements[0]!;
+  const first = firstCommit[0]!;
+  expect(rendered.querySelector('[data-element="shape-0"]')?.getAttribute('transform')).toBe(
+    `translate(${(origin.xEmu! + 50 * 9525) / 9525} ${(origin.yEmu! + 35 * 9525) / 9525}) scale(1 1) translate(${-first.xEmu! / 9525} ${-first.yEmu! / 9525})`
+  );
+});
+it('holds the committed drag position and ignores an obsolete decoded render', async () => {
+  canvas();
+  const pendingDecodes: { src: string; resolve: () => void }[] = [];
+  vi.stubGlobal(
+    'Image',
+    class {
+      onload: (() => void) | null = null;
+      src = '';
+      decode = () =>
+        new Promise<void>((resolve) => pendingDecodes.push({ src: this.src, resolve }));
+    }
+  );
+  vi.mocked(session.apply).mockResolvedValue(true);
+  const mounted = render(
+    workspace(true, 'slide-1', {
+      svg: "<svg xmlns='http://www.w3.org/2000/svg'><g data-element='shape-0'><text>标题</text></g><g data-element='shape-1'><text>说明</text></g></svg>"
+    })
+  );
+  selectBoth();
+  const target = object();
+  capture(target);
+  const slideImage = mounted.container.querySelector<HTMLImageElement>('.office-preview-slide')!;
+  const before = object('说明').parentElement!.style.left;
+  pointer(target, 'pointerdown', 100, 100);
+  pointer(target, 'pointermove', 120, 110);
+  pointer(target, 'pointerup', 120, 110);
+  expect(session.apply).toHaveBeenCalledTimes(1);
+  const releasedFrame = slideImage.getAttribute('src');
+  expect(decodeURIComponent(releasedFrame!)).toContain('translate(');
+  // The transaction round-trip has not refreshed the document yet: without the
+  // optimistic hold the whole group snaps back to its pre-drag position (#95).
+  expect(object('说明').parentElement!.style.left).not.toBe(before);
+  const moved = elements.map((item) => ({
+    ...item,
+    xEmu: item.xEmu! + 20 * 9525,
+    yEmu: item.yEmu! + 10 * 9525
+  }));
+  mounted.rerender(
+    workspace(true, 'slide-1', {
+      svg: "<svg xmlns='http://www.w3.org/2000/svg' data-revision='2'><g data-element='shape-0'><text>标题</text></g><g data-element='shape-1'><text>说明</text></g></svg>",
+      slide: { slideId: 'slide-1', elements: moved }
+    })
+  );
+  expect(object('说明').parentElement!.style.left).not.toBe(before);
+  // Keep the just-released visual while the authoritative bitmap decodes. The
+  // first-render bitmap contains the old text position and must never return.
+  expect(slideImage.getAttribute('src')).toBe(releasedFrame);
+  const obsoleteDecode = pendingDecodes[0]!;
+  mounted.rerender(
+    workspace(true, 'slide-1', {
+      svg: "<svg xmlns='http://www.w3.org/2000/svg' data-revision='3'><g data-element='shape-0'><text>标题</text></g><g data-element='shape-1'><text>说明</text></g></svg>",
+      slide: { slideId: 'slide-1', elements: moved }
+    })
+  );
+  const latestDecode = pendingDecodes.at(-1)!;
+  await act(async () => {
+    obsoleteDecode.resolve();
+    await Promise.resolve();
+  });
+  // A slower decode from revision 2 must not replace the still-pending latest
+  // revision 3 or release the optimistic position early.
+  expect(slideImage.getAttribute('src')).toBe(releasedFrame);
+  await act(async () => {
+    latestDecode.resolve();
+    await Promise.resolve();
+  });
+  expect(slideImage.getAttribute('src')).toBe(latestDecode.src);
+});
+it('drops the optimistic hold when the transaction fails', async () => {
+  canvas();
+  vi.mocked(session.apply).mockResolvedValue(false);
+  render(workspace());
+  fireEvent.click(object('说明'));
+  const target = object('说明');
+  capture(target);
+  const before = target.parentElement!.style.left;
+  pointer(target, 'pointerdown', 100, 100);
+  pointer(target, 'pointermove', 120, 110);
+  pointer(target, 'pointerup', 120, 110);
+  expect(target.parentElement!.style.left).not.toBe(before);
+  await waitFor(() => expect(target.parentElement!.style.left).toBe(before));
 });
 it.each(['escape', 'hidden', 'page', 'version', 'pointercancel', 'lostpointercapture'])(
   'cancels a pending drag on %s without saving any object',

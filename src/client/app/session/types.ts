@@ -70,7 +70,15 @@ export interface SessionView {
     deviceId: string;
     label?: string;
     actions: (
-      'read' | 'input.submit' | 'control.stop' | 'approval.respond' | 'attachment.submit'
+      | 'read'
+      | 'input.submit'
+      | 'control.stop'
+      | 'approval.respond'
+      | 'attachment.submit'
+      | 'kee.read'
+      | 'kee.contribute'
+      | 'kee.guide'
+      | 'kee.sync'
     )[];
   };
   lastTaskMode?: import('@keeco/contracts').SessionTaskMode;

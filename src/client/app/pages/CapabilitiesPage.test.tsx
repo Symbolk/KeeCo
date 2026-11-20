@@ -223,7 +223,11 @@ it('groups plugins by origin and keeps service logos and retired entries consist
   expect(screen.queryByText('LinKeeMem')).toBeNull();
   expect(screen.queryByText('HTTP 请求')).toBeNull();
 });
-it('retries the installed memory engine and delegates sharing to the MCP registry', async () => {
+it.each([
+  '/market/plugins?plugin=linkeemem',
+  '/market/plugins?plugin=linkeemem&panel=config',
+  '/settings/capabilities/plugins?plugin=linkeemem'
+])('retries the memory engine and retains MCP sharing from %s', async (path) => {
   const pkg = {
     packageKey: 'linkeemem',
     name: 'LinKeeMem',
@@ -258,7 +262,7 @@ it('retries the installed memory engine and delegates sharing to the MCP registr
     running = true;
     return {} as never;
   });
-  mount('/market/plugins?plugin=linkeemem');
+  mount(path);
   expect(await screen.findByRole('heading', { name: '对外服务启动失败' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '重试启动' }));
   expect(await screen.findByRole('heading', { name: '记忆服务已启动' })).toBeTruthy();
@@ -465,10 +469,14 @@ it('keeps a filtered plugin catalog when moving between details and settings, wi
   fireEvent.click((await screen.findByText('整理图形')).closest('a')!);
   fireEvent.click(await screen.findByRole('button', { name: '管理' }));
   expect(await screen.findByRole('switch', { name: '启用插件' })).toBeTruthy();
-  expect(screen.getByLabelText('location').textContent).toContain(
-    '/settings/capabilities/plugins?'
-  );
-  fireEvent.click(screen.getByRole('button', { name: '查看详情' }));
+  expect(screen.getByLabelText('location').textContent).toContain('/market/plugins?');
+  expect(screen.getByRole('navigation', { name: '能力分类' })).toBeTruthy();
+  expect(screen.queryByRole('navigation', { name: '设置分类' })).toBeNull();
+  expect(screen.getByRole('link', { name: '配置' }).getAttribute('aria-current')).toBe('page');
+  expect(
+    new URLSearchParams(screen.getByLabelText('location').textContent!.split('?')[1]).get('panel')
+  ).toBe('config');
+  fireEvent.click(screen.getByRole('link', { name: '概览' }));
   await screen.findByRole('button', { name: '立即试用' });
   fireEvent.click(screen.getByRole('button', { name: '返回插件目录' }));
   expect(
@@ -488,9 +496,9 @@ it.each(['/market', '/market/applications', '/settings/capabilities/applications
   async (path) => {
     mount(path);
     const management = path.startsWith('/settings');
-    await screen.findByRole('heading', { name: management ? '已安装插件' : '插件目录' });
+    await screen.findByRole('heading', { name: '插件目录' });
     expect(screen.getByLabelText('location').textContent).toBe(
-      management ? '/settings/capabilities/plugins' : '/market/plugins'
+      management ? '/market/plugins?view=installed' : '/market/plugins'
     );
     expect(screen.queryByRole('link', { name: '应用' })).toBeNull();
   }
@@ -895,9 +903,7 @@ it.each(['agent', 'skill'] as const)(
     expect(screen.queryByRole('button', { name: '停用' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '管理' }));
     await screen.findByRole('button', { name: '停用' });
-    expect(screen.getByLabelText('location').textContent).toContain(
-      '/settings/capabilities/' + category
-    );
+    expect(screen.getByLabelText('location').textContent).toContain('/market/' + category);
 
     await screen.findByRole('heading', { name: title });
     fireEvent.click(await screen.findByRole('button', { name: '在会话中使用' }));

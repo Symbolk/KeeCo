@@ -181,8 +181,7 @@ function ScopedAdminConsoleLayout({
     () => ({ key: tabKey, label: detailTitle ?? currentLabel }),
     [tabKey, detailTitle, currentLabel]
   );
-  const [pageVersion, setPageVersion] = useState(0);
-  const scroll = useManagementTabScroll(tabKey, location.pathname, pageVersion);
+  const scroll = useManagementTabScroll(tabKey, location.pathname);
   const navigation = (
     <nav className="console-navigation" aria-label={ariaLabel}>
       {collapsed && !compact ? (
@@ -303,10 +302,7 @@ function ScopedAdminConsoleLayout({
       )}
       <section className="console-workspace" aria-label="管理工作区" hidden={compactNavOpen}>
         <AdminPageTabs
-          onClosed={(keys, resetCurrent) => {
-            scroll.forget(keys);
-            if (resetCurrent) setPageVersion((version) => version + 1);
-          }}
+          onClosed={(keys) => scroll.forget(keys)}
           onListLocationsChange={setListLocations}
           activeKey={activeKey}
           labels={labels}
@@ -317,7 +313,7 @@ function ScopedAdminConsoleLayout({
           ref={scroll.scroller}
           aria-label={title}
           className="console-page-scroll"
-          key={JSON.stringify([location.pathname, pageVersion])}
+          key={location.pathname}
         >
           <div className="admin-pro-layout-content">
             {compact && surface === 'admin' && <ManagementScopeControl />}

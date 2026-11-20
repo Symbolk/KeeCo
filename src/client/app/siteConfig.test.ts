@@ -15,11 +15,11 @@ import {
 const lavenderWash = /#f7f4fb|#faf8fc|#0c0a14|#15122a|#1e1a32/i;
 
 describe('app chrome surfaces', () => {
-  it('keeps the neutral default independent of the website branding color', () => {
+  it('keeps the deep blue default independent of the website branding color', () => {
     for (const mode of ['light', 'dark'] as const) {
       const palette = resolveAppThemePalette(defaultThemePackageId, '#3264d6', mode, '#3264D6');
-      expect(palette.primary).toBe(mode === 'light' ? '#171717' : '#ededed');
-      expect(palette).toEqual(themePackagePalette('black', mode));
+      expect(palette.primary).toBe(mode === 'light' ? '#0369a1' : '#38bdf8');
+      expect(palette).toEqual(themePackagePalette('deepsea', mode));
     }
   });
 
@@ -84,13 +84,13 @@ describe('app chrome surfaces', () => {
   });
 
   it('recolors chrome accents from the active theme package while surfaces stay app-owned', () => {
-    const chrome = createAppChromeStyle(themePackagePalette('deepsea', 'light'), 'light');
+    const chrome = createAppChromeStyle(themePackagePalette('forest', 'light'), 'light');
     expect(chrome['--app-primary']).toBe(
-      createThemeCssVars('deepsea', 'light')['--keeco-color-primary']
+      createThemeCssVars('forest', 'light')['--keeco-color-primary']
     );
     expect(chrome['--app-primary']).not.toBe(appSiteStyle['--app-primary']);
     expect(chrome['--app-primary-hover']).toBe(
-      createThemeCssVars('deepsea', 'light')['--keeco-color-primary-hover']
+      createThemeCssVars('forest', 'light')['--keeco-color-primary-hover']
     );
     expect(chrome['--app-bg']).toBe('#ffffff');
     expect(chrome['--keeco-color-bg-layout']).toBe('#ffffff');

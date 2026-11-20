@@ -75,7 +75,7 @@
 }
 
 .data-pro-detail-stack {
-  gap: var(--keeco-space-6);
+  gap: var(--keeco-space-3);
 }
 .data-pro-section.ant-pro-card {
   background: transparent;
@@ -88,13 +88,19 @@
   padding: 0;
 }
 .data-pro-section .ant-pro-card-title {
+  color: var(--keeco-color-text-heading);
   font-size: var(--keeco-font-section);
-  font-weight: var(--keeco-weight-regular);
+  /* Same size as body copy: weight + heading color carry the section hierarchy. */
+  font-weight: var(--keeco-weight-strong);
   line-height: var(--keeco-leading-section);
 }
 
 .data-pro-detail-header.keeco-page-header {
   display: grid;
+  /* The base .data-pro-detail-header sets justify-content: space-between for
+     flex; on a grid it stops the single auto track from stretching, so the
+     header hugs its content and strands the action cluster mid-row. */
+  grid-template-columns: minmax(0, 1fr);
   margin-bottom: 0;
 }
 .data-pro-detail-meta {

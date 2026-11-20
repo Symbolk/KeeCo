@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-11-18T17:25:58.079Z",
+  "updatedAt": "2026-11-19T08:58:18.661Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -8889,7 +8889,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-tools.ts:198",
+        "locator": "apps/api/src/plugin-tools.ts:258",
         "route": "POST /api/self/v1/plugins/:installation/tools/:tool"
       },
       "evidence": [
@@ -9899,7 +9899,7 @@
         },
         {
           "file": "packages/plugins/src/builtin/connections/client/LocalPeerConnections.tsx",
-          "line": 110,
+          "line": 120,
           "group": "taskCapabilities",
           "anchor": "/api/v1/account/capability-authorizations"
         }
@@ -10589,13 +10589,13 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/DeviceSessionGrants.tsx",
-          "line": 190,
+          "line": 266,
           "group": "DeviceSessionGrants",
           "anchor": "/api/v1/account/device-access/revoke-session-grant"
         }
       ],
       "node": {
-        "locator": "apps/api/src/cloud-peer-sessions.ts:390",
+        "locator": "apps/api/src/cloud-peer-sessions.ts:556",
         "route": "POST /api/v1/account/device-access/revoke-session-grant"
       },
       "evidence": [
@@ -10628,13 +10628,13 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/DeviceSessionGrants.tsx",
-          "line": 156,
+          "line": 191,
           "group": "DeviceSessionGrants",
           "anchor": "/api/v1/account/device-access/session-grant"
         }
       ],
       "node": {
-        "locator": "apps/api/src/cloud-peer-sessions.ts:362",
+        "locator": "apps/api/src/cloud-peer-sessions.ts:528",
         "route": "POST /api/v1/account/device-access/session-grant"
       },
       "evidence": [
@@ -10667,13 +10667,13 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/DeviceSessionGrants.tsx",
-          "line": 53,
+          "line": 70,
           "group": "grants",
           "anchor": "/api/v1/account/device-access/session-grants"
         }
       ],
       "node": {
-        "locator": "apps/api/src/cloud-peer-sessions.ts:381",
+        "locator": "apps/api/src/cloud-peer-sessions.ts:547",
         "route": "POST /api/v1/account/device-access/session-grants"
       },
       "evidence": [],
@@ -10937,6 +10937,66 @@
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
+      "needsReview": [],
+      "notes": null,
+      "reviewOverrides": null,
+      "unsupportedDecision": null
+    },
+    {
+      "key": "POST /api/v1/account/kee/home",
+      "method": "POST",
+      "path": "/api/v1/account/kee/home",
+      "matchPath": "/api/v1/account/kee/home",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "account",
+      "queryTemplate": null,
+      "frontendCallers": [
+        {
+          "file": "src/client/app/kee/KeeActivity.tsx",
+          "line": 34,
+          "group": "data",
+          "anchor": "/api/v1/account/kee/home"
+        }
+      ],
+      "node": {
+        "locator": "apps/api/src/cloud-peer-sessions.ts:488",
+        "route": "POST /api/v1/account/kee/home"
+      },
+      "evidence": [],
+      "status": "implemented-unverified",
+      "statusReason": null,
+      "gaps": ["no-test-locator-found"],
+      "needsReview": [],
+      "notes": null,
+      "reviewOverrides": null,
+      "unsupportedDecision": null
+    },
+    {
+      "key": "POST /api/v1/account/kee/snapshot",
+      "method": "POST",
+      "path": "/api/v1/account/kee/snapshot",
+      "matchPath": "/api/v1/account/kee/snapshot",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "account",
+      "queryTemplate": null,
+      "frontendCallers": [
+        {
+          "file": "src/client/app/kee/KeeActivity.tsx",
+          "line": 63,
+          "group": "EnterpriseKeeHome",
+          "anchor": "/api/v1/account/kee/snapshot"
+        }
+      ],
+      "node": {
+        "locator": "apps/api/src/cloud-peer-sessions.ts:458",
+        "route": "POST /api/v1/account/kee/snapshot"
+      },
+      "evidence": [],
+      "status": "implemented-unverified",
+      "statusReason": null,
+      "gaps": ["no-test-locator-found"],
       "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
@@ -15771,7 +15831,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/session/useRemoteSessionGroups.ts",
-          "line": 24,
+          "line": 27,
           "group": "query",
           "anchor": "/api/v1/connectors/devices/lan/sessions-list"
         }
@@ -15796,6 +15856,30 @@
       "domain": "connectors",
       "queryTemplate": null,
       "frontendCallers": [
+        {
+          "file": "src/client/app/kee/KeeActivity.tsx",
+          "line": 176,
+          "group": "r",
+          "anchor": "/api/v1/connectors/devices/lan/sessions-request"
+        },
+        {
+          "file": "src/client/app/kee/KeeActivity.tsx",
+          "line": 235,
+          "group": "reply",
+          "anchor": "/api/v1/connectors/devices/lan/sessions-request"
+        },
+        {
+          "file": "src/client/app/kee/KeeActivity.tsx",
+          "line": 391,
+          "group": "r",
+          "anchor": "/api/v1/connectors/devices/lan/sessions-request"
+        },
+        {
+          "file": "src/client/app/kee/KeeActivity.tsx",
+          "line": 426,
+          "group": "r",
+          "anchor": "/api/v1/connectors/devices/lan/sessions-request"
+        },
         {
           "file": "src/client/app/session/SessionAccess.tsx",
           "line": 65,
@@ -17020,7 +17104,7 @@
         },
         {
           "file": "src/client/app/workspace/MaterialsLibrary.tsx",
-          "line": 165,
+          "line": 164,
           "group": "files",
           "anchor": "/api/v1/files"
         },
@@ -17161,7 +17245,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/session/SessionPage.tsx",
-          "line": 679,
+          "line": 682,
           "group": "SessionPageContent",
           "anchor": "/api/v1/files/entry"
         },
@@ -17179,7 +17263,7 @@
         },
         {
           "file": "src/client/app/workspace/MaterialsNavigation.tsx",
-          "line": 106,
+          "line": 97,
           "group": "entry",
           "anchor": "/api/v1/files/entry"
         },
@@ -19212,6 +19296,288 @@
       "statusReason": null,
       "gaps": [],
       "needsReview": ["literal-context", "ws-protocol", "ws-from-node-route"],
+      "notes": null,
+      "reviewOverrides": null,
+      "unsupportedDecision": null
+    },
+    {
+      "key": "GET /api/v1/kee/connections/activity",
+      "method": "GET",
+      "path": "/api/v1/kee/connections/activity",
+      "matchPath": "/api/v1/kee/connections/activity",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "kee",
+      "queryTemplate": null,
+      "frontendCallers": [
+        {
+          "file": "src/client/app/kee/KeeActivity.tsx",
+          "line": 111,
+          "group": "local",
+          "anchor": "/api/v1/kee/connections/activity"
+        }
+      ],
+      "node": {
+        "locator": "apps/api/src/kee/connections.ts:157",
+        "route": "GET /api/v1/kee/connections/activity"
+      },
+      "evidence": [],
+      "status": "implemented-unverified",
+      "statusReason": null,
+      "gaps": ["no-test-locator-found"],
+      "needsReview": [],
+      "notes": null,
+      "reviewOverrides": null,
+      "unsupportedDecision": null
+    },
+    {
+      "key": "POST /api/v1/kee/connections/collaborate",
+      "method": "POST",
+      "path": "/api/v1/kee/connections/collaborate",
+      "matchPath": "/api/v1/kee/connections/collaborate",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "kee",
+      "queryTemplate": null,
+      "frontendCallers": [
+        {
+          "file": "src/client/app/kee/KeeActivity.tsx",
+          "line": 264,
+          "group": "action",
+          "anchor": "/api/v1/kee/connections/collaborate"
+        },
+        {
+          "file": "src/client/app/kee/KeeActivity.tsx",
+          "line": 277,
+          "group": "retry",
+          "anchor": "/api/v1/kee/connections/collaborate"
+        }
+      ],
+      "node": {
+        "locator": "apps/api/src/kee/connections.ts:181",
+        "route": "POST /api/v1/kee/connections/collaborate"
+      },
+      "evidence": [],
+      "status": "implemented-unverified",
+      "statusReason": null,
+      "gaps": ["no-test-locator-found"],
+      "needsReview": [],
+      "notes": null,
+      "reviewOverrides": null,
+      "unsupportedDecision": null
+    },
+    {
+      "key": "GET /api/v1/kee/events",
+      "method": "GET",
+      "path": "/api/v1/kee/events",
+      "matchPath": "/api/v1/kee/events",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "kee",
+      "queryTemplate": null,
+      "frontendCallers": [
+        {
+          "file": "src/client/app/kee/KeeSessionFeed.tsx",
+          "line": 44,
+          "group": "query",
+          "anchor": "/api/v1/kee/events"
+        }
+      ],
+      "node": {
+        "locator": "apps/api/src/kee/routes.ts:37",
+        "route": "GET /api/v1/kee/events"
+      },
+      "evidence": [],
+      "status": "implemented-unverified",
+      "statusReason": null,
+      "gaps": ["no-test-locator-found"],
+      "needsReview": [],
+      "notes": null,
+      "reviewOverrides": null,
+      "unsupportedDecision": null
+    },
+    {
+      "key": "GET /api/v1/kee/home",
+      "method": "GET",
+      "path": "/api/v1/kee/home",
+      "matchPath": "/api/v1/kee/home",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "kee",
+      "queryTemplate": null,
+      "frontendCallers": [
+        {
+          "file": "src/client/app/kee/useHomeSources.ts",
+          "line": 56,
+          "group": "events",
+          "anchor": "/api/v1/kee/home"
+        }
+      ],
+      "node": {
+        "locator": "apps/api/src/kee/routes.ts:23",
+        "route": "GET /api/v1/kee/home"
+      },
+      "evidence": [],
+      "status": "implemented-unverified",
+      "statusReason": null,
+      "gaps": ["no-test-locator-found"],
+      "needsReview": [],
+      "notes": null,
+      "reviewOverrides": null,
+      "unsupportedDecision": null
+    },
+    {
+      "key": "GET /api/v1/kee/home-source",
+      "method": "GET",
+      "path": "/api/v1/kee/home-source",
+      "matchPath": "/api/v1/kee/home-source",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "kee",
+      "queryTemplate": null,
+      "frontendCallers": [
+        {
+          "file": "src/client/app/kee/KeeWorkspace.tsx",
+          "line": 197,
+          "group": "homeSource",
+          "anchor": "/api/v1/kee/home-source"
+        }
+      ],
+      "node": {
+        "locator": "apps/api/src/kee/connections.ts:65",
+        "route": "GET /api/v1/kee/home-source"
+      },
+      "evidence": [],
+      "status": "implemented-unverified",
+      "statusReason": null,
+      "gaps": ["no-test-locator-found"],
+      "needsReview": [],
+      "notes": null,
+      "reviewOverrides": null,
+      "unsupportedDecision": null
+    },
+    {
+      "key": "POST /api/v1/kee/home-source",
+      "method": "POST",
+      "path": "/api/v1/kee/home-source",
+      "matchPath": "/api/v1/kee/home-source",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "kee",
+      "queryTemplate": null,
+      "frontendCallers": [
+        {
+          "file": "src/client/app/kee/KeeActivity.tsx",
+          "line": 158,
+          "group": "changeSource",
+          "anchor": "/api/v1/kee/home-source"
+        }
+      ],
+      "node": {
+        "locator": "apps/api/src/kee/connections.ts:71",
+        "route": "POST /api/v1/kee/home-source"
+      },
+      "evidence": [],
+      "status": "implemented-unverified",
+      "statusReason": null,
+      "gaps": ["no-test-locator-found"],
+      "needsReview": [],
+      "notes": null,
+      "reviewOverrides": null,
+      "unsupportedDecision": null
+    },
+    {
+      "key": "GET /api/v1/kee/identity",
+      "method": "GET",
+      "path": "/api/v1/kee/identity",
+      "matchPath": "/api/v1/kee/identity",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "kee",
+      "queryTemplate": null,
+      "frontendCallers": [
+        {
+          "file": "src/client/app/kee/KeeSessionFeed.tsx",
+          "line": 88,
+          "group": "subject",
+          "anchor": "/api/v1/kee/identity"
+        },
+        {
+          "file": "src/client/app/session/ParticipantPane.tsx",
+          "line": 83,
+          "group": "ParticipantPane",
+          "anchor": "/api/v1/kee/identity"
+        }
+      ],
+      "node": {
+        "locator": "apps/api/src/cloud-peer-sessions.ts:443",
+        "route": "GET /api/v1/kee/identity"
+      },
+      "evidence": [],
+      "status": "implemented-unverified",
+      "statusReason": null,
+      "gaps": ["no-test-locator-found"],
+      "needsReview": [],
+      "notes": null,
+      "reviewOverrides": null,
+      "unsupportedDecision": null
+    },
+    {
+      "key": "GET /api/v1/kee/sync",
+      "method": "GET",
+      "path": "/api/v1/kee/sync",
+      "matchPath": "/api/v1/kee/sync",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "kee",
+      "queryTemplate": null,
+      "frontendCallers": [
+        {
+          "file": "src/client/app/kee/KeeSyncSettings.tsx",
+          "line": 25,
+          "group": "settings",
+          "anchor": "/api/v1/kee/sync"
+        }
+      ],
+      "node": {
+        "locator": "apps/api/src/kee/sync.ts:221",
+        "route": "GET /api/v1/kee/sync"
+      },
+      "evidence": [],
+      "status": "implemented-unverified",
+      "statusReason": null,
+      "gaps": ["no-test-locator-found"],
+      "needsReview": [],
+      "notes": null,
+      "reviewOverrides": null,
+      "unsupportedDecision": null
+    },
+    {
+      "key": "POST /api/v1/kee/sync",
+      "method": "POST",
+      "path": "/api/v1/kee/sync",
+      "matchPath": "/api/v1/kee/sync",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "kee",
+      "queryTemplate": null,
+      "frontendCallers": [
+        {
+          "file": "src/client/app/kee/KeeSyncSettings.tsx",
+          "line": 47,
+          "group": "change",
+          "anchor": "/api/v1/kee/sync"
+        }
+      ],
+      "node": {
+        "locator": "apps/api/src/kee/sync.ts:234",
+        "route": "POST /api/v1/kee/sync"
+      },
+      "evidence": [],
+      "status": "implemented-unverified",
+      "statusReason": null,
+      "gaps": ["no-test-locator-found"],
+      "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -23632,6 +23998,61 @@
       "node": {
         "locator": "apps/api/src/personal-companion.ts:59",
         "route": "GET /api/v1/personal-companion"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/account-home-isolated.pg.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/account-resource-authority.pg.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/asset-i18n-roundtrip.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/companion-cloud-worker.pg.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/companion-continuation.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/companion-delegation.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
+      "statusReason": null,
+      "gaps": [],
+      "needsReview": [],
+      "notes": null,
+      "reviewOverrides": null,
+      "unsupportedDecision": null
+    },
+    {
+      "key": "POST /api/v1/personal-companion",
+      "method": "POST",
+      "path": "/api/v1/personal-companion",
+      "matchPath": "/api/v1/personal-companion",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "personal-companion",
+      "queryTemplate": null,
+      "frontendCallers": [
+        {
+          "file": "src/client/app/kee/KeeWorkspace.tsx",
+          "line": 49,
+          "group": "session",
+          "anchor": "/api/v1/personal-companion"
+        }
+      ],
+      "node": {
+        "locator": "apps/api/src/personal-companion.ts:55",
+        "route": "POST /api/v1/personal-companion"
       },
       "evidence": [
         {
@@ -34949,7 +35370,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/local-entry.ts:3103",
+        "locator": "apps/api/src/local-entry.ts:3114",
         "route": "GET /api/v1/system/local-performance"
       },
       "evidence": [
@@ -45647,6 +46068,24 @@
     },
     {
       "method": "POST",
+      "path": "/api/v1/kee/events/:id/attention",
+      "matchPath": "/api/v1/kee/events/{}/attention",
+      "locator": "apps/api/src/kee/routes.ts:50"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/kee/events/:id/method",
+      "matchPath": "/api/v1/kee/events/{}/method",
+      "locator": "apps/api/src/kee/routes.ts:88"
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/kee/events/:id/retry",
+      "matchPath": "/api/v1/kee/events/{}/retry",
+      "locator": "apps/api/src/kee/routes.ts:116"
+    },
+    {
+      "method": "POST",
       "path": "/api/v1/knowledge-subscription/plans",
       "matchPath": "/api/v1/knowledge-subscription/plans",
       "locator": "apps/api/src/knowledge-subscription-plans.ts:206"
@@ -45914,12 +46353,6 @@
       "path": "/api/v1/standard-plugins/package-archive/:digest",
       "matchPath": "/api/v1/standard-plugins/package-archive/{}",
       "locator": "apps/api/src/package-archive.ts:40"
-    },
-    {
-      "method": "POST",
-      "path": "/api/v1/personal-companion",
-      "matchPath": "/api/v1/personal-companion",
-      "locator": "apps/api/src/personal-companion.ts:55"
     },
     {
       "method": "POST",
@@ -46873,6 +47306,36 @@
         "kind": "apiCommand"
       },
       {
+        "file": "src/client/app/kee/KeeSessionFeed.tsx",
+        "line": 89,
+        "group": "invite",
+        "kind": "apiCommand"
+      },
+      {
+        "file": "src/client/app/kee/KeeSessionFeed.tsx",
+        "line": 104,
+        "group": "change",
+        "kind": "apiCommand"
+      },
+      {
+        "file": "src/client/app/kee/KeeSessionFeed.tsx",
+        "line": 212,
+        "group": "change",
+        "kind": "apiCommand"
+      },
+      {
+        "file": "src/client/app/kee/KeeSessionFeed.tsx",
+        "line": 262,
+        "group": "retry",
+        "kind": "apiCommand"
+      },
+      {
+        "file": "src/client/app/kee/useHomeSources.ts",
+        "line": 18,
+        "group": "readSession",
+        "kind": "apiGet"
+      },
+      {
         "file": "src/client/app/pages/ArchivedPackages.tsx",
         "line": 48,
         "group": "registrations",
@@ -46895,6 +47358,12 @@
         "line": 44,
         "group": "response",
         "kind": "fetch"
+      },
+      {
+        "file": "src/client/app/pages/DeviceSessionGrants.tsx",
+        "line": 246,
+        "group": "DeviceSessionGrants",
+        "kind": "apiCommand"
       },
       {
         "file": "src/client/app/pages/FrameworkSkills.tsx",

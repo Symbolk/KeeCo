@@ -14,16 +14,19 @@ export type RemoteSessionGroup = {
 };
 
 /** The same authorized directory backs the home filter and session navigation. */
-export function useRemoteSessionGroups(refresh = 0) {
+export function useRemoteSessionGroups(refresh = 0, kee = false) {
   const { user, status } = useAuth();
   const supported = useHostFeature('lanSessions');
   const enabled = supported && status === 'authenticated';
   const query = useQuery({
-    queryKey: ['peer-session-navigation', authSubjectId(user) ?? `${user?.tenantId}:${user?.id}`],
+    queryKey: [
+      kee ? 'kee-remote-sessions' : 'peer-session-navigation',
+      authSubjectId(user) ?? `${user?.tenantId}:${user?.id}`
+    ],
     queryFn: () =>
       apiCommand<{ groups: RemoteSessionGroup[] }>(
         '/api/v1/connectors/devices/lan/sessions-list',
-        {}
+        kee ? { kee: true } : {}
       ),
     staleTime: 15000,
     refetchInterval: 15000,

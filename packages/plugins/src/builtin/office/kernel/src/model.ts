@@ -45,6 +45,7 @@ export interface ElementModel {
   italic?: boolean | undefined;
   underline?: boolean | undefined;
   strike?: boolean | undefined;
+  baseline?: number | undefined;
   align?: 'left' | 'center' | 'right' | undefined;
   fontLatin?: string | undefined;
   fontEa?: string | undefined;
@@ -326,6 +327,8 @@ export function projectSlide(
     const fontSize = runProperties ? (Number(attr(runProperties, 'sz')) * 4) / 300 : 0;
     const underlineValue = runProperties ? attr(runProperties, 'u') : undefined;
     const strikeValue = runProperties ? attr(runProperties, 'strike') : undefined;
+    const baselineValue = runProperties ? attr(runProperties, 'baseline') : undefined;
+    const baseline = baselineValue === undefined ? undefined : Number(baselineValue);
     const latinNode = runProperties
       ? directChildren(runProperties, NS.drawing, 'latin')[0]
       : undefined;
@@ -361,6 +364,10 @@ export function projectSlide(
       italic: runProperties ? attr(runProperties, 'i') === '1' : undefined,
       underline: underlineValue !== undefined ? underlineValue !== 'none' : undefined,
       strike: strikeValue !== undefined ? strikeValue !== 'noStrike' : undefined,
+      baseline:
+        baseline !== undefined && Number.isInteger(baseline) && Math.abs(baseline) <= 100000
+          ? baseline
+          : undefined,
       align: paragraphProperties
         ? ({ l: 'left', ctr: 'center', r: 'right' } as const)[
             attr(paragraphProperties, 'algn') as 'l'

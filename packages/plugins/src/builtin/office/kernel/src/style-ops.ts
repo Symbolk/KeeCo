@@ -169,6 +169,7 @@ export function applySetElementStyle(
     command.italic,
     command.underline,
     command.strike,
+    command.baseline,
     command.align,
     command.fontLatin,
     command.fontEa
@@ -186,6 +187,7 @@ export function applySetElementStyle(
   if (command.italic !== undefined) values.i = command.italic ? '1' : '0';
   if (command.underline !== undefined) values.u = command.underline ? 'sng' : 'none';
   if (command.strike !== undefined) values.strike = command.strike ? 'sngStrike' : 'noStrike';
+  if (command.baseline !== undefined) values.baseline = String(command.baseline);
   const latinFragment =
     command.fontLatin === undefined
       ? undefined

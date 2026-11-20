@@ -20,6 +20,7 @@ export interface OfficeElement {
   italic?: boolean;
   underline?: boolean;
   strike?: boolean;
+  baseline?: number;
   align?: 'left' | 'center' | 'right';
   fontLatin?: string;
   fontEa?: string;

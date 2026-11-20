@@ -208,6 +208,8 @@ export interface SetElementStyleCommand {
   italic?: boolean;
   underline?: boolean;
   strike?: boolean;
+  /** OOXML baseline shift in 1/1000 percent; 30000 is superscript, -25000 subscript, 0 baseline. */
+  baseline?: number;
   align?: 'left' | 'center' | 'right';
   /** Latin typeface for ASCII runs, e.g. "Arial"; ≤64 chars. */
   fontLatin?: string;
@@ -431,7 +433,7 @@ export const COMMAND_REGISTRY: Record<
   setElementStyle: {
     edit: true,
     description:
-      'Change explicit shape fill and text style without replacing its text or geometry. Fields: fillColor, textColor, fontSizePt, bold, italic, underline, strike, align, fontLatin, fontEa.'
+      'Change explicit shape fill and text style without replacing its text or geometry. Fields: fillColor, textColor, fontSizePt, bold, italic, underline, strike, baseline, align, fontLatin, fontEa.'
   },
   setParagraphProps: {
     edit: true,

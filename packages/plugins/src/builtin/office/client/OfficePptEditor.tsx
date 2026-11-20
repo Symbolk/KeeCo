@@ -21,6 +21,8 @@ import {
   Link2,
   MessageSquareText,
   Sparkles,
+  Subscript,
+  Superscript,
   Strikethrough,
   Trash2,
   Underline
@@ -1178,6 +1180,32 @@ export function OfficePptEditor({
                 type="text"
               >
                 <Strikethrough size={14} />
+              </TextButton>,
+              <TextButton
+                key="superscript"
+                autoInsertSpace={false}
+                htmlType="button"
+                data-control="font-superscript"
+                aria-label={interfaceCopy('上标')}
+                aria-pressed={(element.baseline ?? 0) > 0}
+                disabled={styleDisabled}
+                onClick={() => style({ baseline: (element.baseline ?? 0) > 0 ? 0 : 30000 })}
+                type="text"
+              >
+                <Superscript size={14} />
+              </TextButton>,
+              <TextButton
+                key="subscript"
+                autoInsertSpace={false}
+                htmlType="button"
+                data-control="font-subscript"
+                aria-label={interfaceCopy('下标')}
+                aria-pressed={(element.baseline ?? 0) < 0}
+                disabled={styleDisabled}
+                onClick={() => style({ baseline: (element.baseline ?? 0) < 0 ? 0 : -25000 })}
+                type="text"
+              >
+                <Subscript size={14} />
               </TextButton>
             ]
           : undefined
@@ -1501,7 +1529,10 @@ export function OfficePptEditor({
             const draftValue =
               draftText?.id === item.elementId ? draftText.text : (pendingText ?? item.text);
             const textStyle: CSSProperties = {
-              fontSize: Math.max(8, ((item.fontSizePt ?? 18) * 12700 * width) / pageWidth),
+              fontSize: Math.max(
+                8,
+                ((item.fontSizePt ?? 18) * 12700 * width * (item.baseline ? 0.65 : 1)) / pageWidth
+              ),
               color: item.textColor,
               fontWeight: item.bold ? 700 : 400,
               fontStyle: item.italic ? 'italic' : 'normal',
@@ -1509,6 +1540,8 @@ export function OfficePptEditor({
                 [item.underline && 'underline', item.strike && 'line-through']
                   .filter(Boolean)
                   .join(' ') || undefined,
+              verticalAlign:
+                (item.baseline ?? 0) > 0 ? 'super' : (item.baseline ?? 0) < 0 ? 'sub' : undefined,
               fontFamily: [
                 item.fontEa,
                 item.fontLatin,

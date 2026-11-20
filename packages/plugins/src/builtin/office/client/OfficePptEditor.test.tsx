@@ -177,6 +177,12 @@ it('keeps font commands in the flyout and targets the selected object with the e
   expect(
     (within(panel).getByRole('button', { name: '删除线' }) as HTMLButtonElement).disabled
   ).toBe(true);
+  expect((within(panel).getByRole('button', { name: '上标' }) as HTMLButtonElement).disabled).toBe(
+    true
+  );
+  expect((within(panel).getByRole('button', { name: '下标' }) as HTMLButtonElement).disabled).toBe(
+    true
+  );
   expect(within(panel).getByLabelText('增大字号 · 请先选中可编辑文字对象')).toBeTruthy();
   expect(within(panel).getByLabelText('减小字号 · 请先选中可编辑文字对象')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '字体' }));
@@ -292,6 +298,69 @@ it('toggles strikethrough for the selected text shape and exposes its pressed st
     expect.any(String),
     expect.arrayContaining([
       expect.objectContaining({ type: 'setElementStyle', elementId: 'shape-0', strike: false })
+    ]),
+    undefined
+  );
+});
+
+it('toggles superscript and subscript for the selected shape and reflects the baseline state', async () => {
+  const mounted = render(
+    workspace(true, 'slide-1', {
+      slide: { slideId: 'slide-1', elements: [{ ...elements[0]!, baseline: 0 }] }
+    })
+  );
+  fireEvent.click(object('标题'));
+  fireEvent.click(screen.getByRole('button', { name: '字体' }));
+  const panel = await screen.findByRole('group', { name: '幻灯片字体工具' });
+  const superscript = within(panel).getByRole('button', { name: '上标' });
+  const subscript = within(panel).getByRole('button', { name: '下标' });
+  expect(superscript.getAttribute('aria-pressed')).toBe('false');
+  expect(subscript.getAttribute('aria-pressed')).toBe('false');
+  fireEvent.click(superscript);
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    expect.arrayContaining([
+      expect.objectContaining({ type: 'setElementStyle', elementId: 'shape-0', baseline: 30000 })
+    ]),
+    undefined
+  );
+
+  mounted.rerender(
+    workspace(true, 'slide-1', {
+      slide: { slideId: 'slide-1', elements: [{ ...elements[0]!, baseline: 30000 }] }
+    })
+  );
+  expect(within(panel).getByRole('button', { name: '上标' }).getAttribute('aria-pressed')).toBe(
+    'true'
+  );
+  expect(within(panel).getByRole('button', { name: '下标' }).getAttribute('aria-pressed')).toBe(
+    'false'
+  );
+  fireEvent.click(within(panel).getByRole('button', { name: '下标' }));
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    expect.arrayContaining([
+      expect.objectContaining({ type: 'setElementStyle', elementId: 'shape-0', baseline: -25000 })
+    ]),
+    undefined
+  );
+
+  mounted.rerender(
+    workspace(true, 'slide-1', {
+      slide: { slideId: 'slide-1', elements: [{ ...elements[0]!, baseline: -25000 }] }
+    })
+  );
+  expect(within(panel).getByRole('button', { name: '上标' }).getAttribute('aria-pressed')).toBe(
+    'false'
+  );
+  expect(within(panel).getByRole('button', { name: '下标' }).getAttribute('aria-pressed')).toBe(
+    'true'
+  );
+  fireEvent.click(within(panel).getByRole('button', { name: '下标' }));
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    expect.arrayContaining([
+      expect.objectContaining({ type: 'setElementStyle', elementId: 'shape-0', baseline: 0 })
     ]),
     undefined
   );

@@ -169,6 +169,60 @@ test('PPT strikethrough toggles through OOXML, survives reopening and combines w
   expect(cleared.certificate.f2).toBe('pass');
 });
 
+test('PPT superscript and subscript persist, shift the SVG baseline and scale run text', () => {
+  const opened = openDocument(createPresentation('上下标持久化'), testHost);
+  const element = opened.model.slides[0]!.elements[0]!;
+  const slideId = opened.model.slides[0]!.slideId;
+  const initialRun = displayList(opened.model, slideId, opened.parts).items[0]!.paragraphs![0]!
+    .runs[0]!;
+
+  const raised = applyCommands(
+    opened,
+    [{ type: 'setElementStyle', elementId: element.elementId, baseline: 30000 }],
+    testHost
+  );
+  const raisedDocument = openDocument(raised.output, testHost);
+  const raisedView = inspectDocument(raisedDocument).slides[0]!.elements[0]!;
+  const raisedRun = displayList(raisedDocument.model, slideId, raisedDocument.parts).items[0]!
+    .paragraphs![0]!.runs[0]!;
+  expect(raisedView.baseline).toBe(30000);
+  expect(raisedRun.baseline).toBe(30000);
+  expect(raisedRun.fontSizePt).toBeCloseTo(initialRun.fontSizePt * 0.65, 4);
+  expect(renderSvg(displayList(raisedDocument.model, slideId, raisedDocument.parts))).toContain(
+    'baseline-shift="30%"'
+  );
+  expect(raised.certificate.f2).toBe('pass');
+
+  const lowered = applyCommands(
+    raisedDocument,
+    [{ type: 'setElementStyle', elementId: element.elementId, baseline: -25000 }],
+    testHost
+  );
+  const loweredDocument = openDocument(lowered.output, testHost);
+  const loweredView = inspectDocument(loweredDocument).slides[0]!.elements[0]!;
+  const loweredRun = displayList(loweredDocument.model, slideId, loweredDocument.parts).items[0]!
+    .paragraphs![0]!.runs[0]!;
+  expect(loweredView.baseline).toBe(-25000);
+  expect(loweredRun.baseline).toBe(-25000);
+  expect(loweredRun.fontSizePt).toBeCloseTo(initialRun.fontSizePt * 0.65, 4);
+  expect(renderSvg(displayList(loweredDocument.model, slideId, loweredDocument.parts))).toContain(
+    'baseline-shift="-25%"'
+  );
+  expect(lowered.certificate.f2).toBe('pass');
+
+  const reset = applyCommands(
+    loweredDocument,
+    [{ type: 'setElementStyle', elementId: element.elementId, baseline: 0 }],
+    testHost
+  );
+  const resetDocument = openDocument(reset.output, testHost);
+  expect(inspectDocument(resetDocument).slides[0]!.elements[0]!.baseline).toBe(0);
+  expect(renderSvg(displayList(resetDocument.model, slideId, resetDocument.parts))).not.toContain(
+    'baseline-shift='
+  );
+  expect(reset.certificate.f2).toBe('pass');
+});
+
 test('a native text box can be inserted, styled via alias, reopened and removed without replacing the slide', () => {
   const opened = openDocument(createPresentation('不变的封面'), testHost);
   const slide = opened.model.slides[0]!;
@@ -213,6 +267,7 @@ test('invalid style batches fail without changing the source', () => {
   for (const command of [
     { type: 'setElementStyle', elementId },
     { type: 'setElementStyle', elementId, bold: 'yes' },
+    { type: 'setElementStyle', elementId, baseline: 100001 },
     {
       type: 'setElementStyle',
       elementId,

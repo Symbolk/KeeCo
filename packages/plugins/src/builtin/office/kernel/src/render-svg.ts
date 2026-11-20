@@ -549,6 +549,7 @@ function renderText(
         const style = [
           `font-family="${escape(cssFontFamily(font, ea, piece))}"`,
           `font-size="${fontSize.toFixed(2)}"`,
+          run?.baseline ? `baseline-shift="${Number((run.baseline / 1000).toFixed(3))}%"` : '',
           run?.bold ? 'font-weight="700"' : '',
           run?.italic ? 'font-style="italic"' : '',
           run?.underline || run?.strike

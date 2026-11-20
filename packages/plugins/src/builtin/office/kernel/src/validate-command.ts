@@ -61,6 +61,7 @@ const fields: Record<DocumentCommand['type'], string[]> = {
     'italic',
     'underline',
     'strike',
+    'baseline',
     'align',
     'fontLatin',
     'fontEa'
@@ -108,6 +109,7 @@ const styleFields = [
   'italic',
   'underline',
   'strike',
+  'baseline',
   'align',
   'fontLatin',
   'fontEa'
@@ -361,6 +363,13 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       if (
         command.fontSizePt !== undefined &&
         (!Number.isFinite(command.fontSizePt) || command.fontSizePt < 1 || command.fontSizePt > 400)
+      )
+        invalid();
+      if (
+        command.baseline !== undefined &&
+        (!Number.isInteger(command.baseline) ||
+          command.baseline < -100000 ||
+          command.baseline > 100000)
       )
         invalid();
       if (

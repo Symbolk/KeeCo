@@ -31,6 +31,7 @@ export interface DisplayRun {
   italic?: boolean;
   underline?: boolean;
   strike?: boolean;
+  baseline?: number;
   color?: string | undefined;
   latin?: string;
   ea?: string;
@@ -633,6 +634,12 @@ function runProperties(
     if (underline !== undefined) run.underline = underline !== 'none';
     const strike = attr(node, 'strike');
     if (strike !== undefined) run.strike = strike !== 'noStrike';
+    const baselineText = attr(node, 'baseline');
+    const baseline = baselineText === undefined ? undefined : Number(baselineText);
+    if (baseline !== undefined && Number.isInteger(baseline) && Math.abs(baseline) <= 100000) {
+      run.baseline = baseline;
+      if (baseline !== 0) run.fontSizePt *= 0.65;
+    }
     const fill = directChildren(node, NS.drawing, 'solidFill')[0];
     if (fill) {
       const color = css(childColor(fill, theme));

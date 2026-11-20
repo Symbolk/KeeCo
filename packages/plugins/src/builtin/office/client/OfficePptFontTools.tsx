@@ -124,11 +124,25 @@ export function OfficePptFontTools({
     },
     {
       key: 'super',
-      node: <OfficePendingCommand label={interfaceCopy('上标')} icon={Superscript} compact />
+      node: styleActions?.[4] ?? (
+        <OfficePendingCommand
+          label={interfaceCopy('上标')}
+          icon={Superscript}
+          reason={interfaceCopy('请先选中可编辑文字对象')}
+          compact
+        />
+      )
     },
     {
       key: 'sub',
-      node: <OfficePendingCommand label={interfaceCopy('下标')} icon={Subscript} compact />
+      node: styleActions?.[5] ?? (
+        <OfficePendingCommand
+          label={interfaceCopy('下标')}
+          icon={Subscript}
+          reason={interfaceCopy('请先选中可编辑文字对象')}
+          compact
+        />
+      )
     },
     {
       key: 'spacing',

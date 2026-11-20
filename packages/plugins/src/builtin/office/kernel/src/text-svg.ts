@@ -228,6 +228,9 @@ export function layoutText(
         const style = [
           `font-family="${escape(cssFontFamily(font, ea, piece))}"`,
           `font-size="${fontSize.toFixed(2)}"`,
+          run?.characterSpacingPt !== undefined
+            ? `letter-spacing="${(run.characterSpacingPt * 1.333 * autofitScale).toFixed(4)}"`
+            : '',
           run?.baseline ? `baseline-shift="${Number((run.baseline / 1000).toFixed(3))}%"` : '',
           run?.bold ? 'font-weight="700"' : '',
           run?.italic ? 'font-style="italic"' : '',

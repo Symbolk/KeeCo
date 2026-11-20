@@ -93,6 +93,7 @@ function fallbackLayout(element: OfficeElement, group: Element): TextLayoutInput
         italic: run.italic ?? element.italic ?? false,
         underline: run.underline ?? element.underline ?? false,
         strike: run.strike ?? element.strike ?? false,
+        characterSpacingPt: run.characterSpacingPt ?? element.characterSpacingPt ?? 0,
         ...(run.baseline !== undefined ? { baseline: run.baseline } : {}),
         color: run.color ?? element.textColor ?? first?.getAttribute('fill') ?? '#19344B',
         latin: run.latin ?? element.fontLatin ?? 'Arial',

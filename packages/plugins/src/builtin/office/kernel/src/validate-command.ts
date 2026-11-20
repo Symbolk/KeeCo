@@ -71,6 +71,7 @@ const fields: Record<DocumentCommand['type'], string[]> = {
     'fillColor',
     'textColor',
     'fontSizePt',
+    'characterSpacingPt',
     'bold',
     'italic',
     'underline',
@@ -115,6 +116,7 @@ const fields: Record<DocumentCommand['type'], string[]> = {
   convertLegacy: []
 };
 const styleFields = [
+  'characterSpacingPt',
   'fillColor',
   'textColor',
   'fontSizePt',
@@ -373,6 +375,13 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
     )
       invalid();
     if (command.type === 'setElementStyle') {
+      if (
+        command.characterSpacingPt !== undefined &&
+        (!Number.isFinite(command.characterSpacingPt) ||
+          command.characterSpacingPt < -20 ||
+          command.characterSpacingPt > 100)
+      )
+        invalid();
       if (!styleFields.some((key) => command[key] !== undefined)) invalid();
       for (const key of ['fillColor', 'textColor']) {
         if (

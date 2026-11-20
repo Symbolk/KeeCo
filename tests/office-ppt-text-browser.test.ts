@@ -10,6 +10,88 @@ let browser: Browser;
 let server: Server;
 let origin: string;
 
+test('paints glyph gaps that expand and contract with character spacing in points', async () => {
+  const page = await browser.newPage();
+  try {
+    for (const autofitScale of [1, 0.75]) {
+      const widths: number[] = [];
+      for (const characterSpacingPt of [-1.5, 0, 1.5]) {
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="100">${renderText(
+          [
+            {
+              align: 'left',
+              level: 0,
+              runs: [{ text: 'HHHH', fontSizePt: 24, latin: 'Arial', characterSpacingPt }]
+            }
+          ],
+          20,
+          20,
+          360,
+          80,
+          't',
+          autofitScale
+        )}</svg>`;
+        const width = await page.evaluate(async (svg) => {
+          const image = new Image();
+          image.src = `data:image/svg+xml,${encodeURIComponent(svg)}`;
+          await image.decode();
+          const canvas = document.createElement('canvas');
+          canvas.width = 400;
+          canvas.height = 100;
+          const ctx = canvas.getContext('2d')!;
+          ctx.drawImage(image, 0, 0);
+          const { data } = ctx.getImageData(0, 0, 400, 100);
+          const columns: number[] = [];
+          for (let x = 0; x < 400; x++)
+            for (let y = 0; y < 100; y++)
+              if (data[(y * 400 + x) * 4 + 3]! > 128) {
+                columns.push(x);
+                break;
+              }
+          return columns.length ? columns.at(-1)! - columns[0]! + 1 : 0;
+        }, svg);
+        expect(width).toBeGreaterThan(0);
+        widths.push(width);
+      }
+      // Four identical glyphs have three internal gaps; tolerate one pixel of
+      // font rasterization while requiring the requested point-based advance.
+      const expectedAdvance = 3 * 1.5 * 1.333 * autofitScale;
+      expect(Math.abs(widths[1]! - widths[0]! - expectedAdvance)).toBeLessThanOrEqual(1);
+      expect(Math.abs(widths[2]! - widths[1]! - expectedAdvance)).toBeLessThanOrEqual(1);
+    }
+  } finally {
+    await page.close();
+  }
+});
+
+test('keeps character spacing through scene sanitization, editing, newline drafts and acknowledgement', async () => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await page.goto(`${origin}/?scripted=1&spacing=3`);
+    const spans = page.locator('.office-ppt-scene [data-text-start]');
+    await spans.first().waitFor();
+    const spacing = () =>
+      spans.evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).letterSpacing));
+    expect(await spacing()).toEqual(['3.999px', '3.999px', '3.999px', '3.999px']);
+    const board = page.locator('.office-ppt-board');
+    await page.evaluate(() => document.fonts.ready);
+    const before = await board.screenshot();
+    await page.locator('#toggle').click();
+    await page.locator('[data-office-text-editor]').waitFor();
+    expect(await board.screenshot()).toEqual(before);
+    await page.keyboard.press('Control+Home');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => page.locator('#draft').textContent()).toBe('A\nBCD');
+    expect(await spacing()).toEqual(['3.999px', '3.999px', '3.999px', '3.999px']);
+    await page.locator('#ack').click();
+    expect(await spacing()).toEqual(['3.999px', '3.999px', '3.999px', '3.999px']);
+  } finally {
+    await context.close();
+  }
+});
+
 test('paints continuous underlines on the normal baseline across superscript and subscript', async () => {
   const page = await browser.newPage();
   try {

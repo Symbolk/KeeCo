@@ -264,6 +264,7 @@ it('keeps font commands in the flyout and targets the selected object with the e
   );
   expect(within(panel).getByLabelText('增大字号 · 请先选中可编辑文字对象')).toBeTruthy();
   expect(within(panel).getByLabelText('减小字号 · 请先选中可编辑文字对象')).toBeTruthy();
+  expect(within(panel).getByLabelText('字符间距 · 请先选中可编辑文字对象')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '字体' }));
   fireEvent.click(object('说明'));
   fireEvent.click(screen.getByRole('button', { name: '字体' }));
@@ -296,6 +297,124 @@ it('sets the selected object font and resets it to the theme font', async () => 
     ]),
     undefined
   );
+});
+
+it('applies whole-object character spacing presets and resets to standard', async () => {
+  const view = render(workspace());
+  fireEvent.click(object('说明'));
+  fireEvent.click(screen.getByRole('button', { name: '字体' }));
+  const panel = await screen.findByRole('group', { name: '幻灯片字体工具' });
+  const control = within(panel).getByRole('button', { name: '字符间距' });
+  fireEvent.click(control);
+  fireEvent.click(await screen.findByRole('radio', { name: '松 (+1.5 pt)' }));
+  expect(control.getAttribute('aria-expanded')).toBe('false');
+  expect(document.activeElement).toBe(control);
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    [
+      expect.objectContaining({
+        type: 'setElementStyle',
+        elementId: 'shape-1',
+        characterSpacingPt: 1.5
+      })
+    ],
+    undefined
+  );
+  view.rerender(
+    workspace(true, 'slide-1', {
+      slide: {
+        slideId: 'slide-1',
+        elements: elements.map((element) => ({ ...element, characterSpacingPt: 1.5 }))
+      }
+    })
+  );
+  fireEvent.click(within(panel).getByRole('button', { name: '字符间距' }));
+  fireEvent.click(await screen.findByRole('radio', { name: '标准 (0 pt)' }));
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    [
+      expect.objectContaining({
+        type: 'setElementStyle',
+        elementId: 'shape-1',
+        characterSpacingPt: 0
+      })
+    ],
+    undefined
+  );
+});
+
+it('displays imported character spacing without silently replacing non-preset values', async () => {
+  render(
+    workspace(true, 'slide-1', {
+      slide: { slideId: 'slide-1', elements: [{ ...elements[0]!, characterSpacingPt: 2.25 }] }
+    })
+  );
+  fireEvent.click(object());
+  fireEvent.click(screen.getByRole('button', { name: '字体' }));
+  const panel = await screen.findByRole('group', { name: '幻灯片字体工具' });
+  fireEvent.click(within(panel).getByRole('button', { name: '字符间距' }));
+  expect(await screen.findByText('当前字符间距：2.25 pt')).toBeTruthy();
+  expect(screen.getAllByRole('radio').every((radio) => !(radio as HTMLInputElement).checked)).toBe(
+    true
+  );
+});
+
+it('reports mixed character spacing across native runs', async () => {
+  const element = {
+    ...elements[0]!,
+    paragraphs: [
+      {
+        paragraphId: 'p',
+        text: '标题',
+        runs: [
+          { startScalar: 0, endScalar: 1, characterSpacingPt: -1.5 },
+          { startScalar: 1, endScalar: 2, characterSpacingPt: 3 }
+        ]
+      }
+    ]
+  };
+  render(workspace(true, 'slide-1', { slide: { slideId: 'slide-1', elements: [element] } }));
+  fireEvent.click(object());
+  fireEvent.click(screen.getByRole('button', { name: '字体' }));
+  const panel = await screen.findByRole('group', { name: '幻灯片字体工具' });
+  const spacing = within(panel).getByRole('button', { name: '字符间距' });
+  fireEvent.click(spacing);
+  expect(await screen.findByText('当前字符间距：混合格式')).toBeTruthy();
+});
+
+it('disables whole-object spacing while a text range is selected', async () => {
+  render(workspace());
+  fireEvent.doubleClick(object());
+  selectEditorText(textEditor(), 0, 1);
+  fireEvent.click(screen.getByRole('button', { name: '字体' }));
+  const panel = await screen.findByRole('group', { name: '幻灯片字体工具' });
+  const spacing = within(panel).getByRole('button', { name: '字符间距' });
+  expect((spacing as HTMLButtonElement).disabled).toBe(true);
+  expect(spacing.closest('[title]')?.getAttribute('title')).toContain('取消文字选区');
+});
+
+it('opens spacing choices below the icon and dismisses only that popup with Escape', async () => {
+  render(workspace());
+  fireEvent.click(object());
+  fireEvent.click(screen.getByRole('button', { name: '字体' }));
+  const panel = await screen.findByRole('group', { name: '幻灯片字体工具' });
+  const control = within(panel).getByRole('button', { name: '字符间距' });
+  expect(within(panel).queryByRole('combobox', { name: '字符间距' })).toBeNull();
+  fireEvent.click(control);
+  const choices = await screen.findByRole('radiogroup', { name: '字符间距（磅）' });
+  expect(
+    within(choices)
+      .getAllByRole('radio')
+      .map((radio) => (radio as HTMLInputElement).value)
+  ).toEqual(['-3', '-1.5', '0', '1.5', '3']);
+  const standard = within(choices).getByRole('radio', { name: '标准 (0 pt)' });
+  expect((standard as HTMLInputElement).checked).toBe(true);
+  expect(document.activeElement).toBe(standard);
+  expect(choices.closest('.ant-popover')?.className).toContain('placement-bottomLeft');
+  fireEvent.keyDown(standard, { key: 'Escape' });
+  await waitFor(() => expect(control.getAttribute('aria-expanded')).toBe('false'));
+  expect(document.activeElement).toBe(control);
+  expect(screen.getByRole('group', { name: '幻灯片字体工具' })).toBeTruthy();
 });
 
 it('resets an explicit object font back to the theme font', async () => {

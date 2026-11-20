@@ -37,7 +37,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
     entrypoint: '@keeco/plugins/builtin/files',
     operationCount: 3,
     status: 'migrated',
-    owner: 'packages/plugins/src/builtin/files',
+    owner: 'packages/plugins/src/modules/files',
     capabilities: ['files.list', 'files.read', 'files.manage'],
     load: lazy(() => import('./files/index.js'))
   },
@@ -46,7 +46,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
     entrypoint: '@keeco/plugins/builtin/knowledge',
     operationCount: 3,
     status: 'migrated',
-    owner: 'packages/plugins/src/builtin/knowledge',
+    owner: 'packages/plugins/src/modules/knowledge',
     capabilities: ['knowledge.search', 'knowledge.bases.search', 'knowledge.sources.read'],
     load: lazy(() => import('./knowledge/index.js'))
   },
@@ -55,7 +55,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
     entrypoint: '@keeco/plugins/builtin/directory',
     operationCount: 2,
     status: 'migrated',
-    owner: 'packages/plugins/src/builtin/directory',
+    owner: 'packages/plugins/src/modules/directory',
     capabilities: ['organization.people.search', 'organization.teams.search'],
     load: lazy(() => import('./directory/index.js'))
   },
@@ -64,7 +64,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
     entrypoint: '@keeco/plugins/builtin/sessions',
     operationCount: 28,
     status: 'migrated',
-    owner: 'packages/plugins/src/builtin/sessions',
+    owner: 'packages/plugins/src/modules/sessions',
     capabilities: [
       'tools.load',
       'catalog.search',
@@ -102,7 +102,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
     entrypoint: '@keeco/plugins/builtin/interactions',
     operationCount: 3,
     status: 'migrated',
-    owner: 'packages/plugins/src/builtin/interactions',
+    owner: 'packages/plugins/src/modules/interactions',
     capabilities: ['session.question', 'genui.catalog', 'genui.publish'],
     load: lazy(() => import('./interactions/index.js'))
   },
@@ -111,7 +111,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
     entrypoint: '@keeco/plugins/builtin/session-management',
     operationCount: 10,
     status: 'migrated',
-    owner: 'packages/plugins/src/builtin/session-management',
+    owner: 'packages/plugins/src/modules/session-management',
     capabilities: [
       'session.search',
       'session.read',
@@ -131,7 +131,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
     entrypoint: '@keeco/plugins/builtin/projects',
     operationCount: 22,
     status: 'migrated',
-    owner: 'packages/plugins/src/builtin/projects',
+    owner: 'packages/plugins/src/modules/projects',
     capabilities: [
       'local.paths.search',
       'project.search',
@@ -163,7 +163,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
     entrypoint: '@keeco/plugins/builtin/office',
     operationCount: 17,
     status: 'migrated',
-    owner: 'packages/plugins/src/builtin/office',
+    owner: 'packages/plugins/src/modules/office',
     capabilities: [
       'office.capabilities',
       'office.compose',
@@ -190,7 +190,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
     entrypoint: '@keeco/plugins/builtin/project-files',
     operationCount: 35,
     status: 'migrated',
-    owner: 'packages/plugins/src/builtin/project-files',
+    owner: 'packages/plugins/src/modules/project-files',
     capabilities: [
       'project.files.list',
       'project.files.read',
@@ -235,7 +235,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
     entrypoint: '@keeco/plugins/builtin/workflows',
     operationCount: 9,
     status: 'migrated',
-    owner: 'packages/plugins/src/builtin/workflows',
+    owner: 'packages/plugins/src/modules/workflows',
     capabilities: [
       'workflow-authoring.list',
       'workflow-authoring.read',
@@ -254,7 +254,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
     entrypoint: '@keeco/plugins/builtin/skills',
     operationCount: 31,
     status: 'migrated',
-    owner: 'packages/plugins/src/builtin/skills',
+    owner: 'packages/plugins/src/modules/skills',
     capabilities: [
       'skill.read',
       'skill.list_installed',
@@ -295,7 +295,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
     entrypoint: '@keeco/plugins/builtin/agents',
     operationCount: 16,
     status: 'migrated',
-    owner: 'packages/plugins/src/builtin/agents',
+    owner: 'packages/plugins/src/modules/agents',
     capabilities: [
       'agent-authoring.list',
       'agent-authoring.read',
@@ -321,7 +321,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
     entrypoint: '@keeco/plugins/builtin/browser',
     operationCount: 10,
     status: 'migrated',
-    owner: 'packages/plugins/src/builtin/browser',
+    owner: 'packages/plugins/src/modules/browser',
     capabilities: [
       'browser.open',
       'browser.tabs',
@@ -341,7 +341,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
     entrypoint: '@keeco/plugins/builtin/computer',
     operationCount: 4,
     status: 'migrated',
-    owner: 'packages/plugins/src/builtin/computer',
+    owner: 'packages/plugins/src/modules/computer',
     capabilities: ['computer.open', 'computer.observe', 'computer.act', 'computer.close'],
     load: lazy(() => import('./computer/index.js'))
   },
@@ -350,7 +350,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
     entrypoint: '@keeco/plugins/builtin/research',
     operationCount: 2,
     status: 'migrated',
-    owner: 'packages/plugins/src/builtin/research',
+    owner: 'packages/plugins/src/modules/research',
     capabilities: ['research.fetch', 'report.html'],
     load: lazy(() => import('./research/index.js'))
   },
@@ -359,7 +359,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
     entrypoint: '@keeco/plugins/builtin/websearch',
     operationCount: 2,
     status: 'migrated',
-    owner: 'packages/plugins/src/builtin/websearch',
+    owner: 'packages/plugins/src/modules/websearch',
     capabilities: ['web.search', 'web.fetch'],
     load: lazy(() => import('./websearch/index.js'))
   },
@@ -368,7 +368,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
     entrypoint: '@keeco/plugins/builtin/memory',
     operationCount: 2,
     status: 'migrated',
-    owner: 'packages/plugins/src/builtin/memory',
+    owner: 'packages/plugins/src/modules/memory',
     capabilities: ['memory.read', 'memory.write'],
     load: lazy(() => import('./memory/index.js'))
   },

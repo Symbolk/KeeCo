@@ -11,7 +11,7 @@ import {
   DataSettingsStore,
   textDigest
 } from '@keeco/plugins/builtin/data';
-import { initializeDataChunkSchema } from '../packages/plugins/src/builtin/data/owner-schema.js';
+import { initializeDataChunkSchema } from '../packages/plugins/src/modules/data/owner-schema.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 
 it('preserves generation parts, vectors and settings across owner migration and reopening', async () => {

@@ -222,7 +222,7 @@ compiler.once('exit', (code) => {
 });
 // The compiler cannot see Skills loaded through fs.readFileSync.
 // Restart the same workspace API when these runtime instructions change.
-const developmentRoot = 'packages/plugins/src/builtin/authoring';
+const developmentRoot = 'packages/plugins/src/modules/authoring';
 const automationSkills = 'packages/automation/skills';
 assetWatchers.push(
   watch(

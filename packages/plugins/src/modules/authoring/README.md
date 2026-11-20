@@ -19,7 +19,7 @@
 
 [Figma 标识与页面元素](https://www.figma.com/design/BOyoaVm2Ngjd4HhZpZ1AVk?node-id=3-100)：机器人表示 Agent，书页表示 Skill；右上角加号表示创建，调节杆表示优化。会话目录、已选项和详情使用同一组 SVG。可用插件的详情可将命令和示例带入会话草稿。
 
-根工作区使用 `packages/plugins/src/builtin/*/*` 发现子包；TypeScript 项目引用、架构检查、第一方代码归档及恢复都识别嵌套目录。源码移动不改变已保存的 `@keeco/*` 插件标识。
+根工作区使用 `packages/plugins/src/modules/*/*` 发现子包；TypeScript 项目引用、架构检查、第一方代码归档及恢复都识别嵌套目录。源码移动不改变已保存的 `@keeco/*` 插件标识。
 
 ## 共创指导与插件文档
 

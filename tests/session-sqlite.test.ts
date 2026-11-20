@@ -19,7 +19,7 @@ import {
   type SessionRunBindingPort
 } from '@keeco/session';
 import { newEntityId } from '@keeco/ids';
-import { projectExternalActivity } from '../packages/plugins/src/builtin/external-agents/presentation.js';
+import { projectExternalActivity } from '../packages/plugins/src/modules/external-agents/presentation.js';
 
 /**
  * Unified Session store (A03, US01–US11 persistence): the durable facts every

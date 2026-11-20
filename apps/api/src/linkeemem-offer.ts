@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { parseAgentPluginPackage, toStandardPackageSupply } from '@keeco/imports';
 import { StandardPluginError } from '@keeco/plugin-platform';
 
-const root = new URL('../../../packages/plugins/src/builtin/memory/agent-plugin/', import.meta.url);
+const root = new URL('../../../packages/plugins/src/modules/memory/agent-plugin/', import.meta.url);
 const files = ['plugin.json', 'mcp.json', 'skills/linkeemem/SKILL.md'].map((path) => ({
   path,
   content: readFileSync(new URL(path, root))

@@ -7,21 +7,21 @@ import type { ModelCatalogStore } from '@keeco/model-gateway';
 import { SqliteDatabase } from '@keeco/storage';
 import { MemoryBudgetReservations } from '../packages/quota/src/reservations.js';
 import { createPersonalLocalDelegationBilling } from '../apps/api/src/local-entry.js';
-import { SqliteDelegationInboxStore } from '../packages/plugins/src/builtin/sessions/service/src/delegation-inbox-sqlite.js';
-import { SqliteDelegationOutboxStore } from '../packages/plugins/src/builtin/sessions/service/src/delegation-outbox-sqlite.js';
+import { SqliteDelegationInboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-sqlite.js';
+import { SqliteDelegationOutboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-outbox-sqlite.js';
 import {
   DelegationBudgetReconciler,
   SqliteDelegationUsageStore
-} from '../packages/plugins/src/builtin/sessions/service/src/delegation-usage.js';
+} from '../packages/plugins/src/modules/sessions/service/src/delegation-usage.js';
 import {
   DelegationBudgetRecovery,
   type DelegationBudgetLedgerPort,
   type DelegationBudgetReservationInput
-} from '../packages/plugins/src/builtin/sessions/service/src/delegation-budget-ledger.js';
+} from '../packages/plugins/src/modules/sessions/service/src/delegation-budget-ledger.js';
 import type {
   DelegationOrderIdentity,
   DelegationOrderPayload
-} from '../packages/plugins/src/builtin/sessions/service/src/delegation-inbox.js';
+} from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox.js';
 
 const T0 = new Date('2026-10-18T12:00:00.000Z');
 const TENANT = 'tenant-9';

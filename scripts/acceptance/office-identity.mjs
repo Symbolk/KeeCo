@@ -13,7 +13,7 @@ import { buildApp } from '../../apps/api/dist/app.js';
 import {
   parseInvocation,
   requestDigest
-} from '../../packages/plugins/src/builtin/office/service/dist/arguments.js';
+} from '../../packages/plugins/src/modules/office/service/dist/arguments.js';
 
 const { fetch, FormData } = globalThis;
 const schema = `office_identity_${randomBytes(8).toString('hex')}`;

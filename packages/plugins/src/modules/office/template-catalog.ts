@@ -688,7 +688,7 @@ export class OfficeTemplateCatalog implements OfficeTemplatePort {
   }
 
   async materializeBuiltins(tenantId: string): Promise<void> {
-    const directory = new URL('../../../src/builtin/office/kernel/themes/', import.meta.url);
+    const directory = new URL('../../../src/modules/office/kernel/themes/', import.meta.url);
     let names: string[];
     try {
       names = readdirSync(directory);
@@ -719,7 +719,7 @@ export class OfficeTemplateCatalog implements OfficeTemplatePort {
         bytes
       });
     }
-    const content = new URL('../../../src/builtin/office/kernel/templates/', import.meta.url);
+    const content = new URL('../../../src/modules/office/kernel/templates/', import.meta.url);
     let contentNames: string[];
     try {
       contentNames = readdirSync(content);

@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { EgressError, EgressService, type ConnectorExec } from '@keeco/connections';
 import { Context } from '@keeco/cordis';
-import { feishuProviderDefinition } from '../packages/plugins/src/builtin/connectors/feishu/provider.js';
+import { feishuProviderDefinition } from '../packages/plugins/src/modules/connectors/feishu/provider.js';
 import {
   createFeishuFileWriter,
   createFeishuFileMoveReader
-} from '../packages/plugins/src/builtin/connectors/feishu/file-writes.js';
+} from '../packages/plugins/src/modules/connectors/feishu/file-writes.js';
 
 const selected = {
   fileToken: 'file_1',

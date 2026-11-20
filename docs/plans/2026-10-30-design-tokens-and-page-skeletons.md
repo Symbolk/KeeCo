@@ -132,7 +132,7 @@
 
 新增 `scripts/check-style-tokens.mjs`，接入 `npm run lint`，采用"只减不增"的基线方式：
 
-- 扫描 `src/client/{app,admin,shared,components}` 与 `packages/plugins/src/builtin/*/client` 的 CSS 和 TSX 内联样式，统计每个文件的违规数：
+- 扫描 `src/client/{app,admin,shared,components}` 与 `packages/plugins/src/modules/*/client` 的 CSS 和 TSX 内联样式，统计每个文件的违规数：
   - 颜色字面量（hex、`rgb()`、`hsl()`），`theme.ts` 与文档内容样式（Office 正文、PDF 文本层、`*.generated.css`）除外；
   - 不在档位内的 `font-size`、`font-weight`、`border-radius` 字面量；
   - `box-shadow` 字面量（`none` 与令牌除外）；

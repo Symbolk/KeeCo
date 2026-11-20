@@ -22,8 +22,8 @@ async function packagePaths(root: string, directory = 'packages'): Promise<strin
       result.push(path);
       // Builtin implementation units retain independent dependency graphs,
       // but their source and archives belong to the plugins tree.
-      if (path === join('packages', 'plugins') && existsSync(join(root, path, 'src/builtin')))
-        result.push(...(await packagePaths(root, join(path, 'src/builtin'))));
+      if (path === join('packages', 'plugins') && existsSync(join(root, path, 'src/modules')))
+        result.push(...(await packagePaths(root, join(path, 'src/modules'))));
     } else result.push(...(await packagePaths(root, path)));
   }
   return result;
@@ -70,7 +70,7 @@ async function packageAssets(root: string, packagePath: string): Promise<string[
   for (const directory of declared) {
     if (
       typeof directory === 'string' &&
-      /^(?:skills|themes|src\/builtin\/[a-z0-9-]+\/skills)$/.test(directory)
+      /^(?:skills|themes|src\/modules\/[a-z0-9-]+\/skills)$/.test(directory)
     )
       assets.push(...(await filesUnder(root, join(packagePath, directory))));
   }

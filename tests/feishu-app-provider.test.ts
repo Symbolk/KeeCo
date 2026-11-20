@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { AuthorizedFetch } from '@keeco/connections';
-import { feishuProviderDefinition } from '../packages/plugins/src/builtin/connectors/feishu/provider.js';
+import { feishuProviderDefinition } from '../packages/plugins/src/modules/connectors/feishu/provider.js';
 
 const clientId = 'cli_app';
 function fixture(scopes = ['tenant:tenant:readonly']) {

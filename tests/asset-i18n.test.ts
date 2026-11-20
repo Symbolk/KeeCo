@@ -224,7 +224,7 @@ it('carries one plugin dictionary to its skill without changing skill identity',
 
 it('keeps creator writes scalar and carries translations separately', async () => {
   const { agentCreatorInput } =
-    await import('../packages/plugins/src/builtin/authoring/agent-creator/src/input.js');
+    await import('../packages/plugins/src/modules/authoring/agent-creator/src/input.js');
   const input = {
     name: 'report-agent',
     description: 'Analyze reports',

@@ -180,7 +180,7 @@ export {
   type FeishuAppNativeHost
 } from './app-store-feishu-host.js';
 export { AppStoreOsHost, type OsAppNativeHost } from './app-store-os-host.js';
-export { createSystemCalendarSource } from '../builtin/system-apps/calendar-source.js';
+export { createSystemCalendarSource } from '../modules/system-apps/calendar-source.js';
 
 export { readHostBundle, type HostBundle } from './host-bundle.js';
 

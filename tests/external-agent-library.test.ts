@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { DatabaseSync } from 'node:sqlite';
 import Fastify from 'fastify';
-import { DesktopExternalAgentLibrary } from '../packages/plugins/src/builtin/external-agents/library.js';
+import { DesktopExternalAgentLibrary } from '../packages/plugins/src/modules/external-agents/library.js';
 import { registerExternalAgentRoutes } from '../apps/api/src/external-agents.js';
 import type { DesktopExternalAgentDiscovery } from '@keeco/plugins/builtin/external-agents';
 import type { CapabilityPermissions } from '@keeco/execution-plane';

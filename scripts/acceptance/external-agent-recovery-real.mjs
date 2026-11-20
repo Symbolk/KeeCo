@@ -11,9 +11,9 @@ import { join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { chromium } from 'playwright';
 import { allocateLoopbackPort } from '../../apps/desktop/dist/config-bootstrap.js';
-import { AgentRpc } from '../../packages/plugins/dist/builtin/external-agents/rpc.js';
-import { codexLaunchArgs } from '../../packages/plugins/dist/builtin/external-agents/codex.js';
-import { CodexPresentation } from '../../packages/plugins/dist/builtin/external-agents/codex-presentation.js';
+import { AgentRpc } from '../../packages/plugins/dist/modules/external-agents/rpc.js';
+import { codexLaunchArgs } from '../../packages/plugins/dist/modules/external-agents/codex.js';
+import { CodexPresentation } from '../../packages/plugins/dist/modules/external-agents/codex-presentation.js';
 import { openConnectedCodingModel } from './connected-coding-model.ts';
 import { openResponsesTranslation } from './connected-coding-responses.mjs';
 

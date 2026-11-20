@@ -63,7 +63,7 @@ const definitions = [
 export const meetingSkillDefinitions: readonly MeetingSkillDefinition[] = definitions.map(
   ([key, name, description]) => {
     const skill = loadAuthoringSkill(
-      new URL(`../../../src/builtin/meeting/skills/${key}/SKILL.md`, import.meta.url),
+      new URL(`../../../src/modules/meeting/skills/${key}/SKILL.md`, import.meta.url),
       key
     );
     return {

@@ -16,7 +16,7 @@ import {
 import { feishuAppDescription } from '@keeco/plugins/composition';
 import { NativeAppStoreSource } from '../../packages/plugins/dist/composition/app-store-native.js';
 import type { Principal } from '@keeco/contracts';
-import { feishuProviderDefinition } from '../../packages/plugins/dist/builtin/connectors/feishu/provider.js';
+import { feishuProviderDefinition } from '../../packages/plugins/dist/modules/connectors/feishu/provider.js';
 import { LocalAppStoreCredentialAuthority } from '../../apps/api/src/app-store-credential-authority.js';
 import { ExternalAppData } from '../../apps/api/src/external-app-data.js';
 import { SqliteExternalAppDataStorage } from '../../apps/api/src/external-app-data-storage.js';

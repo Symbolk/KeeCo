@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { InvitationDialog } from '../../../../packages/plugins/src/builtin/meeting-agenda/client/invitation';
+import { InvitationDialog } from '../../../../packages/plugins/src/modules/meeting-agenda/client/invitation';
 const command = vi.hoisted(() => vi.fn());
 vi.mock('@keeco/shared/api/client', () => ({
   apiCommand: (...args: unknown[]) => command(...args)

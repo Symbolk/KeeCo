@@ -53,7 +53,7 @@ const definitions = [
 export const codingSkillDefinitions: readonly CodingSkillDefinition[] = definitions.map(
   ([key, name, description]) => {
     const skill = loadAuthoringSkill(
-      new URL(`../../../src/builtin/coding/skills/${key}/SKILL.md`, import.meta.url),
+      new URL(`../../../src/modules/coding/skills/${key}/SKILL.md`, import.meta.url),
       key
     );
     return {

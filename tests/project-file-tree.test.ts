@@ -10,9 +10,9 @@ import {
   planProjectTreeMove,
   planProjectTreeCopy,
   projectTreeNodes
-} from '../packages/plugins/src/builtin/sessions/service/src/project-file-tree.js';
-import { migrateProjectFileTree } from '../packages/plugins/src/builtin/sessions/service/src/project-file-tree-migration.js';
-import { SqliteProjectFileTree } from '../packages/plugins/src/builtin/sessions/service/src/project-file-tree-sqlite.js';
+} from '../packages/plugins/src/modules/sessions/service/src/project-file-tree.js';
+import { migrateProjectFileTree } from '../packages/plugins/src/modules/sessions/service/src/project-file-tree-migration.js';
+import { SqliteProjectFileTree } from '../packages/plugins/src/modules/sessions/service/src/project-file-tree-sqlite.js';
 
 const file = { id: newEntityId(), path: 'src/nested/a.ts', version: 4, digest: 'source' };
 const directory = { id: newEntityId(), path: 'archive', revision: 1 };

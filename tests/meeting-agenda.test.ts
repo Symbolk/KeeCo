@@ -19,7 +19,7 @@ import { mountMeetingAgenda } from '../apps/api/src/meeting-agenda.js';
 import {
   groupAgendaOccurrences,
   linkedAgendaOverlaps
-} from '../packages/plugins/src/builtin/meeting-agenda/occurrences.js';
+} from '../packages/plugins/src/modules/meeting-agenda/occurrences.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {

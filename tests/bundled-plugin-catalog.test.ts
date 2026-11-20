@@ -183,7 +183,7 @@ it('projects actual packaged authoring READMEs with meaningful names and safe re
       { id: `keeco-${key}`, name: `@keeco/${key}`, active: true }
     ])[0]!;
     const readme = await readFile(
-      new URL(`../packages/plugins/src/builtin/authoring/${key}/README.md`, import.meta.url),
+      new URL(`../packages/plugins/src/modules/authoring/${key}/README.md`, import.meta.url),
       'utf8'
     );
     expect(document.product.documentation).toBe(readme);

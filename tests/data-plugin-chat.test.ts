@@ -9,9 +9,9 @@ import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { ProviderCredentialResolver } from '@keeco/model-gateway';
 import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
-import { DocxFormatEngine } from '../packages/plugins/src/builtin/office/service/src/docx-format.js';
+import { DocxFormatEngine } from '../packages/plugins/src/modules/office/service/src/docx-format.js';
 import { pptxEngine } from '@keeco/plugins/builtin/office';
-import { dataChatSchemas } from '../packages/plugins/src/builtin/data/chat.js';
+import { dataChatSchemas } from '../packages/plugins/src/modules/data/chat.js';
 import {
   DATA_APPLICATION_PERMISSIONS,
   encodeDataArchive,

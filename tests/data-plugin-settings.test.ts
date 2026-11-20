@@ -12,7 +12,7 @@ import {
   UnifiedDataStore,
   dataCosine,
   type DataInvocation
-} from '../packages/plugins/src/builtin/data/index.js';
+} from '../packages/plugins/src/modules/data/index.js';
 
 it('persists account defaults, detects lost updates and preserves previously captured settings', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-data-settings-'));

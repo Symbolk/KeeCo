@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
-import AgendaHandoff from '../../../../packages/plugins/src/builtin/meeting-agenda/client/handoff';
+import AgendaHandoff from '../../../../packages/plugins/src/modules/meeting-agenda/client/handoff';
 
 const mocks = vi.hoisted(() => ({ get: vi.fn(), command: vi.fn() }));
 vi.mock('@keeco/shared/api/client', () => ({ apiGet: mocks.get, apiCommand: mocks.command }));
@@ -135,7 +135,7 @@ it('ignores a previous session lookup after switching sessions', async () => {
 
 it('consumes an explicit recording request once and never restarts on remount', async () => {
   const { queueAgendaRecording } =
-    await import('../../../../packages/plugins/src/builtin/meeting-agenda/client/recording-request');
+    await import('../../../../packages/plugins/src/modules/meeting-agenda/client/recording-request');
   const owner = meeting();
   queueAgendaRecording('account', 'session', {
     eventId: 'event-id',
@@ -172,7 +172,7 @@ it('consumes an explicit recording request once and never restarts on remount', 
 
 it('revalidates web meetings before recording without launching the invitation twice', async () => {
   const { queueAgendaRecording } =
-    await import('../../../../packages/plugins/src/builtin/meeting-agenda/client/recording-request');
+    await import('../../../../packages/plugins/src/modules/meeting-agenda/client/recording-request');
   queueAgendaRecording('account', 'session', {
     eventId: 'event-id',
     audioSource: 'microphone',
@@ -196,7 +196,7 @@ it('revalidates web meetings before recording without launching the invitation t
 
 it('disposes preauthorized audio when the authoritative event binding changed', async () => {
   const { queueAgendaRecording } =
-    await import('../../../../packages/plugins/src/builtin/meeting-agenda/client/recording-request');
+    await import('../../../../packages/plugins/src/modules/meeting-agenda/client/recording-request');
   const dispose = vi.fn();
   queueAgendaRecording('account', 'session', {
     eventId: 'different-event',

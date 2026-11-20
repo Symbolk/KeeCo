@@ -60,7 +60,7 @@ it.each([
   const root = await mkdtemp(join(tmpdir(), 'keeco-plugin-export-'));
   try {
     const plugin = join(root, 'node_modules/@keeco/plugins');
-    const compiled = `dist/${subpath}.js`;
+    const compiled = `dist/${subpath.replace(/^builtin\//, 'modules/')}.js`;
     await mkdir(dirname(join(plugin, compiled)), { recursive: true });
     await copyFile(
       new URL('../packages/plugins/package.json', import.meta.url),

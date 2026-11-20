@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { EgressService, type ConnectorExec } from '@keeco/connections';
 import { Context } from '@keeco/cordis';
-import { createFeishuDomainReaders } from '../packages/plugins/src/builtin/connectors/feishu/domain-readers.js';
-import { feishuProviderDefinition } from '../packages/plugins/src/builtin/connectors/feishu/provider.js';
+import { createFeishuDomainReaders } from '../packages/plugins/src/modules/connectors/feishu/domain-readers.js';
+import { feishuProviderDefinition } from '../packages/plugins/src/modules/connectors/feishu/provider.js';
 
 function fixture(responses: Response[], identity: 'user' | 'app' = 'user') {
   const requests: Request[] = [];

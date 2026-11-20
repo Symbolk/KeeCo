@@ -38,7 +38,7 @@ vi.mock('@keeco/shared/api/client', async (importOriginal) => ({
   apiGet: mocks.whiteboardGet,
   apiCommand: mocks.whiteboardCreate
 }));
-vi.mock('../../../../packages/plugins/src/builtin/whiteboard/client/Editor', () => ({
+vi.mock('../../../../packages/plugins/src/modules/whiteboard/client/Editor', () => ({
   default: (props: import('@keeco/plugins/builtin/whiteboard/client').WhiteboardEditorProps) => (
     <button
       onClick={() => props.onAsk('', [new File(['drawing'], '草图.png', { type: 'image/png' })])}

@@ -86,7 +86,7 @@ it('serves the embedded AppWeave offer: catalog, one-click install, failure taxo
         content: Buffer.from(
           readFileSync(
             new URL(
-              '../packages/plugins/src/builtin/appweave-mcp/agent-plugin/' + path,
+              '../packages/plugins/src/modules/appweave-mcp/agent-plugin/' + path,
               import.meta.url
             ),
             'utf8'

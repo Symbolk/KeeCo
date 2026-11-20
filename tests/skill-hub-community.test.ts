@@ -22,7 +22,7 @@ import {
   exportCommunitySkill,
   SqliteHubContributionStore
 } from '@keeco/skills';
-import { zipFromParts } from '../packages/plugins/src/builtin/office/kernel/src/zip.js';
+import { zipFromParts } from '../packages/plugins/src/modules/office/kernel/src/zip.js';
 
 describe('community Skill adapter', () => {
   it('uses trusted platform parameters for agent search and exposes only human-reviewed installation', async () => {

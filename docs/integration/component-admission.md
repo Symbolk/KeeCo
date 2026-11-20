@@ -63,7 +63,7 @@ MCP 代码声明的协议 profile 为 `2026-07-28` 和 `2025-11-25`；SDK 版本
 | WorkBuddy                                        | 按选中的配置路径显示 ACP · Streamable HTTP 或 A2A · stdio | 已修正发现结果的标签并加入两条配置路径的回归测试；标签不是握手证明 |
 | Kimi Work                                        | 只读检测；configuration 返回 null                         | 安装后状态仍为 unsupported；当前没有可用运行适配器                 |
 
-证据：[发现目录](../../packages/plugins/src/builtin/external-agents/discovery.ts)、[原生 ACP 配置](../../packages/plugins/src/builtin/external-agents/native-acp-config.ts)、[WorkBuddy 原生路径](../../packages/plugins/src/builtin/external-agents/workbuddy-native.ts)、[HTTP 传输](../../packages/plugins/src/builtin/external-agents/workbuddy-http.ts)。这些是实现事实核对，本次没有登录或运行用户的第三方智能体。
+证据：[发现目录](../../packages/plugins/src/modules/external-agents/discovery.ts)、[原生 ACP 配置](../../packages/plugins/src/modules/external-agents/native-acp-config.ts)、[WorkBuddy 原生路径](../../packages/plugins/src/modules/external-agents/workbuddy-native.ts)、[HTTP 传输](../../packages/plugins/src/modules/external-agents/workbuddy-http.ts)。这些是实现事实核对，本次没有登录或运行用户的第三方智能体。
 
 ## 3. 统一接入规则
 

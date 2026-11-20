@@ -4,16 +4,16 @@ import { tmpdir } from 'node:os';
 import { beforeEach, afterEach, describe, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import { MemoryBudgetReservations } from '../packages/quota/src/reservations.js';
-import { SqliteDelegationInboxStore } from '../packages/plugins/src/builtin/sessions/service/src/delegation-inbox-sqlite.js';
-import { SqliteDelegationOutboxStore } from '../packages/plugins/src/builtin/sessions/service/src/delegation-outbox-sqlite.js';
-import { SqliteDelegationUsageStore } from '../packages/plugins/src/builtin/sessions/service/src/delegation-usage.js';
+import { SqliteDelegationInboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-sqlite.js';
+import { SqliteDelegationOutboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-outbox-sqlite.js';
+import { SqliteDelegationUsageStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-usage.js';
 import {
   createDelegationActualBillRecorder,
   modelBillMicrosToCents,
   settleDelegationBudgetActual,
   type DelegationModelBillPort
-} from '../packages/plugins/src/builtin/sessions/service/src/delegation-usage-actual.js';
-import { DelegationNonCanonicalIntegerError } from '../packages/plugins/src/builtin/sessions/service/src/delegation-canonical-integers.js';
+} from '../packages/plugins/src/modules/sessions/service/src/delegation-usage-actual.js';
+import { DelegationNonCanonicalIntegerError } from '../packages/plugins/src/modules/sessions/service/src/delegation-canonical-integers.js';
 
 const T0 = new Date('2026-10-18T04:00:00.000Z');
 

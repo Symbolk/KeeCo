@@ -281,7 +281,7 @@ describe('stripCodeArchivePackage', () => {
     );
   });
 
-  it.each(['packages/development-runtime', 'packages/plugins/src/builtin/authoring'])(
+  it.each(['packages/development-runtime', 'packages/plugins/src/modules/authoring'])(
     'restores %s archives while refusing sibling packages',
     (group) => {
       const files = [
@@ -311,10 +311,10 @@ describe('firstPartyClosure', () => {
       dependencies: { '@keeco/domain': '1.0.0' }
     });
     await buildPackageArchive(root, { name: '@keeco/domain', version: '1.0.0' });
-    await mkdir(join(root, 'packages/plugins/src/builtin/knowledge'), { recursive: true });
+    await mkdir(join(root, 'packages/plugins/src/modules/knowledge'), { recursive: true });
     await rename(
       join(root, 'packages/domain'),
-      join(root, 'packages/plugins/src/builtin/knowledge/engine')
+      join(root, 'packages/plugins/src/modules/knowledge/engine')
     );
     expect(packageNameOf('@keeco/plugins/builtin/knowledge')).toBe('@keeco/plugins');
     const closure = await firstPartyClosure(root, [
@@ -359,8 +359,8 @@ describe('PublishedCodeRecovery', () => {
         name: '@keeco/plugins',
         version: '1.0.0',
         entry: 'export const marker = "composition-root";',
-        exports: { '.': './dist/index.js', './builtin/*': { import: './dist/builtin/*/index.js' } },
-        files: { 'dist/builtin/knowledge/index.js': 'export const marker = "retained-knowledge";' }
+        exports: { '.': './dist/index.js', './builtin/*': { import: './dist/modules/*/index.js' } },
+        files: { 'dist/modules/knowledge/index.js': 'export const marker = "retained-knowledge";' }
       }
     ]);
     const loader = recovery(fixture);

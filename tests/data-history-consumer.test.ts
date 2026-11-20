@@ -12,7 +12,7 @@ import type { DataChatTool, VersionRef } from '@keeco/plugins/builtin/data';
 import { SqliteProjects, SqliteSessionStore } from '@keeco/plugins/builtin/sessions';
 import { unavailableSessionRunPorts } from '@keeco/plugins/composition';
 import { LocalProjectFolders } from '@keeco/plugins/builtin/projects';
-import { LocalCodeFiles } from '../packages/plugins/dist/builtin/project-files/local-files.js';
+import { LocalCodeFiles } from '../packages/plugins/dist/modules/project-files/local-files.js';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { SqliteAuthorityCeilingSource } from '@keeco/identity';

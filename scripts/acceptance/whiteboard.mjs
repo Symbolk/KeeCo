@@ -14,7 +14,7 @@ import {
   createWhiteboardPlugin,
   createSqliteWhiteboardStore,
   whiteboardTools
-} from '../../packages/plugins/src/builtin/whiteboard/index.ts';
+} from '../../packages/plugins/src/modules/whiteboard/index.ts';
 import { mountWhiteboards } from '../../apps/api/src/whiteboards.ts';
 
 const output = resolve('.local/whiteboard-acceptance');
@@ -320,7 +320,7 @@ try {
   checks.push('保存失败保留预览并阻止关闭；重试只保存一次，放弃恢复后端；实体 ID 均为 UUID v7');
   const editorModule = [
     ...vite.environments.client.moduleGraph.getModulesByFile(
-      resolve('packages/plugins/src/builtin/whiteboard/client/Editor.tsx')
+      resolve('packages/plugins/src/modules/whiteboard/client/Editor.tsx')
     )
   ][0];
   assert.ok(editorModule);

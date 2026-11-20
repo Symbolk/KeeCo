@@ -1,12 +1,12 @@
-import { LocalProjectEnvironments } from '../packages/plugins/dist/builtin/project-files/local-environments.js';
+import { LocalProjectEnvironments } from '../packages/plugins/dist/modules/project-files/local-environments.js';
 import { createNpmDependencyRuntime } from '@keeco/execution-plane';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import {
   LocalCodeExecution,
   isTestCommand
-} from '../packages/plugins/dist/builtin/project-files/local-execution.js';
-import { LocalProjectGit } from '../packages/plugins/dist/builtin/project-files/local-git.js';
+} from '../packages/plugins/dist/modules/project-files/local-execution.js';
+import { LocalProjectGit } from '../packages/plugins/dist/modules/project-files/local-git.js';
 import { mkdtemp, mkdir, realpath, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -21,7 +21,7 @@ import { SqliteDatabase } from '@keeco/storage';
 import { SqliteProjects, SqliteSessionStore } from '@keeco/plugins/builtin/sessions';
 import { unavailableSessionRunPorts } from '@keeco/plugins/composition';
 import { LocalProjectFolders } from '@keeco/plugins/builtin/projects';
-import { LocalCodeFiles } from '../packages/plugins/dist/builtin/project-files/local-files.js';
+import { LocalCodeFiles } from '../packages/plugins/dist/modules/project-files/local-files.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 
 async function world(submodule = false) {

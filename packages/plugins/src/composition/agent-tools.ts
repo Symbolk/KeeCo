@@ -1,32 +1,32 @@
 import type { Context, Fiber } from '@keeco/cordis';
-import { builtinCapabilityOwner } from '../builtin/catalog.js';
-import { ownBuiltinTools } from '../builtin/owned-tools.js';
-import type { BuiltinToolContribution } from '../builtin/types.js';
+import { builtinCapabilityOwner } from '../modules/catalog.js';
+import { ownBuiltinTools } from '../modules/owned-tools.js';
+import type { BuiltinToolContribution } from '../modules/types.js';
 import {
   agentRuntimeTools,
   sessionRuntimeTools,
   type SessionRuntimeHost
-} from '../builtin/sessions/index.js';
-import { memoryTools } from '../builtin/memory/index.js';
-import { websearchTools } from '../builtin/websearch/index.js';
-import { skillTools } from '../builtin/skills/index.js';
-import { interactionNativeTools } from '../builtin/interactions/index.js';
+} from '../modules/sessions/index.js';
+import { memoryTools } from '../modules/memory/index.js';
+import { websearchTools } from '../modules/websearch/index.js';
+import { skillTools } from '../modules/skills/index.js';
+import { interactionNativeTools } from '../modules/interactions/index.js';
 import {
   projectManagementTools,
   projectContextTools,
   projectGitTools
-} from '../builtin/projects/index.js';
-import type { ProjectToolHost, ProjectGitToolHost } from '../builtin/projects/tools.js';
+} from '../modules/projects/index.js';
+import type { ProjectToolHost, ProjectGitToolHost } from '../modules/projects/tools.js';
 import {
   projectFileNativeTools,
   projectProcessNativeTools
-} from '../builtin/project-files/index.js';
+} from '../modules/project-files/index.js';
 import type {
   ProjectFileToolHost,
   ProjectProcessToolHost
-} from '../builtin/project-files/tools.js';
-import { sessionManagementTools } from '../builtin/session-management/index.js';
-import type { WorkManagement } from '../builtin/work-management/index.js';
+} from '../modules/project-files/tools.js';
+import { sessionManagementTools } from '../modules/session-management/index.js';
+import type { WorkManagement } from '../modules/work-management/index.js';
 
 /** Composition owns business selection; the execution target owns sealed dispatch only. */
 export function createCoreToolContributions(options: {

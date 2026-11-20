@@ -212,7 +212,7 @@ async function mountConversationSample(page) {
         host.remove();
       };
     },
-    `/@fs/${fileURLToPath(new URL('../../packages/plugins/src/builtin/sessions/client', import.meta.url))}`
+    `/@fs/${fileURLToPath(new URL('../../packages/plugins/src/modules/sessions/client', import.meta.url))}`
   );
   await page
     .locator('#appearance-conversation-sample .agent-message-diagram-preview svg')

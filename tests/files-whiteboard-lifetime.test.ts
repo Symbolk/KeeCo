@@ -11,8 +11,8 @@ import { PersonalFilesService, SqliteFileCatalog } from '@keeco/plugins/builtin/
 import {
   WhiteboardService,
   type BoardActor
-} from '../packages/plugins/src/builtin/whiteboard/service.js';
-import { createSqliteWhiteboardStore } from '../packages/plugins/src/builtin/whiteboard/store.js';
+} from '../packages/plugins/src/modules/whiteboard/service.js';
+import { createSqliteWhiteboardStore } from '../packages/plugins/src/modules/whiteboard/store.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];

@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { newEntityId } from '@keeco/ids';
 import { nativeDesktopProfile, spawnProtocolProcess } from '@keeco/agent-runtime';
-import { OpenClawNativeLibrary } from '../../packages/plugins/dist/builtin/external-agents/openclaw-library.js';
+import { OpenClawNativeLibrary } from '../../packages/plugins/dist/modules/external-agents/openclaw-library.js';
 
 export async function seedOpenClawConversation(config, cwd, memory) {
   const configPath = config?.nativeAcp.environment.OPENCLAW_CONFIG_PATH;

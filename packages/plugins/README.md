@@ -9,7 +9,7 @@
 - `@keeco/plugins/composition`：API、Worker 的组合、工具装配和发布恢复。
 
 ```text
-src/builtin/
+src/modules/
   knowledge/          # 工具、Cordis 宿主，engine/ 内为知识库实现
   directory/          # 通讯录服务及工具
   projects/           # 项目管理与材料、Git 工具，client/ 仓库操作界面
@@ -60,7 +60,7 @@ src/composition/
 
 ## 外部服务连接
 
-`connections` 与 `credentials` 是基础插件，不向模型暴露原文凭据读取操作，也不计入 146 项业务操作基线。服务插件注册适配器，API、Worker 与个人本地入口复用同一 Cordis 服务；操作许可仍由 `ctx.approval` 与实际任务绑定检查。连接器按新系统实现，统一使用 `connectionId` 和权威 `ownerAccountId`，不保留旧格式兼容。当前范围与接入方式见 [连接插件说明](src/builtin/connections/README.md)。
+`connections` 与 `credentials` 是基础插件，不向模型暴露原文凭据读取操作，也不计入 146 项业务操作基线。服务插件注册适配器，API、Worker 与个人本地入口复用同一 Cordis 服务；操作许可仍由 `ctx.approval` 与实际任务绑定检查。连接器按新系统实现，统一使用 `connectionId` 和权威 `ownerAccountId`，不保留旧格式兼容。当前范围与接入方式见 [连接插件说明](src/modules/connections/README.md)。
 
 ## 浏览器实现的归属
 

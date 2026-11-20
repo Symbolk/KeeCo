@@ -17,7 +17,7 @@ import {
   createSqliteAgendaStore,
   type CaldavProvider
 } from '@keeco/plugins/builtin/meeting-agenda';
-import { parseCaldavEvents } from '../packages/plugins/src/builtin/meeting-agenda/caldav-events.js';
+import { parseCaldavEvents } from '../packages/plugins/src/modules/meeting-agenda/caldav-events.js';
 import { caldavFixture } from './fixtures/agenda-caldav.js';
 
 const clean: (() => Promise<unknown>)[] = [];

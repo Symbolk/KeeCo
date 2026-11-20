@@ -260,7 +260,7 @@ describe('builtin module catalogue', () => {
       expect(entry.owner).toBe(
         entry.module === 'automation'
           ? 'packages/automation'
-          : `packages/plugins/src/builtin/${entry.module}`
+          : `packages/plugins/src/modules/${entry.module}`
       );
       expect(entry.capabilities?.length).toBe(entry.operationCount);
       await expect(entry.load()).resolves.toBeTypeOf('object');

@@ -45,6 +45,6 @@
     "vitest.config.ts",
     "apiProxyTarget.ts",
     "components",
-    "../../packages/plugins/src/builtin/**/client"
+    "../../packages/plugins/src/modules/**/client"
   ]
 }

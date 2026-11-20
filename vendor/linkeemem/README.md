@@ -19,7 +19,7 @@ and both licenses with the generated module.
 
 ## Full upstream tool service
 
-The shipped Agent Plugin in `packages/plugins/src/builtin/memory/agent-plugin` contains the upstream `skills/linkeemem/SKILL.md` from commit `5fe9cd1b8f2edd722513d08365fa6a156e4630b3` and declares the upstream default loopback HTTP endpoint in `mcp.json`.
+The shipped Agent Plugin in `packages/plugins/src/modules/memory/agent-plugin` contains the upstream `skills/linkeemem/SKILL.md` from commit `5fe9cd1b8f2edd722513d08365fa6a156e4630b3` and declares the upstream default loopback HTTP endpoint in `mcp.json`.
 
 The optional independent library connection uses master’s Streamable HTTP
 endpoint and the installed MCP owner. Tools are discovered at enablement, not

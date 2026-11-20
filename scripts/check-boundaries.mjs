@@ -584,7 +584,7 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
         rel.startsWith('src/client/shared/') &&
         !CLIENT_TEST_NOISE.test(rel) &&
         browserTarget &&
-        /^packages\/plugins\/src\/builtin\/.*\/client\//.test(relPath(rootDir, browserTarget))
+        /^packages\/plugins\/src\/modules\/.*\/client\//.test(relPath(rootDir, browserTarget))
       )
         push(
           rel,

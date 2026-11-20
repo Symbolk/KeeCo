@@ -12,7 +12,7 @@ import {
   memoryOfficeTemplateCatalog,
   sqliteOfficeTemplateCatalog,
   sqliteTemplateBlobs
-} from '../../packages/plugins/src/builtin/office/template-catalog.js';
+} from '../../packages/plugins/src/modules/office/template-catalog.js';
 
 const computations: ComputeHost[] = [];
 afterEach(async () => {

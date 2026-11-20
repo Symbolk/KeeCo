@@ -89,7 +89,7 @@ const definitions = [
 
 function skillFiles(key: string): InstructionSkillFile[] {
   const directory = new URL(
-    `../../../src/builtin/office/skills/${key}/references/`,
+    `../../../src/modules/office/skills/${key}/references/`,
     import.meta.url
   );
   return readdirSync(directory)
@@ -110,7 +110,7 @@ function skillFiles(key: string): InstructionSkillFile[] {
 export const officeSkillDefinitions: readonly OfficeSkillDefinition[] = definitions.map(
   ([key, name, description]) => {
     const skill = loadAuthoringSkill(
-      new URL(`../../../src/builtin/office/skills/${key}/SKILL.md`, import.meta.url),
+      new URL(`../../../src/modules/office/skills/${key}/SKILL.md`, import.meta.url),
       key
     );
     return {

@@ -4,7 +4,7 @@ import {
   ASR_PREFERENCE_CHANGED,
   fetchAsrPreference
 } from '@keeco/plugins/builtin/speech/client/api/asrStream';
-import { useSpeechConfiguration } from '../../../../packages/plugins/src/builtin/meeting/client/useSpeechConfiguration';
+import { useSpeechConfiguration } from '../../../../packages/plugins/src/modules/meeting/client/useSpeechConfiguration';
 
 vi.mock('@keeco/plugins/builtin/speech/client/api/asrStream', () => ({
   ASR_PREFERENCE_CHANGED: 'keeco:asr-preference-changed',

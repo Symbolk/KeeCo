@@ -11,13 +11,13 @@
       "path": "../../packages/interaction-view"
     },
     {
-      "path": "../../packages/plugins/src/builtin/computer/cua"
+      "path": "../../packages/plugins/src/modules/computer/cua"
     },
     {
-      "path": "../../packages/plugins/src/builtin/computer/service"
+      "path": "../../packages/plugins/src/modules/computer/service"
     },
     {
-      "path": "../../packages/plugins/src/builtin/knowledge/engine"
+      "path": "../../packages/plugins/src/modules/knowledge/engine"
     },
     {
       "path": "../../packages/contracts"
@@ -56,7 +56,7 @@
       "path": "../../packages/cordis"
     },
     {
-      "path": "../../packages/plugins/src/builtin/interactions/genui"
+      "path": "../../packages/plugins/src/modules/interactions/genui"
     },
     {
       "path": "../../packages/ids"
@@ -71,10 +71,10 @@
       "path": "../../packages/interaction-runtime"
     },
     {
-      "path": "../../packages/plugins/src/builtin/browser/service"
+      "path": "../../packages/plugins/src/modules/browser/service"
     },
     {
-      "path": "../../packages/plugins/src/builtin/browser/playwright"
+      "path": "../../packages/plugins/src/modules/browser/playwright"
     },
     {
       "path": "../../packages/notifications"

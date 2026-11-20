@@ -9,7 +9,7 @@ import {
   DesktopAgentConnection,
   openExternalAgentStore
 } from '@keeco/plugins/builtin/external-agents';
-import type { DesktopHostFactory } from '../packages/plugins/src/builtin/external-agents/desktop-host.js';
+import type { DesktopHostFactory } from '../packages/plugins/src/modules/external-agents/desktop-host.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {

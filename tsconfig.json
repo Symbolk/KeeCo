@@ -8,19 +8,19 @@
       "path": "./packages/app-store"
     },
     {
-      "path": "./packages/plugins/src/builtin/computer/cua"
+      "path": "./packages/plugins/src/modules/computer/cua"
     },
     {
-      "path": "./packages/plugins/src/builtin/computer/service"
+      "path": "./packages/plugins/src/modules/computer/service"
     },
     {
-      "path": "./packages/plugins/src/builtin/authoring/creator-runtime"
+      "path": "./packages/plugins/src/modules/authoring/creator-runtime"
     },
     {
-      "path": "./packages/plugins/src/builtin/authoring/agent-creator"
+      "path": "./packages/plugins/src/modules/authoring/agent-creator"
     },
     {
-      "path": "./packages/plugins/src/builtin/authoring/skill-creator"
+      "path": "./packages/plugins/src/modules/authoring/skill-creator"
     },
     {
       "path": "./packages/ids"
@@ -41,13 +41,13 @@
       "path": "./packages/interaction-node"
     },
     {
-      "path": "./packages/plugins/src/builtin/browser/playwright"
+      "path": "./packages/plugins/src/modules/browser/playwright"
     },
     {
-      "path": "./packages/plugins/src/builtin/browser/mcp"
+      "path": "./packages/plugins/src/modules/browser/mcp"
     },
     {
-      "path": "./packages/plugins/src/builtin/browser/service"
+      "path": "./packages/plugins/src/modules/browser/service"
     },
     {
       "path": "./packages/traces"
@@ -59,7 +59,7 @@
       "path": "./packages/agent-context"
     },
     {
-      "path": "./packages/plugins/src/builtin/agents/platform"
+      "path": "./packages/plugins/src/modules/agents/platform"
     },
     {
       "path": "./apps/api"
@@ -89,7 +89,7 @@
       "path": "./packages/channels"
     },
     {
-      "path": "packages/plugins/src/builtin/credentials/service"
+      "path": "packages/plugins/src/modules/credentials/service"
     },
     {
       "path": "./packages/config"
@@ -107,13 +107,13 @@
       "path": "./packages/imports"
     },
     {
-      "path": "./packages/plugins/src/builtin/knowledge/engine"
+      "path": "./packages/plugins/src/modules/knowledge/engine"
     },
     {
       "path": "./packages/legacy-history"
     },
     {
-      "path": "./packages/plugins/src/builtin/memory/engine"
+      "path": "./packages/plugins/src/modules/memory/engine"
     },
     {
       "path": "./packages/highlights"
@@ -140,13 +140,13 @@
       "path": "./packages/redis"
     },
     {
-      "path": "./packages/plugins/src/builtin/sessions/service"
+      "path": "./packages/plugins/src/modules/sessions/service"
     },
     {
       "path": "./packages/secrets"
     },
     {
-      "path": "./packages/plugins/src/builtin/skills/service"
+      "path": "./packages/plugins/src/modules/skills/service"
     },
     {
       "path": "./packages/storage"
@@ -155,7 +155,7 @@
       "path": "./packages/usage"
     },
     {
-      "path": "./packages/plugins/src/builtin/office/kernel"
+      "path": "./packages/plugins/src/modules/office/kernel"
     },
     {
       "path": "./packages/branding"
@@ -170,10 +170,10 @@
       "path": "./packages/protocol-mcp"
     },
     {
-      "path": "./packages/plugins/src/builtin/office/service"
+      "path": "./packages/plugins/src/modules/office/service"
     },
     {
-      "path": "./packages/plugins/src/builtin/websearch/service"
+      "path": "./packages/plugins/src/modules/websearch/service"
     },
     {
       "path": "./packages/conversion"
@@ -206,19 +206,19 @@
       "path": "./packages/model-adapters"
     },
     {
-      "path": "./packages/plugins/src/builtin/authoring/optimization-runtime"
+      "path": "./packages/plugins/src/modules/authoring/optimization-runtime"
     },
     {
-      "path": "./packages/plugins/src/builtin/authoring/skill-optimizer"
+      "path": "./packages/plugins/src/modules/authoring/skill-optimizer"
     },
     {
-      "path": "./packages/plugins/src/builtin/authoring/agent-optimizer"
+      "path": "./packages/plugins/src/modules/authoring/agent-optimizer"
     },
     {
-      "path": "./packages/plugins/src/builtin/authoring/authoring-guidance"
+      "path": "./packages/plugins/src/modules/authoring/authoring-guidance"
     },
     {
-      "path": "packages/plugins/src/builtin/connections/service"
+      "path": "packages/plugins/src/modules/connections/service"
     },
     {
       "path": "./packages/plugin-metadata"

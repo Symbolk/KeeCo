@@ -15,7 +15,7 @@ import {
   type CodexConnectionConfig,
   type CodexRpcFactory
 } from '@keeco/plugins/builtin/external-agents';
-import { AgentRpc } from '../packages/plugins/src/builtin/external-agents/rpc.js';
+import { AgentRpc } from '../packages/plugins/src/modules/external-agents/rpc.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {

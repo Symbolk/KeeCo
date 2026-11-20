@@ -36,7 +36,7 @@ import type {
   RunSettlementCallback
 } from '../packages/execution-plane/dist/harness/run-orchestrator.js';
 import { createPersonalLocalSubmissionResolver } from '../packages/execution-plane/dist/personal-local-session-execution.js';
-import { SqliteSessionStore } from '../packages/plugins/src/builtin/sessions/service/src/sqlite.js';
+import { SqliteSessionStore } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
 
 const BUDGET: RunBudget = { maxCalls: 10, maxAttemptsPerCall: 3, runDeadlineMs: 3_600_000 };
 // Same clock discipline as the recovery suite: seeds use the real current

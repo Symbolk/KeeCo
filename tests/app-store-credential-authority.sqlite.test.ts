@@ -14,7 +14,7 @@ import {
 } from '@keeco/connections';
 import { httpAppDescription } from './fixtures/retired-http-application.js';
 import { nativeAppStoreDescriptions } from '../packages/plugins/dist/composition/app-store-native-definitions.js';
-import { feishuProviderDefinition } from '../packages/plugins/dist/builtin/connectors/feishu/provider.js';
+import { feishuProviderDefinition } from '../packages/plugins/dist/modules/connectors/feishu/provider.js';
 import type { Principal, AppStoreOwner } from '@keeco/contracts';
 import { LocalAppStoreCredentialAuthority } from '../apps/api/src/app-store-credential-authority.js';
 

@@ -13,11 +13,11 @@ import { ConnectorToolTarget, sessionPluginComposition } from '@keeco/execution-
 import { ToolRuntime } from '@keeco/harness/runtime/tools';
 import { SystemPrompt } from '@keeco/harness/runtime/context';
 import type { ExecutionBinding } from '@keeco/agent-runtime';
-import { createFeishuCalendarConnector } from '../packages/plugins/src/builtin/connections/feishu/adapter.js';
+import { createFeishuCalendarConnector } from '../packages/plugins/src/modules/connections/feishu/adapter.js';
 import {
   createFeishuProviderPlugin,
   createFeishuProviderManifestPlugin
-} from '../packages/plugins/src/builtin/connectors/feishu/provider.js';
+} from '../packages/plugins/src/modules/connectors/feishu/provider.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {

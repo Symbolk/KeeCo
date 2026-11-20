@@ -38,9 +38,9 @@ export function bundledPluginDocumentation(packageKey: string): PluginDocumentat
     key === 'automation'
       ? '../../../packages/automation/'
       : name
-        ? `../../../packages/plugins/src/builtin/authoring/${name}/`
+        ? `../../../packages/plugins/src/modules/authoring/${name}/`
         : skills
-          ? `../../../packages/plugins/src/builtin/${key}/`
+          ? `../../../packages/plugins/src/modules/${key}/`
           : `../../../packages/plugins/documentation/${sharedGuide ? 'bundled' : key}/`;
   const files = skills
     ? [

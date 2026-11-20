@@ -18,8 +18,8 @@ import {
 } from '@keeco/session';
 import type { RunRecord } from '@keeco/agent-runtime';
 import { unavailableSessionRunPorts } from '@keeco/plugins/composition';
-import { WorkManagement } from '../packages/plugins/src/builtin/work-management/service.js';
-import { SqliteWorkManagementReader } from '../packages/plugins/src/builtin/work-management/sqlite.js';
+import { WorkManagement } from '../packages/plugins/src/modules/work-management/service.js';
+import { SqliteWorkManagementReader } from '../packages/plugins/src/modules/work-management/sqlite.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 
 async function world() {

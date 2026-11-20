@@ -93,7 +93,7 @@ function installChromium() {
   // setup provisions it. Resolved from the workspace that declares the pin, and
   // run through process.execPath because Windows only spawns npm through a shell.
   const requirePlaywright = createRequire(
-    new URL('../packages/plugins/src/builtin/browser/playwright/package.json', import.meta.url)
+    new URL('../packages/plugins/src/modules/browser/playwright/package.json', import.meta.url)
   );
   let playwrightPackage;
   try {

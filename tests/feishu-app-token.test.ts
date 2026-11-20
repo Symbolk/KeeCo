@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { EgressError, EgressService, type AuthorizedFetch } from '@keeco/connections';
 import { Context } from '@keeco/cordis';
-import { exchangeFeishuAppToken } from '../packages/plugins/src/builtin/connectors/feishu/app-token.js';
-import { feishuProviderDefinition } from '../packages/plugins/src/builtin/connectors/feishu/provider.js';
+import { exchangeFeishuAppToken } from '../packages/plugins/src/modules/connectors/feishu/app-token.js';
+import { feishuProviderDefinition } from '../packages/plugins/src/modules/connectors/feishu/provider.js';
 const body = (patch: Record<string, unknown> = {}) => ({
   code: 0,
   access_token: 'app.jwt.token',

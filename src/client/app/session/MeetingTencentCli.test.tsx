@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { TencentConnectionDialog } from '../../../../packages/plugins/src/builtin/meeting-agenda/client/tencent-connection';
+import { TencentConnectionDialog } from '../../../../packages/plugins/src/modules/meeting-agenda/client/tencent-connection';
 const state = vi.hoisted(() => ({ get: vi.fn(), command: vi.fn(), phase: 'idle' }));
 vi.mock('@keeco/shared/api/client', () => ({ apiGet: state.get, apiCommand: state.command }));
 beforeEach(() => {

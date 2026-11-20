@@ -14,19 +14,19 @@ export function harnessAliases(repoRoot) {
     ),
     '@keeco/plugins/builtin/directory/capabilities': resolve(
       repoRoot,
-      'packages/plugins/src/builtin/directory/capabilities.ts'
+      'packages/plugins/src/modules/directory/capabilities.ts'
     ),
     '@keeco/plugins/builtin/knowledge/capabilities': resolve(
       repoRoot,
-      'packages/plugins/src/builtin/knowledge/capabilities.ts'
+      'packages/plugins/src/modules/knowledge/capabilities.ts'
     ),
     '@keeco/plugins/builtin/work-management': resolve(
       repoRoot,
-      'packages/plugins/src/builtin/work-management/specs.ts'
+      'packages/plugins/src/modules/work-management/specs.ts'
     ),
     '@keeco/plugins/builtin/permissions': resolve(
       repoRoot,
-      'packages/plugins/src/builtin/permissions/index.ts'
+      'packages/plugins/src/modules/permissions/index.ts'
     ),
     '@keeco/harness': resolve(repoRoot, 'packages/harness/src/core.ts'),
     '@keeco/harness/core': resolve(repoRoot, 'packages/harness/src/core.ts'),

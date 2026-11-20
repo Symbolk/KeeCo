@@ -31,7 +31,7 @@ import { loopbackPeer } from './fixtures/mcp-installed/helpers.js';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
-import { AgentRpc } from '../packages/plugins/src/builtin/external-agents/rpc.js';
+import { AgentRpc } from '../packages/plugins/src/modules/external-agents/rpc.js';
 
 const codex = await discoverCodexExecutable(process.env.PATH);
 async function fixture(localMcpListeners: () => Promise<string[]> = async () => []) {

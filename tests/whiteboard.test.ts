@@ -16,7 +16,7 @@ import {
   objectSvg,
   type BoardActor
 } from '@keeco/plugins/builtin/whiteboard';
-import { drawingHistory } from '../packages/plugins/src/builtin/whiteboard/client/history.js';
+import { drawingHistory } from '../packages/plugins/src/modules/whiteboard/client/history.js';
 import { mountWhiteboards } from '../apps/api/src/whiteboards.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];

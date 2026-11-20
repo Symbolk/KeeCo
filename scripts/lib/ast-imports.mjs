@@ -297,7 +297,7 @@ export function aliasResolve(specifier, fromFile, aliasConfigs) {
 /** Read workspace manifests, including private build units owned by builtin plugins. */
 export async function readWorkspaceMap(root) {
   const map = new Map();
-  const directories = ['packages', 'apps', 'packages/plugins/src/builtin'];
+  const directories = ['packages', 'apps', 'packages/plugins/src/modules'];
   for (const directory of directories) {
     let entries;
     try {

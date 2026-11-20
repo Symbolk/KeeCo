@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { listProjectFilePaths } from '../packages/plugins/src/builtin/sessions/service/src/project-file-paths.js';
+import { listProjectFilePaths } from '../packages/plugins/src/modules/sessions/service/src/project-file-paths.js';
 import type { ProjectFileStore } from '@keeco/plugins/builtin/sessions';
 const actor = { tenantId: 'tenant', userId: 'user' };
 const file = (name: string) => ({ name, kind: 'file' as const, version: null, sizeBytes: null });

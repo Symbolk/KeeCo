@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { InMemoryCredentialStore } from '@keeco/credentials';
 import { ConnectionsHost, ConnectionInvokeError, type ConnectorExec } from '@keeco/connections';
-import { createGithubProviderPlugin } from '../packages/plugins/src/builtin/connectors/github/provider.js';
-import { createGiteeProviderPlugin } from '../packages/plugins/src/builtin/connectors/gitee/provider.js';
+import { createGithubProviderPlugin } from '../packages/plugins/src/modules/connectors/github/provider.js';
+import { createGiteeProviderPlugin } from '../packages/plugins/src/modules/connectors/gitee/provider.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {

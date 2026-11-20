@@ -17,7 +17,7 @@ await mkdir(root, { recursive: true });
 const workspace = new AppWeaveWorkspace(resolve(root));
 const guide = await readFile(
   new URL(
-    '../../../packages/plugins/src/builtin/appweave-mcp/agent-plugin/skills/appweave-mcp/SKILL.md',
+    '../../../packages/plugins/src/modules/appweave-mcp/agent-plugin/skills/appweave-mcp/SKILL.md',
     import.meta.url
   ),
   'utf8'

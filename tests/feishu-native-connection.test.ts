@@ -20,8 +20,8 @@ import {
   createOAuthPkceAuthMethod,
   createDeviceCodeAuthMethod
 } from '@keeco/connections';
-import { feishuProviderDefinition } from '../packages/plugins/src/builtin/connectors/feishu/provider.js';
-import { createFeishuNativeCalendarConnector } from '../packages/plugins/src/builtin/connectors/feishu/calendar.js';
+import { feishuProviderDefinition } from '../packages/plugins/src/modules/connectors/feishu/provider.js';
+import { createFeishuNativeCalendarConnector } from '../packages/plugins/src/modules/connectors/feishu/calendar.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {

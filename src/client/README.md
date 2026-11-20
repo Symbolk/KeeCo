@@ -9,7 +9,7 @@
 | `admin`                                        | 管理后台路由、管理视图与权限入口                                                         | 复制的插件业务实现                              |
 | `components`                                   | 通用控件、认证界面、设置面板、插件视图容器、差异视图及第三方 UI 适配                     | 领域 API 调用、技能导入、插件配置状态管理       |
 | `shared`                                       | API 传输与协议类型、身份认证、模型网关、宿主桥接、主题、语言、平台查询基础与插件 UI 契约 | 可见 UI、插件业务调用、应用页面以及它们的转出口 |
-| `packages/plugins/src/builtin/<domain>/client` | 该业务的界面、模型、编辑规则、查询、操作与测试                                           | 对 `app`、`admin` 或旧 `features` 的反向依赖    |
+| `packages/plugins/src/modules/<domain>/client` | 该业务的界面、模型、编辑规则、查询、操作与测试                                           | 对 `app`、`admin` 或旧 `features` 的反向依赖    |
 
 `features` 已退役。插件管理是应用平台职责，统一在 `app/plugins`；具体插件的实现归所属业务目录。
 
@@ -21,7 +21,7 @@
 
 ## 业务所有者
 
-以下目录均相对于 `packages/plugins/src/builtin`：
+以下目录均相对于 `packages/plugins/src/modules`：
 
 | 目录                     | 职责                                                                |
 | ------------------------ | ------------------------------------------------------------------- |

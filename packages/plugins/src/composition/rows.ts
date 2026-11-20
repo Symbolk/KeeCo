@@ -1,6 +1,6 @@
 import { agentContextConfigSchema, agentContextPlugin } from '@keeco/agent-context';
-import { createDirectoryPlugin } from '../builtin/directory/index.js';
-import { createKnowledgePlugin, type KnowledgePluginOptions } from '../builtin/knowledge/index.js';
+import { createDirectoryPlugin } from '../modules/directory/index.js';
+import { createKnowledgePlugin, type KnowledgePluginOptions } from '../modules/knowledge/index.js';
 import { createSkillsPlugin, type AkoServiceOptions } from '@keeco/skills';
 import {
   createAutomationPlugin,
@@ -23,19 +23,19 @@ import {
   memoryConfigSchema,
   memoryProjection,
   type MemoryPluginDeps
-} from '../builtin/memory/index.js';
+} from '../modules/memory/index.js';
 import { GovernedGatewayKeyServiceHost } from '@keeco/model-gateway';
 import { monitorPlugin } from '@keeco/monitor';
 import {
   createOfficePlugin,
   officeProjection,
   type OfficePluginOptions
-} from '../builtin/office/index.js';
+} from '../modules/office/index.js';
 import { createTagsPlugin, type TagsServiceDeps } from '@keeco/tags';
 import { createWebSearchPlugin, type WebSearchOptions } from '@keeco/websearch';
 import type { Pool } from 'pg';
 import type { PluginRegistration } from './mount.js';
-import type { CapabilityPermissionPort } from '../builtin/permissions/index.js';
+import type { CapabilityPermissionPort } from '../modules/permissions/index.js';
 
 export function monitorRegistration(capacity: number): PluginRegistration {
   return {

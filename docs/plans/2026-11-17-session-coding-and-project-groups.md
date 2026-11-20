@@ -6,7 +6,7 @@
 
 ## 个人桌面已实现的首版
 
-用户可以直接在会话中编写、讨论和交付代码文件。需要操作本机指定目录时，未归入项目的本地会话可从「＋」菜单选择「访问本地文件夹」。文件夹绑定到会话，用户可以从空目录开始，也可以选择已有仓库；两个会话可以选择同一个目录。绑定本身不会新增 Project。原有项目会话继续通过既有目录或受管文件树访问文件。本地首版沿用原生工具名及其授权，读写直接作用于所选目录，测试交给会话宿主的 Cordis 沙箱插件。未指定镜像的 macOS 个人宿主默认使用 Seatbelt，Linux 默认使用 bubblewrap。启动前实际运行系统探针，缺少所需后端时返回不可用原因。可以用 `personal.codingSandbox: docker` 选择旧提供方；旧设置显式指定的自定义镜像也仍由 Docker 执行。每次执行保存实际后端，旧容器运行继续按旧方式对账。[目录绑定](../../packages/plugins/src/builtin/projects/session-folders.ts) · [插件选择](../../packages/execution-plane/src/local-code-sandbox.ts) · [原生执行器](../../packages/execution-plane/src/native-code-sandbox.ts)
+用户可以直接在会话中编写、讨论和交付代码文件。需要操作本机指定目录时，未归入项目的本地会话可从「＋」菜单选择「访问本地文件夹」。文件夹绑定到会话，用户可以从空目录开始，也可以选择已有仓库；两个会话可以选择同一个目录。绑定本身不会新增 Project。原有项目会话继续通过既有目录或受管文件树访问文件。本地首版沿用原生工具名及其授权，读写直接作用于所选目录，测试交给会话宿主的 Cordis 沙箱插件。未指定镜像的 macOS 个人宿主默认使用 Seatbelt，Linux 默认使用 bubblewrap。启动前实际运行系统探针，缺少所需后端时返回不可用原因。可以用 `personal.codingSandbox: docker` 选择旧提供方；旧设置显式指定的自定义镜像也仍由 Docker 执行。每次执行保存实际后端，旧容器运行继续按旧方式对账。[目录绑定](../../packages/plugins/src/modules/projects/session-folders.ts) · [插件选择](../../packages/execution-plane/src/local-code-sandbox.ts) · [原生执行器](../../packages/execution-plane/src/native-code-sandbox.ts)
 
 | 操作                                           | 执行位置与回执                                                                                                                                                            |
 | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -31,18 +31,18 @@ node --import tsx scripts/acceptance/session-coding-real.ts resume
 
 ## 把 Coding 作为长程任务的第一套验收
 
-一次 Run 代表一次执行。跨 Run 的目标、用户补充的约束和验收条件归 Session Goal，工作文件归用户选中的目录。明确区分三种状态：用户要达成的结果、磁盘上当前有什么、哪些操作曾对哪个版本成功。恢复时只有后两者重新对得上，旧进度才能用于判断下一步。KeeCo 已有 Goal 续跑与预算、工作检查点、工具回执及按需读取长输出，可在这些机制上补齐下列约束。[Goal 续跑](../../packages/plugins/src/builtin/sessions/service/src/goal-continuation.ts) · [工作检查点](../../packages/agent-runtime/src/working-checkpoint.ts) · [Coding 输出回读](../../packages/execution-plane/src/coding-current-run-context.ts)
+一次 Run 代表一次执行。跨 Run 的目标、用户补充的约束和验收条件归 Session Goal，工作文件归用户选中的目录。明确区分三种状态：用户要达成的结果、磁盘上当前有什么、哪些操作曾对哪个版本成功。恢复时只有后两者重新对得上，旧进度才能用于判断下一步。KeeCo 已有 Goal 续跑与预算、工作检查点、工具回执及按需读取长输出，可在这些机制上补齐下列约束。[Goal 续跑](../../packages/plugins/src/modules/sessions/service/src/goal-continuation.ts) · [工作检查点](../../packages/agent-runtime/src/working-checkpoint.ts) · [Coding 输出回读](../../packages/execution-plane/src/coding-current-run-context.ts)
 
 | 长程任务需要回答的问题           | 下一阶段的实现与验收                                                                                                                                                                                                                                                                                                      |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 如何理解大仓库并决定下一步？     | 让模型从入口、调用方、测试和仓库局部指令建立工作集，按需使用定义与引用查找。将用户可观察的验收条件、对应模块、未解决的问题和必要的原始回执关联起来。上下文压缩后应能指出上次失败的断言、读回原日志，并在正确子包继续。                                                                                                    |
 | 如何持续修改并与人的工作共存？   | 每批变更核对所读版本，记录本次 diff 与受影响测试。多人或多个 Session 写同一文件时，重新读取后合并或暴露冲突。回退限定到该次可归属的改动。覆盖用户已有改动、未跟踪文件、跨文件编辑中断和测试后用户又修改的情况。                                                                                                           |
 | 关掉桌面后，怎么知道什么要重做？ | 在已有检查点记下目标修订、已验证的里程碑、目录绑定、基线、执行 ID 与待验证项。重开先重验授权和目录，再按调用 ID 对账。已经落盘的编辑接续验证，结果不明的副作用先查实际状态。可安全重跑的测试产生一份新回执。命令日志可以接着读，用户停止或撤权后不可被旧任务继续执行。                                                    |
-| 哪些结果足以说完成？             | 每项用户可见行为链接到对应版本的验证。允许模型根据失败结果调整计划，展示下一步、阻塞原因与预算。最后从真实入口独立复测保留用例，交付 diff、验证范围和剩余失败。测试运行到一半、工作区漂移、只有旧版本绿灯都不得满足当前验收条件。[Goal 完成证据](../../packages/plugins/src/builtin/sessions/goal-completion-evidence.ts) |
+| 哪些结果足以说完成？             | 每项用户可见行为链接到对应版本的验证。允许模型根据失败结果调整计划，展示下一步、阻塞原因与预算。最后从真实入口独立复测保留用例，交付 diff、验证范围和剩余失败。测试运行到一半、工作区漂移、只有旧版本绿灯都不得满足当前验收条件。[Goal 完成证据](../../packages/plugins/src/modules/sessions/goal-completion-evidence.ts) |
 
 **跨 Run 真实模型验收已通过。** macOS 上使用同一模型和原生沙箱，只给需求「导入中断后能继续，同一条记录只导入一次，旧数据还能读取」。同一普通 Session 完成规划后启动 Goal。首次实质修改写入后暂停 Goal、取消 Run、关闭个人宿主，在同一个源码文件加上用户注释。重启后通过正式接口压缩历史，恢复同一个 Goal，由新 Run 完成。验收器核对用户注释仍在、最终摘要对应模型实测的 `node --test`、Goal 已完成；再从公开 CLI 杀掉一次写入中的导入进程，重复导入两次，查到原记录和两条新记录各一次。相同断言在原实现上失败。宿主重启与被测 CLI 的进程中断是两次独立的故障注入。[验收入口](../../scripts/acceptance/session-coding-real.ts) · [CLI 与外部断言](../../scripts/acceptance/session-coding-import.ts)
 
-工作恢复使用已授权会话的写入日志和执行记录，携带调用、路径与状态。压缩时将 Coding 回执投影为工具名与回执 ID，避免复述旧文件正文或命令输出。模型通过当前目录重新读取源码。普通任务准备以测试结果结案时核验当前摘要，Goal 引用成功的本地测试回执时也再次核验，测试后的外部修改会使旧回执过期。[写入和测试记录](../../packages/plugins/src/builtin/project-files/local-execution.ts) · [压缩来源](../../packages/plugins/src/builtin/sessions/service/src/summary-provenance.ts) · [Goal 证据](../../packages/plugins/src/builtin/sessions/goal-completion-evidence.ts)
+工作恢复使用已授权会话的写入日志和执行记录，携带调用、路径与状态。压缩时将 Coding 回执投影为工具名与回执 ID，避免复述旧文件正文或命令输出。模型通过当前目录重新读取源码。普通任务准备以测试结果结案时核验当前摘要，Goal 引用成功的本地测试回执时也再次核验，测试后的外部修改会使旧回执过期。[写入和测试记录](../../packages/plugins/src/modules/project-files/local-execution.ts) · [压缩来源](../../packages/plugins/src/modules/sessions/service/src/summary-provenance.ts) · [Goal 证据](../../packages/plugins/src/modules/sessions/goal-completion-evidence.ts)
 
 ## 普通会话的三项编程任务
 
@@ -54,11 +54,11 @@ node --import tsx scripts/acceptance/session-coding-real.ts resume
 | 在已有程序加功能           | 「文件清单工具加个选项，能只列出至少指定字节数的文件；原有筛选照常用。」                                                        | 从一份原有测试通过的 CLI 开始。助手自行定位命令入口、参数解析、筛选逻辑和测试，选用与仓库一致的参数名。按它交付的用法从 CLI 验证阈值相等时保留、低于阈值时排除、可组合原有筛选，省略新参数时行为兼容。检查新增测试能在缺少实现时捕获问题。 |
 | 凭症状修故障               | 「文件清单按 txt 筛选时漏了大写扩展名，请修好并补回归测试。」                                                                   | 从只含该故障的基线开始。助手沿真实 CLI 复现，再定位调用链、改实现、写回归测试。验收器从同一入口换文件名和扩展名大小写复测，检查其他扩展名与隐藏文件规则仍然有效。                                                                          |
 
-**改造前的基线。** 项目文件工具支持按路径和正文搜索、分段读取、创建和精确替换；原生 Harness 已有模型调用工具、读取回执、继续下一步的循环。内置开发技能也写了读调用方、用最新版本编辑和按失败结果复查。改造前，普通本地 Session 的文件工具沿 Session 查询 Project；原有三组研发验收属于修复任务，给定了允许修改的实现文件与测试命令。这些用例继续覆盖按指示修复；首版另设上述三种日常需求验收。[文件工具](../../packages/plugins/src/builtin/project-files/tools.ts) · [目标解析](../../packages/execution-plane/src/project-file-tools.ts) · [开发技能](../../packages/plugins/src/builtin/coding/skills/coding-development/SKILL.md) · [现有验收入口](../../scripts/acceptance/coding-real-model.ts)
+**改造前的基线。** 项目文件工具支持按路径和正文搜索、分段读取、创建和精确替换；原生 Harness 已有模型调用工具、读取回执、继续下一步的循环。内置开发技能也写了读调用方、用最新版本编辑和按失败结果复查。改造前，普通本地 Session 的文件工具沿 Session 查询 Project；原有三组研发验收属于修复任务，给定了允许修改的实现文件与测试命令。这些用例继续覆盖按指示修复；首版另设上述三种日常需求验收。[文件工具](../../packages/plugins/src/modules/project-files/tools.ts) · [目标解析](../../packages/execution-plane/src/project-file-tools.ts) · [开发技能](../../packages/plugins/src/modules/coding/skills/coding-development/SKILL.md) · [现有验收入口](../../scripts/acceptance/coding-real-model.ts)
 
 ### 一轮 Coding 怎样完成
 
-1. **先找到切入点。** 已绑定目录的执行会话首轮提供根内适用的指令、相对 cwd 和已获准的常用文件与命令工具。沿用 Harness 的初始工具可见性和动态发现；Ask、Plan 和撤权过滤照常生效。已知路径直接读，未知位置先从目录、清单、使用说明、报错文字或 CLI 参数搜索。沿入口追到实现、调用方和邻近测试；已有代码时遵循它的模块、命名与测试方式。空目录则按需求选最小可运行结构。[初始工具装配](../../packages/execution-plane/src/harness/runs.ts) · [工具发现](../../packages/plugins/src/builtin/sessions/capability-discovery.ts)
+1. **先找到切入点。** 已绑定目录的执行会话首轮提供根内适用的指令、相对 cwd 和已获准的常用文件与命令工具。沿用 Harness 的初始工具可见性和动态发现；Ask、Plan 和撤权过滤照常生效。已知路径直接读，未知位置先从目录、清单、使用说明、报错文字或 CLI 参数搜索。沿入口追到实现、调用方和邻近测试；已有代码时遵循它的模块、命名与测试方式。空目录则按需求选最小可运行结构。[初始工具装配](../../packages/execution-plane/src/harness/runs.ts) · [工具发现](../../packages/plugins/src/modules/sessions/capability-discovery.ts)
 2. **交付实际代码。** 在执行模式用版本化文件工具创建或修改实现及测试。新功能要把逻辑接到用户要用的入口；已有缺陷要复现用户的输入。模型看到重名匹配或过期版本时，读回足够的上下文后再编辑。普通文件夹也能交付逐文件的新增与前后差异，Git 仓库额外给出工作树 diff。
 3. **运行刚写的程序。** 从项目脚本、README 或测试文件确定运行方式。先走用户真正使用的入口，检查给定输入的输出、错误或可见状态，再做相关回归检查。失败时把命令、出错位置、断言期望和实际值送入同一任务的下一步，模型据此读代码、修正、重跑。新程序没有原故障时，以新输入的实际行为验收。新功能允许并要求添加必要的行为测试；现有测试的断言不能被削弱。一个通过的空测试集也不能证明用户需求已实现。
 4. **从干净的执行环境独立复核。** 验收器只通过公开入口调用交付程序，保留模型看不到的输入和预期值，并验证用户原有改动。每个用例分别记录“目录或工具不可用”“模型定位或实现错误”“运行环境失败”“结果符合需求”。文件写入成功、输出了一段代码、某条命令退出 0 都不能单独算作任务通过。工具选择和调用次序允许随实现变化。
@@ -93,11 +93,11 @@ node --import tsx scripts/acceptance/session-coding-real.ts resume
 
 | 现在的落点                                                                                                                                                                                                                                                                                                       | 拟改动                                                                                                                                                                                                          |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [目录选择与授权](../../packages/plugins/src/builtin/projects/local-folders.ts)、[桌面宿主](../../apps/desktop/src/main.ts) 已有系统选择器、短期选择凭据、目录身份复核和安全书签。当前创建或更换绑定会写入 Project。                                                                                              | 提取宿主目录选择和验证服务，供 Session 与旧项目入口共用。选择凭据绑定用户、宿主、草稿或会话、有效期与提交操作。同一次提交可幂等重试；另一会话无法兑用。操作系统书签提供宿主访问能力，业务权限仍由资源授权核验。 |
+| [目录选择与授权](../../packages/plugins/src/modules/projects/local-folders.ts)、[桌面宿主](../../apps/desktop/src/main.ts) 已有系统选择器、短期选择凭据、目录身份复核和安全书签。当前创建或更换绑定会写入 Project。                                                                                              | 提取宿主目录选择和验证服务，供 Session 与旧项目入口共用。选择凭据绑定用户、宿主、草稿或会话、有效期与提交操作。同一次提交可幂等重试；另一会话无法兑用。操作系统书签提供宿主访问能力，业务权限仍由资源授权核验。 |
 | [文件目标解析](../../packages/execution-plane/src/project-file-tools.ts) 每次先由 Session 找 Project。[本地装配](../../apps/api/src/local-builtin-tools.ts) 再选择 SQLite 文件树或真实目录，并为 Git、Shell、命令执行分别查项目。                                                                                | 共用一个按 Run 解析并复核文件目标的入口，再交给既有存储、Git 和执行服务。新会话路径不经项目查询。工具发现按实际文件目标、任务模式、授权和运行时就绪状态过滤。                                                   |
 | [输入区](../../src/client/app/session/SessionComposerAdapter.tsx) 已有草稿、项目选择与冲突处理。[项目导航](../../apps/api/src/project-navigation.ts) 按本机真实路径推导侧栏分组。                                                                                                                                | 在同一套输入区、草稿和提交契约中增加目录选择。项目选择只影响归组。侧栏使用显式项目和成员关系；同路径的不同项目分别显示。原有会话深链、返回位置、键盘操作及草稿恢复继续可用。                                    |
-| [Shell 参数](../../packages/plugins/src/builtin/project-files/shell-tools.ts) 由模型回传 projectId 和 folderRevision。[执行绑定](../../apps/api/src/execution-binding.ts)、[写入恢复](../../apps/api/src/local-folder-write-recovery.ts) 已具备调用身份、绑定摘要和恢复依据。                                    | 将目录资源及修订放入受信执行绑定。审批卡展示目录、操作、模式和影响范围。批准内容固定到原调用和绑定；目录切换、撤权或目录被替换后，旧调用不能作用于新目标。                                                      |
-| [工具结果整理](../../packages/execution-plane/src/coding-current-run-context.ts)、[目标完成校验](../../packages/plugins/src/builtin/sessions/goal-completion-evidence.ts)、[Coding 技能](../../packages/plugins/src/builtin/coding/skills/coding-development/SKILL.md) 和验收按旧工具 ID 识别文件、命令及 diff。 | 增加带版本的操作分类供审批、回执、压缩、技能、UI 和验收共用。账本保留实际执行的能力 ID、版本和参数摘要。新旧输出均可解读，历史记录可回读。                                                                      |
+| [Shell 参数](../../packages/plugins/src/modules/project-files/shell-tools.ts) 由模型回传 projectId 和 folderRevision。[执行绑定](../../apps/api/src/execution-binding.ts)、[写入恢复](../../apps/api/src/local-folder-write-recovery.ts) 已具备调用身份、绑定摘要和恢复依据。                                    | 将目录资源及修订放入受信执行绑定。审批卡展示目录、操作、模式和影响范围。批准内容固定到原调用和绑定；目录切换、撤权或目录被替换后，旧调用不能作用于新目标。                                                      |
+| [工具结果整理](../../packages/execution-plane/src/coding-current-run-context.ts)、[目标完成校验](../../packages/plugins/src/modules/sessions/goal-completion-evidence.ts)、[Coding 技能](../../packages/plugins/src/modules/coding/skills/coding-development/SKILL.md) 和验收按旧工具 ID 识别文件、命令及 diff。 | 增加带版本的操作分类供审批、回执、压缩、技能、UI 和验收共用。账本保留实际执行的能力 ID、版本和参数摘要。新旧输出均可解读，历史记录可回读。                                                                      |
 
 ### 绑定和数据模型
 
@@ -112,7 +112,7 @@ node --import tsx scripts/acceptance/session-coding-real.ts resume
 
 ### 工具契约
 
-下表是拟议的原生能力 ID。进入模型的参数只描述本次操作，身份由既有 Run/Session 和派发回执提供。`fs.*` 与已有个人资料库的 [`files.read`](../../packages/plugins/src/builtin/files/tools.ts) 保持可区分。
+下表是拟议的原生能力 ID。进入模型的参数只描述本次操作，身份由既有 Run/Session 和派发回执提供。`fs.*` 与已有个人资料库的 [`files.read`](../../packages/plugins/src/modules/files/tools.ts) 保持可区分。
 
 | 操作                                                   | 模型提交                                           | 宿主负责                                                                                                                                           |
 | ------------------------------------------------------ | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -143,16 +143,16 @@ Session 选择目录时建立资源绑定。每次运行命令时，宿主根据
 
 ### 插件边界、装配与停用
 
-个人宿主的 Profile 分别装配工作区文件、变更监听、Git、依赖准备、快照沙箱和快照执行服务。项目文件、设备传输和资料读取直接使用文件服务。Git 使用目录授权和文件读取来生成包含未跟踪文件的差异。快照执行使用文件服务物化源码，并可接入依赖缓存。只读取文件和审查 Git 差异的宿主可以单独装配文件与 Git。 [本机 Profile](../../apps/api/src/local-workspace-profile.ts) · [工作区服务](../../packages/plugins/src/builtin/project-files/local-plugin.ts)
+个人宿主的 Profile 分别装配工作区文件、变更监听、Git、依赖准备、快照沙箱和快照执行服务。项目文件、设备传输和资料读取直接使用文件服务。Git 使用目录授权和文件读取来生成包含未跟踪文件的差异。快照执行使用文件服务物化源码，并可接入依赖缓存。只读取文件和审查 Git 差异的宿主可以单独装配文件与 Git。 [本机 Profile](../../apps/api/src/local-workspace-profile.ts) · [工作区服务](../../packages/plugins/src/modules/project-files/local-plugin.ts)
 
-- **Coding 的装配。** Coding 插件发布开发、需求、审查和 Git 技能。会话根据当前宿主能力、资源绑定和授权选择工具。原目录命令走已有的 `ctx.shell`，快照验证走 `ctx.workspaceExecution`。浏览器和交互终端继续使用各自的插件和资源授权。[Coding 技能](../../packages/plugins/src/builtin/coding/index.ts) · [会话工具](../../apps/api/src/local-builtin-tools.ts)
-- **会话预设。** DSH 的 `standard` 预设通过插件清单组合提示、文件、搜索与命令工具，运行中的 Agent 保留已装配的版本。KeeCo 在原生任务接纳时，把 `standard`、`code-review`、`development` 或 `web-development` 的声明与宿主已提供的能力求交，经现有授权解析生成 `ExecutionBinding`。绑定保存预设标识、声明摘要、任务指令和首轮工具。每次组装模型请求时，首轮工具还要通过当前资源可见性和任务模式检查。验收覆盖同一项目先计划、后执行，以及同一次执行重试时沿用封存绑定。[DSH 预设声明](https://github.com/deepseek-ai/deepseek-harness/blob/39163dd30f703a79079e2d2446545cff3c453738/packages/bundle/web-app/presets/standard.patch.yml) · [会话预设](../../packages/plugins/src/builtin/sessions/presets.ts) · [项目运行测试](../../tests/coding-skills-harness.test.ts)
+- **Coding 的装配。** Coding 插件发布开发、需求、审查和 Git 技能。会话根据当前宿主能力、资源绑定和授权选择工具。原目录命令走已有的 `ctx.shell`，快照验证走 `ctx.workspaceExecution`。浏览器和交互终端继续使用各自的插件和资源授权。[Coding 技能](../../packages/plugins/src/modules/coding/index.ts) · [会话工具](../../apps/api/src/local-builtin-tools.ts)
+- **会话预设。** DSH 的 `standard` 预设通过插件清单组合提示、文件、搜索与命令工具，运行中的 Agent 保留已装配的版本。KeeCo 在原生任务接纳时，把 `standard`、`code-review`、`development` 或 `web-development` 的声明与宿主已提供的能力求交，经现有授权解析生成 `ExecutionBinding`。绑定保存预设标识、声明摘要、任务指令和首轮工具。每次组装模型请求时，首轮工具还要通过当前资源可见性和任务模式检查。验收覆盖同一项目先计划、后执行，以及同一次执行重试时沿用封存绑定。[DSH 预设声明](https://github.com/deepseek-ai/deepseek-harness/blob/39163dd30f703a79079e2d2446545cff3c453738/packages/bundle/web-app/presets/standard.patch.yml) · [会话预设](../../packages/plugins/src/modules/sessions/presets.ts) · [项目运行测试](../../tests/coding-skills-harness.test.ts)
 - **契约。** 提供方按 `snapshot` 或 `working-tree` 声明可用模式，并报告就绪状态、实际文件和网络边界、是否支持作业取消及源码摘要核验。宿主把受信的 Run/调用身份、封存的根与修订、cwd、命令、网络和资源配额、取消信号传给执行端口。提供方返回执行 ID、实际隔离策略、输出游标和终态；快照模式另返实际物化的摘要。用户输入和模型工具均无法注册提供方、传宿主绝对路径或自行挑选更宽权限的后端。
 - **派发与回收。** 沿用能力目录、审批和 Run 账本，固定提供方标识、修订、模式与调用身份。插件缺失、Docker 或镜像未就绪、隔离保证不足时，返回具体原因和可恢复动作，禁止静默改走宿主 Shell。Cordis 停用、撤权或超时会停止接单、取消在途作业、终止子进程并回收临时资源。清理结果未知时沿用中断记录并在恢复时对账。重装或切换提供方只影响新调用；旧作业的查询、停止及恢复继续关联原执行 ID。
 
 ## 从改完文件到跑对测试
 
-当前本地原目录 Shell 依赖 macOS 沙箱，部分 npm 生命周期子进程受限。隔离测试会从绑定根准备源码，排除 Git 元数据、凭据和宿主依赖缓存，容器内生成物会丢弃。当前快照有 2,000 个文件、总计 32 MiB 的上限，单改命令的 cwd 并不能缩小根快照。**解除 Project 依赖与支持大型仓库要分别交付、分别验收。** [Shell 边界](../../packages/execution-plane/src/project-shell-sandbox.ts) · [快照生成](../../packages/plugins/src/builtin/project-files/local-files.ts) · [容器接收端](../../packages/execution-plane/src/local-snapshot-sandbox.ts)
+当前本地原目录 Shell 依赖 macOS 沙箱，部分 npm 生命周期子进程受限。隔离测试会从绑定根准备源码，排除 Git 元数据、凭据和宿主依赖缓存，容器内生成物会丢弃。当前快照有 2,000 个文件、总计 32 MiB 的上限，单改命令的 cwd 并不能缩小根快照。**解除 Project 依赖与支持大型仓库要分别交付、分别验收。** [Shell 边界](../../packages/execution-plane/src/project-shell-sandbox.ts) · [快照生成](../../packages/plugins/src/modules/project-files/local-files.ts) · [容器接收端](../../packages/execution-plane/src/local-snapshot-sandbox.ts)
 
 1. **首版的小型仓库**沿用两个现有执行器。先在绑定根上取得 Git 基线，包含用户已有的暂存、未暂存和未跟踪文件。在隔离环境对原源码执行测试，记录可归因到目标缺陷的失败。修改后重新取源码与依赖摘要，在同一 cwd、同一运行时用同一命令复测。最终从真实工作树读取差异。执行记录明确 `sourceCurrent` 的核验时间；后续文件漂移会使旧成功记录失去对当前版本的证明力。
 2. **大型仓库**增加按内容摘要复用的隔离源码物化。首选完整的获准源码清单，增量传输有变动的内容，保留未提交修改、未跟踪源码、目录结构、可执行位及明确排除项。主机签发清单，容器核对条目和摘要后才运行；资源上限覆盖发送端和接收端。工作副本有独立可写层，命令产物不会进入原仓库。允许用户明确选择只测子包，但测试报告必须列清输入范围、workspace 锁文件和共享包，缺少依赖输入时提示补全。真实的大仓根命令通过前，产品只承诺已验证的范围。
@@ -160,12 +160,12 @@ Session 选择目录时建立资源绑定。每次运行命令时，宿主根据
 
 ### 如何证明测试消费了刚保存的字节
 
-现有宿主已从目录项和文件的相对路径、内容摘要、权限模式计算 `code-tree-v2`，从捕获的字节生成暂存树，并在命令结束及回读时对照原目录计算 `sourceCurrent`。容器接收端检查条目、大小和传输结束标记；目前执行回执缺少**容器实际物化的整树摘要**。补齐此项后，宿主预期内容、执行器取得的内容、交付时的原目录内容才能逐项对照。[宿主快照与摘要](../../packages/plugins/src/builtin/project-files/local-files.ts) · [容器启动与传输](../../packages/execution-plane/src/local-snapshot-sandbox.ts) · [执行记录与回读](../../packages/plugins/src/builtin/project-files/local-execution.ts)
+现有宿主已从目录项和文件的相对路径、内容摘要、权限模式计算 `code-tree-v2`，从捕获的字节生成暂存树，并在命令结束及回读时对照原目录计算 `sourceCurrent`。容器接收端检查条目、大小和传输结束标记；目前执行回执缺少**容器实际物化的整树摘要**。补齐此项后，宿主预期内容、执行器取得的内容、交付时的原目录内容才能逐项对照。[宿主快照与摘要](../../packages/plugins/src/modules/project-files/local-files.ts) · [容器启动与传输](../../packages/execution-plane/src/local-snapshot-sandbox.ts) · [执行记录与回读](../../packages/plugins/src/modules/project-files/local-execution.ts)
 
 1. **复现时记录基线。** 在一次性工作树中保留未提交的用户修改和一个未跟踪源码文件，让测试实际导入它们。记录获准范围、测试文件摘要、基线源码摘要 A、cwd、argv、镜像 ID 和依赖摘要。原测试必须运行到指定断言并失败；镜像启动失败或命令不存在单列为环境故障。
 2. **将编辑回执和最终快照对应起来。** 版本化编辑保存后，宿主从同一目录绑定重新捕获 B，将改动文件的路径、文件 ID、保存版本和内容摘要与编辑回执对照。以快照格式定义的规范顺序计算摘要，覆盖相对路径、实际字节的摘要、文件模式及空目录。记录排除规则版本和测试范围。含修复的验收夹具必须满足 B 与 A 不同，并保留测试及用户原有改动。
 3. **由执行器核验实际输入。** 插件在隔离环境准备好依赖之后、启动仓库命令之前，通过可信引导程序读取落盘源码，按相同规则重算整树摘要。依赖与允许的输出目录单列，核验源码清单的完整性，缺项、多项、路径或字节不符均在启动子进程前结束。摘要和执行 ID 通过宿主控制的通道入账，仓库进程只能写普通 stdout/stderr。验证模式固定源码输入，依赖与生成输出使用独立位置，避免旧构建物覆盖受测源码。要求原位改写源码的测试应记录其特殊写入语义，不能复用固定输入的通过结论。
-4. **交付时重新比对。** 目标完成校验按原调用 ID 取执行回执，要求同一根和绑定修订、预期 cwd 和命令、已绑定的运行时与依赖、正常终态和退出码 0。还须满足 **宿主捕获摘要 B = 执行器实测摘要 = 交付时重新读取的当前源码摘要**。记录比对时间；运行期间或测试结束后的文件改动导致摘要变化时，保留历史结果，在新快照上复跑。旧回执缺少实测摘要时仍可作为历史记录展示。[现有完成证据入口](../../packages/plugins/src/builtin/sessions/goal-completion-evidence.ts)
+4. **交付时重新比对。** 目标完成校验按原调用 ID 取执行回执，要求同一根和绑定修订、预期 cwd 和命令、已绑定的运行时与依赖、正常终态和退出码 0。还须满足 **宿主捕获摘要 B = 执行器实测摘要 = 交付时重新读取的当前源码摘要**。记录比对时间；运行期间或测试结束后的文件改动导致摘要变化时，保留历史结果，在新快照上复跑。旧回执缺少实测摘要时仍可作为历史记录展示。[现有完成证据入口](../../packages/plugins/src/modules/sessions/goal-completion-evidence.ts)
 5. **独立验证断言。** 验收器从用户真实工作树重新取最终输入，在新隔离实例复跑公开测试和仓库外的留出用例，避免复用上次执行的输出层。留出检查作为独立验证输入记录摘要，与被测源码分开。两次运行都必须匹配 B。另用真实 Git 基线及文件摘要核对最终 diff、未跟踪文件、测试内容和允许变更的范围。[现有真实模型验收器](../../scripts/acceptance/coding-real-model.ts)
 
 **沙箱插件放行用例**
@@ -194,7 +194,7 @@ Session 选择目录时建立资源绑定。每次运行命令时，宿主根据
 | 没有目录、文件或只有资料引用的项目    | 保留项目与会话分组、资料及成果的原引用。会话可以在以后显式选择工作目录。                                                                                                                                     | 归组、重命名或归档不会移动物理文件；资料固定版本、旧深链和所有者检查继续有效。外部 Agent 导入的路径只作来源信息。                                                         |
 | 历史调用、运行和缓存                  | 已封存 Run 沿用原工具名、权限、绑定和恢复日志。兼容读取旧执行、审批、Git、依赖缓存和文件回执；只有原归属和绑定代次可核实时才关联新资源。切换新 Run 时安装新契约，每个语义操作只发布一份。                    | 旧 Run 先完成、取消或按原规则对账；处理中和副作用未知的写入不得重新派发。历史版本无法还原时显示历史元数据，不能指向当前同名文件。原本失效的授权和撤销记录不得被迁移激活。 |
 
-切换前对照新旧读取的 ID、字节摘要、版本、墓碑、会话归属、授权判定和回执计数，列出冲突与待重新选择条目。写入以每个资源的切换状态选择**单一写入者**，文件版本协调和幂等键共用。新旧工具名通过版本化适配进同一派发链；旧名称仍受旧任务封存的权限限制。复查能力目录、工具别名、外部共享、目标证据与恢复 SQL 中按字符串识别工具的分支。[旧文件树](../../migrations/0291_project_file_tree.sql) · [版本与换绑保护](../../packages/plugins/src/builtin/sessions/service/src/projects-sqlite.ts) · [旧写入恢复条件](../../apps/api/src/local-folder-write-recovery.ts)
+切换前对照新旧读取的 ID、字节摘要、版本、墓碑、会话归属、授权判定和回执计数，列出冲突与待重新选择条目。写入以每个资源的切换状态选择**单一写入者**，文件版本协调和幂等键共用。新旧工具名通过版本化适配进同一派发链；旧名称仍受旧任务封存的权限限制。复查能力目录、工具别名、外部共享、目标证据与恢复 SQL 中按字符串识别工具的分支。[旧文件树](../../migrations/0291_project_file_tree.sql) · [版本与换绑保护](../../packages/plugins/src/modules/sessions/service/src/projects-sqlite.ts) · [旧写入恢复条件](../../apps/api/src/local-folder-write-recovery.ts)
 
 回退按批次暂停新绑定和下一批切换。在兼容版本上继续读取新旧记录；已经有新写入的资源使用同一新存储和日志，旧版入口通过适配层访问。仅对尚无新写入且对账一致的资源恢复旧写路由。全新普通会话保留绑定、源码及回执，支持前滚恢复；不为回退伪建项目或删除新增数据。清理旧路径是后续独立迁移，前提是恢复演练和历史引用回归均通过。
 

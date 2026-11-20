@@ -14,7 +14,7 @@ import {
   createOfficePlugin,
   officeAttachmentsFromDocumentHost
 } from '@keeco/plugins/builtin/office';
-import { DocxFormatEngine } from '../packages/plugins/src/builtin/office/service/src/docx-format.js';
+import { DocxFormatEngine } from '../packages/plugins/src/modules/office/service/src/docx-format.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 
 const cleanups: (() => Promise<unknown>)[] = [];

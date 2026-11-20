@@ -7,12 +7,12 @@ import {
   EgressService,
   type AuthorizedFetch
 } from '@keeco/connections';
-import { feishuProviderDefinition } from '../packages/plugins/src/builtin/connectors/feishu/provider.js';
+import { feishuProviderDefinition } from '../packages/plugins/src/modules/connectors/feishu/provider.js';
 import {
   readFeishuTenant,
   readFeishuGrantedScopes,
   readFeishuPublishedApplication
-} from '../packages/plugins/src/builtin/connectors/feishu/app-facts.js';
+} from '../packages/plugins/src/modules/connectors/feishu/app-facts.js';
 
 const clientId = 'cli_selected';
 const tenantScope = 'tenant:tenant:readonly';

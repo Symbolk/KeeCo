@@ -10,7 +10,7 @@ import { ensureTestLocalOwner } from '../helpers/local-owner.js';
 import {
   sqliteOfficeTemplateCatalog,
   sqliteTemplateBlobs
-} from '../../packages/plugins/src/builtin/office/template-catalog.js';
+} from '../../packages/plugins/src/modules/office/template-catalog.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {

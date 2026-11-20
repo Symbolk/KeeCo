@@ -1,9 +1,9 @@
-import type { AgendaEventWriteReceipt } from '../packages/plugins/src/builtin/meeting-agenda/mutations.js';
+import type { AgendaEventWriteReceipt } from '../packages/plugins/src/modules/meeting-agenda/mutations.js';
 import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import { Context } from '@keeco/cordis';
 import { EgressService } from '@keeco/connections';
-import { createFeishuCalendarWriter } from '../packages/plugins/src/builtin/connectors/feishu/calendar-writes.js';
-import { feishuProviderDefinition } from '../packages/plugins/src/builtin/connectors/feishu/provider.js';
+import { createFeishuCalendarWriter } from '../packages/plugins/src/modules/connectors/feishu/calendar-writes.js';
+import { feishuProviderDefinition } from '../packages/plugins/src/modules/connectors/feishu/provider.js';
 import { EventEmitter } from 'node:events';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

@@ -496,7 +496,7 @@ P1 增加自定义 provider 的协议契约测试，P4/P5 分别验证媒体和�
 | 配额管理       | [QuotasPage](../../src/client/admin/pages/tenant/QuotasPage.tsx)                                                                                                                                          | 沿用金额预算；token 限额仍用于 token，新增需要的媒体/任务并发维度          |
 | 请求追踪       | [GatewayRequestTracesPage](../../src/client/admin/pages/tenant/GatewayRequestTracesPage.tsx) 已展示 routeDecision、routingAttempts、阶段链                                                                | 丰富实际 connection、价格快照、回退原因、子请求和 job 关联                 |
 | 审计与安全策略 | [IdentityAuditPage](../../src/client/admin/pages/shared/IdentityAuditPage.tsx)、[GatewaySecurityPolicyPage](../../src/client/admin/pages/tenant/GatewaySecurityPolicyPage.tsx)                            | 新路由/适配器/任务事件；策略执行接入每次实际发送                           |
-| 模型路由设置   | [ModelRoutingSettings](../../packages/plugins/src/builtin/model-routing/client/ModelRoutingSettings.tsx)、[宿主装配](../../apps/api/src/model-routing.ts) 已有 off/observe/auto、候选、成本策略与历史决策 | 将现有偏好映射到新 RoutePolicy；扩展供应商级路由，不另造互相冲突的设置入口 |
+| 模型路由设置   | [ModelRoutingSettings](../../packages/plugins/src/modules/model-routing/client/ModelRoutingSettings.tsx)、[宿主装配](../../apps/api/src/model-routing.ts) 已有 off/observe/auto、候选、成本策略与历史决策 | 将现有偏好映射到新 RoutePolicy；扩展供应商级路由，不另造互相冲突的设置入口 |
 
 **统计接口不能只改前端标签。** 当前用量页通过 `/api/v1/billing/cost-governance` 读取账本投影；其 [后端](../../apps/api/src/cost-governance.ts) 显式返回 `apiKeyAttribution: 'unavailable'`，因为账本没有可信 API key 身份。新 attempt 需要在准入时保存 key/service-account 的可信关联后，才能启用按 key 的真实统计；不能把供应商 key 或客户端字段作为替代。
 

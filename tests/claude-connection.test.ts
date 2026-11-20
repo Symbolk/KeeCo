@@ -16,7 +16,7 @@ import {
   type ClaudeConnectionConfig,
   type ClaudeProcessRunner
 } from '@keeco/plugins/builtin/external-agents';
-import { runClaudeProcess } from '../packages/plugins/src/builtin/external-agents/claude-process.js';
+import { runClaudeProcess } from '../packages/plugins/src/modules/external-agents/claude-process.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {

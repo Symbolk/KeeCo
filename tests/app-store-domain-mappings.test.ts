@@ -1,6 +1,6 @@
 import { readHostBundle } from '../packages/plugins/src/composition/host-bundle.js';
 import { expect, it } from 'vitest';
-import { DATA_APPLICATION_PERMISSIONS } from '../packages/plugins/src/builtin/data/application.js';
+import { DATA_APPLICATION_PERMISSIONS } from '../packages/plugins/src/modules/data/application.js';
 import {
   applicationDomain,
   applicationPolicyCapability

@@ -7,8 +7,8 @@ import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@
 import { artifactsSkillAccess } from '@keeco/execution-plane';
 import { InMemorySkillStore, SkillService } from '@keeco/skills';
 import { pluginKeyEnabled } from '@keeco/plugins/composition';
-import { searchToolCatalog } from '../packages/plugins/src/builtin/sessions/discovery.js';
-import { memoryOfficeTemplateCatalog } from '../packages/plugins/src/builtin/office/template-catalog.js';
+import { searchToolCatalog } from '../packages/plugins/src/modules/sessions/discovery.js';
+import { memoryOfficeTemplateCatalog } from '../packages/plugins/src/modules/office/template-catalog.js';
 import {
   OFFICE_SKILL_ACTOR,
   createOfficePlugin,
@@ -22,7 +22,7 @@ import {
   DOCX_AUTHORING_GUIDANCE,
   OFFICE_TOOLS,
   PPTX_INSERT_SLIDE_GUIDANCE
-} from '../packages/plugins/src/builtin/office/service/src/tools.js';
+} from '../packages/plugins/src/modules/office/service/src/tools.js';
 
 const officePluginOptions = {
   store: new InMemoryDocumentStore(),
@@ -202,7 +202,7 @@ it('supplies the packaged PPT authoring and final-check instructions during ordi
       kind: 'template',
       bytes: readFileSync(
         new URL(
-          '../packages/plugins/src/builtin/office/kernel/templates/weekly.pptx',
+          '../packages/plugins/src/modules/office/kernel/templates/weekly.pptx',
           import.meta.url
         )
       ),

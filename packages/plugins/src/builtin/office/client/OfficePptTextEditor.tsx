@@ -164,7 +164,12 @@ function cssText(style: CSSProperties) {
     .filter(([, value]) => value !== undefined && value !== null && value !== '')
     .map(([key, value]) => {
       const property = key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
-      const rendered = typeof value === 'number' && value !== 0 ? `${value}px` : String(value);
+      // These numeric values are ratios/weights, not lengths. In particular,
+      // turning a 1.2 line-height into 1.2px collapses the editor's line boxes
+      // and moves its text above the SVG baseline.
+      const unitless = key === 'lineHeight' || key === 'fontWeight';
+      const rendered =
+        typeof value === 'number' && value !== 0 && !unitless ? `${value}px` : String(value);
       return `${property}:${rendered}`;
     })
     .join(';');

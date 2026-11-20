@@ -129,6 +129,41 @@ it('scales rendered SVG font sizes to the slide CSS width while editing', () => 
   expect(runStyle).toContain('font-size:24px');
   expect(runStyle).toContain('position:relative');
   expect(runStyle).toContain('top:0em');
+  const paragraph = container.querySelector('[data-office-paragraph]') as HTMLElement;
+  expect(paragraph.style.lineHeight).toBe('1.2');
+});
+it.each([0.5, 1])('preserves unitless fallback line height and bold at scale %s', (scale) => {
+  const element: OfficeElement = {
+    ...elements[0]!,
+    paragraphs: [
+      {
+        ...elements[0]!.paragraphs[0]!,
+        lineSpacing: 1.5,
+        runs: [{ startScalar: 0, endScalar: 2, fontSizePt: 18, bold: true }]
+      }
+    ]
+  };
+  const { container } = render(
+    <OfficePptTextEditor
+      element={element}
+      svg="<svg/>"
+      fontScale={scale / 9525}
+      svgScale={scale}
+      style={{}}
+      ariaLabel="编辑 标题"
+      onInput={vi.fn()}
+      onSelect={vi.fn()}
+      onBlur={vi.fn()}
+      onCompositionStart={vi.fn()}
+      onCompositionEnd={vi.fn()}
+      onKeyDown={vi.fn()}
+    />
+  );
+  const paragraph = container.querySelector('[data-office-paragraph]') as HTMLElement;
+  const run = container.querySelector('[data-office-visual-line] > span') as HTMLElement;
+  expect(paragraph.style.lineHeight).toBe('1.5');
+  expect(run.style.fontWeight).toBe('700');
+  expect(Number.parseFloat(run.style.fontSize)).toBeCloseTo(24 * scale);
 });
 it('maps rendered superscript and subscript baselines to em offsets', () => {
   const text = 'ABC';

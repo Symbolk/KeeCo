@@ -10,15 +10,16 @@ import {
   writeFile
 } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { dirname, join, relative, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve } from 'node:path';
 import YAML from 'yaml';
 
 const flags = process.argv.slice(2);
 if (
   new Set(flags).size !== flags.length ||
-  flags.some((flag) => !['--postgres', '--config-only'].includes(flag))
+  flags.some((flag) => !['--postgres', '--self-development', '--config-only'].includes(flag)) ||
+  (flags.includes('--postgres') && flags.includes('--self-development'))
 )
-  throw new Error('Usage: npm run setup -- [--postgres] [--config-only]');
+  throw new Error('Usage: npm run setup -- [--postgres | --self-development] [--config-only]');
 await mkdir('config', { recursive: true });
 const postgres = flags.includes('--postgres');
 const localConfig = postgres ? 'config/web.local.yaml' : 'config/local.yaml';
@@ -29,7 +30,9 @@ try {
 } catch (error) {
   if (error.code !== 'ENOENT') throw error;
 }
-if (existing) console.log(`Keeping existing ${localConfig}; no services or data were changed.`);
+const selfDevelopment = flags.includes('--self-development');
+if (existing && !selfDevelopment)
+  console.log(`Keeping existing ${localConfig}; no services or data were changed.`);
 else if (postgres) {
   await copyFile(
     new URL('../config/example.yaml', import.meta.url),
@@ -40,9 +43,21 @@ else if (postgres) {
     'Created config/web.local.yaml for PostgreSQL. Configure the database and credentials, then run npm run dev web -- --config config/web.local.yaml.'
   );
 } else {
-  const dataRoot = resolve('.local/personal');
+  // Keep existing identities in place. Fresh checkouts use a sibling profile so the
+  // folder picker can authorize the repository without exposing the host's database.
+  const checkout = await realpath('.');
+  const external = resolve(checkout, '..', '.' + basename(checkout) + '-keeco-host');
+  const legacy = resolve('.local/personal');
+  const hasLegacy = await lstat(legacy).then(
+    () => true,
+    (error) => {
+      if (error.code !== 'ENOENT') throw error;
+      return false;
+    }
+  );
+  const dataRoot = hasLegacy && !selfDevelopment ? legacy : external;
   const filename = resolve(dataRoot, 'config.yaml');
-  await mkdir(dataRoot, { recursive: true });
+  await mkdir(dataRoot, { recursive: true, mode: 0o700 });
   const desktopTemplate = await readFile(
     new URL('../apps/desktop/resources/config.desktop.yaml', import.meta.url),
     'utf8'
@@ -70,18 +85,25 @@ else if (postgres) {
       );
     }
   }
-  try {
-    await symlink(relative(resolve('config'), filename), 'config/local.yaml', 'file');
+  if (existing) {
     console.log(
-      'Prepared local SQLite development. Run npm run dev for desktop or npm run dev web for the browser.'
+      'Start the separate self-development host with npm run dev -- --config ' +
+        JSON.stringify(filename)
     );
-  } catch (error) {
-    if (error.code === 'EEXIST') console.log('Keeping concurrently created config/local.yaml.');
-    else if (process.platform === 'win32' && error.code === 'EPERM')
+  } else {
+    try {
+      await symlink(relative(resolve('config'), filename), 'config/local.yaml', 'file');
       console.log(
-        'Symlinks are unavailable. Run npm run dev -- --config .local/personal/config.yaml.'
+        'Prepared local SQLite development. Run npm run dev for desktop or npm run dev web for the browser.'
       );
-    else throw error;
+    } catch (error) {
+      if (error.code === 'EEXIST') console.log('Keeping concurrently created config/local.yaml.');
+      else if (process.platform === 'win32' && error.code === 'EPERM')
+        console.log(
+          'Symlinks are unavailable. Run npm run dev -- --config ' + JSON.stringify(filename)
+        );
+      else throw error;
+    }
   }
 }
 

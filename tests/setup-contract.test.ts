@@ -9,7 +9,7 @@ import {
   writeFileSync
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
 import { configSchema, configurationDeprecations } from '../packages/config/src/index.js';
 import YAML from 'yaml';
@@ -19,7 +19,7 @@ const roots: string[] = [];
 const configure = [resolve('scripts/setup.mjs'), '--config-only'];
 function workspace() {
   const root = mkdtempSync(join(tmpdir(), 'keeco-setup-contract-'));
-  roots.push(root);
+  roots.push(root, join(root, '..', '.' + basename(root) + '-keeco-host'));
   return root;
 }
 afterEach(() => {
@@ -35,11 +35,11 @@ it('prepares an isolated desktop config with no remote database or secrets and p
     env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: browserCache }
   });
   const local = join(root, 'config/local.yaml');
-  const hostConfig = join(root, '.local/personal/config.yaml');
+  const hostConfig = join(root, '..', '.' + basename(root) + '-keeco-host', 'config.yaml');
   expect(realpathSync(local)).toBe(realpathSync(hostConfig));
   const config = configSchema.parse(YAML.parse(readFileSync(local, 'utf8')));
   expect(realpathSync(config.personal!.dataRoot!)).toBe(
-    realpathSync(join(root, '.local/personal'))
+    realpathSync(join(root, '..', '.' + basename(root) + '-keeco-host'))
   );
   expect(config.database).toBeNull();
   expect(summarizeDesktopConfig(readFileSync(local, 'utf8')).localOrigin).toBe(
@@ -52,6 +52,20 @@ it('prepares an isolated desktop config with no remote database or secrets and p
   writeFileSync(hostConfig, '# retained owner configuration\n');
   execFileSync(process.execPath, configure, { cwd: root });
   expect(readFileSync(local, 'utf8')).toBe('# retained owner configuration\n');
+});
+
+it('offers an external self-development profile without replacing the current identity', () => {
+  const root = workspace();
+  mkdirSync(join(root, 'config'));
+  const local = join(root, 'config/local.yaml');
+  writeFileSync(local, '# existing profile');
+  const result = execFileSync(process.execPath, [...configure, '--self-development'], {
+    cwd: root,
+    encoding: 'utf8'
+  });
+  const external = join(root, '..', '.' + basename(root) + '-keeco-host', 'config.yaml');
+  expect(result).toContain(JSON.stringify(realpathSync(external)));
+  expect(readFileSync(local, 'utf8')).toBe('# existing profile');
 });
 
 it('preserves existing broken symlinks instead of replacing a user config', () => {
@@ -85,7 +99,9 @@ it('prepares PostgreSQL separately and uses the desktop SQLite profile for local
   writeFileSync(web, '# existing Web configuration\n');
   execFileSync(process.execPath, configure, { cwd: root });
   const desktop = realpathSync(join(root, 'config/local.yaml'));
-  expect(desktop).toBe(realpathSync(join(root, '.local/personal/config.yaml')));
+  expect(desktop).toBe(
+    realpathSync(join(root, '..', '.' + basename(root) + '-keeco-host', 'config.yaml'))
+  );
   execFileSync(process.execPath, configure, { cwd: root });
   execFileSync(process.execPath, [...configure, '--postgres'], { cwd: root });
   expect(realpathSync(join(root, 'config/local.yaml'))).toBe(desktop);

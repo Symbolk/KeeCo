@@ -319,7 +319,10 @@ it('picks and clears whole-object text highlighting through the shared color pal
     ],
     undefined
   );
-  fireEvent.click(within(palette).getByRole('option', { name: '无高亮' }));
+  await waitFor(() => expect(screen.queryByRole('listbox', { name: '文本高亮颜色' })).toBeNull());
+  fireEvent.click(within(panel).getByRole('button', { name: '文本高亮颜色' }));
+  const reopenedPalette = await screen.findByRole('listbox', { name: '文本高亮颜色' });
+  fireEvent.click(within(reopenedPalette).getByRole('option', { name: '无高亮' }));
   expect(session.apply).toHaveBeenLastCalledWith(
     expect.any(String),
     [
@@ -393,7 +396,10 @@ it('applies and clears highlighting on exactly the selected text range', async (
     ],
     undefined
   );
-  fireEvent.click(within(palette).getByRole('option', { name: '无高亮' }));
+  await waitFor(() => expect(screen.queryByRole('listbox', { name: '文本高亮颜色' })).toBeNull());
+  fireEvent.click(within(panel).getByRole('button', { name: '文本高亮颜色' }));
+  const reopenedPalette = await screen.findByRole('listbox', { name: '文本高亮颜色' });
+  fireEvent.click(within(reopenedPalette).getByRole('option', { name: '无高亮' }));
   expect(session.apply).toHaveBeenLastCalledWith(
     expect.any(String),
     [

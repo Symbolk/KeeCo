@@ -11,6 +11,47 @@ import {
 } from '../../packages/plugins/src/builtin/office/client/OfficePptTextEditor';
 import { replaceSvgDraftText } from '../../packages/plugins/src/builtin/office/client/officePptTextLayout';
 import type { OfficeElement } from '../../src/client/shared/api/types/office';
+import { OfficeColorPicker } from '../../packages/plugins/src/builtin/office/client/OfficeStylePickers';
+
+function HighlightPickerFixture() {
+  const [color, setColor] = useState<string>();
+  const [saving, setSaving] = useState(false);
+  const [revision, setRevision] = useState(1);
+  return (
+    <>
+      <OfficeColorPicker
+        label="文本高亮颜色"
+        value={color}
+        disabled={saving}
+        allowTransparent
+        transparentLabel="无高亮"
+        closeOnPick
+        onChange={(value) => {
+          setColor(value);
+          setSaving(true);
+        }}
+      >
+        <button type="button" disabled={saving}>
+          高亮
+        </button>
+      </OfficeColorPicker>
+      <button
+        id="finish-save"
+        onClick={() => {
+          setSaving(false);
+          setRevision((value) => value + 1);
+        }}
+      >
+        Finish save
+      </button>
+      <button id="outside" onClick={() => setRevision((value) => value + 1)}>
+        Refresh
+      </button>
+      <span id="revision">{revision}</span>
+      <span id="color">{color ?? 'transparent'}</span>
+    </>
+  );
+}
 
 function Fixture() {
   const query = new URLSearchParams(location.search);
@@ -132,4 +173,6 @@ function Fixture() {
     </>
   );
 }
-createRoot(document.getElementById('root')!).render(<Fixture />);
+createRoot(document.getElementById('root')!).render(
+  new URLSearchParams(location.search).has('picker') ? <HighlightPickerFixture /> : <Fixture />
+);

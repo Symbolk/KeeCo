@@ -1183,6 +1183,7 @@ export function OfficePptEditor({
             disabled={highlightDisabled}
             allowTransparent
             transparentLabel={interfaceCopy('无高亮')}
+            closeOnPick
             onChange={(color) => style({ highlightColor: color ?? 'transparent' })}
           >
             <TextButton

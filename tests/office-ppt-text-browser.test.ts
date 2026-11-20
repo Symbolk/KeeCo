@@ -4,11 +4,46 @@ import { chromium, type Browser } from 'playwright';
 import { createServer, type Server } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { once } from 'node:events';
+import { resolve } from 'node:path';
 import { renderText } from '../packages/plugins/src/builtin/office/kernel/src/text.js';
 
 let browser: Browser;
 let server: Server;
 let origin: string;
+
+test('keeps the highlight palette closed after picking, saving, outside dismissal and rerender', async () => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await page.goto(`${origin}/?picker=1`);
+    const trigger = page.getByRole('button', { name: '高亮', exact: true });
+    const palette = page.getByRole('listbox', { name: '文本高亮颜色' });
+    await trigger.click();
+    await palette.getByRole('option', { name: '#FADB14', exact: true }).click();
+    await expect.poll(() => palette.isVisible()).toBe(false);
+    expect(await trigger.isDisabled()).toBe(true);
+    await page.locator('#finish-save').click();
+    expect(await trigger.isEnabled()).toBe(true);
+    expect(await palette.isVisible()).toBe(false);
+    await trigger.click();
+    expect(
+      await palette
+        .getByRole('option', { name: '#FADB14', exact: true })
+        .getAttribute('aria-selected')
+    ).toBe('true');
+    await page.locator('#outside').click();
+    await expect.poll(() => palette.isVisible()).toBe(false);
+    await page.locator('#finish-save').click();
+    expect(await palette.isVisible()).toBe(false);
+    await trigger.click();
+    await palette.getByRole('option', { name: '无高亮', exact: true }).click();
+    await page.locator('#finish-save').click();
+    expect(await palette.isVisible()).toBe(false);
+    expect(await page.locator('#color').textContent()).toBe('transparent');
+  } finally {
+    await context.close();
+  }
+});
 
 test('scales partial highlight bounds with the SVG image viewport used by slide thumbnails', async () => {
   const page = await browser.newPage();
@@ -528,8 +563,13 @@ beforeAll(async () => {
     write: false,
     format: 'iife',
     jsx: 'automatic',
+    loader: { '.css': 'empty', '.svg': 'dataurl', '.png': 'dataurl' },
     conditions: ['browser'],
-    define: { 'process.env.NODE_ENV': '"production"' }
+    alias: {
+      '@keeco/components': resolve('src/client/components'),
+      '@keeco/shared': resolve('src/client/shared')
+    },
+    define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': '{}' }
   });
   const css = await readFile('packages/plugins/src/builtin/office/client/OfficeEditor.css', 'utf8');
   const html = `<style>${css}\nbody{margin:0}.office-ppt-scene{width:100%;height:100%}.office-ppt-text-caret{visibility:hidden}output{display:none}</style><div id="root"></div><script>${bundle.outputFiles[0]!.text}</script>`;

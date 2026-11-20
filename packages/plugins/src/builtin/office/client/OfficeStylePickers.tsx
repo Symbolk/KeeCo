@@ -838,6 +838,7 @@ export function OfficeColorPicker({
   disabled,
   allowTransparent,
   transparentLabel,
+  closeOnPick = false,
   onChange,
   children
 }: {
@@ -847,10 +848,21 @@ export function OfficeColorPicker({
   disabled?: boolean;
   allowTransparent?: boolean;
   transparentLabel?: string;
+  closeOnPick?: boolean;
   onChange: (color: string | undefined) => void;
   children: ReactNode;
 }) {
   useInterfaceLanguage();
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (disabled) setOpen(false);
+  }, [disabled]);
+  const pick = (color: string | undefined) => {
+    if (disabled) return;
+    if (closeOnPick) setOpen(false);
+    onChange(color);
+  };
   const themeColors = theme ? [`#${theme.ink}`, `#${theme.accent}`, `#${theme.muted}`] : [];
   const swatch = allowTransparent && !value ? 'transparent' : value || '#19344B';
   return (
@@ -858,9 +870,25 @@ export function OfficeColorPicker({
       trigger="click"
       placement="bottom"
       disabled={disabled}
+      open={open && !disabled}
+      destroyOnHidden
+      fresh
+      onOpenChange={(next) => setOpen(!disabled && next)}
       classNames={{ root: 'office-float-overlay office-color-overlay' }}
       content={
-        <div className="office-color-palette" role="listbox" aria-label={label}>
+        <div
+          className="office-color-palette"
+          role="listbox"
+          aria-label={label}
+          aria-hidden={!open || Boolean(disabled)}
+          onKeyDown={(event) => {
+            if (event.key !== 'Escape' || event.defaultPrevented) return;
+            event.preventDefault();
+            event.stopPropagation();
+            setOpen(false);
+            trigger.current?.querySelector<HTMLButtonElement>('button')?.focus();
+          }}
+        >
           {themeColors.length || allowTransparent ? (
             <>
               <div className="office-color-row-label">{interfaceCopy('主题色')}</div>
@@ -870,7 +898,7 @@ export function OfficeColorPicker({
                     key={color}
                     color={color}
                     active={value?.toLowerCase() === color.toLowerCase()}
-                    onPick={() => onChange(color)}
+                    onPick={() => pick(color)}
                   />
                 ))}
                 {allowTransparent ? (
@@ -878,7 +906,7 @@ export function OfficeColorPicker({
                     transparent
                     label={transparentLabel ?? interfaceCopy('无填充')}
                     active={!value}
-                    onPick={() => onChange(undefined)}
+                    onPick={() => pick(undefined)}
                   />
                 ) : null}
               </ColorSwatchRow>
@@ -891,7 +919,7 @@ export function OfficeColorPicker({
                 key={color}
                 color={color}
                 active={value?.toLowerCase() === color.toLowerCase()}
-                onPick={() => onChange(color)}
+                onPick={() => pick(color)}
               />
             ))}
           </ColorSwatchRow>
@@ -901,13 +929,15 @@ export function OfficeColorPicker({
             <ColorInput
               aria-label={interfaceCopy('自定义{{v0}}', { v0: label })}
               value={swatch.startsWith('#') ? swatch : '#19344B'}
-              onChange={(event) => onChange(event)}
+              onChange={(event) => pick(event)}
             />
           </label>
         </div>
       }
     >
-      <span className="office-color-picker-trigger">{children}</span>
+      <span ref={trigger} className="office-color-picker-trigger">
+        {children}
+      </span>
     </Popover>
   );
 }

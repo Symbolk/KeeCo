@@ -403,8 +403,6 @@
 .office-ppt-page-actions {
   display: flex;
   flex: 0 0 auto;
-  padding: 4px 10px;
-  background: var(--app-surface-soft, #f5f6f8);
 }
 .office-ppt-page-actions .office-ribbon-group {
   display: inline-flex;

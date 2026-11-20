@@ -1,14 +1,14 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { OfficeSession } from './useOfficeSession';
-import { OfficePptAdvancedTools } from './OfficePptAdvancedTools';
+import { OfficePptAdvancedTools, OfficePptPageActions } from './OfficePptAdvancedTools';
 
 afterEach(cleanup);
 
 it('changes the current slide onto a layout stored in the presentation', () => {
   const apply = vi.fn();
   render(
-    <OfficePptAdvancedTools
+    <OfficePptPageActions
       session={
         {
           apply,
@@ -23,9 +23,6 @@ it('changes the current slide onto a layout stored in the presentation', () => {
         } as unknown as OfficeSession
       }
       slide={{ slideId: 'slide-1', elements: [], layout: 'bullets' }}
-      pageWidth={9144000}
-      pageHeight={5143500}
-      theme=""
     />
   );
   fireEvent.mouseDown(screen.getByRole('combobox', { name: '本页版式' }));
@@ -49,7 +46,6 @@ it('shows shapes that stayed on the page after a layout change', () => {
       slide={{ slideId: 'slide-1', elements: [], layout: 'cover' }}
       pageWidth={9144000}
       pageHeight={5143500}
-      theme=""
     />
   );
   expect(screen.getByRole('status').textContent).toBe('留在页上：Body 1');

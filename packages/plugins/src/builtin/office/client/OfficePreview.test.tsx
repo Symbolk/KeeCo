@@ -160,6 +160,41 @@ it('reports every accepted open so existing document tabs can be selected again'
   expect(result.current.officeFile?.documentId).toBe('tab-document');
 });
 
+it('keeps slide layout and insertion controls in the bottom status row when navigating', async () => {
+  const presentation: OfficeDocument = {
+    ...deck,
+    result: {
+      ...deck.result,
+      inspect: { ...deck.result?.inspect, layouts: ['cover', 'bullets', 'comparison'] }
+    }
+  };
+  vi.mocked(invokeOffice).mockImplementation(async (operation) =>
+    operation === 'render' ? rendered() : presentation
+  );
+  const { container } = render(
+    <OfficePreviewSurface attachmentId="file" name="交接培训.pptx" onClose={() => {}} />
+  );
+  await screen.findByRole('img', { name: '第 1 页：封面' });
+  const row = container.querySelector<HTMLElement>('.office-document-statusbar-row')!;
+  expect(within(row).getByRole('combobox', { name: '本页版式' })).toBeTruthy();
+  expect(within(row).getByRole('combobox', { name: '新建幻灯片版式' })).toBeTruthy();
+  expect(container.querySelector('.office-ppt-editor .office-ppt-page-actions')).toBeNull();
+
+  fireEvent.click(within(row).getByRole('button', { name: '下一页幻灯片' }));
+  await screen.findByRole('img', { name: '第 2 页：交接流程' });
+  fireEvent.mouseDown(within(row).getByRole('combobox', { name: '本页版式' }));
+  fireEvent.click(screen.getByText('对比'));
+  await waitFor(() =>
+    expect(invokeOffice).toHaveBeenCalledWith(
+      'transact',
+      expect.objectContaining({
+        commands: [{ type: 'setSlideLayout', slideId: 'slide-2', layout: 'comparison' }]
+      }),
+      expect.any(String)
+    )
+  );
+});
+
 it('retains real bottom thumbnails and exports the current version instead of downloading a stale original', async () => {
   const close = vi.fn();
   render(<OfficePreviewSurface attachmentId="file" name="交接培训.pptx" onClose={close} />);
@@ -2236,7 +2271,9 @@ it('shares a document action row without covering content or duplicating documen
   expect(within(statusbar).queryByRole('button', { name: '撤销' })).toBeNull();
   expect(within(editor).getByRole('button', { name: '重做' })).toBeTruthy();
   expect(within(statusbar).getByRole('button', { name: '保存' })).toBeTruthy();
-  expect(screen.getByRole('button', { name: '保存' }).closest('.keeco-editor-tab-header')).toBeNull();
+  expect(
+    screen.getByRole('button', { name: '保存' }).closest('.keeco-editor-tab-header')
+  ).toBeNull();
   expect(editor.querySelectorAll('.office-document-toolbar')).toHaveLength(1);
   expect(
     editor

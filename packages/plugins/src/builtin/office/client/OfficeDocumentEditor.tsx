@@ -72,6 +72,7 @@ import { officeLatestGenerationPage, officeVisibleSlides } from './officeGenerat
 import { OfficeGenerationProgress } from './OfficeGenerationProgress';
 import type { OfficeInlineProposal } from './OfficeInlineProposalReview';
 import { OfficeOutlineEditor } from './OfficeOutlineEditor';
+import { OfficePptPageActions } from './OfficePptAdvancedTools';
 import {
   OfficeProposalChanges,
   officeProposalChanges,
@@ -469,7 +470,9 @@ function EditableOfficeDocument({
   const [filmstripWidth, setFilmstripWidth] = useState(() => {
     try {
       const saved = Number(window.localStorage.getItem('keeco.office.filmstrip-width'));
-      return Number.isFinite(saved) && saved > 0 ? clampFilmstripWidth(saved) : FILMSTRIP_WIDTH.default;
+      return Number.isFinite(saved) && saved > 0
+        ? clampFilmstripWidth(saved)
+        : FILMSTRIP_WIDTH.default;
     } catch {
       return FILMSTRIP_WIDTH.default;
     }
@@ -1332,7 +1335,11 @@ function EditableOfficeDocument({
         /* The compact office head merged into the statusbar below (issue #93):
            the tab strip already identifies the file, so the document area
            keeps only its toolbar and the merged footer row. */
-        <header className="office-preview-head" role="toolbar" aria-label={interfaceCopy('文档操作')}>
+        <header
+          className="office-preview-head"
+          role="toolbar"
+          aria-label={interfaceCopy('文档操作')}
+        >
           <span className={`office-preview-badge is-${format}`}>
             <Icon size={17} aria-hidden />
           </span>
@@ -1948,7 +1955,8 @@ function EditableOfficeDocument({
           />
         ) : null}
       </div>
-      {compactOffice || (document && ((!sourceFormat && format !== 'pdf') || referenceCount > 0)) ? (
+      {compactOffice ||
+      (document && ((!sourceFormat && format !== 'pdf') || referenceCount > 0)) ? (
         <footer className="office-document-statusbar" aria-label={interfaceCopy('文档状态栏')}>
           {/* The merged compact office row: file and editing actions stay
              inline with the reading status; the row scrolls sideways with
@@ -1972,92 +1980,95 @@ function EditableOfficeDocument({
                 {fileActions}
               </>
             ) : null}
-          <span ref={setStatusActions} className="office-document-status-actions" />
-          {document && (format === 'docx' || format === 'xlsx') ? (
-            <span>
-              {format === 'docx'
-                ? interfaceCopy('{{v0}} 字', {
-                    v0: wordStructuralDraft(inspect?.blocks ?? [], session.staged).blocks.reduce(
-                      (count, block) => count + [...wordDraftText(block, session.values)].length,
-                      0
-                    )
-                  })
-                : interfaceCopy('工作表')}
-            </span>
-          ) : null}
-          {document ? <OfficeReferenceSettings documentId={document.documentId} /> : null}
-          {format === 'pptx' && slides.length > 0 ? (
-            <div className="office-slide-view-controls">
-              <ControlButton
-                htmlType="button"
-                aria-label={
-                  thumbnailsVisible ? interfaceCopy('收起缩略图') : interfaceCopy('展开缩略图')
-                }
-                title={
-                  thumbnailsVisible ? interfaceCopy('收起缩略图') : interfaceCopy('展开缩略图')
-                }
-                aria-pressed={thumbnailsVisible}
-                onClick={() => setThumbnailsVisible((value) => !value)}
-              >
-                <PanelLeft size={15} />
-              </ControlButton>
-              <ControlButton
-                htmlType="button"
-                aria-label={interfaceCopy('上一页幻灯片')}
-                title={interfaceCopy('上一页幻灯片')}
-                disabled={index === 0}
-                onClick={() => {
-                  setSlideIndex(index - 1);
-                  setSelection({});
-                }}
-              >
-                <ChevronLeft size={15} />
-              </ControlButton>
-              <span className="office-slide-position" aria-live="polite">
-                {interfaceCopy('第 ')}
-                {index + 1} / {slides.length} {interfaceCopy(' 页')}
+            <span ref={setStatusActions} className="office-document-status-actions" />
+            {format === 'pptx' && slide ? (
+              <OfficePptPageActions session={session} slide={slide} />
+            ) : null}
+            {document && (format === 'docx' || format === 'xlsx') ? (
+              <span>
+                {format === 'docx'
+                  ? interfaceCopy('{{v0}} 字', {
+                      v0: wordStructuralDraft(inspect?.blocks ?? [], session.staged).blocks.reduce(
+                        (count, block) => count + [...wordDraftText(block, session.values)].length,
+                        0
+                      )
+                    })
+                  : interfaceCopy('工作表')}
               </span>
-              <ControlButton
-                htmlType="button"
-                aria-label={interfaceCopy('下一页幻灯片')}
-                title={interfaceCopy('下一页幻灯片')}
-                disabled={index === slides.length - 1}
-                onClick={() => {
-                  setSlideIndex(index + 1);
-                  setSelection({});
+            ) : null}
+            {document ? <OfficeReferenceSettings documentId={document.documentId} /> : null}
+            {format === 'pptx' && slides.length > 0 ? (
+              <div className="office-slide-view-controls">
+                <ControlButton
+                  htmlType="button"
+                  aria-label={
+                    thumbnailsVisible ? interfaceCopy('收起缩略图') : interfaceCopy('展开缩略图')
+                  }
+                  title={
+                    thumbnailsVisible ? interfaceCopy('收起缩略图') : interfaceCopy('展开缩略图')
+                  }
+                  aria-pressed={thumbnailsVisible}
+                  onClick={() => setThumbnailsVisible((value) => !value)}
+                >
+                  <PanelLeft size={15} />
+                </ControlButton>
+                <ControlButton
+                  htmlType="button"
+                  aria-label={interfaceCopy('上一页幻灯片')}
+                  title={interfaceCopy('上一页幻灯片')}
+                  disabled={index === 0}
+                  onClick={() => {
+                    setSlideIndex(index - 1);
+                    setSelection({});
+                  }}
+                >
+                  <ChevronLeft size={15} />
+                </ControlButton>
+                <span className="office-slide-position" aria-live="polite">
+                  {interfaceCopy('第 ')}
+                  {index + 1} / {slides.length} {interfaceCopy(' 页')}
+                </span>
+                <ControlButton
+                  htmlType="button"
+                  aria-label={interfaceCopy('下一页幻灯片')}
+                  title={interfaceCopy('下一页幻灯片')}
+                  disabled={index === slides.length - 1}
+                  onClick={() => {
+                    setSlideIndex(index + 1);
+                    setSelection({});
+                  }}
+                >
+                  <ChevronRight size={15} />
+                </ControlButton>
+              </div>
+            ) : null}
+            {format === 'pptx' && slides.length ? (
+              <Button
+                size="small"
+                type="text"
+                icon={<Play size={14} />}
+                aria-label={interfaceCopy('放映')}
+                title={interfaceCopy('放映幻灯片')}
+                disabled={locked || dirty}
+                onClick={() => setPresenting(true)}
+              />
+            ) : null}
+            {document && !sourceFormat && format !== 'pdf' ? (
+              <OfficeSuiteToolbar
+                section="view"
+                session={session}
+                zoom={zoom}
+                presentation={format === 'pptx'}
+                fitWidth={fitWordWidth}
+                onFitWidth={
+                  format === 'docx' ? () => setManualWordZoomDocumentId(undefined) : undefined
+                }
+                onZoom={(value) => {
+                  setZoom(value);
+                  if (format === 'docx') setManualWordZoomDocumentId(document.documentId);
                 }}
-              >
-                <ChevronRight size={15} />
-              </ControlButton>
-            </div>
-          ) : null}
-          {format === 'pptx' && slides.length ? (
-            <Button
-              size="small"
-              type="text"
-              icon={<Play size={14} />}
-              aria-label={interfaceCopy('放映')}
-              title={interfaceCopy('放映幻灯片')}
-              disabled={locked || dirty}
-              onClick={() => setPresenting(true)}
-            />
-          ) : null}
-          {document && !sourceFormat && format !== 'pdf' ? (
-            <OfficeSuiteToolbar
-              section="view"
-              session={session}
-              zoom={zoom}
-              presentation={format === 'pptx'}
-              fitWidth={fitWordWidth}
-              onFitWidth={
-                format === 'docx' ? () => setManualWordZoomDocumentId(undefined) : undefined
-              }
-              onZoom={(value) => {
-                setZoom(value);
-                if (format === 'docx') setManualWordZoomDocumentId(document.documentId);
-              }}
-            />
-          ) : null}
+              />
+            ) : null}
           </div>
           {statusEdges.overflow && (
             <EditorTabAction

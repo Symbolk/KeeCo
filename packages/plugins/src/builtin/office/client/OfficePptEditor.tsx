@@ -1440,7 +1440,6 @@ export function OfficePptEditor({
         element={element}
         pageWidth={pageWidth}
         pageHeight={pageHeight}
-        theme={theme}
       />
       <div
         ref={frame}

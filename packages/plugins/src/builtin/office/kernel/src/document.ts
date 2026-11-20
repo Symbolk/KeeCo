@@ -142,6 +142,7 @@ export interface InspectView {
       underline?: boolean | undefined;
       strike?: boolean | undefined;
       characterSpacingPt?: number | undefined;
+      highlightColor?: string | undefined;
       align?: ElementModel['align'] | undefined;
       fontLatin?: string | undefined;
       fontEa?: string | undefined;
@@ -161,6 +162,7 @@ export interface InspectView {
           underline?: boolean | undefined;
           strike?: boolean | undefined;
           characterSpacingPt?: number | undefined;
+          highlightColor?: string | undefined;
           color?: string | undefined;
           latin?: string | undefined;
           ea?: string | undefined;
@@ -496,6 +498,7 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
           underline: element.underline,
           strike: element.strike,
           characterSpacingPt: element.characterSpacingPt,
+          highlightColor: element.highlightColor,
           align: element.align,
           fontLatin: element.fontLatin,
           fontEa: element.fontEa,
@@ -510,6 +513,9 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
               endScalar: run.endScalar,
               ...(run.characterSpacingPt !== undefined || element.characterSpacingPt !== undefined
                 ? { characterSpacingPt: run.characterSpacingPt ?? 0 }
+                : {}),
+              ...(run.highlightColor !== undefined || element.highlightColor !== undefined
+                ? { highlightColor: run.highlightColor ?? 'transparent' }
                 : {}),
               ...(run.baseline !== undefined ? { baseline: run.baseline } : {}),
               ...(run.fontSizePt !== undefined &&
@@ -1592,6 +1598,12 @@ function assertF2(
         )
           return 'fail';
       }
+      if (
+        command.highlightColor !== undefined &&
+        (element.highlightColor ?? 'transparent').toUpperCase() !==
+          command.highlightColor.toUpperCase()
+      )
+        return 'fail';
       if (command.align !== undefined && element.align !== command.align) return 'fail';
       if (element.text !== findElement(before, command.elementId).element.text) return 'fail';
     }

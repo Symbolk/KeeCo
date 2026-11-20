@@ -16,6 +16,7 @@ import {
   Bold,
   ChartColumn,
   ImagePlus,
+  Highlighter,
   Italic,
   Link2,
   MessageSquareText,
@@ -1039,6 +1040,17 @@ export function OfficePptEditor({
     ) ?? [0]
   );
   const spacingMixed = spacingValues.size > 1;
+  const highlightValues = new Set(
+    element?.paragraphs.flatMap((paragraph) =>
+      paragraph.runs?.length
+        ? paragraph.runs.map((run) =>
+            (run.highlightColor ?? element.highlightColor ?? 'transparent').toLowerCase()
+          )
+        : [(element.highlightColor ?? 'transparent').toLowerCase()]
+    ) ?? ['transparent']
+  );
+  const highlightMixed = highlightValues.size > 1;
+  const currentHighlight = [...highlightValues][0] ?? 'transparent';
   const currentSpacing = [...spacingValues][0] ?? 0;
   const selectedTextRuns =
     element && textSelection && exactTextTarget && element.elementId === textSelection.id
@@ -1144,6 +1156,59 @@ export function OfficePptEditor({
   const fontTools = (
     <OfficePptFontTools
       fontName={element?.fontEa ?? element?.fontLatin}
+      highlightAction={
+        textStyleEnabled && element?.kind === 'shape' && !element.parentId ? (
+          <OfficeColorPicker
+            label={interfaceCopy('文本高亮颜色')}
+            value={
+              highlightMixed
+                ? 'mixed'
+                : currentHighlight === 'transparent'
+                  ? undefined
+                  : currentHighlight
+            }
+            theme={themePalette}
+            disabled={styleDisabled || Boolean(textSelection)}
+            allowTransparent
+            transparentLabel={interfaceCopy('无高亮')}
+            onChange={(color) => {
+              if (!textSelection)
+                apply(`style:${element.elementId}`, [
+                  {
+                    type: 'setElementStyle',
+                    elementId: element.elementId,
+                    highlightColor: color ?? 'transparent'
+                  }
+                ]);
+            }}
+          >
+            <TextButton
+              type="text"
+              htmlType="button"
+              aria-label={interfaceCopy('文本高亮颜色')}
+              aria-description={highlightMixed ? interfaceCopy('混合格式') : undefined}
+              title={
+                textSelection
+                  ? interfaceCopy('文本高亮作用于整个文本框，请先取消文字选区')
+                  : interfaceCopy('文本高亮颜色')
+              }
+              disabled={styleDisabled || Boolean(textSelection)}
+              onMouseDown={(event) => event.preventDefault()}
+            >
+              <Highlighter
+                size={14}
+                style={{
+                  borderBottom: '2px solid',
+                  borderBottomColor:
+                    highlightMixed || currentHighlight === 'transparent'
+                      ? 'transparent'
+                      : currentHighlight
+                }}
+              />
+            </TextButton>
+          </OfficeColorPicker>
+        ) : undefined
+      }
       spacingAction={
         textStyleEnabled && element?.kind === 'shape' && !element.parentId ? (
           <OfficePptCharacterSpacing

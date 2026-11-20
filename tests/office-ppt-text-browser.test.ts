@@ -10,6 +10,205 @@ let browser: Browser;
 let server: Server;
 let origin: string;
 
+test('paints solid highlight rectangles only behind highlighted runs, tracking scripts and spacing', async () => {
+  const page = await browser.newPage();
+  try {
+    for (const align of ['left', 'center', 'right'] as const) {
+      for (const autofitScale of [1, 0.75]) {
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="140">${renderText(
+          [
+            {
+              align,
+              level: 0,
+              runs: [
+                {
+                  text: 'HH HH',
+                  fontSizePt: 24,
+                  latin: 'Arial',
+                  characterSpacingPt: 1.5,
+                  highlightColor: '#ffff00'
+                },
+                { text: ' HH ', fontSizePt: 24, latin: 'Arial' },
+                {
+                  text: 'HH',
+                  fontSizePt: 18,
+                  latin: 'Arial',
+                  baseline: 30000,
+                  highlightColor: '#00ff00'
+                },
+                {
+                  text: 'HH',
+                  fontSizePt: 18,
+                  latin: 'Arial',
+                  baseline: -25000,
+                  highlightColor: '#ffff00'
+                }
+              ]
+            }
+          ],
+          20,
+          35,
+          360,
+          100,
+          't',
+          autofitScale
+        )}</svg>`;
+        await page.setContent(svg);
+        await page.evaluate(() => document.fonts.ready);
+        const samples = await page.evaluate(async () => {
+          const spans = [...document.querySelectorAll<SVGTSpanElement>('[data-text-start]')];
+          const ranges = spans.map((span) => ({
+            start: span.getStartPositionOfChar(0).x,
+            end: span.getEndPositionOfChar(span.getNumberOfChars() - 1).x,
+            fontSize: Number(span.getAttribute('font-size'))
+          }));
+          const svg = document.querySelector('svg')!.cloneNode(true) as SVGSVGElement;
+          for (const text of svg.querySelectorAll('text'))
+            if (text.getAttribute('data-office-decoration') !== 'highlight') text.remove();
+          const image = new Image();
+          image.src = `data:image/svg+xml,${encodeURIComponent(new XMLSerializer().serializeToString(svg))}`;
+          await image.decode();
+          const canvas = document.createElement('canvas');
+          canvas.width = 400;
+          canvas.height = 140;
+          const ctx = canvas.getContext('2d')!;
+          ctx.drawImage(image, 0, 0);
+          const { data } = ctx.getImageData(0, 0, 400, 140);
+          return ranges.map((range) => {
+            const columns: number[][] = [];
+            for (let x = Math.ceil(range.start + 1); x < Math.floor(range.end - 1); x++) {
+              const ys: number[] = [];
+              for (let y = 0; y < 140; y++) if (data[(y * 400 + x) * 4 + 3]! > 128) ys.push(y);
+              columns.push(ys);
+            }
+            const x = Math.floor((range.start + range.end) / 2);
+            const y = columns.find((column) => column.length)?.[0];
+            const pixel =
+              y === undefined
+                ? []
+                : Array.from(data.slice((y * 400 + x) * 4, (y * 400 + x) * 4 + 3));
+            return { ...range, columns, pixel };
+          });
+        });
+        expect(samples).toHaveLength(4);
+        expect(samples[1]!.columns.every((column) => column.length === 0)).toBe(true);
+        expect(samples[0]!.pixel).toEqual([255, 255, 0]);
+        expect(samples[2]!.pixel).toEqual([0, 255, 0]);
+        expect(samples[3]!.pixel).toEqual([255, 255, 0]);
+        for (const index of [0, 2, 3]) {
+          const sample = samples[index]!;
+          expect(sample.columns.length).toBeGreaterThan(0);
+          const first = sample.columns[0]!;
+          expect(first.length).toBeGreaterThan(sample.fontSize * 0.9);
+          expect(first.length).toBeLessThan(sample.fontSize * 1.4);
+          for (const column of sample.columns) expect(column).toEqual(first);
+        }
+        expect(samples[2]!.columns[0]![0]).toBeLessThan(samples[3]!.columns[0]![0]!);
+      }
+    }
+  } finally {
+    await page.close();
+  }
+});
+
+test('keeps highlight pixels unchanged on entering editing and retains them after Enter, copying and acknowledgement', async () => {
+  const context = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'] });
+  try {
+    const page = await context.newPage();
+    await page.goto(`${origin}/?scripted=1&spacing=1.5&highlight=%23ffff00&rotation=15&scale=1.5`);
+    const highlights = page.locator('.office-ppt-scene [data-office-decoration="highlight"]');
+    await highlights.waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    const board = page.locator('.office-ppt-board');
+    const before = await board.screenshot();
+    await page.locator('#toggle').click();
+    await page.locator('[data-office-text-editor]').waitFor();
+    expect(await board.screenshot()).toEqual(before);
+    await page.locator('#select').click();
+    await page.keyboard.press('Control+c');
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('AB');
+    expect(await page.locator('.office-ppt-text-selection polygon').count()).toBe(2);
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => page.locator('#draft').textContent()).toBe('AB\nCD');
+    expect(await highlights.count()).toBe(2);
+    await page.locator('#ack').click();
+    expect(await highlights.count()).toBe(2);
+    expect(
+      (await page.locator('.office-ppt-scene [data-text-start]').allTextContents()).join('')
+    ).toBe('ABCD');
+  } finally {
+    await context.close();
+  }
+});
+
+test('does not obscure prior-line glyphs with highlight backgrounds at tight line spacing', async () => {
+  const page = await browser.newPage();
+  try {
+    const render = (highlightColor: string) =>
+      `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="160">${renderText(
+        [
+          {
+            align: 'left',
+            level: 0,
+            lineSpacing: 0.85,
+            runs: [
+              {
+                text: 'Hgyp\nHgyp\nHgyp',
+                latin: 'Arial',
+                fontSizePt: 24,
+                color: '#000000',
+                highlightColor
+              }
+            ]
+          }
+        ],
+        20,
+        20,
+        260,
+        140,
+        't',
+        1
+      )}</svg>`;
+    const preserved = await page.evaluate(
+      async ([plain, highlighted]) => {
+        const raster = async (svg: string) => {
+          const image = new Image();
+          image.src = `data:image/svg+xml,${encodeURIComponent(svg)}`;
+          await image.decode();
+          const canvas = document.createElement('canvas');
+          canvas.width = 300;
+          canvas.height = 160;
+          const ctx = canvas.getContext('2d')!;
+          ctx.drawImage(image, 0, 0);
+          return ctx.getImageData(0, 0, 300, 160).data;
+        };
+        const before = await raster(plain!);
+        const after = await raster(highlighted!);
+        let opaqueGlyphPixels = 0;
+        let lost = 0;
+        for (let i = 0; i < before.length; i += 4)
+          if (
+            before[i] === 0 &&
+            before[i + 1] === 0 &&
+            before[i + 2] === 0 &&
+            before[i + 3] === 255
+          ) {
+            opaqueGlyphPixels++;
+            if (after[i] !== 0 || after[i + 1] !== 0 || after[i + 2] !== 0 || after[i + 3] !== 255)
+              lost++;
+          }
+        return { opaqueGlyphPixels, lost };
+      },
+      [render('transparent'), render('#ffff00')]
+    );
+    expect(preserved.opaqueGlyphPixels).toBeGreaterThan(100);
+    expect(preserved.lost).toBe(0);
+  } finally {
+    await page.close();
+  }
+});
+
 test('paints glyph gaps that expand and contract with character spacing in points', async () => {
   const page = await browser.newPage();
   try {

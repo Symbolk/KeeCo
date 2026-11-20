@@ -203,6 +203,8 @@ export interface SetElementStyleCommand {
   type: 'setElementStyle';
   elementId: string;
   fillColor?: string;
+  /** #rrggbb, or transparent to clear explicit and inherited text highlighting. */
+  highlightColor?: string;
   textColor?: string;
   /** Extra character advance in points; -20 to 100, rounded to 1/100 pt. Zero is standard. */
   characterSpacingPt?: number;
@@ -454,7 +456,7 @@ export const COMMAND_REGISTRY: Record<
   setElementStyle: {
     edit: true,
     description:
-      'Change explicit shape fill and text style without replacing its text or geometry. Fields: fillColor, textColor, fontSizePt, bold, italic, underline, strike, characterSpacingPt (-20 to 100 pt; 0 standard), align, fontLatin, fontEa.'
+      'Change explicit shape fill and text style without replacing its text or geometry. Fields: fillColor, textColor, highlightColor (#rrggbb or transparent to reset), fontSizePt, bold, italic, underline, strike, characterSpacingPt (-20 to 100 pt; 0 standard), align, fontLatin, fontEa.'
   },
   setTextRangeStyle: {
     edit: true,

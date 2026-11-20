@@ -587,10 +587,12 @@ function runProperties(
     latin: string;
     ea: string;
     characterSpacingPt?: number | undefined;
+    highlightColor?: string | undefined;
   }
 ): DisplayRun {
   const run: DisplayRun = {
     text: '',
+    ...(fallback.highlightColor !== undefined ? { highlightColor: fallback.highlightColor } : {}),
     ...(fallback.characterSpacingPt !== undefined
       ? { characterSpacingPt: fallback.characterSpacingPt }
       : {}),
@@ -608,6 +610,14 @@ function runProperties(
     const spacing = attr(node, 'spc');
     if (spacing !== undefined && Number.isFinite(Number(spacing)))
       run.characterSpacingPt = Number(spacing) / 100;
+    const highlight = directChildren(node, NS.drawing, 'highlight')[0];
+    if (highlight) {
+      const alphaZero = elementsByNs(highlight, NS.drawing, 'alpha').some(
+        (alpha) => attr(alpha, 'val') === '0'
+      );
+      const color = alphaZero ? 'transparent' : css(childColor(highlight, theme));
+      if (color) run.highlightColor = color;
+    }
     const bold = attr(node, 'b');
     if (bold !== undefined) run.bold = bold === '1';
     const italic = attr(node, 'i');
@@ -647,6 +657,7 @@ function runText(node: XmlElement): string {
 }
 
 interface TextDefaults {
+  highlightColor?: string | undefined;
   characterSpacingPt?: number | undefined;
   sizePt: number;
   color?: string | undefined;
@@ -693,7 +704,18 @@ function paragraphOf(
     : { latin: theme.minorLatin, ea: theme.minorEa };
   const inheritedSpacing =
     (ownDefRPr && attr(ownDefRPr, 'spc')) ?? (chainLevel?.defRPr && attr(chainLevel.defRPr, 'spc'));
+  const inheritedHighlight =
+    (ownDefRPr && directChildren(ownDefRPr, NS.drawing, 'highlight')[0]) ??
+    (chainLevel?.defRPr && directChildren(chainLevel.defRPr, NS.drawing, 'highlight')[0]);
+  const inheritedHighlightColor =
+    inheritedHighlight &&
+    (elementsByNs(inheritedHighlight, NS.drawing, 'alpha').some(
+      (alpha) => attr(alpha, 'val') === '0'
+    )
+      ? 'transparent'
+      : css(childColor(inheritedHighlight, theme)));
   const base: TextDefaults = {
+    ...(inheritedHighlightColor ? { highlightColor: inheritedHighlightColor } : {}),
     ...(inheritedSpacing !== undefined && Number.isFinite(Number(inheritedSpacing))
       ? { characterSpacingPt: Number(inheritedSpacing) / 100 }
       : {}),

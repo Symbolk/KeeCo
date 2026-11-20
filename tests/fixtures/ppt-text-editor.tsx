@@ -18,6 +18,7 @@ function Fixture() {
   const anchor = (query.get('anchor') ?? 't') as 't' | 'ctr' | 'b';
   const rotation = Number(query.get('rotation') ?? 0);
   const characterSpacingPt = Number(query.get('spacing') ?? 0);
+  const highlightColor = query.get('highlight') ?? 'transparent';
   const scripted = query.has('scripted');
   const text = scripted ? 'ABCD' : '中文 ABC 😀 混排文字自动换行测试\n\n第二段';
   const paragraphs: DisplayParagraph[] = scripted
@@ -51,7 +52,10 @@ function Fixture() {
         ]
       }));
   for (const paragraph of paragraphs)
-    for (const run of paragraph.runs) run.characterSpacingPt = characterSpacingPt;
+    for (const run of paragraph.runs) {
+      run.characterSpacingPt = characterSpacingPt;
+      run.highlightColor = highlightColor;
+    }
   const [source, setSource] = useState(
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 240"><rect width="400" height="240" fill="white"/><g data-element="shape" transform="rotate(${rotation} 200 120)">${renderText(paragraphs, 30, 20, 300, 190, anchor, 1)}</g></svg>`
   );

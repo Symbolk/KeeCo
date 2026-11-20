@@ -265,6 +265,7 @@ it('keeps font commands in the flyout and targets the selected object with the e
   expect(within(panel).getByLabelText('增大字号 · 请先选中可编辑文字对象')).toBeTruthy();
   expect(within(panel).getByLabelText('减小字号 · 请先选中可编辑文字对象')).toBeTruthy();
   expect(within(panel).getByLabelText('字符间距 · 请先选中可编辑文字对象')).toBeTruthy();
+  expect(within(panel).getByLabelText('文本高亮颜色 · 请先选中可编辑文字对象')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '字体' }));
   fireEvent.click(object('说明'));
   fireEvent.click(screen.getByRole('button', { name: '字体' }));
@@ -297,6 +298,86 @@ it('sets the selected object font and resets it to the theme font', async () => 
     ]),
     undefined
   );
+});
+
+it('picks and clears whole-object text highlighting through the shared color palette', async () => {
+  render(workspace());
+  fireEvent.click(object('说明'));
+  fireEvent.click(screen.getByRole('button', { name: '字体' }));
+  const panel = await screen.findByRole('group', { name: '幻灯片字体工具' });
+  fireEvent.click(within(panel).getByRole('button', { name: '文本高亮颜色' }));
+  const palette = await screen.findByRole('listbox', { name: '文本高亮颜色' });
+  fireEvent.click(within(palette).getByRole('option', { name: '#FADB14' }));
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    [
+      expect.objectContaining({
+        type: 'setElementStyle',
+        elementId: 'shape-1',
+        highlightColor: '#FADB14'
+      })
+    ],
+    undefined
+  );
+  fireEvent.click(within(palette).getByRole('option', { name: '无高亮' }));
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    [
+      expect.objectContaining({
+        type: 'setElementStyle',
+        elementId: 'shape-1',
+        highlightColor: 'transparent'
+      })
+    ],
+    undefined
+  );
+});
+
+it('reflects imported highlight colors and does not mark mixed colors as no highlight', async () => {
+  const view = render(
+    workspace(true, 'slide-1', {
+      slide: { slideId: 'slide-1', elements: [{ ...elements[0]!, highlightColor: '#FADB14' }] }
+    })
+  );
+  fireEvent.click(object());
+  fireEvent.click(screen.getByRole('button', { name: '字体' }));
+  const panel = await screen.findByRole('group', { name: '幻灯片字体工具' });
+  fireEvent.click(within(panel).getByRole('button', { name: '文本高亮颜色' }));
+  const palette = await screen.findByRole('listbox', { name: '文本高亮颜色' });
+  expect(
+    within(palette).getByRole('option', { name: '#FADB14' }).getAttribute('aria-selected')
+  ).toBe('true');
+  const mixed = {
+    ...elements[0]!,
+    paragraphs: [
+      {
+        paragraphId: 'p',
+        text: '标题',
+        runs: [
+          { startScalar: 0, endScalar: 1, highlightColor: '#FADB14' },
+          { startScalar: 1, endScalar: 2, highlightColor: 'transparent' }
+        ]
+      }
+    ]
+  };
+  view.rerender(workspace(true, 'slide-1', { slide: { slideId: 'slide-1', elements: [mixed] } }));
+  expect(
+    within(panel).getByRole('button', { name: '文本高亮颜色' }).getAttribute('aria-description')
+  ).toBe('混合格式');
+  expect(
+    within(palette).getByRole('option', { name: '无高亮' }).getAttribute('aria-selected')
+  ).toBe('false');
+});
+
+it('disables whole-object text highlighting while a text range is selected', async () => {
+  render(workspace());
+  fireEvent.doubleClick(object());
+  selectEditorText(textEditor(), 0, 1);
+  fireEvent.click(screen.getByRole('button', { name: '字体' }));
+  const panel = await screen.findByRole('group', { name: '幻灯片字体工具' });
+  const highlight = within(panel).getByRole('button', { name: '文本高亮颜色' });
+  expect((highlight as HTMLButtonElement).disabled).toBe(true);
+  expect(highlight.title).toContain('取消文字选区');
 });
 
 it('applies whole-object character spacing presets and resets to standard', async () => {

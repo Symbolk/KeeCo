@@ -837,6 +837,7 @@ export function OfficeColorPicker({
   theme,
   disabled,
   allowTransparent,
+  transparentLabel,
   onChange,
   children
 }: {
@@ -845,6 +846,7 @@ export function OfficeColorPicker({
   theme?: OfficeThemeInfo;
   disabled?: boolean;
   allowTransparent?: boolean;
+  transparentLabel?: string;
   onChange: (color: string | undefined) => void;
   children: ReactNode;
 }) {
@@ -874,7 +876,7 @@ export function OfficeColorPicker({
                 {allowTransparent ? (
                   <ColorCell
                     transparent
-                    label={interfaceCopy('无填充')}
+                    label={transparentLabel ?? interfaceCopy('无填充')}
                     active={!value}
                     onPick={() => onChange(undefined)}
                   />

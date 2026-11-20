@@ -69,6 +69,7 @@ const fields: Record<DocumentCommand['type'], string[]> = {
   setElementStyle: [
     'elementId',
     'fillColor',
+    'highlightColor',
     'textColor',
     'fontSizePt',
     'characterSpacingPt',
@@ -116,6 +117,7 @@ const fields: Record<DocumentCommand['type'], string[]> = {
   convertLegacy: []
 };
 const styleFields = [
+  'highlightColor',
   'characterSpacingPt',
   'fillColor',
   'textColor',
@@ -375,6 +377,12 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
     )
       invalid();
     if (command.type === 'setElementStyle') {
+      if (
+        command.highlightColor !== undefined &&
+        command.highlightColor !== 'transparent' &&
+        !hex(command.highlightColor)
+      )
+        invalid();
       if (
         command.characterSpacingPt !== undefined &&
         (!Number.isFinite(command.characterSpacingPt) ||

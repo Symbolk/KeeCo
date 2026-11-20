@@ -10089,5 +10089,6 @@
   "字符间距（磅）": "Character spacing (points)",
   "字符间距作用于整个文本框，请先取消文字选区": "Character spacing applies to the entire text box. Clear the text selection first.",
   "混合格式": "Mixed formatting",
-  "当前字符间距：{{value}}": "Current character spacing: {{value}}"
+  "当前字符间距：{{value}}": "Current character spacing: {{value}}",
+  "文本高亮作用于整个文本框，请先取消文字选区": "Text highlighting applies to the entire text box. Clear the text selection first."
 }

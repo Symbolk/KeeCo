@@ -11,7 +11,9 @@ export interface TrustedPeerFacility {
       | 'cancel'
       | 'stop'
       | 'poll'
-      | 'close',
+      | 'close'
+      | 'discovery-start'
+      | 'discovery-stop',
     payload: string
   ): string;
 }

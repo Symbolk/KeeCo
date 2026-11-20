@@ -15,6 +15,7 @@ final class KeePeerTls {
   private var listeners: [Int: NWListener] = [:]
   private var connections: [Int: NWConnection] = [:]
   private var incoming: [Int: Int] = [:]
+  private var scans: [Int: NWBrowser] = [:]
   private var rates: [String: (Double, Int)] = [:]
   private var closed = false
   private static let uuid = "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
@@ -40,6 +41,8 @@ final class KeePeerTls {
         case "respond": try respond(input); value = true
         case "cancel": end(integer(input, "id")); value = true
         case "stop": stop(integer(input, "id")); value = true
+        case "discovery-start": value = try discoveryStart(input)
+        case "discovery-stop": discoveryStop(integer(input, "scanId")); value = true
         case "close": closeOnQueue(); value = true
         default: throw Refusal(code: "peer_request_invalid", status: 400)
         }
@@ -85,10 +88,104 @@ final class KeePeerTls {
         prefix = mask.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee.sin_addr.s_addr.nonzeroBitCount }
       }
       result.append(["interfaceName": String(cString: value.ifa_name), "address": text, "family": "IPv4",
-        "cidr": "\(text)/\(prefix)", "internal": (value.ifa_flags & UInt32(IFF_LOOPBACK)) != 0, "discoveryAvailable": false])
+        "cidr": "\(text)/\(prefix)", "internal": (value.ifa_flags & UInt32(IFF_LOOPBACK)) != 0,
+        // Bonjour browsing exists on this host; the flag is now truthful.
+        "discoveryAvailable": (value.ifa_flags & UInt32(IFF_LOOPBACK)) == 0])
     }
     return result
   }
+  /// Bounded Bonjour browse on _keeco._tcp; candidates never carry identity.
+  private func discoveryStart(_ input: [String: Any]) throws -> [String: Any] {
+    guard let interfaceName = input["interfaceName"] as? String, let address = input["address"] as? String,
+      addresses().contains(where: {
+        ($0["interfaceName"] as? String) == interfaceName && ($0["address"] as? String) == address &&
+        ($0["internal"] as? Bool) != true && ($0["discoveryAvailable"] as? Bool) == true
+      })
+    else { throw Refusal(code: "discovery_interface_unavailable", status: 503) }
+    guard scans.count < 2 else { throw Refusal(code: "discovery_busy", status: 409) }
+    let scanId = next()
+    let browser = NWBrowser(for: .bonjourWithTXTRecord(type: "_keeco._tcp", domain: nil), using: .tcp)
+    scans[scanId] = browser
+    let stateUpdate: (NWBrowser.State) -> Void = { [weak self] state in
+      guard let self else { return }
+      self.queue.async {
+        guard self.scans[scanId] != nil else { return }
+        switch state {
+        case .ready: break
+        case .failed: self.discoveryStop(scanId, code: "discovery_network_failed")
+        default: break
+        }
+      }
+    }
+    browser.stateUpdateHandler = stateUpdate
+    browser.browseResultsChangedHandler = { [weak self] results, _ in
+      guard let self else { return }
+      for case let result as NWBrowser.Result in results.prefix(8) {
+        guard case let .service(name, _, _, _) = result.endpoint else { continue }
+        // Resolve address and TXT via a one-shot connection on the browse queue.
+        let resolver = result
+        DispatchQueue.global(qos: .userInitiated).async {
+          self.resolveBonjour(resolver, serviceName: name, scanId: scanId, interfaceName: interfaceName)
+        }
+      }
+      _ = self
+    }
+    browser.start(queue: queue)
+    queue.asyncAfter(deadline: .now() + 3) { [weak self] in
+      self?.discoveryStop(scanId)
+    }
+    return ["scanId": scanId]
+  }
+  /// NWConnection-based Bonjour resolution: address + TXT record via a
+  /// one-shot connection. Resolution here only reports an untrusted network
+  /// name; identity never comes from the network.
+  private func resolveBonjour(
+    _ result: NWBrowser.Result, serviceName: String, scanId: Int, interfaceName: String
+  ) {
+    guard case let .bonjour(txt) = result.metadata,
+      case let .string(rawVersion) = txt.getEntry(for: "v"),
+      matches(rawVersion, "^v?[0-9]{1,8}$"),
+      let interface = result.interfaces.first(where: { $0.name == interfaceName }) else { return }
+    let version = rawVersion.hasPrefix("v") ? String(rawVersion.dropFirst()) : rawVersion
+    let parameters = NWParameters.tcp
+    parameters.requiredInterface = interface
+    let connection = NWConnection(to: result.endpoint, using: parameters)
+    connection.stateUpdateHandler = { [weak self] state in
+      guard let self else { return }
+      switch state {
+      case .ready:
+        defer { connection.cancel() }
+        guard let path = connection.currentPath,
+          case let .hostPort(endpointHost, endpointPort) = path.remoteEndpoint,
+          case let .ipv4(address) = endpointHost else { return }
+        let host = String(describing: address)
+        let port = Int(endpointPort.rawValue)
+        guard port > 0 else { return }
+        self.queue.async {
+          guard self.scans[scanId] != nil else { return }
+          self.events.append([
+            "kind": "discovery", "scanId": scanId, "serviceName": serviceName,
+            "interfaceName": interfaceName, "address": host, "port": port, "version": version
+          ])
+          self.trimEvents()
+        }
+      case .failed, .cancelled:
+        break
+      default: break
+      }
+    }
+    connection.start(queue: DispatchQueue.global(qos: .userInitiated))
+    DispatchQueue.global().asyncAfter(deadline: .now() + 2) { connection.cancel() }
+  }
+  private func discoveryStop(_ scanId: Int, code: String? = nil) {
+    guard let browser = scans.removeValue(forKey: scanId) else { return }
+    browser.cancel()
+    var event: [String: Any] = ["kind": "discovery-end", "scanId": scanId]
+    if let code { event["code"] = code }
+    events.append(event)
+    trimEvents()
+  }
+  private func trimEvents() { if events.count > 64 { events.removeFirst(events.count - 64) } }
   private func certificate(_ pem: String, now: Date = Date()) throws -> (cert: SecCertificate, view: [String: Any]) {
     guard pem.utf8.count <= 16384 else { throw Refusal(code: "peer_certificate_invalid") }
     let parsed = try Certificate(pemEncoded: pem)
@@ -208,7 +305,8 @@ final class KeePeerTls {
     closed = true
     for listener in listeners.values { listener.cancel() }
     for connection in connections.values { connection.cancel() }
-    listeners.removeAll(); connections.removeAll(); incoming.removeAll(); events.removeAll()
+    for browser in scans.values { browser.cancel() }
+    listeners.removeAll(); connections.removeAll(); incoming.removeAll(); events.removeAll(); scans.removeAll()
   }
   func close() { queue.sync { closeOnQueue() } }
 

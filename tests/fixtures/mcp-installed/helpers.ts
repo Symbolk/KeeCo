@@ -188,6 +188,7 @@ export interface HarnessOptions {
   secrets?: SecretsBox;
   artifacts?: ArtifactService;
   limits?: InstalledMcpOptions['limits'];
+  holdSession?: InstalledMcpOptions['holdSession'];
   activationTimeoutMs?: number;
   ownerLeaseTtlMs?: number;
   ownerLeaseRenewMs?: number;
@@ -257,6 +258,7 @@ export function harness(options: HarnessOptions = {}) {
       }
     },
     ...(options.limits ? { limits: options.limits } : {}),
+    ...(options.holdSession ? { holdSession: options.holdSession } : {}),
     ...(options.activationTimeoutMs ? { activationTimeoutMs: options.activationTimeoutMs } : {}),
     ...(options.ownerLeaseTtlMs ? { ownerLeaseTtlMs: options.ownerLeaseTtlMs } : {}),
     ...(options.ownerLeaseRenewMs ? { ownerLeaseRenewMs: options.ownerLeaseRenewMs } : {}),

@@ -20,6 +20,7 @@ import type { SecretsBox } from '@keeco/secrets';
 import type { SqliteDatabase } from '@keeco/storage';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { registerAgentPluginRoutes } from './agent-plugins.js';
 import type { CordisCatalogReader } from './cordis-plugin-views.js';
 import { McpInputDecisionRegistry, registerMcpAdminRoutes } from './mcp-admin.js';
@@ -45,6 +46,7 @@ export async function openLocalStandardPlugins(options: {
   commandReady?(id: string): boolean;
   skillReady?(tenantId: string, revisionId: string): Promise<boolean>;
   runFor: NativeRunResolver;
+  writeMedia?: Parameters<typeof startMcpDshToolSync>[0]['writeMedia'];
   register: Parameters<typeof startMcpDshToolSync>[0]['register'];
 }) {
   const { app, database, config } = options;
@@ -62,17 +64,38 @@ export async function openLocalStandardPlugins(options: {
     return service;
   };
   let sync: ReturnType<typeof startMcpDshToolSync> | undefined;
+  // The appweave-mcp stdio facade is always registrable: the embedded toolchain
+  // materializes it under the data root, and config.appweaveMcp.repoRoot is the
+  // operator-vouched override. A manual mcp.executables entry with the same id
+  // is an ambiguity the operator must resolve, never a silent override.
+  if (config.appweaveMcp && (config.mcp?.executables ?? []).some((e) => e.id === 'appweave-mcp'))
+    throw new Error('appweave-mcp is registered by both mcp.executables and appweaveMcp');
+  const appweaveRepoRoot = config.appweaveMcp?.repoRoot;
+  const appweaveMcpEntry = join(
+    appweaveRepoRoot ?? join(config.personal.dataRoot, 'appweave-mcp', 'engine-stack'),
+    'appweave-mcp',
+    'dist',
+    'mcp.js'
+  );
   const processHost = createStandardStdioHost({
     root: join(config.personal.dataRoot, 'plugin-runtime'),
     artifacts: options.artifacts,
     executables: {
       node: { entry: process.execPath },
+      'appweave-mcp': {
+        entry: process.execPath,
+        args: [
+          fileURLToPath(new URL('../dist/appweave-mcp-adapter.js', import.meta.url)),
+          appweaveMcpEntry
+        ]
+      },
       ...Object.fromEntries(
         (config.mcp?.executables ?? []).map((e) => [e.id, { entry: e.entry, args: e.args }])
       )
     }
   });
   const owner = new InstalledMcpOwner({
+    holdSession: (packageKey) => packageKey === 'appweave-mcp',
     store,
     intents,
     artifacts: options.artifacts,
@@ -221,11 +244,13 @@ export async function openLocalStandardPlugins(options: {
       if (current.observedState === 'installed_disabled')
         await standard.enable(actor, id, current.controlVersion);
     },
-    // Expose operator-registered names only. Paths, default arguments and the
-    // internal Node host for bundled package scripts stay in this process.
-    customMcpPrograms: [...new Set((config.mcp?.executables ?? []).map((row) => row.id))].filter(
-      (name) => name !== '.' && name !== '..' && !/[\s\\/:]/u.test(name)
-    ),
+    // Expose operator-registered names only. The embedded appweave-mcp facade
+    // is deliberately absent: its only entry point is the builtin offer.
+    // Paths, default arguments and the internal Node host for bundled package
+    // scripts stay in this process.
+    customMcpPrograms: [
+      ...new Set([...(config.mcp?.executables ?? []).map((row) => row.id)])
+    ].filter((name) => name !== '.' && name !== '..' && !/[\s\\/:]/u.test(name)),
     store,
     intents,
     target,
@@ -274,6 +299,7 @@ export async function openLocalStandardPlugins(options: {
         capabilities: mcpRuntimeCapabilityStatement
       });
       sync = startMcpDshToolSync({
+        ...(options.writeMedia ? { writeMedia: options.writeMedia } : {}),
         owner,
         runFor: options.runFor,
         register: options.register,

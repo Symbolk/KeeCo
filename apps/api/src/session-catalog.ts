@@ -79,10 +79,13 @@ export function readySessionSelections(
       document.sessionModule?.capabilities.every((id) => nativeTools.includes(id))
     )
       continue;
-    const familyKey = JSON.stringify([
-      document.product.sourceNamespace,
+    // The native and MCP editions implement different protocols. When both
+    // are ready, require a session selection instead of mixing their guides.
+    const familyKey = ['appweave', '@keeco/bundle-appweave', 'appweave-mcp'].includes(
       document.product.packageKey
-    ]);
+    )
+      ? 'appweave-interface'
+      : JSON.stringify([document.product.sourceNamespace, document.product.packageKey]);
     const family = families.get(familyKey) ?? new Map<string, SessionPluginSelection>();
     family.set(sessionPluginSelectionKey(selection), selection);
     families.set(familyKey, family);

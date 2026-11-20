@@ -7,6 +7,7 @@ import { catalogCopy, type CatalogCategory } from '../workspace/capabilitySectio
 import { PluginCatalogStatus, catalogStatus } from './PluginCatalogStatus';
 import { FrameworkSkills } from './FrameworkSkills';
 import { MemoryCoreServer } from './MemoryCoreServer';
+import { AppweaveServerPanel } from './AppweaveServerPanel';
 import { MemoryPluginOverview } from './MemoryPluginOverview';
 import { PluginMcpAccessSummary } from './PluginMcpAccessSummary';
 import { PluginMcpSharing } from './PluginMcpSharing';
@@ -114,6 +115,7 @@ export function PluginLibraryRecord({
     </Button>
   );
   const coreMemory = pkg.builtin === 'memory';
+  const coreAppweave = pkg.builtin === 'appweave-mcp';
   const status = <PluginCatalogStatus state={catalogStatus(installations, pkg)} />;
   const provider = bundledAccountProvider(pkg.hostKey ?? pkg.builtin ?? '');
   const repositoryProvider = provider === 'github' || provider === 'gitee';
@@ -161,6 +163,11 @@ export function PluginLibraryRecord({
     <MemoryCoreServer installed={matching.length > 0} busy={busy} start={onInstall} />
   );
   if (coreServer && !management) sections.push({ key: 'memory-server', children: coreServer });
+  const appweavePanel = coreAppweave && (
+    <AppweaveServerPanel installed={matching.length > 0} busy={busy} start={onInstall} />
+  );
+  if (appweavePanel && !management)
+    sections.push({ key: 'appweave-server', children: appweavePanel });
   if (memoryWorkspace && !management && !coreMemory) {
     const library = (
       <MemoryPluginOverview
@@ -421,10 +428,11 @@ export function PluginLibraryRecord({
           <Button variant="outlined" onClick={onDetail}>
             {copy('查看详情')}
           </Button>
-          {!coreMemory && !installations.length && install}
+          {!coreMemory && !coreAppweave && !installations.length && install}
         </div>
       </header>
       {coreServer}
+      {appweavePanel}
       {community}
       {subscriptionPlans}
       {accountSettings && enabled && connection(true)}

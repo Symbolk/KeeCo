@@ -24,6 +24,8 @@ import {
 import type { ToolDefinition } from '@keeco/harness/runtime/tools';
 import type { NativeRunResolver } from './native-tool-bridge.js';
 import { ownedToolMediaBlocks } from './tool-media.js';
+import { modelMcpResult } from './mcp-result.js';
+import type { ModelOutputWriter } from '@keeco/model-gateway';
 import { invocationOf } from '@keeco/agent-runtime';
 import type { InstalledMcpReadyComponent } from '@keeco/protocol-mcp';
 import {
@@ -67,6 +69,7 @@ export interface McpDshSyncOptions {
   readonly pollMs?: number;
   /** Same ledger resolver as native tools; omission remains fail-closed. */
   readonly runFor?: NativeRunResolver;
+  readonly writeMedia?: ModelOutputWriter;
   /** Background refresh failures must be observable without crashing the host. */
   readonly onError?: (error: unknown) => void;
 }
@@ -249,9 +252,9 @@ function definitionFor(
           code: 'EXTERNAL_UNKNOWN',
           detail: result
         });
-      if (outcome.record.state === 'tool-error')
-        throw Object.assign(new Error('mcp_tool_error'), { detail: result });
-      return result;
+      // A tool-error is an observed response, not an unknown external effect.
+      // Preserve its actionable content and isError flag for the next model turn.
+      return modelMcpResult({ ...result }, run, options.writeMedia, exec.signal);
     }
   };
 }

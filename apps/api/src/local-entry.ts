@@ -283,6 +283,7 @@ import { projectContextContributor } from '@keeco/execution-plane';
 import { localProjectContextSource } from './local-project-context.js';
 import { connectedAuthoringModels } from './local-authoring-models.js';
 import { openLocalStandardPlugins } from './local-standard-plugins.js';
+import { createAppweaveMcpService, type AppweaveMcpService } from './appweave-mcp-service.js';
 import {
   configureLocalModelTransport,
   localModelGovernance,
@@ -1906,6 +1907,7 @@ export async function startPersonalLocal(
     domainPlugins[applicationDomain(capability) ?? ''];
   let localPluginModelClient: import('@keeco/agent-runtime').ModelClient | null = null;
   let localDataDependencies: ReturnType<typeof appStoreDataDependencies> | undefined;
+  let appweaveService: AppweaveMcpService | undefined;
   let localMcp: Awaited<ReturnType<typeof openLocalStandardPlugins>> | undefined;
   let localSkills: Awaited<ReturnType<typeof openLocalSkills>> | undefined;
   let localGraphCompositions: GraphSessionCompositions | undefined;
@@ -5448,6 +5450,7 @@ export async function startPersonalLocal(
             }
           }
         : {}),
+      ...(appweaveService ? { appweaveServer: appweaveService.server } : {}),
       community: resolveCommunity,
       app,
       sharedMcpPackages: sharedPlugins.map((p) => p.key),
@@ -6068,7 +6071,7 @@ export async function startPersonalLocal(
         kind: 'references',
         composer: runtime.agentContext,
         requestFor: nativeReferenceRequest(nativeRunFor),
-        timeoutMs: 5_000,
+        timeoutMs: config.runtime.context?.contributorTimeoutMs ?? 10_000,
         required: true
       }
     ]);
@@ -6741,8 +6744,30 @@ export async function startPersonalLocal(
     sessionDocuments = localBuiltins.documents;
     attachmentParsing = localDocuments;
     let releaseDataCatalog: (() => void) | undefined;
+    // Embedded AppWeave MCP edition: supervised engines + the builtin install
+    // surface (acquisition, auto-approval, status). Engines start non-blocking
+    // — failures surface as diagnostics and the facade's status tool reports
+    // which services are down.
+    appweaveService = createAppweaveMcpService({
+      config,
+      app,
+      localMcp: () => localMcp,
+      service: () => {
+        if (!pluginPlatform) throw new Error('plugin_platform_unavailable');
+        return pluginPlatform.service;
+      }
+    });
+    if (config.appweaveMcp)
+      void appweaveService.startEngines().then(
+        () => app.log.info('AppWeave engines ready'),
+        (error: unknown) => app.log.warn({ err: error }, 'AppWeave engine startup failed')
+      );
+    app.addHook('onClose', async () => {
+      await appweaveService?.stop();
+    });
     if (secrets)
       localMcp = await openLocalStandardPlugins({
+        writeMedia: documentModelOutputWriter(sessionAttachments),
         ...(memoryTarget ? { resolveHttpEndpoint: memoryTarget.resolve } : {}),
         commandReady: (id) => commandPlugins.isOwnedReady(id),
         skillReady: (tenantId, revisionId) =>
@@ -6955,6 +6980,23 @@ export async function startPersonalLocal(
       subjectId: applicationOwner.userId,
       subjectKind: 'user' as const
     };
+    // Embedded AppWeave boot restore: an enabled installation means the owner
+    // already consented — bring the engine stack up with the host.
+    if (!config.appweaveMcp && appweaveService) {
+      try {
+        const installed = (
+          await pluginPlatform.service.listInstallations(bundleActor, 'mcp-server')
+        ).find((row) => row.revision.packageKey === 'appweave-mcp');
+        if (installed && installed.installation.desiredState === 'enabled')
+          void appweaveService
+            .startEngines()
+            .catch((error: unknown) =>
+              app.log.warn({ err: error }, 'AppWeave engine restore failed')
+            );
+      } catch (error) {
+        app.log.warn({ err: error }, 'AppWeave engine restore check failed');
+      }
+    }
     for (const bundle of hostBundles) {
       const installation = await initializeHostBundle(pluginPlatform.service, bundleActor, bundle, {
         syncShippedRevision: true,

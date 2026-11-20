@@ -45,19 +45,37 @@ export async function ensureToolchain(configuration, signal) {
     await mkdir(dirname(root), { recursive: true, mode: 0o700 });
     // An interrupted preparation has never been admitted as executable code.
     await rm(staging, { recursive: true, force: true });
-    const exec = (file, args, cwd) =>
-      run(file, args, {
+    const exec = (file, args, cwd) => {
+      const environment = {
+        PATH: configuration.path ?? process.env.PATH ?? '',
+        HOME: process.env.HOME ?? '',
+        GIT_TERMINAL_PROMPT: '0',
+        COREPACK_ENABLE_PROJECT_SPEC: '0'
+      };
+      if (process.platform === 'win32') {
+        for (const name of [
+          'SystemRoot',
+          'WINDIR',
+          'USERPROFILE',
+          'APPDATA',
+          'LOCALAPPDATA',
+          'TEMP',
+          'TMP'
+        ])
+          if (process.env[name]) environment[name] = process.env[name];
+        if (file === 'corepack') {
+          file = 'cmd.exe';
+          args = ['/d', '/s', '/c', 'corepack', ...args];
+        }
+      }
+      return run(file, args, {
         cwd,
         signal,
         timeout: 240000,
         maxBuffer: 4 * 1024 * 1024,
-        env: {
-          PATH: configuration.path ?? process.env.PATH ?? '',
-          HOME: process.env.HOME ?? '',
-          GIT_TERMINAL_PROMPT: '0',
-          COREPACK_ENABLE_PROJECT_SPEC: '0'
-        }
+        env: environment
       });
+    };
     await exec('git', ['clone', '--no-checkout', lock.repository, staging]);
     await exec('git', ['checkout', '--detach', lock.commit], staging);
     for (const patch of lock.patches)

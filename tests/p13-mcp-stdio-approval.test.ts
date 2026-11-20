@@ -232,6 +232,43 @@ describe('installed MCP owner: stdio approvals (B06/V89)', () => {
     );
   });
 
+  it('keeps a host-selected stateful installation in one child and still enforces revocation', async () => {
+    const held = harness({ host, holdSession: () => true, limits: { timeoutMs: 5000 } });
+    try {
+      const { row, revision } = await approveStdio(held);
+      const enabled = await held.service.enable(actor, row.id, row.controlVersion);
+      expect(enabled.observedState).toBe('active');
+      for (const value of ['one', 'two']) {
+        const invocation = invocationFor(enabled, revision, {
+          callId: `held-${value}`,
+          attemptId: `attempt-${value}`,
+          operations: ['echo/a:b.c']
+        });
+        const result = await held.owner.call(invocation, COMPONENT_ID, 'echo/a:b.c', { value });
+        expect(result.record.state).toBe('succeeded');
+        expect(text(result.record.result)).toContain(value);
+      }
+      expect(host.stats()).toEqual({ spawned: 1, exited: 0 });
+      held.mcpPermission.allowed = false;
+      await expect(
+        held.owner.call(invocationFor(enabled, revision), COMPONENT_ID, 'echo/a:b.c', {})
+      ).rejects.toThrow();
+      expect(host.stats().spawned).toBe(1);
+      held.mcpPermission.allowed = true;
+      await held.owner.revokeApproval({
+        principal,
+        installationId: row.id,
+        componentId: COMPONENT_ID,
+        packageDigest: revision.digest,
+        expectedRevision: 1
+      });
+      expect(held.owner.readyComponents()).toEqual([]);
+      expect(host.stats()).toEqual({ spawned: 1, exited: 1 });
+    } finally {
+      await held.owner.close();
+    }
+  });
+
   it('receives list_changed over the approved connection and withdraws its tools on disable', async () => {
     const { row } = await approveStdio(h, {
       profile: '2025-11-25',

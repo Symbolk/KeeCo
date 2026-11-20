@@ -405,7 +405,7 @@ export function registerReferenceContributor(
       ]);
       const timer = setTimeout(
         () => deadline.abort(new Error('Context retrieval timed out')),
-        options.timeoutMs ?? 5_000
+        options.timeoutMs ?? 10_000
       );
       let onAbort: (() => void) | undefined;
       try {
@@ -514,7 +514,7 @@ export function registerReferenceComposer(
         const value = readReferenceProjection(request, content);
         previousReferenceValidators.set(value, async (previous, signal) => {
           const active = AbortSignal.any([
-            AbortSignal.timeout(options.timeoutMs ?? 5000),
+            AbortSignal.timeout(options.timeoutMs ?? 10_000),
             ...(request.signal ? [request.signal] : []),
             ...(signal ? [signal] : [])
           ]);

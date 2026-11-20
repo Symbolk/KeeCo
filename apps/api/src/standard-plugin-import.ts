@@ -38,6 +38,13 @@ export interface StandardPluginRoutesOptions {
     status(actor: StandardActor): Promise<MemoryServerStatus>;
     start?(actor: StandardActor, installationId: string, endpoint?: string): Promise<void>;
   };
+  /** Embedded AppWeave MCP edition lifecycle (supervised engine stack + stdio
+   *  facade). start acquires/starts engines and connects the MCP component;
+   *  status reports the engine states and the live connection. */
+  appweaveServer?: {
+    status(actor: StandardActor): Promise<AppweaveServerStatus>;
+    start(actor: StandardActor, installationId: string): Promise<void>;
+  };
   /** Explicitly composed persistent service. No memory/default-authority fallback. */
   service: StandardPluginService;
   hostBundles?: readonly HostBundle[] | undefined;
@@ -71,6 +78,15 @@ export interface StandardPluginRoutesOptions {
   ): Promise<ReadonlyMap<string, MemoryLibraryBinding>>;
   customMcpPrograms?(): readonly string[];
   resolveActor(request: FastifyRequest): Promise<StandardActor | null> | StandardActor | null;
+}
+
+export interface AppweaveServerStatus {
+  readonly state: 'running' | 'starting' | 'stopped' | 'failed';
+  readonly reason?: 'toolchain' | 'port' | 'engine' | 'connection';
+  /** Engine service states by id (tracer-webapp / context-model / tracer-db / build-orchestrator). */
+  readonly engines: Readonly<Record<string, string>>;
+  readonly workspace?: string;
+  readonly connection?: { readonly installationId: string; readonly tools: number };
 }
 const bodySchema = z.strictObject({
   format: z.enum(['agent-plugins', 'bundle', 'skill']).optional(),
@@ -121,6 +137,9 @@ export function registerStandardPluginRoutes(
   const hostOffers = offers.filter((offer) => 'bundle' in offer);
   const bundles = options.hostBundles ?? hostOffers.map((offer) => offer.bundle);
   const coreOffer = offers.find((offer) => offer.key === 'memory' && 'agentPlugin' in offer);
+  const appweaveOffer = offers.find(
+    (offer) => offer.key === 'appweave-mcp' && 'agentPlugin' in offer
+  );
   async function startMemoryServer(
     actor: StandardActor,
     reply: FastifyReply,
@@ -160,6 +179,44 @@ export function registerStandardPluginRoutes(
         : server?.reason === 'listener'
           ? 'memory_listener_failed'
           : 'memory_engine_failed',
+      503
+    );
+  }
+  /** Embedded AppWeave start + failure taxonomy; mirrors startMemoryServer. */
+  async function startAppweaveServer(
+    actor: StandardActor,
+    reply: FastifyReply,
+    installation: Awaited<ReturnType<StandardPluginService['install']>>
+  ) {
+    if (installation.observedState === 'tombstoned')
+      return error(reply, 'appweave_install_failed', 409);
+    if (!options.appweaveServer) return error(reply, 'appweave_server_unavailable', 503);
+    await options.service.assertAction(actor, 'enable', { installationId: installation.id });
+    try {
+      await options.appweaveServer.start(actor, installation.id);
+    } catch (cause) {
+      // Platform errors (control-version conflicts, authorization) keep their
+      // own semantics; only engine/toolchain failures map to the taxonomy.
+      if (cause instanceof StandardPluginError) throw cause;
+      const message = cause instanceof Error ? cause.message : '';
+      if (message === 'appweave_engine_port_foreign')
+        return error(reply, 'appweave_port_foreign', 503);
+      if (message.startsWith('appweave_mcp_toolchain'))
+        return error(reply, 'appweave_toolchain_failed', 503);
+      // Engine failures fall through: the supervisor's observed states name
+      // the real reason below.
+    }
+    const server = await options.appweaveServer.status(actor).catch(() => null);
+    if (server?.state === 'running') return { ...installation, server };
+    return error(
+      reply,
+      server?.reason === 'connection'
+        ? 'appweave_connect_failed'
+        : server?.reason === 'port'
+          ? 'appweave_port_foreign'
+          : server?.reason === 'toolchain'
+            ? 'appweave_toolchain_failed'
+            : 'appweave_engine_failed',
       503
     );
   }
@@ -270,7 +327,7 @@ export function registerStandardPluginRoutes(
       const revisions = await options.service.listRevisions(actor);
       // An imported head keeps its own manifest and installation/upgrade path.
       const catalogOffers = offers.filter((offer) => {
-        if ('bundle' in offer) return true;
+        if ('bundle' in offer || offer === appweaveOffer) return true;
         const head = revisions.find((revision) => revision.packageKey === offer.supply.packageKey);
         return !head || head.digest === offer.supply.digest;
       });
@@ -366,6 +423,18 @@ export function registerStandardPluginRoutes(
       })
     );
   }
+  if (appweaveOffer) {
+    app.get(
+      '/api/v1/standard-plugins/builtins/appweave-mcp/server',
+      handler(async (actor, request, reply) => {
+        await options.service.assertAction(actor, 'read');
+        reply.header('cache-control', 'private, no-store');
+        return options.appweaveServer
+          ? options.appweaveServer.status(actor)
+          : { state: 'failed', reason: 'toolchain', engines: {} };
+      })
+    );
+  }
   if (offers.length) {
     app.post(
       '/api/v1/standard-plugins/builtins/:key/install',
@@ -390,10 +459,21 @@ export function registerStandardPluginRoutes(
             .parse(request.body ?? {});
           let installation;
           try {
+            // The install click selects the current shipped MCP edition. Keep
+            // the old immutable revision, and advance its head with a CAS.
+            const appweaveHead =
+              host === appweaveOffer
+                ? ((await options.service.listRevisions(actor))
+                    .filter((row) => row.packageKey === host.supply.packageKey)
+                    .sort((a, b) => b.sequence - a.sequence)[0]?.digest ?? null)
+                : null;
             const revision = await options.service.importPackage(
               actor,
               host.supply,
-              'shipped:' + host.supply.digest
+              'shipped:' +
+                host.supply.digest +
+                (host === appweaveOffer ? ':' + (appweaveHead ?? 'new') : ''),
+              appweaveHead
             );
             installation = await options.service.install(actor, {
               packageId: revision.packageId,
@@ -411,7 +491,9 @@ export function registerStandardPluginRoutes(
           }
           return host === coreOffer
             ? startMemoryServer(actor, reply, installation, endpoint)
-            : installation;
+            : host === appweaveOffer
+              ? startAppweaveServer(actor, reply, installation)
+              : installation;
         }
         const result = await initializeHostBundle(options.service, actor, host.bundle, {
           scopeKind,
@@ -770,6 +852,14 @@ export function registerStandardPluginRoutes(
         )
           return startMemoryServer(actor, reply, installed);
       }
+      if (
+        appweaveOffer &&
+        installed.scopeKind === 'user' &&
+        installed.scopeId === actor.subjectId &&
+        revision.digest === appweaveOffer.supply.digest &&
+        revision.packageKey === appweaveOffer.supply.packageKey
+      )
+        return startAppweaveServer(actor, reply, installed);
       return installed;
     })
   );

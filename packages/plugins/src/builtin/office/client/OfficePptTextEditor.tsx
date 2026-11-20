@@ -57,7 +57,7 @@ export function selectedSvgTextStyles(
     result.push({
       bold: span.getAttribute('font-weight') === '700',
       italic: span.getAttribute('font-style') === 'italic',
-      underline: decoration.includes('underline'),
+      underline: span.getAttribute('data-underline') === 'true' || decoration.includes('underline'),
       strike: decoration.includes('line-through'),
       ...(span.getAttribute('fill') ? { color: span.getAttribute('fill')! } : {}),
       ...(family ? { fontFamily: family } : {}),
@@ -710,12 +710,7 @@ export function OfficePptTextEditor({
               x2={caret.bottom.x}
               y2={caret.bottom.y}
             />
-            <line
-              x1={caret.top.x}
-              y1={caret.top.y}
-              x2={caret.bottom.x}
-              y2={caret.bottom.y}
-            />
+            <line x1={caret.top.x} y1={caret.top.y} x2={caret.bottom.x} y2={caret.bottom.y} />
           </g>
         )}
       </svg>

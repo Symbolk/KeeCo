@@ -59,6 +59,7 @@ test.each(['ABXD', 'AB!CD', 'AB😀CD', 'AD', '', '第一段\n\n最后一段\n']
           expectedText: 'CD',
           fontSizePt: 36,
           bold: true,
+          underline: true,
           baseline: 30000
         }
       ],

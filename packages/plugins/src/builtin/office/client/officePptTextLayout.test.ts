@@ -9,6 +9,7 @@ import {
 } from '@keeco/office-kernel/text';
 import { draftParagraphs, replaceSvgDraftText } from './officePptTextLayout';
 import { OfficePptScene } from './OfficePptScene';
+import { selectedSvgTextStyles } from './OfficePptTextEditor';
 import type { OfficeElement } from '@keeco/shared/api/types/office';
 
 afterEach(cleanup);
@@ -28,6 +29,34 @@ const element = {
   text: 'ABCD',
   paragraphs: [{ paragraphId: 'p', text: 'ABCD' }]
 } as OfficeElement;
+
+it('keeps underline ranges and toolbar styles independent of shifted glyphs and decoration copies', () => {
+  const source: DisplayParagraph[] = [
+    {
+      align: 'left',
+      level: 0,
+      runs: [
+        { text: 'A', fontSizePt: 24, underline: true },
+        { text: '😀', fontSizePt: 18, underline: true, baseline: 30000, strike: true },
+        { text: 'B', fontSizePt: 24 },
+        { text: 'C', fontSizePt: 18, underline: true, baseline: -25000, color: '#ff0000' }
+      ]
+    }
+  ];
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg"><g data-element="shape">${renderText(source, 0, 0, 300, 200, 't', 1)}</g></svg>`;
+  const parsed = new DOMParser().parseFromString(svg, 'image/svg+xml');
+  const ranges = [...parsed.querySelectorAll('[data-text-start]')];
+  expect(ranges.map((span) => span.textContent).join('')).toBe('A😀BC');
+  expect(ranges.map((span) => span.getAttribute('data-text-start'))).toEqual(['0', '1', '2', '3']);
+  const layer = parsed.querySelector('[data-office-decoration="underline"]')!;
+  expect(layer.getAttribute('aria-hidden')).toBe('true');
+  expect(layer.getAttribute('pointer-events')).toBe('none');
+  expect(layer.querySelector('[baseline-shift],[data-text-start]')).toBeNull();
+  expect(layer.querySelectorAll('[text-decoration^="underline"]')).toHaveLength(2);
+  const styles = selectedSvgTextStyles(svg, 'shape', [{ paragraphId: 'p', text: 'A😀BC' }], 0, 4);
+  expect(styles.map((style) => style.underline)).toEqual([true, true, false, true]);
+  expect(styles.map((style) => style.strike)).toEqual([false, true, false, false]);
+});
 
 it.each(['AXCD', 'AB!CD', 'AB😀CD', 'AD', '', '第一段\n\n最后一段\n'])(
   'renders the same draft and acknowledged layout for %s',

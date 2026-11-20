@@ -4,10 +4,153 @@ import { chromium, type Browser } from 'playwright';
 import { createServer, type Server } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { once } from 'node:events';
+import { renderText } from '../packages/plugins/src/builtin/office/kernel/src/text.js';
 
 let browser: Browser;
 let server: Server;
 let origin: string;
+
+test('paints continuous underlines on the normal baseline across superscript and subscript', async () => {
+  const page = await browser.newPage();
+  try {
+    for (const [align, autofitScale] of [
+      ['left', 1],
+      ['center', 1],
+      ['right', 1],
+      ['left', 0.75]
+    ] as const) {
+      // Hide only glyph ink below, keeping decoration pixels visible. The middle
+      // pieces carry real baseline shifts and mixed character formatting.
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="120">${renderText(
+        [
+          {
+            align,
+            level: 0,
+            runs: [
+              { text: 'HH', fontSizePt: 24, underline: true },
+              { text: 'HH', fontSizePt: 18, underline: true, baseline: 30000, bold: true },
+              { text: 'HH', fontSizePt: 18, underline: true, baseline: -25000, italic: true },
+              { text: 'HH', fontSizePt: 24, underline: true }
+            ]
+          }
+        ],
+        20,
+        20,
+        360,
+        100,
+        't',
+        autofitScale
+      )}</svg>`;
+      const rows = await page.evaluate(async (svg) => {
+        const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
+        for (const span of doc.querySelectorAll('[data-text-start]'))
+          span.setAttribute('fill-opacity', '0');
+        svg = new XMLSerializer().serializeToString(doc);
+        const image = new Image();
+        image.src = `data:image/svg+xml,${encodeURIComponent(svg)}`;
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = 400;
+        canvas.height = 120;
+        const ctx = canvas.getContext('2d')!;
+        ctx.drawImage(image, 0, 0);
+        const { data } = ctx.getImageData(0, 0, 400, 120);
+        const rows: Array<{
+          y: number;
+          left: number;
+          right: number;
+          count: number;
+          width: number;
+        }> = [];
+        for (let y = 0; y < 120; y++) {
+          const xs = [];
+          for (let x = 0; x < 400; x++) if (data[(y * 400 + x) * 4 + 3]! > 128) xs.push(x);
+          if (xs.length)
+            rows.push({
+              y,
+              left: xs[0]!,
+              right: xs.at(-1)!,
+              count: xs.length,
+              width: xs.at(-1)! - xs[0]! + 1
+            });
+        }
+        return rows;
+      }, svg);
+      expect(rows.length).toBeGreaterThan(0);
+      expect(rows.length).toBeLessThanOrEqual(4);
+      // Every painted row must span all runs, so script text cannot introduce
+      // a thinner section even when the text is automatically scaled.
+      expect(rows.every((row) => row.count === row.width && row.width > 100)).toBe(true);
+      expect(
+        rows.every(
+          (row) =>
+            Math.abs(row.left - rows[0]!.left) <= 1 && Math.abs(row.right - rows[0]!.right) <= 1
+        )
+      ).toBe(true);
+      expect(rows.every((row) => row.y > 51 && row.y < 61)).toBe(true);
+    }
+  } finally {
+    await page.close();
+  }
+});
+
+test('leaves visible space below normal glyphs including descenders before the underline', async () => {
+  const page = await browser.newPage();
+  try {
+    for (const [fontSizePt, autofitScale] of [
+      [18, 1],
+      [24, 1],
+      [36, 1],
+      [24, 0.75]
+    ] as const) {
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="160">${renderText(
+        [
+          {
+            align: 'left',
+            level: 0,
+            runs: [{ text: 'Hgyp', latin: 'Arial', fontSizePt, underline: true }]
+          }
+        ],
+        20,
+        20,
+        360,
+        140,
+        't',
+        autofitScale
+      )}</svg>`;
+      const bounds = await page.evaluate(async (svg) => {
+        const rasterBounds = async (decoration: boolean) => {
+          const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
+          for (const text of doc.querySelectorAll('text'))
+            if (text.hasAttribute('data-office-decoration') !== decoration) text.remove();
+          const image = new Image();
+          image.src = `data:image/svg+xml,${encodeURIComponent(new XMLSerializer().serializeToString(doc))}`;
+          await image.decode();
+          const canvas = document.createElement('canvas');
+          canvas.width = 400;
+          canvas.height = 160;
+          const ctx = canvas.getContext('2d')!;
+          ctx.drawImage(image, 0, 0);
+          const { data } = ctx.getImageData(0, 0, 400, 160);
+          const ys: number[] = [];
+          for (let y = 0; y < 160; y++)
+            for (let x = 0; x < 400; x++)
+              if (data[(y * 400 + x) * 4 + 3]! > 128) {
+                ys.push(y);
+                break;
+              }
+          return { count: ys.length, top: Math.min(...ys), bottom: Math.max(...ys) };
+        };
+        return { glyphs: await rasterBounds(false), underline: await rasterBounds(true) };
+      }, svg);
+      expect(bounds.glyphs.count).toBeGreaterThan(0);
+      expect(bounds.underline.count).toBeGreaterThan(0);
+      expect(bounds.underline.top - bounds.glyphs.bottom - 1).toBeGreaterThanOrEqual(1);
+    }
+  } finally {
+    await page.close();
+  }
+});
 beforeAll(async () => {
   const bundle = await build({
     entryPoints: ['tests/fixtures/ppt-text-editor.tsx'],
@@ -73,6 +216,41 @@ test('keeps identical painted pixels and text nodes when toggling editing across
       await page.locator('#toggle').click();
       expect(await board.screenshot()).toEqual(before);
     }
+  } finally {
+    await context.close();
+  }
+});
+
+test('preserves selection, copying and draft underlines with a separate decoration layer', async () => {
+  const context = await browser.newContext({ permissions: ['clipboard-read', 'clipboard-write'] });
+  try {
+    const page = await context.newPage();
+    await page.goto(`${origin}/?scripted=1&rotation=15&scale=1.5`);
+    await page.locator('.office-ppt-scene [data-office-decoration="underline"]').waitFor();
+    expect(
+      await page
+        .locator('.office-ppt-scene [data-office-decoration] [text-decoration]')
+        .evaluateAll((spans) => spans.map((span) => getComputedStyle(span).textDecorationThickness))
+    ).toEqual(['2px']);
+    const board = page.locator('.office-ppt-board');
+    const before = await board.screenshot();
+    await page.locator('#toggle').click();
+    await page.locator('[data-office-text-editor]').waitFor();
+    expect(await board.screenshot()).toEqual(before);
+    await page.locator('#select').click();
+    await expect.poll(() => page.locator('.office-ppt-text-selection polygon').count()).toBe(2);
+    await page.keyboard.press('Control+c');
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('AB');
+    await page.keyboard.insertText('XY');
+    await expect.poll(() => page.locator('#draft').textContent()).toBe('XYCD');
+    expect(
+      await page.locator('.office-ppt-scene [data-office-decoration="underline"]').count()
+    ).toBe(1);
+    const ranges = page.locator('.office-ppt-scene [data-text-start]');
+    expect((await ranges.allTextContents()).join('')).toBe('XYCD');
+    await page.locator('#ack').click();
+    expect((await ranges.allTextContents()).join('')).toBe('XYCD');
+    expect(await page.locator('.office-ppt-scene [baseline-shift]').count()).toBeGreaterThan(0);
   } finally {
     await context.close();
   }

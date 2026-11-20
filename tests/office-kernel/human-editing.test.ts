@@ -152,11 +152,12 @@ test('PPT strikethrough toggles through OOXML, survives reopening and combines w
     testHost
   );
   const combinedView = openDocument(underlinedAndStruck.output, testHost);
-  expect(
-    renderSvg(
-      displayList(combinedView.model, combinedView.model.slides[0]!.slideId, combinedView.parts)
-    )
-  ).toContain('text-decoration="underline line-through"');
+  const combinedSvg = renderSvg(
+    displayList(combinedView.model, combinedView.model.slides[0]!.slideId, combinedView.parts)
+  );
+  expect(combinedSvg).toContain('data-office-decoration="underline"');
+  expect(combinedSvg).toContain('data-underline="true"');
+  expect(combinedSvg).toContain('text-decoration="line-through"');
 
   const cleared = applyCommands(
     combinedView,
@@ -186,11 +187,7 @@ test('PPT superscript and subscript affect only a selected text range and preser
     .paragraphs![0]!.runs;
   const initialRun = initialDisplayRuns[0]!;
 
-  const raised = applyCommands(
-    opened,
-    [command(30000)],
-    testHost
-  );
+  const raised = applyCommands(opened, [command(30000)], testHost);
   const raisedDocument = openDocument(raised.output, testHost);
   const raisedView = inspectDocument(raisedDocument).slides[0]!.elements[0]!;
   const raisedRuns = raisedView.paragraphs[0]!.runs;
@@ -202,9 +199,9 @@ test('PPT superscript and subscript affect only a selected text range and preser
     { startScalar: 1, endScalar: 3, baseline: 30000 }
   ]);
   expect(
-    raisedDocument.model.slides[0]!.elements[0]!.paragraphs[0]!.runs
-      .filter((run) => run.baseline === 30000)
-      .map((run) => run.text)
+    raisedDocument.model.slides[0]!.elements[0]!.paragraphs[0]!.runs.filter(
+      (run) => run.baseline === 30000
+    ).map((run) => run.text)
   ).toEqual([selectedText]);
   expect(
     raisedRuns
@@ -217,21 +214,25 @@ test('PPT superscript and subscript affect only a selected text range and preser
     'baseline-shift="30%"'
   );
   expect(raised.certificate.f2).toBe('pass');
-  const undone = openDocument(applyCommands(raisedDocument, raised.inverse, testHost).output, testHost);
+  const undone = openDocument(
+    applyCommands(raisedDocument, raised.inverse, testHost).output,
+    testHost
+  );
   const undoneRuns = undone.model.slides[0]!.elements[0]!.paragraphs[0]!.runs;
   expect(undoneRuns.map((run) => run.text).join('')).toBe(element.text);
   expect(undoneRuns.every((run) => !run.baseline || run.baseline === 0)).toBe(true);
 
-  const lowered = applyCommands(
-    raisedDocument,
-    [command(-25000)],
-    testHost
-  );
+  const lowered = applyCommands(raisedDocument, [command(-25000)], testHost);
   const loweredDocument = openDocument(lowered.output, testHost);
   const loweredView = inspectDocument(loweredDocument).slides[0]!.elements[0]!;
-  const loweredRun = displayList(loweredDocument.model, slideId, loweredDocument.parts).items[0]!
-    .paragraphs![0]!.runs.find((run) => run.text === selectedText)!;
-  expect(loweredView.paragraphs[0]!.runs.find((run) => run.startScalar === 1)?.baseline).toBe(-25000);
+  const loweredRun = displayList(
+    loweredDocument.model,
+    slideId,
+    loweredDocument.parts
+  ).items[0]!.paragraphs![0]!.runs.find((run) => run.text === selectedText)!;
+  expect(loweredView.paragraphs[0]!.runs.find((run) => run.startScalar === 1)?.baseline).toBe(
+    -25000
+  );
   expect(loweredRun.baseline).toBe(-25000);
   expect(loweredRun.fontSizePt).toBeCloseTo(initialRun.fontSizePt * 0.65, 4);
   expect(renderSvg(displayList(loweredDocument.model, slideId, loweredDocument.parts))).toContain(
@@ -239,11 +240,7 @@ test('PPT superscript and subscript affect only a selected text range and preser
   );
   expect(lowered.certificate.f2).toBe('pass');
 
-  const reset = applyCommands(
-    loweredDocument,
-    [command(0)],
-    testHost
-  );
+  const reset = applyCommands(loweredDocument, [command(0)], testHost);
   const resetDocument = openDocument(reset.output, testHost);
   expect(
     inspectDocument(resetDocument).slides[0]!.elements[0]!.paragraphs[0]!.runs.find(
@@ -274,13 +271,16 @@ test('PPT baseline formatting isolates the first repeated digit in a text run', 
     testHost
   );
   const updated = openDocument(candidate.output, testHost);
-  const runs = updated.model.slides[0]!.elements.find((item) => item.elementId === element.elementId)!
-    .paragraphs[0]!.runs;
-  expect(runs.filter((run) => run.baseline === 30000).map((run) => [run.text, run.startScalar])).toEqual([
-    ['6', 1]
-  ]);
+  const runs = updated.model.slides[0]!.elements.find(
+    (item) => item.elementId === element.elementId
+  )!.paragraphs[0]!.runs;
+  expect(
+    runs.filter((run) => run.baseline === 30000).map((run) => [run.text, run.startScalar])
+  ).toEqual([['6', 1]]);
   expect(runs.map((run) => run.text).join('')).toBe(text);
-  const svg = renderSvg(displayList(updated.model, updated.model.slides[0]!.slideId, updated.parts));
+  const svg = renderSvg(
+    displayList(updated.model, updated.model.slides[0]!.slideId, updated.parts)
+  );
   expect(svg.match(/baseline-shift="30%"/g)).toHaveLength(1);
   expect(svg).toMatch(/<tspan[^>]*baseline-shift="30%"[^>]*>6<\/tspan>/);
 });
@@ -329,7 +329,13 @@ test('invalid style batches fail without changing the source', () => {
   for (const command of [
     { type: 'setElementStyle', elementId },
     { type: 'setElementStyle', elementId, bold: 'yes' },
-    { type: 'setTextRangeStyle', elementId, range: { startScalar: 0, endScalar: 1 }, expectedText: '原', baseline: 100001 },
+    {
+      type: 'setTextRangeStyle',
+      elementId,
+      range: { startScalar: 0, endScalar: 1 },
+      expectedText: '原',
+      baseline: 100001
+    },
     {
       type: 'setElementStyle',
       elementId,

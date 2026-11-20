@@ -84,8 +84,8 @@ import type { createGovernedAdHocModelCall } from './model-governance.js';
 type ModelPin = {
   identifier: string;
   revisionDigest: string;
-  contextWindowTokens?: number;
-  modelOutputTokens?: number;
+  contextWindowTokens?: number | null;
+  modelOutputTokens?: number | null;
 };
 const modelOf = (base: OptimizationBaseline) => base.snapshot['model'] as ModelPin;
 const requireGraph = (raw: unknown): GraphAgentSpec => {
@@ -537,10 +537,13 @@ export function createPersonalOptimizationServices(options: {
               ? { responseFormat: input.responseFormat }
               : {}),
             callBudget: {
-              maxInputTokens: pin.contextWindowTokens,
+              maxInputTokens: pin.contextWindowTokens ?? 0,
               inputAccounting: 'capacity-reservation',
-              maxOutputTokens: Math.min(8192, pin.modelOutputTokens || pin.contextWindowTokens),
-              outputReservationTokens: pin.modelOutputTokens || pin.contextWindowTokens
+              maxOutputTokens: Math.min(
+                8192,
+                pin.modelOutputTokens || pin.contextWindowTokens || 0
+              ),
+              outputReservationTokens: pin.modelOutputTokens || pin.contextWindowTokens || 0
             },
             beforeDispatch: async (request) => {
               if (request.recoveryAttempt)

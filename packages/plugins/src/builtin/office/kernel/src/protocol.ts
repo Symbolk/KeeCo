@@ -84,8 +84,10 @@ export interface ReplaceTextRangeCommand {
 export interface SetTextBodyCommand {
   type: 'setTextBody';
   elementId: string;
-  /** Reuse the template paragraph/run formatting while replacing content. */
-  stylePolicy?: 'inheritFirstRun' | undefined;
+  /** inheritFirstRun fills templates; preserveRuns retains inspected native styles. */
+  stylePolicy?: 'inheritFirstRun' | 'preserveRuns' | undefined;
+  /** Required for preserveRuns; matches the complete inspected text body. */
+  expectedText?: string | undefined;
   paragraphs: Array<{
     runs: Array<{ text: string; lang?: string; fontSizeHundredths?: number }>;
   }>;
@@ -412,7 +414,7 @@ export const COMMAND_REGISTRY: Record<
   setTextBody: {
     edit: true,
     description:
-      'Replace every paragraph in a text body. Fields: elementId, paragraphs:[{runs:[{text}]}], optional stylePolicy. Do not include expectedText. Use this to fill an empty text box.'
+      'Replace every paragraph in a text body. Fields: elementId, paragraphs:[{runs:[{text}]}], optional stylePolicy. Use inheritFirstRun to fill a template or empty text box; do not include expectedText in that mode. To edit paragraph breaks while preserving existing rich text, use preserveRuns and supply expectedText matching the complete current text body; runs then accept text only.'
   },
   setNotes: { edit: true, description: 'Set native slide notes.' },
   insertSlide: {

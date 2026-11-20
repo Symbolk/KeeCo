@@ -35,7 +35,7 @@ export const PPTX_INSERT_SLIDE_GUIDANCE =
   '. Do not guess another layout name. ' +
   'A shipped theme accepts only the layouts in that file. Content that does not fit is refused. ' +
   'Bulk insertSlide may continue overflowing content onto subsequent slides in order. generatepage instead saves exactly one outline page and refuses content that cannot fit. Never drop content to pass layout checks. ' +
-  'setTextBody accepts elementId, paragraphs:[{runs:[{text:"..."}]}] and optional stylePolicy. Use it to fill an empty text box, and do not include expectedText. ' +
+  'setTextBody accepts elementId, paragraphs:[{runs:[{text:"..."}]}] and optional stylePolicy. When filling an empty text box, do not include expectedText. To edit paragraph breaks while retaining rich text, use stylePolicy:"preserveRuns" and expectedText matching the complete inspected text body. ' +
   'replaceText.expectedText must be the exact current non-empty text. ' +
   'Use capabilities to read the current command and template guides. ' +
   PPTX_STORY_GUIDANCE +

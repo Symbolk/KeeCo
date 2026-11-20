@@ -1,5 +1,6 @@
 import {
   renderText,
+  planTextBodyEdit,
   restoreFontMetrics,
   type DisplayParagraph,
   type DisplayRun,
@@ -11,6 +12,18 @@ import { officeTextPatch } from './officeTextEdit';
 /** Apply the same minimal, scalar-indexed style inheritance as replaceTextRange. */
 export function draftParagraphs(paragraphs: DisplayParagraph[], text: string): DisplayParagraph[] {
   const lines = text.split('\n');
+  const bodyPatch = officeTextPatch(
+    paragraphs.map((paragraph) => paragraph.runs.map((run) => run.text).join('')).join('\n'),
+    text
+  );
+  if (bodyPatch.expectedText.includes('\n') || bodyPatch.text.includes('\n'))
+    return planTextBodyEdit(paragraphs, text).map((paragraph) => ({
+      ...paragraphs[paragraph.paragraphIndex]!,
+      runs: paragraph.runs.map((run) => ({
+        ...(paragraphs[run.paragraphIndex]?.runs[run.runIndex] ?? { fontSizePt: 18 }),
+        text: run.text
+      }))
+    }));
   return lines.map((line, index) => {
     const source = paragraphs[Math.min(index, paragraphs.length - 1)];
     const fallback: DisplayRun = source?.runs[0] ?? { text: '', fontSizePt: 18 };

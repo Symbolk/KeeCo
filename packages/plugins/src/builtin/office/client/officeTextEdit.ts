@@ -26,7 +26,8 @@ export function officeTextPatch(before: string, after: string) {
 export function pptTextCommands(element: OfficeElement, text: string): OfficeCommand[] {
   if (element.text === text) return [];
   const paragraphs = text.split('\n');
-  if (paragraphs.length === element.paragraphs.length)
+  const patch = officeTextPatch(element.text, text);
+  if (!patch.expectedText.includes('\n') && !patch.text.includes('\n'))
     return element.paragraphs.flatMap((paragraph, index) =>
       paragraph.text === paragraphs[index]
         ? []
@@ -40,13 +41,13 @@ export function pptTextCommands(element: OfficeElement, text: string): OfficeCom
             }
           ]
     );
-  // The kernel preserves each template paragraph's properties and first-run
-  // formatting. Do not flatten them with a subsequent shape-wide style command.
+  // Structural changes retain native run XML and exact source-text preconditions.
   return [
     {
       type: 'setTextBody',
       elementId: element.elementId,
-      stylePolicy: 'inheritFirstRun',
+      stylePolicy: 'preserveRuns',
+      expectedText: element.text,
       paragraphs: paragraphs.map((line) => ({ runs: [{ text: line }] }))
     }
   ];

@@ -143,11 +143,29 @@ export interface InspectView {
       align?: ElementModel['align'] | undefined;
       fontLatin?: string | undefined;
       fontEa?: string | undefined;
+      textInsetsEmu?: { left: number; right: number; top: number; bottom: number } | undefined;
+      textAnchor?: 'top' | 'center' | 'bottom' | undefined;
       text: string;
       paragraphs: Array<{
         paragraphId: string;
         text: string;
-        runs: Array<{ startScalar: number; endScalar: number; baseline?: number | undefined }>;
+        runs: Array<{
+          startScalar: number;
+          endScalar: number;
+          baseline?: number | undefined;
+          fontSizePt?: number | undefined;
+          bold?: boolean | undefined;
+          italic?: boolean | undefined;
+          underline?: boolean | undefined;
+          strike?: boolean | undefined;
+          color?: string | undefined;
+          latin?: string | undefined;
+          ea?: string | undefined;
+        }>;
+        align?: 'left' | 'center' | 'right' | 'justify' | undefined;
+        lineSpacing?: number | undefined;
+        spaceBeforePt?: number | undefined;
+        spaceAfterPt?: number | undefined;
       }>;
       rowCount?: number | undefined;
       columnCount?: number | undefined;
@@ -477,6 +495,8 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
           align: element.align,
           fontLatin: element.fontLatin,
           fontEa: element.fontEa,
+          textInsetsEmu: element.textInsetsEmu,
+          textAnchor: element.textAnchor,
           text: element.text,
           paragraphs: element.paragraphs.map((paragraph) => ({
             paragraphId: paragraph.paragraphId,
@@ -484,8 +504,37 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
             runs: paragraph.runs.map((run) => ({
               startScalar: run.startScalar,
               endScalar: run.endScalar,
-              baseline: run.baseline
-            }))
+              ...(run.baseline !== undefined ? { baseline: run.baseline } : {}),
+              ...(run.fontSizePt !== undefined &&
+              run.fontSizePt !== (element.fontSize ? (element.fontSize * 3) / 4 : undefined)
+                ? { fontSizePt: run.fontSizePt }
+                : {}),
+              ...(run.bold !== undefined && run.bold !== element.bold ? { bold: run.bold } : {}),
+              ...(run.italic !== undefined && run.italic !== element.italic
+                ? { italic: run.italic }
+                : {}),
+              ...(run.underline !== undefined && run.underline !== element.underline
+                ? { underline: run.underline }
+                : {}),
+              ...(run.strike !== undefined && run.strike !== element.strike
+                ? { strike: run.strike }
+                : {}),
+              ...(run.color !== undefined && run.color !== element.textColor
+                ? { color: run.color }
+                : {}),
+              ...(run.latin !== undefined && run.latin !== element.fontLatin
+                ? { latin: run.latin }
+                : {}),
+              ...(run.ea !== undefined && run.ea !== element.fontEa ? { ea: run.ea } : {})
+            })),
+            ...(paragraph.align ? { align: paragraph.align } : {}),
+            ...(paragraph.lineSpacing !== undefined ? { lineSpacing: paragraph.lineSpacing } : {}),
+            ...(paragraph.spaceBeforePt !== undefined
+              ? { spaceBeforePt: paragraph.spaceBeforePt }
+              : {}),
+            ...(paragraph.spaceAfterPt !== undefined
+              ? { spaceAfterPt: paragraph.spaceAfterPt }
+              : {})
           })),
           cells,
           rowCount: cells ? Math.max(0, ...cells.map((cell) => cell.row + 1)) : undefined,
@@ -1524,7 +1573,45 @@ function assertF2(
           const left = Math.max(command.range.startScalar, run.startScalar);
           const right = Math.min(command.range.endScalar, run.endScalar);
           if (left >= right) continue;
-          if (run.baseline !== command.baseline) return 'fail';
+          if (command.baseline !== undefined && (run.baseline ?? 0) !== command.baseline)
+            return 'fail';
+          if (
+            command.fontSizePt !== undefined &&
+            Math.abs(
+              (run.fontSizePt ?? (element.fontSize ? (element.fontSize * 3) / 4 : 18)) -
+                command.fontSizePt
+            ) > 0.011
+          )
+            return 'fail';
+          if (
+            command.textColor !== undefined &&
+            (run.color ?? element.textColor)?.toUpperCase() !== command.textColor.toUpperCase()
+          )
+            return 'fail';
+          if (command.bold !== undefined && (run.bold ?? element.bold ?? false) !== command.bold)
+            return 'fail';
+          if (
+            command.italic !== undefined &&
+            (run.italic ?? element.italic ?? false) !== command.italic
+          )
+            return 'fail';
+          if (
+            command.underline !== undefined &&
+            (run.underline ?? element.underline ?? false) !== command.underline
+          )
+            return 'fail';
+          if (
+            command.strike !== undefined &&
+            (run.strike ?? element.strike ?? false) !== command.strike
+          )
+            return 'fail';
+          if (
+            command.fontLatin !== undefined &&
+            (run.latin ?? element.fontLatin ?? '') !== command.fontLatin
+          )
+            return 'fail';
+          if (command.fontEa !== undefined && (run.ea ?? element.fontEa ?? '') !== command.fontEa)
+            return 'fail';
           touched += right - left;
         }
       }

@@ -18,7 +18,20 @@ const fields: Record<DocumentCommand['type'], string[]> = {
   replaceAllText: ['find', 'replacement', 'expectedMatches', 'slideId', 'elementId'],
   setTextBody: ['elementId', 'paragraphs', 'stylePolicy'],
   replaceTextRange: ['elementId', 'paragraphId', 'range', 'expectedText', 'text', 'stylePolicy'],
-  setTextRangeStyle: ['elementId', 'range', 'expectedText', 'baseline'],
+  setTextRangeStyle: [
+    'elementId',
+    'range',
+    'expectedText',
+    'baseline',
+    'fontSizePt',
+    'textColor',
+    'bold',
+    'italic',
+    'underline',
+    'strike',
+    'fontLatin',
+    'fontEa'
+  ],
   setNotes: ['slideId', 'text'],
   insertSlide: ['clientRef', 'title', 'afterSlideId', 'theme', 'layout', 'bullets', 'headline'],
   duplicateSlide: ['sourceSlideId', 'titleElementId', 'bodyElementId', 'afterSlideId', 'clientRef'],
@@ -558,9 +571,36 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
         range.endScalar <= range.startScalar ||
         typeof command.expectedText !== 'string' ||
         !command.expectedText ||
-        !Number.isInteger(command.baseline) ||
-        command.baseline < -100000 ||
-        command.baseline > 100000
+        ![
+          'baseline',
+          'fontSizePt',
+          'textColor',
+          'bold',
+          'italic',
+          'underline',
+          'strike',
+          'fontLatin',
+          'fontEa'
+        ].some((key) => command[key] !== undefined) ||
+        (command.baseline !== undefined &&
+          (!Number.isInteger(command.baseline) ||
+            command.baseline < -100000 ||
+            command.baseline > 100000)) ||
+        (command.fontSizePt !== undefined &&
+          (!Number.isFinite(command.fontSizePt) ||
+            command.fontSizePt < 1 ||
+            command.fontSizePt > 400)) ||
+        (command.textColor !== undefined && !hex(command.textColor)) ||
+        ['bold', 'italic', 'underline', 'strike'].some(
+          (key) => command[key] !== undefined && typeof command[key] !== 'boolean'
+        ) ||
+        ['fontLatin', 'fontEa'].some(
+          (key) =>
+            command[key] !== undefined &&
+            (typeof command[key] !== 'string' ||
+              command[key].length > 64 ||
+              /["'<>\]]/u.test(command[key]))
+        )
       )
         invalid();
     }

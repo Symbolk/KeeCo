@@ -4,6 +4,7 @@ import { selectOption } from '@keeco/shared/test/selectOption';
 import type { ComponentProps } from 'react';
 import type { OfficeElement, OfficeSelection } from '@keeco/shared/api/types/office';
 import { OfficePptEditor } from './OfficePptEditor';
+import { OfficePptTextEditor, selectOfficeTextRange } from './OfficePptTextEditor';
 import { insertSlideLayoutIds } from './OfficePptAdvancedTools';
 import { OfficeViewActive } from './officeViewState';
 import type { OfficeSession } from './useOfficeSession';
@@ -102,6 +103,84 @@ function workspace(
 }
 const object = (name = '标题') => screen.getByRole('button', { name: `选择 ${name}` });
 const comment = (name = '标题') => screen.getByRole('button', { name: `给 ${name} 添加批注` });
+const textEditor = (name = '标题') =>
+  screen.getByRole('textbox', { name: `编辑 ${name}` }) as HTMLDivElement;
+it('scales rendered SVG font sizes to the slide CSS width while editing', () => {
+  const element = elements[0]!;
+  const { container } = render(
+    <OfficePptTextEditor
+      element={element}
+      svg={`<svg><g data-element="${element.elementId}"><text data-paragraph-index="0" data-line-height="1.2" data-indent="0"><tspan data-text-start="0" data-text-end="2" font-size="24.00" fill="#19344B">标题</tspan></text></g></svg>`}
+      fontScale={1 / 9525}
+      svgScale={1}
+      style={{}}
+      ariaLabel="编辑 标题"
+      onInput={vi.fn()}
+      onSelect={vi.fn()}
+      onBlur={vi.fn()}
+      onCompositionStart={vi.fn()}
+      onCompositionEnd={vi.fn()}
+      onKeyDown={vi.fn()}
+    />
+  );
+  const runStyle = container.querySelector('[data-office-text-editor] span')?.getAttribute('style');
+  expect(runStyle).toContain('font-size:24px');
+  expect(runStyle).toContain('position:relative');
+  expect(runStyle).toContain('top:0.5em');
+});
+it('maps rendered superscript and subscript baselines to em offsets', () => {
+  const text = 'ABC';
+  const element: OfficeElement = {
+    ...elements[0]!,
+    text,
+    paragraphs: [{ paragraphId: 'paragraph-0', text }]
+  };
+  const svg = `<svg><g data-element="${element.elementId}"><text data-paragraph-index="0" data-line-height="1.2" data-indent="0"><tspan data-text-start="0" data-text-end="1" font-size="24" fill="#19344B">A</tspan><tspan data-text-start="1" data-text-end="2" font-size="24" baseline-shift="30%" fill="#19344B">B</tspan><tspan data-text-start="2" data-text-end="3" font-size="24" baseline-shift="-25%" fill="#19344B">C</tspan></text></g></svg>`;
+  const { container } = render(
+    <OfficePptTextEditor
+      element={element}
+      svg={svg}
+      fontScale={1 / 9525}
+      svgScale={1}
+      style={{}}
+      ariaLabel="编辑 ABC"
+      onInput={vi.fn()}
+      onSelect={vi.fn()}
+      onBlur={vi.fn()}
+      onCompositionStart={vi.fn()}
+      onCompositionEnd={vi.fn()}
+      onKeyDown={vi.fn()}
+    />
+  );
+  const tops = [...container.querySelectorAll('[data-office-text-editor] span')].map(
+    (span) => span.getAttribute('style')?.match(/top:([^;]+)/)?.[1]
+  );
+  expect(tops).toEqual(['0.5em', '0.2em', '0.75em']);
+});
+it.each([
+  { anchor: 'center' as const, expected: 'safe center' },
+  { anchor: 'bottom' as const, expected: 'safe flex-end' }
+])('keeps overflowing $anchor text inside the editor viewport', ({ anchor, expected }) => {
+  const element = { ...elements[0]!, textAnchor: anchor };
+  render(
+    workspace(true, 'slide-1', {
+      slide: { slideId: 'slide-1', elements: [element, elements[1]!] }
+    })
+  );
+  fireEvent.doubleClick(object());
+  const editor = textEditor();
+  expect(editor.style.justifyContent).toBe(expected);
+  expect(editor.style.overflow).toBe('visible');
+  expect(editor.firstElementChild?.getAttribute('style')).toContain('flex:0 0 auto');
+});
+function selectEditorText(input: HTMLDivElement, start: number, end: number) {
+  selectOfficeTextRange(input, start, end);
+  fireEvent.mouseUp(input);
+}
+function changeEditorText(input: HTMLDivElement, text: string) {
+  input.textContent = text;
+  fireEvent.input(input);
+}
 async function openComment() {
   fireEvent.click(comment());
   return screen.findByRole('region', { name: '文档批注' });
@@ -333,9 +412,8 @@ it('toggles superscript and subscript on the selected text range and reflects it
     })
   );
   fireEvent.doubleClick(object('标题'));
-  const input = screen.getByRole('textbox', { name: '编辑 标题' }) as HTMLTextAreaElement;
-  input.setSelectionRange(1, 2);
-  fireEvent.select(input);
+  const input = textEditor();
+  selectEditorText(input, 1, 2);
   fireEvent.click(screen.getByRole('button', { name: '字体' }));
   const panel = await screen.findByRole('group', { name: '幻灯片字体工具' });
   const superscript = within(panel).getByRole('button', { name: '上标' });
@@ -941,17 +1019,17 @@ it('keeps IME candidates out of autosave and leaves confirmation keys to the inp
   vi.useFakeTimers();
   render(workspace());
   fireEvent.doubleClick(object());
-  const input = screen.getByRole('textbox', { name: '编辑 标题' });
+  const input = textEditor();
   fireEvent.compositionStart(input);
-  fireEvent.change(input, { target: { value: '标题zhong' } });
+  changeEditorText(input, '标题zhong');
   act(() => vi.advanceTimersByTime(700));
   expect(session.apply).not.toHaveBeenCalled();
   fireEvent.keyDown(input, { key: 'Escape' });
   fireEvent.keyDown(input, { key: 'Enter', ctrlKey: true, isComposing: true });
   expect(screen.getByRole('textbox', { name: '编辑 标题' })).toBe(input);
-  fireEvent.change(input, { target: { value: '标题中文' } });
+  changeEditorText(input, '标题中文');
   fireEvent.compositionEnd(input, { data: '中文' });
-  fireEvent.change(input, { target: { value: '标题中文' } });
+  changeEditorText(input, '标题中文');
   act(() => vi.advanceTimersByTime(500));
   expect(session.apply).toHaveBeenCalledTimes(1);
   expect(vi.mocked(session.apply).mock.calls[0][2]).toBe('标题中文');
@@ -963,15 +1041,15 @@ it.each(['blur-first', 'end-first'])(
     vi.useFakeTimers();
     render(workspace());
     fireEvent.doubleClick(object());
-    const input = screen.getByRole('textbox', { name: '编辑 标题' });
+    const input = textEditor();
     fireEvent.compositionStart(input);
-    fireEvent.change(input, { target: { value: '标题zhong' } });
+    changeEditorText(input, '标题zhong');
     if (order === 'blur-first') {
       fireEvent.blur(input);
       expect(session.apply).not.toHaveBeenCalled();
       expect(screen.getByRole('textbox', { name: '编辑 标题' })).toBe(input);
     }
-    fireEvent.change(input, { target: { value: '标题中文' } });
+    changeEditorText(input, '标题中文');
     fireEvent.compositionEnd(input, { data: '中文' });
     if (order === 'end-first') fireEvent.blur(input);
     act(() => vi.advanceTimersByTime(700));
@@ -985,15 +1063,15 @@ it('flushes confirmed typing before composition and never saves a canceled candi
   vi.useFakeTimers();
   render(workspace());
   fireEvent.doubleClick(object());
-  const input = screen.getByRole('textbox', { name: '编辑 标题' });
-  fireEvent.change(input, { target: { value: '标题 OK' } });
+  const input = textEditor();
+  changeEditorText(input, '标题 OK');
   fireEvent.compositionStart(input);
   expect(session.apply).toHaveBeenCalledTimes(1);
   expect(vi.mocked(session.apply).mock.calls[0][2]).toBe('标题 OK');
-  fireEvent.change(input, { target: { value: '标题 OKzhong' } });
+  changeEditorText(input, '标题 OKzhong');
   act(() => vi.advanceTimersByTime(700));
   expect(session.apply).toHaveBeenCalledTimes(1);
-  fireEvent.change(input, { target: { value: '标题 OK' } });
+  changeEditorText(input, '标题 OK');
   fireEvent.compositionEnd(input, { data: '' });
   fireEvent.blur(input);
   act(() => vi.advanceTimersByTime(700));
@@ -1004,9 +1082,8 @@ it('annotates the selected text instead of the entire text box and restores its 
   const add = vi.fn();
   render(workspace(true, 'slide-1', { onAddAnnotation: add }));
   fireEvent.doubleClick(object());
-  const input = screen.getByRole('textbox', { name: '编辑 标题' }) as HTMLTextAreaElement;
-  input.setSelectionRange(0, 1);
-  fireEvent.select(input);
+  const input = textEditor();
+  selectEditorText(input, 0, 1);
   expect(comment()).toBeTruthy();
   fireEvent.keyDown(input, { key: 'm', code: 'KeyM', ctrlKey: true, altKey: true });
   const panel = await screen.findByRole('region', { name: '文档批注' });
@@ -1022,11 +1099,10 @@ it('annotates the selected text instead of the entire text box and restores its 
     '只改这个字'
   );
   fireEvent.keyDown(within(panel).getByRole('textbox'), { key: 'Escape' });
-  await waitFor(() =>
-    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: '编辑 标题' }))
-  );
-  expect(input.selectionStart).toBe(0);
-  expect(input.selectionEnd).toBe(1);
+  await waitFor(() => {
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: '编辑 标题' }));
+    expect(document.getSelection()?.toString()).toBe('标');
+  });
 });
 it('references a saved exact text range and does not widen an unsaved selection to the whole object', async () => {
   const reference = vi.fn();
@@ -1036,9 +1112,8 @@ it('references a saved exact text range and does not widen an unsaved selection 
   });
   render(workspace(true, 'slide-1', { onReferenceSelection: reference }));
   fireEvent.doubleClick(object());
-  const input = screen.getByRole('textbox', { name: '编辑 标题' }) as HTMLTextAreaElement;
-  input.setSelectionRange(1, 2);
-  fireEvent.select(input);
+  const input = textEditor();
+  selectEditorText(input, 1, 2);
   fireEvent.click(screen.getByRole('button', { name: '引用选中文字' }));
   await waitFor(() =>
     expect(reference).toHaveBeenCalledWith(
@@ -1047,19 +1122,32 @@ it('references a saved exact text range and does not widen an unsaved selection 
   );
   fireEvent.click(screen.getByRole('button', { name: '字体' }));
   await screen.findByRole('group', { name: '幻灯片字体工具' });
-  expect((screen.getByRole('button', { name: '加粗' }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole('button', { name: '加粗' }) as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: '加粗' }));
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    expect.arrayContaining([
+      expect.objectContaining({
+        type: 'setTextRangeStyle',
+        elementId: 'shape-0',
+        range: { startScalar: 1, endScalar: 2 },
+        expectedText: '题',
+        bold: true
+      })
+    ]),
+    undefined
+  );
   fireEvent.click(screen.getByRole('button', { name: '字体' }));
   reference.mockClear();
-  fireEvent.change(input, { target: { value: '新标题' } });
-  input.setSelectionRange(0, 1);
-  fireEvent.select(input);
+  changeEditorText(input, '新标题');
+  selectEditorText(input, 0, 1);
   expect(screen.queryByRole('button', { name: '引用选中文字' })).toBeNull();
   expect((screen.getByRole('button', { name: '引用对象' }) as HTMLButtonElement).disabled).toBe(
     true
   );
   expect(reference).not.toHaveBeenCalled();
 });
-it('returns a scalar text reference to its native UTF-16 textarea selection, including repeated navigation', async () => {
+it('restores a scalar selection after an emoji and repeated focus navigation', async () => {
   const text = 'A😀重点尾';
   const selected = { ...elements[0], text, paragraphs: [{ paragraphId: 'p1', text }] };
   const target = { ...selection(selected), startCharacter: 2, endCharacter: 4 };
@@ -1068,16 +1156,13 @@ it('returns a scalar text reference to its native UTF-16 textarea selection, inc
     focusRequest: { id: 'first', selection: target }
   };
   const mounted = render(workspace(true, 'slide-1', extra));
-  const input = (await screen.findByRole('textbox', { name: '编辑 标题' })) as HTMLTextAreaElement;
-  await waitFor(() => expect(input.selectionStart).toBe(3));
-  expect(input.selectionEnd).toBe(5);
-  input.setSelectionRange(0, 0);
-  fireEvent.select(input);
+  const input = textEditor();
+  await waitFor(() => expect(document.getSelection()?.toString()).toBe('重点'));
+  selectEditorText(input, 0, 0);
   mounted.rerender(
     workspace(true, 'slide-1', { ...extra, focusRequest: { id: 'again', selection: target } })
   );
-  await waitFor(() => expect(input.selectionStart).toBe(3));
-  expect(input.selectionEnd).toBe(5);
+  await waitFor(() => expect(document.getSelection()?.toString()).toBe('重点'));
 });
 
 it('restores the selected toolbar mode and keeps compact formatting bound to the selected object', async () => {

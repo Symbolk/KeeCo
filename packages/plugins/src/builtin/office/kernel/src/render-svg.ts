@@ -531,6 +531,7 @@ function renderText(
       }
       const baseline = offsetY + size * 0.85;
       const spans: string[] = [];
+      const paragraphIndex = blocks.indexOf(block);
       if (bulletPrefix) {
         spans.push(
           `<tspan font-size="${size.toFixed(2)}" fill="${paragraph.bullet?.color ?? '#5B6B7C'}">${escape(bulletPrefix)}</tspan>`
@@ -538,8 +539,13 @@ function renderText(
       }
       let runText = '';
       let runStyle = '';
+      let runStartScalar = 0;
+      let runEndScalar = 0;
       const flush = () => {
-        if (runText) spans.push(`<tspan ${runStyle}>${escape(runText)}</tspan>`);
+        if (runText)
+          spans.push(
+            `<tspan data-text-start="${runStartScalar}" data-text-end="${runEndScalar}" ${runStyle}>${escape(runText)}</tspan>`
+          );
         runText = '';
       };
       for (const piece of line) {
@@ -550,12 +556,13 @@ function renderText(
         const pieceEnd = pieceStart < 0 ? -1 : pieceStart + piece.length;
         if (pieceStart >= 0) paragraphTextCursor = pieceEnd;
         let runOffset = 0;
-        const run = paragraph.runs.find((candidate) => {
-          const runEnd = runOffset + candidate.text.length;
-          const containsPiece = pieceStart >= runOffset && pieceEnd <= runEnd;
-          runOffset = runEnd;
-          return containsPiece;
-        }) ?? paragraph.runs[0];
+        const run =
+          paragraph.runs.find((candidate) => {
+            const runEnd = runOffset + candidate.text.length;
+            const containsPiece = pieceStart >= runOffset && pieceEnd <= runEnd;
+            runOffset = runEnd;
+            return containsPiece;
+          }) ?? paragraph.runs[0];
         const fontSize = Math.max(4, (run?.fontSizePt ?? size / 1.333) * 1.333 * autofitScale);
         const font = run?.latin ?? 'Arial';
         const ea = run?.ea ?? '微软雅黑';
@@ -574,17 +581,20 @@ function renderText(
           .join(' ');
         if (!runText) {
           runStyle = style;
+          runStartScalar = [...paragraphText.slice(0, pieceStart)].length;
         } else if (style !== runStyle) {
           flush();
           runStyle = style;
+          runStartScalar = [...paragraphText.slice(0, pieceStart)].length;
         }
         runText += piece;
+        runEndScalar = [...paragraphText.slice(0, pieceEnd)].length;
       }
       flush();
       // The browser has the actual fallback-font metrics. Resetting every
       // mixed-script span to an estimated x can paint it over the prior glyph.
       // Position each wrapped line once and let its styled spans flow together.
-      out += `<text x="${startX.toFixed(2)}" y="${baseline.toFixed(2)}" text-anchor="${textAnchor}" xml:space="preserve">${spans.join('')}</text>`;
+      out += `<text x="${startX.toFixed(2)}" y="${baseline.toFixed(2)}" text-anchor="${textAnchor}" data-paragraph-index="${paragraphIndex}" data-line-height="${(lineHeight / size).toFixed(4)}" data-indent="${indent.toFixed(2)}" xml:space="preserve">${spans.join('')}</text>`;
       offsetY += lineHeight;
       lineIndex += 1;
     }

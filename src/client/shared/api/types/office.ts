@@ -9,7 +9,23 @@ export interface OfficeElement {
   paragraphs: {
     paragraphId: string;
     text: string;
-    runs?: { startScalar: number; endScalar: number; baseline?: number }[];
+    align?: 'left' | 'center' | 'right' | 'justify';
+    lineSpacing?: number;
+    spaceBeforePt?: number;
+    spaceAfterPt?: number;
+    runs?: {
+      startScalar: number;
+      endScalar: number;
+      baseline?: number;
+      fontSizePt?: number;
+      bold?: boolean;
+      italic?: boolean;
+      underline?: boolean;
+      strike?: boolean;
+      color?: string;
+      latin?: string;
+      ea?: string;
+    }[];
   }[];
   xEmu?: number;
   yEmu?: number;
@@ -27,6 +43,8 @@ export interface OfficeElement {
   align?: 'left' | 'center' | 'right';
   fontLatin?: string;
   fontEa?: string;
+  textInsetsEmu?: { left: number; right: number; top: number; bottom: number };
+  textAnchor?: 'top' | 'center' | 'bottom';
   cells?: { row: number; column: number; text: string; editable: boolean }[];
   chart?: {
     kind: 'column' | 'bar' | 'line' | 'area' | 'pie' | 'doughnut';

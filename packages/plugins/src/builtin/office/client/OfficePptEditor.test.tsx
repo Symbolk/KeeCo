@@ -1599,3 +1599,70 @@ it('does not report a mixed font for a single typeface across mixed scripts', as
     '混合格式'
   );
 });
+
+it('reports a mixed font when only the text box is selected and its runs differ', async () => {
+  const element: OfficeElement = {
+    ...elements[0]!,
+    paragraphs: [
+      {
+        paragraphId: 'paragraph-0',
+        text: '中文字体',
+        runs: [
+          { startScalar: 0, endScalar: 2, ea: '宋体' },
+          { startScalar: 2, endScalar: 4, ea: '黑体' }
+        ]
+      }
+    ]
+  };
+  render(
+    workspace(true, 'slide-1', {
+      slide: { slideId: 'slide-1', elements: [element] }
+    })
+  );
+  fireEvent.click(object());
+  fireEvent.click(screen.getByRole('button', { name: '字体' }));
+  const panel = await screen.findByRole('group', { name: '幻灯片字体工具' });
+  const select = within(panel).getByRole('combobox', { name: '幻灯片字体' });
+  expect(within(panel).getByText('混合格式')).toBeTruthy();
+  // A box-level font change rewrites every run, so picking a font from the
+  // mixed state must go through the whole-element style command.
+  await selectOption(select, '微软雅黑');
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    expect.arrayContaining([
+      expect.objectContaining({
+        type: 'setElementStyle',
+        elementId: 'shape-0',
+        fontEa: '微软雅黑',
+        fontLatin: '微软雅黑'
+      })
+    ]),
+    undefined
+  );
+});
+
+it('does not report a mixed font for a uniformly formatted text box', async () => {
+  const element: OfficeElement = {
+    ...elements[0]!,
+    paragraphs: [
+      {
+        paragraphId: 'paragraph-0',
+        text: '中文字体',
+        runs: [
+          { startScalar: 0, endScalar: 2, ea: '宋体', latin: 'Arial' },
+          { startScalar: 2, endScalar: 4, ea: '宋体', latin: 'Arial' }
+        ]
+      }
+    ]
+  };
+  render(
+    workspace(true, 'slide-1', {
+      slide: { slideId: 'slide-1', elements: [element] }
+    })
+  );
+  fireEvent.click(object());
+  fireEvent.click(screen.getByRole('button', { name: '字体' }));
+  const panel = await screen.findByRole('group', { name: '幻灯片字体工具' });
+  expect(within(panel).queryByText('混合格式')).toBeNull();
+  expect(within(panel).getByText('宋体')).toBeTruthy();
+});

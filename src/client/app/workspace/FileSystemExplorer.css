@@ -56,10 +56,9 @@
 }
 /* The entry paints one hover surface across the whole row; the inner antd text
    buttons must not cover it with their own neutral fill (issue #106). */
-.file-system-entries[data-layout] .file-system-entry > .file-system-entry-open:not(:disabled):is(
-    :hover,
-    :active
-  ) {
+.file-system-entries[data-layout]
+  .file-system-entry
+  > .file-system-entry-open:not(:disabled):is(:hover, :active) {
   background: transparent;
 }
 .file-system-entries[data-layout] .file-system-entry-menu:not(:disabled):is(:hover, :active) {

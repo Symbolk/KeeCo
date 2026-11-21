@@ -2,7 +2,15 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Dropdown, type MenuProps, SplitHandle } from '@keeco/components/basic';
 import { ArrowDown, ArrowUp, Link2, Presentation, Trash2 } from 'lucide-react';
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent,
+  type PointerEvent as ReactPointerEvent,
+  type RefObject
+} from 'react';
 import { OfficeRibbon } from './OfficeRibbon';
 import { invokeOffice } from '@keeco/plugins/builtin/office/client/api/office';
 import { type OfficeDocument, type OfficeSlide } from '@keeco/shared/api/types/office';
@@ -282,9 +290,7 @@ export function OfficeSlideThumbnails({
     const available = new Set(slides.map((slide) => slide.slideId));
     const copied = copiedSlideIds.current.filter((id) => available.has(id));
     if (!copied.length) return;
-    const anchor = selectedIndexes.length
-      ? selectedIndexes[selectedIndexes.length - 1]!
-      : selected;
+    const anchor = selectedIndexes.length ? selectedIndexes[selectedIndexes.length - 1]! : selected;
     event.preventDefault();
     duplicateSlides(copied, anchor);
   };

@@ -165,9 +165,11 @@ it('authorizes baseline changes only when their exact flat text range stays insi
   };
   expect(pptxTextBatchCoverage(metadata, [scope], [styleRange])).toEqual([scope]);
   expect(
-    pptxTextBatchCoverage(metadata, [scope], [
-      { ...styleRange, range: { startScalar: 1, endScalar: 4 }, expectedText: '😀重点' }
-    ])
+    pptxTextBatchCoverage(
+      metadata,
+      [scope],
+      [{ ...styleRange, range: { startScalar: 1, endScalar: 4 }, expectedText: '😀重点' }]
+    )
   ).toBeUndefined();
   expect(metadata.slides[0]!.elements[0]!.text).toBe('A😀重点尾\n次段尾');
 });

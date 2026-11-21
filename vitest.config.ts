@@ -93,6 +93,7 @@ const SERIAL_FILES = [
   'tests/**/*electron*.test.ts',
   // real browser automation
   'tests/office-ppt-text-browser.test.ts',
+  'tests/session-task-graph-browser.test.ts',
   'tests/**/*real*.test.ts',
   'tests/peer-sessions-cloud-ui.pg.test.ts',
   'tests/session-meetings.pg.test.ts',

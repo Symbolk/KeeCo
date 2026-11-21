@@ -101,7 +101,7 @@ import ReplyFeedback from './ReplyFeedback';
 import { completedReplyRun } from './productTaskObservations';
 import { goalStatusLabels, goalAttentionText } from './goalPresentation';
 import SessionMessageText from './SessionMessageText';
-import { SessionAttachment } from './SessionAttachment';
+import { SessionAttachmentGroup } from './SessionAttachment';
 import {
   SessionMessagePluginText,
   SessionMessageApplications
@@ -491,13 +491,9 @@ function UserMessageItem({
           />
         )}
       {Array.isArray(payload.attachmentVersionIds) && payload.attachmentVersionIds.length ? (
-        <div className="sess-attachments" aria-label={interfaceCopy('消息附件')}>
-          {payload.attachmentVersionIds
-            .filter((id) => typeof id === 'string')
-            .map((id) => (
-              <SessionAttachment key={id} attachmentId={id} />
-            ))}
-        </div>
+        <SessionAttachmentGroup
+          ids={payload.attachmentVersionIds.filter((id) => typeof id === 'string')}
+        />
       ) : null}
       {payload.rejected ? (
         <span className="sess-item-flag" role="note">
@@ -921,7 +917,8 @@ function PlanItem({ item, live }: { item: SessionItemView; live?: boolean }): JS
         onToggle={() => setExpanded(!expanded)}
         contentLayoutClassName="sess-dsh-tool-content"
         collapsedContent={
-          <span>
+          <span className="sess-plan-summary">
+            {steps.length > 0 && <progress aria-hidden="true" max={steps.length} value={done} />}
             {steps.length ? `${done}/${steps.length}` : null}
             {!expanded && summary.activeContent
               ? ` · ${summary.activeContent}${summary.activeExtra ? ` +${summary.activeExtra}` : ''}`

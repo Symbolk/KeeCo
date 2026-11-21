@@ -151,6 +151,7 @@ export const surfaceComponentSchema = z.discriminatedUnion('component', [
   }),
   z.strictObject({
     component: z.literal('version_compare'),
+    resourceId: z.string().min(1).max(200).optional(),
     baseVersionRef: z.string().min(1).max(200),
     headVersionRef: z.string().min(1).max(200)
   }),

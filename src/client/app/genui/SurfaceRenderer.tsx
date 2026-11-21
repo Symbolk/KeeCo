@@ -1,3 +1,4 @@
+import { SessionVersionCompare } from './SessionVersionCompare';
 import { localizedAssetField } from '@keeco/contracts';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 
@@ -514,10 +515,11 @@ function SurfaceContents({
             );
           case 'version_compare':
             return (
-              <p key={index} className="sess-surface-compare">
-                {interfaceCopy('版本对比：')}
-                {component.baseVersionRef} → {component.headVersionRef}
-              </p>
+              <SessionVersionCompare
+                key={JSON.stringify([index, view.sessionId, component])}
+                sessionId={view.sessionId}
+                comparison={component}
+              />
             );
           default:
             // Whitelisted but newer than this build: readable degradation.

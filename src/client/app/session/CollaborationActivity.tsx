@@ -1,61 +1,52 @@
+import { lazy, Suspense, useMemo, useState } from 'react';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
-import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { InlineTabs } from '@keeco/components/basic/InlineTabs';
+import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { SessionItemView } from './types';
-import { record } from './callPresentation';
+import { collaborationActivities, taskStatus, type CollaborationTask } from './collaborationTasks';
 
-const labels: Record<string, string> = {
-  pending: '等待调度',
-  dispatched: '已派发',
-  waiting_question: '等待答复',
-  awaiting_resolution: '等待处理',
-  settled: '已完成',
-  succeeded: '已完成',
-  failed: '失败',
-  canceled: '已停止',
-  cancelled: '已停止'
-};
-export function collaborationActivities(items: readonly SessionItemView[]) {
-  const rows = new Map<
-    string,
-    {
-      id: string;
-      title: string;
-      state: string;
-      waits: string[];
-      failure?: string;
-      runId?: string;
-      parentRunId?: string;
-      resultValid?: boolean;
-    }
-  >();
-  for (const item of items) {
-    const p = record(item.payload);
-    if (
-      item.kind !== 'call' ||
-      p?.lastEventType !== 'delegation.updated' ||
-      typeof p.delegationId !== 'string'
-    )
-      continue;
-    rows.set(p.delegationId, {
-      id: p.delegationId,
-      title: typeof p.title === 'string' ? p.title : interfaceCopy('子任务'),
-      state:
-        typeof p.delegationState === 'string' ? p.delegationState : String(p.status ?? 'unknown'),
-      waits: Array.isArray(p.waitFor)
-        ? p.waitFor.filter((x): x is string => typeof x === 'string')
-        : [],
-      ...(typeof record(p.failure)?.message === 'string'
-        ? { failure: String(record(p.failure)!.message) }
-        : {}),
-      ...(typeof p.childRunId === 'string' ? { runId: p.childRunId } : {}),
-      ...(typeof p.parentRunId === 'string' ? { parentRunId: p.parentRunId } : {}),
-      ...(typeof p.resultValid === 'boolean' ? { resultValid: p.resultValid } : {})
-    });
-  }
-  return [...rows.values()];
+const TaskDependencyGraph = lazy(() => import('./TaskDependencyGraph'));
+
+function TaskDetails({
+  task,
+  byId
+}: {
+  task: CollaborationTask;
+  byId: Map<string, CollaborationTask>;
+}) {
+  return (
+    <div className="sess-task-info">
+      {task.failure && <p role="status">{task.failure}</p>}
+      {task.waits.length > 0 && (
+        <p>
+          {copy('依赖任务：')}
+          {task.waits.map((id) => byId.get(id)?.title ?? copy('未载入的任务')).join('；')}
+        </p>
+      )}
+      {task.runId || task.parentRunId ? (
+        <Disclosure>
+          <Disclosure.Summary>{copy('执行记录')}</Disclosure.Summary>
+          {task.runId && (
+            <p className="sess-muted">
+              {copy('执行记录：')}
+              {task.runId}
+            </p>
+          )}
+          {task.parentRunId && (
+            <p className="sess-muted">
+              {copy('来源运行：')}
+              {task.parentRunId}
+            </p>
+          )}
+        </Disclosure>
+      ) : (
+        <p className="sess-muted">{copy('尚无执行记录')}</p>
+      )}
+    </div>
+  );
 }
 
-/** Uses only authorized delegation facts. Assistant prose is never task status. */
+/** Only authorized delegation updates supply task states and prerequisite edges. */
 export default function CollaborationActivity({
   items,
   hasOlder = false
@@ -63,10 +54,14 @@ export default function CollaborationActivity({
   items: readonly SessionItemView[];
   hasOlder?: boolean;
 }) {
-  const interfaceLanguage = useInterfaceLanguage();
-  void interfaceLanguage;
-  const rows = collaborationActivities(items);
+  const language = useInterfaceLanguage();
+  const rows = useMemo(() => collaborationActivities(items, language), [items, language]);
+  const visible = useMemo(() => rows.slice(-100), [rows]);
+  const byId = useMemo(() => new Map(rows.map((row) => [row.id, row])), [rows]);
+  const [view, setView] = useState('list');
+  const [selected, select] = useState<string>();
   if (!rows.length) return null;
+  const current = visible.find((row) => row.id === selected);
   const done = rows.filter(
     (r) => ['settled', 'succeeded'].includes(r.state) && r.resultValid !== false
   ).length;
@@ -75,63 +70,70 @@ export default function CollaborationActivity({
       ['failed', 'awaiting_resolution', 'waiting_question'].includes(r.state) ||
       r.resultValid === false
   ).length;
+  const shownIds = new Set(visible.map((task) => task.id));
+  const partial = visible.some((task) => task.waits.some((id) => !shownIds.has(id)));
   return (
-    <Disclosure className="sess-activity" aria-label={interfaceCopy('协作活动')}>
+    <Disclosure className="sess-activity" aria-label={copy('协作活动')}>
       <Disclosure.Summary>
-        {interfaceCopy('协作活动 · 已载入 ')}
+        {copy('协作活动 · 已载入 ')}
         {rows.length}
-        {interfaceCopy(' 项 · 完成 ')}
+        {copy(' 项 · 完成 ')}
         {done}
-        {interfaceCopy(' 项')}
-        {attention ? interfaceCopy(' · 待关注 {{v0}} 项', { v0: attention }) : ''}
+        {copy(' 项')}
+        {attention ? copy(' · 待关注 {{v0}} 项', { v0: attention }) : ''}
       </Disclosure.Summary>
-      {hasOlder ? (
-        <p className="sess-muted">
-          {interfaceCopy('仅统计已载入的记录，较早活动可通过加载历史查看。')}
-        </p>
-      ) : null}
-      <ol>
-        {rows.slice(-100).map((row) => (
-          <li key={row.id}>
-            <Disclosure>
-              <Disclosure.Summary>
-                {row.title} ·{' '}
-                {row.resultValid === false
-                  ? interfaceCopy('结果校验未通过')
-                  : (labels[row.state] ?? interfaceCopy('状态未知'))}
-              </Disclosure.Summary>
-              {row.failure ? <p role="status">{row.failure}</p> : null}
-              {row.waits.length ? (
-                <p>
-                  {interfaceCopy('依赖任务：')}
-                  {row.waits
-                    .map((id) => rows.find((r) => r.id === id)?.title ?? '未载入的任务')
-                    .join('；')}
-                </p>
-              ) : null}
-              {row.runId ? (
-                <p className="sess-muted">
-                  {interfaceCopy('执行记录：')}
-                  {row.runId}
-                </p>
-              ) : (
-                <p className="sess-muted">{interfaceCopy('尚无执行记录')}</p>
-              )}
-              {row.parentRunId ? (
-                <p className="sess-muted">
-                  {interfaceCopy('来源运行：')}
-                  {row.parentRunId}
-                </p>
-              ) : null}
-            </Disclosure>
-          </li>
-        ))}
-      </ol>
-      {rows.length > 100 ? (
-        <p className="sess-muted">
-          {interfaceCopy('此处展示最近 100 项，完整记录保留在下方执行过程。')}
-        </p>
-      ) : null}
+      {hasOlder && (
+        <p className="sess-muted">{copy('仅统计已载入的记录，较早活动可通过加载历史查看。')}</p>
+      )}
+      <InlineTabs
+        size="small"
+        className="sess-collaboration-tabs"
+        activeKey={view}
+        onChange={setView}
+        items={[
+          {
+            key: 'list',
+            label: copy('任务列表'),
+            children: (
+              <ol className="sess-collaboration-tasks">
+                {visible.map((task) => (
+                  <li key={task.id}>
+                    <Disclosure>
+                      <Disclosure.Summary>
+                        {task.title} · {taskStatus(task)}
+                      </Disclosure.Summary>
+                      <TaskDetails task={task} byId={byId} />
+                    </Disclosure>
+                  </li>
+                ))}
+              </ol>
+            )
+          },
+          {
+            key: 'graph',
+            label: copy('依赖图'),
+            children: view === 'graph' && (
+              <>
+                <Suspense fallback={<p role="status">{copy('正在加载…')}</p>}>
+                  <TaskDependencyGraph tasks={visible} current={current?.id} select={select} />
+                </Suspense>
+                {partial && <p className="sess-muted">{copy('部分依赖任务不在当前视图中。')}</p>}
+                {current && (
+                  <section className="sess-graph-details" aria-label={copy('任务详情')}>
+                    <strong>
+                      {current.title} · {taskStatus(current)}
+                    </strong>
+                    <TaskDetails task={current} byId={byId} />
+                  </section>
+                )}
+              </>
+            )
+          }
+        ]}
+      />
+      {rows.length > 100 && (
+        <p className="sess-muted">{copy('此处展示最近 100 项，完整记录保留在下方执行过程。')}</p>
+      )}
     </Disclosure>
   );
 }

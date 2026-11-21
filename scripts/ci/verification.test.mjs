@@ -12,6 +12,7 @@ import { requiredJobs, verifyJobs, verifyReports } from './verify.mjs';
 import {
   criticalBackendFiles,
   criticalClientFiles,
+  permissionMatrixMinimums,
   validateCriticalPlan,
   validateCriticalResult
 } from './critical-tests.mjs';
@@ -189,6 +190,17 @@ test('a green shard with silently skipped critical assertions is rejected', () =
   }
 });
 
+test('permission matrix partitions reject lost cases even when every reported case passes', () => {
+  for (const [path, minimum] of Object.entries(permissionMatrixMinimums)) {
+    const suite = { group: 'backend-serial', files: [path] };
+    const file = { path, status: 'passed', passed: minimum, skipped: [] };
+    const report = { result: { files: [file] } };
+    validateCriticalResult(report, suite);
+    file.passed--;
+    assert.throws(() => validateCriticalResult(report, suite), /Critical cases missing/);
+  }
+});
+
 test('only the named macOS browser assertion may be skipped in Linux browser acceptance', () => {
   const path = 'tests/interaction/browser-provider.test.ts';
   const suite = { group: 'backend-unit', files: [path] };
@@ -278,6 +290,15 @@ test('workflow matrices and final needs cover the registered suites', () => {
   const jobs = workflow.jobs;
   assert(Object.hasOwn(workflow.on, 'merge_group'));
   assert.equal(jobs.verify.if, '${{ always() }}');
+  for (const [name, job] of Object.entries(jobs)) {
+    if (name === 'external-content-scanner-macos') continue;
+    assert(job['runs-on'].includes('self-hosted'), `${name} must use the self-hosted CI pool`);
+    assert(job['runs-on'].includes('keeco-linux'), `${name} must select the CI runner label`);
+  }
+  const cancellation = parse(
+    readFileSync(join(root, '.github/workflows/cancel-merged-pr-checks.yml'), 'utf8')
+  );
+  assert.deepEqual(cancellation.jobs.merged['runs-on'], jobs.verify['runs-on']);
   const suites = suiteDefinitions(root, true);
   const backend = jobs['backend-tests'].strategy.matrix.include.map(
     ({ project, shard }) => `backend-${project}-${shard.split('/')[0]}`

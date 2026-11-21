@@ -1,6 +1,6 @@
 {
-  "release": "keeco-ac7feebf0a1c",
-  "sourceDigest": "ac7feebf0a1cfd71be776d287b674850c7b2a12a3326a45c3b68b19e013ea61b",
+  "release": "keeco-cfa5b8eb0015",
+  "sourceDigest": "cfa5b8eb0015d972dcea71e1c1fc7b79526a54f451ac8625c1acab7cb561ceb1",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -192,7 +192,7 @@
     },
     {
       "file": "apps/api/src/app.ts",
-      "sha256": "a6fbb5bcbd868ce19927ce6e8ae84f89c6c898ae001ff544900452e2f2aeb971"
+      "sha256": "52f8dc5083fe6d279f7c05a1f7738367fdaf85dccb06977f6069a8544914a4d3"
     },
     {
       "file": "apps/api/src/application-host-speech.ts",
@@ -21140,7 +21140,7 @@
     },
     {
       "file": "src/client/app/pages/AutomationPage.interactions.test.tsx",
-      "sha256": "a95e49ffcce58b6443625764eda0a3543a3da0dd299c6f7e6f38b0dc151e117a"
+      "sha256": "63dbe2d75b2fb99cbd4f51f5b524772876088c17bd17fa35a33b74110dddbf92"
     },
     {
       "file": "src/client/app/pages/AutomationPage.tsx",
@@ -22108,7 +22108,7 @@
     },
     {
       "file": "src/client/app/pages/collaborationHistoryGroups.test.ts",
-      "sha256": "97dca8fdf9f714627b1730feaf14808b2a97f8f41785d63761eaf39bcc45a555"
+      "sha256": "d303c44a222128fc2bcf48923932eeac6a40a6ed5499a20f23b1f8d0bdad4c11"
     },
     {
       "file": "src/client/app/pages/collaborationHistoryGroups.ts",

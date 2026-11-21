@@ -4642,7 +4642,10 @@ async function buildAppCore(
         proof?.kind === 'account-session' &&
         request.headers['x-keeco-credential-audience'] !== 'management' &&
         request.url.startsWith('/api/v1/') &&
-        !request.url.startsWith('/api/v1/auth/')
+        !request.url.startsWith('/api/v1/auth/') &&
+        // Device presence only leases the verified login session. Importing
+        // every account plugin here delays the WebSocket upgrade unnecessarily.
+        request.url.split('?')[0] !== '/api/v1/account/devices/presence'
       ) {
         if (pool && (await pgAccountPluginContext(pool, proof.accountId)))
           await nativePluginAdmission.provision(proof);

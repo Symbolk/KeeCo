@@ -1,5 +1,17 @@
 import assert from 'node:assert/strict';
 
+// Splitting the host-heavy authority matrix must retain every existing case.
+export const permissionMatrixMinimums = {
+  'tests/application-permission-dependencies.sqlite.test.ts': 12,
+  'tests/application-permission-history-identity.sqlite.test.ts': 14,
+  'tests/application-permission-history-authorization.sqlite.test.ts': 9,
+  'tests/application-permission-history-sources.sqlite.test.ts': 9,
+  'tests/application-permission-history-data.sqlite.test.ts': 10,
+  'tests/application-permission-maintenance-authority.sqlite.test.ts': 14,
+  'tests/application-permission-maintenance-data.sqlite.test.ts': 8,
+  'tests/application-permission-repreparation.sqlite.test.ts': 7
+};
+
 // These contracts must execute in the full Linux CI, even when local tests opt out.
 export const criticalBackendFiles = [
   'tests/api-auth.test.ts',
@@ -15,7 +27,8 @@ export const criticalBackendFiles = [
   'tests/published-worker-cli.pg.test.ts',
   'tests/local-snapshot-sandbox.test.ts',
   'tests/project-npm-sandbox.test.ts',
-  'tests/interaction/browser-provider.test.ts'
+  'tests/interaction/browser-provider.test.ts',
+  ...Object.keys(permissionMatrixMinimums)
 ];
 
 export const criticalClientFiles = [
@@ -62,6 +75,9 @@ export function validateCriticalResult(report, suite) {
   for (const path of criticalFiles(suite)) {
     const file = report.result.files.find((entry) => entry.path === path);
     assert(file?.passed > 0, `Critical test did not execute: ${path}`);
+    const minimum = permissionMatrixMinimums[path];
+    if (minimum)
+      assert(file.passed >= minimum, `Critical cases missing: ${path}: ${file.passed}/${minimum}`);
     assert(Array.isArray(file.skipped), `Missing skipped assertions: ${path}`);
     const allowed = permittedSkips[path] || [];
     const used = new Set();

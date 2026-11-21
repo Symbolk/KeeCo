@@ -1,9 +1,8 @@
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { beforeAll, afterAll, describe, expect, it } from 'vitest';
-import { existsSync } from 'node:fs';
 import { mkdtemp, realpath, rm, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage/local';
 import { UserTerminalService } from '@keeco/plugins/builtin/user-terminal';
@@ -28,7 +27,8 @@ describe.skipIf(process.platform === 'win32')('POSIX native terminal', () => {
       })
     });
     await service.initialize();
-    shell = (await service.environment(actor, {})).shells.find((s) => s.name === 'bash')!.path;
+    const discovered = (await service.environment(actor, {})).shells;
+    shell = (discovered.find((s) => basename(s.path) === 'bash') ?? discovered[0])!.path;
   });
   afterAll(async () => {
     try {
@@ -94,10 +94,20 @@ describe.skipIf(process.platform === 'win32')('POSIX native terminal', () => {
     await service.operate(actor, info.id, { action: 'close' });
     await expect(service.create(actor, input)).rejects.toMatchObject({ code: 'terminal_closed' });
   });
-  it.each(['/bin/bash', '/bin/zsh'].filter(existsSync))(
+  it.for(['bash', 'zsh'] as const)(
     'closes %s job-control children and permits cleanup after revocation',
-    async (jobShell) => {
-      const info = await service.create(actor, { requestKey: `job:${jobShell}`, shell: jobShell });
+    async (shellName, ctx) => {
+      const jobShell = (await service.environment(actor, {})).shells.find(
+        (candidate) => basename(candidate.path) === shellName
+      )?.path;
+      if (!jobShell) {
+        ctx.skip();
+        return;
+      }
+      const info = await service.create(actor, {
+        requestKey: `job:${shellName}`,
+        shell: jobShell
+      });
       const lease = await attach(info.id);
       await service.operate(actor, info.id, {
         action: 'write',

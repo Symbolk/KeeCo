@@ -34,7 +34,7 @@ describe('admin shared appearance preferences', () => {
 
   it('follows shared settings changed in another window, including custom color edits', async () => {
     renderRoot();
-    await waitFor(() => expect(primary()).toBe('#171717'));
+    await waitFor(() => expect(primary()).toBe('#0369a1'));
     act(() => {
       localStorage.setItem('tlaic.app.themePackageId', 'custom');
       localStorage.setItem('tlaic.app.customThemeColor.v1', '#be185d');

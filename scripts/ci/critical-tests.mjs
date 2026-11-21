@@ -33,6 +33,10 @@ export const criticalBackendFiles = [
   'tests/api-skill-hub-local.pg.test.ts',
   'tests/api-skill-hub.test.ts',
   'tests/repository-worker.pg.test.ts',
+  'tests/container-delivery.test.ts',
+  'tests/coding-skills-harness.test.ts',
+  'tests/boundaries-api-coverage.test.ts',
+  'tests/whiteboard-material-boundaries.test.ts',
   'tests/native-git-workbench.test.ts',
   'tests/companion-execution.test.ts',
   'tests/meeting-quality-acceptance.test.ts',
@@ -85,7 +89,9 @@ const criticalCaseMinimums = {
   'tests/session-title-local.test.ts': 6,
   'tests/projects-execution-permissions.local.test.ts': 2,
   'tests/meeting-quality-acceptance.test.ts': 2,
-  'tests/repository-worker.pg.test.ts': 4
+  'tests/repository-worker.pg.test.ts': 4,
+  'tests/container-delivery.test.ts': 13,
+  'tests/boundaries-api-coverage.test.ts': 39
 };
 
 export function criticalFiles(suite) {

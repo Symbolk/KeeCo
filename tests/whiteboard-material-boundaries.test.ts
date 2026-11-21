@@ -4,7 +4,7 @@ import {
   stopHostPluginDuring,
   setHostPluginEnabled
 } from './helpers/host-plugin.js';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -309,12 +309,31 @@ it('fences late whiteboard artifact publication, retained multi-source reads and
         ]
       }
     });
-    const beforeStalePublish = (await db.query('SELECT id FROM artifacts')).rows;
-    await expect(
-      material.publish(owner, board.id, { ...scopedInput, version: scopeVersion })
-    ).rejects.toThrow();
-    expect((await service.read(human, board.id)).version).toBe(edited.version);
-    expect((await db.query('SELECT id FROM artifacts')).rows).toEqual(beforeStalePublish);
+    const boardPublications = async () =>
+      (
+        await db.query(
+          'SELECT id FROM artifacts WHERE tenant_id=? AND idempotency_key LIKE ? ORDER BY id',
+          [owner.tenantId, `whiteboard-image-%:${owner.ownerId}:${board.id}:%`]
+        )
+      ).rows;
+    const beforeStalePublish = await boardPublications();
+    expect(beforeStalePublish).toContainEqual({ id: scoped.attachmentId });
+    // Other host services may publish unrelated artifacts concurrently. Observe
+    // this material owner's write entry points as well as this board's rows.
+    const freshWrite = vi.spyOn(artifacts, 'put');
+    const retiredRetry = vi.spyOn(artifacts, 'retryRetiredPublication');
+    try {
+      await expect(
+        material.publish(owner, board.id, { ...scopedInput, version: scopeVersion })
+      ).rejects.toThrow();
+      expect(freshWrite).not.toHaveBeenCalled();
+      expect(retiredRetry).not.toHaveBeenCalled();
+      expect((await service.read(human, board.id)).version).toBe(edited.version);
+      expect(await boardPublications()).toEqual(beforeStalePublish);
+    } finally {
+      freshWrite.mockRestore();
+      retiredRetry.mockRestore();
+    }
     await expect(material.publish(owner, board.id, { ...scopedInput, ids: [] })).rejects.toThrow();
     expect(await material.read(owner, scoped.attachmentId, async () => 'scoped')).toBe('scoped');
     await db.query(

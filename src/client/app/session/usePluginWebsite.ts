@@ -1,3 +1,4 @@
+import { parseBrowserUrl } from '@keeco/shared/browserAddress';
 import { useMemo } from 'react';
 import { interactionsApi } from '@keeco/shared/api/interactions';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
@@ -19,8 +20,7 @@ export function usePluginWebsite(tabs: ReturnType<typeof useSessionTabs>, sessio
       const blank = tabs.tabs.find((tab) => tab.key === tabs.active && tab.kind === 'browser');
       const replaceTab = blank && tabs.captureTarget(blank.key);
       // A draft has no server association yet. Only consider its own workspace tabs.
-      const matches = (address?: string) =>
-        address && URL.canParse(address) && new URL(address).origin === origin;
+      const matches = (address?: string) => address && parseBrowserUrl(address)?.origin === origin;
       const existing = tabs.tabs.find(
         (tab) =>
           tab.kind === 'interaction-resource' && tab.resourceKind === 'browser' && matches(tab.url)

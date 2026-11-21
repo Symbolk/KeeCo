@@ -1,5 +1,9 @@
 package ac.cn.tlaic.keeco.trusted
 
+import android.net.ConnectivityManager
+import android.net.Network
+import android.os.Build
+import java.net.Inet4Address
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import org.json.JSONObject
@@ -11,14 +15,16 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal class NsdDiscovery(
     private val manager: NsdManager,
     private val networkInterfaceName: String,
-    private val appContext: android.content.Context?,
+    private val network: Network,
+    private val localAddress: String,
+    private val appContext: android.content.Context,
     private val emit: (JSONObject) -> Unit
 ) {
     private val done = AtomicBoolean(false)
     private var resolving = 0
     // Some OEMs mute multicast unless explicitly held during discovery.
     private val multicastLock: android.net.wifi.WifiManager.MulticastLock? =
-        appContext?.getSystemService(android.content.Context.WIFI_SERVICE)
+        appContext.getSystemService(android.content.Context.WIFI_SERVICE)
             ?.let { it as? android.net.wifi.WifiManager }
             ?.createMulticastLock("keeco-discovery")
             ?.apply { setReferenceCounted(false); acquire() }
@@ -37,7 +43,10 @@ internal class NsdDiscovery(
                     }
                     override fun onServiceResolved(info: NsdServiceInfo) {
                         resolving--
-                        val host = info.host?.hostAddress ?: return
+                        if (done.get()) return
+                        if (Build.VERSION.SDK_INT < 33 &&
+                            selectedNetwork(appContext, networkInterfaceName, localAddress) != network) return
+                        val host = (info.host as? Inet4Address)?.hostAddress ?: return
                         val port = info.port
                         if (port !in 1..65535) return
                         val version = info.attributes?.get("v")?.toString(Charsets.US_ASCII) ?: ""
@@ -66,7 +75,12 @@ internal class NsdDiscovery(
 
     fun start() {
         try {
-            manager.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
+            if (Build.VERSION.SDK_INT >= 33) {
+                manager.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, network,
+                    appContext.mainExecutor, listener)
+            } else {
+                manager.discoverServices(SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
+            }
         } catch (_: Exception) {
             finish("discovery_network_failed")
             return
@@ -96,7 +110,21 @@ internal class NsdDiscovery(
         )
     }
 
-    private companion object {
+    companion object {
+        /** Older NSD cannot scope a browse. Use it only while the network is unambiguous. */
+        fun selectedNetwork(context: android.content.Context, name: String, address: String): Network? {
+            val connectivity = context.getSystemService(ConnectivityManager::class.java) ?: return null
+            val candidates = connectivity.allNetworks.mapNotNull { network ->
+                val links = connectivity.getLinkProperties(network) ?: return@mapNotNull null
+                if (links.linkAddresses.none { it.address is Inet4Address }) return@mapNotNull null
+                network to links
+            }
+            if (Build.VERSION.SDK_INT < 33 && candidates.size != 1) return null
+            return candidates.singleOrNull { (_, links) ->
+                links.interfaceName == name && links.linkAddresses.any { it.address.hostAddress == address }
+            }?.first
+        }
+
         const val SERVICE_TYPE = "_keeco._tcp"
         const val WINDOW_MS = 3000L
     }

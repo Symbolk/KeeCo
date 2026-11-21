@@ -10,6 +10,7 @@ import type { TrustedPeerFacility } from '../src/trusted-peer.js';
 /** Native mDNS browse behind the peer facility. Candidates stay identity-free;
  * only /v1/hello probes against paired certificates may claim a device. */
 interface MobileDiscoveryEvents {
+  platform: { containsAddress(cidr: string, address: string): boolean };
   onEvent(tap: (event: Record<string, unknown>) => void): () => void;
   facilityCall<T>(operation: Parameters<TrustedPeerFacility['call']>[0], payload?: unknown): T;
 }
@@ -68,13 +69,21 @@ export function mobileDiscoveryDriver(transport: MobileDiscoveryEvents): DeviceD
               });
               return;
             }
-            if (event['kind'] !== 'discovery') return;
+            const remote = event['address'];
+            if (
+              event['kind'] !== 'discovery' ||
+              event['interfaceName'] !== address.interfaceName ||
+              typeof remote !== 'string' ||
+              !address.cidr ||
+              !transport.platform.containsAddress(address.cidr, remote)
+            )
+              return;
             const serviceName = String(event['serviceName'] ?? '');
             const candidate: DeviceDiscoveryCandidate = {
               serviceName,
               interfaceName: address.interfaceName,
               localAddress: address.address,
-              address: String(event['address'] ?? ''),
+              address: remote,
               port: Number(event['port'] ?? 0),
               discoveryVersion: String(event['version'] ?? ''),
               // Discovery reports the native TXT version without granting identity.

@@ -142,3 +142,5 @@ export function FeishuPermissions({
     </>
   );
 }
+
+export { FeishuPermissions as AppStoreFeishuPermissions };

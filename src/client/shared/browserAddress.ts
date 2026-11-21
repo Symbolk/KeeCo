@@ -1,5 +1,13 @@
 export type AddressSearchEngine = 'Google' | 'Bing';
 
+export function parseBrowserUrl(address: string): URL | null {
+  try {
+    return new URL(address);
+  } catch {
+    return null;
+  }
+}
+
 export function googleSearchUrl(query: string) {
   const params = new URLSearchParams({ q: query.trim() });
   return `https://www.google.com/search?${params}`;
@@ -13,7 +21,7 @@ export function browserAddressTarget(
   const text = input.trim();
   if (!text) return null;
   if (/^https?:\/\//i.test(text)) {
-    return URL.canParse(text) ? { kind: 'url', url: text } : null;
+    return parseBrowserUrl(text) ? { kind: 'url', url: text } : null;
   }
   if (/^(?:[a-z][a-z\d+.-]*:\/\/|(?:https?|about|blob|data|file|javascript|mailto):)/i.test(text))
     return null;
@@ -21,8 +29,9 @@ export function browserAddressTarget(
   const hostAndPath = text.replace(/^\/\//, '');
   const authority = hostAndPath.split(/[/?#]/, 1)[0];
   const candidate = `https://${hostAndPath}`;
-  if (authority && !/\s/.test(authority) && URL.canParse(candidate)) {
-    const { hostname } = new URL(candidate);
+  const parsed = authority && !/\s/.test(authority) ? parseBrowserUrl(candidate) : null;
+  if (parsed) {
+    const { hostname } = parsed;
     if (
       hostname.includes('.') ||
       hostname.startsWith('[') ||

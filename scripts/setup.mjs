@@ -10,8 +10,9 @@ import {
   writeFile
 } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { basename, dirname, join, relative, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import YAML from 'yaml';
+import { checkoutProfile } from './checkout-profile.ts';
 
 const flags = process.argv.slice(2);
 if (
@@ -46,7 +47,7 @@ else if (postgres) {
   // Keep existing identities in place. Fresh checkouts use a sibling profile so the
   // folder picker can authorize the repository without exposing the host's database.
   const checkout = await realpath('.');
-  const external = resolve(checkout, '..', '.' + basename(checkout) + '-keeco-host');
+  const external = checkoutProfile(checkout);
   const legacy = resolve('.local/personal');
   const hasLegacy = await lstat(legacy).then(
     () => true,
@@ -86,10 +87,7 @@ else if (postgres) {
     }
   }
   if (existing) {
-    console.log(
-      'Start the separate self-development host with npm run dev -- --config ' +
-        JSON.stringify(filename)
-    );
+    console.log('Start the separate self-development host with npm run dev -- --self-development');
   } else {
     try {
       await symlink(relative(resolve('config'), filename), 'config/local.yaml', 'file');
@@ -100,7 +98,8 @@ else if (postgres) {
       if (error.code === 'EEXIST') console.log('Keeping concurrently created config/local.yaml.');
       else if (process.platform === 'win32' && error.code === 'EPERM')
         console.log(
-          'Symlinks are unavailable. Run npm run dev -- --config ' + JSON.stringify(filename)
+          'Symlinks are unavailable. Run npm run dev -- ' +
+            (dataRoot === legacy ? '--config .local/personal/config.yaml' : '--self-development')
         );
       else throw error;
     }

@@ -63,3 +63,5 @@ export function ExternalAuthorization({
     </Modal>
   );
 }
+
+export { ExternalAuthorization as AppStoreExternalAuthorization };

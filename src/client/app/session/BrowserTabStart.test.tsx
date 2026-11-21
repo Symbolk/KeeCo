@@ -151,3 +151,17 @@ it('keeps the failed address editable and retries the explicit navigation', asyn
   await waitFor(() => expect(open).toHaveBeenCalledTimes(1));
   expect(launch).toHaveBeenCalledTimes(2);
 });
+
+it('parses navigation and search on browsers without URL.canParse', async () => {
+  const { browserAddressTarget } = await import('@keeco/shared/browserAddress');
+  const saved = Object.getOwnPropertyDescriptor(URL, 'canParse');
+  Object.defineProperty(URL, 'canParse', { value: undefined, configurable: true });
+  try {
+    expect(browserAddressTarget('example.org')?.url).toBe('https://example.org');
+    expect(browserAddressTarget('https://')).toBeNull();
+    expect(browserAddressTarget('two words')?.kind).toBe('search');
+  } finally {
+    if (saved) Object.defineProperty(URL, 'canParse', saved);
+    else Reflect.deleteProperty(URL, 'canParse');
+  }
+});

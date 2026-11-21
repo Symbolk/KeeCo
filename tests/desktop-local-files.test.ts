@@ -28,7 +28,7 @@ const host = {
   },
   confirm: vi.fn(async (_path: string): Promise<FolderDecision> => 'browse'),
   reveal: vi.fn(),
-  openDocument: vi.fn(async () => '')
+  openDocument: vi.fn(async (_reference: string) => '')
 };
 beforeEach(async () => {
   base = await realpath(await mkdtemp(join(tmpdir(), 'keeco-local-files-')));
@@ -57,8 +57,12 @@ it('browses only the selected folder and reveals files until the native prompt a
   expect(host.openDocument).not.toHaveBeenCalled();
   host.confirm.mockResolvedValue('trust');
   expect((await files.setTrust(token, true)).trusted).toBe(true);
-  expect(await files.open(token, note)).toBe('opened');
-  expect(host.openDocument).toHaveBeenCalledWith(join(selected, ...note));
+  if (process.platform === 'win32') {
+    expect(await files.open(token, note)).toBe('revealed');
+  } else {
+    expect(await files.open(token, note)).toBe('opened');
+    expect(host.openDocument).toHaveBeenCalledOnce();
+  }
   await writeFile(join(selected, 'run.cmd'), 'fixture');
   expect(await files.open(token, ['run.cmd'])).toBe('revealed');
   files.close(token);
@@ -150,7 +154,9 @@ it('retains independent grants, reuses a selected root and releases only the clo
   expect(firstRelease).not.toHaveBeenCalled();
   expect(host.confirm).toHaveBeenCalledTimes(2);
   expect(await files.open(first.token, ['subfolder', 'note.txt'])).toBe('revealed');
-  expect(await files.open(second.token, ['note.txt'])).toBe('opened');
+  expect(await files.open(second.token, ['note.txt'])).toBe(
+    process.platform === 'win32' ? 'revealed' : 'opened'
+  );
   files.close(first.token);
   expect(firstRelease).toHaveBeenCalledOnce();
   expect(secondRelease).not.toHaveBeenCalled();
@@ -189,4 +195,53 @@ it('releases a canceled selection and preserves the already open folder and trus
   expect((await files.setTrust(first.token, true)).trusted).toBe(false);
   expect(await files.list(first.token, [])).toHaveLength(1);
   expect(trusted.size).toBe(0);
+});
+
+it('pages one sorted snapshot and retains it when a directory changes between pages', async () => {
+  const files = new LocalFiles(host);
+  const { token } = (await files.select(selected))!;
+  await Promise.all(
+    Array.from({ length: 205 }, (_, index) =>
+      writeFile(join(selected, 'note' + index + '.txt'), 'note')
+    )
+  );
+  const first = await files.listPage(token, []);
+  expect(first.entries).toHaveLength(200);
+  expect(first.entries.slice(0, 3).map((x) => x.name)).toEqual([
+    'subfolder',
+    'note0.txt',
+    'note1.txt'
+  ]);
+  await writeFile(join(selected, 'another.txt'), 'more');
+  const next = await files.listPage(token, [], first.next!);
+  expect(next.entries.map((x) => x.name)).toEqual(
+    Array.from({ length: 6 }, (_, i) => 'note' + (i + 199) + '.txt')
+  );
+  expect(next.next).toBeNull();
+  await files.listPage(token, []);
+  await expect(files.listPage(token, [], first.next!)).rejects.toThrow('local_listing_changed');
+});
+
+it.skipIf(process.platform === 'win32')(
+  'hands the original document contents to the system through a stable reference',
+  async () => {
+    const files = new LocalFiles(host);
+    host.confirm.mockResolvedValueOnce('trust');
+    const { token } = (await files.select(selected))!;
+    host.openDocument.mockImplementationOnce(async (reference) => {
+      expect(reference).not.toBe(join(selected, 'subfolder', 'note.txt'));
+      expect(await readFile(reference, 'utf8')).toBe('local document');
+      return '';
+    });
+    expect(await files.open(token, ['subfolder', 'note.txt'])).toBe('opened');
+  }
+);
+
+it('reveals files when the platform cannot dispatch a stable reference', async () => {
+  const { openDocument: _openDocument, ...revealOnly } = host;
+  const files = new LocalFiles(revealOnly);
+  const folder = (await files.select(selected))!;
+  expect((await files.setTrust(folder.token, true)).trusted).toBe(false);
+  expect(await files.open(folder.token, ['subfolder', 'note.txt'])).toBe('revealed');
+  expect(host.reveal).toHaveBeenCalledOnce();
 });

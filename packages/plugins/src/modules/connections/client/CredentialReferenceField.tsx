@@ -311,3 +311,5 @@ function CredentialField(props: Props) {
     </>
   );
 }
+
+export { CredentialReferenceField as AppStoreCredentialReferenceField };

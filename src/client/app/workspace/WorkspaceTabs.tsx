@@ -1,3 +1,4 @@
+import { parseBrowserUrl } from '@keeco/shared/browserAddress';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { FileEditingTab, useDirtyFileTabs } from '@keeco/plugins/documents/client/FileEditingState';
 import {
@@ -302,9 +303,8 @@ export function WorkspaceTabs({
               tab.kind === 'interaction-resource' &&
               tab.resourceKind === 'browser' &&
               tab.url &&
-              /^https?:\/\//i.test(tab.url) &&
-              URL.canParse(tab.url)
-                ? new URL(tab.url)
+              /^https?:\/\//i.test(tab.url)
+                ? parseBrowserUrl(tab.url)
                 : null;
             const fileType = workspaceTabFileType(tab);
             const Icon =

@@ -5,13 +5,13 @@ import { Button } from '@keeco/components/basic/Controls';
 import { Dropdown, Form, Modal, Radio, Switch, type MenuProps } from '@keeco/components/basic';
 import { TextInput } from '@keeco/components/basic/TextFields';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { browserAddressTarget } from '@keeco/shared/browserAddress';
+import { browserAddressTarget, parseBrowserUrl } from '@keeco/shared/browserAddress';
 import { useBrowserPreferences, type BrowserPreferences } from '@keeco/shared/browserPreferences';
 
 /** The input keeps the full URL available for selection, copying and editing. */
 function displayAddress(address: string) {
-  if (!URL.canParse(address)) return address;
-  const url = new URL(address);
+  const url = parseBrowserUrl(address);
+  if (!url) return address;
   if (url.protocol === 'https:') return url.host;
   if (url.protocol === 'http:') return url.origin;
   return address;

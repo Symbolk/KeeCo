@@ -143,6 +143,31 @@ const declarations: Readonly<Record<string, Readonly<Record<string, OmniRouteMod
       },
       'kimi-k2.6': { vision: true, tools: true, reasoning: true, contextLength: 262144 }
     },
+    'moonshot-cn': {
+      'kimi-k3.1-pro': {
+        vision: true,
+        video: true,
+        tools: true,
+        reasoning: true,
+        contextLength: 1048576
+      },
+      'kimi-k3.1-pro-highspeed': {
+        vision: true,
+        video: true,
+        tools: true,
+        reasoning: true,
+        contextLength: 1048576
+      },
+      'kimi-k3': { vision: true, tools: true, reasoning: true, contextLength: 1048576 },
+      'kimi-k2.7-code': { vision: true, tools: true, reasoning: true, contextLength: 262144 },
+      'kimi-k2.7-code-highspeed': {
+        vision: true,
+        tools: true,
+        reasoning: true,
+        contextLength: 262144
+      },
+      'kimi-k2.6': { vision: true, tools: true, reasoning: true, contextLength: 262144 }
+    },
     'minimax-cn': {
       'MiniMax-M3': { vision: true, contextLength: 1048576 },
       'MiniMax-M3.1-Flash': { vision: true, video: true, reasoning: true, contextLength: 1000000 }

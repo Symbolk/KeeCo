@@ -43,7 +43,8 @@ export function ProviderMark({ name, address }: { name: string; address?: string
     'glm-cn': 'zhipu',
     bigmodel: 'zhipu',
     'alibaba-cn': 'bailian',
-    'volcengine-coding-plan': 'volcengine'
+    'volcengine-coding-plan': 'volcengine',
+    'moonshot-cn': 'moonshot'
   };
   const logo = preset && llmProviderLogoRecords[logos[preset.id] ?? preset.id];
   return (

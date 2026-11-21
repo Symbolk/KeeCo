@@ -1110,9 +1110,11 @@ function SessionPageContent() {
     sessionId &&
     state.session?.id === sessionId &&
     state.connection !== 'revoked';
-  useEffect(() => {
-    if (keeSession) tabs.attach({ kind: 'kee', key: 'kee', title: 'Kee' }, 'background');
-  }, [keeSession, sessionId, tabs.attach]);
+  // Kee is a top-level destination of its own (/kee in workspaceNavEntries), so
+  // a session must not pre-attach its tab: doing so left every session with a
+  // non-empty workspace, which turned 打开工作区 into 恢复工作区, hid the tab
+  // guide and counted the Kee tab as a second document. The `?panel=kee` deep
+  // link below still opens it on demand.
   const panelJumpDone = useRef('');
   useEffect(() => {
     const panel = new URLSearchParams(location.search).get('panel');

@@ -94,7 +94,10 @@ export function OfficePptFindReplace({
           find: query,
           replacement,
           expectedMatches: search.matchCount,
-          ...(scope === 'slide' ? { slideId: slide.slideId } : {})
+          ...(scope === 'slide' ? { slideId: slide.slideId } : {}),
+          // An interactive replace may lengthen text past its box; PowerPoint
+          // shows the overflow rather than failing the edit.
+          allowOverflow: true
         }
       ]
     });

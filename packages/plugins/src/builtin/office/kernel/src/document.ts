@@ -759,7 +759,9 @@ function applySetTextBody(
         : {}),
       paragraphs: element.paragraphs.map((paragraph) => ({
         runs: paragraph.runs.map((run) => ({ text: run.text }))
-      }))
+      })),
+      // Undo must always restore the previous text, never trip the guard.
+      ...(command.allowOverflow ? { allowOverflow: true } : {})
     },
     impact
   };
@@ -797,7 +799,8 @@ function resolveTextCommand(
         range: { startScalar, endScalar: startScalar + scalarCount(command.expectedText) },
         expectedText: command.expectedText,
         text: command.text,
-        stylePolicy: 'inheritRangeStart'
+        stylePolicy: 'inheritRangeStart',
+        ...(command.allowOverflow ? { allowOverflow: true } : {})
       };
       // Include overlapping matches (e.g. aa inside aaa) in ambiguity checks.
       offset = index + 1;
@@ -850,7 +853,8 @@ function planDeckReplaceAll(
       range: { startScalar: match.startScalar, endScalar: match.endScalar },
       expectedText: command.find,
       text: command.replacement,
-      stylePolicy: 'inheritRangeStart'
+      stylePolicy: 'inheritRangeStart',
+      ...(command.allowOverflow ? { allowOverflow: true } : {})
     });
     slideIds.add(match.slideId);
     elementIds.add(match.elementId);
@@ -1084,7 +1088,9 @@ function applyReplaceTextRange(
       },
       expectedText: command.text,
       text: command.expectedText,
-      stylePolicy: command.stylePolicy
+      stylePolicy: command.stylePolicy,
+      // Undo must always restore the previous text, never trip the guard.
+      ...(command.allowOverflow ? { allowOverflow: true } : {})
     },
     impact
   };
@@ -1101,16 +1107,25 @@ function assertTextFits(
   const current = element.paragraphs;
   let proposed: Array<{ text: string; fontSizePt?: number | undefined }>;
   if (command.type === 'setTextBody') {
-    proposed = command.paragraphs.map((paragraph) => ({
+    proposed = command.paragraphs.map((paragraph, index) => ({
       text: paragraph.runs.map((run) => run.text).join(''),
       fontSizePt: paragraph.runs.reduce<number | undefined>((largest, run) => {
         const size =
           run.fontSizeHundredths === undefined ? undefined : run.fontSizeHundredths / 100;
         return size === undefined ? largest : Math.max(largest ?? 0, size);
-      }, undefined)
+      }, undefined),
+      // The command carries no spacing; the rebuilt paragraphs inherit the
+      // pPr of the native paragraph at the same index (clamped to the last),
+      // exactly like preserveRuns clones paragraph properties.
+      lineSpacing:
+        element.paragraphs[Math.min(index, element.paragraphs.length - 1)]?.lineSpacing
     }));
   } else {
-    proposed = element.paragraphs.map(({ text, fontSizePt }) => ({ text, fontSizePt }));
+    proposed = element.paragraphs.map(({ text, fontSizePt, lineSpacing }) => ({
+      text,
+      fontSizePt,
+      lineSpacing
+    }));
     const index = command.paragraphId
       ? element.paragraphs.findIndex((paragraph) => paragraph.paragraphId === command.paragraphId)
       : 0;
@@ -1176,7 +1191,9 @@ export function applyCommands(
     let commandInverses: DocumentCommand[] | undefined;
     if (command.type === 'setTextBody' || command.type === 'replaceTextRange') {
       const { element } = findElement(model, command.elementId);
-      assertTextFits(element, command);
+      // PowerPoint displays overflowing text, so an interactive editor edit
+      // may exceed the box (allowOverflow). Agent edits keep the guard.
+      if (!command.allowOverflow) assertTextFits(element, command);
       const current = parts.get(element.partName);
       if (!current) {
         throw new OfficeError('targetMissing', `Part ${element.partName} is missing.`);
@@ -1711,7 +1728,12 @@ function assertF2(
         return 'fail';
       const spacingValue = (holder: 'lnSpc' | 'spcBef' | 'spcAft'): string | undefined => {
         const node = directChildren(pPr, NS.drawing, holder)[0];
-        const pts = node && directChildren(node, NS.drawing, 'spcPts')[0];
+        if (!node) return undefined;
+        // a:lnSpc stores the multiple as a:spcPct; a:spcBef/a:spcAft store
+        // points as a:spcPts. Reading only spcPts rejected every lnSpc write.
+        const percent = directChildren(node, NS.drawing, 'spcPct')[0];
+        if (percent) return attr(percent, 'val');
+        const pts = directChildren(node, NS.drawing, 'spcPts')[0];
         return pts ? attr(pts, 'val') : undefined;
       };
       if (

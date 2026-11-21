@@ -1,6 +1,6 @@
 {
-  "release": "keeco-aabf246d95c1",
-  "sourceDigest": "aabf246d95c13bb61d3929bbc7065cbf1953914109b8c4b8a951ec7991fc4df9",
+  "release": "keeco-6a47ea58c673",
+  "sourceDigest": "6a47ea58c673f36bfaf729494383bf9e222d53a12527a85a1602278dbdc06538",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -14696,7 +14696,7 @@
     },
     {
       "file": "packages/plugins/src/builtin/office/client/OfficePptEditor.tsx",
-      "sha256": "ab673ffee20176d46979cdaaa1ef772b036fe65e6dc85346ecaa9efebe7e3a7a"
+      "sha256": "9d01c0a5567cf9510ba8db6a2a120f00471a01b7139049663da3d6e0d154660a"
     },
     {
       "file": "packages/plugins/src/builtin/office/client/OfficePptFindReplace.test.tsx",
@@ -14752,7 +14752,7 @@
     },
     {
       "file": "packages/plugins/src/builtin/office/client/OfficePreview.test.tsx",
-      "sha256": "c11891261bce5f2709243a26009756cc039ce2201f7d862acfbdda129677331b"
+      "sha256": "762ef1defb462aa1b3fde6b748b8befd5a16e52161371e06c079ace75c9aef87"
     },
     {
       "file": "packages/plugins/src/builtin/office/client/OfficePreview.tsx",
@@ -19692,7 +19692,7 @@
     },
     {
       "file": "src/client/admin/pages/tenant/LoginEventsPage.test.tsx",
-      "sha256": "38d051f5c7fe349c960ca0865d82cf924ad0abd13208b800ea819c5c6005b912"
+      "sha256": "db7f7920b887017cef81168f04b9cfdc226982d5f02154b084d319173cf89c24"
     },
     {
       "file": "src/client/admin/pages/tenant/LoginEventsPage.tsx",
@@ -23468,7 +23468,7 @@
     },
     {
       "file": "src/client/app/session/SessionPage.test.tsx",
-      "sha256": "e511639ac01fec54399a1b1ae2db756c5e221865c89a0d8d8271b5db27ae2e48"
+      "sha256": "b01e33827ba3e463204de7a9f69d24b7cc59aebaee20dd196591b0f25ace6d94"
     },
     {
       "file": "src/client/app/session/SessionPage.tsx",
@@ -24648,7 +24648,7 @@
     },
     {
       "file": "src/client/app/workspace/useWorkspaceTabs.ts",
-      "sha256": "ee3a3541aed4dc2cca0c4ca901aaf5a429d81ac4a23c0fedb72149592515bd5e"
+      "sha256": "7d7f1d37d2ea566ad32098451b6bc42e7946e11add691aeecfd7c175eae563e0"
     },
     {
       "file": "src/client/app/workspace/workspaceDocumentLink.test.ts",
@@ -27140,7 +27140,7 @@
     },
     {
       "file": "src/client/shared/assetLocalization.test.tsx",
-      "sha256": "0eb802072427efce09245362529157fbacb2037b4c181ff2d7aaca74a7dee288"
+      "sha256": "8132f628cf8556bce16821e19d8c678c3350eb2ce6f69547004b08ffb3ef1c42"
     },
     {
       "file": "src/client/shared/assetLocalization.ts",
@@ -28752,7 +28752,7 @@
     },
     {
       "file": "src/client/shared/test/browser-setup.ts",
-      "sha256": "43fcd6ad8059918a591b250fce9089423cbf2a091ecac51c203128fbf014d8bb"
+      "sha256": "f6404ca22dac63f931341f5535f3b81ed9adcbcc0462fc3c69bec91ae57e6b36"
     },
     {
       "file": "src/client/shared/test/cleanup-setup.ts",
@@ -28832,7 +28832,7 @@
     },
     {
       "file": "src/client/vitest.config.ts",
-      "sha256": "6dc39715aa1b0f35d6c1ee47ada1c52b030cbcdbf8fb950f4ae4a56d0b5da764"
+      "sha256": "e634aef701667c162e6d0f627bb4f4e0f75eebc75c5d1a987cdaed32271a495c"
     },
     {
       "file": "src/documentation/README.md",

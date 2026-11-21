@@ -1194,12 +1194,11 @@ export function OfficePptEditor({
         ) ?? [])
   );
   const fontNameMixed = selectedFonts.size > 1;
-  const selectedFont =
-    selectionFont ??
-    (selectedTextRuns.length || fontNameMixed ? undefined : ([...selectedFonts][0] ?? undefined)) ??
-    element?.fontEa ??
-    element?.fontLatin ??
-    '';
+  const boxFont =
+    !selectedTextRuns.length && selectedFonts.size === 1
+      ? selectedFonts.values().next().value
+      : undefined;
+  const selectedFont = selectionFont ?? boxFont ?? element?.fontEa ?? element?.fontLatin ?? '';
   const selectedTextColor =
     (renderedTextRuns.length
       ? renderedTextRuns[0]?.color

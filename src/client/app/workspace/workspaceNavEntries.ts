@@ -2,6 +2,7 @@ import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { ComponentType } from 'react';
 import { KeeAvatar } from '../kee/KeeAvatar';
+import { marketPluginsPath } from '@keeco/shared/menu/marketRoutes';
 
 /**
  * Shared workspace navigation config (phone bottom navigation design,
@@ -63,7 +64,7 @@ export const workspaceNavEntries: readonly WorkspaceNavEntry[] = [
     get title() {
       return interfaceCopy('能力');
     },
-    href: '/market/protocols',
+    href: marketPluginsPath,
     Icon: spectrumIcons.application,
     matches: (path: string) =>
       /^\/(market|plugins|skills|maas)(\/|$)/.test(path) || path === '/profile/model-access'

@@ -5,9 +5,9 @@ import type {
   ResourceAuthority,
   SessionResourceStore,
   SessionResources
-} from '@keeco/plugins/builtin/sessions';
+} from '@keeco/plugins/sessions';
 import { SESSION_OFFICE_CAPABILITY } from './collaboration-office.js';
-import { OFFICE_PLUGIN_KEY } from '@keeco/plugins/builtin/office';
+import { OFFICE_PLUGIN_KEY } from '@keeco/plugins/documents';
 
 /**
  * Recover artifact links from successful native or plugin Office receipts. The document

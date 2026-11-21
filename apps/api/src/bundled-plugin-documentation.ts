@@ -38,9 +38,9 @@ export function bundledPluginDocumentation(packageKey: string): PluginDocumentat
     key === 'automation'
       ? '../../../packages/automation/'
       : name
-        ? `../../../packages/plugins/src/builtin/authoring/${name}/`
+        ? `../../../packages/plugins/src/modules/authoring/${name}/`
         : skills
-          ? `../../../packages/plugins/src/builtin/${key}/`
+          ? `../../../packages/plugins/src/modules/${key}/`
           : `../../../packages/plugins/documentation/${sharedGuide ? 'bundled' : key}/`;
   const files = skills
     ? [
@@ -55,7 +55,8 @@ export function bundledPluginDocumentation(packageKey: string): PluginDocumentat
           { path: `skills/${name}/SKILL.md`, title: '技能指令' },
           { path: `skills/${name}/references/workflow.md`, title: '工作流程与结果解读' },
           { path: `skills/${name}/references/limits.md`, title: '权限、预算与限制' },
-          { path: 'plugin.json', title: '插件清单' },
+          { path: 'keeco.yaml', title: '插件清单' },
+          { path: 'plugin.json', title: 'Agent Plugins' },
           { path: 'configuration.md', title: '配置逻辑与表单' }
         ]
       : [

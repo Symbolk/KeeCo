@@ -62,6 +62,9 @@ describe.skipIf(!existsSync(configPath))(
       await pool.query(
         `CREATE TABLE native_crash_material(run_id text PRIMARY KEY,content text NOT NULL,revision integer NOT NULL)`
       );
+      await pool.query(
+        `CREATE TABLE native_crash_children(run_id text NOT NULL,call_id text NOT NULL,ready boolean NOT NULL DEFAULT false,PRIMARY KEY(run_id,call_id))`
+      );
       store = new PgRunStore(pool);
       ledger = new PgRunLedgerPort(pool);
     });
@@ -188,7 +191,7 @@ describe.skipIf(!existsSync(configPath))(
       }
     }
 
-    it.each(['allow', 'deny', 'correction'] as const)(
+    it.each(['allow', 'deny', 'correction', 'child-wait'] as const)(
       'reclaims a sealed PG resource call through the native bridge after writer death (%s)',
       async (mode) => {
         const runId = newEntityId();
@@ -200,7 +203,11 @@ describe.skipIf(!existsSync(configPath))(
           delegatedBy: null
         };
         const resourceCapability =
-          mode === 'allow' ? ('project.files.write' as const) : ('memory.write' as const);
+          mode === 'child-wait'
+            ? ('agent.executePlan' as const)
+            : mode === 'allow'
+              ? ('project.files.write' as const)
+              : ('memory.write' as const);
         const budget = { maxCalls: 8, maxAttemptsPerCall: 1, runDeadlineMs: 120000 };
         const binding = buildExecutionBinding({
           principal,
@@ -238,16 +245,25 @@ describe.skipIf(!existsSync(configPath))(
           runId,
           hasTool: true,
           references: false,
-          resourceRetry: mode,
+          resourceRetry: mode === 'child-wait' ? ('allow' as const) : mode,
           resourceCapability
         };
-        const first = launch({ ...base, resume: false, boundary: 'resource-intent' });
+        const first = launch({
+          ...base,
+          resume: false,
+          boundary: mode === 'child-wait' ? 'child-wait' : 'resource-intent'
+        });
         expect(await first.next()).toMatchObject({ kind: 'paused', callId: 'tool:resource' });
         const calls = await ledger.loadCorrelations(runId);
         const original = calls.find((call) => call.callId === 'tool:resource')!;
         expect(original).toMatchObject({
           dispatchState: 'in-flight',
-          intent: { resourceCommit: 'pg-atomic-v1', arguments: { text: 'original' } }
+          intent: {
+            ...(mode === 'child-wait'
+              ? { childWait: 'session-plan-v1' }
+              : { resourceCommit: 'pg-atomic-v1' }),
+            arguments: { text: 'original' }
+          }
         });
         expect(original.receipt).toBeUndefined();
         if (mode === 'allow') {
@@ -287,6 +303,8 @@ describe.skipIf(!existsSync(configPath))(
           expect(plan([...calls, { ...original, callId: 'tool:another' }])).toBeUndefined();
         }
         await killAndExpire(first, runId);
+        if (mode === 'child-wait')
+          await pool.query('UPDATE native_crash_children SET ready=true WHERE run_id=$1', [runId]);
         if (mode === 'correction')
           await ledger.recordRunInput({
             runId,
@@ -294,8 +312,21 @@ describe.skipIf(!existsSync(configPath))(
             content: 'Cancel this write',
             deliveryBoundary: 'tool'
           });
-        const second = launch({ ...base, resume: true, boundary: 'none' });
-        const outcome = await second.next();
+        const second = launch({
+          ...base,
+          resume: true,
+          boundary: mode === 'child-wait' ? 'tool-receipt' : 'none'
+        });
+        let outcome = await second.next();
+        if (mode === 'child-wait') {
+          expect(outcome).toMatchObject({ kind: 'paused', callId: 'tool:resource' });
+          // A racing worker cannot borrow this live fence, even after the receipt exists.
+          const racer = launch({ ...base, resume: true, boundary: 'none' });
+          expect(await racer.next()).toMatchObject({ kind: 'refused' });
+          await killAndExpire(second, runId);
+          const third = launch({ ...base, resume: true, boundary: 'none' });
+          outcome = await third.next();
+        }
         const after = await ledger.loadCorrelations(runId);
         const recovered = after.find((call) => call.callId === original.callId)!;
         const effects = (
@@ -324,16 +355,18 @@ describe.skipIf(!existsSync(configPath))(
             .map((effect) => effect.body.callId)
         ).toEqual(['resource']);
         expect(recovered.receipt).toMatchObject({
-          outcome: mode === 'allow' ? 'succeeded' : 'failed',
+          outcome: mode === 'allow' || mode === 'child-wait' ? 'succeeded' : 'failed',
           result:
-            mode === 'allow'
+            mode === 'allow' || mode === 'child-wait'
               ? { value: { written: true } }
               : { isError: true, error: { message: 'resource_grant_revoked' } }
         });
         const writes = effects
           .filter((effect) => effect.kind === 'resource')
           .map((effect) => effect.body);
-        expect(writes).toEqual(mode === 'allow' ? [{ text: 'original' }] : []);
+        expect(writes).toEqual(
+          mode === 'allow' || mode === 'child-wait' ? [{ text: 'original' }] : []
+        );
         const sessionResults = await pool.query(
           "SELECT event FROM agent_session_events WHERE runtime_session_id=$1 AND event->>'type'='tool/result' AND event#>>'{data,message,source,callId}'='resource'",
           [`session:${runId}`]

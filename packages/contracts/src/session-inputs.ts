@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { externalAgentProviderSchema } from './external-agents.js';
+import { externalAgentSelectionSchema } from './external-agents.js';
 import { projectIdSchema } from './projects.js';
 import { sessionDocumentReferenceSchema } from './session-document.js';
 import { sessionExecutionOptionsSchema } from './execution-options.js';
@@ -135,7 +135,7 @@ export const sessionSubmissionRequestSchema = z
       })
       .optional(),
     modelId: z.string().min(1).max(200).optional(),
-    externalAgent: externalAgentProviderSchema.optional(),
+    externalAgent: externalAgentSelectionSchema.optional(),
     externalProjectGrantId: z.string().uuid().optional(),
     agentId: z.string().min(1).max(128).optional(),
     /** Explicit App Store instance; all revision and authorization facts resolve server-side. */

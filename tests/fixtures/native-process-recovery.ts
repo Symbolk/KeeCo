@@ -37,6 +37,7 @@ export type CrashBoundary =
   | 'model-prepared-unconfirmed'
   | 'model-entered-unconfirmed'
   | 'resource-intent'
+  | 'child-wait'
   | 'tool-intent-unconfirmed'
   | 'compaction-written'
   | 'none'
@@ -63,7 +64,7 @@ export interface NativeProcessScenario {
   hasTool: boolean;
   mixedTools?: boolean;
   resourceRetry?: 'allow' | 'deny' | 'correction';
-  resourceCapability?: 'project.files.write' | 'memory.write';
+  resourceCapability?: 'project.files.write' | 'memory.write' | 'agent.executePlan';
   planCompaction?: boolean;
   coordinateResponse?: boolean;
   partialToolArguments?: boolean;
@@ -317,6 +318,26 @@ try {
       runFor: async () => (await runStore.getRun(scenario.runId))!,
       invoke: async (capability, args, _run, _signal, dispatch) => {
         if (!dispatch?.native) throw new Error('Missing native dispatch authority');
+        if (capability === 'agent.executePlan') {
+          // The stand-in child owner enforces the same stable run/call command key.
+          const inserted = await pool.query(
+            `INSERT INTO native_crash_children(run_id,call_id) VALUES($1,$2)
+             ON CONFLICT DO NOTHING RETURNING run_id`,
+            [scenario.runId, dispatch.callId]
+          );
+          if (inserted.rowCount) await effect('resource', args);
+          if (!dispatch.waitForChild || !_signal) throw new Error('Missing execution wait port');
+          return dispatch.waitForChild(async () => {
+            if (scenario.boundary === 'child-wait')
+              await pause('child-wait', dispatch.native!.callId);
+            const child = await pool.query(
+              'SELECT ready FROM native_crash_children WHERE run_id=$1 AND call_id=$2',
+              [scenario.runId, dispatch.callId]
+            );
+            if (!child.rows[0]?.ready) throw new Error('child not settled');
+            return { written: true };
+          }, _signal);
+        }
         await pgResourceMutation(pool, capability, dispatch.native, (client) =>
           client.query(
             'INSERT INTO native_crash_effects(run_id,pid,kind,body) VALUES($1,$2,$3,$4::jsonb)',

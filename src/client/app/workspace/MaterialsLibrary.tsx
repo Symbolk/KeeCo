@@ -2,9 +2,9 @@ import {
   memoryKindLabel,
   memoryScopeHref,
   scopedMemorySections
-} from '@keeco/plugins/builtin/memory/client/sections';
+} from '@keeco/plugins/memory/client/sections';
 import type { MemoryScopeView } from '@keeco/contracts';
-import { KnowledgeBaseDetail } from '@keeco/plugins/builtin/knowledge/client/KnowledgeBaseDetail';
+import { KnowledgeBaseDetail } from '@keeco/plugins/knowledge/client/KnowledgeBaseDetail';
 import { FileTextPreview } from '../../components/advanced/resourceDocument/FileVisualPreview';
 import { useHostFeature } from '../../shared/host/useHostFeature';
 import { useEffect, useState } from 'react';
@@ -17,10 +17,10 @@ import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
-import { knowledgeApi } from '@keeco/plugins/builtin/knowledge/client/api/knowledge';
+import { knowledgeApi } from '@keeco/plugins/knowledge/client/api/knowledge';
 import { type KnowledgeScope } from '@keeco/shared/api/types/knowledge';
 import { listPersonalHighlights } from '../../shared/api/highlights';
-import { scopedMemoryApi } from '@keeco/plugins/builtin/memory/client/api/scopedMemory';
+import { scopedMemoryApi } from '@keeco/plugins/memory/client/api/scopedMemory';
 import { ArtifactIcon } from '../session/ArtifactPreview';
 import { artifactKind } from '../../shared/domain/artifactPayload';
 import { highlightSourcePath } from '../session/HighlightsList';
@@ -28,9 +28,19 @@ import { FileEntryArtwork, type FileList } from './FileEntries';
 import { FileSystemExplorer, type FileSystemItem } from './FileSystemExplorer';
 import { useFileOpen, useFileBrowserNavigation } from '../../shared/pluginUI/fileNavigation';
 import { MaterialPreviewLayout } from '../../components/advanced/resourceDocument/MaterialPreviewLayout';
-import { resultListing, resultPage, ResultPreview, type Result } from './WorkResultsBrowser';
+import {
+  resultListing,
+  useSessionDeliveries,
+  ResultPreview,
+  type Result
+} from './SessionDeliveries';
 import { FILE_CATALOG_CHANGED } from './fileCatalogOperations';
-import { groupMaterialFiles, sessionFileKey, type MaterialFileListing } from './materialFiles';
+import {
+  catalogFileKey,
+  groupMaterialFiles,
+  sessionFileKey,
+  type MaterialFileListing
+} from './materialFiles';
 import { MaterialDetailHeader } from './MaterialsCatalog';
 
 type Row = FileSystemItem & MaterialFileListing & { open: () => void };
@@ -194,28 +204,18 @@ export function MaterialsLibrary() {
     getNextPageParam: (last) => last.nextCursor ?? undefined,
     retry: false
   });
-  const results = useInfiniteQuery({
-    queryKey: ['material-deliveries', ...owner],
-    enabled: recent,
-    initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam, signal }) => resultPage(pageParam, signal),
-    getNextPageParam: (last) => last.nextCursor,
-    retry: false
-  });
+  const results = useSessionDeliveries(recent);
   const rows: Row[] = [];
   if ((recent || mine) && !files.error)
     for (const entry of files.data?.pages.flatMap((p) => p.data) ?? [])
       rows.push({
-        id:
-          entry.kind === 'attachment'
-            ? 'artifact:' + (entry.artifactId ?? entry.id)
-            : entry.kind + ':' + entry.id,
+        id: catalogFileKey(entry),
         access: 'current',
         versionRef: entry.version ? 'v' + entry.version : undefined,
         name: entry.name,
         folder: entry.kind === 'folder',
         icon: <FileEntryArtwork entry={entry} />,
-        source: interfaceCopy(user?.kind === 'local-owner' ? '本机' : '我的文件'),
+        source: interfaceCopy('会话产物'),
         date: entry.updatedAt,
         open: () => {
           if (entry.kind === 'folder')
@@ -289,12 +289,12 @@ export function MaterialsLibrary() {
       modified: r.date ? new Date(r.date).toLocaleDateString(interfaceLocale()) : undefined
     }));
   const sources = [
-    ['我的文件', files],
+    ['会话产物', files],
     ['个人知识库', personal],
     ['共享资料', shared],
     ['收藏夹', favorites],
     ['记忆', memories],
-    ['工作成果', results]
+    ['会话交付记录', results]
   ] as const;
   const errors = sources.filter(([, q]) => q.isEnabled && q.isError);
   const star =
@@ -328,7 +328,7 @@ export function MaterialsLibrary() {
                 <>
                   <p>{star.excerpt || star.note || star.reason}</p>
                   {highlightSourcePath(star) && (
-                    <Button onClick={() => navigate(highlightSourcePath(star)!)}>
+                    <Button variant="outlined" onClick={() => navigate(highlightSourcePath(star)!)}>
                       {interfaceCopy('打开来源')}
                     </Button>
                   )}

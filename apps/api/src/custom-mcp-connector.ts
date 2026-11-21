@@ -1,9 +1,9 @@
-import { linKeeMemConnection } from '@keeco/plugins/builtin/memory/public';
+import { linkeeMemConnection } from '@keeco/plugins/memory/public';
 import { createHash } from 'node:crypto';
 import { parseAgentPluginPackage, toStandardPackageSupply } from '@keeco/imports';
 import { StandardPluginError, type StandardActor } from '@keeco/plugin-platform';
 import { z } from 'zod';
-import { configureLinKeeMemPlugin } from './linkeemem-offer.js';
+import { configureLinkeeMemPlugin } from './linkeemem-offer.js';
 
 const common = {
   name: z.string().trim().min(1).max(100),
@@ -14,7 +14,7 @@ export const customMcpSchema = z.discriminatedUnion('transport', [
     ...common,
     url: z.string().trim().url().max(2048),
     transport: z.literal('streamable-http'),
-    integration: z.literal(linKeeMemConnection.serverName).optional(),
+    integration: z.literal(linkeeMemConnection.serverName).optional(),
     includeSkill: z.literal(true).optional()
   }),
   z.strictObject({
@@ -34,6 +34,12 @@ export const customMcpSchema = z.discriminatedUnion('transport', [
 
 export type CustomMcpRegistration = z.infer<typeof customMcpSchema>;
 
+export function isStandaloneMcpInstallation(packageKey: string, installationKey: string) {
+  return (
+    /^custom-mcp-[a-f0-9]{40}$/.test(packageKey) && installationKey === packageKey + ':install'
+  );
+}
+
 /** A content namespace, never an entity ID. All durable IDs remain service-assigned UUID v7. */
 export function customMcpSupply(actor: StandardActor, input: CustomMcpRegistration) {
   const suffix = createHash('sha256')
@@ -44,16 +50,16 @@ export function customMcpSupply(actor: StandardActor, input: CustomMcpRegistrati
     .slice(0, 40);
   const packageKey = `custom-mcp-${suffix}`;
   const library =
-    input.transport === 'streamable-http' && input.integration === linKeeMemConnection.serverName;
+    input.transport === 'streamable-http' && input.integration === linkeeMemConnection.serverName;
   if (library && new URL(input.url).search)
     throw new StandardPluginError(
       'invalid_package',
-      'Supply LinKeeMem credentials only through connection approval'
+      'Supply LinkeeMem credentials only through connection approval'
     );
   if (input.transport === 'streamable-http' && input.includeSkill) {
     if (!library)
       throw new StandardPluginError('invalid_package', 'A Skill requires a plugin preset');
-    return { supply: configureLinKeeMemPlugin(packageKey, input.name, input.url), packageKey };
+    return { supply: configureLinkeeMemPlugin(packageKey, input.name, input.url), packageKey };
   }
   const parsed = parseAgentPluginPackage({
     market: 'agent-plugins',
@@ -68,7 +74,7 @@ export function customMcpSupply(actor: StandardActor, input: CustomMcpRegistrati
             description: input.name,
             ...(library
               ? {
-                  keywords: ['LinKeeMem'],
+                  keywords: ['LinkeeMem'],
                   extensions: {
                     'cn.ac.tlaic.keeco': {
                       i18n: {
@@ -88,7 +94,7 @@ export function customMcpSupply(actor: StandardActor, input: CustomMcpRegistrati
           JSON.stringify({
             $schema: 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json',
             mcpServers: {
-              [library ? linKeeMemConnection.serverName : 'service']:
+              [library ? linkeeMemConnection.serverName : 'service']:
                 input.transport === 'stdio'
                   ? { type: 'stdio', command: input.command, args: input.args }
                   : { type: input.transport, url: input.url }

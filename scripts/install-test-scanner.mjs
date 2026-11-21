@@ -4,7 +4,7 @@ import { createReadStream, closeSync, openSync } from 'node:fs';
 import { chmod, lstat, mkdir, mkdtemp, rename, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { scanEnginePins } from '../packages/app-store/src/external-scan-policy.ts';
+import { scanEnginePins } from '../packages/imports/src/scanning/external-scan-policy.ts';
 
 const directory = fileURLToPath(new URL('../.local/app-store-scanner/', import.meta.url));
 const tools = join(directory, 'tools');

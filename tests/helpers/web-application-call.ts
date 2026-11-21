@@ -1,4 +1,4 @@
-import { workManagementSpecs } from '@keeco/plugins/builtin/work-management';
+import { workManagementSpecs } from '@keeco/plugins/work-management';
 import { z } from 'zod';
 import { pgTransaction } from '@keeco/storage';
 import { prepareToolInput, buildExecutionBinding, type RunRecord } from '@keeco/agent-runtime';
@@ -81,7 +81,7 @@ export async function allowWebApplication(
      WHERE p.package_key=$2 AND r.record->'owner'->>'kind'='account'
        AND r.record->'owner'->>'id'=$1 AND i.scope_kind='user'
        AND i.desired_state='enabled' AND i.observed_state='active'`,
-    [accountId, `@keeco/bundle-${domain}`]
+    [accountId, `@keeco/plugins/${domain}`]
   );
   if (rows.length !== 1) throw new Error(`Expected one active ${domain} Bundle for this account`);
   for (const capability of capabilities)

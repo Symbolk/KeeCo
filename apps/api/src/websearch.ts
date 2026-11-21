@@ -3,7 +3,7 @@ import {
   WebSearchError,
   type WebSearchActor,
   type WebSearchService
-} from '@keeco/plugins/builtin/websearch';
+} from '@keeco/plugins/websearch';
 
 export interface WebSearchRoutesOptions {
   service: WebSearchService;

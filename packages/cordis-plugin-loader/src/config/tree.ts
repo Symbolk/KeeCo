@@ -16,13 +16,7 @@ function members(entry: Entry): Entry[] {
   return result;
 }
 
-export interface EntryChange {
-  id: string;
-  group: EntryGroup;
-  from?: EntryGroup;
-  options?: EntryOptions;
-  legacy?: EntryOptions;
-}
+export type EntryChange = import('../config-data.js').ConfigEntryChange<EntryGroup>;
 
 /** Mutable tree of loader entries. Persistence is supplied by subclasses. */
 export abstract class EntryTree {

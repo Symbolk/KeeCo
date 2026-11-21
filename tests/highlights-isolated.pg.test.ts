@@ -202,7 +202,7 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
         .json()
         .find(
           (row: { revision: { packageKey: string } }) =>
-            row.revision.packageKey === '@keeco/bundle-sessions'
+            row.revision.packageKey === '@keeco/plugins/sessions'
         );
       expect(sessionsBundle).toBeDefined();
       const guestSettings = await app.inject({

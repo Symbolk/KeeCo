@@ -338,7 +338,7 @@ it('rejects subsequent chunks and resume after revocation while preserving alrea
     status: 'available',
     recipients: [b.owner.ownerId]
   });
-}, 30000);
+});
 it('checks execution authority between blocks and does not publish a cancelled call', async () => {
   const active = await grantFiles();
   const owner = await b.runtime.owners.ensure();

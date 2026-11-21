@@ -1,12 +1,12 @@
-import type { BuiltinToolContribution } from '../builtin/types.js';
+import type { BuiltinToolContribution } from '../modules/types.js';
 import {
   createAgentAuthoringTools,
   agentCreatorTools,
   agentOptimizerTools
-} from '../builtin/agents/index.js';
-import { skillCreatorTools, skillOptimizerTools } from '../builtin/skills/index.js';
-import { createWorkflowAuthoringTools } from '../builtin/workflows/index.js';
-import { researchNativeTools } from '../builtin/research/index.js';
+} from '../modules/agents/index.js';
+import { skillCreatorTools, skillOptimizerTools } from '../modules/skills/index.js';
+import { createWorkflowAuthoringTools } from '../modules/workflows/index.js';
+import { researchNativeTools } from '../modules/research/index.js';
 import { automationCreatorNativeTools } from '@keeco/automation';
 
 /** Shared API/Worker composition. Hosts supply their existing authorized services. */

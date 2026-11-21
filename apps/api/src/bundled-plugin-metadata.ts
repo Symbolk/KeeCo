@@ -1,4 +1,18 @@
+import { bundledContentDisplay } from './bundled-content-display.js';
+
 const definitions: readonly [key: string, name: string, summary: string, tags: string[]][] = [
+  [
+    'plugin-resources',
+    '插件资源',
+    '管理已发布技能和智能体的版本、安装与会话选择。',
+    ['技能', '智能体']
+  ],
+  [
+    'feishu-calendar-containers',
+    '飞书日历存储',
+    '按插件安装记录隔离飞书日历数据。',
+    ['日历', '存储']
+  ],
   [
     'lingji-community',
     '灵玑社区',
@@ -9,16 +23,15 @@ const definitions: readonly [key: string, name: string, summary: string, tags: s
   ['sessions', '共享会话服务', '维护会话、输入队列与执行记录，供已授权的会话插件使用。', ['会话']],
   ['projects', '项目资源服务', '维护项目、文件与工作区的共享存储及权限边界。', ['项目', '文件']],
   [
-    'appweave',
-    '灵玑•织语',
-    '从授权网站或数据库结构提炼业务模型，开发有证据来源的技能。',
-    ['技能', '数据库']
+    'klein',
+    'Klein',
+    '根据网站源码和页面证据编译任务图，在原网页执行并支持人工接管。',
+    ['源码编译', '开发']
   ],
-  ['klein', 'Klein', '从已授权的前端源码生成自带 Klein Runtime 的网站插件。', ['源码编译', '开发']],
   [
     'knowledge-subscription',
     '知识订阅',
-    '将带来源的新闻简报和视频交付到当前会话。',
+    '知识订阅助手按你选择的新闻来源和关注点生成简报，并附上原文链接。',
     ['新闻', '技能']
   ],
   ['feishu', '飞书', '连接飞书日历、消息和组织通讯录。', ['飞书', '日历']],
@@ -42,12 +55,6 @@ const definitions: readonly [key: string, name: string, summary: string, tags: s
     ['评测', '目录']
   ],
   ['evaluation', '技能评测', '执行技能评测方案，记录试验结果、进度和评测证据。', ['评测', '技能']],
-  [
-    'bench-skillsbench',
-    'SkillsBench 评测',
-    '接入 SkillsBench 任务集，用于技能开发和独立验证。',
-    ['评测', '技能']
-  ],
   [
     'genui',
     '交互卡片',
@@ -80,25 +87,6 @@ const definitions: readonly [key: string, name: string, summary: string, tags: s
     ['自动化', '创建']
   ],
   ['sandbox', '代码执行环境', '为获准的调试和执行提供隔离文件与命令环境。', ['执行', '代码']],
-  [
-    'agent-creator',
-    '智能体创建',
-    '在会话中创建智能体及配套技能，测试后确认发布。',
-    ['智能体', '创建']
-  ],
-  ['skill-creator', '技能创建', '在会话中生成、测试并确认发布个人技能。', ['技能', '创建']],
-  [
-    'agent-optimizer',
-    '智能体优化',
-    '固定模型与依赖，评测指令候选并在会话中确认采用。',
-    ['智能体', '优化']
-  ],
-  [
-    'skill-optimizer',
-    '技能优化',
-    '通过开发案例和独立验证改进技能指令，确认后采用。',
-    ['技能', '优化']
-  ],
   ['foundation', '插件生命周期', '记录插件的加载与释放事件，供运行诊断查询。', ['运行', '诊断']],
   ['skills', '技能运行', '管理技能发布、内容读取和使用授权。', ['技能', '授权']],
   [
@@ -260,6 +248,7 @@ const definitions: readonly [key: string, name: string, summary: string, tags: s
   ['app-store-external-containers', '插件数据存储', '按安装记录隔离插件的加密数据。', ['存储']]
 ];
 
-export const bundledPluginMetadata = new Map(
-  definitions.map(([key, name, summary, tags]) => [key, { name, summary, tags }])
-);
+export const bundledPluginMetadata = new Map([
+  ...definitions.map(([key, name, summary, tags]) => [key, { name, summary, tags }] as const),
+  ...bundledContentDisplay
+]);

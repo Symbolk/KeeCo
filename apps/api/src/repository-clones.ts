@@ -7,8 +7,8 @@ import {
   projectIdSchema
 } from '@keeco/contracts';
 import { ConnectionError, ConnectorInvokeError, type ConnectionsService } from '@keeco/connections';
-import { ProjectError, type ProjectActor } from '@keeco/plugins/builtin/sessions';
-import type { LocalRepositoryClones } from '@keeco/plugins/builtin/project-files';
+import { ProjectError, type ProjectActor } from '@keeco/plugins/sessions';
+import type { LocalRepositoryClones } from '@keeco/plugins/project-files';
 import { z } from 'zod';
 
 /** Mounted only with an actual host owner; the host chooses the destination contract. */

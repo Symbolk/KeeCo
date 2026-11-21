@@ -150,7 +150,7 @@ vi.mock('@keeco/shared/hooks', () => ({
     isPending: false
   })
 }));
-vi.mock('@keeco/plugins/builtin/agents/client/hooks/catalog', () => ({
+vi.mock('@keeco/plugins/agents/client/hooks/catalog', () => ({
   useLaunchAgent: () => ({
     mutateAsync: hooks.launchMutate,
     data: hooks.launchData,
@@ -181,7 +181,7 @@ vi.mock('@keeco/plugins/builtin/agents/client/hooks/catalog', () => ({
     isPending: false
   })
 }));
-vi.mock('@keeco/plugins/builtin/sessions/client/hooks/executions', () => ({
+vi.mock('@keeco/plugins/sessions/client/hooks/executions', () => ({
   useLaunchAgent: () => ({
     mutateAsync: hooks.launchMutate,
     data: hooks.launchData,

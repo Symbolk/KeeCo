@@ -1,19 +1,19 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { AppStoreError } from '@keeco/app-store';
+import { AppStoreError } from '@keeco/plugin-platform/resources';
 import {
   CatalogError,
   type CatalogActor,
   type ModelDescriptorRevisionService
 } from '@keeco/model-gateway';
-import type { PluginResourceServices, ModelAppStoreSource } from '@keeco/plugins/composition';
+import type { PluginResourceServices, ModelPublicationSource } from '@keeco/plugins/composition';
 import type { ModelRootSourceAuthority } from './model-store-authority.js';
 import { agentAuthoringPrincipal } from './agent-store-publication.js';
-import { resolveAppStorePrincipal } from './app-store.js';
+import { resolvePluginResourcePrincipal } from './plugin-resources.js';
 import { sameOrigin } from './management-credentials.js';
 export function registerModelStorePublication(
   app: FastifyInstance,
   options: {
-    source: ModelAppStoreSource;
+    source: ModelPublicationSource;
     descriptors: ModelDescriptorRevisionService;
     authority: ModelRootSourceAuthority;
     services: PluginResourceServices;
@@ -58,7 +58,7 @@ export function registerModelStorePublication(
           if (options.current() !== options.services)
             throw new AppStoreError('app_store_unavailable');
           const principal = agentAuthoringPrincipal(request),
-            authenticated = resolveAppStorePrincipal(request);
+            authenticated = resolvePluginResourcePrincipal(request);
           if (!principal || !authenticated) throw new AppStoreError('app_store_unauthenticated');
           if (!request.localActor && !sameOrigin(request))
             throw new AppStoreError('app_store_forbidden');

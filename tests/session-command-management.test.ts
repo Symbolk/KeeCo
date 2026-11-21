@@ -52,6 +52,16 @@ it('uses unified management, preserves disabled state across restart and fences 
   try {
     const initial = await commands.list(actor);
     expect(initial).toHaveLength(6);
+    const installations = await service.listInstallations(actor);
+    for (const command of initial) {
+      const row = installations.find(
+        (r) => r.revision.packageKey === 'keeco-command-' + command.id
+      )!;
+      const asset = row.revision.assets.find((f) => f.path === 'icon.svg')!;
+      expect(command.icon).toBe(
+        '/api/v1/standard-plugins/packages/' + row.revision.packageId + '/icons/' + asset.artifactId
+      );
+    }
     const rows = (await app.inject('/api/v1/standard-plugins/installations')).json();
     expect(rows).toHaveLength(6);
     const row = rows.find(

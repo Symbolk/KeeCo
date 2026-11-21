@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
-import type { DataInvocation, VersionRef } from '@keeco/plugins/builtin/data';
+import type { DataInvocation, VersionRef } from '@keeco/plugins/data';
 import { DataSourceConsumption } from '../apps/api/src/local-data-source-consumption.js';
 
 const invocation = (): { -readonly [Key in keyof DataInvocation]: DataInvocation[Key] } => ({

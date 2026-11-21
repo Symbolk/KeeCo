@@ -55,7 +55,7 @@ const connectionsView = vi.hoisted(() => ({
       }
     | undefined
 }));
-vi.mock('@keeco/plugins/builtin/connections/client/host/connectionsStatus', () => ({
+vi.mock('@keeco/plugins/connections/client/host/connectionsStatus', () => ({
   useConnections: (enabled: boolean) => (enabled ? connectionsView.value : { data: undefined })
 }));
 const clients: QueryClient[] = [];

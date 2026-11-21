@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { WhiteboardSurface } from '@keeco/plugins/builtin/whiteboard/client';
-vi.mock('../../../../packages/plugins/src/builtin/whiteboard/client/Canvas', () => ({
+import { WhiteboardSurface } from '@keeco/plugins/whiteboard/client';
+vi.mock('../../../../packages/plugins/src/modules/whiteboard/client/Canvas', () => ({
   WhiteboardCanvas: () => null
 }));
 const api = vi.hoisted(() => ({ get: vi.fn(), command: vi.fn() }));

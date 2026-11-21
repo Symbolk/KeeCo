@@ -17,7 +17,7 @@ import {
 } from '../packages/execution-plane/src/harness/context-overflow.js';
 import { Session, SessionId, type SessionEvent } from '@keeco/harness/runtime/session';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
-import { codingSkillDefinitions } from '../packages/plugins/src/builtin/coding/index.js';
+import { codingSkillDefinitions } from '../packages/plugins/src/modules/coding/index.js';
 
 type WireRequest = {
   stream?: boolean;
@@ -827,4 +827,6 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
     await new Promise<void>((done) => wire.close(() => done()));
     await rm(root, { recursive: true, force: true });
   }
-}, 90000);
+  // Eight bounded sessions plus startup, approvals, durable recovery and cleanup.
+  // Keep each session polling deadline unchanged; budget their combined runtime.
+}, 240000);

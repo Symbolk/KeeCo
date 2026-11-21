@@ -2,10 +2,10 @@ import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { createMemoryRouter, RouterProvider, MemoryRouter, useLocation } from 'react-router-dom';
 import { beforeEach, expect, it, vi } from 'vitest';
 import WhiteboardsPage from './WhiteboardsPage';
-import WhiteboardEditor from '../../../../packages/plugins/src/builtin/whiteboard/client/Editor';
-import type { Whiteboard } from '../../../../packages/plugins/src/builtin/whiteboard/model';
+import WhiteboardEditor from '../../../../packages/plugins/src/modules/whiteboard/client/Editor';
+import type { Whiteboard } from '../../../../packages/plugins/src/modules/whiteboard/model';
 // Canvas graphics engine requires a browser renderer; the original library/Editor stays real.
-vi.mock('../../../../packages/plugins/src/builtin/whiteboard/client/Canvas', () => ({
+vi.mock('../../../../packages/plugins/src/modules/whiteboard/client/Canvas', () => ({
   WhiteboardCanvas: () => null
 }));
 const api = vi.hoisted(() => ({ get: vi.fn(), command: vi.fn() }));

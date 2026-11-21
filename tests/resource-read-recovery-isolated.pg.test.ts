@@ -11,7 +11,7 @@ import {
   type NativeAgentTools,
   PgCoreMemoryProvider
 } from '@keeco/execution-plane';
-import { DocxFormatEngine } from '../packages/plugins/src/builtin/office/service/src/docx-format.js';
+import { DocxFormatEngine } from '../packages/plugins/src/modules/office/service/src/docx-format.js';
 import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
 import { bindResourceRun } from './helpers/bound-resource-run.js';
 
@@ -45,7 +45,7 @@ it('rechecks original file, project and memory access across a Web host restart'
         .json()
         .find(
           (entry: { revision: { packageKey: string } }) =>
-            entry.revision.packageKey === `@keeco/bundle-${domain}`
+            entry.revision.packageKey === `@keeco/plugins/${domain}`
         );
       expect(installed).toBeDefined();
       const enabled = mode === 'allow';
@@ -704,4 +704,7 @@ it('rechecks original file, project and memory access across a Web host restart'
       await w.close();
     }
   }
-}, 180000);
+  // The full crash/recovery scenario launches 16 independently bounded child
+  // processes and restarts the Web host twice before its final fence checks.
+  // Each child still has its own 45 second timeout in probe-resource-process.
+}, 360_000);

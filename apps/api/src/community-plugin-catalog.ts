@@ -6,7 +6,7 @@ import {
   CommunityError,
   directoryQuery,
   type LingjiCommunity
-} from '@keeco/plugins/builtin/lingji-community';
+} from '@keeco/plugins/lingji-community';
 
 export type CommunityAccess = { actor: StandardActor; service: LingjiCommunity };
 export type ResolveCommunity = (request: FastifyRequest) => Promise<CommunityAccess | null>;

@@ -424,7 +424,15 @@ export class SqliteRunStore implements RunStore {
       { version: RUN_STORE_SCHEMA_VERSION, statements: runStoreMigrateStatements() },
       { version: 2, statements: [{ sql: RUN_CONNECTION_SCHEMA_SQL, script: true }] },
       { version: 3, statements: [{ sql: RUN_CONNECTION_PROTOCOL_SCHEMA_SQL, script: true }] },
-      { version: 4, statements: [{ sql: RUN_CONNECTION_REQUEST_SCHEMA_SQL, script: true }] }
+      { version: 4, statements: [{ sql: RUN_CONNECTION_REQUEST_SCHEMA_SQL, script: true }] },
+      {
+        version: 5,
+        statements: [
+          {
+            sql: 'CREATE INDEX IF NOT EXISTS agent_runs_parent_idx ON agent_runs(parent_run_id) WHERE parent_run_id IS NOT NULL'
+          }
+        ]
+      }
     ]);
     return new SqliteRunStore(database, options.composition, options.sessions);
   }

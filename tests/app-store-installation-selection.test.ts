@@ -3,8 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import type { Pool } from 'pg';
-import { appStoreInstallationSchema as oldSchema } from '../packages/app-store/src/sqlite-installation-schema.js';
-import { appStoreInstallationInstancesSchema as upgrade } from '../packages/app-store/src/sqlite-installation-instances-schema.js';
+import { appStoreInstallationSchema as oldSchema } from '../packages/plugin-platform/src/resources/sqlite-installation-schema.js';
+import { appStoreInstallationInstancesSchema as upgrade } from '../packages/plugin-platform/src/resources/sqlite-installation-instances-schema.js';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import {
@@ -12,7 +12,7 @@ import {
   SqliteAppStoreInstallations,
   type AppStoreInstallations,
   type AppStoreCatalog
-} from '@keeco/app-store';
+} from '@keeco/plugin-platform/resources';
 import { testHost, testScope, testReceipt } from './helpers/app-store-preparation.js';
 import { isolatedAppStorePg } from './helpers/app-store-pg.js';
 

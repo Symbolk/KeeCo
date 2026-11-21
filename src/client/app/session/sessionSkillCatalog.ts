@@ -8,6 +8,7 @@ import { pluginResourcesApi } from '../../shared/api/pluginResources';
 
 export type InstalledSessionSkill = {
   id: string;
+  icon?: string;
   name: string;
   description: string;
   storeInstallationId?: string;
@@ -57,6 +58,7 @@ export function sessionSkillCatalog(catalog: InstalledSkillCatalog, language?: s
     skills.push({
       versionLabels: entry.versions.map((v) => v.label),
       id: pin.skillId,
+      ...(entry.icon ? { icon: entry.icon } : {}),
       name: display.name,
       description: display.description ?? '',
       latestRevisionId: pin.revisionId,

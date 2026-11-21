@@ -28,7 +28,7 @@ const mocks = vi.hoisted(() => ({
   readSwitch: vi.fn(),
   setSwitch: vi.fn()
 }));
-vi.mock('@keeco/plugins/builtin/external-agents/client/hooks/useExternalAgents', () => ({
+vi.mock('@keeco/plugins/external-agents/client/hooks/useExternalAgents', () => ({
   useExternalAgents: (enabled: boolean, view?: string) => ({
     ...(view === 'installation'
       ? mocks.inventory
@@ -154,8 +154,7 @@ it('links to specific agent settings and preserves the detail return path', () =
   expect(screen.getByRole('heading', { name: 'Codex' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '管理' }));
   const location = JSON.parse(screen.getByLabelText('navigation').textContent!);
-  expect(location.pathname).toBe('/market/agents');
-  expect(new URLSearchParams(location.search).get('panel')).toBe('config');
+  expect(location.pathname).toBe('/settings/capabilities/agents');
   expect(new URLSearchParams(location.search).get('external')).toBe('codex');
   expect(new URLSearchParams(location.search).get('returnTo')).toContain('search=Codex');
   expect(mocks.setSwitch).not.toHaveBeenCalled();
@@ -201,7 +200,7 @@ it('shows unsupported hosts without inventing an available agent', () => {
 
 it('switches the selected agent as a whole', async () => {
   mocks.readSwitch.mockResolvedValue({ enabled: false, revision: 2 });
-  mount({ path: '/market/agents?external=codex&panel=config', management: true });
+  mount({ path: '/settings/capabilities/agents?external=codex', management: true });
   const control = await screen.findByRole('switch', { name: '启用智能体' });
   await waitFor(() => expect((control as HTMLButtonElement).disabled).toBe(false));
   fireEvent.click(control);

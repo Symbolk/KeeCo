@@ -15,15 +15,15 @@ import { groupLocalProjectNavigation } from './project-navigation.js';
 import type {
   ProjectApplicationGuard,
   ProjectApplicationPermission
-} from '@keeco/plugins/builtin/projects';
+} from '@keeco/plugins/projects';
 import { projectApplicationFailureOf } from './project-application-policy.js';
-import type { LocalProjectFolders } from '@keeco/plugins/builtin/projects';
+import type { LocalProjectFolders } from '@keeco/plugins/projects';
 import type {
   LocalCodeExecution,
   LocalProjectChanges,
   LocalProjectEnvironments,
   LocalProjectGit
-} from '@keeco/plugins/builtin/project-files';
+} from '@keeco/plugins/project-files';
 import {
   sessionApplicationFailureOf,
   type SessionApplicationGuard
@@ -37,7 +37,7 @@ import {
   OfficeServiceError,
   officeHttpEnvelope,
   type OfficeInvocationPort
-} from '@keeco/plugins/builtin/office';
+} from '@keeco/plugins/documents';
 import { OFFICE_HTTP_ERROR_STATUS } from './office-invoker.js';
 import {
   projectCreateSchema,
@@ -63,7 +63,7 @@ import {
   type ProjectRepository,
   type ProjectActor,
   type ProjectMaterialDocument
-} from '@keeco/plugins/builtin/sessions';
+} from '@keeco/plugins/sessions';
 import {
   ProjectSandboxError,
   ProjectWorkspaceManager,
@@ -93,7 +93,7 @@ export function registerProjectRoutes(
     folderGitReads?: Pick<LocalProjectFolders, 'status' | 'diff' | 'log'>;
     automationSessions?: import('@keeco/automation').AutomationSessionLookup;
     nativeSources?: Pick<
-      import('@keeco/plugins/builtin/external-agents').NativeAgentCatalogLinks,
+      import('@keeco/plugins/external-agents').NativeAgentCatalogLinks,
       'sources'
     >;
     materials?: ProjectMaterialStore;

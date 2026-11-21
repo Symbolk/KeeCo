@@ -900,7 +900,6 @@ describePg('production API and worker execution composition', () => {
           await rm(directory, { recursive: true, force: true });
         }
       }
-    },
-    30000
+    }
   );
 });

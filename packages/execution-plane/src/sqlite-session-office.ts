@@ -1,11 +1,11 @@
 import { SqliteRunLedgerPort } from '@keeco/plugin-platform/portable';
 import { z } from 'zod';
 import type { SqliteDriverPort as SqliteDatabase } from '@keeco/storage/driver';
-import type { BuiltinToolContribution } from '@keeco/plugins/builtin';
+import type { BuiltinToolContribution } from '@keeco/plugins/catalog';
 import { sessionDocumentReferenceSchema } from '@keeco/contracts';
 import { createSessionOfficeTarget, type authorizeSessionOffice } from './collaboration-office.js';
 import { documentReviewScope } from './session-document-context.js';
-import { reviewScopeValid } from '@keeco/plugins/builtin/office';
+import { reviewScopeValid } from '@keeco/plugins/documents';
 import type { ApplicationInvocation, NativeToolDispatchReference } from '@keeco/contracts';
 
 export function createSqliteSessionOfficeAuthorizer(

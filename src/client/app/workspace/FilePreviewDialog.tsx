@@ -4,7 +4,7 @@ import { Modal } from '@keeco/components/basic';
 import { Button } from '@keeco/components/basic/Controls';
 import { FilePreviewContent, filePreviewPresentation } from './FilePreviewContent';
 import type { FileEntry } from './FileEntries';
-import { FileDownloadButton } from '@keeco/plugins/builtin/office/client/FileDownloadButton';
+import { FileDownloadButton } from '@keeco/plugins/documents/client/FileDownloadButton';
 
 export function FilePreviewDialog({
   entry,

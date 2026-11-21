@@ -9,7 +9,7 @@ import { chromium } from 'playwright';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { ProviderCredentialResolver } from '@keeco/model-gateway';
-import { pptxEngine } from '@keeco/plugins/builtin/office';
+import { pptxEngine } from '@keeco/plugins/documents';
 import { createNodeHost } from '@keeco/office-kernel/node-host';
 import { startPersonalLocal } from '../../apps/api/dist/local-entry.js';
 import { openConnectedCodingModel } from './connected-coding-model.ts';

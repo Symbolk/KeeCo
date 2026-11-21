@@ -2,14 +2,14 @@ import { sha256BytesHex } from '@keeco/contracts/sha256';
 import { decodeUtf8Bytes } from '@keeco/contracts/utf8';
 import type { DocumentAttachment } from '@keeco/document';
 import type { ModelContentPart } from '@keeco/agent-runtime';
-import type { AttachmentUnderstanding } from '@keeco/plugins/builtin/office';
+import type { AttachmentUnderstanding } from '@keeco/plugins/documents';
 
 /** Original media is never gated on a text parser; Office data retains its source structure. */
 export async function prepareAttachmentInput(input: {
   attachment: DocumentAttachment;
   protocol: string;
   understand?: () => Promise<AttachmentUnderstanding>;
-  extractText?: () => Promise<import('@keeco/plugins/builtin/office').AttachmentTextExtraction>;
+  extractText?: () => Promise<import('@keeco/plugins/documents').AttachmentTextExtraction>;
 }): Promise<{
   text: string;
   contentParts: readonly ModelContentPart[];

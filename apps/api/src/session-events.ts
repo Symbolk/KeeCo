@@ -23,7 +23,7 @@ import {
   type SessionProjectionStore,
   type SessionStore,
   type SessionTenantScope
-} from '@keeco/plugins/builtin/sessions';
+} from '@keeco/plugins/sessions';
 
 /**
  * US06 session event surface (contract §12.8 / UX §12): the durable tail with
@@ -51,7 +51,7 @@ export interface SessionEventRouteOptions extends SessionHttpApplication {
       actor: { tenantId: string; userId: string }
     ) => import('@keeco/agent-runtime').ExecutionPrincipal | null;
     interactions: Pick<
-      import('@keeco/plugins/builtin/interactions').GenuiConnectionInteractionsPort,
+      import('@keeco/plugins/interactions').GenuiConnectionInteractionsPort,
       'listSession'
     >;
   };

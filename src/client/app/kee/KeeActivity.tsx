@@ -1,3 +1,4 @@
+import { Disclosure, Select } from '@keeco/components/basic';
 import {
   ConversationActivity,
   CollaborationRecords,
@@ -305,11 +306,11 @@ export function KeeConnections({
             <ReadError retry={() => void local.refetch()} />
           ) : (
             local.data && (
-              <details>
-                <summary>Kee 的公开身份</summary>
+              <Disclosure>
+                <Disclosure.Summary>Kee 的公开身份</Disclosure.Summary>
                 <p>授权企业设备时可复制这段公开身份。</p>
                 <code className="kee-public-identity">{local.data.identity}</code>
-              </details>
+              </Disclosure>
             )
           )}
         </section>
@@ -346,20 +347,18 @@ export function KeeConnections({
           {readableChoices.length > 0 && (
             <label>
               {pinned ? '查看这个 Kee 的已授权会话' : '会话'}{' '}
-              <select
+              <Select
                 value={choice?.key ?? ''}
-                onChange={(e) => {
-                  setSelected(e.target.value);
+                onChange={(value) => {
+                  setSelected(value);
                   action.reset();
                 }}
-              >
-                <option value="">选择会话</option>
-                {readableChoices.map((c) => (
-                  <option key={c.key} value={c.key}>
-                    {c.label}
-                  </option>
-                ))}
-              </select>
+                aria-label={pinned ? '查看这个 Kee 的已授权会话' : '会话'}
+                options={[
+                  { value: '', label: '选择会话' },
+                  ...readableChoices.map((c) => ({ value: c.key, label: c.label }))
+                ]}
+              />
             </label>
           )}
           {(!pinned || (choice && choice.key !== targetKey(pinned.target))) &&
@@ -422,10 +421,12 @@ export function KeeConnections({
                 <>
                   <p>来源 Kee · {remote.data.subjectId}</p>
                   {remote.data.memory?.text && (
-                    <details>
-                      <summary>会话记忆 · 版本 {remote.data.memory.revision}</summary>
+                    <Disclosure>
+                      <Disclosure.Summary>
+                        会话记忆 · 版本 {remote.data.memory.revision}
+                      </Disclosure.Summary>
                       <p className="kee-memory-text">{remote.data.memory.text}</p>
-                    </details>
+                    </Disclosure>
                   )}
                   {choice.actions.includes('kee.guide') && (
                     <SharedGuidance
@@ -458,15 +459,15 @@ export function KeeConnections({
                   {remote.data.events
                     .filter((e) => e.state === 'participated')
                     .map((e) => (
-                      <details key={e.id}>
-                        <summary>{e.title}</summary>
+                      <Disclosure key={e.id}>
+                        <Disclosure.Summary>{e.title}</Disclosure.Summary>
                         <p>{e.summary}</p>
                         {e.methods?.map((m) => (
                           <p key={m.revision}>
                             {m.active ? '采用的做法' : '曾用的做法'} · {m.guidance}
                           </p>
                         ))}
-                      </details>
+                      </Disclosure>
                     ))}
                 </>
               )
@@ -477,16 +478,18 @@ export function KeeConnections({
             <>
               <label>
                 此次使用的身份{' '}
-                <select
+                <Select
                   value={mode}
-                  onChange={(e) => {
-                    setMode(e.target.value as KeeObservationMode);
+                  onChange={(value) => {
+                    setMode(value as KeeObservationMode);
                     action.reset();
                   }}
-                >
-                  <option value="represent-owner">代表我</option>
-                  <option value="self">Kee 自己的会话成员身份</option>
-                </select>
+                  aria-label="此次使用的身份"
+                  options={[
+                    { value: 'represent-owner', label: '代表我' },
+                    { value: 'self', label: 'Kee 自己的会话成员身份' }
+                  ]}
+                />
               </label>
               <Button
                 disabled={action.isPending}
@@ -496,20 +499,18 @@ export function KeeConnections({
               </Button>
               <label>
                 分享给此会话的判断和做法{' '}
-                <select
+                <Select
                   value={eventId}
-                  onChange={(e) => {
-                    setEventId(e.target.value);
+                  onChange={(value) => {
+                    setEventId(value);
                     action.reset();
                   }}
-                >
-                  <option value="">选择一条判断</option>
-                  {eligible.map((e) => (
-                    <option value={e.id} key={e.id}>
-                      {e.title}
-                    </option>
-                  ))}
-                </select>
+                  aria-label="分享给此会话的判断和做法"
+                  options={[
+                    { value: '', label: '选择一条判断' },
+                    ...eligible.map((e) => ({ value: e.id, label: e.title }))
+                  ]}
+                />
               </label>
               <Button
                 disabled={action.isPending || !eligible.some((e) => e.id === eventId)}

@@ -1,6 +1,7 @@
+import type { LocalActor } from './app-core.js';
 import { join } from 'node:path';
 import { currentModelInvocationOrigin } from '@keeco/agent-runtime';
-import type { BuiltinToolContribution } from '@keeco/plugins/builtin';
+import type { BuiltinToolContribution } from '@keeco/plugins/catalog';
 import { applicationDomains, type SqliteApplicationInvocation } from '@keeco/execution-plane';
 import type { HostBundle } from './builtin-bundles.js';
 import type { PluginEngineHost } from './plugin-engine-host.js';
@@ -24,16 +25,18 @@ interface ProducerTool extends Pick<
   resources: 'browser' | 'host';
   readOnlyBrowser(args: Record<string, unknown>): boolean;
   capabilities: string[];
+  useUniqueBrowser?: boolean;
   networkHosts?: string[];
-  engineArguments?(
+  prepare?(
     args: Record<string, unknown>,
-    run: Parameters<BuiltinToolContribution['run']>[1]
-  ): Record<string, unknown>;
+    run: Parameters<BuiltinToolContribution['run']>[1],
+    actor: LocalActor
+  ): Promise<{ arguments: Record<string, unknown>; networkHosts?: string[] }>;
 }
 
 /** The selected session operation, live installation and exact Bundle bytes authorize each call. */
 export function producerTools(
-  name: 'klein' | 'appweave' | 'knowledge-subscription',
+  name: 'klein' | 'knowledge-subscription',
   options: ProducerToolOptions,
   adapterPath: string,
   tools: ProducerTool[]
@@ -91,18 +94,31 @@ export function producerTools(
           await access();
           active.throwIfAborted();
         };
-        await assertCurrent();
+        active.throwIfAborted();
+        const current = await access();
+        active.throwIfAborted();
         await options.host.validateProgram(executableId);
+        const prepared = tool.prepare
+          ? await current.invocation.withCommitGuard(() =>
+              tool.prepare!(args, run, {
+                ownerId: current.ownerId,
+                tenantId: invocation.principal.tenantId,
+                userId: invocation.principal.subjectId
+              })
+            )
+          : undefined;
+        const hosts = prepared?.networkHosts ?? tool.networkHosts;
         const result = (await bridge.invokeBundle(
           {
             executableId,
             installationId: pin.component.installationId,
             invocation,
             toolName: id,
-            arguments: tool.engineArguments?.(args, run) ?? args,
+            arguments: prepared?.arguments ?? args,
             signal: active,
             assertCurrent,
             readOnlyBrowser: tool.readOnlyBrowser(args),
+            useUniqueBrowser: tool.useUniqueBrowser === true,
             bundleGuard: async (task) => (await access()).invocation.withCommitGuard(task)
           },
           {
@@ -111,7 +127,7 @@ export function producerTools(
             configuration: options.configuration,
             resources: tool.resources,
             displayName: typeof display?.provider === 'string' ? display.provider : name,
-            ...(tool.networkHosts ? { networkHosts: tool.networkHosts } : {}),
+            ...(hosts ? { networkHosts: hosts } : {}),
             capabilities: tool.capabilities
           }
         )) as { structuredContent: Record<string, unknown> };

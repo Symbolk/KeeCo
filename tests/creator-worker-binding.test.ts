@@ -9,9 +9,9 @@ import {
   buildWorkerCapabilityRegistrations,
   createSessionApprovalPolicy
 } from '@keeco/execution-plane';
-import { agentCreatorTools } from '@keeco/plugins/builtin/agents';
-import { skillCreatorTools } from '@keeco/plugins/builtin/skills';
-import { creatorSessionOwnedTools } from '@keeco/plugins/builtin/authoring';
+import { agentCreatorTools } from '@keeco/plugins/agents';
+import { skillCreatorTools } from '@keeco/plugins/skills';
+import { creatorSessionOwnedTools } from '@keeco/plugins/authoring';
 
 function creators() {
   const registry = new CreatorRegistry();

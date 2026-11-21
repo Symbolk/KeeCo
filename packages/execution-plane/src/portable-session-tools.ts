@@ -9,7 +9,7 @@ import {
   type RunRecord,
   type ToolCapability
 } from '@keeco/agent-runtime';
-import type { BuiltinToolContribution } from '@keeco/plugins/builtin';
+import type { BuiltinToolContribution } from '@keeco/plugins/catalog';
 import { resolveBoundToolCall } from './bound-tool-call.js';
 
 /** Host-registered session tools with the same durable dispatch fence as desktop tools. */

@@ -3,7 +3,7 @@ import { isEntityId } from '@keeco/ids';
 import { describe, expect, test, vi } from 'vitest';
 import { InMemoryDocumentStore, type DocumentActor } from '@keeco/document';
 import { type AttachmentsPort } from '@keeco/office';
-import { createOfficePlugin } from '@keeco/plugins/builtin/office';
+import { createOfficePlugin } from '@keeco/plugins/documents';
 import type { PluginInstallationRecord, PluginPackageRecord } from '@keeco/plugin-platform';
 import { CordisPluginActivator } from '../../apps/api/src/plugin-activator.js';
 import {

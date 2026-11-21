@@ -3,7 +3,7 @@ import { promisify } from 'node:util';
 import { expect, it } from 'vitest';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { newEntityId } from '@keeco/ids';
-import { bounds, objectBody } from '@keeco/plugins/builtin/whiteboard';
+import { bounds, objectBody } from '@keeco/plugins/whiteboard';
 import { renderWhiteboardPng } from '../apps/api/src/whiteboard-render.js';
 import { parseWhiteboardPublication } from '../apps/api/src/local-whiteboard-material.js';
 
@@ -212,7 +212,7 @@ it('refuses CJK publication when the actual native font inventory is empty and r
   const renderer = new URL('../apps/api/dist/whiteboard-render.js', import.meta.url).href;
   const script = `import { GlobalFonts } from '@napi-rs/canvas';
     import { renderWhiteboardPng } from ${JSON.stringify(renderer)};
-    import { objectBody } from '@keeco/plugins/builtin/whiteboard';
+    import { objectBody } from '@keeco/plugins/whiteboard';
     import { newEntityId } from '@keeco/ids';
     GlobalFonts.removeAll();
     if (GlobalFonts.families.length) throw new Error('Font isolation failed');

@@ -1,7 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
 import type { AgendaSource } from '@keeco/contracts';
-import { AgendaSourceStatus } from '../../../../packages/plugins/src/builtin/meeting-agenda/client/source-status';
+import { AgendaSourceStatus } from '../../../../packages/plugins/src/modules/meeting-agenda/client/source-status';
 
 afterEach(cleanup);
 const source: AgendaSource = {

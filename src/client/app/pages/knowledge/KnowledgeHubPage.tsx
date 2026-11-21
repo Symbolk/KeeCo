@@ -13,12 +13,12 @@ import {
   useCreateKnowledgeBase,
   useKnowledgeBase,
   useKnowledgeBases
-} from '@keeco/plugins/builtin/knowledge/client/hooks';
-import { KnowledgeBaseDetail } from '@keeco/plugins/builtin/knowledge/client/KnowledgeBaseDetail';
+} from '@keeco/plugins/knowledge/client/hooks';
+import { KnowledgeBaseDetail } from '@keeco/plugins/knowledge/client/KnowledgeBaseDetail';
 import {
   KnowledgeBaseFormModal,
   type KnowledgeBaseFormValues
-} from '@keeco/plugins/builtin/knowledge/client/KnowledgeBaseFormModal';
+} from '@keeco/plugins/knowledge/client/KnowledgeBaseFormModal';
 import { useHostFeature } from '../../../shared/host/useHostFeature';
 import { useFileReadOnlyPresentation } from '../../../shared/hooks/useFileReadOnlyPresentation';
 import { MaterialPreviewLayout } from '../../../components/advanced/resourceDocument/MaterialPreviewLayout';
@@ -45,10 +45,12 @@ export default function KnowledgeHubPage() {
   const selfQuery = useKnowledgeBases('self', { enabled, retry: false });
   const createMutation = useCreateKnowledgeBase('self');
 
-  const listed: ScopedBase[] = [
-    ...(tenantQuery.data ?? []).map((base) => ({ base, scope: 'tenant' as const })),
-    ...(selfQuery.data ?? []).map((base) => ({ base, scope: 'self' as const }))
-  ];
+  const listed: ScopedBase[] = !enabled
+    ? []
+    : [
+        ...(tenantQuery.data ?? []).map((base) => ({ base, scope: 'tenant' as const })),
+        ...(selfQuery.data ?? []).map((base) => ({ base, scope: 'self' as const }))
+      ];
   const loading = tenantQuery.isLoading || selfQuery.isLoading;
   const failures = [tenantQuery, selfQuery].filter((query) => query.error);
   const error = failures.length === 2 ? failures[1].error : undefined;
@@ -133,22 +135,26 @@ export default function KnowledgeHubPage() {
       cells: { content: interfaceCopy('{{v0}} 份', { v0: base.itemCount }) }
     }));
 
+  const emptyCatalog = !activeId && !search && !loading && !failures.length && !listed.length;
+  const createButton = knowledgeAvailable && !readOnly && (
+    <Button type="primary" onClick={() => setCreateOpen(true)}>
+      {interfaceCopy('新建知识库')}
+    </Button>
+  );
   return (
-    <div className="materials-library">
-      <MaterialsHeadingTools>
-        <UnifiedSearchInput
-          aria-label={interfaceCopy('搜索知识库')}
-          placeholder={interfaceCopy('搜索知识库')}
-          value={search}
-          onChange={setSearch}
-          allowClear
-        />
-        {!readOnly && (
-          <Button type="primary" onClick={() => setCreateOpen(true)}>
-            {interfaceCopy('新建知识库')}
-          </Button>
-        )}
-      </MaterialsHeadingTools>
+    <div className="materials-library" data-empty-catalog={emptyCatalog || undefined}>
+      {!emptyCatalog && (
+        <MaterialsHeadingTools>
+          <UnifiedSearchInput
+            aria-label={interfaceCopy('搜索知识库')}
+            placeholder={interfaceCopy('搜索知识库')}
+            value={search}
+            onChange={setSearch}
+            allowClear
+          />
+          {createButton}
+        </MaterialsHeadingTools>
+      )}
       <MaterialPreviewLayout
         onReturn={closeDetail}
         preview={
@@ -185,6 +191,14 @@ export default function KnowledgeHubPage() {
             onOpen={(item) => openDetail(item.id)}
             loading={loading}
             error={errorText}
+            centerEmpty
+            emptyActions={
+              search ? (
+                <Button onClick={() => setSearch('')}>{interfaceCopy('清除搜索')}</Button>
+              ) : (
+                emptyCatalog && createButton
+              )
+            }
             emptyText={interfaceCopy(
               !knowledgeAvailable
                 ? '当前设备尚未接入团队知识库'

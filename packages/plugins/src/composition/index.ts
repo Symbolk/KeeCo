@@ -152,41 +152,60 @@ export {
   type RuntimePluginManagementEntry
 } from './control.js';
 
-export { pluginResourceRegistration, type PluginResourceServices } from './app-store.js';
+export { pluginResourceRegistration, type PluginResourceServices } from './plugin-resources.js';
 export { deviceOwnerRegistration } from './device-owner.js';
 
-export { AgentAppStoreSource, type AgentAppStoreAuthority } from './app-store-agent.js';
 export {
-  AppStoreAgentHost,
+  AgentPublicationSource,
+  type AgentPublicationAuthority
+} from '../modules/agents/publication.js';
+export {
+  AgentInstallationHost,
   type NativeAgentHost,
   type InstalledAgentConsumption
-} from './app-store-agent-host.js';
+} from '../modules/agents/installation-host.js';
 
-export { SkillAppStoreSource, type SkillAppStoreAuthority } from './app-store-skill.js';
-export { AppStoreSkillHost, type NativeSkillHost } from './app-store-skill-host.js';
+export {
+  SkillPublicationSource,
+  type SkillPublicationAuthority
+} from '../modules/skills/publication.js';
+export {
+  SkillInstallationHost,
+  type NativeSkillHost
+} from '../modules/skills/installation-host.js';
 
-export { ModelAppStoreSource, type ModelAppStoreAuthority } from './app-store-model.js';
-export * from './app-store-external-skill.js';
+export {
+  ModelPublicationSource,
+  type ModelPublicationAuthority
+} from '../modules/model-routing/publication.js';
+export * from '../modules/skills/external-publication.js';
 
 export {
   FEISHU_APP_REVISION,
   feishuAppDescription,
   feishuInstalledDescriptions
-} from './app-store-native-definitions.js';
+} from '../modules/feishu/calendar-releases.js';
 
 export {
-  AppStoreFeishuHost,
+  FeishuCalendarInstallationHost,
   retainsFeishuConfiguration,
   type FeishuAppNativeHost
-} from './app-store-feishu-host.js';
-export { AppStoreOsHost, type OsAppNativeHost } from './app-store-os-host.js';
-export { createSystemCalendarSource } from '../builtin/system-apps/calendar-source.js';
+} from '../modules/feishu/calendar-installation-host.js';
+export { createSystemCalendarSource } from '../modules/system-apps/calendar-source.js';
 
-export { readHostBundle, type HostBundle } from './host-bundle.js';
+export {
+  readHostBundle,
+  shippedDeclaration,
+  shippedBundleIcon,
+  shippedPermissionDefinitions,
+  type HostBundle
+} from './host-bundle.js';
 
 export {
   HostBundleOwner,
   hostBundleInstallKey,
   initializeHostBundle,
+  hostBundleRestoreFilter,
+  isHostBundleInstallation,
   selectBundleOwner
 } from './host-bundle-owner.js';

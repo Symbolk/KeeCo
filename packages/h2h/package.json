@@ -19,7 +19,7 @@
     "@keeco/agent-runtime": "0.1.0",
     "pg": "8.23.0",
     "@keeco/contracts": "0.1.0",
-    "@keeco/notifications": "0.1.0",
+    "@keeco/notification-service": "1.0.0",
     "zod": "4.6.6",
     "@keeco/plugin-metadata": "0.1.0",
     "@keeco/identity": "0.1.0"

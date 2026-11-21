@@ -5,7 +5,7 @@ import { SqliteDatabase } from '@keeco/storage';
 import { SqliteRunStore } from '@keeco/agent-runtime';
 import { newEntityId } from '@keeco/ids';
 import { expect, it } from 'vitest';
-import { initializeLocalWriteEvidence } from '../packages/plugins/dist/builtin/project-files/local-write-evidence.js';
+import { initializeLocalWriteEvidence } from '../packages/plugins/dist/modules/project-files/local-write-evidence.js';
 
 const first = `CREATE TABLE local_folder_write_evidence (
       run_id TEXT NOT NULL, call_id TEXT NOT NULL, attempt_id TEXT NOT NULL,

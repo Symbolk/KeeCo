@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import type { AppStoreOwner, AppStoreManifest } from '@keeco/contracts';
 import { pgTransaction, pgExecutor } from '@keeco/storage';
-import { PgAppStoreCatalog, PgAppStoreInstallations } from '../packages/app-store/dist/index.js';
+import { PgAppStoreCatalog, PgAppStoreInstallations } from '@keeco/plugin-platform/resources';
 import { afterEach, beforeEach, describe } from 'vitest';
 import {
   appStoreCatalogConformance,

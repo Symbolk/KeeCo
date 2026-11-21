@@ -165,7 +165,7 @@ describePg('artifact wiring (PostgreSQL + filesystem blobs)', () => {
       .json()
       .find(
         (entry: { revision: { packageKey: string } }) =>
-          entry.revision.packageKey === '@keeco/bundle-files'
+          entry.revision.packageKey === '@keeco/plugins/files'
       );
     expect(files).toBeDefined();
     const installationPath = `/api/v1/standard-plugins/installations/${files.installation.id}`;

@@ -6,11 +6,11 @@ import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { loadConfig } from '@keeco/config';
 import { createPool, SqliteDatabase } from '@keeco/storage';
-import { archivedApplicationPackages, SqliteAppStoreCatalog } from '@keeco/app-store';
-import { applicationCatalogSqliteSchema } from '../packages/app-store/src/application-catalog-schema.js';
-import { applicationManifestSqliteSchema } from '../packages/app-store/src/application-manifest-schema.js';
-import { appStoreCatalogSchema } from '../packages/app-store/src/sqlite-schema.js';
-import { sourceSchema } from '../packages/app-store/src/sources.js';
+import { SqliteAppStoreCatalog } from '@keeco/plugin-platform/resources';
+import { applicationCatalogSqliteSchema } from '../packages/plugin-platform/src/resources/application-catalog-schema.js';
+import { applicationManifestSqliteSchema } from '../packages/plugin-platform/src/resources/application-manifest-schema.js';
+import { appStoreCatalogSchema } from '../packages/plugin-platform/src/resources/sqlite-schema.js';
+import { sourceSchema } from '../packages/plugin-platform/src/resources/sources.js';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 
 for (const engine of ['sqlite', 'postgresql'] as const) {
@@ -33,7 +33,6 @@ for (const engine of ['sqlite', 'postgresql'] as const) {
         await db.migrate('app-store-catalog', 1, appStoreCatalogSchema);
         await db.migrate('app-store-sources', 1, sourceSchema);
         upgrade = async () => {
-          await archivedApplicationPackages(db);
           await SqliteAppStoreCatalog.open(db);
         };
       } else {

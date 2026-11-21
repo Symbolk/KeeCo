@@ -2,7 +2,7 @@ import { Button } from '@keeco/components/basic';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type AgentCatalogView } from '@keeco/shared/api';
-import { useAgentCatalog } from '@keeco/plugins/builtin/agents/client/hooks/catalog';
+import { useAgentCatalog } from '@keeco/plugins/agents/client/hooks/catalog';
 import type { AgentLaunchContinuation } from './agentLaunchContinuation';
 import { AgentLaunchStage } from './components/AgentLaunchStage';
 import { useSignedIn } from '@keeco/shared/auth/useSignedIn';

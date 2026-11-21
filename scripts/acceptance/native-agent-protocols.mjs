@@ -10,8 +10,8 @@ import {
   CodexNativeLibrary,
   ZCodeNativeLibrary,
   desktopAgentConfig
-} from '@keeco/plugins/builtin/external-agents';
-import { createWorkbuddyNativeHost } from '../../packages/plugins/dist/builtin/external-agents/workbuddy-native.js';
+} from '@keeco/plugins/external-agents';
+import { createWorkbuddyNativeHost } from '../../packages/plugins/dist/modules/external-agents/workbuddy-native.js';
 const root = await realpath(await mkdtemp(join(tmpdir(), 'keeco-protocol-inspection-')));
 const report = { modelCalls: 0, passed: false, cleaned: false, providers: {} };
 let host;

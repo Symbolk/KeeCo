@@ -3,5 +3,12 @@ export { openComposition, type Composition, type PluginRegistration } from './mo
 export { mobileProfile } from './profiles/index.js';
 export { createUIPluginStateReader } from './ui-state.js';
 
-export { HostBundleOwner, initializeHostBundle } from './host-bundle-owner.js';
+export {
+  HostBundleOwner,
+  initializeHostBundle,
+  hostBundleRestoreFilter,
+  isHostBundleInstallation
+} from './host-bundle-owner.js';
 export { readHostBundle, type HostBundle } from './host-bundle.js';
+
+export { createCordisInventory } from './cordis-inventory.js';

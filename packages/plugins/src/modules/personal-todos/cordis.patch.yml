@@ -1,0 +1,3 @@
+- insert:
+    - id: keeco-personal-todos
+      name: '@keeco/plugins/todos'

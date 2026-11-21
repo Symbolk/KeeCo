@@ -129,10 +129,10 @@ try {
 import React from 'react'; import {createRoot} from 'react-dom/client';
 import {ComponentsProvider,App,QRCode,theme} from '@keeco/components/basic';
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query'; import {MemoryRouter} from 'react-router-dom';
-import {PeerConnectDialog} from '@keeco/plugins/builtin/connections/client/PeerConnectDialog';
+import {PeerConnectDialog} from '@keeco/plugins/connections/client/PeerConnectDialog';
 import DesktopDownloadsPage from '${client}/app/pages/DesktopDownloadsPage.tsx';
 import {AccountConnectionCode} from '${client}/app/pages/AccountConnectionCode.tsx';
-import {EnterpriseInviteDialog} from '@keeco/plugins/builtin/connections/client/EnterpriseInviteDialog';
+import {EnterpriseInviteDialog} from '@keeco/plugins/connections/client/EnterpriseInviteDialog';
 import PlatformFeedback from '${client}/app/components/PlatformFeedback.tsx';
 import {setupI18n} from '${client}/shared/i18n.ts'; import '@keeco/components/basic/reset.css';
 await setupI18n('zh-CN');

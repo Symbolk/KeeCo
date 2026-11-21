@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { expect, it, vi } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { SqliteProjects } from '@keeco/plugins/builtin/sessions';
+import { SqliteProjects } from '@keeco/plugins/sessions';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import { accountWorld, accountCookie } from './helpers/account-world.js';
 import { isolatedHostKey } from './helpers/isolated-host-key.js';

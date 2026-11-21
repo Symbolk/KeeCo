@@ -2,9 +2,9 @@
 // isolated host keys; no model output or protocol response is fabricated.
 import { startPersonalLocal } from '../../apps/api/dist/local-entry.js';
 import { configSchema } from '@keeco/config';
-import { AgentRpc } from '../../packages/plugins/dist/builtin/external-agents/rpc.js';
-import { CodexNativeLibrary } from '../../packages/plugins/dist/builtin/external-agents/codex-library.js';
-import { DesktopExternalAgentLibrary } from '../../packages/plugins/dist/builtin/external-agents/library.js';
+import { AgentRpc } from '../../packages/plugins/dist/modules/external-agents/rpc.js';
+import { CodexNativeLibrary } from '../../packages/plugins/dist/modules/external-agents/codex-library.js';
+import { DesktopExternalAgentLibrary } from '../../packages/plugins/dist/modules/external-agents/library.js';
 
 let host,
   library,

@@ -2,13 +2,13 @@ import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
 import { openDocument, inspectDocument, type DeckPlan } from '@keeco/office-kernel';
 import { createNodeHost } from '@keeco/office-kernel/node-host';
-import { pptxEngine } from '../../packages/plugins/src/builtin/office/service/src/formats-core.js';
-import { OoxmlPackage } from '../../packages/plugins/src/builtin/office/service/src/ooxml-package.js';
+import { pptxEngine } from '../../packages/plugins/src/modules/office/service/src/formats-core.js';
+import { OoxmlPackage } from '../../packages/plugins/src/modules/office/service/src/ooxml-package.js';
 
 it('fills all body frames of an actual template page atomically without changing page identities or styles', () => {
   const content = readFileSync(
     new URL(
-      '../../packages/plugins/src/builtin/office/kernel/templates/weekly.pptx',
+      '../../packages/plugins/src/modules/office/kernel/templates/weekly.pptx',
       import.meta.url
     )
   );

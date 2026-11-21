@@ -798,7 +798,7 @@
         "catalogEmptyDescription": "上线后可在此浏览可复用技能。"
       },
       "memory": {
-        "title": "记忆（LinKeeMem）",
+        "title": "记忆（LinkeeMem）",
         "kicker": "长期上下文层",
         "description": "保存个人与团队的知识、偏好和项目经验，供后续任务按需检索。",
         "heroFeature1Title": "沉淀个人与团队记忆",

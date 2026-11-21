@@ -3,7 +3,7 @@ import {
   personalDataOwnerId,
   type PersonalDataOwner
 } from '@keeco/identity/portable';
-import { modelRoutingProjection } from '@keeco/plugins/builtin/model-routing';
+import { modelRoutingProjection } from '@keeco/plugins/model-routing';
 import type { Composition, RuntimePluginControls } from '@keeco/plugins/composition';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Context } from '@keeco/cordis';
@@ -181,7 +181,7 @@ export async function mountModelRouting(options: {
     }
   });
   await options.composition.mount({
-    name: '@keeco/plugins/builtin/model-routing',
+    name: '@keeco/plugins/model-routing',
     plugin: options.controls?.wrap('keeco.model-routing', plugin) ?? plugin,
     projection: modelRoutingProjection
   });

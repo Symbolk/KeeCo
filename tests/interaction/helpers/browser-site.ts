@@ -57,6 +57,16 @@ export function startSite(): Promise<SyntheticSite> {
     if (url === '/' || url.startsWith('/?')) {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       res.end(MAIN_HTML);
+    } else if (url === '/windows' || url === '/detail') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end(
+        url === '/windows'
+          ? `<title>Parent</title><h1>Parent</h1><a href="/detail" target="_blank" rel="opener">Open details</a>`
+          : `<title>Details</title><h1>Details</h1><label>Query<input id="value"></label>
+        <button onclick="document.querySelector('output').textContent=prompt('Display name','initial') ?? 'cancelled'">Edit</button>
+        <button onclick="document.querySelector('output').textContent=confirm('Continue?') ? 'yes':'no'">Confirm</button>
+        <button onclick="alert('Saved')">Alert</button><output></output><a href="/download">Download</a>`
+      );
     } else if (url === '/native-dialog') {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
       res.end(`<div id="headlessui-dialog-panel-:r11:"><input placeholder="Title" value="keep"></div>

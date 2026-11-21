@@ -6,7 +6,7 @@ import { SqliteDatabase } from '@keeco/storage';
 import {
   SqliteAppStoreCatalog,
   SqliteAppStoreInstallations
-} from '../packages/app-store/dist/index.js';
+} from '@keeco/plugin-platform/resources';
 import {
   appStoreCatalogConformance,
   appStoreConformance,

@@ -18,7 +18,7 @@ import type {
   SessionDelegationStore,
   SessionService,
   SessionStore
-} from '@keeco/plugins/builtin/sessions';
+} from '@keeco/plugins/sessions';
 // model-authority.js (phase 5d): the verbatim adapter over the portable
 // gateway chain — adapters.js re-exports it for existing consumers, but THAT
 // module's own imports (identity's pg reads, plugin barrels) are Node-only, so

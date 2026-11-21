@@ -76,6 +76,21 @@ it('publishes through the actual local host authenticated Agent release route', 
         requires: [{ itemId: skill.receipt.item.id, versionId: skill.receipt.version.id }]
       }
     });
+    const searchCatalog = async (source: 'market' | 'host', headers = authorized) => {
+      const response = await host!.app.inject({
+        method: 'POST',
+        url: '/api/v1/session-catalog/search',
+        headers,
+        payload: { kind: 'agent', source, query: withSkill.receipt.store.item.name }
+      });
+      return response;
+    };
+    const listed = await searchCatalog('market');
+    expect(listed.statusCode, listed.body).toBe(200);
+    expect(listed.json().items).toContainEqual(
+      expect.objectContaining({ id: withSkill.receipt.store.item.id, status: 'listed' })
+    );
+    expect((await searchCatalog('host', { ...authorized, cookie: '' })).statusCode).toBe(401);
     const planned = await host.app.inject({
       method: 'POST',
       url: '/api/v1/plugin-resources/plans',
@@ -152,6 +167,15 @@ it('publishes through the actual local host authenticated Agent release route', 
       agentInstallationRevisionId: await effectiveRevision(installationId),
       skills: []
     });
+    const found = await searchCatalog('host');
+    expect(found.statusCode, found.body).toBe(200);
+    expect(found.json().items).toContainEqual(
+      expect.objectContaining({
+        id: installationId,
+        status: 'ready',
+        revision: selected.json().agentInstallationRevisionId
+      })
+    );
     for (const [query, available] of [
       ['', false],
       ['?allowAgent=false', false],
@@ -351,6 +375,14 @@ it('publishes through the actual local host authenticated Agent release route', 
       error: { code: 'app_store_operation_stale' }
     });
     expect((await selection(secondId, true)).statusCode).toBe(200);
+    const afterDisable = await searchCatalog('host');
+    expect(afterDisable.statusCode, afterDisable.body).toBe(200);
+    expect(afterDisable.json().items).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: installationId, status: 'unavailable' }),
+        expect.objectContaining({ id: secondId, status: 'ready' })
+      ])
+    );
 
     expect(
       await (

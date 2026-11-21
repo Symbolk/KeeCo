@@ -5,7 +5,7 @@ import {
   agentCreationArgumentsSchema,
   agentCreationArgumentsWithoutSourceSchema,
   type AgentCreationProvenanceReader
-} from '@keeco/plugins/builtin/agents';
+} from '@keeco/plugins/agents';
 import { createToolCreationProvenanceReader } from './tool-creation-provenance.js';
 
 /** Uses the same ledger reader as Creator admission; no independent execution authority. */

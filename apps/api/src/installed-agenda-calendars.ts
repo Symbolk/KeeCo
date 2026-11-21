@@ -10,13 +10,13 @@ import type {
   ExternalAgendaCalendars,
   AgendaSnapshotReader,
   AgendaEventMutation
-} from '@keeco/plugins/builtin/meeting-agenda';
+} from '@keeco/plugins/agenda';
 import {
   extractMeetingLinks,
   agendaSyncFailure,
   agendaEventMutationSchema,
   agendaWriteUnconfirmed
-} from '@keeco/plugins/builtin/meeting-agenda';
+} from '@keeco/plugins/agenda';
 import type { ExternalAppData } from './external-app-data.js';
 
 const sourceSchema = z.strictObject({

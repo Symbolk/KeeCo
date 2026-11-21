@@ -1,5 +1,6 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
@@ -8,11 +9,20 @@ import { toBundlePackageSupply } from '@keeco/imports';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
-import { StandardPluginService, SqliteStandardPluginStore } from '@keeco/plugin-platform';
+import {
+  InMemoryPluginPlatformStore,
+  StandardPluginService,
+  SqliteStandardPluginStore,
+  type StandardActor,
+  type StandardAssetRecord,
+  type StandardPluginStore,
+  type StandardPackageSupply
+} from '@keeco/plugin-platform';
 import {
   HostBundleOwner,
   initializeHostBundle,
-  readHostBundle
+  readHostBundle,
+  restoreLocalBundleResources
 } from '../apps/api/src/builtin-bundles.js';
 
 it('assembles a host Bundle with the original Loader and fences reads/writes after a stop', async () => {
@@ -34,7 +44,7 @@ it('assembles a host Bundle with the original Loader and fences reads/writes aft
   let releaseGate: Promise<void> | undefined;
   await composition.mountAll([
     {
-      name: '@keeco/plugins/builtin/data',
+      name: '@keeco/plugins/data',
       plugin: {
         name: 'data-probe',
         apply(scope) {
@@ -69,7 +79,7 @@ it('assembles a host Bundle with the original Loader and fences reads/writes aft
     expect(starts).toBe(1);
     const binding = await service.componentBinding(actor, installation.id, 'host');
     expect(owner.ready(installation.id, binding.resourceId)).toBe(true);
-    expect(binding.packageKey).toBe('@keeco/bundle-data');
+    expect(binding.packageKey).toBe('@keeco/plugins/data');
     const readBinding = (from: SqliteStandardPluginStore, userId = actor.subjectId) =>
       from.resolveUserComponent(
         actor.tenantId,
@@ -153,6 +163,120 @@ it('assembles a host Bundle with the original Loader and fences reads/writes aft
   }
 });
 
+// Seed the previous release's durable records. New imports and installations reject these coordinates.
+async function previousInstallation(
+  store: StandardPluginStore,
+  actor: StandardActor,
+  artifacts: ArtifactService,
+  supply: StandardPackageSupply,
+  idempotencyKey: string,
+  intent: 'enabled' | 'disabled' | 'revoked'
+) {
+  const owner = await store.ownerOf(actor.tenantId);
+  const common = { owner, tenantId: actor.tenantId, createdAt: new Date().toISOString() };
+  const id = newEntityId(),
+    packageId = newEntityId();
+  const assets: StandardAssetRecord[] = [];
+  for (const file of supply.files) {
+    const { record } = await artifacts.put({
+      tenantId: actor.tenantId,
+      createdBy: actor.subjectId,
+      name: file.path,
+      mediaType: file.mediaType,
+      idempotencyKey: 'previous:' + file.path,
+      expectedDigest: file.digest,
+      content: (async function* () {
+        yield file.content;
+      })()
+    });
+    assets.push({
+      path: file.path,
+      digest: file.digest,
+      artifactId: record.id,
+      sizeBytes: file.content.length
+    });
+  }
+  const active = intent === 'enabled';
+  await store.transactStandard(actor.tenantId, (state) => {
+    const { packageKey, digest, originalVersion, originalManifest, directories, components } =
+      supply;
+    state.revisions.push({
+      ...common,
+      packageId,
+      packageKey,
+      digest,
+      originalVersion,
+      originalManifest,
+      directories,
+      components,
+      assets,
+      sequence: 1
+    });
+    state.packages.push({
+      ...common,
+      id: packageId,
+      packageKey,
+      digest,
+      sourceNamespace: 'bundle',
+      version: 'content:' + digest,
+      kind: 'bundle',
+      trust: 'untrusted',
+      manifest: { originalVersion, originalManifest },
+      dependencies: [],
+      status: 'available'
+    });
+    state.installations.push({
+      ...common,
+      id,
+      packageId,
+      idempotencyKey,
+      scopeKind: 'user',
+      scopeId: actor.subjectId,
+      desiredState: active ? 'enabled' : 'disabled',
+      observedState: active ? 'active' : 'installed_disabled',
+      controlVersion: active ? 2 : 1,
+      activatedAt: active ? common.createdAt : null,
+      revokedAt: null,
+      revokeReason: null,
+      lastError: null,
+      updatedAt: common.createdAt
+    });
+    state.controls.push({
+      installationId: id,
+      tenantId: actor.tenantId,
+      phase: 'idle',
+      operationId: null,
+      operation: null,
+      targetPackageId: null,
+      reason: null,
+      acquisitions: active
+        ? [
+            {
+              key: id + ':2:host',
+              componentId: 'host',
+              packageId,
+              controlVersion: 2,
+              resourceId: newEntityId(),
+              released: false
+            }
+          ]
+        : []
+    });
+    state.audits.push({
+      id: newEntityId(),
+      tenantId: actor.tenantId,
+      actorId: actor.subjectId,
+      actorKind: actor.subjectKind,
+      installationId: null,
+      packageId: null,
+      at: common.createdAt,
+      action: intent === 'revoked' ? 'code_revoked' : 'code_approved',
+      detail: { packageId, digest }
+    });
+  });
+  return { id, packageId, controlVersion: active ? 2 : 1 };
+}
+
 it.each(['enabled', 'disabled', 'revoked'] as const)(
   'synchronizes shipped content on the original %s desktop installation',
   async (intent) => {
@@ -166,8 +290,12 @@ it.each(['enabled', 'disabled', 'revoked'] as const)(
       };
       const identity = { kind: 'local-owner' as const, id: newEntityId() };
       const store = await SqliteStandardPluginStore.open(db, async () => identity);
+      const artifacts = new ArtifactService(
+        new InMemoryArtifactMetaStore(),
+        new InMemoryBlobStore()
+      );
       const service = new StandardPluginService(store, {
-        artifacts: new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore()),
+        artifacts,
         authority: { authorize: async () => true },
         owners: {
           'bundle-host': {
@@ -179,20 +307,35 @@ it.each(['enabled', 'disabled', 'revoked'] as const)(
           }
         }
       });
-      const bundle = await readHostBundle('appweave');
+      const bundle = await readHostBundle('klein');
       const oldSupply = toBundlePackageSupply([
-        ...bundle.supply.files,
+        ...bundle.supply.files.filter((file) => file.path !== 'package.json'),
+        {
+          path: 'package.json',
+          content: new TextEncoder().encode(
+            JSON.stringify({
+              ...bundle.supply.originalManifest,
+              name: '@keeco/bundle-klein',
+              keeco: { runtime: { schemaVersion: 1, bundle: { patch: ['cordis.patch.yml'] } } }
+            })
+          )
+        },
         { path: 'release-note.txt', content: new TextEncoder().encode('Earlier desktop release') }
       ]);
-      const original = await initializeHostBundle(
-        service,
+      const original = await previousInstallation(
+        store,
         actor,
-        { ...bundle, supply: oldSupply },
-        { enabled: false }
+        artifacts,
+        oldSupply,
+        'host:' + oldSupply.packageKey,
+        intent
       );
-      if (intent === 'enabled') await service.enable(actor, original.id, original.controlVersion);
-      if (intent === 'revoked')
-        await service.setCodeApproval(actor, original.packageId, oldSupply.digest, false);
+      // On restart the old host factory is gone. Trying its persisted receipt
+      // before syncing the shipped revision would let recovery disable the installation.
+      expect(await restoreLocalBundleResources(service, actor, [bundle])).toEqual({
+        restored: 0,
+        failed: 0
+      });
       const updated = await initializeHostBundle(service, actor, bundle, {
         syncShippedRevision: true
       });
@@ -202,11 +345,16 @@ it.each(['enabled', 'disabled', 'revoked'] as const)(
         observedState: intent === 'enabled' ? 'active' : 'installed_disabled'
       });
       const versions = await service.listRevisions(actor);
-      expect(versions.map((version) => version.digest)).toEqual([
-        bundle.supply.digest,
-        oldSupply.digest
-      ]);
-      expect(updated.packageId).toBe(versions[0]!.packageId);
+      expect(new Set(versions.map((version) => version.digest))).toEqual(
+        new Set([bundle.supply.digest, oldSupply.digest])
+      );
+      expect(versions.find((version) => version.packageId === updated.packageId)?.digest).toBe(
+        bundle.supply.digest
+      );
+      expect(await restoreLocalBundleResources(service, actor, [bundle])).toEqual({
+        restored: intent === 'enabled' ? 1 : 0,
+        failed: 0
+      });
       expect(
         await initializeHostBundle(service, actor, bundle, { syncShippedRevision: true })
       ).toEqual(updated);
@@ -217,6 +365,47 @@ it.each(['enabled', 'disabled', 'revoked'] as const)(
       await db.close();
       await rm(root, { recursive: true, force: true });
     }
+  }
+);
+
+it.each(['@keeco/plugins/appweave', '@keeco/bundle-appweave', '@keeco/appweave'])(
+  'does not restore or advertise a withdrawn native installation at %s',
+  async (packageKey) => {
+    const actor: StandardActor = {
+      tenantId: newEntityId(),
+      subjectKind: 'user',
+      subjectId: newEntityId()
+    };
+    const store = new InMemoryPluginPlatformStore();
+    const artifacts = new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore());
+    const service = new StandardPluginService(store, {
+      artifacts,
+      authority: { authorize: async () => true }
+    });
+    const fixture = await readHostBundle('klein');
+    const supply = { ...fixture.supply, packageKey };
+    const row = await previousInstallation(
+      store,
+      actor,
+      artifacts,
+      supply,
+      'native-weave',
+      'enabled'
+    );
+    expect(await service.listRevisions(actor)).toEqual([]);
+    expect(await service.listInstallations(actor)).toEqual([]);
+    expect(await service.updatablePackages(actor, new Map())).toEqual([]);
+    expect(await service.restoreProcessResources(['bundle-host'])).toEqual({
+      restored: 0,
+      failed: 0
+    });
+    await expect(service.enable(actor, row.id, row.controlVersion)).rejects.toMatchObject({
+      code: 'invalid_package'
+    });
+    await expect(service.importPackage(actor, supply, 'native-reimport')).rejects.toMatchObject({
+      code: 'invalid_package'
+    });
+    expect((await service.inspect(actor, row.id)).revision.packageKey).toBe(packageKey);
   }
 );
 
@@ -304,3 +493,159 @@ it('isolates account Bundle admission while retaining the host-owned shared serv
     await rm(root, { recursive: true, force: true });
   }
 });
+
+it.each(['preinstalled', 'imported'] as const)(
+  'runs the same packaged Feishu module when %s',
+  async (source) => {
+    const actor = {
+      tenantId: newEntityId(),
+      subjectId: newEntityId(),
+      subjectKind: 'user' as const
+    };
+    const bundle = await readHostBundle('feishu');
+    const directory = join(process.cwd(), 'dist/plugins/feishu');
+    const manifest = JSON.parse(await readFile(join(directory, 'package.json'), 'utf8'));
+    const entry = await import(pathToFileURL(join(directory, manifest.main)).href);
+    const context = new Context();
+    const directoryReader = async () => ({ users: [], departments: [] });
+    context.provide('@keeco/plugins/feishu.facilities', [
+      { kind: 'web', connections: false, directory: directoryReader }
+    ]);
+    const composition = openComposition(
+      context,
+      bundle.entries.map((row) => ({ ...row, disabled: true }))
+    );
+    const host = new HostBundleOwner({
+      bundles: [bundle],
+      composition,
+      platform: 'web',
+      service: () => service
+    });
+    const service: StandardPluginService = new StandardPluginService(
+      new InMemoryPluginPlatformStore(),
+      {
+        artifacts: new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore()),
+        authority: { authorize: async () => true },
+        owners: { 'bundle-host': host }
+      }
+    );
+    try {
+      await composition.mountAll([{ name: bundle.supply.packageKey, plugin: entry.default }]);
+      if (source === 'imported') {
+        const files = await Promise.all(
+          bundle.supply.files.map(async ({ path }) => ({
+            path,
+            content: await readFile(join(directory, path))
+          }))
+        );
+        const revision = await service.importPackage(
+          actor,
+          toBundlePackageSupply(files),
+          'local-folder'
+        );
+        expect(revision.digest).toBe(bundle.supply.digest);
+        await service.setCodeApproval(actor, revision.packageId, revision.digest, true);
+        const installed = await service.install(actor, {
+          packageId: revision.packageId,
+          scopeKind: 'user',
+          scopeId: actor.subjectId,
+          idempotencyKey: 'imported-feishu'
+        });
+        await service.enable(actor, installed.id, installed.controlVersion);
+      }
+      const installed = await initializeHostBundle(service, actor, bundle);
+      expect(await service.listInstallations(actor)).toHaveLength(1);
+      expect(installed.observedState).toBe('active');
+      expect(context.feishuDirectory).toBe(directoryReader);
+      await service.disable(actor, installed.id, installed.controlVersion);
+      expect(context.get('feishuDirectory')).toBeUndefined();
+    } finally {
+      await composition.dispose();
+      await context.fiber.dispose();
+    }
+  }
+);
+
+it.each(['@keeco/bundle-feishu', '@keeco/feishu'])(
+  'keeps a stored %s installation under manual control across the package rename',
+  async (previousName) => {
+    const actor = {
+      tenantId: newEntityId(),
+      subjectId: newEntityId(),
+      subjectKind: 'user' as const
+    };
+    const store = new InMemoryPluginPlatformStore();
+    const artifacts = new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore());
+    const service = new StandardPluginService(store, {
+      artifacts,
+      authority: { authorize: async () => true }
+    });
+    const bundle = await readHostBundle('feishu');
+    const oldSupply = toBundlePackageSupply(
+      bundle.supply.files.map((file) =>
+        file.path === 'package.json'
+          ? {
+              ...file,
+              content: new TextEncoder().encode(
+                JSON.stringify({
+                  ...bundle.supply.originalManifest,
+                  name: previousName,
+                  keeco: { runtime: { schemaVersion: 1, bundle: { patch: ['cordis.patch.yml'] } } }
+                })
+              )
+            }
+          : file
+      )
+    );
+    await expect(service.importPackage(actor, oldSupply, 'folder-import')).rejects.toMatchObject({
+      code: 'invalid_package'
+    });
+    expect(await service.listRevisions(actor)).toHaveLength(0);
+    const installed = await previousInstallation(
+      store,
+      actor,
+      artifacts,
+      oldSupply,
+      'manual-install',
+      'disabled'
+    );
+    await expect(
+      service.install(actor, {
+        packageId: installed.packageId,
+        scopeKind: 'user',
+        scopeId: actor.subjectId,
+        idempotencyKey: 'new-install'
+      })
+    ).rejects.toMatchObject({ code: 'invalid_package' });
+    await expect(
+      service.enable(actor, installed.id, installed.controlVersion)
+    ).rejects.toMatchObject({ code: 'invalid_package' });
+    expect(await initializeHostBundle(service, actor, bundle)).toMatchObject({
+      id: installed.id,
+      packageId: installed.packageId
+    });
+    const current = (await service.listRevisions(actor)).find(
+      (r) => r.digest === bundle.supply.digest
+    )!;
+    const upgraded = await service.upgrade(
+      actor,
+      installed.id,
+      installed.controlVersion,
+      current.packageId
+    );
+    expect(upgraded).toMatchObject({
+      id: installed.id,
+      packageId: current.packageId,
+      desiredState: 'disabled'
+    });
+    expect(await service.listInstallations(actor)).toHaveLength(1);
+    await service.revoke(actor, upgraded.id, upgraded.controlVersion, 'uninstall');
+    const reinstalled = await service.install(actor, {
+      packageId: current.packageId,
+      scopeKind: 'user',
+      scopeId: actor.subjectId,
+      idempotencyKey: 'manual-reinstall'
+    });
+    expect(await initializeHostBundle(service, actor, bundle)).toEqual(reinstalled);
+  }
+);

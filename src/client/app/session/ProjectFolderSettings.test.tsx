@@ -7,7 +7,7 @@ vi.mock('./ProjectControls', () => ({
   projectMessage: (error: Error) => error.message,
   useProjectsCatalog: () => ({ localFoldersAvailable: true })
 }));
-vi.mock('@keeco/plugins/builtin/projects/client/projectApi', () => ({
+vi.mock('@keeco/plugins/projects/client/projectApi', () => ({
   chooseProjectFolder: api.choose,
   updateProjectFolder: api.update,
   announceProjectsChanged: api.announce

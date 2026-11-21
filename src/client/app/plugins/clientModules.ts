@@ -25,6 +25,7 @@ export class ClientModuleLoader {
   >();
   private readonly modules = new Map<string, { generation: string; exports: unknown }>();
   private readonly inflight = new Set<string>();
+  private readonly installations = new Map<string, AbortController>();
   private readonly loads = new Set<AbortController>();
   private readonly disposers = new Set<() => void>();
   private readonly facade: Facade;
@@ -124,11 +125,18 @@ export class ClientModuleLoader {
 
   async load(
     descriptor: ClientModuleDescriptor,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    visibility: 'shared' | 'installation' = 'shared'
   ): Promise<{ exports: unknown; dispose(): void }> {
     descriptor = pluginClientModuleSchema.parse(descriptor);
     if (this.closed) throw new Error('Client module loader is closed');
-    if (this.modules.has(descriptor.moduleId) || this.inflight.has(descriptor.moduleId))
+    const shared = visibility === 'shared';
+    if (!shared && (descriptor.format !== 'keeco-client-v1' || !descriptor.members?.length))
+      throw new Error('An installation-local client requires declared members');
+    if (
+      this.installations.has(descriptor.installationId) ||
+      (shared && (this.modules.has(descriptor.moduleId) || this.inflight.has(descriptor.moduleId)))
+    )
       throw new Error('Client module has a conflicting active installation');
     const paths = new Set(descriptor.assets.map((asset) => asset.path));
     if (
@@ -144,16 +152,20 @@ export class ClientModuleLoader {
     const canceled = () => dispose();
     signal?.addEventListener('abort', canceled, { once: true });
     this.loads.add(lifetime);
-    this.inflight.add(descriptor.moduleId);
+    this.installations.set(descriptor.installationId, lifetime);
+    if (shared) this.inflight.add(descriptor.moduleId);
     const styles: HTMLStyleElement[] = [];
     let retained = false;
     const dispose = () => {
       lifetime.abort();
       signal?.removeEventListener('abort', canceled);
       this.loads.delete(lifetime);
+      if (this.installations.get(descriptor.installationId) === lifetime)
+        this.installations.delete(descriptor.installationId);
       for (const style of styles) style.remove();
       if (retained && this.modules.get(descriptor.moduleId)?.generation === descriptor.generation)
         this.modules.delete(descriptor.moduleId);
+      retained = false;
       this.disposers.delete(dispose);
     };
     if (signal?.aborted) dispose();
@@ -207,8 +219,10 @@ export class ClientModuleLoader {
         }
       }
       lifetime.signal.throwIfAborted();
-      this.modules.set(descriptor.moduleId, { generation: descriptor.generation, exports });
-      retained = true;
+      if (shared) {
+        this.modules.set(descriptor.moduleId, { generation: descriptor.generation, exports });
+        retained = true;
+      }
       signal?.removeEventListener('abort', canceled);
       this.disposers.add(dispose);
       return { exports, dispose };
@@ -216,7 +230,7 @@ export class ClientModuleLoader {
       dispose();
       throw error;
     } finally {
-      this.inflight.delete(descriptor.moduleId);
+      if (shared) this.inflight.delete(descriptor.moduleId);
     }
   }
 

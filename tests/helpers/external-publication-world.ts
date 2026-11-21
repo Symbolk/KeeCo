@@ -13,8 +13,8 @@ import {
 } from '@keeco/artifacts';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { newEntityId } from '@keeco/ids';
-import * as store from '@keeco/app-store';
-import { externalArtifactCipher } from '../../apps/api/src/app-store-external.js';
+import * as store from '@keeco/plugin-platform/resources';
+import { externalArtifactCipher } from '../../apps/api/src/plugin-resource-external.js';
 import { externalPackage } from './app-store-external.js';
 import { boundedTestDatabase, dropTestSchema } from './bounded-test-database.js';
 

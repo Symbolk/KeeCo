@@ -2,6 +2,14 @@ import { pluginOwnerSchema, type PluginOwner } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import type { Pool } from 'pg';
 
+/** Read only identity facts using the caller's connection or transaction. */
+export interface PluginOwnerReader {
+  query(
+    sql: string,
+    values: (string | number | null)[]
+  ): Promise<{ rows: Record<string, unknown>[] }>;
+}
+
 const activeOwner = `
   FROM identity_accounts a
   JOIN identity_users u ON u.id=a.owner_user_id AND u.status='active'
@@ -35,7 +43,7 @@ export async function pgAccountPluginContext(pool: Pool, accountId: string) {
 
 /** Personal plugin management follows the account owner, including spaces with guests. */
 export async function pgOwnsPersonalPluginPartition(
-  pool: Pool,
+  pool: PluginOwnerReader,
   actor: { tenantId: string; userId: string }
 ): Promise<boolean> {
   const result = await pool.query(
@@ -44,20 +52,22 @@ export async function pgOwnsPersonalPluginPartition(
              ELSE a.authentication_mode='account' AND p.partition_id::text=$1 END)`,
     [actor.tenantId, actor.userId]
   );
-  return result.rowCount === 1;
+  return result.rows.length === 1;
 }
 
 /** Resolve the durable resource owner from the configured identity store, never package input. */
-export async function pgPluginOwner(pool: Pool, tenantId: string): Promise<PluginOwner> {
+export async function pgPluginOwner(
+  pool: PluginOwnerReader,
+  tenantId: string
+): Promise<PluginOwner> {
   const tenant = (
-    await pool.query<{ kind: string }>(
-      "SELECT kind FROM identity_tenants WHERE id=$1 AND status='active'",
-      [tenantId]
-    )
+    await pool.query("SELECT kind FROM identity_tenants WHERE id=$1 AND status='active'", [
+      tenantId
+    ])
   ).rows[0];
   if (!tenant) {
     const account = (
-      await pool.query<{ account_id: string }>(
+      await pool.query(
         `SELECT a.id AS account_id ${activeOwner}
        AND a.authentication_mode='account' AND p.partition_id::text=$1`,
         [tenantId]
@@ -68,7 +78,7 @@ export async function pgPluginOwner(pool: Pool, tenantId: string): Promise<Plugi
   }
   if (tenant.kind === 'personal') {
     const rows = (
-      await pool.query<{ account_id: string }>(
+      await pool.query(
         `SELECT DISTINCT m.account_id FROM identity_account_memberships m
        JOIN identity_accounts a ON a.id=m.account_id AND a.status='active' AND a.owner_user_id=m.user_id
        JOIN identity_users u ON u.id=m.user_id AND u.tenant_id=m.tenant_id AND u.status='active'

@@ -167,7 +167,7 @@ try {
   });
   page.on('pageerror', (error) => errors.push(error.stack || String(error)));
   await page.goto(`${origin}/files`, { waitUntil: 'domcontentloaded' });
-  const tree = page.getByRole('tree', { name: '我的文件' });
+  const tree = page.getByRole('tree', { name: '会话产物' });
   await tree.getByText('产品策划', { exact: true }).click();
   await tree.getByText('方案与预算', { exact: true }).click();
   await tree.getByText('产品方案.docx', { exact: true }).click();
@@ -224,7 +224,7 @@ try {
   await page.waitForFunction(
     () =>
       globalThis.document
-        .querySelector('[aria-label="我的文件"] [role="treeitem"][aria-label="产品方案.docx"]')
+        .querySelector('[aria-label="会话产物"] [role="treeitem"][aria-label="产品方案.docx"]')
         ?.getAttribute('aria-selected') === 'true'
   );
   const splitter = page.getByRole('separator', { name: '调整文件树宽度' });
@@ -236,7 +236,7 @@ try {
   );
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: '浏览文件', exact: true }).click();
-  await page.getByRole('dialog').getByRole('tree', { name: '我的文件' }).waitFor();
+  await page.getByRole('dialog').getByRole('tree', { name: '会话产物' }).waitFor();
   await page.getByRole('dialog').getByRole('treeitem', { name: '产品方案.docx' }).waitFor();
   assert.ok(
     await page.evaluate(

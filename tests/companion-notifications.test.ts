@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { SqliteAccountIdentityStore } from '@keeco/identity';
-import { NotificationService, SqliteNotificationStore } from '@keeco/notifications';
+import { NotificationService, SqliteNotificationStore } from '@keeco/plugins/notifications';
 import { defaultCompanionSettings } from '@keeco/contracts';
 import { CompanionNotifications } from '../apps/api/src/companion-notifications.js';
 

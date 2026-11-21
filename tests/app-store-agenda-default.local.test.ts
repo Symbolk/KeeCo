@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { startAgendaReminderPump } from '@keeco/plugins/builtin/meeting-agenda';
+import { startAgendaReminderPump } from '@keeco/plugins/agenda';
 import { SqliteAuthorityCeilingSource } from '@keeco/identity';
 import { newEntityId } from '@keeco/ids';
 import { configSchema } from '@keeco/config';
@@ -222,4 +222,4 @@ it('prepares the current agenda Bundle automatically and preserves its owner per
     await host.close();
     await rm(root, { recursive: true, force: true });
   }
-}, 30_000);
+});

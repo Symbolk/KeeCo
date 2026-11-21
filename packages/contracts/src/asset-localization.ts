@@ -103,6 +103,32 @@ export const assetLocalizationShape = {
 export const assetLocalizationSchema = z.strictObject(assetLocalizationShape);
 export type AssetLocalization = z.infer<typeof assetLocalizationSchema>;
 
+export type LocaleTagLists = Record<string, string[]>;
+
+/** A count marks an entire locale-specific list, including an explicitly empty one. */
+export function assetTagLists(i18n: AssetI18n | undefined): LocaleTagLists | undefined {
+  const lists: [string, string[]][] = [];
+  for (const [locale, messages] of Object.entries(i18n?.translations ?? {})) {
+    const count = Number(messages['tags.count']);
+    if (!Number.isSafeInteger(count) || count < 0 || count > Object.keys(messages).length) continue;
+    const labels = Array.from({ length: count }, (_, i) => messages['tags.' + i]);
+    if (labels.every((label): label is string => typeof label === 'string'))
+      lists.push([locale, labels]);
+  }
+  return lists.length ? Object.fromEntries(lists) : undefined;
+}
+
+export function tagListForLanguage(
+  lists: LocaleTagLists,
+  language: string,
+  defaultLocale = 'zh-CN'
+) {
+  const candidates = [...localeCandidates(language), defaultLocale, 'zh-CN', 'en'];
+  const locale =
+    candidates.find((key) => Object.hasOwn(lists, key)) ?? Object.keys(lists).sort()[0];
+  return locale ? lists[locale]! : [];
+}
+
 /** Category values stay in the source locale so language changes preserve filters. */
 export function localizedAssetTags(
   value: unknown,
@@ -110,6 +136,14 @@ export function localizedAssetTags(
 ): Array<{ value: string; label: string }> {
   const source = sourceOf(value);
   const i18n = optionalAssetI18n(source.i18n);
+  if (i18n) {
+    const lists = assetTagLists(i18n);
+    if (lists)
+      return tagListForLanguage(lists, language, i18n.defaultLocale).map((label) => ({
+        value: label,
+        label
+      }));
+  }
   const defaults = i18n?.translations[i18n.defaultLocale] ?? {};
   const fields = Object.keys(defaults)
     .filter((key) => /^tags\.\d+$/.test(key))

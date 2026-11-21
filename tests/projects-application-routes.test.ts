@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase, SqliteOwnerError } from '@keeco/storage';
-import { SqliteProjects, SqliteSessionStore } from '@keeco/plugins/builtin/sessions';
+import { SqliteProjects, SqliteSessionStore } from '@keeco/plugins/sessions';
 import { unavailableSessionRunPorts } from '@keeco/plugins/composition';
 import { registerProjectRoutes } from '../apps/api/src/projects.js';
 import {

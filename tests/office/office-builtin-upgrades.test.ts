@@ -1,11 +1,11 @@
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { builtinTemplateManifest } from '@keeco/office';
-import { BUILTIN_CONTENT } from '../../packages/plugins/src/builtin/office/builtin-content-templates.js';
+import { BUILTIN_CONTENT } from '../../packages/plugins/src/modules/office/builtin-content-templates.js';
 import {
   memoryOfficeTemplateCatalog,
   OFFICE_TEMPLATE_ACTOR
-} from '../../packages/plugins/src/builtin/office/template-catalog.js';
+} from '../../packages/plugins/src/modules/office/template-catalog.js';
 
 const weeklyTopics = ['封面', '本周结论', '已交付事项', '指标对比', '下周分工', '待定事项'];
 const pitchTopics = ['封面', '客户现状', '试点方案', '样本结果', '实施与验收', '待确认条件'];

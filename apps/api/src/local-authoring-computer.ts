@@ -5,7 +5,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { newEntityId } from '@keeco/ids';
 import { CuaDriverCliClient, CuaProvider, verifyDriverInstallation } from '@keeco/computer-use-cua';
-import { ComputerUseService } from '@keeco/plugins/builtin/computer';
+import { ComputerUseService } from '@keeco/plugins/computer-use';
 import {
   InMemoryInteractionStore,
   InteractionAuthority,

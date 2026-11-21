@@ -1,5 +1,6 @@
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
-import { pluginStatusLabels } from '../plugins/catalog/statusLabels';
+import { pluginStatusLabels } from '@keeco/shared/pluginUI/pluginStatusLabels';
+import type { PluginPackage } from './pluginLibraryPresentation';
 
 export type CatalogInstallation = {
   managedRevisionDigest?: string;
@@ -9,8 +10,9 @@ export type CatalogInstallation = {
 
 export function catalogStatus(
   rows: CatalogInstallation[],
-  pkg: { digest: string; builtin?: string | undefined }
+  pkg: Pick<PluginPackage, 'digest' | 'builtin' | 'hostRequirement'>
 ) {
+  if (pkg.hostRequirement) return pkg.hostRequirement;
   if (!rows.length) return 'not-installed';
   const states = new Set(
     rows
@@ -30,6 +32,10 @@ export function catalogStatus(
 }
 
 export function catalogStatusLabel(state: string) {
+  if (state === 'cordis-loaded') return copy('已加载');
+  if (state === 'cordis-not-loaded') return copy('未加载');
+  if (state === 'cordis-other-host') return copy('其他宿主提供');
+  if (state === 'desktop-host') return copy('当前环境未提供');
   if (state === 'connected') return copy('已连接');
   if (state === 'not-connected') return copy('未连接');
   if (state === 'installed_disabled') return copy('已停用');

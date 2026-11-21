@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { validateOutline } from '../../packages/plugins/src/builtin/office/service/src/generation.js';
+import { validateOutline } from '../../packages/plugins/src/modules/office/service/src/generation.js';
 
 it('rejects destructive or repeated targets before saving a preserved template outline', () => {
   const outline = {

@@ -1,5 +1,5 @@
 import { hostPluginBinding, hostPluginScope, setHostPluginEnabled } from './helpers/host-plugin.js';
-import { personalTodoTools } from '@keeco/plugins/builtin/personal-todos';
+import { personalTodoTools } from '@keeco/plugins/todos';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -570,6 +570,5 @@ it.each([false, true])(
       await host.close();
       await rm(root, { recursive: true, force: true });
     }
-  },
-  30_000
+  }
 );

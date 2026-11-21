@@ -7,8 +7,8 @@ import {
   type ExecutionPrincipal
 } from '@keeco/agent-runtime';
 import type { ArtifactRecord } from '@keeco/artifacts';
-import { FORMATS } from '@keeco/plugins/builtin/office';
-import type { SessionResources, SessionStore } from '@keeco/plugins/builtin/sessions';
+import { FORMATS } from '@keeco/plugins/documents';
+import type { SessionResources, SessionStore } from '@keeco/plugins/sessions';
 import type { CallCorrelationRecord } from '@keeco/harness';
 import type { Pool } from 'pg';
 import {

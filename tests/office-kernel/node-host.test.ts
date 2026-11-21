@@ -6,19 +6,19 @@ import {
   utf8Encode,
   writeU16,
   writeU32
-} from '../../packages/plugins/src/builtin/office/kernel/src/bytes.js';
-import { MAX_PART_BYTES } from '../../packages/plugins/src/builtin/office/kernel/src/host.js';
-import { createNodeHost } from '../../packages/plugins/src/builtin/office/kernel/src/node-host.js';
+} from '../../packages/plugins/src/modules/office/kernel/src/bytes.js';
+import { MAX_PART_BYTES } from '../../packages/plugins/src/modules/office/kernel/src/host.js';
+import { createNodeHost } from '../../packages/plugins/src/modules/office/kernel/src/node-host.js';
 import {
   applyCommands,
   inspectDocument,
   openDocument
-} from '../../packages/plugins/src/builtin/office/kernel/src/document.js';
-import { createPresentation } from '../../packages/plugins/src/builtin/office/kernel/src/create.js';
+} from '../../packages/plugins/src/modules/office/kernel/src/document.js';
+import { createPresentation } from '../../packages/plugins/src/modules/office/kernel/src/create.js';
 import {
   parseZip,
   zipFromParts
-} from '../../packages/plugins/src/builtin/office/kernel/src/zip.js';
+} from '../../packages/plugins/src/modules/office/kernel/src/zip.js';
 import { capture } from './host.js';
 import { testHost } from './host.js';
 

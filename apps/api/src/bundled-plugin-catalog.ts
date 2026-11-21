@@ -1,4 +1,6 @@
 import { bundledPluginMetadata } from './bundled-plugin-metadata.js';
+import { bundledContentDisplay } from './bundled-content-display.js';
+import { shippedBundleIcon } from '@keeco/plugins/composition';
 import { assetLocalization } from '@keeco/contracts';
 import { bundledPluginEnglish, bundledPluginTagEnglish } from './bundled-plugin-translations.js';
 import type { AssetLocalization } from '@keeco/contracts';
@@ -60,6 +62,10 @@ const keyByEntryId: Readonly<Record<string, string>> = {
   KeeCoMem: 'memory'
 };
 
+export function bundledProductKey(entryId: string) {
+  return keyByEntryId[entryId] ?? entryId.replace(/^keeco-/, '');
+}
+
 /** Every row comes from the running Loader profile; metadata cannot invent installation state. */
 export function bundledPluginCatalog(
   rows: readonly {
@@ -75,7 +81,7 @@ export function bundledPluginCatalog(
   const apiEntries = new Set(published?.profile.deployment?.apiEntryIds ?? []);
   const pins = new Map(published?.profile.artifacts.map((pin) => [pin.name, pin]) ?? []);
   return rows.map((row) => {
-    const key = keyByEntryId[row.id] ?? row.id.replace(/^keeco-/, '');
+    const key = bundledProductKey(row.id);
     if (seen.has(key)) throw new Error(`Duplicate market projection for ${key}`);
     seen.add(key);
     const display = bundledPluginMetadata.get(key) ?? {
@@ -83,6 +89,9 @@ export function bundledPluginCatalog(
       summary: '',
       tags: []
     };
+    const icon =
+      shippedBundleIcon(row.name) ??
+      (row.name === '@keeco/' + key ? bundledContentDisplay.get(key)?.icon : undefined);
     const pin = row.active && apiEntries.has(row.id) ? pins.get(row.name) : undefined;
     const readme = bundledPluginDocumentation(key)[0];
     return {
@@ -94,7 +103,7 @@ export function bundledPluginCatalog(
         ...assetLocalization({
           name: display.name,
           summary: display.summary,
-          i18n: {
+          i18n: bundledContentDisplay.get(key)?.i18n ?? {
             defaultLocale: 'zh-CN',
             translations: {
               'zh-CN': {
@@ -119,6 +128,7 @@ export function bundledPluginCatalog(
             }
           }
         }),
+        ...(icon ? { icon } : {}),
         ...(readme ? { documentation: readme.content } : {}),
         publisher: 'KeeCo',
         publisherOrigin: 'first-party',

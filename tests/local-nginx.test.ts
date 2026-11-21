@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const edge = join(process.cwd(), 'deploy/edge');
-const retiredLinKeeDeck = [
+const retiredLinkeeDeck = [
   'tongminglaic',
   'tongmin',
   'linkeedeck',
@@ -24,7 +24,7 @@ function read(name: string): string {
 }
 
 describe('KeeCo edge proxy', () => {
-  it('keeps 8080 on the Node gateway and drops retired LinKeeDeck hops', () => {
+  it('keeps 8080 on the Node gateway and drops retired LinkeeDeck hops', () => {
     const files = [
       'nginx.conf',
       'nginx.local-dev.conf.example',
@@ -33,7 +33,7 @@ describe('KeeCo edge proxy', () => {
     ];
     for (const name of files) {
       const body = read(name);
-      for (const token of retiredLinKeeDeck) {
+      for (const token of retiredLinkeeDeck) {
         expect(body, `${name} still mentions ${token}`).not.toContain(token);
       }
     }

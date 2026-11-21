@@ -29,6 +29,8 @@ import {
   MaterialHistory,
   materialSection
 } from './MaterialsNavigation';
+import { LocalFoldersProvider } from './LocalFolders';
+import { readHostBridge } from '@keeco/shared/host/hostBridge';
 import './UnifiedWorkspace.css';
 
 interface Surface {
@@ -123,31 +125,33 @@ function WorkspaceHost({ routes }: { routes: RouteObject[] }) {
   const routeBackRefusal = useCallback(() => !warnings.current.has(current.id), [current.id]);
 
   return (
-    <SessionLayout
-      historyAvailable={homeActive}
-      routeBackRefusal={routeBackRefusal}
-      navigation={
-        <WorkspaceNavigation
-          surfaces={surfaces}
-          homeActive={homeActive}
-          activateApplication={activateApplication}
-        />
-      }
-    >
-      {surfaces.map((surface) => (
-        <SurfacePanel
-          key={surface.id}
-          surface={surface}
-          active={surface.id === current.id}
-          routes={routes}
-          activateApplication={activateApplication}
-          onWarning={(warning) => {
-            if (warning) warnings.current.set(surface.id, warning);
-            else warnings.current.delete(surface.id);
-          }}
-        />
-      ))}
-    </SessionLayout>
+    <LocalFoldersProvider host={readHostBridge()?.localFiles}>
+      <SessionLayout
+        historyAvailable={homeActive}
+        routeBackRefusal={routeBackRefusal}
+        navigation={
+          <WorkspaceNavigation
+            surfaces={surfaces}
+            homeActive={homeActive}
+            activateApplication={activateApplication}
+          />
+        }
+      >
+        {surfaces.map((surface) => (
+          <SurfacePanel
+            key={surface.id}
+            surface={surface}
+            active={surface.id === current.id}
+            routes={routes}
+            activateApplication={activateApplication}
+            onWarning={(warning) => {
+              if (warning) warnings.current.set(surface.id, warning);
+              else warnings.current.delete(surface.id);
+            }}
+          />
+        ))}
+      </SessionLayout>
+    </LocalFoldersProvider>
   );
 }
 

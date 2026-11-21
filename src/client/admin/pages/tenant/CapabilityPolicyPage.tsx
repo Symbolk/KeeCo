@@ -4,7 +4,7 @@ import { ContentState } from '@keeco/components/basic/ContentState';
 import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Button, Form, Grid, Input, Select, Table } from '@keeco/components/basic';
 import { ProPageContainer } from '@keeco/components/advanced';
-import './ConsolePolicy.css';
+import '@keeco/components/advanced/ConsolePolicy.css';
 import {
   capabilityCopy,
   matchesCapability

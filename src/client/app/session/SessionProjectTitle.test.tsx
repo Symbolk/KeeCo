@@ -3,7 +3,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { SessionConversationTitle } from './SessionProjectTitle';
 
-vi.mock('@keeco/plugins/builtin/projects/client/projectApi', () => ({
+vi.mock('@keeco/plugins/projects/client/projectApi', () => ({
   getProject: async () => ({ project: { name: '产品发布' } }),
   projectHref: (id: string) => '/session?project=' + id
 }));

@@ -45,7 +45,7 @@ export interface ComputerUseDriverConfig {
 
 /**
  * Structural slice of the computer-use plugin bundle
- * (`@keeco/plugins/builtin/computer`) the route consumes — describeSnapshot() is
+ * (`@keeco/plugins/computer-use`) the route consumes — describeSnapshot() is
  * the LIVE capability probe; tests inject a stub without composing a plugin.
  */
 export interface ComputerUseStatusPlugin {

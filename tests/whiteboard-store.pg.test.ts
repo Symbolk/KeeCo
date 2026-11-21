@@ -6,8 +6,8 @@ import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { createPool, migrate, pgTransaction } from '@keeco/storage';
 import { AccountIdentityService, LoginThrottle } from '@keeco/identity';
-import * as whiteboard from '@keeco/plugins/builtin/whiteboard';
-import type { BoardActor } from '@keeco/plugins/builtin/whiteboard';
+import * as whiteboard from '@keeco/plugins/whiteboard';
+import type { BoardActor } from '@keeco/plugins/whiteboard';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];

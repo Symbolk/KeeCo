@@ -11,6 +11,7 @@ import { join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { createInterface } from 'node:readline';
 import { parseArgs } from 'node:util';
+import { checkoutProfile } from './checkout-profile.js';
 import { configPath, loadConfig, selectApplicationStorage } from '@keeco/config';
 import { DevelopmentBuildGate } from './dev-build-gate.js';
 import { developmentAssetChange } from './dev-asset-change.js';
@@ -19,13 +20,21 @@ import { prepareDevDesktopRuntime, prepareDevSystemCalendar } from './dev-deskto
 const { positionals, values } = parseArgs({
   args: process.argv.slice(2),
   allowPositionals: true,
-  options: { config: { type: 'string' } }
+  options: { config: { type: 'string' }, 'self-development': { type: 'boolean' } }
 });
 const mode = positionals[0] ?? 'desktop';
-if (positionals.length > 1 || !['desktop', 'web', 'both'].includes(mode))
-  throw new Error('Usage: npm run dev [desktop|web|both] [-- --config <file>]');
+if (
+  positionals.length > 1 ||
+  !['desktop', 'web', 'both'].includes(mode) ||
+  (values.config !== undefined && values['self-development'])
+)
+  throw new Error(
+    'Usage: npm run dev [desktop|web|both] [-- --config <file> | --self-development]'
+  );
 const browserRequested = mode === 'web' || mode === 'both';
-const filename = configPath(values.config === undefined ? [] : ['--config', values.config]);
+const filename = values['self-development']
+  ? join(checkoutProfile(realpathSync('.')), 'config.yaml')
+  : configPath(values.config === undefined ? [] : ['--config', values.config]);
 const config = await loadConfig(filename);
 // Profile guidance precedes the unified storage gate: a freshly prepared Web
 // template has neither a database nor a data root yet, and the operator must
@@ -222,7 +231,7 @@ compiler.once('exit', (code) => {
 });
 // The compiler cannot see Skills loaded through fs.readFileSync.
 // Restart the same workspace API when these runtime instructions change.
-const developmentRoot = 'packages/plugins/src/builtin/authoring';
+const developmentRoot = 'packages/plugins/src/modules/authoring';
 const automationSkills = 'packages/automation/skills';
 assetWatchers.push(
   watch(

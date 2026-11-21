@@ -4,6 +4,25 @@ import XCTest
 @testable import App
 
 final class KeePeerTlsTests: XCTestCase {
+  func testDiscoveryPressurePreservesTransportAndScanCompletions() {
+    var events = KeePeerEvents()
+    XCTAssertTrue(events.appendTransport(["kind": "result", "id": 7]))
+    for _ in 0..<128 { events.appendDiscovery(["kind": "discovery"]) }
+    events.appendDiscovery(["kind": "discovery-end", "scanId": 3])
+    XCTAssertTrue(events.appendTransport(["kind": "error", "id": 8]))
+    let first = events.poll()
+    XCTAssertEqual(first.prefix(2).compactMap { $0["id"] as? Int }, [7, 8])
+    var all = first
+    while true {
+      let page = events.poll()
+      if page.isEmpty { break }
+      XCTAssertLessThanOrEqual(page.count, 16)
+      all += page
+    }
+    XCTAssertEqual(all.count, 66)
+    XCTAssertEqual(all.last?["scanId"] as? Int, 3)
+  }
+
   private func call(_ peer: KeePeerTls, _ operation: String, _ input: [String: Any] = [:]) throws -> [String: Any] {
     let data = try JSONSerialization.data(withJSONObject: input)
     return try JSONSerialization.jsonObject(with: Data(peer.call(operation, String(data: data, encoding: .utf8)!).utf8)) as! [String: Any]

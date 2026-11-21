@@ -642,7 +642,7 @@ class TrustedQuickJsEngine private constructor(
         }
         quickJs.function("__keecoPeer") { args: Array<Any?> ->
             val operation = args.getOrNull(0) as? String ?: ""
-            val facility = peerTls ?: TrustedPeerTls().also { peerTls = it }
+            val facility = peerTls ?: TrustedPeerTls(appContext).also { peerTls = it }
             val response = facility.call(operation, args.getOrNull(1) as? String ?: "{}")
             if (operation == "close") peerTls = null
             response

@@ -1,5 +1,5 @@
 import { localSessionWorkspaceTargets } from './local-project-context.js';
-import type { ProjectApplicationGuard } from '@keeco/plugins/builtin/projects';
+import type { ProjectApplicationGuard } from '@keeco/plugins/projects';
 import type { SessionApplicationGuard } from './session-application-policy.js';
 import { createHash } from 'node:crypto';
 import { openLocalBrowserPages } from './local-browser-pages.js';
@@ -18,24 +18,20 @@ import {
   SqliteProjectFiles,
   SqliteProjectMaterials,
   type ProjectFileStore
-} from '@keeco/plugins/builtin/sessions';
+} from '@keeco/plugins/sessions';
 import {
   projectShellTools,
   projectFileNativeTools,
   projectProcessNativeTools,
   projectEnvironmentNativeTools
-} from '@keeco/plugins/builtin/project-files';
-import {
-  localPathSearchTool,
-  projectContextTools,
-  projectGitTools
-} from '@keeco/plugins/builtin/projects';
+} from '@keeco/plugins/project-files';
+import { localPathSearchTool, projectContextTools, projectGitTools } from '@keeco/plugins/projects';
 import {
   defineBrowserUsePlugin,
   createBrowserUseCordisPlugin,
   ProviderRegistry
-} from '@keeco/plugins/builtin/browser';
-import type { BuiltinToolContribution } from '@keeco/plugins/builtin';
+} from '@keeco/plugins/browser';
+import type { BuiltinToolContribution } from '@keeco/plugins/catalog';
 import {
   openSqliteInteractionStore,
   RecoveryService,
@@ -592,6 +588,7 @@ export async function mountLocalBuiltinTools(input: {
   );
   const browserFiber = context.plugin(createBrowserUseCordisPlugin(browser));
   await browserFiber;
+  const activeBrowsers = new ActiveBrowserResources();
   const invoke = boundary.invoker(
     createBrowserToolInvoker({
       permissions,
@@ -604,7 +601,7 @@ export async function mountLocalBuiltinTools(input: {
       },
       invocationIdFor,
       invoke: browser.invoke,
-      activeResources: new ActiveBrowserResources(),
+      activeResources: activeBrowsers,
       directory,
       recordSessionResource: async (i) =>
         interactionStore.associateSessionResource({ ...i, now: new Date() }),
@@ -634,6 +631,7 @@ export async function mountLocalBuiltinTools(input: {
     run: async (args, run, signal, dispatch) => invoke(spec.id, args, run, signal, dispatch)
   }));
   return {
+    activeBrowsers,
     browserPages,
     browser,
     attachments,

@@ -1,136 +1,192 @@
 .connected-enterprise-directory {
-  margin-top: 16px;
+  display: grid;
+  gap: var(--keeco-space-3);
+  margin-top: var(--keeco-space-1);
 }
+
+.plugin-connection-details:has(.connected-enterprise-directory) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--keeco-space-3);
+}
+
+.plugin-connection-details:has(.connected-enterprise-directory) .account-connection-footer {
+  margin-top: 0;
+  justify-content: flex-end;
+}
+
 .enterprise-service-address {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
-  padding-bottom: 20px;
-  margin-bottom: 20px;
-  border-bottom: 1px solid var(--cap-line);
+  gap: var(--keeco-space-2) var(--keeco-space-3);
+  min-height: var(--keeco-space-8);
+  margin: 0;
+  padding: var(--keeco-space-1) var(--keeco-space-2) var(--keeco-space-1) var(--keeco-space-3);
+  border: 0;
+  border-radius: var(--keeco-radius-md);
+  background: var(--keeco-color-bg-fill, var(--cap-soft));
   color: var(--cap-muted);
-  font-size: 12px;
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
   overflow-wrap: anywhere;
 }
+
+.enterprise-service-kicker {
+  flex: none;
+  color: var(--cap-text);
+  font-weight: var(--keeco-weight-strong);
+}
+
+.enterprise-service-url {
+  min-width: 0;
+}
+
 .enterprise-service-address .cap-status {
   margin-left: auto;
+  padding: 2px var(--keeco-space-2);
+  border-radius: var(--keeco-radius-pill);
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  font-weight: var(--keeco-weight-medium);
 }
-.connected-enterprise-directory .cap-directory {
-  grid-template-columns: minmax(160px, 220px) minmax(0, 1fr);
-  gap: 28px;
+
+.enterprise-resource-board {
+  overflow: hidden;
+  border: 1px solid var(--cap-line);
+  border-radius: var(--keeco-radius-lg);
+  background: var(--cap-surface);
 }
-.connected-enterprise-directory .cap-directory-nav button {
-  align-items: flex-start;
-}
-.connected-enterprise-directory .cap-directory-nav button svg {
-  flex: none;
-  margin-top: 2px;
-}
-.connected-enterprise-directory .cap-directory-nav button span {
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.enterprise-resource-heading {
+
+.enterprise-multi-switch {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: var(--keeco-space-1);
+  margin-bottom: var(--keeco-space-3);
 }
-.enterprise-resource-heading h3 {
+
+.enterprise-resource-stage {
   display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 0;
-  font-size: 19px;
-  font-weight: 600;
-  overflow-wrap: anywhere;
+  flex-direction: column;
+  min-width: 0;
+  padding: var(--keeco-space-4) var(--keeco-space-4) var(--keeco-space-2);
 }
-.enterprise-resource-heading p,
-.enterprise-resource-hint {
-  margin: 6px 0 0;
-  font-size: 12px;
-  color: var(--cap-muted);
-  line-height: 1.7;
-}
-.enterprise-resource-hint {
-  margin-bottom: 18px;
-}
+
 .enterprise-service-actions {
   display: flex;
   align-items: center;
+  flex: none;
   flex-wrap: wrap;
-  gap: 4px 16px;
+  gap: var(--keeco-space-2);
 }
-.enterprise-service-actions a {
-  min-height: 36px;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 12px;
-}
+
 .enterprise-resource-toolbar {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 20px;
-  border-bottom: 1px solid var(--cap-line);
-  margin-bottom: 8px;
-}
-.enterprise-resource-toolbar .cap-tabs {
-  margin: 0;
+  gap: var(--keeco-space-2);
+  margin: 0 0 var(--keeco-space-1);
+  padding: var(--keeco-space-1);
   border: 0;
-  gap: 22px;
+  border-radius: var(--keeco-radius-md);
+  background: var(--cap-soft);
 }
-.enterprise-resource-toolbar .cap-tabs button {
+
+.enterprise-resource-kinds {
   display: flex;
   align-items: center;
-  gap: 6px;
-}
-.enterprise-resource-toolbar .keeco-input {
-  flex: 1 1 200px;
+  gap: 2px;
   min-width: 0;
-  margin-block: 8px;
+  overflow-x: auto;
+  scrollbar-width: thin;
 }
+
+.enterprise-resource-kinds > button {
+  flex: none;
+}
+
+.enterprise-resource-search {
+  flex: 1 1 220px;
+  min-width: 180px;
+  max-width: 360px;
+  margin-inline-start: auto;
+}
+
 .enterprise-resource-list {
   padding: 0;
   margin: 0;
   list-style: none;
 }
+
 .enterprise-resource-list .cap-row {
   grid-template-columns: 36px minmax(0, 1fr) auto;
-  padding: 16px 0;
-  gap: 12px;
+  align-items: center;
+  gap: var(--keeco-space-3);
+  padding: var(--keeco-space-3) var(--keeco-space-1);
+  border-bottom: 1px solid var(--cap-line);
 }
+
+.enterprise-resource-list .cap-row:last-child {
+  border-bottom: 0;
+}
+
+.enterprise-resource-list .cap-group-icon {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border-radius: var(--keeco-radius-md);
+  background: var(--cap-soft);
+  color: var(--cap-accent);
+}
+
 .connection-resource-copy {
   display: grid;
-  gap: 4px;
+  gap: var(--keeco-space-1);
   min-width: 0;
 }
+
 .enterprise-resource-list .connection-resource-copy {
   color: var(--cap-text);
-  font-size: 14px;
+  font-size: var(--keeco-font-body);
+  font-weight: var(--keeco-weight-medium);
 }
+
 .enterprise-resource-list .connection-resource-copy span,
 .enterprise-resource-list .connection-resource-copy p {
-  color: var(--cap-muted);
-  font-size: 12px;
   margin: 0;
-  line-height: 1.6;
+  color: var(--cap-muted);
+  font-size: var(--keeco-font-caption);
+  font-weight: var(--keeco-weight-regular);
+  line-height: var(--keeco-leading-caption);
   overflow-wrap: anywhere;
 }
+
+.enterprise-resource-list .cap-status {
+  padding: 2px var(--keeco-space-2);
+  border-radius: var(--keeco-radius-pill);
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  font-weight: var(--keeco-weight-medium);
+}
+
+.connected-enterprise-directory > .cap-empty {
+  margin: 0;
+  padding: var(--keeco-space-8) var(--keeco-space-6);
+  border: 1px solid var(--cap-line);
+  border-radius: var(--keeco-radius-lg);
+  background: var(--cap-surface);
+}
+
 @container capability-page (max-width: 680px) {
-  .connected-enterprise-directory .cap-directory {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 20px;
+  .enterprise-resource-stage {
+    padding: var(--keeco-space-3);
   }
-  .connected-enterprise-directory .cap-directory-nav nav {
-    flex-direction: row;
+
+  .enterprise-resource-toolbar {
     flex-wrap: wrap;
   }
-  .connected-enterprise-directory .cap-directory-nav button {
-    width: auto;
-    max-width: 100%;
+
+  .enterprise-resource-search {
+    flex-basis: 100%;
+    max-width: none;
+    margin-inline-start: 0;
   }
 }

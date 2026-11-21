@@ -1,6 +1,12 @@
 import type { Context, Fiber, Plugin } from '@keeco/cordis';
 import type { PluginRegistration } from './mount.js';
 const activity = new WeakMap<object, () => boolean>();
+const controlledImplementations = new WeakSet<Fiber>();
+
+export function isControlledImplementation(fiber: Fiber): boolean {
+  return controlledImplementations.has(fiber);
+}
+
 export function controlledPluginIsActive(plugin: Plugin | undefined): boolean | undefined {
   return plugin && activity.get(plugin)?.();
 }
@@ -144,6 +150,7 @@ export class RuntimePluginControls {
             }
             if (enabled) {
               fiber = ctx.plugin(plugin, config);
+              controlledImplementations.add(fiber.ctx.fiber);
               await fiber;
               if (fiber.state !== 2) throw new RuntimePluginControlError('unavailable');
             }

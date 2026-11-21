@@ -1,11 +1,11 @@
 import { ApplicationSurface } from '../plugins/runtime';
-import { scopedMemorySections } from '@keeco/plugins/builtin/memory/client';
-import { CompactKnowledgePanel as KnowledgePanel } from '@keeco/plugins/builtin/knowledge/client/KnowledgeBrowser';
+import { scopedMemorySections } from '@keeco/plugins/memory/client';
+import { CompactKnowledgePanel as KnowledgePanel } from '@keeco/plugins/knowledge/client/KnowledgeBrowser';
 import { knowledgeHost } from './knowledgeHost';
 export {
   KnowledgeEntries,
   knowledgeSections
-} from '@keeco/plugins/builtin/knowledge/client/KnowledgeBrowser';
+} from '@keeco/plugins/knowledge/client/KnowledgeBrowser';
 export function CompactKnowledgePanel({
   onLocationChange
 }: {
@@ -19,7 +19,7 @@ export {
   automationSections,
   automationSectionHref,
   type AutomationSection
-} from '@keeco/plugins/builtin/automation/client';
+} from '@keeco/plugins/automation/client';
 export const memorySectionHref = (section: MemorySection) => `/memory/personal?section=${section}`;
 
 export function CompactMemoryPanel({

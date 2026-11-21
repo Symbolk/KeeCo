@@ -1,7 +1,7 @@
-import '../../packages/plugins/src/builtin/office/service/src/node-platform.js';
+import '../../packages/plugins/src/modules/office/service/src/node-platform.js';
 import { describe, expect, test } from 'vitest';
 import { parseZip, zipFromParts } from '@keeco/office-kernel';
-import { OoxmlPackage } from '../../packages/plugins/src/builtin/office/service/src/ooxml-package.js';
+import { OoxmlPackage } from '../../packages/plugins/src/modules/office/service/src/ooxml-package.js';
 
 const encoder = new TextEncoder();
 

@@ -2,7 +2,9 @@ import { accountWorld } from './helpers/account-world.js';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { FastifyInstance } from 'fastify';
+import Fastify, { type FastifyInstance } from 'fastify';
+import { AgentAuthoringService, InMemoryAgentPlatformStore } from '@keeco/plugins/agents';
+import { registerAgentPlatformRoutes } from '../apps/api/src/agent-platform.js';
 import { configSchema } from '@keeco/config';
 import { buildApp } from '../apps/api/src/app.js';
 
@@ -26,6 +28,33 @@ const SPEC = {
   graph: { nodes: [{ id: 'start', kind: 'llm', name: 'Start' }], controlEdges: [] },
   triggerContract: { triggers: [{ id: 't1', kind: 'conversation' }] }
 };
+
+it('pages the authenticated author’s agents independently of same-named agents from another author', async () => {
+  const server = Fastify();
+  cleanup.push(() => server.close());
+  const service = new AgentAuthoringService(new InMemoryAgentPlatformStore());
+  const actor = { tenantId: 'tenant', userId: 'author' };
+  registerAgentPlatformRoutes(server, { service, resolveActor: () => actor });
+  const ids = [];
+  for (let i = 0; i < 101; i++) {
+    const { agent } = await service.createAgent({
+      tenantId: actor.tenantId,
+      actor: actor.userId,
+      name: 'Review'
+    });
+    ids.push(agent.id);
+  }
+  await service.createAgent({ tenantId: actor.tenantId, actor: 'another-author', name: 'Review' });
+  const first = (await server.inject({ url: '/api/v1/agents?mine=true' })).json() as {
+    id: string;
+  }[];
+  expect(first).toHaveLength(100);
+  const second = (
+    await server.inject({ url: '/api/v1/agents?mine=true&beforeId=' + first.at(-1)!.id })
+  ).json() as { id: string }[];
+  expect([...first, ...second].map((row) => row.id)).toEqual(ids.sort().reverse());
+  expect((await server.inject({ url: '/api/v1/agents' })).json()).toHaveLength(102);
+});
 
 describe('agent authoring wiring without a database', () => {
   it('leaves routes unregistered and reports the component disabled', async () => {

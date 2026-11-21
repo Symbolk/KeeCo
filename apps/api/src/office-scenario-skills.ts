@@ -1,10 +1,10 @@
-import { instructionSkillDisplay } from '@keeco/plugins/builtin/skills';
+import { instructionSkillDisplay } from '@keeco/plugins/skills';
 import {
   assetLocalization,
   type AssetLocalization,
   type SessionOfficeScenario
 } from '@keeco/contracts';
-import { SkillError, type SkillRecord, type SkillService } from '@keeco/plugins/builtin/skills';
+import { SkillError, type SkillRecord, type SkillService } from '@keeco/plugins/skills';
 import { upsertInstructionSkill } from './builtin-skill-upsert.js';
 import { extendedLibraryDefinitions, LIBRARY_SKILL_ACTOR } from './skill-library-content.js';
 

@@ -245,7 +245,11 @@ export function createA2AHttpHandler(
       }
     }
 
-    const transport = inbound.transportHandlerFor(agentKey);
+    const cachedAgent = SUBMIT_METHODS.has(methodName) ? null : inbound.agentOf(agentKey);
+    const transport = inbound.transportHandlerFor(
+      agentKey,
+      cachedAgent ?? (await inbound.findLiveAgent(agentKey, principal))
+    );
     if (!transport) {
       sendJson(
         res,

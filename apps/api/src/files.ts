@@ -1,6 +1,6 @@
 import { PluginUnavailableError } from './plugin-errors.js';
 import type { DocumentContentStore, DocumentContentReference } from '@keeco/document';
-import { FileError } from '@keeco/plugins/builtin/files';
+import { FileError } from '@keeco/plugins/files';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { pgCoordinatedTransaction, pgExecutor } from '@keeco/storage';
 import type { Pool, PoolClient } from 'pg';
@@ -72,7 +72,7 @@ const visibleSources = (trashReady: boolean) =>
         SELECT 1 FROM file_catalog_trash t WHERE t.tenant_id=$1 AND t.owner_user_id=$2
           AND t.source_kind=s.kind AND t.source_id=s.id))`
     : fileSources;
-export { FileError } from '@keeco/plugins/builtin/files';
+export { FileError } from '@keeco/plugins/files';
 
 export class PgFileCatalog {
   constructor(
@@ -357,7 +357,7 @@ export function registerFileRoutes(
     commandsForRequest?: (
       request: FastifyRequest
     ) => Pick<
-      import('@keeco/plugins/builtin/files').SqliteFileCatalog,
+      import('@keeco/plugins/files').SqliteFileCatalog,
       'version' | 'command' | 'lookupReceipt'
     >;
     forRequest?: (

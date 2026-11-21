@@ -4,14 +4,15 @@ import { chromium } from 'playwright';
 import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
 import { newEntityId } from '@keeco/ids';
 import type { RunRecord, RunStore, ExecutionBinding } from '@keeco/agent-runtime';
-import { InMemoryInteractionStore } from '@keeco/interaction-runtime';
-import { FrameHub } from '@keeco/interaction-view';
-import { BrowserFrameSource, ProviderRegistry } from '@keeco/browser-use';
-import { defineBrowserUsePlugin } from '@keeco/plugins/builtin/browser';
+import { InMemoryInteractionStore, LeaseManager } from '@keeco/interaction-runtime';
+import { FrameHub, ClientPortService, ControlChannel, ViewGateway } from '@keeco/interaction-view';
+import { BrowserFrameSource, BrowserHumanPort, ProviderRegistry } from '@keeco/browser-use';
+import { defineBrowserUsePlugin } from '@keeco/plugins/browser';
 import {
   ActiveBrowserResources,
   createArtifactOwnedAttachmentPort,
   createBrowserToolInvoker,
+  canResumeInteractionRun,
   createLedgerAuthoritySource,
   type InteractionIdentityDirectory
 } from '../../apps/api/src/interaction-compose.js';
@@ -60,6 +61,13 @@ function ledgerWithRun() {
         subject: { kind: 'user', id: OWNER_USER },
         source: 'http-session',
         delegatedBy: null
+      },
+      sessionContext: {
+        sessionId: newEntityId(),
+        policyRevision: 1,
+        digest: 'test',
+        sourceInputSeq: 1,
+        sections: []
       },
       prompt: 'browse',
       tools: []
@@ -179,7 +187,16 @@ describe.skipIf(!chromiumReady)('WP07 slice B: CDP screencast frames into a real
     expect(first.mimeType).toBe('image/png');
     expect(first.frameRef).toMatch(new RegExp(`^cdp:${resourceId}:\\d+$`));
     expect(first.revision).toBeGreaterThan(0);
-    expect(first.transform.transformRevision).toBe(first.revision);
+    // An iframe attaching can advance content while preserving the page's coordinate system.
+    expect(first.transform.transformRevision).toBeGreaterThan(0);
+    expect(first.transform.transformRevision).toBeLessThanOrEqual(first.revision);
+    await until(
+      () =>
+        hub.ring(resourceId)?.latest()?.transform.transformRevision ===
+        plugin.provider.transformRevision?.(resourceId),
+      10_000,
+      'frame carrying the live input transform'
+    );
     expect(first.transform.scale).toBeGreaterThan(0);
     expect(first.transform.capturedWidthPx).toBeGreaterThan(0);
     expect(first.transform.logicalWidth).toBeGreaterThan(0);
@@ -235,6 +252,68 @@ describe.skipIf(!chromiumReady)('WP07 slice B: CDP screencast frames into a real
     // interval (dropped captures leave no trace, by design).
     for (let i = 1; i < ingestTimes.length; i += 1) {
       expect(ingestTimes[i]! - ingestTimes[i - 1]!).toBeGreaterThanOrEqual(140);
+    }
+
+    // A second workspace tab becomes the model's default. Handing the first
+    // one back must route the next tool there and reject the other's old input.
+    const second = (await invoker(
+      'browser.open',
+      { url: site.baseUrl + '/detail' },
+      ledger.run
+    )) as { opened: boolean; resourceId: string };
+    expect(second.opened).toBe(true);
+    try {
+      const other = (await invoker('browser.observe', { modes: ['dom'] }, ledger.run)) as {
+        observationId: string;
+        revision: number;
+      };
+      expect(await invoker('browser.read', {}, ledger.run)).toMatchObject({
+        text: expect.stringContaining('Details')
+      });
+      const human = new BrowserHumanPort({ store, provider: plugin.provider });
+      const controls = new ClientPortService({
+        store,
+        leases: new LeaseManager({ store }),
+        gateway: new ViewGateway(),
+        control: new ControlChannel(store, human, human),
+        subjectId: ACCOUNT,
+        context: {
+          viewFacts: (id, subject) => human.viewFacts(id, subject),
+          observeFresh: (id) => human.observeFresh(id),
+          canResumeRun: (id) =>
+            canResumeInteractionRun(ledger.store, directory, id, ACCOUNT, active)
+        }
+      });
+      await controls.takeover(resourceId);
+      expect((await controls.resume(resourceId)).regrantedLeaseId).toBeTruthy();
+      expect(await invoker('browser.read', {}, ledger.run)).toMatchObject({
+        text: expect.stringContaining('姓名')
+      });
+      const stale = await invoker(
+        'browser.act',
+        {
+          invocationId: newEntityId(),
+          action: {
+            kind: 'pointer',
+            action: 'click',
+            frameRef: 'other-tab',
+            x: 10,
+            y: 10,
+            target: {
+              observationId: other.observationId,
+              revision: other.revision,
+              targetRef: 'dom:any'
+            },
+            transformRevision: plugin.provider.transformRevision!(resourceId)
+          }
+        },
+        ledger.run
+      );
+      expect(stale).toMatchObject({
+        receipt: { execution: 'rejected', effect: 'none', errorCode: 'observation_stale' }
+      });
+    } finally {
+      await plugin.service.stop({ resourceId: second.resourceId, reason: 'model_stop' });
     }
 
     // -- close: the cast detaches and the ring goes still ----------------------

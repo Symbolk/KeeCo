@@ -2,7 +2,7 @@ import { localizedAsset } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import type { Plugin } from '@keeco/cordis';
 import type { SessionGuard } from './session-auth.js';
-import type { AgentLifecycleService } from '@keeco/plugins/builtin/agents';
+import type { AgentLifecycleService } from '@keeco/plugins/agents';
 import type { AgentRunService, RunStore } from '@keeco/agent-runtime';
 import { principalOfMachineCredential } from '@keeco/agent-runtime';
 import { SecretsBox } from '@keeco/secrets';
@@ -91,6 +91,7 @@ export interface A2ARuntimeScope {
 }
 
 export interface A2AProductionDeps {
+  readonly mayUseRelease?: (userId: string, agentId: string, releaseId: string) => Promise<boolean>;
   /** REQUIRED: real identity service (session resolution). */
   readonly identity: { resolveSession: SessionGuard['resolve'] };
   /** REQUIRED: real agent lifecycle (installations → pinned releases). */
@@ -172,39 +173,49 @@ export interface A2AProductionConfig {
 export function installedAgentCardSource(deps: {
   readonly lifecycle: AgentLifecycleService;
   readonly scope: A2ARuntimeScope;
+  readonly security?: A2APublishedAgent['security'];
 }): A2ACardSource {
   const { lifecycle, scope } = deps;
-  return {
-    async listPublishedAgents(principal) {
-      // Defense in depth: authorize() already refuses foreign tenants; the
-      // card source never even lists them.
-      if (principal && principal.tenantId !== scope.tenantId) return [];
-      const installations = await lifecycle.listInstallations(scope.tenantId);
-      const published: A2APublishedAgent[] = [];
-      for (const installation of installations) {
-        if (installation.status !== 'installed') continue;
-        try {
-          const resolved = await lifecycle.resolveInstalledConfig({
-            allowGraph: true,
-            tenantId: scope.tenantId,
-            agentId: installation.agentId
-          });
-          const spec = resolved.canonicalSpec;
-          if (spec.protocolPolicy?.a2a !== true) continue;
-          // T7 runtime deactivation (0226): the LIVE switch, not the immutable
-          // per-revision policy, decides visibility — flipping it removes the
-          // agent from discovery on the next listing, with no republish.
-          if (await lifecycle.isA2ADisabled(scope.tenantId, installation.agentId)) continue;
-          published.push({
-            agentKey: installation.agentId,
-            name:
-              localizedAsset(spec.metadata, spec.metadata.i18n?.defaultLocale ?? 'zh-CN').name ||
-              installation.agentId,
-            description: localizedAsset(spec.metadata, spec.metadata.i18n?.defaultLocale ?? 'zh-CN')
-              .description,
-            // The immutable revision identity is the honest card version.
-            version: resolved.revision.revisionDigest,
-            skills: spec.dependencyRequirements
+  const findPublishedAgent: NonNullable<A2ACardSource['findPublishedAgent']> = async (
+    agentId,
+    principal
+  ) => {
+    if (principal && principal.tenantId !== scope.tenantId) return null;
+    try {
+      const resolved = await lifecycle.resolveInstalledConfig({
+        allowGraph: true,
+        tenantId: scope.tenantId,
+        agentId
+      });
+      const installation = resolved.installation;
+      const spec = resolved.canonicalSpec;
+      if (spec.protocolPolicy?.a2a !== true) return null;
+      // T7 runtime deactivation (0226): the LIVE switch, not the immutable
+      // per-revision policy, decides visibility — flipping it removes the
+      // agent from discovery on the next listing, with no republish.
+      if (await lifecycle.isA2ADisabled(scope.tenantId, installation.agentId)) return null;
+      const publicCard =
+        resolved.release.audience === 'store' && spec.protocolPolicy.publicCard === true;
+      const display = localizedAsset(spec.metadata, spec.metadata.i18n?.defaultLocale ?? 'zh-CN');
+      const name = display.name || installation.agentId;
+      return {
+        publicCard,
+        ...(deps.security ? { security: deps.security } : {}),
+        agentKey: installation.agentId,
+        name,
+        description: display.description,
+        // The immutable revision identity is the honest card version.
+        version: resolved.revision.revisionDigest,
+        skills: publicCard
+          ? [
+              {
+                id: installation.agentId,
+                name,
+                description: display.description || name,
+                tags: spec.metadata.tags ?? []
+              }
+            ]
+          : spec.dependencyRequirements
               .filter((dep) => dep.kind === 'skill')
               .map((dep) => ({
                 id: dep.id,
@@ -212,17 +223,27 @@ export function installedAgentCardSource(deps: {
                 description: `skill dependency ${dep.id}`,
                 tags: []
               })),
-            // The adapter accepts text parts only (server-side admission).
-            defaultInputModes: ['text/plain'],
-            defaultOutputModes: ['text/plain'],
-            tools: spec.pluginBindings.flatMap((binding) => [...binding.operations]),
-            agent: { agentId: installation.agentId, installationId: installation.id }
-          });
-        } catch {
-          // Not live: uninstalled, revoked, drifted or graph-semantic —
-          // invisible and non-executable, exactly like the E01 refusal.
-          continue;
-        }
+        // The adapter accepts text parts only (server-side admission).
+        defaultInputModes: ['text/plain'],
+        defaultOutputModes: ['text/plain'],
+        tools: spec.pluginBindings.flatMap((binding) => [...binding.operations]),
+        agent: { agentId: installation.agentId, installationId: installation.id }
+      };
+    } catch {
+      // Not live: uninstalled, revoked, drifted or graph-semantic —
+      // invisible and non-executable, exactly like the E01 refusal.
+      return null;
+    }
+  };
+  return {
+    findPublishedAgent,
+    async listPublishedAgents(principal) {
+      if (principal && principal.tenantId !== scope.tenantId) return [];
+      const published: A2APublishedAgent[] = [];
+      for (const installation of await lifecycle.listInstallations(scope.tenantId)) {
+        if (installation.status !== 'installed') continue;
+        const agent = await findPublishedAgent(installation.agentId, principal);
+        if (agent) published.push(agent);
       }
       return published;
     }
@@ -345,6 +366,7 @@ export function a2aMachineExecutionPrincipalMint(
  * is compared as the FULL subject (kind+id+tenant+workspace).
  */
 export function deploymentA2AAuthorization(deps: {
+  readonly mayUseRelease?: A2AProductionDeps['mayUseRelease'];
   readonly identity: { resolveSession: SessionGuard['resolve'] };
   readonly peerApprovals: A2APeerApprovalStore;
   readonly lifecycle: AgentLifecycleService;
@@ -482,6 +504,7 @@ export function deploymentA2AAuthorization(deps: {
             const resolved = await lifecycle.resolveInstalledConfig({
               allowGraph: true,
               tenantId: scope.tenantId,
+              personalUseBy: principal.kind === 'user' ? principal.id : null,
               agentId: operation.agentKey
             });
             if (resolved.canonicalSpec.protocolPolicy?.a2a !== true) {
@@ -499,6 +522,18 @@ export function deploymentA2AAuthorization(deps: {
                 allowed: false,
                 code: 'agent-a2a-disabled',
                 message: 'agent A2A exposure is deactivated'
+              };
+            }
+            if (
+              principal.kind === 'user' &&
+              resolved.release.audience === 'store' &&
+              resolved.canonicalSpec.protocolPolicy.publicCard &&
+              !(await deps.mayUseRelease?.(principal.id, operation.agentKey, resolved.release.id))
+            ) {
+              return {
+                allowed: false,
+                code: 'release-access-required',
+                message: 'Caller has no grant for this release.'
               };
             }
             return { allowed: true };
@@ -894,7 +929,38 @@ export function defineA2AProductionPlugin(
   if (!config?.cookieName) throw new Error('a2a production plugin: cookieName is required');
 
   const trustedOrigins = [new URL(config.baseUrl).origin, ...(config.trustedOrigins ?? [])];
-  const agents = installedAgentCardSource(deps);
+  const securitySchemes: NonNullable<A2APublishedAgent['security']>['securitySchemes'] = {
+    session: {
+      scheme: {
+        $case: 'apiKeySecurityScheme',
+        value: {
+          name: config.cookieName,
+          location: 'cookie',
+          description: 'KeeCo session at the publishing site'
+        }
+      }
+    }
+  };
+  if (deps.machine)
+    securitySchemes.bearer = {
+      scheme: {
+        $case: 'httpAuthSecurityScheme',
+        value: {
+          scheme: 'Bearer',
+          bearerFormat: '',
+          description: 'Service credential with A2A permission for this endpoint'
+        }
+      }
+    };
+  const agents = installedAgentCardSource({
+    ...deps,
+    security: {
+      securitySchemes,
+      securityRequirements: Object.keys(securitySchemes).map((name) => ({
+        schemes: { [name]: { list: [] } }
+      }))
+    }
+  });
   const authorization = deploymentA2AAuthorization({
     identity: deps.identity,
     peerApprovals: deps.peerApprovals,
@@ -902,6 +968,7 @@ export function defineA2AProductionPlugin(
     scope: deps.scope,
     cookieName: config.cookieName,
     trustedOrigins,
+    mayUseRelease: deps.mayUseRelease,
     ...(deps.machine !== undefined ? { machine: deps.machine } : {})
   });
   return defineA2AProtocolPlugin(

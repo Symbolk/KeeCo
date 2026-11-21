@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import FilesPage from './FilesPage';
 
-vi.mock('@keeco/plugins/builtin/office/client/OfficePreview', () => ({
+vi.mock('@keeco/plugins/documents/client/OfficePreview', () => ({
   OfficePreviewSurface: ({
     documentId,
     attachmentId,
@@ -54,7 +54,7 @@ vi.mock('@keeco/shared/hooks', () => ({
     refetch: vi.fn()
   })
 }));
-vi.mock('@keeco/plugins/builtin/knowledge/client/hooks', () => ({
+vi.mock('@keeco/plugins/knowledge/client/hooks', () => ({
   useKnowledgeBases: () => ({
     data: [{ id: 'team-base', name: '团队资料库', itemCount: 2 }],
     isLoading: false,
@@ -148,6 +148,7 @@ describe('desktop-style file browser', () => {
       </MemoryRouter>
     );
     await screen.findByRole('button', { name: /^项目资料$/ });
+    expect(await screen.findByRole('button', { name: '交付报告' })).toBeTruthy();
     expect(screen.queryByRole('navigation', { name: '项目与会话' })).toBeNull();
     expect(screen.queryByRole('navigation', { name: '工作空间位置' })).toBeNull();
     unmount();
@@ -166,27 +167,30 @@ describe('desktop-style file browser', () => {
     );
     expect(await screen.findByRole('button', { name: '交付报告' })).toBeTruthy();
   });
-  it('opens the current file once across catalog and session versions and keeps independent namesakes', async () => {
-    const file = { ...entry('doc', 'document', '交付报告'), version: 2 };
-    const other = { ...file, id: 'another-document' };
-    request.mockImplementation(async (path, options) => {
-      if (path.endsWith('/scopes')) return { scopes: [] };
-      if (path.endsWith('/entry')) return options.query.id === file.id ? file : other;
-      return { data: [file, other], ancestors: [], hasMore: false, directoriesReady: true };
-    });
-    render(
-      <MemoryRouter initialEntries={['/files']}>
-        <BrowserHarness />
-      </MemoryRouter>
-    );
-    const merged = await screen.findByText('我的文件、产品研发');
-    const row = merged.closest<HTMLElement>('[role="listitem"]')!;
-    expect(screen.getAllByRole('button', { name: '交付报告' })).toHaveLength(2);
-    await openRow(within(row).getByRole('button', { name: '交付报告' }));
-    expect((await screen.findByLabelText('文档渲染器')).getAttribute('data-document-id')).toBe(
-      'doc'
-    );
-  });
+  it.each(['/files', '/files?section=self', '/files?section=results', '/files?view=recent'])(
+    'opens the current file once across catalog and session versions and keeps independent namesakes at %s',
+    async (route) => {
+      const file = { ...entry('doc', 'document', '交付报告'), version: 2 };
+      const other = { ...file, id: 'another-document' };
+      request.mockImplementation(async (path, options) => {
+        if (path.endsWith('/scopes')) return { scopes: [] };
+        if (path.endsWith('/entry')) return options.query.id === file.id ? file : other;
+        return { data: [file, other], ancestors: [], hasMore: false, directoriesReady: true };
+      });
+      render(
+        <MemoryRouter initialEntries={[route]}>
+          <BrowserHarness />
+        </MemoryRouter>
+      );
+      const merged = await screen.findByText('会话产物、产品研发');
+      const row = merged.closest<HTMLElement>('[role="listitem"]')!;
+      expect(screen.getAllByRole('button', { name: '交付报告' })).toHaveLength(2);
+      await openRow(within(row).getByRole('button', { name: '交付报告' }));
+      expect((await screen.findByLabelText('文档渲染器')).getAttribute('data-document-id')).toBe(
+        'doc'
+      );
+    }
+  );
   it('opens in list view and preserves an explicitly chosen layout while navigating', async () => {
     const { container } = render(
       <MemoryRouter initialEntries={['/files?section=self']}>
@@ -212,7 +216,7 @@ describe('desktop-style file browser', () => {
     );
     fireEvent.click(
       within(screen.getByRole('navigation', { name: '文件夹路径' })).getByRole('button', {
-        name: '我的文件'
+        name: '会话产物'
       })
     );
     await screen.findByRole('button', { name: /^项目资料$/ });
@@ -248,14 +252,14 @@ describe('desktop-style file browser', () => {
     );
     await openRow(screen.findByRole('button', { name: /^项目资料$/ }));
     await screen.findByRole('button', { name: /^调研报告$/ });
-    const area = screen.getByLabelText('我的文件文件区域');
+    const area = screen.getByLabelText('会话产物文件区域');
     area.scrollTop = 180;
     fireEvent.scroll(area);
     await openRow(screen.getByRole('button', { name: /^调研报告$/ }));
     await screen.findByLabelText('文档渲染器');
     fireEvent.click(screen.getByRole('button', { name: '返回文件列表' }));
     await screen.findByRole('button', { name: /^调研报告$/ });
-    expect(screen.getByLabelText('我的文件文件区域').scrollTop).toBe(180);
+    expect(screen.getByLabelText('会话产物文件区域').scrollTop).toBe(180);
   });
   it('rechecks the source after returning and never shows a previously opened document on denial', async () => {
     let denied = false;
@@ -322,7 +326,7 @@ describe('desktop-style file browser', () => {
     expect(screen.queryByRole('button', { name: '上一级文件夹' })).toBeNull();
     fireEvent.click(
       within(screen.getByRole('navigation', { name: '文件夹路径' })).getByRole('button', {
-        name: '我的文件'
+        name: '会话产物'
       })
     );
     await screen.findByRole('button', { name: /^项目资料$/ });

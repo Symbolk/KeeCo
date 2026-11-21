@@ -1,5 +1,12 @@
 import { Context, FiberState, mountServiceScope, type Plugin } from '@keeco/cordis';
-import type { BoundSessionPlugin, ExecutionBinding, ExecutionTarget } from '@keeco/agent-runtime';
+import {
+  type BoundSessionPlugin,
+  type BoundTool,
+  type ExecutionBinding,
+  type ExecutionTarget
+} from '@keeco/agent-runtime';
+import { sessionPluginSelectionKey } from '@keeco/contracts';
+import { registerDeferredSessionPlugins, sessionPluginGroups } from './deferred-session-plugins.js';
 import {
   createCompositionPlugin,
   createCompositionRevision,
@@ -15,7 +22,7 @@ import type { AgentBindingUseGuard } from '../agent-binding-use.js';
 /** The closure holds the host runtime and binding. Only register is published in the child. */
 function sessionCapabilities(
   root: Context,
-  binding: ExecutionBinding,
+  boundTools: readonly BoundTool[],
   targets: readonly ExecutionTarget[],
   runFor: NativeRunResolver,
   modelTools: ToolRuntime | undefined,
@@ -36,7 +43,7 @@ function sessionCapabilities(
       if (!modelTools && capabilities.length) throw new Error('session_tools_unavailable');
       caller.fiber.effect(function* () {
         for (const id of capabilities) {
-          const tool = binding.tools.find((row) => row.capability === id);
+          const tool = boundTools.find((row) => row.capability === id);
           if (!tool) continue;
           const target = targets.find((value) => value.describeCapability?.(id));
           if (!target || target.describeCapability?.(id)?.version !== tool.capabilityVersion)
@@ -69,42 +76,75 @@ export async function sessionPluginComposition(
   resolve: (entry: BoundSessionPlugin) => Promise<PluginRegistration>,
   withBindingCommitGuard?: AgentBindingUseGuard
 ): Promise<readonly Plugin[]> {
-  if (!binding.pluginComposition)
-    return sessionPluginAdapters(binding, targets, runFor, withBindingCommitGuard);
+  const composition = binding.pluginComposition ?? [];
+  const deferred = sessionPluginGroups(composition.filter((entry) => entry.onDemand));
+  const eager = composition.filter((entry) => !entry.onDemand);
+  const grouped = deferred.map((entries) => {
+    const keys = new Set(entries.map((entry) => sessionPluginSelectionKey(entry.selection)));
+    return {
+      entries,
+      tools: binding.tools.filter(
+        (tool) => tool.sessionPlugin && keys.has(sessionPluginSelectionKey(tool.sessionPlugin))
+      )
+    };
+  });
+  // A tool-only installation has no Cordis session entry. Its scoped adapter follows
+  // the same discovery boundary, including MCP tools called through registry aliases.
+  if (binding.tools.some((tool) => tool.capability === 'tools.load')) {
+    const installations = new Map<string, BoundTool[]>();
+    for (const tool of binding.tools) {
+      if (!tool.automaticSessionPlugin || !tool.sessionPlugin) continue;
+      const key = sessionPluginSelectionKey(tool.sessionPlugin);
+      const group = installations.get(key) ?? [];
+      group.push(tool);
+      installations.set(key, group);
+    }
+    for (const tools of installations.values()) grouped.push({ entries: [], tools });
+  }
+  const deferredTools = new Set(grouped.flatMap((group) => group.tools));
   const installed = sessionPluginAdapters(
-    { ...binding, tools: binding.tools.filter((tool) => !tool.cordis) },
+    {
+      ...binding,
+      tools: binding.tools.filter(
+        (tool) => (!binding.pluginComposition || !tool.cordis) && !deferredTools.has(tool)
+      )
+    },
     targets,
     runFor,
     withBindingCommitGuard
   );
-  if (!binding.pluginComposition.length) return installed;
-  const registrations = await Promise.all(binding.pluginComposition.map(resolve));
-  const entries = binding.pluginComposition.map((row, index) => ({
-    ...row.entry,
-    ...(!('config' in row.entry) && registrations[index]?.config !== undefined
-      ? { config: registrations[index]!.config }
-      : {})
-  }));
-  for (const [index, registration] of registrations.entries()) {
-    if (registration.name !== entries[index]!.name || registration.id !== entries[index]!.id)
-      throw new SessionPluginBindingError('session_plugin_module_changed');
-  }
-  const modules = new Map<string, PluginRegistration>();
-  for (const registration of registrations) {
-    const previous = modules.get(registration.name);
-    if (previous && previous.plugin !== registration.plugin)
-      throw new Error('Conflicting Cordis module versions in one session');
-    modules.set(registration.name, registration);
-  }
-  const preset = createCompositionPlugin(
-    createCompositionRevision(binding.bindingId, entries),
-    [...modules.values()].map(({ name, plugin }) => ({ name, plugin }))
-  );
-  async function mountModules(ctx: Context) {
+
+  async function mount(
+    ctx: Context,
+    rows: readonly BoundSessionPlugin[],
+    tools: readonly BoundTool[]
+  ) {
+    const registrations = await Promise.all(rows.map(resolve));
+    const entries = rows.map((row, index) => ({
+      ...row.entry,
+      ...(!('config' in row.entry) && registrations[index]?.config !== undefined
+        ? { config: registrations[index]!.config }
+        : {})
+    }));
+    for (const [index, registration] of registrations.entries()) {
+      if (registration.name !== entries[index]!.name || registration.id !== entries[index]!.id)
+        throw new SessionPluginBindingError('session_plugin_module_changed');
+    }
+    const modules = new Map<string, PluginRegistration>();
+    for (const registration of registrations) {
+      const previous = modules.get(registration.name);
+      if (previous && previous.plugin !== registration.plugin)
+        throw new Error('Conflicting Cordis module versions in one session');
+      modules.set(registration.name, registration);
+    }
+    const preset = createCompositionPlugin(
+      createCompositionRevision(binding.bindingId, entries),
+      [...modules.values()].map(({ name, plugin }) => ({ name, plugin }))
+    );
     const modelTools = ctx.get('tools');
     const parentPrompt = ctx.get('systemPrompt');
     const scope = mountServiceScope(ctx, `session plugins ${binding.bindingId}`).context;
-    const provides = new Set(binding.pluginComposition!.flatMap((row) => row.provide));
+    const provides = new Set(rows.flatMap((row) => row.provide));
     // A module can supply its own tools or prompt. A native tool runtime always
     // needs a private prompt for its schema provider, even in that case.
     if (parentPrompt || modelTools) {
@@ -117,7 +157,7 @@ export async function sessionPluginComposition(
     }
     scope.provide(
       'sessionCapabilities',
-      sessionCapabilities(scope, binding, targets, runFor, modelTools, withBindingCommitGuard)
+      sessionCapabilities(scope, tools, targets, runFor, modelTools, withBindingCommitGuard)
     );
     await scope.plugin(preset);
     // Publish only after the full Loader batch is ready. Unpublish first on
@@ -127,15 +167,57 @@ export async function sessionPluginComposition(
         parentPrompt.includeContributions(local.systemPrompt)
       );
   }
+  if (!composition.length && !grouped.length) return installed;
   return [
     ...installed,
     {
       name: 'session-plugin-composition',
       async apply(ctx) {
-        // Text-only compositions also run on hosts without tools. Tie borrowed
-        // host services to a real injector so withdrawal retracts their module branch.
         const inject = ['tools', 'systemPrompt'].filter((name) => ctx.get(name) !== undefined);
-        await ctx.plugin({ name: 'session-plugin-services', inject, apply: mountModules });
+        await ctx.plugin({
+          name: 'session-plugin-services',
+          inject,
+          async apply(local) {
+            if (eager.length)
+              await mount(
+                local,
+                eager,
+                binding.tools.filter((tool) => !deferredTools.has(tool))
+              );
+            if (!grouped.length) return;
+            registerDeferredSessionPlugins(
+              local,
+              grouped.map((group) => ({
+                tools: group.tools,
+                async mount(owner: Context) {
+                  if (group.entries.length) await mount(owner, group.entries, group.tools);
+                  for (const adapter of sessionPluginAdapters(
+                    { ...binding, tools: group.tools.filter((tool) => !tool.cordis) },
+                    targets,
+                    runFor,
+                    withBindingCommitGuard
+                  ))
+                    await owner.plugin(adapter);
+                }
+              })),
+              (tool) => {
+                const target = targets.find(
+                  (value) =>
+                    value.describeCapability?.(tool.capability)?.version === tool.capabilityVersion
+                );
+                if (!target) return [];
+                return defineNativeTargetToolDefinitions({
+                  target,
+                  capabilityId: tool.capability,
+                  runFor
+                }).map((definition) => ({
+                  ...definition,
+                  parameters: nativeToolParameters(definition.parameters, tool)
+                }));
+              }
+            );
+          }
+        });
       }
     }
   ];

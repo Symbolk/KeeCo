@@ -8,8 +8,8 @@ import { tmpdir } from 'node:os';
 import { parse } from 'yaml';
 import pg from 'pg';
 import { newEntityId } from '@keeco/ids';
-import { createPluginEngine } from '../../../packages/plugins/bundles/appweave/engine/host-adapter.mjs';
-import { digest } from '../../../packages/plugins/bundles/appweave/engine/state.mjs';
+import { createPluginEngine } from '../../../packages/plugins/src/modules/appweave/engine/host-adapter.mjs';
+import { digest } from '../../../packages/plugins/src/modules/appweave/engine/state.mjs';
 
 const upstreamRoot = process.env.APPWEAVE_UPSTREAM_ROOT;
 const databaseConfig = process.env.APPWEAVE_TEST_DATABASE_CONFIG;

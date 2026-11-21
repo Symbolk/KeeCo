@@ -167,22 +167,14 @@
   margin-block: 20px 28px;
   color: var(--app-text, #243244);
 }
-.account-connection-heading,
-.account-connection-card-heading,
 .account-connection-footer {
   display: flex;
   align-items: center;
   gap: 12px;
 }
-.account-connection-heading,
 .account-connection-footer {
   justify-content: space-between;
   flex-wrap: wrap;
-}
-.account-connection-heading h2 {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 600;
 }
 .account-connection-intro,
 .account-connection-footer p,
@@ -191,13 +183,6 @@
   color: var(--app-muted, #64748b);
   font-size: 12px;
   line-height: 1.7;
-}
-.account-connection-card {
-  margin-top: 12px;
-  padding: 18px;
-  border: 1px solid var(--app-border, #e2e8ec);
-  border-radius: 14px;
-  background: var(--app-surface, white);
 }
 .account-connection-facts {
   display: flex;

@@ -1,4 +1,6 @@
+import { SettingsSection } from '@keeco/components/advanced/PageSkeletons';
 import type { ExternalAgentAvailability } from '@keeco/contracts';
+import { useId } from 'react';
 import { Button, ContentState, Switch } from '@keeco/components/basic';
 import { Settings, MessageCircle } from 'lucide-react';
 import { useSelfModels } from '@keeco/shared/hooks';
@@ -38,6 +40,7 @@ export function ExternalAgentDetail({
   onHistory(): void;
   onRefresh(): void;
 }) {
+  const enableId = useId();
   const modelProvider =
     agent.provider === 'deepseek-harness' ||
     agent.provider === 'openclaw' ||
@@ -49,9 +52,11 @@ export function ExternalAgentDetail({
   const client = useQueryClient();
   const endpoint = `/api/v1/external-agents/${agent.provider}/enabled`;
   const key = ['external-agent-enabled', authSubjectId(user), agent.provider];
+  const canEnable =
+    agent.installed && agent.state !== 'unsupported' && agent.state !== 'not-installed';
   const setting = useQuery({
     queryKey: key,
-    enabled: management && agent.installed,
+    enabled: canEnable,
     queryFn: ({ signal }) => apiGet<{ enabled: boolean; revision: number }>(endpoint, { signal })
   });
   const toggle = useMutation({
@@ -70,35 +75,22 @@ export function ExternalAgentDetail({
         <>
           {agent.message && <p role="status">{agent.message}</p>}
           {modelProvider && (
-            <section className="capability-detail-section">
-              <h2>{copy('模型设置')}</h2>
+            <SettingsSection title={copy('模型设置')}>
               <ExternalAgentModelSource
                 provider={modelProvider}
                 models={models.data ?? []}
                 disabled={checking}
               />
-            </section>
+            </SettingsSection>
           )}
-          {agent.installed && agent.state !== 'unsupported' && (
-            <section className="capability-detail-section">
-              <label>
-                {copy('启用智能体')}{' '}
-                <Switch
-                  aria-label={copy('启用智能体')}
-                  checked={setting.data?.enabled === true}
-                  loading={toggle.isPending || setting.isPending}
-                  disabled={!setting.data || setting.isError}
-                  onChange={(enabled) => toggle.mutate(enabled)}
-                />
-              </label>
-              {(setting.isError || toggle.isError) && (
-                <ContentState
-                  tone="error"
-                  title={copy('智能体设置更新失败')}
-                  actions={<Button onClick={() => void setting.refetch()}>{copy('重试')}</Button>}
-                />
-              )}
-            </section>
+          {(setting.isError || toggle.isError) && (
+            <SettingsSection>
+              <ContentState
+                tone="error"
+                title={copy('智能体设置更新失败')}
+                actions={<Button onClick={() => void setting.refetch()}>{copy('重试')}</Button>}
+              />
+            </SettingsSection>
           )}
         </>
       )
@@ -106,39 +98,57 @@ export function ExternalAgentDetail({
   else if (agent.installed)
     sections.push({
       key: 'history',
-      children: <Button onClick={onHistory}>{copy('查看项目与会话')}</Button>
+      children: (
+        <Button variant="outlined" onClick={onHistory}>
+          {copy('查看项目与会话')}
+        </Button>
+      )
     });
   return (
     <article className={management ? 'plugin-settings-record' : 'plugin-record'}>
       <PluginDetailLayout
         resourceKind="agent"
         onBack={onBack}
-        backLabel={copy('返回智能体目录')}
-        backInlineLabel={copy('智能体')}
+        backLabel={copy(management ? '智能体设置' : '返回智能体目录')}
+        backInlineLabel={copy(management ? '智能体设置' : '智能体')}
         name={agent.name}
         publisher={copy('本机外部智能体')}
         description={copy(agentDescriptions[agent.provider])}
         icon={<img src={externalAgentIcons[agent.provider]} alt="" />}
         actions={
-          management ? (
-            <>
-              <Button onClick={onDetails}>{copy('查看详情')}</Button>
-              <Button loading={checking} onClick={onRefresh}>
-                {copy('检查连接')}
-              </Button>
-            </>
-          ) : (
-            <>
-              <Button icon={<Settings size={16} />} onClick={onManage}>
-                {copy('管理')}
-              </Button>
-              {agent.available && !checking && !error && (
-                <Button type="primary" icon={<MessageCircle size={16} />} onClick={onStart}>
-                  {copy('立即试用')}
+          <>
+            {canEnable && (
+              <Switch
+                id={enableId}
+                aria-label={copy('启用智能体')}
+                checked={setting.data?.enabled === true}
+                loading={toggle.isPending || setting.isPending}
+                disabled={!setting.data || setting.isError}
+                onChange={(enabled) => toggle.mutate(enabled)}
+              />
+            )}
+            {management ? (
+              <>
+                <Button variant="outlined" onClick={onDetails}>
+                  {copy('查看详情')}
                 </Button>
-              )}
-            </>
-          )
+                <Button variant="outlined" loading={checking} onClick={onRefresh}>
+                  {copy('检查连接')}
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button variant="outlined" icon={<Settings size={16} />} onClick={onManage}>
+                  {copy('管理')}
+                </Button>
+                {agent.available && !checking && !error && (
+                  <Button type="primary" icon={<MessageCircle size={16} />} onClick={onStart}>
+                    {copy('立即试用')}
+                  </Button>
+                )}
+              </>
+            )}
+          </>
         }
         sections={sections}
         factsHeading={copy('关于')}
@@ -177,5 +187,40 @@ export function ExternalAgentDetail({
         )}
       </PluginDetailLayout>
     </article>
+  );
+}
+
+/** List cards use the same enable endpoint as the detail header. */
+export function ExternalAgentListSwitch({
+  agent,
+  onChanged
+}: {
+  agent: ExternalAgentAvailability;
+  onChanged(): void;
+}) {
+  const { user } = useAuth();
+  const client = useQueryClient();
+  const endpoint = `/api/v1/external-agents/${agent.provider}/enabled`;
+  const key = ['external-agent-enabled', authSubjectId(user), agent.provider];
+  const setting = useQuery({
+    queryKey: key,
+    queryFn: ({ signal }) => apiGet<{ enabled: boolean; revision: number }>(endpoint, { signal })
+  });
+  const toggle = useMutation({
+    mutationFn: (enabled: boolean) =>
+      apiCommand(endpoint, { enabled, revision: setting.data!.revision }),
+    onSettled: async () => {
+      await client.invalidateQueries({ queryKey: key });
+      onChanged();
+    }
+  });
+  return (
+    <Switch
+      aria-label={copy('启用 {{v0}}', { v0: agent.name })}
+      checked={setting.data?.enabled === true}
+      loading={toggle.isPending || setting.isPending}
+      disabled={!setting.data || setting.isError}
+      onChange={(enabled) => toggle.mutate(enabled)}
+    />
   );
 }

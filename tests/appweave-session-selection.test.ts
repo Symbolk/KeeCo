@@ -16,16 +16,17 @@ function document(packageKey: string, installationId: string): CordisPluginDocum
   } as CordisPluginDocument;
 }
 
-it.each(['appweave', '@keeco/bundle-appweave'])(
-  'requires an explicit choice when %s and MCP are ready',
+it.each(['appweave', '@keeco/bundle-appweave', '@keeco/plugins/appweave'])(
+  'selects MCP when a stale %s installation is present',
   (nativeKey) => {
     const native = document(nativeKey, 'native');
     const mcp = document('appweave-mcp', 'mcp');
     const other = document('other', 'other');
     expect(readySessionSelections([native, mcp, other])).toEqual([
+      mcp.sessionExecution!.selection,
       other.sessionExecution!.selection
     ]);
     expect(readySessionSelections([mcp])).toEqual([mcp.sessionExecution!.selection]);
-    expect(readySessionSelections([native])).toEqual([native.sessionExecution!.selection]);
+    expect(readySessionSelections([native])).toEqual([]);
   }
 );

@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import MemoryCallRecords from '../../../../packages/plugins/src/builtin/memory/client/MemoryCallRecords';
+import MemoryCallRecords from '../../../../packages/plugins/src/modules/memory/client/MemoryCallRecords';
 const query = vi.hoisted(() => vi.fn());
 vi.mock('../../shared/api/client', () => ({ apiQuery: query }));
 afterEach(() => {

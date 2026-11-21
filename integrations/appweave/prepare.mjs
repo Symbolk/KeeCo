@@ -2,10 +2,10 @@ import { spawn } from 'node:child_process';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { sealUpstream } from '../../packages/plugins/bundles/appweave/toolchain.mjs';
-export { sealUpstream } from '../../packages/plugins/bundles/appweave/toolchain.mjs';
+import { sealUpstream } from '../../packages/plugins/src/modules/appweave/toolchain.mjs';
+export { sealUpstream } from '../../packages/plugins/src/modules/appweave/toolchain.mjs';
 
-const home = new URL('../../packages/plugins/bundles/appweave/', import.meta.url);
+const home = new URL('../../packages/plugins/src/modules/appweave/', import.meta.url);
 async function run(command, args, cwd) {
   await new Promise((resolve, reject) => {
     const child = spawn(command, args, {

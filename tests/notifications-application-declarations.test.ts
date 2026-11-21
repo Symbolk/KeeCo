@@ -1,5 +1,5 @@
-import { NotificationService, SqliteNotificationStore } from '@keeco/notifications';
-import { notificationTools } from '@keeco/plugins/builtin/notifications';
+import { NotificationService, SqliteNotificationStore } from '@keeco/plugins/notifications';
+import { notificationTools } from '@keeco/plugins/notifications';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';

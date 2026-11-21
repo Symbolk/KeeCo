@@ -1,10 +1,10 @@
 import { expect, it, vi } from 'vitest';
 import Fastify from 'fastify';
 import { newEntityId } from '@keeco/ids';
-import { createAgendaService } from '../packages/plugins/src/builtin/meeting-agenda/service.js';
-import { parseAgendaTextOutput } from '../packages/plugins/src/builtin/meeting-agenda/text-parser.js';
+import { createAgendaService } from '../packages/plugins/src/modules/meeting-agenda/service.js';
+import { parseAgendaTextOutput } from '../packages/plugins/src/modules/meeting-agenda/text-parser.js';
 import { mountMeetingAgenda } from '../apps/api/src/meeting-agenda.js';
-import type { AgendaStore } from '../packages/plugins/src/builtin/meeting-agenda/store.js';
+import type { AgendaStore } from '../packages/plugins/src/modules/meeting-agenda/store.js';
 import type { AgendaEvent, AgendaSource } from '@keeco/contracts';
 
 const draft = {

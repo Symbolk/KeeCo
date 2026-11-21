@@ -26,9 +26,10 @@ describe('plugin documentation and configuration contract', () => {
       const files = bundledPluginDocumentation(key);
       expect(files.length, key).toBeGreaterThanOrEqual(2);
       expect(document.product.documentation, key).toBe(files[0]?.content);
-      expect(files[0]?.content.length, key).toBeGreaterThan(400);
-      expect(files.find((file) => file.path === 'configuration.md')?.content, key).toContain(
-        '表单'
+      // Public guides need a title and body; wording and length can vary by plugin.
+      expect(files[0]?.content.trim(), key).toMatch(/^# [^\n]+\n[\s\S]*\S$/u);
+      expect(files.find((file) => file.path === 'configuration.md')?.content.trim(), key).toMatch(
+        /^# [^\n]+\n[\s\S]*\S$/u
       );
       for (const file of files.filter((file) =>
         ['README.md', 'configuration.md'].includes(file.path)

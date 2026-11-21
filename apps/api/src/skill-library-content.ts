@@ -1,6 +1,6 @@
-import { instructionSkillDisplay } from '@keeco/plugins/builtin/skills';
+import { instructionSkillDisplay } from '@keeco/plugins/skills';
 import { assetLocalization, type AssetLocalization } from '@keeco/contracts';
-import type { SkillService, SkillRecord } from '@keeco/plugins/builtin/skills';
+import type { SkillService, SkillRecord } from '@keeco/plugins/skills';
 import { upsertInstructionSkill } from './builtin-skill-upsert.js';
 
 /**

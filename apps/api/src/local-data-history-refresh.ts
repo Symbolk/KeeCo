@@ -1,5 +1,5 @@
 import { sessionToolEvidence } from '@keeco/agent-runtime';
-import type { ContextSection } from '@keeco/plugins/builtin/sessions';
+import type { ContextSection } from '@keeco/plugins/sessions';
 import type {
   SessionMaintenanceSourceValidator,
   SessionHistoryRefresh

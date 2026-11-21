@@ -1,4 +1,4 @@
-import type { AppStoreInstallations } from '@keeco/app-store';
+import type { AppStoreInstallations } from '@keeco/plugin-platform/resources';
 import type { ApplicationInstallationPredicates } from '@keeco/execution-plane';
 import { SqliteRunToolApprovalPort } from '@keeco/plugin-platform';
 import { expect } from 'vitest';
@@ -21,7 +21,7 @@ export async function setLocalPluginAvailability(
     .json()
     .find(
       (entry: { revision: { packageKey: string } }) =>
-        entry.revision.packageKey === `@keeco/bundle-${domain}`
+        entry.revision.packageKey === `@keeco/plugins/${domain}`
     );
   expect(item?.installation.owner).toEqual({ kind: 'local-owner', id: ownerId });
   const installation = item.installation;

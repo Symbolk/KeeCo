@@ -626,6 +626,16 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
     });
   }
 
+  function deleteSession(
+    sessionId: string,
+    expectedRevision: number
+  ): Promise<{ lifecycle: string; revision: number }> {
+    return apiRequest(`${BASE}/sessions/${encodeURIComponent(sessionId)}`, {
+      method: 'DELETE',
+      body: { expectedRevision }
+    });
+  }
+
   function sessionControl(
     sessionId: string,
     body: {
@@ -850,6 +860,7 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
     renameSession,
     archiveSession,
     restoreSession,
+    deleteSession,
     sessionControl,
     streamSessionEvents,
     downloadDeliveryContent,
@@ -893,6 +904,7 @@ export const {
   renameSession,
   archiveSession,
   restoreSession,
+  deleteSession,
   sessionControl,
   streamSessionEvents,
   downloadDeliveryContent,

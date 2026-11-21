@@ -5,6 +5,7 @@ import { appStoreLegacySchema } from './legacy-inventory-schema.js';
 import { appStoreAdmissionSchema } from './admission-schema.js';
 import { applyDomainMigrations } from '@keeco/storage/driver';
 import { appStoreCatalogSchema } from './sqlite-schema.js';
+import { appStoreCatalogGuardSchema } from './sqlite-published-guard-schema.js';
 import { appStoreOsKindSchema } from './sqlite-os-kind-schema.js';
 import { appStoreInstallationSchema as migration } from './sqlite-installation-schema.js';
 import { appStoreInstallationInstancesSchema } from './sqlite-installation-instances-schema.js';
@@ -67,7 +68,9 @@ export function migratePluginResources(db: AppStoreDatabase): Promise<void> {
 
 async function migrate(db: AppStoreDatabase) {
   await withdrawArchivedApplications(db);
-  await db.migrate('app-store-catalog', 1, appStoreCatalogSchema);
+  await applyDomainMigrations(db, 'app-store-catalog', [
+    { version: 1, statements: appStoreCatalogSchema }
+  ]);
   await db.migrate('app-store-admission', 1, appStoreAdmissionSchema);
   await db.migrate('app-store-sources', 1, sourceSchema);
   await db.migrate('app-store-os-kind', 1, appStoreOsKindSchema);
@@ -170,9 +173,13 @@ async function migrate(db: AppStoreDatabase) {
   ) {
     await applyDomainMigrations(db, 'plugin-resources', [
       { version: 1, statements: cutover },
-      { version: 2, statements: externalCutover }
+      { version: 2, statements: externalCutover },
+      { version: 3, statements: appStoreCatalogGuardSchema }
     ]);
   } else {
-    await db.migrate('plugin-resources', 1, [...cutover, ...externalCutover]);
+    await applyDomainMigrations(db, 'plugin-resources', [
+      { version: 1, statements: [...cutover, ...externalCutover] },
+      { version: 2, statements: appStoreCatalogGuardSchema }
+    ]);
   }
 }

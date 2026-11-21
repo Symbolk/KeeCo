@@ -1,6 +1,6 @@
 {
-  "release": "keeco-68933fdf8a45",
-  "sourceDigest": "68933fdf8a457f5ddfe8ba5038af459ac8a71162a1962c2e816abd5ee7f3912b",
+  "release": "keeco-a1f75a6b051d",
+  "sourceDigest": "a1f75a6b051d6f29d7caf457a8381a5576e75049efc0e65173a414c57c3b169a",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -9724,7 +9724,7 @@
     },
     {
       "file": "packages/plugin-platform/src/resources/plugin-resource-migrations.ts",
-      "sha256": "b87d8fdd170fed7e1bc106405d4ef6edad9720458c39bd62c21f30411c704bd8"
+      "sha256": "af09d5efb8f60ebfb50b83bff0ab364f8f7d47ad9c9ad6bf194466ed6a12b04b"
     },
     {
       "file": "packages/plugin-platform/src/resources/portable-database.ts",
@@ -9769,6 +9769,10 @@
     {
       "file": "packages/plugin-platform/src/resources/sqlite-os-kind-schema.ts",
       "sha256": "fd8a3290ecef4d07e7eac00d992004ed42b9c66fc0282d48d3a334967a004c09"
+    },
+    {
+      "file": "packages/plugin-platform/src/resources/sqlite-published-guard-schema.ts",
+      "sha256": "c32a3e8644c4f029aa6c4f761c7a177e8c2ac9b42e2e544b095461b92f4f32f9"
     },
     {
       "file": "packages/plugin-platform/src/resources/sqlite-schema.ts",

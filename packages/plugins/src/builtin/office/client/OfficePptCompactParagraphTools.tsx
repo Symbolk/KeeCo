@@ -7,12 +7,12 @@ import {
   AlignRight,
   AlignJustify,
   AlignVerticalJustifyCenter,
+  AlignVerticalSpaceAround,
   ChevronDown,
   IndentIncrease,
   List,
   ListOrdered,
-  ListStart,
-  WrapText
+  ListStart
 } from 'lucide-react';
 import { OfficePendingCommand } from './OfficeToolbarChrome';
 import { OfficeToolbarPopover } from './OfficeToolbarPopover';
@@ -20,10 +20,12 @@ import { OfficeToolbarPopover } from './OfficeToolbarPopover';
 /** Single-row paragraph controls, shared between the bar and its overflow panel. */
 export function OfficePptCompactParagraphTools({
   paragraphActions,
-  alignmentActions
+  alignmentActions,
+  lineSpacingAction
 }: {
   paragraphActions?: ReactNode;
   alignmentActions?: ReactNode;
+  lineSpacingAction?: ReactNode;
 }) {
   useInterfaceLanguage();
   return (
@@ -102,7 +104,15 @@ export function OfficePptCompactParagraphTools({
           reason={interfaceCopy('请先选中可编辑文字对象')}
         />
       )}
-      <OfficePendingCommand label={interfaceCopy('行间距')} icon={WrapText} compact dropdown />
+      {lineSpacingAction ?? (
+        <OfficePendingCommand
+          label={interfaceCopy('行间距')}
+          icon={AlignVerticalSpaceAround}
+          compact
+          dropdown
+          reason={interfaceCopy('请先选中可编辑文字对象')}
+        />
+      )}
       <OfficePendingCommand
         label={interfaceCopy('垂直对齐')}
         icon={AlignVerticalJustifyCenter}

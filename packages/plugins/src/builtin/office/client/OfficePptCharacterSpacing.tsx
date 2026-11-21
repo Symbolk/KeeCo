@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button, Radio } from '@keeco/components/basic';
-import { ALargeSmall, ChevronDown } from 'lucide-react';
+import { AlignHorizontalSpaceAround, ChevronDown } from 'lucide-react';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { OfficeToolbarPopover } from './OfficeToolbarPopover';
 
@@ -42,7 +42,7 @@ export function OfficePptCharacterSpacing({
           disabled={disabled}
           onMouseDown={(event) => event.preventDefault()}
         >
-          <ALargeSmall size={14} />
+          <AlignHorizontalSpaceAround size={14} />
           <ChevronDown size={10} />
         </Button>
       )}

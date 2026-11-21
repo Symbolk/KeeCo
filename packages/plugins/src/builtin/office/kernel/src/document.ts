@@ -1711,7 +1711,12 @@ function assertF2(
         return 'fail';
       const spacingValue = (holder: 'lnSpc' | 'spcBef' | 'spcAft'): string | undefined => {
         const node = directChildren(pPr, NS.drawing, holder)[0];
-        const pts = node && directChildren(node, NS.drawing, 'spcPts')[0];
+        if (!node) return undefined;
+        // a:lnSpc stores the multiple as a:spcPct; a:spcBef/a:spcAft store
+        // points as a:spcPts. Reading only spcPts rejected every lnSpc write.
+        const percent = directChildren(node, NS.drawing, 'spcPct')[0];
+        if (percent) return attr(percent, 'val');
+        const pts = directChildren(node, NS.drawing, 'spcPts')[0];
         return pts ? attr(pts, 'val') : undefined;
       };
       if (

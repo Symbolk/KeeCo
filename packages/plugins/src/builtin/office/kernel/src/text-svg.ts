@@ -1,4 +1,5 @@
 import {
+  advanceText,
   paragraphLineHeight,
   paragraphSize,
   wrapParagraph,
@@ -111,6 +112,8 @@ export interface TextLayoutLine {
   startScalar: number;
   /** Width to stretch this line to. Set only for non-final justified lines. */
   justifyWidth?: number;
+  /** Advance of the bullet marker, which is excluded from justifyWidth. */
+  bulletAdvance?: number;
   spans: PositionedTextSpan[];
 }
 export interface TextLayout {
@@ -130,11 +133,21 @@ export function layoutText(
 ): TextLayout {
   const blocks = paragraphs.map((paragraph) => {
     const size = paragraphSize(paragraph);
+    // Lines ended by an explicit break are never justified, so the wrapper
+    // reports which wrapped lines those are.
+    const breakEnded = new Set<number>();
+    const wrapped = wrapParagraph(
+      paragraph,
+      Math.max(4, width - (paragraph.marginLeftPx ?? 0)),
+      fonts,
+      breakEnded
+    );
     return {
       paragraph,
       size,
       lineHeight: paragraphLineHeight(paragraph),
-      wrapped: wrapParagraph(paragraph, Math.max(4, width - (paragraph.marginLeftPx ?? 0)), fonts)
+      wrapped,
+      breakEnded
     };
   });
   const totalHeight = blocks.reduce(
@@ -188,7 +201,12 @@ export function layoutText(
       const baseline = offsetY + size * 0.85;
       const spans: PositionedTextSpan[] = [];
       const paragraphIndex = blocks.indexOf(block);
+      // A justified line's textLength covers every glyph in the <text>. The
+      // bullet is anchored at the indent, not stretched, so record its advance
+      // and subtract it from the stretch target.
+      let bulletAdvance = 0;
       if (bulletPrefix) {
+        bulletAdvance = advanceText(bulletPrefix, size, fonts);
         spans.push({
           text: bulletPrefix,
           attributes: `font-size="${size.toFixed(2)}" fill="${escape(paragraph.bullet?.color ?? '#5B6B7C')}"`
@@ -280,6 +298,7 @@ export function layoutText(
         paragraph.align === 'justify' &&
         textAnchor === 'start' &&
         lineIndex < wrapped.length - 1 &&
+        !block.breakEnded.has(lineIndex) &&
         spans.length > 0;
       lines.push({
         x: startX,
@@ -291,7 +310,8 @@ export function layoutText(
         paragraphIndex,
         lineIndex,
         startScalar: lineStartScalar,
-        ...(justified ? { justifyWidth: width - indent } : {}),
+        ...(justified ? { justifyWidth: width - indent - bulletAdvance } : {}),
+        ...(justified && bulletAdvance ? { bulletAdvance } : {}),
         spans
       });
       offsetY += lineHeight;
@@ -324,7 +344,12 @@ export function renderText(
       let decoration = '';
       let spans = '';
       let highlightSpans = '';
+      let bulletMarkup = '';
       for (const span of line.spans) {
+        // On a justified bulleted line the marker is painted by its own <text>
+        // so textLength cannot drag it off the indent. Everything else stays in
+        // the body element that carries the stretch target.
+        const isBulletMarker = line.bulletAdvance !== undefined && span === line.spans[0];
         const range =
           span.startScalar === undefined
             ? ''
@@ -342,7 +367,9 @@ export function renderText(
           highlightSpans += `<tspan ${highlightAttributes} fill="${escape(span.highlightColor)}" text-decoration="line-through 115%"><tspan fill-opacity="0">${escape(span.text)}</tspan></tspan>`;
         } else
           highlightSpans += `<tspan ${highlightAttributes} fill-opacity="0">${escape(span.text)}</tspan>`;
-        spans += `<tspan${range} data-highlight-color="${escape(span.highlightColor ?? 'transparent')}"${span.underlineColor ? ' data-underline="true"' : ''} ${span.attributes}>${escape(span.text)}</tspan>`;
+        const spanMarkup = `<tspan${range} data-highlight-color="${escape(span.highlightColor ?? 'transparent')}"${span.underlineColor ? ' data-underline="true"' : ''} ${span.attributes}>${escape(span.text)}</tspan>`;
+        if (isBulletMarker) bulletMarkup = spanMarkup;
+        else spans += spanMarkup;
         if (span.underlineColor !== underlineColor) {
           if (underlineColor) decoration += '</tspan>';
           underlineColor = span.underlineColor;
@@ -370,7 +397,14 @@ export function renderText(
         ? `<text x="${line.x.toFixed(2)}" y="${line.baselineY.toFixed(2)}" text-anchor="${line.anchor}"${stretch} xml:space="preserve" aria-hidden="true" pointer-events="none" data-office-decoration="highlight">${highlightSpans}</text>`
         : '';
       backgrounds.push(highlights);
-      return `${underlines}<text x="${line.x.toFixed(2)}" y="${line.baselineY.toFixed(2)}" text-anchor="${line.anchor}"${stretch} data-paragraph-index="${line.paragraphIndex}" data-line-index="${line.lineIndex}" data-line-start="${line.startScalar}" data-font-size="${line.fontSize.toFixed(2)}" data-line-height="${(line.lineHeight / line.fontSize).toFixed(4)}" data-indent="${line.indent.toFixed(2)}" xml:space="preserve">${spans}</text>`;
+      // Split the bullet out of a justified line: textLength would otherwise
+      // stretch the gap between the marker and the text, moving the bullet away
+      // from its indent. The body keeps its own stretch target.
+      const bulletText =
+        bulletMarkup && line.bulletAdvance !== undefined
+          ? `<text x="${line.x.toFixed(2)}" y="${line.baselineY.toFixed(2)}" text-anchor="${line.anchor}" data-bullet="true" xml:space="preserve">${bulletMarkup}</text>`
+          : bulletMarkup;
+      return `${underlines}${bulletText}<text x="${(line.x + (line.bulletAdvance ?? 0)).toFixed(2)}" y="${line.baselineY.toFixed(2)}" text-anchor="${line.anchor}"${line.justifyWidth !== undefined && line.bulletAdvance ? ` textLength="${line.justifyWidth.toFixed(2)}" lengthAdjust="spacing"` : stretch} data-paragraph-index="${line.paragraphIndex}" data-line-index="${line.lineIndex}" data-line-start="${line.startScalar}" data-font-size="${line.fontSize.toFixed(2)}" data-line-height="${(line.lineHeight / line.fontSize).toFixed(4)}" data-indent="${line.indent.toFixed(2)}" xml:space="preserve">${spans}</text>`;
     })
     .join('');
   // Paint every background first, so tight line spacing or tall scripts cannot

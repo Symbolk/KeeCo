@@ -16,7 +16,7 @@
   color: var(--keeco-color-text-secondary);
 }
 .sess-branch-failure {
-  color: var(--keeco-color-error);
+  color: var(--keeco-color-text-body);
 }
 .sess-parallel-branches {
   display: flex;

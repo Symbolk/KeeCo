@@ -3,15 +3,15 @@ import { createRoot } from 'react-dom/client';
 import {
   renderText,
   type DisplayParagraph
-} from '../../packages/plugins/src/builtin/office/kernel/src/text';
-import { OfficePptScene } from '../../packages/plugins/src/builtin/office/client/OfficePptScene';
+} from '../../packages/plugins/src/modules/office/kernel/src/text';
+import { OfficePptScene } from '../../packages/plugins/src/modules/office/client/OfficePptScene';
 import {
   OfficePptTextEditor,
   selectOfficeTextRange
-} from '../../packages/plugins/src/builtin/office/client/OfficePptTextEditor';
-import { replaceSvgDraftText } from '../../packages/plugins/src/builtin/office/client/officePptTextLayout';
+} from '../../packages/plugins/src/modules/office/client/OfficePptTextEditor';
+import { replaceSvgDraftText } from '../../packages/plugins/src/modules/office/client/officePptTextLayout';
 import type { OfficeElement } from '../../src/client/shared/api/types/office';
-import { OfficeColorPicker } from '../../packages/plugins/src/builtin/office/client/OfficeStylePickers';
+import { OfficeColorPicker } from '../../packages/plugins/src/modules/office/client/OfficeStylePickers';
 
 function HighlightPickerFixture() {
   const [color, setColor] = useState<string>();

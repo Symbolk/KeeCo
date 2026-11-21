@@ -3,7 +3,7 @@ import { Button, Typography } from '@keeco/components/basic';
 import type {
   ResolvedExperienceSurface,
   UnifiedWorkspaceRuntimeState
-} from '@keeco/plugins/builtin/sessions/client';
+} from '@keeco/plugins/sessions/client';
 import { ContentState } from '@keeco/components/basic';
 import { ProPageContainer } from '@keeco/components/advanced';
 import { WorkspaceAuthorizedStream } from './WorkspaceAuthorizedStream';

@@ -7,7 +7,6 @@ it('bundles the original declaration authority for a host without Node or implic
   const result = await build({
     entryPoints: [
       'packages/execution-plane/src/application-permission-declarations-core.ts',
-      'packages/app-store/src/portable.ts',
       'apps/mobile/host/trusted-device-plugin.ts'
     ],
     outdir: '.local/unused-portable-test',
@@ -30,7 +29,7 @@ it('bundles the original declaration authority for a host without Node or implic
   });
   expect(
     Object.keys(result.metafile!.inputs).some((path) =>
-      path.includes('app-store-native-definitions')
+      path.includes('plugin-platform/src/resources/')
     )
   ).toBe(false);
   expect(

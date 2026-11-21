@@ -222,103 +222,105 @@ export default function LoginEventsPage() {
 
   return (
     <ProPageContainer surface="admin" className="tenant-login-events-page tenant-access-list-page">
-      {memberId && (
-        <p>
-          成员：{routeParams.get('logins_member_label') || memberId}
-          <Button
-            type="link"
-            onClick={() =>
-              setRouteParams(
-                (previous) => {
-                  const next = new URLSearchParams(previous);
-                  next.delete('logins_member');
-                  next.delete('logins_member_label');
-                  next.delete('logins_page');
-                  return next;
-                },
-                { replace: true }
-              )
-            }
-          >
-            查看全部登录记录
-          </Button>
-        </p>
-      )}
-      <DataProTable<LoginEventDTO, LoginEventQueryForm>
-        rowKey="id"
-        className="tenant-login-events-table"
-        columns={columns}
-        dataSource={events}
-        loading={query.isLoading}
-        listTitle="登录记录"
-        total={total}
-        totalUnit="条"
-        columnsStateKey="tenant-login-events-protable-v1"
-        loadError={
-          query.error
-            ? {
-                message: '登录记录加载失败',
-                onRetry: () => {
-                  void query.refetch();
-                }
+      <div className="tenant-access-list-content">
+        {memberId && (
+          <p>
+            成员：{routeParams.get('logins_member_label') || memberId}
+            <Button
+              type="link"
+              onClick={() =>
+                setRouteParams(
+                  (previous) => {
+                    const next = new URLSearchParams(previous);
+                    next.delete('logins_member');
+                    next.delete('logins_member_label');
+                    next.delete('logins_page');
+                    return next;
+                  },
+                  { replace: true }
+                )
               }
-            : null
-        }
-        formRef={queryFormRef}
-        form={{
-          initialValues: {
-            keyword: tableState.search ?? '',
-            method: filters.method,
-            result: filters.result,
-            surface: filters.surface,
-            range:
-              filters.from && filters.to
-                ? ([dayjs(filters.from), dayjs(filters.to)] as [Dayjs, Dayjs])
-                : undefined
+            >
+              查看全部登录记录
+            </Button>
+          </p>
+        )}
+        <DataProTable<LoginEventDTO, LoginEventQueryForm>
+          rowKey="id"
+          className="tenant-login-events-table"
+          columns={columns}
+          dataSource={events}
+          loading={query.isLoading}
+          listTitle="登录记录"
+          total={total}
+          totalUnit="条"
+          columnsStateKey="tenant-login-events-protable-v1"
+          loadError={
+            query.error
+              ? {
+                  message: '登录记录加载失败',
+                  onRetry: () => {
+                    void query.refetch();
+                  }
+                }
+              : null
           }
-        }}
-        onSubmit={handleLoginEventQuery}
-        onReset={resetLoginEventQuery}
-        options={{
-          reload: () => {
-            void query.refetch();
-          }
-        }}
-        pagination={{
-          current: query.data?.pagination?.current ?? tableState.page,
-          pageSize: query.data?.pagination?.pageSize ?? tableState.pageSize,
-          total
-        }}
-        onChange={(pagination, _filters, sorter) => {
-          const activeSorter = Array.isArray(sorter) ? sorter.find((item) => item.order) : sorter;
-          const field = activeSorter?.field;
-          const sort =
-            typeof activeSorter?.columnKey === 'string'
-              ? activeSorter.columnKey
-              : typeof field === 'string'
-                ? field
-                : undefined;
-          const order =
-            activeSorter?.order === 'ascend'
-              ? 'asc'
-              : activeSorter?.order === 'descend'
-                ? 'desc'
-                : undefined;
-          setTableState({
-            page: pagination.current ?? tableState.page,
-            pageSize: pagination.pageSize ?? tableState.pageSize,
-            sort,
-            order
-          });
-        }}
-        rowClassName="admin-row-clickable"
-        onRow={(event) => ({ onClick: () => setSelectedEvent(event) })}
-        locale={{
-          emptyText: query.error ? '登录记录加载失败，请重试' : '暂无登录记录'
-        }}
-      />
+          formRef={queryFormRef}
+          form={{
+            initialValues: {
+              keyword: tableState.search ?? '',
+              method: filters.method,
+              result: filters.result,
+              surface: filters.surface,
+              range:
+                filters.from && filters.to
+                  ? ([dayjs(filters.from), dayjs(filters.to)] as [Dayjs, Dayjs])
+                  : undefined
+            }
+          }}
+          onSubmit={handleLoginEventQuery}
+          onReset={resetLoginEventQuery}
+          options={{
+            reload: () => {
+              void query.refetch();
+            }
+          }}
+          pagination={{
+            current: query.data?.pagination?.current ?? tableState.page,
+            pageSize: query.data?.pagination?.pageSize ?? tableState.pageSize,
+            total
+          }}
+          onChange={(pagination, _filters, sorter) => {
+            const activeSorter = Array.isArray(sorter) ? sorter.find((item) => item.order) : sorter;
+            const field = activeSorter?.field;
+            const sort =
+              typeof activeSorter?.columnKey === 'string'
+                ? activeSorter.columnKey
+                : typeof field === 'string'
+                  ? field
+                  : undefined;
+            const order =
+              activeSorter?.order === 'ascend'
+                ? 'asc'
+                : activeSorter?.order === 'descend'
+                  ? 'desc'
+                  : undefined;
+            setTableState({
+              page: pagination.current ?? tableState.page,
+              pageSize: pagination.pageSize ?? tableState.pageSize,
+              sort,
+              order
+            });
+          }}
+          rowClassName="admin-row-clickable"
+          onRow={(event) => ({ onClick: () => setSelectedEvent(event) })}
+          locale={{
+            emptyText: query.error ? '登录记录加载失败，请重试' : '暂无登录记录'
+          }}
+        />
 
-      <LoginEventDrawer event={selectedEvent} onClose={() => setSelectedEvent(undefined)} />
+        <LoginEventDrawer event={selectedEvent} onClose={() => setSelectedEvent(undefined)} />
+      </div>
     </ProPageContainer>
   );
 }

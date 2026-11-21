@@ -1,4 +1,4 @@
-import type { BuiltinToolContribution } from '@keeco/plugins/builtin';
+import type { BuiltinToolContribution } from '@keeco/plugins/catalog';
 import type { ContextPolicyService } from '@keeco/harness';
 import { boundedNativeEventPage, boundedNativeSnapshot } from './native-event-page.js';
 import { sha256Hex } from '@keeco/contracts/sha256';
@@ -7,7 +7,7 @@ import {
   type ResourceMemoryProvider,
   type MemoryCommands,
   type MemoryWritePolicySource
-} from '@keeco/plugins/builtin/memory/portable';
+} from '@keeco/plugins/memory/portable';
 import type { MemoryCallReader } from '@keeco/execution-plane/memory-portable';
 import { z } from 'zod';
 import {
@@ -41,10 +41,7 @@ import {
 } from '@keeco/session/portable';
 import { sessionSubmissionRequestSchema } from '@keeco/contracts/session-inputs';
 import { AgentRunService, type RunRecord } from '@keeco/agent-runtime/portable';
-import {
-  meetingToolContributions,
-  type MeetingService
-} from '@keeco/plugins/builtin/meeting/portable';
+import { meetingToolContributions, type MeetingService } from '@keeco/plugins/meeting/portable';
 import {
   createPersonalLocalModelTarget,
   createPersonalLocalModelClient,
@@ -64,7 +61,7 @@ import {
 import { buildTrustedControlEntries } from './trusted-control-entries.js';
 import { openMobileHarness } from './harness-runtime.js';
 import { createSessionSteerDelivery } from '@keeco/execution-plane/harness-portable';
-import { capabilityDiscoveryTool, recordedSessionPreset } from '@keeco/plugins/builtin/sessions';
+import { capabilityDiscoveryTool, recordedSessionPreset } from '@keeco/plugins/sessions';
 import { PersonalLocalModelAccessPolicy } from '@keeco/model-gateway/portable';
 import { SqliteRunLedgerPort } from '@keeco/plugin-platform/portable';
 import type { SqliteAccountConnections, SqliteDeviceTrustStore } from '@keeco/identity/portable';

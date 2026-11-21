@@ -19,6 +19,7 @@
 export * from './sessions.js';
 export * from './model-input.js';
 export * from './native-input-continuation.js';
+export { bundleToolContract, verifyPluginCapabilities } from './runtime/plugin-capabilities.js';
 export {
   decisionRequestDigest,
   AGENT_COMPLETION_DECISION,

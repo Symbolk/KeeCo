@@ -7,8 +7,8 @@ import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import {
   WhiteboardService,
   type BoardActor
-} from '../packages/plugins/src/builtin/whiteboard/service.js';
-import { createSqliteWhiteboardStore } from '../packages/plugins/src/builtin/whiteboard/store.js';
+} from '../packages/plugins/src/modules/whiteboard/service.js';
+import { createSqliteWhiteboardStore } from '../packages/plugins/src/modules/whiteboard/store.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {

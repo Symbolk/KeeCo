@@ -2,16 +2,16 @@
   --dsw-alias-label-primary: var(--keeco-color-text-body);
   --dsw-alias-label-secondary: var(--keeco-color-text-secondary);
   --dsw-alias-label-tertiary: var(--keeco-color-text-secondary);
-  --dsw-alias-label-caption: var(--keeco-color-text-tertiary);
+  --dsw-alias-label-caption: var(--keeco-color-text-secondary);
   --dsw-alias-label-dimmed: var(--keeco-color-text-tertiary);
   --dsw-alias-label-primary-foreground: var(--keeco-color-bg-container);
   --dsw-alias-label-shimmer: var(--keeco-color-text-body);
-  --dsw-font-xs-13: 13px/20px var(--keeco-font-family, system-ui, sans-serif);
+  --dsw-font-detail: var(--dsh-content-font-size)/1.6
+    var(--keeco-font-family, system-ui, sans-serif);
   --dsw-alias-bg-base: var(--keeco-color-bg-container);
   --dsw-alias-border-l1: var(--keeco-color-split);
   --dsw-alias-markdown-code-block: var(--keeco-color-bg-fill);
-  --dsw-alias-state-warn-label: var(--keeco-color-warning);
-  --dsw-font-markdown-code-block-small: 400 11px/16px
+  --dsw-font-markdown-code-block: var(--dsh-content-font-size)/1.6
     var(--keeco-font-mono, ui-monospace, monospace);
   --dsw-alias-bg-module-platform: var(--keeco-color-bg-fill);
   --dsw-alias-bg-overlay: var(--keeco-color-bg-container);
@@ -34,11 +34,6 @@
   --dsh-composer-side-clearance: 0px;
   --dsh-content-font-size: var(--keeco-font-content);
   --dsh-content-font-delta: calc(var(--dsh-content-font-size, 14px) - 14px);
-  --dsh-content-font-size-secondary: min(
-    calc(var(--dsh-content-font-size, 14px) - 1px),
-    max(13px, calc(var(--dsh-content-font-size, 14px) - 2px))
-  );
-  --dsh-content-font-delta-secondary: calc(var(--dsh-content-font-size-secondary) - 13px);
   --dsw-elevation-panel: 0 0 0 1px var(--keeco-color-border);
   min-width: 0;
 }

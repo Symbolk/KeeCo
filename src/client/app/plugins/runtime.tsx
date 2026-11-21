@@ -1,5 +1,10 @@
+import {
+  PluginMemberViewsContext,
+  pluginMemberViewKey,
+  type PluginMemberView
+} from '@keeco/shared/pluginUI/members';
 import { SpeechServicesContext } from '@keeco/shared/pluginUI/speech';
-import { speechServices } from '@keeco/plugins/builtin/speech/client/services';
+import { speechServices } from '@keeco/plugins/speech/client/services';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { Context, type Fiber, type Plugin } from '@keeco/cordis';
 import * as React from 'react';
@@ -19,19 +24,16 @@ import {
   type SurfaceProps
 } from '@keeco/shared/pluginUI/index';
 import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
-import { createMemoryUIPlugin } from '@keeco/plugins/builtin/memory/client';
-import { createAutomationUIPlugin } from '@keeco/plugins/builtin/automation/client';
-import { createModelRoutingUIPlugin } from '@keeco/plugins/builtin/model-routing/client';
+import { createMemoryUIPlugin } from '@keeco/plugins/memory/client';
+import { createAutomationUIPlugin } from '@keeco/plugins/automation/client';
+import { createModelRoutingUIPlugin } from '@keeco/plugins/model-routing/client';
 import {
   MeetingUIContext,
   MeetingUIRegistry,
   bundledMeetingUIPlugin
-} from '@keeco/plugins/builtin/meeting/client';
-import {
-  createOfficeUIPlugin,
-  OFFICE_UI_VERSIONS
-} from '@keeco/plugins/builtin/office/client/plugin';
-import { createConnectionsUIPlugin } from '@keeco/plugins/builtin/connections/client';
+} from '@keeco/plugins/meeting/client';
+import { createOfficeUIPlugin, OFFICE_UI_VERSIONS } from '@keeco/plugins/documents/client/plugin';
+import { createConnectionsUIPlugin } from '@keeco/plugins/connections/client';
 import { ResourceExplorer } from '../workspace/ResourceExplorer';
 import { QueryMessage } from '../workspace/WorkspacePanelPrimitives';
 import SessionMessageText from '../session/SessionMessageText';
@@ -71,8 +73,7 @@ export function createApplicationUI(
         create: () =>
           createMemoryUIPlugin({
             Frame: ResourceExplorer,
-            QueryMessage,
-            loadLibraries: async () => (await import('./catalog/MemoryLibraries')).MemoryLibraries
+            QueryMessage
           })
       }
     ],
@@ -94,15 +95,17 @@ export function createApplicationUI(
   ]);
   const fibers = new Map<
     string,
-    { fiber: Fiber; generation: string; disposeModule?: () => void }
+    { fiber: Fiber; generation: string; installationLocal?: boolean; disposeModule?: () => void }
   >();
   const failures = new Map<string, string>();
+  const memberViews = new Map<string, PluginMemberView>();
   let loader = options.loader;
   let pending: AbortController | undefined;
   let revision = 0;
   let closed = false;
+  let appliedAccount: string | undefined;
   let chain: Promise<void> = Promise.resolve();
-  const reconcile = (snapshot: UIPluginSnapshot) => {
+  const reconcile = (snapshot: UIPluginSnapshot, account?: string) => {
     const requested = ++revision;
     pending?.abort();
     chain = chain
@@ -127,14 +130,28 @@ export function createApplicationUI(
             module
           ])
         );
+        // Keep one global dependency name. Additional member clients run in their own Cordis context.
+        const sharedNames = new Set<string>();
+        const installationLocal = new Set<string>();
+        for (const [key, module] of [...modules].sort(
+          ([a, left], [b, right]) =>
+            Number(!!left.members?.length) - Number(!!right.members?.length) || a.localeCompare(b)
+        )) {
+          if (sharedNames.has(module.moduleId) && module.members?.length)
+            installationLocal.add(key);
+          else sharedNames.add(module.moduleId);
+        }
         for (const [key, binding] of fibers)
           if (
+            appliedAccount !== account ||
+            !!binding.installationLocal !== installationLocal.has(key) ||
             (modules.get(key)?.generation ?? active.get(key)?.generation) !== binding.generation
           ) {
             await binding.fiber.dispose();
             binding.disposeModule?.();
             fibers.delete(key);
           }
+        appliedAccount = account;
         failures.clear();
         for (const [key, binding] of active)
           if (!fibers.has(key)) {
@@ -172,19 +189,59 @@ export function createApplicationUI(
                 react: React,
                 'react/jsx-runtime': jsxRuntime
               });
-              loaded = await loader.load(descriptor, loading.signal);
+              const local = installationLocal.has(key);
+              loaded = await loader.load(
+                descriptor,
+                loading.signal,
+                local ? 'installation' : 'shared'
+              );
               loading.signal.throwIfAborted();
               const plugin =
                 descriptor.format === 'dsh-client-v1'
                   ? dshClientPlugin(loaded.exports, descriptor, registry)
                   : nativeClientPlugin(loaded.exports, descriptor);
-              fiber = root.plugin(plugin);
+              const context = local ? new Context() : root;
+              if (local) {
+                new UISurfaceRegistry(context);
+                new MeetingUIRegistry(context);
+              }
+              fiber = context.plugin(plugin);
               await fiber;
               loading.signal.throwIfAborted();
+              const registered = new Map<string, PluginMemberView>();
+              const lifetime = new AbortController();
+              const exportedMembers = (
+                loaded.exports as { members?: Record<string, unknown> } | null
+              )?.members;
+              for (const member of descriptor.members ?? []) {
+                const View =
+                  exportedMembers &&
+                  Object.hasOwn(exportedMembers, member.id) &&
+                  exportedMembers[member.id];
+                if (typeof View !== 'function' || descriptor.format !== 'keeco-client-v1') continue;
+                const id = pluginMemberViewKey(
+                  descriptor.installationId,
+                  descriptor.generation,
+                  descriptor.moduleId,
+                  member.kind,
+                  member.id
+                );
+                registered.set(id, {
+                  View: View as PluginMemberView['View'],
+                  signal: lifetime.signal
+                });
+              }
+              for (const [id, view] of registered) memberViews.set(id, view);
+              const dispose = loaded.dispose;
               fibers.set(key, {
                 fiber,
                 generation: descriptor.generation,
-                disposeModule: loaded.dispose
+                installationLocal: local,
+                disposeModule: () => {
+                  lifetime.abort();
+                  for (const id of registered.keys()) memberViews.delete(id);
+                  dispose();
+                }
               });
               // Cancellation belongs to the pending attempt only; mounted ownership is the Fiber.
               loaded = undefined;
@@ -212,6 +269,24 @@ export function createApplicationUI(
     meetings,
     ready,
     reconcile,
+    memberViews: (snapshot?: UIPluginSnapshot) => {
+      if (!snapshot) return new Map(memberViews);
+      const current = new Map<string, PluginMemberView>();
+      for (const module of snapshot.modules ?? []) {
+        for (const member of module.members ?? []) {
+          const id = pluginMemberViewKey(
+            module.installationId,
+            module.generation,
+            module.moduleId,
+            member.kind,
+            member.id
+          );
+          const view = memberViews.get(id);
+          if (view && !view.signal.aborted) current.set(id, view);
+        }
+      }
+      return current;
+    },
     clientFailures: () => new Map(failures),
     async dispose() {
       closed = true;
@@ -242,7 +317,7 @@ function current() {
 function SynchronizedUI({ children }: { children: ReactNode }) {
   const instance = current();
   const { user, status } = useAuth();
-  const key = authSubjectId(user);
+  const key = JSON.stringify([authSubjectId(user), user?.tenantId]);
   const [applied, setApplied] = useState<{
     snapshot: UIPluginSnapshot;
     account: string | undefined;
@@ -289,7 +364,7 @@ function SynchronizedUI({ children }: { children: ReactNode }) {
     if (status === 'authenticated' && query.isError) return;
     setFailed(false);
     const data = status === 'authenticated' && !query.isError ? query.data : undefined;
-    void instance.reconcile(data ?? { bindings: [] }).then(
+    void instance.reconcile(data ?? { bindings: [] }, key).then(
       () => {
         if (alive) setApplied(data ? { snapshot: data, account: key } : undefined);
       },
@@ -324,7 +399,20 @@ function SynchronizedUI({ children }: { children: ReactNode }) {
       }}
     >
       <ClientPluginFailuresContext.Provider value={instance.clientFailures()}>
-        {children}
+        <PluginMemberViewsContext.Provider
+          value={
+            status === 'authenticated' &&
+            !failed &&
+            !query.isError &&
+            !!applied &&
+            applied.account === key &&
+            query.data
+              ? instance.memberViews(query.data)
+              : new Map()
+          }
+        >
+          {children}
+        </PluginMemberViewsContext.Provider>
       </ClientPluginFailuresContext.Provider>
     </UIAvailabilityContext.Provider>
   );

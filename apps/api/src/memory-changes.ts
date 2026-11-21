@@ -1,6 +1,6 @@
 import type { Plugin } from '@keeco/cordis';
 import { memoryScopeRefSchema } from '@keeco/contracts';
-import type { CoreMemoryPort } from '@keeco/plugins/builtin/memory';
+import type { CoreMemoryPort } from '@keeco/plugins/memory';
 import type { ScopedMemoryActor } from '@keeco/execution-plane';
 import '@keeco/automation';
 

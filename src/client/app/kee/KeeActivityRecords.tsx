@@ -1,3 +1,4 @@
+import { Disclosure } from '@keeco/components/basic';
 import { useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { Button } from '@keeco/components/basic/Controls';
@@ -54,6 +55,8 @@ export function Observations({
           <Button
             key={id}
             size="small"
+            color={filter === id ? 'primary' : 'default'}
+            variant={filter === id ? 'filled' : 'text'}
             aria-pressed={filter === id}
             onClick={() => {
               setFilter(id);
@@ -75,8 +78,8 @@ export function Observations({
               : (stateNames[row.state] ?? row.state);
           return (
             <li key={row.attempt}>
-              <details>
-                <summary className="kee-observation-summary">
+              <Disclosure>
+                <Disclosure.Summary className="kee-observation-summary">
                   <span>
                     <strong>{row.title}</strong>
                     <small>
@@ -93,7 +96,7 @@ export function Observations({
                     </small>
                   </span>
                   <ChevronDown aria-hidden />
-                </summary>
+                </Disclosure.Summary>
                 <dl className="kee-authority-facts">
                   <dt>进展</dt>
                   <dd>
@@ -139,8 +142,8 @@ export function Observations({
                   )}
                 </dl>
                 {(proof || delivery) && (
-                  <details className="kee-original-proof">
-                    <summary>查看原始凭据</summary>
+                  <Disclosure className="kee-original-proof">
+                    <Disclosure.Summary>查看原始凭据</Disclosure.Summary>
                     {proof && (
                       <>
                         <p>观察者 {proof.subjectId}</p>
@@ -159,9 +162,9 @@ export function Observations({
                         执行者 {delivery.executorId} · 交付授权 {delivery.authorityId}
                       </p>
                     )}
-                  </details>
+                  </Disclosure>
                 )}
-              </details>
+              </Disclosure>
             </li>
           );
         })}
@@ -194,11 +197,11 @@ export function CollaborationRecords({
     <ul className="kee-records">
       {rows.map((r) => (
         <li key={r.id}>
-          <details>
-            <summary>
+          <Disclosure>
+            <Disclosure.Summary>
               {r.record.title} · {r.record.operation === 'publish' ? '分享' : '观察'} ·{' '}
               {actorName(r)}
-            </summary>
+            </Disclosure.Summary>
             <p>
               {formatTime(r.recordedAt)} · Kee {r.subjectId}
             </p>
@@ -224,7 +227,7 @@ export function CollaborationRecords({
                 授权 {r.record.sourceAuthorityId}
               </p>
             )}
-          </details>
+          </Disclosure>
         </li>
       ))}
     </ul>
@@ -240,16 +243,16 @@ export function ConversationActivity({
 }) {
   if (!rows.length) return null;
   return (
-    <details>
-      <summary>私人对话中的操作 · {rows.length} 条</summary>
+    <Disclosure>
+      <Disclosure.Summary>私人对话中的操作 · {rows.length} 条</Disclosure.Summary>
       <ul className="kee-records">
         {rows.map((r) => (
           <li key={r.id}>
-            <details>
-              <summary>
+            <Disclosure>
+              <Disclosure.Summary>
                 {r.action} ·{' '}
                 {r.authority ? modeName('represent-owner', sourceUser) : '执行身份未留存'}
-              </summary>
+              </Disclosure.Summary>
               <p>
                 {formatTime(r.time)}
                 {r.status &&
@@ -269,10 +272,10 @@ export function ConversationActivity({
                 </>
               )}
               <p>运行记录 {r.runId}</p>
-            </details>
+            </Disclosure>
           </li>
         ))}
       </ul>
-    </details>
+    </Disclosure>
   );
 }

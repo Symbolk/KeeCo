@@ -269,10 +269,12 @@ export class SqliteArtifactMetaStore implements ArtifactMetaStore {
       ).rows[0]?.['blob_key'] as string | undefined) ?? null
     );
   }
-  async list(tenantId: string, options: { limit: number; status?: string }) {
+  async list(tenantId: string, options: Parameters<ArtifactMetaStore['list']>[1]) {
     return (
       await this.database.query(
-        'SELECT record FROM artifacts WHERE tenant_id=? AND (? IS NULL OR status=?) ORDER BY id LIMIT ?',
+        `SELECT record FROM artifacts WHERE tenant_id=? AND (? IS NULL OR status=?)
+        ${options.excludePackageAssets ? "AND (idempotency_key IS NULL OR substr(idempotency_key,1,9)<>'standard:')" : ''}
+        ORDER BY id LIMIT ?`,
         [tenantId, options.status ?? null, options.status ?? null, options.limit]
       )
     ).rows.map((row) => decode(row)!);

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
-import { NotificationService, SqliteNotificationStore } from '@keeco/notifications';
+import { NotificationService, SqliteNotificationStore } from '@keeco/plugins/notifications';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 
 it.each(['desktop', 'mobile'] as const)(
@@ -50,7 +50,7 @@ it.each(['desktop', 'mobile'] as const)(
         .json()
         .find(
           (row: { revision: { packageKey: string } }) =>
-            row.revision.packageKey === '@keeco/bundle-notifications'
+            row.revision.packageKey === '@keeco/plugins/notifications'
         );
       const permissionPath = `/api/v1/plugins/installations/${detail.installation.id}/permissions`;
       const response = await get(permissionPath);
@@ -161,6 +161,5 @@ it.each(['desktop', 'mobile'] as const)(
       await host.close();
       await rm(root, { recursive: true, force: true });
     }
-  },
-  30000
+  }
 );

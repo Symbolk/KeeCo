@@ -1,0 +1,235 @@
+import { timezoneLabel } from './automationTimezones';
+import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { Button, Modal, Typography } from '@keeco/components/basic';
+import { QueryState } from '@keeco/components/basic';
+import type { ApiError } from '@keeco/shared/api/errors';
+import { Pause, Play, History, ChevronRight, Trash2 } from 'lucide-react';
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  formatScheduleCondition,
+  type AutomationRunRecord,
+  type AutomationTask
+} from './automationTaskModel';
+import { TaskStatus, RunStatus, nextOccurrenceText, occurrenceTime } from './AutomationDirectory';
+
+const { Text, Title } = Typography;
+
+export interface AutomationTaskDetailProps {
+  task: AutomationTask;
+  runPath(id: string): string;
+  runs: AutomationRunRecord[];
+  runsLoading: boolean;
+  runsError: ApiError | null;
+  runsRetry: () => void;
+  changing: boolean;
+  onEdit: (task: AutomationTask) => void;
+  /** Performs the enablement write directly; the detail view owns the confirmation copy. */
+  onToggleEnabled: (task: AutomationTask, enabled: boolean) => void;
+  /** Performs the delete directly; the detail view owns the confirmation copy. */
+  onRemove: (task: AutomationTask) => void;
+  onAllRuns: (task: AutomationTask) => void;
+  onEnablementNotice: (text: string) => void;
+}
+
+type Confirmation =
+  | { kind: 'pause'; task: AutomationTask }
+  | { kind: 'restore'; task: AutomationTask }
+  | { kind: 'delete'; task: AutomationTask };
+
+export function AutomationTaskDetail({
+  task,
+  runPath,
+  runs,
+  runsLoading,
+  runsError,
+  runsRetry,
+  changing,
+  onEdit,
+  onToggleEnabled,
+  onRemove,
+  onAllRuns,
+  onEnablementNotice
+}: AutomationTaskDetailProps) {
+  useInterfaceLanguage();
+  const [confirmation, setConfirmation] = useState<Confirmation>();
+  const recentRuns = runs.slice(0, 5);
+  const condition = formatScheduleCondition(task.frequency);
+  const zone = timezoneLabel(
+    task.frequency.timezone,
+    task.frequency.runAt ? new Date(task.frequency.runAt) : undefined
+  );
+  const changeTriggered = task.frequency.kind === 'change';
+
+  const reviewed = confirmation?.task ?? task;
+  const restoreBody =
+    reviewed.frequency.kind === 'change'
+      ? interfaceCopy('将恢复对记忆变化的监听，检测到变化后按任务内容执行。已有运行记录会保留。')
+      : interfaceCopy('将恢复至「{{v0}}」的触发，时区为 {{v1}}。恢复后将于下次执行时间开始执行。', {
+          v0: formatScheduleCondition(reviewed.frequency),
+          v1: timezoneLabel(
+            reviewed.frequency.timezone,
+            reviewed.frequency.runAt ? new Date(reviewed.frequency.runAt) : undefined
+          )
+        });
+
+  const confirmCopy =
+    confirmation?.kind === 'pause'
+      ? {
+          title: interfaceCopy('暂停「{{v0}}」？', { v0: confirmation.task.name }),
+          body: interfaceCopy('暂停后将停止按计划触发，已有运行记录会保留。你可以随时恢复执行。'),
+          okText: interfaceCopy('暂停任务')
+        }
+      : confirmation?.kind === 'restore'
+        ? {
+            title: interfaceCopy('恢复「{{v0}}」？', { v0: confirmation.task.name }),
+            body: restoreBody,
+            okText: interfaceCopy('恢复任务')
+          }
+        : confirmation
+          ? {
+              title: interfaceCopy('删除「{{v0}}」？', { v0: confirmation.task.name }),
+              body: interfaceCopy('删除后将停止触发，已有运行记录会保留，此操作不可撤销。'),
+              okText: interfaceCopy('删除任务')
+            }
+          : undefined;
+
+  function runConfirmAction(): void {
+    if (!confirmation) return;
+    const { kind, task: target } = confirmation;
+    setConfirmation(undefined);
+    if (kind === 'delete') {
+      onRemove(target);
+      return;
+    }
+    // The toggle echoes the definition digest the confirmation was reviewed
+    // against, so a stale view can never flip an edited definition.
+    onToggleEnabled(target, kind === 'restore');
+  }
+
+  return (
+    <article className="automation-detail" aria-label={interfaceCopy('自动化任务详情')}>
+      <header className="automation-detail-header">
+        <Title level={2}>{task.name}</Title>
+        <div className="automation-detail-meta">
+          <TaskStatus enabled={task.enabled} />
+          <span aria-hidden>·</span>
+          {condition}
+        </div>
+      </header>
+
+      <section className="automation-detail-section" aria-label={interfaceCopy('任务内容')}>
+        <Title level={3}>{interfaceCopy('任务内容')}</Title>
+        <p className="automation-detail-prompt">{task.prompt}</p>
+        <dl className="automation-detail-fields">
+          <div>
+            <dt>{interfaceCopy(task.resources?.length ? '插件方案' : '执行智能体')}</dt>
+            <dd>
+              {task.resourceNames?.join('、') ||
+                task.agentName ||
+                interfaceCopy(task.agentId ? '智能体名称暂不可用' : '未选择智能体')}
+            </dd>
+          </div>
+          <div>
+            <dt>{interfaceCopy('下次执行')}</dt>
+            <dd>{nextOccurrenceText(task)}</dd>
+          </div>
+          {!changeTriggered && (
+            <div>
+              <dt>{interfaceCopy('时区')}</dt>
+              <dd>{zone}</dd>
+            </div>
+          )}
+          <div>
+            <dt>{interfaceCopy('访问权限')}</dt>
+            <dd>{interfaceCopy(task.permission)}</dd>
+          </div>
+          {task.modelId !== 'auto' && (
+            <div>
+              <dt>{interfaceCopy('模型')}</dt>
+              <dd>{task.modelId}</dd>
+            </div>
+          )}
+          <div>
+            <dt>{interfaceCopy('完成后通知')}</dt>
+            <dd>{interfaceCopy(task.notifyOnCompletion ? '已开启' : '已关闭')}</dd>
+          </div>
+        </dl>
+      </section>
+      <section className="automation-detail-section" aria-label={interfaceCopy('最近运行')}>
+        <div className="automation-section-heading">
+          <Title level={3}>{interfaceCopy('最近运行')}</Title>
+          <Button variant="outlined" icon={<History size={15} />} onClick={() => onAllRuns(task)}>
+            {interfaceCopy('运行记录')}
+          </Button>
+        </div>
+        <QueryState
+          isLoading={runsLoading}
+          error={runsError}
+          data={recentRuns}
+          isEmpty={(data) => !data.length}
+          onRetry={runsRetry}
+          empty={<p className="automation-muted">{interfaceCopy('暂无运行记录')}</p>}
+        >
+          {(data) =>
+            data.map((run) => (
+              <Link key={run.id} className="automation-recent-run" to={runPath(run.id)}>
+                <time dateTime={run.scheduledAt}>{occurrenceTime(run.scheduledAt)}</time>
+                <RunStatus run={run} />
+                <ChevronRight size={16} aria-hidden />
+              </Link>
+            ))
+          }
+        </QueryState>
+      </section>
+      <div className="automation-detail-actions">
+        {task.enabled ? (
+          <Button
+            variant="outlined"
+            icon={<Pause size={15} />}
+            loading={changing}
+            onClick={() => setConfirmation({ kind: 'pause', task })}
+          >
+            {interfaceCopy('暂停任务')}
+          </Button>
+        ) : (
+          <Button
+            variant="outlined"
+            icon={<Play size={15} />}
+            loading={changing}
+            onClick={() => {
+              if (!task.agentId?.trim() && !task.resources?.length) {
+                onEnablementNotice(interfaceCopy('启用前请选择执行智能体'));
+                onEdit(task);
+                return;
+              }
+              setConfirmation({ kind: 'restore', task });
+            }}
+          >
+            {interfaceCopy('恢复任务')}
+          </Button>
+        )}
+        <Button
+          type="text"
+          icon={<Trash2 size={15} />}
+          onClick={() => setConfirmation({ kind: 'delete', task })}
+        >
+          {interfaceCopy('删除任务')}
+        </Button>
+      </div>
+      {confirmation && confirmCopy ? (
+        <Modal
+          open
+          title={confirmCopy.title}
+          okText={confirmCopy.okText}
+          okButtonProps={confirmation.kind === 'delete' ? { danger: true } : undefined}
+          cancelText={interfaceCopy('取消')}
+          onCancel={() => setConfirmation(undefined)}
+          onOk={runConfirmAction}
+        >
+          <Text type="secondary">{confirmCopy.body}</Text>
+        </Modal>
+      ) : null}
+    </article>
+  );
+}

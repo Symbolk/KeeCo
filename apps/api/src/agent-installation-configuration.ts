@@ -3,7 +3,7 @@ import {
   AgentPlatformError,
   type InstallationConfigurationService,
   type InstallationConfigurationView
-} from '@keeco/plugins/builtin/agents';
+} from '@keeco/plugins/agents';
 import type { AgentPlatformActor } from './agent-platform.js';
 
 /**

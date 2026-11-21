@@ -1,7 +1,7 @@
-import { parseAgentPluginPackage } from './standard/package.js';
+import { parseAgentPluginPackage } from './local-preview/standard/package.js';
 import { inspectAgentPluginPackage } from './standard/adapt.js';
 import type { StandardInspection } from './standard/adapt.js';
-import type { AgentPluginBundle, StandardPluginResult } from './standard/types.js';
+import type { AgentPluginBundle, StandardPluginResult } from './local-preview/standard/types.js';
 import { inspectImport } from './index.js';
 import { hasBlock } from './formats/util.js';
 import { parseDshRelease } from './formats/dsh.js';
@@ -13,7 +13,7 @@ import type {
   ImportFinding,
   ParsedEcosystemPackage,
   RawEcosystemBundle
-} from './formats/types.js';
+} from './local-preview/formats/types.js';
 
 /**
  * Ecosystem adaptation bridge (P11 batch 1): parse one raw market bundle with

@@ -22,7 +22,7 @@ import {
   createCollaborationOfficeTarget,
   type OfficeReleaseReporter
 } from '@keeco/execution-plane';
-import { firstPartyOfficeAuthorizer } from '@keeco/plugins/builtin/office';
+import { firstPartyOfficeAuthorizer } from '@keeco/plugins/documents';
 
 function command(attemptId = 'attempt-1'): ExecutionCommand {
   return {

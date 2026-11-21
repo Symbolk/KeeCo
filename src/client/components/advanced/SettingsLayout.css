@@ -89,8 +89,13 @@
   min-width: 0;
   overflow: auto;
   scrollbar-gutter: stable;
+  container-type: inline-size;
 }
 .settings-layout-panel-inner {
+  /* Reading width on a normal pane. A large pane keeps the page centered and
+     gives it more of the column, instead of a fixed strip in a wide margin. */
+  width: min(100%, max(var(--keeco-width-reading), 72%));
+  margin-inline: auto;
   min-height: 100%;
   padding: var(--keeco-page-padding) var(--keeco-workspace-inset);
   box-sizing: border-box;
@@ -244,6 +249,8 @@
 .settings-layout-workspace .settings-layout-panel-inner {
   display: flex;
   flex-direction: column;
+  width: 100%;
+  margin-inline: 0;
   height: 100%;
 }
 .settings-layout-workspace .settings-layout-content {
@@ -350,10 +357,6 @@
   .settings-layout[data-mobile-directory] .settings-layout-panel-inner {
     padding-top: var(--keeco-space-3);
   }
-}
-
-.settings-layout-workspace .settings-layout-panel-inner {
-  padding-inline: var(--keeco-page-padding);
 }
 
 .settings-layout-heading .keeco-page-header-main {

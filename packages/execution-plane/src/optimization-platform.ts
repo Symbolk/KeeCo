@@ -4,7 +4,7 @@ import {
   researchCapabilities,
   type AgentResearch
 } from '@keeco/contracts';
-import type { ResearchTools } from '@keeco/plugins/builtin/research';
+import type { ResearchTools } from '@keeco/plugins/research';
 import { createAuthoringResearchExecution } from './authoring-research.js';
 import {
   executeAuthoringTools,
@@ -18,7 +18,7 @@ import { resolveDefaultModelIdentifier } from '@keeco/model-gateway';
 import type { EvaluationPort } from '@keeco/evaluation';
 import type { Pool } from 'pg';
 import { canUseSessionAuthoring } from './session-authoring-access.js';
-import { PgSessionStore } from '@keeco/plugins/builtin/sessions';
+import { PgSessionStore } from '@keeco/plugins/sessions';
 import { newEntityId } from '@keeco/ids';
 import {
   AkoService,
@@ -31,7 +31,7 @@ import {
   type SkillService,
   type SkillManifest,
   type AkoSuiteInput
-} from '@keeco/plugins/builtin/skills';
+} from '@keeco/plugins/skills';
 import {
   AgentAuthoringService,
   AgentLifecycleService,
@@ -44,7 +44,7 @@ import {
   isGraphAgentSpec,
   NATIVE_ARTIFACT_DEPENDENCY,
   type GraphAgentSpec
-} from '@keeco/plugins/builtin/agents';
+} from '@keeco/plugins/agents';
 import {
   compileGraphSource,
   GraphDriver,
@@ -84,8 +84,8 @@ import type { createGovernedAdHocModelCall } from './model-governance.js';
 type ModelPin = {
   identifier: string;
   revisionDigest: string;
-  contextWindowTokens?: number;
-  modelOutputTokens?: number;
+  contextWindowTokens?: number | null;
+  modelOutputTokens?: number | null;
 };
 const modelOf = (base: OptimizationBaseline) => base.snapshot['model'] as ModelPin;
 const requireGraph = (raw: unknown): GraphAgentSpec => {
@@ -126,7 +126,7 @@ export interface OptimizationHostStorage extends Pick<
   'sessions' | 'agents' | 'models' | 'skills' | 'canAuthor' | 'selectedModel'
 > {
   jobs: import('@keeco/optimization-runtime').OptimizationStore;
-  ako: import('@keeco/plugins/builtin/skills').AkoStore;
+  ako: import('@keeco/plugins/skills').AkoStore;
   suites(actor: OptimizationActor): Promise<{ id: string; name: string; skillId?: string }[]>;
   recoverUsage(actor: OptimizationActor, operationId: string): Promise<number | undefined>;
 }
@@ -537,10 +537,13 @@ export function createPersonalOptimizationServices(options: {
               ? { responseFormat: input.responseFormat }
               : {}),
             callBudget: {
-              maxInputTokens: pin.contextWindowTokens,
+              maxInputTokens: pin.contextWindowTokens ?? 0,
               inputAccounting: 'capacity-reservation',
-              maxOutputTokens: Math.min(8192, pin.modelOutputTokens || pin.contextWindowTokens),
-              outputReservationTokens: pin.modelOutputTokens || pin.contextWindowTokens
+              maxOutputTokens: Math.min(
+                8192,
+                pin.modelOutputTokens || pin.contextWindowTokens || 0
+              ),
+              outputReservationTokens: pin.modelOutputTokens || pin.contextWindowTokens || 0
             },
             beforeDispatch: async (request) => {
               if (request.recoveryAttempt)

@@ -8,7 +8,9 @@ import {
   PEER_RELAY_PATH,
   PEER_RELAY_PROTOCOL,
   PEER_RELAY_BOOTSTRAP_PROTOCOL,
-  PEER_RELAY_CONNECTIVITY_PROTOCOL
+  PEER_RELAY_CONNECTIVITY_PROTOCOL,
+  PEER_RELAY_ICE_PROTOCOL,
+  type PeerRelayIceServer
 } from '@keeco/connections';
 
 export function isPeerRelayPath(path: string): boolean {
@@ -19,21 +21,24 @@ export function isPeerRelayPath(path: string): boolean {
 export function registerPeerRelayRoutes(
   app: FastifyInstance,
   access: PgDeviceAccess,
-  stunServers: string[] = []
+  stunServers: string[] = [],
+  iceServers: PeerRelayIceServer[] = []
 ) {
-  const hub = new PeerRelayHub(stunServers);
+  const hub = new PeerRelayHub(stunServers, iceServers);
   const server = new WebSocketServer({
     noServer: true,
     maxPayload: 65536,
     perMessageDeflate: false,
     handleProtocols: (protocols) =>
-      protocols.has(PEER_RELAY_CONNECTIVITY_PROTOCOL)
-        ? PEER_RELAY_CONNECTIVITY_PROTOCOL
-        : protocols.has(PEER_RELAY_BOOTSTRAP_PROTOCOL)
-          ? PEER_RELAY_BOOTSTRAP_PROTOCOL
-          : protocols.has(PEER_RELAY_PROTOCOL)
-            ? PEER_RELAY_PROTOCOL
-            : false
+      protocols.has(PEER_RELAY_ICE_PROTOCOL)
+        ? PEER_RELAY_ICE_PROTOCOL
+        : protocols.has(PEER_RELAY_CONNECTIVITY_PROTOCOL)
+          ? PEER_RELAY_CONNECTIVITY_PROTOCOL
+          : protocols.has(PEER_RELAY_BOOTSTRAP_PROTOCOL)
+            ? PEER_RELAY_BOOTSTRAP_PROTOCOL
+            : protocols.has(PEER_RELAY_PROTOCOL)
+              ? PEER_RELAY_PROTOCOL
+              : false
   });
   let closed = false;
   app.addHook('preClose', async () => {

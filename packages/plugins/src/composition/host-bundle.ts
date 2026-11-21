@@ -1,3 +1,9 @@
+import {
+  parseResourceIcon,
+  releaseIconReferences,
+  releasePluginDeclaration
+} from '@keeco/contracts';
+import { decodeBase64Text } from '@keeco/contracts/base64';
 import type { EntryOptions } from '@keeco/harness';
 import type { StandardPackageSupply } from '@keeco/plugin-platform';
 import { hostBundles } from './host-bundles.generated.js';
@@ -8,17 +14,19 @@ export interface HostBundle {
   readonly platforms: readonly string[];
 }
 
-/** Compiled from the shipped package.json and cordis.patch.yml files at build time.
+export type SerializedHostBundle = Omit<HostBundle, 'supply'> & {
+  supply: Omit<StandardPackageSupply, 'files'> & {
+    files: (Omit<StandardPackageSupply['files'][number], 'content'> & {
+      content: number[] | string;
+    })[];
+  };
+};
+
+/** Compiled from each shipped keeco.yaml and its npm package and Cordis entries.
  * Native mobile and Node consume the same bytes and Profile output. */
 export async function readHostBundle(name: keyof typeof hostBundles): Promise<HostBundle> {
   if (!Object.hasOwn(hostBundles, name)) throw new Error('Unknown host Bundle');
-  const record = structuredClone(hostBundles[name]) as unknown as Omit<HostBundle, 'supply'> & {
-    supply: Omit<StandardPackageSupply, 'files'> & {
-      files: (Omit<StandardPackageSupply['files'][number], 'content'> & {
-        content: number[] | string;
-      })[];
-    };
-  };
+  const record = structuredClone(hostBundles[name]);
   return {
     ...record,
     supply: {
@@ -27,9 +35,58 @@ export async function readHostBundle(name: keyof typeof hostBundles): Promise<Ho
         ...file,
         content:
           typeof file.content === 'string'
-            ? Uint8Array.from(atob(file.content), (ch) => ch.charCodeAt(0))
+            ? decodeBase64Text(file.content)
             : Uint8Array.from(file.content)
       }))
     }
   };
+}
+
+/** Project the root image from the sealed bundle without decoding its executable files. */
+const moduleIcons = new Map<string, string>();
+for (const { supply } of Object.values(hostBundles)) {
+  const icon = parseResourceIcon(releaseIconReferences(supply).root);
+  if (!icon) continue;
+  if ('src' in icon) moduleIcons.set(supply.packageKey, icon.src);
+  else {
+    const file = supply.files.find((file) => file.path === icon.path);
+    if (typeof file?.content === 'string')
+      moduleIcons.set(supply.packageKey, 'data:' + icon.mediaType + ';base64,' + file.content);
+  }
+}
+
+export function shippedBundleIcon(moduleName: string) {
+  return moduleIcons.get(moduleName);
+}
+
+export function shippedDeclaration(name: keyof typeof hostBundles) {
+  const declaration = releasePluginDeclaration(hostBundles[name].supply);
+  if (declaration?.specVersion !== '1.1') throw Error('Missing shipped Bundle contract: ' + name);
+  return declaration;
+}
+
+/** Host policy definitions are projected from the same immutable declarations as the catalog. */
+export function shippedPermissionDefinitions(host: 'desktop' | 'web' | 'mobile') {
+  return Object.fromEntries(
+    Object.entries(hostBundles).flatMap(([key, bundle]) => {
+      const declaration = releasePluginDeclaration(bundle.supply);
+      if (declaration?.specVersion !== '1.1') return [];
+      const definitions = (declaration.permissions ?? [])
+        .filter((p) => !p.hosts || p.hosts.includes(host))
+        .map((p) => ({
+          id: p.id,
+          capability: p.id,
+          title: p.title,
+          description: p.description,
+          domain: p.group,
+          sideEffect: p.effect,
+          schema: declaration.capabilities.find((c) => c.id === p.id)?.input ?? {
+            type: 'object',
+            properties: {}
+          },
+          registered: true
+        }));
+      return definitions.length ? [[key, definitions] as const] : [];
+    })
+  );
 }

@@ -1,6 +1,6 @@
 import { AutomationError } from '@keeco/automation';
 import type { AutomationRouteOptions } from '@keeco/automation/server';
-import { ProjectError, type ProjectRepository } from '@keeco/plugins/builtin/sessions';
+import { ProjectError, type ProjectRepository } from '@keeco/plugins/sessions';
 export { registerAutomationRoutes, type AutomationRouteOptions } from '@keeco/automation/server';
 
 export function automationProjectGuard(

@@ -22,7 +22,7 @@ import {
   type WorkflowRuntimeRevisionRecord,
   type WorkflowValidationEvidenceRecord,
   type WorkflowAuthorizationModeController
-} from '@keeco/plugins/builtin/agents';
+} from '@keeco/plugins/agents';
 
 /**
  * Workflow authoring + production REST surface (P12c batches 2, 4 and 5).

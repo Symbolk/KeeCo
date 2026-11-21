@@ -66,7 +66,7 @@ describe('first-party Office catalog', () => {
       operations: [...OPERATIONS].sort()
     });
     const documents = bundledPluginCatalog([
-      { id: 'keeco-office', name: '@keeco/plugins/builtin/office', active: true }
+      { id: 'keeco-office', name: '@keeco/plugins/documents', active: true }
     ]);
     // A loaded bundled service does not itself confer an installation grant.
     expect(cordisAgentItems(documents, [view!])).toEqual([

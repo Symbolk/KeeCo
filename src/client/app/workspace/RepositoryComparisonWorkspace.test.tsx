@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, expect, it, vi } from 'vitest';
 import { apiGet } from '@keeco/shared/api';
-import { RepositoryComparisonWorkspace } from '@keeco/plugins/builtin/projects/client/workspace/RepositoryComparisonWorkspace';
+import { RepositoryComparisonWorkspace } from '@keeco/plugins/projects/client/workspace/RepositoryComparisonWorkspace';
 import { repositoryComparisonTab, repositoryComparisonFromSearch } from './repositoryComparisonTab';
 import { readWorkspaceLayout, writeWorkspaceLayout } from './workspaceTabStorage';
 vi.mock('@keeco/shared/api', () => ({ apiGet: vi.fn() }));

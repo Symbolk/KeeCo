@@ -16,8 +16,8 @@ import {
   mutateDataGraph,
   type DataInvocation,
   type VersionRef
-} from '../packages/plugins/src/builtin/data/index.js';
-import { queryDataSql, dataSqlTableName } from '../packages/plugins/dist/builtin/data/sql.js';
+} from '../packages/plugins/src/modules/data/index.js';
+import { queryDataSql, dataSqlTableName } from '../packages/plugins/dist/modules/data/sql.js';
 
 let root: string, db: SqliteDatabase, store: UnifiedDataStore, allowed: boolean;
 const inv: DataInvocation = {
@@ -449,7 +449,7 @@ it('imports typed JSON records exactly, atomically replaces tables and withdraws
 });
 it('preserves worksheet boundaries and rejects unresolved formulas', async () => {
   const { dataSheetSnapshot, parseDataTables } =
-    await import('../packages/plugins/src/builtin/data/tables.js');
+    await import('../packages/plugins/src/modules/data/tables.js');
   const cell = (position: string, value: string, type = 's') => ({
     cell: position,
     value,

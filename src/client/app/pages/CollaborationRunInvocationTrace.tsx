@@ -10,14 +10,13 @@ import {
   GitFork,
   LoaderCircle,
   Play,
-  Puzzle,
   RefreshCw,
-  Search,
-  Sparkles
+  Search
 } from 'lucide-react';
+import { SpectrumIcon } from '@keeco/shared/icons/SpectrumIcon';
 import { useEffect, useMemo, type ReactNode } from 'react';
 import type { CollaborationRunActivityView, CollaborationRunView } from '@keeco/shared/api';
-import { useOfficePreview } from '@keeco/plugins/builtin/office/client';
+import { useOfficePreview } from '@keeco/plugins/documents/client';
 import {
   buildCollaborationProcessStream,
   collectKnownArtifacts,
@@ -32,11 +31,11 @@ import {
 } from './collaborationRunActivityItems';
 import { CollaborationActivityProgress } from './CollaborationActivityProgress';
 import './CollaborationRunInvocationTrace.css';
-import { OfficeGenerationActivity } from '@keeco/plugins/builtin/office/client/OfficeGenerationActivity';
+import { OfficeGenerationActivity } from '@keeco/plugins/documents/client/OfficeGenerationActivity';
 import {
   officeGenerationReceipt,
   officeGenerationReference
-} from '@keeco/plugins/builtin/office/client/officeGeneration';
+} from '@keeco/plugins/documents/client/officeGeneration';
 
 type GenerationActivity = {
   documentId: string;
@@ -279,7 +278,7 @@ export function PluginSpan({
       >
         <Disclosure.Summary className="collaboration-process-text collaboration-plugin-head collaboration-event-row">
           <span className="collaboration-event-icon" data-family="plugin" aria-hidden>
-            <Puzzle size={17} strokeWidth={1.7} />
+            <SpectrumIcon name="plugin" size={17} />
           </span>
           <span className="collaboration-event-copy">
             <span className="collaboration-event-title">
@@ -570,7 +569,7 @@ function CallGlyph({ family }: { family: InvocationFamily }) {
     read: <Eye size={14} strokeWidth={1.75} />,
     write: <RefreshCw size={14} strokeWidth={1.75} />,
     search: <Search size={14} strokeWidth={1.75} />,
-    skill: <Sparkles size={14} strokeWidth={1.75} />,
+    skill: <SpectrumIcon name="skill" size={14} />,
     run: <Play size={14} strokeWidth={1.75} />
   };
   return (

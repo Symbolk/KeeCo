@@ -17,16 +17,30 @@ export const subscriptionPlanSchema = subscriptionPlanFields.extend({
 });
 export const subscriptionPlanChoice = z.strictObject({ planId: id.optional() });
 export const knowledgeSessionConfig = z.strictObject({ plan: subscriptionPlanSchema.optional() });
+export const knowledgeSourcePreview = z.object({
+  listing: z.url(),
+  articles: z
+    .array(z.object({ title: z.string().min(1).max(180), url: z.url() }))
+    .min(1)
+    .max(3)
+});
+export type KnowledgeSourcePreview = z.infer<typeof knowledgeSourcePreview>;
 export type SubscriptionPlan = z.infer<typeof subscriptionPlanSchema>;
-export type SubscriptionPlanDirectory = { sources: string[]; plans: SubscriptionPlan[] };
+export type SubscriptionPlanDirectory = {
+  sources: string[];
+  plans: SubscriptionPlan[];
+  videoAvailable: boolean;
+  customSources?: { id: string; name: string; listing: string }[];
+};
 
 export function knowledgePlanSelection(
-  planId: string
+  planId: string,
+  videoAvailable = false
 ): Extract<SessionPluginSelection, { cordis: unknown }> {
   return {
     cordis: { sourceNamespace: 'bundled', packageKey: 'knowledge-subscription' },
     config: { planId },
-    operations: ['knowledge.brief']
+    operations: videoAvailable ? ['knowledge.brief', 'knowledge.video'] : ['knowledge.brief']
   };
 }
 

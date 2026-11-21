@@ -2,11 +2,8 @@ import { assetLocalization } from '@keeco/contracts';
 import { readResourceIdentity, type UserRecord } from '@keeco/identity';
 import type { Pool } from 'pg';
 import type { StandardPluginService } from '@keeco/plugin-platform';
-import type {
-  AgentLifecycleService,
-  CandidateConfigurationService
-} from '@keeco/plugins/builtin/agents';
-import { AgentPlatformError, isGraphAgentSpec } from '@keeco/plugins/builtin/agents';
+import type { AgentLifecycleService, CandidateConfigurationService } from '@keeco/plugins/agents';
+import { AgentPlatformError, isGraphAgentSpec } from '@keeco/plugins/agents';
 import {
   assertExecutableGraphPlan,
   compileSealedPlan,
@@ -18,7 +15,7 @@ import {
   type SkillArtifactAccess,
   type SkillArtifactByteStream,
   type SkillService
-} from '@keeco/plugins/builtin/skills';
+} from '@keeco/plugins/skills';
 import {
   type AccountAuthority,
   type AgentPinAuthority,

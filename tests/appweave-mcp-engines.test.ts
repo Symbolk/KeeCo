@@ -74,11 +74,10 @@ const supervisorOf = (
 
 describe('appweaveMcp configuration section', () => {
   it('parses the operator section with defaults and rejects relative roots', () => {
-    const parsed = configSchema.parse({
-      appweaveMcp: { repoRoot: 'F:\\projects\\appweave-mcp' }
-    });
+    const repoRoot = join(tmpdir(), 'projects', 'appweave-mcp');
+    const parsed = configSchema.parse({ appweaveMcp: { repoRoot } });
     expect(parsed.appweaveMcp).toMatchObject({
-      repoRoot: 'F:\\projects\\appweave-mcp',
+      repoRoot,
       startTimeoutMs: 120000
     });
     expect(parsed.appweaveMcp?.workspaceRoot).toBeUndefined();
@@ -239,6 +238,26 @@ describe('AppWeave engine supervisor', () => {
       .toBe('free');
     expect(supervisor.status()).toMatchObject({ alpha: 'stopped' });
   }, 30000);
+
+  it('restarts the owned engine after a successful start followed by a child exit', async () => {
+    const root = await fixtureRepo(['restart']);
+    const workspace = join(root, 'workspace');
+    const port = await reservePort();
+    const service = localService('restart', port, [String(port), '/health', '"template_version"']);
+    const supervisor = supervisorOf(root, workspace, [service]);
+    try {
+      await supervisor.start();
+      const receipt = join(workspace, 'logs', 'app', 'restart.owner.json');
+      const { pid } = JSON.parse(await readFile(receipt, 'utf8'));
+      process.kill(pid, 'SIGTERM');
+      await expect.poll(() => supervisor.status().restart).toBe('stopped');
+      expect(await supervisor.start()).toMatchObject({ started: ['restart'] });
+      expect(JSON.parse(await readFile(receipt, 'utf8')).pid).not.toBe(pid);
+    } finally {
+      await supervisor.stop();
+      await rm(root, { recursive: true, force: true });
+    }
+  });
 
   it('refuses to start when a foreign listener owns the port', async () => {
     const root = await fixtureRepo(['beta']);

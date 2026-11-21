@@ -542,6 +542,5 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
       await pool.end();
       rmSync(directory, { recursive: true, force: true });
     }
-  },
-  30000
+  }
 );

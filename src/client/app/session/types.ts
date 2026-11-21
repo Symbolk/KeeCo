@@ -286,7 +286,12 @@ export type SurfaceComponent =
         initialValue?: unknown;
       }[];
     }
-  | { component: 'version_compare'; baseVersionRef: string; headVersionRef: string }
+  | {
+      component: 'version_compare';
+      resourceId?: string;
+      baseVersionRef: string;
+      headVersionRef: string;
+    }
   | { component: 'unknown'; raw: Record<string, unknown> };
 
 export interface SurfaceAdmittedAction {

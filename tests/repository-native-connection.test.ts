@@ -17,8 +17,8 @@ import {
   createRepositoryReadConnector,
   createSecretInputAuthMethod
 } from '@keeco/connections';
-import { githubProviderDefinition } from '../packages/plugins/src/builtin/connectors/github/provider.js';
-import { giteeProviderDefinition } from '../packages/plugins/src/builtin/connectors/gitee/provider.js';
+import { githubProviderDefinition } from '../packages/plugins/src/modules/connectors/github/provider.js';
+import { giteeProviderDefinition } from '../packages/plugins/src/modules/connectors/gitee/provider.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {

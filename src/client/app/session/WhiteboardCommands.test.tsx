@@ -1,10 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useState } from 'react';
-import {
-  createWhiteboardUI,
-  useWhiteboardCommands
-} from '@keeco/plugins/builtin/whiteboard/client';
+import { createWhiteboardUI, useWhiteboardCommands } from '@keeco/plugins/whiteboard/client';
 import { AgentInputComposer } from '@keeco/components/advanced/AgentInputComposer';
 
 const api = vi.hoisted(() => ({ get: vi.fn(), command: vi.fn() }));

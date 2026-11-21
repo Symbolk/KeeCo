@@ -45,14 +45,14 @@ import {
   type SystemCapabilitySource
 } from './system-capability-catalog.js';
 import { automationCreatorTools } from '@keeco/automation/creator';
-import { workManagementIds } from '@keeco/plugins/builtin/work-management';
+import { workManagementIds } from '@keeco/plugins/work-management';
 import { z } from 'zod';
 import { parseInvocation } from '@keeco/office/portable';
 import { newEntityId } from '@keeco/ids';
 import type { AccountParticipationService, IdentityAuthentication } from '@keeco/identity';
-import { permissionDigest, permissionSource } from '@keeco/plugins/builtin/permissions';
-import { directoryCapabilityDefinitions } from '@keeco/plugins/builtin/directory/capabilities';
-import { knowledgeCapabilityDefinitions } from '@keeco/plugins/builtin/knowledge/capabilities';
+import { permissionDigest, permissionSource } from '@keeco/plugins/permissions';
+import { directoryCapabilityDefinitions } from '@keeco/plugins/directory/capabilities';
+import { knowledgeCapabilityDefinitions } from '@keeco/plugins/knowledge/capabilities';
 import {
   toolUserArguments,
   effectiveApprovalMode,
@@ -121,6 +121,13 @@ export const permissionScopeSchema = z.discriminatedUnion('kind', [
 ]);
 export type PermissionScope = z.infer<typeof permissionScopeSchema>;
 export const capabilityDefinitions = [
+  {
+    id: 'external.registered.run',
+    title: '委托已接入的智能体执行任务',
+    description: '将本次会话中明确选定的文本任务提交给已登记的 A2A 或 ACP 智能体。',
+    domain: '外部智能体',
+    delegated: false
+  },
   {
     id: 'external.codex.reconcile',
     title: '核对 Codex 任务状态',

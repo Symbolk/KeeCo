@@ -2,10 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { McpBoundaryError } from '@keeco/protocol-mcp';
 import { profileDocumentSource } from '../apps/api/src/memory-library-document-sources.js';
 import { libraryAccess } from '../apps/api/src/memory-library-content.js';
-import {
-  libraryReadSchema,
-  projectLibraryContent
-} from '@keeco/plugins/builtin/memory/library-content';
+import { libraryReadSchema, projectLibraryContent } from '@keeco/plugins/memory/library-content';
 
 it('keeps catalog source spelling distinct while normalizing display paths', () => {
   const windows = String.raw`uploads\probe.md`;

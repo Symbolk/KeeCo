@@ -69,16 +69,13 @@
   background: var(--dsw-alias-label-caption);
 }
 
-/* Think text reads the secondary tier — one step under the body size
-   (setting −1 at ≤14, setting −2 above), shared with every flow-row title
-   and summary. */
 .summary {
   min-width: 0;
   overflow: hidden;
   flex: 1 1 auto;
   color: var(--dsw-alias-label-tertiary);
-  font-size: var(--dsh-content-font-size-secondary, 13px);
-  line-height: calc(20px + var(--dsh-content-font-delta-secondary, 0px));
+  font-size: var(--dsh-content-font-size, 14px);
+  line-height: calc(24px + var(--dsh-content-font-delta, 0px));
   white-space: nowrap;
 }
 

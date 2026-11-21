@@ -2,7 +2,7 @@ import { App as AntdApp } from 'antd';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { collaborationsApi } from '@keeco/plugins/builtin/sessions/client/api/endpoints';
+import { collaborationsApi } from '@keeco/plugins/sessions/client/api/endpoints';
 import NotificationsPage from './NotificationsPage';
 
 const sharedMock = vi.hoisted(() => ({

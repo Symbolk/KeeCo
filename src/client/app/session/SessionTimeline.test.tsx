@@ -199,6 +199,13 @@ function mockQuestionRects(entries: unknown[]) {
 }
 
 describe('SessionTimeline', () => {
+  const progressHint = '你可以直接说「继续」，也可以补充新的要求。';
+  const retryHint = '你可以稍后在这段对话里说「再试一次」，不用重新输入刚才的请求。';
+  function expectFailureCard(card: HTMLElement, title: string, description: string) {
+    expect(within(card).getByText(title)).toBeTruthy();
+    expect(within(card).getByText(description)).toBeTruthy();
+  }
+
   it('renders the accepted application version and selected functions without looking up current installations', () => {
     const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);
@@ -375,7 +382,11 @@ describe('SessionTimeline', () => {
           ])}
         />
       );
-      expect(screen.getByText('任务未完成，已有回复已保留')).toBeTruthy();
+      expectFailureCard(
+        screen.getByRole('status'),
+        '任务未完成',
+        '你可以补充相关信息，或告诉 KeeCo 换一种做法。'
+      );
       expect(screen.queryByText('这次回复未完成')).toBeNull();
       expect(screen.queryByText('本次执行未完成，请检查运行记录后重新发送。')).toBeNull();
       expect(screen.getByText(summary)).toBeTruthy();
@@ -1203,14 +1214,10 @@ describe('SessionTimeline', () => {
       })
     ];
     render(<SessionTimeline state={stateWith(items)} draft={false} onSurfaceApplied={vi.fn()} />);
-    const failure = screen.getByText(/模型服务未能完成回复，未返回具体错误/);
-    expect(failure.closest('.sess-turn')).toBeTruthy();
-    const modelInfo = screen.getByRole('group', { name: '回复操作' });
-    expect(within(modelInfo).getByText('DeepSeek-V3.2')).toBeTruthy();
-    expect(within(modelInfo).queryByRole('button')).toBeNull();
-    expect(modelInfo.tabIndex).toBe(0);
-    expect(screen.queryByText(/^(失败恢复.*|结束并保留失败结果)$/)).toBeNull();
-    expect(screen.queryByText(/暂时无法响应|稍后重新发送|自动决策 ·/)).toBeNull();
+    const turn = screen.getByRole('article', { name: 'KeeCo 的回复' });
+    expectFailureCard(within(turn).getByRole('status'), '模型没能完成这次回复', retryHint);
+    expect(turn.textContent).toBe('KeeCo模型没能完成这次回复' + retryHint);
+    expect(turn.querySelector('button, details')).toBeNull();
   });
 
   it.each([
@@ -1256,8 +1263,10 @@ describe('SessionTimeline', () => {
     { code: 'bridge_settled_failed', message: 'provider_authentication_failed' },
     { code: 'provider_authentication_failed' },
     { code: 'model provider HTTP 401' },
-    { code: 'model_unavailable', message: 'model provider HTTP 401' }
-  ])('explains credential failures from live and historical settlements (%j)', (failure) => {
+    { code: 'model_unavailable', message: 'model provider HTTP 401' },
+    { code: 'bridge_settled_failed', message: 'model provider HTTP 400' },
+    { code: 'provider_http_error', message: 'model provider HTTP 400 (1210)' }
+  ])('shows one model error card for live and historical provider failures (%j)', (failure) => {
     const items = [
       item('run1', 'notice', {
         runId: 'r1',
@@ -1267,10 +1276,9 @@ describe('SessionTimeline', () => {
       })
     ];
     render(<SessionTimeline state={stateWith(items)} draft={false} onSurfaceApplied={vi.fn()} />);
-    expect(screen.getByText(/模型服务认证失败/)).toBeTruthy();
-    expect(screen.getByText(/联系管理员处理/)).toBeTruthy();
-    expect(screen.getByText(/在下方换个模型/)).toBeTruthy();
-    expect(screen.queryByText('执行失败。')).toBeNull();
+    expect(screen.getAllByRole('status')).toHaveLength(1);
+    expectFailureCard(screen.getByRole('status'), '模型没能完成这次回复', retryHint);
+    expect(screen.queryByText(/HTTP|1210|复制问题信息|查看详情/)).toBeNull();
   });
 
   it('continues from the completed browser read belonging to the interrupted run', async () => {
@@ -1308,7 +1316,7 @@ describe('SessionTimeline', () => {
     expect(onContinueRead).toHaveBeenCalledExactlyOnceWith('saved');
   });
 
-  it('keeps an actual timeout visible after a partial model reply without altering the reply', () => {
+  it('keeps the partial reply above a single error card without altering the stored reply', () => {
     const partial = item('message:r1:c1', 'agent_message', {
       runId: 'r1',
       callId: 'c1',
@@ -1333,83 +1341,91 @@ describe('SessionTimeline', () => {
       />
     );
     expect(screen.getByText('已返回的正文')).toBeTruthy();
-    expect(screen.getByText('回复中断，以上为部分内容。')).toBeTruthy();
-    expect(screen.getByRole('status').textContent).toContain('模型响应超时，请重新发送。');
+    expect(screen.queryByText('回复中断，以上为部分内容。')).toBeNull();
+    expectFailureCard(screen.getByRole('status'), '模型没能完成这次回复', progressHint);
     expect(JSON.stringify([partial, settlement])).toBe(before);
-    expect(screen.queryByText(/120000ms/)).toBeNull();
-    expect(screen.queryByText(/错误标识：|运行 ID：/)).toBeNull();
-    expect(screen.getByRole('button', { name: '复制问题信息' })).toBeTruthy();
   });
-  it.each([true, false])(
-    "uses this run's model ownership for credential guidance (enterprise=%s)",
-    (enterpriseProvided) => {
-      const items = [
-        item('call1', 'call', {
-          runId: 'r1',
-          tool: 'model.generate',
-          enterpriseProvided,
-          status: 'failed'
-        }),
-        item('run1', 'notice', {
-          runId: 'r1',
-          lastEventType: 'run.settled',
-          status: 'failed',
-          failure: { message: 'provider_authentication_failed' }
-        })
-      ];
-      render(<SessionTimeline state={stateWith(items)} draft={false} onSurfaceApplied={vi.fn()} />);
-      if (enterpriseProvided) {
-        expect(screen.getByRole('status').textContent).toContain('联系管理员处理');
-        expect(screen.getByRole('status').textContent).not.toContain('API Key');
-      } else {
-        expect(screen.getByRole('status').textContent).toContain('API Key');
-        expect(screen.getByRole('status').textContent).not.toContain('管理员');
-      }
-      expect(screen.getAllByRole('status')).toHaveLength(1);
-    }
-  );
   it.each([
     ['provider_empty_completion', 'model provider finished without an answer or tool call'],
     [undefined, 'model provider response carried no message'],
     ['provider_invalid_response', 'model provider response carried no message'],
     ['provider_stream_interrupted', 'model provider stream ended before the completion finished']
-  ])(
-    'explains a reasoning-only failure (%s) and offers no reply actions for it',
-    (code, message) => {
-      const state = stateWith([
-        item('input:i3', 'user_message', { text: '研究 Agent OS', inputSeq: 3 }),
-        item('message:r1:c1', 'agent_message', {
+  ])('shows only the card for a reasoning-only model failure (%s)', (code, message) => {
+    const state = stateWith([
+      item('input:i3', 'user_message', { text: '研究 Agent OS', inputSeq: 3 }),
+      item('message:r1:c1', 'agent_message', {
+        runId: 'r1',
+        callId: 'c1',
+        sourceInputSeq: 3,
+        reasoning: '材料已足够支撑分析。',
+        status: 'failed',
+        interrupted: true,
+        lastEventType: 'agent.message.interrupted'
+      }),
+      item('run:r1', 'agent_message', {
+        runId: 'r1',
+        sourceInputSeq: 3,
+        status: 'failed',
+        lastEventType: 'run.settled',
+        failure: { ...(code ? { code } : {}), message }
+      })
+    ]);
+    render(
+      <SessionTimeline
+        state={state}
+        draft={false}
+        onSurfaceApplied={vi.fn()}
+        onBranch={vi.fn()}
+        onRestore={vi.fn()}
+      />
+    );
+    expectFailureCard(screen.getByRole('status'), '模型没能完成这次回复', retryHint);
+    expect(screen.getByRole('status').textContent).not.toMatch(/已自动重试|只给出了思考/);
+    expect(screen.queryByText(message)).toBeNull();
+    expect(screen.queryByRole('group', { name: '回复操作' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '从这里分支' })).toBeNull();
+    expect(screen.getByRole('button', { name: '回到此检查点' })).toBeTruthy();
+  });
+  it.each(['full', 'assistant'] as const)(
+    'replaces the process with one card only after an incomplete turn settles (%s)',
+    (presentation) => {
+      const steps = [
+        item('request', 'user_message', { text: '审阅发布文档', inputSeq: 1 }),
+        item('thought', 'agent_message', {
           runId: 'r1',
-          callId: 'c1',
-          sourceInputSeq: 3,
-          reasoning: '材料已足够支撑分析。',
-          status: 'failed',
-          interrupted: true,
-          lastEventType: 'agent.message.interrupted'
+          sourceInputSeq: 1,
+          reasoningSummary: '正在比对项目资料。'
         }),
-        item('run:r1', 'agent_message', {
-          runId: 'r1',
-          sourceInputSeq: 3,
-          status: 'failed',
-          lastEventType: 'run.settled',
-          failure: { ...(code ? { code } : {}), message }
-        })
-      ]);
-      render(
+        item('search', 'call', { runId: 'r1', tool: 'project.files.search', status: 'failed' }),
+        item('plan', 'plan', { runId: 'r1', steps: [{ text: '阅读发布文档', status: 'pending' }] })
+      ];
+      const props = { presentation, draft: false, onSurfaceApplied: vi.fn() };
+      const view = render(
         <SessionTimeline
-          state={state}
-          draft={false}
-          onSurfaceApplied={vi.fn()}
-          onBranch={vi.fn()}
-          onRestore={vi.fn()}
+          {...props}
+          state={stateWith(steps, {
+            liveRun: { runId: 'r1', status: 'running' },
+            session: { ...detail.session, mainRunId: 'r1' }
+          })}
         />
       );
-      expect(screen.getByRole('status').textContent).toMatch(/请重新发送/);
-      expect(screen.getByRole('status').textContent).not.toMatch(/已自动重试|只给出了思考/);
-      expect(screen.queryByText(message)).toBeNull();
-      expect(screen.queryByRole('group', { name: '回复操作' })).toBeNull();
-      expect(screen.queryByRole('button', { name: '从这里分支' })).toBeNull();
-      expect(screen.getByRole('button', { name: '回到此检查点' })).toBeTruthy();
+      expect(screen.queryByText('这次回复未完成')).toBeNull();
+      const state = stateWith([
+        ...steps,
+        item('settled', 'notice', {
+          runId: 'r1',
+          lastEventType: 'run.settled',
+          status: 'failed',
+          failure: { code: 'bridge_settled_failed' }
+        })
+      ]);
+      view.rerender(<SessionTimeline {...props} state={state} />);
+      const turn = screen.getByRole('article', { name: 'KeeCo 的回复' });
+      expectFailureCard(within(turn).getByRole('status'), '这次回复未完成', retryHint);
+      expect(turn.textContent).toBe(
+        (presentation === 'full' ? 'KeeCo' : '') + '这次回复未完成' + retryHint
+      );
+      expect(turn.querySelector('button, details')).toBeNull();
     }
   );
   it('keeps partial output and the recorded stop while hiding unknown diagnostic text', () => {
@@ -1430,11 +1446,84 @@ describe('SessionTimeline', () => {
     ]);
     render(<SessionTimeline state={state} draft={false} onSurfaceApplied={vi.fn()} />);
     expect(screen.queryByText('实际文件读取被拒绝')).toBeNull();
-    expect(screen.getByText('本次执行未完成，请检查运行记录后重新发送。')).toBeTruthy();
+    expect(screen.getByText('这次回复未完成')).toBeTruthy();
     expect(screen.getByText('原有部分内容')).toBeTruthy();
     expect(screen.getByText('停止前正文')).toBeTruthy();
     expect(screen.getByText('已停止。')).toBeTruthy();
   });
+  it.each(['full', 'assistant'] as const)(
+    'keeps completed work and files above one failure card, including steps under a failed parent (%s)',
+    async (presentation) => {
+      vi.spyOn(sessionApi, 'describeSessionResource').mockResolvedValue({
+        name: '目录.txt',
+        contentLength: 64,
+        digest: 'sha256:directory'
+      });
+      const rows = [
+        item('request', 'user_message', { text: '审阅发布文档', inputSeq: 1 }),
+        item('parent', 'call', { runId: 'r1', tool: 'project.files.search', status: 'failed' }),
+        {
+          ...item('child', 'call', {
+            runId: 'r1',
+            tool: 'capabilities.search',
+            status: 'succeeded'
+          }),
+          parentItemId: 'parent'
+        },
+        item('load', 'call', {
+          runId: 'r1',
+          lastEventType: 'plugin.applied',
+          title: '载入插件 知识订阅'
+        }),
+        item('intermediate', 'agent_message', {
+          runId: 'r1',
+          text: '已整理目录。',
+          phase: 'commentary'
+        }),
+        item('file', 'artifact_version', {
+          runId: 'r1',
+          resourceId: 'directory',
+          versionRef: 'v1'
+        }),
+        item('settled', 'agent_message', {
+          runId: 'r1',
+          lastEventType: 'run.settled',
+          status: 'failed',
+          failure: { code: 'provider_stream_interrupted' }
+        })
+      ];
+      render(
+        <SessionTimeline
+          state={stateWith(rows)}
+          presentation={presentation}
+          draft={false}
+          onSurfaceApplied={vi.fn()}
+          onOpenArtifact={vi.fn()}
+        />
+      );
+      const turn = screen.getByRole('article', { name: 'KeeCo 的回复' });
+      const progress = within(turn).getByRole('button', { name: /已查看可用能力/ });
+      expect(progress.getAttribute('aria-expanded')).toBe('false');
+      fireEvent.click(progress);
+      expect(turn.querySelectorAll('[data-process-item-id="child"]')).toHaveLength(1);
+      expect(turn.querySelector('[data-process-item-id="parent"]')).toBeNull();
+      const plugin = within(turn).getByText('载入插件 知识订阅');
+      const message = within(turn).getByText('已整理目录。');
+      const file = await within(turn).findByRole('button', { name: /目录\.txt/ });
+      const failure = within(turn).getByRole('status');
+      expectFailureCard(
+        failure,
+        '模型没能完成这次回复',
+        '文件已经生成，可以先打开看看。需要调整的话，告诉我想改哪里就好。'
+      );
+      const order = [progress, plugin, message, file, failure];
+      for (const [index, element] of order.slice(1).entries()) {
+        expect(
+          order[index]!.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING
+        ).toBeTruthy();
+      }
+    }
+  );
   it('explains a recorded supplement refusal without exposing its internal code', () => {
     render(
       <SessionTimeline
@@ -1596,7 +1685,7 @@ describe('SessionTimeline', () => {
     const steps = screen.getAllByRole('listitem').map((step) => step.textContent);
     expect(steps).toEqual(['已完成收集资料', '进行中撰写初稿', '待处理校对']);
   });
-  it('replaces an earlier run checklist with current progress and retains it after settlement', () => {
+  it('shows the latest checklist while working and keeps its record when the turn ends incomplete', () => {
     const items = [
       item('plan:r1', 'plan', {
         runId: 'r1',
@@ -1655,10 +1744,20 @@ describe('SessionTimeline', () => {
         status: 'failed'
       })
     );
-    view.rerender(<SessionTimeline {...props} state={stateWith(items)} />);
-    expect(screen.queryByRole('button', { name: /处理过程.*执行遇到问题/ })).toBeNull();
-    expect(screen.getAllByRole('region', { name: '计划' })).toHaveLength(1);
-    expect(screen.getByRole('region', { name: '计划' }).textContent).toContain('2/3');
+    const settled = stateWith(items);
+    view.rerender(<SessionTimeline {...props} state={settled} />);
+    const plan = screen.getByRole('region', { name: '计划' });
+    expect(plan.textContent).toContain('2/3 · 澄清主题');
+    expect(plan.hasAttribute('data-live')).toBe(false);
+    fireEvent.click(within(plan).getByRole('button', { name: '计划' }));
+    expect(
+      within(plan)
+        .getAllByRole('listitem')
+        .map((step) => step.textContent)
+    ).toEqual(['已完成读取目录', '已完成澄清主题']);
+    expect(screen.queryByText('执行测试')).toBeNull();
+    expectFailureCard(screen.getByRole('status'), '这次回复未完成', progressHint);
+    expect(settled.items['plan:r2']).toMatchObject({ payload: items.at(-2)!.payload });
   });
   it('gives a sent message an author while the reply has not produced any step', () => {
     render(
@@ -1843,6 +1942,10 @@ describe('SessionTimeline', () => {
     const view = render(<SessionTimeline {...props} state={state} />);
     const details = () => view.container.querySelector('.sess-reasoning [aria-expanded]');
     expect(details()?.getAttribute('aria-expanded')).toBe('false');
+    expect(
+      view.container.querySelector('[data-variant="think"]')?.hasAttribute('data-preview')
+    ).toBe(true);
+    expect(screen.getByText('核对')).toBeTruthy();
     fireEvent.click(details()!);
     expect(await screen.findByText('核对')).toBeTruthy();
     const preview = state.previews.message!;
@@ -2964,6 +3067,83 @@ it('assistant presentation keeps the current exchange while the full session pre
   expect(screen.getByText('上一件事情')).toBeTruthy();
 });
 
+it('keeps the coordinator process in the main conversation and links only the member', () => {
+  const state = stateWith([
+    item('u1', 'user_message', {
+      inputSeq: 1,
+      text: '核对报价',
+      timelineAt: '2026-11-20T10:00:00Z'
+    }),
+    item('plan', 'plan', {
+      runId: 'pricing',
+      answeringInputSeq: 1,
+      timelineAt: '2026-11-20T10:00:01Z',
+      steps: [{ text: '核对两种价格', status: 'in_progress' }]
+    }),
+    item('a1', 'agent_message', {
+      runId: 'pricing',
+      answeringInputSeq: 1,
+      text: '选乙',
+      timelineAt: '2026-11-20T10:00:03Z',
+      phase: 'final_answer'
+    }),
+    item('u2', 'user_message', { inputSeq: 2, text: '收到', timelineAt: '2026-11-20T10:01:00Z' }),
+    item('a2', 'agent_message', {
+      runId: 'next',
+      answeringInputSeq: 2,
+      phase: 'final_answer',
+      text: '已记录',
+      timelineAt: '2026-11-20T10:01:12Z'
+    })
+  ]);
+  const onOpen = vi.fn();
+  const props = { state, draft: false, onSurfaceApplied: vi.fn() };
+  const view = render(
+    <SessionTimeline
+      {...props}
+      collaboration={{
+        members: [
+          {
+            name: '报价员',
+            item: item('delegation:price', 'call', {
+              createdAt: '2026-11-20T10:00:02Z',
+              participation: { kind: 'delegated', runId: 'pricing', depth: 1 }
+            }),
+            parentRunId: 'pricing',
+            task: '核对预算',
+            state: 'settled'
+          }
+        ],
+        onOpen
+      }}
+    />
+  );
+  const card = screen.getByRole('button', { name: '查看报价员的会话' });
+  const count = screen.getByRole('button', { name: '参与智能体 1' });
+  const answer = screen.getByText('选乙');
+  expect(
+    screen.getByText('核对报价').compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING
+  ).toBeTruthy();
+  expect(card.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(answer.compareDocumentPosition(count) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(
+    card.compareDocumentPosition(screen.getByText('收到')) & Node.DOCUMENT_POSITION_FOLLOWING
+  ).toBeTruthy();
+  expect(
+    screen.getByText('已记录').compareDocumentPosition(count) & Node.DOCUMENT_POSITION_FOLLOWING
+  ).toBeTruthy();
+  expect(card.getAttribute('data-content-kind')).toBe('file');
+  expect(card.textContent).toContain('由KeeCo委派');
+  expect(count.getAttribute('aria-expanded')).toBe('false');
+  fireEvent.click(card);
+  expect(onOpen).toHaveBeenCalledWith('delegation:price', '报价员');
+  expect(screen.getByText(/核对两种价格/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '查看KeeCo的会话' })).toBeNull();
+  view.rerender(<SessionTimeline {...props} />);
+  expect(screen.getByText(/核对两种价格/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /参与智能体|查看报价员的会话/ })).toBeNull();
+});
+
 it('folds only the designated background run and its plan while keeping replies readable', () => {
   const state = stateWith(
     [
@@ -3302,4 +3482,46 @@ it('keeps a retrying input visible and clears its notice when durable delivery c
   );
   expect(screen.queryByText('服务暂时不可用，消息已保留，正在等待重试。')).toBeNull();
   expect(screen.getAllByText('重启后继续')).toHaveLength(1);
+});
+
+it('keeps graph branches and the contributing member in the ordinary reply process', () => {
+  const summary =
+    '分支 content · A · 读取资料 · 已完成\n分支 review · B · 引用成员结论 · 已完成 · 版本复核员 · Run member-run';
+  const process = {
+    version: 1,
+    kind: 'session.plan.execution',
+    role: 'progress',
+    status: 'succeeded',
+    visibility: 'visible',
+    title: '核对附件与成员结论',
+    summary,
+    runId: 'r1',
+    groupId: 'graph-run',
+    inputSeq: 1
+  };
+  const state = stateWith([
+    item('u', 'user_message', { inputSeq: 1, text: '核对附件' }),
+    item('graph', 'notice', {
+      lastEventType: 'process.updated',
+      runId: 'r1',
+      answeringInputSeq: 1,
+      process
+    }),
+    item('a', 'agent_message', { runId: 'r1', answeringInputSeq: 1, text: '批号已核对' }),
+    item('r', 'notice', {
+      lastEventType: 'run.settled',
+      runId: 'r1',
+      answeringInputSeq: 1,
+      status: 'succeeded',
+      resultItemId: 'a'
+    })
+  ]);
+  render(<SessionTimeline state={state} draft={false} onSurfaceApplied={vi.fn()} />);
+  const turn = screen.getByRole('article', { name: 'KeeCo 的回复' });
+  expect(within(turn).getByText('批号已核对')).toBeTruthy();
+  const history = within(turn).getByRole('region', { name: '处理过程' });
+  for (const toggle of within(history).queryAllByRole('button', { expanded: false }))
+    fireEvent.click(toggle);
+  expect(within(history).getByText('核对附件与成员结论')).toBeTruthy();
+  expect(within(history).getByText(/版本复核员 · Run member-run/)).toBeTruthy();
 });

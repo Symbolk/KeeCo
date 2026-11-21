@@ -40,9 +40,9 @@ vi.mock('@keeco/shared/hooks', async (importOriginal) => {
     useCollaborationPluginCatalog: sharedMock.useCollaborationPluginCatalog
   };
 });
-vi.mock('@keeco/plugins/builtin/agents/client/hooks/catalog', async (importOriginal) => {
+vi.mock('@keeco/plugins/agents/client/hooks/catalog', async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import('@keeco/plugins/builtin/agents/client/hooks/catalog')>();
+    await importOriginal<typeof import('@keeco/plugins/agents/client/hooks/catalog')>();
   return {
     ...actual,
     useAccountQuotas: sharedMock.useAccountQuotas,
@@ -57,11 +57,9 @@ vi.mock('@keeco/plugins/builtin/agents/client/hooks/catalog', async (importOrigi
     useCollaborationPluginCatalog: sharedMock.useCollaborationPluginCatalog
   };
 });
-vi.mock('@keeco/plugins/builtin/sessions/client/hooks/collaboration', async (importOriginal) => {
+vi.mock('@keeco/plugins/sessions/client/hooks/collaboration', async (importOriginal) => {
   const actual =
-    await importOriginal<
-      typeof import('@keeco/plugins/builtin/sessions/client/hooks/collaboration')
-    >();
+    await importOriginal<typeof import('@keeco/plugins/sessions/client/hooks/collaboration')>();
   return {
     ...actual,
     useAccountQuotas: sharedMock.useAccountQuotas,
@@ -76,9 +74,8 @@ vi.mock('@keeco/plugins/builtin/sessions/client/hooks/collaboration', async (imp
     useCollaborationPluginCatalog: sharedMock.useCollaborationPluginCatalog
   };
 });
-vi.mock('@keeco/plugins/builtin/skills/client/hooks/skills', async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import('@keeco/plugins/builtin/skills/client/hooks/skills')>();
+vi.mock('@keeco/plugins/skills/client/hooks/skills', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/plugins/skills/client/hooks/skills')>();
   return {
     ...actual,
     useAccountQuotas: sharedMock.useAccountQuotas,

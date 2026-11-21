@@ -1,6 +1,9 @@
 import { todoDueInstant, type PersonalTodo } from '@keeco/contracts';
 import { sha256Hex } from '@keeco/contracts/sha256';
-import { SqliteNotificationStore, NotificationService } from '@keeco/notifications/portable';
+import {
+  SqliteNotificationStore,
+  NotificationService
+} from '@keeco/plugins/notifications/portable';
 import type { TrustedFacilities } from '../src/trusted-abi.js';
 import type { openTrustedTodos } from './trusted-todo-entries.js';
 /** The original todo revision is checked in the notification insert transaction. Native schedules are a bounded projection, never a second task authority. */

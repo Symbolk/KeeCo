@@ -22,6 +22,10 @@ import {
 
 export interface EnterpriseAuthRouteOptions {
   enterpriseAuth: EnterpriseAuthStore;
+  orgSyncProvider?: (
+    tenantId: string,
+    provider: string
+  ) => Promise<'feishu' | 'dingtalk' | undefined>;
   loginHosts: LoginHostStore;
   secrets: SecretsBox | (() => Promise<SecretsBox>);
   authorizePlatform: LoginHostRouteOptions['authorizePlatform'];
@@ -106,6 +110,17 @@ export function registerEnterpriseAuthRoutes(
     return raw;
   };
 
+  async function bindingView(row: QueryResultRow, revealSecret = true) {
+    const provider =
+      row.enabled && typeof row.corp_id === 'string' && row.corp_id.trim()
+        ? await options.orgSyncProvider?.(String(row.tenant_id), String(row.provider))
+        : undefined;
+    return {
+      ...settingsWire(row, await box(), revealSecret),
+      ...(provider && { orgSyncProvider: provider })
+    };
+  }
+
   // ---- tenant-surface SSO provider settings ----
   app.get('/api/v1/settings/enterprise-auth', async (request, reply) => {
     const actor = await requirePermission(request, 'workspace.access', reply);
@@ -113,7 +128,7 @@ export function registerEnterpriseAuthRoutes(
     const canManage = await authorize(actor, 'user.create');
     const rows = await store.list(actor.tenantId);
     return reply.send({
-      data: await Promise.all(rows.map(async (row) => settingsWire(row, await box(), canManage)))
+      data: await Promise.all(rows.map((row) => bindingView(row, canManage)))
     });
   });
 
@@ -176,7 +191,7 @@ export function registerEnterpriseAuthRoutes(
         .send({ error: { code: 'update_failed', message: 'Unable to save provider settings.' } });
     }
     const row = (await store.get(actor.tenantId, provider))!;
-    return reply.send(settingsWire(row, await box()));
+    return reply.send(await bindingView(row));
   });
 
   app.post('/api/v1/settings/enterprise-auth/disable', async (request, reply) => {
@@ -195,7 +210,7 @@ export function registerEnterpriseAuthRoutes(
         .code(404)
         .send({ error: { code: 'not_found', message: 'Provider settings not found.' } });
     }
-    return reply.send(settingsWire(row, await box()));
+    return reply.send(await bindingView(row));
   });
 
   // ---- live network actions: honest unavailability until adapters land ----

@@ -3,7 +3,9 @@
 !package.json
 !package-lock.json
 !.npmrc
+!.prettierrc.json
 !.dockerignore
+!.prettierrc.json
 !tsconfig.json
 !tsconfig.base.json
 !release-manifest.json
@@ -16,7 +18,9 @@
 !migrations-sqlite
 !scripts
 scripts/*
+!scripts/build-plugin-bundles.mjs
 !scripts/check-container.mjs
+!scripts/build-plugin-bundles.mjs
 !scripts/prepare-terminal-runtime.mjs
 !scripts/release-manifest.mjs
 !deploy

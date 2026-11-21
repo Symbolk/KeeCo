@@ -8,7 +8,7 @@ import { newEntityId, isEntityId } from '@keeco/ids';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import { hostPluginBinding } from './helpers/host-plugin.js';
 
-it('composes the store over the host database, authenticates its owner and survives shutdown/restart', async () => {
+it('composes plugin resources over the host database, authenticates its owner and survives shutdown/restart', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-app-store-root-'));
   const config = configSchema.parse({
     server: { host: '127.0.0.1', port: 4310 },
@@ -36,11 +36,11 @@ it('composes the store over the host database, authenticates its owner and survi
   const headers = { host: '127.0.0.1', origin: 'http://127.0.0.1' };
   const path = '/api/v1/plugin-resources/management/items';
   const input = {
-    kind: 'skill',
+    kind: 'skill' as const,
     name: 'Private draft',
     summary: 'Private schedule',
     publisherName: 'Owner',
-    visibility: 'owner'
+    visibility: 'owner' as const
   };
   try {
     host = await startPersonalLocal(config, options);
@@ -64,71 +64,7 @@ it('composes the store over the host database, authenticates its owner and survi
       });
     const native = await browseNative();
     expect(native.statusCode, native.body).toBe(200);
-    expect(
-      native
-        .json()
-        .map((row: { item: { name: string } }) => row.item.name)
-        .sort()
-    ).toEqual(
-      ['日程', '会议', '会话与消息', '待办', '白板', '项目与代码', '成员与通讯录', '通知'].sort()
-    );
-    expect(native.json().map((r: { item: { name: string } }) => r.item.name)).toContain(
-      '成员与通讯录'
-    );
-    const nativeIds = native.json().map((r: { item: { id: string } }) => r.item.id);
-    const agenda = native
-      .json()
-      .find((row: { item: { name: string } }) => row.item.name === '日程');
-    const planInput = {
-      itemId: agenda.item.id,
-      versionId: agenda.version.id,
-      host: 'desktop',
-      versionPolicy: 'fixed',
-      configuration: []
-    };
-    const plansBefore = (
-      await host.runtime.context.sqliteDatabase.query(
-        'SELECT id FROM plugin_resource_install_plans'
-      )
-    ).rows;
-    for (const payload of [
-      { ...planInput, host: 'web' },
-      { ...planInput, target: { kind: 'local-device', host: 'desktop', hostId: newEntityId() } }
-    ]) {
-      const refused = await host.app.inject({
-        method: 'POST',
-        url: '/api/v1/plugin-resources/plans',
-        headers: authorized,
-        payload
-      });
-      expect(refused.statusCode, refused.body).toBe(payload.host === 'web' ? 409 : 400);
-      if (payload.host === 'web')
-        expect(refused.json().error.code).toBe('app_store_product_managed');
-    }
-    expect(
-      (
-        await host.runtime.context.sqliteDatabase.query(
-          'SELECT id FROM plugin_resource_install_plans'
-        )
-      ).rows
-    ).toEqual(plansBefore);
-    const planned = await host.app.inject({
-      method: 'POST',
-      url: '/api/v1/plugin-resources/plans',
-      headers: authorized,
-      payload: planInput
-    });
-    expect(planned.statusCode, planned.body).toBe(409);
-    expect(planned.json().error.code).toBe('app_store_product_managed');
-
-    expect(
-      (
-        await host.app.inject({
-          url: '/api/v1/plugin-resources/installations',
-          headers: authorized
-        })
-      ).json()
-    ).toEqual([]);
+    expect(native.json()).toEqual([]);
     const agendaBundle = await hostPluginBinding(host, 'agenda');
     expect(
       host.pluginPlatform!.hostBundles!.ready(agendaBundle.installationId, agendaBundle.resourceId)
@@ -139,30 +75,10 @@ it('composes the store over the host database, authenticates its owner and survi
           method: 'POST',
           url: '/api/v1/plugin-resources/initialize',
           headers: authorized,
-          payload: { ownerId: newEntityId() }
-        })
-      ).statusCode
-    ).toBe(400);
-    expect(
-      (
-        await host.app.inject({
-          method: 'POST',
-          url: '/api/v1/plugin-resources/initialize',
-          headers: { ...authorized, origin: 'http://foreign.invalid' },
           payload: {}
         })
       ).statusCode
-    ).toBe(403);
-    expect(
-      (
-        await host.app.inject({
-          method: 'POST',
-          url: '/api/v1/plugin-resources/initialize',
-          headers: authorized,
-          payload: {}
-        })
-      ).statusCode
-    ).toBe(200);
+    ).toBe(404);
     expect(
       (
         await host.app.inject({
@@ -171,14 +87,11 @@ it('composes the store over the host database, authenticates its owner and survi
         })
       ).statusCode
     ).toBe(403);
-    const created = await host.app.inject({
-      method: 'POST',
-      url: path,
-      headers: authorized,
-      payload: input
-    });
-    expect(created.statusCode, created.body).toBe(200);
-    const item = created.json();
+    const owner = { kind: 'local-owner' as const, id: (await host.owners.ensure()).ownerId };
+    const item = await host.runtime.context.pluginResources.catalog.createItem(owner, input);
+    const detail = await host.app.inject({ url: `${path}/${item.id}`, headers: authorized });
+    expect(detail.statusCode, detail.body).toBe(200);
+    expect(detail.json().item.id).toBe(item.id);
     expect(isEntityId(item.id)).toBe(true);
     expect(item.owner).toEqual({ kind: 'local-owner', id: (await host.owners.ensure()).ownerId });
     const rows = await host.runtime.context.sqliteDatabase.query(
@@ -187,7 +100,9 @@ it('composes the store over the host database, authenticates its owner and survi
     );
     expect(rows.rows).toEqual([{ id: item.id, owner_id: item.owner.id }]);
     expect(
-      host.runtime.composition.snapshot().find((entry) => entry.name === '@keeco/app-store')?.active
+      host.runtime.composition
+        .snapshot()
+        .find((entry) => entry.name === '@keeco/plugin-platform/resources')?.active
     ).toBe(true);
     for (const payload of [
       { ...input, owner: { kind: 'account', id: newEntityId() } },
@@ -196,7 +111,7 @@ it('composes the store over the host database, authenticates its owner and survi
       expect(
         (await host.app.inject({ method: 'POST', url: path, headers: authorized, payload }))
           .statusCode
-      ).toBe(400);
+      ).toBe(404);
     expect(
       (await host.app.inject({ url: `${path}?ownerId=${newEntityId()}`, headers: authorized }))
         .statusCode
@@ -215,61 +130,26 @@ it('composes the store over the host database, authenticates its owner and survi
         manifest: { schemaVersion: 1, hosts: ['desktop'], permissions: [], capabilities: [] }
       }
     });
-    expect(version.statusCode, version.body).toBe(200);
+    expect(version.statusCode).toBe(404);
     expect(
       (
         await host.app.inject({
           method: 'POST',
           url: `${path}/${item.id}/publish`,
           headers: authorized,
-          payload: { versionId: version.json().id, expectedRevision: 0 }
+          payload: { versionId: newEntityId(), expectedRevision: 0 }
         })
       ).statusCode
-    ).toBe(403);
+    ).toBe(404);
     await host.close();
     host = await startPersonalLocal(config, options);
     expect((await hostPluginBinding(host, 'agenda')).installationId).toBe(
       agendaBundle.installationId
     );
-    expect((await browseNative()).json().map((r: { item: { id: string } }) => r.item.id)).toEqual(
-      nativeIds
-    );
-    const read = await host.app.inject({ url: `${path}/${item.id}`, headers: authorized });
-    expect(read.statusCode, read.body).toBe(200);
-    expect(read.json().item).toEqual(item);
-    const revoked = native.json()[0];
-    await host.runtime.context.pluginResources.catalog.revokeVersion(
-      revoked.item.owner,
-      revoked.item.id,
-      revoked.version.id,
-      revoked.item.head.revision
-    );
-    await host.close();
-    host = await startPersonalLocal(config, options);
-    const remaining = await browseNative();
-    expect(remaining.statusCode, remaining.body).toBe(200);
-    expect(remaining.json()).toHaveLength(nativeIds.length - 1);
-    expect(remaining.json().map((r: { item: { id: string } }) => r.item.id)).not.toContain(
-      revoked.item.id
-    );
-    const reinitialized = await host.app.inject({
-      method: 'POST',
-      url: '/api/v1/plugin-resources/initialize',
-      headers: authorized,
-      payload: {}
-    });
-    expect(reinitialized.statusCode, reinitialized.body).toBe(200);
-    expect(reinitialized.json().blocked).toHaveLength(1);
-    expect(reinitialized.json().blocked[0].status).toBe('revoked');
+    expect((await browseNative()).json()).toEqual([]);
     expect(
-      (
-        await host.runtime.context.pluginResources.catalog.getVersion(
-          revoked.item.owner,
-          revoked.item.id,
-          revoked.version.id
-        )
-      )?.revokedAt
-    ).not.toBeNull();
+      (await host.runtime.context.pluginResources.catalog.getItem(item.owner, item.id))?.id
+    ).toBe(item.id);
     await host.close();
     await host.close();
     host = undefined;

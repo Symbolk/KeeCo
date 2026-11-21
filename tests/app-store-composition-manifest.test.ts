@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { appStoreManifestSchema, type AppStoreManifest } from '@keeco/contracts';
-import { resolveInstallationGraph } from '../packages/app-store/dist/installation-graph.js';
+import { resolveInstallationGraph } from '../packages/plugin-platform/dist/resources/installation-graph.js';
 
 const reference = () => ({ itemId: newEntityId(), versionId: newEntityId() });
 const legacy = {

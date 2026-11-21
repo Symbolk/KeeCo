@@ -58,6 +58,7 @@ function SettingsCenterContent({ children }: { children: ReactNode }) {
   return (
     <SettingsLayout
       mobileDirectory
+      hideHeading={location.pathname.startsWith('/settings/capabilities/')}
       title={interfaceCopy('设置')}
       navigationLabel={interfaceCopy('设置分类')}
       searchLabel={interfaceCopy('搜索设置')}

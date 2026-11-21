@@ -1,0 +1,3 @@
+- insert:
+    - id: keeco-feishu
+      name: '@keeco/plugins/feishu'

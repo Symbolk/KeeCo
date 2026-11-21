@@ -1,15 +1,15 @@
 import type { FastifyInstance } from 'fastify';
-import { AppStoreError } from '@keeco/app-store';
-import { SkillError, type SkillService } from '@keeco/plugins/builtin/skills';
-import type { PluginResourceServices, SkillAppStoreSource } from '@keeco/plugins/composition';
+import { AppStoreError } from '@keeco/plugin-platform/resources';
+import { SkillError, type SkillService } from '@keeco/plugins/skills';
+import type { PluginResourceServices, SkillPublicationSource } from '@keeco/plugins/composition';
 import { agentAuthoringPrincipal } from './agent-store-publication.js';
-import { resolveAppStorePrincipal } from './app-store.js';
+import { resolvePluginResourcePrincipal } from './plugin-resources.js';
 import { sameOrigin } from './management-credentials.js';
 
 export function registerSkillStorePublication(
   app: FastifyInstance,
   skills: SkillService,
-  source: SkillAppStoreSource,
+  source: SkillPublicationSource,
   services: PluginResourceServices,
   current: () => PluginResourceServices | undefined
 ) {
@@ -67,7 +67,7 @@ export function registerSkillStorePublication(
       try {
         if (current() !== services) throw new AppStoreError('app_store_unavailable');
         const principal = agentAuthoringPrincipal(request),
-          authenticated = resolveAppStorePrincipal(request);
+          authenticated = resolvePluginResourcePrincipal(request);
         if (!principal || !authenticated) throw new AppStoreError('app_store_unauthenticated');
         if (!request.localActor && !sameOrigin(request))
           throw new AppStoreError('app_store_forbidden');
@@ -77,7 +77,7 @@ export function registerSkillStorePublication(
           idempotencyKey: string;
           visibility?: 'owner' | 'public';
           enterpriseId?: string;
-          composition?: Parameters<SkillAppStoreSource['publish']>[0]['composition'];
+          composition?: Parameters<SkillPublicationSource['publish']>[0]['composition'];
         };
         const enterpriseId = (request.query as { enterpriseId?: string }).enterpriseId;
         if (body.enterpriseId !== undefined && body.enterpriseId !== enterpriseId)

@@ -17,7 +17,7 @@ let app;
 let server;
 try {
   const bundled = await build({
-    entryPoints: ['packages/plugins/src/builtin/meeting/client/audioJournal.ts'],
+    entryPoints: ['packages/plugins/src/modules/meeting/client/audioJournal.ts'],
     bundle: true,
     format: 'esm',
     platform: 'browser',

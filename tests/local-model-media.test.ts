@@ -227,7 +227,10 @@ it('executes media and embedding tools on SQLite through the actual Harness, sto
         202
       );
       let run: Awaited<ReturnType<NonNullable<typeof host.runs>['store']['getRun']>> = null;
-      for (let i = 0; i < 240; i++) {
+      // Bound the asynchronous admission/discovery/approval sequence by elapsed time,
+      // rather than a short fixed number of polling iterations.
+      const terminalDeadline = Date.now() + 20_000;
+      while (Date.now() < terminalDeadline) {
         const row = (
           await host.runtime.context.sqliteDatabase.query(
             'SELECT id FROM agent_runs WHERE session_id=? ORDER BY created_at LIMIT 1',
@@ -251,8 +254,9 @@ it('executes media and embedding tools on SQLite through the actual Harness, sto
     expect(images, JSON.stringify(diagnostics.slice(-2)).slice(0, 12000)).toBe(1);
     expect(embeddings, JSON.stringify(diagnostics.slice(-2)).slice(0, 12000)).toBe(1);
     const me = await call('GET', '/api/v1/me');
+    // Installed plugin icons are owned assets too, but are not generated media.
     const files = await host.runtime.context.sqliteDatabase.query(
-      "SELECT id,tenant_id,created_by FROM artifacts WHERE created_by=? AND media_type='image/png'",
+      "SELECT id,tenant_id,created_by FROM artifacts WHERE created_by=? AND media_type='image/png' AND (idempotency_key IS NULL OR idempotency_key NOT LIKE 'standard:%')",
       [me.scope.userId]
     );
     expect(files.rows).toHaveLength(1);
@@ -301,4 +305,4 @@ it('executes media and embedding tools on SQLite through the actual Harness, sto
     await new Promise<void>((done) => wire.close(() => done()));
     await rm(root, { recursive: true, force: true });
   }
-}, 30_000);
+});

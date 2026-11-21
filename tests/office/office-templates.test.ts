@@ -13,7 +13,7 @@ import {
   OfficeServiceError,
   builtinTemplateManifest
 } from '@keeco/office';
-import { firstPartyOfficeAuthorizer } from '@keeco/plugins/builtin/office';
+import { firstPartyOfficeAuthorizer } from '@keeco/plugins/documents';
 import { SqliteDatabase } from '@keeco/storage';
 import {
   applyCommands,
@@ -30,8 +30,8 @@ import {
   memoryOfficeTemplateCatalog,
   sqliteOfficeTemplateCatalog,
   sqliteTemplateBlobs
-} from '../../packages/plugins/src/builtin/office/template-catalog.js';
-import { templatePartFailures } from '../../packages/plugins/src/builtin/office/evaluation.js';
+} from '../../packages/plugins/src/modules/office/template-catalog.js';
+import { templatePartFailures } from '../../packages/plugins/src/modules/office/evaluation.js';
 import { createNodeHost } from '@keeco/office-kernel/node-host';
 
 const roots: string[] = [];
@@ -493,7 +493,7 @@ it('names shipped themes in Chinese and saves the current document as a template
   const weeklyFile = new Uint8Array(
     readFileSync(
       new URL(
-        '../../packages/plugins/src/builtin/office/kernel/templates/weekly.pptx',
+        '../../packages/plugins/src/modules/office/kernel/templates/weekly.pptx',
         import.meta.url
       )
     )
@@ -1051,7 +1051,7 @@ it('applies a saved Word or Excel theme as a new titled document', async () => {
     kind: 'theme',
     bytes: readFileSync(
       new URL(
-        '../../packages/plugins/src/builtin/office/kernel/themes/briefing.docx',
+        '../../packages/plugins/src/modules/office/kernel/themes/briefing.docx',
         import.meta.url
       )
     ),
@@ -1065,7 +1065,7 @@ it('applies a saved Word or Excel theme as a new titled document', async () => {
     kind: 'theme',
     bytes: readFileSync(
       new URL(
-        '../../packages/plugins/src/builtin/office/kernel/themes/briefing.xlsx',
+        '../../packages/plugins/src/modules/office/kernel/themes/briefing.xlsx',
         import.meta.url
       )
     ),
@@ -1141,7 +1141,7 @@ it('uses the same theme file for another format when that theme is the default',
     kind: 'theme',
     bytes: readFileSync(
       new URL(
-        '../../packages/plugins/src/builtin/office/kernel/themes/briefing.docx',
+        '../../packages/plugins/src/modules/office/kernel/themes/briefing.docx',
         import.meta.url
       )
     ),
@@ -1204,13 +1204,13 @@ it('recolors a shipped Word or Excel theme when create names a color variant', a
   const owner = { tenantId: person.tenantId, userId: 'system:office-templates' };
   const wordBytes = readFileSync(
     new URL(
-      '../../packages/plugins/src/builtin/office/kernel/themes/briefing.docx',
+      '../../packages/plugins/src/modules/office/kernel/themes/briefing.docx',
       import.meta.url
     )
   );
   const sheetBytes = readFileSync(
     new URL(
-      '../../packages/plugins/src/builtin/office/kernel/themes/briefing.xlsx',
+      '../../packages/plugins/src/modules/office/kernel/themes/briefing.xlsx',
       import.meta.url
     )
   );
@@ -1374,7 +1374,7 @@ it('duplicates a weekly template page on the same layout', () => {
   const opened = openDocument(
     readFileSync(
       new URL(
-        '../../packages/plugins/src/builtin/office/kernel/templates/weekly.pptx',
+        '../../packages/plugins/src/modules/office/kernel/templates/weekly.pptx',
         import.meta.url
       )
     ),
@@ -1418,7 +1418,7 @@ it('records the layout of each weekly template page', () => {
       'pptx',
       readFileSync(
         new URL(
-          '../../packages/plugins/src/builtin/office/kernel/templates/weekly.pptx',
+          '../../packages/plugins/src/modules/office/kernel/templates/weekly.pptx',
           import.meta.url
         )
       )
@@ -1456,7 +1456,7 @@ it('records the layout of each weekly template page', () => {
   const pitch = openDocument(
     readFileSync(
       new URL(
-        '../../packages/plugins/src/builtin/office/kernel/templates/pitch.pptx',
+        '../../packages/plugins/src/modules/office/kernel/templates/pitch.pptx',
         import.meta.url
       )
     ),
@@ -1491,7 +1491,7 @@ it('refreshes a shipped builtin when its file or manifest is newer and keeps con
   const owner = { tenantId: person.tenantId, userId: OFFICE_TEMPLATE_ACTOR };
   const weekly = readFileSync(
     new URL(
-      '../../packages/plugins/src/builtin/office/kernel/templates/weekly.pptx',
+      '../../packages/plugins/src/modules/office/kernel/templates/weekly.pptx',
       import.meta.url
     )
   );
@@ -1533,7 +1533,7 @@ it('records Word numbering, cover paragraphs and headers in the template manifes
       'docx',
       readFileSync(
         new URL(
-          '../../packages/plugins/src/builtin/office/kernel/templates/notice.docx',
+          '../../packages/plugins/src/modules/office/kernel/templates/notice.docx',
           import.meta.url
         )
       )
@@ -1571,7 +1571,7 @@ it('records Word numbering, cover paragraphs and headers in the template manifes
       'docx',
       readFileSync(
         new URL(
-          '../../packages/plugins/src/builtin/office/kernel/themes/briefing.docx',
+          '../../packages/plugins/src/modules/office/kernel/themes/briefing.docx',
           import.meta.url
         )
       )
@@ -1769,7 +1769,7 @@ it('ships the summary template input range apart from formula cells', () => {
       'xlsx',
       readFileSync(
         new URL(
-          '../../packages/plugins/src/builtin/office/kernel/templates/summary.xlsx',
+          '../../packages/plugins/src/modules/office/kernel/templates/summary.xlsx',
           import.meta.url
         )
       )
@@ -1809,7 +1809,7 @@ it('ships the summary template input range apart from formula cells', () => {
       'xlsx',
       readFileSync(
         new URL(
-          '../../packages/plugins/src/builtin/office/kernel/themes/briefing.xlsx',
+          '../../packages/plugins/src/modules/office/kernel/themes/briefing.xlsx',
           import.meta.url
         )
       )
@@ -1836,7 +1836,7 @@ it('ships four numbering levels in the notice template', () => {
   const notice = new TextDecoder().decode(
     readFileSync(
       new URL(
-        '../../packages/plugins/src/builtin/office/kernel/templates/notice.docx',
+        '../../packages/plugins/src/modules/office/kernel/templates/notice.docx',
         import.meta.url
       )
     )

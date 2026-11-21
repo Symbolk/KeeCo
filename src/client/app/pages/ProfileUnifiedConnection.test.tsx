@@ -70,6 +70,7 @@ it('keeps offline revocation pending visible with an explicit retry', async () =
     ]
   });
   mount();
+  fireEvent.click(await screen.findByText('enterprise.example.test'));
   expect(await screen.findByText('本机访问已停止，等待云端确认撤销')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '重试云端撤销' }));
   expect(screen.getByText(/本机资料、历史额度和用量保留/)).toBeTruthy();
@@ -105,7 +106,7 @@ it('keeps enterprise details on the unified page and loads resources only when e
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
-      <ProfileUnifiedConnection compact summary />
+      <ProfileUnifiedConnection summary />
     </QueryClientProvider>
   );
   await screen.findByText('示例企业');
@@ -145,6 +146,7 @@ it('keeps revocation failure inside the confirmation dialog and retries', async 
     };
   });
   mount();
+  fireEvent.click(await screen.findByText('company.example'));
   fireEvent.click(await screen.findByRole('button', { name: '撤销此设备连接' }));
   const dialog = within(screen.getByRole('dialog', { name: '撤销此设备连接' }));
   fireEvent.click(dialog.getByRole('button', { name: '确认撤销' }));

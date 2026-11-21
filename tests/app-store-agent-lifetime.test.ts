@@ -7,7 +7,7 @@ import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
 import { SqliteAgentPlatformStore, AgentLifecycleService } from '@keeco/agent-platform';
 import {
-  AgentAppStoreSource,
+  AgentPublicationSource,
   pluginResourceRegistration,
   openComposition,
   sqliteOwnerRegistration
@@ -18,14 +18,14 @@ it('does not publish through captured objects after their Cordis provider is dis
   const context = new Context();
   const composition = openComposition(context, [
     { id: 'db', name: '@keeco/storage-sqlite' },
-    { id: 'store', name: '@keeco/app-store' }
+    { id: 'store', name: '@keeco/plugin-platform/resources' }
   ]);
   try {
     await composition.mount(sqliteOwnerRegistration(join(root, 'isolated.sqlite')));
     const fiber = await composition.mount(pluginResourceRegistration({ sqlite: true }));
     const services = context.pluginResources;
     const store = await SqliteAgentPlatformStore.open(context.sqliteDatabase);
-    const source = new AgentAppStoreSource(services.catalog, store, {
+    const source = new AgentPublicationSource(services.catalog, store, {
       authorize: async () => false,
       owner: async () => null
     });

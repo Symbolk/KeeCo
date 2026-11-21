@@ -30,7 +30,7 @@ import {
   type SessionStore,
   type SessionProjectionStore,
   type ContextRunPort
-} from '@keeco/plugins/builtin/sessions';
+} from '@keeco/plugins/sessions';
 
 // Use the existing trusted host facility. Portable consumers retain the same
 // JSON-domain fallback; each assertion still compares the current facts.

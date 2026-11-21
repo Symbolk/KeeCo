@@ -1,6 +1,6 @@
 import { sessionSseParser } from './sessionSse';
 
-import { loadOfficeRenderPreview } from '@keeco/plugins/builtin/office/client/api/office';
+import { loadOfficeRenderPreview } from '@keeco/plugins/documents/client/api/office';
 import { type OfficeDocument } from '@keeco/shared/api/types/office';
 
 /**
@@ -116,7 +116,7 @@ export interface SessionSubmitInputRequest {
   modelId?: string;
   agentId?: string;
   agentInstallationId?: string;
-  externalAgent?: import('@keeco/contracts').ExternalAgentProvider;
+  externalAgent?: import('@keeco/contracts').ExternalAgentSelection;
   externalProjectGrantId?: string;
   agentDebug?: import('@keeco/contracts').AgentSessionDebugReference;
   /** G1 multi-agent selection: each entry becomes one delegation child of
@@ -626,6 +626,16 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
     });
   }
 
+  function deleteSession(
+    sessionId: string,
+    expectedRevision: number
+  ): Promise<{ lifecycle: string; revision: number }> {
+    return apiRequest(`${BASE}/sessions/${encodeURIComponent(sessionId)}`, {
+      method: 'DELETE',
+      body: { expectedRevision }
+    });
+  }
+
   function sessionControl(
     sessionId: string,
     body: {
@@ -850,6 +860,7 @@ export function createSessionApi(transport: SessionApiTransport = localTransport
     renameSession,
     archiveSession,
     restoreSession,
+    deleteSession,
     sessionControl,
     streamSessionEvents,
     downloadDeliveryContent,
@@ -893,6 +904,7 @@ export const {
   renameSession,
   archiveSession,
   restoreSession,
+  deleteSession,
   sessionControl,
   streamSessionEvents,
   downloadDeliveryContent,

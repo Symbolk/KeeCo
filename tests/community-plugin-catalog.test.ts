@@ -10,7 +10,7 @@ import {
   capabilitySubmission,
   CommunityError,
   LingjiCommunity
-} from '@keeco/plugins/builtin/lingji-community';
+} from '@keeco/plugins/lingji-community';
 import { registerCommunityPluginCatalog } from '../apps/api/src/community-plugin-catalog.js';
 
 it('reads only the configured source with catalog permission and builds links on its public origin', async () => {

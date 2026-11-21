@@ -278,7 +278,7 @@ export class AnthropicMessagesModelAdapter implements ModelClient {
     ) {
       this.modelMaxTokens ??=
         this.options.modelOutputCapacity ??
-        (await fetchAnthropicOutputCapacity(this.options, request.signal));
+        (await resolveAnthropicRequestLimit(this.options, request.signal));
       body.max_tokens = this.modelMaxTokens;
     }
     return completeProviderTurn({
@@ -294,6 +294,19 @@ export class AnthropicMessagesModelAdapter implements ModelClient {
       parseJson: parseAnthropicBody,
       consumeSse: consumeAnthropicSse
     });
+  }
+}
+
+/** Messages requires a per-request limit even when a compatible provider omits model capacity. */
+export async function resolveAnthropicRequestLimit(
+  ...args: Parameters<typeof fetchAnthropicOutputCapacity>
+): Promise<number> {
+  try {
+    return await fetchAnthropicOutputCapacity(...args);
+  } catch (error) {
+    if (error instanceof ProviderHttpError && error.code === 'provider_output_capacity_unknown')
+      return 8192;
+    throw error;
   }
 }
 

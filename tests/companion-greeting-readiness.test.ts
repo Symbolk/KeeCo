@@ -9,8 +9,8 @@ import {
   mobileLocalOwnerMetadata
 } from '../apps/mobile/host/local-identity.js';
 import { openTrustedSessionStores } from '../apps/mobile/host/trusted-session-entries.js';
-import { SqlitePersonalCompanion } from '../packages/plugins/src/builtin/sessions/service/src/personal-companion-sqlite.js';
-import { SqliteSessionStore } from '../packages/plugins/src/builtin/sessions/service/src/sqlite.js';
+import { SqlitePersonalCompanion } from '../packages/plugins/src/modules/sessions/service/src/personal-companion-sqlite.js';
+import { SqliteSessionStore } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
 
 async function fixture() {
   const driver = MobileSqliteDriver.open(

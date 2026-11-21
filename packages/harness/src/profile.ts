@@ -1,12 +1,17 @@
 import { readFile, realpath, stat } from 'node:fs/promises';
-import { resolve, sep } from 'node:path';
-import { parsePluginPackageMetadata } from '@keeco/contracts';
+import { dirname, resolve, sep } from 'node:path';
+import {
+  parsePluginPackageMetadata,
+  profileBundleManifestPath,
+  profileBundlePackageName,
+  type PluginDeclaration
+} from '@keeco/contracts';
+import { parseBundlePatch, mergeBundleDeclaration } from './bundle-patch.js';
 import type { PatchOptions } from '@keeco/cordis-plugin-include/portable';
 import type { InstalledContent } from './packages.js';
 import {
   defaultDeploymentPolicy,
   digestAsset,
-  parsePatchDocument,
   validateLayerPatches,
   type BundlePackageManifest,
   type DeploymentPatchPolicy,
@@ -31,10 +36,13 @@ export async function loadBundleLayer(
     !platforms.includes(policy.hostPlatform ?? process.platform) &&
     !(policy.hostRole && platforms.includes(policy.hostRole))
   )
-    throw new Error(`Bundle ${metadata.name ?? '(unnamed)'} does not support this Host platform`);
+    throw new Error(
+      `Bundle ${metadata.packageKey ?? '(unnamed)'} does not support this Host platform`
+    );
   const files = metadata.runtime?.bundle?.patch ?? [];
   const root = await realpath(packageDir);
   const patches: PatchOptions[] = [];
+  let declaration: PluginDeclaration | undefined;
   const digests: string[] = [];
   for (const file of files) {
     const absolute = await realpath(resolve(root, file));
@@ -45,17 +53,24 @@ export async function loadBundleLayer(
       throw new Error(`Bundle patch ${JSON.stringify(file)} must be a file of at most 2 MiB`);
     const raw = await readFile(absolute);
     digests.push(digestAsset(raw));
-    patches.push(...parsePatchDocument(raw.toString('utf8'), absolute, false));
+    const parsed = parseBundlePatch(
+      new TextDecoder('utf-8', { fatal: true }).decode(raw),
+      absolute,
+      false
+    );
+    patches.push(...parsed.patches);
+    declaration = mergeBundleDeclaration(declaration, parsed.declaration);
   }
   validateLayerPatches(patches, policy);
   return {
     origin: {
       kind: 'bundle',
-      packageName: metadata.name ?? '(unnamed package)',
+      packageName: metadata.packageKey ?? '(unnamed package)',
       patchPath: files.join('+') || '(none)'
     },
     // Reading a third-party Bundle does not approve executable configuration.
     expressionsApproved: false,
+    ...(declaration ? { declaration } : {}),
     patches,
     ...(digests.length ? { assetDigest: digestAsset(Buffer.from(digests.join('\n'))) } : {})
   };
@@ -84,12 +99,24 @@ export async function loadPackageProfileLayers(
   }
   const layers: ProfileLayer[] = [];
   for (const name of parsed.runtime.profile?.bundles ?? []) {
-    const selected = byName.get(name);
+    const selected = byName.get(profileBundlePackageName(name));
     if (!selected) throw new Error(`Profile Bundle ${name} is outside the fixed package closure`);
-    const bundle = await read(selected);
-    if (!bundle.parsed.runtime?.bundle)
+    const parent = await read(selected);
+    const path = profileBundleManifestPath(name, parent.manifest);
+    let directory = selected.directory;
+    let manifest = parent.manifest;
+    if (path !== 'package.json') {
+      const root = await realpath(directory);
+      const file = await realpath(resolve(root, path));
+      if (!file.startsWith(root + sep))
+        throw new Error('Bundle manifest escapes the pinned package');
+      directory = dirname(file);
+      manifest = JSON.parse(await readFile(file, 'utf8')) as BundlePackageManifest;
+    }
+    const bundle = parsePluginPackageMetadata(manifest);
+    if (!bundle.runtime?.bundle || bundle.packageKey !== name)
       throw new Error(`Profile selection ${name} is not a Bundle`);
-    layers.push(await loadBundleLayer(selected.directory, bundle.manifest, policy));
+    layers.push(await loadBundleLayer(directory, manifest, policy));
   }
   if (parsed.runtime.bundle) layers.push(await loadBundleLayer(root.directory, manifest, policy));
   return layers;

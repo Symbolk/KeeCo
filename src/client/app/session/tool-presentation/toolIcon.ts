@@ -11,9 +11,9 @@ import {
   Terminal,
   MessageCircle,
   Users,
-  Puzzle,
   Sparkles
 } from 'lucide-react';
+import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 export function toolIcon(category: string): typeof Wrench {
   return (
     (
@@ -30,7 +30,7 @@ export function toolIcon(category: string): typeof Wrench {
         command: Terminal,
         question: MessageCircle,
         team: Users,
-        plugin: Puzzle
+        plugin: spectrumIcons.plugin
       } as Record<string, typeof Wrench>
     )[category] ?? Wrench
   );

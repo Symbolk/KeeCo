@@ -2,7 +2,7 @@ import { authSubjectId } from '@keeco/shared/auth/subject';
 import {
   AgentDraftConversation,
   type DraftEvidence
-} from '@keeco/plugins/builtin/authoring/client/agentWorkflow/components/AgentDraftConversation';
+} from '@keeco/plugins/authoring/client/agentWorkflow/components/AgentDraftConversation';
 import { ContentState } from '@keeco/components/basic';
 import { useSessionConnectionRequests } from './useSessionConnectionRequests';
 import { useSessionApi, useRemoteSession } from './SessionAccess';

@@ -2,8 +2,8 @@ import { expect, it, vi } from 'vitest';
 import {
   NativeHistoryCollector,
   nativeMessageText
-} from '../packages/plugins/src/builtin/external-agents/native-history.js';
-import { NativeAcpLibrary } from '../packages/plugins/src/builtin/external-agents/native-acp-library.js';
+} from '../packages/plugins/src/modules/external-agents/native-history.js';
+import { NativeAcpLibrary } from '../packages/plugins/src/modules/external-agents/native-acp-library.js';
 
 it('keeps conversation order and excludes tools, reasoning and embedded resource bodies', () => {
   const history = new NativeHistoryCollector();

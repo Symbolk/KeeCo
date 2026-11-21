@@ -7,9 +7,9 @@ import { describe, expect, it } from 'vitest';
 import {
   DELEGATION_INBOX_PG_DDL,
   DELEGATION_PREPARATION_PG_DDL
-} from '../packages/plugins/src/builtin/sessions/service/src/delegation-inbox-pg.js';
-import { DELEGATION_OUTBOX_PG_DDL } from '../packages/plugins/src/builtin/sessions/service/src/delegation-outbox-pg.js';
-import { DELEGATION_USAGE_PG_DDL } from '../packages/plugins/src/builtin/sessions/service/src/delegation-usage-pg.js';
+} from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-pg.js';
+import { DELEGATION_OUTBOX_PG_DDL } from '../packages/plugins/src/modules/sessions/service/src/delegation-outbox-pg.js';
+import { DELEGATION_USAGE_PG_DDL } from '../packages/plugins/src/modules/sessions/service/src/delegation-usage-pg.js';
 
 /**
  * Migration 0275 ↔ exported twin DDL parity (A01, no database required).

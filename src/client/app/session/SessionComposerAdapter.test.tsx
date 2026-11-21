@@ -29,9 +29,9 @@ import {
   OfficePreviewProvider,
   OfficePreviewDock,
   useOfficePreview
-} from '@keeco/plugins/builtin/office/client/OfficePreview';
+} from '@keeco/plugins/documents/client/OfficePreview';
 import type { OfficeSelection } from '@keeco/shared/api/types/office';
-import { OfficeReferenceSettings } from '@keeco/plugins/builtin/office/client/OfficeReferenceSettings';
+import { OfficeReferenceSettings } from '@keeco/plugins/documents/client/OfficeReferenceSettings';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -49,7 +49,7 @@ const viewport = vi.hoisted(() => ({ compact: false }));
 vi.mock('../../shared/hooks/useCompactViewport', () => ({
   useCompactViewport: () => viewport.compact
 }));
-vi.mock('@keeco/plugins/builtin/external-agents/client/hooks/useExternalAgents', () => ({
+vi.mock('@keeco/plugins/external-agents/client/hooks/useExternalAgents', () => ({
   useExternalAgents: () => ({
     data: externalCatalog,
     loading: false,
@@ -67,7 +67,7 @@ const documentSelection: OfficeSelection = {
   label: '第一段',
   blockId: 'p1'
 };
-vi.mock('@keeco/plugins/builtin/office/client/OfficeDocumentEditor', () => ({
+vi.mock('@keeco/plugins/documents/client/OfficeDocumentEditor', () => ({
   officeProposalSummary: () => '修改第一段',
   OfficeDocumentEditor: ({
     onSelection,
@@ -165,7 +165,7 @@ vi.mock('@keeco/shared/hooks', () => ({
   }),
   useRuntimeModes: () => ({ data: runtimeModes.current, isLoading: false, error: null })
 }));
-vi.mock('@keeco/plugins/builtin/agents/client/hooks/catalog', () => ({
+vi.mock('@keeco/plugins/agents/client/hooks/catalog', () => ({
   useAgentCatalog: () => ({
     data: [{ id: 'published-agent', name: '已发布智能体' }],
     isLoading: false
@@ -179,7 +179,7 @@ vi.mock('@keeco/plugins/builtin/agents/client/hooks/catalog', () => ({
   }),
   useRuntimeModes: () => ({ data: runtimeModes.current, isLoading: false, error: null })
 }));
-vi.mock('@keeco/plugins/builtin/skills/client/hooks/skills', () => ({
+vi.mock('@keeco/plugins/skills/client/hooks/skills', () => ({
   useAgentCatalog: () => ({
     data: [{ id: 'published-agent', name: '已发布智能体' }],
     isLoading: false
@@ -206,7 +206,7 @@ vi.mock('./sessionApi', async (importOriginal) => ({
   changeRunApprovalMode: permissionApi.change
 }));
 const projectFolder = vi.hoisted(() => ({ path: undefined as string | undefined, revision: 0 }));
-vi.mock('@keeco/plugins/builtin/projects/client/projectApi', () => ({
+vi.mock('@keeco/plugins/projects/client/projectApi', () => ({
   listProjects: async () => ({
     available: true,
     projects: [{ id: 'target-project', name: '目标项目', description: '', lifecycle: 'active' }]
@@ -221,7 +221,7 @@ vi.mock('@keeco/plugins/builtin/projects/client/projectApi', () => ({
     }
   })
 }));
-vi.mock('@keeco/plugins/builtin/knowledge/client/KnowledgeSourcePicker', () => ({
+vi.mock('@keeco/plugins/knowledge/client/KnowledgeSourcePicker', () => ({
   KnowledgeSourcePicker: () => null
 }));
 vi.mock('@keeco/shared/api', async (importOriginal) => {

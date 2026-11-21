@@ -1,0 +1,15 @@
+.connection-service-fields {
+  display: grid;
+  min-width: 0;
+  gap: var(--keeco-space-2);
+}
+.connection-service-fields > p {
+  margin: 0;
+  color: var(--keeco-color-text-secondary);
+}
+.connection-service-fields > label:not(:first-child) {
+  margin-block-start: var(--keeco-space-2);
+}
+.connection-service-fields > .keeco-button {
+  justify-self: end;
+}

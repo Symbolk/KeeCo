@@ -3,7 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import type { LocalOwnerSession } from '@keeco/identity';
 import type { RunStore } from '@keeco/agent-runtime';
 import { canResumeInteractionRun } from './interaction-compose.js';
-import { BrowserHumanPort, BrowserFrameSource } from '@keeco/plugins/builtin/browser';
+import { BrowserHumanPort, BrowserFrameSource } from '@keeco/plugins/browser';
 import { LeaseManager, ResourceManager, activationBinding } from '@keeco/interaction-runtime';
 import { ClientPortService, ViewGateway, FrameHub, ControlChannel } from '@keeco/interaction-view';
 import type { mountLocalBuiltinTools } from './local-builtin-tools.js';
@@ -29,7 +29,8 @@ export function mountLocalInteraction(
   cookieName: string,
   runs: Pick<RunStore, 'getRun' | 'revalidateSessionRun'>,
   assertSession?: (principal: HumanInteractionPrincipal, sessionId: string) => Promise<void>,
-  afterHandback?: InteractionRouteOptions['afterHandback']
+  afterHandback?: InteractionRouteOptions['afterHandback'],
+  beforeTakeover?: InteractionRouteOptions['beforeTakeover']
 ) {
   const { interactionStore: store, browser, attachments } = local,
     provider = browser.provider;
@@ -42,7 +43,7 @@ export function mountLocalInteraction(
   const control = new ControlChannel(store, human, human);
   const frames = new BrowserFrameSource(
     { store, provider, attachments, useGuard: guard, guardRecheckIntervalMs: 1000 },
-    (id, frame) => hub.ingest(id, frame)
+    hub
   );
   const binding = async (id: string) => {
     const r = await store.getResource(id),
@@ -66,6 +67,7 @@ export function mountLocalInteraction(
   registerInteractionRoutes(app, {
     protocolVersion: { major: 1, minor: 0 },
     ...(afterHandback ? { afterHandback } : {}),
+    ...(beforeTakeover ? { beforeTakeover } : {}),
     associateSession: async (principal, resourceId, sessionId) => {
       if (!assertSession || !('ownerId' in principal))
         throw new ClientPortError('resource_use_forbidden', '会话资源绑定不可用。');
@@ -100,7 +102,8 @@ export function mountLocalInteraction(
         principal.ownerId,
         request.sessionId,
         request.url,
-        () => launch(principal, request)
+        (url) => launch(principal, { ...request, url, restartOnly: undefined }),
+        request.restartOnly
       );
     },
     portFor: (subjectId) =>
@@ -111,7 +114,8 @@ export function mountLocalInteraction(
         control,
         subjectId,
         context: {
-          canResumeRun: (runId) => canResumeInteractionRun(runs, local.directory, runId, subjectId),
+          canResumeRun: (runId) =>
+            canResumeInteractionRun(runs, local.directory, runId, subjectId, local.activeBrowsers),
           authorizeResourceUse: guard,
           browserPage: local.browserPages.presentation,
           closeResource: async (resourceId) => {
@@ -152,6 +156,7 @@ export function mountLocalInteraction(
           viewFacts: (id) => human.viewFacts(id, subjectId),
           observeFresh: (id) => human.observeFresh(id),
           observeLive: (id, modes) => human.observeLive(id, modes),
+          liveFramePixels: (id, dataRef) => hub.ring(id)?.livePixels(dataRef),
           frameAvailable: (id, attachmentId) => hub.ring(id)?.hasDataRef(attachmentId) ?? false,
           openAttachment: (input) => attachments.open(input),
           currentSurfaceRevision: (id) => human.currentTransformRevision(id),

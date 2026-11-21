@@ -1,5 +1,28 @@
-import type { PluginOwner } from '@keeco/contracts';
+import {
+  PluginCapabilityMismatch,
+  UnsupportedManifestPluginDeclaration,
+  hasUnsupportedBundleDeclaration,
+  parsePluginPackageMetadata,
+  parseResourceIcon,
+  releaseIconReferences,
+  profileBundlePackageName,
+  profileBundleManifestPath,
+  bundleClosureSchema,
+  storedBuiltinPackageName,
+  isWithdrawnBuiltinPackage,
+  releasePluginDeclaration,
+  canonicalPluginContract,
+  pluginClientMembers,
+  pluginAccessChangeSchema,
+  pluginPointerValue,
+  type PluginAccessChange,
+  type PluginPackageMetadata,
+  type PluginPermissionChoice,
+  type PluginOwner
+} from '@keeco/contracts';
 import { sha256Hex, sha256BytesHex } from '@keeco/contracts/sha256';
+import { readBundleDeclaration } from '@keeco/harness/bundle-patch';
+import { bundleStandardMembers } from '@keeco/imports/local-preview';
 import { newEntityId } from '@keeco/ids';
 import type { PluginInstallationRecord, PluginScopeKind } from './types.js';
 import type {
@@ -30,6 +53,42 @@ const hash = (bytes: Uint8Array | string): string =>
 const fail = (code: StandardPluginError['code'], message: string): never => {
   throw new StandardPluginError(code, message);
 };
+function assertCurrentPackageName(name: string) {
+  if (isWithdrawnBuiltinPackage(name))
+    fail('invalid_package', 'The native AppWeave plugin was withdrawn. Install appweave-mcp.');
+  const current = storedBuiltinPackageName(name);
+  if (name !== current)
+    fail('invalid_package', 'This builtin package was retired. Import ' + current);
+}
+function assertCurrentBundleFormat(rev: StandardRevision): void {
+  assertCurrentPackageName(rev.packageKey);
+  if (hasUnsupportedBundleDeclaration(rev)) {
+    const error = new UnsupportedManifestPluginDeclaration();
+    throw new StandardPluginError('invalid_package', error.message, error.reason);
+  }
+}
+function requiresBundleVerification(rev: StandardRevision, owner?: StandardResourceOwner): boolean {
+  const contract = releasePluginDeclaration(rev);
+  if (!contract) return false;
+  // An independent browser contribution can activate on a client-only host when the
+  // release promises no server operations, account providers, or resource permissions.
+  return (
+    !!owner ||
+    contract.capabilities.length > 0 ||
+    (contract.specVersion === '1.1' &&
+      !!(contract.connections?.length || contract.permissions?.length)) ||
+    !rev.components.some((component) => component.kind === 'client-module')
+  );
+}
+function capabilityMismatch(cause: unknown): boolean {
+  const seen = new Set<Error>();
+  while (cause instanceof Error && !seen.has(cause)) {
+    if (cause instanceof PluginCapabilityMismatch) return true;
+    seen.add(cause);
+    cause = cause.cause;
+  }
+  return false;
+}
 async function ownerOperation<T>(
   owner: StandardResourceOwner,
   phase: 'activation_failed' | 'release_failed',
@@ -43,7 +102,9 @@ async function ownerOperation<T>(
     throw new StandardPluginError(
       phase,
       'Plugin component operation failed',
-      owner.failureReason?.(cause) ?? 'component_failed'
+      capabilityMismatch(cause)
+        ? 'capability_contract_mismatch'
+        : (owner.failureReason?.(cause) ?? 'component_failed')
     );
   }
 }
@@ -78,6 +139,7 @@ function cas(row: PluginInstallationRecord, expected: number): void {
     fail('cas_conflict', 'Installation control version changed');
 }
 export interface StandardPluginServiceOptions {
+  workspaceId?: string;
   artifacts: StandardArtifactPort;
   authority: StandardAuthority;
   /** Explicit component owners; this service never evaluates package code or claims state-only activation. */
@@ -211,6 +273,7 @@ export class StandardPluginService {
   ): Promise<StandardRevision> {
     // Copy before the first await: a caller cannot mutate uploaded bytes/descriptors mid-import.
     const supply = structuredClone(supplied);
+    assertCurrentPackageName(supply.packageKey);
     this.validateSupply(supply);
     if (!idempotencyKey || idempotencyKey.length > 200)
       fail('invalid_package', 'Invalid idempotency key');
@@ -416,6 +479,110 @@ export class StandardPluginService {
       })
     );
     if (digest !== supply.digest) fail('invalid_package', 'Package digest mismatch');
+    if (supply.format === 'bundle') {
+      const manifest = supply.files.find((file) => file.path === 'package.json')!;
+      try {
+        const raw = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(manifest.content));
+        const metadata = parsePluginPackageMetadata(raw);
+        if (
+          !metadata.runtime ||
+          metadata.format !== 'keeco' ||
+          metadata.packageKey !== supply.packageKey ||
+          metadata.version !== supply.originalVersion
+        )
+          throw new Error('Expected matching KeeCo Bundle or Profile metadata');
+        const files = new Map(supply.files.map((file) => [file.path, file.content]));
+        const readContract = (pkg: PluginPackageMetadata, prefix: string) => {
+          if (pkg.packageKey) assertCurrentPackageName(pkg.packageKey);
+          const contract = readBundleDeclaration(pkg, (path) => files.get(prefix + path));
+          if (pkg.runtime?.bundle && contract?.specVersion !== '1.1')
+            throw new StandardPluginError(
+              'invalid_package',
+              'New Bundle releases require a 1.1 keeco declaration in their Cordis patch',
+              'bundle_contract_required'
+            );
+          return contract;
+        };
+        const declaration = readContract(metadata, '');
+        if (declaration?.specVersion === '1.1') {
+          const members = supply.components.filter(
+            (part) => part.kind === 'agent-skill' || part.kind === 'mcp-server'
+          );
+          if (declaration.skills?.length || declaration.mcps?.length || members.length) {
+            const expected = bundleStandardMembers(
+              declaration,
+              raw,
+              files,
+              new Set(supply.directories)
+            );
+            const byId = new Map(members.map((member) => [member.id, member]));
+            if (
+              members.length !== expected.length ||
+              expected.some(
+                (part) =>
+                  canonicalPluginContract(part) !== canonicalPluginContract(byId.get(part.id))
+              )
+            )
+              throw new Error('Bundle skill or MCP inventory differs from sealed files');
+          }
+          const views = pluginClientMembers(declaration).map(({ id, kind }) => ({ id, kind }));
+          const clients = supply.components.filter((part) => part.kind === 'client-module');
+          if (
+            views.length &&
+            (clients.length !== 1 ||
+              clients[0]!.descriptor.format !== 'keeco-client-v1' ||
+              !metadata.runtime?.client ||
+              raw.keecoTarget?.clientFormat === 'dsh-client-v1')
+          )
+            throw new Error('Declared client members require their native client module');
+          for (const client of clients) {
+            if (declaration.mcps && client.assetPaths.includes('mcp.json'))
+              throw new Error('Declared MCP configuration belongs to its server');
+            if (
+              canonicalPluginContract(client.descriptor.members ?? []) !==
+              canonicalPluginContract(views)
+            )
+              throw new Error('Bundle client members differ from their patch');
+          }
+        }
+        const selected = metadata.runtime.profile?.bundles ?? [];
+        if (selected.length) {
+          const decode = (path: string) =>
+            JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(files.get(path)));
+          const lock = bundleClosureSchema.parse(decode('keeco.lock.json'));
+          for (const name of selected) {
+            const pinned = lock.packages.find((pkg) => pkg.name === profileBundlePackageName(name));
+            if (!pinned) throw new Error('Profile Bundle is outside the sealed release');
+            const parent = decode(pinned.prefix + 'package.json');
+            if (parsePluginPackageMetadata(parent).version !== pinned.version)
+              throw new Error('Invalid pinned package version');
+            const path = profileBundleManifestPath(name, parent);
+            const child = parsePluginPackageMetadata(
+              path === 'package.json' ? parent : decode(pinned.prefix + path)
+            );
+            if (!child.runtime?.bundle || child.packageKey !== name)
+              throw new Error('Invalid Profile Bundle identity');
+            readContract(child, pinned.prefix + path.slice(0, -'package.json'.length));
+          }
+        }
+        if (
+          declaration &&
+          supply.components.filter((part) => part.kind === 'bundle-host').length !== 1
+        )
+          throw new Error('Declared capabilities require their matching Bundle host');
+        // The catalog and activation must both use the manifest from the immutable release.
+        supply.originalManifest = raw;
+        for (const host of supply.components.filter((part) => part.kind === 'bundle-host')) {
+          delete host.descriptor.declaration;
+          if (declaration) host.descriptor.declaration = declaration;
+        }
+      } catch (cause) {
+        if (cause instanceof StandardPluginError) throw cause;
+        if (cause instanceof UnsupportedManifestPluginDeclaration)
+          throw new StandardPluginError('invalid_package', cause.message, cause.reason);
+        fail('invalid_package', 'Invalid Bundle package manifest or capability declaration');
+      }
+    }
     const ids = new Set<string>();
     for (const component of supply.components) {
       if (
@@ -460,6 +627,7 @@ export class StandardPluginService {
       scopeId
     };
     await this.authorize(actor, 'install', authorizationTarget);
+    assertCurrentBundleFormat(target);
     await this.checkAssets(actor, target.assets);
     await this.authorize(actor, 'install', authorizationTarget);
     const record = await this.store.transactStandard(actor.tenantId, (state) => {
@@ -478,7 +646,7 @@ export class StandardPluginService {
           row.observedState !== 'tombstoned' &&
           row.scopeKind === scopeKind &&
           row.scopeId === scopeId &&
-          revision(state, row.packageId).packageKey === target.packageKey
+          storedBuiltinPackageName(revision(state, row.packageId).packageKey) === target.packageKey
       );
       if (sibling) {
         if (sibling.packageId === target.packageId) return sibling;
@@ -533,6 +701,161 @@ export class StandardPluginService {
       return { installation: row, control, revision: revision(state, row.packageId) };
     });
   }
+  /** A permission decision belongs to one authenticated subject and a sealed operation contract. */
+  async capabilityAccess(
+    actor: StandardActor,
+    id: string,
+    operation: string,
+    expectedDigest: string,
+    change?: PluginAccessChange,
+    workspaceId = this.options.workspaceId
+  ) {
+    await this.authorize(actor, change ? 'invoke' : 'read', {
+      installationId: id,
+      componentId: 'host'
+    });
+    if (change) change = pluginAccessChangeSchema.parse(change);
+    return this.store.transactStandard(actor.tenantId, (state) => {
+      const { row } = installation(state, id);
+      if (!standardInstallationInScope(row, actor, workspaceId))
+        fail('unauthorized', 'Installation outside subject scope');
+      if (
+        change?.allowed &&
+        (row.desiredState !== 'enabled' ||
+          !['active', 'partially_active'].includes(row.observedState))
+      )
+        fail('conflict', 'Enable the installation before granting access');
+      const rev = revision(state, row.packageId);
+      if (rev.digest !== expectedDigest)
+        fail('conflict', 'Package changed since permission review');
+      const declaration = releasePluginDeclaration(rev);
+      const cap =
+        declaration?.specVersion === '1.1'
+          ? declaration.capabilities.find((c) => c.id === operation && c.kind === 'tool')
+          : undefined;
+      if (!cap || cap.kind !== 'tool')
+        throw new StandardPluginError('not_found', 'Unknown declared tool');
+      const contract = hash(
+        canonicalPluginContract([
+          cap,
+          cap.permissions.map(
+            (p) =>
+              declaration?.specVersion === '1.1' &&
+              declaration.connections?.find((c) => c.id === p.connection)
+          )
+        ])
+      );
+      let record: StandardState['audits'][number] | undefined;
+      // Tenant writes are serialized. The sequence also orders decisions from different processes in one millisecond.
+      for (const candidate of state.audits) {
+        if (
+          candidate.installationId === id &&
+          candidate.actorId === actor.subjectId &&
+          candidate.actorKind === actor.subjectKind &&
+          candidate.detail.operation === operation &&
+          (candidate.action === 'capability_granted' ||
+            candidate.action === 'capability_withdrawn') &&
+          (!record || Number(candidate.detail.sequence ?? 0) >= Number(record.detail.sequence ?? 0))
+        )
+          record = candidate;
+      }
+      if (change) {
+        if (
+          change.capability !== operation ||
+          change.digest !== expectedDigest ||
+          actor.subjectKind !== 'user'
+        )
+          fail('unauthorized', 'Invalid permission subject');
+        if (
+          change.allowed &&
+          (change.choices.length !== cap.permissions.length ||
+            change.choices.some((choice, i) => {
+              const permission = cap.permissions[i]!;
+              return (
+                Boolean(choice.connectionId) !== Boolean(permission.connection) ||
+                Boolean(choice.resourceId) !== Boolean(permission.target)
+              );
+            }) ||
+            (change.expiresAt && Date.parse(change.expiresAt) <= this.now().getTime()))
+        )
+          fail('invalid_package', 'Invalid permission choices');
+        this.audit(
+          state,
+          actor,
+          change.allowed ? 'capability_granted' : 'capability_withdrawn',
+          row,
+          {
+            operation,
+            contract,
+            sequence: Number(record?.detail.sequence ?? 0) + 1,
+            choices: change.allowed ? change.choices : [],
+            expiresAt: change.expiresAt ?? null
+          }
+        );
+        record = state.audits.at(-1);
+      }
+      const allowed =
+        record?.action === 'capability_granted' &&
+        record.detail.contract === contract &&
+        (!record.detail.expiresAt ||
+          Date.parse(String(record.detail.expiresAt)) > this.now().getTime());
+      return {
+        allowed: !!allowed,
+        choices:
+          allowed && record
+            ? structuredClone(record.detail.choices as PluginPermissionChoice[])
+            : [],
+        expiresAt:
+          allowed && typeof record?.detail.expiresAt === 'string' ? record.detail.expiresAt : null
+      };
+    });
+  }
+  async authorizeCapabilityCall(
+    actor: StandardActor,
+    binding: { installationId: string; controlVersion: number; digest: string },
+    operation: string,
+    args: unknown,
+    workspaceId = this.options.workspaceId
+  ) {
+    const resource = await this.authorizeComponent(
+      actor,
+      binding.installationId,
+      'host',
+      binding.controlVersion,
+      binding.digest
+    );
+    const parsed = releasePluginDeclaration({
+      originalManifest: {},
+      components: [resource.component]
+    });
+    const cap =
+      parsed?.specVersion === '1.1'
+        ? parsed.capabilities.find((c) => c.id === operation && c.kind === 'tool')
+        : undefined;
+    if (!cap || cap.kind !== 'tool')
+      throw new StandardPluginError('not_found', 'Unknown declared tool');
+    const decision = await this.capabilityAccess(
+      actor,
+      binding.installationId,
+      operation,
+      binding.digest,
+      undefined,
+      workspaceId
+    );
+    if (
+      !decision.allowed ||
+      cap.permissions.some(
+        (p, i) =>
+          p.target && pluginPointerValue(args, p.target.input) !== decision.choices[i]?.resourceId
+      )
+    )
+      throw new StandardPluginError(
+        'unauthorized',
+        'Operation is outside the approved resource scope',
+        'permission_denied'
+      );
+    return { capability: cap, choices: decision.choices };
+  }
   /** Catalog documentation is bound to a declared skill component, not an arbitrary artifact ID. */
   async skillDocumentAsset(actor: StandardActor, packageId: string, componentId: string) {
     const target = { packageId, componentId };
@@ -551,10 +874,35 @@ export class StandardPluginService {
     await this.authorize(actor, 'read', { ...target, packageKey });
     return asset;
   }
+  async iconAsset(actor: StandardActor, packageId: string, artifactId: string) {
+    await this.authorize(actor, 'read', { packageId });
+    const { packageKey, asset, mediaType } = await this.store.transactStandard(
+      actor.tenantId,
+      (state) => {
+        const release = revision(state, packageId);
+        const asset = release.assets.find((file) => file.artifactId === artifactId);
+        if (!asset) return fail('not_found', 'Package icon not found');
+        for (const ref of Object.values(releaseIconReferences(release))) {
+          const icon = parseResourceIcon(ref);
+          if (icon && 'path' in icon && icon.path === asset.path)
+            return {
+              packageKey: release.packageKey,
+              asset: structuredClone(asset),
+              mediaType: icon.mediaType
+            };
+        }
+        return fail('not_found', 'Package icon not found');
+      }
+    );
+    await this.authorize(actor, 'read', { packageId, packageKey });
+    return { asset, mediaType };
+  }
   async listRevisions(actor: StandardActor): Promise<StandardRevision[]> {
     await this.authorize(actor, 'read');
     return this.store.transactStandard(actor.tenantId, (state) =>
-      structuredClone(state.revisions).sort((a, b) =>
+      structuredClone(
+        state.revisions.filter((rev) => !isWithdrawnBuiltinPackage(rev.packageKey))
+      ).sort((a, b) =>
         a.packageKey === b.packageKey
           ? b.sequence - a.sequence
           : a.packageKey.localeCompare(b.packageKey)
@@ -567,6 +915,7 @@ export class StandardPluginService {
     const candidates = await this.store.transactStandard(actor.tenantId, (state) => {
       const heads = new Map<string, StandardRevision>();
       for (const revision of state.revisions) {
+        if (isWithdrawnBuiltinPackage(revision.packageKey)) continue;
         const shipped = builtinDigests.get(revision.packageKey);
         if (shipped && revision.digest !== shipped) continue;
         if (revision.sequence > (heads.get(revision.packageKey)?.sequence ?? 0))
@@ -575,17 +924,20 @@ export class StandardPluginService {
       const revisions = new Map(state.revisions.map((rev) => [rev.packageId, rev]));
       return state.installations.flatMap((row) => {
         const current = revisions.get(row.packageId);
-        const head = current && heads.get(current.packageKey);
+        const head =
+          current &&
+          (heads.get(storedBuiltinPackageName(current.packageKey)) ??
+            heads.get(current.packageKey));
         if (
           !current ||
           !head ||
-          head.sequence <= current.sequence ||
+          (head.packageKey === current.packageKey && head.sequence <= current.sequence) ||
           row.observedState === 'tombstoned'
         )
           return [];
         return [
           {
-            packageKey: current.packageKey,
+            packageKey: head.packageKey,
             installationId: row.id,
             scopeKind: row.scopeKind,
             scopeId: row.scopeId,
@@ -620,6 +972,7 @@ export class StandardPluginService {
     const rows = await this.store.transactStandard(actor.tenantId, (state) =>
       state.installations.flatMap((row) => {
         const installed = revision(state, row.packageId);
+        if (isWithdrawnBuiltinPackage(installed.packageKey)) return [];
         if (
           componentKind &&
           !installed.components.some((component) => component.kind === componentKind)
@@ -658,7 +1011,10 @@ export class StandardPluginService {
   }
   /** The exclusive personal host calls this before serving requests. It restores process resources
    * with the initiating actor's current authority and the already approved immutable revision. */
-  async restoreProcessResources(kinds: readonly StandardComponent['kind'][]) {
+  async restoreProcessResources(
+    kinds: readonly StandardComponent['kind'][],
+    shouldRestore?: (row: PluginInstallationRecord, revision: StandardRevision) => boolean
+  ) {
     const result = { restored: 0, failed: 0 };
     let after: { tenantId: string; installationId: string } | undefined;
     for (;;) {
@@ -673,6 +1029,9 @@ export class StandardPluginService {
             const snapshot = await this.store.transactStandard(target.tenantId, (state) => {
               const { row, control } = installation(state, target.installationId);
               if (control.phase !== 'idle' || row.desiredState !== 'enabled') return null;
+              const installed = revision(state, row.packageId);
+              if (isWithdrawnBuiltinPackage(installed.packageKey)) return null;
+              if (shouldRestore && !shouldRestore(row, installed)) return null;
               const audit =
                 state.audits.findLast(
                   (entry) => entry.installationId === row.id && entry.action === 'enable_requested'
@@ -680,7 +1039,8 @@ export class StandardPluginService {
               return {
                 row,
                 control,
-                revision: revision(state, row.packageId),
+                revision: installed,
+                activationId: audit.detail.operationId,
                 actor: {
                   tenantId: target.tenantId,
                   subjectId: audit.actorId,
@@ -689,6 +1049,7 @@ export class StandardPluginService {
               };
             });
             if (!snapshot) return;
+            const unsupported = hasUnsupportedBundleDeclaration(snapshot.revision);
             for (const acquisition of snapshot.control.acquisitions.filter(
               (row) => !row.released
             )) {
@@ -707,6 +1068,7 @@ export class StandardPluginService {
                   installationId: target.installationId,
                   componentId: ctx.component.id
                 });
+                assertCurrentBundleFormat(snapshot.revision);
                 await this.checkAssets(snapshot.actor, ctx.assets);
                 receipt = await owner.acquire(ctx);
                 if (!receipt.resourceId || receipt.acquisitionKey !== acquisition.key)
@@ -719,10 +1081,20 @@ export class StandardPluginService {
                 // A failed release keeps its receipt and blocks startup: no orphan can be reported as stopped.
                 await owner.release(ctx);
                 failure =
-                  cause instanceof StandardPluginError && cause.code === 'unauthorized'
-                    ? 'permission_denied'
-                    : 'host_unavailable';
+                  cause instanceof StandardPluginError &&
+                  cause.reason === 'manifest_plugin_declaration_unsupported'
+                    ? cause.reason
+                    : cause instanceof StandardPluginError && cause.code === 'unauthorized'
+                      ? 'permission_denied'
+                      : capabilityMismatch(cause)
+                        ? 'capability_contract_mismatch'
+                        : 'host_unavailable';
               }
+              const requiredHostFailed =
+                !!failure &&
+                (unsupported ||
+                  (ctx.component.kind === 'bundle-host' &&
+                    requiresBundleVerification(snapshot.revision, owner)));
               await this.store.transactStandard(target.tenantId, (state) => {
                 const { row, control } = installation(state, target.installationId);
                 cas(row, snapshot.row.controlVersion);
@@ -744,6 +1116,22 @@ export class StandardPluginService {
                     : 'partially_active'
                   : 'active';
                 row.lastError = failures ? 'component_failed' : null;
+                if (requiredHostFailed) {
+                  // Fence the entire installation and leave its other receipts to the
+                  // existing interrupted-activation cleanup under the initiating actor.
+                  row.observedState = 'failed';
+                  row.lastError = failure!;
+                  control.phase = 'activation_failed';
+                  control.operation = 'enable';
+                  control.operationId =
+                    typeof snapshot.activationId === 'string'
+                      ? snapshot.activationId
+                      : newEntityId();
+                  if (typeof snapshot.activationId !== 'string')
+                    this.audit(state, snapshot.actor, 'enable_requested', row, {
+                      operationId: control.operationId
+                    });
+                }
                 this.audit(
                   state,
                   snapshot.actor,
@@ -760,6 +1148,7 @@ export class StandardPluginService {
                   }
                 );
               });
+              if (requiredHostFailed) break;
             }
           }
         );
@@ -795,6 +1184,7 @@ export class StandardPluginService {
     await this.authorize(actor, 'enable', { installationId: id });
     const snapshot = await this.inspect(actor, id);
     cas(snapshot.installation, expectedControlVersion);
+    assertCurrentBundleFormat(snapshot.revision);
     if (approvedDigest !== undefined) {
       if (snapshot.revision.digest !== approvedDigest)
         fail('conflict', 'Package changed since enable was requested');
@@ -846,6 +1236,8 @@ export class StandardPluginService {
     control: StandardControl,
     operationId: string
   ) {
+    const rev = revision(state, row.packageId);
+    assertCurrentBundleFormat(rev);
     row.controlVersion++;
     row.desiredState = 'enabled';
     row.observedState = 'activating';
@@ -854,7 +1246,13 @@ export class StandardPluginService {
     control.phase = 'activating';
     control.operation = 'enable';
     control.operationId = operationId;
-    control.acquisitions = revision(state, row.packageId).components.map((component) => ({
+    const components = [...rev.components];
+    // Validate the declaring Bundle before admitting its client module or other components.
+    if (components.some((c) => c.kind === 'bundle-host') && releasePluginDeclaration(rev))
+      components.sort(
+        (a, b) => Number(b.kind === 'bundle-host') - Number(a.kind === 'bundle-host')
+      );
+    control.acquisitions = components.map((component) => ({
       key: `${row.id}:${row.controlVersion}:${component.id}`,
       componentId: component.id,
       packageId: row.packageId,
@@ -906,6 +1304,18 @@ export class StandardPluginService {
           )
             throw error;
           if (owner) await ownerOperation(owner, 'release_failed', () => owner.release(ctx));
+          if (ctx.component.kind === 'bundle-host' && requiresBundleVerification(rev, owner)) {
+            // No sibling has been acquired. Fence the unstarted receipts so recovery never
+            // calls a missing optional owner to release an acquisition that did not happen.
+            await this.store.transactStandard(actor.tenantId, (state) => {
+              const { control } = installation(state, id);
+              if (control.operationId !== operationId)
+                fail('cas_conflict', 'Activation superseded');
+              for (const entry of control.acquisitions)
+                if (!entry.resourceId) entry.released = true;
+            });
+            throw error;
+          }
           failure =
             error instanceof StandardPluginError
               ? (error.reason ??
@@ -1034,6 +1444,7 @@ export class StandardPluginService {
       const rev = await this.store.transactStandard(actor.tenantId, (state) =>
         revision(state, targetPackageId)
       );
+      assertCurrentBundleFormat(rev);
       if (shippedDigest !== undefined) {
         if (rev.digest !== shippedDigest) fail('conflict', 'Shipped bundle digest changed');
         await this.authorize(actor, 'trust', { packageId: targetPackageId });
@@ -1051,11 +1462,16 @@ export class StandardPluginService {
       if (row.observedState === 'tombstoned') fail('conflict', 'Installation revoked');
       if (control.phase === 'releasing' || control.phase === 'release_failed')
         fail('operation_pending', 'Recover the pending release first');
-      if (
-        targetPackageId &&
-        revision(state, targetPackageId).packageKey !== revision(state, row.packageId).packageKey
-      )
-        fail('conflict', 'Upgrade must preserve package identity');
+      if (targetPackageId) {
+        const previous = revision(state, row.packageId).packageKey;
+        const next = revision(state, targetPackageId).packageKey;
+        const renamed =
+          storedBuiltinPackageName(previous) === next &&
+          revision(state, row.packageId).components.some((part) => part.kind === 'bundle-host') &&
+          revision(state, targetPackageId).components.some((part) => part.kind === 'bundle-host');
+        if (previous !== next && !renamed)
+          fail('conflict', 'Upgrade must preserve package identity');
+      }
       const keepEnabled =
         shippedDigest !== undefined &&
         row.desiredState === 'enabled' &&
@@ -1398,6 +1814,7 @@ export class StandardPluginService {
           rev.digest !== digest
         )
           fail('conflict', 'Component is not executable at this revision');
+        assertCurrentBundleFormat(rev);
         const acquisition =
           control.acquisitions.find(
             (value) => value.componentId === componentId && !value.released && value.resourceId

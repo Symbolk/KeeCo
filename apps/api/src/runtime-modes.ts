@@ -1,12 +1,12 @@
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
-import { buildRuntimeModeCatalog, type RuntimeModeReadiness } from '@keeco/plugins/builtin/agents';
+import { buildRuntimeModeCatalog, type RuntimeModeReadiness } from '@keeco/plugins/agents';
 
 /**
  * Re-exported from the shared platform registry since phase 5d: the mobile
  * trusted realm derives runtime mode readiness through the same rule. The
  * native driver is a real ReAct loop: model → admitted tools → model.
  */
-export { nativeRuntimeModeReadiness } from '@keeco/plugins/builtin/agents';
+export { nativeRuntimeModeReadiness } from '@keeco/plugins/agents';
 
 export interface RuntimeModeRouteOptions {
   resolveActor?: (request: FastifyRequest) => { tenantId: string; userId: string } | null;

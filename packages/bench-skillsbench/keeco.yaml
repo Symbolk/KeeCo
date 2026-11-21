@@ -1,0 +1,18 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: bench-skillsbench
+  icon: icon.svg
+  displayName: SkillsBench 评测
+  summary: 在 KeeCo 创建与优化任务内执行 SkillsBench 原生任务和评分器。
+  i18n:
+    en:
+      displayName: SkillsBench evaluation
+      summary: Use SkillsBench tasks for skill development and independent validation.
+  tags:
+    zh-CN:
+      - 评测
+      - 技能
+    en:
+      - Evaluation
+      - Skills

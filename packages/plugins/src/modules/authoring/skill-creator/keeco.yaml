@@ -1,0 +1,40 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: skill-creator
+  icon: icon.svg
+  displayName: 技能创建
+  summary: 在当前 KeeCo 会话创建和测试资源，按用户意愿发布或继续修改。
+  i18n:
+    en:
+      displayName: Skill creator
+      summary: Create, test and confirm publication of personal skills in a conversation.
+  tags:
+    zh-CN:
+      - 技能
+      - 创建
+    en:
+      - Skills
+      - Creation
+spec:
+  contains:
+    skills:
+      - skill-creator
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata:
+  name: skill-creator
+  displayName: 技能创建
+  summary: 编写技能指令和测试样例，验证结果并提交发布确认。
+  i18n:
+    en:
+      displayName: Skill creation
+      summary: Write skill instructions and test cases, verify results and prepare publication for confirmation.
+  tags:
+    zh-CN:
+      - 能力创建
+    en:
+      - Capability authoring
+spec:
+  path: skills/skill-creator/SKILL.md

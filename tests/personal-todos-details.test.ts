@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os';
 import { SqliteDatabase } from '@keeco/storage';
 import { emptyTodoDetails, nextTodoOccurrence, todoWallToInstant } from '@keeco/contracts';
 import { newEntityId, isEntityId } from '@keeco/ids';
-import { PersonalTodos, deliverTodoReminders } from '@keeco/plugins/builtin/personal-todos';
-import { NotificationService, SqliteNotificationStore } from '@keeco/notifications';
+import { PersonalTodos, deliverTodoReminders } from '@keeco/plugins/todos';
+import { NotificationService, SqliteNotificationStore } from '@keeco/plugins/notifications';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {

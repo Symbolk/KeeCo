@@ -8,8 +8,8 @@
  * compiled by tsc.
  *
  * The bridge is deliberately tiny: status reads, native menu navigation, a data-root picker, revealing
- * the data root, and file-selection tokens. There is no generic IPC, no shell,
- * no path access and no fetch proxy.
+ * the data root, file-selection tokens and browsing a user-selected folder.
+ * The renderer cannot invoke generic IPC, run commands or supply an absolute host path.
  */
 'use strict';
 
@@ -45,6 +45,12 @@ const CHANNELS = Object.freeze({
   menuReady: 'keeco-host:menu-ready',
   chooseDataRoot: 'keeco-host:choose-data-root',
   revealDataRoot: 'keeco-host:reveal-data-root',
+  chooseLocalFolder: 'keeco-host:choose-local-folder',
+  listLocalFolder: 'keeco-host:list-local-folder',
+  listLocalFolderPage: 'keeco-host:list-local-folder-page',
+  trustLocalFolder: 'keeco-host:trust-local-folder',
+  openLocalFile: 'keeco-host:open-local-file',
+  closeLocalFolder: 'keeco-host:close-local-folder',
   pickFiles: 'keeco-host:pick-files'
 });
 
@@ -60,7 +66,22 @@ function sanitizePickOptions(options) {
   return result;
 }
 
+const localFiles = {
+  supportsDocumentOpen: process.platform === 'darwin',
+  listPage: (token, parts, cursor) =>
+    ipcRenderer.invoke(CHANNELS.listLocalFolderPage, token, parts, cursor),
+  choose: () => ipcRenderer.invoke(CHANNELS.chooseLocalFolder),
+  list: (token, parts) => ipcRenderer.invoke(CHANNELS.listLocalFolder, token, parts),
+  setTrust: (token, trusted) => ipcRenderer.invoke(CHANNELS.trustLocalFolder, token, trusted),
+  open: (token, parts) => ipcRenderer.invoke(CHANNELS.openLocalFile, token, parts),
+  close: (token) => ipcRenderer.invoke(CHANNELS.closeLocalFolder, token)
+};
+
 const api = {
+  ...(['darwin', 'win32'].includes(process.platform) &&
+  !process.argv.includes('--keeco-companion-window')
+    ? { localFiles }
+    : {}),
   companionWindow: process.argv.includes('--keeco-companion-window'),
   getCompanion: () => ipcRenderer.invoke(CHANNELS.getCompanion),
   controlCompanion: (command) => ipcRenderer.invoke(CHANNELS.controlCompanion, command),

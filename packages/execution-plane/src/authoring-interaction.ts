@@ -4,13 +4,13 @@ import {
   createBrowserUseToolAccess,
   type BrowserUseService,
   type BrowserToolContext
-} from '@keeco/plugins/builtin/browser';
+} from '@keeco/plugins/browser';
 import {
   COMPUTER_TOOL_WHITELIST,
   createComputerUseToolAccess,
   type ComputerUseService,
   type ComputerToolContext
-} from '@keeco/plugins/builtin/computer';
+} from '@keeco/plugins/computer-use';
 import type { AuthoringExecutionPort, AuthoringToolSession } from './authoring-execution.js';
 
 type IsolatedInteraction = {

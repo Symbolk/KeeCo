@@ -3,7 +3,7 @@ src/linkeemem/engine/ 中的存储实现包含来自 DataMind 2.1.0 的代码（
 版权归原作者所有。
 
 KeeCo embeds MemoryService.save, MemoryService.recall, MemoryService.forget and
-SQLiteMemoryStore._score_lexical from LinKeeMem commit
+SQLiteMemoryStore._score_lexical from LinkeeMem commit
 56f22f2439e1cf904f194ff5a0fffca4fbc571c6. The ESM translation and authorized
 host store bindings are KeeCo adaptations. LICENSE contains the engine license.
 Generated PScript helpers are covered by PScript-LICENSE.

@@ -9,7 +9,7 @@
 | `admin`                                        | 管理后台路由、管理视图与权限入口                                                         | 复制的插件业务实现                              |
 | `components`                                   | 通用控件、认证界面、设置面板、插件视图容器、差异视图及第三方 UI 适配                     | 领域 API 调用、技能导入、插件配置状态管理       |
 | `shared`                                       | API 传输与协议类型、身份认证、模型网关、宿主桥接、主题、语言、平台查询基础与插件 UI 契约 | 可见 UI、插件业务调用、应用页面以及它们的转出口 |
-| `packages/plugins/src/builtin/<domain>/client` | 该业务的界面、模型、编辑规则、查询、操作与测试                                           | 对 `app`、`admin` 或旧 `features` 的反向依赖    |
+| `packages/plugins/src/modules/<domain>/client` | 该业务的界面、模型、编辑规则、查询、操作与测试                                           | 对 `app`、`admin` 或旧 `features` 的反向依赖    |
 
 `features` 已退役。插件管理是应用平台职责，统一在 `app/plugins`；具体插件的实现归所属业务目录。
 
@@ -21,7 +21,7 @@
 
 ## 业务所有者
 
-以下目录均相对于 `packages/plugins/src/builtin`：
+以下目录均相对于 `packages/plugins/src/modules`：
 
 | 目录                     | 职责                                                                |
 | ------------------------ | ------------------------------------------------------------------- |
@@ -63,7 +63,7 @@
 
 ## 依赖与检查
 
-应用通过 `@keeco/plugins/builtin/<domain>/client` 的显式浏览器入口使用业务界面。领域调用直接导入所属模块，不通过 `shared` 或旧页面转发。插件复用认证、请求、资源权限、审计和共用 Session 链路，不另建运行时。
+应用通过 `@keeco/plugins/catalog/<domain>/client` 的显式浏览器入口使用业务界面。领域调用直接导入所属模块，不通过 `shared` 或旧页面转发。插件复用认证、请求、资源权限、审计和共用 Session 链路，不另建运行时。
 
 TypeScript、ESLint、Vitest、Vite 及界面/API 清单自动发现所有内置模块的 `client`。服务端编译排除浏览器实现。架构检查禁止插件反向导入应用、公共组件依赖业务实现，以及 `shared` 导入或转出插件实现。
 

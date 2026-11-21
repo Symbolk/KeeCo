@@ -1,4 +1,8 @@
-import { SESSION_TOOL_USE_GUIDANCE, sessionContextDisplaySections } from '@keeco/agent-runtime';
+import {
+  isOnDemandSessionTool,
+  SESSION_TOOL_USE_GUIDANCE,
+  sessionContextDisplaySections
+} from '@keeco/agent-runtime';
 import {
   applicationDeclarationOf,
   rememberApplicationDeclaration
@@ -26,11 +30,12 @@ import {
 
 import { confirmCommit } from './commit-confirmation.js';
 import { FinalAnswerPreview } from './final-answer-preview.js';
-import { withNativeToolDispatch } from './tool-dispatch-reference.js';
+import { withNativeToolDispatch, type NativeChildWait } from './tool-dispatch-reference.js';
 import { resumeHostInterruptedModel } from './native-host-recovery.js';
 import { nativeResponseRecoveryPlan, consumeNativeResponse } from './native-response-recovery.js';
 import { runtimePolicyDiagnostics } from './runtime-diagnostics.js';
 import { snapshotLoadedSkills } from './skill-snapshot.js';
+import { deferredSessionPlugins } from './deferred-session-plugins.js';
 import { bindMcpTools } from './mcp-tool-selection.js';
 import { SessionPluginBindingError } from './session-plugin-error.js';
 import { nativeFinalizationRefusal, nativePlanProgressReminder } from './plan-progress.js';
@@ -193,6 +198,7 @@ export function assertNativeModelInput(options: GenerateOptions, required = fals
 
 /** Start input for one bridged agent run. */
 export interface AgentRunStartInput {
+  readonly waitForChild?: NativeChildWait;
   /** Rebuild a host-owned view on a proven live continuation through the normal tool boundary. */
   readonly restoreBrowserPage?: (
     runId: string,
@@ -372,6 +378,7 @@ export class MissingSessionPersistenceError extends Error {
  * dispatch, input delivery, and durable write from this holder refuses.
  */
 interface LiveHold {
+  readonly waitForChild?: NativeChildWait;
   readParent?: { modelCallId: string; requestDigest: string } | undefined;
   replayedReads?: Set<string> | undefined;
   readonly singleApprovalCapability?: string;
@@ -647,6 +654,7 @@ export class AgentRunBridge {
         : {}),
       ...(input.toolPreparation ? { toolPreparation: input.toolPreparation } : {}),
       ownership,
+      ...(input.waitForChild ? { waitForChild: input.waitForChild } : {}),
       leaseMs,
       ...(claim.executionSeal ? { executionSeal: { ...claim.executionSeal } } : {}),
       ...(input.historyContext?.compact
@@ -771,7 +779,15 @@ export class AgentRunBridge {
                 ...(input.sessionContext.executionOptions?.initialTools ?? []),
                 ...agentCtx.tools
                   .definitions(agent)
-                  .filter((tool) => tool.initiallyVisible === true)
+                  .filter(
+                    (tool) =>
+                      tool.initiallyVisible === true &&
+                      !input.executionBinding?.tools.some(
+                        (pin) =>
+                          isOnDemandSessionTool(pin, input.executionBinding?.pluginComposition) &&
+                          pin.capability === tool.executionPin?.capability
+                      )
+                  )
                   .map((tool) => tool.name)
               ])
             : undefined;
@@ -795,17 +811,47 @@ export class AgentRunBridge {
             (name) => agentCtx.tools.get(name, agent),
             signal
           );
+        const deferred = deferredSessionPlugins.get(agent);
+        if (deferred && visibility && input.executionBinding) {
+          const lookup = (name: string) =>
+            agentCtx.tools.get(name, agent) ?? deferred.definitions.get(name);
+          const candidates = [
+            ...new Set([
+              ...visibility.loadedTools(),
+              ...(continuedNames ?? []),
+              ...(input.executionBinding.sessionPreset?.initialTools ?? [])
+            ])
+          ].filter((name) => {
+            const capability = lookup(name)?.executionPin?.capability;
+            return capability && !deferred.isReady(capability);
+          });
+          if (candidates.length) {
+            const allowed = await discoverContinuedTools(
+              candidates,
+              input.executionBinding,
+              ownership.runId,
+              lookup
+            );
+            // One withdrawn optional module cannot prevent a continuation from using its other tools.
+            await Promise.allSettled(
+              [...allowed].map((name) => deferred.load(lookup(name)!.executionPin!.capability))
+            );
+          }
+        }
         type Assembly = import('@keeco/harness/runtime/context').AssembleContext;
         const readSurface = async (assembly: Assembly) => {
           const binding = input.executionBinding!;
           const registered = agentCtx.tools.definitions(agent);
           const discovery = agentCtx.tools.get('tools.load', agent);
           const hasPolicy = hasDiscoveryFilter(discovery);
+          const controlledPlugins: string[] = [];
           const pluginNames = registered.flatMap((def) => {
-            const pin = def.executionPin;
-            const bound = binding.tools.find((t) => t.capability === pin?.capability);
-            if (!hasPolicy && !bound?.automaticSessionPlugin) return [];
-            return bound?.plugin || bound?.cordis || bound?.sessionPlugin ? [def.name] : [];
+            const bound = binding.tools.find((t) => t.capability === def.executionPin?.capability);
+            if (!bound || !(bound.plugin || bound.cordis || bound.sessionPlugin)) return [];
+            const onDemand = isOnDemandSessionTool(bound, binding.pluginComposition);
+            if (!hasPolicy && !onDemand) return [];
+            controlledPlugins.push(def.name);
+            return !onDemand || visibility?.includes(def.name) ? [def.name] : [];
           });
           const catalog = await currentRuntimeCatalog(
             agentCtx.tools.get('tools.load', agent),
@@ -814,7 +860,7 @@ export class AgentRunBridge {
           );
           const initialTools = binding.sessionPreset?.initialTools ?? [];
           const controlled = new Set([
-            ...pluginNames,
+            ...controlledPlugins,
             ...initialTools,
             'catalog.consult',
             'skill.read'
@@ -871,6 +917,12 @@ export class AgentRunBridge {
             if (surface?.controlled.has(schema.name) && !surface.visible.has(schema.name))
               return false;
             const definition = scopedTools?.get(schema.name, agent);
+            if (
+              definition?.executionPin &&
+              deferred &&
+              !deferred.isReady(definition.executionPin.capability)
+            )
+              return false;
             return taskModeAllowsTool(
               input.sessionContext?.executionOptions?.taskMode,
               definition
@@ -976,6 +1028,13 @@ export class AgentRunBridge {
           const prompt = agentCtx.get('systemPrompt') as
             import('@keeco/harness/runtime/context').SystemPrompt | undefined;
           if (!prompt) throw new Error('session_prompt_scope_required');
+          const canCoordinateMembers =
+            !input.sessionContext.parentRunId &&
+            taskModeAllowsTool(input.sessionContext.executionOptions?.taskMode, {
+              sideEffect: 'idempotent',
+              executionPin: { capability: 'session.delegate' }
+            }) &&
+            input.executionBinding.tools.some((tool) => tool.capability === 'session.delegate');
           prompt.section({
             name: `keeco-session-execution:${ownership.runId}`,
             order: 100,
@@ -987,6 +1046,9 @@ export class AgentRunBridge {
                     input.executionBinding?.sessionPreset?.instruction ?? '',
                     taskModeInstruction(input.sessionContext?.executionOptions?.taskMode),
                     SESSION_TOOL_USE_GUIDANCE,
+                    canCoordinateMembers
+                      ? 'Choose how to divide the work yourself. Handle direct questions, summaries and simple comparisons in this turn. When a decision requires independently solving multiple alternatives under different constraints, delegate the independent analyses as your first action, before calculating an answer. This applies to advice as well as actions. Start local members with session.delegate even if the agent catalog is empty. Use tools.load only for a missing definition. Put independent calls in one response. Give each member a short context.role, the necessary facts from the user or supplied attachments, and a concrete question. Use sources for project files or Office documents. Retrieve settled results with session.delegations, reconcile discrepancies, then decide.'
+                      : '',
                     'When the next action is clear, answer directly or call the tool with the information already available. Group independent reads in one step. Use their results to decide dependent actions, and ask the user only for information you need. After a task question, use the answer and the tools already available to continue.',
                     'For work with agent.plan, keep one step in_progress at a time. Review actual receipts and update the plan when a step changes or new evidence changes the work. Continue authorized work within the active step without repeating an unchanged plan. Keep the same active step if more work or a retry is needed; complete only verified steps, never work in the same batch. Record verified changes in agent.plan as work progresses. A new request has its own plan; historical plans belong to their original requests.'
                   ]
@@ -2505,7 +2567,15 @@ function attachDurableToolDispatch(
       (facts.confirmStreamingRead || hold.replayedReads?.has(callId) ? hold.readParent : undefined);
     if (facts.confirmStreamingRead && (!streamedRead || facts.sideEffect !== 'none'))
       throw new Error('native_streamed_read_parent_required');
+    const childWait =
+      capability === 'agent.executePlan' &&
+      facts.sideEffect === 'idempotent' &&
+      !streamedRead &&
+      (!original || original.intent?.childWait === 'session-plan-v1');
+    if (childWait && tools.executionMode(exec).kind !== 'exclusive')
+      throw new Error('session_plan_exclusive_boundary_required');
     const intent = {
+      ...(childWait ? { childWait: 'session-plan-v1' as const } : {}),
       ...(streamedRead ? { streamedRead } : {}),
       ...(atomicResource &&
       ledger.resourceCommitProtocol === 'pg-atomic-v1' &&
@@ -2617,7 +2687,14 @@ function attachDurableToolDispatch(
                   attemptId,
                   ...hold.executionSeal
                 },
-                next
+                next,
+                childWait && hold.waitForChild
+                  ? (work) =>
+                      // A tool-local MCP timeout must still reacquire capacity
+                      // before its error reaches the live parent loop. Only
+                      // turn cancellation or writer loss permits drain without it.
+                      hold.waitForChild!(work, AbortSignal.any([previousSignal, hold.abort.signal]))
+                  : undefined
               )
             : await next()
         );
@@ -2733,7 +2810,12 @@ function attachDurableToolDispatch(
       throw new Error('native_tool_recovery_refusal_mismatch');
     // A desktop file may already be on disk. A denial prevents reading or
     // completing it, but cannot prove the old writer had no effect.
-    if (original && !original.receipt && original.intent?.resourceCommit !== 'pg-atomic-v1') {
+    if (
+      original &&
+      !original.receipt &&
+      original.intent?.resourceCommit !== 'pg-atomic-v1' &&
+      original.intent?.childWait !== 'session-plan-v1'
+    ) {
       await ledger.discardUncommittedResourceStage?.(ownership, callId);
       throw new Error('native_tool_resource_reconciliation_required');
     }
@@ -3350,11 +3432,10 @@ function attachDurableDispatch(
           ) {
             // A large provider delta is split, never silently truncated.
             // The exact dispatch receipt later corrects this provisional text.
-            const text = deferLookupText
-              ? chunk.type === 'text-delta'
+            const text =
+              deferLookupText && chunk.type === 'text-delta'
                 ? lookupPreview.text(chunk.text)
-                : ''
-              : chunk.text;
+                : chunk.text;
             for (let offset = 0; offset < text.length; offset += 8192) {
               try {
                 preview.publish({

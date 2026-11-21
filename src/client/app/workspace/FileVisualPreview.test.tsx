@@ -14,7 +14,7 @@ vi.mock('pdfjs-dist', () => ({
   GlobalWorkerOptions: { workerSrc: '' }
 }));
 const officeRender = vi.hoisted(() => vi.fn());
-vi.mock('@keeco/plugins/builtin/office/client/OfficePreview', () => ({
+vi.mock('@keeco/plugins/documents/client/OfficePreview', () => ({
   OfficePreviewSurface: (props: Record<string, unknown>) => {
     officeRender(props);
     return <div>Office</div>;

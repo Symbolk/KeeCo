@@ -65,6 +65,7 @@ export type TrustedResourceSpec = z.infer<typeof trustedResourceSpecSchema>;
  * protocol violation, not a faster path.
  */
 export const trustedExecutionEnvelopeSchema = z.strictObject({
+  initiator: z.literal('human').optional(),
   invocationId: entityIdSchema,
   operationId: entityIdSchema,
   subjectId: entityIdSchema,

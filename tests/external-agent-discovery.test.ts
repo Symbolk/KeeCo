@@ -2,7 +2,7 @@ import { mkdtemp, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
-import { DesktopExternalAgentDiscovery } from '@keeco/plugins/builtin/external-agents';
+import { DesktopExternalAgentDiscovery } from '@keeco/plugins/external-agents';
 import { newEntityId } from '@keeco/ids';
 import { sessionSubmissionRequestSchema } from '@keeco/contracts';
 import { createAgentRunSessionExecutionPort } from '@keeco/execution-plane';
@@ -189,6 +189,10 @@ it('refuses cloud, unavailable and non-human selection before preparing executio
   expect(prepare.mock.calls[0]?.[0]).toMatchObject({
     tools: ['external.codex.run']
   });
+  const registered = `registered:${newEntityId()}` as const;
+  expect(await port.preflight({ ...input, externalAgent: registered })).toMatchObject({ ok: true });
+  expect(require).toHaveBeenLastCalledWith(expect.anything(), registered);
+  expect(prepare.mock.calls.at(-1)?.[0]).toMatchObject({ tools: ['external.registered.run'] });
 });
 
 it.each([true, false])(

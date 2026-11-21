@@ -7,7 +7,7 @@ import Fastify from 'fastify';
 import { registerExternalProjectRoutes } from '../apps/api/src/external-projects.js';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage/local';
-import { ExternalProjectGrants } from '@keeco/plugins/builtin/external-agents';
+import { ExternalProjectGrants } from '@keeco/plugins/external-agents';
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const f of cleanup.splice(0).reverse()) await f();
@@ -80,7 +80,8 @@ it('requires a human decision, fences provider/account/session, and rechecks rev
 });
 it('rejects directory substitution after approval and protected roots', async () => {
   const w = await world();
-  for (const path of [homedir(), w.data, w.root, '/Applications'])
+  const protectedRoot = process.platform === 'darwin' ? '/Applications' : '/usr';
+  for (const path of [homedir(), w.data, w.root, protectedRoot])
     await expect(w.grants.propose(w.account, 'workbuddy', path)).rejects.toThrow('denied');
   const g = await w.grants.propose(w.account, 'workbuddy', w.project);
   await w.grants.decide(w.account, 'workbuddy', g.id, true);

@@ -6,7 +6,7 @@ import { newEntityId } from '@keeco/ids';
 import type { RunRecord, RunStore, ExecutionBinding } from '@keeco/agent-runtime';
 import { InMemoryInteractionStore } from '@keeco/interaction-runtime';
 import { BrowserHumanPort, ProviderRegistry } from '@keeco/browser-use';
-import { defineBrowserUsePlugin } from '@keeco/plugins/builtin/browser';
+import { defineBrowserUsePlugin } from '@keeco/plugins/browser';
 import {
   ActiveBrowserResources,
   createArtifactOwnedAttachmentPort,

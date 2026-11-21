@@ -15,8 +15,8 @@ import {
   ConnectorRegistry,
   providerCatalog
 } from '@keeco/connections';
-import { feishuProviderDefinition } from '../packages/plugins/src/builtin/connectors/feishu/provider.js';
-import { createFeishuNativeCalendarConnector } from '../packages/plugins/src/builtin/connectors/feishu/calendar.js';
+import { feishuProviderDefinition } from '../packages/plugins/src/modules/feishu/provider/provider.js';
+import { createFeishuNativeCalendarConnector } from '../packages/plugins/src/modules/feishu/provider/calendar.js';
 import { assertFeishuLegacyMigrationContract } from './helpers/feishu-legacy-migration-contract.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];

@@ -5,8 +5,8 @@ import { readFile } from 'node:fs/promises';
 import { parse } from 'yaml';
 import { userInfo } from 'node:os';
 import { spawnProtocolProcess } from '@keeco/agent-runtime';
-import { DesktopAgentRpc } from '../../packages/plugins/dist/builtin/external-agents/desktop-rpc.js';
-import { discoverNativeAcp } from '../../packages/plugins/dist/builtin/external-agents/native-acp-config.js';
+import { DesktopAgentRpc } from '../../packages/plugins/dist/modules/external-agents/desktop-rpc.js';
+import { discoverNativeAcp } from '../../packages/plugins/dist/modules/external-agents/native-acp-config.js';
 
 export async function seedAcpConversation(provider, cwd, memory) {
   const config =

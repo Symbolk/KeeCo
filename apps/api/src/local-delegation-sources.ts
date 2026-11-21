@@ -2,8 +2,8 @@ import { createHash } from 'node:crypto';
 import type { RunRecord, RunStore } from '@keeco/agent-runtime';
 import type { DocumentStore, DocumentConsumerGuard } from '@keeco/document';
 import type { CapabilityPermissions } from '@keeco/execution-plane';
-import { permissionSource } from '@keeco/plugins/builtin/permissions';
-import type { DelegationSource } from '@keeco/plugins/builtin/sessions';
+import { permissionSource } from '@keeco/plugins/permissions';
+import type { DelegationSource } from '@keeco/plugins/sessions';
 import { extractedFileText, type DataProjectFilesPort } from './local-data-project-files.js';
 import { RevisionSourceUpdating, type TaskSourceSnapshot } from './local-revision-tasks.js';
 

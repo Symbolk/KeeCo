@@ -57,7 +57,7 @@ it.each([false, true])(
     );
     const row = await screen.findByRole('treeitem', { name: '记录.txt' });
     await waitFor(() =>
-      expect(screen.getByRole('region', { name: '我的文件' }).getAttribute('aria-busy')).toBe(
+      expect(screen.getByRole('region', { name: '会话产物' }).getAttribute('aria-busy')).toBe(
         'false'
       )
     );
@@ -92,7 +92,7 @@ it('honors trusted host manage=false on a wide pointer UI while retaining previe
   );
   const row = await screen.findByRole('treeitem', { name: '记录.txt' });
   await waitFor(() =>
-    expect(screen.getByRole('region', { name: '我的文件' }).getAttribute('aria-busy')).toBe('false')
+    expect(screen.getByRole('region', { name: '会话产物' }).getAttribute('aria-busy')).toBe('false')
   );
   expect(screen.queryByRole('button', { name: '新建文本文件' })).toBeNull();
   fireEvent.keyDown(row, { key: 'F2' });

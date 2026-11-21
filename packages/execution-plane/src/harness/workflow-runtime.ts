@@ -23,6 +23,7 @@ import { Service, type Context, type Plugin } from '@keeco/cordis';
 import type { ModelCatalogStore } from '@keeco/model-gateway';
 import {
   AgentRunService,
+  executionValueDigest,
   prepareToolInput,
   type BoundTool,
   type CallRecord,
@@ -45,6 +46,8 @@ import {
   validateGraphValue,
   graphSchemaRegistry,
   compileGraphPlan,
+  compileSessionPlan,
+  sessionPlanOutputs,
   graphNodeExecutionOwner,
   parseGraphValue,
   encodeGraphValue,
@@ -67,7 +70,7 @@ import {
   type WorkflowRuntimeRevisionRecord,
   isGraphAgentSpec,
   type WorkflowSpec
-} from '@keeco/plugins/builtin/agents';
+} from '@keeco/plugins/agents';
 import type { NodeSpec } from '@keeco/contracts/graph-definition';
 import type { WorkflowSubtaskRow } from './workflow-task-target.js';
 import '../agent-run-plugin.js';
@@ -481,7 +484,7 @@ export class WorkflowAgentPinAuthority implements AgentPinAuthority {
   }
 
   private async resolveDebug(
-    runtime: import('@keeco/plugins/builtin/agents').WorkflowDebugRuntimeRevisionRecord
+    runtime: import('@keeco/plugins/agents').WorkflowDebugRuntimeRevisionRecord
   ): Promise<InstalledReleaseView> {
     const { store } = this.deps;
     const snapshot = await store.getWorkflowSnapshot(runtime.tenantId, runtime.snapshotId);
@@ -1145,6 +1148,26 @@ export class NativeGraphExecutionPort implements GraphExecutionPort {
    * graph run of this port" — the driver never falls back for sealed graphs.
    */
   async load(run: RunRecord): Promise<{ plan: GraphPlan; input: GraphValue } | null> {
+    const bound = run.binding?.graph;
+    if (bound?.fragment && run.binding) {
+      const fragment = bound.fragment;
+      if (
+        !run.input.sessionContext ||
+        fragment.parentRunId !== run.input.sessionContext.parentRunId ||
+        !run.idempotencyKey.startsWith('delegation:')
+      )
+        throw new Error('session_plan_owner_mismatch');
+      const { plan, digests } = compileSessionPlan(fragment.proposal, run.binding.tools);
+      if (
+        plan.digest !== bound.planDigest ||
+        plan.definitionDigest !== bound.definitionDigest ||
+        digests.schemaDigest !== fragment.schemaDigest ||
+        digests.capabilityDigest !== fragment.capabilityDigest ||
+        executionValueDigest(fragment.proposal) !== bound.artifactRevisionDigest
+      )
+        throw new Error('session_plan_snapshot_mismatch');
+      return { plan, input: { kind: 'string', value: '' } };
+    }
     if (run.idempotencyKey.startsWith(WORKFLOW_IDEMPOTENCY_PREFIX))
       return this.loadWorkflowLane(run);
     return this.loadAgentLane(run);
@@ -1307,6 +1330,32 @@ export class NativeGraphExecutionPort implements GraphExecutionPort {
     >
   > {
     const node = request.node;
+    if (run.binding?.graph?.fragment) {
+      if (node.kind !== 'PluginCall' || node.config.pluginCall.pluginBindingId !== 'sessions')
+        throw new Error('session_plan_operation_invalid');
+      const capability = node.config.pluginCall.operation.replaceAll('_', '.');
+      if (!Object.hasOwn(sessionPlanOutputs, capability))
+        throw new Error('session_plan_operation_invalid');
+      const pin = run.binding.tools.find((t) => t.capability === capability);
+      if (!pin || request.input.kind !== 'object')
+        throw new Error('session_plan_operation_unbound');
+      const args: Record<string, unknown> = {};
+      const names =
+        capability === 'session.resource.read' ? ['resourceId', 'versionRef'] : ['delegationId'];
+      for (const name of names) {
+        const value = request.input.fields[name.toLowerCase()];
+        if (value?.kind !== 'string') throw new Error('session_plan_invalid_argument:' + name);
+        args[name] = value.value;
+      }
+      return {
+        kind: 'tool',
+        capabilityId: pin.capability,
+        capabilityVersion: pin.capabilityVersion,
+        sideEffect: 'none',
+        deadlineAt: null,
+        input: args
+      };
+    }
     const plugin =
       node.kind === 'PluginCall'
         ? node.config.pluginCall
@@ -1401,6 +1450,20 @@ export class NativeGraphExecutionPort implements GraphExecutionPort {
     call: import('@keeco/agent-runtime').CallRecord,
     _run: RunRecord
   ): { outputs: GraphValue; port: string } {
+    if (_run.binding?.graph?.fragment && call.kind === 'tool') {
+      const capability = call.capabilityId as keyof typeof sessionPlanOutputs;
+      if (!Object.hasOwn(sessionPlanOutputs, capability))
+        throw new Error('session_plan_operation_invalid');
+      if (capability === 'session.resource.read' && call.result?.nextOffset != null)
+        throw new Error('session_plan_text_requires_pagination');
+      const fields: Record<string, GraphValue> = {};
+      for (const key of sessionPlanOutputs[capability]) {
+        const value = call.result?.[key];
+        if (typeof value !== 'string') throw new Error('session_plan_output_invalid:' + key);
+        fields[key.toLowerCase()] = { kind: 'string', value };
+      }
+      return { outputs: { kind: 'object', fields }, port: 'success' };
+    }
     if (call.kind === 'tool')
       return {
         outputs: projectNodeOutputs(request, parseGraphValue(JSON.stringify(call.result ?? null))),

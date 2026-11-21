@@ -7,6 +7,15 @@ import { ClientFactory, JsonRpcTransportFactory } from '@a2a-js/sdk/client';
 import type { Client } from '@a2a-js/sdk/client';
 import { JsonRpcTransportError } from '@a2a-js/sdk/errors';
 import { isEntityId } from '@keeco/ids';
+import Fastify from 'fastify';
+import { agentCardPath } from '@keeco/contracts';
+import {
+  createMemorySessionCore,
+  InMemorySessionStore,
+  InMemorySessionAdmission
+} from '@keeco/session';
+import { registerPublicAgentCards } from '../apps/api/src/a2a-cards.js';
+import { SessionA2AProjection } from '../apps/api/src/a2a-session.js';
 import {
   AgentRunService,
   InMemoryRunStore,
@@ -144,6 +153,7 @@ function delayedModel(ms: number, content: string): ModelClient {
 }
 
 async function startHarness(options: {
+  sessionProjection?: SessionA2AProjection;
   model?: ModelClient;
   kick?: boolean;
   policy?: Policy;
@@ -188,6 +198,7 @@ async function startHarness(options: {
     }
   };
   const inbound = new A2AInboundService({
+    ...(options.sessionProjection ? { sessionProjection: options.sessionProjection } : {}),
     agents,
     authorization,
     runService,
@@ -293,6 +304,62 @@ afterAll(async () => {
 });
 
 describe('P25b inbound: card endpoint', () => {
+  it('discovers the public wire card and sends one authorized turn into the shared Session', async () => {
+    const core = createMemorySessionCore();
+    const store = new InMemorySessionStore(core);
+    const agentKey = '019f5aa0-1234-7000-8000-123456789abd';
+    const host = await startHarness({
+      agents: [{ ...ECHO_AGENT, agentKey, publicCard: true }],
+      sessionProjection: new SessionA2AProjection({
+        store,
+        admission: new InMemorySessionAdmission(core)
+      })
+    });
+    const discovery = Fastify();
+    try {
+      registerPublicAgentCards(discovery, host.inbound);
+      const response = await discovery.inject({ url: agentCardPath(agentKey) });
+      expect(response.statusCode).toBe(200);
+      const browser = await discovery.inject({
+        url: agentCardPath(agentKey),
+        headers: { accept: 'text/html', 'sec-fetch-mode': 'navigate' }
+      });
+      expect(browser.headers.location).toBe('/agent-cards/' + agentKey);
+      const sdk = await new ClientFactory({
+        transports: [new JsonRpcTransportFactory()]
+      }).createFromAgentCard(AgentCard.fromJSON(response.json()));
+      const message = {
+        ...sendParams('first', 'Hello from another KeeCo'),
+        metadata: { 'keeco.openSession': true }
+      };
+      await expect(sdk.sendMessage(message)).rejects.toThrow();
+      expect(await host.runStore.listRuns(ALICE, { limit: 2 })).toHaveLength(0);
+      const send = () =>
+        sdk.sendMessage(message, {
+          serviceParameters: { authorization: 'Bearer alice' }
+        }) as Promise<Task>;
+      const result = await send();
+      expect(result.status?.state).toBe(TaskState.TASK_STATE_COMPLETED);
+      const sessionId = result.metadata?.['keeco.sessionId'];
+      expect(isEntityId(sessionId)).toBe(true);
+      expect(await store.getSession(ALICE, sessionId)).toMatchObject({
+        ownerId: ALICE.id,
+        mainRunId: expect.any(String)
+      });
+      expect((await store.listEvents(ALICE, sessionId, {})).events).toContainEqual(
+        expect.objectContaining({
+          type: 'history.user_message',
+          payload: expect.objectContaining({ text: 'Hello from another KeeCo' })
+        })
+      );
+      expect((await send()).id).toBe(result.id);
+      expect(await host.runStore.listRuns(ALICE, { limit: 2 })).toHaveLength(1);
+    } finally {
+      await discovery.close();
+      await host.close();
+    }
+  });
+
   it('refuses unauthenticated card reads (fail closed)', async () => {
     const res = await fetch(`${harness.base}/echo/card.json`);
     expect(res.status).toBe(401);

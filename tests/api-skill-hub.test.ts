@@ -339,6 +339,22 @@ describe('skill hub REST surface (route contract, in-memory ports)', () => {
     expect(preview.json()).toMatchObject({ error: { code: 'hub_source_not_configured' } });
   });
 
+  it('reports missing discovery sources while preserving local acquisition access', async () => {
+    const h = await harness();
+    h.actor = ADMIN;
+    h.hub.client!.listSources = () => [];
+    try {
+      const sources = await h.app.inject({ method: 'GET', url: '/api/v1/skills/hub/sources' });
+      expect(sources.statusCode).toBe(404);
+      expect(sources.json()).toMatchObject({ error: { code: 'hub_source_not_configured' } });
+      const installed = await h.app.inject({ method: 'GET', url: '/api/v1/skills/hub/installed' });
+      expect(installed.statusCode).toBe(200);
+      expect(h.acquisitions.state.calls.listInstalled).toBe(1);
+    } finally {
+      await h.app.close();
+    }
+  });
+
   it('lists configured sources and searches with the local installed index joined', async () => {
     const h = await harness();
     h.actor = READER;

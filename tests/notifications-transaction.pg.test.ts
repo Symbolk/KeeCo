@@ -9,7 +9,7 @@ import {
   PgNotificationStore,
   type NotificationAdmission,
   type NotificationInvocation
-} from '@keeco/notifications';
+} from '@keeco/plugins/notifications';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];

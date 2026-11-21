@@ -8,7 +8,7 @@ import { createPool } from '@keeco/storage';
 import {
   MemoryTemplateBlobs,
   pgOfficeTemplateCatalog
-} from '../../packages/plugins/src/builtin/office/template-catalog.js';
+} from '../../packages/plugins/src/modules/office/template-catalog.js';
 const configPath = process.env['OFFICE_TEST_DATABASE_CONFIG'] ?? '.local/test-database.yaml';
 const test = existsSync(configPath) ? it : it.skip;
 test('migrates existing PostgreSQL template uses and retains owner-scoped editing contracts', async () => {

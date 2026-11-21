@@ -37,7 +37,7 @@ vi.mock('@keeco/shared/hooks', () => ({
   useEnterpriseAuthSettings: () => ({
     isLoading: false,
     error: null,
-    data: [{ provider: 'feishu', enabled: true, corpId: 'cli_a1b2c3' }]
+    data: [{ provider: 'feishu', orgSyncProvider: 'feishu', enabled: true, corpId: 'cli_a1b2c3' }]
   }),
   useTeams: () => ({
     isLoading: false,

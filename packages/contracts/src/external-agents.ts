@@ -26,6 +26,51 @@ export const externalAgentProviderSchema = z.enum([
   'hermes-agent'
 ]);
 export type ExternalAgentProvider = z.infer<typeof externalAgentProviderSchema>;
+export const externalAgentSelectionSchema = z.union([
+  externalAgentProviderSchema,
+  z.templateLiteral(['registered:', z.uuidv7()])
+]);
+export type ExternalAgentSelection = z.infer<typeof externalAgentSelectionSchema>;
+export function isRegisteredAgent(value: ExternalAgentSelection): value is `registered:${string}` {
+  return value.startsWith('registered:');
+}
+export function externalAgentRunCapability(selection: ExternalAgentSelection) {
+  return isRegisteredAgent(selection) ? 'external.registered.run' : `external.${selection}.run`;
+}
+const agentName = z.string().trim().min(1).max(160);
+export const protocolAgentInputSchema = z.discriminatedUnion('protocol', [
+  z.strictObject({
+    protocol: z.literal('A2A'),
+    cardUrl: z.string().trim().max(4096).url(),
+    name: agentName.optional()
+  }),
+  z.strictObject({
+    protocol: z.literal('ACP'),
+    name: agentName.optional(),
+    command: z
+      .string()
+      .trim()
+      .min(1)
+      .max(4096)
+      .regex(/^[^\0\r\n]+$/),
+    args: z
+      .array(
+        z
+          .string()
+          .max(8192)
+          .regex(/^[^\0]*$/)
+      )
+      .max(128)
+  })
+]);
+export type ProtocolAgentInput = z.infer<typeof protocolAgentInputSchema>;
+export const protocolAgentSummarySchema = z.object({
+  id: z.uuidv7(),
+  name: agentName,
+  protocol: z.enum(['A2A', 'ACP'])
+});
+export type ProtocolAgentSummary = z.infer<typeof protocolAgentSummarySchema>;
+
 export const externalAgentNames: Record<ExternalAgentProvider, string> = {
   codex: 'Codex',
   'claude-code': 'Claude Code',

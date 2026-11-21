@@ -43,7 +43,10 @@ import javax.net.ssl.X509TrustManager
 import javax.security.auth.x500.X500Principal
 
 /** OS-only transport for the trusted plugin core. Never reachable from the WebView bridge. */
-internal class TrustedPeerTls(private val failureObserver: ((Exception) -> Unit)? = null) : AutoCloseable {
+internal class TrustedPeerTls(
+    private val appContext: android.content.Context? = null,
+    private val failureObserver: ((Exception) -> Unit)? = null
+) : AutoCloseable {
     private class Refusal(val code: String, val status: Int = 403) : Exception(code)
     private val ids = AtomicLong(0)
     private val workers = ThreadPoolExecutor(4, 4, 30, TimeUnit.SECONDS, ArrayBlockingQueue(16))
@@ -52,6 +55,7 @@ internal class TrustedPeerTls(private val failureObserver: ((Exception) -> Unit)
     private val listeners = ConcurrentHashMap<Long, SSLServerSocket>()
     private val replies = ConcurrentHashMap<Long, CompletableFuture<JSONObject>>()
     private val incomingOwners = ConcurrentHashMap<Long, Long>()
+    private val scans = ConcurrentHashMap<Long, NsdDiscovery>()
     private data class Rate(val since: Long, var count: Int)
     private val rates = mutableMapOf<String, Rate>()
     @Volatile private var closed = false
@@ -63,6 +67,7 @@ internal class TrustedPeerTls(private val failureObserver: ((Exception) -> Unit)
             if (Build.VERSION.SDK_INT < 29 || (closed && operation != "close")) throw Refusal("peer_transport_unavailable", 503)
             val input = JSONObject(raw)
             val value: Any = when (operation) {
+                "capabilities" -> JSONObject().put("relayTls", false)
                 "addresses" -> addresses()
                 "certificate-create" -> createCertificate(input.getString("deviceId"))
                 "certificate-read" -> certificateView(readCertificate(input.getString("certificate"), input.optLong("now", System.currentTimeMillis())))
@@ -72,6 +77,12 @@ internal class TrustedPeerTls(private val failureObserver: ((Exception) -> Unit)
                 "respond" -> { replies.remove(input.getLong("id"))?.complete(input); true }
                 "cancel" -> { sockets.remove(input.getLong("id"))?.close(); true }
                 "stop" -> { stop(input.getLong("id")); true }
+                "discovery-start" -> discoveryStart(input)
+                "discovery-stop" -> { discoveryStop(input.optLong("scanId")); true }
+                // TLS over a relay channel: native SSLEngine-over-job arrives with the
+                // relay data path; until then these refuse explicitly instead of
+                // silently degrading.
+                "request-channel", "accept-channel" -> throw Refusal("peer_transport_unavailable", 503)
                 "close" -> { close(); true }
                 else -> throw Refusal("peer_request_invalid", 400)
             }
@@ -89,12 +100,46 @@ internal class TrustedPeerTls(private val failureObserver: ((Exception) -> Unit)
             for (binding in network.interfaceAddresses) {
                 val address = binding.address as? Inet4Address ?: continue
                 val internal = network.isLoopback || address.isLoopbackAddress
+                // mDNS browsing exists on this host; the flag is now truthful.
+                val discoveryAvailable = !internal && appContext != null &&
+                    NsdDiscovery.selectedNetwork(appContext, network.name, address.hostAddress ?: "") != null
                 result.put(JSONObject().put("interfaceName", network.name).put("address", address.hostAddress)
                     .put("family", "IPv4").put("cidr", "${address.hostAddress}/${binding.networkPrefixLength}")
-                    .put("internal", internal).put("discoveryAvailable", false))
+                    .put("internal", internal).put("discoveryAvailable", discoveryAvailable))
             }
         }
         return result
+    }
+
+    /** Bounded Bonjour browse on _keeco._tcp; candidates never carry identity. */
+    private fun discoveryStart(input: JSONObject): JSONObject {
+        val context = appContext ?: throw Refusal("discovery_unavailable", 503)
+        val manager = context.getSystemService(android.content.Context.NSD_SERVICE)
+            as? android.net.nsd.NsdManager ?: throw Refusal("discovery_unavailable", 503)
+        val interfaceName = input.getString("interfaceName")
+        val address = input.getString("address")
+        // The requested interface must exist and be a bound non-internal IPv4 address.
+        val selected = addresses().let { result ->
+            (0 until result.length()).map { result.getJSONObject(it) }.firstOrNull {
+                it.getString("interfaceName") == interfaceName && it.getString("address") == address &&
+                    !it.getBoolean("internal") && it.getBoolean("discoveryAvailable")
+            }
+        } ?: throw Refusal("discovery_interface_unavailable", 503)
+        if (scans.size >= 2) throw Refusal("discovery_busy", 409)
+        val scanId = ids.incrementAndGet()
+        val network = NsdDiscovery.selectedNetwork(context, selected.getString("interfaceName"), address)
+            ?: throw Refusal("discovery_interface_unavailable", 503)
+        val discovery = NsdDiscovery(manager, interfaceName, network, address, context) { event ->
+            event.put("scanId", scanId)
+            if (!events.offer(event)) discoveryStop(scanId)
+        }
+        scans[scanId] = discovery
+        discovery.start()
+        return JSONObject().put("scanId", scanId)
+    }
+
+    private fun discoveryStop(scanId: Long) {
+        scans.remove(scanId)?.cancel()
     }
 
     private fun ip(value: String): InetAddress {
@@ -344,6 +389,7 @@ internal class TrustedPeerTls(private val failureObserver: ((Exception) -> Unit)
     override fun close() {
         if (closed) return; closed = true
         listeners.values.forEach { try { it.close() } catch (_: Exception) {} }; listeners.clear()
+        scans.values.forEach { try { it.cancel() } catch (_: Exception) {} }; scans.clear()
         sockets.values.forEach { try { it.close() } catch (_: Exception) {} }; sockets.clear()
         replies.values.forEach { it.cancel(false) }; replies.clear(); events.clear(); workers.shutdownNow()
         incomingOwners.clear(); synchronized(rates) { rates.clear() }

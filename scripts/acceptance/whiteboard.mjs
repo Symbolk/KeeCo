@@ -14,7 +14,7 @@ import {
   createWhiteboardPlugin,
   createSqliteWhiteboardStore,
   whiteboardTools
-} from '../../packages/plugins/src/builtin/whiteboard/index.ts';
+} from '../../packages/plugins/src/modules/whiteboard/index.ts';
 import { mountWhiteboards } from '../../apps/api/src/whiteboards.ts';
 
 const output = resolve('.local/whiteboard-acceptance');
@@ -62,7 +62,7 @@ try {
   const entry = join(fixture, 'entry.tsx');
   await writeFile(
     entry,
-    `import React, {useState,useCallback} from 'react';import{createRoot}from'react-dom/client';import{WhiteboardSurface,WhiteboardDialog,useWhiteboardCommands}from'@keeco/plugins/builtin/whiteboard/client';import{AgentInputComposer}from'@keeco/components/advanced/AgentInputComposer';
+    `import React, {useState,useCallback} from 'react';import{createRoot}from'react-dom/client';import{WhiteboardSurface,WhiteboardDialog,useWhiteboardCommands}from'@keeco/plugins/whiteboard/client';import{AgentInputComposer}from'@keeco/components/advanced/AgentInputComposer';
     function DialogHarness(){const[board,setBoard]=useState();const[value,setValue]=useState('保留我的需求');const[files,setFiles]=useState([]);const plugin=useWhiteboardCommands({enabled:true,scope:'dialog-test',onOpen:b=>{setBoard(b);window.__dialogBoard=b.id},onError:e=>{throw Error(e)}});return <><AgentInputComposer value={value} onValueChange={setValue} onSubmit={()=>{window.__submitted=true}} commands={plugin.commands} features={{files:false,agents:false,quickCommands:false,runtimeModes:false}}/>{board&&<WhiteboardDialog boardId={board.id} onClose={()=>setBoard(undefined)} onAsk={(text,files)=>{setFiles(files??[])}}/>}<output aria-label="草图附件">{files.map(f=>f.name).join(',')}</output></>}
     function App(){const[dialogMode,setDialogMode]=useState(false);window.__dialog=()=>setDialogMode(true);const[id,setId]=useState();const[asked,setAsked]=useState('');const[sid,setSid]=useState('${sessionId}');window.__newDraft=()=>setSid(undefined);const guard=useCallback((key,g)=>{window.__guard=g},[]);if(dialogMode)return <DialogHarness/>;return <div style={{height:'100vh',display:'flex',flexDirection:'column'}}><div role="tablist" style={{padding:10,borderBottom:'1px solid #ddd'}}>工作区 / 白板</div><div style={{flex:1,minHeight:0}}><WhiteboardSurface boardId={id} tabKey={'whiteboard:'+id} sessionId={sid} onOpen={(id)=>{setId(id);window.__boardId=id}} onAsk={(text,files)=>{setAsked(text);window.__fileSizes=files?.map(f=>f.size)}} registerGuard={guard}/></div><output style={{padding:12,fontSize:12,borderTop:'1px solid #ddd'}}>{asked}</output></div>}createRoot(document.getElementById('root')).render(<App/>);`
   );
@@ -320,7 +320,7 @@ try {
   checks.push('保存失败保留预览并阻止关闭；重试只保存一次，放弃恢复后端；实体 ID 均为 UUID v7');
   const editorModule = [
     ...vite.environments.client.moduleGraph.getModulesByFile(
-      resolve('packages/plugins/src/builtin/whiteboard/client/Editor.tsx')
+      resolve('packages/plugins/src/modules/whiteboard/client/Editor.tsx')
     )
   ][0];
   assert.ok(editorModule);

@@ -25,7 +25,7 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { AgentWorkspaceDock, AgentWorkspaceProvider } from '@keeco/plugins/builtin/sessions/client';
+import { AgentWorkspaceDock, AgentWorkspaceProvider } from '@keeco/plugins/sessions/client';
 import { useBranding } from '@keeco/shared/branding';
 import { isDeckHomePath } from '../pages/agentCollaborationRoute';
 import { isMarketAuthoringPath, isMarketFocusedSurfacePath } from '../../shared/menu/marketRoutes';

@@ -1,7 +1,11 @@
-import type { toStandardPackageSupply } from './supply.js';
+import type { toStandardPackageSupply } from '../local-preview/standard/supply.js';
 import type { ImportManifest, ImportReport } from '../index.js';
-import { parseAgentPluginPackage } from './package.js';
-import type { AgentPluginBundle, StandardPluginPackage, StandardPluginResult } from './types.js';
+import { parseAgentPluginPackage } from '../local-preview/standard/package.js';
+import type {
+  AgentPluginBundle,
+  StandardPluginPackage,
+  StandardPluginResult
+} from '../local-preview/standard/types.js';
 
 export type StandardInspection =
   | { manifest: ImportManifest; report: ImportReport; pkg: StandardPluginPackage }

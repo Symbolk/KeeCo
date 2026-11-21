@@ -3,10 +3,10 @@ import { expect, it, vi } from 'vitest';
 import {
   ASR_PREFERENCE_CHANGED,
   fetchAsrPreference
-} from '@keeco/plugins/builtin/speech/client/api/asrStream';
-import { useSpeechConfiguration } from '../../../../packages/plugins/src/builtin/meeting/client/useSpeechConfiguration';
+} from '@keeco/plugins/speech/client/api/asrStream';
+import { useSpeechConfiguration } from '../../../../packages/plugins/src/modules/meeting/client/useSpeechConfiguration';
 
-vi.mock('@keeco/plugins/builtin/speech/client/api/asrStream', () => ({
+vi.mock('@keeco/plugins/speech/client/api/asrStream', () => ({
   ASR_PREFERENCE_CHANGED: 'keeco:asr-preference-changed',
   fetchAsrPreference: vi.fn()
 }));

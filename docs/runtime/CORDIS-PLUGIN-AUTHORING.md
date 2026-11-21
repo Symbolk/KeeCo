@@ -1,5 +1,110 @@
 # KeeCo 原生 Cordis 插件接入
 
+## 插件的统一定义
+
+在插件市场，一个 KeeCo 插件是按包名和版本发布、由宿主安装的 Bundle。一个 Bundle 可以包含多个 Cordis 模块。作者交付三部分，内置插件和第三方插件遵循相同的定义。
+
+| 部分     | 写在哪里                         | 作者定义什么                                                                                                                    |
+| -------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| 发行身份 | `package.json`                   | `name`、`version` 标识发行包。`keeco.runtime.bundle.patch` 指向包内一个 patch 路径或一组有序路径。                              |
+| 能力声明 | patch 中独立的 `- keeco:` 行     | 产品名称、简介、用途和能力列表。每个操作声明所需权限。纯计算操作写 `permissions: []`，仅装配模块的包可以写 `capabilities: []`。 |
+| 实现入口 | patch 的 `insert` 条目和对应模块 | Cordis 按条目加载模块。能力通过 `entry` 关联所属条目，宿主在启用及调用时核对实际绑定。                                          |
+
+外部账号、应用身份、权限目录和资源选择按功能需要接入。作者声明「更新日程需要个人身份和写权限」，宿主记录「哪位用户授权了哪次安装操作哪些资源」。详情页由 KeeCo 排版，将当前插件的连接和授权事项逐行平铺，在功能说明之前展示各自的状态和操作。以飞书为例，个人账号和应用身份用于认证，日历来源用于选择同步范围，修改日程还要核验相应的操作授权。当前飞书的身份行和日历来源选择器由客户端接入。[飞书清单](../../packages/plugins/src/modules/feishu/keeco.yaml) · [详情页接入](../../src/client/app/pages/PluginLibraryRecord.tsx)
+
+## 内置插件的发行包
+
+业务插件通过同一个 npm 包 `@keeco/plugins` 导出。飞书的入口是 `@keeco/plugins/feishu`。飞书的 `keeco.yaml` 声明连接、授权范围与操作，`cordis.patch.yml` 登记模块入口。构建器读取这两个文件、`plugin.package.json` 和包内实现，生成带 Bundle 1.1 声明的独立发行目录。发行清单的 `name` 为 `@keeco/plugins`，`keeco.runtime.bundle.entry` 为 `./feishu`。两者组成 KeeCo 安装记录使用的插件标识，Patch 的 `insert.name` 也指向这个入口。构建时会把该入口及其引用的插件实现编成包内的 ESM 模块。数据库、系统日历和凭据等宿主服务仍通过现有接口提供。
+
+在仓库根目录运行 `npm run bundles:build`。产出的 `dist/plugins/feishu/` 可以在插件市场选择「从本地导入」时作为目录打开，也可以用 `npm pack ./dist/plugins/feishu` 打包。预装清单和本地目录使用同一组文件字节。宿主根据发行物摘要和当前平台选择执行方式，单独导入遵循正常的代码批准和安装授权流程。
+
+## cordis.patch.yml 字段参考
+
+以下为当前新导入 Bundle 使用的 `1.1`。文件根节点是 YAML 列表。一个 Bundle 的所有 patch 合计有一条独立的 `keeco` 声明，其余行按顺序装配 Cordis 条目。历史 `1.0` 声明仍可读取。拟议的 `keeco.auth`、`keeco.resources`、`keeco.settings` 属于后续格式设计，当前 `1.1` 会将它们识别为未知字段。[声明 Schema](../../packages/contracts/src/plugin-capability-declaration.ts) · [Bundle 解析器](../../packages/harness/src/bundle-patch.ts)
+
+### KeeCo 声明
+
+| `keeco` 一级字段      | 必填 | 含义                                                                                              |
+| --------------------- | ---- | ------------------------------------------------------------------------------------------------- |
+| `specVersion`         | 是   | 声明格式版本，当前写字符串 `'1.1'`。插件自身的发行版本写在包清单中。                              |
+| `displayName`         | 是   | 插件显示名。                                                                                      |
+| `summary`             | 是   | 插件简介。                                                                                        |
+| `purpose`             | 是   | 用途，取 `integrations`、`content`、`tasks`、`agents`、`platform` 或 `other`。                    |
+| `section`             | 否   | 插件目录分区，取 `lingji`（灵玑）、`builtin`（内置）、`apps`（应用插件）或 `other`（其他）。      |
+| `tags`                | 否   | 应用自定义的有序标签数组，每项包含 `zh-CN` 和 `en` 两个文本。最多 32 项，每种文本最多 80 个字符。 |
+| `capabilities`        | 是   | 本版本的能力接口数组。                                                                            |
+| `translations`        | 否   | 以语言为键，每种语言同时提供 `displayName` 和 `summary`。                                         |
+| `connections`         | 否   | 本包声明或引用的外部连接提供方。                                                                  |
+| `permissions`         | 否   | KeeCo 公开权限目录，用于说明权限的名称、用途和适用端。                                            |
+| `publicActions`       | 否   | 用户可执行的操作。省略时默认公开工具，空数组表示只发布实现接口。                                  |
+| `capabilityGroups`    | 否   | 按用途组织、排列公开操作。                                                                        |
+| `agents`、`workflows` | 否   | 分别列出随包智能体和工作流。每项写 `id`、`title`、`description`，`id` 对应插件客户端导出的成员。  |
+| `skills`              | 否   | 技能名称数组，例如 `[linkeemem]`。名称对应包内的 `skills/<名称>/SKILL.md`。                       |
+| `mcps`                | 否   | MCP 服务名称数组，例如 `[linkeemem]`。名称对应包内 `mcp.json` 的 `mcpServers` 项。                |
+
+四个分组均可省略，随包成员在所属插件中使用和管理。[完整成员声明示例](../integration/open-plugin-registration-rfc.md#在-cordis-patch-中按类型声明成员)
+
+例如，飞书清单在 `keeco` 行中写入下列字段。目录按分区展示插件，标签按当前界面语言显示，两种语言都可用于搜索。发布者身份和安装授权仍由宿主核验。已有发行包可省略这两个字段，目录沿用可识别的内置来源和应用生成器，其余归到“其他”。
+
+```yaml
+section: apps
+tags:
+  - zh-CN: 日程
+    en: Calendars
+  - zh-CN: 通讯录
+    en: Directory
+```
+
+下列各表列出上述对象的固定子字段。`?` 表示可选，条件必填项在说明中列出。语言、scope、认证方法等映射中的键由作者按内容填写。
+
+### 能力与权限
+
+| 对象                           | 字段                                                                                                | 规则                                                                                                                                                                                                                                 |
+| ------------------------------ | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `capabilities[]` 共用字段      | `kind`、`id`、`version`、`title`、`description`、`permissions`                                      | 类型取 `tool`、`connector`、`service`、`application`、`session`。操作 ID 在包内唯一，版本使用语义版本。                                                                                                                              |
+| `kind: tool` 其余字段          | `entry?`、`input`、`output`、`effect`                                                               | 输入和输出是 JSON Schema 对象。只有一个有效入口时可省略 `entry`，多入口包须指定。                                                                                                                                                    |
+| 其他四种能力的其余字段         | `entry`、`input?`、`output?`、`effect?`、`service?`、`connector?`、`operation?`、`availability?`    | `entry` 必填。`connector` 类型还要求 `connector`、`operation`、`input`、`effect`，以及恰好一项引用连接的权限。`service` 和 `application` 在省略 `availability: host` 时要求 `service` 和 `operation`。`availability` 仅支持 `host`。 |
+| `capabilities[].permissions[]` | `resourceType`、`action`、`connection?`、`identities?`、`scopeAlternatives?`、`target?`、`request?` | 每项描述资源类型和动作。同一操作的多项权限都要满足。`connection` 引用本包的连接 ID。`identities` 可列 `user`、`app`。`scopeAlternatives` 中任选一组，组内 scope 须全部满足。指定身份、scope 或请求时须引用连接。                     |
+| 权限中的 `target`              | `input`                                                                                             | JSON Pointer，指向此操作输入中类型为字符串的资源标识，例如 `/documentId`。                                                                                                                                                           |
+| 权限中的 `request`             | `method`、`origin`、`path`、`body?`                                                                 | 方法支持 `GET`、`POST`、`PUT`、`PATCH`、`DELETE`。请求须绑定 `target` 和允许的 HTTPS 来源。`path` 包含一个 `{target.id}` 路径段。`body.input` 指向已声明的输入字段，适用于 POST、PUT、PATCH。                                        |
+| 顶层 `keeco.permissions[]`     | `id`、`resourceType`、`title`、`description`、`group`、`effect`、`hosts?`                           | 权限目录项。例如白板用 `whiteboard.read` 命名读取权限，相应操作的 `action` 使用这个动作。`hosts` 可选 `desktop`、`web`、`mobile`。                                                                                                   |
+
+`effect` 的取值是 `none`、`idempotent` 或 `external-unknown`。无副作用的外部请求只允许 GET。授权结果、实际连接 ID、授权人及有效期由宿主保存。[白板权限目录](../../packages/plugins/src/modules/whiteboard/cordis.patch.yml) · [授权记录契约](../../packages/contracts/src/plugin-capability-declaration.ts)
+
+### 连接提供方
+
+`connections[]` 有两种写法。引用现有提供方时只写 `id` 和 `providerRef`，引用格式为 `包名#提供方ID@主版本.次版本.修订号`。自行声明提供方时使用下表。
+
+| 对象             | 字段                                                                                                           | 规则                                                                                                                                                                                                                                   |
+| ---------------- | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 提供方           | `id`、`title`、`appTypes`、`clientTypes`、`authMethods`、`scopes`、`endpoints`                                 | `appTypes` 支持 `personal`、`enterprise`、`product`。`clientTypes` 支持 `public`、`confidential`。`authMethods` 支持 `device-code`、`oauth-pkce`、`client-credentials`、`secret-input`、`cli`、`mcp`。具体方法的可用性取决于当前宿主。 |
+| 提供方可选字段   | `applicationRequired?`、`secretInput?`、`authorizationScopes?`、`authorizationScopesByMethod?`、`accountInfo?` | 分别表示是否需要应用登记、凭据输入表单、默认认证 scope、按认证方法覆盖的 scope 和账号信息读取规则。认证 scope 须在本提供方的 `scopes` 中声明。                                                                                         |
+| `scopes.<scope>` | `title`、`dataClasses`                                                                                         | 描述一个外部 scope。数据类别可取 `personal-read`、`personal-write`、`enterprise-read`、`enterprise-write`、`external-write`、`message-send`。                                                                                          |
+| `endpoints`      | `origins`、`authorize?`、`token?`、`deviceCode?`、`revoke?`                                                    | `origins` 是允许的 HTTPS 来源列表。端点和账号信息 URL 的来源必须在列表中。                                                                                                                                                             |
+| `secretInput`    | `fields`                                                                                                       | 每个字段包含 `name`、`label`、`secret`。清单描述输入项，实际值由凭据服务保管。                                                                                                                                                         |
+| `accountInfo`    | `url`、`subject`、`label?`                                                                                     | `url` 指向账号信息端点，`subject` 和 `label` 用 JSON Pointer 提取账号标识和显示名。                                                                                                                                                    |
+
+飞书给不同认证方法指定不同的默认 scope。HTTP 请求插件通过两个输入项收集服务地址和访问令牌。[飞书连接声明](../../packages/plugins/src/modules/feishu/keeco.yaml) · [HTTP 请求连接声明](../../packages/plugins/src/modules/connectors/http-request/cordis.patch.yml)
+
+### 公开操作与分组
+
+| 对象                                     | 字段                                                       | 规则                                                                                                                                          |
+| ---------------------------------------- | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `publicActions[]`                        | `id`、`requirements?`、`implementations?`、`translations?` | `id` 引用主能力，其标题和说明作为默认文案。`requirements` 说明使用前提。`implementations` 可列出同一操作的其他能力 ID，副作用须与主能力一致。 |
+| `publicActions[].translations.<语言>`    | `title`、`description`、`requirements?`                    | 本地化操作文案。                                                                                                                              |
+| `capabilityGroups[]`                     | `id`、`title`、`summary`、`capabilities`、`translations?`  | `capabilities` 按顺序列出能力 ID。显式声明 `publicActions` 时，这里须引用公开操作的主 ID。                                                    |
+| `capabilityGroups[].translations.<语言>` | `title`、`summary`                                         | 本地化分组文案。                                                                                                                              |
+
+### Cordis 装配行
+
+| 行              | 固定字段                                                                             | 用法                                                                                                                                                    |
+| --------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 插入条目        | `insert`、`id?`                                                                      | `insert` 是条目数组。省略外层 `id` 时加到根节点，指定时加到对应组。                                                                                     |
+| `insert[]` 条目 | `id`、`name`、`config?`、`group?`、`disabled?`、`inject?`、`intercept?`、`isolate?`  | `name` 是模块名。`group: true` 的 `config` 可包含子条目。`disabled` 控制启停，`inject` 声明服务依赖，`intercept` 配置服务拦截，`isolate` 配置服务隔离。 |
+| 覆盖已有条目    | `id`、`name?`、`config?`、`group?`、`disabled?`、`inject?`、`intercept?`、`isolate?` | 按 `id` 找到条目。可选的 `name` 用于核对模块名，其余提供的属性覆盖对应值。                                                                              |
+
+装配行会透传扩展属性，普通模块的 `config` 子字段由模块自行定义。上表列出 KeeCo 所用 Cordis 加载器约定的字段。普通市场发行包只接受静态配置。[装配实现](../../packages/cordis-plugin-include/src/portable/patch.ts) · [最小可用插件示例](../integration/open-plugin-registration-rfc.md#2-最小示例第三方文字工具)
+
 ## 交付格式
 
 后台「已安装插件 → 导入 Cordis 插件包」读取 JSON，包含 `package` 注册信息和 `files`。每个文件使用相对 `path` 和标准 Base64 的 `contentBase64`。服务端校验目录边界、内容摘要和安装时的依赖锁；导入不执行代码。
@@ -41,6 +146,19 @@
 `[]` 恢复包默认配置。验证仅进行闭包和 Profile 编译，不挂载或执行插件；配置自身的运行时校验在候选挂载时完成。配置保存失败保留原代次；保存返回 pending 或 restart-required 时，界面明确展示未生效。变更需要 Idempotency-Key 和当前 controlVersion；冲突后必须刷新。先停用并确认释放，再卸载；历史配置和执行记录保留。
 
 ## 工具契约
+
+在发行包的 `cordis.patch.yml` 中使用 `keeco.specVersion: '1.1'`。用 `capabilities[].entry` 引用同一发行包的 `insert.id`，用 `connections[]` 声明账号认证方式、作用域及允许的 HTTPS 端点。每项操作分别声明资源类型、动作和目标，可指定凭据身份、scope 组合以及受限请求。内置和第三方使用同一格式。[完整示例与字段](../integration/open-plugin-registration-rfc.md)
+
+```js
+export default {
+  inject: ['tools'],
+  apply(ctx) {
+    ctx.tools.bind('documents.read', (_args, exec) => exec.requestResource(0));
+  }
+};
+```
+
+第一个权限项绑定了具体文档。宿主在分派前核对本次授权，发出请求时再次核验，并把结果交给处理函数。密钥留在连接服务。
 
 插件通过 `ctx.tools.register` 注册真实工具，使用 `name`、`description`、`parameters`、`output`、`execute`。示例见 `examples/cordis/data-tools/index.js`。原生插件无需在 API 中新增专用 executor。
 

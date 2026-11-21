@@ -1,0 +1,53 @@
+.feishu-permission-section {
+  display: grid;
+  gap: var(--keeco-space-3);
+}
+.feishu-account-permissions {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-lg);
+}
+.feishu-account-permissions li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  column-gap: var(--keeco-space-2);
+  padding: var(--keeco-space-3) var(--keeco-space-4);
+}
+.feishu-account-permissions li + li {
+  border-top: 1px solid var(--keeco-color-split);
+}
+.feishu-account-permissions strong {
+  font-weight: var(--keeco-weight-medium);
+}
+.feishu-account-permissions p {
+  margin: var(--keeco-space-1) 0 0;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+}
+.feishu-permission-title {
+  margin: 0;
+  font-size: var(--keeco-font-title);
+  font-weight: var(--keeco-weight-strong);
+  line-height: var(--keeco-leading-title);
+}
+.feishu-permission-operations {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.feishu-permission-operations > div + div {
+  margin-block-start: var(--keeco-space-4);
+  padding-block-start: var(--keeco-space-4);
+  border-block-start: 1px solid var(--keeco-color-split);
+}
+.feishu-permission-operations dt {
+  font-size: var(--keeco-font-section);
+  font-weight: var(--keeco-weight-strong);
+}
+.feishu-permission-operations dd {
+  margin: var(--keeco-space-1) 0 0;
+  color: var(--keeco-color-text-secondary);
+  line-height: var(--keeco-leading-body);
+}

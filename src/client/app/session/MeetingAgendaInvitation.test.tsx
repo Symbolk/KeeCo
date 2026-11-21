@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { ApiError } from '@keeco/shared/api';
-import { InvitationDialog } from '../../../../packages/plugins/src/builtin/meeting-agenda/client/invitation';
+import { InvitationDialog } from '../../../../packages/plugins/src/modules/meeting-agenda/client/invitation';
 
 const command = vi.hoisted(() => vi.fn());
 vi.mock('@keeco/shared/api/client', () => ({ apiCommand: command }));

@@ -1,10 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { CapabilityPermissions } from '@keeco/execution-plane';
 import type { SqliteDatabase } from '@keeco/storage';
-import {
-  DATA_APPLICATION_PERMISSIONS,
-  type DataApplicationPermission
-} from '@keeco/plugins/builtin/data';
+import { DATA_APPLICATION_PERMISSIONS, type DataApplicationPermission } from '@keeco/plugins/data';
 
 export function withDataApplicationPolicy<T>(
   permissions: Pick<CapabilityPermissions, 'withApplicationPolicy'>,

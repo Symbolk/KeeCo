@@ -8,7 +8,7 @@ import type { CollaborationRuntimeStatus } from '@keeco/shared/api/types/collabo
 import type { EntryContextOption } from '@keeco/shared/api';
 import { useAuth } from '@keeco/shared/auth';
 import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
-import { useCollaborationRuntimeStatus } from '@keeco/plugins/builtin/sessions/client/hooks/collaboration';
+import { useCollaborationRuntimeStatus } from '@keeco/plugins/sessions/client/hooks/collaboration';
 import { useSelfExecutionModels } from '@keeco/shared/hooks';
 import {
   AgentInputComposer,

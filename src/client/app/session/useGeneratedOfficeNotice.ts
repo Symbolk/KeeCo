@@ -1,6 +1,6 @@
 import { useSessionApi } from './SessionAccess';
 import { useEffect, useRef } from 'react';
-import type { PreviewFile } from '@keeco/plugins/builtin/office/client/OfficePreview';
+import type { PreviewFile } from '@keeco/plugins/documents/client/OfficePreview';
 import { artifactKind } from '../../shared/domain/artifactPayload';
 
 import type { SessionViewState } from './sessionReducer';

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ConnectionSupervisor,
   type ConnectionTransportPort
-} from '@keeco/plugins/builtin/connections/devices';
+} from '@keeco/plugins/connections/devices';
 
 /**
  * Connection supervisor (EC-03b 连接恢复, protocol §3 Bound↔Reachable) —

@@ -7,7 +7,7 @@ import { SqliteDatabase } from '@keeco/storage/local';
 import {
   DesktopExternalAgentSetup,
   DesktopExternalAgentDiscovery
-} from '@keeco/plugins/builtin/external-agents';
+} from '@keeco/plugins/external-agents';
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();

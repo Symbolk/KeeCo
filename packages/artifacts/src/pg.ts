@@ -204,7 +204,7 @@ export class PgArtifactMetaStore implements ArtifactMetaStore {
 
   async list(
     tenantId: string,
-    options: { limit: number; status?: string }
+    options: Parameters<ArtifactMetaStore['list']>[1]
   ): Promise<ArtifactRecord[]> {
     const values: unknown[] = [tenantId, options.limit];
     let clause = '';
@@ -212,6 +212,8 @@ export class PgArtifactMetaStore implements ArtifactMetaStore {
       values.push(options.status);
       clause = 'AND status=$3';
     }
+    if (options.excludePackageAssets)
+      clause += " AND (idempotency_key IS NULL OR idempotency_key NOT LIKE 'standard:%')";
     const result = await this.queryOwner.query<ArtifactRow>(
       `SELECT * FROM artifacts WHERE tenant_id=$1 ${clause} ORDER BY created_at, id LIMIT $2`,
       values

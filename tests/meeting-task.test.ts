@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { createMeetingTaskPort } from '../apps/api/src/meeting-task.js';
-import type { SessionService, SessionAdmissionStore } from '@keeco/plugins/builtin/sessions';
+import type { SessionService, SessionAdmissionStore } from '@keeco/plugins/sessions';
 import type { RunRecord, RunStore } from '@keeco/agent-runtime';
 import { newEntityId } from '@keeco/ids';
 

@@ -59,6 +59,7 @@ export default function HighlightsPage() {
     retry: false
   });
   const rows = list.data?.pages.flatMap((page) => page.highlights) ?? [];
+  const emptyCatalog = list.isSuccess && !rows.length && !list.hasNextPage && !search && !term;
   const active = rows.find((view) => view.id === selectedId);
   async function unfavorite(id: string) {
     setBusy(true);
@@ -86,16 +87,18 @@ export default function HighlightsPage() {
     cells: { flag: flagLabel(view) }
   }));
   return (
-    <div className="materials-library">
-      <MaterialsHeadingTools>
-        <UnifiedSearchInput
-          aria-label={interfaceCopy('搜索收藏夹')}
-          placeholder={interfaceCopy('搜索收藏夹')}
-          value={search}
-          onChange={setSearch}
-          allowClear
-        />
-      </MaterialsHeadingTools>
+    <div className="materials-library" data-empty-catalog={emptyCatalog || undefined}>
+      {!emptyCatalog && (
+        <MaterialsHeadingTools>
+          <UnifiedSearchInput
+            aria-label={interfaceCopy('搜索收藏夹')}
+            placeholder={interfaceCopy('搜索收藏夹')}
+            value={search}
+            onChange={setSearch}
+            allowClear
+          />
+        </MaterialsHeadingTools>
+      )}
       <MaterialPreviewLayout
         onReturn={() => setSelectedId(undefined)}
         preview={
@@ -133,7 +136,11 @@ export default function HighlightsPage() {
                   </Button>
                 )}
                 {active.canDismiss && (
-                  <Button type="text" loading={busy} onClick={() => void unfavorite(active.id)}>
+                  <Button
+                    variant="outlined"
+                    loading={busy}
+                    onClick={() => void unfavorite(active.id)}
+                  >
                     {interfaceCopy('取消收藏')}
                   </Button>
                 )}
@@ -164,7 +171,11 @@ export default function HighlightsPage() {
             onOpen={(item) => setSelectedId(item.id)}
             loading={list.isLoading}
             error={list.error instanceof Error ? list.error.message : undefined}
-            emptyText={interfaceCopy(search ? '没有匹配的收藏' : '暂无收藏')}
+            centerEmpty
+            emptyText={interfaceCopy(term ? '没有匹配的收藏' : '在会话中收藏的内容会显示在这里。')}
+            emptyActions={
+              term && <Button onClick={() => setSearch('')}>{interfaceCopy('清除搜索')}</Button>
+            }
             footer={
               list.error ? (
                 <Button onClick={() => void list.refetch()}>{interfaceCopy('重试')}</Button>

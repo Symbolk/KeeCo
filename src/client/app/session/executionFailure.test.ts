@@ -1,5 +1,18 @@
 import { expect, it } from 'vitest';
 import { failureText, toolFailureText } from './executionFailure';
+it('shows the recorded HTTP status and includes a provider code only when it was recorded', () => {
+  const historical = failureText({
+    failure: { code: 'bridge_settled_failed', message: 'model provider HTTP 400' }
+  });
+  expect(historical).toContain('HTTP 400');
+  expect(historical).not.toContain('1210');
+  expect(
+    failureText({
+      failure: { code: 'provider_http_error', message: 'model provider HTTP 400 (1210)' }
+    })
+  ).toContain('服务代码 1210');
+});
+
 it.each([
   ['invalid arguments: schema mismatch', '工具调用参数不符合要求'],
   ['此文档或来源文件权限已关闭。', '避免重复创建'],

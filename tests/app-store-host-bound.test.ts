@@ -10,11 +10,11 @@ import {
   SqliteAppStoreInstallations,
   type AppStoreCatalog,
   type AppStoreInstallations
-} from '../packages/app-store/dist/index.js';
+} from '@keeco/plugin-platform/resources';
 import type { AppStoreOperation, AppStoreOwner } from '@keeco/contracts';
 import { appStoreManifestV1Schema } from '@keeco/contracts';
 import { isolatedAppStorePg } from './helpers/app-store-pg.js';
-import { digest } from '../packages/app-store/dist/installation-planning.js';
+import { digest } from '../packages/plugin-platform/dist/resources/installation-planning.js';
 
 for (const adapter of ['sqlite', 'postgres'] as const) {
   describe(`host-bound installation ledger / isolated ${adapter}`, () => {
@@ -48,7 +48,7 @@ for (const adapter of ['sqlite', 'postgres'] as const) {
           );
         };
         restart = async () => {
-          store = new (await import('../packages/app-store/dist/index.js')).PgAppStoreInstallations(
+          store = new (await import('@keeco/plugin-platform/resources')).PgAppStoreInstallations(
             fixture.peer,
             fixture.options
           );

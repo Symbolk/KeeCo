@@ -1,6 +1,6 @@
 import { PluginUnavailableError } from './plugin-errors.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { MeetingActor, MeetingService } from '@keeco/plugins/builtin/meeting';
+import type { MeetingActor, MeetingService } from '@keeco/plugins/meeting';
 import { DocumentError } from '@keeco/document';
 import {
   meetingReadCursorSchema,

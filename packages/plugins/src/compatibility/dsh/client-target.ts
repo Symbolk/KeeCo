@@ -6,12 +6,14 @@ import {
 } from '@keeco/contracts';
 import {
   buildHostPluginTarget,
+  dshTargetPath,
   pluginTargetDigest,
   type HostTargetInput,
   type HostTargetResult
 } from './host-target.js';
 
 export const DSH_CLIENT_ADAPTER_VERSION = 'keeco-dsh-client/1';
+export { pluginTargetDigest };
 const suppliedModules = new Set(['@deepseek-ai/dsh-client-ui-conversation']);
 
 /** DSH's factory envelope is retained; its services are supplied by KeeCo's scoped Client adapter. */
@@ -21,7 +23,7 @@ export function buildPluginTarget(input: HostTargetInput): HostTargetResult {
   const manifest = JSON.parse(new TextDecoder().decode(manifestFile.content));
   const metadata = parsePluginPackageMetadata(manifest);
   const client = metadata.runtime?.client;
-  if (!client) return buildHostPluginTarget(input);
+  if (!client || dshTargetPath(input)) return buildHostPluginTarget(input);
   const sourceDigest = pluginTargetDigest(input.files);
   const findings: PluginCompatibilityFinding[] = [];
   const refuse = (path: string, code: string, message: string) =>

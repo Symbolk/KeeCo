@@ -314,7 +314,7 @@ async function findLinkPlugin(host: TrustedEngineHost, domain: 'device-link' | '
     installation: { id: string; controlVersion: number };
     revision: { packageKey: string };
   }[];
-  return rows.find((row) => row.revision.packageKey === '@keeco/bundle-' + domain)!.installation;
+  return rows.find((row) => row.revision.packageKey === '@keeco/plugins/' + domain)!.installation;
 }
 
 interface EngineHost {

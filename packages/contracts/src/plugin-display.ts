@@ -1,5 +1,42 @@
 import { z } from 'zod';
-import type { AssetLocalization, AssetText } from './asset-localization.js';
+import {
+  assetTagLists,
+  documentAssetLocalization,
+  localizedAssetField,
+  localizedAssetTags,
+  type AssetLocalization,
+  type AssetText
+} from './asset-localization.js';
+import type { PluginCatalogSection, PluginCatalogTags } from './plugin-capability-declaration.js';
+
+export function pluginCatalogTags(display: AssetLocalization) {
+  const lists = assetTagLists(display.i18n);
+  if (lists) return { localizedTags: lists };
+  const labels = (lang: string) => localizedAssetTags(display, lang).map((tag) => tag.label);
+  const zh = labels('zh-CN');
+  return zh.length ? { localizedTags: { 'zh-CN': zh, en: labels('en') } } : {};
+}
+
+/** Public catalog text and labels for one installed Skill or MCP component. */
+export function pluginComponentPresentation(
+  name: string,
+  descriptor: Record<string, unknown>,
+  summaryText = (text: string) => text
+) {
+  const display = documentAssetLocalization(descriptor.display);
+  const metadata = documentAssetLocalization(descriptor.metadata);
+  const field = (key: 'name' | 'description', language: string) =>
+    localizedAssetField(display, key, language) ||
+    localizedAssetField(metadata, key, language, key === 'name' ? name : '');
+  return {
+    displayName: { 'zh-CN': field('name', 'zh-CN'), en: field('name', 'en') },
+    summary: {
+      'zh-CN': summaryText(field('description', 'zh-CN')),
+      en: summaryText(field('description', 'en'))
+    },
+    ...pluginCatalogTags(display)
+  };
+}
 
 const text = z.string();
 const strings = z.array(text);
@@ -96,4 +133,41 @@ export interface PluginCatalogDisplay {
     | null;
   context: LegacyDisplay['context'] & { kind: ContextKind };
   actions: LegacyDisplay['actions'];
+}
+
+/** Read-only discovery facts. The key addresses a catalog row, never an installation. */
+export interface CordisInventoryEntry {
+  icon?: string;
+  key: string;
+  section?: PluginCatalogSection;
+  localizedTags?: PluginCatalogTags;
+  /** Former detail links to the controlled implementation resolve to this entry. */
+  implementationKey?: string;
+  module: string;
+  entryId?: string;
+  parent?: string;
+  /** Top-level catalog row for a nested plugin or a related host module. */
+  rootKey?: string;
+  name: string | Record<string, string>;
+  summary?: string | Record<string, string>;
+  state: 'loaded' | 'not-loaded' | 'other-host';
+  package?: { key: string; digest: string };
+}
+
+export type PluginServiceText = string | Readonly<Record<string, string>>;
+
+/** A shipped service contributes content and status; the client renders the controls. */
+export interface PluginServicePanel {
+  label: PluginServiceText;
+  heading: PluginServiceText;
+  installHint: PluginServiceText;
+  failures: Readonly<Record<string, PluginServiceText>>;
+}
+
+export interface PluginServiceView {
+  title: PluginServiceText;
+  detail: PluginServiceText;
+  action: 'refresh' | 'start';
+  pending?: boolean;
+  items: { id: string; label: PluginServiceText; value: string }[];
 }

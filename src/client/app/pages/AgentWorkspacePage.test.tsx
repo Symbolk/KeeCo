@@ -111,9 +111,9 @@ vi.mock('@keeco/shared/api', async () => {
     apiCommand: vi.fn(async () => ({ sessionId: 'shared-session', agentId: 'project-1' }))
   };
 });
-vi.mock('@keeco/plugins/builtin/agents/client/api/endpoints', async (importOriginal) => {
+vi.mock('@keeco/plugins/agents/client/api/endpoints', async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import('@keeco/plugins/builtin/agents/client/api/endpoints')>();
+    await importOriginal<typeof import('@keeco/plugins/agents/client/api/endpoints')>();
   return {
     ...actual,
     agentCenterApi: {
@@ -199,10 +199,10 @@ vi.mock('@keeco/shared/hooks', async () => {
     })
   };
 });
-vi.mock('@keeco/plugins/builtin/agents/client/hooks/catalog', async () => {
-  const actual = await vi.importActual<
-    typeof import('@keeco/plugins/builtin/agents/client/hooks/catalog')
-  >('@keeco/plugins/builtin/agents/client/hooks/catalog');
+vi.mock('@keeco/plugins/agents/client/hooks/catalog', async () => {
+  const actual = await vi.importActual<typeof import('@keeco/plugins/agents/client/hooks/catalog')>(
+    '@keeco/plugins/agents/client/hooks/catalog'
+  );
   return {
     ...actual,
     useSelfAgentGrants: () => ({
@@ -255,10 +255,10 @@ vi.mock('@keeco/plugins/builtin/agents/client/hooks/catalog', async () => {
     })
   };
 });
-vi.mock('@keeco/plugins/builtin/sessions/client/hooks/executions', async () => {
+vi.mock('@keeco/plugins/sessions/client/hooks/executions', async () => {
   const actual = await vi.importActual<
-    typeof import('@keeco/plugins/builtin/sessions/client/hooks/executions')
-  >('@keeco/plugins/builtin/sessions/client/hooks/executions');
+    typeof import('@keeco/plugins/sessions/client/hooks/executions')
+  >('@keeco/plugins/sessions/client/hooks/executions');
   return {
     ...actual,
     useSelfAgentGrants: () => ({

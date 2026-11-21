@@ -3,7 +3,7 @@ import {
   CollaborationRuntimeChannel,
   draftEntryPlan,
   getEntryPlan
-} from '@keeco/plugins/builtin/sessions/client/api/collaborationRuntime';
+} from '@keeco/plugins/sessions/client/api/collaborationRuntime';
 import { parseEntryPlan, type EntryPlan } from './entryPlans';
 
 function draft(): EntryPlan {

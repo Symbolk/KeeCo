@@ -10,7 +10,7 @@ import {
   setEnterpriseCapabilityPolicy,
   type EnterpriseCapabilityPolicyCommand
 } from './capability-policy-evidence.js';
-import { ownedSessionProjectFile } from '@keeco/plugins/builtin/sessions';
+import { ownedSessionProjectFile } from '@keeco/plugins/sessions';
 import { PgRunStore } from '@keeco/agent-runtime';
 import { pgExecutor } from '@keeco/storage';
 import type { Pool, PoolClient } from 'pg';

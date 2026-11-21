@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import {
   queueAgendaRecording,
   takeAgendaRecording
-} from '../../../../packages/plugins/src/builtin/meeting-agenda/client/recording-request';
+} from '../../../../packages/plugins/src/modules/meeting-agenda/client/recording-request';
 afterEach(() => vi.useRealTimers());
 it('scopes one-shot recording intent to its account and session and expires abandoned audio', () => {
   vi.useFakeTimers();

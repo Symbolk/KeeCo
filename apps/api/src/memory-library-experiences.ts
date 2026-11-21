@@ -2,12 +2,12 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { ReserveExperienceId } from './memory-library-experience-ids.js';
 import { StandardPluginError, type StandardActor } from '@keeco/plugin-platform';
 import { McpBoundaryError } from '@keeco/protocol-mcp';
-import { experienceActionSchema } from '@keeco/plugins/builtin/memory/experience';
+import { experienceActionSchema } from '@keeco/plugins/memory/experience';
 import {
   executeExperienceAction,
   experienceOperations,
   ExperienceError
-} from '@keeco/plugins/builtin/memory/experience-workflow';
+} from '@keeco/plugins/memory/experience-workflow';
 import type { StandardMcpSession } from './standard-mcp-session.js';
 import {
   authorizeLibraryTools,

@@ -9,11 +9,17 @@ import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import {
   SqliteRunStore,
   buildExecutionBinding,
+  executionValueDigest,
   type ExecutionPrincipal,
   type DispatchClaim
 } from '@keeco/agent-runtime';
 import { createConnectorRunAuthority } from '@keeco/execution-plane';
-import type { AuthorizationRequest, OperationManifest } from '@keeco/contracts';
+import {
+  pluginPermissionConnectorId,
+  type PluginComponentBinding,
+  type AuthorizationRequest,
+  type OperationManifest
+} from '@keeco/contracts';
 
 // Actual isolated persistent run/call/attempt ledger. No model or external service calls.
 let root: string;
@@ -61,7 +67,9 @@ beforeEach(async () => {
   await seedRun(principal);
 });
 
-async function seedRun(principal: ExecutionPrincipal) {
+async function seedRun(principal: ExecutionPrincipal, plugin?: PluginComponentBinding) {
+  const capabilityId = plugin ? 'plugin.native-' + plugin.installationId : capability;
+
   const now = new Date();
   const runId = newEntityId();
   const budget = { maxCalls: 10, maxAttemptsPerCall: 2, runDeadlineMs: 60_000 };
@@ -71,19 +79,31 @@ async function seedRun(principal: ExecutionPrincipal) {
     model: null,
     tools: [
       {
-        capability,
+        capability: capabilityId,
         capabilityVersion: '1.0.0',
-        plugin: null,
+        plugin: plugin
+          ? {
+              installationId: plugin.installationId,
+              installationControlVersion: plugin.controlVersion,
+              packageKey: plugin.packageKey,
+              packageVersion: '1.0.0',
+              packageDigest: plugin.packageDigest
+            }
+          : null,
         operations: ['read'],
-        connector: {
-          connectorId: 'fixture',
-          connectionId: null,
-          unbound: true,
-          ownerAccountId: null,
-          visibility: 'personal',
-          accountLabel: null,
-          grantedOperations: ['read']
-        }
+        ...(!plugin
+          ? {
+              connector: {
+                connectorId: 'fixture',
+                connectionId: null,
+                unbound: true,
+                ownerAccountId: null,
+                visibility: 'personal',
+                accountLabel: null,
+                grantedOperations: ['read']
+              }
+            }
+          : {})
       }
     ],
     skills: [],
@@ -100,7 +120,7 @@ async function seedRun(principal: ExecutionPrincipal) {
     idempotencyKey: runId,
     idempotencyDigest: runId,
     prompt: '',
-    tools: [capability],
+    tools: [capabilityId],
     budget,
     binding,
     principal,
@@ -112,9 +132,9 @@ async function seedRun(principal: ExecutionPrincipal) {
     runId,
     callId: newEntityId(),
     kind: 'tool',
-    capabilityId: capability,
+    capabilityId,
     capabilityVersion: '1.0.0',
-    input: {},
+    input: plugin ? { operation: 'read', arguments: { document: 'A' } } : {},
     idempotencyKey: newEntityId(),
     sideEffect: 'none',
     deadlineAt: new Date(now.getTime() + 30_000),
@@ -125,6 +145,7 @@ async function seedRun(principal: ExecutionPrincipal) {
   if (!dispatched) throw new Error('claim fixture failed');
   claim = dispatched;
   connectionId = newEntityId();
+  if (plugin) return;
   await store.bindRunConnection({
     runId: claim.run.id,
     callId: claim.call.id,
@@ -534,4 +555,58 @@ it('does not infer a historical owner proof from trusted-local provenance or an 
   const { localOwnerAuthentication: _proof, ...legacy } = accepted;
   await seedRun(legacy);
   expect(await authority.principalOf(claim.run.id)).toBeNull();
+});
+
+it('authorizes a resource request against the original native tool call, sealed arguments and live attempt', async () => {
+  const binding = {
+    componentId: 'host',
+    controlVersion: 1,
+    installationId: newEntityId(),
+    packageId: newEntityId(),
+    resourceId: newEntityId(),
+    packageKey: 'archive',
+    packageDigest: 'sha256:' + 'a'.repeat(64)
+  };
+  await seedRun(principal, binding);
+  const id = pluginPermissionConnectorId(binding.installationId, binding.packageDigest, 'read', 0);
+  const authority = createConnectorRunAuthority({
+    store,
+    hostAuthority: 'account',
+    proofActive: async () => proofActive,
+    operationOf: (c, op) =>
+      c === id && op === 'use' ? { ...operation, id: 'use', resourceType: id } : null
+  });
+  const original = await request(authority);
+  const req = {
+    ...original,
+    resource: { ...original.resource, type: id },
+    context: {
+      ...original.context,
+      pluginComponent: binding,
+      operation: 'use',
+      capabilityId: 'connector.' + id + '.use',
+      bundlePermission: {
+        operation: 'read',
+        argumentsDigest: executionValueDigest({ document: 'A' }),
+        index: 0
+      }
+    }
+  };
+  expect((await authority.evaluator.evaluate(req)).effect).toBe('allow');
+  expect(
+    (
+      await authority.evaluator.evaluate({
+        ...req,
+        context: {
+          ...req.context,
+          bundlePermission: {
+            ...req.context.bundlePermission!,
+            argumentsDigest: executionValueDigest({ document: 'B' })
+          }
+        }
+      })
+    ).effect
+  ).toBe('deny');
+  proofActive = false;
+  expect((await authority.evaluator.evaluate(req)).effect).toBe('deny');
 });

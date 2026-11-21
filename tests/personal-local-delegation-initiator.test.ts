@@ -5,35 +5,35 @@ import { beforeEach, afterEach, describe, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 // Pending A01 export requests (same note as the other personal-local
 // suites): deep-src imports until the sessions service index exports land.
-import { SqliteSessionStore } from '../packages/plugins/src/builtin/sessions/service/src/sqlite.js';
-import { SqliteSessionDelegationStore } from '../packages/plugins/src/builtin/sessions/service/src/delegation-sqlite.js';
-import { SqliteDelegationInboxStore } from '../packages/plugins/src/builtin/sessions/service/src/delegation-inbox-sqlite.js';
-import { SqliteDelegationOutboxStore } from '../packages/plugins/src/builtin/sessions/service/src/delegation-outbox-sqlite.js';
-import { RemoteDelegationService } from '../packages/plugins/src/builtin/sessions/service/src/delegation-remote.js';
-import { createAgentRunDelegationExecution } from '../packages/plugins/src/builtin/sessions/service/src/delegation-execution-agentrun.js';
+import { SqliteSessionStore } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
+import { SqliteSessionDelegationStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-sqlite.js';
+import { SqliteDelegationInboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-sqlite.js';
+import { SqliteDelegationOutboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-outbox-sqlite.js';
+import { RemoteDelegationService } from '../packages/plugins/src/modules/sessions/service/src/delegation-remote.js';
+import { createAgentRunDelegationExecution } from '../packages/plugins/src/modules/sessions/service/src/delegation-execution-agentrun.js';
 import {
   RemoteDelegationInitiator,
   orderKeyOf,
   delegationMaterialsDigest
-} from '../packages/plugins/src/builtin/sessions/service/src/delegation-initiator.js';
+} from '../packages/plugins/src/modules/sessions/service/src/delegation-initiator.js';
 import type {
   DelegationTransportPort,
   PendingStallRecord,
   ReconcileFailureRecord,
   ReconcileRefusalReason
-} from '../packages/plugins/src/builtin/sessions/service/src/delegation-initiator.js';
-import type { CreateDelegationInput } from '../packages/plugins/src/builtin/sessions/service/src/delegation.js';
+} from '../packages/plugins/src/modules/sessions/service/src/delegation-initiator.js';
+import type { CreateDelegationInput } from '../packages/plugins/src/modules/sessions/service/src/delegation.js';
 // B2 (pending-abandon, A01 ruling 2026-10-18): drive the REAL human terminal
 // through the same service the route calls. `abandonDelegation` reads only the
 // store + delegation store + `execution.cancelRun`, so the unexercised
 // constructor dependencies are pinned stubs below — deliberately throwing, so
 // an unexpected call is a failure rather than a silent pass.
-import { SessionDelegation } from '../packages/plugins/src/builtin/sessions/service/src/delegation.js';
+import { SessionDelegation } from '../packages/plugins/src/modules/sessions/service/src/delegation.js';
 import type {
   SessionExecutionPort,
   SessionService
-} from '../packages/plugins/src/builtin/sessions/service/src/service.js';
-import type { SessionRunBindingPort } from '../packages/plugins/src/builtin/sessions/service/src/sqlite.js';
+} from '../packages/plugins/src/modules/sessions/service/src/service.js';
+import type { SessionRunBindingPort } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
 import { SqliteRunStore } from '../packages/agent-runtime/src/store/sqlite.js';
 import { AgentRunService } from '../packages/agent-runtime/src/service.js';
 import type { DriverPatch } from '../packages/agent-runtime/src/store/port.js';

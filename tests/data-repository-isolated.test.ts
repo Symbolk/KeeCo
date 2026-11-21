@@ -19,7 +19,7 @@ import {
   type DataInvocation,
   type VersionRef,
   type Representation
-} from '@keeco/plugins/builtin/data';
+} from '@keeco/plugins/data';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 
 for (const driver of ['sqlite', 'postgres'] as const) {

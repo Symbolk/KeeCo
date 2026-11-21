@@ -101,9 +101,7 @@ export function AdminPageTabs({
   }, [key, tabs]);
   const currentIndex = visible.findIndex((tab) => tab.key === key);
   async function closeTabs(targets: PageTab[]) {
-    const removed = new Set(
-      targets.filter((tab) => tab.key !== home.key).map((tab) => tab.key)
-    );
+    const removed = new Set(targets.filter((tab) => tab.key !== home.key).map((tab) => tab.key));
     if (!removed.size) return;
     const origin = document.activeElement;
     if (drafts && !(await drafts.confirm('close', removed))) {
@@ -185,9 +183,7 @@ export function AdminPageTabs({
             {
               key: 'left',
               label: '关闭左侧',
-              disabled: !visible
-                .slice(0, currentIndex)
-                .some((tab) => tab.key !== home.key),
+              disabled: !visible.slice(0, currentIndex).some((tab) => tab.key !== home.key),
               onClick: () => closeTabs(visible.slice(0, currentIndex))
             },
             {

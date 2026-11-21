@@ -7,7 +7,7 @@ import { createPool, migrate } from '@keeco/storage';
 import { PgRunStore } from '@keeco/agent-runtime';
 import { PgRunLedgerPort } from '@keeco/plugin-platform';
 import { AgentAuthoringService, PgAgentPlatformStore } from '@keeco/agent-platform';
-import { agentAuthoringTools } from '@keeco/plugins/builtin/agents';
+import { agentAuthoringTools } from '@keeco/plugins/agents';
 import {
   createAgentCreationProvenanceReader,
   createConnectorRunAuthority

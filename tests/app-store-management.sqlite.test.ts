@@ -8,10 +8,14 @@ import { newEntityId } from '@keeco/ids';
 import { appStorePlanInputSchema, type AppStoreItemInput } from '@keeco/contracts';
 import {
   AppStoreError,
+  descriptionDigest,
   SqliteAppStoreCatalog,
   SqliteAppStoreInstallations,
   AppStoreManagementService
-} from '../packages/app-store/dist/index.js';
+} from '@keeco/plugin-platform/resources';
+let checkEvidence: (
+  binding: AppStorePublicationBinding
+) => AppStorePublicationEvidence | Promise<AppStorePublicationEvidence>;
 let directory: string, db: SqliteDatabase;
 let catalog: SqliteAppStoreCatalog, service: AppStoreManagementService;
 const owner = { kind: 'account' as const, id: newEntityId() };
@@ -33,6 +37,7 @@ const versionInput = {
   }
 };
 beforeEach(async () => {
+  checkEvidence = policyEvidence;
   directory = await mkdtemp(join(tmpdir(), 'store-management-'));
   db = await SqliteDatabase.open(join(directory, 'store.sqlite'));
   catalog = await SqliteAppStoreCatalog.open(db);
@@ -42,23 +47,17 @@ afterEach(async () => {
   await db?.close();
   if (directory) await rm(directory, { recursive: true, force: true });
 });
-it('does not expose owner drafts in browsing and fails closed without publication proof', async () => {
-  const item = await service.createItem(owner, itemInput);
-  const version = await service.appendVersion(owner, item.id, versionInput);
+it('does not expose unadmitted owner drafts in browsing', async () => {
+  const item = await catalog.createItem(owner, itemInput);
+  await catalog.appendVersion(owner, item.id, versionInput);
   expect(await service.browse(owner, {})).toEqual([]);
-  await expect(service.publish(owner, item.id, version.id, 0)).rejects.toMatchObject({
-    code: 'app_store_unavailable'
-  });
   expect((await catalog.getItem(owner, item.id))?.head.versionId).toBeNull();
 });
 it('does not infer protocol exclusion or a trusted brand from an external application name', async () => {
-  service = new AppStoreManagementService(catalog, await SqliteAppStoreInstallations.open(db), {
-    publication: { verify: async (binding) => policyEvidence(binding) }
-  });
   for (const name of ['飞书', 'HTTP 服务']) {
-    const item = await service.createItem(owner, { ...itemInput, kind: 'external-app', name });
-    const version = await service.appendVersion(owner, item.id, versionInput);
-    await service.publish(owner, item.id, version.id, 0);
+    const item = await catalog.createItem(owner, { ...itemInput, kind: 'external-app', name });
+    const version = await catalog.appendVersion(owner, item.id, versionInput);
+    await publishFixtureVersion(catalog, owner, item.id, version.id, 0, checkEvidence);
     const detail = await service.detail(owner, item.id);
     expect(detail.brandKey).toBeUndefined();
     expect(detail.catalogListed).toBeUndefined();
@@ -67,15 +66,28 @@ it('does not infer protocol exclusion or a trusted brand from an external applic
     (await service.browse(owner, { category: 'external-app' })).map(({ item }) => item.name)
   ).toEqual(['飞书', 'HTTP 服务']);
 });
-it('rejects user-selected sealed infrastructure before version append', async () => {
-  const item = await service.createItem(owner, itemInput);
-  await expect(
-    service.appendVersion(owner, item.id, {
-      ...versionInput,
-      manifest: { ...versionInput.manifest, systemEssential: true }
-    })
-  ).rejects.toMatchObject({ code: 'app_store_forbidden' });
-});
+it.each([
+  ['system-app', 'keeco.native-descriptions'],
+  ['os-app', 'keeco.os-descriptions']
+] as const)(
+  'keeps previously seeded %s out of discovery after upgrading',
+  async (kind, sourceIdentity) => {
+    const artifact = 'previous built-in description';
+    const { item, version } = await catalog.reserveSource(owner, {
+      item: { ...itemInput, kind, visibility: 'owner' },
+      version: { ...versionInput, artifactDigest: descriptionDigest(artifact) },
+      artifact,
+      sourceIdentity,
+      sourceKey: 'calendar',
+      predecessor: null,
+      revision: '1'
+    });
+    await catalog.publish(owner, item.id, version.id, 0);
+    expect(await service.browse(owner, {})).toEqual([]);
+    expect(await service.browse(owner, { kind })).toEqual([]);
+    expect((await catalog.getVersion(owner, item.id, version.id))?.id).toBe(version.id);
+  }
+);
 
 it('projects the current supported host without assuming desktop on mobile', async () => {
   let available = true;
@@ -85,7 +97,6 @@ it('projects the current supported host without assuming desktop on mobile', asy
     hostId: testHost.hostId
   };
   service = new AppStoreManagementService(catalog, await SqliteAppStoreInstallations.open(db), {
-    publication: { verify: async (binding) => policyEvidence(binding) },
     host: {
       resolve: async (_owner, host) => (available && host === 'mobile' ? target : null),
       requireSupported: async (_owner, input, resolved) => {
@@ -94,12 +105,12 @@ it('projects the current supported host without assuming desktop on mobile', asy
       }
     }
   });
-  const item = await service.createItem(owner, itemInput);
-  const version = await service.appendVersion(owner, item.id, {
+  const item = await catalog.createItem(owner, itemInput);
+  const version = await catalog.appendVersion(owner, item.id, {
     ...versionInput,
     manifest: { ...versionInput.manifest, hosts: ['desktop', 'mobile', 'web'] }
   });
-  await service.publish(owner, item.id, version.id, 0);
+  await publishFixtureVersion(catalog, owner, item.id, version.id, 0, checkEvidence);
   expect(await service.detail(owner, item.id)).toMatchObject({
     installAvailable: true,
     installationHosts: ['mobile']
@@ -115,7 +126,6 @@ it('checks host support independently of required installation configuration', a
   let supported = true;
   const supportInput = appStorePlanInputSchema.pick({ itemId: true, versionId: true, host: true });
   service = new AppStoreManagementService(catalog, await SqliteAppStoreInstallations.open(db), {
-    publication: { verify: async (binding) => policyEvidence(binding) },
     host: {
       resolve: async () => testHost,
       requireSupported: async (_owner, input) => {
@@ -126,15 +136,15 @@ it('checks host support independently of required installation configuration', a
       }
     }
   });
-  const item = await service.createItem(owner, itemInput);
-  const version = await service.appendVersion(owner, item.id, {
+  const item = await catalog.createItem(owner, itemInput);
+  const version = await catalog.appendVersion(owner, item.id, {
     ...versionInput,
     manifest: {
       ...versionInput.manifest,
       configuration: [{ key: 'language', kind: 'string', required: true }]
     }
   });
-  await service.publish(owner, item.id, version.id, 0);
+  await publishFixtureVersion(catalog, owner, item.id, version.id, 0, checkEvidence);
   expect(await service.detail(owner, item.id)).toMatchObject({ installAvailable: true });
   const command = {
     itemId: item.id,
@@ -161,28 +171,24 @@ it('checks host support independently of required installation configuration', a
   });
 });
 
-import { policyEvidence } from './helpers/app-store-admission.js';
+import { policyEvidence, publishFixtureVersion } from './helpers/app-store-admission.js';
 import type {
   AppStorePublicationEvidence,
   AppStorePublicationBinding
-} from '../packages/app-store/dist/index.js';
+} from '@keeco/plugin-platform/resources';
 async function withPolicy(change?: (e: AppStorePublicationEvidence) => void) {
-  service = new AppStoreManagementService(catalog, await SqliteAppStoreInstallations.open(db), {
-    publication: {
-      async verify(binding: AppStorePublicationBinding) {
-        const e = policyEvidence(binding);
-        change?.(e);
-        return e;
-      }
-    }
-  });
-  const item = await service.createItem(owner, itemInput),
-    version = await service.appendVersion(owner, item.id, versionInput);
+  checkEvidence = (binding) => {
+    const evidence = policyEvidence(binding);
+    change?.(evidence);
+    return evidence;
+  };
+  const item = await catalog.createItem(owner, itemInput),
+    version = await catalog.appendVersion(owner, item.id, versionInput);
   return { item, version };
 }
 it('publishes bound durable proof and keeps draft management private', async () => {
   const { item, version } = await withPolicy();
-  await service.publish(owner, item.id, version.id, 0);
+  await publishFixtureVersion(catalog, owner, item.id, version.id, 0, checkEvidence);
   expect(await service.browse(owner, { search: 'schedule' })).toHaveLength(1);
   const proof = await service.admission(owner, item.id, 1);
   expect(proof?.evidence.binding.versionId).toBe(version.id);
@@ -198,10 +204,8 @@ it('projects mutation actions from provenance instead of category labels', async
   const { item, version } = await withPolicy();
   expect(await service.managementDetail(owner, item.id)).toMatchObject({
     actions: {
-      appendVersion: true,
       withdraw: true,
-      revokeVersion: true,
-      publishVersionIds: [version.id]
+      revokeVersion: true
     }
   });
   const evidence = policyEvidence(await publicationBinding(catalog, owner, item.id, version.id));
@@ -212,18 +216,15 @@ it('projects mutation actions from provenance instead of category labels', async
     evidence
   });
   expect(await service.managementDetail(owner, item.id)).toMatchObject({
-    actions: { appendVersion: false, withdraw: false, revokeVersion: false, publishVersionIds: [] }
+    actions: { withdraw: false, revokeVersion: false }
   });
 });
 it('pages every matching publication beyond 100 entries without depending on a retained cursor row', async () => {
-  service = new AppStoreManagementService(catalog, await SqliteAppStoreInstallations.open(db), {
-    publication: { verify: async (binding) => policyEvidence(binding) }
-  });
   const published: { itemId: string; versionId: string }[] = [];
   for (let index = 0; index < 103; index++) {
-    const item = await service.createItem(owner, { ...itemInput, name: `Entry ${103 - index}` });
-    const version = await service.appendVersion(owner, item.id, versionInput);
-    await service.publish(owner, item.id, version.id, 0);
+    const item = await catalog.createItem(owner, { ...itemInput, name: `Entry ${103 - index}` });
+    const version = await catalog.appendVersion(owner, item.id, versionInput);
+    await publishFixtureVersion(catalog, owner, item.id, version.id, 0, checkEvidence);
     published.push({ itemId: item.id, versionId: version.id });
   }
   const first = await service.browse(owner, { category: 'skill', search: 'Schedule', limit: 100 });
@@ -245,13 +246,10 @@ it('pages every matching publication beyond 100 entries without depending on a r
   expect(await service.browse(owner, { search: 'No matching entry', after })).toEqual([]);
 });
 it('does not count foreign private or nonmatching publications toward page boundaries', async () => {
-  service = new AppStoreManagementService(catalog, await SqliteAppStoreInstallations.open(db), {
-    publication: { verify: async (binding) => policyEvidence(binding) }
-  });
   const publish = async (publisher: typeof owner, input: AppStoreItemInput) => {
-    const item = await service.createItem(publisher, input);
-    const version = await service.appendVersion(publisher, item.id, versionInput);
-    await service.publish(publisher, item.id, version.id, 0);
+    const item = await catalog.createItem(publisher, input);
+    const version = await catalog.appendVersion(publisher, item.id, versionInput);
+    await publishFixtureVersion(catalog, publisher, item.id, version.id, 0, checkEvidence);
     return item.id;
   };
   const first = await publish(owner, itemInput);
@@ -304,7 +302,9 @@ it.each([
     }
     if (reason === 'third-party') e.containsThirdPartyExecutable = true;
   });
-  await expect(service.publish(owner, item.id, version.id, 0)).rejects.toMatchObject({
+  await expect(
+    publishFixtureVersion(catalog, owner, item.id, version.id, 0, checkEvidence)
+  ).rejects.toMatchObject({
     code: 'app_store_admission_denied'
   });
   expect((await catalog.getItem(owner, item.id))?.head.versionId).toBeNull();
@@ -312,24 +312,22 @@ it.each([
 });
 it('rejects a dependency revoked while the verifier runs', async () => {
   const dep = await withPolicy();
-  await service.publish(owner, dep.item.id, dep.version.id, 0);
-  const item = await service.createItem(owner, itemInput),
-    version = await service.appendVersion(owner, item.id, {
+  await publishFixtureVersion(catalog, owner, dep.item.id, dep.version.id, 0, checkEvidence);
+  const item = await catalog.createItem(owner, itemInput),
+    version = await catalog.appendVersion(owner, item.id, {
       ...versionInput,
       manifest: {
         ...versionInput.manifest,
         dependencies: [{ itemId: dep.item.id, versionId: dep.version.id }]
       }
     });
-  service = new AppStoreManagementService(catalog, await SqliteAppStoreInstallations.open(db), {
-    publication: {
-      async verify(binding) {
-        await catalog.revokeVersion(owner, dep.item.id, dep.version.id, 1);
-        return policyEvidence(binding);
-      }
-    }
-  });
-  await expect(service.publish(owner, item.id, version.id, 0)).rejects.toMatchObject({
+  checkEvidence = async (binding) => {
+    await catalog.revokeVersion(owner, dep.item.id, dep.version.id, 1);
+    return policyEvidence(binding);
+  };
+  await expect(
+    publishFixtureVersion(catalog, owner, item.id, version.id, 0, checkEvidence)
+  ).rejects.toMatchObject({
     code: 'app_store_version_revoked'
   });
   expect((await catalog.getItem(owner, item.id))?.head.versionId).toBeNull();
@@ -341,7 +339,9 @@ it('rolls head and evidence back together when insertion fails', async () => {
       sql: `CREATE TRIGGER admission_failure BEFORE INSERT ON plugin_resource_publication_admissions BEGIN SELECT RAISE(ABORT,'deliberate_test_failure'); END`
     }
   ]);
-  await expect(service.publish(owner, item.id, version.id, 0)).rejects.toThrow();
+  await expect(
+    publishFixtureVersion(catalog, owner, item.id, version.id, 0, checkEvidence)
+  ).rejects.toThrow();
   expect((await catalog.getItem(owner, item.id))?.head.versionId).toBeNull();
   expect(await catalog.getAdmission(owner, item.id, 1)).toBeNull();
 });
@@ -350,7 +350,6 @@ it('secret references fail closed and accepted commands replay without new autho
   const secretChecks: unknown[][] = [];
   const store = await SqliteAppStoreInstallations.open(db);
   service = new AppStoreManagementService(catalog, store, {
-    publication: { verify: async (b) => policyEvidence(b) },
     secrets: {
       authorize: async (...args: unknown[]) => {
         secretChecks.push(args);
@@ -358,15 +357,15 @@ it('secret references fail closed and accepted commands replay without new autho
       }
     }
   });
-  const item = await service.createItem(owner, itemInput),
-    version = await service.appendVersion(owner, item.id, {
+  const item = await catalog.createItem(owner, itemInput),
+    version = await catalog.appendVersion(owner, item.id, {
       ...versionInput,
       manifest: {
         ...versionInput.manifest,
         configuration: [{ key: 'credential', kind: 'secret-reference', required: true }]
       }
     });
-  await service.publish(owner, item.id, version.id, 0);
+  await publishFixtureVersion(catalog, owner, item.id, version.id, 0, checkEvidence);
   const command = {
     itemId: item.id,
     versionId: version.id,
@@ -424,7 +423,7 @@ it('enterprise authorizer requires live account membership for every request', a
   ).rejects.toMatchObject({ code: 'app_store_forbidden' });
 });
 
-import { publicationBinding } from '../packages/app-store/dist/index.js';
+import { publicationBinding } from '@keeco/plugin-platform/resources';
 it('keeps native infrastructure management internal even after the current head is withdrawn', async () => {
   const { item, version } = await withPolicy();
   const binding = await publicationBinding(catalog, owner, item.id, version.id),
@@ -436,9 +435,11 @@ it('keeps native infrastructure management internal even after the current head 
     evidence
   });
   await expect(
-    service.appendVersion(owner, item.id, { ...versionInput, label: '2' })
+    catalog.appendVersion(owner, item.id, { ...versionInput, label: '2' }, true)
   ).rejects.toMatchObject({ code: 'app_store_forbidden' });
-  await expect(service.publish(owner, item.id, version.id, 1)).rejects.toMatchObject({
+  await expect(
+    publishFixtureVersion(catalog, owner, item.id, version.id, 1, checkEvidence)
+  ).rejects.toMatchObject({
     code: 'app_store_forbidden'
   });
   await expect(service.withdraw(owner, item.id, 1)).rejects.toMatchObject({
@@ -449,7 +450,7 @@ it('keeps native infrastructure management internal even after the current head 
   });
   await catalog.withdraw(owner, item.id, 1);
   await expect(
-    service.appendVersion(owner, item.id, { ...versionInput, label: '2' })
+    catalog.appendVersion(owner, item.id, { ...versionInput, label: '2' }, true)
   ).rejects.toMatchObject({ code: 'app_store_forbidden' });
 });
 it('rechecks native protection inside the repository coordination boundary', async () => {
@@ -497,14 +498,16 @@ it('accepts external proof only with completed bound scan', async () => {
       closureDigest: e.binding.closureDigest
     };
   });
-  await service.publish(owner, item.id, version.id, 0);
+  await publishFixtureVersion(catalog, owner, item.id, version.id, 0, checkEvidence);
   expect((await service.admission(owner, item.id, 1))?.evidence.scan?.outcome).toBe('passed');
 });
 it('rejects unrecognized evidence payload fields rather than persist them', async () => {
   const { item, version } = await withPolicy((e) =>
     Object.assign(e, { unrecognizedPayload: 'not-a-credential' })
   );
-  await expect(service.publish(owner, item.id, version.id, 0)).rejects.toMatchObject({
+  await expect(
+    publishFixtureVersion(catalog, owner, item.id, version.id, 0, checkEvidence)
+  ).rejects.toMatchObject({
     code: 'app_store_admission_denied'
   });
   expect(await catalog.getAdmission(owner, item.id, 1)).toBeNull();
@@ -513,21 +516,23 @@ it('does not transfer publication identity through a matching publisher display 
   const { item, version } = await withPolicy((e) => {
     e.subject = { kind: 'account', id: newEntityId() };
   });
-  await expect(service.publish(owner, item.id, version.id, 0)).rejects.toMatchObject({
+  await expect(
+    publishFixtureVersion(catalog, owner, item.id, version.id, 0, checkEvidence)
+  ).rejects.toMatchObject({
     code: 'app_store_admission_denied'
   });
 });
 
 it('projects only the declared direct type, not a dependency or application name', async () => {
   const { item, version } = await withPolicy();
-  await service.publish(owner, item.id, version.id, 0);
+  await publishFixtureVersion(catalog, owner, item.id, version.id, 0, checkEvidence);
   expect((await service.detail(owner, item.id)).compositionTypes).toEqual(['skill']);
   expect((await service.browse(owner, {}))[0]?.compositionTypes).toEqual(['skill']);
 });
 
 it('reports updates from effective installations without preparing or changing them', async () => {
   const { item, version } = await withPolicy();
-  await service.publish(owner, item.id, version.id, 0);
+  await publishFixtureVersion(catalog, owner, item.id, version.id, 0, checkEvidence);
   const revisionId = newEntityId(),
     planId = newEntityId();
   const records = [
@@ -543,10 +548,10 @@ it('reports updates from effective installations without preparing or changing t
   } as unknown as ConstructorParameters<typeof AppStoreManagementService>[1];
   const updates = new AppStoreManagementService(catalog, readOnlyInstallations, {});
   expect(await updates.updates(owner)).toEqual({ itemIds: [] });
-  const next = await service.appendVersion(owner, item.id, { ...versionInput, label: '2' });
+  const next = await catalog.appendVersion(owner, item.id, { ...versionInput, label: '2' });
   // A draft is not an update, and labels do not decide execution versions.
   expect(await updates.updates(owner)).toEqual({ itemIds: [] });
-  await service.publish(owner, item.id, next.id, 1);
+  await publishFixtureVersion(catalog, owner, item.id, next.id, 1, checkEvidence);
   expect(await updates.updates(owner)).toEqual({ itemIds: [item.id] });
   expect(installedVersion).toBe(version.id);
   expect(await updates.updates({ ...owner, id: newEntityId() })).toEqual({ itemIds: [] });

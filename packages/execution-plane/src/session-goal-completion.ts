@@ -21,7 +21,7 @@ import {
   type SessionGoalStore,
   type SessionAdmissionStore,
   type SessionDelegationStore
-} from '@keeco/plugins/builtin/sessions';
+} from '@keeco/plugins/sessions';
 import type { RunFacts } from './session-advance.js';
 
 /** Converge a committed finish receipt, before input settlement removes the

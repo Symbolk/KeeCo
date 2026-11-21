@@ -1,4 +1,4 @@
-import '../../packages/plugins/src/builtin/office/service/src/node-platform.js';
+import '../../packages/plugins/src/modules/office/service/src/node-platform.js';
 import { readFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -12,7 +12,7 @@ import {
   memoryOfficeTemplateCatalog,
   sqliteOfficeTemplateCatalog,
   sqliteTemplateBlobs
-} from '../../packages/plugins/src/builtin/office/template-catalog.js';
+} from '../../packages/plugins/src/modules/office/template-catalog.js';
 
 it('protects explicit Word template structure atomically while allowing text edits and human restructuring', async () => {
   const actor = { tenantId: newEntityId(), userId: newEntityId() };
@@ -25,7 +25,7 @@ it('protects explicit Word template structure atomically while allowing text edi
     kind: 'template',
     bytes: readFileSync(
       new URL(
-        '../../packages/plugins/src/builtin/office/kernel/templates/project-minutes.docx',
+        '../../packages/plugins/src/modules/office/kernel/templates/project-minutes.docx',
         import.meta.url
       )
     ),

@@ -210,7 +210,7 @@ export interface AgentSpec {
   instructions: InstructionSpec;
   conversation?: ConversationSpec;
   /** Explicit opt-in; absent means A2A discovery and invocation are disabled. */
-  protocolPolicy?: { a2a: boolean };
+  protocolPolicy?: { a2a: boolean; publicCard?: boolean };
   pluginBindings: PluginBinding[];
   stateContract: StateContract;
   triggerContract: TriggerContract;

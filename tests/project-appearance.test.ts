@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { defaultProjectAppearance, projectAppearanceSchema } from '@keeco/contracts';
-import { SqliteProjects } from '@keeco/plugins/builtin/sessions';
+import { SqliteProjects } from '@keeco/plugins/sessions';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 
 it('persists validated project marks, preserves omitted values, and upgrades legacy projects without changing identity', async () => {
@@ -138,4 +138,4 @@ it('persists validated project marks, preserves omitted values, and upgrades leg
     await runtime?.close();
     await rm(root, { recursive: true, force: true });
   }
-}, 30_000);
+});

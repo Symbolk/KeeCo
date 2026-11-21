@@ -1,0 +1,39 @@
+{
+  "name": "@keeco/plugins",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Klein",
+  "type": "module",
+  "main": "./dist/plugin.mjs",
+  "exports": {
+    "./klein": {
+      "keeco-source": "./entry.ts",
+      "import": "./dist/plugin.mjs"
+    },
+    "./klein/package.json": "./package.json"
+  },
+  "files": [
+    "keeco.yaml",
+    "icon.svg",
+    "schemas/operations.json",
+    "cordis.patch.yml",
+    "dist/plugin.mjs",
+    "compiler",
+    "contracts",
+    "engine",
+    "skills"
+  ],
+  "keeco": {
+    "runtime": {
+      "schemaVersion": 1,
+      "bundle": {
+        "platforms": ["desktop"],
+        "patch": ["cordis.patch.yml"],
+        "entry": "./klein"
+      }
+    }
+  },
+  "peerDependencies": {
+    "@keeco/plugin-metadata": "0.1.0"
+  }
+}

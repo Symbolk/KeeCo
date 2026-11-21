@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { createServer } from 'node:http';
 import { newEntityId } from '@keeco/ids';
 import { PlaywrightProvider } from '@keeco/browser-use-playwright';
-import { BrowserUseService } from '@keeco/plugins/builtin/browser';
+import { BrowserUseService } from '@keeco/plugins/browser';
 import {
   InMemoryInteractionStore,
   InteractionAuthority,

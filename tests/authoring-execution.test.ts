@@ -10,7 +10,7 @@ import {
 } from '../packages/execution-plane/src/authoring-execution.js';
 import { createAuthoringCodingExecution } from '../packages/execution-plane/src/authoring-coding.js';
 import { createAuthoringResearchExecution } from '../packages/execution-plane/src/authoring-research.js';
-import type { ResearchTools } from '@keeco/plugins/builtin/research';
+import type { ResearchTools } from '@keeco/plugins/research';
 import { authoringExecutionSchema } from '@keeco/contracts';
 import { canonicalSkillManifest, sha256Digest } from '@keeco/skills';
 

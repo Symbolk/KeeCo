@@ -3,8 +3,8 @@ import { describeToolForModel } from '@keeco/agent-runtime';
 import { InMemoryRunStore } from '@keeco/agent-runtime';
 import { NativeAgentTools } from '@keeco/execution-plane';
 import { defineNativeToolDefinitions } from '../packages/execution-plane/dist/harness/native-tool-bridge.js';
-import { projectFileNativeTools } from '@keeco/plugins/builtin/project-files';
-import { searchToolCatalog } from '@keeco/plugins/builtin/sessions';
+import { projectFileNativeTools } from '@keeco/plugins/project-files';
+import { searchToolCatalog } from '@keeco/plugins/sessions';
 import { automationCreatorTools } from '@keeco/automation/creator';
 import { localizedAssetField } from '@keeco/contracts';
 
@@ -100,7 +100,7 @@ it('does not infer presentation labels for undeclared tools or rewrite user text
 });
 
 it('lists host job IDs separately from resource IDs without exposing hidden cases', async () => {
-  const { optimizationTools } = await import('@keeco/plugins/builtin/authoring');
+  const { optimizationTools } = await import('@keeco/plugins/authoring');
   const host = {
     registry: {
       list: () => [

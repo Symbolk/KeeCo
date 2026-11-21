@@ -3,13 +3,13 @@ import { describe, expect, it } from 'vitest';
 import {
   parseAgentSpec as backend,
   SpecificationParseError as BackendError
-} from '../packages/plugins/src/builtin/agents/platform/src/graph-definition/parser.js';
+} from '../packages/plugins/src/modules/agents/platform/src/graph-definition/parser.js';
 import {
   parseAgentSpec as frontend,
   normalizeAgentSpec,
   stableCanonicalJSON,
   SpecificationParseError as FrontendError
-} from '@keeco/plugins/builtin/agents/client/lifecycle/schema';
+} from '@keeco/plugins/agents/client/lifecycle/schema';
 import { parseAgentSpec as shared } from '@keeco/contracts/graph-definition-parser';
 
 const base = () =>

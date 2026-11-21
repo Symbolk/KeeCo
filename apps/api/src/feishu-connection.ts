@@ -1,16 +1,38 @@
 import { PluginUnavailableError } from './plugin-errors.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { calendarCallbackPage, type FeishuAuth } from '@keeco/plugins/builtin/connections/feishu';
+import { calendarCallbackPage, type FeishuAuth } from '@keeco/plugins/feishu';
+import { feishuDomainOperations } from '@keeco/plugins/feishu';
 const fail = (statusCode: number, message: string) =>
   Object.assign(new Error(message), { statusCode });
+const personalScopes = new Set([
+  'offline_access',
+  'calendar:calendar:read',
+  'calendar:calendar.event:read',
+  'calendar:calendar.event:update',
+  'calendar:calendar.event:delete',
+  'calendar:calendar:readonly',
+  'calendar:calendar',
+  ...feishuDomainOperations
+    .filter((operation) => !operation.appOnly)
+    .map((operation) => operation.scope)
+]);
 const command = z.discriminatedUnion('action', [
   z.strictObject({
     action: z.literal('configure'),
     clientId: z.string(),
     clientSecret: z.string()
   }),
-  z.strictObject({ action: z.literal('authorize'), connectionId: z.string().uuidv7().optional() }),
+  z
+    .strictObject({
+      action: z.literal('authorize'),
+      connectionId: z.string().uuidv7().optional(),
+      requestedScopes: z
+        .array(z.string().refine((scope) => personalScopes.has(scope)))
+        .max(personalScopes.size)
+        .optional()
+    })
+    .refine((v) => !v.requestedScopes?.length || !!v.connectionId),
   z.strictObject({ action: z.literal('cancel') }),
   z.strictObject({ action: z.literal('disconnect'), connectionId: z.string().uuidv7() })
 ]);
@@ -62,7 +84,7 @@ export function mountFeishuConnection(
         });
         return { configured: true };
       case 'authorize':
-        return connection().beginWeb(id, input.connectionId);
+        return connection().beginWeb(id, input.connectionId, input.requestedScopes);
       case 'cancel':
         await connection().cancel(id);
         return { cancelled: true };

@@ -73,4 +73,4 @@ it('browsing data tools writes neither implicit permissions nor a legacy install
     await host?.close();
     await rm(root, { recursive: true, force: true });
   }
-}, 30000);
+});

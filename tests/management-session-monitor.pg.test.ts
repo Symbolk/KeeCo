@@ -4,7 +4,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { PgSessionStore } from '@keeco/plugins/builtin/sessions';
+import { PgSessionStore } from '@keeco/plugins/sessions';
 import { registerManagementSessionMonitor } from '../apps/api/dist/management-session-monitor.js';
 import { managementRequestContext } from '../apps/api/dist/management-credentials.js';
 import { openMigratedTestPool } from './helpers/bounded-test-database.js';

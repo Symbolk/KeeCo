@@ -4,7 +4,7 @@ import type { RunRecord } from '@keeco/agent-runtime';
 import type { SessionItemView } from '@keeco/contracts';
 import type { CallCorrelationRecord } from '@keeco/harness';
 import type { SessionInputRecord } from '@keeco/session';
-import type { SqliteAgentPlatformStore } from '@keeco/plugins/builtin/agents';
+import type { SqliteAgentPlatformStore } from '@keeco/plugins/agents';
 import {
   hydrateSessionItems,
   localSessionAgentProfile
@@ -58,6 +58,30 @@ function sources() {
 }
 
 describe('Session item fact hydration', () => {
+  it('opens only the authorized child call’s public reply in its member timeline', async () => {
+    const reads = sources();
+    reads.runs.getRun.mockResolvedValue({ ...run(), runRole: 'child' });
+    reads.ledger.loadCorrelations.mockResolvedValue([call('price', '净价 107')]);
+    const located: SessionItemView = {
+      ...item('price'),
+      kind: 'call',
+      parentItemId: 'delegation:bid',
+      itemId: 'native-call:run:price',
+      payload: { kind: 'model', runId: 'run', callId: 'price', memberMessage: 'unverified' }
+    };
+    const [valid, foreign, wrongCall] = await hydrateSessionItems(
+      scope,
+      [
+        located,
+        { ...located, sessionId: 'other' },
+        { ...located, itemId: 'native-call:another:price' }
+      ],
+      reads
+    );
+    expect(valid?.payload).toMatchObject({ memberMessage: '净价 107' });
+    expect(foreign?.payload).not.toHaveProperty('memberMessage');
+    expect(wrongCall?.payload).not.toHaveProperty('memberMessage');
+  });
   it('links a visible initiating human input to a pinned Agent answer using separate native receipts', async () => {
     const s = sources();
     const agent = { agentId: 'reporter', revisionId: 'revision', revisionDigest: 'digest' };
@@ -431,11 +455,7 @@ it('recovers the submitter of an old resolved question within its own session', 
   const getQuestion = vi.fn(
     async () =>
       ({ answeredByType: 'human', answeredById: 'recorded-user' }) as NonNullable<
-        Awaited<
-          ReturnType<
-            import('@keeco/plugins/builtin/sessions').SessionDelegationStore['getQuestion']
-          >
-        >
+        Awaited<ReturnType<import('@keeco/plugins/sessions').SessionDelegationStore['getQuestion']>>
       >
   );
   const resolved = {

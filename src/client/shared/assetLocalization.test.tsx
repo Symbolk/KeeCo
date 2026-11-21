@@ -65,7 +65,7 @@ describe('localized asset presentation', () => {
 
   it('renders historical call metadata in either language without resolving a live catalog', () => {
     const payload = {
-      tool: 'project.files.list',
+      tool: 'plugin.historical-files',
       status: 'succeeded',
       toolDisplay: { provider: 'Project', operation: 'list', ...asset }
     };
@@ -77,6 +77,9 @@ describe('localized asset presentation', () => {
     expect(presentCall({ ...payload, toolDisplay: display }, 'zh-CN').label).toBe(
       'Project · 项目文件'
     );
+    expect(
+      presentCall({ ...payload, tool: 'project.files.list', toolDisplay: display }, 'en-US').label
+    ).toBe('Browse project files');
   });
 });
 

@@ -6,18 +6,20 @@ import './ConnectionDialogTitle.css';
 
 export function ConnectionDialogTitle({
   children,
+  mark,
   disconnect = false
 }: {
   children: ReactNode;
+  mark?: ReactNode;
   disconnect?: boolean;
 }) {
   const Icon = disconnect ? Unplug : ShieldCheck;
   return (
     <span className="connection-dialog-title" data-disconnect={disconnect || undefined}>
-      <span className="connection-dialog-symbol">
-        <Icon size={20} aria-hidden />
+      <span className="connection-dialog-symbol" data-brand={mark ? true : undefined} aria-hidden>
+        {mark ?? <Icon size={20} />}
       </span>
-      {children}
+      <span>{children}</span>
     </span>
   );
 }

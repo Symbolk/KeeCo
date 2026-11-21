@@ -7,7 +7,7 @@ import {
 } from '@keeco/connections';
 import { SqliteCredentialStore, createCredentialsPlugin } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
-import { createDeviceConnectorPlugin } from '../packages/plugins/src/builtin/connections/devices/index.js';
+import { createDeviceConnectorPlugin } from '../packages/plugins/src/modules/connections/devices/index.js';
 import { registerConnectorRoutes } from '../apps/api/src/connectors.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';

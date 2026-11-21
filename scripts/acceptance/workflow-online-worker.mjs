@@ -9,12 +9,12 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { acquireRuntimeAdmission } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { PgRunStore } from '@keeco/agent-runtime';
-import { PgSessionStore } from '@keeco/plugins/builtin/sessions';
+import { PgSessionStore } from '@keeco/plugins/sessions';
 import {
   PgAgentPlatformStore,
   WorkflowAuthoringService,
   WorkflowLifecycleService
-} from '@keeco/plugins/builtin/agents';
+} from '@keeco/plugins/agents';
 import { workflowDigest } from '../../packages/execution-plane/src/harness/workflow-interactions.ts';
 import { accountWorld, accountCookie } from '../../tests/helpers/account-world.ts';
 import {

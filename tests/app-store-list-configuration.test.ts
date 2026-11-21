@@ -5,7 +5,10 @@ import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { appStoreSettingsSchema, appStoreManifestSchema } from '@keeco/contracts';
-import { SqliteAppStoreCatalog, SqliteAppStoreInstallations } from '@keeco/app-store';
+import {
+  SqliteAppStoreCatalog,
+  SqliteAppStoreInstallations
+} from '@keeco/plugin-platform/resources';
 import { testHost } from './helpers/app-store-preparation.js';
 
 it('persists explicit multiple resources in the original immutable installation plan', async () => {

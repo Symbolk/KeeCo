@@ -1,0 +1,48 @@
+{
+  "name": "@keeco/plugins",
+  "version": "1.0.0",
+  "private": true,
+  "description": "整理资料、查询数据并在会话中引用已授权的来源。",
+  "type": "module",
+  "main": "./dist/plugin.mjs",
+  "exports": {
+    "./data": {
+      "keeco-source": "./entry.ts",
+      "import": "./dist/plugin.mjs"
+    },
+    "./data/package.json": "./package.json",
+    "./data/sql-worker": {
+      "keeco-source": "./sql-worker.ts",
+      "import": "./dist/sql-worker.js"
+    }
+  },
+  "files": [
+    "keeco.yaml",
+    "icon.svg",
+    "schemas/operations.json",
+    "cordis.patch.yml",
+    "dist/plugin.mjs",
+    "dist/sql-worker.js"
+  ],
+  "keeco": {
+    "runtime": {
+      "schemaVersion": 1,
+      "bundle": {
+        "platforms": ["desktop"],
+        "patch": ["cordis.patch.yml"],
+        "entry": "./data"
+      }
+    }
+  },
+  "peerDependencies": {
+    "@keeco/contracts": "0.1.0",
+    "@keeco/harness": "0.1.0",
+    "@keeco/identity": "0.1.0",
+    "@keeco/ids": "0.1.0",
+    "@keeco/model-gateway": "0.1.0",
+    "@keeco/plugin-metadata": "0.1.0"
+  },
+  "dependencies": {
+    "zod": "4.6.6"
+  }
+}

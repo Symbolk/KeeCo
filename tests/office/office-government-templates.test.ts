@@ -11,16 +11,16 @@ import {
   readPartBytes
 } from '@keeco/office-kernel';
 import { builtinTemplateManifest } from '@keeco/office';
-import { DocxFormatEngine } from '../../packages/plugins/src/builtin/office/service/src/docx-format.js';
-import { OoxmlPackage } from '../../packages/plugins/src/builtin/office/service/src/ooxml-package.js';
+import { DocxFormatEngine } from '../../packages/plugins/src/modules/office/service/src/docx-format.js';
+import { OoxmlPackage } from '../../packages/plugins/src/modules/office/service/src/ooxml-package.js';
 import {
   memoryOfficeTemplateCatalog,
   OFFICE_TEMPLATE_ACTOR
-} from '../../packages/plugins/src/builtin/office/template-catalog.js';
+} from '../../packages/plugins/src/modules/office/template-catalog.js';
 
 const asset = (name: string) =>
   readFileSync(
-    new URL(`../../packages/plugins/src/builtin/office/kernel/templates/${name}`, import.meta.url)
+    new URL(`../../packages/plugins/src/modules/office/kernel/templates/${name}`, import.meta.url)
   );
 const xml = (bytes: Uint8Array, part: string) =>
   new TextDecoder().decode(new OoxmlPackage(bytes).part(part));

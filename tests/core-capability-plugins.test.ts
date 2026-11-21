@@ -1,4 +1,4 @@
-import { createDocumentOfficePlugin } from '@keeco/plugins/builtin/office';
+import { createDocumentOfficePlugin } from '@keeco/plugins/documents';
 import { Context } from '@keeco/cordis';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDocumentPlugin, InMemoryDocumentStore, documentDigest } from '@keeco/document';

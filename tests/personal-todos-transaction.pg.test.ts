@@ -4,7 +4,7 @@ import { afterEach, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate, pgTransaction } from '@keeco/storage';
 import { AccountIdentityService, LoginThrottle } from '@keeco/identity';
-import { PersonalTodos, type TodoAdmission } from '@keeco/plugins/builtin/personal-todos';
+import { PersonalTodos, type TodoAdmission } from '@keeco/plugins/todos';
 import type { ApplicationInvocation } from '@keeco/contracts';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 

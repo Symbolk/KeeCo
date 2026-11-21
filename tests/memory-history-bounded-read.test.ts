@@ -2,8 +2,8 @@ import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
-import { SqliteCoreMemoryOwner } from '../packages/plugins/src/builtin/memory/engine/src/core-memory-sqlite-owner.js';
-import { CallGate } from '../packages/plugins/src/builtin/memory/engine/src/admission.js';
+import { SqliteCoreMemoryOwner } from '../packages/plugins/src/modules/memory/engine/src/core-memory-sqlite-owner.js';
+import { CallGate } from '../packages/plugins/src/modules/memory/engine/src/admission.js';
 import { MobileSqliteDriver } from '../apps/mobile/host/sqlite-driver.js';
 import { NodeSqliteBinding } from './helpers/mobile-sqlite-binding.js';
 

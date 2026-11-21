@@ -67,6 +67,8 @@ export interface AuthorizationRequest {
     readonly application?: AppInvocationCapabilityReference;
     /** Exact installed plugin contribution resolved from the sealed execution binding. */
     readonly pluginComponent?: PluginComponentBinding;
+    /** Minted by the installed Bundle host after resolving its original tool arguments. */
+    readonly bundlePermission?: { operation: string; index: number; argumentsDigest: string };
     readonly argumentsDigest?: string;
     /** Proposed sublicense conditions; the original agent evaluator resolves all rights. */
     readonly licenseIssuance?: {

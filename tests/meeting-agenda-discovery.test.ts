@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
-import { discoverCalendars } from '../packages/plugins/src/builtin/meeting-agenda/discovery.js';
+import { discoverCalendars } from '../packages/plugins/src/modules/meeting-agenda/discovery.js';
 it('discovers only supported meeting providers and retains per-provider failure state', async () => {
   const connectionId = newEntityId();
   const result = await discoverCalendars({

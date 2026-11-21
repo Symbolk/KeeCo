@@ -1,3 +1,4 @@
+import { CapabilityCatalogMark } from '@keeco/shared/icons/CapabilityCatalogMark';
 import {
   Alert,
   Button,
@@ -11,19 +12,18 @@ import {
   SearchInput
 } from '@keeco/components/basic';
 import {
-  isKnowledgeSubscription,
   sessionPluginSelectionKey,
   sessionPluginSelectionSchema,
   type SessionPluginSelection
 } from '@keeco/contracts';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { authoringIdentity } from '@keeco/shared/assets/logos/capabilities/authoring';
+import { authoringIdentity } from './authoringIdentity';
 import { authoringOperationLabel } from '@keeco/shared/authoringOperationLabel';
 import { ArrowDown, ArrowUp, Check, Plus, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { apiCommand } from '../../../shared/api/client';
 import type { ExecutionPluginCatalogItemView } from '../../../shared/api/types';
-import { KnowledgePlanPicker } from './KnowledgeSubscriptionPlans';
+import { knowledgeSelectionEditor } from '@keeco/plugins/knowledge-subscription/client';
 import { PluginDocumentation } from './PluginDocumentation';
 import { EnterpriseResourceMark } from '../../../components/basic/EnterpriseResourceMark';
 import { PluginConfigEditor } from '../../../components/advanced/PluginConfigEditor';
@@ -188,15 +188,12 @@ export function SessionPluginComposer({
               const identity = authoringIdentity(item.cordisDocument?.product);
               return (
                 <article key={item.installationHandle ?? item.cordisIdentity ?? item.id}>
-                  {identity && (
-                    <img
-                      src={identity.mark}
-                      alt=""
-                      width={32}
-                      height={32}
-                      className="session-plugin-composer__mark"
-                    />
-                  )}
+                  <CapabilityCatalogMark
+                    category="plugins"
+                    src={item.cordisDocument?.product.icon ?? item.icon}
+                    size={32}
+                    className="session-plugin-composer__mark"
+                  />
                   <div className="session-plugin-composer__row-body">
                     <strong>{item.name}</strong>
                     {identity && (
@@ -261,15 +258,12 @@ export function SessionPluginComposer({
               return (
                 <li key={key}>
                   <div className="session-plugin-composer__selected">
-                    {identity && (
-                      <img
-                        src={identity.mark}
-                        alt=""
-                        width={24}
-                        height={24}
-                        className="session-plugin-composer__mark"
-                      />
-                    )}
+                    <CapabilityCatalogMark
+                      category="plugins"
+                      src={item?.cordisDocument?.product.icon ?? item?.icon}
+                      size={24}
+                      className="session-plugin-composer__mark"
+                    />
                     <EnterpriseResourceMark
                       enterprise={
                         item?.enterpriseProvided === true ||
@@ -360,45 +354,38 @@ export function SessionPluginComposer({
                       {item.composition.provide.join('、')}
                     </p>
                   ) : null}
-                  {item?.selectable && isKnowledgeSubscription(value) ? (
-                    <KnowledgePlanPicker
-                      value={
-                        typeof value.config?.planId === 'string' ? value.config.planId : undefined
-                      }
-                      onChange={(planId) =>
-                        setDraft((prior) =>
-                          prior.map((entry) =>
-                            sessionPluginSelectionKey(entry) === key
-                              ? { ...value, config: planId ? { planId } : {} }
-                              : entry
-                          )
+                  {(item?.selectable &&
+                    knowledgeSelectionEditor(value, (next) =>
+                      setDraft((prior) =>
+                        prior.map((entry) =>
+                          sessionPluginSelectionKey(entry) === key ? next : entry
                         )
-                      }
-                    />
-                  ) : 'cordis' in value && item?.composition?.configurable ? (
-                    <Disclosure>
-                      <Disclosure.Summary>{interfaceCopy('会话配置')}</Disclosure.Summary>
-                      <PluginConfigEditor
-                        name={item.name}
-                        schema={item.composition.configSchema}
-                        initialValue={value.config ?? item.composition.config ?? {}}
-                        onChange={(config) =>
-                          setDraft((prior) =>
-                            prior.map((entry) =>
-                              sessionPluginSelectionKey(entry) === key
-                                ? sessionPluginSelectionSchema.parse({ ...entry, config })
-                                : entry
+                      )
+                    )) ||
+                    ('cordis' in value && item?.composition?.configurable ? (
+                      <Disclosure>
+                        <Disclosure.Summary>{interfaceCopy('会话配置')}</Disclosure.Summary>
+                        <PluginConfigEditor
+                          name={item.name}
+                          schema={item.composition.configSchema}
+                          initialValue={value.config ?? item.composition.config ?? {}}
+                          onChange={(config) =>
+                            setDraft((prior) =>
+                              prior.map((entry) =>
+                                sessionPluginSelectionKey(entry) === key
+                                  ? sessionPluginSelectionSchema.parse({ ...entry, config })
+                                  : entry
+                              )
                             )
-                          )
-                        }
-                        onValidityChange={(valid) =>
-                          setConfigErrors((prior) =>
-                            prior[key] === !valid ? prior : { ...prior, [key]: !valid }
-                          )
-                        }
-                      />
-                    </Disclosure>
-                  ) : null}
+                          }
+                          onValidityChange={(valid) =>
+                            setConfigErrors((prior) =>
+                              prior[key] === !valid ? prior : { ...prior, [key]: !valid }
+                            )
+                          }
+                        />
+                      </Disclosure>
+                    ) : null)}
                 </li>
               );
             })}

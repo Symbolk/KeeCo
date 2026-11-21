@@ -32,7 +32,7 @@ vi.mock('@keeco/shared/hooks', () => ({
     isPending: false
   })
 }));
-vi.mock('@keeco/plugins/builtin/sessions/client/hooks/collaboration', () => ({
+vi.mock('@keeco/plugins/sessions/client/hooks/collaboration', () => ({
   useCollaborationPlugins: () => ({
     data: hookState.data,
     error: hookState.error,

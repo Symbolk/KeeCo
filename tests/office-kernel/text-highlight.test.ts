@@ -1,26 +1,26 @@
 import { expect, test } from 'vitest';
-import { createPresentation } from '../../packages/plugins/src/builtin/office/kernel/src/create.js';
+import { createPresentation } from '../../packages/plugins/src/modules/office/kernel/src/create.js';
 import {
   applyCommands,
   inspectDocument,
   openDocument
-} from '../../packages/plugins/src/builtin/office/kernel/src/document.js';
+} from '../../packages/plugins/src/modules/office/kernel/src/document.js';
 import {
   displayList,
   renderSvg
-} from '../../packages/plugins/src/builtin/office/kernel/src/render.js';
-import { pptTextCommands } from '../../packages/plugins/src/builtin/office/client/officeTextEdit.js';
-import { draftParagraphs } from '../../packages/plugins/src/builtin/office/client/officePptTextLayout.js';
-import { validateCommands } from '../../packages/plugins/src/builtin/office/kernel/src/validate-command.js';
-import { zipFromParts } from '../../packages/plugins/src/builtin/office/kernel/src/zip.js';
+} from '../../packages/plugins/src/modules/office/kernel/src/render.js';
+import { pptTextCommands } from '../../packages/plugins/src/modules/office/client/officeTextEdit.js';
+import { draftParagraphs } from '../../packages/plugins/src/modules/office/client/officePptTextLayout.js';
+import { validateCommands } from '../../packages/plugins/src/modules/office/kernel/src/validate-command.js';
+import { zipFromParts } from '../../packages/plugins/src/modules/office/kernel/src/zip.js';
 import {
   parseXml,
   elementsByNs,
   NS,
   attr,
   directChildren
-} from '../../packages/plugins/src/builtin/office/kernel/src/xml.js';
-import type { DocumentCommand } from '../../packages/plugins/src/builtin/office/kernel/src/protocol.js';
+} from '../../packages/plugins/src/modules/office/kernel/src/xml.js';
+import type { DocumentCommand } from '../../packages/plugins/src/modules/office/kernel/src/protocol.js';
 import type { OfficeElement } from '../../src/client/shared/api/types/office.js';
 import { capture, testHost } from './host.js';
 

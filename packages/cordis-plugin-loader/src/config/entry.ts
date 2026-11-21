@@ -12,21 +12,8 @@ import { EntryTree } from './tree.js';
 import { evaluate, isJsExpr } from './utils.js';
 import { equalExceptVolatile } from './diff.js';
 
-/** Serialized plugin entry options stored in loader config files. */
-export interface EntryOptions {
-  /** Stable id inside the containing entry tree. */
-  id: string;
-  /** Module specifier imported by the entry tree. */
-  name: string;
-  /** Config passed to the plugin. */
-  config?: any;
-  /** Marks this entry as a nested group. */
-  group?: boolean | null;
-  /** Prevents this entry and descendants from running. */
-  disabled?: boolean | null;
-  /** Required services or service intercept config for this entry. */
-  inject?: Inject | null;
-}
+import type { EntryOptions } from '../config-data.js';
+export type { EntryOptions } from '../config-data.js';
 
 function takeEntries(object: {}, keys: string[]) {
   const result: [string, any][] = [];
@@ -185,6 +172,9 @@ export class Entry {
     // step 2: execute
     if (this.disabled) {
       await this.fiber?.dispose();
+      // A disabled entry has no running fiber. Keep the handle until disposal
+      // succeeds, then retire its previous startup error along with the fiber.
+      this.fiber = undefined;
       return;
     }
 

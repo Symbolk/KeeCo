@@ -1,7 +1,7 @@
 import type { Pool } from 'pg';
 import { localizedText, type AssetText, type SessionItemView } from '@keeco/contracts';
-import type { SessionTenantScope } from '@keeco/plugins/builtin/sessions';
-import type { SqliteAgentPlatformStore } from '@keeco/plugins/builtin/agents';
+import type { SessionTenantScope } from '@keeco/plugins/sessions';
+import type { SqliteAgentPlatformStore } from '@keeco/plugins/agents';
 import type { RunRecord } from '@keeco/agent-runtime';
 import { hydrateSessionItems, type HydrationSources } from '@keeco/execution-plane';
 export { hydrateSessionItems } from '@keeco/execution-plane';

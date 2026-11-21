@@ -21,7 +21,7 @@ import {
   type CreatorCreationEvidence
 } from '@keeco/creator-runtime';
 import { creatorInputCreationContext } from '@keeco/execution-plane';
-import { creatorModelJob } from '@keeco/plugins/builtin/authoring';
+import { creatorModelJob } from '@keeco/plugins/authoring';
 import type { ExecutionPrincipal } from '@keeco/agent-runtime';
 import { SqliteCreatorStore } from '../apps/api/src/local-creator-store.js';
 import {

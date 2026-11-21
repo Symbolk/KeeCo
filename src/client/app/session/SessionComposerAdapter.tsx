@@ -1,3 +1,5 @@
+import { externalAgentSelectionSchema, isRegisteredAgent } from '@keeco/contracts';
+import { useProtocolAgents } from '@keeco/shared/api/protocolAgents';
 import { useSessionLocalFolder } from './useSessionLocalFolder';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { authSubjectId } from '@keeco/shared/auth/subject';
@@ -23,27 +25,27 @@ import { ExternalAgentAccessDialog } from '../permissions/ExternalAgentAccessDia
 import { loadNativeAgentCatalog } from '../permissions/nativeAgentCatalog';
 import { DefaultModelSetup } from '../onboarding/DefaultModelSetup';
 import { useModelSetupPrompt } from '../onboarding/useModelSetupPrompt';
-import { VoiceInputSettings } from '@keeco/plugins/builtin/speech/client/VoiceInputSettings';
-import { useExternalAgents } from '@keeco/plugins/builtin/external-agents/client/hooks/useExternalAgents';
+import { VoiceInputSettings } from '@keeco/plugins/speech/client/VoiceInputSettings';
+import { useExternalAgents } from '@keeco/plugins/external-agents/client/hooks/useExternalAgents';
 import type { RunApprovalModeView } from './sessionApi';
 import { useUserDefaultModel } from '../../shared/hooks/useUserDefaultModel';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useSessionPlugins } from '../plugins/catalog/useSessionPlugins';
 import { BEFORE_WORK_CONTEXT_CHANGE } from '../../shared/auth/workContextNavigation';
 import type { SessionDocumentReference } from '@keeco/contracts';
-import { isPdfSourceRange } from '@keeco/plugins/builtin/office/client/officeAgentContext';
+import { isPdfSourceRange } from '@keeco/plugins/documents/client/officeAgentContext';
 import {
   materialDraftSchema,
   materialDraftPrompt,
   prepareMaterialDraft,
   type MaterialDraft
-} from '@keeco/plugins/builtin/office/client/materialDraft';
-import { TemplateDraftDialog } from '@keeco/plugins/builtin/office/client/TemplateDraftDialog';
-import { sameOfficeSelection } from '@keeco/plugins/builtin/office/client/api/office';
+} from '@keeco/plugins/documents/client/materialDraft';
+import { TemplateDraftDialog } from '@keeco/plugins/documents/client/TemplateDraftDialog';
+import { sameOfficeSelection } from '@keeco/plugins/documents/client/api/office';
 import {
   useOfficePreview,
   OfficeConversationReview
-} from '@keeco/plugins/builtin/office/client/OfficePreview';
+} from '@keeco/plugins/documents/client/OfficePreview';
 import { useDocumentCollaborationSync } from './DocumentCollaborationSync';
 /**
  * 统一 Session — adapter for the existing AgentInputComposer.
@@ -60,7 +62,7 @@ import type { JSX, ReactNode } from 'react';
 import { Modal } from '@keeco/components/basic';
 import type { ProjectView } from '@keeco/contracts';
 import { ProjectPicker, projectMessage } from './ProjectControls';
-import { getProject } from '@keeco/plugins/builtin/projects/client/projectApi';
+import { getProject } from '@keeco/plugins/projects/client/projectApi';
 import {
   captureSessionDraft,
   loadMaterialDraft,
@@ -78,13 +80,16 @@ import {
   type SessionExecutionOptions,
   type SessionPresetId
 } from '@keeco/contracts';
-import { Crosshair, FolderOpen, SlidersHorizontal, Sparkles, X } from 'lucide-react';
+import { Crosshair, FolderOpen, SlidersHorizontal, X } from 'lucide-react';
 import type { SessionComposerContribution } from '@keeco/shared/pluginUI/composer';
 
-import { SessionSkillInstall, type SkillInstallStart } from './SessionSkillInstall';
+import {
+  SessionSkillInstall,
+  type SkillInstallStart
+} from '@keeco/plugins/skills/client/SessionSkillInstall';
 import { entityIdSchema } from '@keeco/contracts/interaction/identity';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { KnowledgeSourcePicker } from '@keeco/plugins/builtin/knowledge/client/KnowledgeSourcePicker';
+import { KnowledgeSourcePicker } from '@keeco/plugins/knowledge/client/KnowledgeSourcePicker';
 
 import SubmissionRecovery from './SubmissionRecovery';
 import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
@@ -93,7 +98,7 @@ import { consumeSessionLaunch, hasConsumedSessionLaunch } from './sessionLaunchC
 import SessionComposerInput from './SessionComposerInput';
 import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
 import { SessionDocumentReferences } from './SessionDocumentReferences';
-import { useOfficeReferenceSettings } from '@keeco/plugins/builtin/office/client/OfficeReferenceSettings';
+import { useOfficeReferenceSettings } from '@keeco/plugins/documents/client/OfficeReferenceSettings';
 import { useDocumentOperationMode } from '@keeco/shared/systemAppearance/documentOperationMode';
 import { SessionResourceName } from './SessionResourceName';
 import { SessionAttachmentPreview } from './SessionAttachment';
@@ -121,7 +126,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { resolveModelParameterProfile } from '@keeco/shared/modelParameters';
 import { useAuth } from '@keeco/shared/auth';
 import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
-import { useAgentCatalog } from '@keeco/plugins/builtin/agents/client/hooks/catalog';
+import { useAgentCatalog } from '@keeco/plugins/agents/client/hooks/catalog';
 import { useRuntimeModes, useSelfExecutionModels } from '@keeco/shared/hooks';
 import { useSessionSkills, useInstalledSessionAgents } from './useSessionSkills';
 import { resolveSkillChoice, installedSkillSelections } from './sessionSkillCatalog';
@@ -649,6 +654,7 @@ export default function SessionComposerAdapter({
   const installedAgents = useInstalledSessionAgents(
     signedIn && !remoteSession && !hasMobileNativeCarrier()
   );
+  const registered = useProtocolAgents(signedIn);
   const externalAgents = useExternalAgents(signedIn);
   const [agentAccessProvider, setAgentAccessProvider] =
     useState<import('@keeco/contracts').ExternalAgentProvider>();
@@ -681,7 +687,7 @@ export default function SessionComposerAdapter({
     setExternalProject(undefined);
   }, [authSubjectId(user)]);
   const externalProvider = agentId?.startsWith('external:')
-    ? (agentId.slice('external:'.length) as import('@keeco/contracts').ExternalAgentProvider)
+    ? externalAgentSelectionSchema.safeParse(agentId.slice('external:'.length)).data
     : undefined;
   const nativeHistory = session.state.session?.externalAgent;
   const pendingAuthorizedSend = useRef<
@@ -723,6 +729,11 @@ export default function SessionComposerAdapter({
   const selectableAgents: AgentInputComposerAgent[] = [
     ...(agents.data ?? []),
     ...(installedAgents.data ?? []),
+    ...(registered.query.data ?? []).map((agent) => ({
+      id: 'external:registered:' + agent.id,
+      name: agent.name,
+      badge: agent.protocol
+    })),
     ...externalAgentOptions(externalAgents.data?.agents ?? [], (agent) => {
       setDirectoryAccessRequested(false);
       setAgentAccessProvider(agent.provider);
@@ -1097,7 +1108,7 @@ export default function SessionComposerAdapter({
     id: 'skill',
     label: interfaceCopy('技能'),
     description: interfaceCopy('为本轮任务启用已安装的技能'),
-    icon: Sparkles,
+    icon: spectrumIcons.skill,
     limit: 8,
     loading: skillsCatalog.isLoading || skillSelecting,
     error: skillsCatalog.error
@@ -1131,6 +1142,7 @@ export default function SessionComposerAdapter({
           id: skill.storeInstallationId ?? skill.id,
           name: skill.name,
           enterpriseProvided: skill.enterpriseProvided,
+          icon: skill.icon,
           description:
             selection &&
             !skill.availableRevisionIds &&
@@ -1618,7 +1630,7 @@ export default function SessionComposerAdapter({
       }
       let requiresProjectGrant = !!nativeHistory;
       let projectGrantChanged = false;
-      if (externalProvider && currentProjectId) {
+      if (externalProvider && !isRegisteredAgent(externalProvider) && currentProjectId) {
         try {
           const { project } = await getProject(currentProjectId);
           requiresProjectGrant ||= !!project.localFolder;
@@ -1649,6 +1661,7 @@ export default function SessionComposerAdapter({
       if (
         requiresProjectGrant &&
         externalProvider &&
+        !isRegisteredAgent(externalProvider) &&
         (projectGrantChanged ||
           externalProject?.provider !== externalProvider ||
           externalProject.grant.state !== 'active')
@@ -1672,7 +1685,17 @@ export default function SessionComposerAdapter({
         const selected = externalAgents.data?.agents.find(
           (entry) => entry.provider === externalProvider
         );
-        if (!selected?.available || externalAgents.loading || externalAgents.error) {
+        if (
+          isRegisteredAgent(externalProvider) &&
+          !registered.query.data?.some((agent) => 'registered:' + agent.id === externalProvider)
+        ) {
+          setNotice(interfaceCopy('无法找到已接入的智能体，请在智能体目录中检查连接。'));
+          return;
+        }
+        if (
+          !isRegisteredAgent(externalProvider) &&
+          (!selected?.available || externalAgents.loading || externalAgents.error)
+        ) {
           pendingAuthorizedSend.current = { scope, value, provider: externalProvider };
           setDirectoryAccessRequested(false);
           setAgentAccessProvider(externalProvider);
@@ -1953,7 +1976,7 @@ export default function SessionComposerAdapter({
       if (result.error && !result.recoverySessionId) {
         const saved =
           prepared && materialDraft
-            ? interfaceCopy('已在「我的文件」建立《{{v0}}》。重新发送会继续使用这份文档。', {
+            ? interfaceCopy('已在「会话产物」建立《{{v0}}》。重新发送会继续使用这份文档。', {
                 v0: materialDraft.title
               })
             : '';
@@ -2003,6 +2026,7 @@ export default function SessionComposerAdapter({
       currentProjectId,
       nativeHistory,
       externalProject,
+      registered.query.data,
       externalAgents.data,
       externalAgents.loading,
       externalAgents.error,
@@ -2336,7 +2360,7 @@ export default function SessionComposerAdapter({
                 </span>
               ))}
               <span className="sess-reference-chip">
-                {interfaceCopy('新建到 · 我的文件 / {{v0}}', { v0: materialDraft.title })}
+                {interfaceCopy('新建到 · 会话产物 / {{v0}}', { v0: materialDraft.title })}
               </span>
               <ControlButton
                 htmlType="button"
@@ -2812,7 +2836,7 @@ export default function SessionComposerAdapter({
                       id: 'find-skills',
                       label: interfaceCopy('查找技能'),
                       description: interfaceCopy('搜索技能或从公开链接安装'),
-                      icon: Sparkles,
+                      icon: spectrumIcons.skill,
                       disabled: Boolean(locked) || !!agentId || preparingFresh,
                       onSelect: () => setSkillSearchScope(operationScope)
                     }

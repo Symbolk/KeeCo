@@ -4,6 +4,7 @@ import {
   adaptLegacyConnector,
   ConnectorRegistry,
   ConnectorRegistryError,
+  createCliAuthMethod,
   hostRequirementDenial,
   personalAppClientTypesOn,
   providerCatalog,
@@ -171,6 +172,11 @@ describe('host requirement denials (§9)', () => {
       clis: { gh: { version: '2.0.0', sha256: 'ab'.repeat(32) } }
     };
     expect(hostRequirementDenial({ cli: { name: 'gh', versionRange: '*' } }, withCli)).toBeNull();
+    const provider = providerOf({ authMethods: ['cli'] });
+    expect(
+      createCliAuthMethod({ command: 'tencent-meeting' }).available(provider, null, withCli)
+    ).toBe(false);
+    expect(createCliAuthMethod({ command: 'gh' }).available(provider, null, withCli)).toBe(true);
   });
 });
 

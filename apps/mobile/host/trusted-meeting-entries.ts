@@ -1,12 +1,12 @@
 import type { Composition } from '@keeco/plugins/composition/portable';
-import { meetingProjection } from '@keeco/plugins/builtin/meeting/portable';
+import { meetingProjection } from '@keeco/plugins/meeting/portable';
 import { mobileMeetingPayloads } from '@keeco/contracts/mobile-native-bridge';
 import { meetingSnapshot } from '@keeco/contracts';
 import {
   createMeetingService,
   createSqliteMeetingStore,
   type MeetingActor
-} from '@keeco/plugins/builtin/meeting/portable';
+} from '@keeco/plugins/meeting/portable';
 import { createMeetingTaskPort } from '@keeco/execution-plane/portable';
 import { SqliteRunLedgerPort } from '@keeco/plugin-platform/portable';
 import type { MobileSqliteDriver } from './sqlite-driver.js';
@@ -21,7 +21,7 @@ export async function openTrustedMeetings(
 ): Promise<Awaited<ReturnType<typeof openMeetingEntries>>> {
   let result!: Awaited<ReturnType<typeof openMeetingEntries>>;
   await composition.mount({
-    name: '@keeco/plugins/builtin/meeting',
+    name: '@keeco/plugins/meeting',
     projection: meetingProjection,
     plugin: {
       name: 'keeco-mobile-meeting',

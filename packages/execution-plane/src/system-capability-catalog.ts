@@ -9,6 +9,7 @@ import {
 } from './harness/mcp-tool-selection.js';
 import type { AccountWorkContext } from '@keeco/identity';
 import type { ExecutionBinding } from '@keeco/agent-runtime';
+import type { ConnectorToolDescriptor } from '@keeco/connections';
 import { capabilityPresentation, capabilityLocalization } from './capability-presentation.js';
 import { builtinCapabilityProvider } from './capability-plugins.js';
 import type { CapabilityProvider, ToolDefinition } from '@keeco/harness/runtime/tools';
@@ -78,7 +79,10 @@ export type CatalogToolDefinition = Pick<
 
 export class SystemCapabilityCatalog {
   private readonly registrations = new Map<object, readonly SystemCapability[]>();
-  constructor(private readonly runtimeTools?: () => readonly ToolDefinition[] | undefined) {}
+  constructor(
+    private readonly runtimeTools?: () => readonly ToolDefinition[] | undefined,
+    private readonly publicConnectors?: () => readonly ConnectorToolDescriptor[]
+  ) {}
 
   private project(tool: CatalogToolDefinition): SystemCapability {
     const provider = tool.capabilityProvider ?? builtinCapabilityProvider(tool);
@@ -188,6 +192,25 @@ export class SystemCapabilityCatalog {
       );
     const entries = [
       ...declared,
+      // Connector handlers live in individual Run scopes. Project the public host
+      // registry for permission checks without registering a global executable.
+      ...((!id || id.startsWith('connector.')) && this.publicConnectors
+        ? this.publicConnectors()
+            .filter((tool) => id === undefined || tool.id === id)
+            .map((tool) =>
+              this.project({
+                name: tool.id,
+                description: tool.title,
+                display: {
+                  provider: tool.providerTitle,
+                  operation: tool.title,
+                  summary: tool.title
+                },
+                parameters: tool.inputSchema,
+                sideEffect: tool.sideEffect
+              })
+            )
+        : []),
       ...[...(id === undefined ? this.installed.values() : [this.installed.get(id) ?? []])].flatMap(
         (sources) =>
           [...sources].flatMap((read) => {

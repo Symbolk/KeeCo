@@ -1,6 +1,6 @@
 import { sessionSseParser } from './sessionSse';
 
-import { loadOfficeRenderPreview } from '@keeco/plugins/builtin/office/client/api/office';
+import { loadOfficeRenderPreview } from '@keeco/plugins/documents/client/api/office';
 import { type OfficeDocument } from '@keeco/shared/api/types/office';
 
 /**
@@ -116,7 +116,7 @@ export interface SessionSubmitInputRequest {
   modelId?: string;
   agentId?: string;
   agentInstallationId?: string;
-  externalAgent?: import('@keeco/contracts').ExternalAgentProvider;
+  externalAgent?: import('@keeco/contracts').ExternalAgentSelection;
   externalProjectGrantId?: string;
   agentDebug?: import('@keeco/contracts').AgentSessionDebugReference;
   /** G1 multi-agent selection: each entry becomes one delegation child of

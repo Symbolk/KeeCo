@@ -14,7 +14,7 @@ vi.mock('@keeco/shared/hooks', () => ({
   useCreateAgentGrant: () => ({ mutateAsync: mocks.create, isPending: false }),
   useUsers: () => ({ data: [{ id: 'user-2', displayName: '同事' }], isLoading: false })
 }));
-vi.mock('@keeco/plugins/builtin/agents/client/hooks/catalog', () => ({
+vi.mock('@keeco/plugins/agents/client/hooks/catalog', () => ({
   useAgentReleaseCatalog: () => ({ ...mocks.query, refetch: mocks.refetch }),
   useCreateAgentGrant: () => ({ mutateAsync: mocks.create, isPending: false }),
   useUsers: () => ({ data: [{ id: 'user-2', displayName: '同事' }], isLoading: false })

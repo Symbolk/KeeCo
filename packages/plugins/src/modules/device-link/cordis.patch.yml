@@ -1,0 +1,3 @@
+- insert:
+    - id: keeco-device-link
+      name: '@keeco/plugins/device-link'

@@ -14,9 +14,9 @@ import {
   AppStoreManagementService,
   type AppStoreCatalog,
   type AppStoreInstallations
-} from '../../packages/app-store/dist/index.js';
-import { AgentAppStoreSource } from '../../packages/plugins/dist/composition/app-store-agent.js';
-import { NativeAppStoreSource } from '../../packages/plugins/dist/composition/app-store-native.js';
+} from '@keeco/plugin-platform/resources';
+import { AgentPublicationSource } from '../../packages/plugins/dist/modules/agents/publication.js';
+import { FeishuCalendarSource } from '../../packages/plugins/dist/modules/feishu/calendar-source.js';
 import { seedAgentSource } from './agent-source-evidence.js';
 
 export function agentStoreSourceContract(
@@ -40,7 +40,7 @@ export function agentStoreSourceContract(
       proof: { kind: 'session' as const, sessionId: newEntityId() }
     };
     let allowed = true;
-    const source = new AgentAppStoreSource(catalog, store, {
+    const source = new AgentPublicationSource(catalog, store, {
       authorize: async (p, resource) =>
         allowed &&
         p.kind === 'account' &&
@@ -106,7 +106,6 @@ export function agentStoreSourceContract(
         allowed = false;
       },
       management: new AppStoreManagementService(catalog, installations, {
-        publication: source,
         source
       })
     };
@@ -387,7 +386,7 @@ export function agentStoreSourceContract(
   it('cannot reclassify withdrawn native infrastructure as a recoverable developer source', async () => {
     const w = await world();
     try {
-      const native = (await new NativeAppStoreSource(w.catalog).initialize(w.owner)).items[0]!;
+      const native = await new FeishuCalendarSource(w.catalog).ensure(w.owner);
       const source = (await w.catalog.getSource(w.owner, native.item.id, native.version.id))!;
       const withdrawn = await w.catalog.withdraw(
         w.owner,
@@ -476,7 +475,7 @@ export function agentStoreSourceContract(
         })
       ).rejects.toMatchObject({ code: 'app_store_idempotency_conflict' });
       // New process service still reads the durable receipt; no mutable draft reconstruction.
-      const restarted = new AgentAppStoreSource(w.catalog, w.store, {
+      const restarted = new AgentPublicationSource(w.catalog, w.store, {
         authorize: async () => true,
         owner: async (creation) => creation.creator
       });

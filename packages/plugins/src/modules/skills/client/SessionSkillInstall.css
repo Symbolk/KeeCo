@@ -1,0 +1,15 @@
+.skill-install-search {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--keeco-space-2);
+}
+@media (max-width: 540px) {
+  .skill-install-search {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .skill-install-search > .skill-install-source {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+}

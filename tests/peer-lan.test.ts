@@ -752,3 +752,42 @@ it('checks compact QR expiry, revocation, secret and local network scope at the 
     code: 'peer_invitation_unavailable'
   });
 });
+
+it('identifies a nearby candidate only when the already-paired pinned certificate answers hello', async () => {
+  const a = await host('发起方'),
+    b = await host('已配对方');
+  const { pairingId } = await connected(a, b);
+  const bStatus = await b.status();
+  const bPort = Number(new URL(bStatus.endpoint!).port);
+  // An unpaired third host on the same link never gets identified.
+  const c = await host('陌生设备');
+  const cStatus = await c.status();
+  const cPort = Number(new URL(cStatus.endpoint!).port);
+  const result = await a.command<{
+    identified: { pairingId: string; deviceId: string; endpoint: string }[];
+  }>('nearby-verify', {
+    candidates: [
+      { address: '127.0.0.1', port: bPort },
+      { address: '127.0.0.1', port: cPort }
+    ]
+  });
+  expect(result.identified).toHaveLength(1);
+  expect(result.identified[0]!.pairingId).toBe(pairingId);
+  expect(result.identified[0]!.endpoint).toBe(`https://127.0.0.1:${bPort}`);
+  // The paired device is identified even before its endpoint changed; a second
+  // immediate call is rate-limited to bound probe traffic.
+  await expect(
+    a.command('nearby-verify', { candidates: [{ address: '127.0.0.1', port: bPort }] })
+  ).rejects.toMatchObject({ code: 'peer_rate_limited' });
+  a.advance(6000);
+  await expect(
+    a.command('nearby-verify', { candidates: [{ address: '127.0.0.1', port: cPort }] })
+  ).resolves.toEqual({ identified: [] });
+  // Extra input fields are rejected like every other peer command.
+  await expect(
+    a.command('nearby-verify', {
+      candidates: [{ address: '127.0.0.1', port: bPort }],
+      deviceId: 'forged'
+    })
+  ).rejects.toMatchObject({ code: 'peer_request_invalid' });
+});

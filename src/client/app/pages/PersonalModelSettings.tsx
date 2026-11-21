@@ -1,4 +1,4 @@
-import { fetchSpeechModels } from '@keeco/plugins/builtin/speech/client/api/asrStream';
+import { fetchSpeechModels } from '@keeco/plugins/speech/client/api/asrStream';
 import { saveSpeechModel } from '@keeco/shared/api/speechModelPreference';
 import { useSpeechModelPreferenceKey } from '@keeco/shared/hooks/useSpeechModelPreferenceKey';
 import { isProviderEndpoint } from '@keeco/contracts/provider-endpoint';
@@ -197,7 +197,7 @@ export function PersonalModelSettings({
             >
               {interfaceCopy('全部服务')}
             </Button>
-            <Button type="text" onClick={() => setEditing(true)}>
+            <Button variant="outlined" onClick={() => setEditing(true)}>
               {interfaceCopy('编辑连接')}
             </Button>
           </div>
@@ -219,7 +219,7 @@ export function PersonalModelSettings({
           <div className="personal-model-toolbar">
             <h2>{interfaceCopy('模型')}</h2>
             <Button
-              type="text"
+              variant="outlined"
               icon={<Plus size={16} />}
               disabled={selected.status !== 'active'}
               onClick={() => setAdding({ provider: selected })}
@@ -372,7 +372,7 @@ export function PersonalModelSettings({
                   <span>{interfaceCopy(modelSourceLabel(defaults.data.modelAccessSource))}</span>
                 )}
               </div>
-              <Button type="text" onClick={openDefault}>
+              <Button variant="outlined" onClick={openDefault}>
                 {interfaceCopy('更换')}
               </Button>
             </div>

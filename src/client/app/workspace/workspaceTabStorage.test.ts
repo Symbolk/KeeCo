@@ -334,3 +334,34 @@ it('discovers resources quietly and remembers dismissed views across session vis
   expect(third.result.current.tabs).toEqual([doc, code]);
   expect(third.result.current.active).toBe(code.key);
 });
+
+it('restores the main conversation for a retired coordinator tab and preserves member tabs', () => {
+  const member = {
+    key: 'session-agent:delegation:a',
+    kind: 'session-agent',
+    memberKey: 'delegation:a',
+    title: '甲'
+  };
+  localStorage.setItem(
+    workspaceLayoutKey('old-members'),
+    JSON.stringify({
+      version: 1,
+      active: 'session-agent:coordinator',
+      full: true,
+      tabs: [
+        {
+          key: 'session-agent:coordinator',
+          kind: 'session-agent',
+          memberKey: 'coordinator',
+          title: 'KeeCo'
+        },
+        member
+      ]
+    })
+  );
+  expect(readWorkspaceLayout('old-members')).toMatchObject({
+    active: null,
+    full: false,
+    tabs: [member]
+  });
+});

@@ -1,5 +1,5 @@
 import { authSubjectId } from '@keeco/shared/auth/subject';
-import { DocumentOperationSettings } from '@keeco/plugins/builtin/office/client/OfficeReferenceSettings';
+import { DocumentOperationSettings } from '@keeco/plugins/documents/client/OfficeReferenceSettings';
 import { useSettingsLayout } from '@keeco/components/advanced/SettingsLayout';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { changeInterfaceLanguage } from '@keeco/shared/i18n';
@@ -33,7 +33,7 @@ import {
 } from '../pages/userTaskDefaults';
 import { useAppSitePreferences } from '../sitePreferences';
 import './UserTaskDefaultsSettings.css';
-import { VoiceInputSettings } from '@keeco/plugins/builtin/speech/client/VoiceInputSettings';
+import { VoiceInputSettings } from '@keeco/plugins/speech/client/VoiceInputSettings';
 import { DesktopUpdateButton } from '../components/DesktopUpdateButton';
 import { readHostBridge } from '../../shared/host/hostBridge';
 import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
@@ -434,7 +434,7 @@ function SignedOutSettingsHint({ label }: { label: string }) {
           {label}。
         </p>
       </header>
-      <Button color="primary" onClick={() => requestLogin('manual')}>
+      <Button type="primary" onClick={() => requestLogin('manual')}>
         {interfaceCopy('登录 KeeCo')}
       </Button>
     </div>

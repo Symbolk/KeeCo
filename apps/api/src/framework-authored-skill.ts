@@ -6,9 +6,9 @@ import {
   validateNativeSkill,
   type SkillManifest,
   type SkillService
-} from '@keeco/plugins/builtin/skills';
-import { officeSkillDefinitions, OFFICE_SKILL_ACTOR } from '@keeco/plugins/builtin/office';
-import { meetingSkillDefinitions, MEETING_SKILL_ACTOR } from '@keeco/plugins/builtin/meeting';
+} from '@keeco/plugins/skills';
+import { officeSkillDefinitions, OFFICE_SKILL_ACTOR } from '@keeco/plugins/documents';
+import { meetingSkillDefinitions, MEETING_SKILL_ACTOR } from '@keeco/plugins/meeting';
 import { readHostBundle } from './builtin-bundles.js';
 import type { StandardRevision } from '@keeco/plugin-platform';
 import { stringify } from 'yaml';
@@ -89,7 +89,7 @@ export async function builtinSkillSource(
   release: StandardRevision,
   key: string
 ) {
-  const bundle = release.packageKey === '@keeco/bundle-documents' ? 'documents' : 'meeting';
+  const bundle = release.packageKey === '@keeco/plugins/documents' ? 'documents' : 'meeting';
   const expected = await readHostBundle(bundle);
   const office = bundle === 'documents';
   const definition = (office ? officeSkillDefinitions : meetingSkillDefinitions).find(

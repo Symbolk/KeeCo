@@ -7,9 +7,9 @@ import {
   tryResolveExperienceSurfaces,
   type ExperienceResolution,
   type ExperienceResolutionResult
-} from '@keeco/plugins/builtin/sessions/client';
+} from '@keeco/plugins/sessions/client';
 import { useTranslation } from 'react-i18next';
-import { useSelfAgentGrants } from '@keeco/plugins/builtin/agents/client/hooks/catalog';
+import { useSelfAgentGrants } from '@keeco/plugins/agents/client/hooks/catalog';
 import { ContentState } from '@keeco/components/basic';
 import { ProPageContainer } from '@keeco/components/advanced';
 import { GuestAccessEmpty } from '@keeco/components/advanced/auth/GuestAccess';

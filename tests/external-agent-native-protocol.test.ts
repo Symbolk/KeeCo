@@ -2,8 +2,8 @@ import { expect, it, vi } from 'vitest';
 import {
   CodexNativeLibrary,
   codexObservedTurnStatus
-} from '../packages/plugins/src/builtin/external-agents/codex-library.js';
-import { DesktopExternalAgentLibrary } from '../packages/plugins/src/builtin/external-agents/library.js';
+} from '../packages/plugins/src/modules/external-agents/codex-library.js';
+import { DesktopExternalAgentLibrary } from '../packages/plugins/src/modules/external-agents/library.js';
 
 it('requires completion evidence before treating unloaded Codex history as canceled', () => {
   expect(codexObservedTurnStatus({ status: 'interrupted', completedAt: null })).toBe('unknown');

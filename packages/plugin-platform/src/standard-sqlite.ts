@@ -24,6 +24,46 @@ import {
 } from './standard-types.js';
 import type { PluginComponentBinding } from './standard-types.js';
 
+/** Keep unchanged package history in SQLite. Only changed array entries cross the
+ * worker boundary; the revision check and the serving projection share one transaction. */
+function updateStandardState(
+  owner: string,
+  revision: number,
+  previous: StandardState,
+  next: StandardState
+): SqliteStatement[] {
+  const statements: SqliteStatement[] = [
+    {
+      sql: 'UPDATE standard_plugin_state SET revision=revision+1 WHERE owner_key=? AND revision=? RETURNING revision',
+      params: [owner, revision],
+      expectRows: 1
+    }
+  ];
+  for (const field of Object.keys(next) as (keyof StandardState)[]) {
+    const before = previous[field];
+    const after = next[field];
+    const edits: Record<string, unknown> = {};
+    for (const [index, entry] of after.entries()) {
+      if (index >= before.length || JSON.stringify(entry) !== JSON.stringify(before[index]))
+        edits[index] = entry;
+    }
+    if (before.length === after.length && !Object.keys(edits).length) continue;
+    const path = '$.' + field;
+    statements.push({
+      sql: `WITH edits AS MATERIALIZED (SELECT CAST(key AS INTEGER) AS i,value FROM json_each(?))
+        UPDATE standard_plugin_state SET state=json_set(state,?,json((
+          SELECT json_group_array(json(value)) FROM (
+            SELECT old.key AS i,old.value FROM json_each(state,?) old
+            WHERE old.key < ? AND old.key NOT IN (SELECT i FROM edits)
+            UNION ALL SELECT i,value FROM edits ORDER BY i
+          )
+        ))) WHERE owner_key=?`,
+      params: [JSON.stringify(edits), path, path, after.length, owner]
+    });
+  }
+  return statements;
+}
+
 /** Personal-local adapter. The database's OS lock excludes other processes;
  * all service instances share its coordination locks. Owner IO never holds a SQL transaction. */
 export class SqliteStandardPluginStore implements StandardPluginStore {
@@ -172,16 +212,19 @@ export class SqliteStandardPluginStore implements StandardPluginStore {
       // Domain SQL checks it without reparsing every package/audit on every row read.
       const admissions = componentAdmissions(ownerKey, tenantId, state);
       await this.db.transaction([
-        row
-          ? {
-              sql: 'UPDATE standard_plugin_state SET revision=revision+1,state=? WHERE owner_key=? AND revision=? RETURNING revision',
-              params: [serialized, ownerKey, Number(row.revision)],
-              expectRows: 1
-            }
-          : {
-              sql: 'INSERT INTO standard_plugin_state(owner_key,owner,tenant_id,revision,state) VALUES(?,?,?,1,?)',
-              params: [ownerKey, JSON.stringify(owner), tenantId, serialized]
-            },
+        ...(row
+          ? updateStandardState(
+              ownerKey,
+              Number(row.revision),
+              JSON.parse(String(row.state)),
+              state
+            )
+          : [
+              {
+                sql: 'INSERT INTO standard_plugin_state(owner_key,owner,tenant_id,revision,state) VALUES(?,?,?,1,?)',
+                params: [ownerKey, JSON.stringify(owner), tenantId, serialized]
+              }
+            ]),
         ...admissions
       ]);
       return result;

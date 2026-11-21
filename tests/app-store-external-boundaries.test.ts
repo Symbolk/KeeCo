@@ -3,7 +3,7 @@ import { expect, it } from 'vitest';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { newEntityId } from '@keeco/ids';
-import { ExternalPublicationService, publicationBinding } from '@keeco/app-store';
+import { ExternalPublicationService, publicationBinding } from '@keeco/plugin-platform/resources';
 import { externalWorld } from './helpers/external-publication-world.js';
 
 test('blocks actual secret leakage and never stores plaintext or publishes a failed package', async () => {
@@ -344,7 +344,7 @@ test('disposal aborts the real scan, fences pending completion and leaves durabl
     await expect(w.service.detail(w.owner, queued.id)).rejects.toMatchObject({
       code: 'app_store_unavailable'
     });
-    const { ExternalContentScanner } = await import('@keeco/app-store');
+    const { ExternalContentScanner } = await import('@keeco/plugin-platform/resources');
     const { resolve } = await import('node:path');
     resumed = new ExternalPublicationService(
       w.catalog,

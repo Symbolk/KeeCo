@@ -1,0 +1,69 @@
+.repository-authorization {
+  display: grid;
+  min-width: 0;
+  gap: var(--keeco-space-4);
+}
+.repository-authorization > p,
+.repository-authorization-permissions,
+.repository-authorization-permissions dd {
+  margin: 0;
+}
+.repository-authorization-permissions {
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-lg);
+  padding-inline: var(--keeco-space-4);
+}
+.repository-authorization-permissions > div {
+  display: grid;
+  row-gap: var(--keeco-space-1);
+  padding-block: var(--keeco-space-3);
+}
+.repository-authorization-permissions > div + div {
+  border-block-start: 1px solid var(--keeco-color-split);
+}
+.repository-authorization-permissions dt {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  color: var(--keeco-color-text-heading);
+  font-weight: var(--keeco-weight-strong);
+}
+.repository-authorization-permissions dt svg {
+  color: var(--keeco-color-text-secondary);
+  flex: none;
+}
+.repository-authorization-permissions dd {
+  padding-inline-start: calc(18px + var(--keeco-space-2));
+  color: var(--keeco-color-text-secondary);
+  line-height: var(--keeco-leading-body);
+}
+.repository-authorization-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  flex-wrap: wrap;
+}
+.repository-authorization-notice {
+  align-items: start;
+}
+.repository-authorization-notice .repository-notice-actions {
+  align-self: center;
+}
+.repository-authorization-notice-with-description {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--keeco-space-2);
+}
+.repository-authorization-notice .repository-notice-icon,
+.repository-authorization-notice .repository-notice-title,
+.repository-authorization-notice .repository-notice-actions {
+  margin: 0;
+}
+.repository-authorization-notice .repository-notice-description {
+  margin-block-start: var(--keeco-space-1);
+}
+.repository-authorization-notice .repository-notice-actions {
+  grid-column: 2;
+  justify-self: end;
+}

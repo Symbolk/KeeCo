@@ -21,9 +21,9 @@ import {
   createSessionMeetingTaskTools,
   createSessionMeetingEvidenceReader
 } from '@keeco/execution-plane';
-import { SessionService } from '@keeco/plugins/builtin/sessions';
-import { createSqliteMeetingStore, createMeetingService } from '@keeco/plugins/builtin/meeting';
-import { meetingToolContributions } from '../packages/plugins/src/builtin/meeting/tools.js';
+import { SessionService } from '@keeco/plugins/sessions';
+import { createSqliteMeetingStore, createMeetingService } from '@keeco/plugins/meeting';
+import { meetingToolContributions } from '../packages/plugins/src/modules/meeting/tools.js';
 import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import { SqliteApplicationPermissionDeclarations } from '../packages/execution-plane/src/application-permission-declarations.js';

@@ -13,7 +13,7 @@ import {
   ContainerRepositoryCloneRunner,
   ContainerRepositoryGitRuntime
 } from '@keeco/execution-plane';
-import { PgProjectFiles, PgProjects } from '@keeco/plugins/builtin/sessions';
+import { PgProjectFiles, PgProjects } from '@keeco/plugins/sessions';
 import type { RepositoryCloneView } from '@keeco/contracts';
 import type { RepositoryHostingOptions } from '@keeco/connections';
 import { accountCookie, accountWorld } from './helpers/account-world.js';

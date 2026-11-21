@@ -49,15 +49,17 @@ export interface FrameSnapshot {
 export class FrameRing {
   private sequence = 0;
   private readonly frames: ScreenFrame[] = [];
+  private readonly pixels = new WeakMap<ScreenFrame, Uint8Array>();
 
   constructor(readonly max = FRAME_RING_MAX) {}
 
   /** Ingest one frame from the source; returns its sequence id. */
-  ingest(frame: Omit<ScreenFrame, 'frameId'>): number {
+  ingest(frame: Omit<ScreenFrame, 'frameId'>, pixels?: Uint8Array): number {
     if (typeof frame.dataRef !== 'string' || frame.dataRef.length === 0)
       throw new Error('frame without bytes is not a frame');
     this.sequence += 1;
     const entry: ScreenFrame = { ...frame, frameId: this.sequence };
+    if (pixels) this.pixels.set(entry, pixels);
     this.frames.unshift(entry);
     if (this.frames.length > this.max) this.frames.length = this.max;
     return entry.frameId;
@@ -69,6 +71,13 @@ export class FrameRing {
 
   hasDataRef(dataRef: string): boolean {
     return this.frames.some((frame) => frame.dataRef === dataRef);
+  }
+
+  /** Available only while this resource still serves the frame. */
+  livePixels(dataRef: string): { bytes: Uint8Array; mimeType: string } | undefined {
+    const frame = this.frames.find((item) => item.dataRef === dataRef);
+    const bytes = frame && this.pixels.get(frame);
+    return frame && bytes ? { bytes, mimeType: frame.mimeType } : undefined;
   }
 
   clear(): void {

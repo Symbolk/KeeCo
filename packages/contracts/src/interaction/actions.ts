@@ -40,7 +40,30 @@ export const keyTokenSchema = z
   .regex(/^[A-Za-z0-9^](?:[A-Za-z0-9^+_-]{0,31})(?:\+[A-Za-z0-9^](?:[A-Za-z0-9^+_-]{0,31})){0,5}$/);
 export type KeyToken = z.infer<typeof keyTokenSchema>;
 
+const dragActionSchema = z.strictObject({
+  kind: z.literal('drag'),
+  target: observedTargetSchema,
+  frameRef: externalTokenSchema,
+  transformRevision: revisionSchema,
+  from: pointSchema,
+  to: pointSchema
+});
+
+const wheelPointSchema = z.strictObject({
+  frameRef: externalTokenSchema,
+  transformRevision: revisionSchema,
+  x: logicalPixels,
+  y: logicalPixels
+});
+
 export const semanticActionSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('switch_page'), target: observedTargetSchema }),
+  z.strictObject({
+    kind: z.literal('respond_dialog'),
+    target: observedTargetSchema,
+    decision: z.enum(['accept', 'dismiss']),
+    promptText: boundedText.optional()
+  }),
   /** Activate/click/tap a target. */
   z.strictObject({
     kind: z.literal('activate'),
@@ -65,14 +88,7 @@ export const semanticActionSchema = z.discriminatedUnion('kind', [
     target: observedTargetSchema,
     axis: z.enum(['x', 'y']),
     delta: scrollDelta,
-    at: z
-      .strictObject({
-        frameRef: externalTokenSchema,
-        transformRevision: revisionSchema,
-        x: logicalPixels,
-        y: logicalPixels
-      })
-      .optional()
+    at: wheelPointSchema.optional()
   }),
   /** Press a key or chord while a target holds focus. */
   z.strictObject({
@@ -94,20 +110,62 @@ export const semanticActionSchema = z.discriminatedUnion('kind', [
     y: logicalPixels,
     action: z.enum(['click', 'double_click'])
   }),
-  /** Drag between two logical-pixel points of the same frame capture. */
-  z.strictObject({
-    kind: z.literal('drag'),
-    target: observedTargetSchema,
-    frameRef: externalTokenSchema,
-    transformRevision: revisionSchema,
-    from: pointSchema,
-    to: pointSchema
-  })
+  dragActionSchema
 ]);
 export type SemanticAction = z.infer<typeof semanticActionSchema>;
 
+/** Incremental mouse input belongs exclusively to the authenticated human control port. */
+export const humanDragSchema = dragActionSchema.extend({
+  stream: z.strictObject({
+    key: externalTokenSchema,
+    phase: z.enum(['start', 'move', 'end', 'cancel'])
+  })
+});
+export type HumanDragAction = z.infer<typeof humanDragSchema>;
+// Trackpads supply both components of one native wheel event. Preserve its
+// target and cancelability while retaining the single-axis contract for agents.
+const humanWheelSchema = z.strictObject({
+  kind: z.literal('scroll'),
+  target: observedTargetSchema,
+  axis: z.literal('y'),
+  delta: scrollDelta,
+  deltaX: scrollDelta,
+  at: wheelPointSchema
+});
+export type HumanWheelAction = z.infer<typeof humanWheelSchema>;
+export const humanControlActionSchema = z.union([
+  semanticActionSchema,
+  humanDragSchema,
+  humanWheelSchema
+]);
+export type HumanControlAction = z.infer<typeof humanControlActionSchema>;
+
+export type BrowserPageAction = Extract<SemanticAction, { kind: 'switch_page' | 'respond_dialog' }>;
+export interface BrowserActivity {
+  kind: 'read' | 'observe' | 'click' | 'drag' | 'type' | 'scroll' | 'wait' | 'workflow';
+  transformRevision: number;
+  fence: number;
+  point?: { x: number; y: number };
+}
+export interface BrowserPageTab {
+  activity?: BrowserActivity;
+  targetRef: string;
+  url: string;
+  title: string;
+  active?: boolean;
+  target?: z.infer<typeof observedTargetSchema>;
+  dialog?: {
+    type: 'alert' | 'confirm' | 'prompt' | 'beforeunload';
+    message: string;
+    defaultValue: string;
+    target: z.infer<typeof observedTargetSchema>;
+  };
+}
+
 /** Closed set of action kinds — mirrors the union for capability lists. */
 export const semanticActionKindSchema = z.enum([
+  'switch_page',
+  'respond_dialog',
   'activate',
   'set_text',
   'select',
@@ -141,6 +199,7 @@ export const waitRequestSchema = z.strictObject({
     'download_finished'
   ]),
   target: observedTargetSchema.optional(),
+  previousValue: boundedText.optional(),
   timeoutMs: z.number().int().min(100).max(60_000)
 });
 export type WaitRequest = z.infer<typeof waitRequestSchema>;

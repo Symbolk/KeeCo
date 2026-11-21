@@ -25,14 +25,14 @@ import {
   THEME_LAYOUTS,
   themeVariantColors
 } from '@keeco/office-kernel';
-import { textOccupancy } from '../../packages/plugins/src/builtin/office/kernel/src/model.js';
-import '../../packages/plugins/src/builtin/office/service/src/node-platform.js';
+import { textOccupancy } from '../../packages/plugins/src/modules/office/kernel/src/model.js';
+import '../../packages/plugins/src/modules/office/service/src/node-platform.js';
 import {
   docxEngine,
   pptxEngine,
   xlsxEngine
-} from '../../packages/plugins/src/builtin/office/service/src/formats-core.js';
-import { draftTemplateManifest } from '../../packages/plugins/src/builtin/office/service/src/service.js';
+} from '../../packages/plugins/src/modules/office/service/src/formats-core.js';
+import { draftTemplateManifest } from '../../packages/plugins/src/modules/office/service/src/service.js';
 import {
   convertLegacySlide,
   inspectDocument,
@@ -47,7 +47,7 @@ import {
   paintBrandDocxStyles,
   paintBrandFontNames,
   paintBrandXlsxStyles
-} from '../../packages/plugins/src/builtin/office/kernel/src/theme-variants.js';
+} from '../../packages/plugins/src/modules/office/kernel/src/theme-variants.js';
 
 const host = createNodeHost();
 
@@ -1350,7 +1350,7 @@ describe('office theme packages', () => {
     const marked = recolorStoredPart(
       readFileSync(
         new URL(
-          '../../packages/plugins/src/builtin/office/kernel/themes/briefing.pptx',
+          '../../packages/plugins/src/modules/office/kernel/themes/briefing.pptx',
           import.meta.url
         )
       ),
@@ -1461,7 +1461,7 @@ describe('office theme packages', () => {
     const shipped = new Uint8Array(
       readFileSync(
         new URL(
-          '../../packages/plugins/src/builtin/office/kernel/themes/briefing.pptx',
+          '../../packages/plugins/src/modules/office/kernel/themes/briefing.pptx',
           import.meta.url
         )
       )
@@ -1470,7 +1470,7 @@ describe('office theme packages', () => {
     const word = new TextDecoder().decode(
       readFileSync(
         new URL(
-          '../../packages/plugins/src/builtin/office/kernel/themes/briefing.docx',
+          '../../packages/plugins/src/modules/office/kernel/themes/briefing.docx',
           import.meta.url
         )
       )
@@ -1497,7 +1497,7 @@ describe('office theme packages', () => {
     const text = (id: string, part: string) => {
       const bytes = readFileSync(
         new URL(
-          `../../packages/plugins/src/builtin/office/kernel/themes/${id}.docx`,
+          `../../packages/plugins/src/modules/office/kernel/themes/${id}.docx`,
           import.meta.url
         )
       );
@@ -1523,7 +1523,7 @@ describe('office theme packages', () => {
     const part = (id: string, extension: string, name: string) => {
       const bytes = readFileSync(
         new URL(
-          `../../packages/plugins/src/builtin/office/kernel/themes/${id}.${extension}`,
+          `../../packages/plugins/src/modules/office/kernel/themes/${id}.${extension}`,
           import.meta.url
         )
       );
@@ -1562,7 +1562,7 @@ describe('office theme packages', () => {
     for (const [id, want] of Object.entries(expected)) {
       const bytes = readFileSync(
         new URL(
-          `../../packages/plugins/src/builtin/office/kernel/themes/${id}.pptx`,
+          `../../packages/plugins/src/modules/office/kernel/themes/${id}.pptx`,
           import.meta.url
         )
       );
@@ -1585,7 +1585,7 @@ describe('office theme packages', () => {
     const note = (id: string) => {
       const bytes = readFileSync(
         new URL(
-          `../../packages/plugins/src/builtin/office/kernel/themes/${id}.pptx`,
+          `../../packages/plugins/src/modules/office/kernel/themes/${id}.pptx`,
           import.meta.url
         )
       );
@@ -1603,7 +1603,7 @@ describe('office theme packages', () => {
     const quote = (id: string) => {
       const bytes = readFileSync(
         new URL(
-          `../../packages/plugins/src/builtin/office/kernel/themes/${id}.docx`,
+          `../../packages/plugins/src/modules/office/kernel/themes/${id}.docx`,
           import.meta.url
         )
       );
@@ -1649,7 +1649,7 @@ describe('office theme packages', () => {
     const size = (id: string, styleId: string) => {
       const bytes = readFileSync(
         new URL(
-          `../../packages/plugins/src/builtin/office/kernel/themes/${id}.docx`,
+          `../../packages/plugins/src/modules/office/kernel/themes/${id}.docx`,
           import.meta.url
         )
       );
@@ -1724,7 +1724,7 @@ describe('office theme packages', () => {
     const part = (id: string, name: string) => {
       const bytes = readFileSync(
         new URL(
-          `../../packages/plugins/src/builtin/office/kernel/themes/${id}.docx`,
+          `../../packages/plugins/src/modules/office/kernel/themes/${id}.docx`,
           import.meta.url
         )
       );
@@ -1874,7 +1874,7 @@ describe('office theme packages', () => {
     const styles = (id: string) => {
       const bytes = readFileSync(
         new URL(
-          `../../packages/plugins/src/builtin/office/kernel/themes/${id}.xlsx`,
+          `../../packages/plugins/src/modules/office/kernel/themes/${id}.xlsx`,
           import.meta.url
         )
       );
@@ -1908,7 +1908,7 @@ describe('office theme packages', () => {
     const shipped = new Uint8Array(
       readFileSync(
         new URL(
-          '../../packages/plugins/src/builtin/office/kernel/themes/briefing.pptx',
+          '../../packages/plugins/src/modules/office/kernel/themes/briefing.pptx',
           import.meta.url
         )
       )
@@ -2155,7 +2155,7 @@ describe('office theme packages', () => {
     const layout = (id: string, name: string) => {
       const bytes = readFileSync(
         new URL(
-          `../../packages/plugins/src/builtin/office/kernel/themes/${id}.pptx`,
+          `../../packages/plugins/src/modules/office/kernel/themes/${id}.pptx`,
           import.meta.url
         )
       );
@@ -2185,7 +2185,7 @@ describe('office theme packages', () => {
     const deck = deckFromTheme(
       readFileSync(
         new URL(
-          '../../packages/plugins/src/builtin/office/kernel/themes/launch.pptx',
+          '../../packages/plugins/src/modules/office/kernel/themes/launch.pptx',
           import.meta.url
         )
       ),

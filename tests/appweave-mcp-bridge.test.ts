@@ -28,6 +28,43 @@ import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
  * external project.
  */
 
+it('keeps browser drivers, profiles and implicit ports with their originating conversation', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'keeco-appweave-conversations-'));
+  const client = new Client({ name: 'session-fixture', version: '1' });
+  const first = 'a'.repeat(64),
+    second = 'b'.repeat(64);
+  const call = (scope: string, name: string, args: Record<string, unknown> = {}) =>
+    client.callTool({ name, arguments: args, _meta: { 'ac.cn.tlaic.keeco/conversation': scope } });
+  try {
+    await client.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        cwd: root,
+        args: [
+          resolve('apps/api/dist/appweave-mcp-adapter.js'),
+          resolve('tests/fixtures/appweave-engines/browser-peer.mjs')
+        ],
+        env: { APPWEAVE_REPO: root }
+      })
+    );
+    const launchA = await call(first, 'browser_launch');
+    expect(JSON.stringify(launchA.content)).toContain(first);
+    expect((await call(second, 'browser_list_pages')).isError).toBe(true);
+    const launchB = await call(second, 'browser_launch');
+    expect(JSON.stringify(launchB.content)).toContain(second);
+    const pagesA = await call(first, 'browser_list_pages');
+    const pagesB = await call(second, 'browser_list_pages');
+    expect(pagesA.isError || pagesB.isError).toBeFalsy();
+    expect(pagesA.content).not.toEqual(pagesB.content);
+    expect((await call(first, 'browser_close')).isError).toBeFalsy();
+    expect((await call(first, 'browser_list_pages')).isError).toBe(true);
+    expect((await call(second, 'browser_list_pages')).content).toEqual(pagesB.content);
+  } finally {
+    await client.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 const dist = process.env.APPWEAVE_MCP_DIST;
 it.skipIf(!dist)(
   'keeps implicit browser calls on the launched random port and preserves explicit ports',

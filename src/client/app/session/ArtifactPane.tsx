@@ -13,7 +13,7 @@ import type { JSX } from 'react';
 
 import { useEffect, useMemo, useState } from 'react';
 import { Code2, Download, Eye, MessageSquarePlus, PanelLeftOpen, X } from 'lucide-react';
-import { useOfficePreview } from '@keeco/plugins/builtin/office/client/OfficePreview';
+import { useOfficePreview } from '@keeco/plugins/documents/client/OfficePreview';
 import {
   artifactKind,
   artifactTypeLabel,
@@ -29,7 +29,7 @@ import {
 } from './ArtifactPreview';
 import type { SessionItemView } from './types';
 import type { SessionResourceDescription } from './sessionApi';
-import { FileTabActions } from '@keeco/plugins/builtin/office/client/FileTabActions';
+import { FileTabActions } from '@keeco/plugins/documents/client/FileTabActions';
 import { FileSystemExplorer } from '../workspace/FileSystemExplorer';
 
 export interface ArtifactReference {

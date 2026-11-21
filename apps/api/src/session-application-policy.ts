@@ -1,7 +1,8 @@
+import { shippedPermissionDefinitions } from '@keeco/plugins/composition';
 import type { CapabilityPermissions } from '@keeco/execution-plane';
 import type { SessionTitleSourceFact } from '@keeco/execution-plane';
-import type { SessionTitleResult } from '@keeco/plugins/builtin/sessions';
-import { derivationSourceAllowed, readingPositionOf } from '@keeco/plugins/builtin/sessions';
+import type { SessionTitleResult } from '@keeco/plugins/sessions';
+import { derivationSourceAllowed, readingPositionOf } from '@keeco/plugins/sessions';
 import type { SqliteStatement } from '@keeco/storage';
 import { PluginUnavailableError } from './plugin-errors.js';
 
@@ -14,21 +15,7 @@ export const SESSION_APPLICATION_PERMISSIONS = [
 ] as const;
 export type SessionApplicationPermission = (typeof SESSION_APPLICATION_PERMISSIONS)[number];
 
-export const sessionApplicationDefinitions = Object.entries({
-  read: '读取会话',
-  create: '新建会话',
-  send: '发送与继续',
-  manage: '管理会话'
-}).map(([operation, title]) => ({
-  id: `sessions.${operation}`,
-  capability: `sessions.${operation}`,
-  title,
-  description: title,
-  domain: '会话与消息',
-  sideEffect: operation === 'read' ? ('none' as const) : ('idempotent' as const),
-  schema: { type: 'object', properties: {} },
-  registered: true
-}));
+export const sessionApplicationDefinitions = shippedPermissionDefinitions('desktop').sessions ?? [];
 
 export interface SessionApplicationPrincipal {
   readonly tenantId: string;
@@ -151,7 +138,7 @@ export class SessionTitleDispatchRefused extends Error {
 
 /** The session facts the dispatch guard needs — the ONE Session authority. */
 export type SessionSourceAccessStore = Pick<
-  import('@keeco/plugins/builtin/sessions').SessionStore,
+  import('@keeco/plugins/sessions').SessionStore,
   'getSession' | 'listMemberships'
 >;
 
@@ -384,8 +371,8 @@ export const withSessionTitleDispatchRefusal = async <T>(
  */
 export const sessionTitleRenameOf = (
   permissions: Pick<CapabilityPermissions, 'withApplicationPolicy'> | undefined,
-  titles: Pick<import('@keeco/plugins/builtin/sessions').SessionTitles, 'rename'>
-): Pick<import('@keeco/plugins/builtin/sessions').SessionTitles, 'rename'> => ({
+  titles: Pick<import('@keeco/plugins/sessions').SessionTitles, 'rename'>
+): Pick<import('@keeco/plugins/sessions').SessionTitles, 'rename'> => ({
   rename: (scope, actor, sessionId, request) => {
     if (!permissions) return titles.rename(scope, actor, sessionId, request);
     return permissions

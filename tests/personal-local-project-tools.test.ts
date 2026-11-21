@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { configSchema } from '@keeco/config';
-import { SqliteProjects } from '@keeco/plugins/builtin/sessions';
+import { SqliteProjects } from '@keeco/plugins/sessions';
 import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
 
 describe('personal-local project and authorization owners', () => {

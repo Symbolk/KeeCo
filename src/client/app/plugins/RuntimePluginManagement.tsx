@@ -95,7 +95,7 @@ function ManagementContent({
       await Promise.all([
         client.invalidateQueries({ queryKey: ['runtime-plugin-management'] }),
         refreshUIPlugins(client),
-        client.invalidateQueries({ queryKey: ['app-store'] })
+        client.invalidateQueries({ queryKey: ['published-plugin-resources'] })
       ]);
     } catch {
       setError('操作未确认，请刷新状态后重试。');

@@ -6,7 +6,7 @@ import {
   type ResourceMemoryProvider,
   type MemoryCommands,
   type MemoryWritePolicySource
-} from '@keeco/plugins/builtin/memory/portable';
+} from '@keeco/plugins/memory/portable';
 import {
   coreMemoryInputGuard,
   SessionEvidenceReader,

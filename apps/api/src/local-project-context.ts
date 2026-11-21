@@ -1,10 +1,10 @@
-import type { LocalProjectFolders, ProjectApplicationGuard } from '@keeco/plugins/builtin/projects';
+import type { LocalProjectFolders, ProjectApplicationGuard } from '@keeco/plugins/projects';
 import type { ProjectContextSource } from '@keeco/execution-plane';
 import type {
   SqliteProjects,
   SqliteProjectFiles,
   SqliteProjectMaterials
-} from '@keeco/plugins/builtin/sessions';
+} from '@keeco/plugins/sessions';
 
 export function localSessionWorkspaceTargets(
   localFolders: Pick<LocalProjectFolders, 'sessionFolder' | 'has'> | undefined,

@@ -4,11 +4,11 @@ import type { Principal, AppStoreOwner } from '@keeco/contracts';
 import type { AccountParticipationService, AccountAuthentication } from '@keeco/identity';
 import type { CatalogActor, ModelSourceAuthor } from '@keeco/model-gateway';
 import { CatalogError } from '@keeco/model-gateway';
-import type { ModelAppStoreAuthority } from '@keeco/plugins/composition';
+import type { ModelPublicationAuthority } from '@keeco/plugins/composition';
 import { agentAuthoringPrincipal } from './agent-store-publication.js';
 import { managementRequestContext } from './management-credentials.js';
 
-export interface ModelRootSourceAuthority extends ModelAppStoreAuthority {
+export interface ModelRootSourceAuthority extends ModelPublicationAuthority {
   author(request: FastifyRequest, actor: CatalogActor): Promise<ModelSourceAuthor | undefined>;
 }
 function forbidden(): never {

@@ -6,7 +6,7 @@ import {
   WorkflowDebugService,
   WorkflowAuthorizationModeController,
   type AgentPlatformStore
-} from '@keeco/plugins/builtin/agents';
+} from '@keeco/plugins/agents';
 import { registerWorkflowRoutes, type WorkflowRouteOptions } from './workflows.js';
 
 type Actor = { tenantId: string; userId: string };

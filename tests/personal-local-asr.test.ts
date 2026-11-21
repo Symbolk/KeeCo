@@ -71,6 +71,7 @@ async function world() {
   };
 }
 
+// The owner, its reopened host and an independent owner each run full migrations.
 it('stores meeting attachments in the isolated local byte owner and restores them after restart', async () => {
   const w = await world();
   const content = Buffer.from('会议结论：下周继续核验。');
@@ -113,7 +114,7 @@ it('stores meeting attachments in the isolated local byte owner and restores the
   expect((await w.get(url)).rawPayload.equals(content)).toBe(true);
   const other = await world();
   expect((await other.get(url)).statusCode).toBe(404);
-});
+}, 120_000);
 
 it('mounts personal ASR with encrypted account-owned persistence, masked reads and fail-closed keys', async () => {
   const w = await world();

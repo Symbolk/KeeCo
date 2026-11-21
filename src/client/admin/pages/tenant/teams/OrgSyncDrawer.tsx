@@ -38,9 +38,7 @@ import {
 } from '@keeco/shared/hooks';
 import { buildTeamTree, type TeamTreeNode } from '@keeco/shared/domain';
 
-const onlineSyncProviders = ['feishu'] as const;
-
-type OnlineSyncProvider = (typeof onlineSyncProviders)[number];
+type OnlineSyncProvider = NonNullable<EnterpriseAuthSettings['orgSyncProvider']>;
 type OrgSource = 'online' | 'excel';
 
 interface TargetTeamOption {
@@ -74,8 +72,8 @@ export function OrgSyncDrawer({
   const teamsQuery = useTeams({ enabled: open });
 
   const settings: EnterpriseAuthSettings[] = settingsQuery.data ?? [];
-  const onlineProviders = onlineSyncProviders.filter((provider) =>
-    settings.some((item) => item.provider === provider && item.enabled && item.corpId?.trim())
+  const onlineProviders = settings.flatMap((item) =>
+    item.orgSyncProvider && item.enabled && item.corpId?.trim() ? [item.orgSyncProvider] : []
   );
   const hasOnlineProvider = onlineProviders.length > 0;
 

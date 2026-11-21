@@ -14,8 +14,16 @@ const webAddress = (value: unknown): value is string => {
   }
 };
 
-/** The tab checkpoint outlives its driver. Only the run that owned the page can
- * rebuild it automatically, through a fresh governed browser.open dispatch. */
+const restartable = (resource?: ResourceRecord | null) =>
+  resource?.kind === 'browser' &&
+  resource.status === 'unavailable' &&
+  resource.statusReason === 'local_host_restarted' &&
+  resource.launchSpec.launchMode === 'isolated' &&
+  !resource.launchSpec.executionNodeId &&
+  !resource.launchSpec.attachEndpointId;
+
+/** Run recovery uses governed browser.open. A selected workspace tab can
+ * independently recover its saved location through the human launcher. */
 export async function openLocalBrowserPages(
   db: SqliteDatabase,
   store: InteractionStore,
@@ -157,25 +165,27 @@ export async function openLocalBrowserPages(
         }
       });
     },
-    async presentation(id: string) {
+    async presentation(id: string, resource?: ResourceRecord) {
       const page = (
         await db.query(
           'SELECT p.*,r.status FROM local_browser_pages p LEFT JOIN local_browser_restores r USING(resource_id) WHERE p.resource_id=?',
           [id]
         )
       ).rows[0];
-      if (!page) return {};
-      const runId = String(page.run_id);
+      const available = restartable(resource ?? (await store.getResource(id)));
+      const runId = String(page?.run_id);
       const restoringPage =
-        page.status === 'pending' && (await runs.getRun(runId))?.status === 'running';
+        page?.status === 'pending' && (await runs.getRun(runId))?.status === 'running';
       return {
-        ...(page.replaces ? { replacesResourceId: String(page.replaces) } : {}),
-        ...(webAddress(page.url) ? { url: page.url } : {}),
+        ...(page?.replaces ? { replacesResourceId: String(page.replaces) } : {}),
+        ...(webAddress(page?.url) ? { url: page.url } : {}),
         ...(restoringPage
           ? { recovery: 'opening' as const }
-          : page.status === 'failed'
+          : page?.status === 'failed'
             ? { recovery: 'failed' as const }
-            : {})
+            : available
+              ? { recovery: 'available' as const }
+              : {})
       };
     },
     async manual<T extends { resourceId: string }>(
@@ -183,25 +193,34 @@ export async function openLocalBrowserPages(
       owner: string,
       sessionId: string,
       url: string,
-      launch: () => Promise<T>
+      launch: (url: string) => Promise<T>,
+      restartOnly = false
     ) {
       return db.coordinate(`browser-restore:${id}`, async () => {
-        const source = (
-          await store.listSessionResources({ ownerSubjectId: owner, sessionId })
-        ).find((r) => r.id === id);
+        const resources = await store.listSessionResources({ ownerSubjectId: owner, sessionId });
+        const source = resources.find((r) => r.id === id);
         if (!source || source.kind !== 'browser')
           throw new ClientPortError('resource_not_found', '无法访问此网页。');
+        if (restartOnly && !restartable(source))
+          throw new ClientPortError('view_not_negotiable', '网页状态已改变，请重新查看。');
         const next = await replacement(id);
-        const page = next ? await store.getResource(String(next)) : null;
-        if (page && page.ownerSubjectId === owner && ['ready', 'active'].includes(page.status))
+        const page = next ? resources.find((row) => row.id === next) : undefined;
+        if (
+          page &&
+          page.kind === 'browser' &&
+          (['ready', 'active'].includes(page.status) || (restartOnly && restartable(page)))
+        ) {
+          const saved = await checkpoint(page.id);
           return {
             resourceId: page.id,
             kind: 'browser',
             status: page.status,
             fence: Number(page.fence),
             createdAt: page.createdAt,
-            updatedAt: page.updatedAt
+            updatedAt: page.updatedAt,
+            ...(webAddress(saved?.url) ? { url: saved.url } : {})
           };
+        }
         if (!['closed', 'unavailable'].includes(source.status))
           throw new ClientPortError('view_not_negotiable', '网页状态已改变，请重新查看。');
         if (next)
@@ -218,9 +237,13 @@ export async function openLocalBrowserPages(
           (await runs.getRun(String(saved.run_id)))?.status === 'running'
         )
           throw new ClientPortError('view_not_negotiable', '任务正在恢复网页。');
-        const resource = await launch();
-        await record(resource.resourceId, null, url, id);
-        return resource;
+        // Older tabs may only have their last URL in the workspace layout.
+        const address = restartOnly && webAddress(saved?.url) ? saved.url : url;
+        if (!webAddress(address))
+          throw new ClientPortError('view_not_negotiable', '无法恢复此网页地址。');
+        const resource = await launch(address);
+        await record(resource.resourceId, null, address, id);
+        return { ...resource, url: address };
       });
     }
   };

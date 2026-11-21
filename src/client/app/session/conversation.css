@@ -97,11 +97,15 @@
   margin-block: var(--keeco-space-3);
 }
 .sess-process-failure {
-  color: var(--keeco-color-error);
-  font-size: var(--keeco-font-caption);
+  color: var(--keeco-color-text-body);
   white-space: nowrap;
 }
 
 .sess-process .sess-question-results[hidden] {
+  display: none;
+}
+
+/* Final reply text stays visible while its reasoning follows the turn disclosure. */
+[data-turn-process-answer] .sess-reasoning[data-variant='think'] {
   display: none;
 }

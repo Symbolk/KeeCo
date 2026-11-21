@@ -5,6 +5,7 @@ import {
 } from '@keeco/agent-runtime';
 import {
   installedSkillId,
+  isWithdrawnBuiltinPackage,
   localizedAssetField,
   sessionPluginSelectionKey,
   type CatalogAssetKind,
@@ -16,10 +17,10 @@ import {
 } from '@keeco/contracts';
 import type { CatalogSkillPin, InstalledSkillCatalog } from '@keeco/contracts';
 import type { AgentPinAuthority, AgentSubmissionReference } from '@keeco/agent-runtime';
-import { AgentPlatformError } from '@keeco/plugins/builtin/agents';
+import { AgentPlatformError } from '@keeco/plugins/agents';
 import type { ExecutionPrincipal } from '@keeco/agent-runtime';
-import type { AgentAuthoringService, AgentLifecycleService } from '@keeco/plugins/builtin/agents';
-import type { LingjiCommunity } from '@keeco/plugins/builtin/lingji-community';
+import type { AgentAuthoringService, AgentLifecycleService } from '@keeco/plugins/agents';
+import type { LingjiCommunity } from '@keeco/plugins/lingji-community';
 import type { CordisCatalogReader } from './cordis-plugin-views.js';
 import type { CordisPluginDocument } from './cordis-plugin-catalog.js';
 import { executableAgentConfigs } from './agent-center.js';
@@ -46,7 +47,7 @@ type CatalogSources = {
   agents(): { authoring: AgentAuthoringService; lifecycle: AgentLifecycleService } | null;
   externalAgents?(actor: Actor): Promise<readonly ExternalAgentAvailability[]>;
   store?(actor: Actor): Promise<{
-    service: import('@keeco/app-store').AppStoreManagementService;
+    service: import('@keeco/plugin-platform/resources').AppStoreManagementService;
     owner: import('@keeco/contracts').AppStoreOwner;
   } | null>;
   community(actor: Actor): Promise<Pick<LingjiCommunity, 'search'> | null>;
@@ -73,6 +74,8 @@ export function readySessionSelections(
   for (const document of documents) {
     const selection = document.sessionExecution?.selection;
     if (
+      document.product.packageKey === 'appweave' ||
+      isWithdrawnBuiltinPackage(document.product.packageKey) ||
       !readyDocument(document) ||
       !selection ||
       document.sessionExecution?.browserStartUrl ||
@@ -109,7 +112,7 @@ type ReadDelegates = (
 ) => Promise<CatalogDelegate[]>;
 
 export function registeredSessionDelegates(
-  registry: import('@keeco/plugins/builtin/agents').SessionAgentProviders,
+  registry: import('@keeco/plugins/agents').SessionAgentProviders,
   skills: CatalogSources['skills'],
   agents: CatalogSources['agents'],
   published: {

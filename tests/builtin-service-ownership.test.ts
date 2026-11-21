@@ -5,7 +5,7 @@ import type { RunRecord, RunStore } from '@keeco/agent-runtime';
 import { NativeAgentTools } from '@keeco/execution-plane';
 import { createNativeAgentToolsPlugin } from '@keeco/execution-plane';
 import { mountBusinessCapabilities } from '@keeco/plugins/composition';
-import type { CapabilityPermissionPort } from '@keeco/plugins/builtin';
+import type { CapabilityPermissionPort } from '@keeco/plugins/catalog';
 
 describe('builtin business service ownership', () => {
   it('uses the mounted directory service and retracts tools on disposal before allowing a remount', async () => {

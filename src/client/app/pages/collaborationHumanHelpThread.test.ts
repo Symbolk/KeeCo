@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CollaborationRunHistoryItemView } from '@keeco/shared/api';
-import { formatAskHumanHelpReply } from '@keeco/plugins/builtin/sessions/client';
+import { formatAskHumanHelpReply } from '@keeco/plugins/sessions/client';
 import { groupCollaborationHumanHelpTurns } from './collaborationHumanHelpThread';
 
 const formFence = `\`\`\`ask-human-help

@@ -1,3 +1,4 @@
+import { Disclosure, TextArea, Select } from '@keeco/components/basic';
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { Button } from '@keeco/components/basic/Controls';
@@ -22,9 +23,9 @@ export function SharedGuidance({
   return (
     <div>
       {data.memory && (
-        <details>
-          <summary>编辑共享会话记忆</summary>
-          <textarea
+        <Disclosure>
+          <Disclosure.Summary>编辑共享会话记忆</Disclosure.Summary>
+          <TextArea
             aria-label="共享会话记忆"
             value={text}
             maxLength={8000}
@@ -50,39 +51,37 @@ export function SharedGuidance({
               载入最新版本
             </Button>
           )}
-        </details>
+        </Disclosure>
       )}
-      <details>
-        <summary>请这个 Kee 继续关注</summary>
+      <Disclosure>
+        <Disclosure.Summary>请这个 Kee 继续关注</Disclosure.Summary>
         <label>
           决定{' '}
-          <select
+          <Select
             value={decision}
             disabled={update.isPending}
-            onChange={(e) => {
-              const item = data.events.find((row) => row.id === e.target.value);
+            onChange={(value) => {
+              const item = data.events.find((row) => row.id === value);
               update.reset();
-              setDecision(e.target.value);
+              setDecision(value);
               setBaseRevision(item?.attention?.revision ?? null);
               setGuidance(item?.attention?.guidance ?? '');
               setMode(item?.attention?.observationMode ?? 'represent-owner');
             }}
-          >
-            <option value="">选择决定</option>
-            {data.events
-              .filter((e) => e.decisionSource && e.attention)
-              .map((e) => (
-                <option key={e.id} value={e.id}>
-                  {e.title}
-                </option>
-              ))}
-          </select>
+            aria-label="决定"
+            options={[
+              { value: '', label: '选择决定' },
+              ...data.events
+                .filter((e) => e.decisionSource && e.attention)
+                .map((e) => ({ value: e.id, label: e.title }))
+            ]}
+          />
         </label>
         {decision && (
           <>
             <label>
               关注条件{' '}
-              <textarea
+              <TextArea
                 value={guidance}
                 disabled={update.isPending}
                 maxLength={300}
@@ -91,16 +90,20 @@ export function SharedGuidance({
             </label>
             <label>
               观察身份{' '}
-              <select
+              <Select
                 value={mode}
                 disabled={update.isPending}
-                onChange={(e) => setMode(e.target.value as KeeObservationMode)}
-              >
-                <option value="represent-owner">代表来源设备的所有者</option>
-                <option value="self" disabled={!attention?.selfAvailable}>
-                  Kee 自己的会话成员身份
-                </option>
-              </select>
+                onChange={(value) => setMode(value as KeeObservationMode)}
+                aria-label="观察身份"
+                options={[
+                  { value: 'represent-owner', label: '代表来源设备的所有者' },
+                  {
+                    value: 'self',
+                    label: 'Kee 自己的会话成员身份',
+                    disabled: !attention?.selfAvailable
+                  }
+                ]}
+              />
             </label>
             {changed && (
               <div role="status">
@@ -179,7 +182,7 @@ export function SharedGuidance({
             )}
           </>
         )}
-      </details>
+      </Disclosure>
       {update.isError && <p role="alert">{update.error.message}</p>}
       {!changed && update.isSuccess && <p role="status">已保存到来源设备。</p>}
     </div>

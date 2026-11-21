@@ -4,13 +4,22 @@ import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
+  type CSSProperties,
   type MouseEvent as ReactMouseEvent
 } from 'react';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Dropdown, KeyboardCapture } from '@keeco/components/basic';
-import { MoreHorizontal } from 'lucide-react';
+import { Bot, MoreHorizontal, MousePointer2 } from 'lucide-react';
+import {
+  browserPageMenuItems,
+  BrowserNativeDialog,
+  BrowserPageSwitcher
+} from './BrowserPageControls';
+import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
+import type { BrowserPageTab, HumanDragAction } from '@keeco/contracts/interaction';
 import { BrowserToolbar } from '@keeco/components/advanced/BrowserToolbar';
 import { overlayWidth, type OverlaySize } from '@keeco/components/basic/Overlays';
 import {
@@ -27,11 +36,17 @@ import {
   type InteractionTakeoverResult,
   type InteractionViewSession
 } from '@keeco/shared/api/interactions';
-import { ApiError } from '@keeco/shared/api';
+import { ApiError, apiProblemCode } from '@keeco/shared/api';
 import type { SessionTargetAnnotationMark } from './types';
 import { InteractionSteps, interactionStatusLabel } from './InteractionSteps';
 import { InteractionTargetPicker, type PendingImagePoint } from './InteractionTargetPicker';
 import './InteractionView.css';
+import {
+  framePoint,
+  useBrowserFrameDrag,
+  type FrameGesture,
+  type SendDrag
+} from './useBrowserFrameDrag';
 import { useBrowserViewport } from './useBrowserViewport';
 
 /**
@@ -65,7 +80,31 @@ const inactivePage = (status?: string) =>
 const lostAccess = (cause: unknown) =>
   cause instanceof ApiError && [401, 403, 404].includes(cause.status);
 
+type WheelInput = {
+  axis: 'x' | 'y';
+  delta: number;
+  deltaX?: number;
+  at: { frameRef: string; transformRevision: number; x: number; y: number };
+};
+
+const wheelDirection = (wheel: WheelInput) => {
+  const x = wheel.axis === 'x' ? wheel.delta : (wheel.deltaX ?? 0);
+  const y = wheel.axis === 'y' ? wheel.delta : 0;
+  return Math.abs(x) > Math.abs(y) ? (x > 0 ? 'right' : 'left') : y > 0 ? 'down' : 'up';
+};
+
 type LaneStatus = 'idle' | 'connecting' | 'watching' | 'closed' | 'unavailable';
+
+// A streamed web page receives text, navigation keys and a few editing commands.
+// Other accelerators must reach the focused host window with their defaults intact.
+function isHostShortcut(
+  event: Pick<KeyboardEvent, 'key' | 'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey'>
+) {
+  if (event.altKey || (event.ctrlKey && event.metaKey) || /^F\d{1,2}$/.test(event.key)) return true;
+  if (!event.ctrlKey && !event.metaKey) return false;
+  const key = event.key.toLowerCase();
+  return !(key === 'z' || (!event.shiftKey && (key === 'a' || key === 'y')));
+}
 
 export interface InteractionViewProps {
   resourceId: string;
@@ -81,7 +120,7 @@ export interface InteractionViewProps {
     installationId: string;
     controlVersion: number;
   }) => Promise<void>;
-  onReopen?: (url: string) => Promise<void>;
+  onReopen?: (url: string, restartOnly?: true) => Promise<void>;
   /** 资源被停止（用户 stop/Esc）后的通知；宿主面板借此退出选择态。 */
   onStopped?: () => void;
   /** 标注已记录：上抛宿主（Session 页把它挂到待发列表随 steer 发送）。 */
@@ -93,13 +132,29 @@ const frameOutcomeText = (outcome: InteractionActionOutcome): string =>
     ? `已执行：${outcome.receipt.execution}`
     : `被拒绝：${outcome.refused.code} ${outcome.refused.message}`;
 
-const actionFailure = (outcome: InteractionActionOutcome): string | null => {
-  if ('refused' in outcome) return actionRefusalText(outcome.refused);
-  if (outcome.receipt.execution === 'completed') return null;
-  return actionRefusalText({
-    code: outcome.receipt.errorCode ?? 'action_unconfirmed',
-    message: outcome.receipt.errorDetail ?? '操作未确认完成，请检查画面后重试。'
-  });
+function staleCoordinate(outcome: InteractionActionOutcome): boolean {
+  if ('refused' in outcome) return outcome.refused.code === 'transform_stale';
+  return (
+    outcome.receipt.execution === 'rejected' &&
+    outcome.receipt.effect === 'none' &&
+    outcome.receipt.errorCode === 'observation_stale'
+  );
+}
+
+const actionFailure = (outcome: InteractionActionOutcome, browser: boolean): string | null => {
+  if ('receipt' in outcome) {
+    if (outcome.receipt.execution === 'completed') return null;
+    if (outcome.receipt.effect === 'possible') return '操作可能已执行，请先检查当前画面。';
+  }
+  const error =
+    'refused' in outcome
+      ? outcome.refused
+      : {
+          code: outcome.receipt.errorCode ?? 'action_unconfirmed',
+          message: outcome.receipt.errorDetail ?? '操作未确认完成，请检查画面。'
+        };
+  if (browser && error.code === 'target_changed') return '网页目标已变化，请在当前页面重新选择。';
+  return actionRefusalText(error);
 };
 
 export function InteractionView({
@@ -122,11 +177,25 @@ export function InteractionView({
   const [takeover, setTakeover] = useState<InteractionTakeoverResult | null>(null);
   const [handback, setHandback] = useState<{ resourceId: string; fence: number } | null>(null);
   const [address, setAddress] = useState(initialAddress ?? '');
+  const [pageTabs, setPageTabs] = useState<BrowserPageTab[]>([]);
+  const [originalSizeResource, setOriginalSizeResource] = useState<string | null>(null);
+  const [frameNotice, setFrameNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (!frameNotice) return;
+    const timer = setTimeout(() => setFrameNotice(null), 3000);
+    return () => clearTimeout(timer);
+  }, [frameNotice]);
+  const [pageInfoVersion, setPageInfoVersion] = useState(0);
   const [history, setHistory] = useState({ canGoBack: false, canGoForward: false });
   const [controllerToken, setControllerToken] = useState<string | null>(null);
   const [laneStatus, setLaneStatus] = useState<LaneStatus>('idle');
   const [laneNotice, setLaneNotice] = useState<string | null>(null);
   const [frame, setFrame] = useState<InteractionFrameMessage | null>(null);
+  const liveFrame = useRef<InteractionFrameMessage | null>(null);
+  const motionCanvas = useRef<HTMLCanvasElement>(null);
+  const loadingMotionFrame = useRef<InteractionFrameMessage | null>(null);
+  const motionPaintTick = useRef<number | undefined>(undefined);
+  const paintedFrame = useRef<InteractionFrameMessage | null>(null);
   const [frameFresh, setFrameFresh] = useState(false);
   const frameResource = useRef(resourceId);
   const titleCallback = useRef(onTitle);
@@ -136,7 +205,13 @@ export function InteractionView({
   const [frameCount, setFrameCount] = useState(0);
   const [observation, setObservation] = useState<InteractionObservation | null>(null);
   const latestObservation = useRef(observation);
-  latestObservation.current = observation;
+  const acceptObservation = useCallback((value: InteractionObservation | null) => {
+    if (value && latestObservation.current && value.revision < latestObservation.current.revision)
+      return;
+    latestObservation.current = value;
+    setObservation(value);
+  }, []);
+  const viewGeneration = useRef(0);
   const [lastOutcome, setLastOutcome] = useState<string | null>(null);
   const [operationError, setError] = useState<string | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
@@ -148,21 +223,24 @@ export function InteractionView({
   const forgetPage = useCallback(() => {
     if (accessExpired.current) return;
     accessExpired.current = true;
+    viewGeneration.current++;
     inputEpoch.current++;
     const lane = laneRef.current;
     laneRef.current = null;
     lane?.close();
     setDenied(true);
+    loadingMotionFrame.current = null;
     setFrame(null);
     setFrameFresh(false);
     setControllerToken(null);
     setAddress('');
-    setObservation(null);
+    setPageTabs([]);
+    acceptObservation(null);
     setHistory({ canGoBack: false, canGoForward: false });
     setPageError(null);
     locationCallback.current?.('');
     titleCallback.current?.(interfaceCopy('浏览器'));
-  }, []);
+  }, [acceptObservation]);
   const [busy, setBusy] = useState(false);
   const [reconnectTick, setReconnectTick] = useState(0);
   const [annotating, setAnnotating] = useState(false);
@@ -178,7 +256,14 @@ export function InteractionView({
   const stopRequested = useRef(false);
   const [stopped, setStopped] = useState(false);
   const inputQueue = useRef(Promise.resolve());
-  const pendingText = useRef<{ epoch: number; text: string } | null>(null);
+  const pendingText = useRef<{ epoch: number; text: string; transform: number | undefined } | null>(
+    null
+  );
+  const pendingWheel = useRef<{
+    epoch: number;
+    revision: number | undefined;
+    value: WheelInput;
+  } | null>(null);
   const inputEpoch = useRef(0);
   const transferring = useRef(false);
 
@@ -186,10 +271,12 @@ export function InteractionView({
     if (!active) return;
     let cancelled = false;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    viewGeneration.current++;
     inputEpoch.current++;
     laneRef.current?.close();
     laneRef.current = null;
     setFacts(null);
+    setPageTabs([]);
     setDenied(false);
     accessExpired.current = false;
     setPageError(null);
@@ -199,34 +286,71 @@ export function InteractionView({
     // It is display-only until the newly negotiated lane supplies a fresh frame.
     if (frameResource.current !== resourceId) {
       frameResource.current = resourceId;
+      setOriginalSizeResource(null);
+      setFrameNotice(null);
+      paintedFrame.current = null;
       setFrame(null);
     }
     setFrameFresh(false);
     setFrameCount(0);
-    setObservation(null);
+    acceptObservation(null);
+    liveFrame.current = null;
+    loadingMotionFrame.current = null;
     setLastOutcome(null);
     setError(null);
     setLaneNotice(null);
     setLaneStatus('connecting');
 
-    const negotiateLane = async (session: InteractionViewSession): Promise<void> => {
+    const negotiateLane = async (
+      session: InteractionViewSession,
+      agentControls: boolean
+    ): Promise<void> => {
       if (session.transport === 'none') {
         setLaneStatus('unavailable');
         setLaneNotice('当前无可用画面传输（等帧源接入）。');
         return;
       }
+      let lastActivityCheck = -Infinity;
       const lane = new InteractionLaneClient(resourceId, {
         onFrame: (incoming) => {
           if (cancelled || accessExpired.current) return;
           reconnectAttempts.current = 0;
-          setFrame(incoming);
+          const previous = liveFrame.current;
+          liveFrame.current = incoming;
+          // Ask for the agent's real pointer and operation when its first
+          // motion paint arrives, including after a switch to another page.
+          if (
+            agentControls &&
+            browserWorkspace &&
+            incoming.mimeType === 'image/jpeg' &&
+            (previous?.mimeType !== incoming.mimeType || previous.revision !== incoming.revision) &&
+            performance.now() - lastActivityCheck >= 250
+          ) {
+            lastActivityCheck = performance.now();
+            setPageInfoVersion((version) => version + 1);
+          }
+          // Changing img.src before it loads cancels the current download. On
+          // slower displays finish one motion frame, then jump to the newest.
+          const motion = browserWorkspace && incoming.mimeType === 'image/jpeg';
+          const loading = loadingMotionFrame.current;
+          if (
+            !motion ||
+            !loading ||
+            loading.revision !== incoming.revision ||
+            loading.transformRevision !== incoming.transformRevision
+          ) {
+            loadingMotionFrame.current = motion ? incoming : null;
+            setFrame(incoming);
+          }
           setFrameFresh(true);
-          setFrameCount((count) => count + 1);
+          if (layout !== 'workspace') setFrameCount((count) => count + 1);
           lane.ack(incoming.frameId);
         },
         onClose: (code, reason) => {
           if (cancelled || accessExpired.current) return;
           inputEpoch.current++;
+          liveFrame.current = null;
+          loadingMotionFrame.current = null;
           setFrameFresh(false);
           if (/revoked|forbidden|unauthorized/i.test(reason)) {
             forgetPage();
@@ -280,12 +404,15 @@ export function InteractionView({
           }
         }
         // 实时观察（§12.3）：只读，随资源加载即取一次，供目标选择/点击引用。
-        const observed = await interactionsApi.observe(
-          resourceId,
-          layout === 'workspace' && resourceKind === 'computer' ? ['image'] : ['dom']
-        );
+        const observe = async () => {
+          const observed = await interactionsApi.observe(
+            resourceId,
+            layout === 'workspace' && resourceKind === 'computer' ? ['image'] : ['dom']
+          );
+          if (!cancelled && !accessExpired.current) acceptObservation(observed);
+        };
+        if (!browserWorkspace) await observe();
         if (cancelled) return;
-        setObservation(observed);
         const session = await interactionsApi.view(resourceId, {
           clientKind: 'web',
           presentation: {
@@ -297,7 +424,17 @@ export function InteractionView({
           }
         });
         if (cancelled) return;
-        await negotiateLane(session);
+        await negotiateLane(session, state.controlMode === 'agent');
+        // A loading document may be unavailable while the screencast is already usable.
+        // The first human input can request its own matching observation.
+        if (browserWorkspace && !cancelled) {
+          try {
+            await observe();
+          } catch (cause) {
+            if (!cancelled && cause instanceof ApiError && [401, 403].includes(cause.status))
+              forgetPage();
+          }
+        }
       } catch (negotiationError) {
         if (cancelled) return;
         let cause = negotiationError;
@@ -353,25 +490,38 @@ export function InteractionView({
 
     return () => {
       cancelled = true;
+      viewGeneration.current++;
       inputEpoch.current++;
       clearTimeout(retryTimer);
+      if (motionPaintTick.current !== undefined) cancelAnimationFrame(motionPaintTick.current);
+      motionPaintTick.current = undefined;
+      loadingMotionFrame.current = null;
       laneRef.current?.close();
       laneRef.current = null;
     };
-  }, [resourceId, reconnectTick, active, layout, resourceKind, browserWorkspace, forgetPage]);
+  }, [
+    resourceId,
+    reconnectTick,
+    active,
+    layout,
+    resourceKind,
+    browserWorkspace,
+    forgetPage,
+    acceptObservation
+  ]);
 
   // Transfer completion is a server fact. Never leave the initial takeover
   // response frozen while an interrupted provider operation finishes.
   useEffect(() => {
-    if (!active || !controllerToken) return;
+    if (!active || (!controllerToken && !browserWorkspace) || denied || inactive || stopped) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
       try {
         const state = await interactionsApi.state(resourceId);
-        if (cancelled) return;
-        setFacts(state);
-        if (state.controlMode !== 'human') {
+        if (cancelled || transferring.current) return;
+        setFacts((previous) => (previous && previous.fence > state.fence ? previous : state));
+        if (controllerToken && state.controlMode !== 'human') {
           inputEpoch.current++;
           setControllerToken(null);
         }
@@ -386,7 +536,7 @@ export function InteractionView({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [active, controllerToken, resourceId]);
+  }, [active, browserWorkspace, controllerToken, denied, inactive, stopped, resourceId]);
 
   useEffect(() => {
     if (!active || !controllerToken) return;
@@ -397,8 +547,15 @@ export function InteractionView({
         .then((value) => {
           if (!cancelled) setControllerToken(value.controllerToken);
         })
-        .catch(() => {
+        .catch((cause) => {
           if (!cancelled) {
+            // A failed renewal read says nothing about the current lease.
+            // Every input is still authorized against the live server fence.
+            if (
+              cause instanceof ApiError &&
+              ([0, 408, 429].includes(cause.status) || cause.status >= 500)
+            )
+              return;
             setControllerToken(null);
             setError('控制权已失效，请重新接管。');
           }
@@ -410,7 +567,6 @@ export function InteractionView({
     };
   }, [active, controllerToken, resourceId]);
 
-  const editingAddress = useRef(false);
   const canReadPage = browserWorkspace && !!facts && !inactive && !denied && !stopped;
   useEffect(() => {
     if (!active || !canReadPage) return;
@@ -421,7 +577,8 @@ export function InteractionView({
         const info = await interactionsApi.pageInfo(resourceId);
         if (cancelled) return;
         setPageError(null);
-        if (!editingAddress.current) setAddress(info.url);
+        setPageTabs(info.tabs ?? []);
+        setAddress(info.url);
         titleCallback.current?.(info.title.trim() || info.url || interfaceCopy('浏览器'));
         locationCallback.current?.(info.url);
         setHistory({
@@ -458,16 +615,60 @@ export function InteractionView({
         }
         setPageError(interfaceCopy('无法读取网页地址，请稍后重试。'));
       }
-      if (!cancelled) timer = setTimeout(() => void update(), 1500);
+      if (!cancelled) timer = setTimeout(() => void update(), 750);
     };
     void update();
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [active, resourceId, canReadPage, forgetPage]);
+  }, [active, resourceId, canReadPage, forgetPage, pageInfoVersion]);
 
   const openingReplacement = facts?.browserPage?.recovery === 'opening';
+  const attemptedReopen = useRef<{ resourceId: string; pending: boolean } | null>(null);
+  const [reopenStatus, setReopenStatus] = useState<{ resourceId: string; error?: string } | null>(
+    null
+  );
+  const reopenPage = useCallback(
+    async (url: string, restartOnly?: true) => {
+      if (!onReopen) return;
+      const previous = attemptedReopen.current;
+      if (previous?.resourceId === resourceId && (previous.pending || restartOnly)) return;
+      const attempt = { resourceId, pending: true };
+      attemptedReopen.current = attempt;
+      setReopenStatus({ resourceId });
+      try {
+        if (restartOnly) await onReopen(url, true);
+        else await onReopen(url);
+      } catch (cause) {
+        if (attemptedReopen.current === attempt)
+          setReopenStatus({
+            resourceId,
+            error: cause instanceof Error ? cause.message : interfaceCopy('未能重新打开网页')
+          });
+      } finally {
+        attempt.pending = false;
+      }
+    },
+    [onReopen, resourceId]
+  );
+
+  const restoreAddress = facts?.browserPage?.url || initialAddress;
+  useEffect(() => {
+    if (
+      active &&
+      browserWorkspace &&
+      !stopped &&
+      !denied &&
+      facts?.resourceId === resourceId &&
+      facts.status === 'unavailable' &&
+      facts.hostRestarted &&
+      facts.browserPage?.recovery === 'available' &&
+      restoreAddress &&
+      /^https?:\/\//i.test(restoreAddress)
+    )
+      void reopenPage(restoreAddress, true);
+  }, [active, browserWorkspace, stopped, denied, facts, resourceId, restoreAddress, reopenPage]);
   useEffect(() => {
     if (!active || !openingReplacement || denied) return;
     let cancelled = false;
@@ -492,26 +693,30 @@ export function InteractionView({
   }, [active, resourceId, openingReplacement, denied, forgetPage]);
 
   const refreshState = useCallback(async () => {
+    const generation = viewGeneration.current;
     try {
-      setFacts(await interactionsApi.state(resourceId));
+      const current = await interactionsApi.state(resourceId);
+      if (generation === viewGeneration.current) setFacts(current);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      if (generation === viewGeneration.current)
+        setError(cause instanceof Error ? cause.message : String(cause));
     }
   }, [resourceId]);
 
   /** 重新观察：目标列表与 pointer 引用的 revision 都取最新一次。 */
   const refreshObservation = useCallback(async () => {
+    const generation = viewGeneration.current;
     try {
-      setObservation(
-        await interactionsApi.observe(
-          resourceId,
-          layout === 'workspace' && resourceKind === 'computer' ? ['image'] : ['dom']
-        )
+      const observed = await interactionsApi.observe(
+        resourceId,
+        layout === 'workspace' && resourceKind === 'computer' ? ['image'] : ['dom']
       );
+      if (generation === viewGeneration.current) acceptObservation(observed);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      if (generation === viewGeneration.current)
+        setError(cause instanceof Error ? cause.message : String(cause));
     }
-  }, [resourceId, layout, resourceKind]);
+  }, [resourceId, layout, resourceKind, acceptObservation]);
 
   /** 已交付文件索引（WP09 文件接收）：独立加载，失败不影响控制面。 */
   const refreshDeliveries = useCallback(async () => {
@@ -531,6 +736,7 @@ export function InteractionView({
   const handleTakeover = useCallback(async () => {
     if (transferring.current) return;
     transferring.current = true;
+    const generation = viewGeneration.current;
     inputEpoch.current++;
     setBusy(true);
     setError(null);
@@ -538,25 +744,36 @@ export function InteractionView({
       // A reconnect may lose the token response while this account still owns
       // the human lease. Recover its token instead of competing with itself.
       if (facts?.controlMode !== 'human') {
-        const result = await interactionsApi.takeover(resourceId);
-        setTakeover(result);
+        try {
+          const result = await interactionsApi.takeover(resourceId);
+          if (generation === viewGeneration.current) setTakeover(result);
+        } catch (cause) {
+          // Another window may already have taken over for this account. Only
+          // the owner-scoped token endpoint can restore that existing lease.
+          if (!(cause instanceof ApiError && apiProblemCode(cause) === 'already_human_controlled'))
+            throw cause;
+        }
+        if (generation !== viewGeneration.current) return;
         setHandback(null);
       }
       const token = await interactionsApi.controllerToken(resourceId);
+      if (generation !== viewGeneration.current) return;
       setControllerToken(token.controllerToken);
       await refreshState();
-      await refreshObservation();
+      if (generation === viewGeneration.current && !browserWorkspace) await refreshObservation();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause));
+      if (generation === viewGeneration.current)
+        setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
       transferring.current = false;
       setBusy(false);
     }
-  }, [resourceId, refreshState, refreshObservation, facts?.controlMode]);
+  }, [resourceId, refreshState, refreshObservation, facts?.controlMode, browserWorkspace]);
 
   const handleResume = useCallback(async () => {
     if (transferring.current) return;
     transferring.current = true;
+    const generation = viewGeneration.current;
     inputEpoch.current++;
     setBusy(true);
     setError(null);
@@ -564,21 +781,32 @@ export function InteractionView({
       // Drop unsent input, then let the already submitted human action finish
       // before returning the page to the agent. Never replay unknown effects.
       await inputQueue.current;
-      const returned = await interactionsApi.resume(resourceId, !!onWorkflowHandback);
+      const returned = await interactionsApi.resume(resourceId, !!onWorkflowHandback, facts?.fence);
       setHandback({ resourceId, fence: returned.fence });
-      setTakeover(null);
-      setControllerToken(null);
-      setLastOutcome(null);
-      await refreshState();
-      await refreshObservation();
+      if (generation === viewGeneration.current) {
+        setTakeover(null);
+        setControllerToken(null);
+        setLastOutcome(null);
+      }
       if (returned.continuation) await onWorkflowHandback?.(returned.continuation);
+      if (generation !== viewGeneration.current) return;
+      await refreshState();
+      if (!browserWorkspace && generation === viewGeneration.current) await refreshObservation();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
+      if (generation === viewGeneration.current) await refreshState();
     } finally {
       transferring.current = false;
       setBusy(false);
     }
-  }, [resourceId, refreshState, refreshObservation, onWorkflowHandback]);
+  }, [
+    resourceId,
+    refreshState,
+    refreshObservation,
+    onWorkflowHandback,
+    browserWorkspace,
+    facts?.fence
+  ]);
 
   const handleStop = useCallback(async () => {
     inputEpoch.current++;
@@ -605,16 +833,74 @@ export function InteractionView({
   }, [resourceId, refreshState, onStopped]);
 
   const handleSubmit = useCallback(
-    async (action: InteractionSemanticAction) => {
+    async (action: InteractionSemanticAction, originalFrame?: InteractionFrameMessage) => {
       if (!controllerToken || transferring.current) return;
       const epoch = inputEpoch.current;
       setBusy(true);
       setError(null);
       try {
-        const outcome = await interactionsApi.action(resourceId, { action, controllerToken });
+        let outcome = await interactionsApi.action(resourceId, { action, controllerToken });
+        // Only the control boundary can prove that a stale click was never dispatched.
+        if (originalFrame && action.kind === 'pointer' && staleCoordinate(outcome)) {
+          setFrameNotice(interfaceCopy('正在同步网页画面'));
+          const observed = await interactionsApi.observe(resourceId, ['dom']);
+          if (epoch !== inputEpoch.current) return;
+          acceptObservation(observed);
+          const deadline = Date.now() + 1200;
+          while (Date.now() < deadline && epoch === inputEpoch.current) {
+            const live = liveFrame.current;
+            if (
+              live &&
+              live.transformRevision !== originalFrame.transformRevision &&
+              paintedFrame.current?.dataRef === live.dataRef
+            )
+              break;
+            await new Promise((resolve) => setTimeout(resolve, 40));
+          }
+          if (epoch !== inputEpoch.current) return;
+          const live = liveFrame.current;
+          if (
+            live &&
+            live.transformRevision !== originalFrame.transformRevision &&
+            originalFrame.dataRef === live.dataRef &&
+            live.logicalWidth === originalFrame.logicalWidth &&
+            live.logicalHeight === originalFrame.logicalHeight &&
+            observed.targetRef === action.target.targetRef &&
+            observed.revision === live.revision &&
+            paintedFrame.current?.dataRef === live.dataRef
+          ) {
+            outcome = await interactionsApi.action(resourceId, {
+              controllerToken,
+              action: {
+                ...action,
+                target: {
+                  observationId: observed.observationId,
+                  targetRef: observed.targetRef,
+                  revision: observed.revision
+                },
+                frameRef: live.frameRef,
+                transformRevision: live.transformRevision
+              }
+            });
+          } else {
+            setFrameNotice(interfaceCopy('页面位置已更新，请点击当前目标'));
+            return;
+          }
+        }
         if (epoch !== inputEpoch.current) return;
+        if (originalFrame && staleCoordinate(outcome)) {
+          setFrameNotice(
+            interfaceCopy(
+              action.kind === 'drag' ? '页面已变化，请重新拖动。' : '页面位置已更新，请点击当前目标'
+            )
+          );
+          return;
+        }
+        setFrameNotice(null);
         setLastOutcome(frameOutcomeText(outcome));
-        const failure = actionFailure(outcome);
+        if (action.kind === 'switch_page' || action.kind === 'respond_dialog')
+          setPageInfoVersion((version) => version + 1);
+        const failure = actionFailure(outcome, resourceKind === 'browser');
         if (layout === 'workspace' && failure) {
           inputEpoch.current++;
           setError(failure);
@@ -627,7 +913,7 @@ export function InteractionView({
         setBusy(false);
       }
     },
-    [resourceId, controllerToken, layout]
+    [resourceId, controllerToken, layout, resourceKind, acceptObservation]
   );
 
   /**
@@ -734,65 +1020,141 @@ export function InteractionView({
     [frame, recordAnnotation]
   );
 
-  /**
-   * 画面点击 → pointer 语义动作：显示坐标按帧的捕获/逻辑尺寸换算成逻辑
-   * 坐标，引用最新 frameRef/transformRevision（A26 变换纪元）与最新观察
-   * 的 revision；无观察/未接管时诚实提示，不伪造引用。位置标注模式
-   * （④-4）下改为捕获像素位置——只标注不执行，也无需接管令牌。
-   */
-  const handleFrameClick = useCallback(
-    (event: ReactMouseEvent<HTMLImageElement>) => {
-      const current = frame;
-      if (imageAnnotateMode) {
-        if (!current || !current.logicalWidth || !current.logicalHeight) {
-          setLastOutcome('暂不可标注：等待画面帧就绪。');
-          return;
-        }
-        const pickRect = event.currentTarget.getBoundingClientRect();
-        setPendingImagePoint({
-          x: ((event.clientX - pickRect.left) / pickRect.width) * current.logicalWidth,
-          y: ((event.clientY - pickRect.top) / pickRect.height) * current.logicalHeight,
-          transformRevision: current.transformRevision
-        });
-        return;
-      }
-      if (!controllerToken) {
-        setLastOutcome('未接管：点击操作需要先人工接管。');
-        if (layout === 'workspace') setError('请先点击“接管”，再操作网页。');
-        return;
-      }
-      if (transferring.current || facts?.waitingOn === 'agent_step') return;
-      const observed = observation;
-      if (!current || !observed || !current.logicalWidth || !current.logicalHeight) {
-        setLastOutcome('暂不可点击：等待画面帧与观察就绪。');
-        return;
-      }
-      const rect = event.currentTarget.getBoundingClientRect();
-      const x = ((event.clientX - rect.left) / rect.width) * current.logicalWidth;
-      const y = ((event.clientY - rect.top) / rect.height) * current.logicalHeight;
-      const action: InteractionSemanticAction = {
-        kind: 'pointer',
-        target: {
-          observationId: observed.observationId,
-          targetRef: 'dom:any',
-          revision: observed.revision
-        },
-        frameRef: current.frameRef,
-        transformRevision: current.transformRevision,
-        x,
-        y,
-        action: 'click'
-      };
-      if (layout !== 'workspace') return handleSubmit(action);
-      pendingText.current = null;
-      const epoch = inputEpoch.current;
-      inputQueue.current = inputQueue.current.then(async () => {
-        if (inputEpoch.current === epoch) await handleSubmit(action);
+  const preparingInput = useRef<{
+    epoch: number;
+    revision: number;
+    result: Promise<InteractionObservation>;
+  } | null>(null);
+  const readInputObservation = useCallback(
+    (visible: InteractionFrameMessage, epoch: number) => {
+      const pending = preparingInput.current;
+      if (pending?.epoch === epoch && pending.revision === visible.revision) return pending.result;
+      const result = interactionsApi.observe(resourceId, ['dom']).finally(() => {
+        if (preparingInput.current?.result === result) preparingInput.current = null;
       });
+      preparingInput.current = { epoch, revision: visible.revision, result };
+      return result;
+    },
+    [resourceId]
+  );
+
+  const browserInputObservation = useCallback(
+    async (visible: InteractionFrameMessage, epoch: number, renew = false, coordinates = false) => {
+      // Identical pixels can be reused after resizing. In that case the
+      // image URL stays the same and the browser emits no second load event.
+      const matchesFrame = () =>
+        liveFrame.current?.transformRevision === visible.transformRevision &&
+        (liveFrame.current?.revision === visible.revision ||
+          (coordinates && liveFrame.current?.dataRef === visible.dataRef)) &&
+        (paintedFrame.current?.dataRef === visible.dataRef ||
+          (paintedFrame.current?.transformRevision === visible.transformRevision &&
+            paintedFrame.current?.revision === visible.revision));
+      if (inputEpoch.current !== epoch) return null;
+      if (matchesFrame()) {
+        let observed = latestObservation.current;
+        if (renew || observed?.revision !== visible.revision)
+          observed = await readInputObservation(visible, epoch);
+        if (inputEpoch.current !== epoch) return null;
+        acceptObservation(observed);
+        if (coordinates && observed.revision !== visible.revision) {
+          // A subframe can navigate without moving the clicked form. Wait for
+          // pixels from the new observation before reusing a point from the old one.
+          const deadline = Date.now() + 450;
+          while (
+            epoch === inputEpoch.current &&
+            Date.now() < deadline &&
+            (liveFrame.current?.revision ?? 0) < observed.revision
+          )
+            await new Promise((resolve) => setTimeout(resolve, 30));
+        }
+        if (
+          inputEpoch.current === epoch &&
+          matchesFrame() &&
+          (observed.revision === visible.revision ||
+            (coordinates &&
+              liveFrame.current?.revision === observed.revision &&
+              liveFrame.current?.dataRef === visible.dataRef &&
+              paintedFrame.current?.dataRef === visible.dataRef)) &&
+          observed.revision === latestObservation.current?.revision
+        )
+          return observed;
+      }
+      if (inputEpoch.current !== epoch) return null;
+      inputEpoch.current++;
+      if (coordinates) setFrameNotice(interfaceCopy('页面位置已更新，请点击当前目标'));
+      else setError('网页画面已更新，请在当前画面重新操作。');
+      return null;
+    },
+    [readInputObservation, acceptObservation]
+  );
+
+  const submitFrameGesture = useCallback(
+    (current: InteractionFrameMessage, gesture: FrameGesture) => {
+      if (!controllerToken || transferring.current || facts?.waitingOn === 'agent_step') return;
+      const observed = observation;
+      if (!observed && !browserWorkspace) return;
+      const submit = (snapshot: InteractionObservation) =>
+        handleSubmit(
+          {
+            ...gesture,
+            target: {
+              observationId: snapshot.observationId,
+              targetRef: browserWorkspace ? (snapshot.targetRef ?? 'dom:any') : 'dom:any',
+              revision: snapshot.revision
+            },
+            frameRef: current.frameRef,
+            transformRevision: current.transformRevision
+          },
+          browserWorkspace ? current : undefined
+        );
+      if (layout !== 'workspace') return submit(observed!);
+      pendingText.current = null;
+      pendingWheel.current = null;
+      const epoch = inputEpoch.current;
+      inputQueue.current = inputQueue.current
+        .then(async () => {
+          if (inputEpoch.current !== epoch) return;
+          const snapshot = browserWorkspace
+            ? await browserInputObservation(current, epoch, false, true)
+            : observed;
+          if (snapshot && inputEpoch.current === epoch) await submit(snapshot);
+        })
+        .catch((cause) => {
+          if (inputEpoch.current === epoch) {
+            inputEpoch.current++;
+            setError(cause instanceof Error ? cause.message : String(cause));
+          }
+        });
       return inputQueue.current;
     },
-    [controllerToken, frame, observation, handleSubmit, imageAnnotateMode, layout, facts?.waitingOn]
+    [
+      controllerToken,
+      observation,
+      handleSubmit,
+      layout,
+      facts?.waitingOn,
+      browserWorkspace,
+      browserInputObservation
+    ]
   );
+
+  const handleFrameClick = (event: ReactMouseEvent<HTMLImageElement>) => {
+    if (!imageAnnotateMode && !controllerToken) {
+      setLastOutcome('未接管：点击操作需要先人工接管。');
+      if (layout === 'workspace') setError('请先点击“接管”，再操作网页。');
+      return;
+    }
+    const current = frame;
+    if (!current?.logicalWidth || !current.logicalHeight) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const point = framePoint(rect, current, event.clientX, event.clientY);
+    if (imageAnnotateMode) {
+      setPendingImagePoint({ ...point, transformRevision: current.transformRevision });
+      return;
+    }
+    return submitFrameGesture(current, { kind: 'pointer', action: 'click', ...point });
+  };
 
   const humanMode = facts?.controlMode === 'human' && Boolean(controllerToken);
   const handoffPending = humanMode && facts?.waitingOn === 'agent_step';
@@ -802,23 +1164,22 @@ export function InteractionView({
       inputEpoch.current++;
     };
   }, [active, resourceId, controllerToken, frameFresh]);
-  const sendFocusedInput = (
-    value:
-      | { text: string }
-      | { keys: string[] }
-      | {
-          axis: 'x' | 'y';
-          delta: number;
-          at?: { frameRef: string; transformRevision: number; x: number; y: number };
-        }
-  ) => {
+  const sendFocusedInput = (value: { text: string } | { keys: string[] } | WheelInput) => {
     if (
       !active ||
       !controllerToken ||
       !frameFresh ||
       imageAnnotateMode ||
       transferring.current ||
-      handoffPending
+      handoffPending ||
+      pageTabs.some((tab) => tab.active && tab.dialog)
+    )
+      return;
+    if (
+      'axis' in value &&
+      browserWorkspace &&
+      (paintedFrame.current?.revision !== liveFrame.current?.revision ||
+        value.at.transformRevision !== liveFrame.current?.transformRevision)
     )
       return;
     if ('text' in value && value.text.length > 20_000) {
@@ -826,31 +1187,59 @@ export function InteractionView({
       return;
     }
     const epoch = inputEpoch.current;
+    const visible = frame;
+    const wheel = pendingWheel.current;
+    if (
+      'axis' in value &&
+      wheel &&
+      wheel.epoch === epoch &&
+      wheel.revision === visible?.revision &&
+      wheel.value.axis === value.axis &&
+      wheel.value.at.transformRevision === value.at.transformRevision &&
+      wheel.value.at.x === value.at.x &&
+      wheel.value.at.y === value.at.y &&
+      wheelDirection(wheel.value) === wheelDirection(value) &&
+      Math.abs(wheel.value.delta + value.delta) <= 5000 &&
+      Math.abs((wheel.value.deltaX ?? 0) + (value.deltaX ?? 0)) <= 5000
+    ) {
+      wheel.value.delta += value.delta;
+      if (value.deltaX) wheel.value.deltaX = (wheel.value.deltaX ?? 0) + value.deltaX;
+      return;
+    }
+    const wheelBatch =
+      browserWorkspace && 'axis' in value ? { value, epoch, revision: visible?.revision } : null;
+    pendingWheel.current = wheelBatch;
     // Send the first edit immediately. While a request is in flight, merge only
     // consecutive text input; pointer/key events remain ordering boundaries.
     if (
       'text' in value &&
       pendingText.current?.epoch === epoch &&
+      pendingText.current.transform === visible?.transformRevision &&
       pendingText.current.text.length + value.text.length <= 20_000
     ) {
       pendingText.current.text += value.text;
       return;
     }
-    const batch = 'text' in value ? { epoch, text: value.text } : null;
+    const batch =
+      'text' in value ? { epoch, text: value.text, transform: visible?.transformRevision } : null;
     pendingText.current = batch;
     inputQueue.current = inputQueue.current
       .then(async () => {
         if (pendingText.current === batch) pendingText.current = null;
+        if (pendingWheel.current === wheelBatch) pendingWheel.current = null;
         if (inputEpoch.current !== epoch) return;
         // Browser keyboard input targets the focused surface, not a DOM
         // element. Reuse its observation until the provider rejects it as
         // stale; collecting the entire DOM before every key creates a backlog.
-        let fresh = resourceKind === 'browser' ? latestObservation.current : null;
-        fresh ??= await interactionsApi.observe(
-          resourceId,
-          resourceKind === 'computer' ? ['image'] : ['dom']
-        );
-        if (inputEpoch.current !== epoch || !fresh.targetRef) return;
+        let fresh =
+          browserWorkspace && visible
+            ? await browserInputObservation(visible, epoch)
+            : (resourceKind === 'browser' && latestObservation.current) ||
+              (await interactionsApi.observe(
+                resourceId,
+                resourceKind === 'computer' ? ['image'] : ['dom']
+              ));
+        if (inputEpoch.current !== epoch || !fresh?.targetRef) return;
         const submit = (observed: InteractionObservation) => {
           const target = {
             observationId: observed.observationId,
@@ -868,6 +1257,15 @@ export function InteractionView({
           });
         };
         let outcome = await submit(fresh);
+        if (browserWorkspace && 'at' in value && value.at && staleCoordinate(outcome)) {
+          if (inputEpoch.current !== epoch) return;
+          const next = await interactionsApi.observe(resourceId, ['dom']);
+          if (inputEpoch.current === epoch) {
+            acceptObservation(next);
+            setFrameNotice(interfaceCopy('页面已更新，可以继续滚动'));
+          }
+          return;
+        }
         // Retry only a proven no-effect stale observation rejection, never a
         // timeout or an ambiguous result that may already have typed the text.
         if (
@@ -878,18 +1276,21 @@ export function InteractionView({
           outcome.receipt.effect === 'none' &&
           outcome.receipt.errorCode === 'observation_stale'
         ) {
-          fresh = await interactionsApi.observe(resourceId, ['dom']);
-          if (inputEpoch.current !== epoch || !fresh.targetRef) return;
-          outcome = await submit(fresh);
+          const previousTarget = fresh.targetRef;
+          fresh =
+            browserWorkspace && visible
+              ? await browserInputObservation(visible, epoch, true)
+              : await interactionsApi.observe(resourceId, ['dom']);
+          if (inputEpoch.current !== epoch || !fresh) return;
+          if (fresh.targetRef === previousTarget) outcome = await submit(fresh);
         }
         if (inputEpoch.current === epoch) {
-          latestObservation.current = fresh;
-          setObservation(fresh);
+          acceptObservation(fresh);
           setLastOutcome(frameOutcomeText(outcome));
         }
-        const failure = actionFailure(outcome);
-        if (inputEpoch.current === epoch && failure) {
-          inputEpoch.current++;
+        const failure = actionFailure(outcome, resourceKind === 'browser');
+        if (inputEpoch.current === epoch) {
+          if (failure) inputEpoch.current++;
           setError(failure);
         }
       })
@@ -910,27 +1311,54 @@ export function InteractionView({
       resourceKind === 'browser' &&
       active &&
       !stopped &&
+      !transferring.current &&
       !handoffPending &&
+      !pageTabs.some((tab) => tab.active && tab.dialog) &&
       laneStatus === 'watching',
     setError
   );
   const focusedInput = useRef(sendFocusedInput);
   focusedInput.current = sendFocusedInput;
-  const liveFrame = useRef(frame);
-  liveFrame.current = frame;
   useEffect(() => {
     const element = surfaceCanvas.current;
     if (!element || !active || !controllerToken) return;
     let deltaX = 0,
       deltaY = 0,
-      at: { frameRef: string; transformRevision: number; x: number; y: number } | undefined,
-      timer: ReturnType<typeof setTimeout> | undefined;
+      epoch = inputEpoch.current;
+    let at: WheelInput['at'] | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const flush = () => {
+      timer = undefined;
+      if (
+        at &&
+        epoch === inputEpoch.current &&
+        at.transformRevision === liveFrame.current?.transformRevision
+      ) {
+        const x = Math.max(-5000, Math.min(5000, deltaX));
+        const y = Math.max(-5000, Math.min(5000, deltaY));
+        // Splitting a trackpad tick into two queued actions builds seconds of
+        // backlog during a mostly vertical gesture with even slight sideways drift.
+        if (x && (resourceKind !== 'browser' || !y))
+          focusedInput.current({ axis: 'x', delta: x, at });
+        if (y)
+          focusedInput.current({
+            axis: 'y',
+            delta: y,
+            ...(resourceKind === 'browser' && x ? { deltaX: x } : {}),
+            at
+          });
+      }
+      deltaX = deltaY = 0;
+    };
     const wheel = (event: WheelEvent) => {
+      if (resourceKind === 'browser' && (event.ctrlKey || event.metaKey || event.altKey)) return;
       const image = element.querySelector('img');
-      const current = liveFrame.current;
+      const current = resourceKind === 'browser' ? paintedFrame.current : liveFrame.current;
       if (!image || !current?.logicalWidth || !current.logicalHeight) return;
       const rect = image.getBoundingClientRect();
       if (
+        !rect.width ||
+        !rect.height ||
         event.clientX < rect.left ||
         event.clientX > rect.right ||
         event.clientY < rect.top ||
@@ -938,24 +1366,32 @@ export function InteractionView({
       )
         return;
       event.preventDefault();
-      const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 600 : 1;
-      deltaX += event.deltaX * scale;
-      deltaY += event.deltaY * scale;
+      const pageMode = event.deltaMode === 2;
+      const scale = event.deltaMode === 1 ? 16 : pageMode ? 600 : 1;
+      if (epoch !== inputEpoch.current || current.transformRevision !== at?.transformRevision) {
+        deltaX = deltaY = 0;
+        epoch = inputEpoch.current;
+      }
       at = {
         frameRef: current.frameRef,
         transformRevision: current.transformRevision,
-        x: ((event.clientX - rect.left) / rect.width) * current.logicalWidth,
-        y: ((event.clientY - rect.top) / rect.height) * current.logicalHeight
+        ...framePoint(rect, current, event.clientX, event.clientY)
       };
-      if (timer) return;
-      timer = setTimeout(() => {
-        if (deltaX)
-          focusedInput.current({ axis: 'x', delta: Math.max(-5000, Math.min(5000, deltaX)), at });
-        if (deltaY)
-          focusedInput.current({ axis: 'y', delta: Math.max(-5000, Math.min(5000, deltaY)), at });
-        deltaX = deltaY = 0;
-        timer = undefined;
-      }, 80);
+      if (resourceKind === 'browser') {
+        // Chromium consumes logical CSS pixels in the guest. Page-sized ticks
+        // and fitted previews both need the dimensions of that viewport.
+        deltaX +=
+          event.deltaX *
+          (pageMode ? current.logicalWidth : scale * (current.logicalWidth / rect.width));
+        deltaY +=
+          event.deltaY *
+          (pageMode ? current.logicalHeight : scale * (current.logicalHeight / rect.height));
+      } else {
+        deltaX += event.deltaX * scale;
+        deltaY += event.deltaY * scale;
+      }
+      if (resourceKind === 'browser') flush();
+      else timer ??= setTimeout(flush, 80);
     };
     element.addEventListener('wheel', wheel, { passive: false });
     return () => {
@@ -970,8 +1406,8 @@ export function InteractionView({
     setBusy(true);
     setError(null);
     inputQueue.current = inputQueue.current.then(async () => {
-      if (epoch !== inputEpoch.current) return;
       try {
+        if (epoch !== inputEpoch.current) return;
         if (typeof command === 'string')
           await interactionsApi.navigateHistory(resourceId, command, controllerToken);
         else await interactionsApi.navigate(resourceId, command.url, controllerToken);
@@ -985,7 +1421,6 @@ export function InteractionView({
           canGoBack: info.canGoBack === true,
           canGoForward: info.canGoForward === true
         });
-        await refreshObservation();
       } catch (cause) {
         if (epoch === inputEpoch.current) {
           inputEpoch.current++;
@@ -1010,6 +1445,9 @@ export function InteractionView({
       : '正在读取交互状态…';
 
   const pageClosed = stopped || inactive;
+  const localReopen = reopenStatus?.resourceId === resourceId ? reopenStatus : null;
+  const restoring = openingReplacement || (localReopen !== null && localReopen.error === undefined);
+  const restoreFailed = !!localReopen?.error || facts?.browserPage?.recovery === 'failed';
   const reconnecting =
     !pageClosed &&
     !denied &&
@@ -1020,9 +1458,9 @@ export function InteractionView({
   const pageMessage = denied
     ? '无法访问此网页'
     : pageClosed
-      ? openingReplacement
+      ? restoring
         ? '正在重新打开网页'
-        : facts?.browserPage?.recovery === 'failed'
+        : restoreFailed
           ? '未能重新打开网页'
           : facts?.hostRestarted
             ? '桌面已重启，网页已关闭'
@@ -1033,21 +1471,9 @@ export function InteractionView({
           : '画面已暂停，正在重连'
         : '正在打开网页';
   const recoverAction =
-    !denied && !openingReplacement && pageClosed && onReopen && /^https?:\/\//i.test(address) ? (
-      <ControlButton
-        size="small"
-        disabled={busy}
-        onClick={() => {
-          setBusy(true);
-          setError(null);
-          void onReopen(address)
-            .catch((cause) =>
-              setError(cause instanceof Error ? cause.message : interfaceCopy('未能重新打开网页'))
-            )
-            .finally(() => setBusy(false));
-        }}
-      >
-        {interfaceCopy(facts?.browserPage?.recovery === 'failed' ? '重试打开' : '重新打开网页')}
+    !denied && !restoring && pageClosed && onReopen && /^https?:\/\//i.test(address) ? (
+      <ControlButton size="small" disabled={busy} onClick={() => void reopenPage(address)}>
+        {interfaceCopy(restoreFailed ? '重试打开' : '重新打开网页')}
       </ControlButton>
     ) : manualConnect ? (
       <ControlButton
@@ -1060,34 +1486,229 @@ export function InteractionView({
         {interfaceCopy('重新连接')}
       </ControlButton>
     ) : null;
+  const selectedPage = pageTabs.find((tab) => tab.active);
+  const activity =
+    facts?.controlMode === 'agent' && selectedPage?.activity?.fence === facts?.fence
+      ? selectedPage?.activity
+      : undefined;
+  const activityLabel =
+    activity &&
+    {
+      read: '正在读取网页',
+      observe: '正在查看网页',
+      click: '正在点击',
+      drag: '正在拖动',
+      type: '正在输入',
+      scroll: '正在滚动',
+      wait: '正在等待网页',
+      workflow: '正在运行网页工作流'
+    }[activity.kind];
+  const point =
+    activity?.transformRevision === frame?.transformRevision && frameFresh
+      ? activity?.point
+      : undefined;
+  const pageControlDisabled = !humanMode || handoffPending || busy;
+  const canChangeSize =
+    browserWorkspace &&
+    !controllerToken &&
+    !handoffPending &&
+    !pageClosed &&
+    !denied &&
+    !!frame &&
+    frame.logicalWidth > 0 &&
+    frame.logicalHeight > 0;
+  const originalSize = canChangeSize && originalSizeResource === resourceId;
+  useLayoutEffect(() => {
+    const canvas = surfaceCanvas.current;
+    if (!canvas) return;
+    canvas.scrollLeft = originalSize ? (canvas.scrollWidth - canvas.clientWidth) / 2 : 0;
+    canvas.scrollTop = originalSize ? (canvas.scrollHeight - canvas.clientHeight) / 2 : 0;
+  }, [originalSize]);
+  const browserControlLabel = interfaceCopy(
+    handoffPending || transferring.current
+      ? '正在交接'
+      : humanMode
+        ? '你已接管'
+        : (activityLabel ??
+          (facts?.waitingOn === 'agent_step'
+            ? '智能体操作中'
+            : facts?.agentHasControl
+              ? '智能体控制中'
+              : facts?.controlMode === 'human'
+                ? '人工控制中'
+                : '待操作'))
+  );
+  const frameDrag = useBrowserFrameDrag(
+    browserWorkspace &&
+      active &&
+      humanMode &&
+      frameFresh &&
+      !pageClosed &&
+      !denied &&
+      !handoffPending &&
+      !transferring.current &&
+      !selectedPage?.dialog &&
+      !imageAnnotateMode,
+    frame,
+    inputEpoch,
+    (visible, from, signal): SendDrag => {
+      const epoch = inputEpoch.current;
+      const key = createClientCorrelationToken();
+      let target: HumanDragAction['target'] | undefined;
+      pendingText.current = null;
+      pendingWheel.current = null;
+      const beforePress = inputQueue.current;
+      // Later clicks and keys must stay behind the final release even when
+      // the initial press is still in flight.
+      let finish!: () => void;
+      const released = new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      inputQueue.current = beforePress.then(() => released);
+      return (phase, destination) => {
+        const work = beforePress
+          .then(async () => {
+            if (
+              !controllerToken ||
+              (phase !== 'cancel' && (signal.aborted || inputEpoch.current !== epoch))
+            )
+              return false;
+            if (phase === 'start') {
+              const observed = await browserInputObservation(visible, epoch, false, true);
+              if (!observed?.targetRef || signal.aborted || epoch !== inputEpoch.current)
+                return false;
+              target = {
+                targetRef: observed.targetRef,
+                observationId: observed.observationId,
+                revision: observed.revision
+              };
+            }
+            if (!target) return false;
+            const outcome = await interactionsApi.action(resourceId, {
+              controllerToken,
+              action: {
+                kind: 'drag',
+                stream: { key, phase },
+                from,
+                to: destination(),
+                target,
+                frameRef: visible.frameRef,
+                transformRevision: visible.transformRevision
+              }
+            });
+            const failure = actionFailure(outcome, true);
+            if (failure && phase !== 'cancel' && epoch === inputEpoch.current)
+              setFrameNotice(
+                staleCoordinate(outcome) ? interfaceCopy('页面已变化，请重新拖动。') : failure
+              );
+            return !failure;
+          })
+          .catch((cause) => {
+            if (phase !== 'cancel' && epoch === inputEpoch.current)
+              setError(cause instanceof Error ? cause.message : String(cause));
+            return false;
+          });
+        if (phase === 'end' || phase === 'cancel') return work.finally(finish);
+        return work;
+      };
+    },
+    (visible) => {
+      const epoch = inputEpoch.current;
+      if (latestObservation.current?.revision !== visible.revision)
+        void readInputObservation(visible, epoch)
+          .then((observed) => {
+            if (inputEpoch.current === epoch && observed.revision === visible.revision)
+              acceptObservation(observed);
+          })
+          .catch(() => {});
+    },
+    () => setFrameNotice(interfaceCopy('页面已变化，请重新拖动。'))
+  );
+  function finishMotionFrame(loaded: boolean, presented = false) {
+    if (!frame || loadingMotionFrame.current !== frame) return;
+    if (motionPaintTick.current !== undefined) cancelAnimationFrame(motionPaintTick.current);
+    motionPaintTick.current = undefined;
+    const advance = () => {
+      motionPaintTick.current = undefined;
+      if (loadingMotionFrame.current !== frame) return;
+      const next = liveFrame.current;
+      loadingMotionFrame.current = null;
+      if (next && next.dataRef !== frame.dataRef) {
+        loadingMotionFrame.current = next;
+        setFrame(next);
+      }
+    };
+    if (loaded && !presented && liveFrame.current?.dataRef !== frame.dataRef) {
+      // If downloads take longer than a frame interval, replacing src inside
+      // load can skip every paint. Leave the decoded image up for one refresh.
+      motionPaintTick.current = requestAnimationFrame(() => {
+        motionPaintTick.current = requestAnimationFrame(advance);
+      });
+    } else advance();
+  }
+
   const resourceControls = (
     <>
+      {browserWorkspace && (
+        <>
+          <span
+            role="status"
+            className="browser-control-owner"
+            data-mode={
+              handoffPending
+                ? 'pending'
+                : humanMode
+                  ? 'human'
+                  : activity || facts?.agentHasControl || facts?.waitingOn === 'agent_step'
+                    ? 'agent'
+                    : 'idle'
+            }
+            title={browserControlLabel}
+          >
+            <i aria-hidden="true" />
+            <span>{browserControlLabel}</span>
+          </span>
+          <BrowserPageSwitcher
+            tabs={pageTabs}
+            disabled={pageControlDisabled}
+            onAction={handleSubmit}
+          />
+        </>
+      )}
       {!controllerToken && !stopped && facts ? (
         <ControlButton
           variant="text"
           size="small"
           disabled={busy}
+          className={browserWorkspace ? 'workspace-browser-handoff' : undefined}
+          aria-label={interfaceCopy('接管')}
+          title={interfaceCopy('接管')}
+          icon={browserWorkspace ? <MousePointer2 size={15} /> : undefined}
           onClick={() => void handleTakeover()}
         >
-          {interfaceCopy('接管')}
+          <span className="workspace-browser-handoff-label">{interfaceCopy('接管')}</span>
         </ControlButton>
       ) : null}
       {browserWorkspace && humanMode ? (
         <ControlButton
           size="small"
           variant="text"
-          disabled={handoffPending}
+          disabled={handoffPending || transferring.current}
+          className="workspace-browser-handoff"
+          aria-label={interfaceCopy('交还给智能体')}
+          title={interfaceCopy('交还给智能体')}
+          icon={<Bot size={16} />}
           onClick={() => void handleResume()}
         >
-          {interfaceCopy('交还给智能体')}
+          <span className="workspace-browser-handoff-label">{interfaceCopy('交还给智能体')}</span>
         </ControlButton>
       ) : null}
-      {!stopped ? (
+      {!browserWorkspace && !stopped ? (
         <Dropdown
           trigger={['click']}
           menu={{
             items: [
-              ...(humanMode && !browserWorkspace
+              ...(humanMode
                 ? [{ key: 'release', label: interfaceCopy('结束接管'), disabled: handoffPending }]
                 : []),
               {
@@ -1101,13 +1722,17 @@ export function InteractionView({
             ],
             onClick: ({ key }) => {
               if (key === 'stop') void handleStop();
-              else void handleResume();
+              else if (key === 'release') void handleResume();
             }
           }}
         >
-          <ControlButton variant="text" size="small" aria-label={interfaceCopy('更多操作')}>
-            <MoreHorizontal size={18} />
-          </ControlButton>
+          <ControlButton
+            variant="text"
+            size="small"
+            aria-label={interfaceCopy('更多操作')}
+            title={interfaceCopy('更多操作')}
+            icon={<MoreHorizontal size={18} />}
+          />
         </Dropdown>
       ) : null}
     </>
@@ -1123,25 +1748,35 @@ export function InteractionView({
       >
         {resourceKind === 'browser' ? (
           <BrowserToolbar
+            key={denied ? 'denied' : resourceId}
             address={address}
-            onAddress={setAddress}
-            onNavigate={() =>
-              void navigateBrowser({
-                url: /^https?:\/\//i.test(address.trim())
-                  ? address.trim()
-                  : `https://${address.trim()}`
-              })
+            pageMenuItems={
+              !pageClosed && !denied && facts
+                ? browserPageMenuItems({
+                    address,
+                    originalSize,
+                    canChangeSize,
+                    canReload: !pageControlDisabled && !selectedPage?.dialog,
+                    busy: busy || handoffPending,
+                    onToggleSize: () => setOriginalSizeResource(originalSize ? null : resourceId),
+                    onReload: () => void navigateBrowser('reload'),
+                    onReconnect: () => {
+                      reconnectAttempts.current = 0;
+                      setReconnectTick((tick) => tick + 1);
+                    },
+                    onStop: () => void handleStop(),
+                    onNotice: setFrameNotice
+                  })
+                : undefined
             }
+            onNavigate={(url) => void navigateBrowser({ url })}
             onBack={() => void navigateBrowser('back')}
             onForward={() => void navigateBrowser('forward')}
             onReload={() => void navigateBrowser('reload')}
             canGoBack={history.canGoBack}
             canGoForward={history.canGoForward}
-            disabled={busy || stopped}
+            disabled={busy || pageClosed || denied || restoring || Boolean(selectedPage?.dialog)}
             readOnly={!controllerToken || handoffPending}
-            onEditing={(editing) => {
-              editingAddress.current = editing;
-            }}
           >
             {!pageClosed && !denied && facts ? resourceControls : null}
           </BrowserToolbar>
@@ -1149,6 +1784,14 @@ export function InteractionView({
           <div className="ix-surface-chrome">{resourceControls}</div>
         )}
 
+        {browserWorkspace && !pageClosed && !denied && selectedPage?.dialog && (
+          <BrowserNativeDialog
+            key={selectedPage.dialog.target.observationId}
+            tab={selectedPage}
+            disabled={pageControlDisabled}
+            onAction={handleSubmit}
+          />
+        )}
         {browserWorkspace && frame && !pageClosed && !denied && (!frameFresh || handoffPending) ? (
           <div className="ix-workspace-status" role="status">
             {handoffPending ? statusText : interfaceCopy(pageMessage)}
@@ -1199,21 +1842,119 @@ export function InteractionView({
                 )}
             </div>
           )}
-        <div ref={surfaceCanvas} className="ix-surface-canvas" aria-label={interfaceCopy('画面')}>
+        <div
+          ref={surfaceCanvas}
+          className="ix-surface-canvas"
+          data-original-size={originalSize || undefined}
+          tabIndex={originalSize ? 0 : undefined}
+          role={originalSize ? 'region' : undefined}
+          style={
+            originalSize && frame
+              ? ({
+                  '--ix-view-width': frame.logicalWidth + 'px',
+                  '--ix-view-height': frame.logicalHeight + 'px'
+                } as CSSProperties)
+              : undefined
+          }
+          aria-label={interfaceCopy('画面')}
+        >
+          {browserWorkspace &&
+          !denied &&
+          !pageClosed &&
+          point &&
+          frame?.logicalWidth &&
+          frame.logicalHeight ? (
+            <div
+              className="browser-pointer-layer"
+              aria-hidden="true"
+              style={
+                {
+                  aspectRatio: frame.logicalWidth / frame.logicalHeight,
+                  '--ix-frame-ratio': frame.logicalWidth / frame.logicalHeight
+                } as CSSProperties
+              }
+            >
+              <span
+                key={frame.transformRevision}
+                className="browser-agent-point"
+                data-click={activity?.kind === 'click' || undefined}
+                style={{
+                  left: (100 * point.x) / frame.logicalWidth + '%',
+                  top: (100 * point.y) / frame.logicalHeight + '%'
+                }}
+              >
+                <MousePointer2 className="browser-agent-pointer" size={21} />
+              </span>
+            </div>
+          ) : null}
           {frame && !stopped && !(browserWorkspace && (inactive || denied)) ? (
             <>
+              {browserWorkspace && frameFresh && (
+                <canvas
+                  key={resourceId + ':' + frame.revision + ':' + frame.transformRevision}
+                  ref={motionCanvas}
+                  className="browser-motion-canvas"
+                  aria-hidden="true"
+                  style={
+                    {
+                      '--ix-frame-ratio': frame.logicalWidth / frame.logicalHeight
+                    } as CSSProperties
+                  }
+                />
+              )}
               <img
+                decoding={frame.mimeType === 'image/jpeg' ? 'sync' : 'auto'}
                 className="sess-ix-frame-img"
+                style={
+                  browserWorkspace && frame.logicalWidth > 0 && frame.logicalHeight > 0
+                    ? ({
+                        '--ix-frame-ratio': frame.logicalWidth / frame.logicalHeight
+                      } as CSSProperties)
+                    : undefined
+                }
                 src={interactionFrameUrl(resourceId, frame.dataRef)}
+                onLoad={(event) => {
+                  const canvas = motionCanvas.current;
+                  const image = event.currentTarget;
+                  let presented = false;
+                  if (canvas && frame.mimeType === 'image/jpeg' && image.naturalWidth) {
+                    // Keep the decoded page visible independently of the next
+                    // image download. A fast src change cannot skip this paint.
+                    if (canvas.width !== image.naturalWidth) canvas.width = image.naturalWidth;
+                    if (canvas.height !== image.naturalHeight) canvas.height = image.naturalHeight;
+                    const ctx = canvas.getContext('2d', { alpha: false });
+                    if (ctx) {
+                      ctx.drawImage(image, 0, 0);
+                      canvas.dataset.painted = 'true';
+                      presented = true;
+                    }
+                  } else if (canvas) delete canvas.dataset.painted;
+                  paintedFrame.current = frame;
+                  finishMotionFrame(true, presented);
+                }}
+                onError={() => finishMotionFrame(false)}
                 alt={resourceKind === 'computer' ? '应用实时画面' : '网页实时画面'}
                 draggable={false}
+                {...(browserWorkspace ? frameDrag.handlers : {})}
+                data-interactive={(browserWorkspace && humanMode && frameFresh) || undefined}
                 tabIndex={active && controllerToken && frameFresh && !handoffPending ? 0 : -1}
                 onFocus={() => {
                   if (controllerToken && frameFresh)
                     keyboardInput.current?.focus({ preventScroll: true });
                 }}
                 onClick={(event) => {
-                  if (!active || !frameFresh || handoffPending || transferring.current) return;
+                  if (browserWorkspace && frameDrag.suppressClick.current) {
+                    frameDrag.suppressClick.current = false;
+                    return;
+                  }
+                  if (
+                    !active ||
+                    !frameFresh ||
+                    handoffPending ||
+                    transferring.current ||
+                    selectedPage?.dialog
+                  )
+                    return;
                   void handleFrameClick(event);
                   if (controllerToken) keyboardInput.current?.focus({ preventScroll: true });
                 }}
@@ -1242,6 +1983,13 @@ export function InteractionView({
                   event.currentTarget.value = '';
                 }}
                 onKeyDown={(event) => {
+                  if (
+                    !active ||
+                    !controllerToken ||
+                    handoffPending ||
+                    (resourceKind === 'browser' && isHostShortcut(event))
+                  )
+                    return;
                   if (
                     event.nativeEvent.isComposing ||
                     composing.current ||
@@ -1294,6 +2042,7 @@ export function InteractionView({
               {browserWorkspace ? (
                 <>
                   <span>{interfaceCopy(pageMessage)}</span>
+                  {!denied && localReopen?.error && <span role="alert">{localReopen.error}</span>}
                   {recoverAction}
                 </>
               ) : stopped ? (
@@ -1308,6 +2057,11 @@ export function InteractionView({
             </div>
           )}
         </div>
+        {frameNotice && browserWorkspace && !pageClosed && !denied && (
+          <div role="status" className="browser-frame-notice">
+            {frameNotice}
+          </div>
+        )}
         {error &&
         (!browserWorkspace || (!denied && (pageClosed ? !!operationError : !!frameFresh))) ? (
           <p className="ix-surface-error" role="alert">
@@ -1324,7 +2078,16 @@ export function InteractionView({
       tabIndex={0}
       aria-label={interfaceCopy('交互控制')}
       onKeyDown={(event) => {
-        if (layout === 'panel' && event.key === 'Escape' && !busy) void handleStop();
+        if (
+          layout === 'panel' &&
+          event.key === 'Escape' &&
+          !busy &&
+          !event.altKey &&
+          !event.metaKey &&
+          !event.ctrlKey &&
+          !event.shiftKey
+        )
+          void handleStop();
       }}
     >
       <header className="sess-ix-head">
@@ -1364,6 +2127,7 @@ export function InteractionView({
               }}
               onKeyDown={(event) => {
                 if (!controllerToken || event.nativeEvent.isComposing || event.repeat) return;
+                if (resourceKind !== 'computer' && isHostShortcut(event)) return;
                 if (['Meta', 'Control', 'Alt', 'Shift'].includes(event.key)) return;
                 event.preventDefault();
                 event.stopPropagation();

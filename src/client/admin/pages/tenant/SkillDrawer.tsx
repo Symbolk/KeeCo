@@ -1,4 +1,4 @@
-import { SkillProfileEditor } from '@keeco/plugins/builtin/skills/client/SkillProfileEditor';
+import { SkillProfileEditor } from '@keeco/plugins/skills/client/SkillProfileEditor';
 import {
   Alert,
   App,
@@ -9,7 +9,7 @@ import {
   QueryState,
   Select
 } from '@keeco/components/basic';
-import { tenantSkillsApi } from '@keeco/plugins/builtin/skills/client/api/endpoints';
+import { tenantSkillsApi } from '@keeco/plugins/skills/client/api/endpoints';
 import {
   type ApiError,
   type SkillManifestView,
@@ -22,7 +22,7 @@ import { queryKeys } from '@keeco/shared/hooks';
 import {
   useRevokeTenantSkillRevision,
   useTenantSkillRevision
-} from '@keeco/plugins/builtin/skills/client/hooks/skills';
+} from '@keeco/plugins/skills/client/hooks/skills';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';

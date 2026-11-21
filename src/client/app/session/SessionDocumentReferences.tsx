@@ -1,10 +1,10 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useRef, useState } from 'react';
-import { useOfficeReferencePreview } from '@keeco/plugins/builtin/office/client/OfficeReferenceSettings';
+import { useOfficeReferencePreview } from '@keeco/plugins/documents/client/OfficeReferenceSettings';
 import { Button, IconButton, Popover } from '@keeco/components/basic';
 import { ChevronDown, FileText, Presentation, Sheet, X } from 'lucide-react';
 import type { SessionDocumentReference } from '@keeco/contracts';
-import { sameOfficeSelection } from '@keeco/plugins/builtin/office/client/api/office';
+import { sameOfficeSelection } from '@keeco/plugins/documents/client/api/office';
 import { type OfficeSelection } from '@keeco/shared/api/types/office';
 
 const selectionNames: Record<string, string> = {

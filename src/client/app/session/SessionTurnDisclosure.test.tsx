@@ -189,3 +189,37 @@ it('reveals a folded intermediate message before following its permanent source 
   expect(hidden('两份记录一致')).toBe(false);
   expect(scroll).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' });
 });
+
+it('folds a final reply’s reasoning even when it is the only process content', () => {
+  const items = [
+    record('reply', 'agent_message', {
+      runId: 'run',
+      text: '核对完成',
+      reasoningSummary: '已核对来源。',
+      status: 'succeeded'
+    }),
+    record('finish', 'notice', {
+      runId: 'run',
+      lastEventType: 'run.settled',
+      resultItemId: 'reply',
+      status: 'succeeded'
+    })
+  ];
+  const view = render(<SessionTimeline {...props} state={snapshot(items)} />);
+  const answer = screen.getByText('核对完成');
+  const reasoning = view.container.querySelector('.sess-reasoning')!;
+  expect(turnButton().getAttribute('aria-expanded')).toBe('false');
+  expect(reasoning.closest('[data-turn-process-answer]')).not.toBeNull();
+  expect(hidden('核对完成')).toBe(false);
+  fireEvent.click(turnButton());
+  expect(reasoning.closest('[data-turn-process-answer]')).toBeNull();
+  expect(screen.getByText('核对完成')).toBe(answer);
+  fireEvent.click(screen.getByRole('button', { name: '思考过程' }));
+  expect(screen.getByText('已核对来源。', { selector: 'p' })).toBeTruthy();
+  fireEvent.click(turnButton());
+  expect(reasoning.closest('[data-turn-process-answer]')).not.toBeNull();
+  fireEvent.click(turnButton());
+  expect(screen.getByRole('button', { name: '思考过程' }).getAttribute('aria-expanded')).toBe(
+    'true'
+  );
+});

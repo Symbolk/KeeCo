@@ -5,7 +5,7 @@ import { readSessionOfficeSnapshot } from './sessionApi';
 import type { OfficeDocument } from '@keeco/shared/api/types/office';
 
 const open = vi.hoisted(() => vi.fn(async () => true));
-vi.mock('@keeco/plugins/builtin/office/client/OfficePreview', () => ({
+vi.mock('@keeco/plugins/documents/client/OfficePreview', () => ({
   useOfficePreview: () => ({ officeWorkspaceAvailable: true, openOfficePreview: open })
 }));
 vi.mock('./sessionApi', () => ({ readSessionOfficeSnapshot: vi.fn() }));

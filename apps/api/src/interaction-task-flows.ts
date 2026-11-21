@@ -26,14 +26,14 @@ import {
   type SkillDraftRecord,
   type SkillRevisionRecord,
   type SkillService
-} from '@keeco/plugins/builtin/skills';
+} from '@keeco/plugins/skills';
 import {
   parseTaskProfile,
   serializeTaskProfile,
   validateTaskFlowOffline,
   type BrowserTaskProfile,
   type OfflineValidationReport
-} from '@keeco/plugins/builtin/browser';
+} from '@keeco/plugins/browser';
 
 export type TaskFlowErrorCode =
   | 'task_flow_not_found'

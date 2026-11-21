@@ -2,13 +2,13 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { ReactElement } from 'react';
 import { fireEvent, render as renderView, screen, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
-import Page from '../../../../packages/plugins/src/builtin/meeting-agenda/client/page';
+import Page from '../../../../packages/plugins/src/modules/meeting-agenda/client/page';
 import {
   agendaZone,
   agendaDraftInstant,
   clock,
   viewerZone
-} from '../../../../packages/plugins/src/builtin/meeting-agenda/client/schedule-format';
+} from '../../../../packages/plugins/src/modules/meeting-agenda/client/schedule-format';
 
 const source = {
   id: '01936a40-7e7e-7c1a-9a2b-6c0d1e2f3a4b',

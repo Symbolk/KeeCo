@@ -76,6 +76,7 @@ describe('localizedApiErrorMessage', () => {
     await i18n.changeLanguage('zh-CN');
     for (const [code, phrase] of [
       ['feishu_registration_failed', '账号初始化'],
+      ['feishu_personal_app_registration_failed', '飞书网页登记'],
       ['external_identity_org_mismatch', '飞书企业身份'],
       ['oauth_state_invalid', '重新发起飞书登录'],
       ['bound_user_inactive', '已停用']

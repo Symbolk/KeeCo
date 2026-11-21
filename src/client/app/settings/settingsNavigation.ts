@@ -34,6 +34,35 @@ export const settingsGroups = [
     ]
   },
   {
+    label: '能力管理',
+    items: [
+      {
+        id: 'capability-agents',
+        label: '智能体',
+        href: '/settings/capabilities/agents',
+        Icon: spectrumIcons.agent
+      },
+      {
+        id: 'capability-plugins',
+        label: '插件',
+        href: '/settings/capabilities/plugins',
+        Icon: spectrumIcons.plugin
+      },
+      {
+        id: 'capability-skills',
+        label: '技能',
+        href: '/settings/capabilities/skills',
+        Icon: spectrumIcons.skill
+      },
+      {
+        id: 'capability-mcp',
+        label: 'MCP',
+        href: '/settings/capabilities/mcp',
+        Icon: spectrumIcons.mcp
+      }
+    ]
+  },
+  {
     label: '关于',
     items: [
       { id: 'about', label: '版本与帮助', href: '/settings?section=about', Icon: CircleHelp },
@@ -43,12 +72,12 @@ export const settingsGroups = [
 ] as const;
 
 export function isSettingsManagedPath(path: string): boolean {
-  if (path.startsWith('/settings/capabilities/')) return false;
   if (/^\/(market|memory|knowledge)(\/|$)/.test(path) || path === '/authorizations') return false;
   return /^\/(settings|notifications|profile)(\/|$)/.test(path);
 }
 
 export function settingsSectionFor(path: string, search = '', hash = ''): string {
+  if (path.startsWith('/settings/capabilities/')) return `capability-${path.split('/')[3]}`;
   if (path === '/settings/models' || path === '/profile/model-access') return 'models';
   if (path === '/settings/companion') return 'companion';
   if (path === '/settings') {
@@ -81,7 +110,10 @@ export function translatedSettingsGroups(options?: {
       ]
         .filter((item) => !(local && ['account', 'api-keys', 'token', 'billing'].includes(item.id)))
         .filter(
-          (item) => !options?.native || ['general', 'models', 'devices', 'about'].includes(item.id)
+          (item) =>
+            !options?.native ||
+            ['general', 'models', 'devices', 'about'].includes(item.id) ||
+            item.id.startsWith('capability-')
         )
         .map((item) => ({ ...item, label: interfaceCopy(item.label) }))
     }))

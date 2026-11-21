@@ -5,25 +5,22 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Fastify from 'fastify';
 import { Context } from '@keeco/cordis';
-import { createTencentMeetingConnectionPlugin } from '../packages/plugins/src/builtin/connections/tencent-meeting/index.js';
+import { createTencentMeetingConnectionPlugin } from '../packages/plugins/src/modules/connections/tencent-meeting/index.js';
 import { SqliteDatabase } from '@keeco/storage/local';
 import { SqliteCredentialStore, createCredentialsPlugin } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { ConnectionsService, createConnectionsPlugin } from '@keeco/connections';
-import { createTencentCliAuth } from '../packages/plugins/src/builtin/meeting-agenda/tencent-cli-auth.js';
+import { createTencentCliAuth } from '@keeco/plugins/tencent-meeting';
 import {
   parseTencentMeetings,
   tencentAuthorizationUrl,
   TENCENT_CLI_CALENDAR,
   type TencentCliDriver
-} from '../packages/plugins/src/builtin/meeting-agenda/tencent-cli-driver.js';
-import {
-  createMeetingAgendaPlugin,
-  createAgendaService,
-  createSqliteAgendaStore
-} from '@keeco/plugins/builtin/meeting-agenda';
+} from '@keeco/plugins/tencent-meeting';
+import { createMeetingAgendaPlugin } from '@keeco/plugins/agenda';
+import { createAgendaService, createSqliteAgendaStore } from '@keeco/plugins/agenda';
 import { mountTencentMeetingConnection } from '../apps/api/src/tencent-meeting-connection.js';
-import { createCaldavAuth } from '../packages/plugins/src/builtin/connections/tencent-meeting/caldav-auth.js';
+import { createCaldavAuth } from '../packages/plugins/src/modules/connections/tencent-meeting/caldav-auth.js';
 import { mountMeetingAgenda } from '../apps/api/src/meeting-agenda.js';
 import { meetingJoinUrl } from '@keeco/contracts';
 

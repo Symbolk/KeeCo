@@ -337,6 +337,7 @@ export async function prepareDesktopConfig(input: {
 export interface DesktopSettings {
   v: 1;
   companion?: DesktopCompanionPreferences;
+  trustedLocalFolders?: string[];
   language?: 'zh-CN' | 'en-US';
   dataRoot: string | null;
 }
@@ -359,6 +360,13 @@ export async function readDesktopSettings(path: string): Promise<DesktopSettings
     v: 1,
     ...(desktopCompanionPreferencesSchema.safeParse(record.companion).success
       ? { companion: desktopCompanionPreferencesSchema.parse(record.companion) }
+      : {}),
+    ...(Array.isArray(record.trustedLocalFolders)
+      ? {
+          trustedLocalFolders: record.trustedLocalFolders.filter(
+            (key): key is string => typeof key === 'string' && /^[a-f0-9]{64}$/.test(key)
+          )
+        }
       : {}),
     dataRoot: typeof dataRoot === 'string' && isAbsolute(dataRoot) ? dataRoot : null,
     ...(record.language === 'zh-CN' || record.language === 'en-US'

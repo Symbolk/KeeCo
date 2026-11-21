@@ -148,8 +148,8 @@ describe('original helper shorthand request options', () => {
 describe('api coverage ledger', () => {
   it.each([
     'src/client/features/example',
-    'packages/plugins/src/builtin/example-plugin/client',
-    'packages/plugins/src/builtin/connections/example-provider/client'
+    'packages/plugins/src/modules/example-plugin/client',
+    'packages/plugins/src/modules/connections/example-provider/client'
   ])(
     'discovers browser requests in %s while excluding colocated tests',
     async (sourceDirectory) => {

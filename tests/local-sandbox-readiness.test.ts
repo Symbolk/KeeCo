@@ -16,7 +16,7 @@ import { join } from 'node:path';
 import { createLocalCodeSandbox } from '../packages/execution-plane/src/local-code-sandbox.js';
 import { createLocalSnapshotSandbox } from '../packages/execution-plane/src/local-snapshot-sandbox.js';
 import { InMemoryRunStore } from '@keeco/agent-runtime';
-import { capabilityDiscoveryTool } from '../packages/plugins/src/builtin/sessions/capability-discovery.js';
+import { capabilityDiscoveryTool } from '../packages/plugins/src/modules/sessions/capability-discovery.js';
 vi.mock('../packages/execution-plane/src/local-snapshot-sandbox.js', () => ({
   createLocalSnapshotSandbox: vi.fn(async () => {
     throw new Error('fixture-container-boundary');

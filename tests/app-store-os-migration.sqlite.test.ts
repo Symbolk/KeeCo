@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteAppStoreCatalog } from '../packages/app-store/dist/index.js';
-import { appStoreCatalogSchema } from '../packages/app-store/dist/sqlite-schema.js';
+import { SqliteAppStoreCatalog } from '@keeco/plugin-platform/resources';
+import { appStoreCatalogSchema } from '../packages/plugin-platform/dist/resources/sqlite-schema.js';
 
 it('forward-migrates populated legacy kinds without changing IDs, version bytes, foreign keys or immutable guards', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-os-kind-'));

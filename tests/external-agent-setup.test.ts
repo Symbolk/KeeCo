@@ -13,7 +13,7 @@ import {
   DesktopExternalAgentDiscovery,
   DesktopExternalAgentSetup,
   officialLoginUrl
-} from '@keeco/plugins/builtin/external-agents';
+} from '@keeco/plugins/external-agents';
 import type { CapabilityPermissions } from '@keeco/execution-plane';
 import { registerExternalAgentRoutes } from '../apps/api/src/external-agents.js';
 

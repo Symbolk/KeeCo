@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { BrowserToolbar } from '@keeco/components/advanced/BrowserToolbar';
+import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
+import { googleSearchUrl } from '@keeco/shared/browserAddress';
+import googleWordmark from '@keeco/shared/assets/logos/google-wordmark.png';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { interactionsApi, type InteractionResourceSummary } from '@keeco/shared/api/interactions';
 import './InteractionView.css';
 
-/** A browser starts at its address bar; resource discovery belongs to the session. */
 export function BrowserTabStart({
   onOpen,
   sessionId
@@ -12,9 +14,9 @@ export function BrowserTabStart({
   sessionId?: string | undefined;
   onOpen: (resource: InteractionResourceSummary) => boolean;
 }) {
-  const [address, setAddress] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [query, setQuery] = useState('');
   const mounted = useRef(false);
   const pending = useRef(false);
   useEffect(() => {
@@ -23,9 +25,8 @@ export function BrowserTabStart({
       mounted.current = false;
     };
   }, []);
-  const navigate = async () => {
-    if (pending.current || !address.trim()) return;
-    const url = /^https?:\/\//i.test(address.trim()) ? address.trim() : `https://${address.trim()}`;
+  const navigate = async (url: string) => {
+    if (pending.current) return;
     pending.current = true;
     setBusy(true);
     setError('');
@@ -47,21 +48,58 @@ export function BrowserTabStart({
   };
   return (
     <section className="ix-browser-launcher" aria-label={interfaceCopy('浏览器窗口')}>
-      <BrowserToolbar
-        address={address}
-        onAddress={setAddress}
-        onNavigate={() => void navigate()}
-        disabled={busy}
-        autoFocus
-      />
-      <p className="ix-browser-start-hint" role="status">
-        {busy ? interfaceCopy('正在打开…') : interfaceCopy('输入网址')}
-      </p>
-      {error && (
-        <p className="sess-ix-error" role="alert">
-          {error}
-        </p>
-      )}
+      <BrowserToolbar onNavigate={(url) => void navigate(url)} disabled={busy} newTab />
+      <div className="ix-browser-home">
+        <div className="ix-browser-home-content">
+          <img
+            className="ix-browser-google-logo"
+            src={googleWordmark}
+            alt="Google"
+            width={272}
+            height={92}
+          />
+          <form
+            className="ix-browser-google-search"
+            role="search"
+            aria-label={interfaceCopy('Google 搜索')}
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (query.trim() && !busy) void navigate(googleSearchUrl(query));
+            }}
+          >
+            <UnifiedSearchInput
+              presentation="prominent"
+              role="searchbox"
+              variant="outlined"
+              value={query}
+              onChange={setQuery}
+              allowClear={false}
+              autoComplete="off"
+              inputMode="search"
+              enterKeyHint="search"
+              disabled={busy}
+              placeholder={interfaceCopy('在 Google 上搜索')}
+              aria-label={interfaceCopy('Google 搜索')}
+              searchLabel={interfaceCopy('使用 Google 搜索')}
+              showSearchButton={!!query.trim()}
+              onSearch={(text) => {
+                if (text.trim()) void navigate(googleSearchUrl(text));
+              }}
+              onPressEnter={(event) => event.preventDefault()}
+            />
+          </form>
+          {busy && (
+            <p className="ix-browser-start-hint" role="status">
+              {interfaceCopy('正在打开…')}
+            </p>
+          )}
+          {error && (
+            <p className="sess-ix-error" role="alert">
+              {error}
+            </p>
+          )}
+        </div>
+      </div>
     </section>
   );
 }

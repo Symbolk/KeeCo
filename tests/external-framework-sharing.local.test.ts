@@ -23,15 +23,15 @@ import {
   parseFrameworkMcpConfig
 } from '../apps/api/src/local-mcp-discovery.js';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
-import { NotificationService, SqliteNotificationStore } from '@keeco/notifications';
+import { NotificationService, SqliteNotificationStore } from '@keeco/plugins/notifications';
 import { configSchema } from '@keeco/config';
-import { discoverCodexExecutable } from '@keeco/plugins/builtin/external-agents';
+import { discoverCodexExecutable } from '@keeco/plugins/external-agents';
 import { customMcpSupply } from '../apps/api/src/custom-mcp-connector.js';
 import { loopbackPeer } from './fixtures/mcp-installed/helpers.js';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
-import { AgentRpc } from '../packages/plugins/src/builtin/external-agents/rpc.js';
+import { AgentRpc } from '../packages/plugins/src/modules/external-agents/rpc.js';
 
 const codex = await discoverCodexExecutable(process.env.PATH);
 async function fixture(localMcpListeners: () => Promise<string[]> = async () => []) {
@@ -185,6 +185,8 @@ it.skipIf(!codex)(
         {
           key: expect.any(String),
           name: 'shared-example',
+          packageKey: updated.packageKey,
+          sourceVersion: updated.packageId,
           framework: 'Codex',
           destination: join(picked.path, '.agents', 'skills', 'shared-example')
         }
@@ -227,12 +229,11 @@ it.skipIf(!codex)(
       await expect(lstat(named.destination)).rejects.toMatchObject({ code: 'ENOENT' });
       const { packages } = (await f.get('/api/v1/standard-plugins/packages')).json();
       for (const [plugin, slug] of [
-        ['appweave', 'appweave'],
         ['documents', 'word-report'],
         ['meeting', 'meeting-review']
       ] as const) {
         const pkg = packages.find(
-          (pkg: { packageKey: string }) => pkg.packageKey === '@keeco/bundle-' + plugin
+          (pkg: { packageKey: string }) => pkg.packageKey === '@keeco/plugins/' + plugin
         );
         const member = pkg.contents.skills.find(
           (member: { key: string; slug?: string }) => (member.slug ?? member.key) === slug
@@ -345,7 +346,7 @@ it('serves only approved plugin tools to MCP clients, preserves the endpoint acr
   try {
     const rows = (await f.get('/api/v1/standard-plugins/installations')).json();
     const plugin = rows.find(
-      (r: { revision: { packageKey: string } }) => r.revision.packageKey === '@keeco/bundle-todos'
+      (r: { revision: { packageKey: string } }) => r.revision.packageKey === '@keeco/plugins/todos'
     );
     const path = '/api/v1/plugin-mcp/installations/' + plugin.installation.id;
     const key = plugin.revision.packageKey;
@@ -416,7 +417,7 @@ it('restricts a notification write grant to the read receipt and immediately rev
   const f = await fixture();
   const client = new Client({ name: 'notification-test', version: '1' });
   try {
-    const key = '@keeco/bundle-notifications';
+    const key = '@keeco/plugins/notifications';
     const rows = (await f.get('/api/v1/standard-plugins/installations')).json();
     const plugin = rows.find(
       (row: { revision: { packageKey: string } }) => row.revision.packageKey === key
@@ -519,8 +520,8 @@ async function verifyCodexClient(
   }
 }
 
-it('uses one installed client at a discovered LinKeeMem address and does not publish a second memory server', async () => {
-  const peer = await loopbackPeer('LinKeeMem');
+it('uses one installed client at a discovered LinkeeMem address and does not publish a second memory server', async () => {
+  const peer = await loopbackPeer('LinkeeMem');
   const f = await fixture(async () => [peer.url]);
   let peerClosed = false;
   try {
@@ -531,11 +532,11 @@ it('uses one installed client at a discovered LinKeeMem address and does not pub
       endpoint: peer.url
     });
     const discovery = (await f.get('/api/v1/standard-plugins/mcp-registry')).json();
-    expect(discovery.entries.filter((r: { name: string }) => r.name === 'LinKeeMem')).toEqual([
+    expect(discovery.entries.filter((r: { name: string }) => r.name === 'LinkeeMem')).toEqual([
       expect.objectContaining({ kind: 'discovered', managedByMemory: true, url: peer.url })
     ]);
     const duplicate = await f.post('/api/v1/standard-plugins/mcp-registrations', {
-      name: 'LinKeeMem',
+      name: 'LinkeeMem',
       url: peer.url,
       transport: 'streamable-http',
       idempotencyKey: 'duplicate'
@@ -555,7 +556,7 @@ it('uses one installed client at a discovered LinKeeMem address and does not pub
     expect(peer.lists).toBeGreaterThan(0);
     const registry = async () => (await f.get('/api/v1/standard-plugins/mcp-registry')).json();
     const serviceRows = (await registry()).entries.filter(
-      (entry: { name: string }) => entry.name === 'LinKeeMem'
+      (entry: { name: string }) => entry.name === 'LinkeeMem'
     );
     expect(serviceRows).toEqual([
       expect.objectContaining({
@@ -593,8 +594,8 @@ it('uses one installed client at a discovered LinKeeMem address and does not pub
   }
 }, 120000);
 
-it('reuses the previously authorized LinKeeMem connection without copying credentials or creating another approval', async () => {
-  const peer = await loopbackPeer('LinKeeMem');
+it('reuses the previously authorized LinkeeMem connection without copying credentials or creating another approval', async () => {
+  const peer = await loopbackPeer('LinkeeMem');
   const f = await fixture(async () => [peer.url]);
   try {
     const api = '/api/v1/standard-plugins';
@@ -648,7 +649,7 @@ it('reuses the previously authorized LinKeeMem connection without copying creden
       )
     ).toEqual([
       expect.objectContaining({
-        name: 'LinKeeMem',
+        name: 'LinkeeMem',
         role: 'client',
         installationId: previous,
         connected: true
@@ -667,7 +668,7 @@ it('reuses the previously authorized LinKeeMem connection without copying creden
 }, 120000);
 
 it('reports a busy MCP listener independently of installation and retries the same server after restart', async () => {
-  const peer = await loopbackPeer('LinKeeMem');
+  const peer = await loopbackPeer('LinkeeMem');
   let listeners: string[] = [];
   const f = await fixture(async () => listeners);
   const occupied = createServer();
@@ -719,7 +720,7 @@ it('reports a busy MCP listener independently of installation and retries the sa
   }
 }, 120000);
 
-it('grants LinKeeMem per client, operation and concrete scope, and attributes real MCP calls after restart', async () => {
+it('grants LinkeeMem per client, operation and concrete scope, and attributes real MCP calls after restart', async () => {
   const f = await fixture();
   const clients: Client[] = [];
   const registry = '/api/v1/standard-plugins/mcp-registry';
@@ -1006,6 +1007,21 @@ it('installs each supported client format, retries the same grant, and authentic
           ? { transport: 'stdio' }
           : { transport: 'http', origin: new URL(url).origin })
       });
+      if (framework === 'cursor') {
+        const registryPath = '/api/v1/standard-plugins/mcp-registry';
+        const inventory = (await f.get(registryPath)).json();
+        expect(inventory.local.pluginClientNames.cursor).toContain(alias);
+        const synced = await f.post(registryPath + '/framework', {
+          framework,
+          consent: true,
+          sync: true
+        });
+        expect(synced.json()).toEqual({ count: 1 }); // The pre-existing independent connection.
+        const refreshed = (await f.get(registryPath)).json();
+        expect(refreshed.local.sources.map((source: { name: string }) => source.name)).toEqual([
+          'existing'
+        ]);
+      }
       if (framework === 'copilot-cli') expect(entry).toMatchObject({ type: 'http', tools: ['*'] });
       if (framework === 'opencode') expect(entry).toMatchObject({ type: 'remote', oauth: false });
       if (codex && framework === 'codex') {

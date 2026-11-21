@@ -3,7 +3,7 @@ import { Context } from '@keeco/cordis';
 import type { Pool, PoolClient } from 'pg';
 import type { MemoryCommands, MemoryScopeAuthority, ResourceMemoryProvider } from '@keeco/memory';
 import { CoreMemory } from '@keeco/memory';
-import { CoreMemoryHost, createMemoryPlugin } from '@keeco/plugins/builtin/memory';
+import { CoreMemoryHost, createMemoryPlugin } from '@keeco/plugins/memory';
 import { NativeAgentTools, PgCoreMemoryProvider } from '@keeco/execution-plane';
 import { InMemoryRunStore, type RunStore } from '@keeco/agent-runtime';
 import { newEntityId } from '@keeco/ids';
@@ -238,7 +238,7 @@ it('publishes embedded MCP roles and tools only while the owning memory port is 
       serviceKey: 'keeco.memory',
       upstream: 'https://gitee.com/tlaic/link-to-memory',
       version: '0.1.0',
-      name: 'LinKeeMem',
+      name: 'LinkeeMem',
       managementPath: '/market/plugins?plugin=linkeemem',
       tools: ['memory.write']
     }

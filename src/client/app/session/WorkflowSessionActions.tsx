@@ -5,13 +5,13 @@ import { useEffect } from 'react';
 import {
   useRuntimeExecution,
   useRuntimeExecutionObservation
-} from '@keeco/plugins/builtin/sessions/client/hooks/executions';
-import { WorkflowPendingActions } from '@keeco/plugins/builtin/authoring/client/agentWorkflow/components/WorkflowPendingActions';
+} from '@keeco/plugins/sessions/client/hooks/executions';
+import { WorkflowPendingActions } from '@keeco/plugins/authoring/client/agentWorkflow/components/WorkflowPendingActions';
 import {
   buildWorkflowNodeRunDisplayLabels,
   workflowExecutionStatusPresentation,
   workflowNodeRuntimePresentation
-} from '@keeco/plugins/builtin/authoring/client/agentWorkflow/model/workflowExecutionPresentation';
+} from '@keeco/plugins/authoring/client/agentWorkflow/model/workflowExecutionPresentation';
 import type { SessionViewState } from './sessionReducer';
 
 const terminalStatuses = new Set(['succeeded', 'failed', 'cancelled', 'dead_letter']);

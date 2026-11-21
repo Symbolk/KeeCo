@@ -9,11 +9,7 @@ import { readResourceIdentity } from '@keeco/identity';
 import { pgExecutor, pgTransaction } from '@keeco/storage';
 import { readHostBundle } from '@keeco/plugins/composition';
 import { webPluginComponents } from './web-plugin-components.js';
-import {
-  PersonalTodos,
-  personalTodoTools,
-  type ApplicationInvocation
-} from '@keeco/plugins/builtin/personal-todos';
+import { PersonalTodos, personalTodoTools, type ApplicationInvocation } from '@keeco/plugins/todos';
 import type { Pool } from 'pg';
 import { CapabilityPermissions } from './capability-permissions.js';
 import type { SystemCapabilitySource } from './system-capability-catalog.js';

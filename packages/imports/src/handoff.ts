@@ -1,8 +1,8 @@
-import { toStandardPackageSupply } from './standard/supply.js';
-import type { StandardPluginPackage } from './standard/types.js';
+import { toStandardPackageSupply } from './local-preview/standard/supply.js';
+import type { StandardPluginPackage } from './local-preview/standard/types.js';
 import type { StandardPackageHandoff } from './standard/adapt.js';
 import { contentDigest } from './formats/util.js';
-import type { ParsedDependency, ParsedEcosystemPackage } from './formats/types.js';
+import type { ParsedDependency, ParsedEcosystemPackage } from './local-preview/formats/types.js';
 
 /**
  * P10 install-admission handoff (P11 batch 3): fold a parsed ecosystem

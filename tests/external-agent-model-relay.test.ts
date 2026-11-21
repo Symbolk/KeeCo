@@ -2,8 +2,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 import {
   externalModelRelay,
   type ExternalModelAccess
-} from '../packages/plugins/src/builtin/external-agents/model-relay.js';
-import { meetsMinimumVersion } from '../packages/plugins/src/builtin/external-agents/compatibility.js';
+} from '../packages/plugins/src/modules/external-agents/model-relay.js';
+import { meetsMinimumVersion } from '../packages/plugins/src/modules/external-agents/compatibility.js';
 const closes: Array<() => Promise<void>> = [];
 afterEach(async () => {
   await Promise.all(closes.splice(0).map((close) => close()));

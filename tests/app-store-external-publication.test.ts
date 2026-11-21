@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { expect } from 'vitest';
-import * as store from '@keeco/app-store';
+import * as store from '@keeco/plugin-platform/resources';
 import { SqliteDatabase } from '@keeco/storage';
 import { ArtifactService, SqliteArtifactMetaStore, FsBlobStore } from '@keeco/artifacts';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';

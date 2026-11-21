@@ -3,13 +3,13 @@ import { apiGet } from '@keeco/shared/api';
 import { Link, useSearchParams } from 'react-router-dom';
 import type { AgendaSnapshot } from '@keeco/contracts';
 import { HomeCalendar, dateKey, eventOnDate, validHomeDate, weekStart } from './HomeCalendar';
-import { groupAgendaOccurrences } from '@keeco/plugins/builtin/meeting-agenda/occurrences';
-import { MeetingAgendaCard } from '@keeco/plugins/builtin/meeting-agenda/client';
+import { groupAgendaOccurrences } from '@keeco/plugins/agenda/occurrences';
+import { MeetingAgendaCard } from '@keeco/plugins/agenda/client';
 import { useState } from 'react';
 import { Button } from '@keeco/components/basic';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
-import { HomeTodos, useHomeTodos } from '@keeco/plugins/builtin/personal-todos/client/HomeTodos';
+import { HomeTodos, useHomeTodos } from '@keeco/plugins/todos/client/HomeTodos';
 /** Hosts without the agenda/attention dashboard still expose the same real todo application. */
 export function TodoHomeSection({ active = true }: { active?: boolean }) {
   const { user, status } = useAuth(),

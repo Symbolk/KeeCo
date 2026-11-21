@@ -103,6 +103,68 @@ export function pluginModelRequest(value: unknown): ModelGenerateRequest {
   };
 }
 
+export function pluginNetworkReader(
+  network: SafeWebTransport,
+  hosts: string[],
+  tenantId: string,
+  signal: AbortSignal,
+  assertCurrent: () => Promise<void>
+) {
+  let networkCalls = 0,
+    totalBytes = 0;
+  const validateUrl = (value: string) => {
+    const url = new URL(value);
+    if (
+      url.protocol !== 'https:' ||
+      url.username ||
+      url.password ||
+      (url.port && url.port !== '443') ||
+      !hosts.includes(url.hostname)
+    )
+      throw new Error('app_host_network_scope_denied');
+  };
+  return async (value: unknown) => {
+    await assertCurrent();
+    const request = z
+      .strictObject({
+        url: z.string().max(8192),
+        limit: z.number().int().min(1).max(4000000)
+      })
+      .parse(value);
+    if (++networkCalls > 80) throw new Error('app_host_network_budget_exhausted');
+    validateUrl(request.url);
+    const result = await network.request({
+      ...request,
+      tenantId: tenantId,
+      signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
+      authorizeUrl: validateUrl,
+      purpose: 'fetch',
+      allowTruncation: false,
+      manualRedirects: true,
+      policy: async () => {
+        await assertCurrent();
+        return { internetBlacklist: [], internalWhitelist: [] };
+      }
+    });
+    await result.revalidate();
+    totalBytes += result.body.length;
+    if (totalBytes > 24000000) throw new Error('app_host_network_budget_exhausted');
+    return {
+      url: result.finalUrl,
+      status: result.statusCode,
+      contentType: result.contentType,
+      location: result.location ?? null,
+      body: result.body.toString('base64')
+    };
+  };
+}
+
+export type KnowledgeSettingsOperation =
+  | 'knowledge.plans.list'
+  | 'knowledge.plans.save'
+  | 'knowledge.sources.preview'
+  | 'knowledge.sources.add';
+
 export function createPluginHostCapabilities(options: {
   input: PluginEngineCall;
   registration: PluginEngineRegistration;
@@ -126,6 +188,7 @@ export function createPluginHostCapabilities(options: {
     posterId?: string | undefined;
     attachments?: PluginDeliveryAttachment[];
   }): Promise<void>;
+  knowledgePlans?(operation: KnowledgeSettingsOperation): Promise<unknown>;
   artifactContext?(): Promise<unknown>;
   readArtifact?(id: string): Promise<unknown>;
   speech?(value: unknown): Promise<unknown>;
@@ -135,16 +198,13 @@ export function createPluginHostCapabilities(options: {
     data: Buffer;
   }): Promise<{ id: string; mime: string }>;
   projectSource?(value: unknown): Promise<unknown>;
-  trialPlugin?(value: unknown): Promise<unknown>;
   installPlugin?(value: unknown): Promise<unknown>;
   validatePlugin?(value: unknown): Promise<unknown>;
 }) {
   const { input, registration } = options;
   let modelCalls = 0,
     speechCalls = 0,
-    networkCalls = 0,
     artifactCalls = 0,
-    totalBytes = 0,
     artifactBytes = 0;
   const allowed = new Set(registration.capabilities ?? []);
   const published = new Map<
@@ -168,17 +228,13 @@ export function createPluginHostCapabilities(options: {
     };
   };
   let delivered = false;
-  const validateUrl = (value: string) => {
-    const url = new URL(value);
-    if (
-      url.protocol !== 'https:' ||
-      url.username ||
-      url.password ||
-      (url.port && url.port !== '443') ||
-      !registration.networkHosts?.includes(url.hostname)
-    )
-      throw new Error('app_host_network_scope_denied');
-  };
+  const readNetwork = pluginNetworkReader(
+    options.network,
+    registration.networkHosts ?? [],
+    input.invocation.principal.tenantId,
+    input.signal,
+    input.assertCurrent
+  );
   return {
     async call(operation: string, value: unknown): Promise<unknown> {
       const started = performance.now();
@@ -190,6 +246,22 @@ export function createPluginHostCapabilities(options: {
         if (!allowed.has(operation)) throw new Error('app_host_capability_unavailable');
         return await options
           .guard(async () => {
+            if (
+              operation === 'knowledge.plans.list' ||
+              operation === 'knowledge.plans.save' ||
+              operation === 'knowledge.sources.preview' ||
+              operation === 'knowledge.sources.add'
+            ) {
+              if (
+                input.executableId !== 'bundle.knowledge-subscription' ||
+                input.toolName !== operation ||
+                !options.knowledgePlans
+              )
+                throw new Error('app_host_capability_unavailable');
+              // Plan fields come exclusively from the original authorized dispatch.
+              z.strictObject({}).parse(value);
+              return options.knowledgePlans(operation);
+            }
             if (operation === 'artifacts.context' && options.artifactContext) {
               z.strictObject({}).parse(value);
               return options.artifactContext();
@@ -274,8 +346,6 @@ export function createPluginHostCapabilities(options: {
               return options.projectSource(value);
             if (operation === 'plugins.validate' && options.validatePlugin)
               return options.validatePlugin(value);
-            if (operation === 'plugins.trial' && options.trialPlugin)
-              return options.trialPlugin(value);
             if (operation === 'plugins.install' && options.installPlugin)
               return options.installPlugin(value);
             if (operation === 'model.chat') {
@@ -311,37 +381,7 @@ export function createPluginHostCapabilities(options: {
               };
             }
             if (operation === 'network.request') {
-              const request = z
-                .strictObject({
-                  url: z.string().max(8192),
-                  limit: z.number().int().min(1).max(4000000)
-                })
-                .parse(value);
-              if (++networkCalls > 80) throw new Error('app_host_network_budget_exhausted');
-              validateUrl(request.url);
-              const result = await options.network.request({
-                ...request,
-                tenantId: input.invocation.principal.tenantId,
-                signal: AbortSignal.any([input.signal, AbortSignal.timeout(15000)]),
-                authorizeUrl: validateUrl,
-                purpose: 'fetch',
-                allowTruncation: false,
-                manualRedirects: true,
-                policy: async () => {
-                  await input.assertCurrent();
-                  return { internetBlacklist: [], internalWhitelist: [] };
-                }
-              });
-              await result.revalidate();
-              totalBytes += result.body.length;
-              if (totalBytes > 24000000) throw new Error('app_host_network_budget_exhausted');
-              return {
-                url: result.finalUrl,
-                status: result.statusCode,
-                contentType: result.contentType,
-                location: result.location ?? null,
-                body: result.body.toString('base64')
-              };
+              return readNetwork(value);
             }
             if (operation === 'artifacts.write') {
               const artifact = z

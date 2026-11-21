@@ -7,17 +7,20 @@ import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { SqliteCredentialStore, credentialKey } from '@keeco/credentials';
-import { SqliteAppStoreCatalog, SqliteAppStoreCredentialReferences } from '@keeco/app-store';
+import {
+  SqliteAppStoreCatalog,
+  SqliteAppStoreCredentialReferences
+} from '@keeco/plugin-platform/resources';
 import {
   SqliteConnectionCoreStore,
   ConnectionManagementGate,
   ConnectorRegistry
 } from '@keeco/connections';
 import { feishuAppDescription } from '@keeco/plugins/composition';
-import { NativeAppStoreSource } from '../../packages/plugins/dist/composition/app-store-native.js';
+import { FeishuCalendarSource } from '../../packages/plugins/dist/modules/feishu/calendar-source.js';
 import type { Principal } from '@keeco/contracts';
-import { feishuProviderDefinition } from '../../packages/plugins/dist/builtin/connectors/feishu/provider.js';
-import { LocalAppStoreCredentialAuthority } from '../../apps/api/src/app-store-credential-authority.js';
+import { feishuProviderDefinition } from '../../packages/plugins/dist/modules/feishu/provider/provider.js';
+import { LocalPluginCredentialAuthority } from '../../apps/api/src/plugin-credential-authority.js';
 import { ExternalAppData } from '../../apps/api/src/external-app-data.js';
 import { SqliteExternalAppDataStorage } from '../../apps/api/src/external-app-data-storage.js';
 import { openTestLocalOwner } from './local-owner.js';
@@ -44,7 +47,7 @@ export async function credentialConsumptionFixture() {
     const core = new SqliteConnectionCoreStore(db);
     await core.migrate();
     const catalog = await SqliteAppStoreCatalog.open(db);
-    await new NativeAppStoreSource(catalog).initialize(owner);
+    await new FeishuCalendarSource(catalog).ensure(owner);
     const item = (await catalog.reserveSource(owner, feishuAppDescription())).item;
     const references = await SqliteAppStoreCredentialReferences.open(db);
     const box = new SecretsBox({ masterKey: generateMasterKey() });
@@ -71,7 +74,7 @@ export async function credentialConsumptionFixture() {
         }
       }
     });
-    const authority = new LocalAppStoreCredentialAuthority(
+    const authority = new LocalPluginCredentialAuthority(
       Object.assign(
         {
           store: references,

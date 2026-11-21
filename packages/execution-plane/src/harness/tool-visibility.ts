@@ -96,7 +96,8 @@ export async function discoverContinuedTools(
 
 /** Visibility only: dispatch continues to enforce the sealed capability binding. */
 export class NativeToolVisibility {
-  private readonly names = new Set([
+  private readonly names = new Set<string>();
+  private readonly core = new Set([
     'tools.load',
     'catalog.search',
     'agent.result',
@@ -110,6 +111,14 @@ export class NativeToolVisibility {
 
   constructor(initialTools: readonly string[] = []) {
     for (const name of initialTools) this.names.add(name);
+  }
+
+  loadedTools() {
+    return this.names.values();
+  }
+
+  includes(name: string) {
+    return this.names.has(name);
   }
 
   observe(
@@ -160,7 +169,8 @@ export class NativeToolVisibility {
 
   project(schemas: ToolSchema[], continued?: ReadonlySet<string>, previousCall?: string) {
     const visible = schemas.filter(
-      (schema) => this.names.has(schema.name) || continued?.has(schema.name)
+      (schema) =>
+        this.core.has(schema.name) || this.names.has(schema.name) || continued?.has(schema.name)
     );
     const ready = previousCall && this.exactLookups.get(previousCall);
     // For the single decision immediately after an exact hit, offer the requested

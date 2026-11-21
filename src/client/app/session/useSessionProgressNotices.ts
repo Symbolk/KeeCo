@@ -1,12 +1,9 @@
-import { localizedAssetField } from '@keeco/contracts';
-
 import { useTranslation } from 'react-i18next';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SessionCreationView, SessionOptimizationView } from '@keeco/contracts';
-import type { PreviewFile } from '@keeco/plugins/builtin/office/client/OfficePreview';
-import { creationStateLabels } from './SessionCreationCards';
-import { optimizationStateLabels } from './SessionOptimizationCards';
+import type { PreviewFile } from '@keeco/plugins/documents/client/OfficePreview';
+import { creationNotice, optimizationNotice } from '@keeco/plugins/authoring/client/session';
 
 export type SessionProgressNotice = {
   key: string;
@@ -32,19 +29,6 @@ function readDismissals(scope: string): Record<string, string | null> {
   } catch {
     return {};
   }
-}
-
-function creationAttention(job: SessionCreationView): string | undefined {
-  if (['awaiting_confirmation', 'partial'].includes(job.state) && !job.confirmation?.accepted)
-    return `confirmation:${job.confirmation?.id ?? job.state}:${job.confirmation?.digest ?? ''}`;
-  if (['published', 'failed', 'cancelled'].includes(job.state)) return `finished:${job.state}`;
-}
-
-function optimizationAttention(job: SessionOptimizationView): string | undefined {
-  if (job.state === 'reviewing')
-    return `review:${job.review?.id ?? ''}:${job.review?.digest ?? ''}`;
-  if (['adopted', 'no_improvement', 'budget_exhausted', 'failed', 'cancelled'].includes(job.state))
-    return `finished:${job.state}`;
 }
 
 function useJobChanges<T extends { id: string }>(
@@ -128,29 +112,11 @@ export function useSessionProgressNotices({
     [scope]
   );
   useJobChanges(scope, creationsLoaded, creations, (job, initial) => {
-    if (!['agent-creator', 'skill-creator'].includes(job.command)) return;
-    add(
-      {
-        key: `creation:${job.id}`,
-        title:
-          localizedAssetField(job.artifacts.at(-1), 'name', i18n.language) ||
-          (job.command === 'agent-creator' ? '智能体创建' : '技能创建'),
-        detail: creationStateLabels[job.state] ?? '处理中',
-        attentionKey: creationAttention(job)
-      },
-      initial
-    );
+    const notice = creationNotice(job, i18n.language);
+    if (notice) add(notice, initial);
   });
   useJobChanges(scope, optimizationsLoaded, optimizations, (job, initial) =>
-    add(
-      {
-        key: `optimization:${job.id}`,
-        title: job.baseline?.name || (job.kind === 'agent' ? '智能体优化' : '技能优化'),
-        detail: optimizationStateLabels[job.state],
-        attentionKey: optimizationAttention(job)
-      },
-      initial
-    )
+    add(optimizationNotice(job, i18n.language), initial)
   );
   const addOffice = useCallback(
     (file: PreviewFile) =>
@@ -187,13 +153,10 @@ export function useSessionProgressNotices({
       ? state.notices.map((notice) => {
           const creation = creations.find((job) => notice.key === `creation:${job.id}`);
           const optimization = optimizations.find((job) => notice.key === `optimization:${job.id}`);
-          const title = creation
-            ? localizedAssetField(creation.artifacts.at(-1), 'name', i18n.language) ||
-              interfaceCopy(creation.command === 'agent-creator' ? '智能体创建' : '技能创建')
-            : optimization
-              ? optimization.baseline?.name ||
-                interfaceCopy(optimization.kind === 'agent' ? '智能体优化' : '技能优化')
-              : notice.title;
+          const title =
+            (creation && creationNotice(creation, i18n.language)?.title) ||
+            (optimization && optimizationNotice(optimization, i18n.language).title) ||
+            notice.title;
           return { ...notice, title, detail: interfaceCopy(notice.detail) };
         })
       : [];

@@ -1,5 +1,16 @@
+import { bundledContentDisplay } from './bundled-content-display.js';
+
 /** Maintained alongside the bundled Chinese catalog; keys are stable package aliases. */
 export const bundledPluginEnglish: Readonly<Record<string, readonly [string, string]>> = {
+  'plugin-resources': [
+    'Plugin resources',
+    'Manage published skill and agent versions, installations and session selections.'
+  ],
+  'feishu-calendar-containers': [
+    'Feishu calendar storage',
+    'Isolate Feishu calendar data by plugin installation.'
+  ],
+  ...Object.fromEntries([...bundledContentDisplay].map(([key, display]) => [key, display.english])),
   'lingji-community': [
     'Lingji Community',
     'Search community skills, plugins and agents, and connect an account to submit contributions.'
@@ -10,7 +21,7 @@ export const bundledPluginEnglish: Readonly<Record<string, readonly [string, str
   ],
   'knowledge-subscription': [
     'Knowledge subscriptions',
-    'Deliver sourced news briefs and videos to the current session.'
+    'Create a news brief from selected sources and topics, with links to the original articles.'
   ],
   appweave: [
     'Lingji AppWeave',
@@ -18,7 +29,7 @@ export const bundledPluginEnglish: Readonly<Record<string, readonly [string, str
   ],
   klein: [
     'Klein',
-    'Compile authorized frontend source into a website plugin with its own Klein Runtime.'
+    'Build MCPWorkflow task graphs from source and page evidence, then run them in the original tab with human handoff.'
   ],
   sessions: [
     'Shared sessions',
@@ -119,10 +130,6 @@ export const bundledPluginEnglish: Readonly<Record<string, readonly [string, str
   evaluation: [
     'Skill evaluation',
     'Run skill evaluation plans and record trial results, progress and evidence.'
-  ],
-  'bench-skillsbench': [
-    'SkillsBench evaluation',
-    'Use SkillsBench tasks for skill development and independent validation.'
   ],
   genui: [
     'Interactive cards',
@@ -234,22 +241,6 @@ export const bundledPluginEnglish: Readonly<Record<string, readonly [string, str
   sandbox: [
     'Code execution environment',
     'Isolated files and commands for authorized debugging and execution.'
-  ],
-  'agent-creator': [
-    'Agent creator',
-    'Create agents and supporting skills, test them and confirm publication.'
-  ],
-  'skill-creator': [
-    'Skill creator',
-    'Create, test and confirm publication of personal skills in a conversation.'
-  ],
-  'agent-optimizer': [
-    'Agent optimizer',
-    'Evaluate instruction candidates against pinned models and dependencies before adoption.'
-  ],
-  'skill-optimizer': [
-    'Skill optimizer',
-    'Improve skill instructions using development cases and independent validation.'
   ],
   foundation: [
     'Plugin lifecycle',

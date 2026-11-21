@@ -116,6 +116,7 @@ export function OfficePptCompactTools({
   fontTools,
   paragraphActions,
   alignmentActions,
+  lineSpacingAction,
   fillAction,
   presentDisabled,
   onPresent
@@ -125,6 +126,7 @@ export function OfficePptCompactTools({
   fontTools?: ReactNode;
   paragraphActions?: ReactNode;
   alignmentActions?: ReactNode;
+  lineSpacingAction?: ReactNode;
   fillAction?: ReactNode;
   presentDisabled: boolean;
   onPresent?: (fromStart: boolean) => void;
@@ -204,6 +206,7 @@ export function OfficePptCompactTools({
         <OfficePptCompactParagraphTools
           paragraphActions={paragraphActions}
           alignmentActions={alignmentActions}
+          lineSpacingAction={lineSpacingAction}
         />
       ) : null}
       <OfficeToolbarPopover
@@ -228,6 +231,7 @@ export function OfficePptCompactTools({
             <OfficePptCompactParagraphTools
               paragraphActions={paragraphActions}
               alignmentActions={alignmentActions}
+              lineSpacingAction={lineSpacingAction}
             />
           ) : null}
           <OfficePendingCommand label={interfaceCopy('分栏')} icon={Columns2} compact dropdown />

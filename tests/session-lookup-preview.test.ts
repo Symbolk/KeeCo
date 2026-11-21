@@ -5,6 +5,16 @@ import {
 } from '../packages/agent-runtime/src/session-lookup.js';
 
 const user = { role: 'user', content: '查找文档并更新标题。' };
+const runtimeContext = {
+  role: 'user',
+  source: { kind: 'runtime-context' },
+  content: [
+    {
+      type: 'text',
+      text: 'Current runtime context. 工具：catalog.search 查找模板；session.office 可回读文档。'
+    }
+  ]
+};
 const result = (id: string) => ({ role: 'tool', toolCallId: id, content: 'done' });
 const write = { id: 'write', name: 'session.office', arguments: '{"operation":"edit"}' };
 const lookup = { id: 'lookup', name: 'session.office', arguments: '{"operation":"listtemplates"}' };
@@ -48,4 +58,48 @@ describe.each(['driver', 'harness'])('%s session preview', (format) => {
     ).toBe(false);
     expect(lookupPreviewTurn([user, assistant(lookup), result('unknown')])).toBe(false);
   });
+
+  it('streams ordinary answers when a runtime-context snapshot follows the real user', () => {
+    const preview = new SessionLookupPreview(
+      lookupPreviewTurn([
+        { role: 'system', content: 'You are KeeCo.' },
+        { role: 'user', content: '总结这份季度报告的结论。' },
+        runtimeContext
+      ])
+    );
+    expect(preview.text(answer)).toBe(answer);
+  });
+
+  it('still defers the lookup follow-up when a snapshot precedes the assistant call', () => {
+    const preview = new SessionLookupPreview(
+      lookupPreviewTurn([user, runtimeContext, assistant(lookup), result(lookup.id)])
+    );
+    expect(preview.text(answer)).toBe('');
+  });
+
+  it('uses the last tool result even when another snapshot follows it', () => {
+    expect(lookupPreviewTurn([user, assistant(lookup), result(lookup.id), runtimeContext])).toBe(
+      true
+    );
+    expect(lookupPreviewTurn([user, assistant(write), result(write.id), runtimeContext])).toBe(
+      false
+    );
+  });
+
+  it('does not read a runtime-context snapshot as the lookup request', () => {
+    expect(lookupPreviewTurn([{ role: 'system', content: 'You are KeeCo.' }, runtimeContext])).toBe(
+      false
+    );
+  });
+});
+
+it('retains an explicit lookup followed by a snapshot without lookup keywords', () => {
+  expect(lookupPreviewTurn([user, { ...runtimeContext, content: '当前没有项目。' }])).toBe(true);
+});
+
+it('releases an ordinary preview when the 64th character arrives', () => {
+  const preview = new SessionLookupPreview(false);
+  const prefix = '甲'.repeat(63);
+  expect(preview.text(prefix)).toBe('');
+  expect(preview.text('乙')).toBe(prefix + '乙');
 });

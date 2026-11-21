@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import SessionMessageText from './SessionMessageText';
 
@@ -7,6 +7,64 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 describe('session answer formatting', () => {
+  it('waits for a completed Mermaid fence and preserves access to its source', () => {
+    const text = '```mermaid\nflowchart LR\nA-->B\n```';
+    const view = render(<SessionMessageText text={text} streaming />);
+    expect(view.container.querySelector('pre code')?.textContent).toContain('A-->B');
+    expect(screen.queryByRole('button', { name: '查看源码' })).toBeNull();
+    view.rerender(<SessionMessageText text={text} />);
+    fireEvent.click(screen.getByRole('button', { name: '查看源码' }));
+    expect(view.container.querySelector('pre code')?.textContent).toContain('A-->B');
+    expect(screen.getByRole('button', { name: '查看图表' })).toBeTruthy();
+  });
+
+  it('groups adjacent photos in order, keeps prose boundaries, and downloads the viewed photo', async () => {
+    const path =
+      '/api/v1/agent-attachments/download?attachmentId=01900000-0000-7000-8000-00000000000';
+    render(
+      <SessionMessageText
+        text={`![客流](${path}1)\n\n![座位](${path}2)\n\n以下是另一项统计。\n\n![借还](${path}3)`}
+      />
+    );
+    const group = screen.getByRole('group', { name: '图片组' });
+    expect(
+      within(group)
+        .getAllByRole('button')
+        .map((button) => button.getAttribute('aria-label'))
+    ).toEqual(['客流', '座位']);
+    expect(screen.getByRole('button', { name: /查看原图.*借还/ })).toBeTruthy();
+    fireEvent.click(within(group).getByRole('button', { name: '客流' }));
+    const dialog = await screen.findByRole('dialog', { name: '客流' });
+    fireEvent.keyDown(within(dialog).getByRole('button', { name: '下一张' }), {
+      key: 'ArrowRight'
+    });
+    expect(screen.getByRole('dialog', { name: '座位' })).toBe(dialog);
+    expect(within(dialog).getByRole('link', { name: '下载原图' }).getAttribute('href')).toBe(
+      path + '2'
+    );
+    const stage = within(dialog).getByRole('img', { name: '座位' });
+    fireEvent.touchStart(stage, { touches: [{ clientX: 10, clientY: 10 }] });
+    fireEvent.touchEnd(stage, { changedTouches: [{ clientX: 20, clientY: 110 }] });
+    expect(screen.getByRole('dialog', { name: '座位' })).toBe(dialog);
+    fireEvent.touchStart(stage, { touches: [{ clientX: 10, clientY: 10 }] });
+    fireEvent.touchEnd(stage, { changedTouches: [{ clientX: 110, clientY: 20 }] });
+    expect(screen.getByRole('dialog', { name: '客流' })).toBe(dialog);
+  });
+
+  it('only opens a citation when both its label and URL match the source entry', () => {
+    render(
+      <SessionMessageText
+        text={
+          '[S1](https://example.org/source)\n\n另一篇 [S1](https://example.org/other)。\n\n- S1 · 2026-11-21 · 馆刊 · [开放时间](https://example.org/source)'
+        }
+      />
+    );
+    expect(screen.getByRole('button', { name: 'S1' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'S1' }).getAttribute('href')).toBe(
+      'https://example.org/other'
+    );
+  });
+
   it('links the files delivered in this run to KeeCo when the answer invents a download host', () => {
     const id = '019f0000-0000-7000-8000-000000000004';
     const path = '/api/v1/agent-attachments/download?attachmentId=' + id;

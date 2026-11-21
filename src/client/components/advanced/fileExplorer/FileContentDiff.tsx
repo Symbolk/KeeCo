@@ -72,7 +72,10 @@ function Content({ split, wrap, ...props }: Props & { split: boolean; wrap: bool
 }
 
 /** Shared read-only comparison; the file owner retains save and version authority. */
-export default function FileContentDiff(props: Props) {
+export default function FileContentDiff({
+  allowSplit = true,
+  ...props
+}: Props & { allowSplit?: boolean }) {
   useInterfaceLanguage();
   const [split, setSplit] = useState(false);
   const [wrap, setWrap] = useState(true);
@@ -91,13 +94,15 @@ export default function FileContentDiff(props: Props) {
         <Button aria-pressed={wrap} onClick={() => setWrap(!wrap)}>
           {interfaceCopy('自动换行')}
         </Button>
-        <Button aria-pressed={split} onClick={() => setSplit(!split)}>
-          {split ? interfaceCopy('切换内联') : interfaceCopy('并排查看')}
-        </Button>
+        {allowSplit && (
+          <Button aria-pressed={split} onClick={() => setSplit(!split)}>
+            {split ? interfaceCopy('切换内联') : interfaceCopy('并排查看')}
+          </Button>
+        )}
       </div>
       <div className="file-content-diff-body">
         <DiffBoundary {...props}>
-          <Content {...props} split={split} wrap={wrap} />
+          <Content {...props} split={allowSplit && split} wrap={wrap} />
         </DiffBoundary>
       </div>
     </section>

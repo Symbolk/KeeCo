@@ -29,3 +29,5 @@ export * from './observationSteps';
 export * from './workflowActivityPresentation';
 export * from './catalogCards';
 export * from './WorkspaceEmbeddedFrame';
+
+export { isDiagramFenceLanguage } from './mermaidDiagram';

@@ -130,20 +130,45 @@
   object-fit: contain;
 }
 .sess-media-file[data-kind='audio'] {
-  background: color-mix(in srgb, var(--keeco-color-success) 5%, var(--keeco-color-bg-container));
+  width: min(100%, 26rem);
 }
-.sess-media-file[data-kind='audio'] .sess-media-icon,
+.sess-media-file[data-kind='audio'] .sess-media-row {
+  padding-block-end: 0;
+}
+.sess-media-file[data-kind='audio'] .sess-media-icon {
+  background: var(--keeco-color-primary-soft);
+  color: var(--keeco-color-primary-on-soft);
+}
 .sess-source-link .sess-media-icon {
   background: color-mix(in srgb, var(--keeco-color-success) 12%, var(--keeco-color-bg-container));
 }
 .sess-media-file[data-kind='file'] .sess-media-icon {
-  background: color-mix(in srgb, var(--keeco-color-warning) 14%, var(--keeco-color-bg-container));
+  background: transparent;
 }
-.sess-media-file audio {
-  display: block;
-  width: calc(100% - 2 * var(--keeco-space-3));
-  height: 36px;
-  margin: 0 var(--keeco-space-3) var(--keeco-space-3);
+.sess-media-load {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  min-height: 64px;
+}
+.sess-media-load[data-kind='video'] {
+  aspect-ratio: 16 / 9;
+  background: var(--keeco-color-media-backdrop);
+  color: var(--keeco-color-on-media);
+}
+.sess-media-load .sess-media-request {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--keeco-radius-round);
+  background: var(--keeco-color-primary);
+  color: var(--keeco-color-on-primary);
+}
+.sess-media-load[data-kind='video'] .sess-media-request {
+  width: 56px;
+  height: 56px;
+  background: color-mix(in srgb, var(--keeco-color-on-media) 15%, transparent);
+  border: 1px solid color-mix(in srgb, var(--keeco-color-on-media) 64%, transparent);
+  color: var(--keeco-color-on-media);
 }
 .sess-media-file video {
   display: block;
@@ -154,4 +179,101 @@
 }
 .sess-media-file [role='alert'] {
   margin: 0 var(--keeco-space-4) var(--keeco-space-3);
+}
+
+.sess-gallery-grid,
+.sess-attachments[data-gallery='true'] {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
+  gap: var(--keeco-space-2);
+  width: min(100%, 38rem);
+  max-width: 100%;
+}
+.sess-user-stack:has(> .sess-attachments[data-gallery='true']) {
+  width: 100%;
+  max-width: 100%;
+}
+.sess-user-stack:has(> .sess-attachments[data-gallery='true']) > .sess-message-bubble {
+  max-width: var(--sess-user-bubble-width);
+}
+.sess-attachments[data-gallery='true'] > :not(.sess-gallery-tile) {
+  grid-column: 1 / -1;
+}
+.sess-gallery-grid .sess-gallery-tile,
+.sess-attachments[data-gallery='true'] .sess-gallery-tile {
+  display: grid;
+  justify-items: stretch;
+  align-content: start;
+  gap: 0;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0;
+  overflow: hidden;
+  text-align: start;
+  border: 1px solid var(--keeco-color-border);
+  border-radius: var(--keeco-radius-md);
+  background: var(--keeco-color-bg-container);
+  color: var(--keeco-color-text-body);
+}
+.sess-gallery-grid .sess-gallery-tile img,
+.sess-attachments[data-gallery='true'] .sess-gallery-tile img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16/9;
+  object-fit: contain;
+  background: var(--keeco-color-bg-fill);
+  border-radius: 0;
+}
+.sess-gallery-tile > span:last-child {
+  padding: var(--keeco-space-2);
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.sess-gallery-view:focus {
+  outline: none;
+}
+.sess-gallery-stage {
+  display: grid;
+  place-items: center;
+  height: min(62dvh, 36rem);
+  background: var(--keeco-color-bg-fill);
+  touch-action: pan-y pinch-zoom;
+}
+.sess-gallery-stage img {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: contain;
+}
+.sess-gallery-nav {
+  display: flex;
+  gap: var(--keeco-space-2);
+  align-items: center;
+  padding-top: var(--keeco-space-2);
+  font-variant-numeric: tabular-nums;
+}
+.sess-gallery-nav > :last-child {
+  margin-inline-start: auto;
+}
+.sess-inline-citation {
+  cursor: pointer;
+  color: var(--keeco-color-primary);
+  font: inherit;
+  padding: 0 3px;
+  border: 0;
+  border-radius: var(--keeco-radius-sm);
+  background: var(--keeco-color-primary-soft);
+}
+.sess-citation-details {
+  display: grid;
+  gap: var(--keeco-space-2);
+  padding: var(--keeco-space-3);
+  overflow-wrap: anywhere;
+}
+.sess-citation-details small {
+  color: var(--keeco-color-text-secondary);
 }

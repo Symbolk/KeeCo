@@ -1800,3 +1800,62 @@ it('does not report a mixed font for a uniformly formatted text box', async () =
   expect(within(panel).queryByText('混合格式')).toBeNull();
   expect(within(panel).getByText('宋体')).toBeTruthy();
 });
+
+it('keeps a layout-inherited title selectable and editable without a transform', () => {
+  // A PowerPoint title placeholder often carries no explicit a:xfrm and inherits
+  // its geometry from the slide layout, so the kernel reports transformEditable
+  // false. It still has bounds and text, so it must stay selectable and editable
+  // instead of being skipped from the interaction overlay (#184).
+  const inherited: OfficeElement = {
+    ...elements[0]!,
+    elementId: 'inherited-title',
+    name: '标题',
+    text: '内置标题',
+    paragraphs: [{ paragraphId: 'inherited-p', text: '内置标题' }],
+    transformEditable: false,
+    xEmu: 100_000,
+    yEmu: 100_000,
+    cxEmu: 2_000_000,
+    cyEmu: 800_000
+  };
+  render(
+    workspace(true, 'slide-1', {
+      slide: { slideId: 'slide-1', elements: [inherited] }
+    })
+  );
+  // The hit target exists even though the object cannot be dragged.
+  const target = screen.getByRole('button', { name: '选择 标题' });
+  fireEvent.click(target);
+  // Double-click enters text editing, which only needs the txBody, not an xfrm.
+  fireEvent.doubleClick(target);
+  expect(screen.getByRole('textbox', { name: '编辑 标题' })).toBeTruthy();
+});
+
+it('includes inherited placeholders in Shift selection in both directions', () => {
+  const inherited: OfficeElement = { ...elements[1]!, transformEditable: false };
+  render(
+    workspace(true, 'slide-1', {
+      slide: { slideId: 'slide-1', elements: [elements[0]!, inherited] }
+    })
+  );
+  const title = object('标题');
+  const body = object('说明');
+  fireEvent.click(title);
+  fireEvent.click(body, { shiftKey: true });
+  expect(title.getAttribute('aria-pressed')).toBe('true');
+  expect(body.getAttribute('aria-pressed')).toBe('true');
+  fireEvent.keyDown(body, { key: 'Escape' });
+  fireEvent.click(body);
+  fireEvent.click(title, { shiftKey: true });
+  expect(title.getAttribute('aria-pressed')).toBe('true');
+  expect(body.getAttribute('aria-pressed')).toBe('true');
+});
+
+it('does not submit an empty movement for an inherited placeholder', () => {
+  const inherited: OfficeElement = { ...elements[0]!, transformEditable: false };
+  render(workspace(true, 'slide-1', { slide: { slideId: 'slide-1', elements: [inherited] } }));
+  fireEvent.click(object());
+  fireEvent.keyDown(object(), { key: 'ArrowRight' });
+  expect(session.apply).not.toHaveBeenCalled();
+  expect(screen.queryByRole('slider', { name: '调整 标题 se 尺寸' })).toBeNull();
+});

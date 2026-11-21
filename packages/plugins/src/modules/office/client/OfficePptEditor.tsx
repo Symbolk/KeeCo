@@ -672,7 +672,7 @@ export function OfficePptEditor({
     const id = item?.elementId;
     setTextSelection(undefined);
     const order = projected
-      .filter((candidate) => candidate.transformEditable && !candidate.parentId)
+      .filter((candidate) => Boolean(candidate.cxEmu && candidate.cyEmu) && !candidate.parentId)
       .map((candidate) => candidate.elementId);
     let next: string[] = id ? [id] : [];
     if (id && mode === 'toggle') {
@@ -683,7 +683,8 @@ export function OfficePptEditor({
       id &&
       mode === 'range' &&
       selectionAnchor.current &&
-      order.includes(selectionAnchor.current)
+      order.includes(selectionAnchor.current) &&
+      order.includes(id)
     ) {
       const start = order.indexOf(selectionAnchor.current);
       const end = order.indexOf(id);
@@ -890,7 +891,7 @@ export function OfficePptEditor({
     return saved;
   };
   const moveObjects = (members: { id: string; start: Bounds }[], dx: number, dy: number) => {
-    if (locked || !active || (!dx && !dy)) return undefined;
+    if (locked || !active || !members.length || (!dx && !dy)) return undefined;
     const moved: Record<string, Bounds> = Object.fromEntries(
       members.map(({ id, start }) => [
         id,
@@ -1948,7 +1949,11 @@ export function OfficePptEditor({
             }}
           />
           {projected.map((item) => {
-            if (!item.transformEditable || !item.cxEmu || !item.cyEmu || item.parentId) return null;
+            // transformEditable only gates moving/resizing: an inherited placeholder
+            // (geometry from the layout, no explicit a:xfrm) cannot be written back,
+            // but it is still selectable and its text is still editable. Gating the
+            // whole overlay on it made built-in titles unselectable (#184).
+            if (!item.cxEmu || !item.cyEmu || item.parentId) return null;
             const textEditable =
               item.capability === 'editableVerified' && item.paragraphs.length > 0;
             const annotationTarget = selectionForElement(item);
@@ -2119,6 +2124,10 @@ export function OfficePptEditor({
                       onPointerDown={(event) => {
                         if (event.button !== 0 || locked || editing || !active) return;
                         if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+                        // An inherited placeholder cannot be moved (no explicit
+                        // a:xfrm), but pointer-down still selects it; onClick below
+                        // handles that. Skip starting a drag that can never commit.
+                        if (!item.transformEditable) return;
                         const members = movementMembers(item);
                         if (!selectedIds.includes(item.elementId)) select(item);
                         drag.current = {
@@ -2274,7 +2283,11 @@ export function OfficePptEditor({
                     />
                   </>
                 )}
-                {selectedIds.length === 1 && selected === item.elementId && !editing && !locked
+                {selectedIds.length === 1 &&
+                selected === item.elementId &&
+                !editing &&
+                !locked &&
+                item.transformEditable
                   ? (['nw', 'ne', 'sw', 'se'] as const).map((handle) => (
                       <ResizeHandle
                         key={handle}

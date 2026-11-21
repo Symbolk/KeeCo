@@ -932,3 +932,25 @@
   justify-content: center;
   min-height: 30px;
 }
+
+.office-ppt-find {
+  display: flex;
+  flex-direction: column;
+  gap: var(--keeco-space-2, 8px);
+  min-width: 280px;
+}
+.office-ppt-find-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-3, 12px);
+}
+.office-ppt-find-scope {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--keeco-space-2, 8px);
+}
+.office-ppt-find-notice {
+  margin-left: auto;
+  color: var(--keeco-color-text-tertiary, #98a2b3);
+  font-size: 12px;
+}

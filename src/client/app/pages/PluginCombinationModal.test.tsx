@@ -28,11 +28,9 @@ const catalogItems: ExecutionPluginCatalogItemView[] = Array.from({ length: 16 }
 }));
 let catalogError: Error | null = null;
 let catalogLoading = false;
-let catalogHookCallCount = 0;
 
 vi.mock('@keeco/shared/hooks', () => {
   const catalogHook = () => {
-    catalogHookCallCount += 1;
     return {
       data: { items: catalogItems },
       isLoading: catalogLoading,
@@ -88,7 +86,6 @@ function revealNextMarketPage() {
 beforeEach(() => {
   catalogError = null;
   catalogLoading = false;
-  catalogHookCallCount = 0;
   stubMarketIntersectionObserver();
 });
 
@@ -182,10 +179,10 @@ it('shows every available plugin in direct collaboration without Agent selection
         </AntApp>
       </ConfigProvider>
     );
-    expect(screen.getByRole('tab', { name: '已安装' })).toBeTruthy();
-    expect(screen.queryByRole('tab', { name: '已装配' })).toBeNull();
-    expect(screen.getByRole('tab', { name: '推荐' })).toBeTruthy();
-    expect(screen.getByRole('tab', { name: '社区发现' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: '社区发现' }).getAttribute('href')).toBe(
+      '/market/plugins?view=community'
+    );
+    expect(screen.queryByRole('tab', { name: '推荐' })).toBeNull();
     expect(screen.getByText('KeeCo-Office')).toBeTruthy();
     expect(screen.getByText('插件 1')).toBeTruthy();
     expect(screen.queryByRole('button', { name: '添加' })).toBeNull();
@@ -196,13 +193,6 @@ it('shows every available plugin in direct collaboration without Agent selection
       target: { value: '没有匹配' }
     });
     expect(screen.getByText('没有找到匹配的已安装插件')).toBeTruthy();
-    fireEvent.click(screen.getByRole('tab', { name: '社区发现' }));
-    expect(screen.getByText('社区插件暂未接入')).toBeTruthy();
-    expect(screen.queryByText('KeeCo-Office')).toBeNull();
-    const callsAtCommunity = catalogHookCallCount;
-    fireEvent.click(screen.getByRole('tab', { name: '推荐' }));
-    expect(screen.getByText('推荐目录尚未接入')).toBeTruthy();
-    expect(catalogHookCallCount).toBe(callsAtCommunity);
     expect(onChange).not.toHaveBeenCalled();
   } finally {
     catalogItems.pop();
@@ -529,7 +519,7 @@ describe('PluginCombinationModal market', () => {
     expect(within(card!).queryByLabelText('不可用')).toBeNull();
     expect(within(card!).queryByText('添加')).toBeNull();
     expect(within(card!).queryByLabelText('添加')).toBeNull();
-    expect(within(card!).getByLabelText('配置插件 联网检索').tagName).toBe('BUTTON');
+    expect(within(card!).getByLabelText('查看联网检索配置状态').tagName).toBe('BUTTON');
   });
 
   it('explains why a personally configured plugin cannot yet be selected', () => {

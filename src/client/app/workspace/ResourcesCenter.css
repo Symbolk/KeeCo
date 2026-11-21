@@ -11,6 +11,11 @@
   flex-direction: column;
   min-height: 0;
   min-width: 0;
+  container-type: inline-size;
+}
+.resources-center-main:has(> .resources-center-content > [data-empty-catalog])
+  > .catalog-page-header {
+  display: none;
 }
 .resources-heading-tools {
   display: grid;
@@ -52,7 +57,7 @@
   display: flex;
   flex-direction: column;
   flex: 0 0 auto;
-  width: var(--catalog-sidebar-width);
+  width: var(--keeco-workspace-sidebar-width-compact);
   padding: var(--keeco-space-4) var(--keeco-space-3);
   gap: var(--keeco-space-3);
   overflow: auto;
@@ -61,33 +66,6 @@
 .materials-navigation a svg,
 .materials-place-sources svg {
   flex: none;
-}
-.materials-navigation-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--keeco-space-2);
-}
-.materials-navigation-search {
-  flex: none;
-  width: 100%;
-  min-width: 0;
-}
-.materials-navigation-head strong {
-  display: block;
-  padding-inline: var(--keeco-space-2);
-  color: var(--keeco-color-text-heading);
-  font-size: var(--keeco-font-section);
-  font-weight: var(--keeco-weight-strong);
-}
-.materials-navigation-create {
-  display: flex;
-  align-items: center;
-  gap: var(--keeco-space-2);
-}
-.materials-navigation-create > :first-child {
-  flex: 1;
-  min-width: 0;
 }
 .materials-places {
   display: flex;
@@ -189,11 +167,36 @@
 
 .resources-center-content > :is(.materials-library, .connected-data-page, .meeting-records-page) {
   width: 100%;
-  max-width: var(--keeco-width-page);
-  margin-inline: auto;
+  max-width: none;
+  margin-inline: 0;
   padding: var(--keeco-space-4) var(--catalog-gutter) 0;
   box-sizing: border-box;
 }
 .resources-center-content > .materials-library > .material-preview-layout {
   flex: 1;
+}
+
+.materials-local-folders {
+  display: grid;
+  gap: var(--keeco-space-1);
+  list-style: none;
+  margin: 0 0 var(--keeco-space-1) var(--keeco-space-5);
+  padding: 0 0 0 var(--keeco-space-2);
+  border-inline-start: 1px solid var(--keeco-color-split);
+}
+
+.materials-local-folders li {
+  min-width: 0;
+}
+
+.materials-local-folders .keeco-button {
+  display: flex;
+  width: 100%;
+  justify-content: flex-start;
+  gap: var(--keeco-space-2);
+}
+.materials-local-folders .keeco-button span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }

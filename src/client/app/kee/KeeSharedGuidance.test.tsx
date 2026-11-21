@@ -47,7 +47,8 @@ it('keeps a draft pinned while another device changes the attention settings', a
   };
   const { rerender } = render(view('first', '核对一号门'));
   fireEvent.click(screen.getByText('请这个 Kee 继续关注'));
-  fireEvent.change(screen.getByLabelText('决定'), { target: { value: 'decision' } });
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: '决定' }));
+  fireEvent.click(await screen.findByText('入场安排'));
   fireEvent.change(screen.getByLabelText('关注条件'), { target: { value: '核对开放时间' } });
   rerender(view('second', '核对二号门'));
   const save = screen.getByRole('button', { name: '保存关注' });

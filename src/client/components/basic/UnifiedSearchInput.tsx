@@ -9,7 +9,7 @@ export interface UnifiedSearchInputProps extends Omit<
   InputProps,
   'onChange' | 'prefix' | 'suffix' | 'value'
 > {
-  presentation?: 'default' | 'navigation';
+  presentation?: 'default' | 'navigation' | 'prominent';
   value?: string;
   onChange?: (value: string) => void;
   onSearch?: (value: string) => void;
@@ -58,7 +58,7 @@ export function UnifiedSearchInput({
       }}
       className={[
         'tm-search-input',
-        presentation === 'navigation' && 'tm-search-input-navigation',
+        presentation !== 'default' && 'tm-search-input-' + presentation,
         className
       ]
         .filter(Boolean)

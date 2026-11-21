@@ -3,7 +3,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { SqliteDatabase } from '@keeco/storage';
 import { SqliteSkillStore, SqliteSkillPublicationStore } from '@keeco/skills';
-import { SqliteAppStoreCatalog, SqliteAppStoreInstallations } from '@keeco/app-store';
+import {
+  SqliteAppStoreCatalog,
+  SqliteAppStoreInstallations
+} from '@keeco/plugin-platform/resources';
 import { skillStoreSourceContract } from './helpers/app-store-skill-source.js';
 skillStoreSourceContract(async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-skill-source-contract-'));

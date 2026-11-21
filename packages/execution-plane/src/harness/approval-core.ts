@@ -11,7 +11,7 @@ import {
 import type { RunStore, ToolApprovalPolicy } from '@keeco/agent-runtime';
 import type { PreToolDecision } from '@keeco/harness/runtime/tools';
 import type { CapabilityPermissions, capabilityDefinition } from '../capability-permissions.js';
-import { permissionSource, permissionDigest } from '@keeco/plugins/builtin/permissions';
+import { permissionSource, permissionDigest } from '@keeco/plugins/permissions';
 
 export type RunToolApprovalPolicy = (input: {
   preparation?: import('@keeco/contracts').NativeToolPreparationReference;

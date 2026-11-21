@@ -219,6 +219,8 @@ export interface ExecutionInstructionProvider {
 
 /** Submission-time context handed to AgentRunService.submit alongside the wire payload. */
 export interface SubmissionContext {
+  /** Trusted Session delegation, never accepted on the RunSubmit wire. */
+  readonly sessionPlan?: { callId: string; proposal: import('@keeco/contracts').SessionPlan };
   /** Host-only admission constraint; never parsed from a user/model request. */
   readonly includeConnectionTools?: boolean;
   /** Verified target-owned attachment parts; trusted admission only, never RunSubmit wire. */

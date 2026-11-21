@@ -170,6 +170,22 @@ export const PeerConfigureSchema = z.strictObject({
   enabled: z.boolean()
 });
 export const PeerJoinSchema = z.strictObject({ code: z.string().min(100).max(16000) });
+/** Discovery candidates carry no identity; identification only comes from
+ * pinned-certificate probes against already-paired devices. */
+export const PeerNearbyVerifySchema = z.strictObject({
+  candidates: z
+    .array(z.strictObject({ address: z.ipv4(), port: z.number().int().min(1).max(65535) }))
+    .min(1)
+    .max(8)
+});
+export type PeerNearbyVerify = z.infer<typeof PeerNearbyVerifySchema>;
+export interface PeerNearbyIdentification {
+  pairingId: string;
+  deviceId: string;
+  label: string;
+  endpoint: string;
+  candidate: { address: string; port: number };
+}
 export const PeerLocalRefSchema = z.strictObject({ pairingId: id });
 export const PeerDecisionSchema = PeerLocalRefSchema.extend({ approve: z.boolean() });
 export const PeerGrantSchema = PeerLocalRefSchema.extend({

@@ -37,6 +37,7 @@ export * from './execution/opensandbox.js';
 // stdio host and per-turn workspace file/terminal capabilities consumed by the
 // ACP/MCP writers. sandbox-policy / process-lifecycle stay internal helpers.
 export * from './execution/process-host.js';
+export { runIsolatedNodeCommand } from './execution/isolated-node-command.js';
 export * from './execution/protocol-process.js';
 export * from './execution/native-desktop-profile.js';
 export * from './execution/workspace-access.js';

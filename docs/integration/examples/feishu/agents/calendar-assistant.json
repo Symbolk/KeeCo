@@ -1,0 +1,219 @@
+{
+  "apiVersion": "agent.tlaic.io/v1alpha1",
+  "kind": "Agent",
+  "metadata": {
+    "key": "calendar-assistant",
+    "name": "飞书日程助手",
+    "description": "整理已授权的单次会议资料，生成会前简报。",
+    "tags": []
+  },
+  "interface": {
+    "inputSchemaRef": "#/schemas/Request",
+    "outputSchemaRef": "#/schemas/Response"
+  },
+  "graph": {
+    "schemaVersion": "agent-graph.tlaic.io/v1alpha1",
+    "entryNodeId": "start",
+    "nodes": [
+      {
+        "id": "start",
+        "kind": "Start",
+        "kindVersion": "v1",
+        "inputs": [],
+        "outputs": [
+          {
+            "name": "request",
+            "schemaRef": "#/schemas/Request"
+          }
+        ],
+        "failurePolicy": {
+          "mode": "fail"
+        },
+        "config": {}
+      },
+      {
+        "id": "end",
+        "kind": "End",
+        "kindVersion": "v1",
+        "inputs": [
+          {
+            "name": "result",
+            "schemaRef": "#/schemas/Response",
+            "expression": {
+              "kind": "object",
+              "object": {
+                "fields": [
+                  {
+                    "name": "when",
+                    "value": {
+                      "kind": "ref",
+                      "ref": {
+                        "reference": "start.request.startTime"
+                      }
+                    }
+                  },
+                  {
+                    "name": "meeting",
+                    "value": {
+                      "kind": "ref",
+                      "ref": {
+                        "reference": "start.request.title"
+                      }
+                    }
+                  },
+                  {
+                    "name": "prepare",
+                    "value": {
+                      "kind": "ref",
+                      "ref": {
+                        "reference": "start.request.preparation"
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "outputs": [],
+        "failurePolicy": {
+          "mode": "fail"
+        },
+        "config": {}
+      }
+    ],
+    "controlEdges": [
+      {
+        "from": {
+          "nodeId": "start",
+          "port": "success"
+        },
+        "to": {
+          "nodeId": "end",
+          "port": "control"
+        }
+      }
+    ],
+    "schemas": [
+      {
+        "name": "Request",
+        "schema": {
+          "type": "object",
+          "enum": [],
+          "properties": [
+            {
+              "name": "title",
+              "schema": {
+                "type": "string",
+                "enum": [],
+                "properties": [],
+                "required": []
+              }
+            },
+            {
+              "name": "startTime",
+              "schema": {
+                "type": "string",
+                "enum": [],
+                "properties": [],
+                "required": []
+              }
+            },
+            {
+              "name": "preparation",
+              "schema": {
+                "type": "string",
+                "enum": [],
+                "properties": [],
+                "required": []
+              }
+            }
+          ],
+          "required": ["title", "startTime", "preparation"]
+        }
+      },
+      {
+        "name": "Response",
+        "schema": {
+          "type": "object",
+          "enum": [],
+          "properties": [
+            {
+              "name": "when",
+              "schema": {
+                "type": "string",
+                "enum": [],
+                "properties": [],
+                "required": []
+              }
+            },
+            {
+              "name": "meeting",
+              "schema": {
+                "type": "string",
+                "enum": [],
+                "properties": [],
+                "required": []
+              }
+            },
+            {
+              "name": "prepare",
+              "schema": {
+                "type": "string",
+                "enum": [],
+                "properties": [],
+                "required": []
+              }
+            }
+          ],
+          "required": ["when", "meeting", "prepare"]
+        }
+      }
+    ],
+    "limits": {
+      "maxNodeRuns": 0,
+      "maxWallTimeSeconds": 300
+    }
+  },
+  "instructions": {
+    "system": "从已获授权的会议资料整理会前简报，保留时间、标题和准备事项。",
+    "guardrails": ["只能使用当前版本已确认可用的依赖。", "不得输出秘密或越权数据。"]
+  },
+  "pluginBindings": [],
+  "stateContract": {
+    "slots": []
+  },
+  "triggerContract": {
+    "triggers": [
+      {
+        "id": "manual",
+        "kind": "manual",
+        "inputSchemaRef": "#/schemas/Request"
+      }
+    ]
+  },
+  "executionRequirements": {
+    "maxWallTimeSeconds": 300,
+    "maxNodeRuns": 0,
+    "networkPolicy": "denied",
+    "sandbox": false
+  },
+  "experience": {
+    "surfaces": [
+      {
+        "id": "chat",
+        "kind": "chat",
+        "title": "飞书日程助手"
+      }
+    ]
+  },
+  "evaluationPolicy": {
+    "requiredSuites": []
+  },
+  "observabilityPolicy": {
+    "traceLevel": "node",
+    "logRetentionDays": 30,
+    "metrics": ["latency", "tokens", "cost"]
+  },
+  "dependencyRequirements": []
+}

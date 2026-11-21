@@ -11,7 +11,7 @@ import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { defaultCompanionSettings } from '@keeco/contracts';
-import { NotificationService, PgNotificationStore } from '@keeco/notifications';
+import { NotificationService, PgNotificationStore } from '@keeco/plugins/notifications';
 import { buildApp } from '../../apps/api/dist/app.js';
 
 const controlled = process.argv.includes('--controlled-subscription');

@@ -3,9 +3,9 @@ import { ProjectFilePreconditionError } from '@keeco/session/portable';
 import type {
   ProjectApplicationGuard,
   ProjectApplicationPermission
-} from '@keeco/plugins/builtin/projects';
+} from '@keeco/plugins/projects';
 import type { NativeToolDispatchReference, ProjectFileView } from '@keeco/contracts';
-import type { ProjectFileToolsPort, ProjectFileCall } from '@keeco/plugins/builtin/project-files';
+import type { ProjectFileToolsPort, ProjectFileCall } from '@keeco/plugins/project-files';
 import {
   listProjectFilePaths,
   ProjectError,

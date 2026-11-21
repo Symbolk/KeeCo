@@ -810,6 +810,11 @@ export async function handleMobileNativeApiRequest(
   const route = `${method} ${barePath}`;
   if (barePath.startsWith('/api/v1/standard-plugins/')) {
     try {
+      if (route === 'GET /api/v1/standard-plugins/cordis')
+        return jsonResponse(
+          200,
+          await bridge.request('plugin.packages.list', { inventory: 'cordis' }, options)
+        );
       if (route === 'GET /api/v1/standard-plugins/capabilities')
         return jsonResponse(200, { import: false, catalog: true });
       if (
@@ -931,7 +936,8 @@ export async function handleMobileNativeApiRequest(
   if (
     method === 'POST' &&
     (barePath.startsWith('/api/v1/connectors/devices/lan/') ||
-      barePath === '/api/v1/connectors/devices/discovery/interfaces')
+      barePath === '/api/v1/connectors/devices/discovery/interfaces' ||
+      barePath === '/api/v1/connectors/devices/discovery/scan')
   ) {
     try {
       const outcome = await bridge.request(
@@ -939,7 +945,9 @@ export async function handleMobileNativeApiRequest(
         {
           action: barePath.endsWith('/discovery/interfaces')
             ? 'interfaces'
-            : barePath.slice('/api/v1/connectors/devices/lan/'.length),
+            : barePath.endsWith('/discovery/scan')
+              ? 'discovery-scan'
+              : barePath.slice('/api/v1/connectors/devices/lan/'.length),
           input: body ?? {}
         },
         options

@@ -204,4 +204,3 @@ export type {
 } from '@keeco/shared/api/types/skillHub';
 
 export { pluginResourcesApi } from './pluginResources';
-export { pluginResourceManagementApi } from './pluginResourceManagement';

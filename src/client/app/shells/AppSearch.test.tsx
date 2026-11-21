@@ -51,12 +51,12 @@ vi.mock('@keeco/shared/hooks', () => ({
   useSelfSkills: (...args: unknown[]) => sharedMock.useSelfSkills(...args),
   useStorePlugins: (...args: unknown[]) => sharedMock.useStorePlugins(...args)
 }));
-vi.mock('@keeco/plugins/builtin/agents/client/hooks/catalog', () => ({
+vi.mock('@keeco/plugins/agents/client/hooks/catalog', () => ({
   useAgentCatalog: (...args: unknown[]) => sharedMock.useAgentCatalog(...args),
   useSelfSkills: (...args: unknown[]) => sharedMock.useSelfSkills(...args),
   useStorePlugins: (...args: unknown[]) => sharedMock.useStorePlugins(...args)
 }));
-vi.mock('@keeco/plugins/builtin/skills/client/hooks/skills', () => ({
+vi.mock('@keeco/plugins/skills/client/hooks/skills', () => ({
   useAgentCatalog: (...args: unknown[]) => sharedMock.useAgentCatalog(...args),
   useSelfSkills: (...args: unknown[]) => sharedMock.useSelfSkills(...args),
   useStorePlugins: (...args: unknown[]) => sharedMock.useStorePlugins(...args)

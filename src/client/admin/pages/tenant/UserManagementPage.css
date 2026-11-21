@@ -5,24 +5,15 @@
   min-width: 0;
 }
 
-/* The page class lands on the outer page container, while header, filters,
- * tables and sections live inside the children content. Push the flex rhythm
- * through those wrappers so every block keeps the shared 16px cadence. */
-.tenant-access-list-page
-  :is(
-    [class*='ant-pro-grid-content'],
-    [class*='ant-pro-page-container-children-container'],
-    [class*='ant-pro-page-container-children-content']
-  ) {
+.tenant-access-list-content {
   display: flex;
   flex-direction: column;
   gap: var(--keeco-space-4);
+  min-width: 0;
 }
-
-.tenant-access-list-page [class*='ant-pro-page-container-children-content'] > p {
+.tenant-access-list-content > p {
   margin: 0;
 }
-
 .tenant-access-list-page .keeco-page-header {
   margin-bottom: 0;
 }

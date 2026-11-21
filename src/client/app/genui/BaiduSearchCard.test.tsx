@@ -1,9 +1,11 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
-import BaiduSearchCard from '@keeco/components/advanced/genui/BaiduSearchCard';
+import { SearchSurface } from '@keeco/plugins/interactions/client';
 afterEach(cleanup);
 it('renders editable search text and submits only wd to a fixed Baidu origin', () => {
-  const { container } = render(<BaiduSearchCard query={'<script>alert(1)</script> & 百度'} />);
+  const { container } = render(
+    <SearchSurface engine="baidu" query={'<script>alert(1)</script> & 百度'} />
+  );
   const input = screen.getByRole('searchbox', { name: '搜索内容' });
   expect((input as HTMLInputElement).value).toContain('<script>');
   expect(container.querySelector('script')).toBeNull();

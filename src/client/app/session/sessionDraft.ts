@@ -23,7 +23,7 @@ import {
 import {
   materialDraftSchema,
   type MaterialDraft
-} from '@keeco/plugins/builtin/office/client/materialDraft';
+} from '@keeco/plugins/documents/client/materialDraft';
 import { readAgentMentionNavigationState, type AgentLaunchSummary } from '../agentLaunchNavigation';
 
 export type SessionDraftAgent = Pick<

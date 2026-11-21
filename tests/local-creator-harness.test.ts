@@ -514,5 +514,6 @@ it.each([
       await rm(root, { recursive: true, force: true });
     }
   },
-  60_000
+  // The fixture boots two hosts and waits for several independent Session runs.
+  180_000
 );

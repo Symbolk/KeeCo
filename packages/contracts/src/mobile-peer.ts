@@ -3,12 +3,14 @@ import {
   PeerPrepareSchema,
   PeerConfigureSchema,
   PeerJoinSchema,
+  PeerNearbyVerifySchema,
   PeerLocalRefSchema,
   PeerDecisionSchema,
   PeerGrantSchema,
   PeerGrantRevokeSchema,
   PeerSessionRequestSchema
 } from './peer-connections.js';
+import { DeviceDiscoveryScanSchema } from './device-discovery.js';
 
 /** Finite UI-to-trusted-owner commands; transport primitives never cross this bridge. */
 export const mobilePeerCommandSchema = z.discriminatedUnion('action', [
@@ -32,6 +34,8 @@ export const mobilePeerCommandSchema = z.discriminatedUnion('action', [
     z.strictObject({ action: z.literal(action), input: PeerLocalRefSchema })
   ),
   z.strictObject({ action: z.literal('decide'), input: PeerDecisionSchema }),
+  z.strictObject({ action: z.literal('nearby-verify'), input: PeerNearbyVerifySchema }),
+  z.strictObject({ action: z.literal('discovery-scan'), input: DeviceDiscoveryScanSchema }),
   z.strictObject({ action: z.literal('grant'), input: PeerGrantSchema }),
   z.strictObject({ action: z.literal('revoke-grant'), input: PeerGrantRevokeSchema }),
   z.strictObject({

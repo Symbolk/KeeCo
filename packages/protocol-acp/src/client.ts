@@ -845,6 +845,10 @@ export class AcpClientConnection {
     return this.openSession(cwd);
   }
 
+  get supportsSessionLoad(): boolean {
+    return this.canLoadSession;
+  }
+
   /** Only business-owned references may be passed here; unsupported peers are
    * refused rather than silently starting a different conversation. */
   async loadSession(cwd: string, sessionId: string): Promise<{ sessionId: string }> {

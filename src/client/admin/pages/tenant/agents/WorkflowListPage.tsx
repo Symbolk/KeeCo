@@ -21,8 +21,8 @@ import {
   useUpdateWorkflowAuthorizationMode,
   useWorkflowAuthorizationMode,
   useWorkflows
-} from '@keeco/plugins/builtin/authoring/client/hooks/agentLifecycle';
-import { WorkflowCreateModal } from '@keeco/plugins/builtin/authoring/client/agentWorkflow/components/WorkflowCreateModal';
+} from '@keeco/plugins/authoring/client/hooks/agentLifecycle';
+import { WorkflowCreateModal } from '@keeco/plugins/authoring/client/agentWorkflow/components/WorkflowCreateModal';
 import { DataProTable, ProPageContainer } from '@keeco/components/advanced';
 import { workflowEditorPath } from './agentRoutes';
 import {
@@ -36,9 +36,9 @@ import {
   workflowUsersById,
   type WorkflowAttentionFilter,
   type WorkflowReleaseFilter
-} from '@keeco/plugins/builtin/authoring/client/agentWorkflow/model/workflowListPresentation';
+} from '@keeco/plugins/authoring/client/agentWorkflow/model/workflowListPresentation';
 import { ExternalWorkflowImportForm } from './workflowImport';
-import '@keeco/plugins/builtin/authoring/client/agentWorkflow/agentWorkflowAuthoring.css';
+import '@keeco/plugins/authoring/client/agentWorkflow/agentWorkflowAuthoring.css';
 import { tenantRoute, useAdminRouteQuery } from '../../../routing';
 
 const { Text } = Typography;

@@ -413,8 +413,8 @@
 .files-page .files-directory-content {
   box-sizing: border-box;
   width: 100%;
-  max-width: var(--keeco-width-page);
-  margin-inline: auto;
+  max-width: none;
+  margin-inline: 0;
   padding: var(--keeco-space-4) var(--catalog-gutter, var(--keeco-page-padding)) 0;
   overflow: hidden;
 }

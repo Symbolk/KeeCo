@@ -67,6 +67,7 @@ class KeecoNativeBridgeTest {
         val command = mapOf("id" to id, "action" to "disable", "expectedControlVersion" to 3L)
         for ((operation, payload) in listOf(
             "plugin.packages.list" to null,
+            "plugin.packages.list" to mapOf("inventory" to "cordis"),
             "plugin.installations.list" to null,
             "plugin.installations.inspect" to mapOf("id" to id),
             "plugin.installations.control" to command,

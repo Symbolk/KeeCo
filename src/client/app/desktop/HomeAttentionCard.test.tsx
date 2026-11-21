@@ -102,12 +102,16 @@ it('confirms and ignores a schedule through its existing approval, with its actu
   api.decide.mockResolvedValue({ outcome: 'accepted' });
   const schedule: HomeTodo = {
     ...base,
-    kind: 'schedule',
+    kind: 'approval',
     title: '产品评审',
-    schedule: {
-      startsAt: '2026-10-30T14:00:00+08:00',
-      endsAt: '2026-10-30T15:00:00+08:00',
-      destination: 'KeeCo 日程'
+    display: {
+      title: '产品评审',
+      label: '日程确认',
+      icon: 'calendar',
+      facts: [
+        { label: '建议时间', from: '2026-10-30T14:00:00+08:00', to: '2026-10-30T15:00:00+08:00' },
+        { label: '将写入', text: 'KeeCo 日程' }
+      ]
     },
     sourceQuote: '下周一起评审'
   };

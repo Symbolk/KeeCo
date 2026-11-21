@@ -13,7 +13,7 @@ import {
 import { brandingAssetDefines, defaultFaviconUrl } from './brandingAssets.ts';
 import { pdfAssetsPlugin } from './pdfAssets.ts';
 import { appearanceTypographyCss } from './shared/appearanceTypographyCss.ts';
-import { WORKFLOW_EDITOR_VITE_DEDUPE } from '@keeco/plugins/builtin/authoring/client/agentWorkflow/canvas/viteDedupe';
+import { WORKFLOW_EDITOR_VITE_DEDUPE } from '@keeco/plugins/authoring/client/agentWorkflow/canvas/viteDedupe';
 
 const require = createRequire(import.meta.url);
 const repoRoot = path.resolve(import.meta.dirname, '../..');
@@ -163,6 +163,7 @@ export default defineConfig(() => {
       // contract as production.
       proxy: {
         '/api': apiProxy,
+        '/a2a/': apiProxy,
         '/docs': apiProxy,
         '/platform-config.json': apiProxy
       }

@@ -63,7 +63,7 @@ it('runs Data from an owned Bundle with current permissions, restart recovery an
         lifetime: () => host!.runtime.context.dataPluginHost
       });
     const original = (await authority().resolve(actor))!;
-    expect(original.packageKey).toBe('@keeco/bundle-data');
+    expect(original.packageKey).toBe('@keeco/plugins/data');
     const path = `/api/v1/plugins/installations/${original.installationId}/permissions`;
     const initial = await get(path);
     expect(initial.statusCode, initial.body).toBe(200);
@@ -96,12 +96,12 @@ it('runs Data from an owned Bundle with current permissions, restart recovery an
     ).rejects.toThrow();
     const entry = dataPluginEntry(original, ['data.sources']);
     await validateDataPluginBinding(authority(), actor, entry);
-    const previousLifetime = plugins.hostBundles!.lifetime('@keeco/bundle-data');
+    const previousLifetime = plugins.hostBundles!.lifetime('@keeco/plugins/data');
     await host.close();
     host = await startPersonalLocal(config, options);
     plugins = host.pluginPlatform!;
     expect(previousLifetime.active).toBe(false);
-    expect(plugins.hostBundles!.lifetime('@keeco/bundle-data')).not.toBe(previousLifetime);
+    expect(plugins.hostBundles!.lifetime('@keeco/plugins/data')).not.toBe(previousLifetime);
     const recovered = (await authority().resolve(actor))!;
     expect(recovered.installationId).toBe(original.installationId);
     expect(recovered.packageId).toBe(original.packageId);

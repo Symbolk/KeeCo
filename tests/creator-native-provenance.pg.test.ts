@@ -10,10 +10,7 @@ import { PgRunLedgerPort } from '@keeco/plugin-platform';
 import { PgAgentPlatformStore } from '@keeco/agent-platform';
 import { PgCreatorStore } from '@keeco/creator-runtime';
 import { PgSessionStore } from '@keeco/session';
-import {
-  createCreatorNativeTools,
-  creatorCreationArgumentsSchema
-} from '@keeco/plugins/builtin/authoring';
+import { createCreatorNativeTools, creatorCreationArgumentsSchema } from '@keeco/plugins/authoring';
 import {
   createCreatorNativeProvenanceReader,
   createRunPrincipalReader

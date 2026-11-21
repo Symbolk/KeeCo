@@ -5,7 +5,7 @@ import {
   type AgentAuthoringService,
   type AgentSpec,
   type AgentLifecycleService
-} from '@keeco/plugins/builtin/agents';
+} from '@keeco/plugins/agents';
 
 /**
  * Legacy agent-center self-service read surface (`/api/self/v1/agent-center/*`)

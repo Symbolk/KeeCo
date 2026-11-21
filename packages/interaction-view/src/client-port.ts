@@ -12,7 +12,11 @@
  * explicit ports — nothing here invents them.
  */
 
-import { browserViewportSchema, type BrowserViewport } from '@keeco/interaction-contracts';
+import {
+  browserViewportSchema,
+  type BrowserPageTab,
+  type BrowserViewport
+} from '@keeco/interaction-contracts';
 import { newEntityId } from '@keeco/ids';
 import { negotiateView, type StateFacts, type ViewFacts } from '@keeco/interaction-client';
 import type {
@@ -62,13 +66,20 @@ export class ClientPortError extends Error {
 
 /** Ports the composition requires for facts outside the ledger. */
 export interface ClientPortContext {
-  browserPage?(resourceId: string): Promise<NonNullable<StateFacts['browserPage']>>;
+  browserPage?(
+    resourceId: string,
+    resource: ResourceRecord
+  ): Promise<NonNullable<StateFacts['browserPage']>>;
   closeResource?(resourceId: string): Promise<{ confirmed: boolean; leftovers: string[] }>;
   resizeViewport?(resourceId: string, viewport: BrowserViewport): Promise<void>;
   navigate?(resourceId: string, url: string): Promise<void>;
-  pageInfo?(
-    resourceId: string
-  ): Promise<{ url: string; title: string; canGoBack?: boolean; canGoForward?: boolean }>;
+  pageInfo?(resourceId: string): Promise<{
+    url: string;
+    title: string;
+    canGoBack?: boolean;
+    canGoForward?: boolean;
+    tabs?: BrowserPageTab[];
+  }>;
   navigateHistory?(resourceId: string, command: 'back' | 'forward' | 'reload'): Promise<void>;
 
   /** View facts for negotiation (transports, availability, grants, fence). */
@@ -95,7 +106,7 @@ export interface ClientPortContext {
    */
   observeFresh?(resourceId: string): Promise<{ observationId: string }>;
   /** A transferred run lease can only return to a run still able to drive the resource. */
-  canResumeRun?(runId: string): Promise<boolean>;
+  canResumeRun?(runId: string): Promise<boolean | { onGranted(resource: ResourceRecord): void }>;
   /**
    * Full live observation for the owner's picker/target surface (§12.3 目标
    * 标注). Same provider path the agent's observe rides; read-only, so it
@@ -116,6 +127,10 @@ export interface ClientPortContext {
   }): Promise<{ bytes: Uint8Array; mimeType: string } | { refused: 'not-found' | 'not-owner' }>;
   /** Proves this attachment belongs to this resource's current live frame ring. */
   frameAvailable?(resourceId: string, attachmentId: string): boolean;
+  liveFramePixels?(
+    resourceId: string,
+    dataRef: string
+  ): { bytes: Uint8Array; mimeType: string } | undefined;
   /** Watch-ticket audience policy; default 'account'. */
   audience?: 'account' | 'session_share';
   /** Controller lease TTL (ms); default 5 minutes. */
@@ -189,9 +204,12 @@ export class ClientPortService implements ClientPort {
     return {
       resourceId,
       status: resource.status,
+      ...(resource.kind === 'browser' && lease?.holder.kind === 'run' && controlMode === 'agent'
+        ? { agentHasControl: true }
+        : {}),
       hostRestarted: resource.statusReason === 'local_host_restarted',
       ...(resource.kind === 'browser' && this.deps.context.browserPage
-        ? { browserPage: await this.deps.context.browserPage(resourceId) }
+        ? { browserPage: await this.deps.context.browserPage(resourceId, resource) }
         : {}),
       controlMode,
       controller:
@@ -296,7 +314,7 @@ export class ClientPortService implements ClientPort {
           row.kind === 'browser' &&
           this.deps.context.browserPage &&
           !(guard && 'refused' in guard)
-            ? await this.deps.context.browserPage(row.id)
+            ? await this.deps.context.browserPage(row.id, row)
             : undefined;
         return {
           ...(page?.replacesResourceId ? { replacesResourceId: page.replacesResourceId } : {}),
@@ -358,7 +376,9 @@ export class ClientPortService implements ClientPort {
       throw new ClientPortError('not_implemented', 'no attachment plane is wired for frames');
     if (!frameAvailable(resourceId, attachmentId))
       throw new ClientPortError('resource_not_found', 'no such live frame');
-    const opened = await open({ attachmentId, asSubjectId: resource.ownerSubjectId });
+    const opened =
+      this.deps.context.liveFramePixels?.(resourceId, attachmentId) ??
+      (await open({ attachmentId, asSubjectId: resource.ownerSubjectId }));
     if ('refused' in opened)
       throw new ClientPortError('resource_not_found', 'no such frame attachment');
     const current = await this.resourceAndLease(resourceId);
@@ -460,101 +480,114 @@ export class ClientPortService implements ClientPort {
   async takeover(resourceId: string): Promise<TakeoverResult> {
     // Owner scoping first (A11): a foreign account can never grab the lease.
     await this.resourceAndLease(resourceId);
-    // Enterprise use-boundary (AGENTS.md): a revoked endpoint must not become
-    // human-drivable either — the guard runs before any controller lease is
-    // granted, mirroring the tool face's call-stage refusal.
-    const authorize = this.deps.context.authorizeResourceUse;
-    if (authorize) {
-      const verdict = await authorize({ subjectId: this.deps.subjectId, resourceId });
-      if ('refused' in verdict)
-        throw new ClientPortError('resource_use_forbidden', verdict.refused.message, {
-          code: verdict.refused.code,
-          recovery: verdict.refused.recovery
-        });
-    }
-    const taken = await this.deps.leases.takeover({
-      resourceId,
-      subjectId: this.deps.subjectId,
-      ttlMs: this.deps.context.controllerTtlMs ?? DEFAULT_CONTROLLER_TTL_MS
-    });
-    if (taken.status === 'refused') {
-      // One precise reason per refusal — 'already-human-controlled' is the
-      // user-actionable one; anything else is a genuine race.
-      throw new ClientPortError('already_human_controlled', `takeover refused: ${taken.reason}`, {
-        reason: taken.reason
+    return this.deps.control.withResourceControl(resourceId, async () => {
+      // Enterprise use-boundary (AGENTS.md): a revoked endpoint must not become
+      // human-drivable either — the guard runs before any controller lease is
+      // granted, mirroring the tool face's call-stage refusal.
+      const authorize = this.deps.context.authorizeResourceUse;
+      if (authorize) {
+        const verdict = await authorize({ subjectId: this.deps.subjectId, resourceId });
+        if ('refused' in verdict)
+          throw new ClientPortError('resource_use_forbidden', verdict.refused.message, {
+            code: verdict.refused.code,
+            recovery: verdict.refused.recovery
+          });
+      }
+      const taken = await this.deps.leases.takeover({
+        resourceId,
+        subjectId: this.deps.subjectId,
+        ttlMs: this.deps.context.controllerTtlMs ?? DEFAULT_CONTROLLER_TTL_MS
       });
-    }
-    const inFlightUnknown = await this.inFlightOperations(resourceId, true);
-    // Revoking the interrupted lease moves the fence. Viewers must negotiate
-    // a fresh ticket even though the resource and its browser remain alive.
-    const refreshed = await this.deps.store.getResource(resourceId);
-    if (refreshed) this.deps.context.onFenceMoved?.(resourceId, Number(refreshed.fence));
-    return {
-      controlMode: 'human',
-      nodeConfirmed: inFlightUnknown.length === 0,
-      inFlightUnknown: inFlightUnknown.map((operation) => operation.id)
-    };
+      if (taken.status === 'refused') {
+        // One precise reason per refusal — 'already-human-controlled' is the
+        // user-actionable one; anything else is a genuine race.
+        throw new ClientPortError('already_human_controlled', `takeover refused: ${taken.reason}`, {
+          reason: taken.reason
+        });
+      }
+      const inFlightUnknown = await this.inFlightOperations(resourceId, true);
+      // Revoking the interrupted lease moves the fence. Viewers must negotiate
+      // a fresh ticket even though the resource and its browser remain alive.
+      const refreshed = await this.deps.store.getResource(resourceId);
+      if (refreshed) this.deps.context.onFenceMoved?.(resourceId, Number(refreshed.fence));
+      return {
+        controlMode: 'human',
+        nodeConfirmed: inFlightUnknown.length === 0,
+        inFlightUnknown: inFlightUnknown.map((operation) => operation.id)
+      };
+    });
   }
 
-  async resume(resourceId: string): Promise<ResumeResult> {
+  async resume(resourceId: string, expectedFence?: number): Promise<ResumeResult> {
     const { resource, lease } = await this.resourceAndLease(resourceId);
     if (!lease || lease.holder.kind !== 'controller')
       throw new ClientPortError('not_controller', 'no controller lease to hand back');
     if (lease.holder.subjectId !== this.deps.subjectId)
       throw new ClientPortError('not_controller', 'controller lease held by another account');
-    if ((await this.inFlightOperations(resourceId, true)).length)
-      throw new ClientPortError('handoff_pending', '先前操作尚未结束，请稍后再交还控制权。');
-    const observe = this.deps.context.observeFresh;
-    if (!observe)
-      throw new ClientPortError(
-        'observer_missing',
-        'resume requires a fresh observation; no observer is wired'
-      );
-    // Handback RAISES the fence (§12.2): revoke (not voluntary release), so
-    // the human lease's queued input dies and every old token/ticket is stale.
-    const revoked = await this.deps.leases.revoke({
-      leaseId: lease.id,
-      reason: 'handback',
-      onlyIfActive: true
-    });
-    if (!revoked) throw new ClientPortError('not_controller', 'handback raced a transfer');
-    const observed = await observe(resourceId);
-    const refreshed = await this.deps.store.getResource(resourceId);
-    const fence = Number((refreshed ?? resource).fence);
-    this.deps.context.onFenceMoved?.(resourceId, fence);
-    // An idle tab stays available for the next run. A one-call borrow ends
-    // at its original fence and cannot acquire a fresh lease on handback.
-    let regrantedLeaseId: string | null = null;
-    const interrupted = lease.interruptedLeaseId
-      ? await this.deps.store.getLease(lease.interruptedLeaseId)
-      : null;
-    if (
-      interrupted?.holder.kind === 'run' &&
-      !interrupted.callScoped &&
-      interrupted.mode === 'agent' &&
-      interrupted.status === 'revoked' &&
-      interrupted.revokedReason === 'human-takeover' &&
-      interrupted.resourceId === resourceId &&
-      interrupted.activationId === lease.activationId &&
-      interrupted.fence + 1n === lease.fence &&
-      (await this.deps.context.canResumeRun?.(interrupted.holder.runId)) &&
-      Date.parse(interrupted.deadlineAt) > Date.now()
-    ) {
-      const granted = await this.deps.leases.acquire({
-        resourceId,
-        holder: interrupted.holder,
-        mode: 'agent',
-        ttlMs: Date.parse(interrupted.deadlineAt) - Date.now(),
-        expected: { activationId: lease.activationId, fence: lease.fence + 1n }
+    if (expectedFence !== undefined && expectedFence !== Number(lease.fence))
+      throw new ClientPortError('not_controller', '此标签页的控制权已改变，请确认当前状态。');
+    return this.deps.control.withResourceControl(resourceId, async () => {
+      if ((await this.inFlightOperations(resourceId, true)).length)
+        throw new ClientPortError('handoff_pending', '先前操作尚未结束，请稍后再交还控制权。');
+      const observe = this.deps.context.observeFresh;
+      if (!observe)
+        throw new ClientPortError(
+          'observer_missing',
+          'resume requires a fresh observation; no observer is wired'
+        );
+      // Handback RAISES the fence (§12.2): revoke (not voluntary release), so
+      // the human lease's queued input dies and every old token/ticket is stale.
+      const revoked = await this.deps.leases.revoke({
+        leaseId: lease.id,
+        reason: 'handback',
+        onlyIfActive: true
       });
-      if (!('refused' in granted)) regrantedLeaseId = granted.id;
-    }
-    return {
-      controlMode: 'agent',
-      fence,
-      observationId: observed.observationId,
-      regrantedLeaseId
-    };
+      if (!revoked) throw new ClientPortError('not_controller', 'handback raced a transfer');
+      const refreshed = await this.deps.store.getResource(resourceId);
+      const fence = Number((refreshed ?? resource).fence);
+      this.deps.context.onFenceMoved?.(resourceId, fence);
+      // The old controller and its viewers must see the transfer even if the
+      // post-handback observation is delayed or fails during navigation.
+      const observed = await observe(resourceId);
+      // An idle tab stays available for the next run. A one-call borrow ends
+      // at its original fence and cannot acquire a fresh lease on handback.
+      let regrantedLeaseId: string | null = null;
+      const interrupted = lease.interruptedLeaseId
+        ? await this.deps.store.getLease(lease.interruptedLeaseId)
+        : null;
+      if (
+        interrupted?.holder.kind === 'run' &&
+        !interrupted.callScoped &&
+        interrupted.mode === 'agent' &&
+        interrupted.status === 'revoked' &&
+        interrupted.revokedReason === 'human-takeover' &&
+        interrupted.resourceId === resourceId &&
+        interrupted.activationId === lease.activationId &&
+        interrupted.fence + 1n === lease.fence &&
+        Date.parse(interrupted.deadlineAt) > Date.now()
+      ) {
+        const admission = await this.deps.context.canResumeRun?.(interrupted.holder.runId);
+        const granted =
+          admission &&
+          (await this.deps.leases.acquire({
+            resourceId,
+            holder: interrupted.holder,
+            mode: 'agent',
+            ttlMs: Date.parse(interrupted.deadlineAt) - Date.now(),
+            expected: { activationId: lease.activationId, fence: lease.fence + 1n }
+          }));
+        if (granted && !('refused' in granted)) {
+          regrantedLeaseId = granted.id;
+          if (typeof admission === 'object') admission.onGranted(resource);
+        }
+      }
+      return {
+        controlMode: 'agent',
+        fence,
+        observationId: observed.observationId,
+        regrantedLeaseId
+      };
+    });
   }
 
   async stop(resourceId: string, reason: string): Promise<StopResult> {
@@ -739,7 +772,7 @@ export class ClientPortService implements ClientPort {
   /** Submit one human action through the control channel boundary. */
   async submitAction(input: {
     resourceId: string;
-    action: import('@keeco/interaction-contracts').SemanticAction;
+    action: import('@keeco/interaction-contracts').HumanControlAction;
     controllerToken: string;
   }): Promise<Awaited<ReturnType<ControlChannel['submit']>>> {
     await this.resourceAndLease(input.resourceId);
@@ -815,29 +848,33 @@ export class ClientPortService implements ClientPort {
 
   async resizeViewport(resourceId: string, viewport: BrowserViewport, controllerToken: string) {
     const requested = browserViewportSchema.parse(viewport);
-    const token = await this.requireController(resourceId, controllerToken);
-    const { resource } = await this.resourceAndLease(resourceId);
-    if (resource.kind !== 'browser' || !this.deps.context.resizeViewport)
-      throw new ClientPortError('not_implemented', '此浏览器暂不支持调整窗口大小。');
-    await this.requireController(resourceId, controllerToken);
-    await this.deps.context.resizeViewport(resourceId, requested);
-    const current = await this.requireController(resourceId, controllerToken);
-    if (current.fence !== token.fence)
-      throw new ClientPortError('not_controller', '调整窗口期间控制权已改变。');
-    return { resized: true };
+    return this.deps.control.withResourceControl(resourceId, async () => {
+      const token = await this.requireController(resourceId, controllerToken);
+      const { resource } = await this.resourceAndLease(resourceId);
+      if (resource.kind !== 'browser' || !this.deps.context.resizeViewport)
+        throw new ClientPortError('not_implemented', '此浏览器暂不支持调整窗口大小。');
+      await this.requireController(resourceId, controllerToken);
+      await this.deps.context.resizeViewport(resourceId, requested);
+      const current = await this.requireController(resourceId, controllerToken);
+      if (current.fence !== token.fence)
+        throw new ClientPortError('not_controller', '调整窗口期间控制权已改变。');
+      return { resized: true };
+    });
   }
 
   async navigate(resourceId: string, url: string, controllerToken: string) {
-    const token = await this.requireController(resourceId, controllerToken);
-    const { resource } = await this.resourceAndLease(resourceId);
-    if (resource.kind !== 'browser' || !this.deps.context.navigate)
-      throw new ClientPortError('not_implemented', '此资源不支持网页导航。');
-    await this.requireController(resourceId, controllerToken);
-    await this.deps.context.navigate(resourceId, url);
-    const current = await this.requireController(resourceId, controllerToken);
-    if (current.fence !== token.fence)
-      throw new ClientPortError('not_controller', '导航期间控制权已改变。');
-    return { navigated: true };
+    return this.deps.control.withResourceControl(resourceId, async () => {
+      const token = await this.requireController(resourceId, controllerToken);
+      const { resource } = await this.resourceAndLease(resourceId);
+      if (resource.kind !== 'browser' || !this.deps.context.navigate)
+        throw new ClientPortError('not_implemented', '此资源不支持网页导航。');
+      await this.requireController(resourceId, controllerToken);
+      await this.deps.context.navigate(resourceId, url);
+      const current = await this.requireController(resourceId, controllerToken);
+      if (current.fence !== token.fence)
+        throw new ClientPortError('not_controller', '导航期间控制权已改变。');
+      return { navigated: true };
+    });
   }
 
   async navigateHistory(
@@ -845,16 +882,18 @@ export class ClientPortService implements ClientPort {
     command: 'back' | 'forward' | 'reload',
     controllerToken: string
   ) {
-    const token = await this.requireController(resourceId, controllerToken);
-    const { resource } = await this.resourceAndLease(resourceId);
-    if (resource.kind !== 'browser' || !this.deps.context.navigateHistory)
-      throw new ClientPortError('not_implemented', '此浏览器暂不支持历史导航。');
-    await this.requireController(resourceId, controllerToken);
-    await this.deps.context.navigateHistory(resourceId, command);
-    const current = await this.requireController(resourceId, controllerToken);
-    if (current.fence !== token.fence)
-      throw new ClientPortError('not_controller', '导航期间控制权已改变。');
-    return { navigated: true };
+    return this.deps.control.withResourceControl(resourceId, async () => {
+      const token = await this.requireController(resourceId, controllerToken);
+      const { resource } = await this.resourceAndLease(resourceId);
+      if (resource.kind !== 'browser' || !this.deps.context.navigateHistory)
+        throw new ClientPortError('not_implemented', '此浏览器暂不支持历史导航。');
+      await this.requireController(resourceId, controllerToken);
+      await this.deps.context.navigateHistory(resourceId, command);
+      const current = await this.requireController(resourceId, controllerToken);
+      if (current.fence !== token.fence)
+        throw new ClientPortError('not_controller', '导航期间控制权已改变。');
+      return { navigated: true };
+    });
   }
 
   /** The controller token this account should present after takeover. */

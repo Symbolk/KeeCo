@@ -1,0 +1,116 @@
+import { useId, type ReactNode } from 'react';
+import { Link, type LinkProps } from 'react-router-dom';
+import './CapabilityList.css';
+
+/** A catalog section owns its heading, optional controls, and semantic list. */
+export function CapabilityList({
+  title,
+  controls,
+  notice,
+  children,
+  layout = 'grid'
+}: {
+  title: string;
+  controls?: ReactNode;
+  notice?: ReactNode;
+  children: ReactNode;
+  /** Cards use two columns, add columns on a wide section, and become one column when narrow. */
+  layout?: 'list' | 'grid';
+}) {
+  const heading = useId();
+  return (
+    <section className="capability-list-section" aria-labelledby={heading}>
+      <header>
+        <h2 id={heading}>{title}</h2>
+        {controls}
+      </header>
+      {notice}
+      <ul className="capability-list" data-layout={layout}>
+        {children}
+      </ul>
+    </section>
+  );
+}
+
+/** The catalog card grid without a section heading, for a page that already has one. */
+export function CapabilityCardGrid({ children }: { children: ReactNode }) {
+  return (
+    <div className="capability-list-section">
+      <ul className="capability-list" data-layout="grid" data-width="parent">
+        {children}
+      </ul>
+    </div>
+  );
+}
+
+/** Keep independent controls and source links outside the native detail link. */
+export function CapabilityListItem({
+  name,
+  icon,
+  status,
+  identifier,
+  description,
+  meta,
+  source,
+  actions,
+  children,
+  link,
+  onOpen,
+  focusKey
+}: {
+  name: string;
+  icon: ReactNode;
+  status?: ReactNode;
+  identifier?: string;
+  description?: string;
+  meta?: ReactNode;
+  source?: ReactNode;
+  actions?: ReactNode;
+  children?: ReactNode;
+  link?: LinkProps;
+  /** Opens an in-page detail when the card is not a navigation link. */
+  onOpen?: () => void;
+  focusKey?: string;
+}) {
+  const identity = (
+    <>
+      <span className="capability-item-icon" aria-hidden>
+        {icon}
+      </span>
+      <span className="capability-item-title">
+        <strong>{name}</strong>
+        {status}
+      </span>
+      {meta && <span className="capability-item-meta">{meta}</span>}
+      {(description || identifier) && (
+        <span className="capability-item-body">
+          {description && <span className="capability-item-summary">{description}</span>}
+          {identifier && <code>{identifier}</code>}
+        </span>
+      )}
+    </>
+  );
+  return (
+    <li className="capability-list-item">
+      {link ? (
+        <Link {...link} data-plugin-key={focusKey} className="capability-item-main">
+          {identity}
+        </Link>
+      ) : onOpen ? (
+        <button
+          type="button"
+          data-plugin-key={focusKey}
+          className="capability-item-main"
+          onClick={onOpen}
+        >
+          {identity}
+        </button>
+      ) : (
+        <div className="capability-item-main">{identity}</div>
+      )}
+      {actions && <div className="capability-item-actions">{actions}</div>}
+      {source && <div className="capability-item-source">{source}</div>}
+      {children && <div className="capability-item-content">{children}</div>}
+    </li>
+  );
+}

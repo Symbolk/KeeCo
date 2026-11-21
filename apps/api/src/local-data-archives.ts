@@ -11,7 +11,7 @@ import {
   type DataInvocation,
   type DataResourceOwner,
   type VersionRef
-} from '@keeco/plugins/builtin/data';
+} from '@keeco/plugins/data';
 
 export interface DataArchiveSourceSelection {
   readonly source: VersionRef;

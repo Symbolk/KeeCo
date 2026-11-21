@@ -61,7 +61,7 @@ const readyWhenActive: Record<string, string> = {
 };
 function serviceKey(value: string) {
   return value
-    .replace(/^@keeco\//, '')
+    .replace(/^@keeco\/(?:plugins\/)?/, '')
     .replace(/^keeco-/, '')
     .replace(/^harness\.core\./, '');
 }

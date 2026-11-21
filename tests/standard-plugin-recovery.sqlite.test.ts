@@ -220,3 +220,34 @@ it('rejects corruption of the current schema receipt without resetting plugin da
     await f.close();
   }
 });
+
+it('updates plugins atomically after accumulated catalog history exceeds the worker request limit', async () => {
+  const f = await fixture();
+  try {
+    const change = <T>(fn: Parameters<typeof f.store.transactStandard<T>>[1]) =>
+      f.store.transactStandard(f.actor.tenantId, fn);
+    const arrayBefore = await change((s) => s.audits);
+    for (let n = 0; n < 3; n++)
+      await change((s) => {
+        s.audits.push({
+          ...arrayBefore[0]!,
+          id: newEntityId(),
+          action: 'large-history',
+          detail: { text: '简'.repeat(280000) }
+        });
+      });
+    const stopped = await f.service.disable(f.actor, f.active.id, f.active.controlVersion);
+    expect(stopped.observedState).toBe('installed_disabled');
+    await change((s) => {
+      s.audits[0]!.detail = { changed: true };
+      s.audits.pop();
+    });
+    await f.reopen();
+    const later = await change((s) => s.audits);
+    expect(later[0]?.detail).toEqual({ changed: true });
+    expect(later.filter((r) => r.action === 'large-history')).toHaveLength(3);
+    expect((await f.db.query('SELECT * FROM plugin_component_admissions')).rows).toEqual([]);
+  } finally {
+    await f.close();
+  }
+});

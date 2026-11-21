@@ -14,7 +14,7 @@ export async function requireInstalledCapabilities(
   >('GET', '/api/v1/standard-plugins/installations');
   const active = installed.find(
     ({ installation, revision }) =>
-      revision.packageKey === `@keeco/bundle-${domain}` &&
+      revision.packageKey === `@keeco/plugins/${domain}` &&
       installation.desiredState === 'enabled' &&
       ['active', 'partially_active'].includes(installation.observedState)
   );

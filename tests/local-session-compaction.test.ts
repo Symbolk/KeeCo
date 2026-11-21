@@ -323,4 +323,4 @@ it('compacts through the SQLite model authority and retains original source on r
     await new Promise<void>((done) => server.close(() => done()));
     await rm(root, { recursive: true, force: true });
   }
-}, 30_000);
+});

@@ -106,78 +106,6 @@ export const KNOWN_VIOLATIONS = [
     owner: 'runtime-kernel',
     reason:
       'vendored upstream loader reads process.env.CORDIS_SHARED (Cordis inter-process context protocol), not service config'
-  },
-  // appweave-mcp (introduced by 66b4c842) ships a standalone stdio facade that
-  // talks to the upstream appweave-mcp child process. The facade imports the
-  // official SDK directly because @keeco/protocol-mcp exposes no stdio
-  // client/server factory; adding one and migrating the facade is
-  // appweave-owned work, tracked separately from this CI repair.
-  {
-    match:
-      'apps/api/src/appweave-mcp-adapter.ts:1: mcp-sdk-boundary: Use @keeco/protocol-mcp adapters; official MCP SDK imports belong to packages/protocol-mcp.',
-    owner: 'lingpan',
-    reason:
-      'appweave stdio facade imports the official Client/StdioClientTransport; no protocol-mcp stdio factory exists yet'
-  },
-  {
-    match:
-      'apps/api/src/appweave-mcp-adapter.ts:2: mcp-sdk-boundary: Use @keeco/protocol-mcp adapters; official MCP SDK imports belong to packages/protocol-mcp.',
-    owner: 'lingpan',
-    reason:
-      'appweave stdio facade imports the official StdioClientTransport; no protocol-mcp stdio factory exists yet'
-  },
-  {
-    match:
-      'apps/api/src/appweave-mcp-adapter.ts:3: mcp-sdk-boundary: Use @keeco/protocol-mcp adapters; official MCP SDK imports belong to packages/protocol-mcp.',
-    owner: 'lingpan',
-    reason:
-      'appweave stdio facade imports the official Server/Tool pair; no protocol-mcp stdio server wrapper exists yet'
-  },
-  {
-    match:
-      'apps/api/src/appweave-mcp-adapter.ts:4: mcp-sdk-boundary: Use @keeco/protocol-mcp adapters; official MCP SDK imports belong to packages/protocol-mcp.',
-    owner: 'lingpan',
-    reason:
-      'appweave stdio facade imports the official StdioServerTransport; no protocol-mcp stdio server wrapper exists yet'
-  },
-  // The appweave facade and its installer/supervisor run as spawned child
-  // processes outside the service config path. They read the approval-lease
-  // environment, the scrubbed installer environment and process PATH, not
-  // validated YAML configuration; rewriting those channels is appweave-owned.
-  {
-    match:
-      'apps/api/src/appweave-mcp-adapter.ts:0: yaml-config: services read YAML configuration, not environment variables',
-    owner: 'lingpan',
-    reason:
-      'spawned stdio facade reads APPWEAVE_REPO from the sealed approval-lease environment, not service config'
-  },
-  {
-    match:
-      'apps/api/src/appweave-mcp-engines.ts:0: yaml-config: services read YAML configuration, not environment variables',
-    owner: 'lingpan',
-    reason:
-      'engine supervisor forwards the workspace process environment to spawned engines, not service config'
-  },
-  {
-    match:
-      'apps/api/src/appweave-mcp-toolchain.ts:0: yaml-config: services read YAML configuration, not environment variables',
-    owner: 'lingpan',
-    reason:
-      'installer scrubs and forwards a fixed PATH/HOME/win32 environment to git and corepack, not service config'
-  },
-  {
-    match:
-      'apps/api/src/appweave-toolchain-path.ts:0: yaml-config: services read YAML configuration, not environment variables',
-    owner: 'lingpan',
-    reason:
-      'toolchain discovery composes PATH and probes win32 SystemDrive/ProgramFiles for git.exe, not service config'
-  },
-  {
-    match:
-      'packages/plugins/bundles/appweave/toolchain.mjs:0: yaml-config: services read YAML configuration, not environment variables',
-    owner: 'lingpan',
-    reason:
-      'bundled appweave installer forwards a fixed PATH/HOME/win32 environment to git and corepack, not service config'
   }
 ];
 
@@ -539,6 +467,13 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
   // ---- direct rules -------------------------------------------------------------
   for (const file of graphFiles) {
     const rel = relOf.get(file);
+    const catalogRenderer =
+      rel === 'src/client/app/pages/PluginLibraryRecord.tsx' ||
+      rel === 'src/client/app/pages/ManagedPluginServicePanel.tsx' ||
+      rel === 'src/client/app/plugins/catalog/PluginProductDetail.tsx' ||
+      rel === 'src/client/app/plugins/catalog/PluginBundledContents.tsx';
+    const resourceRenderer =
+      rel.startsWith('src/client/app/pages/plugin-resources/') && !CLIENT_TEST_NOISE.test(rel);
     const isPackage = rel.startsWith('packages/');
     const isContracts = rel.startsWith('packages/contracts/');
     const inContractsClosure = contractsClosure.visited.has(file);
@@ -564,6 +499,33 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
       );
       const uuidGenerator = /^(?:randomUUID(?:v7)?|(?:generate|create)UUID|uuidv[1-8])$/i;
       const visit = (node) => {
+        if (
+          (catalogRenderer || resourceRenderer) &&
+          ts.isBinaryExpression(node) &&
+          [
+            ts.SyntaxKind.EqualsEqualsToken,
+            ts.SyntaxKind.EqualsEqualsEqualsToken,
+            ts.SyntaxKind.ExclamationEqualsToken,
+            ts.SyntaxKind.ExclamationEqualsEqualsToken
+          ].includes(node.operatorToken.kind)
+        ) {
+          const key = ts.isStringLiteralLike(node.right)
+            ? node.left
+            : ts.isStringLiteralLike(node.left)
+              ? node.right
+              : undefined;
+          if (
+            key &&
+            ts.isPropertyAccessExpression(key) &&
+            ['builtin', 'hostKey', 'packageKey', 'brandKey'].includes(key.name.text)
+          )
+            push(
+              rel,
+              sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1,
+              'plugin-detail-owner',
+              'Select a plugin view through its contribution. The shared detail renderer must not branch on product identity.'
+            );
+        }
         const zodValidator =
           node.parent &&
           ts.isPropertyAccessExpression(node.parent) &&
@@ -591,6 +553,18 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
 
     for (const { ref, resolved } of edgesByFile.get(file) ?? []) {
       const spec = ref.specifier;
+      if (
+        catalogRenderer &&
+        (spec?.startsWith('@keeco/plugins/') ||
+          (resolved?.type === 'file' &&
+            relPath(rootDir, resolved.target).startsWith('packages/plugins/')))
+      )
+        push(
+          rel,
+          ref.line,
+          'plugin-detail-owner',
+          'Render declared catalog data or use the catalog contribution registry. Product-specific UI belongs to the plugin.'
+        );
       const owner = protocolSdkOwner(spec);
       if (/^(?:apps|packages)\//.test(rel) && owner && !rel.startsWith(owner.directory))
         push(
@@ -656,7 +630,7 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
         rel.startsWith('src/client/shared/') &&
         !CLIENT_TEST_NOISE.test(rel) &&
         browserTarget &&
-        /^packages\/plugins\/src\/builtin\/.*\/client\//.test(relPath(rootDir, browserTarget))
+        /^packages\/plugins\/src\/modules\/.*\/client\//.test(relPath(rootDir, browserTarget))
       )
         push(
           rel,

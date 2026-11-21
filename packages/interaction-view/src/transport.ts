@@ -15,7 +15,7 @@
  */
 
 import { z } from 'zod';
-import { coordinateTransformSchema, semanticActionSchema } from '@keeco/interaction-contracts';
+import { coordinateTransformSchema, humanControlActionSchema } from '@keeco/interaction-contracts';
 
 export const VIEW_WIRE_VERSION = 1;
 
@@ -52,7 +52,7 @@ export const controlInputMessageSchema = z.strictObject({
   resourceId: z.string().min(1).max(128),
   /** Controller token from the takeover grant (never a session cookie). */
   controllerToken: z.string().min(1).max(128),
-  action: semanticActionSchema,
+  action: humanControlActionSchema,
   /** Opaque handle the result echoes — the control lane is not queued, but
    * the sender correlating its own send needs one marker. */
   requestKey: z.string().min(1).max(128)

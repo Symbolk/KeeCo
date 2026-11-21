@@ -2,6 +2,9 @@ import path from 'node:path';
 import { defineConfig } from 'vitest/config';
 import { brandingAssetDefines } from './brandingAssets.ts';
 
+// CI passes exclusions relative to the Vitest project root. Ordinary runs discover all tests.
+const systemExclusions: string[] = JSON.parse(process.env.KEECO_CI_PLUGIN_TEST_EXCLUDES ?? '[]');
+
 const sharedRoot = path.resolve(import.meta.dirname, 'shared');
 const sharedAliases = [
   ['api/runtime', 'api/runtime/index.ts'],
@@ -35,11 +38,12 @@ export default defineConfig({
     ]
   },
   test: {
-    // Whole UI flows can mount Office/FlowGram and exercise several interactions.
-    // Keep per-test budgets bounded; lazy surfaces get one shared assertion wait
-    // limit in `shared/test/browser-setup.ts` instead of per-case timeouts.
-    testTimeout: 15_000,
+    // Calendar fixtures use Chinese local dates; make the timezone independent of the runner.
     env: { TZ: 'Asia/Shanghai' },
+    // Whole UI flows can mount Office/FlowGram and exercise several interactions.
+    // Keep assertion-level wait limits unchanged; match the backend's bounded
+    // per-test budget instead of assigning timeouts to individual flaky cases.
+    testTimeout: 15_000,
     environment: 'jsdom',
     // FlowGram/Office suites are CPU-heavy; an unbounded worker pool makes
     // their async render timeouts load-dependent and cascades stale act scopes.
@@ -64,8 +68,10 @@ export default defineConfig({
     include: [
       'apiProxyTarget.test.ts',
       '{app,admin,shared,components}/**/*.test.{ts,tsx}',
-      '../../packages/plugins/src/builtin/**/client/**/*.test.{ts,tsx}'
+      ...(process.env.KEECO_CI_PLUGIN_TEST_EXCLUDES === undefined
+        ? ['../../packages/plugins/src/modules/**/client/**/*.test.{ts,tsx}']
+        : [])
     ],
-    exclude: ['node_modules/**', '**/*.browser.test.ts']
+    exclude: ['node_modules/**', '**/*.browser.test.ts', ...systemExclusions]
   }
 });

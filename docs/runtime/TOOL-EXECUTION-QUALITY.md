@@ -26,4 +26,4 @@ Codex 的 MCP 配置允许按服务器指定可见工具，并为各项操作设
 
 这些检查有明确适用范围。多步任务可以合理地使用多项工具；目录用例的调用预算仅适用于它所要求的单次查询。wholeAttachment 校验只处理显式声明和当前运行引用的回执。普通自然语言回复的语义质量仍需真实模型验收。
 
-运行真实模型用例时，向 scripts/acceptance/harness-efficiency-real.mjs 显式传入私有本地推理配置（HARNESS_REAL_LOCAL_CONFIG）、报告路径和 attachment、office 或 readback 场景。运行器使用临时个人宿主、独立附件目录和会话 Cookie。评分函数可以对已保存报告离线复核。
+运行真实模型用例时，启动当前开发桌面宿主后，运行 `node scripts/acceptance/harness-efficiency-real.mjs <报告路径> <场景>`。验收器通过宿主授权使用所有者已选的默认模型。可选 direct、attachment、office 等场景，用 `--without-session-plans` 对照关闭会话图能力时的同一场景。运行器使用临时个人宿主、独立附件目录和会话 Cookie。评分函数可以对已保存报告离线复核。

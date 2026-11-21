@@ -1,7 +1,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { useWorkspaceTabs, type SessionTab } from './useWorkspaceTabs';
-import type { EditorScopeContinuation } from '@keeco/plugins/builtin/office/client/editorDraftStorage';
+import type { EditorScopeContinuation } from '@keeco/plugins/documents/client/editorDraftStorage';
 import { writeWorkspaceLayout } from './workspaceTabStorage';
 const file = (key: string): SessionTab => ({
   key,
@@ -487,7 +487,8 @@ it('restores a browser in place and preserves subsequent tab and dismissal choic
   const { result } = renderHook(() => useWorkspaceTabs('restore-browser'));
   act(() => result.current.open(browser('old')));
   act(() => result.current.open(file('analysis')));
-  act(() => result.current.attach(browser('next'), 'foreground', 'interaction:old'));
+  act(() => result.current.attach(browser('next'), 'background'));
+  act(() => result.current.attach(browser('next'), 'background', 'interaction:old'));
   expect(result.current.tabs.map((tab) => tab.key)).toEqual(['interaction:next', 'analysis']);
   expect(result.current.active).toBe('analysis');
   act(() => result.current.close('interaction:next'));

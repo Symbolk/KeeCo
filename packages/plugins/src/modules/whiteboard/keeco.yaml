@@ -1,0 +1,233 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: whiteboard
+  icon: icon.svg
+  displayName: 白板
+  summary: 创建和编辑白板，绘制图形、连接线与文字。
+  purpose: content
+  section: builtin
+  i18n:
+    en:
+      displayName: Whiteboard
+      summary: Create and edit whiteboards with shapes, connectors and text.
+  tags:
+    zh-CN:
+      - 白板
+      - 绘图
+    en:
+      - Whiteboard
+      - Drawing
+spec:
+  permissions:
+    whiteboard.read:
+      order: 1
+      resourceType: whiteboard
+      title: 读取白板
+      description: 读取白板
+      group: 白板
+      effect: none
+      hosts:
+        - desktop
+    whiteboard.create:
+      order: 2
+      resourceType: whiteboard
+      title: 新建和导入白板
+      description: 新建和导入白板
+      group: 白板
+      effect: idempotent
+      hosts:
+        - desktop
+    whiteboard.edit:
+      order: 3
+      resourceType: whiteboard
+      title: 编辑白板
+      description: 编辑白板
+      group: 白板
+      effect: idempotent
+      hosts:
+        - desktop
+    whiteboard.notes:
+      order: 4
+      resourceType: whiteboard
+      title: 整理和编辑笔记
+      description: 整理和编辑笔记
+      group: 白板
+      effect: idempotent
+      hosts:
+        - desktop
+    whiteboard.share:
+      order: 5
+      resourceType: whiteboard
+      title: 分享给会话
+      description: 分享给会话
+      group: 白板
+      effect: idempotent
+      hosts:
+        - desktop
+    whiteboard.export:
+      order: 6
+      resourceType: whiteboard
+      title: 导出白板和笔记
+      description: 导出白板和笔记
+      group: 白板
+      effect: idempotent
+      hosts:
+        - desktop
+  operations:
+    whiteboard.list:
+      kind: application
+      entry: keeco-whiteboard
+      version: 1.0.0
+      title: 白板 · list
+      description: 白板 · list
+      operation: list
+      availability: host
+      permissions:
+        whiteboard:
+          resourceType: whiteboard
+          action: whiteboard.read
+    whiteboard.create:
+      kind: application
+      entry: keeco-whiteboard
+      version: 1.0.0
+      title: 白板 · create
+      description: 白板 · create
+      operation: create
+      availability: host
+      permissions:
+        whiteboard:
+          resourceType: whiteboard
+          action: whiteboard.create
+    whiteboard.import:
+      kind: application
+      entry: keeco-whiteboard
+      version: 1.0.0
+      title: 白板 · import
+      description: 白板 · import
+      operation: import
+      availability: host
+      permissions:
+        whiteboard:
+          resourceType: whiteboard
+          action: whiteboard.create
+    whiteboard.read:
+      kind: application
+      entry: keeco-whiteboard
+      version: 1.0.0
+      title: 白板 · read
+      description: 白板 · read
+      operation: read
+      availability: host
+      permissions:
+        whiteboard:
+          resourceType: whiteboard
+          action: whiteboard.read
+    whiteboard.scopes:
+      kind: application
+      entry: keeco-whiteboard
+      version: 1.0.0
+      title: 白板 · scopes
+      description: 白板 · scopes
+      operation: scopes
+      availability: host
+      permissions:
+        whiteboard:
+          resourceType: whiteboard
+          action: whiteboard.read
+    whiteboard.apply:
+      kind: application
+      entry: keeco-whiteboard
+      version: 1.0.0
+      title: 白板 · apply
+      description: 白板 · apply
+      operation: apply
+      availability: host
+      permissions:
+        whiteboard:
+          resourceType: whiteboard
+          action: whiteboard.edit
+    whiteboard.revert:
+      kind: application
+      entry: keeco-whiteboard
+      version: 1.0.0
+      title: 白板 · revert
+      description: 白板 · revert
+      operation: revert
+      availability: host
+      permissions:
+        whiteboard:
+          resourceType: whiteboard
+          action: whiteboard.edit
+    whiteboard.rename:
+      kind: application
+      entry: keeco-whiteboard
+      version: 1.0.0
+      title: 白板 · rename
+      description: 白板 · rename
+      operation: rename
+      availability: host
+      permissions:
+        whiteboard:
+          resourceType: whiteboard
+          action: whiteboard.edit
+    whiteboard.scope:
+      kind: application
+      entry: keeco-whiteboard
+      version: 1.0.0
+      title: 白板 · scope
+      description: 白板 · scope
+      operation: scope
+      availability: host
+      permissions:
+        whiteboard:
+          resourceType: whiteboard
+          action: whiteboard.edit
+    whiteboard.note:
+      kind: application
+      entry: keeco-whiteboard
+      version: 1.0.0
+      title: 白板 · note
+      description: 白板 · note
+      operation: note
+      availability: host
+      permissions:
+        whiteboard:
+          resourceType: whiteboard
+          action: whiteboard.notes
+    whiteboard.editNote:
+      kind: application
+      entry: keeco-whiteboard
+      version: 1.0.0
+      title: 白板 · editNote
+      description: 白板 · editNote
+      operation: editNote
+      availability: host
+      permissions:
+        whiteboard:
+          resourceType: whiteboard
+          action: whiteboard.notes
+    whiteboard.export:
+      kind: application
+      entry: keeco-whiteboard
+      version: 1.0.0
+      title: 白板 · export
+      description: 白板 · export
+      operation: export
+      availability: host
+      permissions:
+        whiteboard:
+          resourceType: whiteboard
+          action: whiteboard.export
+    whiteboard.share:
+      kind: application
+      entry: keeco-whiteboard
+      version: 1.0.0
+      title: 白板 · share
+      description: 白板 · share
+      operation: share
+      availability: host
+      permissions:
+        whiteboard:
+          resourceType: whiteboard
+          action: whiteboard.share

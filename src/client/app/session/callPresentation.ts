@@ -1,6 +1,23 @@
+import { kleinCallPresenter } from '@keeco/plugins/klein/client/trialPresentation';
+import { record, decodeCallValue } from '@keeco/shared/pluginUI/callValues';
+export { record, decodeCallValue } from '@keeco/shared/pluginUI/callValues';
 import { z } from 'zod';
-import { entityIdSchema } from '@keeco/contracts/interaction/identity';
-import { officeActions } from '@keeco/shared/domain/officeActions';
+import {
+  officeCallReceipt,
+  officeInputPresentation,
+  officeOperationLabel,
+  officeProviderName,
+  officeRequestFailure,
+  presentOfficeCall
+} from '@keeco/plugins/documents/client/sessionCall';
+export {
+  officeArtifactReceipt,
+  officeCallReceipt,
+  officeDocumentName,
+  officeFileName,
+  officeTargetName,
+  savedPageMessages
+} from '@keeco/plugins/documents/client/sessionCall';
 import { localizedAssetField } from '@keeco/contracts';
 import { i18n } from '@keeco/shared/i18n';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
@@ -16,7 +33,6 @@ import {
   type SessionActivity
 } from '@keeco/contracts';
 import { resourceVersionLabel } from '../../shared/domain/artifactPayload';
-import type { SessionItemView } from './types';
 /** Derive a user-facing call view from durable facts without changing their identities. */
 export type CallStatus =
   | 'running'
@@ -46,180 +62,14 @@ export function hasPendingApproval(payload: unknown): boolean {
     ].includes(String(value?.status).toLowerCase())
   );
 }
-type RecordValue = Record<string, unknown>;
-export function record(value: unknown): RecordValue | undefined {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as RecordValue)
-    : undefined;
-}
-
 export function externalActivityName(payload: unknown): string {
   const provider = record(record(payload)?.externalActivity)?.provider;
   return typeof provider === 'string' && Object.hasOwn(externalAgentNames, provider)
     ? externalAgentNames[provider as ExternalAgentProvider]
     : interfaceCopy('外部智能体');
 }
-export function decodeCallValue(value: unknown): unknown {
-  for (let depth = 0; depth < 3 && typeof value === 'string'; depth++) {
-    try {
-      value = JSON.parse(value);
-    } catch {
-      break;
-    }
-  }
-  return value;
-}
 const decode = decodeCallValue;
 
-/** Normalize the two first-party Office transports without changing durable facts. */
-export function officeCallReceipt(
-  value: unknown
-): { operation: string | undefined; parameters: RecordValue; output: unknown } | undefined {
-  const payload = record(value);
-  const tool = String(payload?.tool);
-  const nativeOperation = /^office\.([a-z]+)$/.exec(tool)?.[1];
-  if (
-    !['session.office', 'plugin.keeco-office'].includes(tool) &&
-    !(nativeOperation && Object.hasOwn(officeActions, nativeOperation))
-  )
-    return;
-  const receipt = record(decode(payload?.receipt ?? payload?.detail));
-  const rawParameters = record(decode(receipt?.parameters));
-  const operation =
-    nativeOperation ??
-    (typeof rawParameters?.operation === 'string' ? rawParameters.operation : undefined);
-  const decodedOutput = decode(receipt?.output);
-  const rawOutput = record(decodedOutput);
-  const output =
-    rawOutput?.isError === true
-      ? undefined
-      : rawOutput && typeof rawOutput.isError === 'boolean' && Object.hasOwn(rawOutput, 'value')
-        ? record(rawOutput.value)
-        : decodedOutput;
-  return {
-    operation,
-    parameters: { ...rawParameters, ...(operation ? { operation } : {}) },
-    output
-  };
-}
-
-/** Index page narration by its producing model call, only after a confirmed page save. */
-export function savedPageMessages(items: readonly SessionItemView[]): Map<string, string> {
-  const pages = new Map<string, string>();
-  for (const item of items) {
-    const payload = record(item.payload);
-    if (item.kind !== 'call' || !payload?.sourceModelCallId || payload.status !== 'succeeded')
-      continue;
-    if (
-      payload.tool !== 'office.generatepage' &&
-      payload.tool !== 'session.office' &&
-      payload.tool !== 'plugin.keeco-office'
-    )
-      continue;
-    const receipt = officeCallReceipt(payload);
-    if (receipt?.operation !== 'generatepage') continue;
-    const metadata = record(record(receipt.output)?.metadata);
-    const pageIndex = metadata?.generatedPage;
-    const outline = record(metadata?.generation)?.pages;
-    if (
-      typeof pageIndex !== 'number' ||
-      !Number.isSafeInteger(pageIndex) ||
-      !Array.isArray(outline)
-    )
-      continue;
-    const page = record(outline[pageIndex - 1]);
-    if (page?.status !== 'completed' || typeof page.title !== 'string') continue;
-    pages.set(
-      JSON.stringify([payload.runId, payload.sourceModelCallId]),
-      interfaceCopy('第 {{v0}} 页 · {{v1}}', { v0: pageIndex, v1: page.title })
-    );
-  }
-  return pages;
-}
-
-/** Match only a committed mutation receipt, never a requested document id or prose. */
-export function officeArtifactReceipt(
-  item: SessionItemView
-): { resourceId: string; versionRef: string; digest: string } | undefined {
-  const payload = record(item.payload);
-  if (
-    item.kind !== 'call' ||
-    !officeCallReceipt(payload) ||
-    !['succeeded', 'completed', 'ok'].includes(String(payload?.status).toLowerCase())
-  )
-    return;
-  const office = officeCallReceipt(payload)!;
-  const parameters = office.parameters;
-  if (
-    ![
-      'create',
-      'transact',
-      'compose',
-      'confirm',
-      'undo',
-      'startgeneration',
-      'generatepage',
-      'updateoutline'
-    ].includes(String(parameters?.operation))
-  )
-    return;
-  const output = record(office.output);
-  if (
-    output?.changed === false ||
-    typeof output?.documentId !== 'string' ||
-    !Number.isSafeInteger(output.version) ||
-    Number(output.version) < 1 ||
-    typeof output.digest !== 'string'
-  )
-    return;
-  const digest = output.digest.replace(/^sha256:/, '');
-  if (!/^[a-f0-9]{64}$/.test(digest)) return;
-  return {
-    resourceId: `document:${output.documentId}`,
-    versionRef: `v${output.version}`,
-    digest: `sha256:${digest}`
-  };
-}
-/** Resolve a pending edit's target only from confirmed Office receipts in this
- * session. Document locators remain internal; requested titles are not evidence
- * of an existing file's name. */
-export function officeTargetName(
-  item: SessionItemView,
-  items: readonly SessionItemView[]
-): string | undefined {
-  const payload = record(item.payload);
-  const office = officeCallReceipt(payload);
-  if (!office) return;
-  const parameters = office.parameters;
-  const documentId = (record(decode(parameters.arguments)) ?? parameters).documentId;
-  if (typeof documentId !== 'string') return;
-  return officeDocumentName(documentId, item.sessionId, items);
-}
-export function officeFileName(output: RecordValue | undefined): string | undefined {
-  if (typeof output?.sourceName === 'string' && output.sourceName) return output.sourceName;
-  if (typeof output?.documentId === 'string' && typeof output.name === 'string') return output.name;
-}
-
-/** File name of an Office document from its confirmed receipts in this session. */
-export function officeDocumentName(
-  documentId: string,
-  sessionId: string,
-  items: readonly SessionItemView[]
-): string | undefined {
-  for (let index = items.length - 1; index >= 0; index--) {
-    const candidate = items[index];
-    if (!candidate || candidate.sessionId !== sessionId || candidate.kind !== 'call') continue;
-    const facts = record(candidate.payload);
-    if (
-      !officeCallReceipt(facts) ||
-      !['succeeded', 'completed', 'ok'].includes(String(facts?.status).toLowerCase())
-    )
-      continue;
-    const output = record(officeCallReceipt(facts)?.output);
-    const name = officeFileName(output);
-    if (output?.documentId === documentId && name) return name;
-  }
-}
 /** Context preparation has no tool dispatch. Keep its durable receipt while
  * excluding it from the user-facing tool execution history. */
 export function callPresentationRole(value: unknown): 'call' | 'skill-context' | 'internal' {
@@ -239,124 +89,6 @@ export function callPresentationRole(value: unknown): 'call' | 'skill-context' |
   if (payload?.lastEventType === 'skill.applied' || receipt?.adoption === 'prompt_context')
     return 'skill-context';
   return 'call';
-}
-// These are Office addressing fields, not document content. Preserve prose
-// verbatim, including text that happens to discuss an ID or a checksum.
-const officeAddressFields = new Set([
-  'id',
-  'documentId',
-  'resourceId',
-  'digest',
-  'baseDigest',
-  'proposalDigest',
-  'contentDigest',
-  'sha256',
-  'versionRef',
-  'sourceFileId',
-  'fileId',
-  'attachmentId',
-  'blockId',
-  'blockIds',
-  'afterBlockId',
-  'slideId',
-  'sheetId',
-  'elementId',
-  'paragraphId',
-  'afterSlideId',
-  'sourceSlideId',
-  'titleElementId',
-  'bodyElementId',
-  'clientRef',
-  'proposalId',
-  'reviewScopes',
-  'reviewAnnotations',
-  'tenantId',
-  'cordisScope'
-]);
-function officeContent(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(officeContent);
-  const fields = record(value);
-  if (!fields) return value;
-  return Object.fromEntries(
-    Object.entries(fields)
-      .filter(([key]) => !officeAddressFields.has(key))
-      .map(([key, entry]) => [key, officeContent(entry)])
-  );
-}
-function officeCommands(value: unknown, language: string): unknown {
-  const commands = decode(value);
-  if (!Array.isArray(commands)) return value;
-  const actions: Record<string, string> = {
-    insertParagraph: interfaceCopy('插入段落', {}, language),
-    insertTable: interfaceCopy('插入表格', {}, language),
-    replaceAllText: interfaceCopy('替换文字', {}, language),
-    setTextBody: interfaceCopy('设置正文', {}, language),
-    patchSourceRange: interfaceCopy('修改选定文本', {}, language),
-    replaceSourceText: interfaceCopy('替换源文本', {}, language),
-    replaceText: interfaceCopy('替换文字', {}, language),
-    replaceTextRange: interfaceCopy('替换选中文字', {}, language),
-    setNotes: interfaceCopy('设置幻灯片备注', {}, language),
-    insertSlide: interfaceCopy('新增幻灯片', {}, language),
-    duplicateSlide: interfaceCopy('复制幻灯片', {}, language),
-    moveSlide: interfaceCopy('移动幻灯片', {}, language),
-    deleteSlide: interfaceCopy('删除幻灯片', {}, language),
-    addSheet: interfaceCopy('新增工作表', {}, language),
-    renameSheet: interfaceCopy('重命名工作表', {}, language),
-    deleteSheet: interfaceCopy('删除工作表', {}, language),
-    setTableCell: interfaceCopy('写入单元格', {}, language),
-    setCellFormula: interfaceCopy('设置单元格公式', {}, language),
-    setRangeValues: interfaceCopy('写入单元格区域', {}, language),
-    setColumnWidth: interfaceCopy('设置列宽', {}, language),
-    setRowHeight: interfaceCopy('设置行高', {}, language),
-    mergeCells: interfaceCopy('合并单元格', {}, language),
-    unmergeCells: interfaceCopy('取消合并单元格', {}, language),
-    setAutoFilter: interfaceCopy('设置筛选', {}, language),
-    freezePanes: interfaceCopy('冻结行列', {}, language)
-  };
-  const fields: Record<string, string> = {
-    type: '操作',
-    text: '正文',
-    find: '查找文字',
-    replacement: '替换为',
-    expectedMatches: '预期匹配数量',
-    expectedText: '原文',
-    startCharacter: '起始字符位置',
-    endCharacter: '结束字符位置',
-    rows: '行数',
-    columns: '列数',
-    style: '样式',
-    name: '名称',
-    title: '标题',
-    paragraphs: '段落',
-    runs: '文字片段',
-    bullets: '要点',
-    stylePolicy: '样式处理',
-    cell: '单元格',
-    range: '单元格区域',
-    value: '内容',
-    values: '内容',
-    number: '数值',
-    formula: '公式',
-    parseFormulas: '识别公式',
-    column: '列',
-    row: '行',
-    width: '宽度',
-    height: '高度',
-    enabled: '启用',
-    frozenRows: '冻结行数',
-    frozenColumns: '冻结列数'
-  };
-  return commands.map((command) => {
-    const visible = record(officeContent(command));
-    return visible
-      ? Object.fromEntries(
-          Object.entries(visible).map(([key, entry]) => [
-            fields[key] ?? key,
-            key === 'type' && typeof entry === 'string' ? (actions[entry] ?? entry) : entry
-          ])
-        )
-      : command;
-  });
 }
 const names: Record<string, string> = {
   执行图已封存: '准备工作流',
@@ -420,13 +152,8 @@ const names: Record<string, string> = {
 };
 function readableToolName(name: string | undefined, language: string): string | undefined {
   if (name && names[name]) return interfaceCopy(names[name], {}, language);
-  if (
-    name === 'keeco-office' ||
-    name === 'plugin.keeco-office' ||
-    name === 'KeeCo-Office' ||
-    name === 'KeeCo Office'
-  )
-    return 'KeeCo-Office';
+  const alias = officeProviderName(name);
+  if (alias) return alias;
   if (!name || /^(?:plugin\.|[\w-]+:)|^[a-z0-9]+(?:[._-][a-z0-9]+)+$/i.test(name)) return undefined;
   return name;
 }
@@ -526,78 +253,6 @@ function toolDisplayLabel(
   }
   return provider ? `${provider} · ${display.operation}` : display.operation;
 }
-const officeRenderPreview = z.object({
-  attachmentId: entityIdSchema,
-  mediaType: z.enum(['image/svg+xml', 'image/png', 'image/jpeg', 'application/pdf']),
-  sizeBytes: z.number().int().positive(),
-  digest: z.string().regex(/^[a-f0-9]{64}$/)
-});
-
-const trialChecks = z
-  .array(
-    z.union([
-      z.object({ header: z.string().min(1).max(240), matched: z.boolean() }),
-      z.object({ rowCell: z.string().min(1).max(240), matched: z.boolean() })
-    ])
-  )
-  .max(2);
-
-// Messages returned by the trusted page host. Other output stays in the receipt details.
-const trialPageMessages = [
-  '该菜单在当前页不可见或不唯一，请先查看当前页面。',
-  '外部链接不属于当前网站。',
-  '当前菜单项不是站内链接或子菜单。',
-  '未找到已编译的查询控件。',
-  '查询框不可见或不唯一。',
-  '当前查询表单内没有唯一的搜索按钮。',
-  '已点击搜索，尚未观察到结果表刷新。请在原网页核对。'
-];
-
-function kleinTrialPresentation(
-  output: unknown,
-  language: string
-): {
-  label: string;
-  summary?: string | undefined;
-  tone?: 'error' | 'warning';
-} {
-  const result = record(output);
-  const needsInput = interfaceCopy('需要输入或核实', {}, language);
-  const observation = record(result?.observation);
-  if (result?.status === 'needs_input') {
-    const message = trialPageMessages.find((text) => text === observation?.message);
-    return {
-      label: needsInput,
-      tone: 'warning',
-      summary:
-        result.reason === 'resource_busy'
-          ? interfaceCopy('标签页正在被控制。交还后先核对原页，再继续试跑。', {}, language)
-          : message && interfaceCopy(message, {}, language)
-    };
-  }
-  const checks = trialChecks.safeParse(result?.checks);
-  if (!checks.success || !observation || observation.status !== undefined)
-    return { label: needsInput, tone: 'warning' };
-  if (result?.status === 'observed' && !checks.data.length)
-    return { label: interfaceCopy('已观察页面', {}, language) };
-  const missing = checks.data.filter((test) => !test.matched);
-  if (result?.status === 'passed' && checks.data.length && !missing.length)
-    return { label: interfaceCopy('试跑通过', {}, language) };
-  if (result?.status === 'failed' && missing.length)
-    return {
-      label: interfaceCopy('未满足预期', {}, language),
-      tone: 'error',
-      summary: missing
-        .map((test) =>
-          'header' in test
-            ? interfaceCopy('未找到表头“{{v0}}”', { v0: test.header }, language)
-            : interfaceCopy('未找到单元格“{{v0}}”', { v0: test.rowCell }, language)
-        )
-        .join(' · ')
-    };
-  return { label: needsInput, tone: 'warning' };
-}
-
 export function presentCall(value: unknown, language = i18n.language) {
   const payload = record(value) ?? {};
   const receiptValue = decode(payload.receipt ?? payload.detail);
@@ -628,9 +283,7 @@ export function presentCall(value: unknown, language = i18n.language) {
   const toolDisplay =
     activity?.toolDisplay ?? (parsedDisplay.success ? parsedDisplay.data : undefined);
   const office = Boolean(officeReceipt);
-  const officeLabel = office
-    ? interfaceCopy(officeActions[operation ?? ''] ?? '处理文档', {}, language)
-    : undefined;
+  const officeLabel = office ? officeOperationLabel(operation, language) : undefined;
   const fileActivity = projectFileActivity(identity);
   const skillRevisionRead = identity === 'skills-admin.get_skill_revision';
   const label =
@@ -640,7 +293,7 @@ export function presentCall(value: unknown, language = i18n.language) {
         : undefined
       : undefined) ??
     officeLabel ??
-    (fileActivity ? interfaceCopy(names[identity]!, {}, language) : undefined) ??
+    (fileActivity && !toolDisplay ? interfaceCopy(names[identity]!, {}, language) : undefined) ??
     (skillRevisionRead
       ? interfaceCopy('读取技能版本', {}, language)
       : activity
@@ -760,8 +413,6 @@ export function presentCall(value: unknown, language = i18n.language) {
         ? nativeOutput.value
         : nativeOutput.content;
   }
-  let documentFacts: Record<string, string | number> | undefined;
-  let documentText: string | undefined;
   let surfaceStreams: string[] | undefined;
   let surfaceActions: { label: string; ttlMs?: number }[] | undefined;
   if (identity === 'session.surface.publish') {
@@ -858,101 +509,15 @@ export function presentCall(value: unknown, language = i18n.language) {
       output = Object.keys(facts).length ? facts : undefined;
     }
   }
-  if (office) {
-    input = officeContent(input);
-    const fields = record(input);
-    const labels: Record<string, string> = {
-      title: '文档名称',
-      format: '格式',
-      baseVersion: '基于版本',
-      textSearch: '查找文字',
-      commands: '修改内容'
-    };
-    if (fields)
-      input = Object.fromEntries(
-        Object.entries(fields).map(([key, value]) => [
-          labels[key] ?? key,
-          key === 'commands' ? officeCommands(value, language) : value
-        ])
-      );
+  const documentResult = office
+    ? presentOfficeCall(input, output, operation, status, language)
+    : undefined;
+  if (documentResult) {
+    input = documentResult.input;
+    output = documentResult.output;
   }
-  const renderResult = operation === 'render' ? record(record(output)?.result) : undefined;
-  const renderPreview =
-    office && operation === 'render' && status === 'succeeded'
-      ? officeRenderPreview.safeParse(record(output)?.preview ?? renderResult?.preview).data
-      : undefined;
-  if (office && record(output)) {
-    const file = record(output)!;
-    const details: Record<string, string | number> = {};
-    const filename = officeFileName(file);
-    if (filename) details['文件名'] = filename;
-    if (typeof file.format === 'string') details['格式'] = file.format.toUpperCase();
-    if (typeof file.version === 'number') details['版本'] = file.version;
-    const metadata = record(file.metadata);
-    let hasSlideText = false;
-    if (typeof metadata?.text === 'string') documentText = metadata.text;
-    else if (Array.isArray(metadata?.blocks)) {
-      documentText = metadata.blocks
-        .map((block) => record(block)?.text)
-        .filter((text): text is string => typeof text === 'string')
-        .join('\n');
-    } else if (Array.isArray(metadata?.slides)) {
-      const slides = metadata.slides
-        .map((slide) => {
-          const elements = record(slide)?.elements;
-          return Array.isArray(elements)
-            ? elements
-                .map((element) => record(element)?.text)
-                .filter((text): text is string => typeof text === 'string' && text.length > 0)
-                .join('\n\n')
-            : '';
-        })
-        .filter(Boolean);
-      if (slides.length) {
-        documentText = slides.join('\n\n────\n\n');
-        hasSlideText = true;
-      }
-    }
-    const statistics = record(metadata?.statistics);
-    for (const [key, name] of Object.entries({
-      tables: interfaceCopy('表格数', {}, language),
-      characters: interfaceCopy('字符数', {}, language),
-      paragraphs: interfaceCopy('段落数', {}, language)
-    })) {
-      if (typeof statistics?.[key] === 'number') details[name] = statistics[key];
-    }
-    // File facts and substantive contents are independent: a filename must
-    // never suppress the body returned by inspect or another operation.
-    if (Object.keys(details).length) {
-      documentFacts = details;
-    }
-    // A published render occupies DSH's media seat. The retained SVG or byte
-    // payload represents the same media and has no text-result presentation.
-    const visible = renderPreview
-      ? {}
-      : Object.fromEntries(
-          Object.entries(record(officeContent(file)) ?? {}).filter(
-            ([key]) =>
-              !['sourceName', 'format', 'version'].includes(key) &&
-              !(key === 'name' && file.name === filename)
-          )
-        );
-    if (record(visible.metadata)) {
-      // Preserve separately returned body content alongside prose. The
-      // remaining Office layout/style/editability metadata is diagnostic,
-      // not another user-facing result card.
-      const remaining = Object.fromEntries(
-        Object.entries(record(visible.metadata) ?? {}).filter(
-          ([key]) =>
-            ['content', 'tables', 'sheets', 'worksheets', 'slides'].includes(key) &&
-            !(key === 'slides' && hasSlideText)
-        )
-      );
-      if (Object.keys(remaining).length) visible.metadata = remaining;
-      else delete visible.metadata;
-    }
-    output = Object.keys(visible).length ? visible : undefined;
-  }
+  const { documentFacts, documentText, renderPreview, rowDisplay } = documentResult ?? {};
+  const requestFailure = office ? officeRequestFailure(receipt?.error, language) : undefined;
   if (identity === 'model.generate') {
     // Model dispatch envelopes contain full tool schemas and provider wire
     // metadata, not user-authored tool arguments. Keep those in diagnostics.
@@ -1014,53 +579,36 @@ export function presentCall(value: unknown, language = i18n.language) {
       }
     }
   }
-  const planeWorkflow = identity === 'plane_workflow' && tool?.startsWith('plugin.native-');
-  const planeSteps =
-    planeWorkflow && status === 'succeeded'
-      ? z
-          .array(
-            z.object({
-              id: z.enum(['project', 'issue', 'cycle']),
-              status: z.enum([
-                'pending',
-                'running',
-                'completed',
-                'completed_by_user',
-                'waiting_user'
-              ])
-            })
-          )
-          .length(3)
-          .safeParse(resultFields?.steps)
+  const graphWorkflow = identity === 'run_workflow' && tool?.startsWith('plugin.native-');
+  const graphStatus = graphWorkflow && status === 'succeeded' ? resultFields?.status : undefined;
+  const graphLabel =
+    graphStatus === 'needs_review'
+      ? interfaceCopy('结果待核对', {}, language)
+      : graphStatus === 'waiting_user'
+        ? interfaceCopy('等待原网页接管', {}, language)
+        : undefined;
+  const graphSteps =
+    graphWorkflow && status === 'succeeded'
+      ? z.array(z.object({ id: z.string(), status: z.string() })).safeParse(resultFields?.steps)
       : undefined;
-  const planeSummary = planeSteps?.success
-    ? planeSteps.data
+  const graphSummary = graphSteps?.success
+    ? graphSteps.data
         .filter((step) => step.status !== 'pending')
         .map((step) => {
-          const name = interfaceCopy(
-            { project: '项目', issue: '任务', cycle: '迭代' }[step.id],
-            {},
-            language
-          );
-          const state = interfaceCopy(
-            {
-              running: '执行中',
-              completed: '已创建',
-              completed_by_user: '已核实人工保存',
-              waiting_user: '等待原网页接管',
-              pending: '待处理'
-            }[step.status],
-            {},
-            language
-          );
-          return name + ' · ' + state;
+          const labels = {
+            waiting_user: '等待原网页接管',
+            completed: '已完成',
+            skipped: '已跳过'
+          } as const;
+          const state = Object.hasOwn(labels, step.status)
+            ? interfaceCopy(labels[step.status as keyof typeof labels], {}, language)
+            : step.status;
+          return step.id + ' · ' + state;
         })
         .join(' → ')
     : undefined;
-  const kleinTrial =
-    tool === 'klein.trial' && status === 'succeeded'
-      ? kleinTrialPresentation(output, language)
-      : undefined;
+  const presentResult = kleinCallPresenter(tool);
+  const resultView = status === 'succeeded' ? presentResult?.(output, language) : undefined;
   const shortResult =
     typeof output === 'string'
       ? output
@@ -1075,19 +623,20 @@ export function presentCall(value: unknown, language = i18n.language) {
         : undefined;
   return {
     role: callPresentationRole(payload),
-    label: planeWorkflow ? 'Plane' : label,
+    label: graphWorkflow && !toolDisplay ? interfaceCopy('工作流', {}, language) : label,
     provider:
       toolDisplay && identity !== 'model.generate'
         ? toolProviderName(toolDisplay, language, identity.startsWith('app.'))
         : undefined,
     category,
     officeOperation: office ? operation : undefined,
-    workflowProgress: planeSummary,
+    rowDisplay,
+    workflowProgress: graphSummary,
     dedicatedToolRow:
-      !!planeWorkflow || office || tool === 'klein.trial' || (category === 'tool' && !!toolDisplay),
+      !!graphWorkflow || office || !!presentResult || (category === 'tool' && !!toolDisplay),
     renderPreview,
     activity,
-    subject: planeWorkflow
+    subject: graphWorkflow
       ? undefined
       : fileActivity
         ? fileSubject
@@ -1119,35 +668,36 @@ export function presentCall(value: unknown, language = i18n.language) {
               ? summary
               : undefined,
     resultSummary:
-      planeSummary ||
-      (kleinTrial ? kleinTrial.summary : fileActivity ? matchSummary : activity?.result),
-    resultTone: kleinTrial?.tone,
+      (graphStatus === 'needs_review' &&
+        interfaceCopy('步骤已中断，请先核对页面结果。', {}, language)) ||
+      graphSummary ||
+      (resultView ? resultView.summary : fileActivity ? matchSummary : activity?.result),
+    resultTone: graphStatus === 'needs_review' ? ('warning' as const) : resultView?.tone,
     summary,
     identity,
     status,
     statusLabel:
-      planeSummary && resultFields?.status === 'waiting_user'
-        ? interfaceCopy('等待原网页接管', {}, language)
-        : exited
-          ? interfaceCopy(
-              '命令结束 · 退出码 {{code}}',
-              { code: String(externalResult?.exitCode) },
-              language
-            )
-          : kleinTrial
-            ? kleinTrial.label
-            : externalResult?.outcome === 'declined'
-              ? interfaceCopy('未获准执行', {}, language)
-              : {
-                  running: interfaceCopy('执行中', {}, language),
-                  completed: interfaceCopy('已结束', {}, language),
-                  succeeded: interfaceCopy('已完成', {}, language),
-                  failed: interfaceCopy('执行失败', {}, language),
-                  cancelled: interfaceCopy('已取消', {}, language),
-                  unknown: interfaceCopy('结果待核对', {}, language),
-                  waiting: interfaceCopy('等待回应', {}, language),
-                  superseded: interfaceCopy('已由新输入接续', {}, language)
-                }[status],
+      graphLabel ??
+      (exited
+        ? interfaceCopy(
+            '命令结束 · 退出码 {{code}}',
+            { code: String(externalResult?.exitCode) },
+            language
+          )
+        : resultView
+          ? resultView.label
+          : externalResult?.outcome === 'declined'
+            ? interfaceCopy('未获准执行', {}, language)
+            : {
+                running: interfaceCopy('执行中', {}, language),
+                completed: interfaceCopy('已结束', {}, language),
+                succeeded: interfaceCopy('已完成', {}, language),
+                failed: interfaceCopy('执行失败', {}, language),
+                cancelled: interfaceCopy('已取消', {}, language),
+                unknown: interfaceCopy('结果待核对', {}, language),
+                waiting: interfaceCopy('等待回应', {}, language),
+                superseded: interfaceCopy('已由新输入接续', {}, language)
+              }[status]),
     input,
     inputPresentation: office ? officeInputPresentation(input, language) : input,
     output,
@@ -1162,14 +712,13 @@ export function presentCall(value: unknown, language = i18n.language) {
     // The verified producer writes a public reason on line one. The remaining
     // lines may contain partial download links and guidance for the model.
     publicFailure:
-      knowledge && errorInfo?.name === 'ReportedToolFailure' && typeof nativeError === 'string'
+      requestFailure ??
+      (knowledge && errorInfo?.name === 'ReportedToolFailure' && typeof nativeError === 'string'
         ? nativeError.split('\n', 1)[0]
-        : undefined,
+        : undefined),
     error: toolUnavailable
       ? interfaceCopy('本次调用未匹配到可执行工具，未执行该操作。', {}, language)
-      : office && receipt?.error === 'invalid_request'
-        ? interfaceCopy('文档调用参数不符合工具要求。', {}, language)
-        : error,
+      : (requestFailure ?? error),
     truncated: receipt?.truncated === true,
     technical: receiptValue
   };
@@ -1275,28 +824,4 @@ export function callFamily<T extends { itemId: string; parentItemId: string | nu
     if (size === included.size) break;
   }
   return all.filter((item) => included.has(item.itemId));
-}
-
-/** Only keys introduced by the Office presentation adapter are translated. Content stays verbatim. */
-function officeInputPresentation(input: unknown, language: string): unknown {
-  const fields = record(input);
-  if (!fields) return input;
-  return Object.fromEntries(
-    Object.entries(fields).map(([key, value]) => [
-      interfaceCopy(key, {}, language),
-      key === '修改内容' && Array.isArray(value)
-        ? value.map((command) => {
-            const fields = record(command);
-            return fields
-              ? Object.fromEntries(
-                  Object.entries(fields).map(([label, content]) => [
-                    interfaceCopy(label, {}, language),
-                    content
-                  ])
-                )
-              : command;
-          })
-        : value
-    ])
-  );
 }

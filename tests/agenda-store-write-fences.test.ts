@@ -6,10 +6,7 @@ import { afterEach, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { createPool, pgTransaction, SqliteDatabase } from '@keeco/storage';
-import {
-  createPgAgendaStore,
-  createSqliteAgendaStore
-} from '@keeco/plugins/builtin/meeting-agenda';
+import { createPgAgendaStore, createSqliteAgendaStore } from '@keeco/plugins/agenda';
 import type { AgendaEvent, AgendaSource } from '@keeco/contracts';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';

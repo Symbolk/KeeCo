@@ -6,19 +6,15 @@ import type { ApplicationInvocation } from '@keeco/contracts';
 import { SqliteDatabase } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { SqliteRunStore } from '@keeco/agent-runtime';
-import {
-  SqliteProjects,
-  SqliteSessionStore,
-  SqliteRunBindingPort
-} from '@keeco/plugins/builtin/sessions';
-import { PersonalTodos } from '@keeco/plugins/builtin/personal-todos';
-import { PersonalContacts } from '@keeco/plugins/builtin/directory';
-import { NotificationService, SqliteNotificationStore } from '@keeco/notifications';
+import { SqliteProjects, SqliteSessionStore, SqliteRunBindingPort } from '@keeco/plugins/sessions';
+import { PersonalTodos } from '@keeco/plugins/todos';
+import { PersonalContacts } from '@keeco/plugins/directory';
+import { NotificationService, SqliteNotificationStore } from '@keeco/plugins/notifications';
 import {
   createAgendaService,
   createAgendaMeetingPort,
   createSqliteAgendaStore
-} from '@keeco/plugins/builtin/meeting-agenda';
+} from '@keeco/plugins/agenda';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 
 function gate() {

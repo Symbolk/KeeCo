@@ -1,4 +1,4 @@
-import { resolveAppStorePrincipal } from './app-store.js';
+import { resolvePluginResourcePrincipal } from './plugin-resources.js';
 import { installedSkillCatalog, type InstalledCatalogOptions } from './installed-skill-catalog.js';
 import type { ArtifactService } from '@keeco/artifacts';
 import { readSkillAssetContent, storeSkillAsset } from './skill-assets.js';
@@ -19,8 +19,8 @@ import {
   type SkillRecord,
   type SkillRevisionRecord,
   type SkillRevocationRecord
-} from '@keeco/plugins/builtin/skills';
-import type { SkillPublicationService, SkillService } from '@keeco/plugins/builtin/skills';
+} from '@keeco/plugins/skills';
+import type { SkillPublicationService, SkillService } from '@keeco/plugins/skills';
 
 /**
  * Skill REST surface — the unified /api/v1 API convention: one path per
@@ -731,7 +731,7 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
       const catalog = await installedSkillCatalog(
         options,
         actor,
-        resolveAppStorePrincipal(request),
+        resolvePluginResourcePrincipal(request),
         await authorize(actor, 'plugin.read')
       );
       if (!(await authorize(actor, READ)))

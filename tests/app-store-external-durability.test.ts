@@ -11,7 +11,7 @@ import {
   ExternalPublicationService,
   PgExternalPublicationStore,
   SqliteExternalPublicationStore
-} from '@keeco/app-store';
+} from '@keeco/plugin-platform/resources';
 import { externalWorld } from './helpers/external-publication-world.js';
 
 const reopen = async (w: Awaited<ReturnType<typeof externalWorld>>) => {

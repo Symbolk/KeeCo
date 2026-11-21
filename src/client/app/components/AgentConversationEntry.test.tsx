@@ -15,7 +15,7 @@ vi.mock('@keeco/shared/hooks', () => ({
   useSelfExecutionModels: () => ({ data: [] }),
   useCollaborationRuntimeStatus: () => 'connected'
 }));
-vi.mock('@keeco/plugins/builtin/sessions/client/hooks/collaboration', () => ({
+vi.mock('@keeco/plugins/sessions/client/hooks/collaboration', () => ({
   useSelfExecutionModels: () => ({ data: [] }),
   useCollaborationRuntimeStatus: () => 'connected'
 }));

@@ -136,7 +136,7 @@ it('keeps standard plugin fields intact through installed component display', as
       ]
     });
   expect(withIcon('./logo.png').display.product).toMatchObject({
-    icon: '/api/v1/artifacts/packaged-logo/content'
+    icon: '/api/v1/standard-plugins/packages/package/icons/packaged-logo'
   });
   expect(withIcon('https://example.org/track.png').display.product).not.toHaveProperty('icon');
   expect(withIcon('./logo.png').releaseDigest).toBe(release.releaseDigest);
@@ -148,7 +148,8 @@ it('keeps standard plugin fields intact through installed component display', as
 });
 
 it('does not let unrelated extension contents or long valid standard descriptions invalidate a package', async () => {
-  const { parseStandardManifest } = await import('../packages/imports/src/standard/manifest.js');
+  const { parseStandardManifest } =
+    await import('../packages/imports/src/local-preview/standard/manifest.js');
   const { PLUGIN_SCHEMA } = await import('@keeco/imports');
   const parsed = parseStandardManifest(
     Buffer.from(
@@ -224,7 +225,7 @@ it('carries one plugin dictionary to its skill without changing skill identity',
 
 it('keeps creator writes scalar and carries translations separately', async () => {
   const { agentCreatorInput } =
-    await import('../packages/plugins/src/builtin/authoring/agent-creator/src/input.js');
+    await import('../packages/plugins/src/modules/authoring/agent-creator/src/input.js');
   const input = {
     name: 'report-agent',
     description: 'Analyze reports',

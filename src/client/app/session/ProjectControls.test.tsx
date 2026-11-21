@@ -15,8 +15,8 @@ const api = vi.hoisted(() => ({
   changeBranch: vi.fn(),
   workspace: vi.fn()
 }));
-vi.mock('@keeco/plugins/builtin/projects/client/projectApi', async (original) => ({
-  ...(await original<typeof import('@keeco/plugins/builtin/projects/client/projectApi')>()),
+vi.mock('@keeco/plugins/projects/client/projectApi', async (original) => ({
+  ...(await original<typeof import('@keeco/plugins/projects/client/projectApi')>()),
   listProjects: api.list,
   chooseProjectFolder: api.choose,
   createFolderProject: api.createFolder,

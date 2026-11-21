@@ -65,16 +65,36 @@ describe('localized asset presentation', () => {
 
   it('renders historical call metadata in either language without resolving a live catalog', () => {
     const payload = {
-      tool: 'project.files.list',
+      tool: 'plugin.historical-files',
       status: 'succeeded',
       toolDisplay: { provider: 'Project', operation: 'list', ...asset }
     };
     // Only the supported metadata fields belong to a persisted snapshot.
     const { id: _id, ...display } = payload.toolDisplay;
     expect(presentCall({ ...payload, toolDisplay: display }, 'en-US').label).toBe(
+      'Project · Project files'
+    );
+    expect(presentCall({ ...payload, toolDisplay: display }, 'zh-CN').label).toBe(
+      'Project · 项目文件'
+    );
+    expect(
+      presentCall({ ...payload, tool: 'project.files.list', toolDisplay: display }, 'en-US').label
+    ).toBe('Project · Project files');
+    expect(
+      presentCall({ ...payload, tool: 'project.files.list', toolDisplay: display }, 'zh-CN').label
+    ).toBe('Project · 项目文件');
+    expect(presentCall({ tool: 'project.files.list', status: 'succeeded' }, 'en-US').label).toBe(
       'Browse project files'
     );
-    expect(presentCall({ ...payload, toolDisplay: display }, 'zh-CN').label).toBe('浏览项目文件');
+    expect(presentCall({ tool: 'project.files.list', status: 'succeeded' }, 'zh-CN').label).toBe(
+      '浏览项目文件'
+    );
+    expect(
+      presentCall(
+        { tool: 'project.files.list', toolDisplay: { ...display, unsupportedField: true } },
+        'en-US'
+      ).label
+    ).toBe('Browse project files');
   });
 });
 

@@ -5,24 +5,24 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 // Pending A01 export requests (same note as the other personal-local
 // suites): deep-src imports until the sessions service index exports land.
-import { SqliteSessionStore } from '../packages/plugins/src/builtin/sessions/service/src/sqlite.js';
-import { SqliteSessionDelegationStore } from '../packages/plugins/src/builtin/sessions/service/src/delegation-sqlite.js';
-import { SqliteDelegationInboxStore } from '../packages/plugins/src/builtin/sessions/service/src/delegation-inbox-sqlite.js';
-import { SqliteDelegationOutboxStore } from '../packages/plugins/src/builtin/sessions/service/src/delegation-outbox-sqlite.js';
+import { SqliteSessionStore } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
+import { SqliteSessionDelegationStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-sqlite.js';
+import { SqliteDelegationInboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-sqlite.js';
+import { SqliteDelegationOutboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-outbox-sqlite.js';
 import {
   DELEGATION_READ_LIMIT_CAP,
   type CreateDelegationInput
-} from '../packages/plugins/src/builtin/sessions/service/src/delegation.js';
-import type { SessionTenantScope } from '../packages/plugins/src/builtin/sessions/service/src/ports.js';
+} from '../packages/plugins/src/modules/sessions/service/src/delegation.js';
+import type { SessionTenantScope } from '../packages/plugins/src/modules/sessions/service/src/ports.js';
 import {
   listDelegationReadViews,
   type DelegationReadView
-} from '../packages/plugins/src/builtin/sessions/service/src/delegation-read-view.js';
+} from '../packages/plugins/src/modules/sessions/service/src/delegation-read-view.js';
 import type {
   DelegationOrderIdentity,
   DelegationOrderPayload
-} from '../packages/plugins/src/builtin/sessions/service/src/delegation-inbox.js';
-import type { SessionRunBindingPort } from '../packages/plugins/src/builtin/sessions/service/src/sqlite.js';
+} from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox.js';
+import type { SessionRunBindingPort } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
 
 /**
  * A05 read seam (A04 二十三轮): the joined delegation rows a product page

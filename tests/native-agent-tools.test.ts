@@ -67,6 +67,54 @@ function setup(
 }
 
 describe('native Agent tools through the execution ledger', () => {
+  it('refuses invalid arguments before an external tool runs and accepts a corrected call', async () => {
+    const handler = vi.fn(async () => ({ ok: true }));
+    const { target, service } = setup(
+      {
+        id: 'unused',
+        async generate() {
+          throw new Error('unused');
+        }
+      },
+      new InMemoryRunStore(),
+      {
+        coreToolIds: [],
+        contributions: [
+          {
+            id: 'fixture.external',
+            description: 'External operation',
+            sideEffect: 'external-unknown',
+            schema: z
+              .strictObject({ projectId: z.string().optional(), script: z.string() })
+              .refine((input) => Boolean(input.projectId), 'Supply the root identity'),
+            run: handler
+          }
+        ]
+      }
+    );
+    const submitted = await service.submit(
+      { idempotencyKey: 'invalid-external-arguments', prompt: 'task', tools: ['fixture.external'] },
+      { principal }
+    );
+    if (submitted.outcome !== 'created') throw new Error('submit failed');
+    try {
+      await expect(
+        target.invokeTool('fixture.external', { script: 'echo test' }, submitted.run)
+      ).rejects.toMatchObject({ code: 'DISPATCH_REFUSED' });
+      expect(handler).not.toHaveBeenCalled();
+      await expect(
+        target.invokeTool(
+          'fixture.external',
+          { projectId: 'project', script: 'echo test' },
+          submitted.run
+        )
+      ).resolves.toEqual({ ok: true });
+      expect(handler).toHaveBeenCalledTimes(1);
+    } finally {
+      await target.close();
+    }
+  });
+
   it('retains an uncertain external effect in the native execution receipt', async () => {
     const { store, service, target } = setup(
       {

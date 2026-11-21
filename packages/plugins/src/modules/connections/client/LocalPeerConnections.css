@@ -1,0 +1,92 @@
+.local-peer {
+  display: grid;
+  gap: var(--keeco-space-3);
+  min-width: 0;
+}
+.local-peer-actions,
+.local-peer-grant {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.local-peer-verification {
+  display: grid;
+  gap: 8px;
+  margin-block: 12px;
+}
+.local-peer-verification strong {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.local-peer-verification p {
+  margin: 0;
+  color: var(--text-secondary);
+}
+.local-peer dl,
+.local-peer-form dl {
+  display: grid;
+  gap: 6px;
+  margin-block: 10px;
+}
+.local-peer dd,
+.local-peer-form dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.local-peer dt,
+.local-peer-form dt {
+  font-size: 12px;
+  color: var(--text-secondary, #666);
+}
+.local-peer-fingerprint {
+  font-family: monospace;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.local-peer-form {
+  display: grid;
+  gap: 16px;
+}
+.local-peer-form label {
+  display: grid;
+  gap: 8px;
+}
+.local-peer-form p {
+  margin: 0;
+}
+.local-peer-form .keeco-select,
+.local-peer-form .keeco-input-number {
+  width: 100%;
+}
+.local-peer-form > .keeco-button {
+  justify-self: end;
+}
+
+.local-peer-device-details {
+  display: grid;
+  gap: 12px;
+  padding-block: 12px;
+  min-width: 0;
+}
+.local-peer-device-details p {
+  margin: 0;
+  color: var(--text-secondary);
+}
+.local-peer-settings {
+  border-top: 1px solid var(--ant-color-border-secondary, var(--border-color, #e5e7eb));
+  padding-top: 12px;
+}
+.local-peer-code {
+  font-size: 22px;
+  line-height: 1.6;
+  letter-spacing: 0.04em;
+}
+.local-peer-form {
+  min-width: 0;
+}
+@media (max-width: 480px) {
+  .local-peer-code {
+    font-size: 18px;
+  }
+}

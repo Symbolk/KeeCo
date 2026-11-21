@@ -2,7 +2,7 @@ import type { Pool } from 'pg';
 import type { AgentContextContributor } from '@keeco/agent-context';
 import { ReferenceMaterialChangedError } from '@keeco/agent-runtime';
 import type { ProjectContextSnapshot, ProjectWorkspaceFactsSnapshot } from '@keeco/contracts';
-import { projectContextSnapshot, projectWorkspaceFacts } from '@keeco/plugins/builtin/sessions';
+import { projectContextSnapshot, projectWorkspaceFacts } from '@keeco/plugins/sessions';
 import { isDeepStrictEqual } from 'node:util';
 
 /** Owner-scoped read of the bounded project context; PG in production, stubs in tests. */

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { expect, it } from 'vitest';
 import type { AttachmentTextExtraction } from '@keeco/office';
-import { OfficeExtractionCache } from '../../packages/plugins/src/builtin/office/extraction-cache.js';
+import { OfficeExtractionCache } from '../../packages/plugins/src/modules/office/extraction-cache.js';
 
 // Parser-result storage checks; no model or inference service is involved.
 const extraction = (text: string): AttachmentTextExtraction => ({

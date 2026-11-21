@@ -1,0 +1,666 @@
+import { isPicturePlacement } from './picture.js';
+import { isCanvasHeadline, validateDrawing } from './drawing.js';
+import {
+  OFFICE_CHART_KINDS,
+  validateTableCells,
+  OfficeError,
+  type DocumentCommand,
+  type OfficeChartSeries
+} from './protocol.js';
+import { assertOfficeControlBudget } from './resource-budget.js';
+import { isDeckTheme, isSlideLayout, SLIDE_LAYOUTS } from './templates.js';
+import { isOfficeThemeId, OFFICE_THEME_IDS } from './theme-ids.js';
+import { isThemeVariant } from './theme-variants.js';
+import { THEME_LAYOUTS } from './theme-package.js';
+
+const fields: Record<DocumentCommand['type'], string[]> = {
+  replaceText: ['elementId', 'paragraphId', 'expectedText', 'text', 'allowOverflow'],
+  replaceAllText: ['find', 'replacement', 'expectedMatches', 'slideId', 'elementId', 'allowOverflow'],
+  setTextBody: ['elementId', 'paragraphs', 'stylePolicy', 'expectedText', 'allowOverflow'],
+  replaceTextRange: [
+    'elementId',
+    'paragraphId',
+    'range',
+    'expectedText',
+    'text',
+    'stylePolicy',
+    'allowOverflow'
+  ],
+  setTextRangeStyle: [
+    'elementId',
+    'range',
+    'expectedText',
+    'baseline',
+    'fontSizePt',
+    'textColor',
+    'highlightColor',
+    'bold',
+    'italic',
+    'underline',
+    'strike',
+    'fontLatin',
+    'fontEa'
+  ],
+  setNotes: ['slideId', 'text'],
+  insertSlide: ['clientRef', 'title', 'afterSlideId', 'theme', 'layout', 'bullets', 'headline'],
+  duplicateSlide: ['sourceSlideId', 'titleElementId', 'bodyElementId', 'afterSlideId', 'clientRef'],
+  moveSlide: ['slideId', 'afterSlideId'],
+  deleteSlide: ['slideId'],
+  insertImage: [
+    'picture',
+    'slideId',
+    'clientRef',
+    'assetId',
+    'name',
+    'requirePlaceholder',
+    'xEmu',
+    'yEmu',
+    'cxEmu',
+    'cyEmu'
+  ],
+  insertChart: [
+    'sharePlaceholder',
+    'slideId',
+    'clientRef',
+    'chartType',
+    'highlightCategory',
+    'title',
+    'categories',
+    'series',
+    'xEmu',
+    'yEmu',
+    'cxEmu',
+    'cyEmu'
+  ],
+  setChartData: ['elementId', 'chartType', 'highlightCategory', 'title', 'categories', 'series'],
+  setTransform: ['elementId', 'xEmu', 'yEmu', 'cxEmu', 'cyEmu'],
+  setTableCell: ['elementId', 'row', 'column', 'text'],
+  setElementStyle: [
+    'elementId',
+    'fillColor',
+    'highlightColor',
+    'textColor',
+    'fontSizePt',
+    'characterSpacingPt',
+    'bold',
+    'italic',
+    'underline',
+    'strike',
+    'align',
+    'fontLatin',
+    'fontEa'
+  ],
+  setParagraphProps: [
+    'elementId',
+    'paragraphId',
+    'align',
+    'lineSpacingPercent',
+    'spaceBeforePt',
+    'spaceAfterPt',
+    'indentLevel',
+    'bullet',
+    'bulletChar'
+  ],
+  insertTable: [
+    'sharePlaceholder',
+    'slideId',
+    'clientRef',
+    'rows',
+    'columns',
+    'cells',
+    'xEmu',
+    'yEmu',
+    'cxEmu',
+    'cyEmu'
+  ],
+  applyTheme: ['theme'],
+  insertDrawing: ['slideId', 'layers'],
+  insertTextBox: ['slideId', 'clientRef', 'text', 'xEmu', 'yEmu', 'cxEmu', 'cyEmu'],
+  deleteElement: ['elementId'],
+  setThemeColors: ['colors'],
+  setThemeFonts: ['majorLatin', 'majorEa', 'minorLatin', 'minorEa'],
+  setMasterBackground: ['color'],
+  setBrandMark: ['assetId'],
+  setSlideLayout: ['slideId', 'layout'],
+  rearrangeTheme: ['theme', 'variant'],
+  convertLegacy: []
+};
+const styleFields = [
+  'highlightColor',
+  'characterSpacingPt',
+  'fillColor',
+  'textColor',
+  'fontSizePt',
+  'bold',
+  'italic',
+  'underline',
+  'strike',
+  'align',
+  'fontLatin',
+  'fontEa'
+];
+const paragraphFields = [
+  'align',
+  'lineSpacingPercent',
+  'spaceBeforePt',
+  'spaceAfterPt',
+  'indentLevel',
+  'bullet',
+  'bulletChar'
+];
+const optional = new Set([
+  'picture',
+  'sharePlaceholder',
+  'cells',
+  'paragraphId',
+  'title',
+  'titleElementId',
+  'bodyElementId',
+  'afterSlideId',
+  'name',
+  'requirePlaceholder',
+  'theme',
+  'layout',
+  'headline',
+  'highlightCategory',
+  'variant',
+  'bullets',
+  'colors',
+  'majorLatin',
+  'majorEa',
+  'minorLatin',
+  'minorEa',
+  'stylePolicy',
+  'allowOverflow',
+  ...styleFields,
+  ...paragraphFields
+]);
+const hex = (value: unknown): value is string =>
+  typeof value === 'string' && /^#[a-f0-9]{6}$/i.test(value);
+// The control characters are the thing being detected: untrusted command
+// strings must not carry them, so the regexes are intentional
+// (no-control-regex is suppressed locally, not by weakening the check).
+// eslint-disable-next-line no-control-regex
+const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F]/u;
+const SURROGATES = /[\uD800-\uDFFF]/u;
+const text = (value: unknown): value is string =>
+  typeof value === 'string' &&
+  value.length <= 200_000 &&
+  !CONTROL_CHARS.test(value) &&
+  !SURROGATES.test(value);
+const integer = (value: unknown): value is number =>
+  Number.isSafeInteger(value) && Math.abs(value as number) <= 2147483647;
+const finite = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value);
+function rejectArguments(path: string, reason = 'fields are missing or unsupported'): never {
+  throw new OfficeError(
+    'operationInvalid',
+    `invalid arguments: ${path}: ${reason}. Supply correct parameters before retrying.`
+  );
+}
+
+export function validateCommands(value: unknown): asserts value is DocumentCommand[] {
+  if (!Array.isArray(value) || value.length < 1)
+    rejectArguments('commands', 'expected a non-empty command array');
+  assertOfficeControlBudget(value);
+  const refs = new Set<string>();
+  for (let index = 0; index < value.length; index += 1) {
+    const command = value[index];
+    const invalid = (reason = 'fields are missing or unsupported'): never =>
+      rejectArguments(`commands[${index}]`, reason);
+    if (!command || typeof command !== 'object') invalid('expected a command object with type');
+    if (!Object.hasOwn(fields, command.type))
+      invalid(
+        `unsupported PPTX command type. Supported: ${Object.keys(fields).join(', ')}. To replace a text box use {type:"setTextBody",elementId:"<inspect elementId>",paragraphs:[{runs:[{text:"..."}]}]}`
+      );
+    const allowed = fields[command.type as DocumentCommand['type']];
+    const unexpected = Object.keys(command).filter(
+      (key) => key !== 'type' && !allowed.includes(key)
+    );
+    if (unexpected.length > 0) {
+      const named = unexpected.filter((key) => /^[A-Za-z][A-Za-z0-9]{0,40}$/.test(key));
+      invalid(
+        named.length > 0
+          ? `${String(command.type)} does not accept ${named.map((key) => `"${key}"`).join(', ')}. Allowed fields: ${allowed.join(', ')}`
+          : 'fields are missing or unsupported'
+      );
+    }
+    if ('allowOverflow' in command && command.allowOverflow !== true)
+      invalid('allowOverflow accepts only the literal true');
+    for (const field of allowed) {
+      const item = command[field];
+      if (item === undefined && optional.has(field)) continue;
+      if (
+        command.type === 'setTextBody' &&
+        field === 'expectedText' &&
+        command.stylePolicy !== 'preserveRuns' &&
+        item === undefined
+      )
+        continue;
+      // This command validates baseline below as an optional style patch.
+      // Omitting it must preserve existing superscript/subscript formatting.
+      if (command.type === 'setTextRangeStyle' && field === 'baseline') continue;
+      if (
+        command.type === 'replaceAllText' &&
+        ['slideId', 'elementId'].includes(field) &&
+        item === undefined
+      )
+        continue;
+      if (
+        (command.type === 'insertImage' ||
+          command.type === 'insertChart' ||
+          command.type === 'insertTable') &&
+        ['xEmu', 'yEmu', 'cxEmu', 'cyEmu'].includes(field) &&
+        item === undefined
+      )
+        continue;
+      if (item === undefined)
+        invalid(`${command.type} requires field ${field}; allowed fields: ${allowed.join(', ')}`);
+      if (field === 'picture') {
+        if (!isPicturePlacement(item) || command.xEmu === undefined)
+          invalid('picture requires cover or contain and an explicit frame');
+        continue;
+      }
+      if (field === 'headline') {
+        if (command.layout !== 'canvas' || !isCanvasHeadline(item))
+          invalid('headline requires a valid canvas title frame and point size');
+        continue;
+      }
+      if (field === 'layers') {
+        validateDrawing(item);
+        continue;
+      }
+      if (field === 'requirePlaceholder' || field === 'sharePlaceholder') {
+        if (item !== undefined && typeof item !== 'boolean') invalid();
+        continue;
+      }
+      if (
+        ['paragraphs', 'range', 'bullets', 'colors', 'categories', 'series', 'cells'].includes(
+          field
+        )
+      )
+        continue;
+      if (field === 'expectedMatches') {
+        if (!integer(item) || item < 1) invalid();
+        continue;
+      }
+      if (styleFields.includes(field)) continue;
+      if (paragraphFields.includes(field)) continue;
+      // Boolean opt-out; the literal-true requirement is checked above.
+      if (field === 'allowOverflow') continue;
+      if (['xEmu', 'yEmu', 'cxEmu', 'cyEmu', 'row', 'column', 'rows', 'columns'].includes(field)) {
+        if (!integer(item) || (['cxEmu', 'cyEmu', 'row', 'column'].includes(field) && item < 0))
+          invalid();
+      } else if (!text(item)) invalid();
+      if (
+        [
+          'elementId',
+          'slideId',
+          'sourceSlideId',
+          'titleElementId',
+          'bodyElementId',
+          'clientRef',
+          'afterSlideId',
+          'paragraphId',
+          'assetId'
+        ].includes(field) &&
+        (typeof item !== 'string' || !item || item.length > 128)
+      )
+        invalid();
+    }
+    if (command.clientRef) {
+      if (refs.has(command.clientRef)) invalid();
+      refs.add(command.clientRef);
+    }
+    if (command.type === 'insertSlide') {
+      if (
+        command.theme !== undefined &&
+        !isDeckTheme(command.theme) &&
+        !isOfficeThemeId(command.theme)
+      )
+        invalid();
+      if (command.layout !== undefined && !isSlideLayout(command.layout)) {
+        invalid(`insertSlide layout must be one of ${SLIDE_LAYOUTS.join(', ')}`);
+      }
+      if (command.bullets !== undefined) {
+        if (
+          !Array.isArray(command.bullets) ||
+          command.bullets.some((line: unknown) => !text(line))
+        ) {
+          invalid('insertSlide bullets must be an array of plain text strings');
+        }
+      }
+    }
+    if (command.type === 'applyTheme' && !isDeckTheme(command.theme)) invalid();
+    if (command.type === 'setThemeColors') {
+      const colors = command.colors;
+      if (!colors || typeof colors !== 'object' || Array.isArray(colors)) invalid();
+      const slots = [
+        'ink',
+        'accent',
+        'paper',
+        'soft',
+        'muted',
+        'accent3',
+        'accent4',
+        'accent5',
+        'accent6'
+      ];
+      if (
+        !Object.keys(colors).every((key) => slots.includes(key)) ||
+        !slots.some((key) => colors[key as keyof typeof colors] !== undefined)
+      )
+        invalid();
+      for (const value of Object.values(colors)) if (value !== undefined && !hex(value)) invalid();
+    }
+    if (
+      command.type === 'setSlideLayout' &&
+      !THEME_LAYOUTS.includes(command.layout as (typeof THEME_LAYOUTS)[number])
+    )
+      invalid(`setSlideLayout layout must be one of ${THEME_LAYOUTS.join(', ')}`);
+    if (command.type === 'rearrangeTheme' && !isOfficeThemeId(command.theme))
+      invalid(`rearrangeTheme theme must be one of ${OFFICE_THEME_IDS.join(', ')}`);
+    if (
+      command.type === 'rearrangeTheme' &&
+      command.variant !== undefined &&
+      !isThemeVariant(command.theme, command.variant)
+    )
+      invalid('rearrangeTheme variant must belong to the chosen theme');
+    if (command.type === 'setThemeFonts') {
+      if (
+        !['majorLatin', 'majorEa', 'minorLatin', 'minorEa'].some(
+          (key) => command[key as keyof typeof command] !== undefined
+        )
+      )
+        invalid();
+      for (const key of ['majorLatin', 'majorEa', 'minorLatin', 'minorEa']) {
+        const value = command[key as keyof typeof command];
+        if (
+          value !== undefined &&
+          (typeof value !== 'string' ||
+            value.length > 64 ||
+            /["'<>\]]/.test(value) ||
+            !value.trim())
+        )
+          invalid();
+      }
+    }
+    if (
+      command.type === 'setMasterBackground' &&
+      !(command.color === 'transparent' || command.color === 'inherit' || hex(command.color))
+    )
+      invalid();
+    if (command.type === 'setElementStyle') {
+      if (
+        command.highlightColor !== undefined &&
+        command.highlightColor !== 'transparent' &&
+        !hex(command.highlightColor)
+      )
+        invalid();
+      if (
+        command.characterSpacingPt !== undefined &&
+        (!Number.isFinite(command.characterSpacingPt) ||
+          command.characterSpacingPt < -20 ||
+          command.characterSpacingPt > 100)
+      )
+        invalid();
+      if (!styleFields.some((key) => command[key] !== undefined)) invalid();
+      for (const key of ['fillColor', 'textColor']) {
+        if (
+          command[key] !== undefined &&
+          !(key === 'fillColor' && command[key] === 'transparent') &&
+          (typeof command[key] !== 'string' || !/^#[a-f0-9]{6}$/i.test(command[key]))
+        )
+          invalid();
+      }
+      if (
+        command.fontSizePt !== undefined &&
+        (!Number.isFinite(command.fontSizePt) || command.fontSizePt < 1 || command.fontSizePt > 400)
+      )
+        invalid();
+      if (
+        ['bold', 'italic', 'underline', 'strike'].some(
+          (key) => command[key] !== undefined && typeof command[key] !== 'boolean'
+        )
+      )
+        invalid();
+      if (command.align !== undefined && !['left', 'center', 'right'].includes(command.align))
+        invalid();
+      for (const key of ['fontLatin', 'fontEa']) {
+        const value = command[key];
+        // Empty string resets the explicit typeface so the theme font applies again.
+        if (
+          value !== undefined &&
+          (typeof value !== 'string' ||
+            value.length > 64 ||
+            (value !== '' && (/["'<>[\]]/.test(value) || !value.trim())))
+        )
+          invalid();
+      }
+    }
+    if (command.type === 'setParagraphProps') {
+      if (!paragraphFields.some((key) => command[key] !== undefined)) invalid();
+      if (
+        command.align !== undefined &&
+        !['left', 'center', 'right', 'justify'].includes(command.align)
+      )
+        invalid();
+      for (const key of ['lineSpacingPercent']) {
+        if (
+          command[key] !== undefined &&
+          (!finite(command[key]) || command[key] < 10 || command[key] > 1000)
+        )
+          invalid();
+      }
+      for (const key of ['spaceBeforePt', 'spaceAfterPt']) {
+        if (
+          command[key] !== undefined &&
+          (!finite(command[key]) || command[key] < 0 || command[key] > 500)
+        )
+          invalid();
+      }
+      if (
+        command.indentLevel !== undefined &&
+        (!integer(command.indentLevel) || command.indentLevel < 0 || command.indentLevel > 8)
+      )
+        invalid();
+      if (command.bullet !== undefined && !['none', 'char', 'number'].includes(command.bullet))
+        invalid();
+      if (
+        command.bulletChar !== undefined &&
+        (typeof command.bulletChar !== 'string' || [...command.bulletChar].length !== 1)
+      )
+        invalid();
+      if ((command.bullet === 'char') !== (command.bulletChar !== undefined)) invalid();
+    }
+    if (command.type === 'insertTable') {
+      validateTableCells(command.cells, command.rows, command.columns);
+      for (const key of ['rows', 'columns']) {
+        if (!integer(command[key]) || command[key] < 1) invalid();
+      }
+      const geometry = [command.xEmu, command.yEmu, command.cxEmu, command.cyEmu];
+      const present = geometry.some((value) => value !== undefined);
+      if (present && (!geometry.every(integer) || command.cxEmu! <= 0 || command.cyEmu! <= 0))
+        invalid();
+    }
+    if (command.type === 'insertImage') {
+      const geometry = [command.xEmu, command.yEmu, command.cxEmu, command.cyEmu];
+      if (
+        geometry.some((value) => value !== undefined) &&
+        geometry.some((value) => value === undefined)
+      )
+        invalid();
+      if (
+        command.cxEmu !== undefined &&
+        (!integer(command.cxEmu) ||
+          !integer(command.cyEmu) ||
+          command.cxEmu <= 0 ||
+          command.cyEmu! <= 0)
+      )
+        invalid();
+    }
+    if (command.type === 'insertChart' || command.type === 'setChartData') {
+      if (!OFFICE_CHART_KINDS.includes(command.chartType)) invalid();
+      if (
+        !Array.isArray(command.categories) ||
+        command.categories.length < 1 ||
+        command.categories.some((value: unknown) => typeof value !== 'string' || !text(value))
+      )
+        invalid();
+      if (!Array.isArray(command.series) || command.series.length < 1) invalid();
+      if (
+        command.highlightCategory !== undefined &&
+        (command.series.length !== 1 ||
+          !['bar', 'column'].includes(command.chartType) ||
+          command.categories.filter((value: string) => value === command.highlightCategory)
+            .length !== 1)
+      )
+        invalid('highlightCategory must name one category in a single-series bar or column chart');
+      for (const item of command.series as OfficeChartSeries[]) {
+        if (
+          !item ||
+          typeof item !== 'object' ||
+          Object.keys(item).some((key) => !['name', 'values'].includes(key)) ||
+          typeof item.name !== 'string' ||
+          !item.name.trim() ||
+          !Array.isArray(item.values) ||
+          item.values.length !== command.categories.length ||
+          item.values.some((value) => !finite(value) || Math.abs(value) > 1e15)
+        )
+          invalid();
+      }
+      if (
+        command.title !== undefined &&
+        (typeof command.title !== 'string' || !text(command.title))
+      )
+        invalid();
+      if (command.type === 'insertChart') {
+        const geometry = [command.xEmu, command.yEmu, command.cxEmu, command.cyEmu];
+        const present = geometry.some((value) => value !== undefined);
+        if (present && !geometry.every(integer)) invalid();
+        if (present && (command.cxEmu! <= 0 || command.cyEmu! <= 0)) invalid();
+      }
+    }
+    if (command.type === 'setTextBody') {
+      if (
+        command.stylePolicy !== undefined &&
+        !['inheritFirstRun', 'preserveRuns'].includes(command.stylePolicy)
+      )
+        invalid();
+      if (command.stylePolicy === 'preserveRuns' && typeof command.expectedText !== 'string')
+        invalid();
+      if (command.stylePolicy !== 'preserveRuns' && command.expectedText !== undefined) invalid();
+      if (!Array.isArray(command.paragraphs) || command.paragraphs.length < 1) invalid();
+      for (const paragraph of command.paragraphs) {
+        if (
+          !paragraph ||
+          Object.keys(paragraph).some((key) => key !== 'runs') ||
+          !Array.isArray(paragraph.runs)
+        )
+          invalid();
+        for (const run of paragraph.runs) {
+          if (
+            !run ||
+            !text(run.text) ||
+            Object.keys(run).some((key) => !['text', 'lang', 'fontSizeHundredths'].includes(key))
+          )
+            invalid();
+          if (
+            command.stylePolicy === 'preserveRuns' &&
+            (run.lang !== undefined ||
+              run.fontSizeHundredths !== undefined ||
+              run.text.includes('\n'))
+          )
+            invalid();
+          if (
+            run.lang !== undefined &&
+            (typeof run.lang !== 'string' || !/^[A-Za-z0-9-]{1,35}$/.test(run.lang))
+          )
+            invalid();
+          if (
+            run.fontSizeHundredths !== undefined &&
+            (!integer(run.fontSizeHundredths) ||
+              run.fontSizeHundredths < 100 ||
+              run.fontSizeHundredths > 400000)
+          )
+            invalid();
+        }
+      }
+    }
+    if (command.type === 'replaceText' && !command.expectedText) {
+      invalid(
+        'replaceText requires expectedText to be the current non-empty text in that object. An empty text box is written with setTextBody: elementId and paragraphs:[{runs:[{text:"..."}]}]'
+      );
+    }
+    if (
+      command.type === 'replaceAllText' &&
+      (!command.find ||
+        [...command.find].length > 256 ||
+        /[\r\n]/u.test(command.find) ||
+        [...command.replacement].length > 65536 ||
+        command.find === command.replacement)
+    )
+      invalid();
+    if (command.type === 'replaceTextRange') {
+      const range = command.range;
+      if (
+        !range ||
+        Object.keys(range).some((key) => !['startScalar', 'endScalar'].includes(key)) ||
+        !integer(range.startScalar) ||
+        !integer(range.endScalar) ||
+        range.startScalar < 0 ||
+        range.endScalar < range.startScalar ||
+        command.stylePolicy !== 'inheritRangeStart'
+      )
+        invalid();
+    }
+    if (command.type === 'setTextRangeStyle') {
+      const range = command.range;
+      if (
+        !range ||
+        Object.keys(range).some((key) => !['startScalar', 'endScalar'].includes(key)) ||
+        !integer(range.startScalar) ||
+        !integer(range.endScalar) ||
+        range.startScalar < 0 ||
+        range.endScalar <= range.startScalar ||
+        typeof command.expectedText !== 'string' ||
+        !command.expectedText ||
+        ![
+          'baseline',
+          'fontSizePt',
+          'textColor',
+          'highlightColor',
+          'bold',
+          'italic',
+          'underline',
+          'strike',
+          'fontLatin',
+          'fontEa'
+        ].some((key) => command[key] !== undefined) ||
+        (command.baseline !== undefined &&
+          (!Number.isInteger(command.baseline) ||
+            command.baseline < -100000 ||
+            command.baseline > 100000)) ||
+        (command.fontSizePt !== undefined &&
+          (!Number.isFinite(command.fontSizePt) ||
+            command.fontSizePt < 1 ||
+            command.fontSizePt > 400)) ||
+        (command.textColor !== undefined && !hex(command.textColor)) ||
+        (command.highlightColor !== undefined &&
+          command.highlightColor !== 'transparent' &&
+          !hex(command.highlightColor)) ||
+        ['bold', 'italic', 'underline', 'strike'].some(
+          (key) => command[key] !== undefined && typeof command[key] !== 'boolean'
+        ) ||
+        ['fontLatin', 'fontEa'].some(
+          (key) =>
+            command[key] !== undefined &&
+            (typeof command[key] !== 'string' ||
+              command[key].length > 64 ||
+              /["'<>\]]/u.test(command[key]))
+        )
+      )
+        invalid();
+    }
+  }
+}

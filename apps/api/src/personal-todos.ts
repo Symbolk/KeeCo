@@ -9,9 +9,9 @@ import {
   personalTodoUpdateSchema,
   personalTodoRemoveSchema
 } from '@keeco/contracts';
-import { PersonalTodos, TodoError } from '@keeco/plugins/builtin/personal-todos';
+import { PersonalTodos, TodoError } from '@keeco/plugins/todos';
 import { z } from 'zod';
-export { PersonalTodos } from '@keeco/plugins/builtin/personal-todos';
+export { PersonalTodos } from '@keeco/plugins/todos';
 
 type TodoOperation = z.infer<typeof accountTodoCommandSchema>['action'];
 
@@ -49,7 +49,7 @@ export function registerPersonalTodoRoutes(
   app: FastifyInstance,
   options: {
     service: PersonalTodos;
-    shared?: import('@keeco/plugins/builtin/personal-todos').InternalTodos;
+    shared?: import('@keeco/plugins/todos').InternalTodos;
     reminders?: boolean;
     withMeetingAction?: ReturnType<
       typeof import('./session-meetings.js').mountSessionMeetings
@@ -61,7 +61,7 @@ export function registerPersonalTodoRoutes(
     ) => Promise<T>;
     invocation?: (
       request: FastifyRequest
-    ) => import('@keeco/plugins/builtin/personal-todos').ApplicationInvocation | null;
+    ) => import('@keeco/plugins/todos').ApplicationInvocation | null;
     subjectId: (request: FastifyRequest) => string | undefined;
   }
 ) {

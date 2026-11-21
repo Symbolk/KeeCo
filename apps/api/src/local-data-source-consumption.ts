@@ -7,7 +7,7 @@ import {
   type DataChatTool,
   type DataResourceOwner,
   type VersionRef
-} from '@keeco/plugins/builtin/data';
+} from '@keeco/plugins/data';
 import type { SqliteDatabase } from '@keeco/storage';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';

@@ -6,7 +6,7 @@ import { afterEach, expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { SqliteDatabase } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
-import { SqliteCoreMemory, memoryOrganizationPlugin } from '@keeco/plugins/builtin/memory';
+import { SqliteCoreMemory, memoryOrganizationPlugin } from '@keeco/plugins/memory';
 import { modelSelectionPlugin, sealModelDispatchInput } from '@keeco/harness';
 import { createModelRoutingPlugin, type ModelSelectionRequest } from '@keeco/execution-plane';
 import { SqliteAutomationStore, createAutomationPlugin } from '@keeco/automation';

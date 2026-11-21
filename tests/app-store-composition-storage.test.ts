@@ -10,7 +10,6 @@ import {
   type AppStoreOwner
 } from '@keeco/contracts';
 import {
-  AppStoreManagementService,
   SqliteAppStoreCatalog,
   SqliteAppStoreInstallations,
   PgAppStoreCatalog,
@@ -18,7 +17,7 @@ import {
   publicationBinding,
   type AppStoreCatalog,
   type AppStoreInstallations
-} from '../packages/app-store/dist/index.js';
+} from '@keeco/plugin-platform/resources';
 import { isolatedAppStorePg } from './helpers/app-store-pg.js';
 import { testHost } from './helpers/app-store-preparation.js';
 import { policyEvidence } from './helpers/app-store-admission.js';
@@ -194,14 +193,6 @@ for (const backend of ['sqlite', 'pg'] as const) {
           })
         ).rejects.toMatchObject({ code: 'app_store_admission_denied' });
         expect((await f.catalog.getItem(f.owner, item.id))!.head.versionId).toBeNull();
-        const service = new AppStoreManagementService(f.catalog, f.store, {});
-        await expect(
-          service.appendVersion(f.owner, item.id, {
-            label: 'untrusted',
-            artifactDigest: version.artifactDigest,
-            manifest: version.manifest
-          })
-        ).rejects.toMatchObject({ code: 'app_store_forbidden' });
       } finally {
         await f.close();
       }

@@ -10,13 +10,10 @@
  */
 
 import { sha256Hex, sha256BytesHex } from '@keeco/contracts/sha256';
-import {
-  applyEntryPatches,
-  entryListSchema,
-  type PatchOptions
-} from '@keeco/cordis-plugin-include/portable';
+import { applyEntryPatches, type PatchOptions } from '@keeco/cordis-plugin-include/portable';
 import { cloneLoaderConfig, type EntryOptions } from '@keeco/cordis-plugin-loader/portable';
-import * as yaml from 'js-yaml';
+import { parseBundlePatch } from './bundle-patch.js';
+import type { PluginDeclaration } from '@keeco/contracts';
 
 /** Bumped whenever the compilation semantics below change; locked into digests. */
 export const PROFILE_COMPILER_VERSION = 'keeco-harness-profile-2';
@@ -47,6 +44,7 @@ export type ProfileLayerOrigin =
 /** One composed layer with its provenance and trust classification. */
 export interface ProfileLayer {
   readonly origin: ProfileLayerOrigin;
+  readonly declaration?: PluginDeclaration;
   /**
    * Whether this layer may carry `!!js` executable config expressions. Only
    * approved deployment config can; market-imported metadata cannot.
@@ -105,20 +103,7 @@ export function parsePatchDocument(
   sourceLabel: string,
   expressionsAllowed: boolean
 ): PatchOptions[] {
-  let parsed: unknown;
-  try {
-    parsed = yaml.load(text, { schema: entryListSchema });
-  } catch (error) {
-    throw new Error(`invalid patch document ${sourceLabel}: ${String(error)}`, { cause: error });
-  }
-  if (parsed === undefined || parsed === null) return [];
-  if (!Array.isArray(parsed))
-    throw new Error(`patch document ${sourceLabel} must be a top-level list`);
-  const patches = parsed as PatchOptions[];
-  if (!expressionsAllowed) {
-    for (const patch of patches) rejectExpressions(patch, sourceLabel);
-  }
-  return cloneLoaderConfig(patches);
+  return parseBundlePatch(text, sourceLabel, expressionsAllowed).patches;
 }
 
 /** Recursively refuse `!!js` expression nodes outside approved layers (C02.7). */
@@ -201,6 +186,10 @@ export interface CompileProfileOptions {
 export interface CompiledProfile {
   /** The composed entry list, exactly what a Loader would mount. */
   readonly entries: readonly EntryOptions[];
+  readonly bundleContracts?: readonly {
+    declaration: PluginDeclaration;
+    entryIds: readonly string[];
+  }[];
   readonly diagnostics: readonly ProfileDiagnostic[];
   /** Every layer that touched an entry, outermost last. */
   readonly origins: ReadonlyMap<string, readonly ProfileLayerOrigin[]>;
@@ -279,7 +268,11 @@ export function composeProfileLayers(
     layerIdentities.push({
       origin: layer.origin,
       ...(layer.assetDigest !== undefined ? { assetDigest: layer.assetDigest } : {}),
-      patchesDigest: digestCanonical(layer.patches)
+      patchesDigest: digestCanonical(
+        layer.declaration
+          ? { patches: layer.patches, declaration: layer.declaration }
+          : layer.patches
+      )
     });
   }
   const seen = new Set<string>();
@@ -302,7 +295,25 @@ export function composeProfileLayers(
     digest: digestCanonical({ layers: layerIdentities }),
     layers: layerIdentities
   };
-  return { entries, diagnostics, origins, identity };
+  const bundleContracts = layers.flatMap((layer) =>
+    layer.declaration
+      ? [
+          {
+            declaration: layer.declaration,
+            entryIds: entries
+              .filter((entry) => origins.get(entry.id)?.[0] === layer.origin)
+              .map((entry) => entry.id)
+          }
+        ]
+      : []
+  );
+  return {
+    entries,
+    diagnostics,
+    origins,
+    identity,
+    ...(bundleContracts.length ? { bundleContracts } : {})
+  };
 }
 
 /** Module/role probes enrich the same synchronous compilation used by Composition. */

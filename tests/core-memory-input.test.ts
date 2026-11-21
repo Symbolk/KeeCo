@@ -18,7 +18,7 @@ import {
 } from '@keeco/execution-plane';
 import { memoryMaterialDigest, type ResourceMemoryMaterials } from '@keeco/memory';
 import { evidenceFixture } from './fixtures/session-evidence.js';
-import { agentRuntimeTools } from '@keeco/plugins/builtin/sessions';
+import { agentRuntimeTools } from '@keeco/plugins/sessions';
 
 async function fixture() {
   const f = await evidenceFixture();

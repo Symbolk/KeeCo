@@ -203,7 +203,7 @@ export function DefaultModelSetup({
           {empty && !brokenDefault && !onReady && !formBusy && (
             <Link
               className="default-model-alternative"
-              to="/market/plugins?panel=config&plugin=%40keeco%2Fbundle-enterprise-link"
+              to="/settings/capabilities/plugins?plugin=%40keeco%2Fplugins%2Fenterprise-link"
               onClick={onClose}
             >
               {interfaceCopy('连接企业资源')}

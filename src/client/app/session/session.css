@@ -237,6 +237,14 @@
   scrollbar-gutter: stable;
 }
 .sess-column {
+  /* Every transcript entry shares the reading size, including nested process views. */
+  --keeco-font-body: var(--keeco-font-content);
+  --keeco-font-caption: var(--keeco-font-content);
+  --keeco-font-label: var(--keeco-font-content);
+  --keeco-font-process: var(--keeco-font-content);
+  --keeco-font-section: var(--keeco-font-content);
+  --keeco-font-title: var(--keeco-font-content);
+  font-size: var(--keeco-font-content);
   width: min(100%, var(--sess-column));
   margin: 0 auto;
   padding: var(--keeco-space-8, 32px) var(--keeco-conversation-gutter, 24px);
@@ -534,6 +542,35 @@
   display: none;
 }
 
+.sess-reply-failure-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: 100%;
+  padding: 12px 16px;
+  border: 1px solid var(--sess-border);
+  border-radius: var(--keeco-radius-md, 8px);
+  background: var(--sess-subtle);
+  color: var(--sess-text);
+  font-size: var(--keeco-font-body);
+  line-height: 1.6;
+}
+.sess-reply-failure-card > svg {
+  flex-shrink: 0;
+  margin-block-start: 0.24em;
+  color: var(--keeco-color-warning-on-soft);
+}
+.sess-reply-failure-card strong {
+  font-weight: var(--keeco-weight-medium);
+}
+.sess-reply-failure-card p {
+  margin: 4px 0 0;
+  color: var(--sess-muted);
+  overflow-wrap: anywhere;
+}
+
 /* Failure is a quiet part of the reply, with diagnostics kept off the reading surface. */
 .sess-failure {
   width: 100%;
@@ -746,6 +783,9 @@
   font-size: 16px;
   margin: 18px 0 8px;
 }
+.sess-column .sess-message-markdown :is(h1, h2, h3, h4, h5, h6, pre, code) {
+  font-size: inherit;
+}
 .sess-message-markdown li {
   margin: 5px 0;
 }
@@ -828,7 +868,7 @@
   overflow-wrap: anywhere;
   background: var(--sess-subtle);
   font:
-    12px/1.6 ui-monospace,
+    var(--keeco-font-content)/1.6 ui-monospace,
     SFMono-Regular,
     Menlo,
     monospace;
@@ -2642,7 +2682,6 @@
   .sess-message[data-role='user']
   .sess-message-bubble {
   padding-block: 8px;
-  font-size: 13px;
 }
 .sess-timeline-frame[data-presentation='assistant'] .sess-turn {
   gap: 10px;
@@ -2689,4 +2728,140 @@
 }
 .sess-list-activity[data-state='queued'] {
   color: var(--keeco-color-text-secondary);
+}
+
+.sess-member-join {
+  align-self: stretch;
+  width: 100%;
+  min-width: 0;
+}
+.sess-member-join .sess-file-line {
+  gap: 8px;
+  padding: 6px 10px;
+}
+.sess-member-join-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.sess-member-count {
+  display: flex;
+  margin-block-start: 8px;
+}
+.sess-member-roster {
+  --sess-muted: var(--keeco-color-text-secondary, #737981);
+  --sess-subtle: var(--keeco-color-bg-fill, #f7f8fa);
+  max-height: min(50dvh, 22rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.sess-member-roster ul {
+  list-style: none;
+  padding: 0;
+  margin: 4px 0 0;
+}
+.sess-member-row {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto 14px;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+.sess-member-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.sess-member-byline {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  min-width: 0;
+}
+.sess-member-row strong,
+.sess-member-source,
+.sess-member-task {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sess-member-task,
+.sess-member-source,
+.sess-member-status,
+.sess-member-row svg {
+  color: var(--sess-muted);
+}
+.sess-member-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.sess-member-status::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.sess-member-status:is([data-status='running'], [data-status='dispatched'])::before {
+  background: var(--keeco-color-primary);
+}
+.sess-member-status:is([data-status='failed'], [data-status='invalid'])::before {
+  background: var(--keeco-color-error);
+}
+.sess-member-status:is([data-status='settled'], [data-status='succeeded'])::before {
+  background: var(--keeco-color-success);
+}
+.sess-member-conversation {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.sess-member-attempts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  padding: 6px var(--keeco-conversation-gutter, 24px);
+  font-size: var(--keeco-font-caption);
+  color: var(--sess-muted);
+  border-bottom: 1px solid var(--sess-border);
+}
+.sess-member-conversation .sess-message-markdown p,
+.sess-member-conversation .sess-message-markdown li:not(:has(> :is(p, ul, ol, h3, div, pre))) {
+  white-space: pre-line;
+}
+.sess-member-conversation .sess-message-markdown :is(h1, h2, h3) {
+  font-size: 1.12em;
+  line-height: 1.45;
+  font-weight: 600;
+  margin-block: 1.1em 0.45em;
+}
+.sess-member-conversation .sess-message-markdown li::marker {
+  color: var(--sess-muted);
+}
+.sess-member-conversation .sess-markdown-table {
+  border: 1px solid var(--sess-border);
+  border-radius: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.sess-member-conversation .sess-markdown-table :is(td, th) {
+  vertical-align: top;
+  line-height: 1.5;
+  padding: 0.4em 0.65em;
+}
+.sess-member-conversation .sess-markdown-table [align='right'] {
+  text-align: right;
+}
+.sess-member-conversation .sess-markdown-table [align='center'] {
+  text-align: center;
+}
+.sess-member-conversation .sess-markdown-table tbody tr:last-child td {
+  border-bottom: 0;
 }

@@ -22,7 +22,7 @@ import {
   openExternalAgentStore,
   type OpenCodeConnectionConfig,
   type OpenCodeHostFactory
-} from '@keeco/plugins/builtin/external-agents';
+} from '@keeco/plugins/external-agents';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {

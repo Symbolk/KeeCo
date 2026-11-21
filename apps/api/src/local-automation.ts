@@ -31,7 +31,7 @@ import type {
   SessionStore,
   SessionAdmissionStore,
   SessionDelegationStore
-} from '@keeco/plugins/builtin/sessions';
+} from '@keeco/plugins/sessions';
 import type { openLocalAgents } from './local-agents.js';
 import { automationProjectGuard, registerAutomationRoutes } from './automations.js';
 
@@ -167,7 +167,7 @@ export async function openLocalAutomation(options: {
       )
   });
   const fiber = await options.composition.mount({
-    name: '@keeco/automation',
+    name: '@keeco/plugins/automation',
     plugin: options.controls?.wrap('keeco.automation', plugin) ?? plugin,
     projection: automationProjection
   });

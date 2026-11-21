@@ -1,6 +1,11 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
-import AgendaHandoff from '../../../../packages/plugins/src/builtin/meeting-agenda/client/handoff';
+import { ApiError } from '@keeco/shared/api/errors';
+import AgendaHandoff from '../../../../packages/plugins/src/modules/meeting-agenda/client/handoff';
+import {
+  queueAgendaRecording,
+  takeAgendaRecording
+} from '../../../../packages/plugins/src/modules/meeting-agenda/client/recording-request';
 
 const mocks = vi.hoisted(() => ({ get: vi.fn(), command: vi.fn() }));
 vi.mock('@keeco/shared/api/client', () => ({ apiGet: mocks.get, apiCommand: mocks.command }));
@@ -97,6 +102,63 @@ it('renders no handoff for an ordinary session and exposes real read failures wi
   expect(mocks.command).not.toHaveBeenCalled();
 });
 
+const pluginDown = new ApiError(503, '日程插件暂不可用，请在插件中心查看状态。', {
+  error: { code: 'plugin_unavailable', message: '日程插件暂不可用，请在插件中心查看状态。' }
+});
+
+it('keeps agenda plugin availability out of a session with no agenda or meeting', async () => {
+  mocks.get.mockRejectedValueOnce(pluginDown);
+  const view = render(
+    <AgendaHandoff
+      subjectId="account"
+      sessionId="session"
+      meeting={meeting()}
+      assertActive={() => {}}
+    />
+  );
+  await waitFor(() => expect(mocks.get).toHaveBeenCalledOnce());
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(view.container.textContent).toBe('');
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.queryByRole('button', { name: '重试' })).toBeNull();
+});
+
+it('reports agenda plugin availability when this session already carries a meeting', async () => {
+  mocks.get.mockRejectedValueOnce(new Error('日程插件暂不可用。'));
+  render(
+    <AgendaHandoff
+      subjectId="account"
+      sessionId="session"
+      meeting={{ ...meeting(), record: { id: 'meeting' } as never, open: true }}
+      assertActive={() => {}}
+    />
+  );
+  expect((await screen.findByRole('alert')).textContent).toContain('日程插件暂不可用。');
+});
+
+it('reports agenda plugin availability when this session is already an agenda handoff', async () => {
+  queueAgendaRecording('account', 'session', {
+    eventId: 'event-id',
+    audioSource: 'microphone',
+    externalOpened: false
+  });
+  mocks.get.mockRejectedValueOnce(new Error('日程插件暂不可用，请在插件中心查看状态。'));
+  render(
+    <AgendaHandoff
+      subjectId="account"
+      sessionId="session"
+      meeting={meeting()}
+      assertActive={() => {}}
+    />
+  );
+  expect((await screen.findByRole('alert')).textContent).toContain(
+    '日程插件暂不可用，请在插件中心查看状态。'
+  );
+  takeAgendaRecording('account', 'session');
+});
+
 it('ignores a previous session lookup after switching sessions', async () => {
   let resolveOld!: (value: unknown) => void;
   mocks.get.mockImplementationOnce(
@@ -135,7 +197,7 @@ it('ignores a previous session lookup after switching sessions', async () => {
 
 it('consumes an explicit recording request once and never restarts on remount', async () => {
   const { queueAgendaRecording } =
-    await import('../../../../packages/plugins/src/builtin/meeting-agenda/client/recording-request');
+    await import('../../../../packages/plugins/src/modules/meeting-agenda/client/recording-request');
   const owner = meeting();
   queueAgendaRecording('account', 'session', {
     eventId: 'event-id',
@@ -172,7 +234,7 @@ it('consumes an explicit recording request once and never restarts on remount', 
 
 it('revalidates web meetings before recording without launching the invitation twice', async () => {
   const { queueAgendaRecording } =
-    await import('../../../../packages/plugins/src/builtin/meeting-agenda/client/recording-request');
+    await import('../../../../packages/plugins/src/modules/meeting-agenda/client/recording-request');
   queueAgendaRecording('account', 'session', {
     eventId: 'event-id',
     audioSource: 'microphone',
@@ -196,7 +258,7 @@ it('revalidates web meetings before recording without launching the invitation t
 
 it('disposes preauthorized audio when the authoritative event binding changed', async () => {
   const { queueAgendaRecording } =
-    await import('../../../../packages/plugins/src/builtin/meeting-agenda/client/recording-request');
+    await import('../../../../packages/plugins/src/modules/meeting-agenda/client/recording-request');
   const dispose = vi.fn();
   queueAgendaRecording('account', 'session', {
     eventId: 'different-event',

@@ -1,3 +1,4 @@
+import { PgAppStoreCatalog } from '@keeco/plugin-platform/resources';
 import { expect, it } from 'vitest';
 import { newEntityId, isEntityId } from '@keeco/ids';
 import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
@@ -6,11 +7,11 @@ it('uses real account and management sessions with live enterprise membership an
   const world = await cloudCredentialWorld();
   const path = '/api/v1/plugin-resources/management/items';
   const input = {
-    kind: 'skill',
+    kind: 'skill' as const,
     name: 'Private draft',
     summary: '',
     publisherName: 'Owner',
-    visibility: 'owner'
+    visibility: 'owner' as const
   };
   const register = async (email: string) => {
     const registered = await world.app.inject({
@@ -49,14 +50,14 @@ it('uses real account and management sessions with live enterprise membership an
         alice.accountId
       ])
     ).rows;
-    const created = await world.app.inject({
-      method: 'POST',
-      url: path,
-      headers: { cookie: alice.cookie, origin: 'http://localhost' },
-      payload: input
+    const catalog = new PgAppStoreCatalog(world.pool);
+    const item = await catalog.createItem({ kind: 'account', id: alice.accountId }, input);
+    const own = await world.app.inject({
+      url: `${path}/${item.id}`,
+      headers: { cookie: alice.cookie }
     });
-    expect(created.statusCode, created.body).toBe(200);
-    const item = created.json();
+    expect(own.statusCode, own.body).toBe(200);
+    expect(own.json().item).toEqual(item);
     expect(isEntityId(item.id)).toBe(true);
     expect(
       (
@@ -86,7 +87,7 @@ it('uses real account and management sessions with live enterprise membership an
           payload: { ...input, owner: item.owner }
         })
       ).statusCode
-    ).toBe(400);
+    ).toBe(404);
     const tenant = newEntityId(),
       otherTenant = newEntityId(),
       member = newEntityId(),
@@ -150,23 +151,17 @@ it('uses real account and management sessions with live enterprise membership an
       "SELECT r.code FROM identity_roles r JOIN identity_role_permissions rp ON rp.role_id=r.id JOIN identity_permissions p ON p.id=rp.permission_id WHERE p.code='app-store.manage' ORDER BY r.code"
     );
     expect(grants.rows).toEqual([{ code: 'system_admin' }, { code: 'tenant_admin' }]);
-    const enterprise = await world.app.inject({
-      method: 'POST',
-      url: `${path}?enterpriseId=${tenant}`,
-      headers,
-      payload: input
-    });
+    const shared = await catalog.createItem({ kind: 'enterprise', id: tenant }, input);
+    const enterprise = await read();
     expect(enterprise.statusCode, enterprise.body).toBe(200);
-    expect(enterprise.json().owner).toEqual({ kind: 'enterprise', id: tenant });
+    expect(enterprise.json()).toEqual([shared]);
     const nativeEnterprise = await world.app.inject({
       method: 'POST',
       url: `/api/v1/plugin-resources/initialize?enterpriseId=${tenant}`,
       headers: { ...headers, origin: 'http://localhost' },
       payload: {}
     });
-    expect(nativeEnterprise.statusCode, nativeEnterprise.body).toBe(200);
-    for (const row of nativeEnterprise.json().items)
-      expect(row.item.owner).toEqual({ kind: 'enterprise', id: tenant });
+    expect(nativeEnterprise.statusCode).toBe(404);
     expect((await read(otherTenant)).statusCode).toBe(403);
     expect(
       (
@@ -176,14 +171,9 @@ it('uses real account and management sessions with live enterprise membership an
         })
       ).statusCode
     ).toBe(403);
-    const personalAgain = await world.app.inject({
-      method: 'POST',
-      url: path,
-      headers,
-      payload: input
-    });
+    const personalAgain = await world.app.inject({ url: path, headers });
     expect(personalAgain.statusCode, personalAgain.body).toBe(200);
-    expect(personalAgain.json().owner).toEqual({ kind: 'account', id: alice.accountId });
+    expect(personalAgain.json()).toEqual([item]);
     // Missing current directory authority is never replaced with cached role labels.
     await world.pool.query(
       'ALTER TABLE identity_user_roles RENAME TO isolated_unavailable_user_roles'
@@ -251,182 +241,6 @@ it('uses real account and management sessions with live enterprise membership an
         })
       ).statusCode
     ).toBe(401);
-  } finally {
-    await world.close();
-  }
-}, 90_000);
-
-it('initializes private native catalog only on authenticated POST and preserves IDs across real root restart', async () => {
-  const world = await cloudCredentialWorld();
-  try {
-    const initialize = '/api/v1/plugin-resources/initialize',
-      browse = '/api/v1/plugin-resources/items';
-    expect(
-      (await world.app.inject({ method: 'POST', url: initialize, payload: {} })).statusCode
-    ).toBe(401);
-    const register = async (email: string) => {
-      const registered = await world.app.inject({
-        method: 'POST',
-        url: '/api/v1/auth/register',
-        payload: { email, password: 'native-store-password-123' }
-      });
-      expect(registered.statusCode, registered.body).toBe(201);
-      const login = await world.app.inject({
-        method: 'POST',
-        url: '/api/v1/auth/login',
-        payload: { email, password: 'native-store-password-123' }
-      });
-      expect(login.statusCode, login.body).toBe(200);
-      return { accountId: registered.json().accountId as string, cookie: world.cookieOf(login) };
-    };
-    const a = await register('native-alice@example.test'),
-      b = await register('native-bob@example.test');
-    await world.pool.query(
-      "UPDATE identity_account_memberships SET status='left',left_at=now() WHERE account_id=$1",
-      [a.accountId]
-    );
-    const headers = { cookie: a.cookie, origin: 'http://localhost' };
-    const installations = async (cookie: string) =>
-      (
-        await world.app.inject({
-          url: '/api/v1/plugin-resources/installations',
-          headers: { cookie }
-        })
-      ).json();
-    expect(
-      (
-        await world.app.inject({
-          method: 'POST',
-          url: initialize,
-          headers: { cookie: a.cookie },
-          payload: {}
-        })
-      ).statusCode
-    ).toBe(403);
-    const get = () => world.app.inject({ url: browse, headers });
-    expect((await get()).json()).toEqual([]);
-    expect((await world.pool.query('SELECT * FROM plugin_resource_items')).rows).toEqual([]);
-    const foreignDraft = await world.app.inject({
-      method: 'POST',
-      url: '/api/v1/plugin-resources/management/items',
-      headers: { ...headers, origin: 'https://foreign.invalid' },
-      payload: {
-        kind: 'skill',
-        name: 'Cross-site write',
-        summary: '',
-        publisherName: 'Owner',
-        visibility: 'owner'
-      }
-    });
-    expect.soft(foreignDraft.statusCode, foreignDraft.body).toBe(403);
-    expect((await world.pool.query('SELECT * FROM plugin_resource_items')).rows).toEqual([]);
-
-    expect(
-      (
-        await world.app.inject({
-          method: 'POST',
-          url: initialize,
-          headers: { ...headers, origin: 'https://foreign.invalid' },
-          payload: {}
-        })
-      ).statusCode
-    ).toBe(403);
-    expect((await world.pool.query('SELECT * FROM plugin_resource_items')).rows).toEqual([]);
-    for (const payload of [
-      { owner: { kind: 'account', id: b.accountId } },
-      { sourceIdentity: 'keeco.native-descriptions' },
-      { manifest: {} },
-      { publisherName: 'KeeCo' }
-    ])
-      expect(
-        (await world.app.inject({ method: 'POST', url: initialize, headers, payload })).statusCode
-      ).toBe(400);
-    expect(
-      (
-        await world.app.inject({
-          method: 'POST',
-          url: `${initialize}?enterpriseId=${newEntityId()}`,
-          headers,
-          payload: {}
-        })
-      ).statusCode
-    ).toBe(403);
-    expect(await installations(a.cookie)).toEqual([]);
-    const initialized = await world.app.inject({
-      method: 'POST',
-      url: initialize,
-      headers,
-      payload: {}
-    });
-    expect(initialized.statusCode, initialized.body).toBe(200);
-    const rows = (await get()).json();
-    const httpSource = await world.pool.query(
-      "SELECT item_id FROM plugin_resource_source_items WHERE source_key='http-service'"
-    );
-    expect(httpSource.rows).toHaveLength(0);
-    const feishu = await world.pool.query(
-      "SELECT item_id FROM plugin_resource_source_items WHERE owner_kind='account' AND owner_id=$1 AND source_key='feishu'",
-      [a.accountId]
-    );
-    expect(feishu.rows).toEqual([]);
-    expect(rows).toHaveLength(12);
-    expect(
-      rows.filter((r: { item: { kind: string } }) => r.item.kind === 'system-app')
-    ).toHaveLength(8);
-    for (const r of rows) expect(r.item.owner).toEqual({ kind: 'account', id: a.accountId });
-    expect((await world.app.inject({ url: browse, headers: { cookie: b.cookie } })).json()).toEqual(
-      []
-    );
-    expect(
-      (
-        await world.app.inject({
-          url: `${browse}/${rows[0].item.id}`,
-          headers: { cookie: b.cookie }
-        })
-      ).statusCode
-    ).toBe(404);
-    const todo = await world.pool.query(
-      `SELECT item_id FROM plugin_resource_source_items WHERE owner_kind='account' AND owner_id=$1
-       AND source_identity='keeco.native-descriptions' AND source_key='todos'`,
-      [a.accountId]
-    );
-    expect(todo.rows).toHaveLength(1);
-    const prepared = await installations(a.cookie);
-    // Catalog initialization preserves descriptions; current Bundle assembly
-    // does not manufacture installations in the retired native store.
-    expect(prepared).toEqual([]);
-    expect(await installations(b.cookie)).toEqual([]);
-    const first = rows[0];
-    for (const [suffix, payload] of [
-      [
-        'versions',
-        {
-          label: 'forged',
-          artifactDigest: first.version.artifactDigest,
-          manifest: first.version.manifest
-        }
-      ],
-      ['publish', { versionId: first.version.id, expectedRevision: 1 }],
-      ['withdraw', { expectedRevision: 1 }],
-      [`versions/${first.version.id}/revoke`, { expectedRevision: 1 }]
-    ] as const)
-      expect(
-        (
-          await world.app.inject({
-            method: 'POST',
-            url: `/api/v1/plugin-resources/management/items/${first.item.id}/${suffix}`,
-            headers,
-            payload
-          })
-        ).statusCode
-      ).toBe(403);
-    await world.restart();
-    expect((await get()).json()).toEqual(rows);
-    expect(
-      (await world.app.inject({ method: 'POST', url: initialize, headers, payload: {} })).statusCode
-    ).toBe(200);
-    expect((await get()).json()).toEqual(rows);
-    expect(await installations(a.cookie)).toEqual(prepared);
   } finally {
     await world.close();
   }

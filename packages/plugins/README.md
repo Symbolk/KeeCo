@@ -4,12 +4,14 @@
 
 ## 入口与目录
 
-- `@keeco/plugins/builtin/<module>`：模块的公开入口。
-- `@keeco/plugins/builtin`：不提前加载业务服务和可选驱动的能力目录。
+- `@keeco/plugins/<module>`：模块的公开入口。
+- `@keeco/plugins/catalog`：不提前加载业务服务和可选驱动的能力目录。
 - `@keeco/plugins/composition`：API、Worker 的组合、工具装配和发布恢复。
 
+飞书等业务插件共用 npm 包 `@keeco/plugins`。例如从 `@keeco/plugins/feishu` 导入飞书，授权和操作定义在 `src/modules/feishu/keeco.yaml`，同目录的 `cordis.patch.yml` 登记模块入口。运行 `npm run bundles:build` 后，`dist/plugins/feishu/`（仓库根目录下）可单独导入，内容与宿主预装版本一致。
+
 ```text
-src/builtin/
+src/modules/
   knowledge/          # 工具、Cordis 宿主，engine/ 内为知识库实现
   directory/          # 通讯录服务及工具
   projects/           # 项目管理与材料、Git 工具，client/ 仓库操作界面
@@ -21,7 +23,7 @@ src/builtin/
   skills/             # 技能工具，service/ 实现
   workflows/          # 工作流工具，复用 agents/platform 的数据与服务
   authoring/          # Creator、Optimizer、共创指导，client/ 创作与调试界面
-  automation/         # 自动化创建工具，scheduler/ 实现
+  automation/         # 自动化业务入口和界面，调度服务由 packages/automation 提供
   memory/             # 记忆工具与 Cordis 宿主，engine/ 中立读写契约及引擎
   websearch/          # 网页工具，service/ 网络、策略与配额实现
   research/           # 研究及报告工具
@@ -39,7 +41,7 @@ src/composition/
 
 ## 内部编译单元
 
-模块内部的独立 workspace 保留已有私有包身份，例如 `@keeco/knowledge`、`@keeco/office`。它们的实际代码已迁入上述目录，旧目录不再保留实现或软链接。保留这些编译边界，是为了让记忆契约、会话服务、驱动和创作引擎不反向依赖包含全部插件的装配包，也让历史发布按原包身份恢复。新宿主通过 builtin 模块入口使用业务服务。
+模块内部的独立 workspace 保留已有私有包身份，例如 `@keeco/knowledge`、`@keeco/office`。它们的实际代码已迁入上述目录，旧目录不再保留实现或软链接。保留这些编译边界，是为了让记忆契约、会话服务、驱动和创作引擎不反向依赖包含全部插件的装配包，也让历史发布按原包身份恢复。新宿主通过 `@keeco/plugins/<module>` 使用业务服务。
 
 新增内部 workspace 必须同步 npm workspace、TypeScript 引用、模块的 `exclude` 和发布归档检查。独立编译单元只负责依赖与代码打包，不建立第二套工具运行时或授权机制。历史发布使用归档中保留的原始代码和包身份，不用当前代码替代。
 
@@ -60,11 +62,11 @@ src/composition/
 
 ## 外部服务连接
 
-`connections` 与 `credentials` 是基础插件，不向模型暴露原文凭据读取操作，也不计入 146 项业务操作基线。服务插件注册适配器，API、Worker 与个人本地入口复用同一 Cordis 服务；操作许可仍由 `ctx.approval` 与实际任务绑定检查。连接器按新系统实现，统一使用 `connectionId` 和权威 `ownerAccountId`，不保留旧格式兼容。当前范围与接入方式见 [连接插件说明](src/builtin/connections/README.md)。
+`connections` 与 `credentials` 是基础插件，不向模型暴露原文凭据读取操作，也不计入 146 项业务操作基线。服务插件注册适配器，API、Worker 与个人本地入口复用同一 Cordis 服务；操作许可仍由 `ctx.approval` 与实际任务绑定检查。连接器按新系统实现，统一使用 `connectionId` 和权威 `ownerAccountId`，不保留旧格式兼容。当前范围与接入方式见 [连接插件说明](src/modules/connections/README.md)。
 
 ## 浏览器实现的归属
 
-业务界面及领域 Hooks 位于各模块的 `client`，通过显式 `@keeco/plugins/builtin/<module>/client` 入口提供。自动化浏览器实现也统一在 `builtin/automation/client`；`@keeco/automation` 保留服务端及浏览器安全契约的独立编译身份。
+业务界面及领域 Hooks 位于各模块的 `client`，通过显式 `@keeco/plugins/<module>/client` 入口提供。自动化浏览器实现位于 `src/modules/automation/client`。`@keeco/automation` 保留服务端及浏览器安全契约的独立编译身份。
 
 应用平台的插件目录、安装管理、宿主装配位于 `src/client/app/plugins`。具体服务的授权与操作属于具体模块，不因为在应用商店显示就放进平台页面。`shared` 不再转出领域 Hooks 或插件实现；公共组件只消费属性、事件与中立契约。
 

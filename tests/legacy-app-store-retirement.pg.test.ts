@@ -11,6 +11,7 @@ it('does not expose old store routes in the real web composition', async () => {
     expect(registered.statusCode, registered.body).toBe(201);
     const headers = { cookie: world.cookieOf(registered), origin: 'http://localhost' };
     for (const url of [
+      '/api/v1/standard-plugins/package-archive',
       '/api/v1/app-store/items',
       '/api/v1/app-store/installations',
       '/api/v1/plugin-market/catalog',

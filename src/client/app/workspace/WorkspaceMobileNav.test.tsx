@@ -121,7 +121,7 @@ it('opens the requested destination when no matching surface is retained', () =>
 it('restores the matching plugin surface through the host', () => {
   show();
   fireEvent.click(screen.getByRole('link', { name: '能力' }));
-  expect(state.activate).toHaveBeenCalledWith('market', '/market/protocols');
+  expect(state.activate).toHaveBeenCalledWith('market', '/market/plugins');
 });
 it('opens settings directly and gives guests the real login action', () => {
   show();

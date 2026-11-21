@@ -25,7 +25,7 @@ import {
 } from '@keeco/plugin-platform';
 import { SqliteRunStore } from '@keeco/agent-runtime';
 import { newEntityId } from '@keeco/ids';
-import { agentRuntimeTools } from '@keeco/plugins/builtin/sessions';
+import { agentRuntimeTools } from '@keeco/plugins/sessions';
 import { SqliteSessionStore, SessionItemProjection } from '@keeco/session';
 import { SessionModelMessages, SqliteSessionMessageEvidenceSource } from '@keeco/execution-plane';
 

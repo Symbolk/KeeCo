@@ -23,11 +23,11 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { configSchema } from '@keeco/config';
-import { LocalCodeExecution, type CodeSandboxPort } from '@keeco/plugins/builtin/project-files';
+import { LocalCodeExecution, type CodeSandboxPort } from '@keeco/plugins/project-files';
 import { newEntityId } from '@keeco/ids';
 import { createLocalCodeSandbox, createProjectFileToolsAccess } from '@keeco/execution-plane';
-import { SqliteProjectFiles } from '@keeco/plugins/builtin/sessions';
-import { ExternalProjectGrants } from '@keeco/plugins/builtin/external-agents';
+import { SqliteProjectFiles } from '@keeco/plugins/sessions';
+import { ExternalProjectGrants } from '@keeco/plugins/external-agents';
 import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
 
 const execute = promisify(execFile);
@@ -108,7 +108,7 @@ beforeAll(async () => {
   await writeFile(join(directory, 'hello.txt'), 'after\n');
   nextPath = directory;
   await boot();
-}, 30_000);
+});
 afterAll(async () => {
   await runtime?.close();
   if (root) await rm(root, { recursive: true, force: true });
@@ -890,7 +890,7 @@ it('copies observed trees between local directories and database projects withou
     await rm(join(directory, sourcePath), { recursive: true, force: true });
     await rm(join(directory, 'transfer-restored'), { recursive: true, force: true });
   }
-}, 30000);
+});
 
 it('pages durable execution history without repeating rows when newer records arrive and reads an older receipt by ID', async () => {
   const actor = { tenantId: localOwner.tenantId, userId: localOwner.userId };
@@ -1133,7 +1133,7 @@ it('binds, replaces and unlinks a project folder with durable routing and stale-
   } finally {
     nextPath = directory;
   }
-}, 30_000);
+});
 
 it('refuses folder changes while a project has a running command', async () => {
   const project = (await get(`/api/v1/projects/${projectId}`)).json().project;
@@ -1181,4 +1181,4 @@ it('persists bindings after restart and fences replaced directories and disposed
   await rename(directory, join(root, 'original'));
   await mkdir(directory);
   expect((await get(`/api/v1/projects/${projectId}/workspace`)).statusCode).toBe(503);
-}, 30_000);
+});

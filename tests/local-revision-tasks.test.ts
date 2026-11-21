@@ -10,7 +10,7 @@ import type {
   RevisionTaskResult,
   SessionDelegation,
   SessionDelegationRecord
-} from '@keeco/plugins/builtin/sessions';
+} from '@keeco/plugins/sessions';
 import {
   LocalRevisionTasks,
   type TaskSourceSnapshot

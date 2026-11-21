@@ -1,5 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react';import { afterEach, describe, expect, it, vi } from 'vitest';
 import SessionMessageText from './SessionMessageText';
 
 afterEach(() => {
@@ -109,6 +108,66 @@ describe('session answer formatting', () => {
     expect(screen.queryByRole('list')).toBeNull();
   });
 
+  it('restores member table headings, cells and notes while retaining the original numbers and empty cells', () => {
+    const text = [
+      '2. 分档表（K | 方案 | 总损失）',
+      '30 | 甲 | 2688',
+      '36 | 乙 | 1768',
+      '注：交叉核对。',
+      '',
+      '3. 完全枚举表（逐行复核）',
+      '订单|件数|备注',
+      'A|36|',
+      'B|24|正常',
+      '结束。'
+    ].join('\n');
+    const view = render(<SessionMessageText memberReport text={text} />);
+    const [decision, enumeration] = screen.getAllByRole('table');
+    expect(screen.getByRole('heading', { name: '分档表' })).toBeTruthy();
+    expect(
+      within(decision!)
+        .getAllByRole('columnheader')
+        .map((h) => h.textContent)
+    ).toEqual(['K', '方案', '总损失']);
+    expect(
+      within(decision!)
+        .getAllByRole('cell')
+        .map((c) => c.textContent)
+    ).toEqual(['30', '甲', '2688', '36', '乙', '1768']);
+    expect(
+      within(enumeration!)
+        .getAllByRole('cell')
+        .map((c) => c.textContent)
+    ).toEqual(['A', '36', '', 'B', '24', '正常']);
+    expect(view.container.textContent).toContain('注：交叉核对。');
+    view.rerender(<SessionMessageText text={text} />);
+    expect(screen.queryByRole('table')).toBeNull();
+  });
+  it('leaves code, ragged data and literal pipes alone and preserves authored Markdown tables', () => {
+    const text = [
+      '```text',
+      'A|B',
+      '1|2',
+      '3|4',
+      '```',
+      '',
+      '名称|值',
+      '甲|1',
+      '乙|2|3',
+      '',
+      String.raw`名称\|值`,
+      '甲|1',
+      '乙|2',
+      '',
+      '| A | B |',
+      '|---|---|',
+      '| **甲** | `x` |'
+    ].join('\n');
+    const { container } = render(<SessionMessageText memberReport text={text} />);
+    expect(screen.getAllByRole('table')).toHaveLength(1);
+    expect(container.querySelector('table strong')?.textContent).toBe('甲');
+    expect(container.querySelector('pre')?.textContent).toContain('A|B');
+  });
   it('copies exact fenced code and displays a scrollable table', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal('navigator', { clipboard: { writeText } });

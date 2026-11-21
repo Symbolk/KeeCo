@@ -3,8 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
-import { LocalProjectFolders } from '@keeco/plugins/builtin/projects';
-import { SqliteProjects, SqliteSessionStore } from '@keeco/plugins/builtin/sessions';
+import { LocalProjectFolders } from '@keeco/plugins/projects';
+import { SqliteProjects, SqliteSessionStore } from '@keeco/plugins/sessions';
 import { unavailableSessionRunPorts } from '@keeco/plugins/composition';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 

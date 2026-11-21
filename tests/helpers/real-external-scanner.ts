@@ -1,5 +1,5 @@
 import { it } from 'vitest';
-import { scanEnginePins } from '../../packages/app-store/src/external-scan-policy.js';
+import { scanEnginePins } from '../../packages/imports/src/scanning/external-scan-policy.js';
 
 export const externalScannerPlatform = scanEnginePins() !== undefined;
 const requested = process.env.KEECO_TEST_EXTERNAL_SCANNER === '1';

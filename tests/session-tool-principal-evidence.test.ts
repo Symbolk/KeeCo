@@ -8,7 +8,7 @@ import {
   type RunRecord
 } from '@keeco/agent-runtime';
 import { createAgentRunSessionExecutionPort } from '@keeco/execution-plane';
-import { sessionToolContext } from '../packages/plugins/src/builtin/tool-context.js';
+import { sessionToolContext } from '../packages/plugins/src/modules/tool-context.js';
 
 it('preserves original authenticated Run evidence in the Session tool actor', () => {
   const principal: ExecutionPrincipal = {

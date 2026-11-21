@@ -10,7 +10,7 @@ import {
   type AgentRevisionRecord,
   type DraftEditorDocumentRecord,
   type EditorDocument
-} from '@keeco/plugins/builtin/agents';
+} from '@keeco/plugins/agents';
 
 /**
  * Agent authoring REST surface (P12a batch 3). Path/method/body shapes follow
@@ -129,9 +129,28 @@ export function registerAgentPlatformRoutes(
 ): void {
   const { service, resolveActor } = options;
 
-  app.get('/api/v1/agents', async (request) => {
+  app.get('/api/v1/agents', async (request, reply) => {
     const who = await resolveActor(request);
-    const agents = await service.listAgents(who.tenantId, { limit: 200 });
+    const query = request.query as { mine?: string; beforeId?: string };
+    if (
+      query.beforeId !== undefined &&
+      (query.mine !== 'true' ||
+        typeof query.beforeId !== 'string' ||
+        !query.beforeId.length ||
+        query.beforeId.length > 256)
+    )
+      return fail(reply, request, 400, 'agent_invalid', 'Invalid authored agent cursor');
+    const agents = await service.listAgents(
+      who.tenantId,
+      query.mine === 'true'
+        ? {
+            createdBy: who.userId,
+            order: 'id',
+            limit: 100,
+            ...(query.beforeId ? { beforeId: query.beforeId } : {})
+          }
+        : { limit: 200 }
+    );
     const views = [];
     for (const agent of agents) {
       const draft = await service.getDraft(who.tenantId, agent.id).catch(() => null);

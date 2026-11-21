@@ -1,6 +1,9 @@
 import { Loader, type EntryOptions } from '@keeco/cordis-plugin-loader/portable';
 import { FiberState, Inject, symbols, type Context, type Fiber } from '@keeco/cordis';
 import type { Plugin } from '@keeco/plugin-metadata';
+import { releasePluginDeclaration, type PluginDeclaration } from '@keeco/contracts';
+import { bundleToolContract, verifyPluginCapabilities } from '@keeco/harness/portable';
+import { hostBundles } from './host-bundles.generated.js';
 import {
   readRuntimeProjection,
   type RuntimePluginProjection,
@@ -57,6 +60,7 @@ export interface Composition {
   sessionRegistration(id: string): PluginRegistration | undefined;
   /** Host-selected required entries; optional entries do not close unrelated admission. */
   healthIssues(requiredIds: readonly string[]): readonly string[];
+  verifyCapabilities(entryIds: readonly string[], declaration: PluginDeclaration): void;
   /** Closes admission, waits for accepted mounts, then disposes the official Loader. */
   dispose(): Promise<void>;
 }
@@ -65,9 +69,25 @@ export interface Composition {
  * Bootstrap helper over the official Loader. No module discovery or executable imports:
  * the application supplies trusted Cordis plugins; Cordis owns services and dependency state.
  */
-export function openComposition(ctx: Context, source: readonly CompositionEntry[]): Composition {
+export function openComposition(
+  ctx: Context,
+  source: readonly CompositionEntry[],
+  bundles: readonly {
+    entries: readonly EntryOptions[];
+    supply: Parameters<typeof releasePluginDeclaration>[0];
+  }[] = Object.values(hostBundles)
+): Composition {
   for (const entry of source) assertLiteralCompositionConfig(entry.config);
   const profile = composeProfile(source, []);
+  const contracts = new Map<string, { name: string; declaration: PluginDeclaration }>();
+  for (const bundle of bundles) {
+    const declaration = releasePluginDeclaration(bundle.supply);
+    if (!declaration) continue;
+    for (const entry of bundle.entries) {
+      if (contracts.has(entry.id)) throw Error(`Ambiguous Bundle ownership of entry ${entry.id}`);
+      contracts.set(entry.id, { name: entry.name, declaration });
+    }
+  }
   const modules = new Map<string, Plugin>();
   const mounted = new Set<string>();
   const fibers = new Map<string, Fiber>();
@@ -83,6 +103,10 @@ export function openComposition(ctx: Context, source: readonly CompositionEntry[
 
   // Public EntryTree.import override, without spoofing Node's internal ModuleLoader.
   class TrustedLoader extends Loader {
+    [bundleToolContract](entry: EntryOptions) {
+      const owner = contracts.get(entry.id);
+      return owner?.name === entry.name ? owner.declaration : undefined;
+    }
     protected override resolveEntryConfig(_ctx: Context, config: unknown): unknown {
       assertLiteralCompositionConfig(config);
       return structuredClone(config);
@@ -228,6 +252,19 @@ export function openComposition(ctx: Context, source: readonly CompositionEntry[
     return { active, owner };
   };
   return {
+    verifyCapabilities(entryIds, declaration) {
+      verifyPluginCapabilities(
+        declaration,
+        ctx.get('tools'),
+        entryIds.map((id) => {
+          const fiber = fibers.get(id);
+          if (!fiber || fiber.state !== FiberState.ACTIVE)
+            throw new Error(`Inactive Bundle entry: ${id}`);
+          return fiber;
+        }),
+        (name) => modules.get(name)?.session?.capabilities ?? []
+      );
+    },
     healthIssues(requiredIds) {
       return requiredIds.flatMap((id) => {
         const entry = profile.find((row) => row.id === id);

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { CodexPresentation } from '../packages/plugins/src/builtin/external-agents/codex-presentation.js';
+import { CodexPresentation } from '../packages/plugins/src/modules/external-agents/codex-presentation.js';
 
 const params = { threadId: 'thread-a', turnId: 'turn-a' };
 const event = (fold: CodexPresentation, method: string, data: Record<string, unknown>) =>

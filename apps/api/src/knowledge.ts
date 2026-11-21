@@ -5,7 +5,7 @@ import {
   type KnowledgeBase,
   type KnowledgeDocument,
   type KnowledgeService
-} from '@keeco/plugins/builtin/knowledge';
+} from '@keeco/plugins/knowledge';
 
 /**
  * Knowledge REST surface (P16 batch 4), ported from the legacy Go

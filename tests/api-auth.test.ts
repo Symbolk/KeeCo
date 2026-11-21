@@ -86,7 +86,7 @@ describe('auth API (legacy frontend contract)', () => {
           key: 'community',
           origin: 'https://linkee.ac.cn',
           target: expect.objectContaining({ clientType: 'web' }),
-          tokenSettingsUrl: 'https://admin.linkee.ac.cn/admin/publish/tokens'
+          tokenSettingsUrl: 'https://ops.linkee.ac.cn/admin/publish/tokens'
         }
       ]);
     if (expectedStatus === 400) expect(response.json().error.code).toBe('hub_invalid_request');

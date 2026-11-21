@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { AgentPresentation } from '../packages/plugins/src/builtin/external-agents/agent-presentation.js';
+import { AgentPresentation } from '../packages/plugins/src/modules/external-agents/agent-presentation.js';
 
 it('folds ACP chunks, partial tool updates and plan snapshots without private thoughts or input echoes', () => {
   const p = new AgentPresentation('thread', 'turn');

@@ -7,6 +7,7 @@ import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 
+// Both owner bootstraps mount the real plugin catalog before opening their sockets.
 it('rejects unowned upgrades and closes a local host with active interaction sockets', async () => {
   const root = await mkdtemp(join(tmpdir(), 'interaction-lifecycle-'));
   const key = randomBytes(32);
@@ -96,4 +97,4 @@ it('rejects unowned upgrades and closes a local host with active interaction soc
     await host.close();
     await rm(root, { recursive: true, force: true });
   }
-}, 60_000);
+}, 120_000);

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   AgentRunService,
+  buildExecutionBinding,
   InMemoryRunStore,
   LocalTrustedTarget,
   defaultAgentDriver,
@@ -147,6 +148,44 @@ describe('capability ownership: run claim filter', () => {
 });
 
 describe('capability ownership: session lane admission gate', () => {
+  it('admits a restricted service turn and rechecks a changed queue after claiming', async () => {
+    const research = { id: 'research-input', actorType: 'service', actorId: 'meeting-research' };
+    const human = { id: 'human-input', actorType: 'human', actorId: 'alice' };
+    let head = research;
+    const requeued: string[] = [];
+    const admission = {
+      canExecuteSession: async () => true,
+      listInputs: async () => [head],
+      claimNextQueued: async () => ({ input: head }),
+      requeueIfUnclaimed: async (_scope: unknown, _session: string, inputId: string) => {
+        requeued.push(inputId);
+        return true;
+      }
+    } as unknown as SessionAdmissionStore;
+    const gated = createCapabilityGatedAdmission({
+      admission,
+      mainlineFacts: async () => null,
+      firstTurnCapabilities: () => ['skill.list_installed'],
+      firstInputCapabilities: (input) =>
+        input.actorType === 'service' && input.actorId === 'meeting-research'
+          ? ['session.meeting.read']
+          : null,
+      canServeCapabilities: (capabilities) =>
+        capabilities.every((id) => id === 'session.meeting.read')
+    });
+    expect(await gated.canExecuteSession!(scope, 'session')).toBe(true);
+    expect(
+      (await gated.claimNextQueued(scope, 'session', 'unknown', 'first', new Date()))?.input.id
+    ).toBe('research-input');
+    // The previously eligible research input was withdrawn before the claim.
+    head = human;
+    expect(
+      await gated.claimNextQueued(scope, 'session', 'unknown', 'changed', new Date())
+    ).toBeNull();
+    expect(requeued).toEqual(['human-input']);
+    expect(await gated.canExecuteSession!(scope, 'session')).toBe(false);
+  });
+
   const factsWithTools = (tools: readonly { capability: string }[]): RunFacts =>
     ({
       runId: 'main-run',
@@ -264,5 +303,108 @@ describe('capability ownership: session lane admission gate', () => {
         capabilities.every((capability) => capability === 'model.generate')
     });
     expect(await browserless.canExecuteSession({ tenantId: 'local' }, 'session-1')).toBe(true);
+  });
+
+  it('uses an intact queued binding before the broader deployment face and refuses changed or foreign bindings', async () => {
+    const binding = buildExecutionBinding({
+      principal: {
+        ...scope,
+        subject: { kind: 'user', id: 'owner' },
+        source: 'http-session',
+        delegatedBy: null
+      },
+      agent: null,
+      model: null,
+      tools: [
+        {
+          capability: 'session.meeting.read',
+          capabilityVersion: '1.0.0',
+          plugin: null,
+          operations: []
+        }
+      ],
+      skills: [],
+      budget,
+      targetRequirements: { networkPolicy: null, deploymentTarget: null, sandboxProvider: null },
+      compilerVersion: 'execution-binding-compiler/v1'
+    });
+    let current = binding;
+    let owned = true;
+    const gate = requiredAdmission({
+      admission: { canExecuteSession: async () => owned } as unknown as SessionAdmissionStore,
+      mainlineFacts: async () => null,
+      firstTurnBinding: async () => current,
+      firstTurnCapabilities: () => ['browser.open'],
+      canServeCapabilities: (tools) => tools.every((tool) => tool === 'session.meeting.read')
+    });
+    expect(await gate.canExecuteSession(scope, 'session')).toBe(true);
+    expect(await gate.canExecuteSession({ tenantId: 'another' }, 'session')).toBe(false);
+    current = { ...binding, tools: [] };
+    expect(await gate.canExecuteSession(scope, 'session')).toBe(false);
+    current = buildExecutionBinding({
+      ...binding,
+      tools: [{ ...binding.tools[0]!, capability: 'browser.open' }]
+    });
+    expect(await gate.canExecuteSession(scope, 'session')).toBe(false);
+    current = binding;
+    owned = false;
+    expect(await gate.canExecuteSession(scope, 'session')).toBe(false);
+  });
+
+  it('rechecks the binding of the claimed input instead of borrowing the next queued binding', async () => {
+    const binding = buildExecutionBinding({
+      principal: {
+        ...scope,
+        subject: { kind: 'user', id: 'owner' },
+        source: 'http-session',
+        delegatedBy: null
+      },
+      agent: null,
+      model: null,
+      tools: [
+        {
+          capability: 'session.meeting.read',
+          capabilityVersion: '1.0.0',
+          plugin: null,
+          operations: []
+        }
+      ],
+      skills: [],
+      budget,
+      targetRequirements: { networkPolicy: null, deploymentTarget: null, sandboxProvider: null },
+      compilerVersion: 'execution-binding-compiler/v1'
+    });
+    const pending = { id: 'pending', authorityCeiling: { executionBinding: binding } };
+    const claimed = {
+      id: 'claimed',
+      authorityCeiling: {
+        executionBinding: buildExecutionBinding({
+          ...binding,
+          tools: [{ ...binding.tools[0]!, capability: 'browser.open' }]
+        })
+      }
+    };
+    const requeued: string[] = [];
+    const gated = createCapabilityGatedAdmission({
+      admission: {
+        canExecuteSession: async () => true,
+        claimNextQueued: async () => ({ input: claimed }),
+        requeueIfUnclaimed: async (_scope: unknown, _session: string, inputId: string) => {
+          requeued.push(inputId);
+          return true;
+        }
+      } as unknown as SessionAdmissionStore,
+      mainlineFacts: async () => null,
+      firstTurnBinding: async (_scope, _sessionId, input) =>
+        ((input ?? pending).authorityCeiling as { executionBinding: typeof binding })
+          .executionBinding,
+      firstTurnCapabilities: () => ['browser.open'],
+      canServeCapabilities: (tools) => tools.every((tool) => tool === 'session.meeting.read')
+    });
+    expect(await gated.canExecuteSession!(scope, 'session')).toBe(true);
+    expect(
+      await gated.claimNextQueued(scope, 'session', 'unknown', 'changed', new Date())
+    ).toBeNull();
+    expect(requeued).toEqual(['claimed']);
   });
 });

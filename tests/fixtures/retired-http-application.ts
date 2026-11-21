@@ -1,5 +1,5 @@
 import { appStoreManifestSchema } from '@keeco/contracts';
-import { descriptionDigest, type AppStoreSourceInput } from '@keeco/app-store';
+import { descriptionDigest, type AppStoreSourceInput } from '@keeco/plugin-platform/resources';
 
 const HTTP_APP_SOURCE_KEY = 'http-service';
 const HTTP_APP_REVISION = '2026.11.01.1';

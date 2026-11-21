@@ -1,5 +1,5 @@
 import { hostPluginBinding, hostPluginScope } from './helpers/host-plugin.js';
-import { whiteboardTools } from '@keeco/plugins/builtin/whiteboard';
+import { whiteboardTools } from '@keeco/plugins/whiteboard';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';

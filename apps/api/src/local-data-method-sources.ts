@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { PersonalSkillOwner } from '@keeco/skills';
-import { dataMethods, type DataInvocation, type DataMethodTool } from '@keeco/plugins/builtin/data';
+import { dataMethods, type DataInvocation, type DataMethodTool } from '@keeco/plugins/data';
 
 /** Match the exact JSON that entered the original tool receipt. Skill dates are
  * serialized on that boundary; comparing live Date objects to strings is invalid. */

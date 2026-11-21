@@ -11,7 +11,7 @@ import {
   projectOwnerAccount,
   type ProjectActor,
   type ProjectTreeTransfer
-} from '@keeco/plugins/builtin/sessions';
+} from '@keeco/plugins/sessions';
 import { accountWorld } from './helpers/account-world.js';
 
 const testPg = existsSync('.local/test-database.yaml') ? it : it.skip;

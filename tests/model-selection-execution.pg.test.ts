@@ -375,5 +375,5 @@ describePg('authorized model selection through production assemblies', () => {
       await pool.end();
       await rm(artifactRoot, { recursive: true, force: true });
     }
-  }, 30_000);
+  });
 });

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { CreatorJob } from '@keeco/creator-runtime';
-import { creatorModelJob, creatorModelReceipt } from '@keeco/plugins/builtin/authoring';
+import { creatorModelJob, creatorModelReceipt } from '@keeco/plugins/authoring';
 
 it.each(['agent_creator_test', 'business_system_test'])(
   'replays %s repair receipts that only retained verdict metadata',

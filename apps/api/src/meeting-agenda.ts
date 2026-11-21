@@ -1,6 +1,6 @@
 import { PluginUnavailableError } from './plugin-errors.js';
 import type { FastifyInstance, FastifyRequest, FastifyError, FastifyReply } from 'fastify';
-import type { AgendaService, AgendaInvocation } from '@keeco/plugins/builtin/meeting-agenda';
+import type { AgendaService, AgendaInvocation } from '@keeco/plugins/agenda';
 import { z } from 'zod';
 
 const command = z.discriminatedUnion('action', [

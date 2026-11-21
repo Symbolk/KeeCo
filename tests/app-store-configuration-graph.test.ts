@@ -13,11 +13,11 @@ import {
   SqliteAppStoreInstallations,
   type AppStoreCatalog,
   type AppStoreInstallations
-} from '../packages/app-store/dist/index.js';
+} from '@keeco/plugin-platform/resources';
 import {
-  registerAppStoreRoutes,
-  type AppStoreRequestPrincipal
-} from '../apps/api/dist/app-store.js';
+  registerPluginResourceRoutes,
+  type PluginResourceRequestPrincipal
+} from '../apps/api/dist/plugin-resources.js';
 import { isolatedAppStorePg } from './helpers/app-store-pg.js';
 import { testHost, testReceipt, testScope } from './helpers/app-store-preparation.js';
 
@@ -27,7 +27,7 @@ for (const backend of ['sqlite', 'pg'] as const) {
     let catalog: AppStoreCatalog, store: AppStoreInstallations, service: AppStoreManagementService;
     let close: () => Promise<void>, app: FastifyInstance;
     let counts: () => Promise<unknown>;
-    let principal: AppStoreRequestPrincipal | null;
+    let principal: PluginResourceRequestPrincipal | null;
     let enterpriseAllowed: boolean;
     const owner: AppStoreOwner = { kind: 'account', id: newEntityId() };
     const publisher: AppStoreOwner = { kind: 'account', id: newEntityId() };
@@ -67,7 +67,7 @@ for (const backend of ['sqlite', 'pg'] as const) {
       });
       principal = { owner };
       app = Fastify();
-      registerAppStoreRoutes(app, {
+      registerPluginResourceRoutes(app, {
         service,
         principal: () => principal,
         preparationTarget: async () => testHost

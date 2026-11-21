@@ -5,14 +5,14 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { CollaborationReferenceItem } from './collaborationSideItems';
 import { CollaborationArtifactExplorer } from './collaborationArtifactExplorer';
 import { downloadAgentAttachment } from '@keeco/shared/api';
-import { invokeOffice } from '@keeco/plugins/builtin/office/client/api/office';
-import { OfficePreviewDock, OfficePreviewProvider } from '@keeco/plugins/builtin/office/client';
+import { invokeOffice } from '@keeco/plugins/documents/client/api/office';
+import { OfficePreviewDock, OfficePreviewProvider } from '@keeco/plugins/documents/client';
 import type { CollaborationArtifact } from './collaborationArtifactView';
 import { resourceArtifact } from './collaborationResourceModel';
 import { savedResource } from './collaborationResourceTestFixture';
 
-vi.mock('@keeco/plugins/builtin/office/client/api/office', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@keeco/plugins/builtin/office/client/api/office')>()),
+vi.mock('@keeco/plugins/documents/client/api/office', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@keeco/plugins/documents/client/api/office')>()),
   invokeOffice: vi.fn(),
   fetchOfficeCapabilities: vi.fn().mockResolvedValue({})
 }));
@@ -21,11 +21,9 @@ vi.mock('@keeco/shared/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@keeco/shared/api')>()),
   downloadAgentAttachment: vi.fn().mockResolvedValue(undefined)
 }));
-vi.mock('@keeco/plugins/builtin/work-management/client/api/endpoints', async (importOriginal) => {
+vi.mock('@keeco/plugins/work-management/client/api/endpoints', async (importOriginal) => {
   const actual =
-    await importOriginal<
-      typeof import('@keeco/plugins/builtin/work-management/client/api/endpoints')
-    >();
+    await importOriginal<typeof import('@keeco/plugins/work-management/client/api/endpoints')>();
   return {
     ...actual,
     mattersApi: {
@@ -39,7 +37,7 @@ const download = vi.fn();
 vi.mock('@keeco/shared/hooks', () => ({
   useAgentAttachment: () => ({ data: undefined, isLoading: false, error: null })
 }));
-vi.mock('@keeco/plugins/builtin/sessions/client/hooks/collaboration', () => ({
+vi.mock('@keeco/plugins/sessions/client/hooks/collaboration', () => ({
   useAgentAttachment: () => ({ data: undefined, isLoading: false, error: null })
 }));
 

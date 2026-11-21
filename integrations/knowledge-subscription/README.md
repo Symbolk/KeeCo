@@ -2,12 +2,18 @@
 
 复用团队的科技爬虫与 VideoAgent 内核。应用不配置模型 API Key，不自行选择模型提供方。`knowledge.brief` 抓取、分析并交付图文简报；同一对话中说“把这份简报做成视频”，`knowledge.video` 复用简报配图生成带配音、字幕的视频，并由宿主交付播放器。
 
-- [应用入口](app/app.yaml)：外部应用 `community.knowledge-subscription`，使用共享 `parseAppPackage` 安装。`keeco.*` 是系统保留命名空间。
-- [来源锁](upstream.lock.json)：固定团队两个源码提交。爬虫源码不修改，不复制进 KeeCo。
-- [MCP 服务](engine/server.mjs)：使用项目已有的官方 MCP SDK，支持宿主使用的现代与旧版协议。
-- [宿主执行器](engine/host-adapter.mjs)：启动 Python，固定源码与适配器摘要，转发逐次能力请求，处理取消和临时目录清理。
-- [Python 适配](python/knowledge_subscription/adapter.py)与[进程入口](python/knowledge_subscription/worker.py)：保留上游 `run_agent`、`Web.request`、robots、检索、正文提取、引用验证、`save_images` 和 `render`。
-- [视频补丁](patches/video-host-media.patch)：保留原 Demo 默认路径，增加使用宿主媒体的可选入口；仅应用在临时渲染副本，不修改原 checkout。
+在桌面端打开「能力 → 插件 → 知识订阅」，点击「启用知识订阅」。在同一页新建方案，选择新闻来源，填写关注点并保存。点击「在会话中使用」会打开已选中该方案的会话草稿，发送后开始采集。
+
+点击「添加来源」，粘贴公开 HTTPS 栏目、RSS 或 Atom 地址。预览会按网站的 robots 规则读取同站文章，显示能提取正文和发布日期的样例。确认来源名称后可与内置来源一起使用，每个方案最多选择 12 个来源。添加或使用自定义来源无需重启。
+
+也可以点击「在会话中配置」，直接告诉 KeeCo “把量子位和机器之心保存为 AI 观察，关注模型发布”。会话用同一个方案目录查询来源和版本，保存后可在插件页继续编辑。定时运行由用户在方案的「设置定时任务」中指定时间。
+
+桌面版随包交付固定提交的 MIT 采集器、Pyodide 解释器和 Python 依赖。量子位、机器之心和 InfoQ 中文站的 AI 新闻目录来自采集器自带的来源文件。启用和保存方案只处理本地数据。生成简报时，经宿主授权端口访问来源域名、调用会话模型并交付附件。
+
+- [插件包](../../packages/plugins/src/modules/knowledge-subscription/package.json)及[上游锁](../../packages/plugins/src/modules/knowledge-subscription/upstream.lock.json)
+- [采集器及许可证](../../packages/plugins/src/modules/knowledge-subscription/python/tech_news/LICENSE)
+- [桌面执行入口](../../packages/plugins/src/modules/knowledge-subscription/engine/portable-worker.mjs)和[宿主适配器](../../packages/plugins/src/modules/knowledge-subscription/engine/host-adapter.mjs)
+- Python 依赖按上游发布的 wheel 原样分发，各包包含许可证；文件校验值见[归档清单](../../scripts/public-archive-checksums.json)。
 
 ## 宿主提供什么
 
@@ -15,13 +21,13 @@
 
 每次模型、网络和附件操作重新检查原应用调用，并重新进入其数据库提交保护。模型复用本机受治理网关或已连接的模型服务，保留父任务预算、独立推理审计身份和撤权检查。上游 `max_tokens` 作为已验证提示接受，实际输出上限使用宿主配置；不拿它虚构输入 token 预算。
 
-网络复用 `SafeWebTransport`、宿主代理及 DNS 配置。操作员配置精确域名范围；只支持公开 HTTPS，不把 cookies 或任意请求头交给爬虫。跳转与 robots 决策仍由上游执行。图片 CDN 需单独配置域名；403、robots 拒绝或图片缺失会保留警告，不自动绕过。
+网络复用 `SafeWebTransport`、宿主代理及 DNS 配置。操作员配置精确域名范围；只支持公开 HTTPS，不把 cookies 或任意请求头交给爬虫。跳转与 robots 决策仍由上游执行。桌面内置来源的图片 CDN 已列入允许范围，自定义来源的图片 CDN 需包含在其域名配置中；403、robots 拒绝或图片缺失会保留警告，不自动绕过。
 
 附件经当前用户的文件应用策略与现有 Artifact 存储发布，使用宿主 UUID v7，通过鉴权附件地址访问。宿主只允许交付本次调用已发布的 Markdown 或 MP4，沿用共享 Session 事件与结果展示，保留正文、图片、播放器和下载链接。外层模型的收尾总结不会覆盖应用结果。
 
 Python 运行的是经操作员批准、提交固定的可信代码。独立环境、私有工作目录及禁止 Python socket 是减小误调用的措施，**不宣称构成任意恶意代码的操作系统沙箱**。
 
-## 准备运行环境
+## 可选的原生 Python 环境
 
 Node.js 24、npm 11；在 KeeCo checkout 执行 `npm ci`、`npm run build:server`。创建独立 Python 3.12 环境，将上游 checkout 固定到 `upstream.lock.json` 中的提交；从该 checkout 安装依赖，不能用同名未知包替代。
 
@@ -30,11 +36,9 @@ python3.12 -m venv /absolute/path/knowledge-venv
 /absolute/path/knowledge-venv/bin/python -m pip install /absolute/path/tech-news-crawler
 ```
 
-调用 `engine/registration.mjs` 的 `knowledgeRegistration` 生成操作员配置。参数为绝对 `python`、`crawlerRoot`，可选 `sourcesPath`、`defaultSources`，以及显式 `networkHosts` 数组。输出是一个 `mcp.executables` 条目，包含服务启动命令、适配器摘要和能力范围。应用默认最近 3 天，内部限制 4 轮、3 次正文抓取、4 分钟执行时间；MCP 外层预留 5 分钟用于交付或失败收尾。单次模型请求上限 60 秒，同一轮失败不自动重新抓取。配置应写入忽略的本机配置目录，不能写入 `app.yaml` 或提交凭据。
+调用 `engine/registration.mjs` 的 `knowledgeRegistration` 生成操作员配置。参数为绝对 `python`、`crawlerRoot`，可选 `sourcesPath`、`defaultSources`，以及显式 `networkHosts` 数组。输出可作为本机 `knowledgeSubscription` 覆盖配置，包含采集器路径、适配器摘要和允许的来源域名。应用默认最近 3 天，内部限制 4 轮、3 次正文抓取、4 分钟执行时间；MCP 外层预留 5 分钟用于交付或失败收尾。单次模型请求上限 60 秒，同一轮失败不自动重新抓取。配置应写入忽略的本机配置目录，凭据仅保存在本机。
 
 保留虚拟环境的 Python 入口路径，不将其符号链接展开为系统解释器。源码、适配器或自定义订阅文件有变化时需重新生成摘要。默认保留上游订阅；[TechCrunch AI 示例](examples/sources-techcrunch.json)展示原 `load_sources` 支持的可选订阅格式，并不修改上游默认源。
-
-在应用商店导入 `app/app.yaml`，为 `engine` 配置 MCP stdio 引擎 `knowledge-subscription`，批准 `knowledge.brief`、`knowledge.video` 并连接 `knowledge-engine`。在会话中选择该应用及宿主模型后调用。应用安装、MCP 连接、执行授权仍使用 KeeCo 原有流程。
 
 ## 视频运行环境
 

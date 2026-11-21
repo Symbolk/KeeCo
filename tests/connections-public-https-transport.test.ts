@@ -76,6 +76,49 @@ it('pins the checked address while preserving TLS servername, certificate verifi
   expect(wire.request).toHaveBeenCalledOnce();
 });
 
+it('uses the desktop proxy for a fixed origin and preserves the target hostname for TLS', async () => {
+  const url = 'https://accounts.feishu.cn/oauth/v1/app/registration';
+  const origin = new URL(url).origin;
+  const resolve = vi.fn(async () => ({ proxyUrl: 'http://127.0.0.1:7890' }));
+  const resolveAddresses = vi.fn(async () => [{ address: '198.18.0.19' }]);
+  const transport = createPublicHttpsTransport({
+    systemProxy: { origins: [origin], resolve },
+    resolveAddresses
+  });
+  const request = new Request(url);
+  const prepared = await transport.prepare(request);
+  expect(resolve).toHaveBeenCalledWith(url);
+  expect(resolveAddresses).not.toHaveBeenCalled();
+  expect(wire.request).not.toHaveBeenCalled();
+  await prepared.send(request);
+  expect(wire.request.mock.calls[0]![0]).toMatchObject({
+    hostname: 'accounts.feishu.cn',
+    servername: 'accounts.feishu.cn',
+    rejectUnauthorized: true,
+    agent: { proxy: new URL('http://127.0.0.1:7890') }
+  });
+  await expect(transport.prepare(new Request('https://other.example'))).rejects.toThrow();
+  expect(resolve).toHaveBeenCalledOnce();
+});
+
+it('checks public DNS on DIRECT and refuses an invalid proxy route before sending', async () => {
+  const origin = 'https://accounts.feishu.cn';
+  const request = new Request(origin);
+  const resolve = vi
+    .fn()
+    .mockResolvedValueOnce({ proxyUrl: null })
+    .mockResolvedValueOnce({ proxyUrl: 'file:///tmp/proxy' });
+  const resolveAddresses = vi.fn(async () => [{ address: '198.18.0.19' }]);
+  const transport = createPublicHttpsTransport({
+    systemProxy: { origins: [origin], resolve },
+    resolveAddresses
+  });
+  await expect(transport.prepare(request)).rejects.toThrow();
+  await expect(transport.prepare(request)).rejects.toThrow();
+  expect(resolveAddresses).toHaveBeenCalledOnce();
+  expect(wire.request).not.toHaveBeenCalled();
+});
+
 it.each([
   [{ address: '127.0.0.1' }],
   [{ address: '8.8.8.8' }, { address: '10.0.0.1' }],

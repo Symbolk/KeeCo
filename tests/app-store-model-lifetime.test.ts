@@ -15,7 +15,7 @@ import {
 } from '@keeco/model-gateway';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import {
-  ModelAppStoreSource,
+  ModelPublicationSource,
   pluginResourceRegistration,
   openComposition,
   sqliteOwnerRegistration
@@ -25,7 +25,7 @@ it('dispatches only the known model descriptor producer and refuses captured sou
   const ctx = new Context();
   const composition = openComposition(ctx, [
     { id: 'db', name: '@keeco/storage-sqlite' },
-    { id: 'store', name: '@keeco/app-store' }
+    { id: 'store', name: '@keeco/plugin-platform/resources' }
   ]);
   try {
     await composition.mount(sqliteOwnerRegistration(join(root, 'isolated.sqlite')));
@@ -57,7 +57,7 @@ it('dispatches only the known model descriptor producer and refuses captured sou
         verifiedAt: new Date().toISOString()
       }
     };
-    const source = new ModelAppStoreSource(services.catalog, descriptors, {
+    const source = new ModelPublicationSource(services.catalog, descriptors, {
       authorize: async () => true,
       ownerAvailable: async () => true
     });

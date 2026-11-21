@@ -2038,8 +2038,15 @@ export function parseAgentSpec(value: unknown): AgentSpec {
     }
   }
   if (spec.protocolPolicy !== undefined) {
-    const policy = closedObject(spec.protocolPolicy, '/protocolPolicy', ['a2a'], ['a2a']);
+    const policy = closedObject(
+      spec.protocolPolicy,
+      '/protocolPolicy',
+      ['a2a', 'publicCard'],
+      ['a2a']
+    );
     booleanValue(policy.a2a, '/protocolPolicy/a2a');
+    if (policy.publicCard !== undefined)
+      booleanValue(policy.publicCard, '/protocolPolicy/publicCard');
   }
   validatePluginBindings(spec.pluginBindings);
   validateStateContract(spec.stateContract);

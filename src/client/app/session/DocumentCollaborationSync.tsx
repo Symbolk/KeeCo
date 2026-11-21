@@ -11,7 +11,7 @@ import {
   type ReactNode
 } from 'react';
 import { apiGet, apiRequest } from '../../shared/api/client';
-import { useOfficePreview } from '@keeco/plugins/builtin/office/client/OfficePreview';
+import { useOfficePreview } from '@keeco/plugins/documents/client/OfficePreview';
 import {
   documentCollaborationStateSchema,
   type DocumentCollaborationState

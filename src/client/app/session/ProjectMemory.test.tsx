@@ -5,7 +5,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import type { ProjectMemoryView } from '@keeco/contracts';
 import { ApiError } from '@keeco/shared/api';
 const api = vi.hoisted(() => ({ read: vi.fn(), save: vi.fn() }));
-vi.mock('@keeco/plugins/builtin/projects/client/api/projectMemory', () => ({
+vi.mock('@keeco/plugins/projects/client/api/projectMemory', () => ({
   projectMemoryApi: api
 }));
 import { ProjectMemory } from './ProjectMemory';

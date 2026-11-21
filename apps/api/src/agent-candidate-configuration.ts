@@ -3,7 +3,7 @@ import {
   AgentPlatformError,
   type CandidateConfigurationResolutionRecord,
   type CandidateConfigurationService
-} from '@keeco/plugins/builtin/agents';
+} from '@keeco/plugins/agents';
 import type { AgentPlatformActor } from './agent-platform.js';
 
 /**

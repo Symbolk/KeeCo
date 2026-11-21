@@ -11,7 +11,7 @@
 | Gemini                     | 省略上限                                       | 写入 `generationConfig.maxOutputTokens` |
 | Anthropic Messages         | 使用目录容量，缺失时读取选中供应商的模型元数据 | 写入有效的 `max_tokens`                 |
 
-网关按最终出站协议处理必填参数。Chat 请求转为 Messages 时，在确定供应商和具体模型后补全必填字段。元数据请求只携带该路由的凭据和模型标识。若供应商未提供必需的容量，配置检查提示填写最大输出 Token 数。原生 API 调用继续遵循调用方提交的协议参数。上下文窗口、规划预留和工具结果截断各自保留原有含义。
+网关按最终出站协议处理必填参数。Chat 请求转为 Messages 时，在确定供应商和具体模型后补全必填字段。元数据请求只携带该路由的凭据和模型标识。如果模型详情接口返回 404、405 或未声明输出容量，KeeCo 为这次 Messages 请求使用 8192 个输出 Token 的预算。模型目录中的容量仍可留空。原生 API 调用继续遵循调用方提交的协议参数。上下文窗口、规划预留和工具结果截断各自保留原有含义。
 
 DSH 的多供应商适配器分别记录模型能力和部署者显式选择的请求上限。Codex 的普通 Responses 会话允许服务端决定默认输出量。KeeCo 采用这两个约定，同时支持 Messages 的必填字段和网关的授权计量。[DSH 模型目录](https://github.com/deepseek-ai/deepseek-harness/blob/477b4f420553e8a52c2fbccc464d7561b239c443/packages/llm/llm-pi-ai/src/catalog.ts#L806-L816) · [Codex 普通会话请求](https://github.com/openai/codex/blob/226fa88979b1a9d76dc36f339ee9c5fbdb2c8e7f/codex-rs/codex-api/src/common.rs#L287-L314)
 

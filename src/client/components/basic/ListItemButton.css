@@ -17,7 +17,8 @@
   padding: var(--keeco-space-2) 0;
   border-radius: var(--keeco-radius-sm);
 }
-.keeco-list-item-button:hover {
+/* The enclosing selectable row owns the hover fill for its primary action. */
+.keeco-list-item-button:not([data-variant='row']):hover {
   background: var(--keeco-color-bg-fill);
 }
 .keeco-list-item-button:focus-visible {
@@ -48,7 +49,7 @@
   color: var(--keeco-color-primary);
   background: var(--keeco-color-bg-fill);
 }
-.keeco-list-item-button[data-variant='cell'] {
+.keeco-list-item-button:is([data-variant='cell'], [data-variant='row']) {
   gap: 0;
   padding: 0;
 }

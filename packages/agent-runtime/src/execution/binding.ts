@@ -1,6 +1,7 @@
 import {
   pluginComponentBindingSchema,
   sessionPresetIdSchema,
+  sessionPluginSelectionKey,
   localizedAssetField,
   appInvocationReferenceSchema,
   appCapabilityDisplaySchema,
@@ -546,6 +547,8 @@ export function requiresBindingCommitGuard(
 }
 
 export interface BoundSessionPlugin {
+  /** Mount this catalog candidate only when its tools are requested. */
+  readonly onDemand?: true;
   readonly sessionPluginProduct?: import('@keeco/contracts').SessionPluginProduct;
   /** Installed modules retain an exact generation reference; credentials and
    * installation configuration stay with that trusted runtime. */
@@ -559,6 +562,18 @@ export interface BoundSessionPlugin {
   readonly entry: { readonly id: string; readonly name: string; readonly config?: unknown };
   readonly provide: readonly string[];
   readonly inject: readonly string[];
+}
+
+export function isOnDemandSessionTool(
+  tool: BoundTool,
+  composition: ExecutionBinding['pluginComposition']
+): boolean {
+  if (tool.automaticSessionPlugin) return true;
+  if (!tool.sessionPlugin || !composition?.length) return false;
+  const key = sessionPluginSelectionKey(tool.sessionPlugin);
+  return composition.some(
+    (entry) => entry.onDemand && sessionPluginSelectionKey(entry.selection) === key
+  );
 }
 
 /**
@@ -911,7 +926,17 @@ export function buildExecutionBinding(
     assertDigest(source.agentDebug.behaviorDigest, 'agentDebug.behaviorDigest');
   }
   if (source.graph !== undefined) {
-    if ((!source.agent && !source.agentDebug) || source.model !== null)
+    if (
+      (source.graph.fragment
+        ? !!source.agent ||
+          !!source.agentDebug ||
+          !source.tools.length ||
+          source.tools.some(
+            (tool) => !['session.resource.read', 'session.member.result'].includes(tool.capability)
+          )
+        : !source.agent && !source.agentDebug) ||
+      source.model !== null
+    )
       throw new Error('execution binding: graph requires an agent and no implicit primary model');
     assertBoundGraph(source.graph, checkModel);
   }
@@ -1234,7 +1259,7 @@ export function isBindingIntact(binding: ExecutionBinding): boolean {
     if (
       !binding.graph ||
       binding.model !== null ||
-      (!binding.agent && !binding.agentDebug) ||
+      (!binding.agent && !binding.agentDebug && !binding.graph.fragment) ||
       Boolean(binding.agent && binding.agentDebug) ||
       binding.compilerVersion !== GRAPH_BINDING_COMPILER_VERSION
     )

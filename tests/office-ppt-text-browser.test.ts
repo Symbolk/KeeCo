@@ -5,7 +5,9 @@ import { createServer, type Server } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { once } from 'node:events';
 import { resolve } from 'node:path';
-import { renderText } from '../packages/plugins/src/builtin/office/kernel/src/text/index.js';
+import { renderText } from '../packages/plugins/src/modules/office/kernel/src/text.js';
+
+const documentStart = process.platform === 'darwin' ? 'Meta+ArrowUp' : 'Control+Home';
 
 let browser: Browser;
 let server: Server;
@@ -249,7 +251,7 @@ test('keeps highlight pixels unchanged on entering editing and retains them afte
     await page.locator('[data-office-text-editor]').waitFor();
     expect(await board.screenshot()).toEqual(before);
     await page.locator('#select').click();
-    await page.keyboard.press('Control+c');
+    await page.keyboard.press('ControlOrMeta+c');
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('AB');
     expect(await page.locator('.office-ppt-text-selection polygon').count()).toBe(2);
     await page.keyboard.press('ArrowRight');
@@ -403,7 +405,7 @@ test('keeps character spacing through scene sanitization, editing, newline draft
     await page.locator('#toggle').click();
     await page.locator('[data-office-text-editor]').waitFor();
     expect(await board.screenshot()).toEqual(before);
-    await page.keyboard.press('Control+Home');
+    await page.keyboard.press(documentStart);
     await page.keyboard.press('ArrowRight');
     await page.keyboard.press('Enter');
     await expect.poll(() => page.locator('#draft').textContent()).toBe('A\nBCD');
@@ -571,7 +573,7 @@ beforeAll(async () => {
     },
     define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': '{}' }
   });
-  const css = await readFile('packages/plugins/src/builtin/office/client/OfficeEditor.css', 'utf8');
+  const css = await readFile('packages/plugins/src/modules/office/client/OfficeEditor.css', 'utf8');
   const html = `<style>${css}\nbody{margin:0}.office-ppt-scene{width:100%;height:100%}.office-ppt-text-caret{visibility:hidden}output{display:none}</style><div id="root"></div><script>${bundle.outputFiles[0]!.text}</script>`;
   server = createServer((_request, response) => {
     response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
@@ -649,7 +651,7 @@ test('preserves selection, copying and draft underlines with a separate decorati
     expect(await board.screenshot()).toEqual(before);
     await page.locator('#select').click();
     await expect.poll(() => page.locator('.office-ppt-text-selection polygon').count()).toBe(2);
-    await page.keyboard.press('Control+c');
+    await page.keyboard.press('ControlOrMeta+c');
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('AB');
     await page.keyboard.insertText('XY');
     await expect.poll(() => page.locator('#draft').textContent()).toBe('XYCD');
@@ -673,7 +675,7 @@ test('preserves script formatting when Enter splits a styled paragraph and the d
     await page.goto(`${origin}/?scripted=1`);
     await page.locator('#toggle').click();
     await page.locator('[data-office-text-editor]').waitFor();
-    await page.keyboard.press('Control+Home');
+    await page.keyboard.press(documentStart);
     await page.keyboard.press('ArrowRight');
     await page.keyboard.press('Enter');
     await expect.poll(() => page.locator('#draft').textContent()).toBe('A\nBCD');
@@ -708,7 +710,7 @@ test('uses SVG hit geometry, keeps native undo through acknowledgement, and pain
     await expect.poll(() => page.locator('#draft').textContent()).toBe(`${before}新增`);
     await page.locator('#ack').click();
     await input.focus();
-    await page.keyboard.press('Control+z');
+    await page.keyboard.press('ControlOrMeta+z');
     await expect.poll(() => page.locator('#draft').textContent()).toBe(before);
     const cdp = await context.newCDPSession(page);
     await cdp.send('Input.imeSetComposition', {
@@ -753,19 +755,19 @@ test('copies and cuts logical text, pastes plain paragraphs, and preserves undo'
     await page.locator('#toggle').click();
     const before = await page.locator('#draft').textContent();
     await page.locator('#select').click();
-    await page.keyboard.press('Control+c');
+    await page.keyboard.press('ControlOrMeta+c');
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('中文');
-    await page.keyboard.press('Control+x');
+    await page.keyboard.press('ControlOrMeta+x');
     await expect.poll(() => page.locator('#draft').textContent()).toBe(before!.slice(2));
-    await page.keyboard.press('Control+z');
+    await page.keyboard.press('ControlOrMeta+z');
     await expect.poll(() => page.locator('#draft').textContent()).toBe(before);
     await page.locator('#select').click();
     await page.evaluate(() => navigator.clipboard.writeText('粘贴\n\n尾段'));
-    await page.keyboard.press('Control+v');
+    await page.keyboard.press('ControlOrMeta+v');
     await expect
       .poll(() => page.locator('#draft').textContent())
       .toBe(`粘贴\n\n尾段${before!.slice(2)}`);
-    await page.keyboard.press('Control+z');
+    await page.keyboard.press('ControlOrMeta+z');
     await expect.poll(() => page.locator('#draft').textContent()).toBe(before);
   } finally {
     await context.close();

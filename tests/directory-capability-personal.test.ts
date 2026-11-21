@@ -14,7 +14,7 @@ import { SqliteAuthorityCeilingSource } from '@keeco/identity';
 import {
   directoryCapabilityDefinitions,
   personalContactCapabilityDefinitions
-} from '../packages/plugins/src/builtin/directory/capabilities.js';
+} from '../packages/plugins/src/modules/directory/capabilities.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 
 let directory: string;

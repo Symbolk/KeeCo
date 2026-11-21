@@ -20,107 +20,6 @@ async function walk(dir) {
     )
   ).flat();
 }
-
-// Native controls and inline editors that predate the shared-control boundary
-// and still need an owner-led migration. Entries match file + rule with a
-// count: more matches stay unexpected, fewer matches fail as stale.
-const NATIVE_CONTROL_RULES = {
-  button: 'native button bypasses shared controls',
-  input: 'native input bypasses shared controls',
-  textarea: 'native textarea bypasses shared controls',
-  select: 'native select bypasses shared controls',
-  details: 'native details bypasses shared controls',
-  summary: 'native summary bypasses shared controls'
-};
-
-const KNOWN_NATIVE_CONTROLS = [
-  {
-    file: 'app/kee/KeeActivity.tsx',
-    owner: 'zhpeng',
-    reason: 'Activity disclosures and pickers still use native controls',
-    rules: { details: 3, summary: 3, select: 3 }
-  },
-  {
-    file: 'app/kee/KeeActivityRecords.tsx',
-    owner: 'zhpeng',
-    reason: 'Activity record disclosures still use native details elements',
-    rules: { details: 5, summary: 5 }
-  },
-  {
-    file: 'app/kee/KeeSharedGuidance.tsx',
-    owner: 'zhpeng',
-    reason: 'Shared guidance disclosures and attention controls still use native controls',
-    rules: { details: 2, summary: 2, textarea: 2, select: 2 }
-  },
-  {
-    file: 'app/kee/KeeSharedMemory.tsx',
-    owner: 'zhpeng',
-    reason: 'Shared memory picker and disclosures still use native controls',
-    rules: { select: 1, details: 2, summary: 2 }
-  },
-  {
-    file: 'app/kee/KeeSyncSettings.tsx',
-    owner: 'zhpeng',
-    reason: 'Sync settings picker and disclosure still use native controls',
-    rules: { select: 1, details: 1, summary: 1 }
-  },
-  {
-    file: 'app/pages/DeviceSessionGrants.tsx',
-    owner: 'zhpeng',
-    reason: 'Device grant invitation form still uses native controls',
-    rules: { input: 1, details: 1, summary: 1, select: 1 }
-  },
-  {
-    file: 'app/genui/SessionVersionCompare.tsx',
-    owner: 'zhpeng',
-    reason: 'Version compare disclosure still uses a native details element',
-    rules: { details: 1, summary: 1 }
-  },
-  {
-    file: 'app/session/SessionMessageText.tsx',
-    owner: 'zhpeng',
-    reason: 'Inline citation trigger must keep the text flow; a shared button cannot stay inline',
-    rules: { button: 1 }
-  },
-  {
-    file: 'app/session/TaskDependencyGraph.tsx',
-    owner: 'zhpeng',
-    reason: 'Dependency graph node paints its own layout; needs a shared graph control',
-    rules: { button: 1 }
-  },
-  {
-    file: '../../packages/plugins/src/builtin/office/client/OfficePptTextEditor.tsx',
-    owner: 'zhoujiping',
-    reason:
-      'Transparent text overlay for PPT slide editing; a shared editor cannot keep the SVG-aligned overlay',
-    rules: {
-      'interactive DOM role belongs in a shared control': 1,
-      'editable DOM belongs in a shared editor': 1
-    }
-  }
-];
-
-function consumeKnownViolations(violations, known) {
-  const remaining = [...violations];
-  const stale = [];
-  for (const entry of known) {
-    for (const [rule, count] of Object.entries(entry.rules)) {
-      const message = `${entry.file}: ${NATIVE_CONTROL_RULES[rule] ?? rule}`;
-      let matched = 0;
-      for (let index = remaining.length - 1; index >= 0 && matched < count; index -= 1) {
-        if (remaining[index] === message) {
-          remaining.splice(index, 1);
-          matched += 1;
-        }
-      }
-      if (matched !== count) {
-        stale.push(`${message} (expected ${count}, found ${matched}; owner ${entry.owner})`);
-      }
-    }
-  }
-  return { remaining, stale };
-}
-
 test('KeeCo component entry points own UI dependencies and styling', async () => {
   const violations = [];
   const composerClasses = new Set(
@@ -302,9 +201,7 @@ test('KeeCo component entry points own UI dependencies and styling', async () =>
       }
       check(sf);
     }
-  const { remaining, stale } = consumeKnownViolations(violations, KNOWN_NATIVE_CONTROLS);
-  assert.deepEqual(stale, [], 'stale shared-control baseline entries must be removed');
-  assert.deepEqual(remaining, [], 'new shared-control violations must use shared controls');
+  assert.deepEqual(violations, []);
 });
 
 test('host control appearance cannot bypass the component library through aliases', () => {
@@ -340,8 +237,7 @@ test('appearance audit follows nested positive selectors without treating exclus
       .page .keeco-select { width: 100%; }
     `
     );
-    // The fixture exercises the detector itself, not the host allowlist.
-    const violations = controlAudit.findControlOverrides(fixture, { knownOverrides: [] });
+    const violations = controlAudit.findControlOverrides(fixture);
     assert.equal(violations.length, 7);
     assert.ok(violations.some((message) => message.includes('.keeco-input')));
     assert.ok(violations.some((message) => message.includes('background: purple')));

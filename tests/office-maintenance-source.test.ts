@@ -8,7 +8,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { SqliteDocumentStore, type DocumentConsumerGuard } from '@keeco/document';
-import type { ReviewScope } from '@keeco/plugins/builtin/office';
+import type { ReviewScope } from '@keeco/plugins/documents';
 import {
   historyContentDigest,
   runHistorySource,

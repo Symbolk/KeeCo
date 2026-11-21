@@ -9,32 +9,32 @@ import {
   migratedBuiltinModules,
   pendingBuiltinModules,
   type CapabilityPermissionPort
-} from '@keeco/plugins/builtin';
+} from '@keeco/plugins/catalog';
 import {
   knowledgeCapabilityDefinitions,
   knowledgeToolSchema,
   knowledgeTools
-} from '@keeco/plugins/builtin/knowledge';
-import { directoryCapabilityDefinitions, directoryTools } from '@keeco/plugins/builtin/directory';
+} from '@keeco/plugins/knowledge';
+import { directoryCapabilityDefinitions, directoryTools } from '@keeco/plugins/directory';
 import {
   automationCreatorNativeTools,
   automationCreatorTools,
   conversationAutomationSchema
 } from '@keeco/automation';
-import { interactionNativeTools } from '@keeco/plugins/builtin/interactions';
+import { interactionNativeTools } from '@keeco/plugins/interactions';
 import {
   agentRuntimeTools,
   searchToolCatalog,
   recordedEvidenceParameters,
   sessionRuntimeTools
-} from '@keeco/plugins/builtin/sessions';
+} from '@keeco/plugins/sessions';
 import {
   projectContextTools,
   projectGitTools,
   projectManagementTools
-} from '@keeco/plugins/builtin/projects';
-import { sessionManagementTools } from '@keeco/plugins/builtin/session-management';
-import { workflowAuthoringTools } from '@keeco/plugins/builtin/workflows';
+} from '@keeco/plugins/projects';
+import { sessionManagementTools } from '@keeco/plugins/session-management';
+import { workflowAuthoringTools } from '@keeco/plugins/workflows';
 import {
   peerFileNativeTools,
   createPeerSyncPlugin,
@@ -43,37 +43,37 @@ import {
   projectEnvironmentNativeTools,
   type ProjectEnvironmentToolsPort,
   projectProcessNativeTools
-} from '@keeco/plugins/builtin/project-files';
-import { memoryTools, memoryWriteToolSchema } from '@keeco/plugins/builtin/memory';
-import { researchReportSchema, researchToolDefinitions } from '@keeco/plugins/builtin/research';
+} from '@keeco/plugins/project-files';
+import { memoryTools, memoryWriteToolSchema } from '@keeco/plugins/memory';
+import { researchReportSchema, researchToolDefinitions } from '@keeco/plugins/research';
 import {
   BROWSER_TOOL_WHITELIST,
   BROWSER_USE_CORDIS_PLUGIN,
   createBrowserUseCordisPlugin,
   createBrowserUseToolAccess
-} from '@keeco/plugins/builtin/browser';
+} from '@keeco/plugins/browser';
 import {
   COMPUTER_TOOL_WHITELIST,
   COMPUTER_USE_CORDIS_PLUGIN,
   createComputerUseCordisPlugin,
   createComputerUseToolAccess
-} from '@keeco/plugins/builtin/computer';
+} from '@keeco/plugins/computer-use';
 import {
   OFFICE_DEPLOYMENT_INSTALLATION,
   OFFICE_PLUGIN_KEY,
-  createOfficePlugin,
   isOfficeOperation
-} from '@keeco/plugins/builtin/office';
+} from '@keeco/plugins/documents';
+import { createOfficePlugin } from '@keeco/plugins/documents';
 import { InMemoryDocumentStore } from '@keeco/document';
 import { Context } from '@keeco/cordis';
-import { skillCreatorTools, skillOptimizerTools, skillTools } from '@keeco/plugins/builtin/skills';
+import { skillCreatorTools, skillOptimizerTools, skillTools } from '@keeco/plugins/skills';
 import {
   AGENT_CREATOR_COMMANDS,
   AGENT_OPTIMIZE_COMMANDS,
   agentAuthoringTools,
   agentCreatorTools,
   agentOptimizerTools
-} from '@keeco/plugins/builtin/agents';
+} from '@keeco/plugins/agents';
 
 function runRecord(): RunRecord {
   return {
@@ -137,9 +137,12 @@ describe('builtin module catalogue', () => {
       builtinModules.every(
         (entry) =>
           entry.entrypoint ===
-          (entry.module === 'automation'
-            ? '@keeco/automation'
-            : `@keeco/plugins/builtin/${entry.module}`)
+          '@keeco/plugins/' +
+            (entry.module === 'office'
+              ? 'documents'
+              : entry.module === 'computer'
+                ? 'computer-use'
+                : entry.module)
       )
     ).toBe(true);
   });
@@ -173,7 +176,7 @@ describe('builtin module catalogue', () => {
         'device.handoff.status',
         'device.handoff.abort'
       ],
-      skills: ['skill-hub.search', 'skill-hub.request_install']
+      skills: ['skill.list_installed', 'skill-hub.search', 'skill-hub.request_install']
     };
     const context = new Context();
     const attachSync = vi.fn(() => () => {});
@@ -210,11 +213,16 @@ describe('builtin module catalogue', () => {
           ...context.peerSync.tools,
           ...context.peerHandoff.tools
         ],
-        skills: skillTools({ skillHub: async () => null })
+        skills: skillTools({
+          installedSkillCatalog: async () => {
+            throw new Error('fixture_authority_refused');
+          },
+          skillHub: async () => null
+        })
       };
       expect(attachSync).toHaveBeenCalledWith(sync);
       expect(attachHandoff).toHaveBeenCalledWith(handoff);
-      expect(Object.values(additions).flat()).toHaveLength(25);
+      expect(Object.values(additions).flat()).toHaveLength(26);
       for (const module of ['sessions', 'project-files', 'skills'] as const) {
         const registered = builtinModule(module)!;
         const actual = owners[module].filter((tool) => additions[module].includes(tool.id));
@@ -260,7 +268,7 @@ describe('builtin module catalogue', () => {
       expect(entry.owner).toBe(
         entry.module === 'automation'
           ? 'packages/automation'
-          : `packages/plugins/src/builtin/${entry.module}`
+          : `packages/plugins/src/modules/${entry.module}`
       );
       expect(entry.capabilities?.length).toBe(entry.operationCount);
       await expect(entry.load()).resolves.toBeTypeOf('object');
@@ -343,6 +351,8 @@ describe('builtin session runtime tools', () => {
       'session.meeting.read',
       'session.meeting.next',
       'session.meeting.update',
+      'session.member.result',
+      'agent.executePlan',
       'session.prompt',
       'intent.suggest',
       'session.continuation',

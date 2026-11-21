@@ -8,11 +8,7 @@ import {
   type RepositoryPushHost,
   type RepositoryPushSource
 } from '@keeco/connections';
-import {
-  ProjectError,
-  readOwnedProject,
-  type ProjectGitIndexPort
-} from '@keeco/plugins/builtin/sessions';
+import { ProjectError, readOwnedProject, type ProjectGitIndexPort } from '@keeco/plugins/sessions';
 import {
   NativeRepositoryPushTransport,
   RepositoryPush,
@@ -23,7 +19,7 @@ import {
   RepositoryIntegration,
   type RepositoryPushAccess,
   type RepositoryPushTransportFactory
-} from '@keeco/plugins/builtin/project-files';
+} from '@keeco/plugins/project-files';
 import { ContainerRepositoryGitRuntime } from './repository-git-runtime.js';
 import { ProjectWorkspaceManager, type WorkspaceSyncReport } from './project-workspace.js';
 

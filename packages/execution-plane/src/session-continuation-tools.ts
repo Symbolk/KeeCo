@@ -1,6 +1,6 @@
 import type { Pool } from 'pg';
 import { readResourceIdentity } from '@keeco/identity';
-import { readPersonalCompanion } from '@keeco/plugins/builtin/sessions';
+import { readPersonalCompanion } from '@keeco/plugins/sessions';
 
 /** Read-only recommendations. Opening one fills a draft; it never sends a message. */
 export function createSessionContinuationTools(pool: Pool) {

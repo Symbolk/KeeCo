@@ -10,7 +10,7 @@ import {
   type RunStore,
   type RunToolEvidence
 } from '@keeco/agent-runtime';
-import { toolFailureReadbackSupported } from '@keeco/plugins/builtin/sessions';
+import { toolFailureReadbackSupported } from '@keeco/plugins/sessions';
 import {
   sealModelDispatchInput,
   legacyPressureStrategy,

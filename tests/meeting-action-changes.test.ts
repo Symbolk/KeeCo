@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { meetingActionChangeSchema, type MeetingDigest } from '@keeco/contracts';
-import { validateMeetingActionChanges } from '../packages/plugins/src/builtin/meeting/action-changes.js';
+import { validateMeetingActionChanges } from '../packages/plugins/src/modules/meeting/action-changes.js';
 
 const action = { text: '检查播放器', owner: '小林', due: '周五', sources: [1] };
 const correction = { ...action, due: '下周一', sources: [1, 2] };

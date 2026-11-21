@@ -12,7 +12,7 @@ import {
   type SessionExecutionPort,
   type SessionGoalStore,
   type SessionStore
-} from '@keeco/plugins/builtin/sessions';
+} from '@keeco/plugins/sessions';
 
 export type GoalExecutionStore = SessionStore & Partial<Pick<SessionGoalStore, 'getGoal'>>;
 

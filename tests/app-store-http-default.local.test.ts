@@ -54,7 +54,7 @@ it('does not seed the retired HTTP application in either local catalog', async (
     const applications = await get('/api/v1/applications');
     expect(applications.statusCode).toBe(404);
     expect((await get('/api/v1/standard-plugins/packages')).statusCode).toBe(200);
-    expect((await get('/api/v1/standard-plugins/package-archive')).json()).toEqual([]);
+    expect((await get('/api/v1/standard-plugins/package-archive')).statusCode).toBe(404);
   } finally {
     await host?.close();
     await rm(root, { recursive: true, force: true });

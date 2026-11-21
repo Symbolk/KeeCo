@@ -9,8 +9,8 @@ import {
   CandidateConfigurationService,
   AgentLifecycleService
 } from '@keeco/agent-platform';
-import { SqliteAppStoreCatalog } from '../packages/app-store/dist/index.js';
-import { AgentAppStoreSource } from '../packages/plugins/dist/composition/app-store-agent.js';
+import { SqliteAppStoreCatalog } from '@keeco/plugin-platform/resources';
+import { AgentPublicationSource } from '../packages/plugins/dist/modules/agents/publication.js';
 import { seedDerivation } from './helpers/agent-derivation-source.js';
 
 it('does not turn a newly created derivative and successful native admission into upstream publication rights', async () => {
@@ -42,7 +42,7 @@ it('does not turn a newly created derivative and successful native admission int
       channel: 'stable',
       actor: h.actor.userId
     });
-    const source = new AgentAppStoreSource(catalog, store, {
+    const source = new AgentPublicationSource(catalog, store, {
       authorize: async () => true,
       owner: async (creation) => creation.creator
     });

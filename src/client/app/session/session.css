@@ -602,12 +602,20 @@
   gap: 6px;
 }
 .sess-user-stack {
+  --sess-user-bubble-width: min(calc(var(--dsh-chat-content-width, 748px) * 0.702), 82%);
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   gap: var(--keeco-space-2);
   min-width: 0;
-  max-width: min(calc(var(--dsh-chat-content-width, 748px) * 0.702), 82%);
+  max-width: var(--sess-user-bubble-width);
+}
+.sess-user-stack:has(> .sess-attachments > .sess-media-file) {
+  width: 100%;
+  max-width: 100%;
+}
+.sess-user-stack:has(> .sess-attachments > .sess-media-file) > .sess-message-bubble {
+  max-width: var(--sess-user-bubble-width);
 }
 .sess-round-pin-card {
   border-radius: 13px;
@@ -766,6 +774,15 @@
   border-radius: 9px;
   background: var(--sess-subtle);
   font-size: var(--keeco-font-body);
+}
+.sess-task-info {
+  overflow-wrap: anywhere;
+}
+.sess-collaboration-tasks {
+  padding-inline-start: 1.25rem;
+}
+.sess-collaboration-tabs {
+  min-width: 0;
 }
 .sess-activity-head {
   display: flex;
@@ -1382,6 +1399,27 @@
   color: var(--sess-text);
   font-weight: var(--keeco-weight-regular);
 }
+.sess-plan-summary progress {
+  width: 3rem;
+  height: 4px;
+  margin-inline-end: var(--keeco-space-2);
+  vertical-align: middle;
+  appearance: none;
+  border: 0;
+  border-radius: 4px;
+  overflow: hidden;
+  color: var(--keeco-color-primary);
+  background: var(--keeco-color-border);
+}
+.sess-plan-summary progress::-webkit-progress-bar {
+  background: var(--keeco-color-border);
+}
+.sess-plan-summary progress::-webkit-progress-value {
+  background: var(--keeco-color-primary);
+}
+.sess-plan-summary progress::-moz-progress-bar {
+  background: var(--keeco-color-primary);
+}
 .sess-plan-progress {
   margin-left: auto;
   font-size: var(--keeco-font-caption);
@@ -1724,6 +1762,10 @@
   justify-content: flex-end;
   gap: 6px;
   max-width: 88%;
+}
+.sess-attachments:has(> .sess-media-file) {
+  width: min(100%, 26rem);
+  max-width: 100%;
 }
 .sess-attachment {
   display: inline-flex;

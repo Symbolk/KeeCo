@@ -5,6 +5,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { artifactImageType, artifactKind } from '../../../shared/domain/artifactPayload';
 import { HtmlArtifactFrame } from './HtmlArtifactPreview';
+import { FileAudioPlayer, FileVideoPlayer } from './FilePlayback';
 import './FileVisualPreview.css';
 
 export function filePreviewKind(name: string, mediaType = '') {
@@ -100,6 +101,7 @@ export function FileMediaPreview({
   kind,
   url,
   poster,
+  autoPlay,
   bytes,
   onFailure = () => {}
 }: {
@@ -107,6 +109,7 @@ export function FileMediaPreview({
   kind: string;
   url?: string;
   poster?: string | undefined;
+  autoPlay?: boolean | undefined;
   bytes?: Uint8Array;
   onFailure?: (message: string) => void;
 }) {
@@ -125,26 +128,17 @@ export function FileMediaPreview({
     return <PdfContent name={name} url={url} bytes={bytes} onFailure={onFailure} />;
   if (kind === 'audio')
     return (
-      <audio
-        className="file-visual-audio"
-        aria-label={name}
-        preload="metadata"
-        controls
-        src={url}
-        onError={() => onFailure(interfaceCopy('音频编码暂不支持，无法播放。'))}
-      />
+      <FileAudioPlayer key={url} name={name} url={url} autoPlay={autoPlay} onFailure={onFailure} />
     );
   if (kind === 'video')
     return (
-      <video
-        className="file-visual-video"
-        aria-label={name}
-        preload="metadata"
-        playsInline
+      <FileVideoPlayer
+        key={url}
+        name={name}
+        url={url}
         poster={poster}
-        controls
-        src={url}
-        onError={() => onFailure(interfaceCopy('视频编码暂不支持，无法播放。'))}
+        autoPlay={autoPlay}
+        onFailure={onFailure}
       />
     );
   return null;

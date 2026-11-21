@@ -1,7 +1,16 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ArrowUpRight, Download, Expand, FileText, Headphones, Link2 } from 'lucide-react';
+import {
+  ArrowUpRight,
+  Download,
+  Expand,
+  Headphones,
+  Link2,
+  LoaderCircle,
+  Play
+} from 'lucide-react';
 import { ConversationContentButton } from '@keeco/components/advanced/ConversationContent';
 import { Button, Modal } from '@keeco/components/basic';
+import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
 import { FileMediaPreview } from '@keeco/components/advanced/resourceDocument/FileVisualPreview';
 import type { PluginDeliveryAttachment } from '@keeco/contracts';
 import { formatByteSize, resourceTypeLabel } from '../../shared/domain/artifactPayload';
@@ -26,18 +35,19 @@ export function attachmentLinkId(href?: string) {
     );
   return match?.[1];
 }
-function useMediaTransport() {
+export function useMediaTransport() {
   const remote = useRemoteSession();
   return useMemo(() => (remote ? createRemoteSessionAttachments(remote) : null), [remote]);
 }
-function useMediaUrl(
+export function useMediaUrl(
   id: string | undefined,
   transport: ReturnType<typeof useMediaTransport>,
-  requested: boolean
+  requested: boolean | number
 ): { url?: string; error?: string } {
   const [result, setResult] = useState<{
     id: string;
     transport: typeof transport;
+    requested: typeof requested;
     url?: string;
     error?: string;
   }>();
@@ -50,13 +60,14 @@ function useMediaUrl(
       .then((blob) => {
         if (controller.signal.aborted) return;
         url = URL.createObjectURL(blob);
-        setResult({ id, transport, url });
+        setResult({ id, transport, requested, url });
       })
       .catch((error: unknown) => {
         if (!controller.signal.aborted)
           setResult({
             id,
             transport,
+            requested,
             error: error instanceof Error ? error.message : copy('附件读取失败')
           });
       });
@@ -67,7 +78,9 @@ function useMediaUrl(
   }, [id, transport, requested]);
   if (!id) return {};
   if (!transport) return { url: attachmentDownloadUrl(id) };
-  return result?.id === id && result.transport === transport ? result : {};
+  return result?.id === id && result.transport === transport && result.requested === requested
+    ? result
+    : {};
 }
 
 export function AttachmentDownload({
@@ -167,6 +180,8 @@ export function SessionImage({ src, caption }: { src: string; caption: string })
   const [failed, setFailed] = useState(false);
   const resolved = useMediaUrl(id, transport, true);
   const url = id ? resolved.url : src;
+  const status =
+    resolved.error ?? (failed ? copy('图片无法显示') : !url ? copy('正在读取附件…') : undefined);
   return (
     <figure className="sess-media-card sess-photo">
       <ConversationContentButton
@@ -183,10 +198,7 @@ export function SessionImage({ src, caption }: { src: string; caption: string })
         <span className="sess-media-row">
           <span className="sess-media-info">
             <strong>{caption}</strong>
-            <small>
-              {resolved.error ??
-                (failed ? copy('图片无法显示') : !url ? copy('正在读取附件…') : copy('查看原图'))}
-            </small>
+            {status && <small>{status}</small>}
           </span>
           <Expand size={16} aria-hidden="true" />
         </span>
@@ -225,7 +237,13 @@ export function SessionMediaFile({
 }) {
   const { artifactId, mediaType = '', fileName = title, posterId, sizeBytes } = media;
   const transport = useMediaTransport();
-  const [requested, setRequested] = useState(false);
+  const [request, setRequest] = useState<{
+    id: string;
+    transport: typeof transport;
+    attempt: number;
+  }>();
+  const requested =
+    request?.id === artifactId && request.transport === transport ? request.attempt : 0;
   const [failure, setFailure] = useState('');
   const kind = mediaType.startsWith('audio/')
     ? 'audio'
@@ -234,6 +252,7 @@ export function SessionMediaFile({
       : 'file';
   const src = useMediaUrl(kind === 'file' ? undefined : artifactId, transport, requested);
   const poster = useMediaUrl(posterId, transport, requested);
+  const loading = Boolean(requested && !src.url && !src.error);
   const format =
     /\.([a-z\d]{1,8})$/i.exec(fileName)?.[1]?.toUpperCase() ?? resourceTypeLabel(mediaType);
   const info = (
@@ -252,13 +271,29 @@ export function SessionMediaFile({
       name={fileName}
       url={src.url}
       poster={poster.url}
+      autoPlay={Boolean(transport && requested)}
       onFailure={setFailure}
     />
   ) : (
     kind !== 'file' && (
-      <Button type="text" disabled={requested} onClick={() => setRequested(true)}>
-        {copy(requested ? '正在读取附件…' : '加载播放')}
-      </Button>
+      <div className="sess-media-load" data-kind={kind}>
+        <Button
+          type="text"
+          className="sess-media-request"
+          aria-label={src.error ? copy('重试') : copy('加载播放')}
+          title={src.error ? copy('重试') : copy('加载播放')}
+          disabled={loading}
+          icon={
+            loading ? (
+              <LoaderCircle size={18} aria-hidden />
+            ) : (
+              <Play size={kind === 'video' ? 24 : 18} fill="currentColor" aria-hidden />
+            )
+          }
+          onClick={() => setRequest({ id: artifactId, transport, attempt: requested + 1 })}
+        />
+        {loading && <span role="status">{copy('正在读取附件…')}</span>}
+      </div>
     )
   );
   return (
@@ -267,7 +302,11 @@ export function SessionMediaFile({
       <div className="sess-media-row">
         {kind !== 'video' && (
           <span className="sess-media-icon">
-            {kind === 'audio' ? <Headphones size={18} /> : <FileText size={18} />}
+            {kind === 'audio' ? (
+              <Headphones size={18} />
+            ) : (
+              <FileTypeIcon name={fileName} mediaType={mediaType} size={24} />
+            )}
           </span>
         )}
         {kind === 'file' && onOpen ? (

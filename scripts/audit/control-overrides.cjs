@@ -90,6 +90,20 @@ const KNOWN_OVERRIDES = [
     selector:
       '.office-ppt-font-menu .keeco-button[class], .office-ppt-paragraph-menu .keeco-button[class], .office-ppt-drawing-grid .keeco-button[class]',
     properties: ['padding-inline']
+  },
+  {
+    file: 'app/session/sessionMedia.css',
+    owner: 'zhpeng',
+    reason: 'Session media play button needs a shared circular media control',
+    selector: '.sess-media-load .sess-media-request',
+    properties: ['border-radius', 'background', 'color']
+  },
+  {
+    file: 'app/session/sessionMedia.css',
+    owner: 'zhpeng',
+    reason: 'Session media play button needs a shared circular media control',
+    selector: ".sess-media-load[data-kind='video'] .sess-media-request",
+    properties: ['background', 'border', 'color']
   }
 ];
 function normalizeSelector(selector) {

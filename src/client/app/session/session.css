@@ -1446,7 +1446,7 @@
   vertical-align: middle;
   appearance: none;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--keeco-radius-checkbox);
   overflow: hidden;
   color: var(--keeco-color-primary);
   background: var(--keeco-color-border);

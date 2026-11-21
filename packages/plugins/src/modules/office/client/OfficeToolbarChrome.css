@@ -952,6 +952,6 @@
 }
 .office-ppt-find-notice {
   margin-left: auto;
-  color: var(--keeco-color-text-tertiary, #98a2b3);
+  color: var(--keeco-color-text-tertiary);
   font-size: 12px;
 }

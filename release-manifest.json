@@ -1,10 +1,10 @@
 {
-  "release": "keeco-aad7521c646f",
-  "sourceDigest": "aad7521c646f1fc43eaa5834ce627028926eec8a39842837feacfff12b37e3c7",
+  "release": "keeco-22d0a8ae4683",
+  "sourceDigest": "22d0a8ae468389e4f226cf9251ba17dc72d34a0f490520a4154237744268fd5a",
   "sourceFiles": [
     {
       "file": ".dockerignore",
-      "sha256": "89853c9904bb3ea8586b8da58164926997c6481a81348b9825bd074bb13597ea"
+      "sha256": "cbf65afd8ea13814130f5a1656e9ece12755a88463e39af828f23ff6fb47fd23"
     },
     {
       "file": ".npmrc",
@@ -15600,7 +15600,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeEditor.css",
-      "sha256": "0a44efe672c94fa2c5619021ed9944dd0176feb166d80ed909b9f134ce097dee"
+      "sha256": "3248394ba3a19c1c981c6ed08da43209ea857a61c1f5b4d1b1f884cecf1f35fe"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeGenerationActivity.test.tsx",
@@ -15832,7 +15832,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeSuite.css",
-      "sha256": "18c13eab478c6a787bd5a35be309a2d779f346a17c826bb934f2d6b5dc3b0079"
+      "sha256": "8f58b9a5e962446ecab0167456923002db16567bf6be2c86144477a25d909eac"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeSuiteToolbar.tsx",
@@ -15848,7 +15848,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeToolbarChrome.css",
-      "sha256": "7a5c439b23340efca284aed09e15008a7a38a0ebe62ee686338303553e0055bb"
+      "sha256": "d962d36745f6c2985285d037fab13826e834a6781f51246df9afb6220ff3d6e4"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeToolbarChrome.tsx",
@@ -24784,7 +24784,7 @@
     },
     {
       "file": "src/client/app/session/session.css",
-      "sha256": "bc295a3935b71171f8e6d64dfd86138d0feb8f3ae6164ba312d06395a8671b4c"
+      "sha256": "af8fc6d3585c399800b9cc602311312c0e33cba5668e63433aa5330b70e028d4"
     },
     {
       "file": "src/client/app/session/sessionApi.ts",

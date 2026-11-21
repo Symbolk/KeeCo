@@ -442,7 +442,7 @@
   .office-slide-filmstrip:has(
     > .keeco-split-handle:is(:hover, :focus-visible, .keeco-split-handle-active)
   ) {
-    border-right-color: var(--ant-color-primary, #3264d6);
+    border-right-color: var(--keeco-color-primary);
   }
   .office-slide-filmstrip > .keeco-split-handle::after {
     display: none;

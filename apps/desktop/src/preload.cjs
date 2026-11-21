@@ -47,6 +47,7 @@ const CHANNELS = Object.freeze({
   revealDataRoot: 'keeco-host:reveal-data-root',
   chooseLocalFolder: 'keeco-host:choose-local-folder',
   listLocalFolder: 'keeco-host:list-local-folder',
+  listLocalFolderPage: 'keeco-host:list-local-folder-page',
   trustLocalFolder: 'keeco-host:trust-local-folder',
   openLocalFile: 'keeco-host:open-local-file',
   closeLocalFolder: 'keeco-host:close-local-folder',
@@ -66,6 +67,9 @@ function sanitizePickOptions(options) {
 }
 
 const localFiles = {
+  supportsDocumentOpen: process.platform === 'darwin',
+  listPage: (token, parts, cursor) =>
+    ipcRenderer.invoke(CHANNELS.listLocalFolderPage, token, parts, cursor),
   choose: () => ipcRenderer.invoke(CHANNELS.chooseLocalFolder),
   list: (token, parts) => ipcRenderer.invoke(CHANNELS.listLocalFolder, token, parts),
   setTrust: (token, trusted) => ipcRenderer.invoke(CHANNELS.trustLocalFolder, token, trusted),

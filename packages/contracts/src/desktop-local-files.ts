@@ -19,7 +19,18 @@ export interface DesktopLocalEntry {
   kind: 'directory' | 'document' | 'file' | 'link';
 }
 
+export interface DesktopLocalFilePage {
+  entries: DesktopLocalEntry[];
+  next: { snapshot: string; offset: number } | null;
+}
+
 export interface DesktopLocalFiles {
+  readonly supportsDocumentOpen?: boolean;
+  listPage?(
+    token: string,
+    segments: string[],
+    cursor?: NonNullable<DesktopLocalFilePage['next']>
+  ): Promise<DesktopLocalFilePage>;
   choose(): Promise<DesktopLocalFolderChoice | null>;
   list(token: string, segments: string[]): Promise<DesktopLocalEntry[]>;
   setTrust(token: string, trusted: boolean): Promise<DesktopLocalFolder>;

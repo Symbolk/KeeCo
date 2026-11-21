@@ -64,7 +64,10 @@ it('offers an external self-development profile without replacing the current id
     encoding: 'utf8'
   });
   const external = join(root, '..', '.' + basename(root) + '-keeco-host', 'config.yaml');
-  expect(result).toContain(JSON.stringify(realpathSync(external)));
+  expect(result).toContain('npm run dev -- --self-development');
+  expect(configSchema.parse(YAML.parse(readFileSync(external, 'utf8'))).personal?.dataRoot).toBe(
+    realpathSync(join(external, '..'))
+  );
   expect(readFileSync(local, 'utf8')).toBe('# existing profile');
 });
 

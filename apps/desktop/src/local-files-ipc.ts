@@ -67,6 +67,11 @@ export function registerLocalFiles(
   handle(HOST_IPC.listLocalFolder, (files, token: string, parts: string[]) =>
     files.list(token, parts)
   );
+  handle(
+    HOST_IPC.listLocalFolderPage,
+    (files, token: string, parts: string[], cursor?: Parameters<LocalFiles['listPage']>[2]) =>
+      files.listPage(token, parts, cursor)
+  );
   handle(HOST_IPC.trustLocalFolder, (files, token: string, trusted: boolean) => {
     if (typeof trusted !== 'boolean') throw new Error('invalid_trust');
     return files.setTrust(token, trusted);

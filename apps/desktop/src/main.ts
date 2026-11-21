@@ -404,7 +404,9 @@ class DesktopHost {
         },
         confirm: async (path) =>
           this.window ? confirmLocalFolder(this.window, path, this.language) : 'cancel',
-        openDocument: (path) => shell.openPath(path),
+        ...(platform === 'darwin' && {
+          openDocument: (reference: string) => shell.openPath(reference)
+        }),
         reveal: (path) => shell.showItemInFolder(path)
       });
     }

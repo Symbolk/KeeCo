@@ -12,7 +12,6 @@ import {
   Grid2X2,
   PanelBottom,
   ChevronDown,
-  Search,
   PaintRoller,
   Eraser,
   LayoutTemplate,
@@ -32,6 +31,7 @@ import {
 import { OfficePptToolbarFrame, OfficePptStandaloneInsert } from './OfficePptToolbarLayout';
 import { OfficeToolbarTabs, OfficePendingCommand } from './OfficeToolbarChrome';
 import { OfficePptRibbonPanels } from './OfficePptRibbonPanels';
+import { OfficePptFindReplace } from './OfficePptFindReplace';
 import { OfficePptTableMenu, OfficePptChartMenu } from './OfficePptInsertMenus';
 import { OfficeShapeGallery } from './OfficeShapeGallery';
 import { OfficePptFontTools } from './OfficePptFontTools';
@@ -267,7 +267,7 @@ export function OfficePptAdvancedTools({
         )}
         {!toolbarHidden ? (
           <div className="office-ppt-toolbar-quick">
-            <OfficePendingCommand label={interfaceCopy('查找和替换')} icon={Search} compact />
+            <OfficePptFindReplace session={session} slide={slide} />
             <OfficePptToolbarModeMenu
               mode={toolbarMode}
               onChange={setToolbarMode}

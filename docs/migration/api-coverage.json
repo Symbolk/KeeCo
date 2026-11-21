@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-11-21T02:28:50.535Z",
+  "updatedAt": "2026-11-21T05:26:54.717Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -8889,7 +8889,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-tools.ts:258",
+        "locator": "apps/api/src/plugin-tools.ts:246",
         "route": "POST /api/self/v1/plugins/:installation/tools/:tool"
       },
       "evidence": [
@@ -10589,7 +10589,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/DeviceSessionGrants.tsx",
-          "line": 266,
+          "line": 268,
           "group": "DeviceSessionGrants",
           "anchor": "/api/v1/account/device-access/revoke-session-grant"
         }
@@ -10874,7 +10874,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/app.ts:12216",
+        "locator": "apps/api/src/app.ts:12217",
         "route": "GET /api/v1/account/devices/presence"
       },
       "evidence": [
@@ -10958,7 +10958,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/kee/KeeActivity.tsx",
-          "line": 34,
+          "line": 35,
           "group": "data",
           "anchor": "/api/v1/account/kee/home"
         }
@@ -10993,7 +10993,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/kee/KeeActivity.tsx",
-          "line": 66,
+          "line": 67,
           "group": "EnterpriseKeeHome",
           "anchor": "/api/v1/account/kee/snapshot"
         }
@@ -15872,25 +15872,25 @@
       "frontendCallers": [
         {
           "file": "src/client/app/kee/KeeActivity.tsx",
-          "line": 184,
+          "line": 185,
           "group": "r",
           "anchor": "/api/v1/connectors/devices/lan/sessions-request"
         },
         {
           "file": "src/client/app/kee/KeeActivity.tsx",
-          "line": 243,
+          "line": 244,
           "group": "reply",
           "anchor": "/api/v1/connectors/devices/lan/sessions-request"
         },
         {
           "file": "src/client/app/kee/KeeActivity.tsx",
-          "line": 401,
+          "line": 400,
           "group": "r",
           "anchor": "/api/v1/connectors/devices/lan/sessions-request"
         },
         {
           "file": "src/client/app/kee/KeeActivity.tsx",
-          "line": 436,
+          "line": 437,
           "group": "r",
           "anchor": "/api/v1/connectors/devices/lan/sessions-request"
         },
@@ -19334,7 +19334,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/kee/KeeActivity.tsx",
-          "line": 119,
+          "line": 120,
           "group": "local",
           "anchor": "/api/v1/kee/connections/activity"
         }
@@ -19373,13 +19373,13 @@
       "frontendCallers": [
         {
           "file": "src/client/app/kee/KeeActivity.tsx",
-          "line": 272,
+          "line": 273,
           "group": "action",
           "anchor": "/api/v1/kee/connections/collaborate"
         },
         {
           "file": "src/client/app/kee/KeeActivity.tsx",
-          "line": 285,
+          "line": 286,
           "group": "retry",
           "anchor": "/api/v1/kee/connections/collaborate"
         }
@@ -19483,7 +19483,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/kee/KeeWorkspace.tsx",
-          "line": 197,
+          "line": 198,
           "group": "homeSource",
           "anchor": "/api/v1/kee/home-source"
         }
@@ -19513,7 +19513,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/kee/KeeActivity.tsx",
-          "line": 166,
+          "line": 167,
           "group": "changeSource",
           "anchor": "/api/v1/kee/home-source"
         }
@@ -19579,7 +19579,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/kee/KeeSyncSettings.tsx",
-          "line": 25,
+          "line": 26,
           "group": "settings",
           "anchor": "/api/v1/kee/sync"
         }
@@ -19609,7 +19609,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/kee/KeeSyncSettings.tsx",
-          "line": 47,
+          "line": 48,
           "group": "change",
           "anchor": "/api/v1/kee/sync"
         }
@@ -45460,19 +45460,19 @@
       "method": "GET",
       "path": "/api/v1/system",
       "matchPath": "/api/v1/system",
-      "locator": "apps/api/src/app.ts:7209"
+      "locator": "apps/api/src/app.ts:7210"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/events",
       "matchPath": "/api/v1/monitor/events",
-      "locator": "apps/api/src/app.ts:7220"
+      "locator": "apps/api/src/app.ts:7221"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/stream",
       "matchPath": "/api/v1/monitor/stream",
-      "locator": "apps/api/src/app.ts:12605"
+      "locator": "apps/api/src/app.ts:12606"
     },
     {
       "method": "POST",
@@ -47453,7 +47453,7 @@
       },
       {
         "file": "src/client/app/pages/DeviceSessionGrants.tsx",
-        "line": 246,
+        "line": 248,
         "group": "DeviceSessionGrants",
         "kind": "apiCommand"
       },

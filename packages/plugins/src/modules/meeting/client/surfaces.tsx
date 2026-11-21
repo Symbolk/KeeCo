@@ -1,3 +1,4 @@
+import { FileAudioPlayer } from '@keeco/components/advanced/resourceDocument/FilePlayback';
 import { ViewTabs } from '@keeco/components/basic/ViewTabs';
 import { speechModelSelections } from '@keeco/plugins/speech/client/api/asrStream';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
@@ -534,7 +535,7 @@ function MeetingRecordContent({
   const [returnTab, setReturnTab] = useState<'notes' | 'history'>();
   const returnPoint = useRef<string | undefined>(undefined);
   const [playbackError, setPlaybackError] = useState('');
-  const playbackRequest = useRef<{ id: string; seconds: number } | null>(null);
+  const playbackRequest = useRef<{ id: string; seconds: number; play: boolean } | null>(null);
   const [selectedAudio, setSelectedAudio] = useState<string>();
   const [locatedAudio, setLocatedAudio] = useState<string>();
   const audioPlayer = useRef<HTMLAudioElement>(null);
@@ -640,14 +641,19 @@ function MeetingRecordContent({
         Number.isFinite(player.duration) ? Math.max(0, player.duration - 0.1) : request.seconds
       )
     );
+    if (!request.play) {
+      player.pause();
+      return;
+    }
     void player.play().catch(() => setPlaybackError('无法自动播放，请使用播放器重试。'));
   }
-  function listen(source: MeetingSource) {
+  function listen(source: MeetingSource, play = true) {
     const segment = value && nearbyMeetingAudio(value, source);
     if (!segment) return;
     setPlaybackError('');
     playbackRequest.current = {
       id: segment.attachmentId,
+      play,
       seconds:
         Math.max(0, Math.min(source.elapsedMs, segment.endMs) - segment.startMs - 8000) / 1000
     };
@@ -1025,16 +1031,12 @@ function MeetingRecordContent({
                       }
                       disabled={!value || !nearbyMeetingAudio(value, source)}
                       onClick={() => {
-                        const segment = value && nearbyMeetingAudio(value, source);
-                        if (!segment) return;
-                        playbackRequest.current = null;
-                        setPlaybackError('');
-                        setSelectedAudio(segment.attachmentId);
-                        setLocatedAudio(segment.attachmentId);
+                        listen(source, false);
                         requestAnimationFrame(() => {
-                          const player = audioPlayer.current;
-                          player?.scrollIntoView({ block: 'nearest' });
-                          player?.focus({ preventScroll: true });
+                          const button =
+                            audioPlayer.current?.parentElement?.querySelector('button');
+                          button?.scrollIntoView({ block: 'nearest' });
+                          button?.focus({ preventScroll: true });
                         });
                       }}
                     >
@@ -1094,19 +1096,16 @@ function MeetingRecordContent({
                 </Button>
               </p>
             ) : null}
-            <audio
+            <FileAudioPlayer
+              key={audioId}
+              mediaRef={audioPlayer}
               onLoadedMetadata={startPlayback}
-              onError={() => {
+              onFailure={() => {
                 playbackRequest.current = null;
                 setPlaybackError('录音读取失败，请重试。');
               }}
-              key={audioId}
-              ref={audioPlayer}
-              tabIndex={0}
-              controls
-              preload="metadata"
-              aria-label={`会议录音回放 ${audioIndex + 1}`}
-              src={
+              name={`会议录音回放 ${audioIndex + 1}`}
+              url={
                 nativePlayback
                   ? loadedAudio?.id === audioId
                     ? loadedAudio.url

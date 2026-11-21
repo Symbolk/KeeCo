@@ -2,7 +2,6 @@ import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import AdminApp from './App';
-import { defaultThemePalette } from '../shared/theme';
 
 function renderRoot() {
   return render(
@@ -35,7 +34,7 @@ describe('admin shared appearance preferences', () => {
 
   it('follows shared settings changed in another window, including custom color edits', async () => {
     renderRoot();
-    await waitFor(() => expect(primary()).toBe(defaultThemePalette.primary));
+    await waitFor(() => expect(primary()).toBe('#0369a1'));
     act(() => {
       localStorage.setItem('tlaic.app.themePackageId', 'custom');
       localStorage.setItem('tlaic.app.customThemeColor.v1', '#be185d');

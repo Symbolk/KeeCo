@@ -70,6 +70,7 @@ describe('management menu availability', () => {
     expect(tenant.find((item) => item.key === 'session-monitor')?.to).toBe(
       '/tenant/session-monitor?tid=tenant-a'
     );
+    const hiddenTenantKeys = new Set(['gateway-security', 'speech-recognition']);
     for (const [view, items] of [
       ['center', center],
       ['tenant', tenant]
@@ -77,16 +78,16 @@ describe('management menu availability', () => {
       const layoutKeys = getAdminMenuLayout(view).flatMap((node) =>
         'itemKey' in node ? [node.itemKey] : node.children.map((child) => child.itemKey)
       );
-      // These routes have documentation and direct links but no tenant sidebar entry.
-      const routeOnly = view === 'tenant' ? ['gateway-security', 'speech-recognition'] : [];
-      expect(layoutKeys.sort()).toEqual(
-        items
-          .map((item) => item.key)
-          .filter((key) => !routeOnly.includes(key))
-          .sort()
-      );
-      for (const key of routeOnly) expect(items.find((item) => item.key === key)?.to).toBeTruthy();
-    }
+      if (view === 'tenant') {
+        for (const hiddenKey of hiddenTenantKeys) expect(layoutKeys).not.toContain(hiddenKey);
+      }
+      const expectedKeys =
+        view === 'tenant'
+          ? items.map((item) => item.key).filter((key) => !hiddenTenantKeys.has(key))
+          : items.map((item) => item.key);
+      expect(layoutKeys.sort()).toEqual(expectedKeys.sort());
+      for (const key of hiddenTenantKeys)
+        expect(items.find((item) => item.key === key)?.to).toBeTruthy();    }
     expect(tenant.find((item) => item.key === 'agent-runtime-observability')).toBeDefined();
     expect(tenant.find((item) => item.key === 'usage')?.to).toBe('/tenant/usage?tid=tenant-a');
     // WP12 步骤 5 运维页: present, and gated on the sandbox.read ops permission.

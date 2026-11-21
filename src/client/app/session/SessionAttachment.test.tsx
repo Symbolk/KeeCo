@@ -1,7 +1,16 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { SessionAttachment, SessionAttachmentPreview } from './SessionAttachment';
+import {
+  SessionAttachment,
+  SessionAttachmentGroup,
+  SessionAttachmentPreview
+} from './SessionAttachment';
 import { FileOpenProvider } from '../../shared/pluginUI/fileNavigation';
+import * as sessionAccess from './SessionAccess';
+import * as remoteAttachments from './remoteSessionAttachments';
+import * as mobileDevice from '../../shared/api/mobileDevice';
+import * as nativeTransport from '../../shared/api/mobileNativeTransport';
+import { SessionMediaFile } from './SessionMedia';
 const api = vi.hoisted(() => ({ read: vi.fn(), blob: vi.fn(), download: vi.fn() }));
 vi.mock('../../shared/api/agentAttachments', () => ({
   getAgentAttachment: api.read,
@@ -34,8 +43,117 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.restoreAllMocks();
 });
 describe('Session attachment preview', () => {
+  it('browses uploaded images in message order across a document that still opens in the workspace', async () => {
+    const photo = (id: string) => ({
+      id,
+      name: id + '.png',
+      mediaType: 'image/png',
+      sizeBytes: 10
+    });
+    let finishFirst!: () => void;
+    const first = new Promise<ReturnType<typeof photo>>((resolve) => {
+      finishFirst = () => resolve(photo('one'));
+    });
+    const documentFile = {
+      id: 'doc',
+      name: '周报.pdf',
+      mediaType: 'application/pdf',
+      sizeBytes: 30
+    };
+    api.read.mockImplementation((id: string) =>
+      id === 'one' ? first : Promise.resolve(id === 'doc' ? documentFile : photo(id))
+    );
+    api.blob.mockResolvedValue(new Blob(['png']));
+    const openFile = vi.fn(() => true);
+    render(
+      <FileOpenProvider openFile={openFile}>
+        <SessionAttachmentGroup ids={['one', 'doc', 'two']} />
+      </FileOpenProvider>
+    );
+    await screen.findByRole('button', { name: 'two.png' });
+    finishFirst();
+    const initial = await screen.findByRole('button', { name: 'one.png' });
+    await waitFor(() => expect(initial.classList.contains('sess-gallery-tile')).toBe(true));
+    fireEvent.click(initial);
+    await screen.findByRole('dialog', { name: 'one.png' });
+    fireEvent.click(screen.getByRole('button', { name: '下一张' }));
+    expect(screen.getByRole('dialog', { name: 'two.png' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: '下载原图' }).getAttribute('download')).toBe('two.png');
+    fireEvent.click(screen.getByRole('button', { name: /Close|关闭/ }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: '周报.pdf' }));
+    expect(openFile).toHaveBeenCalledOnce();
+    expect(openFile).toHaveBeenCalledWith(expect.objectContaining({ id: 'doc' }));
+  });
+  it('reads a large native gallery original on demand and exports the selected local attachment', async () => {
+    vi.spyOn(nativeTransport, 'hasMobileNativeCarrier').mockReturnValue(true);
+    const small = new Blob(['png'], { type: 'image/png' });
+    const large = new Blob([new Uint8Array(5 * 1024 * 1024)], { type: 'image/png' });
+    api.read.mockImplementation(async (id: string) => ({
+      id,
+      name: id + '.png',
+      mediaType: 'image/png',
+      sizeBytes: id === 'large' ? large.size : small.size
+    }));
+    api.blob.mockImplementation(async (id: string) => (id === 'large' ? large : small));
+    createObjectURL.mockImplementation((blob: Blob) => 'blob:' + blob.size);
+    const deviceAction = vi
+      .spyOn(mobileDevice, 'performMobileDeviceAction')
+      .mockRejectedValueOnce(new Error('无法导出原图'))
+      .mockResolvedValue({ status: 'completed' });
+    render(<SessionAttachmentGroup ids={['small', 'large']} />);
+    const first = await screen.findByRole('button', { name: 'small.png' });
+    await waitFor(() => expect(first.querySelector('img')).toBeTruthy());
+    fireEvent.click(first);
+    await screen.findByRole('dialog', { name: 'small.png' });
+    expect(api.blob.mock.calls.some(([id]) => id === 'large')).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: '下一张' }));
+    expect((await screen.findByRole('img', { name: 'large.png' })).getAttribute('src')).toBe(
+      'blob:' + large.size
+    );
+    const download = screen.getByRole('button', { name: '下载原图' });
+    fireEvent.click(download);
+    expect((await screen.findByRole('alert')).textContent).toBe('无法导出原图');
+    fireEvent.click(download);
+    await waitFor(() =>
+      expect(deviceAction).toHaveBeenLastCalledWith('file.export', { attachmentId: 'large' })
+    );
+    fireEvent.click(screen.getByRole('button', { name: '上一张' }));
+    await screen.findByRole('dialog', { name: 'small.png' });
+    fireEvent.click(screen.getByRole('button', { name: '下载原图' }));
+    await waitFor(() =>
+      expect(deviceAction).toHaveBeenLastCalledWith('file.export', { attachmentId: 'small' })
+    );
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:' + large.size);
+    expect(api.download).not.toHaveBeenCalled();
+  });
+  it('loads paired media on demand, retries a failed read and releases it on replacement', async () => {
+    const target = { pairingId: 'pair', grantId: 'grant', deviceId: 'peer', sessionId: 'chat' };
+    vi.spyOn(sessionAccess, 'useRemoteSession').mockReturnValue(target);
+    const transport = remoteAttachments.createRemoteSessionAttachments(target);
+    const read = vi
+      .spyOn(transport, 'readBlob')
+      .mockRejectedValueOnce(new Error('读取失败'))
+      .mockResolvedValue(new Blob(['audio'], { type: 'audio/wav' }));
+    vi.spyOn(remoteAttachments, 'createRemoteSessionAttachments').mockReturnValue(transport);
+    const media = { artifactId: 'recording', mediaType: 'audio/wav' };
+    const view = render(<SessionMediaFile media={media} title="播报" />);
+    expect(read).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '加载播放' }));
+    fireEvent.click(await screen.findByRole('button', { name: '重试' }));
+    await screen.findByRole('button', { name: '播放音频：播报' });
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(view.container.querySelector('audio')?.autoplay).toBe(true);
+    view.rerender(
+      <SessionMediaFile media={{ ...media, artifactId: 'other' }} title="另一份播报" />
+    );
+    expect(screen.getByRole('button', { name: '加载播放' })).toBeTruthy();
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:attachment');
+  });
   it('keeps pending input in its preview dialog even inside a file workspace', async () => {
     const openFile = vi.fn(() => true);
     const onClose = vi.fn();

@@ -26,6 +26,7 @@ it('upgrades the original execution ledger and reopens without changing historic
       sessionId = newEntityId();
     await db.query('INSERT INTO projects(id) VALUES(?)', [projectId]);
     await db.query('INSERT INTO sessions(id) VALUES(?)', [sessionId]);
+    await initializeCodingRoots(db);
     // The exact original migration is retained so checksum checks remain meaningful.
     await db.migrate('local-code-executions', 1, [
       {

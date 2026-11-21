@@ -92,6 +92,7 @@ export function scoreHarnessTask({ id, turns, tools }) {
         tool.sourceCallId &&
         catalog.some(
           (source) =>
+            tools.indexOf(source) < tools.indexOf(tool) &&
             source.callId === tool.sourceCallId &&
             source.name === tool.sourceTool &&
             source.themeIds.some((id) => tool.idsInReadPage?.includes(id) && final.includes(id))

@@ -12,6 +12,7 @@ import {
   SessionMediaFile,
   type DeliveryMedia
 } from './SessionMedia';
+import { SessionImageGallery } from './SessionImageGallery';
 import SessionMessageText from './SessionMessageText';
 
 /** Only host delivery events and authorized attachment references produce players. */
@@ -63,11 +64,24 @@ export function PluginDeliveryMessage({
         }}
       />
     );
+  const attachments = (media?.attachments ?? []).filter(
+    (file) => file.artifactId !== typedFile?.artifactId
+  );
+  const groupPrimary =
+    !body && !evidenceUrl && typedFile?.mediaType?.startsWith('image/') ? typedFile : undefined;
+  const groups: DeliveryMedia[][] = [];
+  if (groupPrimary) groups.push([groupPrimary]);
+  for (const file of attachments) {
+    const last = groups.at(-1);
+    if (file.mediaType?.startsWith('image/') && last?.[0]?.mediaType?.startsWith('image/'))
+      last.push(file);
+    else groups.push([file]);
+  }
   return (
     <section className="sess-message-bubble sess-delivery" aria-label={title}>
       {media?.name && <div className="sess-delivery-byline">{media.name}</div>}
       <h3>{title}</h3>
-      {typedFile && renderFile(typedFile)}
+      {typedFile && !groupPrimary && renderFile(typedFile)}
       {body && (
         <SessionMessageText
           text={body}
@@ -78,7 +92,21 @@ export function PluginDeliveryMessage({
       {typedFile?.fileName && media?.evidenceId && evidenceUrl && !body.includes(evidenceUrl) && (
         <AttachmentDownload id={media.evidenceId}>{copy('来源证据')}</AttachmentDownload>
       )}
-      {media?.attachments?.map(renderFile)}
+      {groups.map((files) =>
+        files.length === 1 ? (
+          renderFile(files[0]!)
+        ) : (
+          <SessionImageGallery
+            key={files[0]!.artifactId}
+            photos={files.map((file) => ({
+              id: file.artifactId,
+              src: attachmentDownloadUrl(file.artifactId),
+              caption: file.fileName ?? title,
+              ...(file.sizeBytes === undefined ? {} : { sizeBytes: file.sizeBytes })
+            }))}
+          />
+        )
+      )}
       {error && <p role="alert">{error}</p>}
       {preview && (
         <SessionAttachmentPreview attachment={preview} onClose={() => setPreview(undefined)} />

@@ -3,7 +3,11 @@ import { transcriptPolicy } from './sessionTranscriptPolicy';
 import { AuthContext } from '@keeco/shared/auth/AuthContext';
 import { DecisionMarker, DecisionMarkers } from '../kee/DecisionMarker';
 import { discussionAuthor } from './discussionAuthor';
-import CollaborationActivity, { memberActivityRows, MemberJoinCard } from './CollaborationActivity';
+import CollaborationActivity, {
+  memberActivityRows,
+  MemberJoinCard,
+  CollaborationTasks
+} from './CollaborationActivity';
 import { withMemberArrivals, type SessionAgentMember } from './memberConversation';
 import { planSummary } from '@keeco/components/advanced/conversation/dsh/plan-summary';
 import { ReasoningRow } from '@keeco/components/advanced/conversation/dsh/ReasoningRow';
@@ -104,7 +108,7 @@ import ReplyFeedback from './ReplyFeedback';
 import { completedReplyRun } from './productTaskObservations';
 import { goalStatusLabels, goalAttentionText } from './goalPresentation';
 import SessionMessageText from './SessionMessageText';
-import { SessionAttachment } from './SessionAttachment';
+import { SessionAttachmentGroup } from './SessionAttachment';
 import {
   SessionMessagePluginText,
   SessionMessageApplications
@@ -525,13 +529,9 @@ function UserMessageItem({
           />
         )}
       {Array.isArray(payload.attachmentVersionIds) && payload.attachmentVersionIds.length ? (
-        <div className="sess-attachments" aria-label={interfaceCopy('消息附件')}>
-          {payload.attachmentVersionIds
-            .filter((id) => typeof id === 'string')
-            .map((id) => (
-              <SessionAttachment key={id} attachmentId={id} />
-            ))}
-        </div>
+        <SessionAttachmentGroup
+          ids={payload.attachmentVersionIds.filter((id) => typeof id === 'string')}
+        />
       ) : null}
       {payload.rejected ? (
         <span className="sess-item-flag" role="note">
@@ -972,7 +972,8 @@ function PlanItem({
         onToggle={() => setExpanded(!expanded)}
         contentLayoutClassName="sess-dsh-tool-content"
         collapsedContent={
-          <span>
+          <span className="sess-plan-summary">
+            {steps.length > 0 && <progress aria-hidden="true" max={steps.length} value={summary.done} />}
             {steps.length ? `${summary.done}/${steps.length}` : null}
             {!expanded && summaryText
               ? ` · ${summaryText}${!completedOnly && summary.activeExtra ? ` +${summary.activeExtra}` : ''}`
@@ -2159,6 +2160,7 @@ export default function SessionTimeline({
           }}
         >
           <div className="sess-chat-projection">
+            <CollaborationTasks items={items} hasOlder={hasOlder} />
             {state.session?.nativeHistory?.state === 'unavailable' && (
               <p className="sess-muted" role="status">
                 {interfaceCopy('历史暂未加载，请刷新重试。')}

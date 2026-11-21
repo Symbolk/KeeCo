@@ -191,9 +191,17 @@ describe('PackageStore content identity', () => {
   it('fails loud when one (name, version) holds two content digests', async () => {
     const root = await workdir();
     const store = new PackageStore(join(root, 'store'));
-    const versionRoot = join(root, 'store', 'packages', '%40keeco%2Falpha', '1.0.0');
-    await mkdir(join(versionRoot, 'aaaaaaaaaaaaaaaa'), { recursive: true });
-    await mkdir(join(versionRoot, 'bbbbbbbbbbbbbbbb'), { recursive: true });
+    // Two digest directories for one (name, version) is a corrupt state, so it
+    // cannot be produced through install(); the layout must come from
+    // contentDir() to match production encoding.
+    await mkdir(
+      store.contentDir({ name: '@keeco/alpha', version: '1.0.0', contentDigest: 'a'.repeat(64) }),
+      { recursive: true }
+    );
+    await mkdir(
+      store.contentDir({ name: '@keeco/alpha', version: '1.0.0', contentDigest: 'b'.repeat(64) }),
+      { recursive: true }
+    );
     await expect(store.findContentDir('@keeco/alpha', '1.0.0')).rejects.toThrow(
       /multiple content digests/
     );

@@ -1,9 +1,16 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { DiagramBlock, isDiagramFenceLanguage } from '@keeco/plugins/builtin/sessions/client';
 import { CopyButton } from '@keeco/components/basic/Controls';
 import { Children, isValidElement, useState, type ReactNode } from 'react';
 
 /** Keep code literal and copy the exact source, with an honest clipboard failure. */
-export default function SessionCodeBlock({ children }: { children?: ReactNode }) {
+export default function SessionCodeBlock({
+  children,
+  renderDiagrams = true
+}: {
+  children?: ReactNode;
+  renderDiagrams?: boolean;
+}) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const [copyState, setCopyState] = useState('复制');
@@ -13,6 +20,12 @@ export default function SessionCodeBlock({ children }: { children?: ReactNode })
     : undefined;
   const text = typeof props?.children === 'string' ? props.children : undefined;
   const language = props?.className?.match(/language-([^\s]+)/)?.[1] ?? '代码';
+  if (renderDiagrams && text !== undefined && isDiagramFenceLanguage(language))
+    return (
+      <div className="agent-message-content">
+        <DiagramBlock code={text.replace(/\n$/, '')} language={language} />
+      </div>
+    );
   return (
     <div className="sess-code-block">
       <div className="sess-code-head">

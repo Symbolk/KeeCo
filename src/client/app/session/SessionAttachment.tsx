@@ -1,10 +1,12 @@
-import { SessionMediaFile } from './SessionMedia';
+import { GalleryViewer, type GalleryPhoto } from './SessionImageGallery';
+import { interfaceCopy as copy } from '../../shared/interfaceCopy';
+import { attachmentDownloadUrl, SessionMediaFile } from './SessionMedia';
 import { singleImageFit } from '@keeco/components/advanced/conversation/dsh/single-image-fit';
 import { useRemoteSession } from './SessionAccess';
 import { createRemoteSessionAttachments } from './remoteSessionAttachments';
 import { ConversationContentButton } from '@keeco/components/advanced/ConversationContent';
 import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getAgentAttachment, readAgentAttachmentBlob } from '../../shared/api/agentAttachments';
 import type { AgentAttachmentView } from '../../shared/api/types';
 import { FilePreviewDialog } from '../workspace/FilePreviewDialog';
@@ -114,14 +116,61 @@ export function SessionAttachmentPreview({
   );
 }
 
+type RegisterImage = (id: string, photo?: GalleryPhoto) => void;
+
+export function SessionAttachmentGroup({ ids }: { ids: string[] }) {
+  const [images, setImages] = useState<Record<string, GalleryPhoto>>({});
+  const [selected, select] = useState<string>();
+  const registerImage: RegisterImage = useCallback((id, photo) => {
+    setImages((previous) => {
+      if (!photo && !previous[id]) return previous;
+      const next = { ...previous };
+      if (photo) next[id] = photo;
+      else delete next[id];
+      return next;
+    });
+  }, []);
+  const photos = ids.flatMap((id) => (images[id] ? [images[id]!] : []));
+  const grouped = photos.length > 1;
+  const index = photos.findIndex((photo) => photo.id === selected);
+  return (
+    <div
+      className="sess-attachments"
+      aria-label={copy('消息附件')}
+      data-gallery={grouped || undefined}
+    >
+      {ids.map((id, i) => (
+        <SessionAttachment
+          key={id + i}
+          attachmentId={id}
+          registerImage={registerImage}
+          onBrowse={grouped ? select : undefined}
+        />
+      ))}
+      {grouped && index >= 0 && (
+        <GalleryViewer
+          photos={photos}
+          index={index}
+          select={(i) => select(photos[i]?.id)}
+          close={() => select(undefined)}
+        />
+      )}
+    </div>
+  );
+}
+
 /** Attachment names and bytes come from the authorized attachment endpoint. */
 export function SessionAttachment({
   attachmentId,
   expectedContent,
+  registerImage,
+  onBrowse,
   presentation
 }: {
   attachmentId: string;
   presentation?: 'single-image';
+  registerImage?: RegisterImage;
+  onBrowse?: ((id: string) => void) | undefined;
   expectedContent?: Pick<AgentAttachmentView, 'contentDigest' | 'sizeBytes' | 'mediaType'>;
 }) {
   const { contentDigest, sizeBytes, mediaType } = expectedContent ?? {};
@@ -170,8 +219,21 @@ export function SessionAttachment({
     thumbnail ? artifactImageType(attachment.name, attachment.mediaType) : undefined,
     transport?.readBlob
   );
+  const image = kind === 'image' || kind === 'svg';
+  useEffect(() => {
+    if (!registerImage || !attachment || !image) return;
+    registerImage(attachmentId, {
+      id: attachment.id,
+      src: attachmentDownloadUrl(attachment.id),
+      caption: attachment.name,
+      sizeBytes: attachment.sizeBytes,
+      ...(url ? { previewUrl: url } : {})
+    });
+    return () => registerImage(attachmentId);
+  }, [registerImage, attachment, attachmentId, image, url]);
   const openAttachment = () => {
-    if (attachment && openFile) openFile(attachmentEntry(attachment));
+    if (attachment && image && onBrowse) onBrowse(attachment.id);
+    else if (attachment && openFile) openFile(attachmentEntry(attachment));
     else setOpen(true);
   };
   const preview = open && attachment && (
@@ -199,7 +261,7 @@ export function SessionAttachment({
     <>
       <ConversationContentButton
         kind="attachment"
-        className="sess-attachment"
+        className={onBrowse && image ? 'sess-attachment sess-gallery-tile' : 'sess-attachment'}
         data-visual={url ? true : undefined}
         disabled={!attachment}
         onClick={openAttachment}

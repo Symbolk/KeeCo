@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import CollaborationActivity, { memberActivityRows } from './CollaborationActivity';
 import {
@@ -9,6 +9,7 @@ import {
 } from './memberConversation';
 import { initialSessionViewState } from './sessionReducer';
 import type { TurnEntry, TimelineEntry } from './timelinePresentation';
+import { collaborationActivities } from './collaborationTasks';
 import type { SessionItemView } from './types';
 afterEach(cleanup);
 const item = (id: string, state: string, extra: Record<string, unknown> = {}): SessionItemView => ({
@@ -290,4 +291,49 @@ describe('Session agent conversations', () => {
       phase: 'final_answer'
     });
   });
+});
+
+it('keeps a join after both prerequisites and only connects the tasks present in the view', async () => {
+  const { taskLayout } = await import('./TaskDependencyGraph');
+  const tasks = collaborationActivities([
+    item('join', 'pending', { waitFor: ['a', 'b', 'missing', 'a'] }),
+    item('b', 'waiting_question', { waitFor: ['start'] }),
+    item('start', 'settled'),
+    item('a', 'settled', { waitFor: ['start'] })
+  ]);
+  const { columns, edges } = taskLayout(tasks);
+  expect(columns.map((group) => group.map((task) => task.id))).toEqual([
+    ['start'],
+    ['b', 'a'],
+    ['join']
+  ]);
+  expect(edges.map((edge) => [edge.source, edge.target])).toEqual([
+    ['a', 'join'],
+    ['b', 'join'],
+    ['start', 'b'],
+    ['start', 'a']
+  ]);
+});
+it('opens task details from a graph node and preserves the recorded failure on the list', async () => {
+  render(
+    <CollaborationTasks
+      items={[
+        item('a', 'settled'),
+        item('b', 'failed', { waitFor: ['a', 'unloaded'], failure: { message: '缺少归还记录' } })
+      ]}
+    />
+  );
+  fireEvent.click(screen.getByText(/协作活动 · 已载入/));
+  fireEvent.click(screen.getByRole('tab', { name: '依赖图' }));
+  // jsdom does not measure the canvas. Actual viewport sizing and focus are exercised in the browser.
+  const graph = await screen.findByRole('region', { name: '任务依赖图' });
+  const node = (await within(graph).findByText('任务 b')).closest('button')!;
+  fireEvent.click(node);
+  expect(screen.getByRole('region', { name: '任务详情' }).textContent).toContain('缺少归还记录');
+  expect(screen.getByRole('region', { name: '任务详情' }).textContent).toContain(
+    '任务 a；未载入的任务'
+  );
+  expect(screen.getByText('部分依赖任务不在当前视图中。')).toBeTruthy();
+  fireEvent.click(screen.getByRole('tab', { name: '任务列表' }));
+  expect(screen.getByText('任务 b · 失败')).toBeTruthy();
 });

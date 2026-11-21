@@ -6,6 +6,9 @@
   /* QR symbols retain scan contrast in both light and dark themes. */
   --keeco-color-qr-ink: #171717;
   --keeco-color-qr-paper: #ffffff;
+  /* Overlay controls retain contrast against video frames in either theme. */
+  --keeco-color-media-backdrop: #10131a;
+  --keeco-color-on-media: #ffffff;
   --keeco-font-caption: 12px;
   --keeco-leading-caption: 18px;
   --keeco-font-label: var(--keeco-font-body);

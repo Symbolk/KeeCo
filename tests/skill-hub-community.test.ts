@@ -28,12 +28,13 @@ describe('community Skill adapter', () => {
   it('uses trusted platform parameters for agent search and exposes only human-reviewed installation', async () => {
     const tenantId = newEntityId(),
       userId = newEntityId(),
-      assetId = newEntityId();
+      assetId = newEntityId(),
+      acquisitionId = newEntityId();
     const searchMcp = vi.fn(async () => ({ items: [], total: 0 }));
     const confirm = vi.fn();
     const preview = vi.fn(async () => ({
       record: {
-        id: newEntityId(),
+        id: acquisitionId,
         sourceKey: 'community',
         remoteAssetId: assetId,
         actualVersion: '1.2.0',
@@ -48,7 +49,7 @@ describe('community Skill adapter', () => {
           client: {
             listSources: () => [{ key: 'community' }],
             searchMcp,
-            publicSkills: { searchRepositories: async () => [] }
+            publicSkills: { searchRepositories: vi.fn(async () => []) }
           },
           acquisitions: { listInstalled: async () => [], preview, confirm }
         }) as never
@@ -79,7 +80,8 @@ describe('community Skill adapter', () => {
     ).toMatchObject({
       installed: false,
       status: 'awaiting_human_installation',
-      reviewUrl: `/session/${sessionId}?skillAcquisition=${(await preview.mock.results[0]!.value).record.id}`
+      acquisitionId,
+      reviewUrl: `/session/${sessionId}?skillAcquisition=${acquisitionId}`
     });
     expect(preview).toHaveBeenCalledWith({
       tenantId,

@@ -53,10 +53,10 @@ export interface CandidateConfigurationModel {
   readonly ingressProtocol: string;
   readonly upstreamProtocol: string;
   readonly routeStrategy: ModelRouteStrategy;
-  readonly rpmLimit: number;
-  readonly tpmLimit: number;
-  readonly contextWindowTokens: number;
-  readonly modelOutputTokens: number;
+  readonly rpmLimit: number | null;
+  readonly tpmLimit: number | null;
+  readonly contextWindowTokens: number | null;
+  readonly modelOutputTokens: number | null;
   readonly complianceTags: readonly string[];
   readonly revisionDigest: string;
   readonly routeRevisionDigest: string;
@@ -257,8 +257,8 @@ function validModelResolutions(values: readonly CandidateConfigurationModel[]): 
       !isValidPluginDigest(value.routeRevisionDigest) ||
       !isValidPluginDigest(value.policyDigest) ||
       (value.routeStrategy !== 'native' && value.routeStrategy !== 'pass') ||
-      value.rpmLimit < 0 ||
-      value.tpmLimit < 0 ||
+      (value.rpmLimit !== null && value.rpmLimit < 0) ||
+      (value.tpmLimit !== null && value.tpmLimit < 0) ||
       (value.complianceTags.length > 0 && !isSortedUniqueStrings(value.complianceTags))
     )
       return false;

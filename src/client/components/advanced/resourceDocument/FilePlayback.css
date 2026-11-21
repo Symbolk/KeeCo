@@ -1,0 +1,173 @@
+.file-video-player {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-width: 0;
+  background: var(--keeco-color-media-backdrop);
+}
+.file-video-player video {
+  display: block;
+  width: 100%;
+  max-height: 76dvh;
+  object-fit: contain;
+}
+.file-video-player:has(.file-video-start):not(:hover, :focus-within)
+  video:not(:fullscreen)::-webkit-media-controls {
+  opacity: 0;
+}
+.file-video-player .file-video-start.ant-btn {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  width: 56px;
+  height: 56px;
+  min-height: 0;
+  border-radius: var(--keeco-radius-round);
+  border: 1px solid color-mix(in srgb, var(--keeco-color-on-media) 64%, transparent);
+  color: var(--keeco-color-on-media);
+  background: color-mix(in srgb, var(--keeco-color-media-backdrop) 72%, transparent);
+  backdrop-filter: blur(8px);
+  box-shadow: var(--keeco-shadow-card);
+}
+.file-video-player .file-video-start.ant-btn:hover {
+  background: color-mix(in srgb, var(--keeco-color-media-backdrop) 90%, transparent);
+  color: var(--keeco-color-on-media);
+}
+.file-video-start svg,
+.file-audio-start svg.lucide-play {
+  margin-inline-start: 2px;
+}
+.file-video-player .file-video-start:focus-visible {
+  outline: 2px solid var(--keeco-color-on-media);
+  outline-offset: 3px;
+}
+.file-audio-player {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  min-width: 0;
+  width: min(100%, 36rem);
+  box-sizing: border-box;
+  margin-inline: auto;
+  padding: var(--keeco-space-3) var(--keeco-space-4);
+  color: var(--keeco-color-text-body);
+  background: var(--keeco-color-bg-container);
+  font-variant-numeric: tabular-nums;
+}
+.file-audio-player audio {
+  display: none;
+}
+.file-audio-player .file-audio-start.ant-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--keeco-radius-round);
+  color: var(--keeco-color-on-primary);
+  background: var(--keeco-color-primary);
+}
+.file-audio-player .file-audio-start.ant-btn:hover {
+  background: var(--keeco-color-primary-hover);
+  color: var(--keeco-color-on-primary);
+}
+.file-audio-timeline {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  padding-bottom: 8px;
+}
+.file-audio-timeline .file-audio-seek {
+  --seek-track: color-mix(
+    in srgb,
+    var(--keeco-color-text-body) 22%,
+    var(--keeco-color-bg-container)
+  );
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 30px;
+  min-height: 30px;
+  margin: 0;
+  padding: 0;
+  cursor: pointer;
+  background: transparent;
+}
+.file-audio-seek::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: var(--keeco-radius-pill);
+  background: linear-gradient(
+    to right,
+    var(--keeco-color-primary) var(--played),
+    var(--seek-track) var(--played)
+  );
+}
+.file-audio-seek::-moz-range-track {
+  height: 4px;
+  border-radius: var(--keeco-radius-pill);
+  background: var(--seek-track);
+}
+.file-audio-seek::-moz-range-progress {
+  height: 4px;
+  border-radius: var(--keeco-radius-pill);
+  background: var(--keeco-color-primary);
+}
+.file-audio-seek::-webkit-slider-thumb {
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  margin-top: -4px;
+  border-radius: var(--keeco-radius-round);
+  background: var(--keeco-color-primary);
+}
+.file-audio-seek::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 0;
+  border-radius: var(--keeco-radius-round);
+  background: var(--keeco-color-primary);
+}
+.file-audio-seek:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.file-audio-times {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+  margin-top: -4px;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  line-height: 1;
+  pointer-events: none;
+}
+.file-audio-player .file-audio-rate {
+  padding-inline: 4px;
+  min-width: 36px;
+  font-size: var(--keeco-font-label);
+  font-weight: var(--keeco-weight-medium);
+}
+.file-audio-player .file-audio-sound {
+  color: var(--keeco-color-text-secondary);
+}
+.file-audio-volume {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+}
+.file-audio-volume input {
+  flex: 1;
+  min-width: 60px;
+}
+.ant-popover .keeco-picker-popover:has(.file-audio-volume) {
+  width: min(13rem, calc(100vw - 24px));
+  padding-inline: var(--keeco-space-2);
+}
+@media (pointer: coarse) {
+  .file-audio-timeline .file-audio-seek {
+    height: 44px;
+  }
+}
+@media (forced-colors: active) {
+  .file-audio-timeline .file-audio-seek {
+    appearance: auto;
+  }
+}

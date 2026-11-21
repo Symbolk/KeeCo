@@ -1,5 +1,12 @@
 import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown';
-import type { Element, Text } from 'hast';
+import { PickerPopover } from '@keeco/components/basic';
+import { SessionImageGallery } from './SessionImageGallery';
+import {
+  articleLink,
+  paragraphImages,
+  rehypeSessionMedia,
+  sourceEntry
+} from './sessionRichMarkdown';
 import { useMemo } from 'react';
 import {
   AttachmentDownload,
@@ -16,20 +23,6 @@ import { remarkMemberTables } from './remarkMemberTables';
 import { remarkLineBreakTags } from '@keeco/plugins/sessions/client/remarkLineBreakTags';
 import SessionCodeBlock from './SessionCodeBlock';
 import { agentVisibleText } from '../pages/agentVisibleText';
-
-function articleLink(node?: Element) {
-  if (node?.tagName !== 'a' || node.children.some((child) => child.type !== 'text')) return;
-  const href = node.properties.href;
-  if (typeof href !== 'string' || !/^https?:\/\//i.test(href)) return;
-  try {
-    const url = new URL(href);
-    if (url.username || url.password) return;
-  } catch {
-    return;
-  }
-  const title = (node.children as Text[]).map((child) => child.value).join('');
-  return title ? { href, title } : undefined;
-}
 
 /** Block previews preserve the surrounding Markdown and never fetch link metadata. */
 export default function SessionMessageText({
@@ -60,13 +53,22 @@ export default function SessionMessageText({
   const remote = useRemoteSession();
   const components = useMemo<Components>(
     () => ({
-      pre: SessionCodeBlock,
+      pre: streaming
+        ? ({ children }) => <SessionCodeBlock renderDiagrams={false}>{children}</SessionCodeBlock>
+        : SessionCodeBlock,
       table: ({ children }) => (
         <div className="sess-markdown-table">
           <table>{children}</table>
         </div>
       ),
       p: ({ node, children }) => {
+        const photos = paragraphImages(node);
+        if (photos.length > 1)
+          return (
+            <SessionImageGallery
+              photos={photos.map((photo) => ({ ...photo, caption: photo.caption || copy('图片') }))}
+            />
+          );
         const sole = node?.children.length === 1 ? node.children[0] : undefined;
         if (sole?.type === 'element') {
           if (
@@ -83,28 +85,23 @@ export default function SessionMessageText({
             );
           }
           const link = articleLink(sole);
-          if (link) return <SessionLinkCard {...link} />;
+          if (link && !sole.properties.dataSourceTitle) return <SessionLinkCard {...link} />;
         }
         return <p>{children}</p>;
       },
       li: ({ node, children, ...props }) => {
         // The brief renderer retains citation key, date and publisher in the originals list.
-        const [meta, last] = node?.children ?? [];
-        if (
-          sourceListCards &&
-          node?.children.length === 2 &&
-          meta?.type === 'text' &&
-          last?.type === 'element' &&
-          /^[^·\n]+ · \d{4}-\d{2}-\d{2} · .+ · $/.test(meta.value)
-        ) {
-          const link = articleLink(last);
-          if (link)
-            return (
-              <li className="sess-source-item">
-                <SessionLinkCard {...link} detail={meta.value.slice(0, -3)} />
-              </li>
-            );
-        }
+        const source = sourceListCards ? sourceEntry(node) : undefined;
+        if (source)
+          return (
+            <li className="sess-source-item">
+              <SessionLinkCard
+                href={source.href}
+                title={source.title}
+                detail={[source.key, source.date, source.publisher].join(' · ')}
+              />
+            </li>
+          );
         return <li {...props}>{children}</li>;
       },
       img: ({ src, alt }) => {
@@ -115,7 +112,26 @@ export default function SessionMessageText({
           <img src={src} alt={alt ?? ''} loading="lazy" />
         );
       },
-      a: ({ href, children }) => {
+      a: ({ node, href, children }) => {
+        if (href && typeof node?.properties.dataSourceTitle === 'string')
+          return (
+            <PickerPopover
+              trigger="click"
+              content={
+                <div className="sess-citation-details">
+                  <strong>{node.properties.dataSourceTitle}</strong>
+                  <small>{String(node.properties.dataSourceMeta)}</small>
+                  <a href={href} target="_blank" rel="noopener noreferrer">
+                    {copy('打开原文')}
+                  </a>
+                </div>
+              }
+            >
+              <button className="sess-inline-citation" type="button">
+                {children}
+              </button>
+            </PickerPopover>
+          );
         const id = attachmentLinkId(href);
         if (id && downloadFile?.artifactId === id)
           return (
@@ -139,7 +155,7 @@ export default function SessionMessageText({
         );
       }
     }),
-    [sourceListCards, remote, downloadFile]
+    [sourceListCards, remote, downloadFile, streaming]
   );
   return (
     <div className="sess-message-markdown">
@@ -159,6 +175,7 @@ export default function SessionMessageText({
             ? [remarkGfm, remarkLineBreakTags, remarkMemberTables]
             : [remarkGfm, remarkLineBreakTags]
         }
+        rehypePlugins={[rehypeSessionMedia]}
         skipHtml
         components={components}
       >

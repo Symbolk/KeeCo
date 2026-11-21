@@ -104,8 +104,7 @@ export function pptxTextBatchCoverage(
     )
       return undefined;
     const { startScalar, endScalar } = command.range;
-    if (!Number.isSafeInteger(startScalar) || !Number.isSafeInteger(endScalar))
-      return undefined;
+    if (!Number.isSafeInteger(startScalar) || !Number.isSafeInteger(endScalar)) return undefined;
     const start = startScalar as number,
       end = endScalar as number;
     let left: number;

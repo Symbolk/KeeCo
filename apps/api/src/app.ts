@@ -2823,10 +2823,11 @@ async function buildAppCore(
   });
   const captureAccountPlugin = async (
     provider: string,
-    scope: { tenantId: string; userId: string }
+    scope: { tenantId: string; userId: string },
+    reader?: import('@keeco/credentials').CredentialMutationReader
   ) => {
     if (provider === 'feishu' || provider === 'feishu-calendar')
-      return captureFeishu(scope.tenantId, scope.userId);
+      return captureFeishu(scope.tenantId, scope.userId, reader);
     const bundle = accountBundles.find(
       (bundle) => bundle.supply.packageKey === '@keeco/bundle-' + provider
     );
@@ -2838,7 +2839,7 @@ async function buildAppCore(
       () => nativeBundleOwner.available(bundle.supply.digest),
       bundle.supply.packageKey,
       provider
-    )(scope.tenantId, scope.userId);
+    )(scope.tenantId, scope.userId, reader);
   };
   let resolveCommunity: import('./community-plugin-catalog.js').ResolveCommunity = async () => null;
   const captureFeishu = pool
@@ -4642,7 +4643,10 @@ async function buildAppCore(
         proof?.kind === 'account-session' &&
         request.headers['x-keeco-credential-audience'] !== 'management' &&
         request.url.startsWith('/api/v1/') &&
-        !request.url.startsWith('/api/v1/auth/')
+        !request.url.startsWith('/api/v1/auth/') &&
+        // Device presence only leases the verified login session. Importing
+        // every account plugin here delays the WebSocket upgrade unnecessarily.
+        request.url.split('?')[0] !== '/api/v1/account/devices/presence'
       ) {
         if (pool && (await pgAccountPluginContext(pool, proof.accountId)))
           await nativePluginAdmission.provision(proof);

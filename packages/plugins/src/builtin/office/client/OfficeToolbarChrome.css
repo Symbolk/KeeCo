@@ -433,15 +433,14 @@
 }
 /* #91: pin the command footprint so a control going live (pending placeholder
  * → enabled button) never resizes its toolbar row and moves the canvas. The
- * .ant-btn compound outspecifies the runtime-injected control-height reset. */
-.office-ppt-font-menu .keeco-button.ant-btn,
-.office-ppt-paragraph-menu .keeco-button.ant-btn,
-.office-ppt-drawing-grid .keeco-button.ant-btn {
+ * button selector outspecifies the shared control-height reset. */
+.office-ppt-font-menu button.keeco-button,
+.office-ppt-paragraph-menu button.keeco-button,
+.office-ppt-drawing-grid button.keeco-button {
   height: 28px;
   min-height: 28px;
-  padding-inline: 6px;
 }
-.office-ppt-font-menu .keeco-button.ant-btn {
+.office-ppt-font-menu button.keeco-button {
   width: 30px;
   min-width: 30px;
 }
@@ -467,9 +466,9 @@
   width: max-content;
   max-width: calc(100% - 24px);
   padding: 3px 8px;
-  border: 1px solid var(--app-border-soft, #e5e7eb);
-  border-radius: 10px;
-  box-shadow: 0 8px 24px rgb(15 23 42 / 0.12);
+  border: 1px solid var(--keeco-color-border);
+  border-radius: var(--keeco-radius-md);
+  box-shadow: var(--keeco-shadow-popup);
 }
 
 .office-ppt-tool-row {

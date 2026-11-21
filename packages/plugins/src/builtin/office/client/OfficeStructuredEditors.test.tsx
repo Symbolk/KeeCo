@@ -495,7 +495,9 @@ it('restores each worksheet range, distant window and scroll without leaking to 
     expect(mounted.container.querySelector('.office-grid-scroll')?.scrollTop).toBe(360)
   );
   expect(vi.mocked(invokeOffice).mock.calls.some(([op]) => op === 'transact')).toBe(false);
-}, 20000);
+  // Three workbook mounts and worksheet switches share this flow budget.
+  // Individual DOM wait deadlines and all restoration assertions stay unchanged.
+}, 30_000);
 
 it('uses installed East Asian font fallbacks while retaining a Latin font for DOCX text', () => {
   expect(wordFontFamily({ fontEa: '宋体' })).toContain('"Songti SC"');

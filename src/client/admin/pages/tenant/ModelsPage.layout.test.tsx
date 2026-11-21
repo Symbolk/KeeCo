@@ -45,6 +45,15 @@ vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ user: { tenantId: 'Tenant123456' } })
 }));
 
+vi.mock('./ModelDetailPage', () => ({
+  default: ({ modelId, onExit }: { modelId: string; onExit: () => void }) => (
+    <div>
+      <span data-testid="model-detail-id">{modelId}</span>
+      <button onClick={onExit}>返回模型列表</button>
+    </div>
+  )
+}));
+
 vi.mock('@keeco/shared/hooks', () => ({
   useCatalog: () => ({ data: [], isLoading: false, error: null }),
   useCatalogDefault: () => ({ data: { modelCatalogId: null } }),
@@ -538,7 +547,7 @@ describe('ModelsPage layout', () => {
     expect(getButton('更多')).toBeTruthy();
   });
 
-  it('opens model detail in a new tab when a row is clicked', () => {
+  it('opens model detail in a drawer and preserves the list when returning', async () => {
     const open = vi.fn();
     vi.stubGlobal('open', open);
     catalogRows.push(catalogFixture());
@@ -547,11 +556,12 @@ describe('ModelsPage layout', () => {
     const row = screen.getByText('GLM-5').closest('tr');
     expect(row).toBeTruthy();
     fireEvent.click(row!);
-    expect(open).toHaveBeenCalledWith(
-      '/tenant/models?tid=Tenant123456&id=Catalog1234',
-      '_blank',
-      'noopener,noreferrer'
-    );
+    expect(await screen.findByRole('dialog', { name: '模型详情' })).toBeTruthy();
+    expect((await screen.findByTestId('model-detail-id')).textContent).toBe('Catalog1234');
+    expect(open).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '返回模型列表' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByText('GLM-5').closest('tr')).toBe(row);
   });
 
   it('preserves mixed currencies, unconfigured rates and media pricing in the list editor', async () => {

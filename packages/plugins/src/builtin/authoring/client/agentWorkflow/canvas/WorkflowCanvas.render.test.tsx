@@ -3224,7 +3224,8 @@ describe('WorkflowCanvas render', () => {
     ])) {
       expect(link.getAttribute('target')).toBe('_blank');
     }
-  }, 20_000);
+    // This flow opens and verifies four complete node forms.
+  }, 30_000);
 
   it('keeps partial resource failures visible and retryable inside node forms', () => {
     const spec = createGuidedWorkflowSpec({

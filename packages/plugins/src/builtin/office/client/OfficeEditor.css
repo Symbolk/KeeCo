@@ -1679,9 +1679,9 @@
 
 /* Keep a selected source visible while the user writes in the other pane. */
 .office-word-reference-highlight {
-  background: color-mix(in srgb, var(--app-primary, #3264d6) 13%, transparent);
+  background: color-mix(in srgb, var(--keeco-color-primary) 13%, transparent);
   border-radius: 2px;
-  box-shadow: 0 1px 0 color-mix(in srgb, var(--app-primary, #3264d6) 38%, transparent);
+  box-shadow: 0 1px 0 color-mix(in srgb, var(--keeco-color-primary) 38%, transparent);
 }
 
 .office-grid-table td[data-focus-cell]:focus-visible {

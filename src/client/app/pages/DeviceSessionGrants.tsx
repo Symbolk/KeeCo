@@ -1,7 +1,7 @@
 import { keePublicIdentity } from '@keeco/contracts';
 import { useEffect, useState } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Form, Modal, Select } from '@keeco/components/basic';
+import { Alert, Button, Disclosure, Form, Input, Modal, Select } from '@keeco/components/basic';
 import { apiCommand } from '../../shared/api';
 import { interfaceCopy } from '../../shared/interfaceCopy';
 import { listSessions } from '../session/sessionApi';
@@ -154,7 +154,7 @@ export function DeviceSessionGrants({
         </Form.Item>
         {(allowed.includes('kee.contribute') || allowed.includes('kee.sync')) && (
           <Form.Item label="Kee 身份凭证">
-            <input
+            <Input
               aria-label="Kee 身份凭证"
               value={keeIdentity}
               onChange={(e) => setKeeIdentity(e.target.value.trim())}
@@ -224,18 +224,20 @@ export function DeviceSessionGrants({
             · {new Date(grant.expiresAt).toLocaleString()}
           </p>
           {grant.session.actions.includes('kee.contribute') && grant.session.keeIdentity && (
-            <details>
-              <summary>邀请这个 Kee 以自己的身份参加会话</summary>
+            <Disclosure>
+              <Disclosure.Summary>邀请这个 Kee 以自己的身份参加会话</Disclosure.Summary>
               <p>Kee {grant.session.keeIdentity.split('.')[0]}</p>
               <label>
                 成员权限{' '}
-                <select
+                <Select
                   value={inviteRole}
-                  onChange={(e) => setInviteRole(e.target.value as 'viewer' | 'editor')}
-                >
-                  <option value="viewer">查看</option>
-                  <option value="editor">查看和发表判断</option>
-                </select>
+                  onChange={(value) => setInviteRole(value as 'viewer' | 'editor')}
+                  aria-label="成员权限"
+                  options={[
+                    { value: 'viewer', label: '查看' },
+                    { value: 'editor', label: '查看和发表判断' }
+                  ]}
+                />
               </label>
               {grant.session.sessionIds.map((id) => (
                 <Button
@@ -256,7 +258,7 @@ export function DeviceSessionGrants({
                   邀请到{choices.find((c) => c.value === id)?.label ?? id}
                 </Button>
               ))}
-            </details>
+            </Disclosure>
           )}
           <Button
             type="text"

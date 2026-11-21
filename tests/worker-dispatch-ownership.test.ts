@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   AgentRunService,
+  buildExecutionBinding,
   InMemoryRunStore,
   LocalTrustedTarget,
   defaultAgentDriver,
@@ -264,5 +265,51 @@ describe('capability ownership: session lane admission gate', () => {
         capabilities.every((capability) => capability === 'model.generate')
     });
     expect(await browserless.canExecuteSession({ tenantId: 'local' }, 'session-1')).toBe(true);
+  });
+
+  it('uses an intact queued binding before the broader deployment face and refuses changed or foreign bindings', async () => {
+    const binding = buildExecutionBinding({
+      principal: {
+        ...scope,
+        subject: { kind: 'user', id: 'owner' },
+        source: 'http-session',
+        delegatedBy: null
+      },
+      agent: null,
+      model: null,
+      tools: [
+        {
+          capability: 'session.meeting.read',
+          capabilityVersion: '1.0.0',
+          plugin: null,
+          operations: []
+        }
+      ],
+      skills: [],
+      budget,
+      targetRequirements: { networkPolicy: null, deploymentTarget: null, sandboxProvider: null },
+      compilerVersion: 'execution-binding-compiler/v1'
+    });
+    let current = binding;
+    let owned = true;
+    const gate = requiredAdmission({
+      admission: { canExecuteSession: async () => owned } as unknown as SessionAdmissionStore,
+      mainlineFacts: async () => null,
+      firstTurnBinding: async () => current,
+      firstTurnCapabilities: () => ['browser.open'],
+      canServeCapabilities: (tools) => tools.every((tool) => tool === 'session.meeting.read')
+    });
+    expect(await gate.canExecuteSession(scope, 'session')).toBe(true);
+    expect(await gate.canExecuteSession({ tenantId: 'another' }, 'session')).toBe(false);
+    current = { ...binding, tools: [] };
+    expect(await gate.canExecuteSession(scope, 'session')).toBe(false);
+    current = buildExecutionBinding({
+      ...binding,
+      tools: [{ ...binding.tools[0]!, capability: 'browser.open' }]
+    });
+    expect(await gate.canExecuteSession(scope, 'session')).toBe(false);
+    current = binding;
+    owned = false;
+    expect(await gate.canExecuteSession(scope, 'session')).toBe(false);
   });
 });

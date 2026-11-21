@@ -38,7 +38,13 @@ test('legacy native-authority checks reuse credential transactions under a full 
     store: credentials,
     coreStore: new PgConnectionCoreStore(pool, schema),
     resolveAccountId: async (_tenant, user) => user,
-    adapters: [adapter.adapter]
+    adapters: [adapter.adapter],
+    captureLegacyUse: async (_connector, _scope, reader) => {
+      await (reader ?? pool).query('SELECT 1', []);
+      return async (current) => {
+        await (current ?? pool).query('SELECT 1', []);
+      };
+    }
   });
   const tenantId = newEntityId(),
     userId = newEntityId();

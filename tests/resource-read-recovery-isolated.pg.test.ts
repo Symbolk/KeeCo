@@ -704,4 +704,7 @@ it('rechecks original file, project and memory access across a Web host restart'
       await w.close();
     }
   }
-}, 180000);
+  // The full crash/recovery scenario launches 16 independently bounded child
+  // processes and restarts the Web host twice before its final fence checks.
+  // Each child still has its own 45 second timeout in probe-resource-process.
+}, 360_000);

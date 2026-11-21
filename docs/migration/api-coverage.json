@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-11-21T07:55:11.665Z",
+  "updatedAt": "2026-11-21T09:12:16.865Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -8889,7 +8889,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/plugin-tools.ts:258",
+        "locator": "apps/api/src/plugin-tools.ts:246",
         "route": "POST /api/self/v1/plugins/:installation/tools/:tool"
       },
       "evidence": [
@@ -10589,7 +10589,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/DeviceSessionGrants.tsx",
-          "line": 266,
+          "line": 268,
           "group": "DeviceSessionGrants",
           "anchor": "/api/v1/account/device-access/revoke-session-grant"
         }
@@ -10874,7 +10874,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/app.ts:12216",
+        "locator": "apps/api/src/app.ts:12220",
         "route": "GET /api/v1/account/devices/presence"
       },
       "evidence": [
@@ -10958,7 +10958,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/kee/KeeActivity.tsx",
-          "line": 34,
+          "line": 35,
           "group": "data",
           "anchor": "/api/v1/account/kee/home"
         }
@@ -10993,7 +10993,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/kee/KeeActivity.tsx",
-          "line": 66,
+          "line": 67,
           "group": "EnterpriseKeeHome",
           "anchor": "/api/v1/account/kee/snapshot"
         }
@@ -15872,25 +15872,25 @@
       "frontendCallers": [
         {
           "file": "src/client/app/kee/KeeActivity.tsx",
-          "line": 184,
+          "line": 185,
           "group": "r",
           "anchor": "/api/v1/connectors/devices/lan/sessions-request"
         },
         {
           "file": "src/client/app/kee/KeeActivity.tsx",
-          "line": 243,
+          "line": 244,
           "group": "reply",
           "anchor": "/api/v1/connectors/devices/lan/sessions-request"
         },
         {
           "file": "src/client/app/kee/KeeActivity.tsx",
-          "line": 401,
+          "line": 400,
           "group": "r",
           "anchor": "/api/v1/connectors/devices/lan/sessions-request"
         },
         {
           "file": "src/client/app/kee/KeeActivity.tsx",
-          "line": 436,
+          "line": 437,
           "group": "r",
           "anchor": "/api/v1/connectors/devices/lan/sessions-request"
         },
@@ -19334,7 +19334,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/kee/KeeActivity.tsx",
-          "line": 119,
+          "line": 120,
           "group": "local",
           "anchor": "/api/v1/kee/connections/activity"
         }
@@ -19373,13 +19373,13 @@
       "frontendCallers": [
         {
           "file": "src/client/app/kee/KeeActivity.tsx",
-          "line": 272,
+          "line": 273,
           "group": "action",
           "anchor": "/api/v1/kee/connections/collaborate"
         },
         {
           "file": "src/client/app/kee/KeeActivity.tsx",
-          "line": 285,
+          "line": 286,
           "group": "retry",
           "anchor": "/api/v1/kee/connections/collaborate"
         }
@@ -19483,7 +19483,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/kee/KeeWorkspace.tsx",
-          "line": 197,
+          "line": 198,
           "group": "homeSource",
           "anchor": "/api/v1/kee/home-source"
         }
@@ -19513,7 +19513,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/kee/KeeActivity.tsx",
-          "line": 166,
+          "line": 167,
           "group": "changeSource",
           "anchor": "/api/v1/kee/home-source"
         }
@@ -19579,7 +19579,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/kee/KeeSyncSettings.tsx",
-          "line": 25,
+          "line": 26,
           "group": "settings",
           "anchor": "/api/v1/kee/sync"
         }
@@ -19609,7 +19609,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/kee/KeeSyncSettings.tsx",
-          "line": 47,
+          "line": 48,
           "group": "change",
           "anchor": "/api/v1/kee/sync"
         }
@@ -33669,7 +33669,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:271",
+        "locator": "apps/api/src/skill-hub.ts:272",
         "route": "GET /api/v1/skills/hub/:sourceKey/items/:remoteAssetId"
       },
       "evidence": [
@@ -33704,7 +33704,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:325",
+        "locator": "apps/api/src/skill-hub.ts:326",
         "route": "GET /api/v1/skills/hub/:sourceKey/items/:remoteAssetId/file"
       },
       "evidence": [],
@@ -33734,7 +33734,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:291",
+        "locator": "apps/api/src/skill-hub.ts:292",
         "route": "GET /api/v1/skills/hub/:sourceKey/items/:remoteAssetId/filesystem"
       },
       "evidence": [
@@ -33775,7 +33775,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:685",
+        "locator": "apps/api/src/skill-hub.ts:686",
         "route": "POST /api/v1/skills/hub/acquisitions"
       },
       "evidence": [
@@ -33810,7 +33810,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:721",
+        "locator": "apps/api/src/skill-hub.ts:722",
         "route": "GET /api/v1/skills/hub/acquisitions/:id"
       },
       "evidence": [
@@ -33849,7 +33849,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:640",
+        "locator": "apps/api/src/skill-hub.ts:641",
         "route": "POST /api/v1/skills/hub/acquisitions/preview"
       },
       "evidence": [
@@ -33888,7 +33888,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:348",
+        "locator": "apps/api/src/skill-hub.ts:349",
         "route": "POST /api/v1/skills/hub/contributions"
       },
       "evidence": [],
@@ -33918,7 +33918,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:734",
+        "locator": "apps/api/src/skill-hub.ts:735",
         "route": "GET /api/v1/skills/hub/installed"
       },
       "evidence": [
@@ -33961,7 +33961,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:617",
+        "locator": "apps/api/src/skill-hub.ts:618",
         "route": "POST /api/v1/skills/hub/public/preview"
       },
       "evidence": [],
@@ -33991,7 +33991,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:595",
+        "locator": "apps/api/src/skill-hub.ts:596",
         "route": "POST /api/v1/skills/hub/public/search"
       },
       "evidence": [],
@@ -34021,7 +34021,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:224",
+        "locator": "apps/api/src/skill-hub.ts:225",
         "route": "POST /api/v1/skills/hub/search"
       },
       "evidence": [
@@ -34099,7 +34099,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:570",
+        "locator": "apps/api/src/skill-hub.ts:571",
         "route": "POST /api/v1/skills/hub/updates/check"
       },
       "evidence": [],
@@ -34129,7 +34129,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:819",
+        "locator": "apps/api/src/skill-hub.ts:820",
         "route": "GET /api/v1/skills/hub/use-facts"
       },
       "evidence": [
@@ -34172,7 +34172,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:862",
+        "locator": "apps/api/src/skill-hub.ts:863",
         "route": "POST /api/v1/skills/hub/use-facts"
       },
       "evidence": [
@@ -45515,19 +45515,19 @@
       "method": "GET",
       "path": "/api/v1/system",
       "matchPath": "/api/v1/system",
-      "locator": "apps/api/src/app.ts:7209"
+      "locator": "apps/api/src/app.ts:7213"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/events",
       "matchPath": "/api/v1/monitor/events",
-      "locator": "apps/api/src/app.ts:7220"
+      "locator": "apps/api/src/app.ts:7224"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/stream",
       "matchPath": "/api/v1/monitor/stream",
-      "locator": "apps/api/src/app.ts:12605"
+      "locator": "apps/api/src/app.ts:12609"
     },
     {
       "method": "POST",
@@ -47039,25 +47039,25 @@
       "method": "POST",
       "path": "/api/v1/skills/hub/installed/:skillId/uninstall",
       "matchPath": "/api/v1/skills/hub/installed/{}/uninstall",
-      "locator": "apps/api/src/skill-hub.ts:581"
+      "locator": "apps/api/src/skill-hub.ts:582"
     },
     {
       "method": "PUT",
       "path": "/api/v1/skills/hub/credentials",
       "matchPath": "/api/v1/skills/hub/credentials",
-      "locator": "apps/api/src/skill-hub.ts:759"
+      "locator": "apps/api/src/skill-hub.ts:760"
     },
     {
       "method": "DELETE",
       "path": "/api/v1/skills/hub/credentials",
       "matchPath": "/api/v1/skills/hub/credentials",
-      "locator": "apps/api/src/skill-hub.ts:781"
+      "locator": "apps/api/src/skill-hub.ts:782"
     },
     {
       "method": "GET",
       "path": "/api/v1/skills/hub/credentials",
       "matchPath": "/api/v1/skills/hub/credentials",
-      "locator": "apps/api/src/skill-hub.ts:799"
+      "locator": "apps/api/src/skill-hub.ts:800"
     },
     {
       "method": "POST",
@@ -47508,7 +47508,7 @@
       },
       {
         "file": "src/client/app/pages/DeviceSessionGrants.tsx",
-        "line": 246,
+        "line": 248,
         "group": "DeviceSessionGrants",
         "kind": "apiCommand"
       },

@@ -732,16 +732,9 @@
 .office-document-statusbar-row > * {
   flex-shrink: 0;
 }
-.office-statusbar-scroll.ant-btn {
+.office-statusbar-scroll {
   align-self: center;
   flex: none;
-  /* Theme color separates row-scrolling from the white page-turn arrows. */
-  color: var(--app-primary, #3264d6);
-}
-/* Antd's text-variant hover rule outranks a plain class override, so the
-   themed color is pinned for every interactive state. */
-.office-statusbar-scroll.ant-btn:is(:hover, :focus-visible, :active) {
-  color: var(--app-primary, #3264d6) !important;
 }
 .office-statusbar-scroll[data-hidden='true'] {
   visibility: hidden;
@@ -964,7 +957,7 @@
   font-size: 12px;
 }
 .office-format-section-heading > span {
-  color: var(--app-muted, #7b8492);
+  color: var(--keeco-color-text-secondary);
   font-size: 11px;
 }
 .office-word-format-section > .office-edit-toolbar-group {

@@ -659,7 +659,7 @@ describe('AutomationPage interactions', () => {
   });
 
   it('renders the task detail page with trigger condition and recent runs', async () => {
-    tenant.tasks = [task({ nextDueAt: '2026-11-13T00:00:00.000Z' })];
+    tenant.tasks = [task({ nextDueAt: new Date('2026-11-13T08:00:00').toISOString() })];
     tenant.runs = [
       {
         id: 'run-1',

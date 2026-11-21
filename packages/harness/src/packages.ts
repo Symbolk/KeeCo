@@ -118,6 +118,12 @@ export class PackageStore {
     private readonly limits: InstallLimits = defaultInstallLimits
   ) {}
 
+  /** Independent exports share an npm coordinate but each pins its own release bytes. */
+  forBundleEntry(packageKey: string): PackageStore {
+    const key = createHash('sha256').update(packageKey).digest('hex');
+    return new PackageStore(join(this.root, 'entries', key), this.limits);
+  }
+
   private async exclusive<T>(work: () => Promise<T>): Promise<T> {
     await mkdir(this.root, { recursive: true });
     // SQLite's OS lock releases on process death. A mkdir lock can strand every
@@ -754,13 +760,13 @@ export class ModuleResolver {
         (Object.hasOwn(exports, '.') || Object.keys(exports).every((key) => !key.startsWith('.'))));
     if (
       rootExport ||
-      manifest['main'] ||
-      manifest['module'] ||
       (exports === undefined &&
-        (await stat(join(directory, 'index.js')).then(
-          (value) => value.isFile(),
-          () => false
-        )))
+        (manifest['main'] ||
+          manifest['module'] ||
+          (await stat(join(directory, 'index.js')).then(
+            (value) => value.isFile(),
+            () => false
+          ))))
     )
       await this.add(descriptor, directory);
   }

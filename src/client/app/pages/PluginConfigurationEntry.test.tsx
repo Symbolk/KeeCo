@@ -19,10 +19,13 @@ const plugin: ExecutionPluginCatalogItemView = {
   surfaces: []
 };
 describe('runtime plugin detail after legacy store removal', () => {
-  it('reports the unavailable configuration entry without calling a retired service', () => {
+  it('shows configuration status and opens installed plugins without discarding the current session', () => {
     const close = vi.fn();
     render(<PluginDetailPanel plugin={plugin} onClose={close} />);
-    expect(screen.getByText('此插件的配置入口尚未接通')).toBeTruthy();
+    expect(screen.getByText('未配置')).toBeTruthy();
+    expect(screen.getByRole('link', { name: '已安装插件' }).getAttribute('href')).toBe(
+      '/market/plugins?view=installed'
+    );
     expect(screen.queryByRole('button', { name: '保存配置' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '返回插件目录' }));
     expect(close).toHaveBeenCalledOnce();
@@ -30,6 +33,6 @@ describe('runtime plugin detail after legacy store removal', () => {
   it('retains a read-only record of the executed plugin', () => {
     render(<PluginDetailPanel plugin={plugin} onClose={vi.fn()} executionRecord />);
     expect(screen.getByText('本轮装载的能力')).toBeTruthy();
-    expect(screen.queryByText('此插件的配置入口尚未接通')).toBeNull();
+    expect(screen.queryByRole('link', { name: '已安装插件' })).toBeNull();
   });
 });

@@ -357,6 +357,82 @@ describe('WP06 ClientPortService (§3.2)', () => {
     });
   });
 
+  it('drains another window’s resize before handback and fences later navigation', async () => {
+    const { resource, makePort } = await setup();
+    let start!: () => void;
+    let finish!: () => void;
+    const started = new Promise<void>((resolve) => {
+      start = resolve;
+    });
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const events: string[] = [];
+    const operator = makePort(ACCOUNT_A, {
+      resizeViewport: async () => {
+        start();
+        await pending;
+        events.push('resized');
+      },
+      navigate: async () => {
+        events.push('navigated');
+      }
+    });
+    const other = makePort(ACCOUNT_A, {
+      onFenceMoved: () => events.push('handback'),
+      observeFresh: async () => {
+        events.push('observed');
+        return { observationId: newEntityId() };
+      }
+    });
+    await operator.takeover(resource.id);
+    const token = await operator.controllerToken(resource.id);
+    const resize = operator.resizeViewport(
+      resource.id,
+      { width: 800, height: 600, deviceScaleFactor: 1 },
+      token
+    );
+    await started;
+    const returning = other.resume(resource.id);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    const late = expect(
+      operator.navigate(resource.id, 'https://example.test/', token)
+    ).rejects.toMatchObject({ code: 'not_controller' });
+    expect(events).toEqual([]);
+    finish();
+    await Promise.all([resize, returning, late]);
+    expect(events).toEqual(['resized', 'handback', 'observed']);
+  });
+
+  it('invalidates old viewers even when the post-handback observation fails', async () => {
+    const { resource, makePort } = await setup();
+    await makePort(ACCOUNT_A).takeover(resource.id);
+    const moves: number[] = [];
+    const port = makePort(ACCOUNT_A, {
+      onFenceMoved: (_id: string, fence: number) => moves.push(fence),
+      observeFresh: async () => {
+        throw new Error('document closed');
+      }
+    });
+    await expect(port.resume(resource.id)).rejects.toThrow('document closed');
+    const facts = await port.stateFacts(resource.id);
+    expect(facts.controlMode).toBe('agent');
+    expect(moves).toEqual([facts.fence]);
+  });
+
+  it('leaves a newer human takeover intact when an older window hands back', async () => {
+    const { resource, makePort } = await setup();
+    const port = makePort(ACCOUNT_A);
+    await port.takeover(resource.id);
+    const first = await port.stateFacts(resource.id);
+    await port.resume(resource.id, first.fence);
+    await port.takeover(resource.id);
+    await expect(port.resume(resource.id, first.fence)).rejects.toMatchObject({
+      code: 'not_controller'
+    });
+    expect((await port.stateFacts(resource.id)).controlMode).toBe('human');
+  });
+
   it('refuses resume honestly: not the controller, or no observer wired (A28)', async () => {
     const { resource, makePort } = await setup();
     const idle = makePort(ACCOUNT_A);
@@ -563,37 +639,43 @@ describe('WP06 ClientPortService (§3.2)', () => {
     });
   });
 
-  it('frameBytes re-verifies enterprise use authorization (2026-10-16 revocation gap)', async () => {
-    const { resource, makePort } = await setup();
-    const bytes = new Uint8Array([1, 2, 3]);
-    let verdict:
-      { allowed: true } | { refused: { code: string; message: string; recovery: string } } = {
-      allowed: true
-    };
-    const port = makePort(resource.ownerSubjectId, {
-      frameAvailable: () => true,
-      openAttachment: async () => ({ bytes, mimeType: 'image/jpeg' }),
-      authorizeResourceUse: async () => verdict
-    });
-    // Owner identity AND use authority both pass → pixels flow.
-    expect(await port.frameBytes(resource.id, 'att-live')).toEqual({
-      bytes,
-      mimeType: 'image/jpeg'
-    });
-    // Owner identity passes but the enterprise authority died: owner equality
-    // must not substitute for use entitlement — the live content refuses.
-    verdict = {
-      refused: {
-        code: 'endpoint_revoked',
-        message: 'the enterprise endpoint behind this resource was revoked',
-        recovery: 're-attach through the enterprise registry'
-      }
-    };
-    await expect(port.frameBytes(resource.id, 'att-live')).rejects.toMatchObject({
-      code: 'resource_use_forbidden',
-      detail: { code: 'endpoint_revoked' }
-    });
-  });
+  it.each(['motion', 'attachment'])(
+    'frameBytes re-verifies enterprise use authorization for %s pixels',
+    async (source) => {
+      const { resource, makePort } = await setup();
+      const bytes = new Uint8Array([1, 2, 3]);
+      let verdict:
+        { allowed: true } | { refused: { code: string; message: string; recovery: string } } = {
+        allowed: true
+      };
+      const port = makePort(resource.ownerSubjectId, {
+        frameAvailable: () => true,
+        liveFramePixels: () =>
+          source === 'motion' ? { bytes, mimeType: 'image/jpeg' } : undefined,
+        openAttachment: async () =>
+          source === 'attachment' ? { bytes, mimeType: 'image/jpeg' } : { refused: 'not-found' },
+        authorizeResourceUse: async () => verdict
+      });
+      // Owner identity AND use authority both pass → pixels flow.
+      expect(await port.frameBytes(resource.id, 'att-live')).toEqual({
+        bytes,
+        mimeType: 'image/jpeg'
+      });
+      // Owner identity passes but the enterprise authority died: owner equality
+      // must not substitute for use entitlement — the live content refuses.
+      verdict = {
+        refused: {
+          code: 'endpoint_revoked',
+          message: 'the enterprise endpoint behind this resource was revoked',
+          recovery: 're-attach through the enterprise registry'
+        }
+      };
+      await expect(port.frameBytes(resource.id, 'att-live')).rejects.toMatchObject({
+        code: 'resource_use_forbidden',
+        detail: { code: 'endpoint_revoked' }
+      });
+    }
+  );
 });
 
 describe('tab control and live-frame boundaries', () => {

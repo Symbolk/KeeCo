@@ -2,7 +2,7 @@ import {
   registerRepositoryAuthorization,
   type RepositoryOAuthOptions
 } from './repository-authorization.js';
-import { ProjectError, type ProjectRepository } from '@keeco/plugins/builtin/sessions';
+import { ProjectError, type ProjectRepository } from '@keeco/plugins/sessions';
 import {
   repositoryIntegrateReviewSchema,
   repositoryIntegrateSchema,
@@ -270,6 +270,7 @@ export function registerConnectorRoutes(
     const reference = connectionRefSchema.safeParse(request.params);
     const input = z
       .strictObject({
+        allowed: z.boolean().optional(),
         operations: z
           .array(z.string().regex(/^[a-z][a-z0-9-]*$/))
           .min(1)
@@ -286,7 +287,8 @@ export function registerConnectorRoutes(
           actor.tenantId,
           actor.userId,
           reference.data.connectionId,
-          input.data.operations
+          input.data.operations,
+          input.data.allowed
         )
       };
     } catch (error) {
@@ -362,6 +364,8 @@ export function registerConnectorRoutes(
     ['/api/v1/repositories', 'repositories', repositoryPageSchema],
     ['/api/v1/repositories/entry', 'repository', repositoryRefSchema],
     ['/api/v1/repositories/branches', 'branches', repositoryBranchesQuerySchema],
+    ['/api/v1/repositories/tags', 'tags', repositoryBranchesQuerySchema],
+    ['/api/v1/repositories/releases', 'releases', repositoryBranchesQuerySchema],
     ['/api/v1/repositories/pull-submissions', 'pull-submissions', repositoryRefSchema],
     ['/api/v1/repositories/pulls', 'pull-requests', repositoryPullListSchema],
     ['/api/v1/repositories/pull', 'pull-request', repositoryPullRefSchema],

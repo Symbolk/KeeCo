@@ -6,7 +6,7 @@ import {
 import {
   memoryMaterialDigest,
   parseResourceMemoryMaterials
-} from '@keeco/plugins/builtin/memory/materials';
+} from '@keeco/plugins/memory/materials';
 
 const record = (value: unknown): Record<string, unknown> | undefined =>
   value && typeof value === 'object' && !Array.isArray(value)

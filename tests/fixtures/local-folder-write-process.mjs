@@ -82,7 +82,7 @@ try {
   const switchProjects = async (enabled) => {
     const installations = await request('/api/v1/standard-plugins/installations');
     const projects = installations.find(
-      (row) => row.revision.packageKey === '@keeco/bundle-projects'
+      (row) => row.revision.packageKey === '@keeco/plugins/projects'
     );
     assert.ok(projects);
     const installation = projects.installation;
@@ -112,7 +112,7 @@ try {
     const provider = await host.pluginPlatform.store.resolveUserComponent(
       owner.tenantId,
       owner.userId,
-      '@keeco/bundle-projects',
+      '@keeco/plugins/projects',
       'host'
     );
     assert.ok(provider?.binding);

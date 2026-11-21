@@ -521,3 +521,37 @@ it('resolves compact remote QR only through the existing authorized relay and re
   await expect(b.command('preview', { code: next.qrCode })).rejects.toBeTruthy();
   expect(server.packets.join('')).not.toContain('BEGIN CERTIFICATE');
 });
+
+it('delivers operator TURN entries from the v4 relay into the live transport without persisting credentials', async () => {
+  const server = await world();
+  const a = await host(server, 'TURN 甲', true);
+  const b = await host(server, 'TURN 乙', true);
+  const issued = await a.command<{ code: string }>('remote-invite', {
+    connectionId: a.connection.id,
+    ttlSeconds: 3600
+  });
+  const joined = await b.command<{ pairingId: string }>('remote-join', {
+    code: issued.code,
+    connectionId: b.connection.id,
+    ttlSeconds: 900
+  });
+  await a.command('decide', { pairingId: joined.pairingId, approve: true });
+  await b.command('sync', { pairingId: joined.pairingId });
+  await b.command('remote-configure', {
+    pairingId: joined.pairingId,
+    connectionId: b.connection.id,
+    ttlSeconds: 3600,
+    mode: 'direct-preferred'
+  });
+  // The hub in world() has no TURN configured; the live transport advertises an
+  // empty list, not an error.
+  expect(a.relay.iceServers()).toEqual([]);
+  expect(b.relay.iceServers()).toEqual([]);
+  // The stored direct-preferred policy never carries TURN credentials; only
+  // the STUN tuple may persist. TURN stays memory-only by design.
+  const stored = (await b.trust.pair(joined.pairingId)).connectionPolicy;
+  expect(stored).toMatchObject({ mode: 'direct-preferred' });
+  expect(stored).not.toHaveProperty('turn');
+  expect(JSON.stringify(stored ?? {})).not.toContain('username');
+  expect(JSON.stringify(stored ?? {})).not.toContain('password');
+});

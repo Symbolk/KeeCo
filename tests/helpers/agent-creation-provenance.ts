@@ -14,7 +14,7 @@ import {
   createAgentCreationProvenanceReader,
   createRunPrincipalReader
 } from '@keeco/execution-plane';
-import { agentCreationArgumentsSchema } from '@keeco/plugins/builtin/agents';
+import { agentCreationArgumentsSchema } from '@keeco/plugins/agents';
 
 export function creationAccountPrincipal(): ExecutionPrincipal {
   return {

@@ -116,7 +116,7 @@ it('explains why a host without registered stdio programs cannot create a local 
   );
 });
 
-it('leaves LinKeeMem setup with the installed plugin', () => {
+it('leaves LinkeeMem setup with the installed plugin', () => {
   show();
   expect(screen.queryByRole('combobox', { name: '插件' })).toBeNull();
 });

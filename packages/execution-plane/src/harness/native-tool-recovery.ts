@@ -3,6 +3,7 @@ import { nativeAssistantBoundary, nativeRecoveryCallsSettled } from './native-re
 import { finishRecoveredTurn } from './native-turn-recovery.js';
 import {
   cancelledStreamedReadReceipt,
+  isSessionPlanWaitIntent,
   foldInputProcessing,
   reviewAgentToolFailures,
   isRunInputProcessed,
@@ -27,7 +28,7 @@ type UnstartedTool = {
 };
 type PendingTool =
   | {
-      readonly kind: 'receipt' | 'resource-retry';
+      readonly kind: 'receipt' | 'resource-retry' | 'child-wait';
       readonly event: ToolCallEvent;
       readonly call: CallCorrelationRecord;
     }
@@ -127,7 +128,8 @@ export function nativeToolRecoveryPlan(
   }
   // The PG marker proves rollback without a receipt. Desktop file recovery
   // requires the disk owner's evidence for this exact call. All other effects
-  // must already be settled before the batch can continue.
+  // must already be settled before the batch can continue. A session plan may
+  // reopen its original command-keyed child wait; it cannot create a second child.
   const retryable = new Set(
     calls.filter((call) => {
       const capability = call.intent?.executionPin?.capability;
@@ -137,7 +139,7 @@ export function nativeToolRecoveryPlan(
         (capability === 'project.files.write' || capability === 'memory.write');
       const disk = resources?.diskCalls?.has(call.callId) && capability === 'project.files.write';
       return (
-        (pg || disk) &&
+        (pg || disk || isSessionPlanWaitIntent(call.intent)) &&
         call.runId === ownership.runId &&
         call.kind === 'tool' &&
         !call.intent?.notDispatched &&
@@ -369,7 +371,11 @@ export function nativeToolRecoveryPlan(
         )
       )
         return;
-      pending.push({ kind: 'resource-retry', event, call });
+      pending.push({
+        kind: isSessionPlanWaitIntent(call.intent) ? 'child-wait' : 'resource-retry',
+        event,
+        call
+      });
       retryable.delete(call);
       continue;
     }
@@ -501,7 +507,7 @@ export async function consumeNativeToolReceipts(
     // Keep the original claim unresolved instead of recording a fabricated result.
     if (
       result.isError &&
-      (pending.kind !== 'resource-retry'
+      (pending.kind !== 'resource-retry' && pending.kind !== 'child-wait'
         ? ['UNKNOWN_TOOL', 'DISPATCH_REFUSED', 'EXTERNAL_UNKNOWN']
         : ['DISPATCH_REFUSED', 'EXTERNAL_UNKNOWN']
       ).includes(result.error.info?.code ?? '')

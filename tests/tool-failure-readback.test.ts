@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { historyContentDigest, type RunToolEvidence } from '@keeco/agent-runtime';
-import { agentRuntimeTools, goalCompletionEvidence } from '@keeco/plugins/builtin/sessions';
+import { agentRuntimeTools, goalCompletionEvidence } from '@keeco/plugins/sessions';
 import { evidenceFixture } from './fixtures/session-evidence.js';
 
 async function fixture() {

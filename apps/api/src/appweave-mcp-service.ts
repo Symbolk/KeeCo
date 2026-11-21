@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { join } from 'node:path';
 import type { AppConfig } from '@keeco/config';
 import type { StandardActor, StandardPluginService } from '@keeco/plugin-platform';
-import type { AppweaveServerStatus } from './standard-plugin-import.js';
+import type { AppweaveServerStatus } from '@keeco/plugins/appweave-mcp/management';
 import {
   appweaveToolchainAcquiring,
   ensureAppWeaveMcpToolchain
@@ -227,8 +227,6 @@ export function createAppweaveMcpService(options: {
           root: layout.repoRoot,
           onDiagnostic: (event) =>
             options.app.log.info({ name: event.name, detail: event.message }, 'AppWeave toolchain')
-        }).catch((cause: unknown) => {
-          options.app.log.warn({ err: cause }, 'AppWeave toolchain acquisition failed');
         });
       await supervisor.start();
     },

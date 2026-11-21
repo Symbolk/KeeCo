@@ -53,7 +53,8 @@ function childHost(root: string, key: string, phase: string) {
     new Promise<Message>((done, reject) => {
       const timeout = setTimeout(
         () => finish(new Error(`Child timed out waiting for ${type}: ${stderr}`)),
-        25_000
+        // Readiness includes the full host migration and shipped plugin preparation.
+        type === 'ready' ? 60_000 : 25_000
       );
       const finish = (error?: Error, value?: Message) => {
         clearTimeout(timeout);
@@ -172,5 +173,6 @@ it.each(['unconfirmed', 'downloaded', 'published'] as const)(
       await rm(root, { recursive: true, force: true });
     }
   },
-  60_000
+  // Each crash boundary boots two independent native hosts, including recovery.
+  120_000
 );

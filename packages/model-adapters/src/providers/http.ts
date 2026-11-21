@@ -1,4 +1,9 @@
-import { classifyAbort, ProviderHttpError, ProviderOutputLimitError } from './errors.js';
+import {
+  BigModelParameterError,
+  classifyAbort,
+  ProviderHttpError,
+  ProviderOutputLimitError
+} from './errors.js';
 import type { AdapterGenerateRequest } from './types.js';
 import { decodeUtf8Bytes } from '@keeco/contracts/utf8';
 import { MODEL_EXECUTION_TIMEOUT_MS, validateModelDispatch } from '@keeco/agent-protocol';
@@ -166,6 +171,18 @@ export async function classifyHttpFailure(response: Response): Promise<ProviderH
       if (response.status === 400) {
         const maximum = rejectedOutputMaximum(error, parsed);
         if (maximum !== undefined) return new ProviderOutputLimitError(maximum);
+        if (
+          error &&
+          typeof error === 'object' &&
+          'code' in error &&
+          String(error.code) === '1210' &&
+          'type' in error &&
+          error.type === 'invalid_request_error' &&
+          'message' in error &&
+          typeof error.message === 'string' &&
+          /^\[1210\]\[API 调用参数有误，请检查文档。\]\[[-a-zA-Z0-9_]{1,128}\]$/.test(error.message)
+        )
+          return new BigModelParameterError();
       }
       if (
         error &&

@@ -1,0 +1,58 @@
+{
+  "name": "@keeco/plugins",
+  "version": "1.0.0",
+  "private": true,
+  "description": "文档",
+  "type": "module",
+  "main": "./dist/plugin.mjs",
+  "exports": {
+    "./documents": {
+      "keeco-source": "./entry.ts",
+      "import": "./dist/plugin.mjs"
+    },
+    "./documents/mobile": {
+      "keeco-source": "./mobile.ts",
+      "import": "./dist/mobile.mjs"
+    },
+    "./documents/portable": {
+      "keeco-source": "./portable.ts",
+      "import": "./dist/portable.mjs"
+    },
+    "./documents/package.json": "./package.json"
+  },
+  "files": [
+    "keeco.yaml",
+    "icon.svg",
+    "cordis.patch.yml",
+    "dist/plugin.mjs",
+    "skills",
+    "dist/mobile.mjs",
+    "kernel/themes",
+    "kernel/templates",
+    "dist/portable.mjs"
+  ],
+  "keeco": {
+    "runtime": {
+      "schemaVersion": 1,
+      "bundle": {
+        "platforms": ["desktop", "mobile", "web"],
+        "patch": ["cordis.patch.yml"],
+        "entry": "./documents"
+      }
+    }
+  },
+  "peerDependencies": {
+    "@keeco/authoring-guidance": "0.1.0",
+    "@keeco/contracts": "0.1.0",
+    "@keeco/cordis": "0.1.0",
+    "@keeco/document": "0.1.0",
+    "@keeco/ids": "0.1.0",
+    "@keeco/office": "0.1.0",
+    "@keeco/office-kernel": "0.1.0",
+    "@keeco/plugin-metadata": "0.1.0",
+    "@keeco/skills": "0.1.0"
+  },
+  "dependencies": {
+    "zod": "4.6.6"
+  }
+}

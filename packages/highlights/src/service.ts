@@ -9,6 +9,7 @@
  * recorded as a suppression the system can never re-create past.
  */
 
+import { withdrawHighlightView, withdrawnHighlightText } from './retention.js';
 import { createHash } from 'node:crypto';
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
 import { newEntityId } from '@keeco/ids';
@@ -661,10 +662,8 @@ export class PgHighlights {
           candidate = {
             ...candidate,
             redacted: true,
-            title: '记忆曾发生变化',
-            excerpt: null,
-            reason: null,
-            note: null,
+            ...withdrawnHighlightText('记忆曾发生变化'),
+            occurrence: {},
             source: { ...candidate.source, locator: null }
           };
       } else if (candidate.source.kind === 'session_item') {
@@ -1085,7 +1084,7 @@ export class PgHighlights {
             : row.approval_status === 'cancelled'
               ? '已撤销'
               : null;
-    return {
+    const view: HighlightView = {
       id: row.id,
       scope: { kind: row.scope_kind, id: row.scope_id },
       type: row.type,
@@ -1096,7 +1095,7 @@ export class PgHighlights {
         name: row.actor_kind === 'human' ? row.actor_name || '成员' : '系统',
         isMe: row.actor_id === actor.userId
       },
-      title: row.redacted ? '记忆或来源已变化' : row.title,
+      title: row.title,
       note: available ? row.note : null,
       reason: available ? row.reason : null,
       excerpt: available ? row.excerpt : null,
@@ -1112,7 +1111,7 @@ export class PgHighlights {
           ? { memoryScope: { kind: row.memory_scope_kind, id: row.memory_scope_id } }
           : {})
       },
-      occurrence: row.redacted ? null : row.occurrence,
+      occurrence: row.occurrence,
       currentStatus,
       status: row.status,
       revision: row.revision,
@@ -1123,11 +1122,12 @@ export class PgHighlights {
       hiddenForMe: !!row.hidden,
       pinnedForMe: !!row.pinned,
       canDismiss: canManage,
-      canEdit: canManage && !row.redacted,
+      canEdit: canManage,
       canFeature: !!row.source_project_id && row.project_owner === actor.userId,
       createdAt: row.created_at.toISOString(),
       updatedAt: row.updated_at.toISOString(),
       dismissedAt: row.dismissed_at?.toISOString() ?? null
     };
+    return row.redacted ? withdrawHighlightView(view, '记忆或来源已变化') : view;
   }
 }

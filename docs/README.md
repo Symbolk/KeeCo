@@ -1,6 +1,7 @@
 # 文档目录
 
 公开文档包含产品设计、接口契约、通用安装说明与脱敏配置模板。
+[KeeCo 资源清单标准 v1alpha1](standards/keeco-manifest/v1alpha1/README.md) 定义五类资源、包内与跨包引用、权限声明及一致性检查。
 运行时的[实现契约](runtime/KEECO-CONTRACTS.md)、[插件编写指南](runtime/CORDIS-PLUGIN-AUTHORING.md)和[第三方来源声明](runtime/THIRD-PARTY-NOTICES.md)供开发者查阅。
 部署形态、数据库引擎与前端交互的总览见[架构总览](architecture-deployment.md)。
 当前设计入口为 [设计索引](plans/README.md)，实现状态以代码和可复现测试为准。

@@ -190,8 +190,8 @@ export function withGoalModelBudget(
  * continuation ancestry. Ordinary later user turns do not inherit a goal. */
 export function createGoalModelBudgetResolver(options: {
   runs: Pick<import('@keeco/agent-runtime').RunStore, 'getRun'>;
-  admission: Pick<import('@keeco/plugins/builtin/sessions').SessionAdmissionStore, 'listInputs'>;
-  goals: Pick<import('@keeco/plugins/builtin/sessions').SessionGoalStore, 'getGoal' | 'updateGoal'>;
+  admission: Pick<import('@keeco/plugins/sessions').SessionAdmissionStore, 'listInputs'>;
+  goals: Pick<import('@keeco/plugins/sessions').SessionGoalStore, 'getGoal' | 'updateGoal'>;
 }): GoalModelBudgetResolver {
   return async (invocation) => {
     let runId: string | undefined = invocation.runId;

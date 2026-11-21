@@ -25,7 +25,7 @@ import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import type { EnterpriseAttachEndpointStore } from '@keeco/interaction-runtime';
-import type { EnterpriseAttachResolver } from '@keeco/plugins/builtin/browser';
+import type { EnterpriseAttachResolver } from '@keeco/plugins/browser';
 import type { AccountEnterpriseContext } from '@keeco/identity';
 
 /** Same ref/URL grammar as the config attachEndpoints (§10.3). */

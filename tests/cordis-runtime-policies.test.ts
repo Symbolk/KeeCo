@@ -18,10 +18,7 @@ import {
   createToolResultMessage,
   ToolCallId
 } from '@keeco/harness/runtime/types';
-import {
-  selectingMemoryContributor,
-  createMemoryContextPlugin
-} from '@keeco/plugins/builtin/memory';
+import { selectingMemoryContributor, createMemoryContextPlugin } from '@keeco/plugins/memory';
 import {
   memoryMaterialDigest,
   parseResourceMemoryMaterials,

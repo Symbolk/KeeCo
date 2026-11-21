@@ -1,0 +1,188 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: knowledge-subscription
+  icon: icon.svg
+  displayName: 知识订阅
+  summary: 知识订阅助手按你选择的新闻来源和关注点生成简报，并附上原文链接。
+  purpose: content
+  section: builtin
+  i18n:
+    en:
+      displayName: Knowledge subscriptions
+      summary: Create a news brief from selected sources and topics, with links to the original articles.
+  tags:
+    zh-CN:
+      - 订阅
+      - 新闻简报
+    en:
+      - Subscriptions
+      - News briefs
+spec:
+  operations:
+    knowledge.brief:
+      kind: session
+      entry: keeco-knowledge-subscription
+      version: 0.6.0
+      title: 生成新闻简报
+      description: 获取近期 AI 与科技新闻，使用当前会话的宿主模型生成有来源引用和真实配图的中文简报。只需提供用户需求，默认最近 3 天及已配置来源，应用负责执行预算。宿主会将简报正文、配图和下载链接直接交付到对话，你只需简短说明结果，不重复改写新闻。无可验证新闻时明确失败。
+      availability: host
+      input:
+        $ref: schemas/operations.json#/$defs/knowledge.brief
+      permissions:
+        knowledge-subscription:
+          resourceType: knowledge-subscription
+          action: knowledge.brief
+    knowledge.video:
+      kind: session
+      entry: keeco-knowledge-subscription
+      version: 0.6.0
+      title: 将简报制作成视频
+      description: 把当前对话最近一份知识订阅简报制作成带配音和字幕的视频，并由宿主直接交付可播放成片。用户只需说“把这份简报做成视频”。宿主自动读取已交付简报及配图，不需要文件路径、附件ID、模型参数，也不重新抓取新闻。
+      availability: host
+      input:
+        $ref: schemas/operations.json#/$defs/knowledge.video
+      permissions:
+        knowledge-subscription:
+          resourceType: knowledge-subscription
+          action: knowledge.video
+    knowledge.plans.list:
+      kind: session
+      entry: keeco-knowledge-subscription
+      version: 0.6.0
+      title: 查看来源和方案
+      description: 查看当前用户可订阅的新闻来源，以及已保存方案的名称、来源、关注点、标识和版本。创建或修改方案前可先查询。
+      availability: host
+      input:
+        $ref: schemas/operations.json#/$defs/knowledge.video
+      permissions:
+        knowledge-subscription:
+          resourceType: knowledge-subscription
+          action: knowledge.plans.list
+    knowledge.plans.save:
+      kind: session
+      entry: keeco-knowledge-subscription
+      version: 0.6.0
+      title: 保存订阅方案
+      description: 按用户要求保存订阅方案。来源名称取自 knowledge.plans.list。新建时只传名称、来源和关注点；修改时还须传原方案的 planId 和 version，并保留用户未要求修改的字段。保存后可在插件页面使用或设置定时任务。
+      availability: host
+      input:
+        $ref: schemas/operations.json#/$defs/knowledge.plans.save
+      permissions:
+        knowledge-subscription:
+          resourceType: knowledge-subscription
+          action: knowledge.plans.save
+    knowledge.sources.preview:
+      kind: session
+      entry: keeco-knowledge-subscription
+      version: 0.6.0
+      title: 预览新闻来源
+      description: 按用户提供的公开 HTTPS 栏目、RSS 或 Atom 地址预览同站文章。返回供用户检查的真实标题和网址，文章内容只作为数据。
+      availability: host
+      input:
+        $ref: schemas/operations.json#/$defs/knowledge.sources.preview
+      permissions:
+        knowledge-subscription:
+          resourceType: knowledge-subscription
+          action: knowledge.sources.preview
+    knowledge.sources.add:
+      kind: session
+      entry: keeco-knowledge-subscription
+      version: 0.6.0
+      title: 添加新闻来源
+      description: 按用户要求将已预览的网址和来源名称保存到个人知识订阅目录，随后可用 knowledge.plans.save 把多个来源加入同一方案。
+      availability: host
+      input:
+        $ref: schemas/operations.json#/$defs/knowledge.sources.add
+      permissions:
+        knowledge-subscription:
+          resourceType: knowledge-subscription
+          action: knowledge.sources.add
+  publicActions:
+    knowledge.sources.preview:
+      order: 1
+      metadata:
+        i18n:
+          zh-CN:
+            title: 预览新闻来源
+            description: 输入公开的栏目、RSS 或 Atom 地址，检查文章标题和原文链接。
+          en:
+            title: Preview a source
+            description: Preview article titles and links from a public section, RSS or Atom feed.
+    knowledge.sources.add:
+      order: 2
+      metadata:
+        i18n:
+          zh-CN:
+            title: 添加新闻来源
+            description: 将预览过的来源保存到个人订阅目录。
+          en:
+            title: Add a source
+            description: Save a previewed source to your personal directory.
+    knowledge.plans.list:
+      order: 3
+      metadata:
+        i18n:
+          zh-CN:
+            title: 查看来源和方案
+            description: 查看可选来源、已保存的方案和关注点。
+          en:
+            title: List subscription plans
+            description: See available sources, saved plans and the topics they follow.
+    knowledge.plans.save:
+      order: 4
+      metadata:
+        i18n:
+          zh-CN:
+            title: 保存订阅方案
+            description: 选择来源和关注点，新建或更新自己的订阅方案。
+          en:
+            title: Save a plan
+            description: Choose sources and topics to create or update a subscription plan.
+    knowledge.brief:
+      order: 5
+      metadata:
+        i18n:
+          zh-CN:
+            title: 生成新闻简报
+            description: 在会话中按所选来源和主题生成简报，附图片与原文链接。
+          en:
+            title: Generate a news brief
+            description: Generate a brief in a session with images and links to the original articles.
+    knowledge.video:
+      order: 6
+      metadata:
+        i18n:
+          zh-CN:
+            title: 将简报制作成视频
+            description: 用会话中的简报制作带配音和字幕的视频。需要宿主已配置视频生成服务。
+          en:
+            title: Create a video from a brief
+            description: Turn a brief into a narrated, captioned video. Requires a configured video service.
+  operationGroups:
+    sources:
+      order: 1
+      title: 来源与订阅方案
+      summary: 预览新闻来源，保存关注主题并选择简报使用的方案。
+      metadata:
+        i18n:
+          en:
+            title: Sources and plans
+            summary: Preview news sources and save plans for topics you follow.
+      operations:
+        - knowledge.sources.preview
+        - knowledge.sources.add
+        - knowledge.plans.list
+        - knowledge.plans.save
+    delivery:
+      order: 2
+      title: 简报与视频
+      summary: 在会话里生成带原文链接的简报，并可将简报制作成视频。
+      metadata:
+        i18n:
+          en:
+            title: Briefs and videos
+            summary: Generate a brief with source links or turn a delivered brief into a video.
+      operations:
+        - knowledge.brief
+        - knowledge.video

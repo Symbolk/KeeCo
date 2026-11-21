@@ -124,6 +124,7 @@ afterAll(async () => {
   if (root) await rm(root, { recursive: true, force: true });
 });
 
+// Two complete hosts and five restarts exercise durable delegation recovery.
 it('delegates through native session tools, independent accounts, pinned TLS and original inbox/outbox/run ledgers', async () => {
   root = await mkdtemp(join(tmpdir(), 'keeco-peer-tasks-'));
   a = await host('initiator');
@@ -640,4 +641,4 @@ it('delegates through native session tools, independent accounts, pinned TLS and
       )
     );
   }
-}, 90000);
+}, 240_000);

@@ -28,12 +28,12 @@ import {
   SqliteAppStoreInstallations,
   PgAppStoreInstallations,
   publicationBinding
-} from '@keeco/app-store';
+} from '@keeco/plugin-platform/resources';
 import { skillPublicationResolver } from '@keeco/execution-plane';
 import {
-  AgentAppStoreSource,
-  SkillAppStoreSource,
-  type AgentAppStoreAuthority
+  AgentPublicationSource,
+  SkillPublicationSource,
+  type AgentPublicationAuthority
 } from '@keeco/plugins/composition';
 import { seedAgentSource } from './helpers/agent-source-evidence.js';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
@@ -86,11 +86,11 @@ describe.each(['sqlite', 'pg'] as const)(
         scope,
         proof: { kind: 'session' as const, sessionId: agent.id }
       };
-      const skillSource = new SkillAppStoreSource(catalog, skills, pins, {
+      const skillSource = new SkillPublicationSource(catalog, skills, pins, {
         authorize: async () => true,
         owner: async (creation) => creation.creator
       });
-      const source = new AgentAppStoreSource(
+      const source = new AgentPublicationSource(
         catalog,
         store,
         { authorize: async () => true, owner: async (creation) => creation.creator },
@@ -280,7 +280,7 @@ describe.each(['sqlite', 'pg'] as const)(
       const f = await fixture();
       try {
         const published = await f.source.publish(f.input);
-        const authority: AgentAppStoreAuthority = {
+        const authority: AgentPublicationAuthority = {
           authorize: async () => true,
           owner: async (creation) => creation.creator
         };
@@ -301,12 +301,12 @@ describe.each(['sqlite', 'pg'] as const)(
               return typeof value === 'function' ? value.bind(target) : value;
             }
           });
-          const reader = new AgentAppStoreSource(catalog, f.store, authority, f.skillSource);
+          const reader = new AgentPublicationSource(catalog, f.store, authority, f.skillSource);
           await expect(
             reader.resolveInstalled(f.owner, published.item.id, published.version.id)
           ).rejects.toMatchObject({ code: 'app_store_source_drift' });
         }
-        const unavailable = new AgentAppStoreSource(f.catalog, f.store, authority, {
+        const unavailable = new AgentPublicationSource(f.catalog, f.store, authority, {
           verifyDependency: (...args) => f.skillSource.verifyDependency(...args)
         });
         await expect(
@@ -336,11 +336,11 @@ describe.each(['sqlite', 'pg'] as const)(
               return typeof value === 'function' ? value.bind(target) : value;
             }
           });
-          const skillReader = new SkillAppStoreSource(catalog, f.skills, f.pins, {
+          const skillReader = new SkillPublicationSource(catalog, f.skills, f.pins, {
             authorize: async () => true,
             owner: async (creation) => creation.creator
           });
-          const reader = new AgentAppStoreSource(
+          const reader = new AgentPublicationSource(
             f.catalog,
             f.store,
             {

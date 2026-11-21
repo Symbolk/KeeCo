@@ -38,7 +38,7 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
           .json()
           .find(
             (row: { revision: { packageKey: string } }) =>
-              row.revision.packageKey === '@keeco/bundle-lingji-community'
+              row.revision.packageKey === '@keeco/plugins/lingji-community'
           );
         const result = await app.inject({
           method: 'POST',

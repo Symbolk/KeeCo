@@ -58,7 +58,7 @@ class CompilerCompatibility(unittest.TestCase):
         self.assertTrue(report['schema'].startswith('fcompiler.frontend-contracts/'))
 
     def test_portable_catalog_discovers_an_unregistered_project(self):
-        extractor = (Path(__file__).resolve().parents[3] / 'packages/plugins/bundles/klein'
+        extractor = (Path(__file__).resolve().parents[3] / 'packages/plugins/src/modules/klein'
                      / 'compiler/engine/extract.py')
         with TemporaryDirectory() as sandbox:
             root = Path(sandbox) / 'bookshop'

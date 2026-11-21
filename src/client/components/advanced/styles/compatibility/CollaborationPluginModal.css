@@ -1,7 +1,4 @@
 /* Existing control appearance retained for compatibility. */
-.plugin-combination-directory__tabs button {
-  align-self: stretch;
-}
 .plugin-combination-scopes button,
 .collaboration-plugin-picker button {
   display: flex;

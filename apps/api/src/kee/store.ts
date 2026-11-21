@@ -1,7 +1,7 @@
 import { keeConversationActivity, openKeeConversationActivity } from './conversation-activity.js';
 import { newEntityId } from '@keeco/ids';
 import type { KeeActivity, KeeEvent, KeeObservationMode, KeeSharedSession } from '@keeco/contracts';
-import type { SessionSqliteDatabase, SessionSqlValue } from '@keeco/plugins/builtin/sessions';
+import type { SessionSqliteDatabase, SessionSqlValue } from '@keeco/plugins/sessions';
 import { visibleDiscussionNotesSql } from '@keeco/storage/session-discussion';
 import type { SessionApplicationGuard } from '../session-application-policy.js';
 import type { LocalActor } from '../app-core.js';

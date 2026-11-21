@@ -1,6 +1,6 @@
 import { skillInvocationMetadata } from '@keeco/imports';
 import type { InstalledSkillEntry } from '@keeco/contracts';
-import type { SkillService, InstalledSkillProvider } from '@keeco/plugins/builtin/skills';
+import type { SkillService, InstalledSkillProvider } from '@keeco/plugins/skills';
 
 /** Only immutable frontmatter is cached. Installation visibility is resolved for every request. */
 export function installedSessionSkillProvider(

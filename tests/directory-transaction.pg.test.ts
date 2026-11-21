@@ -5,7 +5,7 @@ import { loadConfig } from '@keeco/config';
 import { createPool, migrate, pgTransaction } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { AccountIdentityService, LoginThrottle } from '@keeco/identity';
-import { DirectoryService } from '@keeco/plugins/builtin/directory';
+import { DirectoryService } from '@keeco/plugins/directory';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];

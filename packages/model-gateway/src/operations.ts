@@ -2,12 +2,13 @@ import type { NativeModelCall, NativeModelRequest, NativeModelResult } from '@ke
 import { newEntityId } from '@keeco/ids';
 import {
   DEFAULT_TIMEOUT_MS,
-  fetchAnthropicOutputCapacity,
+  resolveAnthropicRequestLimit,
   executeNativeModel,
   lookupProtocol,
   validateEmbeddingInput,
   validateEmbeddingResponse,
   resolveEmbeddingMedia,
+  BigModelParameterError,
   ProviderHttpError,
   ProviderOutputLimitError,
   isLanguageProtocol,
@@ -205,7 +206,7 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
               (id) => deps.store.getProvider(binding.provider.tenantId, id),
               binding
             );
-            maximum = await fetchAnthropicOutputCapacity(
+            maximum = await resolveAnthropicRequestLimit(
               {
                 baseUrl: provider.baseUrl,
                 model: binding.route.upstreamModelId,
@@ -222,6 +223,18 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
         try {
           return await send();
         } catch (error) {
+          // This endpoint intermittently refuses an identical valid Messages request
+          // before streaming. Give that refusal one new authorized, metered attempt.
+          if (
+            error instanceof BigModelParameterError &&
+            deps.structuredGeneration &&
+            binding.provider.baseUrl.replace(/\/$/, '') ===
+              'https://open.bigmodel.cn/api/anthropic/v1' &&
+            binding.route.upstreamModelId === 'glm-5.3' &&
+            wire.protocol === 'anthropic.messages' &&
+            transmission < 8
+          )
+            return await send();
           // Only a pre-inference field rejection is safe to replay on this same route.
           const body = wire.body;
           if (

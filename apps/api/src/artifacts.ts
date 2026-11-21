@@ -3,7 +3,7 @@ import type { FileReadPolicy } from './files.js';
 import { Readable } from 'node:stream';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { ArtifactError, type ArtifactRecord, type ArtifactService } from '@keeco/artifacts';
-import { REPORT_MEDIA_TYPE } from '@keeco/plugins/builtin/research';
+import { REPORT_MEDIA_TYPE } from '@keeco/plugins/research';
 
 /**
  * Artifact REST surface (P13 batch 2). Session-guarded, tenant-scoped: any
@@ -144,6 +144,7 @@ export function registerArtifactRoutes(app: FastifyInstance, options: ArtifactRo
     const rows = await read(request, who, 'files.list', () =>
       service.list(who.tenantId, {
         limit,
+        excludePackageAssets: true,
         ...(status !== undefined ? { status } : {})
       })
     );

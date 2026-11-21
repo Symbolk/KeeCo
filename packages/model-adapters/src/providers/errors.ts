@@ -54,6 +54,13 @@ export class ProviderOutputLimitError extends ProviderHttpError {
   }
 }
 
+/** BigModel's structured, pre-stream parameter refusal. Do not retain its request ID. */
+export class BigModelParameterError extends ProviderHttpError {
+  constructor() {
+    super('provider_http_error', 400, 'model provider HTTP 400 (1210)');
+  }
+}
+
 export function providerError(
   code: ProviderErrorCode,
   status: number,

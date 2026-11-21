@@ -3,9 +3,9 @@ import { App as AntdApp } from '@keeco/components/basic';
 import { useMemo } from 'react';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { downloadAgentAttachment } from '@keeco/shared/api';
-import { mattersApi } from '@keeco/plugins/builtin/work-management/client/api/endpoints';
+import { mattersApi } from '@keeco/plugins/work-management/client/api/endpoints';
 import type { CollaborationMatterContextItem } from '@keeco/shared/api';
-import { useOfficePreview } from '@keeco/plugins/builtin/office/client';
+import { useOfficePreview } from '@keeco/plugins/documents/client';
 import { downloadArtifactContent, isOfficeDocumentArtifact } from './collaborationArtifactModel';
 import type { CollaborationReferenceItem } from './collaborationSideItems';
 import type { VisibleCollaborator } from './collaborationSideRail';
@@ -13,7 +13,7 @@ import {
   buildCollaborationArtifacts,
   type CollaborationArtifact
 } from './collaborationArtifactView';
-import { invokeOffice } from '@keeco/plugins/builtin/office/client/api/office';
+import { invokeOffice } from '@keeco/plugins/documents/client/api/office';
 import { ReferenceFilesBrowser } from '../workspace/ReferenceFilesBrowser';
 
 export function CollaborationArtifactWorkspace({

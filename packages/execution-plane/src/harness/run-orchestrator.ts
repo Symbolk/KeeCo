@@ -21,6 +21,7 @@
  */
 
 import type { HarnessBootstrap } from './bootstrap.js';
+import { RunExecutionSlot } from './run-execution-slot.js';
 import { ExecutionCapacity, ExecutionCapacityExceededError } from '@keeco/agent-runtime';
 import {
   AgentRunBridge,
@@ -38,6 +39,8 @@ export interface RunOrchestratorOptions {
   readonly preparation?: BridgeToolPreparation;
   readonly maxConcurrentRuns?: number;
   readonly onReleased?: (runId: string) => void;
+  /** A parked parent has freed a permit, while retaining its writer lease. */
+  readonly onCapacityAvailable?: () => void;
   /** Verify explicit executor receipts before projecting successful completion. */
   /** Recheck a plain final reply while the native loop can still continue. */
   readonly restoreBrowserPage?: AgentRunStartInput['restoreBrowserPage'];
@@ -136,7 +139,7 @@ interface SettlementWatch {
 export class AgentRunOrchestrator {
   private closing = false;
   private disposal: Promise<void> | undefined;
-  private readonly slots = new Map<string, () => void>();
+  private readonly slots = new Map<string, RunExecutionSlot>();
   private readonly starting = new Map<string, Promise<BridgedAgentRun>>();
   private readonly fallbackCapacity: ExecutionCapacity;
   private bridgeState: { generationId: string; bridge: AgentRunBridge } | null = null;
@@ -212,12 +215,15 @@ export class AgentRunOrchestrator {
     const runId = input.ownership.runId;
     let pending = this.starting.get(runId);
     if (!pending) {
-      const release = (this.options.executionSlots ?? this.fallbackCapacity).tryAcquire();
+      const capacity = this.options.executionSlots ?? this.fallbackCapacity;
+      const release = capacity.tryAcquire();
       if (!release) throw new ExecutionCapacityExceededError();
-      this.slots.set(runId, release);
+      const slot = new RunExecutionSlot(capacity, release, this.options.onCapacityAvailable);
+      this.slots.set(runId, slot);
       pending = bridge
         .start({
           ...input,
+          waitForChild: (work, signal) => slot.wait(work, signal),
           ...(this.options.restoreBrowserPage
             ? { restoreBrowserPage: this.options.restoreBrowserPage }
             : {}),
@@ -230,7 +236,7 @@ export class AgentRunOrchestrator {
           return run;
         })
         .catch((error) => {
-          release();
+          slot.dispose();
           this.slots.delete(runId);
           throw error;
         })
@@ -538,7 +544,7 @@ export class AgentRunOrchestrator {
         if (retry) clearTimeout(retry);
         this.releaseRetries.delete(run);
         this.bridged.delete(runId);
-        this.slots.get(runId)?.();
+        this.slots.get(runId)?.dispose();
         this.slots.delete(runId);
         this.releasing.delete(run);
         this.options.onReleased?.(runId);

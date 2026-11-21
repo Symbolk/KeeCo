@@ -7,7 +7,7 @@ import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { ProjectRepositoryClones, PgRepositoryCloneStore } from '@keeco/execution-plane';
 import { acquireProjectWorkspaceLock } from '../packages/execution-plane/src/project-workspace-lock.js';
-import { PgProjects, PgProjectFiles, projectOwnerAccount } from '@keeco/plugins/builtin/sessions';
+import { PgProjects, PgProjectFiles, projectOwnerAccount } from '@keeco/plugins/sessions';
 import { accountWorld } from './helpers/account-world.js';
 
 const testPg = existsSync('.local/test-database.yaml') ? it : it.skip;

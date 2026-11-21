@@ -8,12 +8,12 @@ import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage/local';
 import { SqliteCredentialStore } from '@keeco/credentials';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
-import { ConnectionsService } from '@keeco/connections';
+import { ConnectionsService, setConnectionModuleAccess } from '@keeco/connections';
 import {
   createFeishuApi,
   createFeishuAuth,
   createFeishuCalendarConnector
-} from '@keeco/plugins/builtin/connections/feishu';
+} from '@keeco/plugins/feishu';
 import { mountFeishuConnection } from '../apps/api/src/feishu-connection.js';
 
 const clean: (() => Promise<unknown>)[] = [];
@@ -34,6 +34,8 @@ async function world() {
   let now = Date.now();
   let registration: object = { error: 'authorization_pending' };
   let token: object = { error: 'authorization_pending' };
+  const baseScopes = 'calendar:calendar:read calendar:calendar.event:read offline_access';
+  let expectedScopes = baseScopes;
   let subject = 'external-user';
   let consentUrl = 'https://accounts.feishu.cn/oauth/v1/device/verify?user_code=consent-code';
   const fetcher = vi.fn<typeof fetch>(async (input, init) => {
@@ -53,9 +55,7 @@ async function world() {
         return Response.json(registration);
       }
       if (url.pathname === '/oauth/v1/device_authorization') {
-        expect(form.get('scope')).toBe(
-          'calendar:calendar:read calendar:calendar.event:read offline_access'
-        );
+        expect(form.get('scope')).toBe(expectedScopes);
         expect((init?.headers as Record<string, string>).authorization).toBe(
           'Basic ' + Buffer.from('cli_webtest:private-app-secret').toString('base64')
         );
@@ -130,6 +130,8 @@ async function world() {
     db,
     root,
     account,
+    store,
+    tenantId: actor.tenantId,
     api,
     fetcher,
     connections,
@@ -140,6 +142,10 @@ async function world() {
       now += ms;
     },
     approveApp,
+    baseScopes,
+    expectScopes: (value: string) => {
+      expectedScopes = value;
+    },
     approveUser,
     registration: (value: object) => {
       registration = value;
@@ -221,6 +227,26 @@ it('connects from no application through official webpages, persists encrypted g
     expect(bytes.includes(Buffer.from('private-app-secret'))).toBe(false);
     expect(bytes.includes(Buffer.from('private-access-token'))).toBe(false);
   }
+});
+
+it('blocks legacy Feishu calendar calls in KeeCo while keeping the account connected', async () => {
+  const w = await world();
+  const connection = (await w.connect()).connections[0]!.id;
+  w.fetcher.mockClear();
+  await setConnectionModuleAccess(w.store, w.tenantId, connection, 'calendar', false);
+  w.restart();
+  await expect(w.auth.calendars(w.account, connection)).rejects.toMatchObject({
+    code: 'connector_scope_insufficient'
+  });
+  expect(w.fetcher).not.toHaveBeenCalled();
+  expect((await w.auth.status(w.account)).connections[0]).toMatchObject({
+    id: connection,
+    status: 'active'
+  });
+  await setConnectionModuleAccess(w.store, w.tenantId, connection, 'calendar', true);
+  expect(await w.auth.calendars(w.account, connection)).toMatchObject({
+    calendars: [{ id: 'calendar-one' }]
+  });
 });
 
 it('honors polling intervals and slow_down, rejects expired and cancelled grants', async () => {
@@ -360,3 +386,45 @@ it('exposes only safe default webpage authorization through authenticated same-o
   w.consentUrl('https://accounts.feishu.cn.evil.test/oauth/v1/device/verify');
   expect((await post('http://localhost:80')).statusCode).toBe(409);
 });
+
+it.each(['calendar:calendar.event:update', 'docx:document:readonly'])(
+  'adds %s on the original legacy account only after Feishu grants it',
+  async (extra) => {
+    const w = await world();
+    const connection = (await w.connect()).connections[0]!.id;
+    const scopes = w.baseScopes + ' ' + extra;
+    w.expectScopes(scopes);
+    const app = Fastify();
+    mountFeishuConnection(
+      app,
+      () => w.auth,
+      () => w.account
+    );
+    const authorize = (scope: string) =>
+      app.inject({
+        method: 'POST',
+        url: '/api/v1/connectors/feishu',
+        headers: { origin: 'http://localhost', host: 'localhost' },
+        payload: { action: 'authorize', connectionId: connection, requestedScopes: [scope] }
+      });
+    expect((await authorize('approval:approval:readonly')).statusCode).toBe(400);
+    expect((await authorize('docx:document:write_only')).statusCode).toBe(400);
+    expect((await authorize(extra)).statusCode).toBe(200);
+    await app.close();
+    w.approveUser();
+    w.tick();
+    expect(await w.auth.status(w.account)).toMatchObject({
+      phase: 'failed',
+      connections: [{ id: connection }]
+    });
+    await w.auth.beginWeb(w.account, connection, [extra]);
+    w.approveUser(scopes);
+    w.tick();
+    expect(await w.auth.status(w.account)).toMatchObject({
+      phase: 'complete',
+      completedConnectionId: connection,
+      connections: [{ id: connection }]
+    });
+    await w.auth.beginWeb(w.account, connection);
+  }
+);

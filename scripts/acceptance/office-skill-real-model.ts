@@ -2,7 +2,7 @@
  * Deterministic checks prove file structure only.
  */
 import { acceptancePath } from './acceptance-location.mjs';
-import '../../packages/plugins/src/builtin/office/service/src/node-platform.js';
+import '../../packages/plugins/src/modules/office/service/src/node-platform.js';
 import { officeCatalogCases, checkCatalogFile, type CatalogCase } from './office-catalog-cases.js';
 import { createServer } from 'node:http';
 import { createHash, randomBytes } from 'node:crypto';
@@ -16,18 +16,18 @@ import type { SqliteDatabase } from '@keeco/storage';
 import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import { startPersonalLocal } from '../../apps/api/src/local-entry.js';
 import { openConnectedCodingModel } from './connected-coding-model.js';
-import { createNodeHost } from '../../packages/plugins/src/builtin/office/kernel/src/node-host.js';
-import { openDocument } from '../../packages/plugins/src/builtin/office/kernel/src/document.js';
-import { textOccupancy } from '../../packages/plugins/src/builtin/office/kernel/src/model.js';
-import { chartData } from '../../packages/plugins/src/builtin/office/kernel/src/package-ops.js';
-import { calculateSheetCells } from '../../packages/plugins/src/builtin/office/service/src/xlsx-calculation.js';
+import { createNodeHost } from '../../packages/plugins/src/modules/office/kernel/src/node-host.js';
+import { openDocument } from '../../packages/plugins/src/modules/office/kernel/src/document.js';
+import { textOccupancy } from '../../packages/plugins/src/modules/office/kernel/src/model.js';
+import { chartData } from '../../packages/plugins/src/modules/office/kernel/src/package-ops.js';
+import { calculateSheetCells } from '../../packages/plugins/src/modules/office/service/src/xlsx-calculation.js';
 import {
   docxStructureFailures,
   officeSkillEvaluationTasks,
   pptStructureFailures,
   templatePartFailures,
   xlsxStructureFailures
-} from '../../packages/plugins/src/builtin/office/evaluation.js';
+} from '../../packages/plugins/src/modules/office/evaluation.js';
 
 interface SkillRow {
   id: string;
@@ -173,9 +173,13 @@ let injectedRefusals = 0;
 try {
   provider = await openConnectedCodingModel(
     acceptancePath(),
-    process.env.ACCEPTANCE_MODEL_ID ?? 'sophnet/DeepSeek-V4-Flash',
+    process.env.ACCEPTANCE_MODEL_ID ??
+      (process.env.ACCEPTANCE_CONTROL_ROOT ? undefined : 'sophnet/DeepSeek-V4-Flash'),
     {
       maxOutputTokens: 8192,
+      ...(process.env.ACCEPTANCE_CONTROL_ROOT
+        ? { controlRoot: process.env.ACCEPTANCE_CONTROL_ROOT, requireContextLength: false }
+        : {}),
       ...(process.env.OFFICE_ACCEPTANCE_INJECT_RECOVERY === '1'
         ? {
             refuseRequest: async (hasTools: boolean) => {
@@ -734,7 +738,7 @@ try {
   if (sourceFile) {
     const source = await readFile(
       new URL(
-        `../../packages/plugins/src/builtin/office/kernel/templates/${sourceFile}`,
+        `../../packages/plugins/src/modules/office/kernel/templates/${sourceFile}`,
         import.meta.url
       )
     );

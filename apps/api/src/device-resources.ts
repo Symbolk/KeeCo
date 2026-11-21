@@ -23,7 +23,7 @@ import type {
   AgentAuthoringService,
   AgentLifecycleService,
   AgentSpec
-} from '@keeco/plugins/builtin/agents';
+} from '@keeco/plugins/agents';
 import {
   approvalDigest,
   toolUserArguments,

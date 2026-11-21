@@ -1,13 +1,13 @@
 import type { FastifyRequest } from 'fastify';
 import type { Principal } from '@keeco/contracts';
-import { AppStoreError } from '@keeco/app-store';
-import type { AgentAppStoreSource, PluginResourceServices } from '@keeco/plugins/composition';
+import { AppStoreError } from '@keeco/plugin-platform/resources';
+import type { AgentPublicationSource, PluginResourceServices } from '@keeco/plugins/composition';
 import {
   AgentPlatformError,
   type AgentLifecycleService,
   type AgentPlatformStore
-} from '@keeco/plugins/builtin/agents';
-import { resolveAppStorePrincipal } from './app-store.js';
+} from '@keeco/plugins/agents';
+import { resolvePluginResourcePrincipal } from './plugin-resources.js';
 import { sameOrigin } from './management-credentials.js';
 
 /** Keep authenticated account/proof; scope comes from the already-verified resource/management actor. */
@@ -21,7 +21,7 @@ export function agentAuthoringPrincipal(request: FastifyRequest): Principal | nu
 
 /** The existing explicit publish command owns this bridge; saving/building never calls it. */
 export function agentStorePublisher(
-  source: AgentAppStoreSource,
+  source: AgentPublicationSource,
   store: AgentPlatformStore,
   lifecycle: AgentLifecycleService,
   services: PluginResourceServices,
@@ -34,12 +34,12 @@ export function agentStorePublisher(
     if (current() !== services) throw new AppStoreError('app_store_unavailable');
     if (!request.localActor && !sameOrigin(request)) throw new AppStoreError('app_store_forbidden');
     const principal = agentAuthoringPrincipal(request);
-    const authenticated = resolveAppStorePrincipal(request);
+    const authenticated = resolvePluginResourcePrincipal(request);
     if (!principal || !authenticated) throw new AppStoreError('app_store_unauthenticated');
     const body = (request.body ?? {}) as {
       visibility?: unknown;
       enterpriseId?: unknown;
-      dependencyBindings?: Parameters<AgentAppStoreSource['publish']>[0]['dependencyBindings'];
+      dependencyBindings?: Parameters<AgentPublicationSource['publish']>[0]['dependencyBindings'];
     };
     const enterpriseId = (request.query as { enterpriseId?: unknown }).enterpriseId;
     if (

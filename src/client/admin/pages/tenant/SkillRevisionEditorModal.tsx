@@ -3,11 +3,11 @@ import { assetLocalization } from '@keeco/contracts';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { InboxOutlined } from '@ant-design/icons';
 import { ApiError, type TenantSkillView } from '@keeco/shared/api';
-import { tenantSkillsApi } from '@keeco/plugins/builtin/skills/client/api/endpoints';
+import { tenantSkillsApi } from '@keeco/plugins/skills/client/api/endpoints';
 import {
   useCreateTenantSkillRevision,
   useUploadTenantSkillAsset
-} from '@keeco/plugins/builtin/skills/client/hooks/skills';
+} from '@keeco/plugins/skills/client/hooks/skills';
 import {
   Alert,
   App,

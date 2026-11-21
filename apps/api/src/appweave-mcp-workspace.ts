@@ -1,10 +1,20 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
-import { lstat, mkdir, readFile, readdir, realpath, writeFile, copyFile } from 'node:fs/promises';
+import { runIsolatedNodeCommand } from '@keeco/agent-runtime';
+import { tmpdir } from 'node:os';
+import {
+  lstat,
+  mkdir,
+  readFile,
+  readdir,
+  realpath,
+  writeFile,
+  copyFile,
+  mkdtemp,
+  rm,
+  rename
+} from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
-const run = promisify(execFile);
 const textExtensions = /\.(jsonl?|ya?ml|md|txt|html|csv|ts|mjs|js)$/i;
 const within = (base: string, path: string) => {
   const rel = relative(base, path);
@@ -15,9 +25,15 @@ const within = (base: string, path: string) => {
 export class AppWeaveWorkspace {
   constructor(readonly root: string) {}
 
+  // The skill CLI reads config.json from persistent state for the duration of a run.
+  private readonly stateQueues = new Map<string, Promise<void>>();
+
   async path(name: string, write = false): Promise<string> {
     const root = await realpath(this.root);
-    const target = resolve(root, name);
+    const target =
+      isAbsolute(name) && within(this.root, name)
+        ? resolve(root, relative(this.root, name))
+        : resolve(root, name);
     if (!within(root, target)) throw new Error('appweave_path_outside_workspace');
     const rel = relative(root, target).replaceAll('\\', '/');
     if (!/^(outputs|logs|exports)(\/|$)/.test(rel) || rel.split('/').some((p) => p.startsWith('.')))
@@ -111,6 +127,18 @@ export class AppWeaveWorkspace {
   async copy(source: string, dest: string) {
     const from = await this.path(source);
     const to = await this.path(dest, true);
+    if (within(from, to)) throw new Error('appweave_copy_destination_inside_source');
+    // The destination can spell an existing source directory with different case on APFS.
+    const sourceInfo = await lstat(from, { bigint: true });
+    const root = await realpath(this.root);
+    for (let parent = to; parent !== root; parent = dirname(parent)) {
+      const info = await lstat(parent, { bigint: true }).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') return null;
+        throw error;
+      });
+      if (sourceInfo.ino !== 0n && info?.dev === sourceInfo.dev && info.ino === sourceInfo.ino)
+        throw new Error('appweave_copy_destination_inside_source');
+    }
     const visit = async (a: string, b: string): Promise<void> => {
       await this.path(a);
       await this.path(b, true);
@@ -136,7 +164,13 @@ export class AppWeaveWorkspace {
     const before = await readFile(file, 'utf8');
     const replacements = before.split(query).length - 1;
     if (!replacements) throw new Error('appweave_replacement_not_found');
-    return { ...(await this.write(path, before.replaceAll(query, text))), replacements };
+    return {
+      ...(await this.write(
+        path,
+        before.replaceAll(query, () => text)
+      )),
+      replacements
+    };
   }
 
   async execute(
@@ -145,10 +179,40 @@ export class AppWeaveWorkspace {
     operation?: string,
     input?: unknown,
     cdpPort?: number,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    scope = 'standalone'
   ) {
     const directory = await this.path(path);
-    const rel = relative(this.root, directory).replaceAll('\\', '/');
+    if (scope !== 'standalone' && !/^[a-f0-9]{64}$/.test(scope))
+      throw new Error('appweave_session_scope_invalid');
+    const invoke = () =>
+      this.executeInDirectory(directory, action, operation, input, cdpPort, signal, scope);
+    if (action !== 'run_skill') return invoke();
+    const key = JSON.stringify([scope, directory]);
+    const result = (this.stateQueues.get(key) ?? Promise.resolve()).then(invoke);
+    const settled = result.then(
+      () => {},
+      () => {}
+    );
+    this.stateQueues.set(key, settled);
+    try {
+      return await result;
+    } finally {
+      if (this.stateQueues.get(key) === settled) this.stateQueues.delete(key);
+    }
+  }
+
+  private async executeInDirectory(
+    directory: string,
+    action: 'validate_task' | 'validate_skill' | 'run_skill',
+    operation: string | undefined,
+    input: unknown,
+    cdpPort: number | undefined,
+    signal: AbortSignal | undefined,
+    scope: string
+  ) {
+    signal?.throwIfAborted();
+    const rel = relative(await realpath(this.root), directory).replaceAll('\\', '/');
     if (
       action === 'validate_task'
         ? !/^logs\/[^/]+\/[^/]+\/llm\/[^/]+$/.test(rel)
@@ -173,29 +237,47 @@ export class AppWeaveWorkspace {
         );
       }
     }
-    const argv = [script];
-    if (action === 'validate_skill') argv.push('validate');
-    if (action === 'run_skill') {
-      if (!operation || !/^[a-z0-9-]+$/.test(operation))
-        throw new Error('appweave_operation_required');
-      const state = join(
-        this.root,
-        '.runtime',
-        createHash('sha256').update(directory).digest('hex')
-      );
-      await mkdir(state, { recursive: true });
-      if (cdpPort) await writeFile(join(state, 'config.json'), JSON.stringify({ cdpPort }));
-      const inputPath = join(state, 'input.json');
-      await writeFile(inputPath, JSON.stringify(input ?? {}));
-      argv.push('run', '--state-dir', state, '--operation', operation, '--input', inputPath);
-    }
+    if (action === 'run_skill' && (!operation || !/^[a-z0-9-]+$/.test(operation)))
+      throw new Error('appweave_operation_required');
+    const inputs = await realpath(await mkdtemp(join(tmpdir(), 'keeco-weave-input-')));
     try {
-      const result = await run(process.execPath, argv, {
-        cwd: directory,
-        windowsHide: true,
-        timeout: 60000,
-        maxBuffer: 8 * 1024 * 1024,
-        signal
+      const argv = [script];
+      let state: string | undefined;
+      if (action === 'validate_skill') argv.push('validate');
+      if (action === 'run_skill') {
+        state = await realpath(this.root);
+        for (const name of [
+          '.runtime',
+          scope,
+          createHash('sha256').update(directory).digest('hex')
+        ]) {
+          state = join(state, name);
+          await mkdir(state, { recursive: true, mode: 0o700 });
+          if (!(await lstat(state)).isDirectory() || (await realpath(state)) !== state)
+            throw new Error('appweave_state_path_invalid');
+        }
+        // Replace the directory entry atomically. A prior script owns the state contents.
+        const config = join(state, randomUUID() + '.tmp');
+        await writeFile(config, JSON.stringify(cdpPort ? { cdpPort } : {}), {
+          flag: 'wx',
+          mode: 0o600
+        });
+        try {
+          await rename(config, join(state, 'config.json'));
+        } finally {
+          await rm(config, { force: true });
+        }
+        const inputPath = join(inputs, 'input.json');
+        await writeFile(inputPath, JSON.stringify(input ?? {}), { flag: 'wx', mode: 0o600 });
+        argv.push('run', '--state-dir', state, '--operation', operation!, '--input', inputPath);
+      }
+      const result = await runIsolatedNodeCommand({
+        directory,
+        args: argv,
+        inputDirectory: inputs,
+        ...(state ? { stateDirectory: state } : {}),
+        ...(action === 'run_skill' && cdpPort !== undefined ? { loopbackPort: cdpPort } : {}),
+        ...(signal ? { signal } : {})
       });
       if (action === 'validate_task' && rel.startsWith('logs/03-context-model/')) {
         const errors = await this.contextEvidenceErrors(directory);
@@ -218,6 +300,8 @@ export class AppWeaveWorkspace {
         )),
         executionError: redactMaterial(result.message).slice(0, 4000)
       };
+    } finally {
+      await rm(inputs, { recursive: true, force: true });
     }
   }
 
@@ -262,7 +346,7 @@ export class AppWeaveWorkspace {
     }
     let stdoutPath: string | undefined;
     if (text.length > 24000) {
-      const task = relative(this.root, directory)
+      const task = relative(await realpath(this.root), directory)
         .replaceAll('\\', '/')
         .split('/')
         .slice(0, 5)

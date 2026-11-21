@@ -1,6 +1,6 @@
 import type { Pool } from 'pg';
 import type { SecretsBox } from '@keeco/secrets';
-import { SkillHubError } from '@keeco/plugins/builtin/skills';
+import { SkillHubError } from '@keeco/plugins/skills';
 type Database = Pick<Pool, 'query'>;
 type Secrets = Pick<SecretsBox, 'encrypt' | 'decrypt'>;
 

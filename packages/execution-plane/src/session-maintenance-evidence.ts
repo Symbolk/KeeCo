@@ -46,7 +46,7 @@ import {
   derivationSourceAllowed,
   readingPositionOf,
   sessionItemEvidence
-} from '@keeco/plugins/builtin/sessions';
+} from '@keeco/plugins/sessions';
 import type { SessionEvidenceOptions } from './session-evidence.js';
 import {
   visitSessionSummarySources,

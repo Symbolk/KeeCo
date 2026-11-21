@@ -6,7 +6,7 @@ import type {
   ParsedAsset,
   ParsedCapability,
   RawEcosystemBundle
-} from './types.js';
+} from '../local-preview/formats/types.js';
 
 /**
  * SKILL.md bundle parser for open skill markets (SkillHub / ClawHub /

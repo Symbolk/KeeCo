@@ -15,26 +15,15 @@ import type { PermissionOffer } from './capability-permissions-core.js';
 import type { SystemCapability } from './system-capability-catalog.js';
 
 export const applicationDomains = {
-  'knowledge-subscription': ['knowledge.brief', 'knowledge.video'],
-  klein: ['klein.inspect', 'klein.compile', 'klein.trial', 'klein.install'],
-  appweave: [
-    'appweave.setup',
-    'appweave.skills.install',
-    'appweave.evidence.read',
-    'appweave.database.probe',
-    'appweave.capture',
-    'appweave.context.prepare',
-    'appweave.database.import',
-    'appweave.semantic.prepare',
-    'appweave.skills.prepare',
-    'appweave.tasks.list',
-    'appweave.task.inspect',
-    'appweave.task.read',
-    'appweave.task.write',
-    'appweave.task.collect',
-    'appweave.task.cancel',
-    'appweave.skills.export'
+  'knowledge-subscription': [
+    'knowledge.brief',
+    'knowledge.video',
+    'knowledge.plans.list',
+    'knowledge.plans.save',
+    'knowledge.sources.preview',
+    'knowledge.sources.add'
   ],
+  klein: ['klein.inspect', 'klein.compile', 'klein.observe', 'klein.install'],
   computer: [
     'computer.query',
     'computer.open',

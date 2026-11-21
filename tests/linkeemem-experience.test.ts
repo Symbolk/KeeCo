@@ -1,10 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
-import {
-  experienceActionSchema,
-  experienceSkillBody
-} from '@keeco/plugins/builtin/memory/experience';
-import { executeExperienceAction } from '@keeco/plugins/builtin/memory/experience-workflow';
+import { experienceActionSchema, experienceSkillBody } from '@keeco/plugins/memory/experience';
+import { executeExperienceAction } from '@keeco/plugins/memory/experience-workflow';
 
 it('can retry a saved Skill after losing its acknowledgement without overwriting another manifest', async () => {
   const id = newEntityId();

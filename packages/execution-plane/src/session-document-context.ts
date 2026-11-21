@@ -1,6 +1,6 @@
 import { sessionDocumentReferenceSchema, type SessionDocumentReference } from '@keeco/contracts';
 import { DocumentError, type DocumentActor, type DocumentStore } from '@keeco/document';
-import { reviewScopeValid, type ReviewScope } from '@keeco/plugins/builtin/office';
+import { reviewScopeValid, type ReviewScope } from '@keeco/plugins/documents';
 
 export function documentReviewScope(
   selection: SessionDocumentReference['selection'],

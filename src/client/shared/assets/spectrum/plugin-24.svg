@@ -1,11 +1,5 @@
-<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="16" height="19" viewBox="0 0 16 19" fill="none" xmlns="http://www.w3.org/2000/svg">
-<g id="Group">
-<path id="Vector" d="M0 6H4.5V3C4.5 2.20435 4.81607 1.44129 5.37868 0.87868C5.94129 0.316071 6.70435 0 7.5 0C8.29565 0 9.05871 0.316071 9.62132 0.87868C10.1839 1.44129 10.5 2.20435 10.5 3V6H16V11H13C12.337 11 11.7011 11.2634 11.2322 11.7322C10.7634 12.2011 10.5 12.837 10.5 13.5C10.5 14.163 10.7634 14.7989 11.2322 15.2678C11.7011 15.7366 12.337 16 13 16H16V19H0V13.5H2.5C3.16304 13.5 3.79893 13.2366 4.26777 12.7678C4.73661 12.2989 5 11.663 5 11C5 10.337 4.73661 9.70107 4.26777 9.23223C3.79893 8.76339 3.16304 8.5 2.5 8.5H0V6Z" fill="url(#paint0_linear_0_4)"/>
-</g>
-<defs>
-<linearGradient id="paint0_linear_0_4" x1="0" y1="0" x2="18.7229" y2="15.7666" gradientUnits="userSpaceOnUse">
-<stop stop-color="#A88BFF"/>
-<stop offset="1" stop-color="#6445DD"/>
-</linearGradient>
-</defs>
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="2 1.5 20 20" fill="none">
+  <path id="lower-edge" fill="#985621" d="M4 7.5H8V6A3 3 0 0 1 14 6V7.5H17A2 2 0 0 1 19 9.5V11H19.1A2.9 2.9 0 0 1 19.1 16.8H19V19.5A2 2 0 0 1 17 21.5H13.3V20A2.3 2.3 0 0 0 8.7 20V21.5H4A2 2 0 0 1 2 19.5V9.5A2 2 0 0 1 4 7.5Z" />
+  <path id="puzzle-piece" fill="#EE8B39" d="M4 6H8V4.5A3 3 0 0 1 14 4.5V6H17A2 2 0 0 1 19 8V9.5H19.1A2.9 2.9 0 0 1 19.1 15.3H19V18A2 2 0 0 1 17 20H13.3V18.5A2.3 2.3 0 0 0 8.7 18.5V20H4A2 2 0 0 1 2 18V8A2 2 0 0 1 4 6Z" />
+  <path id="corner-detail" fill="#FFF0CF" d="M5 9.6A.85.85 0 0 1 5.85 8.75H8.75A.85.85 0 0 1 8.75 10.45H6.7V12.5A.85.85 0 0 1 5 12.5Z" />
 </svg>

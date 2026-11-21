@@ -15,7 +15,7 @@ import {
   type AnalysisPlan,
   type VersionRef,
   type DataInvocation
-} from '../packages/plugins/src/builtin/data/index.js';
+} from '../packages/plugins/src/modules/data/index.js';
 let root: string,
   db: SqliteDatabase,
   data: UnifiedDataStore,

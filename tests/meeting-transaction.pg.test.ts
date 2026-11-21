@@ -7,7 +7,7 @@ import { AccountIdentityService, LoginThrottle } from '@keeco/identity';
 import { newEntityId } from '@keeco/ids';
 import { PgSessionStore } from '@keeco/session';
 import { emptyMeetingDraft, type SessionMeeting } from '@keeco/contracts';
-import { createPgMeetingStore } from '@keeco/plugins/builtin/meeting';
+import { createPgMeetingStore } from '@keeco/plugins/meeting';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];

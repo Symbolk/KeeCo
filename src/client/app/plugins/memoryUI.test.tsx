@@ -82,7 +82,7 @@ it('offers a materials shortcut only while the plugin and an owned library are a
   const client = new QueryClient();
   const key = ['custom-mcp-connectors', 'linkeemem', undefined, 'owner'];
   const slot = 'memory.catalog.action';
-  const shortcut = () => screen.queryByRole('link', { name: 'LinKeeMem 记忆库' });
+  const shortcut = () => screen.queryByRole('link', { name: 'LinkeeMem 记忆库' });
   registrations.mockResolvedValue({ connections: [{ canBrowse: false, status: 'active' }] });
   try {
     await runtime.ready;
@@ -109,7 +109,7 @@ it('offers a materials shortcut only while the plugin and an owned library are a
     registrations.mockResolvedValue({ connections: [{ canBrowse: true, status: 'active' }] });
     await act(() => client.invalidateQueries({ queryKey: key }));
     expect(
-      (await screen.findByRole('link', { name: 'LinKeeMem 记忆库' })).getAttribute('href')
+      (await screen.findByRole('link', { name: 'LinkeeMem 记忆库' })).getAttribute('href')
     ).toBe('/market/plugins?section=linkeemem');
     registrations.mockResolvedValue({ connections: [{ canBrowse: false, status: 'active' }] });
     await act(() => client.invalidateQueries({ queryKey: key }));

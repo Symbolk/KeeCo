@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { sameLocalOwnerExecutionAuthority } from '@keeco/contracts';
 import type { RunHistorySource, RunStore, SessionToolEvidence } from '@keeco/agent-runtime';
-import { reviewScopeValid, xlsxRangeBounds, type ReviewScope } from '@keeco/plugins/builtin/office';
+import { reviewScopeValid, xlsxRangeBounds, type ReviewScope } from '@keeco/plugins/documents';
 import type { authorizeSessionOffice } from './collaboration-office.js';
 import { sessionEvidenceMatchesReceipt } from './memory-evidence-lineage.js';
 

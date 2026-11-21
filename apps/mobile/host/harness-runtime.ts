@@ -4,7 +4,7 @@ import type {
   ResourceMemoryProvider,
   MemoryCommands,
   MemoryWritePolicySource
-} from '@keeco/plugins/builtin/memory/portable';
+} from '@keeco/plugins/memory/portable';
 import type { MemoryCallReader } from '@keeco/execution-plane/memory-portable';
 import type { SessionModelMessages } from '@keeco/execution-plane/portable';
 import { newEntityId } from '@keeco/ids';
@@ -13,7 +13,7 @@ import { installPortableRuntimePlatform } from '@keeco/harness/platform-portable
 import { agentContextPlugin, type AgentContextService } from '@keeco/agent-context';
 import { z } from 'zod';
 import type { ModelClient, ExecutionInstructionProvider } from '@keeco/agent-runtime/portable';
-import type { BuiltinToolContribution } from '@keeco/plugins/builtin';
+import type { BuiltinToolContribution } from '@keeco/plugins/catalog';
 import {
   createSqliteSessionPersistencePlugin,
   SqliteHumanDecisions,

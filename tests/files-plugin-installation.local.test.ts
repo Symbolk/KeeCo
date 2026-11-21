@@ -53,7 +53,7 @@ it.each(['desktop', 'mobile'] as const)(
         .json()
         .find(
           (r: { revision: { packageKey: string } }) =>
-            r.revision.packageKey === '@keeco/bundle-files'
+            r.revision.packageKey === '@keeco/plugins/files'
         );
       const permissionPath = `/api/v1/plugins/installations/${item.installation.id}/permissions`;
       const permissions = await get(permissionPath);

@@ -54,9 +54,10 @@ export interface ClientResourceState {
 export interface BrowserPageFacts {
   readonly url?: string | undefined;
   readonly replacesResourceId?: string | undefined;
-  readonly recovery?: 'opening' | 'failed' | undefined;
+  readonly recovery?: 'available' | 'opening' | 'failed' | undefined;
 }
 export interface StateFacts {
+  readonly agentHasControl?: boolean | undefined;
   readonly status?: string | undefined;
   readonly hostRestarted?: boolean | undefined;
   readonly browserPage?: BrowserPageFacts | undefined;

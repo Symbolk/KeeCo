@@ -2,16 +2,17 @@ import { lstat, readlink, realpath, symlink, unlink } from 'node:fs/promises';
 import { basename, dirname, join, sep } from 'node:path';
 import { artifactsSkillAccess } from '@keeco/execution-plane';
 import { parseAgentSkill } from '@keeco/imports';
+import { isLocalSkillPackage } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import type { ArtifactService } from '@keeco/artifacts';
 import type { StandardActor, StandardPluginService } from '@keeco/plugin-platform';
 import type { LocalActor } from './app-core.js';
-import type { SkillService } from '@keeco/plugins/builtin/skills';
+import type { SkillService } from '@keeco/plugins/skills';
 import { authoredSkillSource, builtinSkillSource } from './framework-authored-skill.js';
 import { createHash } from 'node:crypto';
 import { skillPluginSupply } from './skill-plugin-supply.js';
 import type { SqliteDatabase } from '@keeco/storage';
-import type { SkillFramework, FrameworkSkill } from '@keeco/plugins/builtin/external-agents';
+import type { SkillFramework, FrameworkSkill } from '@keeco/plugins/external-agents';
 import {
   fingerprint,
   IntegrationFailure,
@@ -151,6 +152,11 @@ export class FrameworkSkills {
       ])
     ).rows;
     const exportRoot = join(await realpath(this.data), 'framework-skills') + sep;
+    const pluginTargets = new Set(
+      (await this.recordedLinks(owner))
+        .filter((link) => !link.skillId && !isLocalSkillPackage(link.packageKey))
+        .map((link) => link.target)
+    );
     const names = new Set<string>();
     const result = [];
     for (const skill of skills) {
@@ -159,6 +165,7 @@ export class FrameworkSkills {
       names.add(key);
       const source = await realpath(dirname(skill.path)).catch(() => '');
       const managed = source.startsWith(exportRoot);
+      if (managed && pluginTargets.has(source)) continue;
       const versions = imports.filter(
         (r) =>
           r.source === key &&
@@ -201,6 +208,8 @@ export class FrameworkSkills {
       framework: String(row.framework),
       destination: String(row.destination),
       target: String(row.target),
+      packageKey: String(row.package_key),
+      sourceVersion: String(row.package_id),
       skillId: String(row.package_key).startsWith('skill:')
         ? String(row.package_key).slice(5)
         : undefined,
@@ -216,7 +225,9 @@ export class FrameworkSkills {
         framework: this.frameworks.find((f) => f.key === row.framework)?.label ?? row.framework,
         name: basename(row.destination),
         destination: row.destination,
-        ...(row.skillId ? { skillId: row.skillId } : {})
+        ...(row.skillId
+          ? { skillId: row.skillId }
+          : { packageKey: row.packageKey, sourceVersion: row.sourceVersion })
       });
     }
     return links;

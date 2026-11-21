@@ -1,7 +1,8 @@
 export {
   pgAccountPluginContext,
   pgOwnsPersonalPluginPartition,
-  pgPluginOwner
+  pgPluginOwner,
+  type PluginOwnerReader
 } from './plugin-owner-pg.js';
 import { nodeIdentityCrypto } from './platform-crypto-node.js';
 export {

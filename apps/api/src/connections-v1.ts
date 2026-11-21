@@ -8,7 +8,7 @@ import {
   ConnectionMigrationError,
   type ConnectionManagementGate,
   type ConnectionsHost
-} from '@keeco/plugins/builtin/connections';
+} from '@keeco/plugins/connections';
 import {
   providerAppAuthMethodsQuerySchema,
   type ConnectionIndexView,
@@ -106,14 +106,17 @@ const returnToSchema = z.object({
   refId: z.string().min(1).max(200).optional()
 });
 
-const beginAttemptSchema = z.strictObject({
-  providerId: z.string().min(1).max(100),
-  requestedScopes: z.array(z.string().min(1).max(200)).max(50).default([]),
-  authMethod: z.string().min(1).max(50).optional(),
-  appId: z.string().min(1).max(100).optional(),
-  connectionId: z.string().min(1).max(100).optional(),
-  returnTo: returnToSchema.optional()
-});
+const beginAttemptSchema = z
+  .strictObject({
+    providerId: z.string().min(1).max(100),
+    requestedScopes: z.array(z.string().min(1).max(200)).max(50).default([]),
+    includeGrantedScopes: z.boolean().optional(),
+    authMethod: z.string().min(1).max(50).optional(),
+    appId: z.string().min(1).max(100).optional(),
+    connectionId: z.string().min(1).max(100).optional(),
+    returnTo: returnToSchema.optional()
+  })
+  .refine((input) => !input.includeGrantedScopes || !!input.connectionId);
 
 const continueSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('confirm') }),
@@ -290,6 +293,7 @@ export function registerConnectionsV1Routes(
       const begun = await auth.begin({
         providerId: parsed.data.providerId,
         requestedScopes: parsed.data.requestedScopes,
+        ...(parsed.data.includeGrantedScopes && { includeGrantedScopes: true }),
         ...(parsed.data.authMethod !== undefined ? { authMethod: parsed.data.authMethod } : {}),
         ...(parsed.data.appId !== undefined ? { appId: parsed.data.appId } : {}),
         ...(parsed.data.connectionId !== undefined

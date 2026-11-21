@@ -4,7 +4,7 @@ import { pgTransaction } from '@keeco/storage';
 import { accountTodoCommandSchema } from '@keeco/contracts';
 import { todoCommandPermissions } from './personal-todos.js';
 import type { ResourceAuthentication, DeviceAuthorizationPort } from '@keeco/identity';
-import { InternalTodos, TodoError } from '@keeco/plugins/builtin/personal-todos';
+import { InternalTodos, TodoError } from '@keeco/plugins/todos';
 /** Narrow device-resource endpoint: actor is proved by the original device credential, never supplied in the body. */
 export function registerAccountTodoDeviceRoute(
   app: FastifyInstance,

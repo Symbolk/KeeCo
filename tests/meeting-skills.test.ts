@@ -14,7 +14,7 @@ import {
   type MeetingStore,
   meetingSkillDefinitions,
   MEETING_SKILL_ACTOR
-} from '../packages/plugins/src/builtin/meeting/index.js';
+} from '../packages/plugins/src/modules/meeting/index.js';
 let root: string;
 let db: SqliteDatabase;
 let store: MeetingStore;

@@ -1,10 +1,10 @@
 import { createServer, type ServerResponse } from 'node:http';
 import { afterEach, expect, it } from 'vitest';
-import { workbuddyHttp } from '../packages/plugins/src/builtin/external-agents/workbuddy-http.js';
+import { workbuddyHttp } from '../packages/plugins/src/modules/external-agents/workbuddy-http.js';
 import {
   DesktopAgentRpc,
   DesktopResourceDenied
-} from '../packages/plugins/src/builtin/external-agents/desktop-rpc.js';
+} from '../packages/plugins/src/modules/external-agents/desktop-rpc.js';
 
 const cleanup: Array<() => Promise<unknown>> = [];
 afterEach(async () => {

@@ -1,7 +1,7 @@
 import { Context, Service, type Plugin } from '@keeco/cordis';
 import { SqliteLocalOwnerStore } from '@keeco/identity';
 import { isEntityId } from '@keeco/ids';
-import { memoryProjection } from '@keeco/plugins/builtin/memory';
+import { memoryProjection } from '@keeco/plugins/memory';
 import { openComposition, runtimeManagementEntries } from '@keeco/plugins/composition';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { SqliteDatabase } from '@keeco/storage';

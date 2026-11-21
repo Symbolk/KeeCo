@@ -11,7 +11,7 @@ import { SqliteDatabase } from '@keeco/storage/local';
 import { operationScopes } from '@keeco/contracts';
 import { SqliteConnectionCoreStore } from '@keeco/connections';
 import { SqliteCredentialStore, credentialKey } from '@keeco/credentials';
-import { SqliteAppStoreCredentialReferences } from '@keeco/app-store';
+import { SqliteAppStoreCredentialReferences } from '@keeco/plugin-platform/resources';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import { hostPluginBinding, setHostPluginEnabled } from './helpers/host-plugin.js';
 
@@ -82,10 +82,10 @@ it('installs Feishu through the real local ledger, isolates containers and resto
     expect(catalog.json().some((entry: { brandKey?: string }) => entry.brandKey === 'feishu')).toBe(
       false
     );
-    const { item } = await host.runtime.context.pluginResources.nativeSource.initializeKey(
-      { kind: 'local-owner', id: boot.owner.ownerId },
-      'feishu'
-    );
+    const { item } = await host.runtime.context.pluginResources.feishuSource.ensure({
+      kind: 'local-owner',
+      id: boot.owner.ownerId
+    });
     const feishuId = (await hostPluginBinding(host, 'feishu')).installationId;
     let base = `/api/v1/plugins/installations/${feishuId}/feishu-calendar`;
     expect((await get(`/api/v1/plugin-resources/items/${item.id}`)).statusCode).toBe(404);
@@ -95,10 +95,7 @@ it('installs Feishu through the real local ledger, isolates containers and resto
     ).toBe(404);
     const detail = await get(`${base}/items/${item.id}`);
     const initialized = await post('/api/v1/plugin-resources/initialize', {});
-    expect(initialized.statusCode, initialized.body).toBe(200);
-    expect(
-      initialized.json().items.some((row: { item: { id: string } }) => row.item.id === item.id)
-    ).toBe(false);
+    expect(initialized.statusCode).toBe(404);
     expect(detail.json().installationHosts).toEqual(['desktop']);
     expect(detail.json().installAvailable).toBe(true);
     expect(detail.json().version.manifest.configuration).toEqual([

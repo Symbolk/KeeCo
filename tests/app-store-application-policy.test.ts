@@ -5,8 +5,11 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteAppStoreCatalog, SqliteAppStoreInstallations } from '@keeco/app-store';
-import { appStoreApplicationPolicy } from '../apps/api/src/app-store-application-policy.js';
+import {
+  SqliteAppStoreCatalog,
+  SqliteAppStoreInstallations
+} from '@keeco/plugin-platform/resources';
+import { appStoreApplicationPolicy } from '../apps/api/src/plugin-resource-application-policy.js';
 import { testHost, testScope, testReceipt } from './helpers/app-store-preparation.js';
 
 async function fixture(lifetime = true) {

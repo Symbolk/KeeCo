@@ -12,7 +12,7 @@ import {
   type SessionMaintenanceSourceRequest,
   type SessionMaintenanceEvidenceScope
 } from '@keeco/execution-plane';
-import { sessionItemEvidence } from '@keeco/plugins/builtin/sessions';
+import { sessionItemEvidence } from '@keeco/plugins/sessions';
 import { evidenceFixture } from './fixtures/session-evidence.js';
 
 async function fixture() {

@@ -320,6 +320,14 @@ export class HarnessBootstrap {
     this.role = input.role;
     this.ownerId = input.ownerId;
     this.sessionPersistence = input.sessionPersistence;
+    this.capabilityCatalog = new SystemCapabilityCatalog(
+      () => {
+        const runtime = this.activeGeneration?.internalContext().get('tools') as
+          ToolRuntime | undefined;
+        return runtime?.definitions() ?? (this.defaultRuntimeRequested ? [] : undefined);
+      },
+      () => input.lifecycleOwner?.get('connectionTools')?.capabilities() ?? []
+    );
     input.lifecycleOwner?.effect(() => () => this.closeAndConfirm(), 'harness generations');
   }
 
@@ -637,11 +645,7 @@ export class HarnessBootstrap {
    * and applies at mount time; the returned disposer retracts it (queued or
    * applied alike, idempotently).
    */
-  readonly capabilityCatalog = new SystemCapabilityCatalog(() => {
-    const runtime = this.activeGeneration?.internalContext().get('tools') as
-      ToolRuntime | undefined;
-    return runtime?.definitions() ?? (this.defaultRuntimeRequested ? [] : undefined);
-  });
+  readonly capabilityCatalog: SystemCapabilityCatalog;
 
   /** Native, built-in and installed tools share one registration/lifecycle. */
   registerCapabilityTools(definitions: readonly ToolDefinition[]): () => void {

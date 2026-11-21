@@ -1,4 +1,6 @@
 import type {
+  BrowserPageTab,
+  HumanDragAction,
   BrowserViewport,
   ActionReceipt,
   CloseReceipt,
@@ -117,12 +119,22 @@ export interface BrowserDriverProvider extends Provider {
     url: string,
     options?: { timeoutMs?: number }
   ): Promise<{ url: string; revision: number }>;
+  humanDrag?(
+    action: HumanDragAction,
+    envelope: TrustedExecutionEnvelope,
+    signal: AbortSignal
+  ): Promise<ActionReceipt>;
+  cancelHumanDrag?(resourceId: string): Promise<void>;
   resizeViewport?(binding: ResourceBinding, viewport: BrowserViewport): Promise<void>;
-  navigationInfo?(
-    binding: ResourceBinding
-  ): Promise<{ url: string; title: string; canGoBack: boolean; canGoForward: boolean }>;
+  navigationInfo?(binding: ResourceBinding): Promise<{
+    url: string;
+    title: string;
+    canGoBack: boolean;
+    canGoForward: boolean;
+    tabs?: BrowserPageTab[];
+  }>;
   navigateHistory?(binding: ResourceBinding, command: 'back' | 'forward' | 'reload'): Promise<void>;
-  tabs(binding: ResourceBinding): Promise<Array<{ targetRef: string; url: string; title: string }>>;
+  tabs(binding: ResourceBinding): Promise<BrowserPageTab[]>;
   read(
     binding: ResourceBinding,
     envelope: TrustedExecutionEnvelope,
@@ -146,6 +158,7 @@ export interface BrowserDriverProvider extends Provider {
    * liveness probe.
    */
   surfaceRevision(resourceId: string): number | null;
+  transformRevision?(resourceId: string): number | null;
 }
 
 /**

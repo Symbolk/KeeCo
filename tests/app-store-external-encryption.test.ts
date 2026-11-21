@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { SecretsAccess, SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { newEntityId } from '@keeco/ids';
-import { externalArtifactCipher } from '../apps/api/src/app-store-external.js';
+import { externalArtifactCipher } from '../apps/api/src/plugin-resource-external.js';
 import { externalWorld } from './helpers/external-publication-world.js';
 
 it('authenticates actual retained ciphertext against the exact owner, intake, path and raw digest', async () => {

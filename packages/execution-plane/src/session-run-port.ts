@@ -1,3 +1,4 @@
+import { externalAgentRunCapability } from '@keeco/contracts';
 import { catalogDelegateDigest } from '@keeco/agent-runtime';
 import {
   meetingResearchBasisSchema,
@@ -13,7 +14,7 @@ import {
   recordedSessionPreset,
   nativeSessionPresets,
   isCompanionGreetingActor
-} from '@keeco/plugins/builtin/sessions';
+} from '@keeco/plugins/sessions';
 import { prepareAttachmentInput } from './attachment-understanding.js';
 import { authorizedExecutionGoal, type GoalExecutionStore } from './session-goal-execution.js';
 import { inheritedTaskMode } from './harness/task-mode.js';
@@ -28,6 +29,7 @@ import {
   isBindingIntact,
   effectiveApprovalMode,
   buildExecutionBinding,
+  isOnDemandSessionTool,
   executionValueDigest,
   SessionRunAdmissionError,
   type AgentRunService,
@@ -47,7 +49,7 @@ import {
   type SessionExecutionPort,
   type SessionProjectionStore,
   type SessionAdmissionStore
-} from '@keeco/plugins/builtin/sessions';
+} from '@keeco/plugins/sessions';
 import { requireDefaultAgentProtocolHash } from '@keeco/agent-protocol/platform-facilities';
 import type { SteerDeliveryPort } from './session-advance.js';
 import { readSessionArtifactContext } from './session-resource-context.js';
@@ -56,7 +58,7 @@ import {
   FIRST_PARTY_ORCHESTRATION_MODES,
   modeRevision,
   runtimeModeSelectionId
-} from '@keeco/plugins/builtin/agents';
+} from '@keeco/plugins/agents';
 
 /** Capture only the user's explicit choices after authority sealed the binding. */
 function selectedPluginHistory(
@@ -239,7 +241,7 @@ export function createAgentRunSessionExecutionPort(options: {
   externalAgents?: {
     require(
       principal: ExecutionPrincipal,
-      provider: import('@keeco/contracts').ExternalAgentProvider
+      provider: import('@keeco/contracts').ExternalAgentSelection
     ): Promise<void>;
   };
   commands?: {
@@ -295,15 +297,15 @@ export function createAgentRunSessionExecutionPort(options: {
       actor: import('@keeco/document').DocumentActor,
       validate: () => Promise<void>
     ) => Promise<void>;
-    resources?: import('@keeco/plugins/builtin/sessions').SessionResources;
+    resources?: import('@keeco/plugins/sessions').SessionResources;
     understandAttachment?: (
       actor: import('@keeco/document').DocumentActor,
       id: string
-    ) => Promise<import('@keeco/plugins/builtin/office').AttachmentUnderstanding>;
+    ) => Promise<import('@keeco/plugins/documents').AttachmentUnderstanding>;
     extractAttachmentText?: (
       actor: import('@keeco/document').DocumentActor,
       id: string
-    ) => Promise<import('@keeco/plugins/builtin/office').AttachmentTextExtraction>;
+    ) => Promise<import('@keeco/plugins/documents').AttachmentTextExtraction>;
   };
 }): SessionExecutionPort {
   const { runs, workspaceId, nativeTools } = options;
@@ -1039,7 +1041,7 @@ export function createAgentRunSessionExecutionPort(options: {
           if (recorded?.inputSeq === sequence)
             inheritedOptions = (
               recorded.authorityCeiling as {
-                executionOptions?: import('@keeco/plugins/builtin/sessions').SessionExecutionOptions;
+                executionOptions?: import('@keeco/plugins/sessions').SessionExecutionOptions;
               } | null
             )?.executionOptions;
         }
@@ -1220,7 +1222,7 @@ export function createAgentRunSessionExecutionPort(options: {
               ? { tools: ['agenda.events.update'] }
               : externalAgent
                 ? {
-                    tools: [`external.${externalAgent}.run`]
+                    tools: [externalAgentRunCapability(externalAgent)]
                   }
                 : researchLane
                   ? {
@@ -1316,9 +1318,14 @@ export function createAgentRunSessionExecutionPort(options: {
       // Fan-out Agents receive the same user-approved session composition,
       // retaining its pins instead of resolving newer versions mid-task.
       const inheritedPlugins = freshAgent
-        ? (inherited?.tools.filter((tool) => tool.sessionPlugin && !tool.automaticSessionPlugin) ??
-          [])
+        ? (inherited?.tools.filter(
+            (tool) =>
+              tool.sessionPlugin && !isOnDemandSessionTool(tool, inherited?.pluginComposition)
+          ) ?? [])
         : [];
+      const inheritedComposition = freshAgent
+        ? inherited?.pluginComposition?.filter((entry) => !entry.onDemand)
+        : undefined;
       const inheritedCapabilities = new Set(inheritedPlugins.map((tool) => tool.capability));
       const childTools = [
         ...binding.tools.filter((tool) => !inheritedCapabilities.has(tool.capability)),
@@ -1361,8 +1368,8 @@ export function createAgentRunSessionExecutionPort(options: {
             : input.parentRunId
               ? buildExecutionBinding({
                   ...binding,
-                  ...(!catalogSelection && freshAgent && inherited?.pluginComposition
-                    ? { pluginComposition: inherited.pluginComposition }
+                  ...(!catalogSelection && inheritedComposition?.length
+                    ? { pluginComposition: inheritedComposition }
                     : {}),
                   workspaceSkillDiscovery: undefined,
                   catalogCandidates: [],
@@ -1820,7 +1827,7 @@ export function createAgentRunSessionExecutionPort(options: {
         )?.externalProjectGrantId;
         const externalAgent = (
           accepted?.authorityCeiling as
-            { externalAgent?: import('@keeco/contracts').ExternalAgentProvider } | undefined
+            { externalAgent?: import('@keeco/contracts').ExternalAgentSelection } | undefined
         )?.externalAgent;
         if (externalAgent) {
           if (
@@ -1836,7 +1843,7 @@ export function createAgentRunSessionExecutionPort(options: {
           }
           sections.push({
             role: 'notice',
-            text: `The user explicitly selected ${externalAgent}. Delegate this input's exact verbatim text (including any leading mention) through external.${externalAgent}.run. Do not answer the task yourself or use another provider. Send only this input's explicit task text, without history or memory. If delegation fails, report the failure; never claim completion without the external result.`,
+            text: `The user explicitly selected ${externalAgent}. Delegate this input's exact verbatim text (including any leading mention) through ${externalAgentRunCapability(externalAgent)}. Do not answer the task yourself or use another provider. Send only this input's explicit task text, without history or memory. If delegation fails, report the failure; never claim completion without the external result.`,
             inputId: accepted.id,
             sourceItemId: null,
             runId: null,
@@ -2204,7 +2211,7 @@ export function createAgentRunSessionExecutionPort(options: {
           (
             input.actor.authorityCeiling as
               | {
-                  executionOptions?: import('@keeco/plugins/builtin/sessions').SessionExecutionOptions;
+                  executionOptions?: import('@keeco/plugins/sessions').SessionExecutionOptions;
                 }
               | undefined
           )?.executionOptions ?? { approvalMode: 'on_demand' as const }
@@ -2217,6 +2224,18 @@ export function createAgentRunSessionExecutionPort(options: {
           saved.tools.some((tool) => tool.capability === 'session.attachment.read')
         ) {
           executionOptions.initialTools = [...initial, 'session.attachment.read'];
+        }
+        if (
+          input.runRole !== 'child' &&
+          (!executionOptions.taskMode || executionOptions.taskMode === 'execute') &&
+          new Set(accepted?.attachmentVersionIds ?? []).size > 1
+        ) {
+          const visible = executionOptions.initialTools ?? initial;
+          const memberTools = ['session.delegate', 'session.delegations'].filter(
+            (name) =>
+              !visible.includes(name) && saved?.tools.some((tool) => tool.capability === name)
+          );
+          executionOptions.initialTools = [...visible, ...memberTools].slice(0, 16);
         }
         snapshot = {
           ...(refresh?.ranges.length ? { sourceRefreshes: refresh.ranges } : {}),
@@ -2255,7 +2274,7 @@ export function createAgentRunSessionExecutionPort(options: {
           saved = buildExecutionBinding({ ...saved, budget: reservation.budget });
           if (reservation.deadlineAt !== null) snapshot.budgetDeadlineAt = reservation.deadlineAt;
         }
-        const executor = saved.graph ? options.graphRuns?.() : runs;
+        const executor = saved.graph || input.sessionPlan ? options.graphRuns?.() : runs;
         if (!executor) return { outcome: 'refused', reason: 'graph_execution_unavailable' };
         result = await executor.submit(
           {
@@ -2269,7 +2288,7 @@ export function createAgentRunSessionExecutionPort(options: {
             ...((
               input.actor.authorityCeiling as
                 | {
-                    executionOptions?: import('@keeco/plugins/builtin/sessions').SessionExecutionOptions;
+                    executionOptions?: import('@keeco/plugins/sessions').SessionExecutionOptions;
                   }
                 | undefined
             )?.executionOptions ?? { approvalMode: 'on_demand' as const })
@@ -2277,6 +2296,7 @@ export function createAgentRunSessionExecutionPort(options: {
           {
             principal: executionPrincipal,
             existingBinding: saved,
+            ...(input.sessionPlan ? { sessionPlan: input.sessionPlan } : {}),
             ...(saved.agentDebug ? { agentDebug: saved.agentDebug } : {}),
             ...(saved.agent
               ? {

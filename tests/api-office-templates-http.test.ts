@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
-import { OfficeServiceError, type OfficeInvocationPort } from '@keeco/plugins/builtin/office';
+import { OfficeServiceError, type OfficeInvocationPort } from '@keeco/plugins/documents';
 import { registerOfficeTemplateRoutes } from '../apps/api/src/office-template-routes.js';
 import type { SessionPrincipal } from '../apps/api/src/session-auth.js';
 

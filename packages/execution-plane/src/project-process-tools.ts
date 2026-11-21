@@ -1,5 +1,5 @@
 import { projectFilePathSchema, type ProjectExecutionQuery } from '@keeco/contracts';
-import type { ProjectCall, ProjectGitWorkbenchPort } from '@keeco/plugins/builtin/projects';
+import type { ProjectCall, ProjectGitWorkbenchPort } from '@keeco/plugins/projects';
 import type {
   ProjectWorkspaceManager,
   CommandOutcome,

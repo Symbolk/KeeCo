@@ -60,7 +60,7 @@ export function PluginMarketSource({
             placeholder="https://example.com/index.json"
           />
         </label>
-        <Button htmlType="submit" disabled={busy || !indexUrl}>
+        <Button variant="outlined" htmlType="submit" disabled={busy || !indexUrl}>
           {copy('读取市场')}
         </Button>
       </form>
@@ -96,7 +96,7 @@ export function PluginMarketSource({
                       const result = await apiCommand<{
                         status: string;
                         revision?: Package;
-                        findings?: { code: string; message: string }[];
+                        findings?: { path: string; code: string; message: string }[];
                       }>('/api/v1/plugins/markets/dsh/imports', {
                         indexUrl: market.url,
                         name: plugin.name,
@@ -104,7 +104,15 @@ export function PluginMarketSource({
                         idempotencyKey: createClientIdempotencyKey('dsh-import')
                       });
                       if (result.status !== 'imported' || !result.revision) {
-                        setError(copy('此插件依赖尚未适配的宿主功能，当前无法安装。'));
+                        const reason = result.findings?.[0];
+                        setError(
+                          [
+                            copy('此插件依赖尚未适配的宿主功能，当前无法安装。'),
+                            reason && [reason.path, reason.message].join(' — ')
+                          ]
+                            .filter(Boolean)
+                            .join(' ')
+                        );
                         return;
                       }
                       await install(result.revision);

@@ -6,7 +6,7 @@ import {
   memoryMaterialDigest,
   parseResourceMemoryMaterials,
   type ResourceMemoryProvider
-} from '@keeco/plugins/builtin/memory';
+} from '@keeco/plugins/memory';
 
 /** Conversation history is a record of what happened, not a pinned memory.
  * Recheck resource access; changing current content does not invalidate a conversation.

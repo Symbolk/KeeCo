@@ -2,10 +2,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
-import { CompactMemoryPanel } from '../../../../../packages/plugins/src/builtin/memory/client/CompactMemoryPanel';
+import { CompactMemoryPanel } from '../../../../../packages/plugins/src/modules/memory/client/CompactMemoryPanel';
 
 const api = vi.hoisted(() => ({ scopes: vi.fn(), read: vi.fn() }));
-vi.mock('../../../../../packages/plugins/src/builtin/memory/client/transport', () => ({
+vi.mock('../../../../../packages/plugins/src/modules/memory/client/transport', () => ({
   useMemoryTransport: () => ({ scopedMemoryApi: api })
 }));
 vi.mock('@keeco/shared/auth', () => ({ useAuth: () => ({ status: 'authenticated' }) }));

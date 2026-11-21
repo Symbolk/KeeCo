@@ -1,10 +1,6 @@
 import { createElement, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import {
-  isKnowledgeSubscription,
-  sessionPluginSelectionKey,
-  type SessionPluginSelection
-} from '@keeco/contracts';
+import { sessionPluginSelectionKey, type SessionPluginSelection } from '@keeco/contracts';
 import { queryKeys } from '../../../shared/hooks/queryKeys';
 import { apiGet } from '../../../shared/api/client';
 import type { ExecutionPluginCatalogItemView } from '../../../shared/api/types';
@@ -12,7 +8,7 @@ import { useAuth } from '../../../shared/auth';
 import { authSubjectId } from '../../../shared/auth/subject';
 import { useAssetDisplay } from '../../../shared/assetLocalization';
 import { interfaceCopy as copy } from '../../../shared/interfaceCopy';
-import { useKnowledgePlans } from './KnowledgeSubscriptionPlans';
+import { useKnowledgeSessionOptions } from '@keeco/plugins/knowledge-subscription/client';
 import { PluginIdentityIcon } from './PluginIdentityIcon';
 import { executionItemToDisplay } from './display';
 import { SessionPluginComposer } from './SessionPluginComposer';
@@ -66,13 +62,6 @@ export function useSessionPlugins(
   const choices = items.filter(
     (item) => item.selection && item.selectable && !item.defaultForSession
   );
-  const knowledge = choices.find(
-    (item) =>
-      item.selection &&
-      isKnowledgeSubscription(item.selection) &&
-      item.selection.operations.includes('knowledge.brief')
-  );
-  const plans = useKnowledgePlans(browsing && !!knowledge);
   const reportWebsiteError = (error: unknown) => {
     if (activeOwner.current === owner)
       website?.onError(error instanceof Error ? error.message : copy('网页打开失败'));
@@ -87,14 +76,18 @@ export function useSessionPlugins(
     if (website && item.browserStartUrl)
       void website.open(item.browserStartUrl, true).catch(reportWebsiteError);
   };
-  const add = (value: SessionPluginSelection, operations: string[], planId?: string) => {
+  const add = (
+    value: SessionPluginSelection,
+    operations: string[],
+    config?: Extract<SessionPluginSelection, { cordis: unknown }>['config']
+  ) => {
     if (!authenticated || disabledReason) return;
     const key = sessionPluginSelectionKey(value);
     setSelected((pins) => {
       const index = pins.findIndex((pin) => sessionPluginSelectionKey(pin) === key);
-      const planConfig = planId && isKnowledgeSubscription(value) ? { config: { planId } } : {};
+      const overrides = config && 'cordis' in value ? { config } : {};
       if (index < 0)
-        return pins.length < 32 ? [...pins, { ...value, ...planConfig, operations }] : pins;
+        return pins.length < 32 ? [...pins, { ...value, ...overrides, operations }] : pins;
       const old = pins[index]!;
       const next = availableSelection(items, old);
       if (!next) return pins;
@@ -102,28 +95,14 @@ export function useSessionPlugins(
         i === index
           ? {
               ...next,
-              ...planConfig,
+              ...overrides,
               operations: [...new Set([...next.operations, ...operations])]
             }
           : pin
       );
     });
   };
-  const planOptions = knowledge?.selection
-    ? (plans.data?.plans ?? []).map((plan) => ({
-        id: 'knowledge-plan:' + plan.id,
-        name: knowledge.name + ' · ' + plan.name,
-        description: [plan.sources.join('、'), plan.focus].filter(Boolean).join(' · '),
-        disabled: !!disabledReason,
-        selected: selected.some(
-          (pin) =>
-            isKnowledgeSubscription(pin) &&
-            pin.config?.planId === plan.id &&
-            pin.operations.includes('knowledge.brief')
-        ),
-        onSelect: () => add(knowledge.selection!, ['knowledge.brief'], plan.id)
-      }))
-    : [];
+  const planOptions = useKnowledgeSessionOptions(choices, current, browsing, !!disabledReason, add);
   const references = selected.map((pin) => {
     const id = sessionPluginSelectionKey(pin);
     const item = items.find(

@@ -1,4 +1,4 @@
-"""Regenerate the portable engine from a pinned LinKeeMem checkout with PScript 0.8.1."""
+"""Regenerate the portable engine from a pinned LinkeeMem checkout with PScript 0.8.1."""
 import argparse
 import ast
 import importlib.metadata
@@ -55,7 +55,7 @@ def build(repo):
     code = ast.unparse(ast.fix_missing_locations(PortableSyntax().visit(module)))
     code += "\n" + (HERE / "bridge.py").read_text()
     return (
-        "// Generated from LinKeeMem " + COMMIT + " by vendor/linkeemem/rebuild.py.\n"
+        "// Generated from LinkeeMem " + COMMIT + " by vendor/linkeemem/rebuild.py.\n"
         "// Apache-2.0 (engine), BSD-2-Clause (PScript helpers). See the accompanying LICENSE, NOTICE and PScript-LICENSE.\n"
         + str(pscript.py2js(code))
         + "\nexport { saveDocument, forgetDocument, recallDocuments };\n"
@@ -70,6 +70,6 @@ if __name__ == "__main__":
     generated = build(args.repository)
     if args.check:
         if OUTPUT.read_text() != generated:
-            raise SystemExit("Embedded LinKeeMem differs from pinned sources")
+            raise SystemExit("Embedded LinkeeMem differs from pinned sources")
     else:
         OUTPUT.write_text(generated)

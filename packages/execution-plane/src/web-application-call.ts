@@ -7,18 +7,15 @@ import {
   type RunRecord
 } from '@keeco/agent-runtime';
 import type { NativeToolDispatchReference, NativeToolPreparationReference } from '@keeco/contracts';
-import { permissionDigest } from '@keeco/plugins/builtin/permissions';
-import { workManagementSpecs } from '@keeco/plugins/builtin/work-management';
-import {
-  projectFileReadSchema,
-  projectFileWriteSchema
-} from '@keeco/plugins/builtin/project-files';
-import { sessionAttachmentReadSchema } from '@keeco/plugins/builtin/sessions';
+import { permissionDigest } from '@keeco/plugins/permissions';
+import { workManagementSpecs } from '@keeco/plugins/work-management';
+import { projectFileReadSchema, projectFileWriteSchema } from '@keeco/plugins/project-files';
+import { sessionAttachmentReadSchema } from '@keeco/plugins/sessions';
 import { readResourceIdentity } from '@keeco/identity';
-import { directorySearchSchema } from '@keeco/plugins/builtin/directory/capabilities';
+import { directorySearchSchema } from '@keeco/plugins/directory/capabilities';
 import type { Pool } from 'pg';
 import { pgExecutor, pgResourceMutation, requirePgResourceResult } from '@keeco/storage';
-import { personalTodoToolSchemas } from '@keeco/plugins/builtin/personal-todos';
+import { personalTodoToolSchemas } from '@keeco/plugins/todos';
 import { applicationDomain } from './application-permission-port.js';
 
 function webToolSchema(capability: string) {
@@ -53,7 +50,7 @@ export async function webApplicationMode(pool: Pool, run: RunRecord, capability:
   if (capability.startsWith('project.')) domains.add('sessions');
   if (Object.hasOwn(personalTodoToolSchemas, capability)) {
     const pin = run.binding?.tools.find((tool) => tool.capability === capability)?.component;
-    if (!pin || pin.packageKey !== '@keeco/bundle-todos') return 'deny';
+    if (!pin || pin.packageKey !== '@keeco/plugins/todos') return 'deny';
   }
   const rows = await pgExecutor(pool).query<{ available: boolean }>(
     `SELECT NOT EXISTS (
@@ -64,7 +61,7 @@ export async function webApplicationMode(pool: Pool, run: RunRecord, capability:
            AND EXISTS (SELECT 1 FROM identity_accounts a JOIN identity_users u ON u.id=a.owner_user_id
              WHERE a.id=$1 AND a.status='active' AND u.status='active' AND i.scope_kind='user'
                AND i.scope_id=u.id AND i.tenant_id=u.tenant_id)
-           AND r.record->>'packageKey'='@keeco/bundle-'||domain.name
+           AND r.record->>'packageKey'='@keeco/plugins/'||domain.name
            AND i.desired_state='enabled' AND i.observed_state IN ('active','partially_active'))
      ) AS available`,
     [auth.accountId, [...domains]]

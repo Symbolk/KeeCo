@@ -13,7 +13,7 @@ export function appearanceTypographyCss(): Plugin {
     Declaration(decl) {
       const file = decl.source?.input.file?.replaceAll('\\', '/') ?? '';
       if (
-        !/(?:\/src\/client\/(?:app|admin|shared|components)\/|\/packages\/plugins\/src\/builtin\/[^/]+\/client\/)/.test(
+        !/(?:\/src\/client\/(?:app|admin|shared|components)\/|\/packages\/plugins\/src\/modules\/[^/]+\/client\/)/.test(
           file
         ) ||
         /node_modules|\.generated\.css|\/Pdf(TextLayer|Content)\.css/.test(file)

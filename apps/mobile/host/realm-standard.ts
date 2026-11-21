@@ -43,6 +43,81 @@ import type {
   TrustedTimerFacility
 } from '../src/trusted-abi.js';
 
+// -- TextDecoder (UTF-8 only, streaming, fatal/BOM per WHATWG) ---------------
+
+const BOM_BYTES = [0xef, 0xbb, 0xbf];
+const isBomPrefix = (bytes: readonly number[]): boolean =>
+  bytes.every((byte, index) => byte === BOM_BYTES[index]);
+
+class RealmTextDecoder {
+  private readonly fatal: boolean;
+  private readonly ignoreBom: boolean;
+  private decoder: ReturnType<typeof createUtf8StreamDecoder>;
+  /** Bytes held while they may still be a BOM split across chunks. */
+  private bom: number[] = [];
+  private bomChecked = false;
+  constructor(label?: unknown, options?: { fatal?: boolean; ignoreBOM?: boolean }) {
+    if (label !== undefined && !/^utf-?8$/iu.test(String(label))) {
+      throw new RangeError('this realm decodes UTF-8 only');
+    }
+    this.fatal = options?.fatal === true;
+    this.ignoreBom = options?.ignoreBOM === true;
+    this.decoder = createUtf8StreamDecoder({ fatal: this.fatal });
+  }
+  decode(input?: ArrayBuffer | ArrayBufferView, options?: { stream?: boolean }): string {
+    let bytes: Uint8Array = ArrayBuffer.isView(input)
+      ? new Uint8Array(input.buffer, input.byteOffset, input.byteLength)
+      : new Uint8Array(input ?? new ArrayBuffer(0));
+    // The BOM check runs over the START of the current STREAM, not per
+    // chunk: while streaming, a BOM split across chunks (or an empty first
+    // chunk) must still strip, a NON-BOM byte sequence is released
+    // untouched the moment it can no longer be a BOM, and once THIS stream
+    // has started the opportunity is spent until the stream ends.
+    // `ignoreBOM: true` keeps the mark as content throughout.
+    if (!this.bomChecked && !this.ignoreBom) {
+      const held = [...this.bom, ...bytes];
+      if (held.length < 3 && isBomPrefix(held)) {
+        if (options?.stream === true) {
+          this.bom = held;
+          return '';
+        }
+        // Final call: an incomplete BOM prefix is CONTENT bytes (0xef alone
+        // is a truncated sequence, not a mark) — decode them and finish.
+        this.bomChecked = true;
+        this.bom = [];
+        bytes = Uint8Array.from(held);
+      } else {
+        this.bomChecked = true;
+        this.bom = [];
+        bytes =
+          held.length >= 3 && isBomPrefix([held[0]!, held[1]!, held[2]!])
+            ? Uint8Array.from(held.slice(3))
+            : Uint8Array.from(held);
+      }
+    }
+    if (options?.stream === true) return this.decoder.push(bytes);
+    // A NON-stream call closes ITS stream: the next decode starts a fresh
+    // stream — new decoder state (same fatal option) AND a new BOM
+    // opportunity, exactly like the host TextDecoder, which strips a BOM at
+    // the start of each independent final decode. The reset runs even when
+    // the final decode THROWS (fatal mode): recovery is part of the
+    // contract, and no partial sequence or buffered text may leak into a
+    // later call.
+    try {
+      return this.decoder.push(bytes) + this.decoder.finish();
+    } finally {
+      this.decoder = createUtf8StreamDecoder({ fatal: this.fatal });
+      this.bomChecked = false;
+      this.bom = [];
+    }
+  }
+}
+/** Offline Bundle import and network streams use the same UTF-8 semantics. */
+export function installRealmTextDecoder() {
+  const realm = globalThis as { TextDecoder?: unknown };
+  if (typeof realm.TextDecoder !== 'function') realm.TextDecoder = RealmTextDecoder;
+}
+
 /** The facility triple the standard surface is built on (validated by the ABI). */
 export interface RealmStandardFacilities {
   readonly http: TrustedHttpFacility;
@@ -95,6 +170,7 @@ interface HttpJob {
 export function installRealmStandardFacilities(
   facilities: RealmStandardFacilities
 ): RealmStandardHandle {
+  installRealmTextDecoder();
   const timers = new Map<number, { kind: 'timeout' | 'interval'; fire: () => void }>();
   const jobs = new Map<number, HttpJob>();
   let disposed = false;
@@ -226,7 +302,6 @@ export function installRealmStandardFacilities(
     FormData?: unknown;
     Response?: unknown;
     structuredClone?: unknown;
-    TextDecoder?: unknown;
     AbortController?: unknown;
     ReadableStream?: unknown;
   };
@@ -248,75 +323,6 @@ export function installRealmStandardFacilities(
       facilities.timers.clear(timerId);
     }
   };
-
-  // -- TextDecoder (UTF-8 only, streaming, fatal/BOM per WHATWG) ---------------
-
-  const BOM_BYTES = [0xef, 0xbb, 0xbf];
-  const isBomPrefix = (bytes: readonly number[]): boolean =>
-    bytes.every((byte, index) => byte === BOM_BYTES[index]);
-
-  class RealmTextDecoder {
-    private readonly fatal: boolean;
-    private readonly ignoreBom: boolean;
-    private decoder: ReturnType<typeof createUtf8StreamDecoder>;
-    /** Bytes held while they may still be a BOM split across chunks. */
-    private bom: number[] = [];
-    private bomChecked = false;
-    constructor(label?: unknown, options?: { fatal?: boolean; ignoreBOM?: boolean }) {
-      if (label !== undefined && !/^utf-?8$/iu.test(String(label))) {
-        throw new RangeError('this realm decodes UTF-8 only');
-      }
-      this.fatal = options?.fatal === true;
-      this.ignoreBom = options?.ignoreBOM === true;
-      this.decoder = createUtf8StreamDecoder({ fatal: this.fatal });
-    }
-    decode(input?: Uint8Array, options?: { stream?: boolean }): string {
-      let bytes = input ?? new Uint8Array(0);
-      // The BOM check runs over the START of the current STREAM, not per
-      // chunk: while streaming, a BOM split across chunks (or an empty first
-      // chunk) must still strip, a NON-BOM byte sequence is released
-      // untouched the moment it can no longer be a BOM, and once THIS stream
-      // has started the opportunity is spent until the stream ends.
-      // `ignoreBOM: true` keeps the mark as content throughout.
-      if (!this.bomChecked && !this.ignoreBom) {
-        const held = [...this.bom, ...bytes];
-        if (held.length < 3 && isBomPrefix(held)) {
-          if (options?.stream === true) {
-            this.bom = held;
-            return '';
-          }
-          // Final call: an incomplete BOM prefix is CONTENT bytes (0xef alone
-          // is a truncated sequence, not a mark) — decode them and finish.
-          this.bomChecked = true;
-          this.bom = [];
-          bytes = Uint8Array.from(held);
-        } else {
-          this.bomChecked = true;
-          this.bom = [];
-          bytes =
-            held.length >= 3 && isBomPrefix([held[0]!, held[1]!, held[2]!])
-              ? Uint8Array.from(held.slice(3))
-              : Uint8Array.from(held);
-        }
-      }
-      if (options?.stream === true) return this.decoder.push(bytes);
-      // A NON-stream call closes ITS stream: the next decode starts a fresh
-      // stream — new decoder state (same fatal option) AND a new BOM
-      // opportunity, exactly like the host TextDecoder, which strips a BOM at
-      // the start of each independent final decode. The reset runs even when
-      // the final decode THROWS (fatal mode): recovery is part of the
-      // contract, and no partial sequence or buffered text may leak into a
-      // later call.
-      try {
-        return this.decoder.push(bytes) + this.decoder.finish();
-      } finally {
-        this.decoder = createUtf8StreamDecoder({ fatal: this.fatal });
-        this.bomChecked = false;
-        this.bom = [];
-      }
-    }
-  }
-  realm.TextDecoder = RealmTextDecoder;
 
   // -- FormData (string fields; multipart is NOT implemented) ------------------
 

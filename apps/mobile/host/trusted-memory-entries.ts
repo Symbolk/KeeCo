@@ -1,9 +1,9 @@
 import type { Composition } from '@keeco/plugins/composition/portable';
-import { CoreMemoryHost, memoryProjection } from '@keeco/plugins/builtin/memory/portable';
+import { CoreMemoryHost, memoryProjection } from '@keeco/plugins/memory/portable';
 import { z } from 'zod';
 import { sha256Hex } from '@keeco/contracts/sha256';
 import type { ContextPolicyService } from '@keeco/harness';
-import { previewMemoryRecall } from '@keeco/plugins/builtin/memory/portable';
+import { previewMemoryRecall } from '@keeco/plugins/memory/portable';
 import { mobileMemoryPayloads } from '@keeco/contracts/mobile-memory';
 import {
   SqliteCoreMemory,
@@ -50,10 +50,10 @@ export async function openTrustedMemory(
 ): Promise<TrustedMemoryServices> {
   let result!: TrustedMemoryServices;
   await options.composition.mount({
-    name: '@keeco/plugins/builtin/memory',
+    name: '@keeco/plugins/memory',
     projection: memoryProjection,
     plugin: {
-      name: 'LinKeeMem',
+      name: 'LinkeeMem',
       provide: ['memory'],
       async apply(ctx) {
         const owner = await openMemoryEntries(options);

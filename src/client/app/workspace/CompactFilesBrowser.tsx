@@ -11,7 +11,7 @@ export function CompactFilesBrowser({
   onLocationChange
 }: {
   signedIn: boolean;
-  section: 'self' | 'tenant' | 'results';
+  section: 'self' | 'tenant';
   scopeContent?: ReactNode;
   navigation: ReactNode;
   onLocationChange?: (href: string) => void;

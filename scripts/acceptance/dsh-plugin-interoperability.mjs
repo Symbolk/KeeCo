@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { create as createTar } from 'tar';
 import { buildHostPluginTarget } from '../../packages/plugins/dist/compatibility/dsh/host-target.js';
 import {
+  importManifestPackage,
   buildDshMarketIndex,
   dshInstallSource,
   verifyDshBundleSource
@@ -18,6 +19,7 @@ import {
   compileNativeProfile,
   preparePackageRuntime
 } from '../../packages/harness/dist/index.js';
+import { readReleaseDirectory } from '../protocols/check-keeco-manifest.mjs';
 import { runPackageProcess } from '../../packages/harness/dist/package-process.js';
 import { Context } from '@keeco/cordis';
 import { SystemPrompt } from '@keeco/harness/runtime/context';
@@ -41,38 +43,16 @@ assert.equal(
 await mkdir(resolve(config.runtimeRoot), { recursive: true });
 const runRoot = await mkdtemp(join(resolve(config.runtimeRoot), 'interop-'));
 const dshRun = await mkdtemp(join(dshRoot, 'interop-'));
-const sourceName = '@keeco-acceptance/native-tool';
-const targetName = '@keeco-acceptance/dsh-tool';
-const sourceFiles = [
-  {
-    path: 'package.json',
-    content: Buffer.from(
-      JSON.stringify({
-        name: sourceName,
-        version: '1.0.0',
-        type: 'module',
-        exports: './index.js',
-        peerDependencies: { '@keeco/cordis': '0.1.0', '@keeco/harness': '0.1.0' },
-        keeco: { runtime: { schemaVersion: 1, bundle: { patch: 'cordis.patch.yml' } } }
-      })
-    )
-  },
-  {
-    path: 'cordis.patch.yml',
-    content: Buffer.from(JSON.stringify([{ insert: [{ id: 'interop-tool', name: sourceName }] }]))
-  },
-  {
-    path: 'index.js',
-    content: Buffer.from(`import { defineTool } from '@keeco/harness/runtime/tools';
-export const inject = ['tools'];
-export function apply(ctx) { ctx.tools.register(defineTool({
-  name: 'interop_double', description: 'Double a number', parameters: { value: { type: 'number' } },
-  output: { schema: { type: 'number' }, render: (_, value) => [{ type: 'text', text: String(value) }] },
-  execute: async ({ value }, exec) => { exec.signal.throwIfAborted(); return value * 2; }
-})); }
-`)
-  }
-];
+// Exercise a shipped authoring manifest and, optionally, the Feishu release's declared DSH target.
+const feishu = config.plugin === 'feishu';
+const source = await readReleaseDirectory(
+  join(workspace, feishu ? 'dist/plugins/feishu' : 'examples/cordis/data-tools')
+);
+const sourceFiles = importManifestPackage(source.files, source.directories).supply.files;
+const targetName = feishu ? '@keeco-acceptance/dsh-feishu' : '@keeco-acceptance/dsh-data-tools';
+const toolName = feishu ? 'feishu_list_calendars' : 'json.keys';
+const args = feishu ? {} : { text: JSON.stringify({ b: 2, a: 1 }) };
+const expected = feishu ? '{"calendars":[{"id":"calendar-test"}]}' : '["a","b"]';
 const target = buildHostPluginTarget({
   files: sourceFiles,
   target: 'dsh',
@@ -85,7 +65,10 @@ const targetManifest = JSON.parse(
 );
 const tarRoot = join(runRoot, 'tar');
 await mkdir(join(tarRoot, 'package'), { recursive: true });
-for (const file of target.files) await writeFile(join(tarRoot, 'package', file.path), file.content);
+for (const file of target.files) {
+  await mkdir(dirname(join(tarRoot, 'package', file.path)), { recursive: true });
+  await writeFile(join(tarRoot, 'package', file.path), file.content);
+}
 const chunks = [];
 for await (const chunk of createTar({ cwd: tarRoot, gzip: true }, ['package']))
   chunks.push(Buffer.from(chunk));
@@ -94,6 +77,39 @@ let origin;
 let index;
 const server = createServer((request, response) => {
   const path = decodeURIComponent((request.url ?? '').split('?')[0]);
+  if (feishu && path === '/api/v1/connections/remote/invoke') {
+    const chunks = [];
+    request.on('data', (c) => chunks.push(c));
+    request.on('end', () => {
+      const body = JSON.parse(Buffer.concat(chunks));
+      if (
+        request.headers.authorization !== 'Bearer interop-fixture' ||
+        body.connectionId !== 'fixture-connection' ||
+        body.connectorId !== 'feishu-calendar' ||
+        body.operationVersion !== '2.0.0' ||
+        !(
+          (body.operationId === 'list-calendars' && !Object.keys(body.input).length) ||
+          (body.operationId === 'read-events' &&
+            body.input.calendarId === 'calendar-test' &&
+            body.input.from === '2026-01-01T00:00:00Z' &&
+            body.input.to === '2026-01-02T00:00:00Z')
+        )
+      )
+        return response.writeHead(403).end();
+      response.setHeader('content-type', 'application/json').end(
+        JSON.stringify({
+          outcome: 'succeeded',
+          connection: { connectionId: 'fixture-connection', providerId: 'feishu' },
+          decision: { effect: 'allow', expiresAt: null },
+          output:
+            body.operationId === 'list-calendars'
+              ? { calendars: [{ id: 'calendar-test' }] }
+              : { events: [] }
+        })
+      );
+    });
+    return;
+  }
   if (path === '/index.json')
     return response.setHeader('content-type', 'application/json').end(JSON.stringify(index));
   if (path === '/target.tgz') return response.end(archive);
@@ -122,6 +138,13 @@ const server = createServer((request, response) => {
 });
 await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
 origin = `http://127.0.0.1:${server.address().port}`;
+const connectionFile = join(runRoot, 'connection.json');
+if (feishu)
+  await writeFile(
+    connectionFile,
+    JSON.stringify({ origin, deviceKey: 'interop-fixture', connectionId: 'fixture-connection' }),
+    { mode: 0o600 }
+  );
 index = buildDshMarketIndex({
   title: 'KeeCo interoperability acceptance',
   indexUrl: origin + '/index.json',
@@ -140,7 +163,8 @@ const report = {
   targetDigest: target.targetDigest,
   hostInbound: false,
   hostOutbound: false,
-  client: 'pending'
+  plugin: feishu ? 'feishu' : 'data-tools',
+  tool: toolName
 };
 try {
   const store = new PackageStore(join(runRoot, 'source-store'));
@@ -210,7 +234,7 @@ try {
     await context.plugin(ToolRuntime);
     context.provide('approval', {
       check: async (execution) =>
-        execution.name === 'interop_double'
+        execution.name === toolName
           ? { kind: 'allow' }
           : { kind: 'deny', reason: 'outside acceptance grant' },
       request: async () => 'unavailable'
@@ -223,18 +247,22 @@ try {
     );
     assert.deepEqual(compiled.diagnostics, []);
     const fibers = [];
-    for (const entry of compiled.entries)
-      fibers.push(await context.plugin(await runtime.resolver.import(entry.name), entry.config));
+    for (const entry of compiled.entries) {
+      const mod = await runtime.resolver.import(entry.name);
+      fibers.push(
+        await context.plugin(mod.default ?? mod, feishu ? { connectionFile } : entry.config)
+      );
+    }
     const result = await context.tools.execute({
-      name: 'interop_double',
-      arguments: { value: 21 },
+      name: toolName,
+      arguments: args,
       callId: 'inbound',
       signal: new AbortController().signal
     });
-    assert.equal(result.isError, false);
-    assert.deepEqual(result.content, [{ type: 'text', text: '42' }]);
+    assert.equal(result.isError, false, JSON.stringify(result));
+    assert.deepEqual(result.content, [{ type: 'text', text: expected }]);
     for (const fiber of fibers.reverse()) await fiber.dispose();
-    assert.equal(context.tools.get('interop_double'), undefined);
+    assert.equal(context.tools.get(toolName), undefined);
     report.hostInbound = true;
   } finally {
     await context.fiber.dispose();
@@ -263,23 +291,38 @@ await promisify(execFile)(process.execPath, [cli, 'plugin', '--profile', 'intero
 });
 const manifest = JSON.parse(await readFile(join(profile, 'package.json'), 'utf8'));
 assert(manifest.dsh.profile.bundles.includes(selected.name));
+if (${feishu}) await writeFile(join(profile,'cordis.patch.yml'),JSON.stringify([{id:'feishu-calendar',config:{connectionFile:${JSON.stringify(connectionFile)}}}]));
 const loaded = loadProfileDirectory('interop', profile, join(root, 'node_modules/@deepseek-ai/dsh/package.json'));
 assert.equal(loaded.skippedBundles.length, 0);
 const entries = [
   { id: 'prompt', name: import.meta.resolve('@deepseek-ai/dsh-system-prompt') },
   { id: 'tools', name: import.meta.resolve('@deepseek-ai/dsh-tools') },
   { id: 'executor', name: import.meta.resolve('@deepseek-ai/dsh-tool-executor-native') },
-  ...composeEntries(loaded.layers.map((layer) => layer.patches))
+  ...composeEntries([...loaded.layers.map((layer) => layer.patches), loaded.patches])
 ];
 const configuration = join(profile, 'acceptance.json');
 await writeFile(configuration, JSON.stringify(entries));
 const ctx = await boot('interop', configuration);
 try {
-  const result = await ctx.tools.execute({ calls: [{ type: 'tool-call', id: 'outbound', name: 'interop_double', arguments: '{"value":21}' }], signal: new AbortController().signal });
-  assert.equal(result.results[0].result.isError, false);
-  assert.deepEqual(result.results[0].result.content, [{ type: 'text', text: '42' }]);
+  const result = await ctx.tools.execute({ calls: [{ type: 'tool-call', id: 'outbound', name: ${JSON.stringify(toolName)}, arguments: ${JSON.stringify(JSON.stringify(args))} }], signal: new AbortController().signal });
+  assert.equal(result.results[0].result.isError, false, JSON.stringify(result));
+  assert.deepEqual(result.results[0].result.content, [{ type: 'text', text: ${JSON.stringify(expected)} }]);
+  if (${feishu}) {
+    const events = calendarId => ctx.tools.execute({ calls: [{ type:'tool-call', id:'events', name:'feishu_read_events',
+      arguments:JSON.stringify({calendarId,from:'2026-01-01T00:00:00Z',to:'2026-01-02T00:00:00Z'}) }], signal:new AbortController().signal });
+    const read = await events('calendar-test');
+    assert.deepEqual(read.results[0].result.content,[{type:'text',text:'{"events":[]}'}]);
+    const denied = await events('forbidden-calendar');
+    assert.equal(denied.results[0].result.isError,true);
+  }
 } finally { await ctx.fiber.dispose(); }
 assert.equal(ctx.registry.size, 0);
+await promisify(execFile)(process.execPath, [cli, 'plugin', '--profile', 'interop', 'remove', selected.name], {
+  cwd:run, timeout:120000,env:{...process.env,DSH_HOME:home,PATH:join(root,'node_modules/.bin')+':'+process.env.PATH}
+});
+const removed = JSON.parse(await readFile(join(profile,'package.json'),'utf8'));
+assert(!removed.dependencies?.[selected.name]);
+assert(!removed.dsh.profile.bundles.includes(selected.name));
 process.stdout.write(JSON.stringify({ installed: selected.name, hostOutbound: true }));
 `;
   const childPath = join(dshRun, 'acceptance.mjs');

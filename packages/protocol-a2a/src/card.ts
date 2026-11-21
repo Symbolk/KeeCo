@@ -12,6 +12,8 @@ import type { A2ATransportPrincipal } from './authz.js';
 export interface A2APublishedAgent {
   /** Stable endpoint key: the card is served at /a2a/<agentKey>/. */
   readonly agentKey: string;
+  readonly publicCard?: boolean;
+  readonly security?: Pick<AgentCard, 'securityRequirements' | 'securitySchemes'>;
   readonly name: string;
   readonly description: string;
   readonly version: string;
@@ -30,6 +32,10 @@ export interface A2APublishedAgent {
 }
 
 export interface A2ACardSource {
+  findPublishedAgent?(
+    agentKey: string,
+    principal: A2ATransportPrincipal | null
+  ): Promise<A2APublishedAgent | null>;
   /**
    * Published agents visible to this principal (the port applies publication
    * and authorization itself — an empty answer is a valid, empty card).
@@ -82,8 +88,8 @@ export function projectAgentCard(input: AgentCardProjectionInput): AgentCard {
       extendedAgentCard: false,
       extensions: []
     },
-    securitySchemes: {},
-    securityRequirements: [],
+    securitySchemes: input.agent.security?.securitySchemes ?? {},
+    securityRequirements: input.agent.security?.securityRequirements ?? [],
     defaultInputModes: [...input.agent.defaultInputModes],
     defaultOutputModes: [...input.agent.defaultOutputModes],
     skills: input.agent.skills.map((skill) => ({

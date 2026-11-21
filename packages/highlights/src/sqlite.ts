@@ -21,6 +21,8 @@ import {
   type SessionStore,
   type SqliteProjects
 } from '@keeco/session';
+import { withdrawHighlightView } from './retention.js';
+import { enableMemoryHighlightRetention, itemRetentionMigration } from './sqlite-retention.js';
 import { HighlightsError, itemTextOf, type HighlightActor, type PgHighlights } from './service.js';
 
 /** Both storage adapters serve the same authenticated HTTP and client contract. */
@@ -40,7 +42,7 @@ export type HighlightsRepository = Pick<
   | 'sessionCount'
   | 'canOrganizeDiscovery'
 >;
-type Stored = HighlightView & { eventKey: string };
+type Stored = HighlightView & { eventKey: string; redacted?: boolean };
 const clip = (value: string, length: number) => value.replace(/\s+/g, ' ').trim().slice(0, length);
 
 /** Local favorites belong to the workspace SQLite owner, never to a cloud fallback. */
@@ -74,43 +76,46 @@ export class SqliteHighlights implements HighlightsRepository {
     `
         }
       ]);
-    await db.migrate('highlights', 2, [
-      { sql: 'SELECT * FROM pragma_foreign_key_check', expectRows: 0 },
-      { sql: 'SELECT owner_id FROM host_owners WHERE singleton=1', expectRows: 1 },
-      {
-        sql: `SELECT 1 FROM highlight_preferences p WHERE p.account_id NOT IN
+    if (version <= 2)
+      await db.migrate('highlights', 2, [
+        { sql: 'SELECT * FROM pragma_foreign_key_check', expectRows: 0 },
+        { sql: 'SELECT owner_id FROM host_owners WHERE singleton=1', expectRows: 1 },
+        {
+          sql: `SELECT 1 FROM highlight_preferences p WHERE p.account_id NOT IN
         (SELECT owner_id FROM host_owners UNION SELECT account_id FROM host_owner_legacy_accounts)`,
-        expectRows: 0
-      },
-      {
-        sql: `SELECT 1 FROM highlights h WHERE
+          expectRows: 0
+        },
+        {
+          sql: `SELECT 1 FROM highlights h WHERE
         (json_extract(facts,'$.scope.kind')='personal' AND json_extract(facts,'$.scope.id') NOT IN
           (SELECT owner_id FROM host_owners UNION SELECT account_id FROM host_owner_legacy_accounts)) OR
         (json_extract(facts,'$.source.memoryScope.kind')='personal' AND json_extract(facts,'$.source.memoryScope.id') NOT IN
           (SELECT owner_id FROM host_owners UNION SELECT account_id FROM host_owner_legacy_accounts))`,
-        expectRows: 0
-      },
-      {
-        sql: 'CREATE TABLE host_highlight_preferences_backup AS SELECT * FROM highlight_preferences'
-      },
-      { sql: 'CREATE TABLE host_highlight_facts_backup AS SELECT id,facts FROM highlights' },
-      {
-        sql: `UPDATE highlight_preferences SET account_id=COALESCE(
+          expectRows: 0
+        },
+        {
+          sql: 'CREATE TABLE host_highlight_preferences_backup AS SELECT * FROM highlight_preferences'
+        },
+        { sql: 'CREATE TABLE host_highlight_facts_backup AS SELECT id,facts FROM highlights' },
+        {
+          sql: `UPDATE highlight_preferences SET account_id=COALESCE(
         (SELECT owner_id FROM host_owner_legacy_accounts m WHERE m.account_id=highlight_preferences.account_id),account_id)`
-      },
-      { sql: 'ALTER TABLE highlight_preferences RENAME COLUMN account_id TO owner_id' },
-      {
-        sql: `UPDATE highlights SET facts=json_set(facts,'$.scope.id',COALESCE(
+        },
+        { sql: 'ALTER TABLE highlight_preferences RENAME COLUMN account_id TO owner_id' },
+        {
+          sql: `UPDATE highlights SET facts=json_set(facts,'$.scope.id',COALESCE(
         (SELECT owner_id FROM host_owner_legacy_accounts m WHERE m.account_id=json_extract(highlights.facts,'$.scope.id')),
         json_extract(facts,'$.scope.id'))) WHERE json_extract(facts,'$.scope.kind')='personal'`
-      },
-      {
-        sql: `UPDATE highlights SET facts=json_set(facts,'$.source.memoryScope.id',COALESCE(
+        },
+        {
+          sql: `UPDATE highlights SET facts=json_set(facts,'$.source.memoryScope.id',COALESCE(
         (SELECT owner_id FROM host_owner_legacy_accounts m WHERE m.account_id=json_extract(highlights.facts,'$.source.memoryScope.id')),
         json_extract(facts,'$.source.memoryScope.id'))) WHERE json_extract(facts,'$.source.memoryScope.kind')='personal'`
-      },
-      { sql: 'SELECT * FROM pragma_foreign_key_check', expectRows: 0 }
-    ]);
+        },
+        { sql: 'SELECT * FROM pragma_foreign_key_check', expectRows: 0 }
+      ]);
+    await db.migrate('highlights', 3, itemRetentionMigration);
+    await enableMemoryHighlightRetention(db);
     return new SqliteHighlights(db, projects, sessions);
   }
 
@@ -178,7 +183,7 @@ export class SqliteHighlights implements HighlightsRepository {
       )
     )
       throw new HighlightsError('highlight_denied');
-    return { id: String(row.id), payload };
+    return { id: String(row.id), payload, storedPayload: String(row.payload) };
   }
   private op(actor: HighlightActor, id: string, op: string): SessionSqlStatement {
     return {
@@ -197,7 +202,7 @@ export class SqliteHighlights implements HighlightsRepository {
   }
   private async view(actor: HighlightActor, stored: Stored): Promise<HighlightView | null> {
     const account = await this.ownerId(actor);
-    const { eventKey: _eventKey, ...view } = structuredClone(stored);
+    const { eventKey: _eventKey, redacted, ...view } = structuredClone(stored);
     let available: boolean;
     try {
       if (view.scope.kind === 'session') {
@@ -217,11 +222,19 @@ export class SqliteHighlights implements HighlightsRepository {
           if (view.scope.id !== account) return null;
         } else await this.project(actor, view.scope.id);
         const memory = await this.memory(view.scope.kind, view.scope.id);
-        available =
-          !!memory &&
-          !memory.deleted &&
-          memory.id === view.source.id &&
-          memory.revision === view.occurrence?.revision;
+        available = !!memory && !memory.deleted && memory.id === view.source.id;
+        if (available && memory?.revision !== view.occurrence?.revision) {
+          // An additive revision keeps the mark. Recheck its persisted state in case
+          // the source transaction withdrew it after this view loaded its snapshot.
+          available = !!(
+            await this.db.query(
+              `SELECT 1 FROM highlights WHERE id=? AND json_extract(facts,'$.revision')=?
+               AND NOT COALESCE(json_extract(facts,'$.redacted'),0)
+               AND EXISTS (SELECT 1 FROM keeco_schema_versions WHERE domain='highlight-memory-withdrawal' AND version=1)`,
+              [view.id, stored.revision]
+            )
+          ).rows.length;
+        }
         view.currentStatus = memory?.deleted
           ? '已遗忘'
           : memory?.enabled
@@ -256,13 +269,7 @@ export class SqliteHighlights implements HighlightsRepository {
     ).rows[0];
     view.hiddenForMe = !!pref?.hidden;
     view.pinnedForMe = !!pref?.pinned;
-    if (!available) {
-      view.title = '来源已不可用';
-      view.note = view.excerpt = view.reason = null;
-      view.source.locator = null;
-      view.occurrence = null;
-      view.evidence = [];
-    }
+    if (!available || redacted) return withdrawHighlightView(view, '来源已不可用');
     return view;
   }
   async read(actor: HighlightActor, id: string) {
@@ -273,6 +280,7 @@ export class SqliteHighlights implements HighlightsRepository {
     const input = createHighlightSchema.parse(raw);
     return this.db.coordinate('highlights', async () => {
       const account = await this.ownerId(actor);
+      let sourceGuard: SessionSqlStatement;
       let scope: HighlightView['scope'], source: HighlightView['source'];
       let title: string,
         excerpt: string | null,
@@ -288,8 +296,14 @@ export class SqliteHighlights implements HighlightsRepository {
         if (scopeKind === 'personal') {
           if (scopeId !== account) throw new HighlightsError('highlight_denied');
         } else await this.project(actor, scopeId);
+        await enableMemoryHighlightRetention(this.db);
         const memory = await this.memory(scopeKind, scopeId);
         if (!memory || memory.deleted) throw new HighlightsError('highlight_invalid');
+        sourceGuard = {
+          sql: "SELECT 1 FROM memory_records WHERE id=? AND revision=? AND NOT json_extract(facts,'$.deleted')",
+          params: [memory.id, memory.revision],
+          expectRows: 1
+        };
         scope = { kind: scopeKind, id: scopeId };
         source = {
           kind: 'memory_record',
@@ -324,6 +338,11 @@ export class SqliteHighlights implements HighlightsRepository {
         } else itemId = input.source.itemId;
         const item = await this.item(actor, sessionId, itemId);
         if (!item) throw new HighlightsError('highlight_invalid');
+        sourceGuard = {
+          sql: `SELECT 1 FROM session_items WHERE tenant_id=? AND session_id=? AND id=? AND payload=? AND ${SQLITE_SESSION_RECOVERY_FILTER}`,
+          params: [actor.tenantId, sessionId, itemId, item.storedPayload],
+          expectRows: 1
+        };
         const text = itemTextOf(item.payload);
         const quote = input.source.kind === 'session_item' ? input.source.quote : undefined;
         if (input.source.kind === 'session_item' && (!text || (quote && !text.includes(quote))))
@@ -399,15 +418,33 @@ export class SqliteHighlights implements HighlightsRepository {
         stored.updatedAt = now;
         stored.revision++;
       }
-      await this.db.transaction([
+      await this.commit([
+        sourceGuard,
         {
-          sql: 'INSERT INTO highlights VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET facts=excluded.facts',
-          params: [stored.id, actor.tenantId, actor.userId, eventKey, JSON.stringify(stored)]
+          sql: 'INSERT INTO highlights VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET facts=excluded.facts WHERE highlights.facts=?',
+          params: [
+            stored.id,
+            actor.tenantId,
+            actor.userId,
+            eventKey,
+            JSON.stringify(stored),
+            existing ? String(existing.facts) : null
+          ],
+          expectRows: 1
         },
         this.op(actor, stored.id, existing ? 'restore' : 'create')
       ]);
       return (await this.read(actor, stored.id))!;
     });
+  }
+  private async commit(statements: SessionSqlStatement[]) {
+    try {
+      await this.db.transaction(statements);
+    } catch (error) {
+      if (error instanceof Error && error.message === 'sqlite_compare_and_swap_failed')
+        throw new HighlightsError('highlight_conflict');
+      throw error;
+    }
   }
   private async mutate(
     actor: HighlightActor,
@@ -419,11 +456,16 @@ export class SqliteHighlights implements HighlightsRepository {
       const stored = await this.stored(actor, id);
       const view = stored && (await this.view(actor, stored));
       if (!stored || !view) throw new HighlightsError('highlight_not_found');
+      const revision = stored.revision;
       work(stored, view);
       stored.revision++;
       stored.updatedAt = new Date().toISOString();
-      await this.db.transaction([
-        { sql: 'UPDATE highlights SET facts=? WHERE id=?', params: [JSON.stringify(stored), id] },
+      await this.commit([
+        {
+          sql: "UPDATE highlights SET facts=? WHERE id=? AND json_extract(facts,'$.revision')=?",
+          params: [JSON.stringify(stored), id, revision],
+          expectRows: 1
+        },
         this.op(actor, id, op)
       ]);
       return (await this.read(actor, id))!;

@@ -1,24 +1,11 @@
+import { bundledCatalogDisplay } from '@keeco/plugins/catalog/client';
+import { dataProductIdentity } from '@keeco/plugins/data/client/productIdentity';
 import type { ProductTagKind } from '@keeco/components/basic/ProductTags';
 import type { PluginDisplayDocument } from './display';
 
-const lingjiShowcase = [
-  { key: 'lingji-community', name: '灵玑社区' },
-  { key: 'memory', name: 'LinKeeMem' },
-  { key: 'appweave', name: '织语' },
-  { key: 'klein', name: 'Klein' }
-] as const;
-
-export type LingjiEntry = (typeof lingjiShowcase)[number];
-
-export function lingjiEntries<T>(items: T[], hostKey: (item: T) => string | undefined) {
-  return lingjiShowcase.flatMap((entry) => {
-    const item = items.find((item) => hostKey(item) === entry.key);
-    return entry.key === 'lingji-community' && !item ? [] : [{ entry, item }];
-  });
-}
-
 export function lingjiHostProduct(hostKey: string | undefined) {
-  return lingjiShowcase.find((entry) => entry.key === hostKey);
+  const name = bundledCatalogDisplay(hostKey)?.featuredName;
+  return name ? { name } : undefined;
 }
 
 export function pluginProductTags(official: boolean, lingji: boolean): ProductTagKind[] {
@@ -33,7 +20,7 @@ export function isLingjiDataPlugin({
 }: {
   product: Pick<PluginDisplayDocument['product'], 'sourceNamespace' | 'packageKey'>;
 }) {
-  return product.sourceNamespace === 'keeco-data' && product.packageKey === 'keeco-data';
+  return dataProductIdentity(product);
 }
 
 export function displayProductTags({ product }: Pick<PluginDisplayDocument, 'product'>) {

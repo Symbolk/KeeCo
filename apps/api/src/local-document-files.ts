@@ -4,8 +4,8 @@ import type { SqliteDocumentStore, DocumentAttachments } from '@keeco/document';
 import type { Context } from '@keeco/cordis';
 import type { Composition } from '@keeco/plugins';
 import type { InstructionSkillArtifacts, SkillService } from '@keeco/skills';
+import { createDocumentOfficePlugin } from '@keeco/plugins/documents';
 import {
-  createDocumentOfficePlugin,
   officeProjection,
   officeAttachmentsFromDocumentHost,
   firstPartyOfficeAuthorizer,
@@ -15,7 +15,7 @@ import {
   sqliteTemplateBlobs,
   OfficeServiceError,
   type OfficeHost
-} from '@keeco/plugins/builtin/office';
+} from '@keeco/plugins/documents';
 import { builtinTemplateManifest, parseInvocation, withThemeVariants } from '@keeco/office';
 import { createOfficePluginToolInvoker } from './office-invoker.js';
 import { registerOfficeTemplateRoutes } from './office-template-routes.js';
@@ -25,14 +25,10 @@ import {
   registerDocumentCollaborationRoutes,
   SqliteDocumentCollaboration
 } from './document-collaboration.js';
-import {
-  SqliteFileCatalog,
-  PersonalFilesService,
-  createPersonalFilesPlugin,
-  type FileAdmission
-} from '@keeco/plugins/builtin/files';
+import { SqliteFileCatalog, PersonalFilesService, type FileAdmission } from '@keeco/plugins/files';
+import { createPersonalFilesPlugin } from '@keeco/plugins/files';
 import type { ResourceEvaluator } from '@keeco/identity';
-import type { ApplicationInvocation } from '@keeco/plugins/builtin/files';
+import type { ApplicationInvocation } from '@keeco/plugins/files';
 import type { createSessionOfficeTarget } from '@keeco/execution-plane';
 
 /** User document import/create and project-picker discovery use the existing
@@ -46,12 +42,10 @@ export async function mountLocalDocumentFiles(input: {
   attachments: DocumentAttachments;
   skills?: SkillService;
   skillArtifacts?: InstructionSkillArtifacts;
-  reviewPublication?: import('@keeco/plugins/builtin/office').OfficeServiceOptions['reviewPublication'];
+  reviewPublication?: import('@keeco/plugins/documents').OfficeServiceOptions['reviewPublication'];
   documentsAuthority: {
     input: import('@keeco/document').DocumentConsumerGuard;
-    guard: NonNullable<
-      import('@keeco/plugins/builtin/office').OfficeServiceOptions['invocationGuard']
-    >;
+    guard: NonNullable<import('@keeco/plugins/documents').OfficeServiceOptions['invocationGuard']>;
     evaluator: ResourceEvaluator;
   };
   fileAuthority: { admission: FileAdmission; evaluator: ResourceEvaluator };
@@ -105,7 +99,7 @@ export async function mountLocalDocumentFiles(input: {
   await input.composition.mountAll([
     {
       id: 'keeco-office',
-      name: '@keeco/plugins/builtin/office',
+      name: '@keeco/plugins/documents',
       projection: officeProjection,
       plugin: officePlugin
     }
@@ -148,7 +142,7 @@ export async function mountLocalDocumentFiles(input: {
   );
   await input.composition.mountAll([
     {
-      name: '@keeco/plugins/builtin/files',
+      name: '@keeco/plugins/files',
       plugin: createPersonalFilesPlugin(files, input.fileAuthority.evaluator, 'host')
     }
   ]);

@@ -61,7 +61,7 @@ export interface SessionSubmitInput {
   /** Local browser tabs prepared for this send. Bind draft tabs before admitting its first Run. */
   websiteResourceIds?: string[];
   modelId?: string;
-  externalAgent?: import('@keeco/contracts').ExternalAgentProvider;
+  externalAgent?: import('@keeco/contracts').ExternalAgentSelection;
   externalProjectGrantId?: string;
   agentId?: string;
   agentInstallationId?: string;

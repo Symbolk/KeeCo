@@ -6,7 +6,7 @@ import {
   boardSvg,
   type WhiteboardService,
   type WhiteboardApplicationGuard
-} from '@keeco/plugins/builtin/whiteboard';
+} from '@keeco/plugins/whiteboard';
 import { DocumentHostAttachments } from './document-attachments.js';
 import { meetingSessionGuards } from './local-meeting-audio.js';
 import { renderWhiteboardPng } from './whiteboard-render.js';

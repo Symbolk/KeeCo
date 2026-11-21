@@ -1,8 +1,40 @@
 import { expect, it } from 'vitest';
-import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { probePlatformIsolation } from '@keeco/agent-runtime';
+import { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { AppWeaveWorkspace, redactMaterial } from '../apps/api/src/appweave-mcp-workspace.js';
+
+const seatbelt = probePlatformIsolation().osIsolation;
+const dockerHost =
+  process.platform === 'win32' ? 'npipe:////./pipe/docker_engine' : 'unix:///var/run/docker.sock';
+const canExecute =
+  seatbelt ||
+  spawnSync('docker', ['--host', dockerHost, 'image', 'inspect', 'keeco-project-runtime:local'], {
+    stdio: 'ignore',
+    timeout: 3000
+  }).status === 0;
+const isolated = it.runIf(canExecute);
+
+it.runIf(!canExecute)(
+  'reports the missing offline runtime when no sandbox is installed',
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), 'keeco-weave-unavailable-'));
+    try {
+      const task = 'logs/05-skills/tx/llm/skill-gen';
+      await mkdir(join(root, task), { recursive: true });
+      await writeFile(join(root, task, 'validate.mjs'), "console.log('validator started');");
+      expect(await new AppWeaveWorkspace(root).execute(task, 'validate_task')).toMatchObject({
+        exitCode: -1,
+        stdout: '',
+        executionError: expect.stringContaining('Docker')
+      });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+);
 
 it('preserves credential-free authorization scheme literals when reading generated source', () => {
   const source = 'headers: { "authorization": "Bearer " + token }';
@@ -43,6 +75,17 @@ it('reads paged material, writes only outputs, and refuses traversal and linked 
       'symlink'
     );
     await writeFile(join(root, task, 'templates', 'sample.ts'), 'export {};');
+    await expect(workspace.copy(task, task + '/output/copy')).rejects.toThrow(
+      'destination_inside_source'
+    );
+    await expect(readFile(join(root, task, 'output/copy/TASK.md'))).rejects.toMatchObject({
+      code: 'ENOENT'
+    });
+    if (await realpath(join(root, task, 'output/DEMO')).catch(() => null)) {
+      await expect(
+        workspace.copy(task + '/output/demo', task + '/output/DEMO/copy')
+      ).rejects.toThrow('destination_inside_source');
+    }
     await workspace.copy(task + '/templates', task + '/output/demo/runtime');
     expect(await readFile(join(root, task, 'output/demo/runtime/sample.ts'), 'utf8')).toBe(
       'export {};'
@@ -57,6 +100,10 @@ it('reads paged material, writes only outputs, and refuses traversal and linked 
     expect(await readFile(join(root, task, 'output/demo/concepts.json'), 'utf8')).toBe(
       '{"evidence_refs":["E001"],"notes":"preserve"}'
     );
+    await workspace.replace(task + '/output/demo/concepts.json', 'preserve', '$&');
+    expect(await readFile(join(root, task, 'output/demo/concepts.json'), 'utf8')).toContain(
+      '"notes":"$&"'
+    );
     await expect(workspace.replace(task + '/TASK.md', 'x', 'y')).rejects.toThrow(
       'output_path_required'
     );
@@ -68,7 +115,7 @@ it('reads paged material, writes only outputs, and refuses traversal and linked 
   }
 });
 
-it('runs the generated validator on Windows with URL-safe paths and preserves failures', async () => {
+isolated('runs generated validators with URL-safe paths and preserves failures', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-weave-run-'));
   try {
     const task = 'logs/05-skills/tx/llm/skill-gen';
@@ -92,9 +139,27 @@ it('runs the generated validator on Windows with URL-safe paths and preserves fa
       exitCode: 0,
       stdout: '{"errors":0}\n'
     });
-    expect(await workspace.execute(skill, 'run_skill', 'query', { limit: 1 }, 12345)).toMatchObject(
-      { exitCode: 0, stdout: '{"limit":1}\n' }
+    const online = await workspace.execute(skill, 'run_skill', 'query', { limit: 1 }, 12345);
+    expect(online).toMatchObject(
+      seatbelt
+        ? { exitCode: 0, stdout: '{"limit":1}\n' }
+        : { exitCode: -1, executionError: expect.stringContaining('仅支持离线执行') }
     );
+    const outputs = await Promise.all(
+      [1, 2].map((limit) => workspace.execute(skill, 'run_skill', 'query', { limit }))
+    );
+    expect(outputs.map((result) => result.stdout)).toEqual(['{"limit":1}\n', '{"limit":2}\n']);
+    // Print only the private input path from a benign failing fixture to check host-side cleanup.
+    if (seatbelt) {
+      await writeFile(
+        join(root, skill, 'scripts/run.ts'),
+        'console.log(process.argv.at(-1)); process.exitCode = 1;'
+      );
+      const failed = await workspace.execute(skill, 'run_skill', 'query', {});
+      expect(failed.exitCode).toBe(1);
+      expect(failed.stdout).toContain('keeco-weave-input-');
+      await expect(readFile(failed.stdout.trim())).rejects.toMatchObject({ code: 'ENOENT' });
+    }
     await expect(workspace.execute('logs', 'validate_task')).rejects.toThrow(
       'executable_task_required'
     );
@@ -103,66 +168,110 @@ it('runs the generated validator on Windows with URL-safe paths and preserves fa
   }
 });
 
-it('rejects concepts the upstream file validator accepts but its collector would discard', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'keeco-weave-refs-'));
-  try {
-    const task = 'logs/03-context-model/tx/llm/entity-extract';
-    const page = join(root, task, '000_meetings');
-    await mkdir(join(page, 'inputs'), { recursive: true });
-    await mkdir(join(page, 'output'));
-    await writeFile(join(root, task, 'validate.mjs'), 'console.log("file schema passed");');
-    await writeFile(
-      join(page, 'inputs/endpoints.jsonl'),
-      JSON.stringify({ ref: 'E001', evidence_id: 'trace:api_candidate:line277' }) + '\n'
-    );
-    const concepts = (evidence_refs: string[]) =>
-      JSON.stringify({ concepts: [{ canonical_name: '会议', evidence_refs }] });
-    const workspace = new AppWeaveWorkspace(root);
-    for (const refs of [['trace:api_candidate:line277'], ['E999'], []]) {
-      await writeFile(join(page, 'output/concepts.json'), concepts(refs));
-      expect(await workspace.execute(task, 'validate_task')).toMatchObject({
-        exitCode: 1,
-        stderr: expect.stringContaining('page-local E###')
-      });
-    }
-    for (const refs of [['E001'], ['page.axtree.md:button:查询']]) {
-      await writeFile(join(page, 'output/concepts.json'), concepts(refs));
-      expect(await workspace.execute(task, 'validate_task')).toMatchObject({ exitCode: 0 });
-    }
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
-});
-
-it('preserves a long business result and its status and counts beyond the preview limit', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'keeco-weave-result-'));
+isolated('shares saved skill state between turns of one conversation only', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'keeco-weave-state-'));
   try {
     const skill = 'logs/05-skills/tx/llm/skill-gen/output/demo';
     await mkdir(join(root, skill, 'scripts'), { recursive: true });
     await writeFile(
       join(root, skill, 'scripts/run.ts'),
-      `process.stdout.write(JSON.stringify({status:'partial', complete:false, data:{items:[{body:'x'.repeat(300000),auth_token:'must-not-escape'}],total:18}}));process.exitCode=3;`
+      `
+      import { readFile, writeFile } from 'node:fs/promises';
+      import { join } from 'node:path';
+      const state = process.argv[process.argv.indexOf('--state-dir') + 1];
+      const countFile = join(state, 'count');
+      const count = Number(await readFile(countFile, 'utf8').catch(() => '0')) + 1;
+      await writeFile(countFile, String(count));
+      console.log(count);
+    `
     );
     const workspace = new AppWeaveWorkspace(root);
-    const result = await workspace.execute(skill, 'run_skill', 'query', {});
-    expect(result).toMatchObject({
-      exitCode: 3,
-      stdoutTruncated: true,
-      outcome: {
-        status: 'partial',
-        complete: false,
-        dataSummary: { items: { length: 1 }, total: 18 }
-      }
-    });
-    expect('stdoutPath' in result && result.stdoutPath).toMatch(
-      /^logs\/05-skills\/tx\/llm\/skill-gen\/executions\/.+\.json$/
-    );
-    const file = 'stdoutPath' in result ? result.stdoutPath! : '';
-    const stored = await readFile(await workspace.path(file), 'utf8');
-    expect(JSON.parse(stored).data.total).toBe(18);
-    expect(stored).not.toContain('must-not-escape');
-    expect(stored).toContain('[REDACTED]');
+    const count = (scope: string) =>
+      workspace.execute(skill, 'run_skill', 'count', {}, undefined, undefined, scope);
+    const results = await Promise.all([
+      count('a'.repeat(64)),
+      count('a'.repeat(64)),
+      count('b'.repeat(64))
+    ]);
+    expect(results.map((result) => result.exitCode)).toEqual([0, 0, 0]);
+    expect(
+      results
+        .slice(0, 2)
+        .map((result) => result.stdout.trim())
+        .sort()
+    ).toEqual(['1', '2']);
+    expect(results[2]!.stdout.trim()).toBe('1');
   } finally {
     await rm(root, { recursive: true, force: true });
   }
 });
+
+isolated(
+  'rejects concepts the upstream file validator accepts but its collector would discard',
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), 'keeco-weave-refs-'));
+    try {
+      const task = 'logs/03-context-model/tx/llm/entity-extract';
+      const page = join(root, task, '000_meetings');
+      await mkdir(join(page, 'inputs'), { recursive: true });
+      await mkdir(join(page, 'output'));
+      await writeFile(join(root, task, 'validate.mjs'), 'console.log("file schema passed");');
+      await writeFile(
+        join(page, 'inputs/endpoints.jsonl'),
+        JSON.stringify({ ref: 'E001', evidence_id: 'trace:api_candidate:line277' }) + '\n'
+      );
+      const concepts = (evidence_refs: string[]) =>
+        JSON.stringify({ concepts: [{ canonical_name: '会议', evidence_refs }] });
+      const workspace = new AppWeaveWorkspace(root);
+      for (const refs of [['trace:api_candidate:line277'], ['E999'], []]) {
+        await writeFile(join(page, 'output/concepts.json'), concepts(refs));
+        expect(await workspace.execute(task, 'validate_task')).toMatchObject({
+          exitCode: 1,
+          stderr: expect.stringContaining('page-local E###')
+        });
+      }
+      for (const refs of [['E001'], ['page.axtree.md:button:查询']]) {
+        await writeFile(join(page, 'output/concepts.json'), concepts(refs));
+        expect(await workspace.execute(task, 'validate_task')).toMatchObject({ exitCode: 0 });
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+);
+
+isolated(
+  'preserves a long business result and its status and counts beyond the preview limit',
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), 'keeco-weave-result-'));
+    try {
+      const skill = 'logs/05-skills/tx/llm/skill-gen/output/demo';
+      await mkdir(join(root, skill, 'scripts'), { recursive: true });
+      await writeFile(
+        join(root, skill, 'scripts/run.ts'),
+        `process.stdout.write(JSON.stringify({status:'partial', complete:false, data:{items:[{body:'x'.repeat(300000),auth_token:'must-not-escape'}],total:18}}));process.exitCode=3;`
+      );
+      const workspace = new AppWeaveWorkspace(root);
+      const result = await workspace.execute(skill, 'run_skill', 'query', {});
+      expect(result).toMatchObject({
+        exitCode: 3,
+        stdoutTruncated: true,
+        outcome: {
+          status: 'partial',
+          complete: false,
+          dataSummary: { items: { length: 1 }, total: 18 }
+        }
+      });
+      expect('stdoutPath' in result && result.stdoutPath).toMatch(
+        /^logs\/05-skills\/tx\/llm\/skill-gen\/executions\/.+\.json$/
+      );
+      const file = 'stdoutPath' in result ? result.stdoutPath! : '';
+      const stored = await readFile(await workspace.path(file), 'utf8');
+      expect(JSON.parse(stored).data.total).toBe(18);
+      expect(stored).not.toContain('must-not-escape');
+      expect(stored).toContain('[REDACTED]');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }
+);

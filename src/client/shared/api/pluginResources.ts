@@ -147,12 +147,6 @@ function resourceClient(root: string) {
         {},
         { inheritTenantScope: false }
       ),
-    open: (id: string) =>
-      apiCommand<{ path: string }>(
-        `${root}/installations/${encodeURIComponent(id)}/open`,
-        {},
-        { inheritTenantScope: false }
-      ),
     sessionSelection: async (id: string, capacity: PluginResourceSessionCapacity = {}) =>
       appStoreSessionSelectionSchema.parse(
         await apiCommand<unknown>(
@@ -215,8 +209,7 @@ function resourceClient(root: string) {
         signal,
         query: appStoreSessionSelectionInputSchema.parse(capacity),
         inheritTenantScope: false
-      }),
-    initialize: () => apiCommand<unknown>(`${root}/initialize`, {}, { inheritTenantScope: false })
+      })
   };
 }
 export const pluginResourcesApi = resourceClient('/api/v1/plugin-resources');

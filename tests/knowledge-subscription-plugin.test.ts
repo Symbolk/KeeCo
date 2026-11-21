@@ -5,12 +5,15 @@ import { join } from 'node:path';
 import { isEntityId, newEntityId } from '@keeco/ids';
 import { knowledgeBriefArguments } from '../apps/api/src/knowledge-subscription.js';
 import { configSchema } from '@keeco/config';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
+import { SafeWebTransport } from '@keeco/websearch';
+import { invokeNativePeerTool } from './helpers/native-peer-tool.js';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 
-it.each([false, true])(
-  'projects only configured knowledge operations into a personal session (video=%s)',
-  async (video) => {
+it.each(['unconfigured', 'brief', 'video'])(
+  'lists the shipped plugin and projects only configured knowledge operations (%s)',
+  async (mode) => {
+    const video = mode === 'video';
     const root = await mkdtemp(join(tmpdir(), 'keeco-knowledge-plugin-'));
     const origin = 'http://127.0.0.1';
     const key = randomBytes(32);
@@ -28,14 +31,17 @@ it.each([false, true])(
           personal: { dataRoot: join(root, 'data') },
           artifacts: { directory: join(root, 'attachments') },
           identity: { mode: 'local-default', localOrigin: origin, cookieName: 'knowledge_test' },
-          knowledgeSubscription: {
-            networkHosts: ['example.org'],
-            configuration: {
-              sourcesPath: sourceFile,
-              sourcesSha256: createHash('sha256').update(sources).digest('hex'),
-              ...(video ? { videoRoot: join(root, 'video') } : {})
-            }
-          },
+          knowledgeSubscription:
+            mode === 'unconfigured'
+              ? undefined
+              : {
+                  networkHosts: ['example.org'],
+                  configuration: {
+                    sourcesPath: sourceFile,
+                    sourcesSha256: createHash('sha256').update(sources).digest('hex'),
+                    ...(video ? { videoRoot: join(root, 'video') } : {})
+                  }
+                },
           logging: { level: 'silent' }
         }),
         {
@@ -52,12 +58,51 @@ it.each([false, true])(
       );
       const login = await host.owners.bootstrap({ ip: '127.0.0.1', userAgent: 'knowledge-test' });
       const headers = { host: '127.0.0.1', origin, cookie: 'knowledge_test=' + login.token };
+      const packages = await host.app.inject({ url: '/api/v1/standard-plugins/packages', headers });
+      expect(packages.statusCode).toBe(200);
+      const shipped = packages
+        .json()
+        .packages.find((row: { hostKey?: string }) => row.hostKey === 'knowledge-subscription');
+      expect(shipped?.name['zh-CN']).toBe('知识订阅');
+      if (mode === 'unconfigured') {
+        const installations = await host.app.inject({
+          url: '/api/v1/standard-plugins/installations',
+          headers
+        });
+        const { installation } = installations
+          .json()
+          .find((row: { revision: { digest: string } }) => row.revision.digest === shipped.digest);
+        expect(installation.observedState).toBe('installed_disabled');
+        const before = await host.app.inject({
+          url: '/api/v1/knowledge-subscription/plans',
+          headers
+        });
+        expect(before.statusCode).toBe(409);
+        const enable = await host.app.inject({
+          method: 'POST',
+          url: '/api/v1/standard-plugins/installations/' + installation.id + '/enable',
+          headers,
+          payload: {
+            expectedControlVersion: installation.controlVersion,
+            approvedDigest: shipped.digest
+          }
+        });
+        expect(enable.statusCode).toBe(200);
+      }
       const catalog = await host.app.inject({ url: '/api/v1/session-plugins', headers });
       expect(catalog.statusCode).toBe(200);
       const item = catalog
         .json()
         .items.find((row: { packageKey: string }) => row.packageKey === 'knowledge-subscription');
-      const operations = ['knowledge.brief', ...(video ? ['knowledge.video'] : [])];
+      expect(shipped.hostRequirement).toBeUndefined();
+      const operations = [
+        'knowledge.brief',
+        ...(video ? ['knowledge.video'] : []),
+        'knowledge.plans.list',
+        'knowledge.plans.save',
+        'knowledge.sources.preview',
+        'knowledge.sources.add'
+      ];
       expect(item?.selection).toMatchObject({
         cordis: { sourceNamespace: 'bundled', packageKey: 'knowledge-subscription' },
         operations
@@ -72,7 +117,11 @@ it.each([false, true])(
       expect((await compose(item.selection)).statusCode).toBe(200);
       if (!video) {
         const url = '/api/v1/knowledge-subscription/plans';
-        const body = { name: '工程周报', sources: ['科技日报'], focus: '部署成本' };
+        const sources =
+          mode === 'unconfigured'
+            ? ['量子位', '机器之心', 'InfoQ 中文站 · AI']
+            : ['科技日报', '其他新闻'];
+        const body = { name: '工程周报', sources: [sources[0]], focus: '部署成本' };
         const save = (payload: unknown, path = url) =>
           host!.app.inject({
             method: 'POST',
@@ -84,7 +133,7 @@ it.each([false, true])(
           (await host.app.inject({ url, headers: { host: headers.host, origin } })).statusCode
         ).toBe(401);
         const initial = await host.app.inject({ url, headers });
-        expect(initial.json()).toEqual({ sources: ['科技日报', '其他新闻'], plans: [] });
+        expect(initial.json()).toEqual({ sources, plans: [], videoAvailable: false });
         expect((await save({ ...body, sources: ['未授权来源'] })).statusCode).toBe(409);
         const saved = await save(body);
         expect(saved.statusCode).toBe(200);
@@ -100,7 +149,7 @@ it.each([false, true])(
         expect(sealed.statusCode).toBe(200);
         const config = sealed.json().entries[0].config;
         expect(config).toEqual({ plan });
-        const edited = { ...body, sources: ['其他新闻'], focus: '推理性能', version: plan.version };
+        const edited = { ...body, sources: [sources[1]], focus: '推理性能', version: plan.version };
         const update = url + '/' + plan.id + '/update';
         expect((await save(edited, update)).json()).toMatchObject({
           id: plan.id,
@@ -108,15 +157,117 @@ it.each([false, true])(
           focus: '推理性能'
         });
         expect((await save(edited, update)).statusCode).toBe(409);
-        expect((await compose(choice)).json().entries[0].config.plan.sources).toEqual(['其他新闻']);
+        expect((await compose(choice)).json().entries[0].config.plan.sources).toEqual([sources[1]]);
         expect(
-          knowledgeBriefArguments({ request: '本周新闻', sources: ['其他新闻'] }, [
+          knowledgeBriefArguments({ request: '本周新闻', sources: [sources[1]] }, [
             { selection: choice, entry: { config } }
           ])
         ).toEqual({
           request: '本周新闻\n\n订阅方案关注点：部署成本',
-          sources: ['科技日报']
+          sources: [sources[0]]
         });
+      }
+      if (mode === 'unconfigured') {
+        const bindings = await host.app.inject({
+          url: '/api/v1/standard-plugins/installations',
+          headers
+        });
+        const installationId = bindings
+          .json()
+          .find((row: { revision: { digest: string } }) => row.revision.digest === shipped.digest)
+          .installation.id;
+        const sessionHost = {
+          runtime: host,
+          headers,
+          installationId,
+          plugins: [
+            { ...item.selection, operations: ['knowledge.plans.list', 'knowledge.plans.save'] }
+          ]
+        };
+        const fields = { name: '会话订阅', sources: ['量子位'], focus: '' };
+        const saved = await invokeNativePeerTool(sessionHost, 'knowledge.plans.save', fields);
+        expect(saved).toMatchObject({ ...fields, version: 1 });
+        const listed = await invokeNativePeerTool(sessionHost, 'knowledge.plans.list', {});
+        expect(listed).toMatchObject({
+          sources: ['量子位', '机器之心', 'InfoQ 中文站 · AI'],
+          plans: expect.arrayContaining([saved])
+        });
+        const fromPage = await host.app.inject({
+          url: '/api/v1/knowledge-subscription/plans',
+          headers
+        });
+        expect(fromPage.json()).toEqual(listed);
+        const listing = 'https://journal.example.org/news';
+        const post = (suffix: string, payload: object) =>
+          host!.app.inject({
+            method: 'POST',
+            url: '/api/v1/knowledge-subscription/' + suffix,
+            headers,
+            payload
+          });
+        const source = { name: '期刊', listing };
+        expect((await post('sources', source)).statusCode).toBe(409);
+        expect(
+          (await post('sources/preview', { listing: 'https://127.0.0.1/news' })).statusCode
+        ).toBe(400);
+        const network = vi
+          .spyOn(SafeWebTransport.prototype, 'request')
+          .mockImplementation(async (req) => {
+            const url = new URL(req.url);
+            expect(url.origin).toBe('https://journal.example.org');
+            req.authorizeUrl?.(req.url);
+            await req.policy();
+            const pages: Record<string, string> = {
+              '/robots.txt': 'User-agent: *\nAllow: /',
+              '/news': '<article><a href="/story">期刊文章</a></article>',
+              '/story':
+                '<article><h1>期刊文章</h1><time datetime="2026-11-18"></time><p>' +
+                '期刊正文。'.repeat(40) +
+                '</p></article>'
+            };
+            return {
+              finalUrl: req.url,
+              statusCode: 200,
+              truncated: false,
+              contentType: url.pathname === '/robots.txt' ? 'text/plain' : 'text/html',
+              body: Buffer.from(pages[url.pathname]!),
+              revalidate: async () => {
+                await req.policy();
+              }
+            };
+          });
+        try {
+          const preview = await post('sources/preview', { listing });
+          expect(preview.statusCode, preview.body).toBe(200);
+          expect(preview.json().articles).toEqual([
+            { url: 'https://journal.example.org/story', title: '期刊文章' }
+          ]);
+          const sourceHost = {
+            ...sessionHost,
+            plugins: [{ ...item.selection, operations: ['knowledge.sources.add'] }]
+          };
+          const added = await invokeNativePeerTool(sourceHost, 'knowledge.sources.add', source);
+          expect(added).toMatchObject(source);
+          expect((await post('sources', source)).json()).toEqual(added);
+          expect((await post('sources', { ...source, name: '重名网址' })).statusCode).toBe(409);
+          const mixed = await post('plans', {
+            name: '多来源',
+            sources: ['量子位', '期刊'],
+            focus: ''
+          });
+          expect(mixed.statusCode).toBe(200);
+          const selection = {
+            ...item.selection,
+            operations: ['knowledge.brief'],
+            config: { planId: mixed.json().id }
+          };
+          expect((await compose(selection)).json().entries[0].config.plan.sources).toEqual([
+            '量子位',
+            '期刊'
+          ]);
+        } finally {
+          network.mockRestore();
+        }
       }
       expect(
         (await compose({ ...item.selection, operations: ['knowledge.unconfigured'] })).statusCode
@@ -125,5 +276,6 @@ it.each([false, true])(
       await host?.close();
       await rm(root, { recursive: true, force: true });
     }
-  }
+  },
+  60000
 );

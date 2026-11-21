@@ -24,9 +24,9 @@ import type { ExecutionCommand } from '@keeco/contracts';
 //   an on_demand debug submission holds the sealed tool for approval BEFORE
 //   any child process exists; approval is the only path to lane execution.
 //
-// The trusted child-process path runs on POSIX hosts; the untrusted cancel
-// case needs macOS Seatbelt and skips elsewhere (same gate as
-// tests/isolated-host.test.ts).
+// Trusted tool child processes run on POSIX hosts. Sandboxed graph reduction
+// and untrusted cancellation additionally need macOS Seatbelt. Linux exercises
+// refusal without OS isolation and never substitutes host graph execution.
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
@@ -454,50 +454,71 @@ function laneFixture(options?: { withoutSandboxTarget?: boolean }): LaneFixture 
 }
 
 describe('sandbox-pinned debug run end to end (T5)', () => {
-  it('executes the sealed tool in the real sandbox lane with no host fallback', async () => {
-    const f = laneFixture();
-    try {
-      // Explicit tool selection (the direct-service submission channel).
-      const submitted = await f.submit(['sbx.echo']);
-      if (submitted.outcome !== 'created')
-        throw new Error(`created expected: ${submitted.outcome}`);
-      await f.service.dispatchAll();
-      const run = await f.store.getRun(submitted.run.id);
-      expect(run?.status).toBe('succeeded');
-      expect(String(run?.output)).toContain('sandbox final');
-      expect(run?.binding?.targetRequirements).toEqual({
-        networkPolicy: 'denied',
-        deploymentTarget: 'sandbox',
-        sandboxProvider: 'isolated-sandbox'
-      });
-      expect(run?.binding?.tools).toEqual([
-        { capability: 'sbx.echo', capabilityVersion: '1.0.0', plugin: null, operations: [] }
-      ]);
-      const calls = await f.store.listCalls(submitted.run.id);
-      expect(calls.map((call) => call.kind)).toEqual(['model', 'tool', 'model']);
-      const tool = calls.find((call) => call.kind === 'tool');
-      if (!tool) throw new Error('tool call expected');
-      expect(tool.status, JSON.stringify(tool.error)).toBe('succeeded');
-      const output = tool.result as { pid?: number; value?: Record<string, unknown> } | null;
-      expect(output?.pid).toBeTypeOf('number');
-      expect(output?.pid).not.toBe(process.pid);
-      expect(output?.value?.text).toBe('from sandbox');
-      // The model transport flowed THROUGH the lane (delegation), never a
-      // local target: the witness client was never consulted.
-      expect(f.fallbackModelCalls()).toBe(0);
-      expect(
-        f.laneExecuted.filter((command) => command.capabilityId === 'model.generate')
-      ).toHaveLength(2);
-      // A local decoy that could serve the capability never executed.
-      expect(f.decoyExecuted).toHaveLength(0);
-      // The sealed capability reached the model as an offered tool.
-      const tooled = f.modelRequests.find((request) => request.tools.length > 0);
-      expect(tooled?.tools[0]?.id).toBe('sbx.echo');
-    } finally {
-      await f.service.quiesce();
-      await f.sandbox.close();
+  it.skipIf(SEATBELT)(
+    'refuses a sandbox-pinned graph before any model or tool execution without OS isolation',
+    async () => {
+      const f = laneFixture();
+      try {
+        await expect(f.submit(['sbx.echo'])).rejects.toThrow('graph_sandbox_unavailable');
+        expect(f.laneExecuted).toHaveLength(0);
+        expect(f.decoyExecuted).toHaveLength(0);
+        expect(f.fallbackModelCalls()).toBe(0);
+        expect(f.modelRequests).toHaveLength(0);
+      } finally {
+        await f.service.quiesce();
+        await f.sandbox.close();
+      }
     }
-  }, 30_000);
+  );
+
+  it.runIf(SEATBELT)(
+    'executes the sealed tool in the real sandbox lane with no host fallback',
+    async () => {
+      const f = laneFixture();
+      try {
+        // Explicit tool selection (the direct-service submission channel).
+        const submitted = await f.submit(['sbx.echo']);
+        if (submitted.outcome !== 'created')
+          throw new Error(`created expected: ${submitted.outcome}`);
+        await f.service.dispatchAll();
+        const run = await f.store.getRun(submitted.run.id);
+        expect(run?.status).toBe('succeeded');
+        expect(String(run?.output)).toContain('sandbox final');
+        expect(run?.binding?.targetRequirements).toEqual({
+          networkPolicy: 'denied',
+          deploymentTarget: 'sandbox',
+          sandboxProvider: 'isolated-sandbox'
+        });
+        expect(run?.binding?.tools).toEqual([
+          { capability: 'sbx.echo', capabilityVersion: '1.0.0', plugin: null, operations: [] }
+        ]);
+        const calls = await f.store.listCalls(submitted.run.id);
+        expect(calls.map((call) => call.kind)).toEqual(['model', 'tool', 'model']);
+        const tool = calls.find((call) => call.kind === 'tool');
+        if (!tool) throw new Error('tool call expected');
+        expect(tool.status, JSON.stringify(tool.error)).toBe('succeeded');
+        const output = tool.result as { pid?: number; value?: Record<string, unknown> } | null;
+        expect(output?.pid).toBeTypeOf('number');
+        expect(output?.pid).not.toBe(process.pid);
+        expect(output?.value?.text).toBe('from sandbox');
+        // The model transport flowed THROUGH the lane (delegation), never a
+        // local target: the witness client was never consulted.
+        expect(f.fallbackModelCalls()).toBe(0);
+        expect(
+          f.laneExecuted.filter((command) => command.capabilityId === 'model.generate')
+        ).toHaveLength(2);
+        // A local decoy that could serve the capability never executed.
+        expect(f.decoyExecuted).toHaveLength(0);
+        // The sealed capability reached the model as an offered tool.
+        const tooled = f.modelRequests.find((request) => request.tools.length > 0);
+        expect(tooled?.tools[0]?.id).toBe('sbx.echo');
+      } finally {
+        await f.service.quiesce();
+        await f.sandbox.close();
+      }
+    },
+    30_000
+  );
 
   it('refuses a sandbox-pinned run when no lane satisfies the pin (fail closed)', async () => {
     const f = laneFixture({ withoutSandboxTarget: true });
@@ -518,87 +539,95 @@ describe('sandbox-pinned debug run end to end (T5)', () => {
     }
   }, 20_000);
 
-  it("seals the lane's registered tools when the submission carries none (session debug surface)", async () => {
-    const f = laneFixture();
-    try {
-      // The unified-session debug surface builds agentDebug submissions with
-      // NO tools key; the lane's registered capabilities are then the sealed
-      // tool surface (operator-composed sandbox tools), and the run executes
-      // exactly like the explicit-selection case.
-      const submitted = await f.submit();
-      if (submitted.outcome !== 'created')
-        throw new Error(`created expected: ${submitted.outcome}`);
-      await f.service.dispatchAll();
-      const run = await f.store.getRun(submitted.run.id);
-      expect(run?.status).toBe('succeeded');
-      expect(String(run?.output)).toContain('sandbox final');
-      expect(run?.binding?.tools).toEqual([
-        { capability: 'sbx.echo', capabilityVersion: '1.0.0', plugin: null, operations: [] }
-      ]);
-      const offered = f.modelRequests.find((request) => request.tools.length > 0);
-      expect(offered?.tools[0]?.id).toBe('sbx.echo');
-      const calls = await f.store.listCalls(submitted.run.id);
-      const tool = calls.find((call) => call.kind === 'tool');
-      expect(tool?.status).toBe('succeeded');
-      expect(f.decoyExecuted).toHaveLength(0);
-      expect(f.fallbackModelCalls()).toBe(0);
-    } finally {
-      await f.service.quiesce();
-      await f.sandbox.close();
-    }
-  }, 30_000);
+  it.runIf(SEATBELT)(
+    "seals the lane's registered tools when the submission carries none (session debug surface)",
+    async () => {
+      const f = laneFixture();
+      try {
+        // The unified-session debug surface builds agentDebug submissions with
+        // NO tools key; the lane's registered capabilities are then the sealed
+        // tool surface (operator-composed sandbox tools), and the run executes
+        // exactly like the explicit-selection case.
+        const submitted = await f.submit();
+        if (submitted.outcome !== 'created')
+          throw new Error(`created expected: ${submitted.outcome}`);
+        await f.service.dispatchAll();
+        const run = await f.store.getRun(submitted.run.id);
+        expect(run?.status).toBe('succeeded');
+        expect(String(run?.output)).toContain('sandbox final');
+        expect(run?.binding?.tools).toEqual([
+          { capability: 'sbx.echo', capabilityVersion: '1.0.0', plugin: null, operations: [] }
+        ]);
+        const offered = f.modelRequests.find((request) => request.tools.length > 0);
+        expect(offered?.tools[0]?.id).toBe('sbx.echo');
+        const calls = await f.store.listCalls(submitted.run.id);
+        const tool = calls.find((call) => call.kind === 'tool');
+        expect(tool?.status).toBe('succeeded');
+        expect(f.decoyExecuted).toHaveLength(0);
+        expect(f.fallbackModelCalls()).toBe(0);
+      } finally {
+        await f.service.quiesce();
+        await f.sandbox.close();
+      }
+    },
+    30_000
+  );
 
   // T8 完整能力的外部写入审批: every lane tool declares external-unknown, so
   // an on_demand debug submission must hold the sealed tool for approval
   // BEFORE any child process exists — approval is the only path to execution,
   // and it still executes on the lane (never a host fallback).
-  it('holds the sealed lane tool for approval before any sandbox execution (T8)', async () => {
-    const f = laneFixture();
-    try {
-      const submitted = await f.submit(['sbx.echo'], 'on_demand');
-      if (submitted.outcome !== 'created')
-        throw new Error(`created expected: ${submitted.outcome}`);
-      await f.service.dispatchAll();
-      const call = (await f.store.listCalls(submitted.run.id)).find((row) => row.kind === 'tool');
-      if (!call) throw new Error('tool intent expected');
-      expect(call).toMatchObject({
-        status: 'intended',
-        attemptCount: 0,
-        approval: { status: 'pending' }
-      });
-      // No lane execution happened — and no host fallback either.
-      expect(
-        f.laneExecuted.filter((command) => command.capabilityId !== 'model.generate')
-      ).toHaveLength(0);
-      expect(f.decoyExecuted).toHaveLength(0);
-      expect(f.fallbackModelCalls()).toBe(0);
-      const decided = await f.store.decideApproval({
-        runId: call.runId,
-        callId: call.id,
-        requestDigest: call.approval!.requestDigest,
-        decision: 'approved',
-        principal: graphPrincipal,
-        now: new Date()
-      });
-      expect(decided).toMatchObject({ outcome: 'decided' });
-      await f.service.dispatchAll();
-      const run = await f.store.getRun(submitted.run.id);
-      expect(run?.status).toBe('succeeded');
-      expect(String(run?.output)).toContain('sandbox final');
-      const settled = (await f.store.listCalls(submitted.run.id)).find(
-        (row) => row.kind === 'tool'
-      );
-      expect(settled?.status).toBe('succeeded');
-      // Exactly one lane execution — the approved one, on the real child.
-      expect(f.laneExecuted.filter((command) => command.capabilityId === 'sbx.echo')).toHaveLength(
-        1
-      );
-      expect(f.laneExecuted.some((command) => command.capabilityId === 'sbx.echo')).toBe(true);
-      expect(f.decoyExecuted).toHaveLength(0);
-      expect(f.fallbackModelCalls()).toBe(0);
-    } finally {
-      await f.service.quiesce();
-      await f.sandbox.close();
-    }
-  }, 30_000);
+  it.runIf(SEATBELT)(
+    'holds the sealed lane tool for approval before any sandbox execution (T8)',
+    async () => {
+      const f = laneFixture();
+      try {
+        const submitted = await f.submit(['sbx.echo'], 'on_demand');
+        if (submitted.outcome !== 'created')
+          throw new Error(`created expected: ${submitted.outcome}`);
+        await f.service.dispatchAll();
+        const call = (await f.store.listCalls(submitted.run.id)).find((row) => row.kind === 'tool');
+        if (!call) throw new Error('tool intent expected');
+        expect(call).toMatchObject({
+          status: 'intended',
+          attemptCount: 0,
+          approval: { status: 'pending' }
+        });
+        // No lane execution happened — and no host fallback either.
+        expect(
+          f.laneExecuted.filter((command) => command.capabilityId !== 'model.generate')
+        ).toHaveLength(0);
+        expect(f.decoyExecuted).toHaveLength(0);
+        expect(f.fallbackModelCalls()).toBe(0);
+        const decided = await f.store.decideApproval({
+          runId: call.runId,
+          callId: call.id,
+          requestDigest: call.approval!.requestDigest,
+          decision: 'approved',
+          principal: graphPrincipal,
+          now: new Date()
+        });
+        expect(decided).toMatchObject({ outcome: 'decided' });
+        await f.service.dispatchAll();
+        const run = await f.store.getRun(submitted.run.id);
+        expect(run?.status).toBe('succeeded');
+        expect(String(run?.output)).toContain('sandbox final');
+        const settled = (await f.store.listCalls(submitted.run.id)).find(
+          (row) => row.kind === 'tool'
+        );
+        expect(settled?.status).toBe('succeeded');
+        // Exactly one lane execution — the approved one, on the real child.
+        expect(
+          f.laneExecuted.filter((command) => command.capabilityId === 'sbx.echo')
+        ).toHaveLength(1);
+        expect(f.laneExecuted.some((command) => command.capabilityId === 'sbx.echo')).toBe(true);
+        expect(f.decoyExecuted).toHaveLength(0);
+        expect(f.fallbackModelCalls()).toBe(0);
+      } finally {
+        await f.service.quiesce();
+        await f.sandbox.close();
+      }
+    },
+    30_000
+  );
 });

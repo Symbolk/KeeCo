@@ -12,6 +12,65 @@ import { PackageStore } from '@keeco/harness';
 import { HarnessBootstrap } from '@keeco/execution-plane';
 import { toBundlePackageSupply } from '@keeco/imports';
 import { fixtureResolver } from './fixtures/dsh-run-path/helpers.js';
+import { nativeBundleFiles } from './helpers/native-bundle-fixture.js';
+
+it('activates two independently imported exports at the same npm version', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'keeco-plugin-exports-'));
+  const host = new HarnessBootstrap({ role: 'api', ownerId: 'export-test' });
+  const artifacts = new ArtifactService(new InMemoryArtifactMetaStore(), new InMemoryBlobStore());
+  const actor = { tenantId: 'owner', subjectId: 'operator', subjectKind: 'user' as const };
+  const owner: BundleHostOwner = new BundleHostOwner({
+    host,
+    store: new PackageStore(join(root, 'content')),
+    runtimeRoot: join(root, 'runtime'),
+    hostPeers: [],
+    service: () => service,
+    read: async (context, id) => {
+      const { stream } = await artifacts.open(context.actor.tenantId, id);
+      const chunks = [];
+      for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+      return Buffer.concat(chunks);
+    }
+  });
+  const service: StandardPluginService = new StandardPluginService(
+    new InMemoryPluginPlatformStore(),
+    {
+      artifacts,
+      authority: { authorize: async () => true },
+      owners: { 'bundle-host': owner }
+    }
+  );
+  try {
+    const installations = [];
+    for (const slug of ['a', 'b']) {
+      const name = '@example/plugins/' + slug;
+      const files = nativeBundleFiles(name, '1.0.0', 'export function apply() {}', slug, []).map(
+        ({ path, bytes }) => {
+          if (path !== 'package.json') return { path, content: bytes };
+          const manifest = JSON.parse(bytes.toString('utf8'));
+          manifest.name = '@example/plugins';
+          manifest.exports = { ['./' + slug]: './index.js' };
+          manifest.keeco.runtime.bundle.entry = './' + slug;
+          return { path, content: Buffer.from(JSON.stringify(manifest)) };
+        }
+      );
+      const revision = await service.importPackage(actor, toBundlePackageSupply(files), slug);
+      expect(revision.packageKey).toBe(name);
+      const installed = await service.install(actor, {
+        packageId: revision.packageId,
+        idempotencyKey: slug
+      });
+      await service.setCodeApproval(actor, revision.packageId, revision.digest, true);
+      await service.enable(actor, installed.id, installed.controlVersion);
+      installations.push(installed.id);
+    }
+    expect(installations.every((id) => owner.isReady(id))).toBe(true);
+  } finally {
+    await owner.close();
+    await host.closeAndConfirm();
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 it.each([false, true])(
   'disposes the approved Bundle scope without releasing another owner’s replacement (replacement=%s)',
@@ -75,15 +134,43 @@ it.each([false, true])(
         },
         {
           path: 'cordis.patch.yml',
-          content: Buffer.from('- insert:\n    - id: example\n      name: "@test/owned-bundle"\n')
+          content: Buffer.from(
+            JSON.stringify([
+              {
+                keeco: {
+                  specVersion: '1.1',
+                  displayName: 'Double',
+                  summary: 'Double a number',
+                  purpose: 'content',
+                  capabilities: [
+                    {
+                      kind: 'tool',
+                      id: 'bundle_double',
+                      entry: 'example',
+                      version: '1.0.0',
+                      title: 'Double',
+                      description: 'Double',
+                      input: {
+                        type: 'object',
+                        properties: { value: { type: 'number' } },
+                        required: ['value']
+                      },
+                      output: { type: 'number' },
+                      effect: 'none',
+                      permissions: []
+                    }
+                  ]
+                }
+              },
+              { insert: [{ id: 'example', name: '@test/owned-bundle' }] }
+            ])
+          )
         },
         {
           path: 'index.js',
-          content: Buffer.from(`import { defineTool } from '@keeco/harness/runtime/tools';
-        export const inject=['tools']; export function apply(ctx) {ctx.tools.register(defineTool({
-          name:'bundle_double',description:'Double',parameters:{value:{type:'number'}},
-          output:{schema:{type:'number'},render:(_,value)=>[{type:'text',text:String(value)}]},execute:async({value})=>value*2
-        }));}`)
+          content: Buffer.from(`export const inject=['tools']; export function apply(ctx) {
+          ctx.tools.bind('bundle_double',({value})=>value*2);
+        }`)
         }
       ]);
       const revision = await service.importPackage(actor, supply, 'source');
@@ -192,7 +279,12 @@ it('restores an enabled Bundle from its immutable revision after host shutdown, 
             })
           )
         },
-        { path: 'patch.json', content: Buffer.from('[]') }
+        {
+          path: 'patch.json',
+          content: Buffer.from(
+            '- keeco: {specVersion: "1.1", displayName: Restart, summary: Restart fixture, purpose: platform, capabilities: []}'
+          )
+        }
       ]),
       'import'
     );

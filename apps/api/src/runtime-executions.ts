@@ -7,7 +7,7 @@ import {
   type WorkflowExecutionRouteOptions
 } from './workflow-executions.js';
 import { PgWorkflowExecutionStore } from '@keeco/execution-plane';
-import { PgAgentPlatformStore } from '@keeco/plugins/builtin/agents';
+import { PgAgentPlatformStore } from '@keeco/plugins/agents';
 import type { FastifyInstance } from 'fastify';
 import { createPgWorkflowInstallationHost } from './pg-workflow-installations.js';
 import { registerWorkflowInstallationRoutes } from './workflow-installations.js';

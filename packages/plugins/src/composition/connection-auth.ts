@@ -29,7 +29,7 @@ export function authMethodRegistration(
             management: {
               name: titles[definition.id] ?? definition.id,
               consequence: '停用将取消正在进行的此类授权；已有连接保留。',
-              href: '/market/plugins?view=installed'
+              href: '/settings/capabilities/plugins'
             }
           }
         }

@@ -6,7 +6,7 @@ import {
   createCodingPlugin,
   codingSkillDefinitions,
   CODING_SKILL_ACTOR
-} from '../packages/plugins/src/builtin/coding/index.js';
+} from '../packages/plugins/src/modules/coding/index.js';
 it('publishes the shipped skill bytes once and retains old revisions after an application update', async () => {
   const service = new SkillService(new InMemorySkillStore()),
     tenantId = newEntityId();

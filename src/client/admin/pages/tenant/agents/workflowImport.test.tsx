@@ -9,8 +9,8 @@ import {
 import {
   buildWorkflowKey,
   validAuthoringKey
-} from '@keeco/plugins/builtin/authoring/client/agentWorkflow/authoringIdentity';
-import { createInitialWorkflowSpec } from '@keeco/plugins/builtin/authoring/client/agentWorkflow/model/agentDraftFactory';
+} from '@keeco/plugins/authoring/client/agentWorkflow/authoringIdentity';
+import { createInitialWorkflowSpec } from '@keeco/plugins/authoring/client/agentWorkflow/model/agentDraftFactory';
 import { buildExternalWorkflowImportSource } from './workflowImport';
 
 describe('workflow import helpers', () => {

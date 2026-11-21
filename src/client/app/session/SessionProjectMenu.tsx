@@ -9,6 +9,7 @@ import { Dropdown, Modal } from '@keeco/components/basic';
 import { FolderInput, FolderMinus, MoreHorizontal, Plus, Search, Trash2 } from 'lucide-react';
 import { ProjectMark } from './ProjectAppearance';
 import { useRef, useState, type ReactNode } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { CreateProjectDialog, projectMessage, useProjectsCatalog } from './ProjectControls';
 import { deleteSession, getSessionDetail, renameSession } from './sessionApi';
 import {
@@ -382,6 +383,8 @@ function DeleteSessionDialog({
   const [error, setError] = useState('');
   const working = useRef(false);
   const pins = useSessionPins();
+  const navigate = useNavigate();
+  const location = useLocation();
   async function confirmDelete() {
     if (working.current) return;
     working.current = true;
@@ -394,6 +397,10 @@ function DeleteSessionDialog({
       // as an unavailable row until the user unpins them manually.
       if (pins.ids.includes(session.id)) pins.toggle(session.id);
       announceSessionMetadataChanged(session.id);
+      // With the open conversation deleted its reads 404 and the pane would
+      // sit on a revoked-access error; fall back to the unselected start view.
+      if (location.pathname === `/session/${encodeURIComponent(session.id)}`)
+        navigate('/session', { replace: true });
       onClose();
     } catch (cause) {
       setError(projectMessage(cause));

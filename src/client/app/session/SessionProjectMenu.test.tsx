@@ -1,6 +1,24 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useEffect, type ReactNode } from 'react';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { SessionProjectMenu } from './SessionProjectMenu';
+function LocationProbe({ onPath }: { onPath: (path: string) => void }) {
+  const location = useLocation();
+  useEffect(() => {
+    onPath(location.pathname);
+  }, [location.pathname, onPath]);
+  return null;
+}
+function wrap(children: ReactNode, initialPath = '/session/other') {
+  return render(
+    <MemoryRouter initialEntries={[initialPath]}>
+      {children}
+      <LocationProbe onPath={(path) => (currentPath = path)} />
+    </MemoryRouter>
+  );
+}
+let currentPath = '';
 const api = vi.hoisted(() => ({
   list: vi.fn(),
   assign: vi.fn(),
@@ -39,13 +57,15 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  currentPath = '';
   vi.resetAllMocks();
 });
-function show(projectId?: string) {
-  render(
+function show(projectId?: string, initialPath = '/session/other') {
+  wrap(
     <SessionProjectMenu session={{ id: 'session', title: '整理方案', projectId }}>
       <a href="/session/session">整理方案</a>
-    </SessionProjectMenu>
+    </SessionProjectMenu>,
+    initialPath
   );
 }
 it('adds an ungrouped session through its context menu using a fresh revision', async () => {
@@ -211,7 +231,7 @@ it('can cancel removal and blocks duplicate moves while saving', async () => {
 });
 
 it('keeps resident history pinnable and renamable without offering forbidden project moves', async () => {
-  const { container } = render(
+  const { container } = wrap(
     <SessionProjectMenu session={{ id: 'resident', title: '考拉', personalCompanion: true }}>
       <a href="/session/resident">KeeCo</a>
     </SessionProjectMenu>
@@ -281,7 +301,7 @@ it('unpins a deleted session so the pinned section drops it immediately', async 
 });
 
 it('offers no delete entry for resident companion sessions', async () => {
-  render(
+  wrap(
     <SessionProjectMenu session={{ id: 'resident', title: '考拉', personalCompanion: true }}>
       <a href="/session/resident">KeeCo</a>
     </SessionProjectMenu>
@@ -290,4 +310,24 @@ it('offers no delete entry for resident companion sessions', async () => {
   await screen.findByRole('menuitem', { name: '重命名会话' });
   expect(screen.queryByRole('menuitem', { name: '删除会话' })).toBeNull();
   expect(api.remove).not.toHaveBeenCalled();
+});
+
+it('returns to the unselected start view when deleting the open session', async () => {
+  api.remove.mockResolvedValue({ lifecycle: 'tombstoned', revision: 8 });
+  show(undefined, '/session/session');
+  fireEvent.click(screen.getByRole('button', { name: '整理方案 的更多操作' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '删除会话' }));
+  fireEvent.click(await screen.findByRole('button', { name: /^删\s*除$/ }));
+  await waitFor(() => expect(api.remove).toHaveBeenCalledWith('session', 7));
+  await waitFor(() => expect(currentPath).toBe('/session'));
+});
+
+it('stays on the current page when deleting a session that is not open', async () => {
+  api.remove.mockResolvedValue({ lifecycle: 'tombstoned', revision: 8 });
+  show(undefined, '/session/other');
+  fireEvent.click(screen.getByRole('button', { name: '整理方案 的更多操作' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '删除会话' }));
+  fireEvent.click(await screen.findByRole('button', { name: /^删\s*除$/ }));
+  await waitFor(() => expect(api.remove).toHaveBeenCalledWith('session', 7));
+  expect(currentPath).toBe('/session/other');
 });

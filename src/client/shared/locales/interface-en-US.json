@@ -4867,6 +4867,7 @@
   "正在核对命中并保存…": "Checking matches and saving…",
   "已保存替换 {{v0}} 处": "Saved {{v0}} replacements",
   "替换未保存，请核对文档状态后重试。": "Replacements were not saved. Check the document state and try again.",
+  "替换范围": "Replace scope",
   "页面": "Page",
   "页边距": "Margins",
   "常规 · 上下 2.54 / 左右 3.18 cm": "Normal · Top/bottom 2.54 / Left/right 3.18 cm",

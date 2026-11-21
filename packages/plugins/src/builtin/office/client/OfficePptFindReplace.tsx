@@ -1,10 +1,23 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as TextButton, Popover } from '@keeco/components/basic';
 import { TextInput } from '@keeco/components/basic/TextFields';
+import { ChoiceInput } from '@keeco/components/basic/SpecialFields';
 import { Replace, Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type { OfficeSlide } from '@keeco/shared/api/types/office';
 import type { OfficeSession } from './useOfficeSession';
+
+type FindScope = 'deck' | 'slide';
+const ScopeStorageKey = 'keeco.office.ppt-find-scope';
+
+/** The scope choice is a stable preference: reuse the last scope on the next open. */
+function storedScope(): FindScope {
+  try {
+    return window.localStorage.getItem(ScopeStorageKey) === 'slide' ? 'slide' : 'deck';
+  } catch {
+    return 'deck';
+  }
+}
 
 /**
  * Search counts must match the kernel's searchDeckText exactly: non-overlapping
@@ -51,7 +64,7 @@ export function OfficePptFindReplace({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [replacement, setReplacement] = useState('');
-  const [scope, setScope] = useState<'deck' | 'slide'>('deck');
+  const [scope, setScope] = useState<FindScope>(storedScope);
   const [notice, setNotice] = useState('');
   const inspect = session.document?.result?.inspect;
   const slides = inspect?.slides ?? [];
@@ -92,6 +105,16 @@ export function OfficePptFindReplace({
     );
   };
 
+  const chooseScope = (next: FindScope) => {
+    setScope(next);
+    setNotice('');
+    try {
+      window.localStorage.setItem(ScopeStorageKey, next);
+    } catch {
+      /* a preference only; storage failures keep the in-memory scope */
+    }
+  };
+
   const content = (
     <div className="office-ppt-find" role="search" aria-label={interfaceCopy('查找替换幻灯片文字')}>
       <TextInput
@@ -109,31 +132,51 @@ export function OfficePptFindReplace({
         value={replacement}
         onChange={(event) => setReplacement(event.target.value)}
       />
-      <TextButton
-        type="text"
-        size="small"
-        aria-pressed={scope === 'slide'}
-        onClick={() => setScope(scope === 'slide' ? 'deck' : 'slide')}
-      >
-        {scope === 'slide' ? interfaceCopy('当前页') : interfaceCopy('整份演示文稿')}
-      </TextButton>
-      <TextButton
-        autoInsertSpace={false}
-        htmlType="button"
-        disabled={disabled}
-        onClick={() => void replaceAll()}
-        type="text"
-      >
-        <Replace size={14} />
-        {interfaceCopy('全部替换 · ')}
-        {search.matchCount}
-      </TextButton>
+      <div className="office-ppt-find-controls">
+        <TextButton
+          autoInsertSpace={false}
+          htmlType="button"
+          disabled={disabled}
+          onClick={() => void replaceAll()}
+          type="primary"
+        >
+          <Replace size={14} />
+          {interfaceCopy('全部替换 · ')}
+          {search.matchCount}
+        </TextButton>
+        <div
+          className="office-ppt-find-scope"
+          role="radiogroup"
+          aria-label={interfaceCopy('替换范围')}
+        >
+          <ChoiceInput
+            type="radio"
+            name="office-ppt-find-scope"
+            checked={scope === 'deck'}
+            onChange={() => chooseScope('deck')}
+          >
+            {interfaceCopy('整份演示文稿')}
+          </ChoiceInput>
+          <ChoiceInput
+            type="radio"
+            name="office-ppt-find-scope"
+            checked={scope === 'slide'}
+            onChange={() => chooseScope('slide')}
+          >
+            {interfaceCopy('当前页')}
+          </ChoiceInput>
+        </div>
+        {notice ? (
+          <span className="office-ppt-find-notice" role="status">
+            {notice}
+          </span>
+        ) : null}
+      </div>
       {tooLong ? <span role="status">{interfaceCopy('查找内容最多 256 个字符')}</span> : null}
       {search.unsafe ? (
         <span role="status">{interfaceCopy('命中包含不可安全替换的文字，请缩小范围')}</span>
       ) : null}
       {session.dirty ? <span role="status">{interfaceCopy('请先保存当前草稿')}</span> : null}
-      {notice ? <span role="status">{notice}</span> : null}
     </div>
   );
 

@@ -52,6 +52,7 @@ function sessionWith(slides: OfficeSlide[], run = vi.fn(async () => true)) {
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  window.localStorage.removeItem('keeco.office.ppt-find-scope');
 });
 
 it('counts matches across the deck and replaces all of them', async () => {
@@ -85,7 +86,7 @@ it('counts matches across the deck and replaces all of them', async () => {
   );
 });
 
-it('scopes to the current slide when toggled', async () => {
+it('scopes to the current slide when its radio is selected', async () => {
   const run = vi.fn(async () => true);
   render(<OfficePptFindReplace session={sessionWith([slide, secondSlide], run)} slide={slide} />);
   fireEvent.click(screen.getByRole('button', { name: '查找替换' }));
@@ -93,7 +94,7 @@ it('scopes to the current slide when toggled', async () => {
   fireEvent.change(within(panel).getByRole('textbox', { name: '查找内容' }), {
     target: { value: '记录' }
   });
-  fireEvent.click(within(panel).getByRole('button', { name: '整份演示文稿' }));
+  fireEvent.click(within(panel).getByRole('radio', { name: '当前页' }));
   const replace = within(panel).getByRole('button', { name: /全部替换/ });
   expect(replace.textContent).toContain('1');
   fireEvent.click(replace);
@@ -105,6 +106,20 @@ it('scopes to the current slide when toggled', async () => {
       ]
     })
   );
+  expect(window.localStorage.getItem('keeco.office.ppt-find-scope')).toBe('slide');
+});
+
+it('reuses the scope chosen on a previous open', async () => {
+  window.localStorage.setItem('keeco.office.ppt-find-scope', 'slide');
+  const run = vi.fn(async () => true);
+  render(<OfficePptFindReplace session={sessionWith([slide, secondSlide], run)} slide={slide} />);
+  fireEvent.click(screen.getByRole('button', { name: '查找替换' }));
+  const panel = await screen.findByRole('search', { name: '查找替换幻灯片文字' });
+  fireEvent.change(within(panel).getByRole('textbox', { name: '查找内容' }), {
+    target: { value: '记录' }
+  });
+  expect(within(panel).getByRole('radio', { name: '当前页', checked: true })).toBeTruthy();
+  expect(within(panel).getByRole('button', { name: /全部替换/ }).textContent).toContain('1');
 });
 
 it('marks a non-editable match unsafe and blocks replacement', async () => {

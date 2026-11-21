@@ -22,38 +22,46 @@ const resolve = {
 // mkdtemp roots, listen(0) ports) and safe to run in parallel.
 // Append by name when a new full-stack suite lands; do NOT widen to globs.
 const SERIAL_FILES = [
+  // Full application fixtures share a bounded host-boot lane.
+  'tests/core-memory.pg.test.ts',
+  'tests/tenant-isolation-regression.test.ts',
+  'tests/api-workflows.test.ts',
+  'tests/account-identity.pg.test.ts',
+  'tests/account-resource-authority.pg.test.ts',
+  'tests/cordis-business-acceptance.pg.test.ts',
+  'tests/api-metering-wiring.test.ts',
+  'tests/api-runs-scope.test.ts',
+  'tests/production-execution-wiring.test.ts',
+  'tests/api-auth.test.ts',
+  'tests/api-authz.test.ts',
+  'tests/meeting-research-worker.pg.test.ts',
+  'tests/knowledge-subscription-plugin.test.ts',
+  'tests/api-batch30-residual-contracts.test.ts',
+  'tests/identity-account-purge.test.ts',
+  'tests/video-gateway-api.pg.test.ts',
+  'tests/storage.integration.test.ts',
+  'tests/api-agent-candidate-evidence.test.ts',
+  'tests/api-notifications.test.ts',
+  'tests/api-tags-app.test.ts',
+  'tests/api-asr.test.ts',
+  'tests/api-workflow-production.test.ts',
+  'tests/api-agent-platform.test.ts',
+  'tests/api-agent-construction.test.ts',
+  'tests/api-tenants-ops.test.ts',
+  'tests/o04-published-agent-execution.test.ts',
+  'tests/api-skill-app.test.ts',
+  'tests/repository-clone-process-recovery.test.ts',
+  'tests/api-batch31.test.ts',
+  'tests/api-identity-governance-app.test.ts',
+
   // Real Docker workspaces and CLI hosts contend on the shared build and container runtime.
   'tests/project-repositories.pg.test.ts',
   'tests/project-workspace.pg.test.ts',
+  'tests/repository-clone-server.pg.test.ts',
   'tests/published-worker-cli.pg.test.ts',
   'tests/published-api.pg.test.ts',
   // Full API composition imports each account's shipped plugin assets before use.
-  'tests/account-identity.pg.test.ts',
-  'tests/api-agent-candidate-evidence.test.ts',
-  'tests/api-agent-construction.test.ts',
-  'tests/api-agent-platform.test.ts',
   'tests/api-artifacts.test.ts',
-  'tests/api-asr.test.ts',
-  'tests/api-auth.test.ts',
-  'tests/api-authz.test.ts',
-  'tests/api-batch30-residual-contracts.test.ts',
-  'tests/api-batch31.test.ts',
-  'tests/api-identity-governance-app.test.ts',
-  'tests/api-metering-wiring.test.ts',
-  'tests/api-notifications.test.ts',
-  'tests/api-runs-scope.test.ts',
-  'tests/api-skill-app.test.ts',
-  'tests/api-tags-app.test.ts',
-  'tests/api-tenants-ops.test.ts',
-  'tests/api-workflow-production.test.ts',
-  'tests/api-workflows.test.ts',
-  'tests/core-memory.pg.test.ts',
-  'tests/identity-account-purge.test.ts',
-  'tests/o04-published-agent-execution.test.ts',
-  'tests/production-execution-wiring.test.ts',
-  'tests/storage.integration.test.ts',
-  'tests/tenant-isolation-regression.test.ts',
-  'tests/video-gateway-api.pg.test.ts',
   'tests/document-host-membership.pg.test.ts',
   'tests/connections-legacy-migration-api.pg.test.ts',
   'tests/interaction/node-device-block-linkage.pg.test.ts',
@@ -140,6 +148,8 @@ const SERIAL_FILES = [
 export default defineConfig({
   resolve,
   test: {
+    // Calendar fixtures use Chinese local dates; make the timezone independent of the runner.
+    env: { TZ: 'Asia/Shanghai' },
     // Private-schema integration files each migrate the full database. Bound
     // concurrent workers so the full check does not exhaust PostgreSQL locks
     // or starve the repository-wide discovery checks on high-core hosts.
@@ -166,6 +176,8 @@ export default defineConfig({
         extends: true,
         test: {
           name: 'serial',
+          // Keep each host worker bounded; split large matrices into fresh processes.
+          env: { NODE_OPTIONS: '--max-old-space-size=4096' },
           include: SERIAL_FILES,
           exclude: ['tests/e2e/**'],
           setupFiles: ['tests/helpers/office-node-platform.ts'],

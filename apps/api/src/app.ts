@@ -2823,10 +2823,11 @@ async function buildAppCore(
   });
   const captureAccountPlugin = async (
     provider: string,
-    scope: { tenantId: string; userId: string }
+    scope: { tenantId: string; userId: string },
+    reader?: import('@keeco/credentials').CredentialMutationReader
   ) => {
     if (provider === 'feishu' || provider === 'feishu-calendar')
-      return captureFeishu(scope.tenantId, scope.userId);
+      return captureFeishu(scope.tenantId, scope.userId, reader);
     const bundle = accountBundles.find(
       (bundle) => bundle.supply.packageKey === '@keeco/bundle-' + provider
     );
@@ -2838,7 +2839,7 @@ async function buildAppCore(
       () => nativeBundleOwner.available(bundle.supply.digest),
       bundle.supply.packageKey,
       provider
-    )(scope.tenantId, scope.userId);
+    )(scope.tenantId, scope.userId, reader);
   };
   let resolveCommunity: import('./community-plugin-catalog.js').ResolveCommunity = async () => null;
   const captureFeishu = pool

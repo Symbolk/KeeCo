@@ -115,6 +115,7 @@ function KeeChat({ sessionId, ownerId }: { sessionId: string | null; ownerId: st
       <Button
         ref={trigger}
         className="kee-talk"
+        type="primary"
         aria-expanded={open}
         aria-controls="kee-private-composer"
         onClick={() => {

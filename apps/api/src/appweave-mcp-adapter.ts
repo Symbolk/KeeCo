@@ -1,7 +1,11 @@
-import { Client } from '@modelcontextprotocol/client';
-import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
-import { Server, type Tool } from '@modelcontextprotocol/server';
-import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
+import {
+  connectMcpStdioPeer,
+  serveMcpStdioTools,
+  type StdioTool as Tool,
+  type StdioCallParams,
+  type StdioToolResult
+} from '@keeco/protocol-mcp/stdio-bridge';
+import { appweaveProcessEnvironment } from './appweave-toolchain-path.js';
 import { mkdir, readFile } from 'node:fs/promises';
 import { isAbsolute, join, resolve } from 'node:path';
 import { z } from 'zod';
@@ -10,9 +14,10 @@ import { resolveClickTarget } from './appweave-mcp-browser.js';
 
 // This executable is selected by the trusted host, never by a model argument.
 const entry = process.argv[2];
-const root = process.env.APPWEAVE_REPO;
-if (!entry || !isAbsolute(entry) || !root || !isAbsolute(root))
+const configuredRoot = process.env.APPWEAVE_REPO;
+if (!entry || !isAbsolute(entry) || !configuredRoot || !isAbsolute(configuredRoot))
   throw new Error('appweave_host_paths_required');
+const root = resolve(configuredRoot);
 await mkdir(root, { recursive: true });
 const workspace = new AppWeaveWorkspace(resolve(root));
 const guide = await readFile(
@@ -29,22 +34,23 @@ const workspacePaths = (text: string) => {
     text = text.replaceAll(base, '.');
   return text;
 };
-const upstream = new Client({ name: 'keeco-appweave', version: '1.0.0' });
-await upstream.connect(
-  new StdioClientTransport({
-    command: process.execPath,
-    args: [entry],
-    cwd: root,
-    env: Object.fromEntries(
-      Object.entries(process.env).filter((e): e is [string, string] => e[1] !== undefined)
-    ),
-    stderr: 'inherit'
-  })
-);
-const server = new Server(
-  { name: 'keeco-appweave', version: '1.0.0' },
-  { capabilities: { tools: {} } }
-);
+const identity = { name: 'keeco-appweave', version: '1.0.0' };
+const upstream = await connectMcpStdioPeer({
+  identity,
+  command: process.execPath,
+  args: [entry],
+  cwd: root,
+  env: Object.fromEntries(
+    Object.entries({
+      ...appweaveProcessEnvironment(),
+      APPWEAVE_REPO: root,
+      APPWEAVE_TRACER_URL: process.env.APPWEAVE_TRACER_URL,
+      APPWEAVE_CONTEXT_MODEL_URL: process.env.APPWEAVE_CONTEXT_MODEL_URL,
+      APPWEAVE_TRACER_DB_URL: process.env.APPWEAVE_TRACER_DB_URL,
+      APPWEAVE_ORCHESTRATOR_URL: process.env.APPWEAVE_ORCHESTRATOR_URL
+    }).filter((e): e is [string, string] => e[1] !== undefined)
+  )
+});
 const files = z.object({
   action: z.enum(['list', 'read', 'search', 'write', 'copy', 'replace']),
   path: z.string(),
@@ -86,7 +92,7 @@ const browserTools = new Set([
   'page_fill',
   'page_wait'
 ]);
-server.setRequestHandler('tools/list', async () => {
+async function listTools() {
   const listed = await upstream.listTools();
   return {
     tools: [
@@ -105,13 +111,13 @@ server.setRequestHandler('tools/list', async () => {
       ...extraTools
     ]
   };
-});
-server.setRequestHandler('tools/call', async (request, context) => {
-  const { name } = request.params;
+}
+async function callTool(params: StdioCallParams, signal: AbortSignal): Promise<StdioToolResult> {
+  const { name } = params;
   try {
     let result: unknown;
     if (name === 'workspace_files') {
-      const args = files.parse(request.params.arguments);
+      const args = files.parse(params.arguments);
       result =
         args.action === 'list'
           ? await workspace.list(args.path, args.offset)
@@ -129,17 +135,17 @@ server.setRequestHandler('tools/call', async (request, context) => {
                     )
                   : await workspace.copy(z.string().parse(args.source), args.path);
     } else if (name === 'skill_execute') {
-      const args = execution.parse(request.params.arguments);
+      const args = execution.parse(params.arguments);
       result = await workspace.execute(
         args.path,
         args.action,
         args.operation,
         args.input,
         cdpPort,
-        context.mcpReq.signal
+        signal
       );
     } else {
-      const args = { ...request.params.arguments };
+      const args = { ...params.arguments };
       // Upstream launches on a random port but defaults later tools to 9222.
       // Keep omitted ports on the browser owned by this live MCP session.
       if (browserTools.has(name) && args['cdpPort'] === undefined && cdpPort !== undefined)
@@ -155,7 +161,7 @@ server.setRequestHandler('tools/call', async (request, context) => {
           undefined,
           undefined,
           undefined,
-          context.mcpReq.signal
+          signal
         );
         if (checked.exitCode !== 0) throw new Error(checked.stderr || checked.stdout);
       }
@@ -165,7 +171,7 @@ server.setRequestHandler('tools/call', async (request, context) => {
             Number(args['cdpPort'] ?? cdpPort),
             z.string().min(1).parse(args['text']),
             typeof args['targetHint'] === 'string' ? args['targetHint'] : undefined,
-            context.mcpReq.signal
+            signal
           );
         delete args['text'];
       }
@@ -188,7 +194,7 @@ server.setRequestHandler('tools/call', async (request, context) => {
       }
       const response = await upstream.callTool(
         { name, arguments: args },
-        { timeout: 180000, signal: context.mcpReq.signal }
+        { timeout: 180000, signal: signal }
       );
       if (name === 'browser_launch' && Array.isArray(response.content)) {
         for (const part of response.content)
@@ -218,8 +224,10 @@ server.setRequestHandler('tools/call', async (request, context) => {
       content: [{ type: 'text', text: error instanceof Error ? error.message : String(error) }]
     };
   }
+}
+await serveMcpStdioTools({
+  identity,
+  list: listTools,
+  call: callTool,
+  close: () => upstream.close()
 });
-server.onclose = () => {
-  void upstream.close();
-};
-await server.connect(new StdioServerTransport());

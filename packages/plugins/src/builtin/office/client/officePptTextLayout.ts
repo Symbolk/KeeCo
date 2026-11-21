@@ -96,7 +96,7 @@ function fallbackLayout(element: OfficeElement, group: Element): TextLayoutInput
         characterSpacingPt: run.characterSpacingPt ?? element.characterSpacingPt ?? 0,
         highlightColor: run.highlightColor ?? element.highlightColor ?? 'transparent',
         ...(run.baseline !== undefined ? { baseline: run.baseline } : {}),
-        color: run.color ?? element.textColor ?? first?.getAttribute('fill') ?? '#19344B',
+        color: run.color ?? element.textColor ?? first?.getAttribute('fill') ?? '#19344B', // token-exempt: document ink fallback must match the stored slide, independent of the application theme.
         latin: run.latin ?? element.fontLatin ?? 'Arial',
         ea: run.ea ?? element.fontEa ?? '微软雅黑'
       }))

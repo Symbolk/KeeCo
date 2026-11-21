@@ -300,6 +300,13 @@ test('workflow matrices and final needs cover the registered suites', () => {
     readFileSync(join(root, '.github/workflows/cancel-merged-pr-checks.yml'), 'utf8')
   );
   assert.deepEqual(cancellation.jobs.merged['runs-on'], jobs.verify['runs-on']);
+  const firstGateStep = jobs.verify.steps[0];
+  assert.equal(firstGateStep.name, 'Reject failed or cancelled prerequisites before checkout');
+  assert.equal(
+    firstGateStep.if,
+    "${{ always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}"
+  );
+  assert.match(firstGateStep.run, /exit 1/);
   const suites = suiteDefinitions(root, true);
   const backend = jobs['backend-tests'].strategy.matrix.include.map(
     ({ project, shard }) => `backend-${project}-${shard.split('/')[0]}`

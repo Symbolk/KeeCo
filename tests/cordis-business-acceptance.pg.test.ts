@@ -172,6 +172,7 @@ async function world() {
       plugins: { installationId: string; controlVersion: number; operations: string[] }[];
       queued?: boolean;
       modelId?: string;
+      executionOptions?: { preset: 'code-review' };
     }
   ) =>
     app.inject({
@@ -184,6 +185,7 @@ async function world() {
         kind: body.queued ? 'queue' : 'advance',
         text: body.text,
         plugins: body.plugins,
+        ...(body.executionOptions ? { executionOptions: body.executionOptions } : {}),
         ...(body.modelId ? { modelId: body.modelId } : {})
       }
     });
@@ -507,7 +509,8 @@ describePg('authenticated Cordis business acceptance', () => {
       const response = await w.send(person.cookie, {
         submissionToken: await w.newDraft(person.cookie),
         text: 'Use the consult plugin',
-        plugins
+        plugins,
+        ...(plugins.length ? {} : { executionOptions: { preset: 'code-review' as const } })
       });
       expect(response.statusCode, response.body).toBe(202);
       const accepted = response.json();
@@ -572,7 +575,8 @@ describePg('authenticated Cordis business acceptance', () => {
       ).toBe(true);
       expect(await w.sealedPluginTools(response.json().inputId)).toHaveLength(first.length);
     }
-    // Queue admission freezes each input independently; the next input does not inherit unselected tools.
+    // Queue admission freezes each input independently. Use a scoped preset to
+    // exclude ordinary automatic plugin defaults as well as the prior selection.
     const queueFirst = await w.send(person.cookie, {
       submissionToken: await w.newDraft(person.cookie),
       text: 'QUEUE_HEAD',
@@ -586,6 +590,7 @@ describePg('authenticated Cordis business acceptance', () => {
       sessionId: queueSession,
       text: 'QUEUE_NEXT',
       plugins: [],
+      executionOptions: { preset: 'code-review' },
       queued: true
     });
     // A queued input is durably attached, not scheduled: the surface answers
@@ -923,6 +928,7 @@ describePg('authenticated Cordis business acceptance', () => {
       submissionToken: unselectedDraft.submissionToken,
       kind: 'advance',
       text: 'Use the consult plugin',
+      executionOptions: { preset: 'code-review' },
       plugins: []
     });
     await expect

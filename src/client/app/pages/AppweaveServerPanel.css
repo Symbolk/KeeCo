@@ -38,9 +38,9 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--keeco-danger, #c0392b);
+  background: var(--keeco-color-error);
 }
 
 .memory-plugin-engine-dot.ok {
-  background: var(--keeco-success, #27ae60);
+  background: var(--keeco-color-success);
 }

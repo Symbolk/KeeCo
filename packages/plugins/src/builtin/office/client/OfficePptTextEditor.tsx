@@ -1,3 +1,4 @@
+import { EditableText } from '@keeco/components/basic';
 import {
   useLayoutEffect,
   useEffect,
@@ -517,7 +518,7 @@ export function OfficePptTextEditor({
     surface.current?.setPointerCapture(event.pointerId);
   };
   const end = Math.max(overlay.anchor, overlay.focus);
-  const copySelection = (event: ClipboardEvent<HTMLDivElement>) => {
+  const copySelection = (event: ClipboardEvent<HTMLElement>) => {
     const selection = event.currentTarget.ownerDocument.getSelection();
     if (!selection || selection.isCollapsed) return;
     const text = editorText(event.currentTarget);
@@ -592,15 +593,14 @@ export function OfficePptTextEditor({
         }
       }}
     >
-      <div
+      <EditableText
         ref={ref}
         className="office-ppt-text-input"
         data-office-text-editor="true"
         role="textbox"
         aria-label={ariaLabel}
         aria-multiline="true"
-        contentEditable={!disabled}
-        suppressContentEditableWarning
+        disabled={disabled}
         spellCheck={false}
         style={{
           ...style,
@@ -636,7 +636,7 @@ export function OfficePptTextEditor({
         onSelect={publishSelection}
         onFocus={() => refresh.current()}
         onBlur={(event) => {
-          onBlur(event);
+          onBlur(event as FocusEvent<HTMLDivElement>);
           refresh.current();
         }}
         onCompositionStart={() => {
@@ -651,7 +651,7 @@ export function OfficePptTextEditor({
           refresh.current();
         }}
         onKeyDown={(event) => {
-          onKeyDown(event);
+          onKeyDown(event as KeyboardEvent<HTMLDivElement>);
           if (event.defaultPrevented || composing.current || event.nativeEvent.isComposing) return;
           const geometry = overlay.geometry;
           const current = caret;

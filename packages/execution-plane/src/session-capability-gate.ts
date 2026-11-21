@@ -1,3 +1,4 @@
+import { isBindingIntact, type ExecutionBinding } from '@keeco/agent-runtime';
 import type { SessionAdmissionStore } from '@keeco/plugins/builtin/sessions';
 import type { RunFacts } from './session-advance.js';
 
@@ -38,6 +39,12 @@ export interface SessionCapabilityGateOptions {
     scope: { tenantId: string },
     sessionId: string
   ) => Promise<RunFacts | null>;
+  /** An accepted first input already has a sealed face; it does not need the
+   * deployment's broader default face. Authorization still runs at admission. */
+  readonly firstTurnBinding?: (
+    scope: { tenantId: string },
+    sessionId: string
+  ) => Promise<ExecutionBinding | null>;
   /**
    * The deployment's intended first-turn tool face — capabilities some process
    * in this deployment composes into a session's FIRST mainline binding.
@@ -59,7 +66,13 @@ export interface SessionCapabilityGateOptions {
 export function createCapabilityGatedAdmission(
   options: SessionCapabilityGateOptions
 ): SessionAdmissionStore {
-  const { admission, mainlineFacts, firstTurnCapabilities, canServeCapabilities } = options;
+  const {
+    admission,
+    mainlineFacts,
+    firstTurnBinding,
+    firstTurnCapabilities,
+    canServeCapabilities
+  } = options;
   return new Proxy(admission, {
     get(target, property, _receiver) {
       if (property !== 'canExecuteSession') {
@@ -73,6 +86,16 @@ export function createCapabilityGatedAdmission(
         if (inner && !(await inner.call(target, scope, sessionId))) return false;
         const facts = await mainlineFacts(scope, sessionId);
         if (!facts) {
+          const binding = await firstTurnBinding?.(scope, sessionId);
+          if (binding) {
+            try {
+              if (!isBindingIntact(binding) || binding.principal.tenantId !== scope.tenantId)
+                return false;
+              return canServeCapabilities(binding.tools.map((tool) => tool.capability));
+            } catch {
+              return false;
+            }
+          }
           // First turn: no durable tool face exists yet. Gate on the
           // deployment's declared face when the composition supplies one.
           const intended = firstTurnCapabilities ? await firstTurnCapabilities() : [];

@@ -51,7 +51,10 @@ export function ProtocolRouteTableEditor({
       (!filters?.strategy || edge.strategy === filters.strategy)
   );
 
-  const applyPairStrategy = (pair: { ingressProtocol: string; upstreamProtocol: string }, nextStrategy: ProtocolRouteStrategy) => {
+  const applyPairStrategy = (
+    pair: { ingressProtocol: string; upstreamProtocol: string },
+    nextStrategy: ProtocolRouteStrategy
+  ) => {
     onChange(
       edges.map((edge) => {
         const current = normalizedPair(edge.ingressProtocol, edge.upstreamProtocol);
@@ -194,12 +197,12 @@ function ProtocolRouteRow({
       <span role="cell">{edgeLabel(edge.upstreamProtocol)}</span>
       <span role="cell">
         <StrategyCell
-            edge={edge}
-            disabled={disabled}
-            editing={editing}
-            onApply={onApply}
-            onCancel={onCancel}
-          />
+          edge={edge}
+          disabled={disabled}
+          editing={editing}
+          onApply={onApply}
+          onCancel={onCancel}
+        />
       </span>
       <span role="cell">{verification}</span>
       <span className="protocol-route-actions" role="cell">
@@ -288,7 +291,9 @@ function strategyRulesHelp() {
   return (
     <div className="protocol-route-strategy-rules">
       <p>{interfaceCopy('原生：同协议直连；openai.chat 与 ark.chat 共享线协议，互为原生')}</p>
-      <p>{interfaceCopy('通路：跨协议转换，限五个生成式协议互转，或 embedding / video 的专用翻译对')}</p>
+      <p>
+        {interfaceCopy('通路：跨协议转换，限五个生成式协议互转，或 embedding / video 的专用翻译对')}
+      </p>
       <p>{interfaceCopy('拒绝：该协议组合不开放调用')}</p>
     </div>
   );

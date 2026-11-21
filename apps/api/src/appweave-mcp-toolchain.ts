@@ -3,7 +3,7 @@ import { promisify } from 'node:util';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile, readdir, lstat, rename, rm } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
-import { appweaveToolchainPath } from './appweave-toolchain-path.js';
+import { appweaveProcessEnvironment } from './appweave-toolchain-path.js';
 
 /**
  * Pinned acquisition for the AppWeave MCP edition (织语 MCP 版) engine stack.
@@ -149,29 +149,12 @@ async function runToolchain(options: {
   await rm(staging, { recursive: true, force: true });
   // Platform-aware scrub: SSH key discovery and corepack/pnpm stores need
   // these on Windows (HOME is usually unset there; OpenSSH uses USERPROFILE).
-  const scrubbed = (): NodeJS.ProcessEnv => {
-    const env: Record<string, string> = {
-      PATH: appweaveToolchainPath(),
-      ...(process.env.HOME ? { HOME: process.env.HOME } : {}),
-      GIT_TERMINAL_PROMPT: '0',
-      COREPACK_ENABLE_PROJECT_SPEC: '0',
-      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
-    };
-    if (process.platform === 'win32')
-      for (const key of [
-        'SystemRoot',
-        'SystemDrive',
-        'ComSpec',
-        'PATHEXT',
-        'USERPROFILE',
-        'HOMEDRIVE',
-        'HOMEPATH',
-        'APPDATA',
-        'LOCALAPPDATA'
-      ])
-        if (process.env[key]) env[key] = process.env[key]!;
-    return env;
-  };
+  const scrubbed = (): NodeJS.ProcessEnv => ({
+    ...appweaveProcessEnvironment(),
+    GIT_TERMINAL_PROMPT: '0',
+    COREPACK_ENABLE_PROJECT_SPEC: '0',
+    PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+  });
   // On win32 corepack ships as corepack.cmd: spawn without a shell cannot run
   // it, so route it through cmd.exe. Every argv element is a fixed constant.
   const corepackFile = process.platform === 'win32' ? 'cmd' : 'corepack';

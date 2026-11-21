@@ -35,6 +35,8 @@ export default defineConfig({
     ]
   },
   test: {
+    // Calendar fixtures use Chinese local dates; make the timezone independent of the runner.
+    env: { TZ: 'Asia/Shanghai' },
     // Whole UI flows can mount Office/FlowGram and exercise several interactions.
     // Keep assertion-level wait limits unchanged; match the backend's bounded
     // per-test budget instead of assigning timeouts to individual flaky cases.

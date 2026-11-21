@@ -306,8 +306,7 @@
   gap: var(--keeco-space-2) var(--keeco-space-4);
   margin-block: var(--keeco-space-3);
 }
-.kee-authority-facts dt,
-.kee-original-proof > summary {
+.kee-authority-facts dt {
   color: var(--keeco-color-text-secondary);
 }
 .kee-authority-facts dd {
@@ -375,18 +374,9 @@
   text-decoration: none;
 }
 .kee-home .kee-talk {
-  color: var(--kee-paper);
-  background: var(--kee-ink);
-  border: 1px solid var(--kee-ink);
   min-height: 2.5rem;
-  padding-inline: var(--keeco-space-4);
-  border-radius: var(--keeco-radius-md);
 }
-.kee-home .kee-talk:not(:disabled):hover,
-.kee-home .kee-talk:not(:disabled):focus-visible {
-  background: var(--keeco-color-text-heading);
-  color: var(--kee-paper);
-}
+
 .kee-home-composer {
   grid-column: 1 / -1;
   background: var(--kee-paper);
@@ -640,20 +630,7 @@
   padding-bottom: var(--keeco-space-2);
   border-bottom: 1px solid var(--kee-rule);
 }
-.kee-home .kee-record-filters button {
-  color: var(--keeco-color-text-secondary);
-  border: 0;
-  border-radius: var(--keeco-radius-sm);
-  background: transparent;
-  box-shadow: none;
-  padding: var(--keeco-space-1) var(--keeco-space-2);
-  min-height: 2rem;
-}
-.kee-home .kee-record-filters button[aria-pressed='true'] {
-  background: var(--kee-tint);
-  color: var(--kee-ink);
-  font-weight: var(--keeco-weight-strong);
-}
+
 .kee-reader.kee-activity-layout {
   max-width: none;
 }
@@ -700,10 +677,7 @@
 .kee-connection-links {
   gap: var(--keeco-space-4);
 }
-.kee-home .kee-story-step[aria-expanded='true'] {
-  color: var(--kee-ink);
-  background: var(--kee-tint);
-}
+
 .kee-story li:has([aria-expanded='true'])::before {
   background: var(--kee-ink);
 }
@@ -751,7 +725,6 @@
   .kee-header-actions .kee-talk {
     grid-column: 3;
     grid-row: 2;
-    padding-inline: var(--keeco-space-2);
   }
   .kee-profile-meta {
     gap: var(--keeco-space-1);
@@ -859,7 +832,4 @@
 }
 .kee-memory-reader .kee-story-step {
   min-height: 2.75rem;
-}
-.kee-home .kee-record-filters button[aria-pressed='true'] > span {
-  color: var(--kee-ink);
 }

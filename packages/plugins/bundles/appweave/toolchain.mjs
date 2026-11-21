@@ -53,16 +53,15 @@ export async function ensureToolchain(configuration, signal) {
         COREPACK_ENABLE_PROJECT_SPEC: '0'
       };
       if (process.platform === 'win32') {
-        for (const name of [
-          'SystemRoot',
-          'WINDIR',
-          'USERPROFILE',
-          'APPDATA',
-          'LOCALAPPDATA',
-          'TEMP',
-          'TMP'
-        ])
-          if (process.env[name]) environment[name] = process.env[name];
+        Object.assign(environment, {
+          SystemRoot: process.env.SystemRoot,
+          WINDIR: process.env.WINDIR,
+          USERPROFILE: process.env.USERPROFILE,
+          APPDATA: process.env.APPDATA,
+          LOCALAPPDATA: process.env.LOCALAPPDATA,
+          TEMP: process.env.TEMP,
+          TMP: process.env.TMP
+        });
         if (file === 'corepack') {
           file = 'cmd.exe';
           args = ['/d', '/s', '/c', 'corepack', ...args];

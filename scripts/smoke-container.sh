@@ -21,7 +21,7 @@ docker network create --internal "$network" >/dev/null
 docker run -d --name "$postgres" --network "$network" --network-alias postgres \
   --tmpfs /var/lib/postgresql/data:rw,size=512m \
   -e POSTGRES_DB=keeco -e POSTGRES_USER=keeco -e POSTGRES_PASSWORD=keeco_dev_only \
-  postgres:17-alpine postgres -c transaction_timeout=60s >/dev/null
+  postgres:17-alpine@sha256:526f86d93c6ea08fd3f1fe5605650cacc781b2c6013169a0ad8f42c7d3d84f32 postgres -c transaction_timeout=60s >/dev/null
 
 attempt=0
 until docker exec "$postgres" pg_isready -h 127.0.0.1 -U keeco -d keeco >/dev/null 2>&1; do

@@ -12,7 +12,7 @@ import {
 import {
   layoutText,
   type DisplayParagraph
-} from '../../packages/plugins/src/builtin/office/kernel/src/text.js';
+} from '../../packages/plugins/src/builtin/office/kernel/src/text/index.js';
 import { draftParagraphs } from '../../packages/plugins/src/builtin/office/client/officePptTextLayout.js';
 import { pptTextCommands } from '../../packages/plugins/src/builtin/office/client/officeTextEdit.js';
 import type { DocumentCommand } from '../../packages/plugins/src/builtin/office/kernel/src/protocol.js';

@@ -14,7 +14,7 @@ import {
   restoreFontMetrics,
   wrapParagraph,
   type DisplayParagraph
-} from '../../packages/plugins/src/builtin/office/kernel/src/text.js';
+} from '../../packages/plugins/src/builtin/office/kernel/src/text/index.js';
 import { textOccupancy } from '../../packages/plugins/src/builtin/office/kernel/src/model.js';
 import { pptTextCommands } from '../../packages/plugins/src/builtin/office/client/officeTextEdit.js';
 import { draftParagraphs } from '../../packages/plugins/src/builtin/office/client/officePptTextLayout.js';

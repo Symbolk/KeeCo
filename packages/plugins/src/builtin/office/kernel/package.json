@@ -5,9 +5,9 @@
   "type": "module",
   "exports": {
     "./text": {
-      "browser": "./dist/text.js",
-      "types": "./dist/text.d.ts",
-      "import": "./dist/text.js"
+      "browser": "./src/text/index.ts",
+      "types": "./dist/text/index.d.ts",
+      "import": "./dist/text/index.js"
     },
     ".": {
       "types": "./dist/index.d.ts",

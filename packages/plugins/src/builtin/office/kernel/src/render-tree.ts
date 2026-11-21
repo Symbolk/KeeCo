@@ -6,14 +6,19 @@ import {
   type DisplayChart,
   type DisplaySmartArt
 } from './render-chart.js';
-import { fontsFromParts, type EmbeddedFontMetrics } from './render-font.js';
+import { fontsFromParts, type EmbeddedFontMetrics } from './text/render-font.js';
 import { renderMetafile } from './render-metafile.js';
 import { attr, directChildren, elementsByNs, NS, parseXml, type XmlElement } from './xml.js';
 
 // High-fidelity render tree. The slide, layout, master and theme resolve into
 // one inheritance chain; editors keep targeting the same stable element IDs.
 
-export type { DisplayAlign, DisplayRun, DisplayBullet, DisplayParagraph } from './text-layout.js';
+export type {
+  DisplayAlign,
+  DisplayRun,
+  DisplayBullet,
+  DisplayParagraph
+} from './text/text-layout.js';
 import {
   paragraphLineHeight,
   paragraphSize,
@@ -22,8 +27,13 @@ import {
   type DisplayRun,
   type DisplayAlign,
   type DisplayBullet
-} from './text-layout.js';
-export { paragraphLineHeight, paragraphSize, wrapParagraph, advanceText } from './text-layout.js';
+} from './text/text-layout.js';
+export {
+  paragraphLineHeight,
+  paragraphSize,
+  wrapParagraph,
+  advanceText
+} from './text/text-layout.js';
 
 export interface DisplayCrop {
   l: number;

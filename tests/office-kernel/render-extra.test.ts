@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { parseEmbeddedFont } from '../../packages/plugins/src/builtin/office/kernel/src/render-font.js';
+import { parseEmbeddedFont } from '../../packages/plugins/src/builtin/office/kernel/src/text/render-font.js';
 import { renderMetafile } from '../../packages/plugins/src/builtin/office/kernel/src/render-metafile.js';
 import { designedPresentation } from './fixtures.js';
 import { openDocument } from '../../packages/plugins/src/builtin/office/kernel/src/document.js';

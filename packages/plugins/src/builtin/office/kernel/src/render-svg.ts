@@ -1,4 +1,4 @@
-import { renderText } from './text-svg.js';
+import { renderText } from './text/text-svg.js';
 import { chartLayout } from './chart-layout.js';
 import type { DisplayChart, DisplaySmartArt } from './render-chart.js';
 import { type DisplayFill, type DisplayItem, type DisplayList } from './render-tree.js';
@@ -11,7 +11,7 @@ function escape(text: string): string {
     .replaceAll('"', '&quot;');
 }
 
-export { cssFontFamily } from './text-svg.js';
+export { cssFontFamily } from './text/text-svg.js';
 function fillSvg(
   fill: DisplayFill | undefined,
   index: number

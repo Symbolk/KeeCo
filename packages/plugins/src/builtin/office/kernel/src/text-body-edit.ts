@@ -1,6 +1,6 @@
 import { utf8Decode, utf8Encode } from './bytes.js';
 import { OfficeError } from './protocol.js';
-import { planTextBodyEdit } from './text-edit.js';
+import { planTextBodyEdit } from './text/text-edit.js';
 import { applyBytePatches, directChildren, NS, type XmlElement } from './xml.js';
 
 /** Reuse complete native run XML, changing only text nodes when a run is split.

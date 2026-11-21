@@ -5,7 +5,7 @@ import { createServer, type Server } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { once } from 'node:events';
 import { resolve } from 'node:path';
-import { renderText } from '../packages/plugins/src/builtin/office/kernel/src/text.js';
+import { renderText } from '../packages/plugins/src/builtin/office/kernel/src/text/index.js';
 
 let browser: Browser;
 let server: Server;

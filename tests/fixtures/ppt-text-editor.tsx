@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import {
   renderText,
   type DisplayParagraph
-} from '../../packages/plugins/src/builtin/office/kernel/src/text';
+} from '../../packages/plugins/src/builtin/office/kernel/src/text/index.js';
 import { OfficePptScene } from '../../packages/plugins/src/builtin/office/client/OfficePptScene';
 import {
   OfficePptTextEditor,

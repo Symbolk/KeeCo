@@ -45,6 +45,7 @@ export const HOST_IPC = {
   revealDataRoot: 'keeco-host:reveal-data-root',
   chooseLocalFolder: 'keeco-host:choose-local-folder',
   listLocalFolder: 'keeco-host:list-local-folder',
+  listLocalFolderPage: 'keeco-host:list-local-folder-page',
   trustLocalFolder: 'keeco-host:trust-local-folder',
   openLocalFile: 'keeco-host:open-local-file',
   closeLocalFolder: 'keeco-host:close-local-folder',

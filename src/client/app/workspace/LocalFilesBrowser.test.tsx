@@ -111,3 +111,26 @@ it('shows the centered primary action, switches original roots at their last loc
   ui.unmount();
   expect(host.close.mock.calls.map(([token]) => token).sort()).toEqual(['a', 'b', 'c']);
 });
+
+it('loads the next native page on demand', async () => {
+  const cursor = { snapshot: 'one', offset: 200 };
+  const host: DesktopLocalFiles = {
+    choose: async () => ({ token: 'folder', name: 'Docs', trusted: false }),
+    list: vi.fn(),
+    listPage: vi
+      .fn<NonNullable<DesktopLocalFiles['listPage']>>()
+      .mockResolvedValueOnce({ entries: [{ name: 'first.txt', kind: 'file' }], next: cursor })
+      .mockResolvedValueOnce({ entries: [{ name: 'next.txt', kind: 'file' }], next: null }),
+    open: vi.fn(),
+    setTrust: vi.fn(),
+    close: vi.fn().mockResolvedValue(undefined)
+  };
+  show(host);
+  fireEvent.click(screen.getByRole('button', { name: '打开文件夹' }));
+  fireEvent.click(await screen.findByRole('button', { name: '加载更多' }));
+  expect(await screen.findByRole('button', { name: 'next.txt' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'first.txt' })).toBeTruthy();
+  expect(host.listPage).toHaveBeenLastCalledWith('folder', [], cursor);
+  expect(host.list).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: '加载更多' })).toBeNull();
+});

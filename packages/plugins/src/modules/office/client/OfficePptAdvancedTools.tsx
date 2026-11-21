@@ -142,6 +142,7 @@ export function OfficePptAdvancedTools({
   alignmentActions,
   lineSpacingAction,
   fillAction,
+  backgroundAction,
   onPresent,
   toolbarContainer
 }: {
@@ -159,6 +160,7 @@ export function OfficePptAdvancedTools({
   alignmentActions?: ReactNode;
   lineSpacingAction?: ReactNode;
   fillAction?: ReactNode;
+  backgroundAction?: ReactNode;
   onPresent?: (fromStart: boolean) => void;
   toolbarContainer?: HTMLElement | null;
 }) {
@@ -261,6 +263,7 @@ export function OfficePptAdvancedTools({
                 active={activeTab}
                 textBoxAction={textBoxAction}
                 imageAction={imageAction}
+                backgroundAction={backgroundAction}
                 presentDisabled={locked || Boolean(session.dirty) || !onPresent}
                 onPresent={onPresent}
                 notesOpen={notesOpen}

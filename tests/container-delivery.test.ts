@@ -145,8 +145,11 @@ describe('build context whitelist (.dockerignore)', () => {
       .split('\n')
       .map((line) => line.trim());
     const buildIndex = instructions.findIndex(
-      (line) => /^RUN\s/.test(line) && /\bnpm run build\b/.test(line)
+      (line) => /^RUN\s/.test(line) && line.includes('npm run "${KEECO_IMAGE_BUILD}"')
     );
+    const defaultBuild = instructions.indexOf('ARG KEECO_IMAGE_BUILD=build');
+    expect(defaultBuild).toBeGreaterThanOrEqual(0);
+    expect(defaultBuild).toBeLessThan(buildIndex);
     expect(buildIndex).toBeGreaterThanOrEqual(0);
     for (const [source, dest] of [
       ['scripts/build-plugin-bundles.mjs', 'scripts/'],

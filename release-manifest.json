@@ -1,6 +1,6 @@
 {
-  "release": "keeco-1d1223179d17",
-  "sourceDigest": "1d1223179d176b7383b7654b0ea89206a96987b28562fb2fb2bb28ebac766c0b",
+  "release": "keeco-1ea46dc5a660",
+  "sourceDigest": "1ea46dc5a6600c4d2d2671ae1dffa0556069400090afa8fda512842084b0cd31",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -2908,7 +2908,7 @@
     },
     {
       "file": "deploy/Dockerfile",
-      "sha256": "5ada00ef9b16fa3c4895475da93b1d773bdf21bdb6b1051cc9e5148bf2ea89bb"
+      "sha256": "a85f0564ab4fd27487c309849b843d799e55e20c5378a2620da222fca335edf5"
     },
     {
       "file": "deploy/container.yaml",
@@ -4628,7 +4628,7 @@
     },
     {
       "file": "package.json",
-      "sha256": "6c3f053ecd4026c787ea392b3dda59a285c3ba9a19c680f2856418722dba87fd"
+      "sha256": "c5a9a3b7f12b94e8abcdaf93418b114b797db0cecd69ac587715a6765bbaf0ac"
     },
     {
       "file": "packages/agent-context/README.md",
@@ -26716,7 +26716,7 @@
     },
     {
       "file": "src/client/package.json",
-      "sha256": "ec34f5e98cd3b9d4aefe67958d24885a1c9a16ac623d01d7571ecd90b2eb415d"
+      "sha256": "05404dbdc303f4ba5a106e29a648ac0346921e0eaf305905a12125624777da8e"
     },
     {
       "file": "src/client/pdfAssets.ts",
@@ -28841,10 +28841,6 @@
     {
       "file": "src/client/testdata/canonical-agent-spec.golden.json",
       "sha256": "a0a3f731166d239e98a0d143d75af5d698a3c10e9e82cccb70b7f605e2afcbb2"
-    },
-    {
-      "file": "src/client/tsconfig.build.json",
-      "sha256": "32c5c9c60bb927fe94673a59e217c4c35ae0987402f4261ad159e2685e422d78"
     },
     {
       "file": "src/client/tsconfig.json",

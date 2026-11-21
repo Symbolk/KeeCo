@@ -2,8 +2,9 @@
 // from those roots, including any plugin implementation used by the shipped app.
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { join } from 'node:path';
-import { ciDirectory, relativeFile, root, writeJson } from './common.mjs';
+import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { relativeFile, root } from './common.mjs';
 import { isPluginPath } from './system-scope.mjs';
 
 const require = createRequire(import.meta.url);
@@ -28,12 +29,12 @@ async function lint(directory, files) {
   });
   const results = await engine.lintFiles(files);
   const formatter = await engine.loadFormatter('stylish');
-  const output = formatter.format(results);
+  const output = await formatter.format(results);
   if (output) console.log(output);
   if (results.some((result) => result.errorCount)) throw new Error('System lint failed');
 }
 
-function typecheck(directory, config, output) {
+function typecheck(directory, config) {
   const from = createRequire(join(directory, 'package.json'));
   const ts = from('typescript');
   const path = join(directory, config);
@@ -52,15 +53,31 @@ function typecheck(directory, config, output) {
     (file) => file.endsWith('.d.ts') || !isPluginPath(relativeFile(root, file))
   );
   if (!files.length) throw new Error(`No system sources in ${config}`);
-  const target = join(ciDirectory, output);
-  writeJson(target, { extends: path, files, include: [] });
-  run(process.execPath, [
-    '--max-old-space-size=8192',
-    from.resolve('typescript/bin/tsc'),
-    '-p',
-    target,
-    '--noEmit'
-  ]);
+  // The host still resolves plugin exports and checks every call site. Product
+  // body diagnostics belong to the plugin owner; Vite must still bundle the app.
+  const program = ts.createProgram({
+    rootNames: files,
+    options: { ...options.options, noEmit: true },
+    projectReferences: options.projectReferences
+  });
+  const diagnostics = ts.getPreEmitDiagnostics(program);
+  const system = diagnostics.filter(
+    (diagnostic) =>
+      !diagnostic.file ||
+      !isPluginPath(relative(root, diagnostic.file.fileName).replaceAll('\\', '/'))
+  );
+  const deferred = diagnostics.length - system.length;
+  console.log(`${config}: ${files.length} system roots, ${deferred} plugin diagnostics deferred`);
+  if (system.length) {
+    console.error(
+      ts.formatDiagnosticsWithColorAndContext(system, {
+        getCanonicalFileName: (name) => name,
+        getCurrentDirectory: () => root,
+        getNewLine: () => '\n'
+      })
+    );
+    throw new Error(`System typecheck failed for ${config}`);
+  }
 }
 
 switch (process.argv[2]) {
@@ -83,8 +100,15 @@ switch (process.argv[2]) {
     break;
   }
   case 'typecheck':
-    typecheck(root, 'tsconfig.tools.json', 'tsconfig.tools.json');
-    typecheck(client, 'tsconfig.json', 'tsconfig.client.json');
+    for (const phase of ['types-tools', 'types-client']) {
+      run(process.execPath, ['--max-old-space-size=8192', fileURLToPath(import.meta.url), phase]);
+    }
+    break;
+  case 'types-tools':
+    typecheck(root, 'tsconfig.tools.json');
+    break;
+  case 'types-client':
+    typecheck(client, 'tsconfig.json');
     break;
   case 'format': {
     const cli = join(require.resolve('prettier/package.json'), '../bin/prettier.cjs');

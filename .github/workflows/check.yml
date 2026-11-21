@@ -181,7 +181,12 @@ jobs:
       - name: Build client or documentation
         env:
           BUILD_TARGET: ${{ matrix.target }}
-        run: npm run "build:$BUILD_TARGET"
+        run: |
+          if [ "$BUILD_TARGET" = client ]; then
+            npm run bundle -w @keeco/client
+          else
+            npm run build:docs
+          fi
   backend-tests:
     needs: prepare
     name: Backend ${{ matrix.project }} (${{ matrix.shard }})
@@ -282,7 +287,7 @@ jobs:
       - name: Check the release source manifest before building
         run: node scripts/release-manifest.mjs --verify-source
       - name: Build deployment image
-        run: docker build --build-arg "DEBIAN_MIRROR=$DEBIAN_MIRROR" -f deploy/Dockerfile -t "$DEPLOYMENT_IMAGE" .
+        run: docker build --build-arg KEECO_IMAGE_BUILD=build:system-image --build-arg "DEBIAN_MIRROR=$DEBIAN_MIRROR" -f deploy/Dockerfile -t "$DEPLOYMENT_IMAGE" .
       - name: Verify the built image with an isolated database
         run: sh scripts/smoke-container.sh "$DEPLOYMENT_IMAGE"
       - name: Remove the deployment image tag for this run

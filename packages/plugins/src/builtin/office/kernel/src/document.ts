@@ -171,6 +171,9 @@ export interface InspectView {
         lineSpacing?: number | undefined;
         spaceBeforePt?: number | undefined;
         spaceAfterPt?: number | undefined;
+        indentLevel?: number | undefined;
+        bullet?: 'none' | 'char' | 'number' | undefined;
+        bulletChar?: string | undefined;
       }>;
       rowCount?: number | undefined;
       columnCount?: number | undefined;

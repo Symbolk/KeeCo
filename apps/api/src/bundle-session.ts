@@ -87,7 +87,7 @@ export class BundleSession {
         state.packages.find((row) => row.id === snapshot.installation.packageId)
       );
       if (!pkg || pkg.status !== 'available') return null;
-      return { installation: snapshot.installation, pkg, generation };
+      return { installation: snapshot.installation, pkg, generation, revision: snapshot.revision };
     } catch {
       return null;
     }
@@ -114,13 +114,9 @@ export class BundleSession {
       subjectId: actor.userId,
       subjectKind: 'user'
     };
-    const rows = await this.options.service.listInstallations(principal);
+    const rows = await this.options.service.listInstallations(principal, 'bundle-host');
     const result: CordisPluginDocument[] = [];
-    for (const row of rows.filter(
-      (entry) =>
-        entry.installation.observedState !== 'tombstoned' &&
-        entry.revision.components.some((part) => part.kind === 'bundle-host')
-    )) {
+    for (const row of rows.filter((entry) => entry.installation.observedState !== 'tombstoned')) {
       if (
         this.options.hostBundle?.(row.revision.digest) ||
         hasUnsupportedBundleDeclaration(row.revision)
@@ -178,10 +174,7 @@ export class BundleSession {
     return result;
   }
 
-  async compose(
-    principal: ExecutionPrincipal,
-    selection: SessionPluginSelection
-  ): Promise<{ tools: BoundTool[]; composition: BoundSessionPlugin[] }> {
+  async compose(principal: ExecutionPrincipal, selection: SessionPluginSelection) {
     if (principal.subject.kind !== 'user' || 'cordis' in selection)
       throw new Error('Bundle selection requires a user and installation');
     const owned = await this.owned(
@@ -248,7 +241,10 @@ export class BundleSession {
             : [...(registration.plugin.provide ?? [])]
       });
     }
-    return { tools, composition };
+    const product = hasUnsupportedBundleDeclaration(owned.revision)
+      ? undefined
+      : (standardPluginDisplay(owned.revision).display as unknown as CordisPluginDocument).product;
+    return { tools, composition, product };
   }
 
   authority(base: PluginAuthority): PluginAuthority {

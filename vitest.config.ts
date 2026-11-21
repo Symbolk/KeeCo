@@ -50,6 +50,7 @@ const SERIAL_FILES = [
   'tests/api-workflow-production.test.ts',
   'tests/api-workflows.test.ts',
   'tests/automation-execution.pg.test.ts',
+  'tests/cordis-business-acceptance.pg.test.ts',
   'tests/core-memory.pg.test.ts',
   'tests/identity-account-purge.test.ts',
   'tests/o04-published-agent-execution.test.ts',

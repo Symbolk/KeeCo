@@ -1,6 +1,6 @@
 {
-  "release": "keeco-8840eff503ff",
-  "sourceDigest": "8840eff503ffac568afa72cd74bdd32134360c500ae8defd03b09dabbd0553ec",
+  "release": "keeco-0ae803f28db9",
+  "sourceDigest": "0ae803f28db93c9e027d6f88f3495c87e79ddcdcd7d72f424c8772fade1bbed2",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -208,7 +208,7 @@
     },
     {
       "file": "apps/api/src/bundle-session.ts",
-      "sha256": "d52bc0c9703ecaa6dd1dcbf2f4b39b9252f723af455d9f9a7c3cc8facab72330"
+      "sha256": "a0cf4a1a95da8ad5ff649213c3cd022860ca824191dafc2dadb78f3a8785cef1"
     },
     {
       "file": "apps/api/src/bundled-content-display.ts",
@@ -364,7 +364,7 @@
     },
     {
       "file": "apps/api/src/cordis-native-text.ts",
-      "sha256": "59764583588a8305b4c1705ae5f06d4a072aeb255ee0038888df4bd8bd316d88"
+      "sha256": "08b60ac4a3a7e71f4e61e7ac09b9e65fe6f6169ab0dfb091e2215ce9f93ffaae"
     },
     {
       "file": "apps/api/src/cordis-plugin-catalog.ts",
@@ -376,7 +376,7 @@
     },
     {
       "file": "apps/api/src/cordis-session-binding.ts",
-      "sha256": "0b0a2ce35e55a038a913dfaee8a5516caad26f48baa04158e1f0c163ad5c1260"
+      "sha256": "ae6b776c48224834731b226f652fca863b5b2111ab895eed89042744cd504c80"
     },
     {
       "file": "apps/api/src/core-memory.ts",

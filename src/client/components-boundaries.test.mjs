@@ -71,6 +71,24 @@ const KNOWN_NATIVE_CONTROLS = [
     rules: { input: 1, details: 1, summary: 1, select: 1 }
   },
   {
+    file: 'app/genui/SessionVersionCompare.tsx',
+    owner: 'zhpeng',
+    reason: 'Version compare disclosure still uses a native details element',
+    rules: { details: 1, summary: 1 }
+  },
+  {
+    file: 'app/session/SessionMessageText.tsx',
+    owner: 'zhpeng',
+    reason: 'Inline citation trigger must keep the text flow; a shared button cannot stay inline',
+    rules: { button: 1 }
+  },
+  {
+    file: 'app/session/TaskDependencyGraph.tsx',
+    owner: 'zhpeng',
+    reason: 'Dependency graph node paints its own layout; needs a shared graph control',
+    rules: { button: 1 }
+  },
+  {
     file: '../../packages/plugins/src/builtin/office/client/OfficePptTextEditor.tsx',
     owner: 'zhoujiping',
     reason:

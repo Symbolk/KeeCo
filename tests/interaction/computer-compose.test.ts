@@ -3,7 +3,7 @@ import { newEntityId } from '@keeco/ids';
 import type { ExecutionCommand } from '@keeco/contracts';
 import type { CallRecord, ExecutionBinding, RunRecord, RunStore } from '@keeco/agent-runtime';
 import type { InvocationContext } from '@keeco/agent-protocol';
-import { COMPUTER_TOOL_WHITELIST, type ComputerToolContext } from '@keeco/plugins/builtin/computer';
+import { COMPUTER_TOOL_WHITELIST, type ComputerToolContext } from '@keeco/plugins/computer-use';
 import {
   ActiveBrowserResources,
   ComputerToolTarget,

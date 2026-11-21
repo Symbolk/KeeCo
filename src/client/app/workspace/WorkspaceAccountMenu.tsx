@@ -14,6 +14,10 @@ import { useAppNotifications } from '@keeco/shared/hooks';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useManagementScopes } from '../../shared/auth/useManagementScopes';
 import { useHostFeature } from '../../shared/host/useHostFeature';
+import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
+import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
+import { WorkspaceApplicationMenu } from './WorkspaceApplicationMenu';
+import { moveAccountMenuFocus } from './AccountSubmenu';
 import './WorkspaceAccountMenu.css';
 
 export function WorkspaceAccountMenu({
@@ -24,6 +28,7 @@ export function WorkspaceAccountMenu({
   beforeNavigate?: () => boolean;
 }) {
   const Trigger = rail ? SidebarRailButton : Button;
+  const compact = useCompactViewport();
   useInterfaceLanguage();
   const { user, status, logout } = useAuth();
   const { requestLogin } = useAuthChallenge();
@@ -59,8 +64,9 @@ export function WorkspaceAccountMenu({
       open={open}
       onOpenChange={setOpen}
       trigger="click"
-      placement="rightBottom"
+      placement={compact ? 'top' : 'rightBottom'}
       arrow={false}
+      destroyOnHidden
       content={
         <div
           ref={menu}
@@ -91,18 +97,7 @@ export function WorkspaceAccountMenu({
               setOpen(false);
               trigger.current?.focus();
             }
-            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-              event.preventDefault();
-              const items = [
-                ...event.currentTarget.querySelectorAll<HTMLElement>(
-                  '[role="menuitem"]:not(:disabled):not([aria-disabled="true"])'
-                )
-              ];
-              const index = items.indexOf(document.activeElement as HTMLElement);
-              items[
-                (index + (event.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length
-              ]?.focus();
-            }
+            moveAccountMenuFocus(event);
           }}
         >
           {localOwner ? (
@@ -164,6 +159,7 @@ export function WorkspaceAccountMenu({
               <span className="workspace-account-unread-label">{interfaceCopy('未读')}</span>
             )}
           </SidebarLink>
+          {open && !hasMobileNativeCarrier() && <WorkspaceApplicationMenu />}
           <SidebarLink kind="menu" to="/docs/app/" target="_blank" rel="noreferrer" role="menuitem">
             <spectrumIcons.document size={24} />
             <span>{interfaceCopy('帮助')}</span>

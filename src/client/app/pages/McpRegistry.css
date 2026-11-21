@@ -5,31 +5,10 @@
   container: mcp-registry / inline-size;
   color: var(--keeco-color-text-body);
 }
-.plugin-directory > .mcp-directory-toolbar {
-  padding-block-end: var(--keeco-space-2);
-  margin-bottom: var(--keeco-space-5);
-}
-.mcp-directory-toolbar .keeco-list-filters {
-  flex: 1 1 auto;
-  column-gap: var(--keeco-space-3);
-}
-.mcp-directory-toolbar .catalog-view-links {
-  max-width: 100%;
-  margin: 0;
-  border: 0;
-}
 .catalog-view-links .mcp-nav-count {
   flex: none;
   margin-inline-start: var(--keeco-space-1);
   transform: translateY(-0.35em);
-}
-.mcp-directory-toolbar .keeco-page-actions {
-  flex: 0 1 auto;
-  max-width: 100%;
-}
-.mcp-directory-toolbar .application-search {
-  width: min(14rem, 100%);
-  min-width: 0;
 }
 .mcp-group-heading {
   margin-bottom: var(--keeco-space-2);
@@ -58,12 +37,8 @@
   font-size: var(--keeco-font-section);
   font-weight: var(--keeco-weight-strong);
 }
-.mcp-service-title,
 .mcp-role-tags,
 .mcp-client-heading,
-.mcp-service-identity,
-.mcp-service-actions,
-.mcp-drawer-meta,
 .mcp-log-tools,
 .mcp-grant-footer {
   display: flex;
@@ -71,46 +46,20 @@
   gap: var(--keeco-space-2);
   min-width: 0;
 }
-.mcp-service-title,
-.mcp-client-heading,
-.mcp-service-actions,
-.mcp-drawer-meta {
+.mcp-client-heading {
   flex-wrap: wrap;
 }
 .mcp-role-tags {
   gap: var(--keeco-space-1);
 }
-.mcp-service-list,
 .mcp-log {
   padding: 0;
   margin: 0;
   list-style: none;
 }
-.mcp-service-list {
-  border-block-start: 1px solid var(--keeco-color-split);
-}
-.mcp-service-row,
 .mcp-log > li {
   border-block-end: 1px solid var(--keeco-color-split);
 }
-.mcp-service-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--keeco-space-4);
-  padding-block: var(--keeco-space-3);
-  overflow-wrap: anywhere;
-}
-.mcp-service-identity {
-  gap: var(--keeco-space-3);
-}
-.mcp-service-identity img,
-.mcp-drawer-heading img {
-  width: var(--keeco-space-8);
-  height: var(--keeco-space-8);
-  flex: none;
-}
-.mcp-service-identity > div,
 .mcp-service-source,
 .mcp-granted-client,
 .mcp-client-field {
@@ -122,10 +71,6 @@
   justify-items: start;
   font-size: var(--keeco-font-label);
 }
-.mcp-service-actions {
-  justify-content: flex-end;
-}
-.mcp-service-actions a,
 .mcp-service-source a {
   display: inline-flex;
   align-items: center;
@@ -133,19 +78,15 @@
   color: var(--keeco-color-text-secondary);
   text-underline-offset: 0.2em;
 }
-.mcp-service-actions a:hover,
 .mcp-service-source a:hover {
   text-decoration: underline;
 }
-.mcp-service-identity code,
 .mcp-service-source small,
 .mcp-service-source a,
-.mcp-service-actions a,
 .mcp-log-heading time,
 .mcp-scan-note,
 .mcp-help,
 .mcp-log-tools,
-.mcp-drawer-meta,
 .mcp-grant-footer,
 .mcp-runtime-setting small,
 .mcp-remove-section p {
@@ -190,8 +131,7 @@
   gap: var(--keeco-space-4);
   margin-block-end: var(--keeco-space-8);
 }
-.mcp-framework-discovery h2,
-.mcp-discovery-services h2 {
+.mcp-framework-discovery h2 {
   margin: 0;
   color: var(--keeco-color-text-heading);
   font-size: var(--keeco-font-section);
@@ -367,89 +307,10 @@
   height: var(--keeco-space-5);
   object-fit: contain;
 }
-.mcp-discovery-services {
-  min-width: 0;
-}
-.mcp-discovery-services > header {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--keeco-space-2);
-  margin-bottom: var(--keeco-space-3);
-}
 .mcp-services-count {
   color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-caption);
   margin-inline-end: auto;
-}
-.mcp-discovery-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  border-block-start: 1px solid var(--keeco-color-split);
-}
-.mcp-discovery-list li {
-  display: grid;
-  grid-template-columns: var(--keeco-space-8) minmax(0, 1.4fr) minmax(0, 1fr) auto;
-  align-items: center;
-  column-gap: var(--keeco-space-4);
-  border-block-end: 1px solid var(--keeco-color-split);
-}
-.mcp-discovery-service {
-  display: grid;
-  grid-area: 1 / 1 / 2 / -1;
-  grid-template-columns: subgrid;
-  align-items: center;
-  min-height: calc(var(--keeco-space-8) * 2);
-  padding-block: var(--keeco-space-3);
-  color: inherit;
-  text-decoration: none;
-}
-.mcp-discovery-service:hover,
-.mcp-discovery-service:focus-visible {
-  background: var(--keeco-color-bg-fill);
-}
-.mcp-discovery-service > img {
-  width: var(--keeco-space-8);
-  height: var(--keeco-space-8);
-}
-.mcp-discovery-identity,
-.mcp-discovery-source {
-  display: grid;
-  gap: var(--keeco-space-1);
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.mcp-discovery-description,
-.mcp-discovery-source code {
-  font-size: var(--keeco-font-caption);
-  color: var(--keeco-color-text-secondary);
-}
-.mcp-discovery-service .plugin-catalog-status {
-  grid-column: -2;
-  justify-self: end;
-}
-.mcp-discovery-source {
-  grid-area: 1 / 3;
-  justify-self: start;
-  max-width: 100%;
-  position: relative;
-  font-size: var(--keeco-font-label);
-  color: var(--keeco-color-text-body);
-  text-decoration: none;
-}
-.mcp-discovery-source > span {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--keeco-space-1);
-}
-.mcp-discovery-source svg {
-  flex: none;
-  color: var(--keeco-color-text-secondary);
-}
-.mcp-discovery-source:hover > span {
-  text-decoration: underline;
-  text-underline-offset: 0.2em;
 }
 @container plugin-directory (max-width: 44rem) {
   .mcp-framework-choices {
@@ -458,10 +319,6 @@
   }
 }
 @container plugin-directory (max-width: 33rem) {
-  .mcp-directory-toolbar .keeco-page-actions,
-  .mcp-directory-toolbar .application-search {
-    width: 100%;
-  }
   .mcp-framework-choices .keeco-choice-input-compact {
     padding-inline: var(--keeco-space-2);
   }
@@ -479,23 +336,6 @@
   }
   .mcp-client-result li {
     grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  .mcp-discovery-list li {
-    grid-template-columns: var(--keeco-space-8) minmax(0, 1fr) auto;
-    gap: var(--keeco-space-1) var(--keeco-space-2);
-    padding-block: var(--keeco-space-3);
-  }
-  .mcp-discovery-service {
-    min-height: 0;
-    padding: 0;
-  }
-  .mcp-discovery-source {
-    grid-area: 2 / 2 / 3 / -1;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: var(--keeco-space-1) var(--keeco-space-2);
   }
 }
 @container plugin-directory (max-width: 24rem) {
@@ -616,22 +456,6 @@
 .mcp-call-details dd {
   margin: var(--keeco-space-1) 0 0;
   overflow-wrap: anywhere;
-}
-
-.mcp-drawer-heading {
-  display: flex;
-  align-items: start;
-  gap: var(--keeco-space-3);
-}
-.mcp-drawer-heading img {
-  width: calc(var(--keeco-space-5) * 2);
-  height: calc(var(--keeco-space-5) * 2);
-}
-.mcp-drawer-heading .mcp-service-title strong {
-  font-size: var(--keeco-font-title);
-}
-.mcp-drawer-meta {
-  margin-top: var(--keeco-space-2);
 }
 .mcp-service-drawer .mcp-drawer-header {
   padding: var(--keeco-space-6);
@@ -787,7 +611,6 @@
 .mcp-scope-line {
   flex-wrap: wrap;
 }
-.mcp-drawer-heading > div,
 .mcp-client-heading strong,
 .mcp-grant-success > div,
 .mcp-connection-field,
@@ -1099,20 +922,6 @@
   }
 }
 @container mcp-registry (max-width: 40rem) {
-  .mcp-service-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: var(--keeco-space-1) var(--keeco-space-2);
-  }
-  .mcp-service-source {
-    grid-column: 1;
-    padding-inline-start: calc(var(--keeco-space-8) + var(--keeco-space-3));
-  }
-  .mcp-service-actions {
-    grid-column: 2;
-    grid-row: 1 / span 2;
-    flex-direction: column;
-    align-items: end;
-  }
   .mcp-log-columns {
     display: none;
   }
@@ -1156,13 +965,4 @@
   gap: var(--keeco-space-3);
   margin-block-start: var(--keeco-space-3);
   font-size: var(--keeco-font-label);
-}
-.mcp-service-identity > .mcp-framework-icon {
-  width: var(--keeco-space-8);
-  height: var(--keeco-space-8);
-  object-fit: contain;
-}
-.mcp-service-identity small {
-  display: block;
-  color: var(--keeco-color-text-secondary);
 }

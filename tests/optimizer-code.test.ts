@@ -10,7 +10,7 @@ import { OptimizationCodeArchive } from '../packages/execution-plane/src/optimiz
 it('recovers exact archived optimizer after installation changes and still honors removal', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-optimizer-code-'));
   try {
-    const dir = join(root, 'packages/plugins/src/builtin/authoring/skill-optimizer');
+    const dir = join(root, 'packages/plugins/src/modules/authoring/skill-optimizer');
     await mkdir(join(dir, 'dist'), { recursive: true });
     await writeFile(
       join(dir, 'package.json'),

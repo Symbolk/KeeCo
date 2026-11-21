@@ -5,7 +5,7 @@
   border-radius: var(--dsw-radius-lg);
   background: var(--dsw-alias-markdown-code-block);
   color: var(--dsw-alias-label-secondary);
-  font: var(--dsw-font-xs-13);
+  font: var(--dsw-font-detail);
   overflow: hidden;
 }
 

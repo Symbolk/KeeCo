@@ -47,7 +47,7 @@ it.each(['desktop', 'mobile'] as const)(
         .json()
         .find(
           (row: { revision: { packageKey: string } }) =>
-            row.revision.packageKey === '@keeco/bundle-documents'
+            row.revision.packageKey === '@keeco/plugins/documents'
         );
       const permissions = await get(
         `/api/v1/plugins/installations/${item.installation.id}/permissions`

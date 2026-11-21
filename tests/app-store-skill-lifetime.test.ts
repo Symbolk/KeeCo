@@ -12,7 +12,7 @@ import {
   SqliteSkillPublicationStore
 } from '@keeco/skills';
 import {
-  SkillAppStoreSource,
+  SkillPublicationSource,
   pluginResourceRegistration,
   openComposition,
   sqliteOwnerRegistration
@@ -22,7 +22,7 @@ it('dispatches only the known Skill producer and refuses captured source calls a
   const ctx = new Context();
   const composition = openComposition(ctx, [
     { id: 'db', name: '@keeco/storage-sqlite' },
-    { id: 'store', name: '@keeco/app-store' }
+    { id: 'store', name: '@keeco/plugin-platform/resources' }
   ]);
   try {
     await composition.mount(sqliteOwnerRegistration(join(root, 'isolated.sqlite')));
@@ -44,7 +44,7 @@ it('dispatches only the known Skill producer and refuses captured source calls a
         verifiedAt: new Date().toISOString()
       }
     };
-    const source = new SkillAppStoreSource(services.catalog, skills, pins, {
+    const source = new SkillPublicationSource(services.catalog, skills, pins, {
       authorize: async (p) => p.kind === 'local-owner' && p.ownerId === owner.id,
       owner: async (creation) => creation.creator
     });

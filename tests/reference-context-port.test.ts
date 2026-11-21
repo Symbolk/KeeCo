@@ -44,11 +44,11 @@ function deferred<T>() {
   });
   return { promise, resolve };
 }
-async function fixture(composer?: AgentReferenceComposer) {
+async function fixture(composer?: AgentReferenceComposer, contributorTimeoutMs = 1000) {
   const { host, generation } = await preparedGeneration('reference-context-port');
   const service = new AgentContextService(
     new Context(),
-    agentContextConfigSchema.parse({ contributorTimeoutMs: 1000 }),
+    agentContextConfigSchema.parse({ contributorTimeoutMs }),
     composer
   );
   const ctx = generation.internalContext();
@@ -78,6 +78,33 @@ async function fixture(composer?: AgentReferenceComposer) {
     }
   };
 }
+
+it('allows references within the default ten second context budget', async () => {
+  const started = deferred<void>();
+  const source = deferred<string>();
+  const h = await fixture(undefined, 10_000);
+  try {
+    h.service.addContributor({
+      id: 'slow-local-source',
+      version: '1',
+      contribute: async () => {
+        started.resolve();
+        return source.promise;
+      }
+    });
+    vi.useFakeTimers();
+    const assembling = h.native();
+    const verified = expect(assembling).resolves.toContain('verified local material');
+    await started.promise;
+    await vi.advanceTimersByTimeAsync(6000);
+    source.resolve('verified local material');
+    await verified;
+  } finally {
+    source.resolve('verified local material');
+    vi.useRealTimers();
+    await h.close();
+  }
+});
 
 describe.each(['registry', 'replacement'] as const)('shared reference port: %s', (mode) => {
   it('uses identical source/version/digest envelopes without changing tool pairs, instructions or literal reference text', async () => {

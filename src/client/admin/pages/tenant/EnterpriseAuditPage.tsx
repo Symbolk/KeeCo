@@ -7,7 +7,7 @@ import { ApiError, auditApi, type AuditEntry } from '@keeco/shared/api';
 import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import { formatFullDateTime } from '@keeco/shared/domain';
 import { auditResourceTypeLabel } from '../shared/auditDisplay';
-import './ConsolePolicy.css';
+import '@keeco/components/advanced/ConsolePolicy.css';
 import './EnterpriseAuditPage.css';
 
 const PAGE_SIZE = 50;

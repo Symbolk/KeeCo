@@ -1,21 +1,44 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { useEffect, type ReactNode } from 'react';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { SessionProjectMenu } from './SessionProjectMenu';
+function LocationProbe({ onPath }: { onPath: (path: string) => void }) {
+  const location = useLocation();
+  useEffect(() => {
+    onPath(location.pathname);
+  }, [location.pathname, onPath]);
+  return null;
+}
+function wrap(children: ReactNode, initialPath = '/session/other') {
+  return render(
+    <MemoryRouter initialEntries={[initialPath]}>
+      {children}
+      <LocationProbe onPath={(path) => (currentPath = path)} />
+    </MemoryRouter>
+  );
+}
+let currentPath = '';
 const api = vi.hoisted(() => ({
   list: vi.fn(),
   assign: vi.fn(),
   detail: vi.fn(),
   rename: vi.fn(),
+  remove: vi.fn(),
   create: vi.fn(),
   changed: vi.fn()
 }));
-vi.mock('@keeco/plugins/builtin/projects/client/projectApi', () => ({
+vi.mock('@keeco/plugins/projects/client/projectApi', () => ({
   listProjects: api.list,
   assignSessionProject: api.assign,
   createProject: api.create,
   announceProjectsChanged: api.changed
 }));
-vi.mock('./sessionApi', () => ({ getSessionDetail: api.detail, renameSession: api.rename }));
+vi.mock('./sessionApi', () => ({
+  getSessionDetail: api.detail,
+  renameSession: api.rename,
+  deleteSession: api.remove
+}));
 vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ user: { id: 'owner', tenantId: 'personal' } })
 }));
@@ -34,13 +57,15 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  currentPath = '';
   vi.resetAllMocks();
 });
-function show(projectId?: string) {
-  render(
+function show(projectId?: string, initialPath = '/session/other') {
+  wrap(
     <SessionProjectMenu session={{ id: 'session', title: '整理方案', projectId }}>
       <a href="/session/session">整理方案</a>
-    </SessionProjectMenu>
+    </SessionProjectMenu>,
+    initialPath
   );
 }
 it('adds an ungrouped session through its context menu using a fresh revision', async () => {
@@ -206,7 +231,7 @@ it('can cancel removal and blocks duplicate moves while saving', async () => {
 });
 
 it('keeps resident history pinnable and renamable without offering forbidden project moves', async () => {
-  const { container } = render(
+  const { container } = wrap(
     <SessionProjectMenu session={{ id: 'resident', title: '考拉', personalCompanion: true }}>
       <a href="/session/resident">KeeCo</a>
     </SessionProjectMenu>
@@ -220,4 +245,88 @@ it('keeps resident history pinnable and renamable without offering forbidden pro
     'resident'
   ]);
   expect(api.assign).not.toHaveBeenCalled();
+});
+
+it('deletes a session through the more menu after confirmation and refreshes lists', async () => {
+  api.remove.mockResolvedValue({ lifecycle: 'tombstoned', revision: 8 });
+  show();
+  fireEvent.click(screen.getByRole('button', { name: '整理方案 的更多操作' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '删除会话' }));
+  await screen.findByText(/删除后会话将从列表中消失/);
+  fireEvent.click(screen.getByRole('button', { name: /^删\s*除$/ }));
+  await waitFor(() => expect(api.remove).toHaveBeenCalledWith('session', 7));
+  await waitFor(() => expect(api.changed).toHaveBeenCalledOnce());
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(api.assign).not.toHaveBeenCalled();
+});
+
+it('keeps the dialog open with the failure and retries with a fresh revision', async () => {
+  api.remove
+    .mockRejectedValueOnce(new Error('会话已更新，请重试'))
+    .mockResolvedValueOnce({ lifecycle: 'tombstoned', revision: 9 });
+  api.detail
+    .mockResolvedValueOnce({ session: { id: 'session', revision: 7 } })
+    .mockResolvedValueOnce({ session: { id: 'session', revision: 8 } });
+  show();
+  fireEvent.click(screen.getByRole('button', { name: '整理方案 的更多操作' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '删除会话' }));
+  fireEvent.click(await screen.findByRole('button', { name: /^删\s*除$/ }));
+  await screen.findByText('会话已更新，请重试');
+  expect(api.remove).toHaveBeenCalledWith('session', 7);
+  expect(api.changed).not.toHaveBeenCalled();
+  const retry = screen.getByRole('button', { name: /删\s*除/ }) as HTMLButtonElement;
+  await waitFor(() => {
+    expect(retry.disabled).toBe(false);
+    expect(retry.classList.contains('ant-btn-loading')).toBe(false);
+  });
+  fireEvent.click(retry);
+  await waitFor(() => expect(api.remove).toHaveBeenLastCalledWith('session', 8));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+});
+
+it('unpins a deleted session so the pinned section drops it immediately', async () => {
+  api.remove.mockResolvedValue({ lifecycle: 'tombstoned', revision: 8 });
+  show();
+  fireEvent.click(screen.getByRole('button', { name: '整理方案 的更多操作' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '置顶会话' }));
+  expect(JSON.parse(localStorage.getItem('keeco.session.pins.personal:owner')!)).toEqual([
+    'session'
+  ]);
+  fireEvent.click(screen.getByRole('button', { name: '整理方案 的更多操作' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '删除会话' }));
+  fireEvent.click(await screen.findByRole('button', { name: /^删\s*除$/ }));
+  await waitFor(() => expect(api.remove).toHaveBeenCalledWith('session', 7));
+  expect(JSON.parse(localStorage.getItem('keeco.session.pins.personal:owner')!)).toEqual([]);
+});
+
+it('offers no delete entry for resident companion sessions', async () => {
+  wrap(
+    <SessionProjectMenu session={{ id: 'resident', title: '考拉', personalCompanion: true }}>
+      <a href="/session/resident">KeeCo</a>
+    </SessionProjectMenu>
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'KeeCo 的更多操作' }));
+  await screen.findByRole('menuitem', { name: '重命名会话' });
+  expect(screen.queryByRole('menuitem', { name: '删除会话' })).toBeNull();
+  expect(api.remove).not.toHaveBeenCalled();
+});
+
+it('returns to the unselected start view when deleting the open session', async () => {
+  api.remove.mockResolvedValue({ lifecycle: 'tombstoned', revision: 8 });
+  show(undefined, '/session/session');
+  fireEvent.click(screen.getByRole('button', { name: '整理方案 的更多操作' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '删除会话' }));
+  fireEvent.click(await screen.findByRole('button', { name: /^删\s*除$/ }));
+  await waitFor(() => expect(api.remove).toHaveBeenCalledWith('session', 7));
+  await waitFor(() => expect(currentPath).toBe('/session'));
+});
+
+it('stays on the current page when deleting a session that is not open', async () => {
+  api.remove.mockResolvedValue({ lifecycle: 'tombstoned', revision: 8 });
+  show(undefined, '/session/other');
+  fireEvent.click(screen.getByRole('button', { name: '整理方案 的更多操作' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '删除会话' }));
+  fireEvent.click(await screen.findByRole('button', { name: /^删\s*除$/ }));
+  await waitFor(() => expect(api.remove).toHaveBeenCalledWith('session', 7));
+  expect(currentPath).toBe('/session/other');
 });

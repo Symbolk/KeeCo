@@ -98,6 +98,8 @@ export interface InstalledMcpOptions {
    */
   decisions?: McpInputDecisionPort;
   limits?: Partial<McpLimits>;
+  /** Host policy for stateful drivers whose subprocess owns resources across tool calls. */
+  holdSession?(packageKey: string): boolean;
   /** Deadline for one activation/resume (artifact read + approval + catalog probe). Default 30s. */
   activationTimeoutMs?: number;
   /**

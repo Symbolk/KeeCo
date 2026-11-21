@@ -2,7 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { describe, it, expect, vi } from 'vitest';
-import { skillTools } from '@keeco/plugins/builtin/skills';
+import { skillTools } from '@keeco/plugins/skills';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
@@ -22,18 +22,19 @@ import {
   exportCommunitySkill,
   SqliteHubContributionStore
 } from '@keeco/skills';
-import { zipFromParts } from '../packages/plugins/src/builtin/office/kernel/src/zip.js';
+import { zipFromParts } from '../packages/plugins/src/modules/office/kernel/src/zip.js';
 
 describe('community Skill adapter', () => {
   it('uses trusted platform parameters for agent search and exposes only human-reviewed installation', async () => {
     const tenantId = newEntityId(),
       userId = newEntityId(),
-      assetId = newEntityId();
+      assetId = newEntityId(),
+      acquisitionId = newEntityId();
     const searchMcp = vi.fn(async () => ({ items: [], total: 0 }));
     const confirm = vi.fn();
     const preview = vi.fn(async () => ({
       record: {
-        id: newEntityId(),
+        id: acquisitionId,
         sourceKey: 'community',
         remoteAssetId: assetId,
         actualVersion: '1.2.0',
@@ -45,7 +46,11 @@ describe('community Skill adapter', () => {
       skillHub: async () =>
         ({
           target: { operatingSystem: 'darwin', clientType: 'desktop' },
-          client: { listSources: () => [{ key: 'community' }], searchMcp },
+          client: {
+            listSources: () => [{ key: 'community' }],
+            searchMcp,
+            publicSkills: { searchRepositories: vi.fn(async () => []) }
+          },
           acquisitions: { listInstalled: async () => [], preview, confirm }
         }) as never
     });
@@ -75,7 +80,8 @@ describe('community Skill adapter', () => {
     ).toMatchObject({
       installed: false,
       status: 'awaiting_human_installation',
-      reviewUrl: expect.stringContaining(`hubVersion=1.2.0&hubSession=${sessionId}`)
+      acquisitionId,
+      reviewUrl: `/session/${sessionId}?skillAcquisition=${acquisitionId}`
     });
     expect(preview).toHaveBeenCalledWith({
       tenantId,

@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { AppStoreError } from '@keeco/app-store';
+import { AppStoreError } from '@keeco/plugin-platform/resources';
 import type { SqliteRunStore } from '@keeco/agent-runtime';
 import type {
   ApplicationInvocation,
@@ -9,12 +9,12 @@ import type {
 import type { ConnectionInvocationService } from '@keeco/connections';
 import { FEISHU_APP_REVISION, type PluginResourceServices } from '@keeco/plugins/composition';
 import type { AuthorizationPortService } from '@keeco/identity';
-import type { LocalAppStoreCredentialAuthority } from './app-store-credential-authority.js';
+import type { LocalPluginCredentialAuthority } from './plugin-credential-authority.js';
 import type {
   ExternalAppContainerUse,
   SqliteExternalAppContainers
-} from './app-store-external-containers.js';
-import { createAppStoreAgendaCalendars } from './app-store-agenda-calendars.js';
+} from './plugin-resource-external-containers.js';
+import { createAppStoreAgendaCalendars } from './installed-agenda-calendar-resources.js';
 
 export function feishuAgendaCapabilities(manifest: AppStoreManifest): string[] {
   const operations =
@@ -31,7 +31,7 @@ export function feishuAgendaCapabilities(manifest: AppStoreManifest): string[] {
  * original Run authorities. No synthetic run, delegated human or provider token. */
 export async function localFeishuAgenda(options: {
   store: PluginResourceServices;
-  credentials: LocalAppStoreCredentialAuthority;
+  credentials: LocalPluginCredentialAuthority;
   containers(): SqliteExternalAppContainers | undefined;
   runs: Pick<SqliteRunStore, 'getRun'>;
   invocation(): ConnectionInvocationService | null;

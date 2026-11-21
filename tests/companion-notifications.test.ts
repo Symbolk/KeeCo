@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { SqliteAccountIdentityStore } from '@keeco/identity';
-import { NotificationService, SqliteNotificationStore } from '@keeco/notifications';
+import { NotificationService, SqliteNotificationStore } from '@keeco/plugins/notifications';
 import { defaultCompanionSettings } from '@keeco/contracts';
 import { CompanionNotifications } from '../apps/api/src/companion-notifications.js';
 
@@ -136,6 +136,18 @@ async function fixture(legacy = false) {
     }
   };
 }
+// A redundant UPSERT keeps the original timestamp but still fires an UPDATE trigger.
+const trackDeliveryWrites = async (db: () => SqliteDatabase) => {
+  await db().query('CREATE TABLE delivery_writes(kind TEXT NOT NULL)');
+  await db().query(
+    "CREATE TRIGGER delivery_write_insert AFTER INSERT ON notification_system_delivery BEGIN INSERT INTO delivery_writes(kind) VALUES('insert'); END"
+  );
+  await db().query(
+    "CREATE TRIGGER delivery_write_update AFTER UPDATE ON notification_system_delivery BEGIN INSERT INTO delivery_writes(kind) VALUES('update'); END"
+  );
+  return async () =>
+    (await db().query('SELECT kind FROM delivery_writes')).rows.map((row) => String(row['kind']));
+};
 it('deduplicates across concurrent publishers and restart, preserving unread/read state and owner boundaries', async () => {
   const f = await fixture();
   await Promise.all([f.publisher().pump(), f.publisher().pump()]);
@@ -346,6 +358,83 @@ it('records a failed host call and does not retry each sweep', async () => {
   expect(sync.mock.calls[2]?.[0]?.notifications[0]?.announce).toBe(true);
   await f.publisher(new Date('2026-10-25T12:05:01Z'), host).pump();
   expect(sync.mock.calls[3]?.[0]?.notifications[0]?.announce).toBe(false);
+});
+
+it('persists the first shown and skips the upsert when the host re-reports it', async () => {
+  const f = await fixture();
+  f.settings.notifications.channels = ['in-app', 'system'];
+  await f.save();
+  const writes = await trackDeliveryWrites(f.db);
+  const host = {
+    available: async () => true,
+    sync: vi.fn(async (batch: import('@keeco/contracts').CompanionNotificationBatch) => ({
+      supported: true,
+      // The native host reports every notification it is still displaying.
+      shown: batch.notifications.map((item) => item.id),
+      failed: []
+    }))
+  };
+  await f.publisher(undefined, host).pump();
+  const id = (await f.list()).data[0]!.id;
+  expect(await writes()).toEqual(['insert']);
+  const first = (await f.db().query('SELECT * FROM notification_system_delivery')).rows[0]!;
+  expect(first['status']).toBe('shown');
+  await f.reopen();
+  await f.publisher(undefined, host).pump();
+  // The notification is still batched — only the announce is withheld — and
+  // this round's read proved the shown terminal row, so no upsert may run.
+  expect(host.sync.mock.calls[1]?.[0]?.notifications).toEqual([
+    { id, sessionId: f.sessionId, questionId: null, announce: false }
+  ]);
+  expect(await writes()).toEqual(['insert']);
+  expect((await f.db().query('SELECT * FROM notification_system_delivery')).rows[0]).toEqual(first);
+  expect((await f.list()).unreadCount).toBe(1);
+  expect(f.onError).not.toHaveBeenCalled();
+});
+
+it('still persists an async shown for a fresh failure and ignores receipts outside the batch', async () => {
+  const f = await fixture();
+  f.settings.notifications.channels = ['in-app', 'system'];
+  await f.save();
+  const writes = await trackDeliveryWrites(f.db);
+  const seen = new Set<string>();
+  let reporting = false;
+  const host = {
+    available: async () => true,
+    sync: vi.fn(async (batch: import('@keeco/contracts').CompanionNotificationBatch) => {
+      for (const item of batch.notifications) seen.add(item.id);
+      return {
+        supported: true,
+        // The OS shown arrives asynchronously — including for a failed
+        // attempt that is still inside its retry hold.
+        shown: reporting ? [...seen] : [],
+        failed: reporting
+          ? []
+          : batch.notifications.filter((item) => item.announce).map((item) => item.id)
+      };
+    })
+  };
+  await f.publisher(undefined, host).pump();
+  expect(await writes()).toEqual(['insert']);
+  expect(
+    (await f.db().query('SELECT status FROM notification_system_delivery')).rows[0]?.['status']
+  ).toBe('failed');
+  reporting = true;
+  f.readable.mockResolvedValue(false);
+  await f.publisher(undefined, host).pump();
+  expect(host.sync.mock.calls.at(-1)?.[0]?.notifications).toEqual([]);
+  expect(await writes()).toEqual(['insert']);
+
+  f.readable.mockResolvedValue(true);
+  await f.publisher(undefined, host).pump();
+  expect(host.sync.mock.calls.at(-1)?.[0]?.notifications[0]?.announce).toBe(false);
+  expect(await writes()).toEqual(['insert', 'update']);
+  expect(
+    (await f.db().query('SELECT status FROM notification_system_delivery')).rows[0]?.['status']
+  ).toBe('shown');
+  await f.publisher(undefined, host).pump();
+  expect(await writes()).toEqual(['insert', 'update']);
+  expect(f.onError).not.toHaveBeenCalled();
 });
 
 it('imports legacy desktop pause once, preserves execution and other accounts, and resumes after restart', async () => {

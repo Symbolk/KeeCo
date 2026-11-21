@@ -14,7 +14,7 @@ import {
   initializeDataCollections,
   textDigest,
   type DataInvocation
-} from '@keeco/plugins/builtin/data';
+} from '@keeco/plugins/data';
 import { dataArchiveSource, localDataArchives } from '../apps/api/src/local-data-archives.js';
 import { DataSourceConsumption } from '../apps/api/src/local-data-source-consumption.js';
 

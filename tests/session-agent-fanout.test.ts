@@ -30,6 +30,7 @@ import {
   type RunStore
 } from '@keeco/agent-runtime';
 import { createAgentRunSessionExecutionPort } from '@keeco/execution-plane';
+import { sessionMemberFacts } from '../packages/execution-plane/src/session-member-participation.js';
 import {
   InMemorySessionAdmission,
   InMemorySessionStore,
@@ -819,6 +820,25 @@ describe('SessionDelegation multi-agent fan-out (G1, in-memory twin)', () => {
     const reviewer = all.find((row) => row.id === `agent:${inputId}:ag-reviewer`);
     expect(writer).toBeTruthy();
     expect(reviewer).toBeTruthy();
+    expect(writer?.context.participation).toBe('selection');
+    expect(sessionMemberFacts(writer!).memberAgentId).toBe('ag-writer');
+    expect(sessionMemberFacts(writer!).participation).toEqual({
+      kind: 'assigned',
+      actorType: 'human',
+      actorId: writer!.createdById
+    });
+    // An agent can claim itself only if its authenticated actor and pinned selection match.
+    expect(
+      sessionMemberFacts({ ...writer!, createdByType: 'agent', createdById: 'ag-writer' })
+        .participation
+    ).toEqual({ kind: 'self' });
+    expect(
+      sessionMemberFacts({
+        ...writer!,
+        id: 'older-unattributed',
+        context: { taskPrompt: 'Join', inputs: { participation: 'self' } }
+      }).participation
+    ).toEqual({ kind: 'unknown' });
     for (const row of [writer, reviewer]) {
       expect(row?.state).toBe('dispatched');
       expect(row?.childRunId).toBeTruthy();

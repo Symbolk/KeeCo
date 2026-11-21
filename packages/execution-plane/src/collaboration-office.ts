@@ -27,14 +27,14 @@ import {
   xlsxScopeContainsCell,
   type OfficeInvocationContext,
   type ReviewScope
-} from '@keeco/plugins/builtin/office';
+} from '@keeco/plugins/documents';
 import type {
   ExecutionRuntimeContext,
   ExecutionTarget,
   InvocationContext,
   ToolCapability
 } from '@keeco/agent-runtime';
-import { isOfficeOperation } from '@keeco/plugins/builtin/office';
+import { isOfficeOperation } from '@keeco/plugins/documents';
 
 /** First-party Office capability governed by the Session and document owners. */
 export const SESSION_OFFICE_CAPABILITY = 'session.office';
@@ -636,6 +636,8 @@ const capability: ToolCapability = {
                 bold: { type: 'boolean' },
                 italic: { type: 'boolean' },
                 underline: { type: 'boolean' },
+                strike: { type: 'boolean' },
+                baseline: { type: 'integer', minimum: -100000, maximum: 100000 },
                 textColor: { type: 'string' },
                 fontSizePt: { type: 'number' },
                 text: { type: 'string' },

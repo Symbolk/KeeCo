@@ -18,8 +18,7 @@ it.each(['original', 'adopted'] as const)(
     } finally {
       await f.cleanup();
     }
-  },
-  30000
+  }
 );
 
 it.each(['text', 'image'] as const)(
@@ -34,8 +33,7 @@ it.each(['text', 'image'] as const)(
     } finally {
       await f.cleanup();
     }
-  },
-  30000
+  }
 );
 
 it('rechecks documents for prompt-only delegated DOCX at native consumption', async () => {
@@ -50,7 +48,7 @@ it('rechecks documents for prompt-only delegated DOCX at native consumption', as
   } finally {
     await f.cleanup();
   }
-}, 30000);
+});
 
 it.each(['text', 'image'] as const)(
   'keeps delegated %s material independent of documents permission',
@@ -64,6 +62,5 @@ it.each(['text', 'image'] as const)(
     } finally {
       await f.cleanup();
     }
-  },
-  30000
+  }
 );

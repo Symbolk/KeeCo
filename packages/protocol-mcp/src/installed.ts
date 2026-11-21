@@ -8,7 +8,7 @@ import type {
   StandardResourceFailureReason,
   StandardResourceOwner
 } from '@keeco/plugin-platform';
-import { McpClientRuntime, type McpCallOutcome } from './service.js';
+import { McpClientRuntime, type McpCallOutcome, type McpStatefulSession } from './service.js';
 import {
   canonical,
   digest,
@@ -48,6 +48,8 @@ interface LiveBinding {
   readonly mode: PrepareMode;
   preparing: Promise<{ resourceId: string; acquisitionKey: string }>;
   runtime: McpClientRuntime | null;
+  session?: McpStatefulSession;
+  callTail?: Promise<unknown>;
   ready: boolean;
   packageKey: string | null;
   /** The approval this binding serves (set once prepare binds it); drives revocation teardown. */
@@ -1016,9 +1018,18 @@ export class InstalledMcpOwner implements StandardResourceOwner {
         ...(this.options.limits ? { limits: this.options.limits } : {})
       });
       const probe = this.activationInvocation(context, approval.principal, id, packageKey);
-      const catalog = await live.runtime.watchTools(probe, id, live.stop.signal, signal, (tools) =>
-        this.observeCatalog(live, tools)
-      );
+      const catalog = this.options.holdSession?.(packageKey)
+        ? await (async () => {
+            live.session = await live.runtime!.openSession({
+              invocation: probe,
+              connectionId: id,
+              signal: live.stop.signal
+            });
+            return { tools: await live.session.listTools(probe, signal), start: () => {} };
+          })()
+        : await live.runtime.watchTools(probe, id, live.stop.signal, signal, (tools) =>
+            this.observeCatalog(live, tools)
+          );
       await this.recheck(live);
       const tools = catalog.tools;
       await this.options.store.transact(tenantId, (state) => {
@@ -1390,14 +1401,34 @@ export class InstalledMcpOwner implements StandardResourceOwner {
     signal?: AbortSignal
   ): Promise<McpCallOutcome> {
     const { live } = await this.forInvocation(invocation, componentId);
-    const tracked = live.runtime!.call({
+    const input = {
       invocation,
       connectionId: live.id,
       toolName,
+      ...(live.session
+        ? {
+            hostMetadata: {
+              'ac.cn.tlaic.keeco/conversation': digest([
+                ...scopeKey(invocation.principal),
+                invocation.sessionId ? 'session' : 'run',
+                invocation.sessionId ?? invocation.runId
+              ])
+            }
+          }
+        : {}),
       arguments: args,
       signal: AbortSignal.any([live.stop.signal, ...(signal ? [signal] : [])]),
-      onCatalog: (tools) => this.observeCatalog(live, tools)
-    });
+      onCatalog: (tools: readonly McpTool[]) => this.observeCatalog(live, tools)
+    };
+    const tracked = live.session
+      ? (live.callTail ?? Promise.resolve())
+          .catch(() => undefined)
+          .then(() => {
+            input.signal.throwIfAborted();
+            return live.session!.call(input);
+          })
+      : live.runtime!.call(input);
+    if (live.session) live.callTail = tracked;
     // B06: accepted calls are in-flight facts — the connection's quiesce
     // drains them (bounded by the close timeout) BEFORE the transport and
     // its stdio subprocess exit; a call never races its own process death.

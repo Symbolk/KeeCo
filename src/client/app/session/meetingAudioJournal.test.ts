@@ -3,7 +3,7 @@ import {
   MeetingAudioJournal,
   type MeetingAudioStore,
   type PendingMeetingAudio
-} from '../../../../packages/plugins/src/builtin/meeting/client/audioJournal';
+} from '../../../../packages/plugins/src/modules/meeting/client/audioJournal';
 
 function setup() {
   const rows = new Map<string, PendingMeetingAudio>();

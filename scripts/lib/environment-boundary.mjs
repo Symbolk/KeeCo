@@ -16,8 +16,11 @@ const HOST_PROCESS_KEYS = new Set([
   'TEMP',
   'TMP',
   'SystemRoot',
+  'SystemDrive',
   'WINDIR',
   'USERPROFILE',
+  'HOMEDRIVE',
+  'HOMEPATH',
   'APPDATA',
   'LOCALAPPDATA',
   'ProgramFiles',
@@ -27,6 +30,15 @@ const HOST_PROCESS_KEYS = new Set([
   'GIT_CONFIG_GLOBAL',
   'GIT_CONFIG_SYSTEM',
   'GIT_CONFIG_NOSYSTEM'
+]);
+
+// The standalone AppWeave stdio adapter receives these values from its sealed installation approval.
+const APPWEAVE_STDIO_KEYS = new Set([
+  'APPWEAVE_REPO',
+  'APPWEAVE_TRACER_URL',
+  'APPWEAVE_CONTEXT_MODEL_URL',
+  'APPWEAVE_TRACER_DB_URL',
+  'APPWEAVE_ORCHESTRATOR_URL'
 ]);
 
 const member = (node) =>
@@ -83,7 +95,11 @@ export function hasServiceEnvironmentAccess(source, relativeFile) {
       if (
         !isProcess(node.expression) ||
         !key ||
-        (!HOST_PROCESS_KEYS.has(key) && !desktopClientToken) ||
+        (!HOST_PROCESS_KEYS.has(key) &&
+          !desktopClientToken &&
+          !(
+            relativeFile === 'apps/api/src/appweave-mcp-adapter.ts' && APPWEAVE_STDIO_KEYS.has(key)
+          )) ||
         writing
       )
         violation = true;

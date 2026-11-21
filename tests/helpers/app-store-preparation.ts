@@ -6,7 +6,7 @@ import type {
   AppStorePreparationTarget,
   AppStoreRealizationEvidence
 } from '@keeco/contracts';
-import type { AppStoreInstallations } from '../../packages/app-store/dist/index.js';
+import type { AppStoreInstallations } from '@keeco/plugin-platform/resources';
 
 /** Explicit trusted target fixture for storage tests; no real host or model readiness claim. */
 export const testHost: AppStorePreparationTarget = {

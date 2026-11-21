@@ -5,7 +5,7 @@ import {
   InMemorySessionStore,
   InMemorySessionAdmission
 } from '@keeco/session';
-import { SessionService } from '../packages/plugins/src/builtin/sessions/service/src/service.js';
+import { SessionService } from '../packages/plugins/src/modules/sessions/service/src/service.js';
 
 function fixture(execution?: ConstructorParameters<typeof SessionService>[0]['execution']) {
   const core = createMemorySessionCore();

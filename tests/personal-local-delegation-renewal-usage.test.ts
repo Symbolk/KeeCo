@@ -5,20 +5,20 @@ import { beforeEach, afterEach, describe, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 // Pending A01 export requests (same note as the other personal-local
 // suites): deep-src imports until the sessions service index exports land.
-import { SqliteSessionStore } from '../packages/plugins/src/builtin/sessions/service/src/sqlite.js';
-import { SqliteSessionDelegationStore } from '../packages/plugins/src/builtin/sessions/service/src/delegation-sqlite.js';
-import { SqliteDelegationInboxStore } from '../packages/plugins/src/builtin/sessions/service/src/delegation-inbox-sqlite.js';
-import { SqliteDelegationOutboxStore } from '../packages/plugins/src/builtin/sessions/service/src/delegation-outbox-sqlite.js';
+import { SqliteSessionStore } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
+import { SqliteSessionDelegationStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-sqlite.js';
+import { SqliteDelegationInboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-sqlite.js';
+import { SqliteDelegationOutboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-outbox-sqlite.js';
 import {
   SqliteDelegationUsageStore,
   DelegationBudgetReconciler
-} from '../packages/plugins/src/builtin/sessions/service/src/delegation-usage.js';
-import { RemoteDelegationService } from '../packages/plugins/src/builtin/sessions/service/src/delegation-remote.js';
-import { createAgentRunDelegationExecution } from '../packages/plugins/src/builtin/sessions/service/src/delegation-execution-agentrun.js';
-import { RemoteDelegationInitiator } from '../packages/plugins/src/builtin/sessions/service/src/delegation-initiator.js';
-import type { DelegationTransportPort } from '../packages/plugins/src/builtin/sessions/service/src/delegation-initiator.js';
-import type { CreateDelegationInput } from '../packages/plugins/src/builtin/sessions/service/src/delegation.js';
-import type { SessionRunBindingPort } from '../packages/plugins/src/builtin/sessions/service/src/sqlite.js';
+} from '../packages/plugins/src/modules/sessions/service/src/delegation-usage.js';
+import { RemoteDelegationService } from '../packages/plugins/src/modules/sessions/service/src/delegation-remote.js';
+import { createAgentRunDelegationExecution } from '../packages/plugins/src/modules/sessions/service/src/delegation-execution-agentrun.js';
+import { RemoteDelegationInitiator } from '../packages/plugins/src/modules/sessions/service/src/delegation-initiator.js';
+import type { DelegationTransportPort } from '../packages/plugins/src/modules/sessions/service/src/delegation-initiator.js';
+import type { CreateDelegationInput } from '../packages/plugins/src/modules/sessions/service/src/delegation.js';
+import type { SessionRunBindingPort } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
 import { SqliteRunStore } from '../packages/agent-runtime/src/store/sqlite.js';
 import { AgentRunService } from '../packages/agent-runtime/src/service.js';
 // A03's real quota ledger — admit-time verification needs the sealed

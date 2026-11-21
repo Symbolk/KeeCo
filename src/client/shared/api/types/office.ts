@@ -6,7 +6,32 @@ export interface OfficeElement {
   name: string;
   capability: string;
   text: string;
-  paragraphs: { paragraphId: string; text: string }[];
+  paragraphs: {
+    paragraphId: string;
+    text: string;
+    align?: 'left' | 'center' | 'right' | 'justify';
+    lineSpacing?: number;
+    spaceBeforePt?: number;
+    spaceAfterPt?: number;
+    indentLevel?: number;
+    bullet?: 'none' | 'char' | 'number';
+    bulletChar?: string;
+    runs?: {
+      startScalar: number;
+      endScalar: number;
+      baseline?: number;
+      fontSizePt?: number;
+      bold?: boolean;
+      italic?: boolean;
+      underline?: boolean;
+      strike?: boolean;
+      characterSpacingPt?: number;
+      highlightColor?: string;
+      color?: string;
+      latin?: string;
+      ea?: string;
+    }[];
+  }[];
   xEmu?: number;
   yEmu?: number;
   cxEmu?: number;
@@ -19,9 +44,14 @@ export interface OfficeElement {
   bold?: boolean;
   italic?: boolean;
   underline?: boolean;
+  strike?: boolean;
+  characterSpacingPt?: number;
+  highlightColor?: string;
   align?: 'left' | 'center' | 'right';
   fontLatin?: string;
   fontEa?: string;
+  textInsetsEmu?: { left: number; right: number; top: number; bottom: number };
+  textAnchor?: 'top' | 'center' | 'bottom';
   cells?: { row: number; column: number; text: string; editable: boolean }[];
   chart?: {
     kind: 'column' | 'bar' | 'line' | 'area' | 'pie' | 'doughnut';

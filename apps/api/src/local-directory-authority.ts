@@ -1,6 +1,6 @@
 import { StandardPluginError } from '@keeco/plugin-platform';
 import type { LocalPluginAdmission } from './local-plugin-authority.js';
-import type { ContactAdmission } from '@keeco/plugins/builtin/directory';
+import type { ContactAdmission } from '@keeco/plugins/directory';
 import type { AuthorizationPortService, ResourceEvaluator } from '@keeco/identity';
 import { newEntityId } from '@keeco/ids';
 import { SqliteOwnerError } from '@keeco/storage';

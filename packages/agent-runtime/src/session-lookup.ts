@@ -58,12 +58,15 @@ interface PreviewMessage {
   content?: unknown;
   toolCalls?: readonly { id: string; name: string; arguments: string }[];
   toolCallId?: string;
+  source?: { kind?: unknown };
 }
 
 /** Explicit lookup requests and their immediate follow-up use receipt publication.
- * Only inspect the latest user input and subsequent tool messages. */
+ * Runtime-context snapshots also have the user role and may describe search tools. */
 export function lookupPreviewTurn(messages: readonly PreviewMessage[]) {
-  const index = messages.findLastIndex((m) => m.role === 'user');
+  const index = messages.findLastIndex(
+    (m) => m.role === 'user' && m.source?.kind !== 'runtime-context'
+  );
   if (index < 0) return false;
   const turn = messages.slice(index + 1);
   const assistantIndex = turn.findLastIndex((message) => message.role === 'assistant');
@@ -92,8 +95,6 @@ export function lookupPreviewTurn(messages: readonly PreviewMessage[]) {
     : content;
   return (
     typeof text === 'string' &&
-    /搜索|检索|查询|回读|查找|\b(?:search|lookup|look up|agent\.capabilities|agent\.result)\b/i.test(
-      text
-    )
+    /搜索|检索|查询|回读|查找|\b(?:search|lookup|look up|tools\.load|agent\.result)\b/i.test(text)
   );
 }

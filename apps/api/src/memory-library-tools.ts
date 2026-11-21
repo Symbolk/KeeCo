@@ -5,7 +5,7 @@ import {
   type StandardActor,
   type StandardPluginService
 } from '@keeco/plugin-platform';
-import { isLinKeeMemRegistration } from '@keeco/plugins/builtin/memory/public';
+import { isLinkeeMemRegistration } from '@keeco/plugins/memory/public';
 import { McpBoundaryError } from '@keeco/protocol-mcp';
 import type { StandardMcpSession } from './standard-mcp-session.js';
 
@@ -39,7 +39,7 @@ export function ownedMemoryLibraryComponent(
     installation.observedState !== 'tombstoned'
   )
     return revision.components.find(
-      (c) => c.kind === 'mcp-server' && isLinKeeMemRegistration(revision.packageKey, c.id)
+      (c) => c.kind === 'mcp-server' && isLinkeeMemRegistration(revision.packageKey, c.id)
     );
 }
 

@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest.mock import Mock
 
 
-ROOT = Path(__file__).resolve().parents[3] / 'packages/plugins/bundles/knowledge-subscription'
+ROOT = Path(__file__).resolve().parents[3] / 'packages/plugins/src/modules/knowledge-subscription'
 
 
 class UpstreamPatchTests(unittest.TestCase):

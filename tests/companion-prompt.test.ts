@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
-import { companionPromptJsonl } from '../packages/plugins/src/builtin/interactions/genui/src/companion-prompt.js';
-import { validateA2uiJsonl } from '../packages/plugins/src/builtin/interactions/genui/src/a2ui.js';
+import { companionPromptJsonl } from '../packages/plugins/src/modules/interactions/genui/src/companion-prompt.js';
+import { validateA2uiJsonl } from '../packages/plugins/src/modules/interactions/genui/src/a2ui.js';
 it('admits the complete discovery surface with only a normal conversation input action', () => {
   expect(
     validateA2uiJsonl(companionPromptJsonl('最近想腾时间做什么？', ['学摄影', '多运动']))

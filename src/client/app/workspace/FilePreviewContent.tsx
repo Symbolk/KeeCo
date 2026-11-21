@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
-import { OfficePreviewSurface } from '@keeco/plugins/builtin/office/client/OfficePreview';
-import { OfficeReadOnlyPreview } from '@keeco/plugins/builtin/office/client/OfficeReadOnlyPreview';
+import { OfficePreviewSurface } from '@keeco/plugins/documents/client/OfficePreview';
+import { OfficeReadOnlyPreview } from '@keeco/plugins/documents/client/OfficeReadOnlyPreview';
 import { readAgentAttachmentBlob } from '../../shared/api/agentAttachments';
 import {
   FileVisualPreview,

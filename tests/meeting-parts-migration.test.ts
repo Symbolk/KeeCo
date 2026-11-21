@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage/local';
-import { meetingPartsSqliteMigration } from '../packages/plugins/src/builtin/meeting/parts.js';
-import { createSqliteMeetingStore } from '@keeco/plugins/builtin/meeting';
+import { meetingPartsSqliteMigration } from '../packages/plugins/src/modules/meeting/parts.js';
+import { createSqliteMeetingStore } from '@keeco/plugins/meeting';
 import { authorizeMeetingResearch } from '../packages/agent-runtime/src/store/meeting-research-authorization.js';
 import {
   emptyMeetingDraft,

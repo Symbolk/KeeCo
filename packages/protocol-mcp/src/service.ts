@@ -74,7 +74,7 @@ export interface McpCallOutcome {
  * (invocation identity), same catalog reconciliation and result limits as the
  * per-call mode — only the transport lifetime differs.
  */
-export interface McpStatefulCall {
+export interface McpStatefulCall extends Pick<McpCall, 'hostMetadata'> {
   readonly invocation: InvocationContext;
   readonly toolName: string;
   readonly arguments: Record<string, unknown>;
@@ -122,6 +122,7 @@ interface Session {
  * the operation actually being performed.
  */
 interface ApprovalScope {
+  readonly invocation?: InvocationContext;
   readonly operation: McpOperation;
   readonly toolName?: string;
   /** Intent record of the call in flight (elicitation decisions). */
@@ -342,12 +343,12 @@ export class McpClientRuntime {
       }
     };
     const refreshLease = async () => {
-      const { operation, toolName } = scope();
-      await this.approve(invocation, approved.id, operation, toolName, approved, signal);
+      const { operation, toolName, invocation: active = invocation } = scope();
+      await this.approve(active, approved.id, operation, toolName, approved, signal);
       let lease;
       try {
         lease = await abortable(
-          this.deps.credentials.resolve({ invocation, connection: approved, signal }),
+          this.deps.credentials.resolve({ invocation: active, connection: approved, signal }),
           signal
         );
       } catch {
@@ -411,6 +412,7 @@ export class McpClientRuntime {
     if (this.deps.decisions)
       client.setRequestHandler('elicitation/create', async (request) => {
         const current = scope();
+        const active = current.invocation ?? invocation;
         if (
           !current.intentId ||
           signal.aborted ||
@@ -418,11 +420,11 @@ export class McpClientRuntime {
           ++legacyInputs > this.limits.maxInputRequests
         )
           return { action: 'decline' };
-        await this.approve(invocation, approved.id, 'input', current.toolName, approved, signal);
+        await this.approve(active, approved.id, 'input', current.toolName, approved, signal);
         const nonce = randomUUID();
         const decision = await abortable(
           this.deps.decisions!.decide({
-            invocation,
+            invocation: active,
             connectionId: approved.id,
             intentId: current.intentId,
             round: legacyInputs - 1,
@@ -434,7 +436,7 @@ export class McpClientRuntime {
         );
         if (signal.aborted || decision.nonce !== nonce)
           throw new McpBoundaryError('stale_input_decision');
-        await this.approve(invocation, approved.id, 'input', current.toolName, approved, signal);
+        await this.approve(active, approved.id, 'input', current.toolName, approved, signal);
         const schema: Record<string, unknown> = request.params.requestedSchema;
         if (
           decision.action === 'accept' &&
@@ -505,7 +507,7 @@ export class McpClientRuntime {
       }
       const current = scope();
       await this.approve(
-        invocation,
+        current.invocation ?? invocation,
         approved.id,
         current.operation,
         current.toolName,
@@ -1095,6 +1097,7 @@ export class McpClientRuntime {
           } finally {
             busy = false;
             inFlight = undefined;
+            scope = { operation: 'connect' };
           }
         })();
         inFlight = running;
@@ -1106,7 +1109,7 @@ export class McpClientRuntime {
             (signal) =>
               runSerialized(async () => {
                 await this.approve(invocation, approved.id, 'list', undefined, approved, signal);
-                scope = { operation: 'list' };
+                scope = { operation: 'list', invocation: structuredClone(invocation) };
                 return await this.tools(session, approved, structuredClone(invocation), signal);
               }),
             callerSignal
@@ -1135,6 +1138,7 @@ export class McpClientRuntime {
                 if ('replay' in admitted) return admitted.replay;
                 scope = {
                   operation: 'call',
+                  invocation,
                   toolName: call.toolName,
                   intentId: admitted.claimed.id
                 };

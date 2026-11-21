@@ -3,11 +3,11 @@ import {
   reviewScopeValid,
   scopesAuthorize,
   type ReviewScope
-} from '../../packages/plugins/src/builtin/office/service/src/review-scope.js';
+} from '../../packages/plugins/src/modules/office/service/src/review-scope.js';
 import {
   pptxTextBatchCoverage,
   selectedPptxMetadata
-} from '../../packages/plugins/src/builtin/office/service/src/pptx-selection.js';
+} from '../../packages/plugins/src/modules/office/service/src/pptx-selection.js';
 const scope: ReviewScope = {
   documentId: 'deck',
   version: 1,
@@ -154,6 +154,24 @@ it('authorizes exact native edits but rejects forged paragraphs, offsets, expect
   expect(
     pptxTextBatchCoverage(metadata, [scope], [{ type: 'setTextBody', elementId: 'shape' }])
   ).toBeUndefined();
+});
+it('authorizes baseline changes only when their exact flat text range stays inside the grant', () => {
+  const styleRange = {
+    type: 'setTextRangeStyle',
+    elementId: 'shape',
+    range: { startScalar: 2, endScalar: 4 },
+    expectedText: '重点',
+    baseline: 30000
+  };
+  expect(pptxTextBatchCoverage(metadata, [scope], [styleRange])).toEqual([scope]);
+  expect(
+    pptxTextBatchCoverage(
+      metadata,
+      [scope],
+      [{ ...styleRange, range: { startScalar: 1, endScalar: 4 }, expectedText: '😀重点' }]
+    )
+  ).toBeUndefined();
+  expect(metadata.slides[0]!.elements[0]!.text).toBe('A😀重点尾\n次段尾');
 });
 it('tracks shortened ranges across sequential commands without granting the former neighbour', () => {
   expect(

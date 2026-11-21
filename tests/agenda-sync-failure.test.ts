@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { agendaSyncFailure } from '../packages/plugins/src/builtin/meeting-agenda/sync-failure.js';
+import { agendaSyncFailure } from '../packages/plugins/src/modules/meeting-agenda/sync-failure.js';
 
 it('retains actionable categories without exposing remote error payloads', () => {
   expect(agendaSyncFailure(Object.assign(new Error('token=private'), { statusCode: 401 }))).toEqual(

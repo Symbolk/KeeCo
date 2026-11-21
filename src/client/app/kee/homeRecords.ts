@@ -72,6 +72,7 @@ const scopeName = (mode: 'self' | 'represent-owner') =>
 
 export function eventRecords(events: KeeEvent[]): HomeRecord[] {
   const records: HomeRecord[] = [];
+  const usedKeys = new Set<string>();
   for (const e of events) {
     const add = (
       kind: HomeKind,
@@ -79,16 +80,20 @@ export function eventRecords(events: KeeEvent[]): HomeRecord[] {
       detail?: string,
       override: Partial<HomeRecord> = {}
     ) => {
+      const base = override.key ?? kind + ':' + e.id;
+      let key = base;
+      for (let suffix = 2; usedKeys.has(key); suffix++) key = base + ':' + suffix;
+      usedKeys.add(key);
       records.push({
         kind,
-        key: kind + ':' + e.id,
         eventId: e.id,
         title,
         detail,
         context: e.sessionTitle,
         to: pathTo(e, e.state === 'participated'),
         time: e.occurredAt,
-        ...override
+        ...override,
+        key
       });
     };
     if (e.decisionSource) {

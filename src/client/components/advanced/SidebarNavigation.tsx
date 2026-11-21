@@ -73,12 +73,15 @@ export const SidebarRow = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivEleme
 );
 
 /** Account-menu commands share the same geometry as sidebar menu links. */
-export function SidebarMenuButton({ className, ...props }: ButtonProps) {
-  return (
-    <Button
-      {...props}
-      type="text"
-      className={['keeco-sidebar-menu-button', className].filter(Boolean).join(' ')}
-    />
-  );
-}
+export const SidebarMenuButton = forwardRef<HTMLButtonElement | HTMLAnchorElement, ButtonProps>(
+  function SidebarMenuButton({ className, ...props }, ref) {
+    return (
+      <Button
+        {...props}
+        ref={ref}
+        type="text"
+        className={['keeco-sidebar-menu-button', className].filter(Boolean).join(' ')}
+      />
+    );
+  }
+);

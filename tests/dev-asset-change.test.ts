@@ -3,6 +3,7 @@ import {
   mkdirSync,
   writeFileSync,
   readFileSync,
+  lstatSync,
   rmSync,
   utimesSync,
   renameSync
@@ -12,8 +13,14 @@ import { tmpdir } from 'node:os';
 import { afterEach, expect, it, vi } from 'vitest';
 import { developmentAssetChange } from '../scripts/dev-asset-change.js';
 
+vi.mock('node:fs', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs')>();
+  return { ...fs, lstatSync: vi.fn(fs.lstatSync) };
+});
+
 const roots: string[] = [];
 afterEach(() => roots.splice(0).forEach((root) => rmSync(root, { recursive: true, force: true })));
+afterEach(() => vi.resetAllMocks());
 function world() {
   const root = mkdtempSync(join(tmpdir(), 'keeco-dev-assets-'));
   roots.push(root);
@@ -21,6 +28,20 @@ function world() {
   writeFileSync(file, 'initial');
   return { root, file };
 }
+it.runIf(process.platform !== 'darwin')(
+  'detects same-size edits when the filesystem reports identical timestamps',
+  () => {
+    const { file } = world();
+    const stat = lstatSync(file, { bigint: true });
+    vi.mocked(lstatSync).mockReturnValue(stat);
+    const restart = vi.fn();
+    const notify = developmentAssetChange(file, restart);
+    writeFileSync(file, 'changed');
+    notify();
+    notify();
+    expect(restart).toHaveBeenCalledTimes(1);
+  }
+);
 it('ignores startup reads and metadata-only notifications but detects actual edits', () => {
   const { file } = world();
   const restart = vi.fn(),

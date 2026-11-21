@@ -1,10 +1,7 @@
 import { z } from 'zod';
-import {
-  personalTodoToolDefinitions,
-  type PersonalTodos
-} from '@keeco/plugins/builtin/personal-todos';
-import { notificationToolDefinitions } from '@keeco/plugins/builtin/notifications';
-import type { NotificationService } from '@keeco/notifications';
+import { personalTodoToolDefinitions, type PersonalTodos } from '@keeco/plugins/todos';
+import { notificationToolDefinitions } from '@keeco/plugins/notifications';
+import type { NotificationService } from '@keeco/plugins/notifications';
 import type { SharedPlugin, SharedPluginTool } from './plugin-mcp-sharing.js';
 import type { LocalPluginAuthority } from './local-plugin-authority.js';
 
@@ -66,9 +63,9 @@ export function sharedPersonalPluginTools(options: {
     }
   ];
   return [
-    { key: '@keeco/bundle-todos', authority: options.todoPlugin, tools: todos },
+    { key: '@keeco/plugins/todos', authority: options.todoPlugin, tools: todos },
     {
-      key: '@keeco/bundle-notifications',
+      key: '@keeco/plugins/notifications',
       authority: options.notificationPlugin,
       tools: notifications
     }

@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { OfficePreviewProvider, useOfficePreview } from '@keeco/plugins/builtin/office/client';
+import { OfficePreviewProvider, useOfficePreview } from '@keeco/plugins/documents/client';
 import type { CollaborationRunView } from '@keeco/shared/api';
 import { CollaborationRunInvocationTrace } from './CollaborationRunInvocationTrace';
 

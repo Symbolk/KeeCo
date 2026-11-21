@@ -7,7 +7,7 @@ import { ContainerRepositoryGitRuntime } from '../packages/execution-plane/dist/
 import {
   NativeRepositoryPushTransport,
   type RepositoryGitRuntime
-} from '@keeco/plugins/builtin/project-files';
+} from '@keeco/plugins/project-files';
 import { mkDockerMountableDir } from './helpers/docker-mountable.js';
 
 vi.mock('node:dns/promises', () => ({ lookup: async () => [{ address: '8.8.8.8' }] }));

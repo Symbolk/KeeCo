@@ -1,4 +1,4 @@
-// Run against LinKee-Community's --keeco-preview fixture. Both HTTPS names terminate on loopback.
+// Run against Linkee-Community's --keeco-preview fixture. Both HTTPS names terminate on loopback.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomBytes, createHash } from 'node:crypto';

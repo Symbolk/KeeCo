@@ -11,10 +11,10 @@ import type { EvaluationPort } from '@keeco/evaluation';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import { researchCapabilities } from '@keeco/contracts';
-import { researchToolDefinitions, type ResearchTools } from '@keeco/plugins/builtin/research';
+import { researchToolDefinitions, type ResearchTools } from '@keeco/plugins/research';
 import type { OptimizationRegistry } from '@keeco/optimization-runtime';
 import { canUseSessionAuthoring } from './session-authoring-access.js';
-import { PgSessionStore } from '@keeco/plugins/builtin/sessions';
+import { PgSessionStore } from '@keeco/plugins/sessions';
 import {
   PgCreatorStore,
   CreatorService,
@@ -29,7 +29,7 @@ import {
 import { createCreatorAgentDomain, type CreatorAgentDomainOptions } from '@keeco/agent-creator';
 import { createCreatorSkillDomain, type CreatorSkillDomainOptions } from '@keeco/skill-creator';
 import type { CreatorCodeArchive } from './creator-code.js';
-import { creatorModelPins } from '@keeco/plugins/builtin/authoring';
+import { creatorModelPins } from '@keeco/plugins/authoring';
 import { creatorResearchEvidence } from './creator-research-evidence.js';
 import {
   AgentAuthoringService,
@@ -39,7 +39,7 @@ import {
   CandidateConfigurationService,
   CandidatePluginResolutionService,
   PgAgentPlatformStore
-} from '@keeco/plugins/builtin/agents';
+} from '@keeco/plugins/agents';
 import {
   ModelPublicationRevisionService,
   PgModelPublicationRevisionStore,
@@ -51,7 +51,7 @@ import {
   SkillPublicationService,
   PgSkillPublicationStore,
   type SkillService
-} from '@keeco/plugins/builtin/skills';
+} from '@keeco/plugins/skills';
 import { modelDispatchDigest } from '@keeco/agent-runtime';
 import {
   createCreatorCandidateTests,
@@ -68,8 +68,8 @@ export interface CreatorTestModel {
   revisionDigest: string;
   fingerprint: string;
   protocol: string;
-  contextWindowTokens: number;
-  modelOutputTokens: number;
+  contextWindowTokens: number | null;
+  modelOutputTokens: number | null;
 }
 
 export interface CreatorAdditionalTestModels {
@@ -85,10 +85,10 @@ export interface CreatorAdditionalTestModels {
 }
 
 export interface CreatorHostStorage {
-  sessions: import('@keeco/plugins/builtin/sessions').SessionStore;
-  agents: import('@keeco/plugins/builtin/agents').AgentPlatformStore;
+  sessions: import('@keeco/plugins/sessions').SessionStore;
+  agents: import('@keeco/plugins/agents').AgentPlatformStore;
   models: import('@keeco/model-gateway').ModelPublicationRevisionStore;
-  skills: import('@keeco/plugins/builtin/skills').SkillPublicationStore;
+  skills: import('@keeco/plugins/skills').SkillPublicationStore;
   jobs: import('@keeco/creator-runtime').CreatorStore;
   tests: import('./creator-candidate-tests.js').CreatorTestLedger;
   canAuthor(actor: { tenantId: string; userId: string }): Promise<boolean>;
@@ -333,13 +333,13 @@ export function createPersonalCreatorServices(options: {
               ...(input.automaticRepair
                 ? {
                     callBudget: {
-                      maxInputTokens: pin.contextWindowTokens,
+                      maxInputTokens: pin.contextWindowTokens ?? 0,
                       inputAccounting: 'capacity-reservation' as const,
                       maxOutputTokens: Math.min(
                         creatorRepairBudget.maxOutputTokens,
-                        pin.modelOutputTokens || pin.contextWindowTokens
+                        pin.modelOutputTokens || pin.contextWindowTokens || 0
                       ),
-                      outputReservationTokens: pin.modelOutputTokens || pin.contextWindowTokens
+                      outputReservationTokens: pin.modelOutputTokens || pin.contextWindowTokens || 0
                     }
                   }
                 : {}),
@@ -414,13 +414,13 @@ export function createPersonalCreatorServices(options: {
           ...(input.automaticRepair
             ? {
                 callBudget: {
-                  maxInputTokens: pin.contextWindowTokens,
+                  maxInputTokens: pin.contextWindowTokens ?? 0,
                   inputAccounting: 'capacity-reservation' as const,
                   maxOutputTokens: Math.min(
                     creatorRepairBudget.maxOutputTokens,
-                    pin.modelOutputTokens || pin.contextWindowTokens
+                    pin.modelOutputTokens || pin.contextWindowTokens || 0
                   ),
-                  outputReservationTokens: pin.modelOutputTokens || pin.contextWindowTokens
+                  outputReservationTokens: pin.modelOutputTokens || pin.contextWindowTokens || 0
                 }
               }
             : {}),
@@ -680,13 +680,13 @@ export function createPersonalCreatorServices(options: {
                     signal: evaluationSignal ?? signal,
                     auditRequestId: operationId + ':' + sequence++,
                     callBudget: {
-                      maxInputTokens: pin.contextWindowTokens,
+                      maxInputTokens: pin.contextWindowTokens ?? 0,
                       inputAccounting: 'capacity-reservation',
                       maxOutputTokens: Math.min(
                         8192,
-                        pin.modelOutputTokens || pin.contextWindowTokens
+                        pin.modelOutputTokens || pin.contextWindowTokens || 0
                       ),
-                      outputReservationTokens: pin.modelOutputTokens || pin.contextWindowTokens
+                      outputReservationTokens: pin.modelOutputTokens || pin.contextWindowTokens || 0
                     },
                     beforeDispatch: async (request) => {
                       if (request.recoveryAttempt)

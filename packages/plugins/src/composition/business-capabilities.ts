@@ -1,8 +1,8 @@
 import type { Context, Fiber } from '@keeco/cordis';
 import type { Pool } from 'pg';
 import type { KnowledgeService } from '@keeco/knowledge';
-import type { CapabilityPermissionPort } from '../builtin/permissions/index.js';
-import type { BuiltinToolContribution } from '../builtin/types.js';
+import type { CapabilityPermissionPort } from '../modules/permissions/index.js';
+import type { BuiltinToolContribution } from '../modules/types.js';
 import { directoryRegistration, knowledgeRegistration } from './rows.js';
 import type { PluginRegistration } from './mount.js';
 

@@ -5,7 +5,7 @@ import { afterEach, expect, it } from 'vitest';
 import {
   fileSnapshot,
   prepareFilePermission
-} from '../packages/plugins/src/builtin/external-agents/file-permission.js';
+} from '../packages/plugins/src/modules/external-agents/file-permission.js';
 
 const roots: string[] = [];
 async function world() {

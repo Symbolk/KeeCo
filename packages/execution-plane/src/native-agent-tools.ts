@@ -1,4 +1,4 @@
-import { permissionSource } from '@keeco/plugins/builtin/permissions';
+import { permissionSource } from '@keeco/plugins/permissions';
 import {
   registerDiscoveryFilter,
   registerSessionInitialTools,
@@ -9,7 +9,7 @@ import { isBoundResourceRead } from './application-permission-port.js';
 import { resolveBoundToolCall } from './bound-tool-call.js';
 import { withAgentBindingUse, type AgentBindingUseGuard } from './agent-binding-use.js';
 import { capabilityDisplay } from './capability-presentation.js';
-import type { BuiltinToolContribution } from '@keeco/plugins/builtin';
+import type { BuiltinToolContribution } from '@keeco/plugins/catalog';
 import { createCoreToolContributions, mountBuiltinToolOwners } from '@keeco/plugins/composition';
 import type { CapabilityPermissions } from './capability-permissions.js';
 import {
@@ -24,40 +24,33 @@ import { type H2hService } from '@keeco/h2h';
 import { Service, type Context, type Plugin } from '@keeco/cordis';
 import { z } from 'zod';
 import type { ExecutionCommand, ExecutionReceipt, McpRegistryEntry } from '@keeco/contracts';
-import type {
-  SessionDelegation,
-  SessionResources,
-  SessionTitles
-} from '@keeco/plugins/builtin/sessions';
+import type { SessionDelegation, SessionResources, SessionTitles } from '@keeco/plugins/sessions';
 
-import type { GenuiService } from '@keeco/plugins/builtin/interactions';
+import type { GenuiService } from '@keeco/plugins/interactions';
 
 export interface NativeSessionCapabilities {
+  planRuntime?: NonNullable<import('@keeco/plugins/sessions').SessionRuntimeHost['planRuntime']>;
   beforeCodingFinish?(run: RunRecord): Promise<void>;
-  meetingTask?: NonNullable<
-    import('@keeco/plugins/builtin/sessions').SessionRuntimeHost['meetingTask']
-  >;
+  meetingTask?: NonNullable<import('@keeco/plugins/sessions').SessionRuntimeHost['meetingTask']>;
   goalCompletionPreflight?: ReturnType<
     typeof import('./goal-completion-preflight.js').createGoalCompletionPreflight
   >;
   meetingEvidence?: NonNullable<
-    import('@keeco/plugins/builtin/sessions').SessionRuntimeHost['meetingEvidence']
+    import('@keeco/plugins/sessions').SessionRuntimeHost['meetingEvidence']
   >;
-  management?: import('@keeco/plugins/builtin/work-management').WorkManagement;
+  management?: import('@keeco/plugins/work-management').WorkManagement;
   h2h?: H2hService;
   intentRouter?: IntentRouterService;
   automations?: ReturnType<typeof import('@keeco/automation').createSessionAutomationTools>;
-  media?: NonNullable<import('@keeco/plugins/builtin/sessions').SessionRuntimeHost['media']>;
+  media?: NonNullable<import('@keeco/plugins/sessions').SessionRuntimeHost['media']>;
   embeddings?: (
     run: RunRecord,
     model: string,
     request: import('@keeco/model-gateway').EmbeddingRequest
   ) => Promise<import('@keeco/model-gateway').EmbeddingResponse>;
-  attachments?: NonNullable<
-    import('@keeco/plugins/builtin/sessions').SessionRuntimeHost['attachments']
-  >;
+  attachments?: NonNullable<import('@keeco/plugins/sessions').SessionRuntimeHost['attachments']>;
   remoteDelegation?: NonNullable<
-    import('@keeco/plugins/builtin/sessions').SessionRuntimeHost['remoteDelegation']
+    import('@keeco/plugins/sessions').SessionRuntimeHost['remoteDelegation']
   >;
   delegations: SessionDelegation;
   resources: SessionResources;
@@ -68,7 +61,7 @@ export interface NativeSessionCapabilities {
   /** Project materials/search; absent = the tools fail closed with a clear error. */
   projects?: import('./project-tools.js').ProjectToolsAccess;
   /** Project file workspace; absent = the file tools fail closed. */
-  projectFiles?: import('@keeco/plugins/builtin/project-files').ProjectFileToolsPort;
+  projectFiles?: import('@keeco/plugins/project-files').ProjectFileToolsPort;
   projectGit?: import('./project-process-tools.js').ProjectGitToolsAccess;
   projectProcess?: import('./project-process-tools.js').ProjectProcessToolsAccess;
 }
@@ -89,12 +82,12 @@ import {
 import { newEntityId } from '@keeco/ids';
 import { HarnessError } from '@keeco/harness/runtime/types';
 import { OfficeArgumentError, OfficeServiceError } from '@keeco/office';
-import { WebSearchError, type WebSearchService } from '@keeco/plugins/builtin/websearch';
+import { WebSearchError, type WebSearchService } from '@keeco/plugins/websearch';
 import { coreMemoryRunEvidenceAuthorizer } from './core-memory-evidence.js';
 import { authorizeSessionMeetingReceipt } from './session-meeting-evidence.js';
-import type { SkillsAdmin } from '@keeco/plugins/builtin/skills';
-import type { AgentMemoryContexts, AgentMemorySource } from '@keeco/plugins/builtin/memory';
-import type { MemoryCommands } from '@keeco/plugins/builtin/memory';
+import type { SkillsAdmin } from '@keeco/plugins/skills';
+import type { AgentMemoryContexts, AgentMemorySource } from '@keeco/plugins/memory';
+import type { MemoryCommands } from '@keeco/plugins/memory';
 
 export interface NativeAgentToolOptions {
   sessionFileScope?(
@@ -135,8 +128,8 @@ export interface NativeAgentToolOptions {
   web?: () => Pick<WebSearchService, 'search' | 'fetch'> | null;
   instructions?: () => ExecutionInstructionProvider | null;
   skillsAdmin?: () => SkillsAdmin | null;
-  installedSkillCatalog?: import('@keeco/plugins/builtin/skills').SkillToolsHost['installedSkillCatalog'];
-  skillHub?: import('@keeco/plugins/builtin/skills').SkillToolsHost['skillHub'];
+  installedSkillCatalog?: import('@keeco/plugins/skills').SkillToolsHost['installedSkillCatalog'];
+  skillHub?: import('@keeco/plugins/skills').SkillToolsHost['skillHub'];
   skillSession?: (run: RunRecord) => Promise<string | null>;
   session?: () => NativeSessionCapabilities | null;
 }
@@ -520,6 +513,7 @@ export class NativeAgentTools implements ExecutionTarget {
     register: (definitions: readonly ToolDefinition[]) => () => void;
     runFor: NativeRunResolver;
     dispatchOf?: NativeToolBridgeInput['dispatchOf'];
+    childWaitOf?: NativeToolBridgeInput['childWaitOf'];
   }): () => void {
     if (this.closed) throw new Error('native_tool_owner_closed');
     const handles: (() => void)[] = [];
@@ -550,6 +544,7 @@ export class NativeAgentTools implements ExecutionTarget {
           invoke: (id, args, run, signal, dispatch) =>
             this.invokeTool(id, args, run, signal, dispatch),
           runFor: input.runFor,
+          ...(input.childWaitOf ? { childWaitOf: input.childWaitOf } : {}),
           ...(input.dispatchOf ? { dispatchOf: input.dispatchOf } : {})
         });
         if (tool.id === 'tools.load') {
@@ -677,6 +672,7 @@ export class NativeAgentTools implements ExecutionTarget {
       readonly callId: string;
       readonly attemptId?: string;
       readonly native?: import('@keeco/contracts').NativeToolDispatchReference;
+      readonly waitForChild?: <T>(work: () => Promise<T>, signal: AbortSignal) => Promise<T>;
       readonly toolCatalog?: readonly import('@keeco/agent-runtime').ModelToolSpec[];
     }
   ): Promise<Record<string, unknown>> {

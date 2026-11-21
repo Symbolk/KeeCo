@@ -1,0 +1,155 @@
+import { expect, test } from 'vitest';
+import { createPresentation } from '../../packages/plugins/src/modules/office/kernel/src/create.js';
+import {
+  applyCommands,
+  openDocument
+} from '../../packages/plugins/src/modules/office/kernel/src/document.js';
+import { displayList } from '../../packages/plugins/src/modules/office/kernel/src/render.js';
+import { validateCommands } from '../../packages/plugins/src/modules/office/kernel/src/validate-command.js';
+import type { DocumentCommand } from '../../packages/plugins/src/modules/office/kernel/src/protocol.js';
+import { capture, testHost } from './host.js';
+
+function characters(document: ReturnType<typeof openDocument>) {
+  const slide = document.model.slides[0]!;
+  const element = slide.elements[0]!;
+  const item = displayList(document.model, slide.slideId, document.parts).items.find(
+    (item) => item.elementId === element.elementId
+  )!;
+  return item.paragraphs!.flatMap((paragraph) =>
+    paragraph.runs.flatMap((run) =>
+      [...run.text].map((text) => ({
+        text,
+        baseline: run.baseline ?? 0,
+        fontSizePt: run.fontSizePt,
+        underline: run.underline ?? false,
+        bold: run.bold ?? false,
+        italic: run.italic ?? false,
+        strike: run.strike ?? false
+      }))
+    )
+  );
+}
+
+test('underlines only the selected scalars without resetting script baselines, and supports reopen and undo', () => {
+  const original = openDocument(createPresentation('A😀BC尾'), testHost);
+  const elementId = original.model.slides[0]!.elements[0]!.elementId;
+  const styled = applyCommands(
+    original,
+    [
+      {
+        type: 'setTextRangeStyle',
+        elementId,
+        range: { startScalar: 1, endScalar: 2 },
+        expectedText: '😀',
+        baseline: 30000
+      },
+      {
+        type: 'setTextRangeStyle',
+        elementId,
+        range: { startScalar: 2, endScalar: 3 },
+        expectedText: 'B',
+        baseline: -25000
+      }
+    ],
+    testHost
+  );
+  const source = openDocument(styled.output, testHost);
+  const before = characters(source);
+  const command = {
+    type: 'setTextRangeStyle' as const,
+    elementId,
+    range: { startScalar: 1, endScalar: 4 },
+    expectedText: '😀BC',
+    underline: true
+  };
+  const applied = applyCommands(source, [command], testHost);
+  expect(applied.certificate.f2).toBe('pass');
+  const reopened = openDocument(applied.output, testHost);
+  expect(characters(reopened)).toEqual(
+    before.map((char, index) => ({
+      ...char,
+      underline: index >= 1 && index < 4 ? true : char.underline
+    }))
+  );
+  expect(reopened.model.slides[0]!.elements[0]!.elementId).toBe(elementId);
+
+  const cleared = applyCommands(reopened, [{ ...command, underline: false }], testHost);
+  expect(characters(openDocument(cleared.output, testHost))).toEqual(before);
+  const undone = applyCommands(reopened, applied.inverse, testHost);
+  expect(characters(openDocument(undone.output, testHost))).toEqual(before);
+  expect(characters(source)).toEqual(before);
+});
+
+test.each(['bold', 'italic', 'underline', 'strike'] as const)(
+  'applies and clears selected %s without requiring a baseline',
+  (field) => {
+    const original = openDocument(createPresentation('A😀B尾'), testHost);
+    const elementId = original.model.slides[0]!.elements[0]!.elementId;
+    const initialized = applyCommands(
+      original,
+      [{ type: 'setElementStyle', elementId, [field]: false }],
+      testHost
+    );
+    const source = openDocument(initialized.output, testHost);
+    const before = characters(source);
+    const command = {
+      type: 'setTextRangeStyle' as const,
+      elementId,
+      range: { startScalar: 1, endScalar: 3 },
+      expectedText: '😀B',
+      [field]: true
+    };
+    const applied = applyCommands(source, [command], testHost);
+    const reopened = openDocument(applied.output, testHost);
+    expect(characters(reopened)).toEqual(
+      before.map((char, index) => ({
+        ...char,
+        [field]: index >= 1 && index < 3
+      }))
+    );
+    const cleared = applyCommands(reopened, [{ ...command, [field]: false }], testHost);
+    expect(characters(openDocument(cleared.output, testHost))).toEqual(before);
+  }
+);
+
+test('keeps malformed and empty style patches invalid when baseline is optional', () => {
+  const base = {
+    type: 'setTextRangeStyle',
+    elementId: 'example',
+    range: { startScalar: 0, endScalar: 1 },
+    expectedText: 'A'
+  };
+  for (const patch of [
+    {},
+    { baseline: 100001 },
+    { baseline: -100001 },
+    { baseline: 0.5 },
+    { baseline: '0' },
+    { underline: 'yes' }
+  ]) {
+    expect(capture(() => validateCommands([{ ...base, ...patch }]))).toMatchObject({
+      code: 'operationInvalid'
+    });
+  }
+});
+
+test('still enforces exact selection bounds and expected text without baseline', () => {
+  const source = openDocument(createPresentation('A😀B尾'), testHost);
+  const before = characters(source);
+  const elementId = source.model.slides[0]!.elements[0]!.elementId;
+  for (const patch of [
+    { range: { startScalar: 1, endScalar: 5 }, expectedText: '😀B尾' },
+    { range: { startScalar: 1, endScalar: 2 }, expectedText: 'B' }
+  ]) {
+    const command = {
+      type: 'setTextRangeStyle',
+      elementId,
+      underline: true,
+      ...patch
+    } as DocumentCommand;
+    expect(capture(() => applyCommands(source, [command], testHost))).toMatchObject({
+      code: 'textPreconditionFailed'
+    });
+    expect(characters(source)).toEqual(before);
+  }
+});

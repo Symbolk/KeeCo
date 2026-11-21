@@ -1,5 +1,5 @@
 import type { Pool } from 'pg';
-import type { NotificationService } from '@keeco/notifications';
+import type { NotificationService } from '@keeco/notification-service';
 import {
   companionSettingsSchema,
   defaultCompanionSettings,
@@ -208,9 +208,15 @@ export class CompanionNotifications {
     const announced = new Set(
       batch.notifications.filter((item) => item.announce).map((item) => item.id)
     );
+    const persistedShown = new Set(
+      rows.filter((row) => row.delivery_status === 'shown').map((row) => String(row.id))
+    );
     for (const status of ['failed', 'shown'] as const)
       for (const id of receipt[status]) {
         if (!allowed.has(id) || (status === 'failed' && !announced.has(id))) continue;
+        // The host repeats shown receipts while a notification is visible.
+        // A delayed first shown can still arrive during a failed delivery's retry interval.
+        if (status === 'shown' && persistedShown.has(id)) continue;
         await this.options.query(
           `INSERT INTO notification_system_delivery(notification_id,status,attempted_at)
         VALUES(?,?,?) ON CONFLICT(notification_id) DO UPDATE SET status=CASE WHEN notification_system_delivery.status='shown' THEN 'shown' ELSE excluded.status END,

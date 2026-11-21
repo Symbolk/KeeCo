@@ -6,7 +6,8 @@
   white-space: pre-wrap;
 }
 .plugin-documentation-link {
-  display: inline;
+  display: inline-flex;
+  vertical-align: middle;
   text-align: inherit;
 }
 .plugin-documentation-source {

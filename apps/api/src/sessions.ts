@@ -1,16 +1,12 @@
-import {
-  contentVisible,
-  readingPositionOf,
-  type ReadingPosition
-} from '@keeco/plugins/builtin/sessions';
-import { sessionCommandDefinitions } from '@keeco/plugins/builtin/session-commands';
+import { contentVisible, readingPositionOf, type ReadingPosition } from '@keeco/plugins/sessions';
+import { sessionCommandDefinitions } from '@keeco/plugins/session-commands';
 import { StandardPluginError } from '@keeco/plugin-platform';
 import { sessionSubmissionRequestSchema, sessionOfficeScenarioSchema } from '@keeco/contracts';
 import { z } from 'zod';
 import { isGraphAgentSpec } from '@keeco/agent-platform';
 import { managementRequestContext } from './management-credentials.js';
 import { newEntityId } from '@keeco/ids';
-import type { SkillService } from '@keeco/plugins/builtin/skills';
+import type { SkillService } from '@keeco/plugins/skills';
 import { ensureRecommendedSkills } from './office-scenario-skills.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
@@ -29,7 +25,7 @@ import {
   type SessionRecord,
   type SessionStore,
   type SessionTitles
-} from '@keeco/plugins/builtin/sessions';
+} from '@keeco/plugins/sessions';
 import {
   sessionApplicationFor,
   sessionApplicationFailureOf,
@@ -65,6 +61,10 @@ const sessionPatchRequestSchema = z.strictObject({
   archive: z.boolean().optional()
 });
 
+const sessionDeleteRequestSchema = z.strictObject({
+  expectedRevision: z.number().int().nonnegative()
+});
+
 /**
  * E-CEIL (A02 slice 34): trusted authority facts for the actor's ceiling.
  * When provided, actorOf builds the ceiling from the identity domain's typed
@@ -95,11 +95,11 @@ export interface SessionRouteOptions {
   };
   automationSessions?: import('@keeco/automation').AutomationSessionLookup;
   nativeSources?: Pick<
-    import('@keeco/plugins/builtin/external-agents').NativeAgentCatalogLinks,
+    import('@keeco/plugins/external-agents').NativeAgentCatalogLinks,
     'sources' | 'history'
   >;
-  personalCompanion?: import('@keeco/plugins/builtin/sessions').PersonalCompanionRepository;
-  projects?: import('@keeco/plugins/builtin/sessions').ProjectRepository;
+  personalCompanion?: import('@keeco/plugins/sessions').PersonalCompanionRepository;
+  projects?: import('@keeco/plugins/sessions').ProjectRepository;
   scenarioSkills?: SkillService;
   context?: SessionContextService;
   commandPlugins?: import('./session-command-plugins.js').SessionCommandPlugins;
@@ -1464,6 +1464,64 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
       });
     }
     return reply.send({ title: result.session.title, revision: result.session.revision });
+  });
+
+  // ---- Product edits: delete (tombstone) ------------------------------------------------
+
+  // Deleting tombstones the session: the record and its events stay in the
+  // store, but every read surface already excludes `tombstoned` sessions, so
+  // the conversation vanishes from history and rejects further reads. This
+  // mirrors the archive flow and reuses its `session.archive` authority.
+  app.delete('/api/v1/sessions/:sessionId', async (request, reply) => {
+    const actor = requireActor(request, reply);
+    if ('status' in actor) return reply;
+    const { sessionId } = request.params as { sessionId: string };
+    const scope = { tenantId: tenantOf(actor) };
+    const parsed = sessionDeleteRequestSchema.safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return sendError(request, reply, {
+        status: 400,
+        code: 'invalid_request',
+        message: '请求内容不合法。'
+      });
+    }
+    const session = await store.getSession(scope, sessionId);
+    if (!session) {
+      return sendError(request, reply, {
+        status: 404,
+        code: 'session_not_found',
+        message: '会话不存在。'
+      });
+    }
+    const allowed = await requireRole(scope, actor, sessionId, 'session.archive');
+    if (!('ok' in allowed)) return sendError(request, reply, allowed);
+    const denied = await applicationCheck(request, ['sessions.manage']);
+    if (denied) return sendError(request, reply, denied);
+    if (!canTransitionSessionLifecycle(session.lifecycle, 'tombstoned')) {
+      return sendError(request, reply, {
+        status: 409,
+        code: 'lifecycle_invalid',
+        message: `会话状态不能从 ${session.lifecycle} 变为 tombstoned。`
+      });
+    }
+    let result;
+    try {
+      result = await applicationWrap(request, ['sessions.manage'], () =>
+        store.setLifecycle(scope, sessionId, 'tombstoned', parsed.data.expectedRevision, new Date())
+      );
+    } catch (error) {
+      const application = sessionApplicationFailureOf(error);
+      if (application) return sendError(request, reply, application);
+      throw error;
+    }
+    if (result.outcome === 'revision_conflict') {
+      return sendError(request, reply, {
+        status: 409,
+        code: 'revision_conflict',
+        message: '会话已被其他修改更新，请刷新后重试。'
+      });
+    }
+    return reply.send({ lifecycle: result.session.lifecycle, revision: result.session.revision });
   });
 
   // ---- T3 control: stop / continue / cancel_queued --------------------------------------

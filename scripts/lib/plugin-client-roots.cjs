@@ -3,7 +3,7 @@ const path = require('node:path');
 
 /** Discover browser owners for both the real repository and isolated audit fixtures. */
 function pluginClientRoots(repositoryRoot) {
-  const builtin = path.join(repositoryRoot, 'packages/plugins/src/builtin');
+  const builtin = path.join(repositoryRoot, 'packages/plugins/src/modules');
   if (!fs.existsSync(builtin)) return [];
   const roots = [];
   function visit(directory) {

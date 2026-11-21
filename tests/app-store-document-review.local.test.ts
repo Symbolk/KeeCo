@@ -167,4 +167,4 @@ it('retains original document proposals across application revocation, host rest
     await host.close();
     await rm(root, { recursive: true, force: true });
   }
-}, 30000);
+});

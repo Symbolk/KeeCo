@@ -11,7 +11,7 @@ import {
   type ProjectShellRequest,
   type ProjectShellScope,
   type ShellOutputCursor
-} from '@keeco/plugins/builtin/project-files';
+} from '@keeco/plugins/project-files';
 import { ShellOutput, shellOutputAfter, type ShellOutputSnapshot } from './project-shell-output.js';
 import { runProjectShell, type ShellExit } from './project-shell-sandbox.js';
 import type { ShellNetworkOptions } from './project-shell-network.js';

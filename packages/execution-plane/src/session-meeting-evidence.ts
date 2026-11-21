@@ -1,15 +1,15 @@
 import { personalDataOwnerId, personalDataOwnerRef } from '@keeco/identity/portable';
-import type { SessionRuntimeHost } from '@keeco/plugins/builtin/sessions';
+import type { SessionRuntimeHost } from '@keeco/plugins/sessions';
 import type {
   MeetingActor,
   MeetingEvidenceQuery,
   MeetingEvidencePage
-} from '@keeco/plugins/builtin/meeting';
-import { permissionSource } from '@keeco/plugins/builtin';
+} from '@keeco/plugins/meeting';
+import { permissionSource } from '@keeco/plugins/catalog';
 import type { CapabilityPermissions } from './capability-permissions.js';
 import { isDeepStrictEqual } from 'node:util';
 import type { RunRecord, RunToolEvidence } from '@keeco/agent-runtime';
-import { meetingEvidenceQuery } from '@keeco/plugins/builtin/meeting';
+import { meetingEvidenceQuery } from '@keeco/plugins/meeting';
 
 /** A receipt is not a permission grant. Re-read current authority before replaying it. */
 export async function authorizeSessionMeetingReceipt(
@@ -89,7 +89,7 @@ export function createSessionMeetingEvidenceReader(
 /** Native meeting tools use the same per-call authorization as the existing read tool. */
 export function createSessionMeetingTaskTools(
   permissions: CapabilityPermissions,
-  resolve: () => Pick<import('@keeco/plugins/builtin/meeting').MeetingService, 'next' | 'update'>,
+  resolve: () => Pick<import('@keeco/plugins/meeting').MeetingService, 'next' | 'update'>,
   nativeGuard?: (
     run: RunRecord,
     input: Record<string, unknown>,

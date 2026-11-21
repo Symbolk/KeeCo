@@ -1,4 +1,11 @@
-import type { BrowserViewport } from '@keeco/contracts/interaction';
+import type {
+  BrowserPageAction,
+  HumanDragAction,
+  HumanWheelAction,
+  BrowserPageTab,
+  BrowserViewport,
+  SemanticAction
+} from '@keeco/contracts/interaction';
 import { apiBaseUrl, apiCommand, apiQuery, apiRequest } from './client';
 import { getActiveTenantScope } from './tenantScope';
 import { withRequestDeadline } from './requestDeadline';
@@ -29,9 +36,14 @@ export type InteractionWaitingOn = 'human_input' | 'agent_step' | 'nothing';
 
 /** GET /state —— 全量事实（resync 检测所需 fence/cursor/revision）。 */
 export interface InteractionStateFacts {
+  agentHasControl?: boolean;
   status?: string;
   hostRestarted?: boolean;
-  browserPage?: { url?: string; replacesResourceId?: string; recovery?: 'opening' | 'failed' };
+  browserPage?: {
+    url?: string;
+    replacesResourceId?: string;
+    recovery?: 'available' | 'opening' | 'failed';
+  };
   resourceId: string;
   controlMode: 'agent' | 'human';
   controller: { subjectId: string; since: string } | null;
@@ -120,6 +132,10 @@ export interface InteractionObservation {
 
 /** 语义动作（与模型同一联合的客户端子集——activate/set_text/pointer）。 */
 export type InteractionSemanticAction =
+  | BrowserPageAction
+  | HumanDragAction
+  | HumanWheelAction
+  | Extract<SemanticAction, { kind: 'drag' }>
   | {
       kind: 'scroll';
       target: { observationId: string; targetRef: string; revision: number };
@@ -221,12 +237,21 @@ export const interactionsApi = {
       controllerToken
     }),
   pageInfo: (resourceId: string) =>
-    apiQuery<{ url: string; title: string; canGoBack?: boolean; canGoForward?: boolean }>(
-      interactionPath(resourceId, '/navigation')
-    ),
+    apiQuery<{
+      url: string;
+      title: string;
+      canGoBack?: boolean;
+      canGoForward?: boolean;
+      tabs?: BrowserPageTab[];
+    }>(interactionPath(resourceId, '/navigation')),
   launch: (
     input: (
-      | { kind: 'browser'; url: string; replacesResourceId?: string | undefined }
+      | {
+          kind: 'browser';
+          url: string;
+          replacesResourceId?: string | undefined;
+          restartOnly?: true;
+        }
       | { kind: 'computer'; appRef: string }
     ) & {
       sessionId?: string;
@@ -331,10 +356,10 @@ export const interactionsApi = {
       )
     ),
 
-  resume: (resourceId: string, workflow = false) =>
+  resume: (resourceId: string, workflow = false, expectedFence?: number) =>
     apiCommand<InteractionResumeResult>(
       interactionPath(resourceId, '/resume'),
-      undefined,
+      expectedFence === undefined ? undefined : { expectedFence },
       workflow ? { query: { workflow: true } } : undefined
     ),
 
@@ -485,6 +510,7 @@ export class InteractionLaneClient {
     if (this.socket) return Promise.resolve();
     return new Promise<void>((resolve, reject) => {
       let settled = false;
+      let admitted = false;
       let socket: WebSocket;
       try {
         const url = interactionLaneURL();
@@ -501,13 +527,17 @@ export class InteractionLaneClient {
         clearTimeout(timer);
         this.cancelOpen = undefined;
         reject(new Error(message));
+        if (this.socket === socket) {
+          this.socket = undefined;
+          socket.close();
+        }
       };
       const timer = setTimeout(() => {
         fail('连接交互画面超时，请重新连接');
-        this.close();
       }, 15000);
       this.cancelOpen = () => fail('交互画面连接已取消');
       socket.onopen = () => {
+        if (this.socket !== socket) return;
         socket.send(
           JSON.stringify({
             wireVersion: 1,
@@ -519,11 +549,13 @@ export class InteractionLaneClient {
         );
       };
       socket.onmessage = (event) => {
+        if (this.socket !== socket) return;
         const message = parseLaneMessage(event.data);
         if (!message) return;
         if (message.lane === 'watch_result') {
           this.events.onWatchResult?.(message.admitted, message.refused);
           if (message.admitted && !settled) {
+            admitted = true;
             settled = true;
             clearTimeout(timer);
             this.cancelOpen = undefined;
@@ -533,6 +565,7 @@ export class InteractionLaneClient {
           }
           return;
         }
+        if (!admitted) return;
         if (message.lane === 'view') this.events.onFrame?.(message.frame);
         if (message.lane === 'control_result')
           this.events.onControlResult?.(

@@ -666,7 +666,7 @@
   color: var(--ant-color-error-text);
   background: var(--ant-color-error-bg);
 }
-.home-pending-schedule .home-pending-icon {
+.home-pending-calendar .home-pending-icon {
   color: var(--sess-accent);
   background: color-mix(in srgb, var(--sess-accent) 9%, transparent);
 }

@@ -24,8 +24,8 @@ import {
   verifyDshBundleSource,
   toBundlePackageSupply
 } from '@keeco/imports';
-import { pluginPackageNameSchema } from '@keeco/contracts';
-import { buildPluginTarget } from '@keeco/plugins/compatibility/dsh';
+import { pluginPackageNameSchema, UnsupportedManifestPluginDeclaration } from '@keeco/contracts';
+import { buildPluginTarget, pluginTargetDigest } from '@keeco/plugins/compatibility/dsh';
 import { SafeWebTransport, type ACLPolicy } from '@keeco/websearch';
 import {
   StandardPluginError,
@@ -179,14 +179,19 @@ export class PluginMarketAcquisition {
       const manifest = JSON.parse(
         Buffer.from(rawFiles.find((file) => file.path === 'package.json')!.content).toString('utf8')
       );
-      verifyDshBundleSource(source, manifest);
-      const name = `@keeco-adapted/dsh-${createHash('sha256').update(source.name).digest('hex').slice(0, 24)}`;
-      const target = buildPluginTarget({
-        files: rawFiles,
-        target: 'keeco',
-        name,
-        version: source.version
-      });
+      const native = verifyDshBundleSource(source, manifest).format === 'keeco';
+      const name = native
+        ? source.name
+        : `@keeco-adapted/dsh-${createHash('sha256').update(source.name).digest('hex').slice(0, 24)}`;
+      const digest = native ? pluginTargetDigest(rawFiles) : null;
+      const target = digest
+        ? { files: rawFiles, sourceDigest: digest, targetDigest: digest, findings: [] }
+        : buildPluginTarget({
+            files: rawFiles,
+            target: 'keeco',
+            name,
+            version: source.version
+          });
       if (!target.targetDigest)
         return {
           status: 'unsupported' as const,
@@ -252,6 +257,13 @@ export function registerPluginMarketRoutes(
           return await market.index(actor, indexInput.parse(request.body).indexUrl);
         return await market.import(actor, installInput.parse(request.body));
       } catch (cause) {
+        if (
+          cause instanceof UnsupportedManifestPluginDeclaration ||
+          (cause instanceof StandardPluginError &&
+            (cause.reason === 'manifest_plugin_declaration_unsupported' ||
+              cause.reason === 'bundle_contract_required'))
+        )
+          return reply.code(400).send({ error: { code: 'invalid_package', reason: cause.reason } });
         if (cause instanceof StandardPluginError)
           return reply
             .code(cause.code === 'unauthorized' ? 403 : 409)

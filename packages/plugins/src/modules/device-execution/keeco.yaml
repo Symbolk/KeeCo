@@ -1,0 +1,78 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: computer
+  icon: icon.svg
+  displayName: 设备操作
+  summary: 通过受信宿主查看屏幕，并执行获准的键鼠操作。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      displayName: computer
+      summary: computer
+  tags:
+    zh-CN:
+      - 设备控制
+      - 屏幕
+    en:
+      - Device control
+      - Screen
+spec:
+  operations:
+    computer.open:
+      kind: session
+      entry: keeco-device-execution
+      version: 1.0.0
+      title: computer.open
+      description: computer.open
+      availability: host
+      permissions:
+        computer:
+          resourceType: computer
+          action: computer.open
+    computer.observe:
+      kind: session
+      entry: keeco-device-execution
+      version: 1.0.0
+      title: computer.observe
+      description: computer.observe
+      availability: host
+      permissions:
+        computer:
+          resourceType: computer
+          action: computer.observe
+    computer.act:
+      kind: session
+      entry: keeco-device-execution
+      version: 1.0.0
+      title: computer.act
+      description: computer.act
+      availability: host
+      permissions:
+        computer:
+          resourceType: computer
+          action: computer.act
+    computer.close:
+      kind: session
+      entry: keeco-device-execution
+      version: 1.0.0
+      title: computer.close
+      description: computer.close
+      availability: host
+      permissions:
+        computer:
+          resourceType: computer
+          action: computer.close
+    computer.query:
+      kind: application
+      entry: keeco-device-execution
+      version: 1.0.0
+      title: 查询设备状态
+      description: 查询设备操作会话的当前状态。
+      operation: computer.query
+      availability: host
+      permissions:
+        computer:
+          resourceType: computer
+          action: computer.query

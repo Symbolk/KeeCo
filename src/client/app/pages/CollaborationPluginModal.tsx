@@ -11,7 +11,7 @@ import { useCollaborationPluginCatalog } from '@keeco/shared/hooks';
 import {
   useCollaborationPlugins,
   useReviseCollaborationPlugins
-} from '@keeco/plugins/builtin/sessions/client/hooks/collaboration';
+} from '@keeco/plugins/sessions/client/hooks/collaboration';
 import {
   Alert,
   Select as AntSelect,
@@ -24,7 +24,8 @@ import {
 } from '@keeco/components/basic';
 import { CatalogItem } from '@keeco/components/advanced';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
-import { Ban, Plug } from 'lucide-react';
+import { Ban } from 'lucide-react';
+import { SpectrumIcon } from '@keeco/shared/icons/SpectrumIcon';
 import type { ReactNode } from 'react';
 import { useEffect, useMemo, useState } from 'react';
 import './CollaborationPluginModal.css';
@@ -64,7 +65,7 @@ export function CollaborationPluginModal({
       title={
         <div className="plugin-combination-modal__title">
           <span className="plugin-combination-modal__mark">
-            <Plug size={19} aria-hidden />
+            <SpectrumIcon name="plugin" size={19} />
           </span>
           <span>
             <strong>{interfaceCopy('当前任务的插件')}</strong>
@@ -831,7 +832,7 @@ function AvailablePlugin({
 }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
-  const canConfigure = Boolean(onInspect && pluginSupportsConfiguration(plugin));
+  const canInspectConfiguration = Boolean(onInspect && pluginSupportsConfiguration(plugin));
   return (
     <PluginCatalogRow
       plugin={plugin}
@@ -839,16 +840,16 @@ function AvailablePlugin({
       className="is-available"
       actions={
         <div className="plugin-combination-choice-actions">
-          {canConfigure ? (
+          {canInspectConfiguration ? (
             <TextButton
               autoInsertSpace={false}
               htmlType="button"
               className="plugin-quiet-action"
-              aria-label={interfaceCopy('配置插件 {{v0}}', { v0: plugin.name })}
+              aria-label={interfaceCopy('查看{{v0}}配置状态', { v0: plugin.name })}
               onClick={() => onInspect?.(plugin)}
               type="text"
             >
-              {interfaceCopy('配置')}
+              {interfaceCopy('配置状态')}
             </TextButton>
           ) : null}
           {plugin.selectable ? (
@@ -869,7 +870,7 @@ function AvailablePlugin({
             >
               {interfaceCopy('添加')}
             </TextButton>
-          ) : !canConfigure ? (
+          ) : !canInspectConfiguration ? (
             <span
               className="plugin-combination-unavailable"
               aria-label={interfaceCopy('不可用')}

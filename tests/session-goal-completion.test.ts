@@ -20,7 +20,7 @@ import {
 import { SessionAdvance, type RunFacts } from '@keeco/execution-plane';
 import { reconcileSessionGoalCompletion } from '../packages/execution-plane/src/session-goal-completion.js';
 import { createGoalCompletionPreflight } from '../packages/execution-plane/src/goal-completion-preflight.js';
-import { goalCompletionEvidence } from '../packages/plugins/src/builtin/sessions/goal-completion-evidence.js';
+import { goalCompletionEvidence } from '../packages/plugins/src/modules/sessions/goal-completion-evidence.js';
 
 it('keeps an unavailable Git preview as observation without rejecting valid staging metadata', async () => {
   const report = {

@@ -376,5 +376,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       await pool.end();
       rmSync(directory, { recursive: true, force: true });
     }
-  }
+  },
+  // This scenario migrates a private schema and boots the complete API before exercising each membership state.
+  60_000
 );

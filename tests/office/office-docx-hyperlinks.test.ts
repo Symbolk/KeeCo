@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
-import { DocxFormatEngine } from '../../packages/plugins/src/builtin/office/service/src/docx-format.js';
-import { OoxmlPackage } from '../../packages/plugins/src/builtin/office/service/src/ooxml-package.js';
-import { scopesAuthorize } from '../../packages/plugins/src/builtin/office/service/src/review-scope.js';
+import { DocxFormatEngine } from '../../packages/plugins/src/modules/office/service/src/docx-format.js';
+import { OoxmlPackage } from '../../packages/plugins/src/modules/office/service/src/ooxml-package.js';
+import { scopesAuthorize } from '../../packages/plugins/src/modules/office/service/src/review-scope.js';
 
 const engine = new DocxFormatEngine();
 const source = () =>

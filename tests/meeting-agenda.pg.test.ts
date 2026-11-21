@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { cloudCredentialWorld } from './helpers/cloud-credentials.js';
-import { createPgMeetingStore } from '@keeco/plugins/builtin/meeting';
-import { createPgAgendaStore } from '@keeco/plugins/builtin/meeting-agenda';
+import { createPgMeetingStore } from '@keeco/plugins/meeting';
+import { createPgAgendaStore } from '@keeco/plugins/agenda';
 
 it('keeps online agenda, projects and shared meeting sessions in the authenticated account', async () => {
   const w = await cloudCredentialWorld();
@@ -32,6 +32,11 @@ it('keeps online agenda, projects and shared meeting sessions in the authenticat
       Array.from({ length: 24 }, () => get('/api/v1/meeting-agenda/capability'))
     );
     for (const response of concurrent) expect(response.statusCode, response.body).toBe(200);
+    const legacyCatalog = await w.pool.query(
+      "SELECT 1 FROM plugin_resource_source_items WHERE owner_id=$1 AND source_identity='keeco.native-descriptions'",
+      [owner.json().accountId]
+    );
+    expect(legacyCatalog.rows).toEqual([]);
     expect(capability.json()).toMatchObject({
       available: true,
       meetingSession: true,

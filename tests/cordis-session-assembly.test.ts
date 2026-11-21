@@ -40,6 +40,70 @@ describe('Cordis session composition (no tool projection)', () => {
     }
   });
 
+  it('resolves a selected Bundle through its live owner on each dispatch without catalog discovery', async () => {
+    const root = new Context();
+    const application = openComposition(root, []);
+    const selection = { installationId: 'installed-consult', controlVersion: 1, operations: [] };
+    const principal = {
+      subject: { kind: 'user' as const, id: 'user' },
+      tenantId: 'tenant',
+      workspaceId: 'workspace',
+      delegatedBy: null,
+      source: 'http-session' as const
+    };
+    const catalog = vi.fn().mockRejectedValue(new Error('unexpected catalog discovery'));
+    const owner = {
+      handles: vi.fn().mockResolvedValue(true),
+      compose: vi
+        .fn()
+        .mockResolvedValueOnce({
+          tools: [],
+          composition: [
+            {
+              selection,
+              entry: { id: 'consult', name: 'consult' },
+              version: 'v1',
+              provide: [],
+              inject: []
+            }
+          ],
+          product: {
+            sourceNamespace: 'bundle',
+            packageKey: 'consult',
+            name: 'Consult',
+            summary: '',
+            publisher: 'Publisher'
+          }
+        })
+        .mockRejectedValueOnce(new Error('Bundle installation changed'))
+    };
+    const resolve = () =>
+      resolveSessionPluginComposition(
+        null,
+        [],
+        principal,
+        [selection],
+        catalog,
+        application,
+        null,
+        owner
+      );
+    try {
+      const resolved = await resolve();
+      expect(resolved.composition[0]?.sessionPluginProduct).toMatchObject({
+        sourceNamespace: 'bundle',
+        packageKey: 'consult',
+        name: 'Consult'
+      });
+      await expect(resolve()).rejects.toThrow('Bundle installation changed');
+      expect(owner.compose).toHaveBeenCalledTimes(2);
+      expect(catalog).not.toHaveBeenCalled();
+    } finally {
+      await application.dispose();
+      await root.fiber.dispose();
+    }
+  });
+
   it('keeps graph Agent plugin services and prompt hooks alive between rounds and releases the exact scope', async () => {
     let mounted = 0;
     let released = 0;

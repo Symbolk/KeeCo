@@ -13,9 +13,9 @@ import {
   type DataInvocation,
   type VersionRef,
   type DataDirectoryPort
-} from '@keeco/plugins/builtin/data';
+} from '@keeco/plugins/data';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
-import * as dataDomain from '@keeco/plugins/builtin/data';
+import * as dataDomain from '@keeco/plugins/data';
 import { AsyncResource } from 'node:async_hooks';
 
 let root: string, db: SqliteDatabase;

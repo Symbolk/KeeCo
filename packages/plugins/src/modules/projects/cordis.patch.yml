@@ -1,0 +1,3 @@
+- insert:
+    - id: keeco-projects
+      name: '@keeco/plugins/projects'

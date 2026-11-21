@@ -1,0 +1,454 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: device-link
+  icon: icon.svg
+  displayName: KeeCo 设备连接
+  summary: 配对 KeeCo 设备并管理设备间的连接。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      displayName: KeeCo device connections
+      summary: Pair KeeCo devices and manage connections between them.
+  tags:
+    zh-CN:
+      - 设备配对
+      - 连接
+    en:
+      - Device pairing
+      - Connections
+spec:
+  operations:
+    device-link.renew-certificate:
+      kind: service
+      entry: keeco-device-link
+      version: 1.0.0
+      title: 续签设备证书
+      description: 续签设备证书
+      operation: renew-certificate
+      availability: host
+      permissions:
+        device-link:
+          resourceType: device-link
+          action: renew-certificate
+    device-link.sync-resources:
+      kind: service
+      entry: keeco-device-link
+      version: 1.0.0
+      title: 列出可分享的资源
+      description: 列出可分享的资源
+      operation: sync-resources
+      availability: host
+      permissions:
+        device-link:
+          resourceType: device-link
+          action: sync-resources
+    device-link.webrtc:
+      kind: service
+      entry: keeco-device-link
+      version: 1.0.0
+      title: 配置设备直连
+      description: 配置设备直连
+      operation: webrtc
+      availability: host
+      permissions:
+        device-link:
+          resourceType: device-link
+          action: webrtc
+    device-link.relay:
+      kind: service
+      entry: keeco-device-link
+      version: 1.0.0
+      title: 配置中继
+      description: 配置中继
+      operation: relay
+      availability: host
+      permissions:
+        device-link:
+          resourceType: device-link
+          action: relay
+    device-link.status:
+      kind: service
+      entry: keeco-device-link
+      version: 1.0.0
+      title: 查看设备状态
+      description: 查看设备状态
+      operation: status
+      availability: host
+      permissions:
+        device-link:
+          resourceType: device-link
+          action: status
+    device-link.prepare:
+      kind: service
+      entry: keeco-device-link
+      version: 1.0.0
+      title: 准备连接
+      description: 准备连接
+      operation: prepare
+      availability: host
+      permissions:
+        device-link:
+          resourceType: device-link
+          action: prepare
+    device-link.configure:
+      kind: service
+      entry: keeco-device-link
+      version: 1.0.0
+      title: 配置监听网络
+      description: 配置监听网络
+      operation: configure
+      availability: host
+      permissions:
+        device-link:
+          resourceType: device-link
+          action: configure
+    device-link.invite:
+      kind: service
+      entry: keeco-device-link
+      version: 1.0.0
+      title: 创建配对邀请
+      description: 创建配对邀请
+      operation: invite
+      availability: host
+      permissions:
+        device-link:
+          resourceType: device-link
+          action: invite
+    device-link.cancel-invite:
+      kind: service
+      entry: keeco-device-link
+      version: 1.0.0
+      title: 取消邀请
+      description: 取消邀请
+      operation: cancel-invite
+      availability: host
+      permissions:
+        device-link:
+          resourceType: device-link
+          action: cancel-invite
+    device-link.preview:
+      kind: service
+      entry: keeco-device-link
+      version: 1.0.0
+      title: 预览配对邀请
+      description: 预览配对邀请
+      operation: preview
+      availability: host
+      permissions:
+        device-link:
+          resourceType: device-link
+          action: preview
+    device-link.join:
+      kind: service
+      entry: keeco-device-link
+      version: 1.0.0
+      title: 加入设备
+      description: 加入设备
+      operation: join
+      availability: host
+      permissions:
+        device-link:
+          resourceType: device-link
+          action: join
+    device-link.sync:
+      kind: service
+      entry: keeco-device-link
+      version: 1.0.0
+      title: 刷新配对状态
+      description: 刷新配对状态
+      operation: sync
+      availability: host
+      permissions:
+        device-link:
+          resourceType: device-link
+          action: sync
+    device-link.decide:
+      kind: service
+      entry: keeco-device-link
+      version: 1.0.0
+      title: 接受或拒绝配对
+      description: 接受或拒绝配对
+      operation: decide
+      availability: host
+      permissions:
+        device-link:
+          resourceType: device-link
+          action: decide
+    device-link.revoke:
+      kind: service
+      entry: keeco-device-link
+      version: 1.0.0
+      title: 撤销配对
+      description: 撤销配对
+      operation: revoke
+      availability: host
+      permissions:
+        device-link:
+          resourceType: device-link
+          action: revoke
+    device-link.sessions-list:
+      kind: service
+      entry: keeco-device-link
+      version: 1.0.0
+      title: 查看共享会话
+      description: 查看共享会话
+      operation: sessions-list
+      availability: host
+      permissions:
+        device-link:
+          resourceType: device-link
+          action: sessions-list
+    device-link.sessions-request:
+      kind: service
+      entry: keeco-device-link
+      version: 1.0.0
+      title: 访问共享会话
+      description: 访问共享会话
+      operation: sessions-request
+      availability: host
+      permissions:
+        device-link:
+          resourceType: device-link
+          action: sessions-request
+    device-link.grant:
+      kind: service
+      entry: keeco-device-link
+      version: 1.0.0
+      title: 授予设备权限
+      description: 授予设备权限
+      operation: grant
+      availability: host
+      permissions:
+        device-link:
+          resourceType: device-link
+          action: grant
+    device-link.revoke-grant:
+      kind: service
+      entry: keeco-device-link
+      version: 1.0.0
+      title: 撤销设备权限
+      description: 撤销设备权限
+      operation: revoke-grant
+      availability: host
+      permissions:
+        device-link:
+          resourceType: device-link
+          action: revoke-grant
+    device-link.check-connection:
+      kind: service
+      entry: keeco-device-link
+      version: 1.0.0
+      title: 检查连接
+      description: 检查连接
+      operation: check-connection
+      availability: host
+      permissions:
+        device-link:
+          resourceType: device-link
+          action: check-connection
+    device-link.inspect:
+      kind: service
+      entry: keeco-device-link
+      version: 1.0.0
+      title: 查看设备授权详情
+      description: 查看设备授权详情
+      operation: inspect
+      availability: host
+      permissions:
+        device-link:
+          resourceType: device-link
+          action: inspect
+  publicActions:
+    device-link.prepare:
+      order: 1
+      metadata:
+        i18n:
+          en:
+            title: Prepare a connection
+            description: Prepare a connection
+    device-link.invite:
+      order: 2
+      metadata:
+        i18n:
+          en:
+            title: Create an invitation
+            description: Create an invitation
+    device-link.cancel-invite:
+      order: 3
+      metadata:
+        i18n:
+          en:
+            title: Cancel an invitation
+            description: Cancel an invitation
+    device-link.preview:
+      order: 4
+      metadata:
+        i18n:
+          en:
+            title: Preview an invitation
+            description: Preview an invitation
+    device-link.join:
+      order: 5
+      metadata:
+        i18n:
+          en:
+            title: Join a device
+            description: Join a device
+    device-link.sync:
+      order: 6
+      metadata:
+        i18n:
+          en:
+            title: Refresh pairing status
+            description: Refresh pairing status
+    device-link.decide:
+      order: 7
+      metadata:
+        i18n:
+          en:
+            title: Approve or decline a request
+            description: Approve or decline a request
+    device-link.revoke:
+      order: 8
+      metadata:
+        i18n:
+          en:
+            title: Revoke a pairing
+            description: Revoke a pairing
+    device-link.sync-resources:
+      order: 9
+      metadata:
+        i18n:
+          en:
+            title: List resources for sharing
+            description: List resources for sharing
+    device-link.sessions-list:
+      order: 10
+      metadata:
+        i18n:
+          en:
+            title: List shared sessions
+            description: List shared sessions
+    device-link.sessions-request:
+      order: 11
+      metadata:
+        i18n:
+          en:
+            title: Access a shared session
+            description: Access a shared session
+    device-link.grant:
+      order: 12
+      metadata:
+        i18n:
+          en:
+            title: Grant device access
+            description: Grant device access
+    device-link.revoke-grant:
+      order: 13
+      metadata:
+        i18n:
+          en:
+            title: Revoke device access
+            description: Revoke device access
+    device-link.status:
+      order: 14
+      metadata:
+        i18n:
+          en:
+            title: View device status
+            description: View device status
+    device-link.configure:
+      order: 15
+      metadata:
+        i18n:
+          en:
+            title: Configure the network
+            description: Configure the network
+    device-link.renew-certificate:
+      order: 16
+      metadata:
+        i18n:
+          en:
+            title: Renew a device certificate
+            description: Renew a device certificate
+    device-link.webrtc:
+      order: 17
+      metadata:
+        i18n:
+          en:
+            title: Configure a direct connection
+            description: Configure a direct connection
+    device-link.relay:
+      order: 18
+      metadata:
+        i18n:
+          en:
+            title: Configure a relay
+            description: Configure a relay
+    device-link.check-connection:
+      order: 19
+      metadata:
+        i18n:
+          en:
+            title: Check connectivity
+            description: Check connectivity
+    device-link.inspect:
+      order: 20
+      metadata:
+        i18n:
+          en:
+            title: Inspect device permissions
+            description: Inspect device permissions
+  operationGroups:
+    pair:
+      order: 1
+      title: 设备配对
+      summary: 选择设备、交换邀请并确认连接。
+      metadata:
+        i18n:
+          en:
+            title: Pair devices
+            summary: Choose a device, exchange invitations and approve a connection.
+      operations:
+        - device-link.prepare
+        - device-link.invite
+        - device-link.cancel-invite
+        - device-link.preview
+        - device-link.join
+        - device-link.sync
+        - device-link.decide
+        - device-link.revoke
+    resources:
+      order: 2
+      title: 资源与会话授权
+      summary: 为配对设备选择资源、会话和操作，并可随时撤销授权。
+      metadata:
+        i18n:
+          en:
+            title: Resource and session access
+            summary: Choose resources, sessions and operations to share with a paired device.
+      operations:
+        - device-link.sync-resources
+        - device-link.sessions-list
+        - device-link.sessions-request
+        - device-link.grant
+        - device-link.revoke-grant
+    network:
+      order: 3
+      title: 网络与诊断
+      summary: 管理监听网络、设备证书、直连及中继，检查连接状态。
+      metadata:
+        i18n:
+          en:
+            title: Network and diagnostics
+            summary: Configure network access, certificates and routes, and check connectivity.
+      operations:
+        - device-link.status
+        - device-link.configure
+        - device-link.renew-certificate
+        - device-link.webrtc
+        - device-link.relay
+        - device-link.check-connection
+        - device-link.inspect

@@ -15,10 +15,10 @@ import {
   fileEntryKey
 } from '../../shared/pluginUI/fileNavigation';
 import { FILE_CATALOG_CHANGED, useFileCatalogOperation } from './fileCatalogOperations';
-import { downloadFileEntry } from '@keeco/plugins/builtin/office/client/FileDownloadButton';
+import { downloadFileEntry } from '@keeco/plugins/documents/client/FileDownloadButton';
 import type { FileSystemAction } from './FileSystemExplorer';
 import { useFileReadOnlyPresentation } from '../../shared/hooks/useFileReadOnlyPresentation';
-import { EditorDraftScope } from '@keeco/plugins/builtin/office/client/editorDraftStorage';
+import { EditorDraftScope } from '@keeco/plugins/documents/client/editorDraftStorage';
 
 type Entry = ExplorerEntry & { file: FileEntry };
 const treeEntry = (file: FileEntry): Entry => ({
@@ -225,7 +225,7 @@ export function PersonalFileTree() {
   return (
     <>
       <FileNavigator
-        label={interfaceCopy('我的文件')}
+        label={interfaceCopy('会话产物')}
         expansionScope={scope ? JSON.stringify([scope, 'files']) : undefined}
         load={load}
         revision={revision}

@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { SettingsCenter, SettingsProfileLayout } from './SettingsCenter';
 import { ResourcesCenter } from '../workspace/ResourcesCenter';
-import MemoryPage from '../pages/memory/MemoryPage';
+import MemoryPage from '@keeco/plugins/memory/client/MemoryPage';
 import { i18n } from '@keeco/shared/i18n';
 import { settingsGroups } from './settingsNavigation';
 import { createApplicationUI } from '../plugins/runtime';
@@ -45,7 +45,7 @@ vi.mock('../../shared/hooks/useAccountConnection', () => ({
 vi.mock('../../shared/api/mobileNativeTransport', () => ({
   hasMobileNativeCarrier: () => state.native
 }));
-vi.mock('@keeco/plugins/builtin/memory/client/api/scopedMemory', () => ({
+vi.mock('@keeco/plugins/memory/client/api/scopedMemory', () => ({
   scopedMemoryApi: {
     scopes: async () => [{ kind: 'personal', id: 'owner', label: '个人记忆', writable: true }],
     read: async () => ({ memory: { text: state.text }, enabled: true, private: true, revision: 1 }),
@@ -215,7 +215,9 @@ it('uses the same settings groups on mobile and enters device connections direct
   state.compact = true;
   setup('/settings');
   expect(screen.queryByRole('link', { name: '记忆' })).toBeNull();
-  expect(screen.queryByRole('link', { name: '插件' })).toBeNull();
+  expect(screen.getByRole('link', { name: '插件' }).getAttribute('href')).toBe(
+    '/settings/capabilities/plugins'
+  );
   for (const group of settingsGroups)
     expect(screen.getByRole('region', { name: group.label })).toBeTruthy();
   fireEvent.click(screen.getByRole('link', { name: '我的设备' }));
@@ -298,11 +300,10 @@ it.each([
 );
 
 it('keeps permission management in each capability without a separate overview entry', () => {
-  setup('/settings');
+  setup('/settings/capabilities/plugins');
   const nav = screen.getByRole('navigation', { name: '设置分类' });
   expect(within(nav).queryByRole('link', { name: '授权管理' })).toBeNull();
-  expect(within(nav).queryByRole('link', { name: '插件' })).toBeNull();
-  expect(screen.queryByText('能力管理')).toBeNull();
+  expect(within(nav).getByRole('link', { name: '插件' }).getAttribute('aria-current')).toBe('page');
 });
 
 it('switches the settings search label and placeholder with the interface language', async () => {

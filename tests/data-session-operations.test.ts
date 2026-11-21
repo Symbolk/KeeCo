@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { dataSessionOperations } from '../apps/api/src/data-application-policy.js';
-import { DATA_APPLICATION_PERMISSIONS } from '../packages/plugins/src/builtin/data/application.js';
-import { dataChatSchemas } from '@keeco/plugins/builtin/data';
+import { DATA_APPLICATION_PERMISSIONS } from '../packages/plugins/src/modules/data/application.js';
+import { dataChatSchemas } from '@keeco/plugins/data';
 
 it('declares every executable data operation under the application policy', () => {
   expect([...DATA_APPLICATION_PERMISSIONS].sort()).toEqual(Object.keys(dataChatSchemas).sort());

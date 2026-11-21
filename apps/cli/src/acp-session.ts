@@ -3,7 +3,7 @@ import {
   SessionRunProjection,
   type SessionAdmissionStore,
   type SessionStore
-} from '@keeco/plugins/builtin/sessions';
+} from '@keeco/plugins/sessions';
 
 /**
  * US11 inbound peer-protocol entry (migration map §2, ACP half of the

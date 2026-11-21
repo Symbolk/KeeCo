@@ -632,10 +632,14 @@ export class ArtifactService {
     return this.meta.findByIdempotencyKey(tenantId, key);
   }
 
-  list(tenantId: string, options: { limit?: number; status?: string } = {}) {
+  list(
+    tenantId: string,
+    options: { limit?: number; status?: string; excludePackageAssets?: boolean } = {}
+  ) {
     return this.meta.list(tenantId, {
       limit: Math.min(Math.max(options.limit ?? 50, 1), 200),
-      ...(options.status !== undefined ? { status: options.status } : {})
+      ...(options.status !== undefined ? { status: options.status } : {}),
+      ...(options.excludePackageAssets ? { excludePackageAssets: true } : {})
     });
   }
 

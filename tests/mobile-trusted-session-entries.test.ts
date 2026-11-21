@@ -718,7 +718,7 @@ describe('trusted todo entries', () => {
           ['meeting', 'meeting.list', {}]
         ] as const) {
           const installation = rows.find(
-            (row) => row.revision.packageKey === '@keeco/bundle-' + domain
+            (row) => row.revision.packageKey === '@keeco/plugins/' + domain
           )!.installation;
           const stopped = await ok(engine.host, 'plugin.installations.control', {
             id: installation.id,
@@ -777,7 +777,7 @@ describe('trusted todo entries', () => {
             before.revisions.find(
               (revision: { packageId: string; packageKey: string }) =>
                 revision.packageId === row.packageId
-            )?.packageKey === '@keeco/bundle-todos'
+            )?.packageKey === '@keeco/plugins/todos'
         );
         engine = await freshHost(path, Date.now());
         await ok(engine.host, 'owner.bootstrap', null);

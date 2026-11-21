@@ -1,6 +1,9 @@
 import { defineConfig } from 'vitest/config';
 import { fileURLToPath } from 'node:url';
 
+// CI passes exclusions relative to the Vitest project root. Ordinary runs discover all tests.
+const systemExclusions: string[] = JSON.parse(process.env.KEECO_CI_PLUGIN_TEST_EXCLUDES ?? '[]');
+
 const resolve = {
   // Cross-layer contract tests reuse pure browser helpers without starting a browser.
   alias: [
@@ -22,11 +25,53 @@ const resolve = {
 // mkdtemp roots, listen(0) ports) and safe to run in parallel.
 // Append by name when a new full-stack suite lands; do NOT widen to globs.
 const SERIAL_FILES = [
+  'tests/session-plan-execution.test.ts',
+  'tests/automation-execution.pg.test.ts',
+  // Full application fixtures share a bounded host-boot lane.
+  'tests/core-memory.pg.test.ts',
+  'tests/tenant-isolation-regression.test.ts',
+  'tests/api-workflows.test.ts',
+  'tests/account-identity.pg.test.ts',
+  'tests/account-resource-authority.pg.test.ts',
+  'tests/cordis-business-acceptance.pg.test.ts',
+  'tests/api-metering-wiring.test.ts',
+  'tests/api-runs-scope.test.ts',
+  'tests/production-execution-wiring.test.ts',
+  'tests/api-auth.test.ts',
+  'tests/api-authz.test.ts',
+  'tests/meeting-research-worker.pg.test.ts',
+  'tests/knowledge-subscription-plugin.test.ts',
+  'tests/api-batch30-residual-contracts.test.ts',
+  'tests/identity-account-purge.test.ts',
+  'tests/video-gateway-api.pg.test.ts',
+  'tests/storage.integration.test.ts',
+  'tests/api-agent-candidate-evidence.test.ts',
+  'tests/api-notifications.test.ts',
+  'tests/api-tags-app.test.ts',
+  'tests/api-asr.test.ts',
+  'tests/api-workflow-production.test.ts',
+  'tests/api-agent-platform.test.ts',
+  'tests/api-agent-construction.test.ts',
+  'tests/api-tenants-ops.test.ts',
+  'tests/o04-published-agent-execution.test.ts',
+  'tests/api-skill-app.test.ts',
+  'tests/repository-clone-process-recovery.test.ts',
+  'tests/api-batch31.test.ts',
+  'tests/api-identity-governance-app.test.ts',
+
   // Real Docker workspaces and CLI hosts contend on the shared build and container runtime.
   'tests/project-repositories.pg.test.ts',
   'tests/project-workspace.pg.test.ts',
+  'tests/repository-clone-server.pg.test.ts',
+  'tests/repository-worker.pg.test.ts',
   'tests/published-worker-cli.pg.test.ts',
   'tests/published-api.pg.test.ts',
+  // Full API composition imports each account's shipped plugin assets before use.
+  'tests/api-artifacts.test.ts',
+  'tests/document-host-membership.pg.test.ts',
+  'tests/connections-legacy-migration-api.pg.test.ts',
+  'tests/interaction/node-device-block-linkage.pg.test.ts',
+  'tests/model-selection-execution.pg.test.ts',
   // startPersonalLocal hosts
   'tests/appweave-installation.test.ts',
   'tests/automation-project-writes.test.ts',
@@ -36,6 +81,13 @@ const SERIAL_FILES = [
   'tests/app-store-office-maintenance-root.sqlite.test.ts',
   'tests/app-store-usage-navigation.sqlite.test.ts',
   'tests/application-permission-dependencies.sqlite.test.ts',
+  'tests/application-permission-history-identity.sqlite.test.ts',
+  'tests/application-permission-history-authorization.sqlite.test.ts',
+  'tests/application-permission-history-sources.sqlite.test.ts',
+  'tests/application-permission-history-data.sqlite.test.ts',
+  'tests/application-permission-maintenance-authority.sqlite.test.ts',
+  'tests/application-permission-maintenance-data.sqlite.test.ts',
+  'tests/application-permission-repreparation.sqlite.test.ts',
   'tests/coding-skills-harness.test.ts',
   'tests/companion-continuation.test.ts',
   'tests/companion-delegation.test.ts',
@@ -92,6 +144,8 @@ const SERIAL_FILES = [
   'tests/**/*desktop*.test.ts',
   'tests/**/*electron*.test.ts',
   // real browser automation
+  'tests/office-ppt-text-browser.test.ts',
+  'tests/session-task-graph-browser.test.ts',
   'tests/**/*real*.test.ts',
   'tests/peer-sessions-cloud-ui.pg.test.ts',
   'tests/session-meetings.pg.test.ts',
@@ -101,6 +155,8 @@ const SERIAL_FILES = [
 export default defineConfig({
   resolve,
   test: {
+    // Calendar fixtures use Chinese local dates; make the timezone independent of the runner.
+    env: { TZ: 'Asia/Shanghai' },
     // Private-schema integration files each migrate the full database. Bound
     // concurrent workers so the full check does not exhaust PostgreSQL locks
     // or starve the repository-wide discovery checks on high-core hosts.
@@ -116,8 +172,10 @@ export default defineConfig({
         test: {
           name: 'unit',
           include: ['tests/**/*.test.ts'],
-          exclude: ['tests/e2e/**', ...SERIAL_FILES],
+          exclude: ['tests/e2e/**', ...SERIAL_FILES, ...systemExclusions],
           setupFiles: ['tests/helpers/office-node-platform.ts'],
+          // Private PostgreSQL schema setup can outlast an assertion while migrations share disk.
+          hookTimeout: 30_000,
           testTimeout: 15000
         }
       },
@@ -125,9 +183,19 @@ export default defineConfig({
         extends: true,
         test: {
           name: 'serial',
+          // Keep each host worker bounded; split large matrices into fresh processes.
+          env: { NODE_OPTIONS: '--max-old-space-size=4096' },
           include: SERIAL_FILES,
-          exclude: ['tests/e2e/**'],
+          exclude: ['tests/e2e/**', ...systemExclusions],
           setupFiles: ['tests/helpers/office-node-platform.ts'],
+          // Large authority matrices boot many isolated hosts in one file;
+          // their module graphs exceed Node's default heap before the file exits.
+          // NODE_OPTIONS keeps V8 flags out of SQLite worker_threads' execArgv.
+          env: {
+            NODE_OPTIONS: [process.env.NODE_OPTIONS, '--max-old-space-size=8192']
+              .filter(Boolean)
+              .join(' ')
+          },
           // A full host can spend over 15s migrating and mounting plugins before its first request.
           testTimeout: 60_000,
           // Teardown waits for every real host and its storage handles before removing its root.

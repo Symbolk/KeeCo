@@ -13,7 +13,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import { isLinKeeMemRegistration } from '@keeco/plugins/builtin/memory/public';
+import { isLinkeeMemRegistration } from '@keeco/plugins/memory/public';
 import {
   mcpInstallationVariants,
   matchesMcpBinding,
@@ -24,6 +24,8 @@ import {
 import type { ToolDefinition } from '@keeco/harness/runtime/tools';
 import type { NativeRunResolver } from './native-tool-bridge.js';
 import { ownedToolMediaBlocks } from './tool-media.js';
+import { modelMcpResult } from './mcp-result.js';
+import type { ModelOutputWriter } from '@keeco/model-gateway';
 import { invocationOf } from '@keeco/agent-runtime';
 import type { InstalledMcpReadyComponent } from '@keeco/protocol-mcp';
 import {
@@ -67,6 +69,7 @@ export interface McpDshSyncOptions {
   readonly pollMs?: number;
   /** Same ledger resolver as native tools; omission remains fail-closed. */
   readonly runFor?: NativeRunResolver;
+  readonly writeMedia?: ModelOutputWriter;
   /** Background refresh failures must be observable without crashing the host. */
   readonly onError?: (error: unknown) => void;
 }
@@ -122,7 +125,7 @@ export function mcpToolIdentity(tool: {
  * names for replay, and keep the original operation and installation pin for dispatch. */
 function modelToolName(component: InstalledMcpReadyComponent, operation: string): string {
   const full = `mcp.${component.packageKey}.${component.componentId}.${operation}`;
-  if (!isLinKeeMemRegistration(component.packageKey, component.componentId)) return full;
+  if (!isLinkeeMemRegistration(component.packageKey, component.componentId)) return full;
   const suffix = createHash('sha256').update(full).digest('hex').slice(0, 20);
   return `linkeemem_${operation.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 33)}_${suffix}`;
 }
@@ -249,9 +252,9 @@ function definitionFor(
           code: 'EXTERNAL_UNKNOWN',
           detail: result
         });
-      if (outcome.record.state === 'tool-error')
-        throw Object.assign(new Error('mcp_tool_error'), { detail: result });
-      return result;
+      // A tool-error is an observed response, not an unknown external effect.
+      // Preserve its actionable content and isError flag for the next model turn.
+      return modelMcpResult({ ...result }, run, options.writeMedia, exec.signal);
     }
   };
 }

@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
-import type { SkillUpgradeRequest } from '@keeco/plugins/builtin/skills';
+import type { SkillUpgradeRequest } from '@keeco/plugins/skills';
 import { SqliteAkoStore } from '../apps/api/src/local-ako-store.js';
 it('persists AKO owner scopes and fences promotion claims across SQLite reopen', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-ako-store-'));

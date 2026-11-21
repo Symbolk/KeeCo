@@ -12,8 +12,8 @@ import {
   CandidateConfigurationService
 } from '@keeco/agent-platform';
 import { newEntityId } from '@keeco/ids';
-import { SqliteAppStoreCatalog } from '@keeco/app-store';
-import { AgentAppStoreSource } from '@keeco/plugins/composition';
+import { SqliteAppStoreCatalog } from '@keeco/plugin-platform/resources';
+import { AgentPublicationSource } from '@keeco/plugins/composition';
 import { seedAgentSource } from './helpers/agent-source-evidence.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -37,7 +37,7 @@ async function fixture() {
     async publish() {
       const owner = { kind: 'account' as const, id: seeded.scope.userId };
       const catalog = await SqliteAppStoreCatalog.open(db);
-      const source = new AgentAppStoreSource(catalog, store, {
+      const source = new AgentPublicationSource(catalog, store, {
         authorize: async () => true,
         owner: async (creation) => creation.creator
       });

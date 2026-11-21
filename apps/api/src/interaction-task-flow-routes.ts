@@ -12,8 +12,8 @@
 
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { browserTaskProfileSchema } from '@keeco/plugins/builtin/browser';
-import { SkillError } from '@keeco/plugins/builtin/skills';
+import { browserTaskProfileSchema } from '@keeco/plugins/browser';
+import { SkillError } from '@keeco/plugins/skills';
 import type { InteractionIdentityDirectory } from './interaction-compose.js';
 import { TaskFlowError, type TaskFlowStore } from './interaction-task-flows.js';
 

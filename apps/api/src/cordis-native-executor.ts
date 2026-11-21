@@ -175,6 +175,7 @@ export function governedNativeExecutorResolver(options: {
             });
             const invocationLifetime = new AbortController();
             let dispatched = false;
+            let permissionDenied = false;
             try {
               const signal = AbortSignal.any([
                 lease.cancellation.signal,
@@ -185,6 +186,9 @@ export function governedNativeExecutorResolver(options: {
               const result = await nativeInvocation.run(
                 {
                   invocation: context.invocation,
+                  onPermissionDenied: () => {
+                    permissionDenied = true;
+                  },
                   operation: { name: op.name, argumentsJson: JSON.stringify(args) },
                   installationId,
                   publicationId: owned.generation.publicationId,
@@ -228,6 +232,10 @@ export function governedNativeExecutorResolver(options: {
                 ? (result.value as Record<string, unknown>)
                 : { value: result.value, content: result.content };
             } catch (error) {
+              if (permissionDenied)
+                throw new Error('此操作需要授权，请在插件详情核对账号、权限与所选资源。', {
+                  cause: error
+                });
               if (!dispatched && error instanceof WebsiteAdmissionError) throw error;
               if (dispatched && op.sideEffect !== 'none')
                 return externalEffectUnknown('Native tool did not confirm its external outcome.');

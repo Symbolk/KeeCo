@@ -211,11 +211,9 @@ function ToolCallTree({
       : (view.publicFailure ??
         toolFailureText(view.error, view.failureCode) ??
         view.activity?.result ??
-        (view.identity === 'session.office' && record(view.technical)?.error === 'invalid_request'
-          ? interfaceCopy('文档调用参数不符合工具要求。')
-          : view.category === 'model'
-            ? interfaceCopy('模型回复未完成，已保存的内容仍然保留。')
-            : interfaceCopy('工具调用未完成，请检查操作后重试。')))
+        (view.category === 'model'
+          ? interfaceCopy('模型回复未完成，已保存的内容仍然保留。')
+          : interfaceCopy('工具调用未完成，请检查操作后重试。')))
     : view.error == null
       ? undefined
       : formatCallValue(view.error);
@@ -239,8 +237,8 @@ function ToolCallTree({
         ? formatCallValue(view.inputPresentation)
         : undefined;
   const inputRecord = record(view.inputPresentation);
-  const officeFields =
-    view.officeOperation &&
+  const structuredFields =
+    view.rowDisplay?.structured &&
     !(summaryOnly && description) &&
     inputRecord &&
     Object.values(inputRecord).every(
@@ -265,7 +263,7 @@ function ToolCallTree({
         label={`${operationLabel}${subject ? ` · ${subject}` : ''}${view.resultSummary && view.resultSummary !== subject ? ` · ${view.resultSummary}` : ''} · ${statusLabel}`}
         title={operationLabel}
         hint={errorText}
-        errorSummary={view.officeOperation && expanded ? statusLabel : errorText}
+        errorSummary={view.rowDisplay?.structured && expanded ? statusLabel : errorText}
         resultTone={view.resultTone}
         failed={view.status === 'failed'}
         stopped={view.status === 'cancelled' || view.status === 'waiting'}
@@ -278,13 +276,7 @@ function ToolCallTree({
         ]
           .filter(Boolean)
           .join(' · ')}
-        category={
-          view.officeOperation === 'export'
-            ? 'export'
-            : view.officeOperation
-              ? 'document'
-              : view.category
-        }
+        category={view.rowDisplay?.category ?? view.category}
         running={view.status === 'running'}
         open={expanded}
         onToggle={() => setExpanded(!expanded)}
@@ -335,12 +327,12 @@ function ToolCallTree({
           ) : (
             <ToolBody
               structured={Boolean(
-                view.officeOperation && (officeFields?.length || inputText === undefined)
+                view.rowDisplay?.structured && (structuredFields?.length || inputText === undefined)
               )}
               input={
-                officeFields?.length ? (
+                structuredFields?.length ? (
                   <dl className={detailCss.fields}>
-                    {officeFields.map(([label, value]) => (
+                    {structuredFields.map(([label, value]) => (
                       <div className={detailCss.field} key={label}>
                         <dt>{label}</dt>
                         <dd>{String(value)}</dd>
@@ -353,17 +345,15 @@ function ToolCallTree({
               }
             >
               {errorText !== undefined ? <ToolResult text={errorText} error /> : null}
-              {view.documentFacts ? (
-                <section aria-label={interfaceCopy('文档信息')} className="sess-tool-file-facts">
-                  {Object.entries(view.documentFacts).map(([label, value]) => (
-                    <span key={label}>
-                      {label === '文件名' ? value : `${interfaceCopy(label)} ${value}`}
-                    </span>
+              {view.rowDisplay?.facts && (
+                <section aria-label={view.rowDisplay.facts.title} className="sess-tool-file-facts">
+                  {view.rowDisplay.facts.items.map(({ key, text }) => (
+                    <span key={key}>{text}</span>
                   ))}
                 </section>
-              ) : null}
-              {!summaryOnly && view.documentText ? (
-                <ToolResult text={view.documentText} label={interfaceCopy('文档内容')} />
+              )}
+              {!summaryOnly && view.rowDisplay?.body ? (
+                <ToolResult text={view.rowDisplay.body.text} label={view.rowDisplay.body.title} />
               ) : null}
               {outputText !== undefined && outputText !== errorText ? (
                 <ToolResult text={outputText} />
@@ -390,7 +380,7 @@ function ToolCallTree({
                 ))}
               {outputText === undefined &&
               errorText === undefined &&
-              !view.documentFacts &&
+              !view.rowDisplay?.facts &&
               !view.surfaceStreams?.length ? (
                 <p className="sess-tool-empty">
                   {pending
@@ -413,7 +403,7 @@ function ToolCallTree({
                 <ToolPluginLink name={view.provider} identity={view.identity} />
               </span>
             ) : null}
-            {!view.officeOperation && (
+            {!view.rowDisplay?.structured && (
               <span aria-label={interfaceCopy('调用工具')}>
                 {view.identity || interfaceCopy('未记录工具名称')}
               </span>

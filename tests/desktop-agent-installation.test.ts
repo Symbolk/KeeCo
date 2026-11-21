@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it } from 'vitest';
-import { desktopAgentInstallation } from '../packages/plugins/src/builtin/external-agents/desktop-connection.js';
+import { desktopAgentInstallation } from '../packages/plugins/src/modules/external-agents/desktop-connection.js';
 import { externalAgentProviderSchema } from '@keeco/contracts';
 
 it.each([

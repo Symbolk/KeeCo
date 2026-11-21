@@ -1,3 +1,4 @@
+import { declaredBundleAccess, type BundleAccessHost } from './declared-bundle-access.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { KeyObject } from 'node:crypto';
 import type { SqliteDatabase } from '@keeco/storage';
@@ -25,16 +26,19 @@ import { localPluginOwner } from './local-plugin-owner.js';
 import { registerPluginMarketRoutes } from './plugin-market.js';
 import { nativeHostServices } from './cordis-native-services.js';
 import { HostBundleOwner, selectBundleOwner, type HostBundle } from './builtin-bundles.js';
-import { linKeeMemOffer } from './linkeemem-offer.js';
+import { linkeeMemOffer } from './linkeemem-offer.js';
 import type { Composition } from '@keeco/plugins/composition';
 
 /** Explicit composition root. First-party keys and verified accounts come from the host, never package inputs.
  * Can be mounted in an isolated personal-local host without changing Harness or daily user data. */
 export async function openLocalPluginHost(options: {
+  workspaceId?: string;
   app: FastifyInstance;
+  cordisInventory?: NonNullable<StandardPluginRoutesOptions['cordisInventory']>;
   community?: import('./community-plugin-catalog.js').ResolveCommunity;
   mcpRegistry?: StandardPluginRoutesOptions['mcpRegistry'];
   memoryServer?: NonNullable<StandardPluginRoutesOptions['memoryServer']>;
+  managedOffers?: StandardPluginRoutesOptions['builtins'];
   sharedMcpPackages?: readonly string[];
   connectedMcp?: NonNullable<StandardPluginRoutesOptions['connectedMcp']>;
   skillOrigins?: NonNullable<StandardPluginRoutesOptions['skillOrigins']>;
@@ -53,6 +57,10 @@ export async function openLocalPluginHost(options: {
   feishuCalendarSource?(actor: StandardActor): Promise<string | undefined>;
   hostBundles?: { bundles: readonly HostBundle[]; composition: Composition; platform: string };
   native?: {
+    access?: Pick<
+      BundleAccessHost,
+      'connections' | 'principalOf' | 'withArtifactRead' | 'resourceResolver'
+    >;
     services?: NonNullable<ConstructorParameters<typeof BundleHostOwner>[0]['services']>;
     host: BundleHost;
     root: string;
@@ -110,6 +118,17 @@ export async function openLocalPluginHost(options: {
             () => options.native?.modelClient?.() ?? null,
             options.native?.registerCapability
               ? () => options.native!.registerCapability!(request, context.actor.tenantId)
+              : undefined,
+            options.native?.access
+              ? declaredBundleAccess(context, {
+                  ...options.native.access,
+                  artifacts,
+                  platform: () => service,
+                  isShipped: (key, digest) =>
+                    !!options.hostBundles?.bundles.some(
+                      (b) => b.supply.packageKey === key && b.supply.digest === digest
+                    )
+                })
               : undefined
           ),
           ...((await options.native?.services?.(
@@ -140,6 +159,7 @@ export async function openLocalPluginHost(options: {
   const service: StandardPluginService = new StandardPluginService(store, {
     artifacts,
     authority: options.authority,
+    ...(options.workspaceId ? { workspaceId: options.workspaceId } : {}),
     owners: {
       ...options.owners,
       'trusted-service': owner,
@@ -154,10 +174,12 @@ export async function openLocalPluginHost(options: {
   options.onService?.(service);
   clientAssets.register(options.app, options.resolveActor);
   const feishu = options.hostBundles?.bundles.find(
-    (bundle) => bundle.supply.packageKey === '@keeco/bundle-feishu'
+    (bundle) => bundle.supply.packageKey === '@keeco/plugins/feishu'
   );
   registerStandardPluginRoutes(options.app, {
+    ...(options.native?.access ? { connections: options.native.access.connections } : {}),
     documents: artifacts,
+    ...(options.cordisInventory ? { cordisInventory: options.cordisInventory } : {}),
     ...(options.memoryServer ? { memoryServer: options.memoryServer } : {}),
     ...(options.mcpRegistry ? { mcpRegistry: options.mcpRegistry } : {}),
     sharedMcpPackages: options.sharedMcpPackages,
@@ -170,7 +192,8 @@ export async function openLocalPluginHost(options: {
     hostBundles: options.hostBundles?.bundles,
     syncShippedRevisions: true,
     builtins: [
-      linKeeMemOffer,
+      linkeeMemOffer,
+      ...(options.managedOffers ?? []),
       ...(options.hostBundles?.bundles ?? [])
         .filter((bundle) =>
           [
@@ -181,10 +204,10 @@ export async function openLocalPluginHost(options: {
             'tencent-meeting',
             'enterprise-link',
             'device-link'
-          ].some((key) => bundle.supply.packageKey === '@keeco/bundle-' + key)
+          ].some((key) => bundle.supply.packageKey === '@keeco/plugins/' + key)
         )
         .map((bundle) => ({
-          key: bundle.supply.packageKey.slice('@keeco/bundle-'.length),
+          key: bundle.supply.packageKey.slice('@keeco/plugins/'.length),
           bundle,
           scope: async () => 'user' as const
         })),

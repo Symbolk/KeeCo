@@ -4,7 +4,7 @@ import {
   skillInvocationMetadata,
   STANDARD_SKILL_NAME_PATTERN
 } from '@keeco/imports';
-import type { ProjectFileToolsPort } from '@keeco/plugins/builtin/project-files';
+import type { ProjectFileToolsPort } from '@keeco/plugins/project-files';
 
 const prefix = '.agents/skills';
 const sizeLimit = 64 * 1024;

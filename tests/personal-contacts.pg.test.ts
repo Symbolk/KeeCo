@@ -4,7 +4,7 @@ import { expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { AccountIdentityService, LoginThrottle } from '@keeco/identity';
-import { PersonalContacts } from '@keeco/plugins/builtin/directory';
+import { PersonalContacts } from '@keeco/plugins/directory';
 import type { ApplicationInvocation } from '@keeco/contracts';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 

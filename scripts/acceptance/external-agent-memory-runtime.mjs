@@ -12,7 +12,7 @@ import {
   CodexConnection,
   ClaudeConnection,
   openExternalAgentStore
-} from '@keeco/plugins/builtin/external-agents';
+} from '@keeco/plugins/external-agents';
 const root = await mkdtemp(join(tmpdir(), 'keeco-memory-runtime-'));
 const evidence = resolve('.local/external-agent-memory-acceptance');
 await mkdir(evidence, { recursive: true });

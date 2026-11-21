@@ -5,7 +5,7 @@ import type {
   ImportFinding,
   ParsedCapability,
   RawEcosystemBundle
-} from './types.js';
+} from '../local-preview/formats/types.js';
 
 /**
  * MCP server descriptor parser (legacy `pluginruntime` descriptor codec

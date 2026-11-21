@@ -281,7 +281,7 @@ describe('stripCodeArchivePackage', () => {
     );
   });
 
-  it.each(['packages/development-runtime', 'packages/plugins/src/builtin/authoring'])(
+  it.each(['packages/development-runtime', 'packages/plugins/src/modules/authoring'])(
     'restores %s archives while refusing sibling packages',
     (group) => {
       const files = [
@@ -311,20 +311,20 @@ describe('firstPartyClosure', () => {
       dependencies: { '@keeco/domain': '1.0.0' }
     });
     await buildPackageArchive(root, { name: '@keeco/domain', version: '1.0.0' });
-    await mkdir(join(root, 'packages/plugins/src/builtin/knowledge'), { recursive: true });
+    await mkdir(join(root, 'packages/plugins/src/modules/knowledge'), { recursive: true });
     await rename(
       join(root, 'packages/domain'),
-      join(root, 'packages/plugins/src/builtin/knowledge/engine')
+      join(root, 'packages/plugins/src/modules/knowledge/engine')
     );
-    expect(packageNameOf('@keeco/plugins/builtin/knowledge')).toBe('@keeco/plugins');
+    expect(packageNameOf('@keeco/plugins/knowledge')).toBe('@keeco/plugins');
     const closure = await firstPartyClosure(root, [
-      '@keeco/plugins/builtin/knowledge',
-      '@keeco/plugins/builtin/office'
+      '@keeco/plugins/knowledge',
+      '@keeco/plugins/skills'
     ]);
     expect(closure.map((code) => code.name).sort()).toEqual([
       '@keeco/domain',
-      '@keeco/plugins/builtin/knowledge',
-      '@keeco/plugins/builtin/office'
+      '@keeco/plugins/knowledge',
+      '@keeco/plugins/skills'
     ]);
     expect(closure[0]!.digest).toBe(closure[1]!.digest);
   });
@@ -359,20 +359,22 @@ describe('PublishedCodeRecovery', () => {
         name: '@keeco/plugins',
         version: '1.0.0',
         entry: 'export const marker = "composition-root";',
-        exports: { '.': './dist/index.js', './builtin/*': { import: './dist/builtin/*/index.js' } },
-        files: { 'dist/builtin/knowledge/index.js': 'export const marker = "retained-knowledge";' }
+        exports: {
+          '.': './dist/index.js',
+          './knowledge': './dist/modules/knowledge/index.js',
+          './missing': './dist/modules/missing/index.js'
+        },
+        files: { 'dist/modules/knowledge/index.js': 'export const marker = "retained-knowledge";' }
       }
     ]);
     const loader = recovery(fixture);
     await loader.stage();
     expect((await loader.importModule('@keeco/plugins')).marker).toBe('composition-root');
-    expect((await loader.importModule('@keeco/plugins/builtin/knowledge')).marker).toBe(
+    expect((await loader.importModule('@keeco/plugins/knowledge')).marker).toBe(
       'retained-knowledge'
     );
     await expect(loader.importModule('@keeco/plugins/private')).rejects.toThrow('does not export');
-    await expect(loader.importModule('@keeco/plugins/builtin/missing')).rejects.toThrow(
-      'does not exist'
-    );
+    await expect(loader.importModule('@keeco/plugins/missing')).rejects.toThrow('does not exist');
   });
   it('stages the pinned closure and imports real module bytes through the stage node_modules', async () => {
     const fixture = await recoveryFixture([

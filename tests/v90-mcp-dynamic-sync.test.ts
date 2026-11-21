@@ -179,7 +179,7 @@ describe('V90 — MCP 工具 schema 动态变化（真实 owner + 真实 sync）
     });
     approveFixtureTools(
       generation.internalContext(),
-      ...['whoami', 'echo'].map((name) => `mcp.${PACKAGE_KEY}.${COMPONENT_ID}.${name}`)
+      ...['whoami', 'echo', 'error'].map((name) => `mcp.${PACKAGE_KEY}.${COMPONENT_ID}.${name}`)
     );
     const tools = generation.internalContext().tools;
     const makeRun = (row: typeof second): RunRecord => {
@@ -235,6 +235,10 @@ describe('V90 — MCP 工具 schema 动态变化（真实 owner + 真实 sync）
       expect(sync.registeredCount).toBe(advertisedTools.length);
       const outcome = await execute('whoami');
       expect(outcome.isError).toBe(false);
+      const observedError = await execute('error');
+      expect(observedError.isError).toBe(false); // transport completed; tool failure is in the observed receipt
+      expect(JSON.stringify(observedError)).toContain('remote tool error');
+      expect(JSON.stringify(observedError)).toContain('tool-error');
       expect(peer.authorizations.at(-1)).toBe('Bearer second-connection-fixture');
       expect(JSON.stringify(outcome)).not.toContain('second-connection-fixture'); // credential redaction remains active
       const before = peer.calls.length;

@@ -6,7 +6,7 @@ import {
   type AkoCandidate,
   type AkoReport,
   type SkillUpgradeRequest
-} from '@keeco/plugins/builtin/skills';
+} from '@keeco/plugins/skills';
 
 /** Per-entity persistence; promotion transitions reuse the shared domain implementation. */
 export class SqliteAkoStore implements AkoStore {

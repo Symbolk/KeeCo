@@ -9,7 +9,7 @@ import { SqliteRunStore, PgMirroringSessionLedgerQueries } from '@keeco/agent-ru
 import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import { SqliteSessionStore, SqliteRunBindingPort } from '@keeco/session';
 import { SqliteAgentPlatformStore } from '@keeco/agent-platform';
-import { createCreatorNativeTools } from '@keeco/plugins/builtin/authoring';
+import { createCreatorNativeTools } from '@keeco/plugins/authoring';
 import {
   createCreatorNativeProvenanceReader,
   createRunPrincipalReader

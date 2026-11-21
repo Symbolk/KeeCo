@@ -1,11 +1,15 @@
 import { constants } from 'node:fs';
 import { lstat, open, opendir, realpath, stat } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
-import { parseStandardManifest } from './manifest.js';
-import { parseAgentPluginInventory } from './package.js';
-import { parseAgentPluginMcp } from './mcp.js';
-import { diagnostic, packageLimits, validPackagePath } from './types.js';
-import type { AgentPluginBundle, PackageLimits, StandardPluginResult } from './types.js';
+import { parseStandardManifest } from '../local-preview/standard/manifest.js';
+import { parseAgentPluginInventory } from '../local-preview/standard/package.js';
+import { parseAgentPluginMcp } from '../local-preview/standard/mcp.js';
+import { diagnostic, packageLimits, validPackagePath } from '../local-preview/standard/types.js';
+import type {
+  AgentPluginBundle,
+  PackageLimits,
+  StandardPluginResult
+} from '../local-preview/standard/types.js';
 
 function within(root: string, path: string): boolean {
   const rel = relative(root, path);

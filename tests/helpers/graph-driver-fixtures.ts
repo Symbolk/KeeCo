@@ -219,7 +219,7 @@ export function looping(): WorkflowSpec {
 // ---- ModelCall workflow fixtures (P14 workflow runtime composition) --------
 //
 // The client's WORKFLOW_RUNTIME_SCHEMAS model wire contracts, copied exactly
-// from packages/plugins/src/builtin/authoring/client/agentWorkflow/model/agentDraftFactory.ts —
+// from packages/plugins/src/modules/authoring/client/agentWorkflow/model/agentDraftFactory.ts —
 // the graph port's prepare/decode speak these shapes.
 const MODEL_MESSAGE_SCHEMA: ValueSchema = {
   type: 'object',

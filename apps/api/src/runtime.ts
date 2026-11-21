@@ -282,7 +282,7 @@ export async function createLocalPlatformRuntime(
                 : [{ ...entry }]
           ),
           ...(options.admissionRuns === true
-            ? [{ id: 'keeco-office', name: '@keeco/plugins/builtin/office' }]
+            ? [{ id: 'keeco-office', name: '@keeco/plugins/documents' }]
             : [])
         ]
       }

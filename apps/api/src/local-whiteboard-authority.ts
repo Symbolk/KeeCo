@@ -1,5 +1,5 @@
 import type { LocalPluginAdmission } from './local-plugin-authority.js';
-import type { WhiteboardApplicationGuard } from '@keeco/plugins/builtin/whiteboard';
+import type { WhiteboardApplicationGuard } from '@keeco/plugins/whiteboard';
 import { SqliteOwnerError } from '@keeco/storage';
 import { StandardPluginError } from '@keeco/plugin-platform';
 

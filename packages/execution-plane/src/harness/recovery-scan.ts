@@ -55,6 +55,25 @@ export async function scanBridgeRecoverableRuns(
      LEFT JOIN resource_run_dispatch_fairness fair ON fair.actor=COALESCE(r.binding#>>'{principal,subject,id}',r.input#>>'{principal,subject,id}',r.tenant_id)
      WHERE keeco_owns_execution(r.execution_scope) AND r.execution_kind = 'harness'
        AND (r.composition_publication_id IS NULL OR r.composition_publication_id = $1)
+       -- A dead parent needs no worker while its already-submitted graph runs.
+       -- Missing children remain eligible: recovery resubmits the same command key.
+       AND NOT EXISTS (
+         SELECT 1 FROM agent_call_correlations c JOIN agent_runs child
+           ON child.parent_run_id=r.id AND child.tenant_id=r.tenant_id
+           AND child.binding#>>'{graph,fragment,callId}'=substring(c.call_id FROM 6)
+         WHERE c.run_id=r.id AND c.kind='tool' AND c.receipt IS NULL
+           AND c.dispatch_state IN ('in-flight','external-unknown')
+           AND c.intent->>'childWait'='session-plan-v1'
+           AND c.intent#>>'{executionPin,capability}'='agent.executePlan'
+           AND child.status IN ('pending','running')
+           AND c.intent_recorded_at > now()-interval '120 seconds'
+           AND r.barrier->>'active'='false'
+           AND (r.budget->>'runDeadlineMs' IS NULL OR
+             r.created_at + (r.budget->>'runDeadlineMs')::double precision * interval '1 millisecond' > now())
+           AND (r.input#>>'{sessionContext,budgetDeadlineAt}' IS NULL OR
+             (r.input#>>'{sessionContext,budgetDeadlineAt}')::double precision > extract(epoch FROM now())*1000)
+           AND NOT EXISTS (SELECT 1 FROM agent_run_inputs i WHERE i.run_id=r.id AND i.created_at >= c.intent_recorded_at)
+       )
        AND (
          r.status = 'pending'
          OR (

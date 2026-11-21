@@ -4,7 +4,7 @@ import {
   dataDirectoryCompletion,
   dataDirectorySchema,
   type DataDirectoryCompletion
-} from '@keeco/plugins/builtin/data';
+} from '@keeco/plugins/data';
 
 type ApplicationDependencyParent = Parameters<
   CapabilityPermissions['assertApplicationDependency']

@@ -89,6 +89,27 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+it('clears historical activation errors from the disabled view after resources have been released', async () => {
+  vi.mocked(apiGet).mockImplementation(async (path) =>
+    path.includes('approvals')
+      ? ({ data: [] } as never)
+      : ([
+          {
+            ...snapshot,
+            control: {
+              phase: 'idle',
+              acquisitions: [
+                { componentId: 'mcp:calendar', released: true, failure: 'host_unavailable' }
+              ]
+            }
+          }
+        ] as never)
+  );
+  show();
+  await screen.findByRole('switch', { name: '启用插件' });
+  expect(screen.queryByText(/当前宿主无法运行此插件/)).toBeNull();
+});
+
 it.each([
   ['http://127.0.0.1:8765/mcp', '127.0.0.1'],
   ['http://[::1]:8765/mcp', '::1']
@@ -410,7 +431,7 @@ it('takes a partially active memory plugin through disable, explicit authorizati
     revision: {
       ...snapshot.revision,
       packageKey: 'linkeemem',
-      components: [{ ...snapshot.revision.components[0]!, name: 'LinKeeMem', id: 'mcp:linkeemem' }]
+      components: [{ ...snapshot.revision.components[0]!, name: 'LinkeeMem', id: 'mcp:linkeemem' }]
     },
     control: {
       phase: 'idle',
@@ -454,13 +475,13 @@ it('takes a partially active memory plugin through disable, explicit authorizati
   expect(screen.queryByRole('alert')).toBeNull();
   expect(apiCommand).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: '停用并配置授权' }));
-  const addresses = await screen.findByLabelText('LinKeeMem 允许的 IP 地址');
+  const addresses = await screen.findByLabelText('LinkeeMem 允许的 IP 地址');
   expect(apiCommand).toHaveBeenCalledExactlyOnceWith(
     '/api/v1/standard-plugins/installations/installation/disable',
     { expectedControlVersion: 3 }
   );
   fireEvent.change(addresses, { target: { value: '203.0.113.1' } });
-  fireEvent.change(screen.getByLabelText('LinKeeMem 连接凭据'), {
+  fireEvent.change(screen.getByLabelText('LinkeeMem 连接凭据'), {
     target: { value: 'test-credential' }
   });
   fireEvent.click(screen.getByRole('button', { name: '保存连接配置' }));

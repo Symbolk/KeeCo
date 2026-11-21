@@ -22,8 +22,8 @@ import { modeName } from './KeeActivityRecords';
 import { KeeExperience } from './KeeExperience';
 import { Link } from 'react-router-dom';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
-import { keeDesign, type KeeDesignSystem } from './keeDesign';
 import type { HomeRecord, HomeKind } from './homeRecords';
+import { HomeTime, parseHomeRecordTime } from './homeRecordTime';
 
 const labels: Record<HomeKind, string> = {
   reading: '正在核对',
@@ -75,7 +75,7 @@ function RecordList({ rows }: { rows: HomeRecord[] }) {
           <div className="kee-record-meta">
             <span>{labels[r.kind]}</span>
             <span>{r.context}</span>
-            {r.time && <time dateTime={r.time}>{dateFormat.format(new Date(r.time))}</time>}
+            <HomeTime value={r.time} formatter={dateFormat} />
           </div>
         </li>
       ))}
@@ -203,7 +203,7 @@ const viewIcons = {
   people: UsersRound,
   activity: Fingerprint
 };
-export function HomeNav({ view }: { view: HomeView | undefined }) {
+export function HomeNav({ view }: { view: HomeView }) {
   const strip = useRef<HTMLElement>(null);
   useEffect(() => {
     const nav = strip.current;
@@ -236,80 +236,6 @@ export function HomeNav({ view }: { view: HomeView | undefined }) {
         );
       })}
     </nav>
-  );
-}
-export function SystemNav({ selected }: { selected: string }) {
-  return (
-    <nav className="kee-system-nav" aria-label="设计图目录">
-      <Link to="/kee?view=panorama" aria-current={selected === 'panorama' ? 'page' : undefined}>
-        完整设计图
-      </Link>
-      {keeDesign.map((s) => (
-        <Link
-          key={s.id}
-          to={'/kee?system=' + s.id}
-          aria-current={selected === s.id ? 'page' : undefined}
-        >
-          {s.name}
-        </Link>
-      ))}
-    </nav>
-  );
-}
-export function SystemView({
-  system,
-  rows,
-  uncertain
-}: {
-  system: KeeDesignSystem;
-  rows: HomeRecord[];
-  uncertain: boolean;
-}) {
-  const [openDuty, setDuty] = useKeeSelection('duty');
-  return (
-    <div className="kee-system-view">
-      {system.modules.map((module) => (
-        <section key={module.id}>
-          <h2>
-            <span className="kee-module-id">{module.id}</span> {module.name}
-          </h2>
-          {module.duties.map((d, index) => {
-            const dutyId = module.id + '.' + (index + 1);
-            const related = select(rows, ...d.kinds);
-            return (
-              <Disclosure key={d.label} className="kee-duty" open={openDuty === dutyId}>
-                <Disclosure.Summary
-                  onClick={(event) => {
-                    event.preventDefault();
-                    setDuty(openDuty === dutyId ? '' : dutyId);
-                  }}
-                >
-                  {d.label}
-                  <small>
-                    {!d.kinds.length
-                      ? '尚未接入'
-                      : related.length
-                        ? related.length + ' 条相关记录'
-                        : uncertain
-                          ? '来源未读全'
-                          : '暂无记录'}
-                  </small>
-                </Disclosure.Summary>
-                {d.kinds.length ? (
-                  <Records
-                    rows={related}
-                    visible={2}
-                    empty={uncertain ? '相关来源尚未全部读取。' : '目前可见的来源中没有对应记录。'}
-                  />
-                ) : (
-                  <p className="kee-muted">这项职责尚未接入可核实的记录来源。</p>
-                )}
-              </Disclosure>
-            );
-          })}
-        </section>
-      ))}
-    </div>
   );
 }
 
@@ -346,7 +272,7 @@ function JournalEntry({
   return (
     <article className="kee-journal-entry" data-kind={row.kind}>
       <div className="kee-journal-stamp">
-        {row.time && <time dateTime={row.time}>{journalTime.format(new Date(row.time))}</time>}
+        <HomeTime value={row.time} formatter={journalTime} />
         <span>{kind}</span>
       </div>
       <div className="kee-entry-body">
@@ -414,7 +340,7 @@ function Journal({
       )
   );
   for (const row of activity.slice(0, limit)) {
-    const date = row.time ? new Date(row.time) : null;
+    const date = parseHomeRecordTime(row.time);
     const key = date?.toDateString() ?? '';
     const day = days.get(key) ?? {
       date: date ? journalDay.format(date) : '时间未留存',

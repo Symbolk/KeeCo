@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { agentRuntimeTools } from '@keeco/plugins/builtin/sessions';
+import { agentRuntimeTools } from '@keeco/plugins/sessions';
 import { historyContentDigest } from '@keeco/agent-runtime';
 import { evidenceFixture } from './fixtures/session-evidence.js';
 

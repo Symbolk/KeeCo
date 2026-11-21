@@ -4,10 +4,10 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { apiGet } from '@keeco/shared/api/client';
 import { describeSessionResource } from '../session/sessionApi';
-import { resultPage } from './WorkResultsBrowser';
+import { resultPage } from './SessionDeliveries';
 import { FilesScopeResources } from './WorkspaceAppPanels';
 
-vi.mock('@keeco/plugins/builtin/knowledge/client/hooks', () => ({
+vi.mock('@keeco/plugins/knowledge/client/hooks', () => ({
   useKnowledgeBases: vi.fn(() => ({
     data: [{ id: 'kb1', name: '团队手册', itemCount: 12, updatedAt: '2026-11-01T00:00:00Z' }],
     isLoading: false,
@@ -20,6 +20,10 @@ vi.mock('@keeco/shared/auth', () => ({
   useAuth: vi.fn(() => ({ status: 'authenticated', user: { id: 'u1', tenantId: 't1' } }))
 }));
 vi.mock('@keeco/shared/auth/subject', () => ({ authSubjectId: vi.fn(() => 'u1') }));
+vi.mock('@keeco/shared/api', async (load) => ({
+  ...(await load<typeof import('@keeco/shared/api')>()),
+  apiQuery: async () => ({ data: [], ancestors: [], hasMore: false, directoriesReady: true })
+}));
 vi.mock('@keeco/shared/api/client', () => ({
   apiGet: vi.fn(async () => ({
     links: [
@@ -73,7 +77,7 @@ it('shared knowledge listing renders the section heading and columns', async () 
 });
 
 it('work results listing renders heading, columns and the linked artifact row', async () => {
-  withClient(<FilesScopeResources section="results" expanded />);
+  withClient(<FilesScopeResources section="self" expanded />);
   expect(screen.queryByRole('heading', { name: '最近生成' })).toBeNull();
   await waitFor(() =>
     expect(screen.getAllByRole('button', { name: '季度成果报告.md' }).length).toBeGreaterThan(0)
@@ -82,8 +86,7 @@ it('work results listing renders heading, columns and the linked artifact row', 
   expect(screen.getByText('最近更新')).toBeTruthy();
   expect(screen.getByText('大小')).toBeTruthy();
   expect(screen.getByText('季度复盘会话')).toBeTruthy();
-  // Issue #93: the files navigation hosts the search input, not the listing.
-  expect(screen.queryByLabelText('搜索工作成果')).toBeNull();
+  expect(screen.queryByLabelText('搜索会话产物')).toBeNull();
 });
 
 it('opens the latest readable delivery when the newest linked revision is unavailable', async () => {

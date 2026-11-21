@@ -1,4 +1,4 @@
-import { redactMaterial } from '../../../packages/plugins/bundles/appweave/engine/material.mjs';
+import { redactMaterial } from '../../../packages/plugins/src/modules/appweave/engine/material.mjs';
 /* global AbortController */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,17 +12,17 @@ import {
   inside,
   jsonFile,
   digest
-} from '../../../packages/plugins/bundles/appweave/engine/state.mjs';
-import { createPluginEngine } from '../../../packages/plugins/bundles/appweave/engine/host-adapter.mjs';
-import { loadUpstream } from '../../../packages/plugins/bundles/appweave/engine/upstream.mjs';
+} from '../../../packages/plugins/src/modules/appweave/engine/state.mjs';
+import { createPluginEngine } from '../../../packages/plugins/src/modules/appweave/engine/host-adapter.mjs';
+import { loadUpstream } from '../../../packages/plugins/src/modules/appweave/engine/upstream.mjs';
 import {
   prepareSkills,
   collectSkills,
   importDatabase,
   prepareSemantic,
   collectSemantic
-} from '../../../packages/plugins/bundles/appweave/engine/pipeline.mjs';
-import { exportSkill } from '../../../packages/plugins/bundles/appweave/engine/export.mjs';
+} from '../../../packages/plugins/src/modules/appweave/engine/pipeline.mjs';
+import { exportSkill } from '../../../packages/plugins/src/modules/appweave/engine/export.mjs';
 
 const upstreamRoot = process.env.APPWEAVE_UPSTREAM_ROOT;
 const configuration = upstreamRoot

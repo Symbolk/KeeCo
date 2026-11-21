@@ -3,14 +3,17 @@
 import { createServer } from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
+import { performance } from 'node:perf_hooks';
 
-export async function observeLocalInference(upstream) {
+export async function observeLocalInference(upstream, options = {}) {
   const key = randomBytes(32).toString('hex');
   const calls = [];
   const server = createServer(async (req, res) => {
     if (
-      req.headers.authorization !== 'Bearer ' + key ||
-      !['/v1/models', '/v1/chat/completions'].includes(req.url)
+      (req.headers.authorization !== 'Bearer ' + key && req.headers['x-api-key'] !== key) ||
+      req.method !== 'POST' ||
+      req.url !==
+        (upstream.protocol === 'anthropic.messages' ? '/v1/messages' : '/v1/chat/completions')
     ) {
       res.writeHead(403).end();
       return;
@@ -24,8 +27,9 @@ export async function observeLocalInference(upstream) {
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
       const payload = Buffer.concat(chunks);
-      if (req.url.endsWith('/chat/completions')) {
-        const body = JSON.parse(payload);
+      const body = JSON.parse(payload);
+      if (options.sampleTag) record.sampleTag = options.sampleTag(body);
+      {
         const system =
           body.messages?.filter(
             (m) => ['system', 'developer'].includes(m.role) && typeof m.content === 'string'
@@ -45,15 +49,22 @@ export async function observeLocalInference(upstream) {
                 ? m.content.length
                 : JSON.stringify(m.content ?? []).length
           }));
+        if (upstream.protocol === 'anthropic.messages')
+          record.toolMessages = (body.messages ?? []).flatMap((m) =>
+            Array.isArray(m.content)
+              ? m.content
+                  .filter((b) => b.type === 'tool_result')
+                  .map((b) => ({
+                    callId: b.tool_use_id,
+                    characters: JSON.stringify(b.content ?? '').length
+                  }))
+              : []
+          );
         calls.push(record);
       }
-      const path = req.url.slice('/v1/'.length);
-      const response = await fetch(upstream.baseUrl.replace(/\/$/, '') + '/' + path, {
-        method: req.method,
-        headers: { 'content-type': 'application/json', authorization: 'Bearer ' + upstream.apiKey },
-        ...(payload.length ? { body: payload } : {}),
-        signal: abort.signal
-      });
+      const started = performance.now();
+      if (options.sampleTag) record.startedAt = started;
+      const response = await upstream.request(body, abort.signal);
       record.status = response.status;
       const type = response.headers.get('content-type') ?? 'application/json';
       res.writeHead(response.status, { 'content-type': type });
@@ -69,6 +80,21 @@ export async function observeLocalInference(upstream) {
               record.reasoningCharacters += message.reasoning_content.length;
             if (typeof message?.content === 'string')
               record.answerCharacters += message.content.length;
+          }
+          if (item.delta?.type === 'text_delta')
+            record.answerCharacters += item.delta.text?.length ?? 0;
+          if (record.answerCharacters && record.firstTextMs == null) {
+            const at = performance.now();
+            record.firstTextMs = Math.round(at - started);
+            if (options.sampleTag) record.firstTextAt = at;
+          }
+          if (item.delta?.type === 'thinking_delta')
+            record.reasoningCharacters += item.delta.thinking?.length ?? 0;
+          if (item.message?.usage || (item.usage && upstream.protocol === 'anthropic.messages')) {
+            const usage = item.message?.usage ?? item.usage;
+            const input = usage.input_tokens ?? record.usage?.input ?? 0;
+            const output = usage.output_tokens ?? record.usage?.output ?? 0;
+            record.usage = { input, output, total: input + output };
           }
           const u = item.usage;
           if (u && Number.isSafeInteger(u.total_tokens))
@@ -94,6 +120,7 @@ export async function observeLocalInference(upstream) {
       }
       pending += decoder.decode();
       if (pending) accept(stream ? pending.replace(/^data:\s*/, '') : pending);
+      if (options.sampleTag) record.endedAt = performance.now();
       res.end();
     } catch {
       record.status = abort.signal.aborted ? 'canceled' : 'transport_error';

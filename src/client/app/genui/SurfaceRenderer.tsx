@@ -1,3 +1,4 @@
+import { SessionVersionCompare } from './SessionVersionCompare';
 import { localizedAssetField } from '@keeco/contracts';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 
@@ -7,7 +8,7 @@ import { TextInput, MultilineInput } from '@keeco/components/basic/TextFields';
 import { surfaceFormErrors } from '@keeco/contracts';
 import './InteractionCards.css';
 import IntentSuggestion from './IntentSuggestion';
-import BaiduSearchCard from '@keeco/components/advanced/genui/BaiduSearchCard';
+import { SearchSurface } from '@keeco/plugins/interactions/client';
 import { Select as AntSelect } from '@keeco/components/basic';
 /**
  * 统一 Session — SurfaceRenderer (US10; contract §8.2/§12.4).
@@ -340,7 +341,7 @@ function SurfaceContents({
               />
             );
           case 'web_search':
-            return <BaiduSearchCard key={index} query={component.query} />;
+            return <SearchSurface key={index} {...component} />;
           case 'a2ui':
             return (
               <A2uiSurface
@@ -514,10 +515,11 @@ function SurfaceContents({
             );
           case 'version_compare':
             return (
-              <p key={index} className="sess-surface-compare">
-                {interfaceCopy('版本对比：')}
-                {component.baseVersionRef} → {component.headVersionRef}
-              </p>
+              <SessionVersionCompare
+                key={JSON.stringify([index, view.sessionId, component])}
+                sessionId={view.sessionId}
+                comparison={component}
+              />
             );
           default:
             // Whitelisted but newer than this build: readable degradation.

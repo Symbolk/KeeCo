@@ -6,8 +6,8 @@ import { afterEach, expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { externalAgentProviderSchema, type ExternalAgentActivity } from '@keeco/contracts';
 import { SqliteDatabase } from '@keeco/storage/local';
-import { openExternalAgentStore } from '../packages/plugins/src/builtin/external-agents/store.js';
-import { ActivityPublisher } from '../packages/plugins/src/builtin/external-agents/activity-publisher.js';
+import { openExternalAgentStore } from '../packages/plugins/src/modules/external-agents/store.js';
+import { ActivityPublisher } from '../packages/plugins/src/modules/external-agents/activity-publisher.js';
 const cleanup: Array<() => Promise<unknown>> = [];
 afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();

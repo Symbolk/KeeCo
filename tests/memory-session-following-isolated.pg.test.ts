@@ -18,7 +18,7 @@ import {
   PgCoreMemoryProvider,
   registerReferenceComposer
 } from '@keeco/execution-plane';
-import { agentMemoryContributor, memoryWriteContributor } from '@keeco/plugins/builtin/memory';
+import { agentMemoryContributor, memoryWriteContributor } from '@keeco/plugins/memory';
 import { renderContextSections, type SystemPrompt } from '@keeco/harness/runtime/context';
 import { PgSessionAdmission, PgSessionStore } from '@keeco/session';
 import { buildApp } from '../apps/api/src/app.js';

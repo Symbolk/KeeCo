@@ -80,13 +80,13 @@ export class FrameHub {
   private readonly listeners = new Map<string, Set<ViewLaneSession>>();
 
   /** Ingest one frame from the source; notifies admitted viewers. */
-  ingest(resourceId: string, frame: Omit<ScreenFrame, 'frameId'>): number {
+  ingest(resourceId: string, frame: Omit<ScreenFrame, 'frameId'>, pixels?: Uint8Array): number {
     let ring = this.rings.get(resourceId);
     if (!ring) {
       ring = new FrameRing();
       this.rings.set(resourceId, ring);
     }
-    const frameId = ring.ingest(frame);
+    const frameId = ring.ingest(frame, pixels);
     for (const session of this.listeners.get(resourceId) ?? []) session.push(resourceId);
     return frameId;
   }

@@ -4,7 +4,7 @@ import type { Pool, QueryResultRow } from 'pg';
 import { z } from 'zod';
 import type { SideEffect } from '@keeco/contracts';
 import { sideEffectSchema } from '@keeco/contracts';
-import type { ImportFinding, ParsedAsset } from './formats/types.js';
+import type { ImportFinding, ParsedAsset } from './local-preview/formats/types.js';
 
 /**
  * Minimal ecosystem import pipeline (S1): STATIC INSPECTION ONLY.
@@ -16,8 +16,8 @@ import type { ImportFinding, ParsedAsset } from './formats/types.js';
  * 'executable' verdict stays unreachable until the isolated host exists.
  */
 
-export const importSources = ['dsh', 'skill', 'mcp', 'agent-plugins'] as const;
-export type ImportSource = (typeof importSources)[number];
+import { importSources, type ImportSource } from './local-preview/formats/types.js';
+export { importSources, type ImportSource };
 
 const capabilityIdPattern = /^[a-z][a-z0-9-]{0,7}(?:\.[a-z0-9][a-z0-9-]{0,39})+$/;
 const versionPattern = /^\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?$/;
@@ -352,7 +352,7 @@ export class PgImportStore implements ImportStore {
 
 // P11 batch 1: raw ecosystem format parsing (DSH release / SKILL.md bundle /
 // MCP server descriptor) and the fail-closed adaptation bridge.
-export * from './formats/types.js';
+export * from './local-preview/formats/types.js';
 export {
   parseDshRelease,
   DSH_HOST_BASELINE,
@@ -365,20 +365,30 @@ export { parseEcosystemBundle, inspectEcosystemBundle } from './adapt.js';
 export { toPluginPackageRegistration } from './handoff.js';
 export type { EcosystemPackageRegistration } from './handoff.js';
 
-export * from './standard/types.js';
+export * from './local-preview/standard/types.js';
 export {
   parseAgentSkill,
   readSkillLocalization,
   skillInvocationMetadata,
   STANDARD_SKILL_NAME_PATTERN
-} from './standard/skill.js';
-export { parseAgentPluginMcp } from './standard/mcp.js';
-export { parseAgentPluginPackage } from './standard/package.js';
+} from './local-preview/standard/skill.js';
+export { parseAgentPluginMcp } from './local-preview/standard/mcp.js';
+export { parseStandaloneSkillPackage } from './local-preview/standard/standalone.js';
+export { parseAgentPluginPackage } from './local-preview/standard/package.js';
 export { readAgentPluginDirectory } from './standard/reader.js';
 export { exportAgentPluginPackage } from './standard/export.js';
 export { inspectAgentPluginPackage, inspectParsedAgentPlugin } from './standard/adapt.js';
 export type { StandardInspection, StandardPackageHandoff } from './standard/adapt.js';
 
-export { toStandardPackageSupply } from './standard/supply.js';
+export { toStandardPackageSupply } from './local-preview/standard/supply.js';
 export * from './dsh/market.js';
-export { toBundlePackageSupply } from './bundle.js';
+export { toBundlePackageSupply } from './local-preview/bundle.js';
+export {
+  assembleManifestPackage,
+  bindManifestDependencies
+} from './local-preview/manifest-assembly.js';
+export {
+  importManifestPackage,
+  manifestToAgentPlugin,
+  agentPluginToManifest
+} from './local-preview/manifest-target.js';

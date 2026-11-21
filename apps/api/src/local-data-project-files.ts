@@ -1,12 +1,12 @@
-import type { LocalCodeFiles } from '@keeco/plugins/builtin/project-files';
-import type { AttachmentTextExtraction, OfficeHost } from '@keeco/plugins/builtin/office';
+import type { LocalCodeFiles } from '@keeco/plugins/project-files';
+import type { AttachmentTextExtraction, OfficeHost } from '@keeco/plugins/documents';
 import {
   dataSheetSnapshot,
   textDigest,
   type DataResourceOwner,
   type DataInvocation,
   type VersionRef
-} from '@keeco/plugins/builtin/data';
+} from '@keeco/plugins/data';
 
 /** The current owner proved the same file identity at a newer revision. Digest,
  * parser and identity mismatches remain ordinary integrity failures. */

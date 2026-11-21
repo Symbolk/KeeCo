@@ -13,6 +13,7 @@ export interface SessionCommandDefinition {
   i18n?: import('./asset-localization.js').AssetI18n | undefined;
   description: AssetText;
   plugin: string;
+  icon?: string;
   version: string;
   action: SessionCommandAction;
 }

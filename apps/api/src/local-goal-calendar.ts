@@ -5,15 +5,15 @@ import {
   type LocalOwnerExecutionProof
 } from '@keeco/contracts';
 import type { RunRecord } from '@keeco/agent-runtime';
-import type { AgendaService } from '@keeco/plugins/builtin/meeting-agenda';
-import { linkedAgendaOverlaps } from '@keeco/plugins/builtin/meeting-agenda/occurrences';
-import type { PersonalTodos } from '@keeco/plugins/builtin/personal-todos';
+import type { AgendaService } from '@keeco/plugins/agenda';
+import { linkedAgendaOverlaps } from '@keeco/plugins/agenda/occurrences';
+import type { PersonalTodos } from '@keeco/plugins/todos';
 import type { SqliteDatabase, SqliteStatement } from '@keeco/storage';
 import type {
   SessionGoalRecord,
   GoalCalendarObservation,
   SessionGoalStore
-} from '@keeco/plugins/builtin/sessions';
+} from '@keeco/plugins/sessions';
 
 type LocalCalendarObserver = <T>(
   goal: SessionGoalRecord,

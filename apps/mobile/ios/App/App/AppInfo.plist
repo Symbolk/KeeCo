@@ -34,6 +34,11 @@
 	<string>在你开始录音时采集声音，用于语音输入和会议转写。</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>连接你已配对的局域网设备，访问获准的会话和资源。</string>
+	<!-- iOS 14+ requires Bonjour service types to be declared for browsing. -->
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_keeco._tcp</string>
+	</array>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<!-- The app loads only the bundled web UI on the Capacitor local origin;

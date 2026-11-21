@@ -1,5 +1,8 @@
 export { resolveOutputAllowance } from './providers/output-budget.js';
-export { fetchAnthropicOutputCapacity } from './providers/anthropic.js';
+export {
+  fetchAnthropicOutputCapacity,
+  resolveAnthropicRequestLimit
+} from './providers/anthropic.js';
 /**
  * HTTP provider adapters for the ModelClient port. Protocol identifiers and
  * URL/auth conventions match the legacy gateway (inferenceapi/protocols.go).
@@ -16,6 +19,7 @@ export { fetchAnthropicOutputCapacity } from './providers/anthropic.js';
  */
 
 export {
+  BigModelParameterError,
   ProviderHttpError,
   ProviderOutputLimitError,
   isProviderHttpError

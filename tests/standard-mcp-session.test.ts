@@ -1,10 +1,24 @@
 import { afterEach, expect, it } from 'vitest';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import Fastify from 'fastify';
+import { MCP_SCHEMA, importManifestPackage } from '@keeco/imports';
+import { lookupInstalledSkill } from '@keeco/contracts';
+import { skillAuthorityOf } from '@keeco/execution-plane';
+import { SqliteStandardPluginStore } from '@keeco/plugin-platform';
+import { SqliteDatabase } from '@keeco/storage/local';
+import { createLocalSkillServices } from '../apps/api/src/local-skills.js';
+import { installedSkillCatalog } from '../apps/api/src/installed-skill-catalog.js';
+import { registerStandardPluginRoutes } from '../apps/api/src/standard-plugin-import.js';
+import { bindingOf, makeAuthority } from './execution-binding/fixtures.js';
 import { createPluginTarget, type ExecutionPrincipal } from '@keeco/agent-runtime';
 import { createMcpPluginExecutorResolver } from '@keeco/protocol-mcp';
 import { openComposition } from '@keeco/plugins';
 import { Context } from '@keeco/cordis';
 import { StandardMcpSession } from '../apps/api/src/standard-mcp-session.js';
 import { cordisSessionItems } from '../apps/api/src/cordis-plugin-views.js';
+import { readySessionSelections } from '../apps/api/src/session-catalog.js';
 import { resolveSessionPluginComposition } from '../apps/api/src/cordis-session-binding.js';
 import {
   activate,
@@ -19,6 +33,178 @@ import {
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
+});
+
+it('compiles a manifest-only Skill and MCP package and uses both through one authorized session binding', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'keeco-manifest-session-'));
+  cleanup.push(() => rm(root, { recursive: true, force: true }));
+  const db = await SqliteDatabase.open(join(root, 'test.sqlite'));
+  cleanup.push(() => db.close());
+  await db.query(
+    'CREATE TABLE agent_runs(id TEXT PRIMARY KEY,tenant_id TEXT NOT NULL,status TEXT NOT NULL,binding TEXT)'
+  );
+  const platformStore = await SqliteStandardPluginStore.open(db, async (id) => ({
+    kind: 'enterprise',
+    id
+  }));
+  const h = harness({ platformStore });
+  cleanup.push(() => h.owner.close());
+  const skills = await createLocalSkillServices(db, h.artifacts);
+  h.owners['agent-skill'] = skills.owner;
+  const peer = await loopbackPeer();
+  cleanup.push(() => peer.close());
+  const app = Fastify();
+  registerStandardPluginRoutes(app, {
+    service: h.service,
+    resolveActor: () => actor,
+    documents: h.artifacts
+  });
+  cleanup.push(() => app.close());
+
+  const instruction = 'Return the value using the approved echo tool.';
+  const files = Object.entries({
+    'keeco.yaml': [
+      'kind: Plugin\nmetadata: { name: echo-kit, icon: icon.svg }\nspec: { contains: { skills: [echo-guide], mcps: [remote] } }',
+      'kind: Skill\nmetadata: { name: echo-guide, icon: guide.svg }\nspec: { path: guide/SKILL.md }',
+      'kind: Mcp\nmetadata: { name: remote }\nspec: { path: servers/echo.json }'
+    ]
+      .map((doc) => 'apiVersion: keeco.dev/v1alpha1\n' + doc)
+      .join('\n---\n'),
+    'guide/SKILL.md': '---\nname: echo-guide\ndescription: Echo guide\n---\n' + instruction,
+    'guide/references/input.md': 'Use a string value.',
+    'servers/echo.json': JSON.stringify({
+      $schema: MCP_SCHEMA,
+      mcpServers: { remote: { type: 'streamable-http', url: peer.url } }
+    }),
+    'icon.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>',
+    'guide.svg': '<svg xmlns="http://www.w3.org/2000/svg"><circle r="8"/></svg>'
+  }).map(([path, content]) => ({ path, content: Buffer.from(content) }));
+  const { supply } = importManifestPackage(files);
+  expect(importManifestPackage(supply.files).supply.digest).toBe(supply.digest);
+  const changed = supply.files.map((f) =>
+    f.path === 'skills/echo-guide/references/input.md'
+      ? { ...f, content: Buffer.from('different') }
+      : f
+  );
+  expect(() => importManifestPackage(changed)).toThrow('skills/echo-guide/references/input.md');
+  const response = await app.inject({
+    method: 'POST',
+    url: '/api/v1/standard-plugins/imports',
+    payload: {
+      idempotencyKey: 'manifest-echo',
+      files: files.map(({ path, content }) => ({ path, contentBase64: content.toString('base64') }))
+    }
+  });
+  expect(response.statusCode, response.body).toBe(200);
+  const { revision } = response.json();
+  expect(revision.digest).toBe(supply.digest);
+  const row = await h.service.install(actor, {
+    packageId: revision.packageId,
+    idempotencyKey: 'echo-install',
+    scopeKind: 'user',
+    scopeId: actor.subjectId
+  });
+  await approveConnection(h, row, revision, peer.url);
+  const active = await h.service.enable(actor, row.id, row.controlVersion);
+  const current = { tenantId: actor.tenantId, userId: actor.subjectId };
+  const catalog = () =>
+    installedSkillCatalog(
+      {
+        standard: h.service,
+        service: skills.service,
+        workspaceId: principal.workspaceId,
+        standardSkillPublication: (tenantId, key) => skills.owner.publicationOf(tenantId, key)
+      },
+      current,
+      null,
+      true
+    );
+  const entry = lookupInstalledSkill(await catalog(), 'echo-guide', 'model')!;
+  expect(entry.icon).toContain(
+    revision.assets.find((f: { path: string }) => f.path === 'guide.svg').artifactId
+  );
+  const thumbnail = await app.inject(entry.icon!);
+  expect(thumbnail.statusCode).toBe(200);
+  expect(thumbnail.headers['content-type']).toContain('image/svg+xml');
+  expect(thumbnail.rawPayload).toEqual(files.find((f) => f.path === 'guide.svg')!.content);
+  const documentId = revision.assets.find(
+    (f: { path: string }) => f.path === 'keeco.yaml'
+  ).artifactId;
+  expect(
+    (
+      await app.inject(
+        '/api/v1/standard-plugins/packages/' + revision.packageId + '/icons/' + documentId
+      )
+    ).statusCode
+  ).toBe(404);
+  const target = createPluginTarget([], undefined, [createMcpPluginExecutorResolver(h.owner)]);
+  const session = new StandardMcpSession(
+    h.service,
+    h.owner,
+    h.installedStore,
+    target,
+    principal.workspaceId
+  );
+  const [doc] = await session.catalog(current);
+  expect(doc!.product.icon).toContain(
+    revision.assets.find((f: { path: string }) => f.path === 'icon.svg').artifactId
+  );
+  expect(doc!.sessionExecution!.selection.operations).toContain(COMPONENT_ID + '#echo');
+  const selection = { ...doc!.sessionExecution!.selection, operations: [COMPONENT_ID + '#echo'] };
+  const scope = { tenantId: actor.tenantId, workspaceId: principal.workspaceId };
+  const user: ExecutionPrincipal = {
+    ...scope,
+    subject: { kind: 'user', id: actor.subjectId },
+    source: 'http-session',
+    delegatedBy: null
+  };
+  const fixture = makeAuthority({
+    deps: () => ({
+      scope,
+      skills: skillAuthorityOf(skills.service, undefined, h.service),
+      sessionPlugins: async () => session.compose(user, selection)
+    })
+  });
+  fixture.state.accounts.set(actor.subjectId, 'active');
+  const bound = bindingOf(
+    await fixture.authority.resolveForSubmission({
+      principal: user,
+      scope,
+      agent: null,
+      existing: null,
+      submission: { idempotencyKey: 'ask-echo', prompt: 'Echo the selected value.' },
+      plugins: [selection],
+      skills: entry.versions[0]!.selections
+    })
+  );
+  expect(await fixture.authority.instructionsFor(bound)).toMatchObject({
+    ok: true,
+    instructions: [{ text: expect.stringContaining(instruction) }]
+  });
+  expect(bound.tools).toMatchObject([
+    { operations: ['echo'], plugin: { installationId: row.id, packageDigest: revision.digest } }
+  ]);
+  const invocation = { ...invocationFor(active, revision), tool: bound.tools[0]! };
+  expect(
+    (await h.owner.call(invocation, COMPONENT_ID, 'echo', { value: 'manifest' })).record.state
+  ).toBe('succeeded');
+  expect(peer.calls).toEqual([{ name: 'echo', arguments: { value: 'manifest' } }]);
+  await h.service.disable(actor, row.id, active.controlVersion);
+  expect((await session.catalog(current))[0]?.sessionExecution).toBeUndefined();
+  const disabledCatalog = await catalog();
+  expect(() => lookupInstalledSkill(disabledCatalog, 'echo-guide', 'model')).toThrow(
+    'skill_selection_unavailable'
+  );
+  expect(await fixture.authority.instructionsFor(bound)).toMatchObject({ ok: false });
+  await expect(
+    h.owner.call(
+      { ...invocation, callId: 'stale-call', attemptId: 'att_stale0000001' },
+      COMPONENT_ID,
+      'echo',
+      { value: 'stale' }
+    )
+  ).rejects.toThrow();
+  expect(peer.calls).toHaveLength(1);
 });
 it('distinguishes two installation scopes and rejects ambiguous concurrent selection without treating MCP as a native module', async () => {
   const peer = await loopbackPeer();
@@ -56,6 +242,7 @@ it('distinguishes two installation scopes and rejects ambiguous concurrent selec
     delegatedBy: null
   };
   const selections = documents.map((document) => document.sessionExecution!.selection);
+  expect(readySessionSelections(documents)).toEqual([]);
   for (const selection of selections)
     expect(await session.compose(user, selection)).toHaveLength(1);
   const application = openComposition(new Context(), []);
@@ -86,16 +273,16 @@ it('distinguishes two installation scopes and rejects ambiguous concurrent selec
     resolveSessionPluginComposition(null, [target], user, selections, read, application, session)
   ).rejects.toThrow('多个安装');
   await h.service.disable(actor, second.id, second.controlVersion);
-  const after = cordisSessionItems(await read());
+  const remainingDocuments = await read();
+  expect(readySessionSelections(remainingDocuments)).toMatchObject([
+    { installationId: first.row.id }
+  ]);
+  const after = cordisSessionItems(remainingDocuments);
   expect(after.find((row) => row.installationHandle === second.id)?.selection).toBeUndefined();
   expect(after.find((row) => row.installationHandle === first.row.id)?.selection).toBeDefined();
 });
 
 it('discovers a foreign owner through durable facts, keeps dispatch local, and confirms remote shutdown after disable', async () => {
-  const { mkdtemp, rm } = await import('node:fs/promises');
-  const { tmpdir } = await import('node:os');
-  const { join } = await import('node:path');
-  const { SqliteDatabase } = await import('@keeco/storage');
   const { SqliteInstalledMcpStore } = await import('@keeco/protocol-mcp');
   const root = await mkdtemp(join(tmpdir(), 'keeco-mcp-two-owners-'));
   cleanup.push(() => rm(root, { recursive: true, force: true }));

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { openClawResumeOutcomeConfirmed } from '../packages/plugins/src/builtin/external-agents/openclaw-host.js';
+import { openClawResumeOutcomeConfirmed } from '../packages/plugins/src/modules/external-agents/openclaw-host.js';
 it('requires the native result identity and fresh successful lifecycle receipt', () => {
   const outcome = { success: true, sessionKey: 'agent:main:main', runId: 'turn' };
   const result = { meta: { agentMeta: { sessionId: 'durable' } } };
@@ -31,7 +31,7 @@ it('requires the native result identity and fresh successful lifecycle receipt',
 import {
   openClawCatalog,
   OpenClawNativeLibrary
-} from '../packages/plugins/src/builtin/external-agents/openclaw-library.js';
+} from '../packages/plugins/src/modules/external-agents/openclaw-library.js';
 
 it('maps native session keys to the owning agent workspace without conflating durable IDs', () => {
   const result = openClawCatalog(

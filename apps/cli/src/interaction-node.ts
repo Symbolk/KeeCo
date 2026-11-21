@@ -8,7 +8,7 @@ import {
   NodeRemoteLink,
   type NodeProviderReport
 } from '@keeco/interaction-node';
-import { NodeBrowserExecutor, RemoteAttachmentBridge } from '@keeco/plugins/builtin/browser';
+import { NodeBrowserExecutor, RemoteAttachmentBridge } from '@keeco/plugins/browser';
 import { newEntityId } from '@keeco/ids';
 import {
   PLAYWRIGHT_PROVIDER_ID,

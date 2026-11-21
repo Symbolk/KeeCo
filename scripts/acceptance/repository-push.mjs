@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
 import { chromium } from 'playwright';
 import { configSchema } from '@keeco/config';
-import { repositoryPushArguments } from '@keeco/plugins/builtin/project-files';
+import { repositoryPushArguments } from '@keeco/plugins/project-files';
 import { startPersonalLocal } from '../../apps/api/dist/local-entry.js';
 const root = await realpath(await mkdtemp(join(tmpdir(), 'keeco-push-browser-')));
 const evidence = resolve('.local/repository-push-acceptance');

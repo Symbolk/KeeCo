@@ -50,6 +50,11 @@
 //                         above (contracts → reviewed Zod packages only; core never reaches apps;
 //                         client may depend on contracts + vendored plugin
 //                         packages only)
+//   *-sdk-boundary        official MCP/ACP/A2A SDK imports and manifest deps
+//                         belong to their owning adapter package
+//                         (packages/protocol-mcp|acp|a2a); business modules use
+//                         the adapter contract. Tests may use independent SDK
+//                         peers, as documented in the MCP SDK boundary README.
 //
 // TIER NOTE: architecture distinguishes core packages from platform adapters,
 // but the repository carries no machine-readable tier metadata today. This
@@ -135,6 +140,41 @@ const CLIENT_BROWSER_PREFIXES = [
 const CLIENT_TEST_NOISE =
   /(?:\/|^)(?:test|tests|testdata|__tests__)(?:\/|$)|\.test\.[cm]?[jt]sx?$|\.spec\.[cm]?[jt]sx?$/;
 const GRAPH_TREES = ['apps', 'packages', 'scripts', 'src/client'];
+
+// Official protocol SDKs are owned by exactly one adapter package. Business
+// modules must reach them through that adapter's contract instead of binding the
+// SDK themselves; tests may use the SDK directly to stand up independent peers.
+// Keep one row per SDK so a new adapter cannot silently escape the same guard
+// that already protects the MCP boundary.
+const PROTOCOL_SDK_OWNERS = [
+  {
+    prefix: '@modelcontextprotocol/',
+    workspace: '@keeco/protocol-mcp',
+    directory: 'packages/protocol-mcp/',
+    adapter: '@keeco/protocol-mcp',
+    rule: 'mcp-sdk-boundary',
+    label: 'MCP SDK'
+  },
+  {
+    prefix: '@agentclientprotocol/sdk',
+    workspace: '@keeco/protocol-acp',
+    directory: 'packages/protocol-acp/',
+    adapter: '@keeco/protocol-acp',
+    rule: 'acp-sdk-boundary',
+    label: 'ACP SDK'
+  },
+  {
+    prefix: '@a2a-js/sdk',
+    workspace: '@keeco/protocol-a2a',
+    directory: 'packages/protocol-a2a/',
+    adapter: '@keeco/protocol-a2a',
+    rule: 'a2a-sdk-boundary',
+    label: 'A2A SDK'
+  }
+];
+
+const protocolSdkOwner = (spec) =>
+  spec ? PROTOCOL_SDK_OWNERS.find((owner) => spec.startsWith(owner.prefix)) : undefined;
 
 const inClientBrowserTree = (rel) =>
   CLIENT_BROWSER_PREFIXES.some((prefix) => rel.startsWith(prefix));
@@ -427,6 +467,13 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
   // ---- direct rules -------------------------------------------------------------
   for (const file of graphFiles) {
     const rel = relOf.get(file);
+    const catalogRenderer =
+      rel === 'src/client/app/pages/PluginLibraryRecord.tsx' ||
+      rel === 'src/client/app/pages/ManagedPluginServicePanel.tsx' ||
+      rel === 'src/client/app/plugins/catalog/PluginProductDetail.tsx' ||
+      rel === 'src/client/app/plugins/catalog/PluginBundledContents.tsx';
+    const resourceRenderer =
+      rel.startsWith('src/client/app/pages/plugin-resources/') && !CLIENT_TEST_NOISE.test(rel);
     const isPackage = rel.startsWith('packages/');
     const isContracts = rel.startsWith('packages/contracts/');
     const inContractsClosure = contractsClosure.visited.has(file);
@@ -452,6 +499,33 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
       );
       const uuidGenerator = /^(?:randomUUID(?:v7)?|(?:generate|create)UUID|uuidv[1-8])$/i;
       const visit = (node) => {
+        if (
+          (catalogRenderer || resourceRenderer) &&
+          ts.isBinaryExpression(node) &&
+          [
+            ts.SyntaxKind.EqualsEqualsToken,
+            ts.SyntaxKind.EqualsEqualsEqualsToken,
+            ts.SyntaxKind.ExclamationEqualsToken,
+            ts.SyntaxKind.ExclamationEqualsEqualsToken
+          ].includes(node.operatorToken.kind)
+        ) {
+          const key = ts.isStringLiteralLike(node.right)
+            ? node.left
+            : ts.isStringLiteralLike(node.left)
+              ? node.right
+              : undefined;
+          if (
+            key &&
+            ts.isPropertyAccessExpression(key) &&
+            ['builtin', 'hostKey', 'packageKey', 'brandKey'].includes(key.name.text)
+          )
+            push(
+              rel,
+              sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1,
+              'plugin-detail-owner',
+              'Select a plugin view through its contribution. The shared detail renderer must not branch on product identity.'
+            );
+        }
         const zodValidator =
           node.parent &&
           ts.isPropertyAccessExpression(node.parent) &&
@@ -480,15 +554,24 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
     for (const { ref, resolved } of edgesByFile.get(file) ?? []) {
       const spec = ref.specifier;
       if (
-        /^(?:apps|packages)\//.test(rel) &&
-        !rel.startsWith('packages/protocol-mcp/') &&
-        spec?.startsWith('@modelcontextprotocol/')
+        catalogRenderer &&
+        (spec?.startsWith('@keeco/plugins/') ||
+          (resolved?.type === 'file' &&
+            relPath(rootDir, resolved.target).startsWith('packages/plugins/')))
       )
         push(
           rel,
           ref.line,
-          'mcp-sdk-boundary',
-          'Use @keeco/protocol-mcp adapters; official MCP SDK imports belong to packages/protocol-mcp.'
+          'plugin-detail-owner',
+          'Render declared catalog data or use the catalog contribution registry. Product-specific UI belongs to the plugin.'
+        );
+      const owner = protocolSdkOwner(spec);
+      if (/^(?:apps|packages)\//.test(rel) && owner && !rel.startsWith(owner.directory))
+        push(
+          rel,
+          ref.line,
+          owner.rule,
+          `Use ${owner.adapter} adapters; official ${owner.label} imports belong to ${owner.directory.replace(/\/$/, '')}.`
         );
       if (
         rel.startsWith('src/client/shared/') &&
@@ -547,7 +630,7 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
         rel.startsWith('src/client/shared/') &&
         !CLIENT_TEST_NOISE.test(rel) &&
         browserTarget &&
-        /^packages\/plugins\/src\/builtin\/.*\/client\//.test(relPath(rootDir, browserTarget))
+        /^packages\/plugins\/src\/modules\/.*\/client\//.test(relPath(rootDir, browserTarget))
       )
         push(
           rel,
@@ -855,15 +938,18 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
         `public contracts must stay browser-safe (transitive dependency ${dep})`
       );
   for (const [name, meta] of workspaceByPackage) {
-    if (name !== '@keeco/protocol-mcp')
-      for (const dep of meta.deps)
-        if (dep.startsWith('@modelcontextprotocol/'))
-          push(
-            `${meta.directory}/package.json`,
-            0,
-            'mcp-sdk-boundary',
-            `${name} must depend on @keeco/protocol-mcp instead of the official MCP SDK.`
-          );
+    for (const dep of meta.deps) {
+      const owner = PROTOCOL_SDK_OWNERS.find(
+        (candidate) => dep.startsWith(candidate.prefix) && name !== candidate.workspace
+      );
+      if (owner)
+        push(
+          `${meta.directory}/package.json`,
+          0,
+          owner.rule,
+          `${name} must depend on ${owner.adapter} instead of the official ${owner.label}.`
+        );
+    }
     if (!meta.directory.startsWith('packages/')) continue;
     for (const dep of reachable(name, () => true))
       if (/^@keeco\/(?:api|cli|os-|device-|cloud-)/.test(dep))

@@ -765,10 +765,19 @@ export function applySetParagraphProps(
           }))
         )
       : current;
+    const fragment = fragmentParts.join('');
+    // A self-closing <a:pPr/> has openEnd === end and no inner content, so
+    // inserting child nodes at openEnd would land them outside the element.
+    // Expand it to <a:pPr>...</a:pPr> first; bullet children require it.
+    if (!existing.length && node.openEnd === node.end) {
+      const decoded = utf8Decode(current.slice(node.start, node.end));
+      const expanded = decoded.replace(/\/>$/, `>${fragment}</${node.rawName}>`);
+      return applyBytePatches(removed, [
+        { start: node.start, end: node.end, bytes: utf8Encode(expanded) }
+      ]);
+    }
     const head = existing[0] ? existing[0]!.start : node.openEnd;
-    return applyBytePatches(removed, [
-      { start: head, end: head, bytes: utf8Encode(fragmentParts.join('')) }
-    ]);
+    return applyBytePatches(removed, [{ start: head, end: head, bytes: utf8Encode(fragment) }]);
   });
 }
 

@@ -12,7 +12,6 @@ import {
   Grid2X2,
   PanelBottom,
   ChevronDown,
-  Search,
   PaintRoller,
   Eraser,
   LayoutTemplate,
@@ -32,6 +31,7 @@ import {
 import { OfficePptToolbarFrame, OfficePptStandaloneInsert } from './OfficePptToolbarLayout';
 import { OfficeToolbarTabs, OfficePendingCommand } from './OfficeToolbarChrome';
 import { OfficePptRibbonPanels } from './OfficePptRibbonPanels';
+import { OfficePptFindReplace } from './OfficePptFindReplace';
 import { OfficePptTableMenu, OfficePptChartMenu } from './OfficePptInsertMenus';
 import { OfficeShapeGallery } from './OfficeShapeGallery';
 import { OfficePptFontTools } from './OfficePptFontTools';
@@ -138,6 +138,7 @@ export function OfficePptAdvancedTools({
   imageAction,
   textBoxAction,
   fontTools,
+  paragraphActions,
   alignmentActions,
   fillAction,
   onPresent,
@@ -153,6 +154,7 @@ export function OfficePptAdvancedTools({
   imageAction?: ReactNode;
   textBoxAction?: ReactNode;
   fontTools?: ReactNode;
+  paragraphActions?: ReactNode;
   alignmentActions?: ReactNode;
   fillAction?: ReactNode;
   onPresent?: (fromStart: boolean) => void;
@@ -194,6 +196,7 @@ export function OfficePptAdvancedTools({
             leadingActions={leadingActions}
             insertContent={insertContent}
             fontTools={fontTools}
+            paragraphActions={paragraphActions}
             alignmentActions={alignmentActions}
             fillAction={fillAction}
             presentDisabled={locked || Boolean(session.dirty) || !onPresent}
@@ -238,7 +241,10 @@ export function OfficePptAdvancedTools({
                 </OfficePptStandaloneInsert>
                 {!toolbarHidden ? (fontTools ?? <OfficePptFontTools />) : null}
                 {!toolbarHidden ? (
-                  <OfficePptParagraphTools alignmentActions={alignmentActions} />
+                  <OfficePptParagraphTools
+                    paragraphActions={paragraphActions}
+                    alignmentActions={alignmentActions}
+                  />
                 ) : null}
                 {!toolbarHidden ? <OfficePptDrawingTools fillAction={fillAction} /> : null}
                 <OfficePendingCommand label={interfaceCopy('动画')} icon={WandSparkles} />
@@ -261,7 +267,7 @@ export function OfficePptAdvancedTools({
         )}
         {!toolbarHidden ? (
           <div className="office-ppt-toolbar-quick">
-            <OfficePendingCommand label={interfaceCopy('查找和替换')} icon={Search} compact />
+            <OfficePptFindReplace session={session} slide={slide} />
             <OfficePptToolbarModeMenu
               mode={toolbarMode}
               onChange={setToolbarMode}

@@ -13,6 +13,9 @@ export interface OfficeElement {
     lineSpacing?: number;
     spaceBeforePt?: number;
     spaceAfterPt?: number;
+    indentLevel?: number;
+    bullet?: 'none' | 'char' | 'number';
+    bulletChar?: string;
     runs?: {
       startScalar: number;
       endScalar: number;

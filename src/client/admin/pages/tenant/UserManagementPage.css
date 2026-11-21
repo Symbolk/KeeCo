@@ -10,17 +10,16 @@
  * through those wrappers so every block keeps the shared 16px cadence. */
 .tenant-access-list-page
   :is(
-    .ant-pro-grid-content,
-    .ant-pro-grid-content-children,
-    .ant-pro-page-container-children-container,
-    .ant-pro-page-container-children-content
+    [class*='ant-pro-grid-content'],
+    [class*='ant-pro-page-container-children-container'],
+    [class*='ant-pro-page-container-children-content']
   ) {
   display: flex;
   flex-direction: column;
   gap: var(--keeco-space-4);
 }
 
-.tenant-access-list-page .ant-pro-page-container-children-content > p {
+.tenant-access-list-page [class*='ant-pro-page-container-children-content'] > p {
   margin: 0;
 }
 

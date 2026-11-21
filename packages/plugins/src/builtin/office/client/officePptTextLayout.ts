@@ -96,7 +96,7 @@ function fallbackLayout(element: OfficeElement, group: Element): TextLayoutInput
         characterSpacingPt: run.characterSpacingPt ?? element.characterSpacingPt ?? 0,
         highlightColor: run.highlightColor ?? element.highlightColor ?? 'transparent',
         ...(run.baseline !== undefined ? { baseline: run.baseline } : {}),
-        color: run.color ?? element.textColor ?? first?.getAttribute('fill') ?? '#19344B',
+        color: run.color ?? element.textColor ?? first?.getAttribute('fill') ?? '#19344B', // token-exempt: PPT 数据层默认墨色，不是 UI 样式 token
         latin: run.latin ?? element.fontLatin ?? 'Arial',
         ea: run.ea ?? element.fontEa ?? '微软雅黑'
       }))

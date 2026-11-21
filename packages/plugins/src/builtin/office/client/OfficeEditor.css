@@ -942,13 +942,13 @@
   height: 100%;
   overflow: visible;
   pointer-events: none;
-  fill: var(--app-primary, #3264d6);
+  fill: var(--keeco-color-primary);
 }
 .office-ppt-text-highlight {
   opacity: 0.25;
 }
 .office-ppt-text-caret {
-  stroke: var(--app-primary, #3264d6);
+  stroke: var(--keeco-color-primary);
   stroke-width: 2;
   stroke-linecap: round;
   animation: office-ppt-caret-breathe 1200ms ease-in-out 600ms infinite;

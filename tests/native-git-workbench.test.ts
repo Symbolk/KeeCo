@@ -568,4 +568,7 @@ it('routes native Git tools through session ownership, task modes and revision c
     await new Promise<void>((done) => wire.close(() => done()));
     await rm(root, { recursive: true, force: true });
   }
-}, 180000);
+  // The full sequence contains separate ask/plan/execute, merge/rebase resolution
+  // and abort sessions. Keep the per-step 20s stall guard above while allowing
+  // their combined runtime plus host setup and cleanup on shared CI hardware.
+}, 360000);

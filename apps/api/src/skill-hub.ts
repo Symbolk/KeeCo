@@ -204,10 +204,11 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
       const actor = await requireActor(request, READ);
       if (!actor) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
       const client = clientFor(actor.tenantId);
-      if (!client)
+      const sources = client?.listSources() ?? [];
+      if (sources.length === 0)
         return fail(reply, 'hub_source_not_configured', 'No hub source is configured.', 404);
       return reply.send({
-        data: client.listSources().map((source) => ({
+        data: sources.map((source) => ({
           key: source.key,
           origin: source.origin,
           target: options.target,

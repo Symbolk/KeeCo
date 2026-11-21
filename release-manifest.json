@@ -1,6 +1,6 @@
 {
-  "release": "keeco-924743a85172",
-  "sourceDigest": "924743a8517231bafff3d36e93e32c9c04e428c3473960ca066a673cc87511e1",
+  "release": "keeco-3b607d5118a9",
+  "sourceDigest": "3b607d5118a98cbe292ca38a185c22e9c742005e1eebe901eb34d2adee4050dc",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -1848,7 +1848,7 @@
     },
     {
       "file": "apps/api/src/skill-hub.ts",
-      "sha256": "1cdab1d234d4659eb6414ed2dff2d2364067e107dbc290c5ee4edb33c3557927"
+      "sha256": "730530a161bf1deaff4ffb147beb568e480cc0529542c6174f7a82e8852a9c92"
     },
     {
       "file": "apps/api/src/skill-library-content.ts",

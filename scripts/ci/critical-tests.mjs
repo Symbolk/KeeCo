@@ -29,6 +29,15 @@ export const criticalBackendFiles = [
   'tests/native-code-sandbox.test.ts',
   'tests/coding-real-model-acceptance.test.ts',
   'tests/session-title-local.test.ts',
+  'tests/projects-execution-permissions.local.test.ts',
+  'tests/api-skill-hub-local.pg.test.ts',
+  'tests/api-skill-hub.test.ts',
+  'tests/repository-worker.pg.test.ts',
+  'tests/native-git-workbench.test.ts',
+  'tests/companion-execution.test.ts',
+  'tests/meeting-quality-acceptance.test.ts',
+  'tests/local-office-harness.test.ts',
+  'tests/appweave-installation.test.ts',
   'tests/project-workspace.pg.test.ts',
   'tests/project-repositories.pg.test.ts',
   'tests/published-api.pg.test.ts',
@@ -48,6 +57,9 @@ export const criticalClientFiles = [
 // Exact exceptions for scenarios outside the full Linux CI's supplied resources.
 // All other assertions in these files must execute, including offline npm and Chromium.
 const permittedSkips = {
+  'tests/appweave-installation.test.ts': [
+    'exposes one selectable desktop Bundle, fences stopped sessions and retains intent across restart'
+  ],
   // Linux must execute the no-isolation refusal; these positive paths need macOS Seatbelt.
   'tests/sandbox-execution.test.ts': [
     'untrusted cancel kills the isolated tree and reports containment',
@@ -70,7 +82,10 @@ const criticalCaseMinimums = {
   'tests/app-store-office-selected-native.local.test.ts': 34,
   'tests/native-code-sandbox.test.ts': 4,
   'tests/coding-real-model-acceptance.test.ts': 14,
-  'tests/session-title-local.test.ts': 6
+  'tests/session-title-local.test.ts': 6,
+  'tests/projects-execution-permissions.local.test.ts': 2,
+  'tests/meeting-quality-acceptance.test.ts': 2,
+  'tests/repository-worker.pg.test.ts': 4
 };
 
 export function criticalFiles(suite) {

@@ -46,11 +46,13 @@ async function stageCollectedSkill(evidenceDirectory: string, origin: string) {
 }
 
 describe('shipped AppWeave lifecycle', () => {
-  it('exposes one selectable desktop Bundle, fences stopped sessions and retains intent across restart', async () => {
+  const checkLifecycle = async (nativeIsolation: boolean) => {
     const root = await mkdtemp(join(tmpdir(), 'weave-install-'));
     const key = randomBytes(32);
+    let generatedReads = 0;
     const site = createServer((req, res) => {
       if (req.url === '/info') {
+        generatedReads++;
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ site: 'isolated' }));
       } else {
@@ -204,10 +206,20 @@ describe('shipped AppWeave lifecycle', () => {
           { operation: 'appweave.run.query', arguments: { resourceId, input: {} } }
         );
       }
-      expect(await invokeSample({ headers, request })).toMatchObject({
-        complete: true,
-        data: { site: 'isolated' }
-      });
+      const assertInvocation = async (client: Awaited<ReturnType<typeof api>>) => {
+        if (nativeIsolation) {
+          expect(await invokeSample(client)).toMatchObject({
+            complete: true,
+            data: { site: 'isolated' }
+          });
+        } else {
+          // The generated worker requires Seatbelt. Installation must not turn
+          // unavailable isolation into unrestricted host execution on Linux.
+          await expect(invokeSample(client)).rejects.toThrow('native_plugin_execution_failed');
+          expect(generatedReads).toBe(0);
+        }
+      };
+      await assertInvocation({ headers, request });
       const lifetime = host.runtime.context.appweave.signal;
       const permissions = (
         await request(`/api/v1/plugins/installations/${binding.installationId}/permissions`)
@@ -233,10 +245,7 @@ describe('shipped AppWeave lifecycle', () => {
       });
       expect(liveResource.statusCode, liveResource.body).toBe(201);
       resourceId = liveResource.json().resourceId;
-      expect(await invokeSample(restarted)).toMatchObject({
-        complete: true,
-        data: { site: 'isolated' }
-      });
+      await assertInvocation(restarted);
       const stopped = await host.pluginPlatform!.service.inspect(actor, binding.installationId);
       expect(stopped.installation.desiredState).toBe('disabled');
       await host.pluginPlatform!.service.enable(
@@ -253,5 +262,15 @@ describe('shipped AppWeave lifecycle', () => {
       await new Promise<void>((resolve) => site.close(() => resolve()));
       await rm(root, { recursive: true, force: true });
     }
-  }, 90000);
+  };
+  it.runIf(process.platform === 'darwin')(
+    'exposes one selectable desktop Bundle, fences stopped sessions and retains intent across restart',
+    () => checkLifecycle(true),
+    90000
+  );
+  it.runIf(process.platform !== 'darwin')(
+    'retains installed lifecycle state and refuses generated code without supported OS isolation',
+    () => checkLifecycle(false),
+    90000
+  );
 });

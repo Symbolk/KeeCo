@@ -1,7 +1,8 @@
 import { hostPluginBinding, setHostPluginEnabled } from './helpers/host-plugin.js';
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdir, realpath, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, realpath, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { mkDockerMountableDir } from './helpers/docker-mountable.js';
 import { promisify } from 'node:util';
@@ -60,8 +61,9 @@ describe.runIf(process.env.KEECO_TEST_PROJECT_RUNTIME === '1')(
       ).stdout.trim();
     beforeEach(async () => {
       root = await realpath(mkDockerMountableDir('keeco-project-execution-policy'));
-      repository = join(root, 'repository');
-      await mkdir(repository);
+      // The authority rejects hidden paths, including .local. Only execution
+      // snapshots need Docker-shared storage; the selected source is separate.
+      repository = await realpath(await mkdtemp(join(tmpdir(), 'keeco-project-repository-')));
       await writeFile(join(repository, 'original.txt'), 'original source');
       const key = randomBytes(32);
       stop = new AbortController();
@@ -72,7 +74,8 @@ describe.runIf(process.env.KEECO_TEST_PROJECT_RUNTIME === '1')(
             localOrigin: 'http://127.0.0.1',
             cookieName: 'isolated_project_execution'
           },
-          personal: { dataRoot: join(root, 'data') },
+          // This contract inspects Docker containers; do not select the native provider.
+          personal: { dataRoot: join(root, 'data'), codingSandbox: 'docker' },
           artifacts: { directory: join(root, 'attachments') },
           logging: { level: 'silent' }
         }),
@@ -89,6 +92,7 @@ describe.runIf(process.env.KEECO_TEST_PROJECT_RUNTIME === '1')(
           }
         }
       );
+      expect(host.runtime.context.codingSandbox.backend).toBe('docker');
       const boot = await host.owners.bootstrap({
         ip: '127.0.0.1',
         userAgent: 'isolated-project-execution'
@@ -116,6 +120,7 @@ describe.runIf(process.env.KEECO_TEST_PROJECT_RUNTIME === '1')(
       vi.restoreAllMocks();
       await host?.close();
       if (root) await rm(root, { recursive: true, force: true });
+      if (repository) await rm(repository, { recursive: true, force: true });
     });
     it('refuses dispatch when the project plugin stops during the original dependency preparation', async () => {
       const { workspaceExecution, workspaceEnvironments: dependencies } = host.runtime.context;

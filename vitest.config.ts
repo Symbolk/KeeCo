@@ -58,6 +58,7 @@ const SERIAL_FILES = [
   'tests/project-repositories.pg.test.ts',
   'tests/project-workspace.pg.test.ts',
   'tests/repository-clone-server.pg.test.ts',
+  'tests/repository-worker.pg.test.ts',
   'tests/published-worker-cli.pg.test.ts',
   'tests/published-api.pg.test.ts',
   // Full API composition imports each account's shipped plugin assets before use.

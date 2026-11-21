@@ -214,6 +214,24 @@ test('Linux sandbox skips are limited to the exact Seatbelt cases and never incl
   assert.throws(() => validateCriticalResult(report, suite), /Critical assertion skipped/);
 });
 
+test('AppWeave Linux lifecycle and refusal cannot be skipped with the Seatbelt positive case', () => {
+  const path = 'tests/appweave-installation.test.ts';
+  const suite = { group: 'backend-serial', files: [path] };
+  const file = {
+    path,
+    passed: 1,
+    skipped: [
+      'exposes one selectable desktop Bundle, fences stopped sessions and retains intent across restart'
+    ]
+  };
+  const report = { result: { files: [file] } };
+  validateCriticalResult(report, suite);
+  file.skipped.push(
+    'retains installed lifecycle state and refuses generated code without supported OS isolation'
+  );
+  assert.throws(() => validateCriticalResult(report, suite), /Critical assertion skipped/);
+});
+
 test('permission matrix partitions reject lost cases even when every reported case passes', () => {
   for (const [path, minimum] of Object.entries(permissionMatrixMinimums)) {
     const suite = { group: 'backend-serial', files: [path] };

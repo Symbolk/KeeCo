@@ -219,7 +219,8 @@ it('creates and edits Office through SQLite native Harness, keeps same-session p
       202
     );
     let run: Awaited<ReturnType<NonNullable<typeof host.runs>['store']['getRun']>> = null;
-    for (let i = 0; i < 300; i++) {
+    const runDeadline = Date.now() + 20_000;
+    while (Date.now() < runDeadline) {
       const row = (
         await host.runtime.context.sqliteDatabase.query(
           'SELECT id FROM agent_runs WHERE session_id=? LIMIT 1',
@@ -352,7 +353,8 @@ it('creates and edits Office through SQLite native Harness, keeps same-session p
       202
     );
     let referenceRun: Awaited<ReturnType<NonNullable<typeof host.runs>['store']['getRun']>> = null;
-    for (let i = 0; i < 240; i++) {
+    const referenceDeadline = Date.now() + 20_000;
+    while (Date.now() < referenceDeadline) {
       const row = (
         await host.runtime.context.sqliteDatabase.query(
           'SELECT id FROM agent_runs WHERE session_id=? ORDER BY created_at DESC LIMIT 1',
@@ -393,4 +395,5 @@ it('creates and edits Office through SQLite native Harness, keeps same-session p
     await new Promise<void>((done) => wire.close(() => done()));
     await rm(root, { recursive: true, force: true });
   }
-}, 30_000);
+  // Two bounded session waits plus initial startup, durable recovery and cleanup.
+}, 90_000);

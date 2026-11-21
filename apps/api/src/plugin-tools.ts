@@ -90,9 +90,7 @@ function safeFailureDetails(error: unknown): Record<string, unknown> {
     .slice(1, 5)
     .map((frame) => frame.trim().slice(0, 240));
   return {
-    errorName: /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(candidate.name)
-      ? candidate.name
-      : 'Error',
+    errorName: /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/.test(candidate.name) ? candidate.name : 'Error',
     ...(code ? { errorCode: code } : {}),
     ...(stackFrames?.length ? { stackFrames } : {})
   };
@@ -214,12 +212,7 @@ export function registerPluginToolRoutes(
         await reply.send(payload);
       } catch (error) {
         const failure = error instanceof PluginToolFailure ? error : undefined;
-        if (
-          failure &&
-          failure.status >= 400 &&
-          failure.status <= 599 &&
-          failure.code !== ''
-        ) {
+        if (failure && failure.status >= 400 && failure.status <= 599 && failure.code !== '') {
           if (failure.status >= 500) {
             request.log.error(
               {
@@ -232,12 +225,7 @@ export function registerPluginToolRoutes(
               'plugin tool invocation unavailable'
             );
           }
-          return writePluginToolFailure(
-            reply,
-            failure.status,
-            failure.code,
-            failure.publicMessage
-          );
+          return writePluginToolFailure(reply, failure.status, failure.code, failure.publicMessage);
         }
         request.log.error(
           {

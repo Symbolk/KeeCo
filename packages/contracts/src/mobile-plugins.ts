@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 export const mobilePluginPayloads = {
-  'plugin.packages.list': z.null(),
+  'plugin.packages.list': z.union([z.null(), z.strictObject({ inventory: z.literal('cordis') })]),
   'plugin.installations.list': z.null(),
   'plugin.installations.inspect': z.strictObject({ id: z.uuidv7() }),
   'plugin.installations.control': z.strictObject({

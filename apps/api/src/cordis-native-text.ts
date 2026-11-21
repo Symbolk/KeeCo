@@ -11,7 +11,7 @@ import {
   type PackageProviderSelection,
   type PackageProviderSourceResolver,
   type PackageProviderSource
-} from '@keeco/plugins/builtin/agents';
+} from '@keeco/plugins/agents';
 import type { PluginAuthority, PluginOperationExecutor } from '@keeco/agent-runtime';
 import type { HarnessBootstrap, InstallationLifecycleSurface } from '@keeco/execution-plane';
 import type { ToolRuntime } from '@keeco/harness/runtime/tools';
@@ -210,7 +210,10 @@ export class CordisNativeCatalog
         subjectId: audience.userId,
         subjectKind: 'user' as const
       };
-      for (const row of await this.bundles.options.service.listInstallations(actor)) {
+      for (const row of await this.bundles.options.service.listInstallations(
+        actor,
+        'bundle-host'
+      )) {
         const owned = await this.bundles.owned(actor, row.installation.id);
         if (owned) sources.push({ owned, legacy: false });
       }

@@ -1,8 +1,8 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { FeishuCalendarDialog } from '../../../../packages/plugins/src/builtin/meeting-agenda/client/feishu';
-import { CalendarConnectionDialog } from '../../../../packages/plugins/src/builtin/meeting-agenda/client/calendar-connection';
-import { agendaTimeLabel } from '../../../../packages/plugins/src/builtin/meeting-agenda/client/time';
+import { FeishuCalendarDialog } from '../../../../packages/plugins/src/modules/meeting-agenda/client/feishu';
+import { CalendarConnectionDialog } from '../../../../packages/plugins/src/modules/meeting-agenda/client/calendar-connection';
+import { agendaTimeLabel } from '../../../../packages/plugins/src/modules/meeting-agenda/client/time';
 import type { AgendaEvent } from '@keeco/contracts';
 
 const state = vi.hoisted(() => ({

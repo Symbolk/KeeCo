@@ -62,6 +62,7 @@ import {
   invocationOf,
   requiresBindingCommitGuard,
   buildExecutionBinding,
+  isOnDemandSessionTool,
   executionValueDigest,
   isBindingIntact
 } from './execution/binding.js';
@@ -526,11 +527,13 @@ export class AgentRunService {
     approvalMode = input.approvalMode,
     context?: RunContextReference,
     model?: ModelSubmissionReference,
-    materialParts?: readonly import('@keeco/agent-protocol').ModelContentPart[]
+    materialParts?: readonly import('@keeco/agent-protocol').ModelContentPart[],
+    fragment?: { parentRunId: string; callId: string; planDigest: string; proposalDigest: string }
   ): string {
     return requireDefaultAgentRuntimeHash().sha256Hex(
       JSON.stringify({
         prompt: input.prompt,
+        ...(fragment ? { fragment } : {}),
         ...(materialParts?.length ? { materialParts } : {}),
         tools: [...(input.tools ?? [])].sort(),
         budget: input.budget ?? null,
@@ -667,7 +670,61 @@ export class AgentRunService {
       return { outcome: 'refused', reason: history.reason, message: history.message };
     const binding = await this.resolveBinding(input, context ?? { principal: null });
     if (binding.outcome === 'refused') return binding;
-    if (binding.binding?.graph && !this.graph)
+    let runBinding = binding.binding;
+    if (context?.sessionPlan) {
+      const admission = context.sessionAdmission;
+      if (
+        !runBinding ||
+        runBinding.graph ||
+        runBinding.agent ||
+        runBinding.agentDebug ||
+        runBinding.catalogConsultation ||
+        runBinding.goalOperation ||
+        !runBinding.tools.some((t) => t.capability === 'agent.executePlan') ||
+        !admission?.parentRunId ||
+        admission.role !== 'child' ||
+        context.sessionContext?.parentRunId !== admission.parentRunId ||
+        input.idempotencyKey !== 'delegation:' + admission.inputId
+      )
+        return {
+          outcome: 'refused',
+          reason: 'missing_service',
+          message: 'session_plan_parent_invalid'
+        };
+      const { compileSessionPlan } = await import('./graph/session-plan.js');
+      const { plan, digests, tools } = compileSessionPlan(
+        context.sessionPlan.proposal,
+        runBinding.tools
+      );
+      input = { ...input, tools: tools.map((tool) => tool.capability) };
+      runBinding = buildExecutionBinding({
+        principal: runBinding.principal,
+        compilerVersion: 'execution-binding-compiler/v2',
+        agent: null,
+        model: null,
+        skills: [],
+        tools,
+        targetRequirements: runBinding.targetRequirements,
+        budget: runBinding.budget,
+        graph: {
+          version: 'execution-graph/v1',
+          models: [],
+          nodes: [],
+          planDigest: plan.digest,
+          definitionDigest: plan.definitionDigest,
+          artifactRevisionDigest: executionValueDigest(context.sessionPlan.proposal),
+          fragment: {
+            version: 'session-fragment/v1',
+            parentRunId: admission.parentRunId,
+            callId: context.sessionPlan.callId,
+            proposal: context.sessionPlan.proposal,
+            schemaDigest: digests.schemaDigest,
+            capabilityDigest: digests.capabilityDigest
+          }
+        }
+      });
+    }
+    if (runBinding?.graph && !this.graph)
       return {
         outcome: 'refused',
         reason: 'missing_service',
@@ -677,7 +734,7 @@ export class AgentRunService {
     // F02.1: seal the execution authority with the resolved binding, before
     // the row exists — the sealed kind is part of the run's durable identity
     // and a duplicate submission returns the original row's kind.
-    const executionKind = requiresLedgerDriver(binding.binding)
+    const executionKind = requiresLedgerDriver(runBinding)
       ? 'legacy'
       : this.defaultExecutionKind
         ? this.defaultExecutionKind({ binding: binding.binding })
@@ -762,12 +819,20 @@ export class AgentRunService {
             approvalMode,
             context?.context,
             context?.model,
-            context?.materialParts
+            context?.materialParts,
+            runBinding?.graph?.fragment
+              ? {
+                  parentRunId: runBinding.graph.fragment.parentRunId,
+                  callId: runBinding.graph.fragment.callId,
+                  planDigest: runBinding.graph.planDigest,
+                  proposalDigest: runBinding.graph.artifactRevisionDigest
+                }
+              : undefined
           ),
           prompt: input.prompt,
           tools: input.tools ?? [],
           budget,
-          binding: binding.binding,
+          binding: runBinding,
           principal,
           history: history.history,
           executionKind,
@@ -818,6 +883,12 @@ export class AgentRunService {
             result.run.binding?.model ?? null,
             context?.model ?? { identifier: input.modelPreference! }
           )))
+    )
+      return { outcome: 'conflict', run: result.run };
+    if (
+      context?.sessionPlan &&
+      result.run.binding?.graph?.artifactRevisionDigest !==
+        runBinding?.graph?.artifactRevisionDigest
     )
       return { outcome: 'conflict', run: result.run };
     if (result.outcome !== 'created') return result;
@@ -1049,7 +1120,10 @@ export class AgentRunService {
       const selectedTools = run.binding?.tools.filter(
         (tool) =>
           initiallyVisible.includes(tool.capability) ||
-          (tool.sessionPlugin && !('cordis' in tool.sessionPlugin) && tool.plugin)
+          (!isOnDemandSessionTool(tool, run.binding?.pluginComposition) &&
+            tool.sessionPlugin &&
+            !('cordis' in tool.sessionPlugin) &&
+            tool.plugin)
       );
       let discoveredTools = selectedTools?.map((tool) => tool.capability) ?? [];
       if (

@@ -8,13 +8,13 @@ import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PgDocumentStore, type DocumentStore, type DocumentActor } from '@keeco/document';
-import { OfficeService } from '../../packages/plugins/src/builtin/office/service/src/service.js';
+import { OfficeService } from '../../packages/plugins/src/modules/office/service/src/service.js';
 import type {
   AttachmentsPort,
   OfficeInvocationContext
-} from '../../packages/plugins/src/builtin/office/service/src/service.js';
-import type { ReviewScope } from '../../packages/plugins/src/builtin/office/service/src/review-scope.js';
-import { ComputeHost } from '../../packages/plugins/src/builtin/office/service/src/worker-host.js';
+} from '../../packages/plugins/src/modules/office/service/src/service.js';
+import type { ReviewScope } from '../../packages/plugins/src/modules/office/service/src/review-scope.js';
+import { ComputeHost } from '../../packages/plugins/src/modules/office/service/src/worker-host.js';
 
 /**
  * P14-5b — Office service over the PostgreSQL Document authority with the

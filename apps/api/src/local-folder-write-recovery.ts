@@ -7,7 +7,7 @@ import {
 import type { RunLedgerPort, SessionOwnershipRecord } from '@keeco/harness';
 import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import type { SqliteDatabase } from '@keeco/storage';
-import { discardLocalWriteStage } from '@keeco/plugins/builtin/project-files';
+import { discardLocalWriteStage } from '@keeco/plugins/project-files';
 
 const journal = `SELECT c.call_id,c.attempt_id,c.provider_or_tool,c.writer_fence,c.intent,
   m.writer_fence AS current_fence,m.runtime_session_id,j.original_generation,j.original_fence,j.evidence,j.file_result
@@ -85,7 +85,8 @@ export class LocalFolderRunLedger extends SqliteRunLedgerPort {
   }
   override async beginDispatch(input: Begin): ReturnType<RunLedgerPort['beginDispatch']> {
     const reviewed = input.reviewedResourceInputIds;
-    if (!reviewed || input.replayOnly) return super.beginDispatch(input);
+    if (!reviewed || input.replayOnly || input.intent?.childWait === 'session-plan-v1')
+      return super.beginDispatch(input);
     const { runId, runtimeSessionId, writerFence } = input.ownership;
     return this.db.coordinate('agent-run:' + runId, async () => {
       const run = await this.runs.getRun(runId);

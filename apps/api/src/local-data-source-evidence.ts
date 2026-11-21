@@ -9,7 +9,7 @@ import {
   versionRefSchema,
   type DataChatTool,
   type DataInvocation
-} from '@keeco/plugins/builtin/data';
+} from '@keeco/plugins/data';
 
 export const dataSourceScopeSchema = z.strictObject({
   subjectId: z.uuidv7(),

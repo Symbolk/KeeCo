@@ -8,7 +8,7 @@ import {
   type SessionExecutionPort,
   type SessionActorRef
 } from '@keeco/session';
-import { promptOfRecord } from '../packages/plugins/src/builtin/sessions/service/src/service.js';
+import { promptOfRecord } from '../packages/plugins/src/modules/sessions/service/src/service.js';
 
 async function planning() {
   const scope = { tenantId: newEntityId(), workspaceId: newEntityId() };

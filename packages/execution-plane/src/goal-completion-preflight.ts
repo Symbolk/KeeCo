@@ -4,7 +4,7 @@ import {
   goalAdmissionFence,
   type SessionAdmissionStore,
   type SessionGoalStore
-} from '@keeco/plugins/builtin/sessions';
+} from '@keeco/plugins/sessions';
 
 /** Reject a misbound report before agent.finish closes the turn. Final
  * reconciliation still checks session fences, evidence and current authority. */

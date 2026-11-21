@@ -5,10 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { IntentSuggestionView, IntentResolveInput, IntentDestination } from '@keeco/contracts';
 import { apiCommand, apiGet } from '@keeco/shared/api';
-import {
-  projectHref,
-  announceProjectsChanged
-} from '@keeco/plugins/builtin/projects/client/projectApi';
+import { projectHref, announceProjectsChanged } from '@keeco/plugins/projects/client/projectApi';
 import './intentSuggestion.css';
 
 export function intentDestinationHref(destination: IntentDestination): string {

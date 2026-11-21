@@ -9,13 +9,13 @@ import {
 import * as composition from '@keeco/plugins/composition';
 import { ExecutionBindingAuthority, buildExecutionBinding } from '@keeco/agent-runtime';
 import { skillAuthorityOf } from '@keeco/execution-plane';
-import { SqliteAppStoreInstallations } from '@keeco/app-store';
+import { SqliteAppStoreInstallations } from '@keeco/plugin-platform/resources';
 import { newEntityId } from '@keeco/ids';
 import { externalWorld } from './helpers/external-publication-world.js';
 
 it('imports the full scanned encrypted package idempotently and reads its original relative references after reopening', async () => {
   const w = await externalWorld();
-  let host: composition.AppStoreSkillHost | undefined;
+  let host: composition.SkillInstallationHost | undefined;
   try {
     const input = w.input('Summarize the supplied text using [notes](notes.md).');
     input.files.push({
@@ -74,11 +74,11 @@ it('imports the full scanned encrypted package idempotently and reads its origin
     };
     const installations = await SqliteAppStoreInstallations.open(w.db!);
     const pins = new SkillPublicationService(skills, await SqliteSkillPublicationStore.open(w.db!));
-    const native = new composition.SkillAppStoreSource(w.catalog, skills, pins, {
+    const native = new composition.SkillPublicationSource(w.catalog, skills, pins, {
       authorize: async () => false,
       owner: async () => null
     });
-    const external = new composition.ExternalSkillAppStoreSource(
+    const external = new composition.ExternalSkillPublicationSource(
       w.catalog,
       w.service.source,
       skills,
@@ -90,7 +90,7 @@ it('imports the full scanned encrypted package idempotently and reads its origin
       hostId: principal.deviceId
     };
     const incarnation = newEntityId();
-    host = new composition.AppStoreSkillHost(w.catalog, installations, native, {
+    host = new composition.SkillInstallationHost(w.catalog, installations, native, {
       owner: w.owner,
       target,
       tenantId: w.actor.scope.tenantId,

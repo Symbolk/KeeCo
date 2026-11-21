@@ -1,4 +1,5 @@
 import type {
+  DesktopLocalFiles,
   DesktopCompanionCommand,
   DesktopCompanionHitRegions,
   DesktopCompanionState,
@@ -46,6 +47,7 @@ export interface HostStatusSnapshot {
 }
 
 export interface HostBridge {
+  readonly localFiles?: DesktopLocalFiles;
   acquireCaptureWakeLock?(): Promise<number>;
   releaseCaptureWakeLock?(id: number): Promise<void>;
   getCompanion?(): Promise<DesktopCompanionState>;

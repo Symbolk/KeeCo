@@ -54,6 +54,7 @@ const baseResources = {
         feishu_identity_failed: '暂时无法获取飞书身份信息，请重新授权后再试。',
         feishu_registration_failed:
           '账号初始化暂时失败，请重新发起飞书登录；若仍失败，请联系平台管理员。',
+        feishu_personal_app_registration_failed: '飞书网页登记未完成，请重新授权。',
         external_identity_org_mismatch:
           '飞书企业身份与已有绑定不一致，请使用原飞书身份登录或联系管理员。',
         external_identity_unbound: '该外部身份尚未关联账号，请联系平台管理员。',
@@ -590,6 +591,8 @@ const baseResources = {
           'Could not retrieve your Feishu identity. Authorize again and retry.',
         feishu_registration_failed:
           'Account setup could not be completed. Start Feishu sign-in again, or contact the platform administrator if this persists.',
+        feishu_personal_app_registration_failed:
+          'Feishu registration did not finish. Please try again.',
         external_identity_org_mismatch:
           'Your Feishu organization does not match the existing identity. Use the original Feishu identity or contact an administrator.',
         external_identity_unbound:

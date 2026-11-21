@@ -1,5 +1,5 @@
 import type { Pool } from 'pg';
-import type { NotificationService } from '@keeco/notifications';
+import type { NotificationService } from '@keeco/notification-service';
 import {
   companionSettingsSchema,
   defaultCompanionSettings,

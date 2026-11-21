@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { SystemCalendarPort, SystemCalendarRequest } from '@keeco/contracts';
-import { createSystemCalendarSource } from '../packages/plugins/src/builtin/system-apps/calendar-source.js';
+import { createSystemCalendarSource } from '../packages/plugins/src/modules/system-apps/calendar-source.js';
 
 const firstCursor = 'a'.repeat(48);
 const request = {

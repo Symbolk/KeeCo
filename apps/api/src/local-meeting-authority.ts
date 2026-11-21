@@ -1,5 +1,5 @@
 import type { LocalPluginAdmission } from './local-plugin-authority.js';
-import type { MeetingApplicationGuard } from '@keeco/plugins/builtin/meeting';
+import type { MeetingApplicationGuard } from '@keeco/plugins/meeting';
 import { SqliteOwnerError } from '@keeco/storage';
 import { StandardPluginError } from '@keeco/plugin-platform';
 

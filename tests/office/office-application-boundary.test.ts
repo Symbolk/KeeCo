@@ -7,12 +7,12 @@ import { newEntityId } from '@keeco/ids';
 import { InMemoryDocumentStore } from '@keeco/document';
 import { ComputeHost, OfficeService } from '@keeco/office';
 import { officeThemePackage } from '@keeco/office-kernel';
-import { firstPartyOfficeAuthorizer } from '@keeco/plugins/builtin/office';
+import { firstPartyOfficeAuthorizer } from '@keeco/plugins/documents';
 import {
   memoryOfficeTemplateCatalog,
   sqliteOfficeTemplateCatalog,
   sqliteTemplateBlobs
-} from '../../packages/plugins/src/builtin/office/template-catalog.js';
+} from '../../packages/plugins/src/modules/office/template-catalog.js';
 
 const computations: ComputeHost[] = [];
 afterEach(async () => {

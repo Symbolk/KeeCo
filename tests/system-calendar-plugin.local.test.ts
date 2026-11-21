@@ -72,7 +72,7 @@ it('requires an installed OS adapter, explicit domain permission and live OS aut
     const items = (await get('/api/v1/standard-plugins/installations')).json();
     const calendar = items.find(
       (row: { revision: { packageKey: string } }) =>
-        row.revision.packageKey === '@keeco/bundle-calendar'
+        row.revision.packageKey === '@keeco/plugins/calendar'
     );
     expect(calendar.installation.observedState).toBe('active');
     const id = calendar.installation.id;
@@ -89,7 +89,7 @@ it('requires an installed OS adapter, explicit domain permission and live OS aut
     expect((await invoke({ action: 'status' })).json()).toEqual({ permission: 'not-determined' });
     const agendaId = items.find(
       (row: { revision: { packageKey: string } }) =>
-        row.revision.packageKey === '@keeco/bundle-agenda'
+        row.revision.packageKey === '@keeco/plugins/agenda'
     ).installation.id;
     const setPolicy = (mode: 'allow' | 'deny') =>
       setHostPluginEnabled(host!, agendaId, mode === 'allow');
@@ -150,4 +150,4 @@ it('requires an installed OS adapter, explicit domain permission and live OS aut
       await rm(root, { recursive: true, force: true });
     }
   }
-}, 30000);
+});

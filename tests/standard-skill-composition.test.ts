@@ -84,7 +84,7 @@ it.each(['mcp', 'bundle'])(
     };
     let live = tool;
     const fixture = makeAuthority({ deps: () => ({ skills, sessionPlugins: async () => [live] }) });
-    function submit(mixed = false) {
+    function submit(includeHub = false, includeStandard = true) {
       return fixture.authority.resolveForSubmission({
         principal: PRINCIPAL,
         scope: SCOPE,
@@ -92,13 +92,16 @@ it.each(['mcp', 'bundle'])(
         existing: null,
         submission: { idempotencyKey: 'skill-composition', prompt: 'Query' },
         skills: [
-          { skillId: base.skillId, revisionId },
-          ...(mixed ? [{ skillId: 'hub-skill', revisionId: hubRevision }] : [])
+          ...(includeStandard ? [{ skillId: base.skillId, revisionId }] : []),
+          ...(includeHub ? [{ skillId: 'hub-skill', revisionId: hubRevision }] : [])
         ],
         plugins: [selection]
       });
     }
-    expect(bindingOf(await submit(true)).tools).toHaveLength(0);
+    expect(bindingOf(await submit(true)).tools).toEqual(mode === 'mcp' ? [tool] : []);
+    expect(bindingOf(await submit(true, false)).tools).toEqual(mode === 'mcp' ? [tool] : []);
+    live = { ...tool, sessionPlugin: { ...selection, operations: ['other#search'] } };
+    expect(bindingOf(await submit(true, false)).tools).toHaveLength(0);
     const { sessionPlugin: _selection, ...implicit } = tool;
     live = implicit;
     expect(bindingOf(await submit()).tools).toHaveLength(0);

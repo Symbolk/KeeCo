@@ -9,7 +9,7 @@ import {
   type SessionProjectionStore,
   type SessionTenantScope,
   type SessionStore
-} from '@keeco/plugins/builtin/sessions';
+} from '@keeco/plugins/sessions';
 import { z } from 'zod';
 import {
   sessionMonitorQuery,

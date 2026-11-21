@@ -28,7 +28,7 @@ export default function ConnectionsResultPage() {
       ) : (
         <p role="status">{interfaceCopy('请返回发起授权的插件查看进度。')}</p>
       )}
-      <Link to="/market/plugins?view=installed">{interfaceCopy('打开插件管理')}</Link>
+      <Link to="/settings/capabilities/plugins">{interfaceCopy('打开插件管理')}</Link>
     </main>
   );
 }

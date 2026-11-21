@@ -23,11 +23,11 @@ import {
   canonicalDataJson,
   type DataInvocation,
   type VersionRef
-} from '../packages/plugins/src/builtin/data/index.js';
+} from '../packages/plugins/src/modules/data/index.js';
 import {
   dataAnswerDeliveryError,
   dataAnswerReferences
-} from '../packages/plugins/src/builtin/data/delivery.js';
+} from '../packages/plugins/src/modules/data/delivery.js';
 let root: string, db: SqliteDatabase;
 const inv: DataInvocation = {
   subjectId: newEntityId(),
@@ -330,10 +330,10 @@ it('restores delivery constraints from the run ledger and keeps accounts and exe
 it('extracts actual multi-sheet XLSX bytes through the Office engine without rounding original numeric cells', async () => {
   const { zipFromParts } = await import('@keeco/office-kernel');
   const { XlsxFormatEngine } =
-    await import('../packages/plugins/src/builtin/office/service/src/xlsx-format.js');
+    await import('../packages/plugins/src/modules/office/service/src/xlsx-format.js');
   const { attachmentTextFromInspection } =
-    await import('../packages/plugins/src/builtin/office/service/src/attachment-text.js');
-  const { dataSheetSnapshot } = await import('../packages/plugins/src/builtin/data/tables.js');
+    await import('../packages/plugins/src/modules/office/service/src/attachment-text.js');
+  const { dataSheetSnapshot } = await import('../packages/plugins/src/modules/data/tables.js');
   const bytes = (s: string) => new TextEncoder().encode(s);
   const ns = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main',
     rel = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';

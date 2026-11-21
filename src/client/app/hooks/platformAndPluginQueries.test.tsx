@@ -2,12 +2,12 @@ import {
   useSelfSkillAsset,
   useSelfSkill,
   useSelfSkillRevision
-} from '@keeco/plugins/builtin/skills/client/hooks/skills';
+} from '@keeco/plugins/skills/client/hooks/skills';
 import {
   useCollaborationRun,
   useCollaborationRuns,
   useCollaborationState
-} from '@keeco/plugins/builtin/sessions/client/hooks/collaboration';
+} from '@keeco/plugins/sessions/client/hooks/collaboration';
 import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { type ReactNode } from 'react';
@@ -27,10 +27,10 @@ import type {
   CollaborationRunHistoryItemView
 } from '../../shared/api';
 import { setActiveTenantScope } from '../../shared/api/tenantScope';
-import * as collaborationRuntime from '@keeco/plugins/builtin/sessions/client/api/collaborationRuntime';
-import * as collaborationChannel from '@keeco/plugins/builtin/sessions/client/api/collaborationChannel';
+import * as collaborationRuntime from '@keeco/plugins/sessions/client/api/collaborationRuntime';
+import * as collaborationChannel from '@keeco/plugins/sessions/client/api/collaborationChannel';
 import { ApiError } from '../../shared/api';
-import { collaborationRunsApi } from '@keeco/plugins/builtin/sessions/client/api/endpoints';
+import { collaborationRunsApi } from '@keeco/plugins/sessions/client/api/endpoints';
 
 function wrapper(qc: QueryClient) {
   return ({ children }: { children: ReactNode }) => (

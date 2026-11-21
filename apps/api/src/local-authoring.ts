@@ -15,7 +15,7 @@ import {
   SqliteModelPublicationRevisionStore,
   PersonalLocalModelAccessPolicy
 } from '@keeco/model-gateway';
-import type { SessionStore } from '@keeco/plugins/builtin/sessions';
+import type { SessionStore } from '@keeco/plugins/sessions';
 import {
   createCreatorRegistryPlugin,
   CreatorRegistry,
@@ -38,7 +38,7 @@ import {
   createCreatorNativeTools,
   creatorSessionOwnedTools,
   createOptimizationNativeTools
-} from '@keeco/plugins/builtin/authoring';
+} from '@keeco/plugins/authoring';
 import {
   createAuthoringCodingExecution,
   combineAuthoringExecutions,
@@ -52,10 +52,10 @@ import {
 } from '@keeco/execution-plane';
 import type { openLocalAgents } from './local-agents.js';
 import type { openLocalSkills } from './local-skills.js';
-import { SqliteSkillPublicationStore } from '@keeco/plugins/builtin/skills';
+import { SqliteSkillPublicationStore } from '@keeco/plugins/skills';
 import { SqliteCreatorStore, SqliteCreatorTestLedger } from './local-creator-store.js';
 import { registerSessionCreatorRoutes } from './session-creators.js';
-import { workflowAuthoringTools } from '@keeco/plugins/builtin/workflows';
+import { workflowAuthoringTools } from '@keeco/plugins/workflows';
 import type { Composition } from '@keeco/plugins';
 import { retainedAuthoringMounts } from './local-authoring-mounts.js';
 

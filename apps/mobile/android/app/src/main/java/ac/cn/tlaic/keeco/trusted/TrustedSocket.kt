@@ -58,7 +58,7 @@ class TrustedSocket(private val sslFactory: javax.net.ssl.SSLSocketFactory? = nu
             val id = ++sequence; val job = Job()
             job.socket = object : WebSocketClient(uri, Draft_6455(emptyList(), (protocols.ifEmpty { listOf("") }).map { Protocol(it) }, limit), headers, 15000) {
                 override fun onSetSSLParameters(parameters: SSLParameters) { parameters.endpointIdentificationAlgorithm = "HTTPS" }
-                override fun onOpen(handshake: ServerHandshake) { event(job, mapOf("kind" to "ready")) }
+                override fun onOpen(handshake: ServerHandshake) { event(job, mapOf("kind" to "ready", "protocol" to handshake.getFieldValue("Sec-WebSocket-Protocol"))) }
                 override fun onMessage(message: String) { val size = message.toByteArray().size; if (size > limit) fail(job, "too_large") else event(job, mapOf("kind" to "message", "binary" to false, "data" to message), size) }
                 override fun onMessage(message: ByteBuffer) { val bytes = ByteArray(message.remaining()); message.get(bytes); if (bytes.size > limit) fail(job, "too_large") else event(job, mapOf("kind" to "message", "binary" to true, "data" to Base64.encodeToString(bytes, Base64.NO_WRAP)), bytes.size) }
                 override fun onClose(code: Int, reason: String, remote: Boolean) { synchronized(this@TrustedSocket) { if (!job.terminal) { event(job, mapOf("kind" to if (code == 1000 || code == 1005) "closed" else "error", "code" to "closed")); job.terminal = true } } }

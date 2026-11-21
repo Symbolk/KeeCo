@@ -1,11 +1,13 @@
+import { appweaveProcessEnvironment } from './appweave-toolchain-path.js';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createWriteStream, type WriteStream } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { get as httpGet } from 'node:http';
 import { delimiter, dirname, join } from 'node:path';
 import { execPath } from 'node:process';
+import { appweaveProcessEnvironment } from './appweave-toolchain-path.js';
 
 /**
  * Engine lifecycle host for the AppWeave MCP edition (织语 MCP 版). The MCP
@@ -45,6 +47,7 @@ export interface AppWeaveEngineService {
   readonly entry: string;
   /** TS entries run with `node --import tsx` (never the tsx CLI — it orphans children). */
   readonly useTsx: boolean;
+  readonly localContextModel?: true;
   readonly healthPath: string;
   /** Body fragment proving the listener is really this service. */
   readonly healthMarker: string;
@@ -62,6 +65,7 @@ export function appWeaveEngineServices(ports: AppWeaveEnginePorts): AppWeaveEngi
       port: ports.contextModel,
       engine: 'context-model',
       entry: 'dist/server/main.js',
+      localContextModel: true,
       useTsx: false,
       healthPath: '/health',
       healthMarker: '"template_version"',
@@ -266,7 +270,6 @@ export function createAppWeaveEngineSupervisor(options: AppWeaveEngineSupervisor
       // Diagnostics are observations, never authority.
     }
   };
-  let lastStart: AppWeaveEngineStartReport | undefined;
   let startPromise: Promise<AppWeaveEngineStartReport> | undefined;
   const tracked = new Map<string, TrackedService>();
   const states = (): Record<string, AppWeaveEngineServiceState> =>
@@ -303,11 +306,15 @@ export function createAppWeaveEngineSupervisor(options: AppWeaveEngineSupervisor
     const require = createRequire(join(engineRoot, def.entry));
     const argv = [
       ...(def.useTsx ? ['--import', pathToFileURL(require.resolve('tsx')).href] : []),
+      ...(def.localContextModel
+        ? [fileURLToPath(new URL('./appweave-context-listener.js', import.meta.url))]
+        : []),
       join(engineRoot, def.entry),
+      ...(def.localContextModel ? [String(def.port), dotenv['LOG_LEVEL'] ?? 'info'] : []),
       ...(def.args ?? [])
     ];
     const environment: NodeJS.ProcessEnv = {
-      ...process.env,
+      ...appweaveProcessEnvironment(),
       ...appWeaveServiceEnv(def, ports, options.workspaceRoot, dotenv),
       PATH: [dirname(nodePath), process.env.PATH ?? ''].filter(Boolean).join(delimiter)
     };
@@ -339,6 +346,7 @@ export function createAppWeaveEngineSupervisor(options: AppWeaveEngineSupervisor
       entry.state = 'failed';
       report('spawn_failed', `${def.id}: ${error.message}`);
     });
+    child.once('close', () => log.end());
     child.on('exit', (code, signal) => {
       if (entry.state !== 'stopped')
         entry.state = entry.state === 'starting' ? 'failed' : 'stopped';
@@ -383,13 +391,13 @@ export function createAppWeaveEngineSupervisor(options: AppWeaveEngineSupervisor
   };
   const killOwned = async (entry: TrackedService): Promise<void> => {
     const child = entry.child;
-    if (!child || child.exitCode !== null || child.killed) {
+    if (!child || child.exitCode !== null || child.signalCode !== null) {
       entry.state = 'stopped';
       return;
     }
     signalOwned(entry, 'SIGTERM');
     await Promise.race([entry.exited, delay(killGraceMs)]);
-    if (child.exitCode === null && !child.killed) signalOwned(entry, 'SIGKILL');
+    if (child.exitCode === null && child.signalCode === null) signalOwned(entry, 'SIGKILL');
     // Bounded: a child that ignores both signals is reported, never awaited forever.
     await Promise.race([entry.exited, delay(1_000)]);
     entry.state = 'stopped';
@@ -483,17 +491,19 @@ export function createAppWeaveEngineSupervisor(options: AppWeaveEngineSupervisor
       );
       throw new Error(`appweave_engine_health_timeout: ${missing.join(', ')}`);
     }
-    lastStart = { started, reused };
-    return lastStart;
+    return { started, reused };
   };
   return {
     start(): Promise<AppWeaveEngineStartReport> {
       // Overlapping callers share one run; a failed run may be retried.
-      startPromise ??= runStart().catch(async (error: unknown) => {
-        await Promise.all([...tracked.values()].filter((row) => row.child).map(killOwned));
-        startPromise = undefined;
-        throw error;
-      });
+      startPromise ??= runStart()
+        .catch(async (error: unknown) => {
+          await Promise.all([...tracked.values()].filter((row) => row.child).map(killOwned));
+          throw error;
+        })
+        .finally(() => {
+          startPromise = undefined;
+        });
       return startPromise;
     },
     async stop(): Promise<void> {
@@ -504,7 +514,6 @@ export function createAppWeaveEngineSupervisor(options: AppWeaveEngineSupervisor
       for (const row of tracked.values()) row.log?.end();
       // A later start() runs the ownership probe again instead of replaying
       // the previous report.
-      lastStart = undefined;
       startPromise = undefined;
     },
     status(): Record<string, AppWeaveEngineServiceState> {

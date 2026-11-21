@@ -88,6 +88,28 @@ async function fixture(provider: 'github' | 'gitee' = 'github', grants = operati
   ) => service.invoke('isolated', 'owner', selection, operation, input);
   return { get, service, connection, invoke, selection };
 }
+it('applies operation choices to the live grant and requires the owner for each change', async () => {
+  const { service, connection, get } = await fixture();
+  const id = connection.connectionId;
+  const read = () =>
+    service.invoke(
+      'isolated',
+      'owner',
+      { connectorId: 'github', connectionId: id, operations: ['pull-requests'] },
+      'pull-requests',
+      { owner: 'org', repo: 'app' }
+    );
+  await expect(
+    service.grantOperations('isolated', 'other', id, ['pull-requests'], false)
+  ).rejects.toMatchObject({ code: 'connector_unauthorized' });
+  await service.grantOperations('isolated', 'owner', id, ['pull-requests'], false);
+  get.mockClear();
+  await expect(read()).rejects.toMatchObject({ code: 'connector_scope_insufficient' });
+  expect(get).not.toHaveBeenCalled();
+  await service.grantOperations('isolated', 'owner', id, ['pull-requests']);
+  await expect(read()).resolves.toMatchObject({ pulls: [{ number: 12 }] });
+});
+
 it.each(['github', 'gitee'] as const)(
   '%s reads normalized lists/details and the real file response shape at a stable revision',
   async (provider) => {

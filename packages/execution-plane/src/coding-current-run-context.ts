@@ -1,5 +1,5 @@
 import { budgetedRunResultView, hasToolResultFailure } from './tool-result-preview.js';
-import { toolEvidenceOwner } from '@keeco/plugins/builtin/sessions';
+import { toolEvidenceOwner } from '@keeco/plugins/sessions';
 import { utf8ByteLength } from '@keeco/contracts/utf8';
 import { requireDefaultAgentRuntimeDeepEqual } from '@keeco/agent-runtime/portable';
 const isDeepStrictEqual = (left: unknown, right: unknown) =>

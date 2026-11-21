@@ -74,7 +74,7 @@ export interface McpCallOutcome {
  * (invocation identity), same catalog reconciliation and result limits as the
  * per-call mode — only the transport lifetime differs.
  */
-export interface McpStatefulCall {
+export interface McpStatefulCall extends Pick<McpCall, 'hostMetadata'> {
   readonly invocation: InvocationContext;
   readonly toolName: string;
   readonly arguments: Record<string, unknown>;

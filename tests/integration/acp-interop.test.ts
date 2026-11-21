@@ -1,4 +1,12 @@
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,6 +38,7 @@ import {
  */
 
 const FIXTURE_PATH = fileURLToPath(new URL('../fixtures/acp-host/echo-agent.mjs', import.meta.url));
+const SEATBELT = process.platform === 'darwin' && existsSync('/usr/bin/sandbox-exec');
 
 const PRINCIPAL: AcpTransportPrincipal = {
   kind: 'user',
@@ -592,101 +601,141 @@ describe('per-turn workspace capabilities: fs/* and terminal/* behind a Workspac
     };
   }
 
-  it('serves fs read/write inside the grant, refuses the sibling, and re-grants per turn', async () => {
-    const { root, sibling } = makeWorkspace('acp-ws-');
-    const observations: AcpObservationEvent[] = [];
-    const mints: number[] = [];
-    const role = makeWorkspaceRole({
-      fixtureArgs: ['--fs-use'],
-      grantOf: (ids) => {
-        mints.push(1);
-        return grantFor(root, ids, ['read', 'write'], {
-          maxReadBytes: 4096,
-          maxWriteBytes: 4096
+  it.runIf(SEATBELT)(
+    'serves fs read/write inside the grant, refuses the sibling, and re-grants per turn',
+    async () => {
+      const { root, sibling } = makeWorkspace('acp-ws-');
+      const observations: AcpObservationEvent[] = [];
+      const mints: number[] = [];
+      const role = makeWorkspaceRole({
+        fixtureArgs: ['--fs-use'],
+        grantOf: (ids) => {
+          mints.push(1);
+          return grantFor(root, ids, ['read', 'write'], {
+            maxReadBytes: 4096,
+            maxWriteBytes: 4096
+          });
+        },
+        observations
+      });
+      closers.push(() => role.close());
+
+      const connection = await role.connect({ peerId: 'fixture-peer', principal: PRINCIPAL });
+      const { sessionId } = await connection.newSession(root);
+
+      const first = await connection.beginTurn({
+        sessionId,
+        turnKey: 'ws-fs-1',
+        promptText: 'fs-turn-1'
+      });
+      const firstResult = await first.result;
+      // Inside the workspace: read + write succeed; the SIBLING read is
+      // refused with the protocol's forbidden code (-32014), the honest
+      // per-operation boundary — never a pretend success.
+      expect(firstResult.outputText).toBe('fs:1|read:workspace-notes|write:ok|sibling:-32014');
+      expect(readFileSync(join(root, 'out-1.txt'), 'utf8')).toBe('written-1');
+
+      const second = await connection.beginTurn({
+        sessionId,
+        turnKey: 'ws-fs-2',
+        promptText: 'fs-turn-2'
+      });
+      const secondResult = await second.result;
+      // Turn 2 reads turn 1's file under a FRESH grant (allow-once per turn)
+      // and may write again; the sibling stays refused.
+      expect(secondResult.outputText).toBe('fs:2|read:written-1|write:ok|sibling:-32014');
+      expect(readFileSync(join(root, 'out-2.txt'), 'utf8')).toBe('written-2');
+      // The sibling was never touched host-side.
+      expect(readFileSync(sibling, 'utf8')).toBe('sibling-secret');
+      // Exactly one mint per turn (allow-once), revoked at each settlement.
+      expect(mints).toHaveLength(2);
+      expect(observations.filter((event) => event.kind === 'workspace-grant')).toHaveLength(2);
+      expect(
+        observations.filter(
+          (event) => event.kind === 'workspace-grant-revoked' && event.reason === 'turn-settled'
+        )
+      ).toHaveLength(2);
+    }
+  );
+
+  it.runIf(SEATBELT)(
+    'serves terminals per turn and refuses TURN-1 terminal handles in turn 2',
+    async () => {
+      const { root } = makeWorkspace('acp-term-');
+      const observations: AcpObservationEvent[] = [];
+      const role = makeWorkspaceRole({
+        fixtureArgs: ['--terminal-use'],
+        grantOf: (ids) =>
+          grantFor(root, ids, ['terminal'], {
+            maxReadBytes: 4096,
+            maxWriteBytes: 4096,
+            maxOutputBytes: 65_536
+          }),
+        observations
+      });
+      closers.push(() => role.close());
+
+      const connection = await role.connect({ peerId: 'fixture-peer', principal: PRINCIPAL });
+      const { sessionId } = await connection.newSession(root);
+
+      const first = await connection.beginTurn({
+        sessionId,
+        turnKey: 'ws-term-1',
+        promptText: 'term-turn-1'
+      });
+      const firstResult = await first.result;
+      expect(firstResult.outputText).toMatch(/^term:1\|created:[^|]+\|exit:0\|out:term-hello$/);
+
+      const second = await connection.beginTurn({
+        sessionId,
+        turnKey: 'ws-term-2',
+        promptText: 'term-turn-2'
+      });
+      const secondResult = await second.result;
+      // The turn-1 terminal id is DEAD in turn 2 (resourceNotFound -32002);
+      // a fresh create+release under the new grant succeeds.
+      expect(secondResult.outputText).toBe('term:2|stale:-32002|fresh-release:ok');
+      expect(
+        observations.filter(
+          (event) => event.kind === 'workspace-grant-revoked' && event.reason === 'turn-settled'
+        )
+      ).toHaveLength(2);
+    }
+  );
+
+  it.skipIf(SEATBELT)(
+    'refuses file I/O and terminal execution without the required OS isolation',
+    async () => {
+      for (const flag of ['--fs-use', '--terminal-use']) {
+        const { root, sibling } = makeWorkspace('acp-unsupported-');
+        const role = makeWorkspaceRole({
+          fixtureArgs: [flag],
+          grantOf: (ids) =>
+            grantFor(root, ids, ['read', 'write', 'terminal'], {
+              maxReadBytes: 4096,
+              maxWriteBytes: 4096
+            }),
+          observations: []
         });
-      },
-      observations
-    });
-    closers.push(() => role.close());
-
-    const connection = await role.connect({ peerId: 'fixture-peer', principal: PRINCIPAL });
-    const { sessionId } = await connection.newSession(root);
-
-    const first = await connection.beginTurn({
-      sessionId,
-      turnKey: 'ws-fs-1',
-      promptText: 'fs-turn-1'
-    });
-    const firstResult = await first.result;
-    // Inside the workspace: read + write succeed; the SIBLING read is
-    // refused with the protocol's forbidden code (-32014), the honest
-    // per-operation boundary — never a pretend success.
-    expect(firstResult.outputText).toBe('fs:1|read:workspace-notes|write:ok|sibling:-32014');
-    expect(readFileSync(join(root, 'out-1.txt'), 'utf8')).toBe('written-1');
-
-    const second = await connection.beginTurn({
-      sessionId,
-      turnKey: 'ws-fs-2',
-      promptText: 'fs-turn-2'
-    });
-    const secondResult = await second.result;
-    // Turn 2 reads turn 1's file under a FRESH grant (allow-once per turn)
-    // and may write again; the sibling stays refused.
-    expect(secondResult.outputText).toBe('fs:2|read:written-1|write:ok|sibling:-32014');
-    expect(readFileSync(join(root, 'out-2.txt'), 'utf8')).toBe('written-2');
-    // The sibling was never touched host-side.
-    expect(readFileSync(sibling, 'utf8')).toBe('sibling-secret');
-    // Exactly one mint per turn (allow-once), revoked at each settlement.
-    expect(mints).toHaveLength(2);
-    expect(observations.filter((event) => event.kind === 'workspace-grant')).toHaveLength(2);
-    expect(
-      observations.filter(
-        (event) => event.kind === 'workspace-grant-revoked' && event.reason === 'turn-settled'
-      )
-    ).toHaveLength(2);
-  });
-
-  it('serves terminals per turn and refuses TURN-1 terminal handles in turn 2', async () => {
-    const { root } = makeWorkspace('acp-term-');
-    const observations: AcpObservationEvent[] = [];
-    const role = makeWorkspaceRole({
-      fixtureArgs: ['--terminal-use'],
-      grantOf: (ids) =>
-        grantFor(root, ids, ['terminal'], {
-          maxReadBytes: 4096,
-          maxWriteBytes: 4096,
-          maxOutputBytes: 65_536
-        }),
-      observations
-    });
-    closers.push(() => role.close());
-
-    const connection = await role.connect({ peerId: 'fixture-peer', principal: PRINCIPAL });
-    const { sessionId } = await connection.newSession(root);
-
-    const first = await connection.beginTurn({
-      sessionId,
-      turnKey: 'ws-term-1',
-      promptText: 'term-turn-1'
-    });
-    const firstResult = await first.result;
-    expect(firstResult.outputText).toMatch(/^term:1\|created:[^|]+\|exit:0\|out:term-hello$/);
-
-    const second = await connection.beginTurn({
-      sessionId,
-      turnKey: 'ws-term-2',
-      promptText: 'term-turn-2'
-    });
-    const secondResult = await second.result;
-    // The turn-1 terminal id is DEAD in turn 2 (resourceNotFound -32002);
-    // a fresh create+release under the new grant succeeds.
-    expect(secondResult.outputText).toBe('term:2|stale:-32002|fresh-release:ok');
-    expect(
-      observations.filter(
-        (event) => event.kind === 'workspace-grant-revoked' && event.reason === 'turn-settled'
-      )
-    ).toHaveLength(2);
-  });
+        closers.push(() => role.close());
+        const connection = await role.connect({ peerId: 'fixture-peer', principal: PRINCIPAL });
+        const { sessionId } = await connection.newSession(root);
+        const turn = await connection.beginTurn({
+          sessionId,
+          turnKey: flag,
+          promptText: 'unsupported host'
+        });
+        expect((await turn.result).outputText).toBe(
+          flag === '--fs-use'
+            ? 'fs:1|read-error:-32014|write-error:-32014|sibling:-32014'
+            : 'term:1|t1-error:-32603'
+        );
+        expect(existsSync(join(root, 'out-1.txt'))).toBe(false);
+        expect(readFileSync(join(root, 'notes.txt'), 'utf8')).toBe('workspace-notes');
+        expect(readFileSync(sibling, 'utf8')).toBe('sibling-secret');
+      }
+    }
+  );
 
   it('enforces the grant byte budgets on read and write', async () => {
     const { root } = makeWorkspace('acp-budget-');

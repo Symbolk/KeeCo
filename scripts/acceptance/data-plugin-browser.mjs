@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { ProviderCredentialResolver } from '@keeco/model-gateway';
-import { DocxFormatEngine } from '../../packages/plugins/dist/builtin/office/service/src/docx-format.js';
+import { DocxFormatEngine } from '../../packages/plugins/dist/modules/office/service/src/docx-format.js';
 import { startPersonalLocal } from '../../apps/api/dist/local-entry.js';
 
 const root = await mkdtemp(join(tmpdir(), 'keeco-data-browser-'));

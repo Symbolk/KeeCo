@@ -3,7 +3,7 @@ import { promisify } from 'node:util';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile, readdir, lstat, rename, rm } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
-import { appweaveToolchainPath } from './appweave-toolchain-path.js';
+import { appweaveProcessEnvironment } from './appweave-toolchain-path.js';
 
 /**
  * Pinned acquisition for the AppWeave MCP edition (织语 MCP 版) engine stack.
@@ -71,10 +71,16 @@ export async function quarantineAppWeaveMcpStack(root: string): Promise<string> 
 /** Verify a sealed tree against its seal; false on any drift (never throws on
  *  drift). Trust posture: detects modification/removal of sealed files —
  *  untracked ADDITIONS and node_modules content are excluded by design. */
-export async function verifyAppWeaveMcpSeal(root: string): Promise<boolean> {
+export async function verifyAppWeaveMcpSeal(
+  root: string,
+  expected?: { receipt: string; commit: string }
+): Promise<boolean> {
   let seal: { commit: string; files: Record<string, string> };
   try {
-    seal = JSON.parse(await readFile(join(root, 'keeco-source-seal.json'), 'utf8'));
+    const bytes = await readFile(join(root, 'keeco-source-seal.json'), 'utf8');
+    seal = JSON.parse(bytes);
+    if (expected && (expected.receipt !== sha256(bytes) || expected.commit !== seal.commit))
+      return false;
   } catch {
     return false;
   }
@@ -125,10 +131,15 @@ async function runToolchain(options: {
       // Diagnostics are observations, never authority.
     }
   };
-  const receipt = join(options.root, 'keeko-installation.json');
+  const receipt = join(options.root, 'keeco-installation.json');
   try {
     const stored = JSON.parse(await readFile(receipt, 'utf8')) as { upstreamSeal: string };
-    if (!(await verifyAppWeaveMcpSeal(options.root))) {
+    if (
+      !(await verifyAppWeaveMcpSeal(options.root, {
+        receipt: stored.upstreamSeal,
+        commit: APPWEAVE_MCP_UPSTREAM.commit
+      }))
+    ) {
       // A tampered tree is never executed; quarantine it and re-acquire the
       // pinned stack so a retry recovers without hand-deleting directories.
       report('toolchain_tampered', options.root);
@@ -139,9 +150,7 @@ async function runToolchain(options: {
       }
     } else return { root: options.root, seal: stored.upstreamSeal };
   } catch (error) {
-    const message = String(error);
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT' && !message.includes('tampered'))
-      throw error;
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
   }
   const staging = options.root + '.preparing';
   await mkdir(dirname(options.root), { recursive: true, mode: 0o700 });
@@ -149,28 +158,11 @@ async function runToolchain(options: {
   await rm(staging, { recursive: true, force: true });
   // Platform-aware scrub: SSH key discovery and corepack/pnpm stores need
   // these on Windows (HOME is usually unset there; OpenSSH uses USERPROFILE).
-  const scrubbed = (): NodeJS.ProcessEnv => {
-    const env: Record<string, string> = {
-      PATH: appweaveToolchainPath(),
-      ...(process.env.HOME ? { HOME: process.env.HOME } : {}),
-      GIT_TERMINAL_PROMPT: '0',
-      COREPACK_ENABLE_PROJECT_SPEC: '0',
-      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
-    };
-    if (process.platform === 'win32')
-      for (const key of [
-        'SystemRoot',
-        'SystemDrive',
-        'ComSpec',
-        'PATHEXT',
-        'USERPROFILE',
-        'HOMEDRIVE',
-        'HOMEPATH',
-        'APPDATA',
-        'LOCALAPPDATA'
-      ])
-        if (process.env[key]) env[key] = process.env[key]!;
-    return env;
+  const environment = {
+    ...appweaveProcessEnvironment(),
+    GIT_TERMINAL_PROMPT: '0',
+    COREPACK_ENABLE_PROJECT_SPEC: '0',
+    PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
   };
   // On win32 corepack ships as corepack.cmd: spawn without a shell cannot run
   // it, so route it through cmd.exe. Every argv element is a fixed constant.
@@ -190,7 +182,7 @@ async function runToolchain(options: {
       signal: options.signal,
       timeout: timeoutMs,
       maxBuffer: 8 * 1024 * 1024,
-      env: scrubbed()
+      env: environment
     });
   };
   const execCorepack = (what: string, args: readonly string[], cwd: string, timeoutMs: number) =>
@@ -201,7 +193,7 @@ async function runToolchain(options: {
     '--no-frozen-lockfile',
     '--config.strict-dep-builds=false'
   ];
-  const build = ['pnpm@10.14.0', '--pm-on-fail=ignore', 'exec', 'tsc', '-p', 'tsconfig.json'];
+  const build = ['pnpm@10.14.0', 'exec', 'tsc', '-p', 'tsconfig.json'];
   try {
     await exec(
       'clone',

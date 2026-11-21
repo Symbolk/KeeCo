@@ -5,7 +5,7 @@ import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { PgModelCatalogStore } from '@keeco/model-gateway';
-import { PgAppStoreCatalog, PgAppStoreInstallations } from '@keeco/app-store';
+import { PgAppStoreCatalog, PgAppStoreInstallations } from '@keeco/plugin-platform/resources';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 import { modelSourceContract } from './helpers/app-store-model-source.js';
 const schema = `store_model_${randomBytes(6).toString('hex')}`;

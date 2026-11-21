@@ -1,14 +1,59 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type Ref, type ReactNode } from 'react';
 import { Button } from '@keeco/components/basic';
 import { ChevronLeft, Settings2 } from 'lucide-react';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { MarketDetailBack } from './MarketDetailBack';
 import './PluginDetailLayout.css';
 
-export interface PluginDetailSection {
-  key: string;
-  label?: ReactNode;
-  children: ReactNode;
+import type { PluginDetailSection } from '@keeco/shared/pluginUI/catalogDetail';
+export type { PluginDetailSection } from '@keeco/shared/pluginUI/catalogDetail';
+
+/** Shared identity and action positions for capability details and settings. */
+export function CapabilityRecordHeader({
+  name,
+  icon,
+  titleTags,
+  publisher,
+  description,
+  status,
+  actions,
+  headingRef,
+  compact = false
+}: {
+  name: string;
+  icon: ReactNode;
+  titleTags?: ReactNode;
+  publisher?: ReactNode;
+  description?: string | undefined;
+  status?: ReactNode;
+  actions?: ReactNode;
+  headingRef?: Ref<HTMLHeadingElement>;
+  compact?: boolean;
+}) {
+  const Heading = compact ? 'h2' : 'h1';
+  return (
+    <header className="plugin-detail-header" data-compact={compact || undefined}>
+      <div className="plugin-detail-icon" aria-hidden>
+        {icon}
+      </div>
+      <div className="plugin-detail-identity">
+        <div className="plugin-detail-title">
+          <Heading ref={headingRef} tabIndex={-1}>
+            {name}
+          </Heading>
+          {titleTags}
+        </div>
+        {(publisher || description || status) && (
+          <div className="plugin-detail-summary">
+            {publisher && <span className="plugin-publisher">{publisher}</span>}
+            {description && <p className="plugin-detail-description">{description}</p>}
+            {status && <div className="plugin-detail-status">{status}</div>}
+          </div>
+        )}
+      </div>
+      {actions && <div className="plugin-detail-actions">{actions}</div>}
+    </header>
+  );
 }
 
 /** A continuous product document with a separate, retained management view. */
@@ -21,9 +66,10 @@ export function PluginDetailLayout({
   onBack,
   backLabel,
   actions,
-  facts,
+  facts = [],
   factsHeading,
-  sections,
+  factsRef,
+  sections = [],
   management,
   showcase,
   status,
@@ -33,15 +79,16 @@ export function PluginDetailLayout({
 }: {
   name: string;
   titleTags?: ReactNode;
-  publisher: ReactNode;
+  publisher?: ReactNode;
   description?: string;
   icon: ReactNode;
   onBack?: () => void;
   backLabel?: string;
   actions?: ReactNode;
   factsHeading?: string;
-  facts: { label: string; value: ReactNode }[];
-  sections: PluginDetailSection[];
+  factsRef?: Ref<HTMLElement>;
+  facts?: { label: string; value: ReactNode }[];
+  sections?: PluginDetailSection[];
   management?: ReactNode;
   showcase?: ReactNode;
   status?: ReactNode;
@@ -111,30 +158,28 @@ export function PluginDetailLayout({
           inlineLabel={backInlineLabel ?? interfaceCopy(kind)}
         />
       ) : null}
-      <header className="plugin-detail-header">
-        <div className="plugin-detail-icon" aria-hidden>
-          {icon}
-        </div>
-        <div className="plugin-detail-identity">
-          <div className="plugin-detail-title">
-            <h1 ref={title} tabIndex={-1}>
-              {name}
-            </h1>
-            {titleTags}
-          </div>
-          {publisher && <span className="plugin-publisher">{publisher}</span>}
-          {description && <p className="plugin-detail-description">{description}</p>}
-          {status && <div className="plugin-detail-status">{status}</div>}
-        </div>
-        <div className="plugin-detail-actions">
-          {management && !managing && (
-            <Button type="text" icon={<Settings2 size={16} />} onClick={() => switchView(true)}>
-              {interfaceCopy('管理')}
-            </Button>
-          )}
-          {actions}
-        </div>
-      </header>
+      <CapabilityRecordHeader
+        name={name}
+        icon={icon}
+        titleTags={titleTags}
+        publisher={publisher}
+        description={description}
+        status={status}
+        headingRef={title}
+        actions={
+          management || actions ? (
+            <>
+              {management && !managing && (
+                <Button type="text" icon={<Settings2 size={16} />} onClick={() => switchView(true)}>
+                  {interfaceCopy('管理')}
+                </Button>
+              )}
+              {actions}
+            </>
+          ) : undefined
+        }
+      />
+
       {children}
       <div
         hidden={managing}
@@ -149,23 +194,27 @@ export function PluginDetailLayout({
             key={section.key}
             aria-label={typeof section.label === 'string' ? section.label : undefined}
           >
-            {!['overview', 'capabilities'].includes(section.key) && section.label && (
-              <h2>{section.label}</h2>
-            )}
+            {section.key !== 'overview' && section.label && <h2>{section.label}</h2>}
             {section.children}
           </section>
         ))}
-        <footer className="plugin-detail-metadata">
-          {factsHeading && <h2>{factsHeading}</h2>}
-          <dl className="plugin-detail-facts" aria-label={interfaceCopy('资源信息')}>
-            {facts.map(({ label, value }) => (
-              <div key={label}>
-                <dt>{label}</dt>
-                <dd>{value ?? interfaceCopy('未提供')}</dd>
-              </div>
-            ))}
-          </dl>
-        </footer>
+        {facts.length > 0 && (
+          <footer
+            className="plugin-detail-metadata"
+            ref={factsRef}
+            tabIndex={factsRef ? -1 : undefined}
+          >
+            {factsHeading && <h2>{factsHeading}</h2>}
+            <dl className="plugin-detail-facts" aria-label={interfaceCopy('资源信息')}>
+              {facts.map(({ label, value }) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>{value ?? interfaceCopy('未提供')}</dd>
+                </div>
+              ))}
+            </dl>
+          </footer>
+        )}
       </div>
       {visited && (
         <div hidden={!managing} className="plugin-detail-management">

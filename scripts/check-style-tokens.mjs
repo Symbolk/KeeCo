@@ -87,7 +87,9 @@ async function collectFiles(includeExcluded = false) {
   const files = [];
   for (const dir of scanRoots) await walk(dir, files, includeExcluded);
   if (includeExcluded) await walk('src/documentation/src', files, true);
-  for (const directory of pluginClientPaths.pluginClientRoots(root)) {
+  for (const directory of process.argv.includes('--system')
+    ? []
+    : pluginClientPaths.pluginClientRoots(root)) {
     await walk(directory, files, includeExcluded);
   }
   return files.sort();

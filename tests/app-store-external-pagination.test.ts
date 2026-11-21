@@ -7,8 +7,8 @@ import {
   SqliteAppStoreInstallations,
   PgAppStoreInstallations,
   type ExternalPublicationStatus
-} from '@keeco/app-store';
-import { registerAppStoreRoutes } from '../apps/api/dist/app-store.js';
+} from '@keeco/plugin-platform/resources';
+import { registerPluginResourceRoutes } from '../apps/api/dist/plugin-resources.js';
 import { externalWorld } from './helpers/external-publication-world.js';
 
 it.each(['sqlite', 'pg'] as const)(
@@ -60,7 +60,7 @@ it.each(['sqlite', 'pg'] as const)(
         enterprise: { authorize: async () => enterpriseAllowed }
       });
       let principalOwner: AppStoreOwner = w.owner;
-      registerAppStoreRoutes(app, {
+      registerPluginResourceRoutes(app, {
         service: management,
         external: () => w.service,
         principal: () => ({ owner: principalOwner })

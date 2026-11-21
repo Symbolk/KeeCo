@@ -119,7 +119,7 @@ export function OpenDocumentDialog({
             aria-current={!folderId ? 'location' : undefined}
             onClick={() => navigate('')}
           >
-            {interfaceCopy('我的文件')}
+            {interfaceCopy('会话产物')}
           </Button>
           {ancestors.map((part, index) => (
             <span key={part.id}>

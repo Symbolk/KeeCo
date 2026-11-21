@@ -2,13 +2,13 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { Button, Flex } from '@keeco/components/basic';
 import { ContentState } from '@keeco/components/basic';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { ResolvedExperienceSurface } from '@keeco/plugins/builtin/sessions/client';
+import type { ResolvedExperienceSurface } from '@keeco/plugins/sessions/client';
 import { createClientCorrelationToken, type AgentExecutionView } from '@keeco/shared/api';
 import {
   useAgentExecution,
   useAgentExecutionResult,
   useTriggerAgentExecution
-} from '@keeco/plugins/builtin/sessions/client/hooks/executions';
+} from '@keeco/plugins/sessions/client/hooks/executions';
 import { WorkspaceSurfaceBody } from './WorkspaceSurfaceBody';
 import { resolveArtifactWorkspace } from './artifactWorkspaceRoute';
 import StartingView from './states/StartingView';

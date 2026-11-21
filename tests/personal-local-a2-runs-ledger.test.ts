@@ -38,7 +38,7 @@ describe('A2 runs-ledger composition (admissionRuns)', () => {
     });
     expect(registrations.map((registration) => registration.name)).toEqual([
       '@keeco/storage-sqlite',
-      '@keeco/app-store',
+      '@keeco/plugin-platform/resources',
       '@keeco/personal-local-runs',
       '@keeco/personal-local-sessions'
     ]);
@@ -48,7 +48,7 @@ describe('A2 runs-ledger composition (admissionRuns)', () => {
     const registrations = personalLocalRegistrations('/tmp/keeco.sqlite3');
     expect(registrations.map((registration) => registration.name)).toEqual([
       '@keeco/storage-sqlite',
-      '@keeco/app-store',
+      '@keeco/plugin-platform/resources',
       '@keeco/personal-local-sessions'
     ]);
   });

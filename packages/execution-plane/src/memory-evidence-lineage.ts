@@ -10,7 +10,7 @@ import {
   recordedEvidenceParameters,
   validateAgentResultIndex,
   toolFailureReadbackSupported
-} from '@keeco/plugins/builtin/sessions';
+} from '@keeco/plugins/sessions';
 import {
   historyContentDigest,
   sessionToolEvidence,

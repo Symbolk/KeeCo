@@ -17,8 +17,8 @@ import {
   type CreatorTestEvidence
 } from '@keeco/creator-runtime';
 import { skillCreatorContribution } from '@keeco/skill-creator';
-import { createCreatorSkillDomain } from '../packages/plugins/src/builtin/authoring/skill-creator/src/domain.js';
-import { createCreatorMcpServer } from '@keeco/plugins/builtin/authoring';
+import { createCreatorSkillDomain } from '../packages/plugins/src/modules/authoring/skill-creator/src/domain.js';
+import { createCreatorMcpServer } from '@keeco/plugins/authoring';
 
 function setup() {
   const actor: CreatorActor = {

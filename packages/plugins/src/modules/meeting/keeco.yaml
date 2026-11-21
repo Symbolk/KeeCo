@@ -1,0 +1,240 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: meeting
+  icon: icon.svg
+  displayName: 会议
+  summary: 在共享会话中录音、转写和整理会议，内含纪要核对、需求、问题与行动分析技能。
+  purpose: tasks
+  section: builtin
+  i18n:
+    en:
+      displayName: Meetings
+      summary: Record, transcribe and organize meetings in shared conversations, with bundled review and analysis skills.
+  tags:
+    zh-CN:
+      - 录音
+      - 会议纪要
+    en:
+      - Recording
+      - Meeting notes
+spec:
+  permissions:
+    meeting.read:
+      order: 1
+      resourceType: meeting
+      title: 读取会议
+      description: 读取会议
+      group: 会议
+      effect: none
+      hosts:
+        - desktop
+        - web
+    meeting.capture:
+      order: 2
+      resourceType: meeting
+      title: 录音和保存转写
+      description: 录音和保存转写
+      group: 会议
+      effect: idempotent
+      hosts:
+        - desktop
+    meeting.organize:
+      order: 3
+      resourceType: meeting
+      title: 整理会议记录
+      description: 整理会议记录
+      group: 会议
+      effect: idempotent
+      hosts:
+        - desktop
+    meeting.research:
+      order: 4
+      resourceType: meeting
+      title: 会议跟进
+      description: 会议跟进
+      group: 会议
+      effect: idempotent
+      hosts:
+        - desktop
+  operations:
+    meeting.get:
+      kind: application
+      entry: keeco-meeting
+      version: 1.0.0
+      title: 会议 · get
+      description: 会议 · get
+      operation: get
+      availability: host
+      permissions:
+        meeting:
+          resourceType: meeting
+          action: meeting.read
+    meeting.catalog:
+      kind: application
+      entry: keeco-meeting
+      version: 1.0.0
+      title: 会议 · catalog
+      description: 会议 · catalog
+      operation: catalog
+      availability: host
+      permissions:
+        meeting:
+          resourceType: meeting
+          action: meeting.read
+    meeting.overview:
+      kind: application
+      entry: keeco-meeting
+      version: 1.0.0
+      title: 会议 · overview
+      description: 会议 · overview
+      operation: overview
+      availability: host
+      permissions:
+        meeting:
+          resourceType: meeting
+          action: meeting.read
+    meeting.evidence:
+      kind: application
+      entry: keeco-meeting
+      version: 1.0.0
+      title: 会议 · evidence
+      description: 会议 · evidence
+      operation: evidence
+      availability: host
+      permissions:
+        meeting:
+          resourceType: meeting
+          action: meeting.read
+    meeting.context:
+      kind: application
+      entry: keeco-meeting
+      version: 1.0.0
+      title: 会议 · context
+      description: 会议 · context
+      operation: context
+      availability: host
+      permissions:
+        meeting:
+          resourceType: meeting
+          action: meeting.read
+    meeting.next:
+      kind: application
+      entry: keeco-meeting
+      version: 1.0.0
+      title: 会议 · next
+      description: 会议 · next
+      operation: next
+      availability: host
+      permissions:
+        meeting:
+          resourceType: meeting
+          action: meeting.read
+    meeting.start:
+      kind: application
+      entry: keeco-meeting
+      version: 1.0.0
+      title: 会议 · start
+      description: 会议 · start
+      operation: start
+      availability: host
+      permissions:
+        meeting:
+          resourceType: meeting
+          action: meeting.capture
+    meeting.heartbeat:
+      kind: application
+      entry: keeco-meeting
+      version: 1.0.0
+      title: 会议 · heartbeat
+      description: 会议 · heartbeat
+      operation: heartbeat
+      availability: host
+      permissions:
+        meeting:
+          resourceType: meeting
+          action: meeting.capture
+    meeting.append:
+      kind: application
+      entry: keeco-meeting
+      version: 1.0.0
+      title: 会议 · append
+      description: 会议 · append
+      operation: append
+      availability: host
+      permissions:
+        meeting:
+          resourceType: meeting
+          action: meeting.capture
+    meeting.state:
+      kind: application
+      entry: keeco-meeting
+      version: 1.0.0
+      title: 会议 · state
+      description: 会议 · state
+      operation: state
+      availability: host
+      permissions:
+        meeting:
+          resourceType: meeting
+          action: meeting.read
+    meeting.audio:
+      kind: application
+      entry: keeco-meeting
+      version: 1.0.0
+      title: 会议 · audio
+      description: 会议 · audio
+      operation: audio
+      availability: host
+      permissions:
+        meeting:
+          resourceType: meeting
+          action: meeting.capture
+    meeting.analyze:
+      kind: application
+      entry: keeco-meeting
+      version: 1.0.0
+      title: 会议 · analyze
+      description: 会议 · analyze
+      operation: analyze
+      availability: host
+      permissions:
+        meeting:
+          resourceType: meeting
+          action: meeting.organize
+    meeting.research:
+      kind: application
+      entry: keeco-meeting
+      version: 1.0.0
+      title: 会议 · research
+      description: 会议 · research
+      operation: research
+      availability: host
+      permissions:
+        meeting:
+          resourceType: meeting
+          action: meeting.research
+    meeting.update:
+      kind: application
+      entry: keeco-meeting
+      version: 1.0.0
+      title: 会议 · update
+      description: 会议 · update
+      operation: update
+      availability: host
+      permissions:
+        meeting:
+          resourceType: meeting
+          action: meeting.organize
+    meeting.recoverResearch:
+      kind: application
+      entry: keeco-meeting
+      version: 1.0.0
+      title: 会议 · recoverResearch
+      description: 会议 · recoverResearch
+      operation: recoverResearch
+      availability: host
+      permissions:
+        meeting:
+          resourceType: meeting
+          action: meeting.research

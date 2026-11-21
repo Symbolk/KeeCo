@@ -72,6 +72,7 @@ import {
   validModelDispatchInput,
   sameModelDispatchInput,
   cancelledStreamedReadReceipt,
+  isSessionPlanWaitIntent,
   validNativeModelEntry,
   validNativeInputContinuation,
   validNativeInputSuccessor,
@@ -152,6 +153,7 @@ interface RunInputRow {
 
 /** The agent_runs slice the dispatch paths decide on (JSON columns parsed). */
 interface RunSnapshot {
+  readonly barrier: RunRecord['barrier'];
   readonly status: string;
   readonly budget: RunRecord['budget'];
   readonly usage: RunRecord['usage'];
@@ -198,7 +200,7 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
   private async readRunSnapshot(runId: string): Promise<RunSnapshot | null> {
     const row = (
       await this.database.query(
-        'SELECT status, budget, usage, input, created_at FROM agent_runs WHERE id = ? AND execution_scope IS NULL',
+        'SELECT status, budget, usage, input, barrier, created_at FROM agent_runs WHERE id = ? AND execution_scope IS NULL',
         [runId]
       )
     ).rows[0] as
@@ -207,6 +209,7 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
           budget: string;
           usage: string;
           input: string;
+          barrier: string;
           created_at: string;
         }
       | undefined;
@@ -216,6 +219,7 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
       budget: JSON.parse(row.budget),
       usage: JSON.parse(row.usage),
       input: JSON.parse(row.input),
+      barrier: JSON.parse(row.barrier),
       created_at: row.created_at
     };
   }
@@ -594,10 +598,16 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
     readonly kind: 'model' | 'tool';
     readonly intent?: ToolDispatchIntent;
     readonly replayOnly?: boolean;
+    readonly reviewedResourceInputIds?: readonly string[];
     readonly modelInput?: ModelDispatchInput;
     readonly deferModelEntry?: boolean;
     readonly continuedFrom?: NativeInputContinuation;
   }): Promise<BeginDispatchResult> {
+    if (
+      input.intent?.childWait &&
+      (input.kind !== 'tool' || !isSessionPlanWaitIntent(input.intent))
+    )
+      return { state: 'refused', reason: 'dispatch_child_wait_protocol_invalid' };
     if (
       input.continuedFrom &&
       (!input.deferModelEntry ||
@@ -654,6 +664,76 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
       const replayRow = await this.readCorrelation(ownership.runId, input.callId);
       if (replayRow) {
         if (input.replayOnly) return this.mapExisting(replayRow, ownership.writerFence, input);
+        const childIntent = parseJson<ToolDispatchIntent>(replayRow.intent);
+        if (
+          replayRow.kind === 'tool' &&
+          isSessionPlanWaitIntent(childIntent) &&
+          replayRow.writer_fence &&
+          replayRow.writer_fence !== ownership.writerFence &&
+          ['in-flight', 'external-unknown'].includes(replayRow.dispatch_state) &&
+          !replayRow.receipt &&
+          !replayRow.receipt_recorded_at
+        ) {
+          if (
+            input.kind !== 'tool' ||
+            replayRow.attempt_id !== input.attemptId ||
+            replayRow.provider_or_tool !== input.providerOrTool ||
+            canonicalIntent(childIntent) !== canonicalIntent(input.intent)
+          )
+            return { state: 'refused', reason: 'dispatch_identity_conflict' };
+          if (!input.reviewedResourceInputIds)
+            return { state: 'refused', reason: 'dispatch_child_wait_recovery_required' };
+          if (
+            runStatus.barrier?.active !== false ||
+            runDeadlineExceeded(
+              {
+                budget: {
+                  ...runStatus.budget,
+                  runDeadlineMs: runStatus.budget.runDeadlineMs ?? null
+                },
+                input: runStatus.input,
+                createdAt: new Date(runStatus.created_at)
+              },
+              this.now()
+            )
+          )
+            return { state: 'refused', reason: 'budget_exhausted' };
+          try {
+            await this.database.transaction([
+              {
+                sql: `SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM agent_run_inputs WHERE run_id=?
+                  AND (processed_at IS NULL OR processed_event_seq IS NULL)
+                  AND (session_event_seq IS NULL OR accepted_at IS NULL OR legacy_processed_at IS NOT NULL
+                    OR input_id NOT IN (SELECT value FROM json_each(?))))`,
+                params: [ownership.runId, json(input.reviewedResourceInputIds)],
+                expectRows: 1
+              },
+              {
+                sql: `SELECT 1 FROM agent_session_mappings WHERE run_id=? AND runtime_session_id=?
+                  AND writer_fence=? AND released_at IS NULL AND julianday(lease_expires_at)>julianday('now')`,
+                params: [ownership.runId, ownership.runtimeSessionId, ownership.writerFence],
+                expectRows: 1
+              },
+              {
+                sql: `UPDATE agent_call_correlations SET writer_fence=?,dispatch_state='in-flight'
+                  WHERE run_id=? AND call_id=? AND writer_fence=? AND receipt IS NULL
+                  AND receipt_recorded_at IS NULL RETURNING call_id`,
+                params: [
+                  ownership.writerFence,
+                  ownership.runId,
+                  input.callId,
+                  replayRow.writer_fence
+                ],
+                expectRows: 1
+              }
+            ]);
+          } catch (error) {
+            if ((error as { code?: string }).code === 'sqlite_compare_and_swap_failed')
+              return { state: 'refused', reason: 'input-pending' };
+            throw error;
+          }
+          return { state: 'new', fence: ownership.writerFence };
+        }
         const replayIntent = parseJson<ModelDispatchInput>(replayRow.intent);
         if (
           input.continuedFrom &&
@@ -2032,12 +2112,32 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
         ? ''
         : 'AND (r.composition_publication_id IS NULL OR r.composition_publication_id = ?)';
     const result = await this.database.query(
-      `SELECT r.id FROM agent_runs r
+      `WITH clock AS (SELECT ? AS instant)
+       SELECT r.id FROM agent_runs r CROSS JOIN clock
        LEFT JOIN resource_run_dispatch_fairness fair
          ON fair.actor = COALESCE(json_extract(r.binding, '$.principal.subject.id'),
                                   json_extract(r.input, '$.principal.subject.id'), r.tenant_id)
        WHERE r.execution_scope IS NULL AND r.execution_kind = 'harness'
          ${sealFilter}
+         -- Mirror the PostgreSQL recovery scan: wake after the child finishes,
+         -- or on new input/deadline; never block the scheduler inside resume().
+         AND NOT EXISTS (
+           SELECT 1 FROM agent_call_correlations c JOIN agent_runs child
+             ON child.parent_run_id=r.id AND child.tenant_id=r.tenant_id
+             AND json_extract(child.binding,'$.graph.fragment.callId')=substr(c.call_id,6)
+           WHERE c.run_id=r.id AND c.kind='tool' AND c.receipt IS NULL
+           AND c.dispatch_state IN ('in-flight','external-unknown')
+             AND json_extract(c.intent,'$.childWait')='session-plan-v1'
+             AND json_extract(c.intent,'$.executionPin.capability')='agent.executePlan'
+             AND child.status IN ('pending','running')
+             AND julianday(c.intent_recorded_at)>julianday(clock.instant,'-120 seconds')
+             AND json_extract(r.barrier,'$.active')=0
+             AND (json_extract(r.budget,'$.runDeadlineMs') IS NULL OR
+               julianday(r.created_at)+json_extract(r.budget,'$.runDeadlineMs')/86400000.0>julianday(clock.instant))
+             AND (json_extract(r.input,'$.sessionContext.budgetDeadlineAt') IS NULL OR
+               json_extract(r.input,'$.sessionContext.budgetDeadlineAt')>(julianday(clock.instant)-2440587.5)*86400000.0)
+             AND NOT EXISTS (SELECT 1 FROM agent_run_inputs i WHERE i.run_id=r.id AND i.created_at>=c.intent_recorded_at)
+         )
          AND (
            r.status = 'pending'
            OR (
@@ -2052,7 +2152,7 @@ export class SqliteRunLedgerPort implements RunLedgerPort {
          )
        ORDER BY fair.served_at NULLS FIRST, r.created_at, r.id
        LIMIT ?`,
-      publication === null ? [now, limit] : [publication, now, limit]
+      publication === null ? [now, now, limit] : [now, publication, now, limit]
     );
     return result.rows.map((row) => (row as { id: string }).id);
   }

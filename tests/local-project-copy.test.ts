@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, writeFile, readFile, rm, lstat, symlink, chmod } from '
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
-import { LocalCodeTree } from '../packages/plugins/src/builtin/project-files/local-tree.js';
+import { LocalCodeTree } from '../packages/plugins/src/modules/project-files/local-tree.js';
 
 const roots: string[] = [];
 afterEach(async () => {

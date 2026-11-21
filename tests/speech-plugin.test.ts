@@ -7,7 +7,7 @@ import { Context } from '@keeco/cordis';
 import { SecretsBox } from '@keeco/secrets';
 import { SqliteDatabase } from '@keeco/storage/local';
 import type { AsrClientFactory, AsrStreamClient } from '@keeco/asr';
-import { createSpeechPlugin } from '@keeco/plugins/builtin/speech';
+import { createSpeechPlugin } from '@keeco/plugins/speech';
 import { afterEach, expect, it, vi } from 'vitest';
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {

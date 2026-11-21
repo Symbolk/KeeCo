@@ -10,16 +10,16 @@ import { SqliteDatabase } from '@keeco/storage/local';
 import {
   startAgendaReminderPump,
   type AgendaMeetingPort,
-  createMeetingAgendaPlugin,
   createSqliteAgendaStore,
   extractMeetingLinks,
   meetingJoinUrl
-} from '@keeco/plugins/builtin/meeting-agenda';
+} from '@keeco/plugins/agenda';
+import { createMeetingAgendaPlugin } from '@keeco/plugins/agenda';
 import { mountMeetingAgenda } from '../apps/api/src/meeting-agenda.js';
 import {
   groupAgendaOccurrences,
   linkedAgendaOverlaps
-} from '../packages/plugins/src/builtin/meeting-agenda/occurrences.js';
+} from '../packages/plugins/src/modules/meeting-agenda/occurrences.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {

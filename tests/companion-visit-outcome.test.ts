@@ -1,7 +1,7 @@
 import Fastify from 'fastify';
 import { expect, it } from 'vitest';
 import type { H2hService } from '@keeco/h2h';
-import type { SessionService } from '@keeco/plugins/builtin/sessions';
+import type { SessionService } from '@keeco/plugins/sessions';
 import { registerPersonalCompanionRoutes } from '../apps/api/src/personal-companion.js';
 
 it('skips an automatic greeting without a configured model instead of reporting a stale conversation', async () => {

@@ -1,7 +1,7 @@
 import { itWithExternalScanner as it } from './helpers/real-external-scanner.js';
 import { expect, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
-import { publicationBinding } from '@keeco/app-store';
+import { publicationBinding } from '@keeco/plugin-platform/resources';
 import { externalWorld } from './helpers/external-publication-world.js';
 
 it('returns the exact scanned inventory only for its published owner and refuses stale or revoked consumption', async () => {

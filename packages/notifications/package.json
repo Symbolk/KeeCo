@@ -1,6 +1,6 @@
 {
-  "name": "@keeco/notifications",
-  "version": "0.1.0",
+  "name": "@keeco/notification-service",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -21,9 +21,15 @@
     "pg": "8.23.0",
     "web-push": "3.6.7",
     "@keeco/contracts": "0.1.0",
-    "@keeco/storage": "0.1.0"
+    "@keeco/storage": "0.1.0",
+    "@keeco/cordis": "0.1.0",
+    "@keeco/identity": "0.1.0",
+    "@keeco/plugin-metadata": "0.1.0",
+    "@keeco/agent-runtime": "0.1.0",
+    "zod": "4.6.6"
   },
   "devDependencies": {
     "@types/web-push": "3.6.4"
-  }
+  },
+  "description": "通知"
 }

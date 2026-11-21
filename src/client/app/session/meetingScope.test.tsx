@@ -2,7 +2,7 @@ import { saveSpeechModel, speechModelPreferenceKey } from '@keeco/shared/api/spe
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { emptyMeetingDraft, type SessionMeeting } from '@keeco/contracts';
-import type { MeetingTranscriptionHandlers } from '../../../../packages/plugins/src/builtin/meeting/client/transcription';
+import type { MeetingTranscriptionHandlers } from '../../../../packages/plugins/src/modules/meeting/client/transcription';
 
 const mocks = vi.hoisted(() => ({
   acquire: vi.fn(),
@@ -27,18 +27,18 @@ vi.mock('@keeco/shared/api', () => ({
   apiQuery: mocks.query,
   uploadMeetingAudio: mocks.upload
 }));
-vi.mock('@keeco/plugins/builtin/speech/client/api/asrStream', () => ({
+vi.mock('@keeco/plugins/speech/client/api/asrStream', () => ({
   fetchAsrPreference: async () => ({ mode: 'stream', configured: true }),
   fetchSpeechModels: mocks.speechModels
 }));
-vi.mock('../../../../packages/plugins/src/builtin/meeting/client/useSpeechConfiguration', () => ({
+vi.mock('../../../../packages/plugins/src/modules/meeting/client/useSpeechConfiguration', () => ({
   useSpeechConfiguration: () => 'configured'
 }));
-vi.mock('../../../../packages/plugins/src/builtin/meeting/client/runtime', () => {
+vi.mock('../../../../packages/plugins/src/modules/meeting/client/runtime', () => {
   const binding = { assertActive() {}, acquire: () => () => {} };
   return { useMeetingUIBinding: () => binding };
 });
-vi.mock('../../../../packages/plugins/src/builtin/meeting/client/audioJournal', () => ({
+vi.mock('../../../../packages/plugins/src/modules/meeting/client/audioJournal', () => ({
   openMeetingAudioStore: async () => ({}),
   lockMeetingAudio: () => mocks.lock(),
   MeetingAudioJournal: class {
@@ -48,7 +48,7 @@ vi.mock('../../../../packages/plugins/src/builtin/meeting/client/audioJournal', 
     checkpoint = async () => {};
   }
 }));
-vi.mock('../../../../packages/plugins/src/builtin/meeting/client/transcription', () => ({
+vi.mock('../../../../packages/plugins/src/modules/meeting/client/transcription', () => ({
   MeetingTranscriptionController: class {
     get snapshot() {
       return { startedAt: Date.now() };
@@ -73,7 +73,7 @@ vi.mock('../../../../packages/plugins/src/builtin/meeting/client/transcription',
     };
   }
 }));
-import { useUnifiedMeeting } from '../../../../packages/plugins/src/builtin/meeting/client/useUnifiedMeeting';
+import { useUnifiedMeeting } from '../../../../packages/plugins/src/modules/meeting/client/useUnifiedMeeting';
 import { MeetingRuntimeProvider, useResidentMeeting } from './MeetingRuntime';
 vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ user: { accountId: 'owner', tenantId: 'tenant', id: 'member' } })

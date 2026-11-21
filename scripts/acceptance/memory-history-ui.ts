@@ -102,7 +102,7 @@ try {
   });
   await page.goto(origin + '/market/plugins', { waitUntil: 'domcontentloaded' });
   const skip = page.getByRole('button', { name: '先看看工作台', exact: true });
-  const memoryEntry = page.getByRole('link', { name: /LinKeeMem/ });
+  const memoryEntry = page.getByRole('link', { name: /LinkeeMem/ });
   await memoryEntry.or(skip).first().waitFor();
   if (await skip.isVisible()) await skip.click();
   assert.equal(await memoryEntry.getAttribute('href'), '/memory/personal');

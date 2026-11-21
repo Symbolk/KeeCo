@@ -11,24 +11,24 @@ import {
   PgDelegationInboxStore,
   DELEGATION_PREPARATION_PG_DDL,
   DELEGATION_INBOX_PG_DDL
-} from '../packages/plugins/src/builtin/sessions/service/src/delegation-inbox-pg.js';
+} from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-pg.js';
 import {
   PgDelegationOutboxStore,
   DELEGATION_OUTBOX_PG_DDL
-} from '../packages/plugins/src/builtin/sessions/service/src/delegation-outbox-pg.js';
+} from '../packages/plugins/src/modules/sessions/service/src/delegation-outbox-pg.js';
 import {
   PgDelegationUsageStore,
   DELEGATION_USAGE_PG_DDL
-} from '../packages/plugins/src/builtin/sessions/service/src/delegation-usage-pg.js';
-import { DelegationBudgetReconciler } from '../packages/plugins/src/builtin/sessions/service/src/delegation-usage.js';
+} from '../packages/plugins/src/modules/sessions/service/src/delegation-usage-pg.js';
+import { DelegationBudgetReconciler } from '../packages/plugins/src/modules/sessions/service/src/delegation-usage.js';
 import {
   delegationOrderDigest,
   delegationMaterialsDigest
-} from '../packages/plugins/src/builtin/sessions/service/src/delegation-initiator.js';
+} from '../packages/plugins/src/modules/sessions/service/src/delegation-initiator.js';
 import type {
   DelegationOrderIdentity,
   DelegationOrderPayload
-} from '../packages/plugins/src/builtin/sessions/service/src/delegation-inbox.js';
+} from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox.js';
 
 /**
  * EC-06a PG twins (R14 cloud side). Exclusive-schema harness — the same

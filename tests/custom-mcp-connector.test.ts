@@ -9,7 +9,7 @@ import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
 import { StandardPluginService, SqliteStandardPluginStore } from '@keeco/plugin-platform';
-import { configureLinKeeMemPlugin, linKeeMemOffer } from '../apps/api/src/linkeemem-offer.js';
+import { configureLinkeeMemPlugin, linkeeMemOffer } from '../apps/api/src/linkeemem-offer.js';
 import { registerStandardPluginRoutes } from '../apps/api/src/standard-plugin-import.js';
 
 it('creates a personal MCP installation, rejects invalid endpoints and preserves receipts across restart', async () => {
@@ -45,7 +45,7 @@ it('creates a personal MCP installation, rejects invalid endpoints and preserves
     registerStandardPluginRoutes(app, {
       service,
       resolveActor: () => actor,
-      mcpRegistry: { discovery: [{ name: 'LinKeeMem', url: 'https://example.com/mcp' }] },
+      mcpRegistry: { discovery: [{ name: 'LinkeeMem', url: 'https://example.com/mcp' }] },
       memoryServer: {
         start: async () => {
           starts++;
@@ -56,7 +56,7 @@ it('creates a personal MCP installation, rejects invalid endpoints and preserves
             ? { state: 'failed', reason: failure }
             : { state: 'running', origin: 'http://127.0.0.1:12001' }
       },
-      builtins: [linKeeMemOffer],
+      builtins: [linkeeMemOffer],
       customMcpPrograms: () => ['reports']
     });
   mount();
@@ -94,7 +94,7 @@ it('creates a personal MCP installation, rejects invalid endpoints and preserves
     expect((await create()).statusCode).toBe(403);
     expect((await app.inject({ url })).json()).toEqual({ stdioPrograms: ['reports'] });
     expect((await registry()).json().entries).toEqual([
-      { kind: 'discovered', role: 'client', name: 'LinKeeMem', url: payload.url }
+      { kind: 'discovered', role: 'client', name: 'LinkeeMem', url: payload.url }
     ]);
     installAllowed = true;
     const first = await create();
@@ -113,6 +113,7 @@ it('creates a personal MCP installation, rejects invalid endpoints and preserves
         installationId: connector.installationId,
         packageKey: connector.packageKey,
         packageSource: expect.objectContaining({ digest: expect.stringMatching(/^sha256:/) }),
+        standaloneMcp: true,
         componentId: expect.any(String),
         serverOrigin: 'https://example.com',
         connected: false
@@ -256,10 +257,24 @@ it('creates a personal MCP installation, rejects invalid endpoints and preserves
     expect(offer).toMatchObject({
       key: 'memory',
       packageKey: 'linkeemem',
+      localizedTags: { 'zh-CN': ['共享记忆'], en: ['Shared memory'] },
       contents: { skills: [{ key: 'linkeemem', instruction: expect.stringMatching(/\S/) }] },
       components: [
-        { id: 'skill:linkeemem', kind: 'agent-skill' },
-        { id: 'mcp:linkeemem', kind: 'mcp-server' }
+        {
+          id: 'skill:linkeemem',
+          kind: 'agent-skill',
+          displayName: { 'zh-CN': 'LinkeeMem 记忆使用指南', en: 'LinkeeMem memory guide' },
+          localizedTags: {
+            'zh-CN': ['记忆召回', '技能提炼'],
+            en: ['Memory recall', 'Skill capture']
+          }
+        },
+        {
+          id: 'mcp:linkeemem',
+          kind: 'mcp-server',
+          displayName: { 'zh-CN': 'LinkeeMem 记忆服务', en: 'LinkeeMem memory service' },
+          localizedTags: { 'zh-CN': ['记忆读写', '团队记忆'], en: ['Memory access', 'Team memory'] }
+        }
       ]
     });
     const install = () =>
@@ -308,7 +323,7 @@ it('creates a personal MCP installation, rejects invalid endpoints and preserves
             r.serviceKey === 'keeco.memory' || r.packageKey === 'linkeemem'
         )
     ).toEqual([
-      expect.objectContaining({ kind: 'embedded', role: 'server-and-client', name: 'LinKeeMem' })
+      expect.objectContaining({ kind: 'embedded', role: 'server-and-client', name: 'LinkeeMem' })
     ]);
     actor = { ...original, subjectId: newEntityId() };
     expect(await listLibraries()).toEqual([]);
@@ -321,7 +336,7 @@ it('creates a personal MCP installation, rejects invalid endpoints and preserves
     expect(withSkill.statusCode).toBe(409);
     const alternate = await service.importPackage(
       original,
-      configureLinKeeMemPlugin('linkeemem', 'Research library', 'https://research.example.org/mcp'),
+      configureLinkeeMemPlugin('linkeemem', 'Research library', 'https://research.example.org/mcp'),
       'import-research-library',
       offer.digest
     );
@@ -351,7 +366,7 @@ it('creates a personal MCP installation, rejects invalid endpoints and preserves
 it('accepts public discovery metadata and rejects malformed endpoints, secrets and duplicates', () => {
   const parse = (urls: string[]) =>
     configSchema.safeParse({
-      mcp: { discovery: urls.map((url) => ({ name: 'LinKeeMem', url })) }
+      mcp: { discovery: urls.map((url) => ({ name: 'LinkeeMem', url })) }
     }).success;
   expect(parse(['http://127.0.0.1:8080/mcp', 'https://memory.example.org/mcp'])).toBe(true);
   for (const url of [

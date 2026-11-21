@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
-import { kimiWorkTranscript } from '../packages/plugins/src/builtin/external-agents/kimi-work-library.js';
-import { NativeAcpLibrary } from '../packages/plugins/src/builtin/external-agents/native-acp-library.js';
+import { kimiWorkTranscript } from '../packages/plugins/src/modules/external-agents/kimi-work-library.js';
+import { NativeAcpLibrary } from '../packages/plugins/src/modules/external-agents/native-acp-library.js';
 
 it('reads Kimi Work wire text in order without runtime injections, thought or tool bodies', () => {
   const wire = [

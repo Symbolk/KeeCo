@@ -28,3 +28,14 @@
 .tm-search-input-navigation .ant-input-prefix {
   margin-inline-end: var(--keeco-space-2);
 }
+
+.tm-search-input.tm-search-input-prominent {
+  font-size: var(--keeco-font-content);
+  min-height: var(--keeco-space-12);
+  padding-inline: var(--keeco-space-4);
+  border-radius: var(--keeco-radius-pill);
+  border-color: var(--keeco-color-border);
+}
+.tm-search-input.tm-search-input-prominent:focus-within {
+  border-color: var(--keeco-color-primary);
+}

@@ -9,7 +9,7 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { configSchema } from '@keeco/config';
-import { createFeishuApi } from '@keeco/plugins/builtin/connections/feishu';
+import { createFeishuApi } from '@keeco/plugins/feishu';
 import { startPersonalLocal } from '../../apps/api/dist/local-entry.js';
 const root = await mkdtemp(join(tmpdir(), 'keeco-feishu-web-'));
 const evidence = resolve('.local/feishu-web-acceptance');

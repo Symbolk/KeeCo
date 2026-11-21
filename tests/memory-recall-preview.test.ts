@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { contextPolicyPlugin } from '@keeco/harness';
-import { CoreMemoryError, previewMemoryRecall } from '@keeco/plugins/builtin/memory/portable';
+import { CoreMemoryError, previewMemoryRecall } from '@keeco/plugins/memory/portable';
 import type { MemoryDocumentView } from '@keeco/contracts';
 
 it.each(['changed', 'revoked'] as const)(

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { EgressService, type ConnectorExec, type ProviderDefinition } from '@keeco/connections';
-import { createFeishuCalendarWriter } from '../packages/plugins/src/builtin/connectors/feishu/calendar-writes.js';
-import { feishuProviderDefinition } from '../packages/plugins/src/builtin/connectors/feishu/provider.js';
+import { createFeishuCalendarWriter } from '../packages/plugins/src/modules/feishu/provider/calendar-writes.js';
+import { feishuProviderDefinition } from '../packages/plugins/src/modules/feishu/provider/provider.js';
 
 const resource = {
   calendarId: 'feishu.cn_calendar@group.calendar.feishu.cn',

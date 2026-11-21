@@ -5,10 +5,7 @@ import { TextInput, MultilineInput } from '@keeco/components/basic/TextFields';
 import { useId, useState } from 'react';
 import { Check, ChevronRight, LoaderCircle } from 'lucide-react';
 import type { CollaborationRunInputRequestView } from '@keeco/shared/api';
-import {
-  AgentMessageContent,
-  messageContainsAskHumanHelp
-} from '@keeco/plugins/builtin/sessions/client';
+import { AgentMessageContent, messageContainsAskHumanHelp } from '@keeco/plugins/sessions/client';
 import './AgentInputRequestCard.css';
 
 export function AgentInputRequestCard({

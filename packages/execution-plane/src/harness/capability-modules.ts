@@ -23,7 +23,7 @@ import {
   createWebSearchPlugin,
   createWebSearchUsageAdapter,
   type WebSearchService
-} from '@keeco/plugins/builtin/websearch';
+} from '@keeco/plugins/websearch';
 import { PgUsageStore, PgUsageOutboxStore } from '@keeco/usage';
 import { SecretsBox } from '@keeco/secrets';
 import {
@@ -36,8 +36,8 @@ import {
 import { PgModelCatalogStore } from '@keeco/model-gateway';
 import { createBudgetPlugin, type BudgetHost } from '../budget-plugin.js';
 import { createNativeAgentToolsPlugin } from '../native-agent-tools.js';
-import type { AgentMemorySource } from '@keeco/plugins/builtin/memory';
-import type { MemoryCommands } from '@keeco/plugins/builtin/memory';
+import type { AgentMemorySource } from '@keeco/plugins/memory';
+import type { MemoryCommands } from '@keeco/plugins/memory';
 import { PgRunStore } from '@keeco/agent-runtime';
 import type { ExecutionInstructionProvider, ExecutionTarget } from '@keeco/agent-runtime';
 import { PgHistoricalRunContexts } from '../historical-run-contexts.js';

@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { loadConfig } from '@keeco/config';
 import { createPool } from '@keeco/storage';
-import { PgAppStoreCatalog, PgAppStoreInstallations } from '../../packages/app-store/dist/index.js';
+import { PgAppStoreCatalog, PgAppStoreInstallations } from '@keeco/plugin-platform/resources';
 import { boundedTestDatabase, dropTestSchema } from './bounded-test-database.js';
 export async function isolatedAppStorePg(
   beforeCutover?: (pool: import('pg').Pool) => Promise<void>

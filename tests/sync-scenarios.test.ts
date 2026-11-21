@@ -579,7 +579,7 @@ describe('S21 handoff dependencies that stay at the source', () => {
 describe('S25 no direct business-table access and no forged authorization', () => {
   const directory = join(
     dirname(fileURLToPath(import.meta.url)),
-    '../packages/plugins/src/builtin/sessions/service/src/sync'
+    '../packages/plugins/src/modules/sessions/service/src/sync'
   );
   const sources = readdirSync(directory).filter((file) => file.endsWith('.ts'));
 

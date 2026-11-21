@@ -1,5 +1,12 @@
 import { desktopDownloadRoot, type DownloadPublisher } from '@keeco/contracts/download-publisher';
 
+export function mobileReleaseUrl(
+  publisher: DownloadPublisher,
+  platform: DownloadPublisher['mobilePlatforms'][number]
+) {
+  return `${publisher.origin}/downloads/mobile/${platform}/`;
+}
+
 export interface DesktopDownload {
   platform: 'darwin' | 'win32';
   arch: 'arm64' | 'x64';

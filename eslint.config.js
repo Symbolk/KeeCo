@@ -46,7 +46,7 @@ export default tseslint.config(
       // The client workspace and docs site lint with their own pinned toolchain.
       'src/client/**',
       // Plugin browser code uses the client lint command and React toolchain.
-      'packages/plugins/src/builtin/**/client/**',
+      'packages/plugins/src/modules/**/client/**',
       'docs/site/**',
       // Restored Docusaurus sources retain their JSX/CommonJS build toolchain.
       'src/documentation/**',
@@ -134,8 +134,8 @@ export default tseslint.config(
   {
     // Office template generators use the Node 24 UTF-8 encoder.
     files: [
-      'packages/plugins/src/builtin/office/kernel/templates/report-presentation.mjs',
-      'packages/plugins/src/builtin/office/kernel/templates/word-templates.mjs'
+      'packages/plugins/src/modules/office/kernel/templates/report-presentation.mjs',
+      'packages/plugins/src/modules/office/kernel/templates/word-templates.mjs'
     ],
     languageOptions: { globals: { TextEncoder: 'readonly' } }
   },

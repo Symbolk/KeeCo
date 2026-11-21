@@ -1,0 +1,72 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: calendar
+  icon: icon.svg
+  displayName: 系统日历
+  summary: 通过获准的设备接口读取和更新系统日历。
+  purpose: tasks
+  section: builtin
+  i18n:
+    en:
+      displayName: System calendar
+      summary: Read and update system calendars through authorized device interfaces.
+  tags:
+    zh-CN:
+      - 系统日历
+    en:
+      - System calendar
+spec:
+  operations:
+    calendar.macos.list:
+      kind: application
+      entry: keeco-system-calendar
+      version: 1.0.0
+      title: macOS 日历读取 · list
+      description: macOS 日历读取 · list
+      operation: list
+      availability: host
+      permissions:
+        agenda:
+          resourceType: agenda
+          action: list
+    calendar.macos.read:
+      kind: application
+      entry: keeco-system-calendar
+      version: 1.0.0
+      title: macOS 日历读取 · read
+      description: macOS 日历读取 · read
+      operation: read
+      availability: host
+      permissions:
+        agenda:
+          resourceType: agenda
+          action: read
+    calendar.list:
+      kind: application
+      entry: keeco-system-calendar
+      version: 1.0.0
+      title: 设备 · calendar.list
+      description: 设备 · calendar.list
+      operation: calendar.list
+      availability: host
+      input:
+        $ref: schemas/operations.json#/$defs/calendar.list
+      permissions:
+        device:
+          resourceType: device
+          action: calendar.list
+    calendar.create:
+      kind: application
+      entry: keeco-system-calendar
+      version: 1.0.0
+      title: 设备 · calendar.create
+      description: 设备 · calendar.create
+      operation: calendar.create
+      availability: host
+      input:
+        $ref: schemas/operations.json#/$defs/calendar.create
+      permissions:
+        device:
+          resourceType: device
+          action: calendar.create

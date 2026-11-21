@@ -25,7 +25,7 @@ import type {
 import {
   useInstallationConfiguration,
   useUpdateInstallationConfiguration
-} from '@keeco/plugins/builtin/authoring/client/hooks/agentLifecycle';
+} from '@keeco/plugins/authoring/client/hooks/agentLifecycle';
 
 const { Text } = Typography;
 

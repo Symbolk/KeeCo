@@ -124,7 +124,7 @@ describe('collaboration run plugin projection', () => {
   it('shows current Cordis plugins separately from the immutable child closure and retains membership isolation', async () => {
     const documents = bundledPluginCatalog([
       { id: 'keeco-account-identity', name: '@keeco/identity', active: true },
-      { id: 'keeco-office', name: '@keeco/plugins/builtin/office', active: true }
+      { id: 'keeco-office', name: '@keeco/plugins/documents', active: true }
     ]);
     const app = await build({ cordis: async () => documents, catalog: null });
     const response = await app.inject({

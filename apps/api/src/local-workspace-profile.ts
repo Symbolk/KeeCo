@@ -8,7 +8,7 @@ import {
   localWorkspaceFilesPlugin,
   localWorkspaceGitPlugin,
   type ProjectDependencyRuntimePort
-} from '@keeco/plugins/builtin/project-files';
+} from '@keeco/plugins/project-files';
 import {
   createLocalCodeSandboxPlugin,
   createNpmDependencyRuntime,

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-/** Read-only formats for immutable session bindings and owner-private archived package bytes. */
+/** Read-only formats for immutable session bindings. */
 const appEntityIdSchema = z
   .string()
   .regex(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
@@ -18,24 +18,6 @@ export const appPackagePathSchema = z
       value.split('/').every((part) => part !== '' && part !== '.' && part !== '..'),
     'Expected a relative package path without traversal or encoded separators'
   );
-
-export interface ArchivedPackageOwner {
-  kind: 'local-owner' | 'account' | 'enterprise';
-  id: string;
-}
-
-export interface ArchivedPackageBytes {
-  files: { path: string; base64: string }[];
-}
-
-/** Display-only recovery hints. Credentials and previous grants remain in their original stores. */
-export type ArchivedMcpRegistration = {
-  id: string;
-  name: string;
-} & (
-  | { transport: 'streamable-http'; url?: string; origin?: string }
-  | { transport: 'stdio'; command?: string }
-);
 
 const appKeySchema = z
   .string()

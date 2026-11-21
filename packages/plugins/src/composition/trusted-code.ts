@@ -22,8 +22,8 @@ async function packagePaths(root: string, directory = 'packages'): Promise<strin
       result.push(path);
       // Builtin implementation units retain independent dependency graphs,
       // but their source and archives belong to the plugins tree.
-      if (path === join('packages', 'plugins') && existsSync(join(root, path, 'src/builtin')))
-        result.push(...(await packagePaths(root, join(path, 'src/builtin'))));
+      if (path === join('packages', 'plugins') && existsSync(join(root, path, 'src/modules')))
+        result.push(...(await packagePaths(root, join(path, 'src/modules'))));
     } else result.push(...(await packagePaths(root, path)));
   }
   return result;
@@ -56,21 +56,28 @@ async function packageRuntimeFiles(root: string, packagePath: string, requireBui
   return requireBuild || existsSync(join(root, dist)) ? filesUnder(root, dist) : [];
 }
 
-/** Assets consumed by first-party Skills must be pinned with their code. */
+/** Assets consumed by first-party packages must be pinned with their code. */
 async function packageAssets(root: string, packagePath: string): Promise<string[]> {
   const manifest = JSON.parse(await readFile(join(root, packagePath, 'package.json'), 'utf8')) as {
     files?: unknown;
   };
   const declared = Array.isArray(manifest.files) ? manifest.files : [];
   const assets = [];
-  for (const file of ['plugin.json', 'README.md']) {
+  for (const file of ['keeco.yaml', 'plugin.json', 'README.md', 'icon.svg']) {
     if (declared.includes(file) && existsSync(join(root, packagePath, file)))
       assets.push(`${packagePath}/${file}`);
   }
   for (const directory of declared) {
     if (
       typeof directory === 'string' &&
-      /^(?:skills|themes|src\/builtin\/[a-z0-9-]+\/skills)$/.test(directory)
+      /^src\/modules\/command-[a-z]+\/icon\.svg$/.test(directory)
+    )
+      assets.push(join(packagePath, directory));
+    if (
+      typeof directory === 'string' &&
+      /^(?:manifest|skills|themes|src\/modules\/[a-z0-9-]+\/(?:skills|agent-plugin))$/.test(
+        directory
+      )
     )
       assets.push(...(await filesUnder(root, join(packagePath, directory))));
   }

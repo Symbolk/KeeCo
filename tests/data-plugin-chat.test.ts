@@ -9,14 +9,14 @@ import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { ProviderCredentialResolver } from '@keeco/model-gateway';
 import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
-import { DocxFormatEngine } from '../packages/plugins/src/builtin/office/service/src/docx-format.js';
-import { pptxEngine } from '@keeco/plugins/builtin/office';
-import { dataChatSchemas } from '../packages/plugins/src/builtin/data/chat.js';
+import { DocxFormatEngine } from '../packages/plugins/src/modules/office/service/src/docx-format.js';
+import { pptxEngine } from '@keeco/plugins/documents';
+import { dataChatSchemas } from '../packages/plugins/src/modules/data/chat.js';
 import {
   DATA_APPLICATION_PERMISSIONS,
   encodeDataArchive,
   type DataApplicationPermission
-} from '@keeco/plugins/builtin/data';
+} from '@keeco/plugins/data';
 import type { DataPluginBinding } from '../apps/api/src/local-data-plugin-binding.js';
 
 // Deterministic provider transport below tests authorization, receipts and persistence only.
@@ -146,7 +146,7 @@ async function preparedDataBinding(): Promise<DataPluginBinding> {
   expect(config.context).toBeUndefined();
   expect(config.dataPlugin).toMatchObject({
     installationId: dataItemId,
-    packageKey: '@keeco/bundle-data'
+    packageKey: '@keeco/plugins/data'
   });
   return config.dataPlugin;
 }
@@ -155,6 +155,14 @@ beforeAll(async () => {
   root = await mkdtemp(join(tmpdir(), 'keeco-data-chat-'));
   projectFolder = await realpath(await mkdtemp(join(tmpdir(), 'keeco-data-project-')));
   server = createServer((req, res) => {
+    if (
+      req.method !== 'POST' ||
+      !['/v1/chat/completions', '/v1/embeddings'].includes(req.url ?? '')
+    ) {
+      req.resume();
+      res.writeHead(404).end();
+      return;
+    }
     const chunks: Buffer[] = [];
     req.on('data', (c) => chunks.push(c));
     req.on('end', () => {
@@ -390,7 +398,7 @@ beforeAll(async () => {
     .json()
     .find(
       (row: { revision: { packageKey: string } }) =>
-        row.revision.packageKey === '@keeco/bundle-data'
+        row.revision.packageKey === '@keeco/plugins/data'
     );
   expect(installed).toBeTruthy();
   dataItemId = installed.installation.id;
@@ -404,7 +412,7 @@ beforeAll(async () => {
   for (const key of ['files', 'documents', 'sessions', 'projects']) {
     const row = pluginRows.find(
       (row: { revision: { packageKey: string } }) =>
-        row.revision.packageKey === `@keeco/bundle-${key}`
+        row.revision.packageKey === `@keeco/plugins/${key}`
     );
     expect(row.installation.desiredState).toBe('enabled');
     pluginInstallationIds.add(row.installation.id);
@@ -571,7 +579,32 @@ it('prepares all data storage before activating the Bundle', async () => {
   }
 });
 
-it('starts an ordinary chat with DataMind before ever opening the plugin catalog', async () => {
+async function appliedPlugins(runId: string) {
+  const { rows } = await runtime.runtime.context.sqliteDatabase.query(
+    "SELECT payload FROM session_events WHERE source_kind='run' AND source_id=? AND type='plugin.applied' ORDER BY seq",
+    [runId]
+  );
+  return rows.map((row) => JSON.parse(String(JSON.parse(String(row.payload)).detail)).pluginId);
+}
+
+it('can inspect the tool catalog without loading a session plugin', async () => {
+  statusOnly = true;
+  projectReadSequence = [{ name: 'tools.load', args: { overview: true } }];
+  try {
+    const run = await turn(false);
+    expect(run.status, JSON.stringify(run.failure)).toBe('succeeded');
+    expect(await originalToolResult(run.id, 'tools.load')).toHaveProperty('modules');
+    expect(await appliedPlugins(run.id)).toEqual([]);
+    expect(JSON.stringify(lastProtocolRequest()?.messages)).not.toContain(
+      '仅分析用户提供或明确指定的资料'
+    );
+  } finally {
+    statusOnly = false;
+    projectReadSequence = null;
+  }
+});
+
+it('loads DataMind only after discovering a data tool in an ordinary chat', async () => {
   statusOnly = true;
   try {
     const run = await turn(false);
@@ -583,11 +616,27 @@ it('starts an ordinary chat with DataMind before ever opening the plugin catalog
         .sort()
     ).toEqual(Object.keys(dataChatSchemas).sort());
     expect(JSON.stringify(lastProtocolRequest())).toContain('installationId');
-    expect(JSON.stringify(wire.find((r) => r.stream))).toContain('仅分析用户提供或明确指定的资料');
+    const requests = wire.filter(
+      (request) =>
+        request.stream &&
+        protocolTurnOf(request.messages as ProtocolMessage[]) === String(protocolTurn)
+    );
+    const toolsOf = (request: Record<string, unknown>) =>
+      (request.tools as { function: { name: string } }[]).map((item) => item.function.name);
+    expect(toolsOf(requests[0]!)).not.toContain('data_status');
+    expect(JSON.stringify(requests[0]!.messages)).not.toContain('仅分析用户提供或明确指定的资料');
+    expect(toolsOf(requests[1]!)).toContain('data_status');
+    expect(toolsOf(requests[1]!)).not.toContain('data_ingest');
+    expect(JSON.stringify(requests[1]!.messages)).toContain('仅分析用户提供或明确指定的资料');
+    expect(await originalToolResult(run.id, 'tools.load')).toMatchObject({
+      loadedTools: ['data.status'],
+      loadedPluginCapabilities: ['data.status']
+    });
+    expect(await appliedPlugins(run.id)).toEqual(['@keeco/plugins/data']);
   } finally {
     statusOnly = false;
   }
-}, 25000);
+});
 
 it('uses the prepared native application without legacy installation and seals through the existing session API', async () => {
   const [first, second] = await Promise.all([catalog(), catalog()]);
@@ -814,7 +863,7 @@ it('stops its original run after an observation timeout before another protocol 
   } finally {
     statusOnly = prior;
   }
-}, 30000);
+});
 it('uploads files through the real API and ingests with empty arguments, automatic types, replay and original evidence', async () => {
   // This end-to-end case parses and rechecks DOCX plus three CSV attachments.
   // Allow the full-host authorization and evidence pipeline to finish under suite load;
@@ -1008,7 +1057,7 @@ it('does not discover uploaded files from another chat merely by guessing their 
   } finally {
     ingestOnlyArgs = null;
   }
-}, 25000);
+});
 it('ingests a real project PPTX without attachments and includes project context on the model wire', async () => {
   await writeFile(
     join(projectFolder, '首开.pptx'),
@@ -1272,7 +1321,7 @@ it('keeps every exported data operation available with historical settings unset
       .map((tool) => tool.capability)
       .sort()
   ).toEqual([...DATA_APPLICATION_PERMISSIONS].sort());
-}, 30000);
+});
 
 it('preserves native binding, original references across a real host restart', async () => {
   expect(uploadedSessionId).toBeTruthy();
@@ -1392,7 +1441,7 @@ it('retires every legacy lifecycle write without replacing data scope or resetti
     installations
       .filter(
         (row: { revision: { packageKey: string } }) =>
-          row.revision.packageKey === '@keeco/bundle-data'
+          row.revision.packageKey === '@keeco/plugins/data'
       )
       .map((row: { installation: { id: string } }) => row.installation.id)
   ).toEqual([dataBinding.installationId]);
@@ -1441,7 +1490,7 @@ it('consumes original method-search evidence with omitted schema defaults on the
     methodOnly = false;
     statusOnly = prior;
   }
-}, 30000);
+});
 
 it('restores an actual archive through the native Session and preserves its source in the model input', async () => {
   const content = JSON.stringify({ format: 'keeco-data-bundle', version: 1, sources: [] });
@@ -1503,7 +1552,7 @@ it('restores an actual archive through the native Session and preserves its sour
     statusOnly = prior;
     await setHostPluginEnabled(runtime, projectsItemId, true);
   }
-}, 30000);
+});
 
 it('restores an actual project archive and consumes the original receipt after new generations are allocated', async () => {
   const path = 'restore-source.txt';

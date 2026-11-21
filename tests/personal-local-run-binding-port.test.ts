@@ -8,10 +8,10 @@ import { SqliteDatabase } from '@keeco/storage';
 import {
   SqliteSessionStore,
   type SessionRunBindingRequest
-} from '../packages/plugins/src/builtin/sessions/service/src/sqlite.js';
-import { SqliteSessionDelegationStore } from '../packages/plugins/src/builtin/sessions/service/src/delegation-sqlite.js';
-import { SqliteRunBindingPort } from '../packages/plugins/src/builtin/sessions/service/src/delegation-run-binding-port-sqlite.js';
-import { SessionError } from '../packages/plugins/src/builtin/sessions/service/src/domain.js';
+} from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
+import { SqliteSessionDelegationStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-sqlite.js';
+import { SqliteRunBindingPort } from '../packages/plugins/src/modules/sessions/service/src/delegation-run-binding-port-sqlite.js';
+import { SessionError } from '../packages/plugins/src/modules/sessions/service/src/domain.js';
 import { SqliteRunStore } from '../packages/agent-runtime/src/store/sqlite.js';
 
 const T0 = new Date();

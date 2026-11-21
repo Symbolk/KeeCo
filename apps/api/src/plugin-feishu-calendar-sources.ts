@@ -4,7 +4,7 @@ import {
   AppStoreError,
   type AppStoreInstallations,
   type AppStoreManagementService
-} from '@keeco/app-store';
+} from '@keeco/plugin-platform/resources';
 import { ConnectionInvokeError } from '@keeco/connections';
 import {
   appStoreCommitInputSchema,
@@ -22,12 +22,12 @@ import {
   type AppStoreOwner,
   type Principal
 } from '@keeco/contracts';
-import type { LocalAppStoreCredentialAuthority } from './app-store-credential-authority.js';
+import type { LocalPluginCredentialAuthority } from './plugin-credential-authority.js';
 import type {
   installedFeishuCalendarAuthorization,
   installedFeishuCalendarReads
-} from './app-store-feishu-calendars.js';
-import type { installedFeishuPlatform } from './app-store-feishu-platform.js';
+} from './feishu-installed-calendars.js';
+import type { installedFeishuPlatform } from './feishu-installed-platform.js';
 import type { LocalPluginAuthority } from './local-plugin-authority.js';
 
 const range = z.discriminatedUnion('operation', [
@@ -63,7 +63,7 @@ export function registerFeishuCalendarSources(
     itemId: string;
     installations: AppStoreInstallations;
     management: AppStoreManagementService;
-    credentials: LocalAppStoreCredentialAuthority;
+    credentials: LocalPluginCredentialAuthority;
     owner: { ownerId: string; deviceId: string; tenantId: string; userId: string };
     principalOf(request: FastifyRequest): Principal | null;
     read: ReturnType<typeof installedFeishuCalendarReads>;

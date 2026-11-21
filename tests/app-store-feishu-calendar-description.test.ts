@@ -1,15 +1,12 @@
 import { expect, it } from 'vitest';
 import {
   feishuAppDescription,
-  nativeAppStoreDescriptions,
-  nativeAppStoreDescriptionHistory
-} from '../packages/plugins/dist/composition/app-store-native-definitions.js';
-import { descriptionDigest } from '@keeco/app-store';
+  feishuCalendarReleases
+} from '../packages/plugins/dist/modules/feishu/calendar-releases.js';
+import { descriptionDigest } from '@keeco/plugin-platform/resources';
 
 it('adds explicit calendar selection in a forward revision without rewriting retained releases or claiming readiness', () => {
-  const history = nativeAppStoreDescriptionHistory().filter(
-    (value) => value.sourceKey === 'feishu'
-  );
+  const history = feishuCalendarReleases().filter((value) => value.sourceKey === 'feishu');
   const prior = history.find((value) => value.revision === '2026.11.02.1')!;
   expect(prior.version.artifactDigest).toBe(
     'sha256:ed8016d4847847891c1646e0024c57d0524b4f7fcb0f2a07d7445526271eb061'
@@ -73,7 +70,7 @@ it('adds explicit calendar selection in a forward revision without rewriting ret
   ).toEqual(['list-calendars', 'read-events', 'update-event', 'delete-event']);
   expect(writes.version.manifest.permissions).toEqual(binding.version.manifest.permissions);
   expect(history.at(-1)).toEqual(writes);
-  expect(nativeAppStoreDescriptions().find((value) => value.sourceKey === 'feishu')).toEqual(
-    writes
+  expect(writes.version.artifactDigest).toBe(
+    'sha256:ba3b044f53b41d794acdc9abd4fcc7fa178baf6de892ced151e08e9ec950a10c'
   );
 });

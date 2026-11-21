@@ -44,7 +44,9 @@ const AgentObservabilityPage = lazy(() => import('./pages/tenant/agents/AgentObs
 const PluginsPage = lazy(() => import('./pages/tenant/PluginsPage'));
 const SkillsPage = lazy(() => import('./pages/tenant/SkillsPage'));
 const CapabilityPolicyPage = lazy(() => import('./pages/tenant/CapabilityPolicyPage'));
-const WebSearchPolicyPage = lazy(() => import('./pages/tenant/WebSearchPolicyPage'));
+const WebSearchPolicyPage = lazy(
+  () => import('@keeco/plugins/websearch/client/WebSearchPolicyPage')
+);
 
 const IdentityAuditPage = lazy(() => import('./pages/shared/IdentityAuditPage'));
 const EnterpriseAuditPage = lazy(() => import('./pages/tenant/EnterpriseAuditPage'));

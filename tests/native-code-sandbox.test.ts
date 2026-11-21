@@ -63,6 +63,8 @@ describe.skipIf(!available)('native personal coding provider', () => {
       '-e',
       `const fs=require('node:fs'),assert=require('node:assert/strict');
     assert.throws(()=>fs.readFileSync(process.argv[1]));assert.throws(()=>fs.writeFileSync(process.argv[1],'changed'));
+    fs.mkdirSync('node_modules/@scope/credentials',{recursive:true});
+    fs.writeFileSync('node_modules/@scope/credentials/index.js','package code');
     fs.writeFileSync('generated','local');const net=require('node:net');const socket=net.connect(443,'198.51.100.1');socket.on('connect',()=>process.exit(2));socket.on('error',()=>console.log('denied'));`,
       outside
     ]);

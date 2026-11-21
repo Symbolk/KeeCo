@@ -17,10 +17,10 @@ import {
   SqliteAppStoreInstallations,
   type AppStoreCatalog,
   type AppStoreInstallations
-} from '../packages/app-store/dist/index.js';
+} from '@keeco/plugin-platform/resources';
 import { isolatedAppStorePg } from './helpers/app-store-pg.js';
 import { testHost, testScope, testReceipt } from './helpers/app-store-preparation.js';
-import { registerAppStoreRoutes } from '../apps/api/dist/app-store.js';
+import { registerPluginResourceRoutes } from '../apps/api/dist/plugin-resources.js';
 
 const legacy: AppStoreManifest = {
   schemaVersion: 1,
@@ -102,7 +102,7 @@ for (const backend of ['sqlite', 'pg'] as const) {
     const f = await fixture(backend);
     const app = Fastify();
     try {
-      registerAppStoreRoutes(app, {
+      registerPluginResourceRoutes(app, {
         service: f.service,
         principal: () => ({ owner: f.owner }),
         preparationTarget: async () => testHost

@@ -93,9 +93,9 @@ vi.mock('@keeco/shared/hooks', async (importOriginal) => {
     useDeleteGatewayAPIKey: sharedMock.useDeleteGatewayAPIKey
   };
 });
-vi.mock('@keeco/plugins/builtin/agents/client/hooks/catalog', async (importOriginal) => {
+vi.mock('@keeco/plugins/agents/client/hooks/catalog', async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import('@keeco/plugins/builtin/agents/client/hooks/catalog')>();
+    await importOriginal<typeof import('@keeco/plugins/agents/client/hooks/catalog')>();
   return {
     ...actual,
     useSelfProfile: sharedMock.useSelfProfile,

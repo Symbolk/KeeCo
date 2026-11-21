@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { attr, directChildren, parseXml, parseZip, zipFromParts } from '@keeco/office-kernel';
-import { draftTemplateManifest } from '../../packages/plugins/src/builtin/office/service/src/service.js';
-import { scopesAuthorize } from '../../packages/plugins/src/builtin/office/service/src/review-scope.js';
-import { XlsxFormatEngine } from '../../packages/plugins/src/builtin/office/service/src/xlsx-format.js';
-import { OoxmlPackage } from '../../packages/plugins/src/builtin/office/service/src/ooxml-package.js';
+import { draftTemplateManifest } from '../../packages/plugins/src/modules/office/service/src/service.js';
+import { scopesAuthorize } from '../../packages/plugins/src/modules/office/service/src/review-scope.js';
+import { XlsxFormatEngine } from '../../packages/plugins/src/modules/office/service/src/xlsx-format.js';
+import { OoxmlPackage } from '../../packages/plugins/src/modules/office/service/src/ooxml-package.js';
 
 const bytes = (value: string): Uint8Array => new TextEncoder().encode(value);
 const SHEET = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
@@ -837,7 +837,7 @@ describe('XLSX read computation', () => {
     const engine = new XlsxFormatEngine();
     const summary = readFileSync(
       new URL(
-        '../../packages/plugins/src/builtin/office/kernel/templates/summary.xlsx',
+        '../../packages/plugins/src/modules/office/kernel/templates/summary.xlsx',
         import.meta.url
       )
     );

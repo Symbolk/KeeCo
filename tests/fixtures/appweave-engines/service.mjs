@@ -9,7 +9,9 @@ const [portArg, healthPath, markerJson, readyDelayArg, plainFlag] = process.argv
 const port = Number(portArg);
 const readyDelayMs = Number(readyDelayArg ?? '0');
 if (!Number.isInteger(port) || port <= 0 || !healthPath || !markerJson) {
-  process.stderr.write('usage: service.mjs <port> <healthPath> <markerJson> [readyDelayMs] [--plain]\n');
+  process.stderr.write(
+    'usage: service.mjs <port> <healthPath> <markerJson> [readyDelayMs] [--plain]\n'
+  );
   process.exit(2);
 }
 if (readyDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, readyDelayMs));

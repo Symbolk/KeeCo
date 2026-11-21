@@ -162,6 +162,9 @@ describe.skipIf(!chromiumReady)('WP05 target registry revisions (real browser)',
     const third = registry.registerElement({ ...descriptor });
     expect(third.targetRef).not.toBe(first.targetRef);
     expect(third.revision).toBeGreaterThan(first.revision);
+    const late = registry.registerElement(descriptor, first.revision);
+    expect(late.revision).toBe(first.revision);
+    expect(registry.registerElement(descriptor).targetRef).toBe(third.targetRef);
   });
 
   it('iframes join the snapshot as their own surfaces', async () => {

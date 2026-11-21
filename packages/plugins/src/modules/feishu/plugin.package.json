@@ -1,0 +1,56 @@
+{
+  "name": "@keeco/plugins",
+  "version": "1.0.0",
+  "private": true,
+  "description": "飞书",
+  "type": "module",
+  "main": "./dist/plugin.mjs",
+  "exports": {
+    "./feishu": {
+      "keeco-source": "./entry.ts",
+      "import": "./dist/plugin.mjs"
+    },
+    "./feishu/client": {
+      "types": "./src/client/index.tsx",
+      "browser": "./src/client/index.tsx",
+      "default": "./src/client/index.tsx"
+    },
+    "./feishu/authorization-url": {
+      "keeco-source": "./src/authorization-url.ts",
+      "browser": "./src/authorization-url.ts",
+      "import": "./dist/authorization-url.mjs"
+    },
+    "./feishu/package.json": "./package.json"
+  },
+  "files": [
+    "keeco.yaml",
+    "dsh",
+    "icon.svg",
+    "schemas/inputs.json",
+    "cordis.patch.yml",
+    "dist/plugin.mjs",
+    "src/client",
+    "src/authorization-url.ts",
+    "dist/authorization-url.mjs"
+  ],
+  "keeco": {
+    "runtime": {
+      "schemaVersion": 1,
+      "bundle": {
+        "platforms": ["desktop", "web"],
+        "patch": ["cordis.patch.yml"],
+        "entry": "./feishu"
+      }
+    }
+  },
+  "peerDependencies": {
+    "@keeco/connections": "0.1.0",
+    "@keeco/contracts": "0.1.0",
+    "@keeco/credentials": "0.1.0",
+    "@keeco/ids": "0.1.0",
+    "@keeco/plugin-metadata": "0.1.0"
+  },
+  "dependencies": {
+    "zod": "4.6.6"
+  }
+}

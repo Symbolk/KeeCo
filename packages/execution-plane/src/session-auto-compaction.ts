@@ -12,7 +12,7 @@ import {
   codingReceiptForCompaction,
   type ContextSection,
   type ContextSnapshot
-} from '@keeco/plugins/builtin/sessions';
+} from '@keeco/plugins/sessions';
 import type { createGovernedAdHocModelCall } from './model-governance.js';
 import type { NativeCapacityResolver } from './harness/context.js';
 import type { Pool, PoolClient } from 'pg';

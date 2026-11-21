@@ -1,7 +1,7 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import './ProductTags.css';
 
-export const pluginCategoryLabels = {
+const historicalPluginLabels = {
   'lingji-zone': '灵玑专区',
   builtin: 'KeeCo内置',
   'app-plugin': '应用插件',
@@ -9,7 +9,8 @@ export const pluginCategoryLabels = {
 } as const;
 
 const labels = {
-  ...pluginCategoryLabels,
+  builtin: 'KeeCo内置',
+  'klein-generated': 'Klein 生成',
   official: '官方',
   lingji: '灵玑',
   beta: 'Beta',
@@ -19,7 +20,12 @@ const labels = {
 export type ProductTagKind = keyof typeof labels;
 
 const reservedLabels = new Set<string>(
-  [...Object.keys(labels), ...Object.values(labels)].map((label) => label.toLowerCase())
+  [
+    ...Object.keys(labels),
+    ...Object.values(labels),
+    ...Object.keys(historicalPluginLabels),
+    ...Object.values(historicalPluginLabels)
+  ].map((label) => label.toLowerCase())
 );
 
 /** Keep author-supplied keywords distinct from the product's own marks in either locale. */
@@ -27,7 +33,7 @@ export function isProductTagLabel(label: string) {
   const normalized = label.trim().toLowerCase();
   return (
     reservedLabels.has(normalized) ||
-    Object.values(pluginCategoryLabels).some(
+    [...Object.values(historicalPluginLabels), ...Object.values(labels)].some(
       (source) => interfaceCopy(source, {}, 'en-US').toLowerCase() === normalized
     )
   );

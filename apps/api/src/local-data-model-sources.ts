@@ -6,7 +6,7 @@ import {
   versionRefSchema,
   type DataChatTool,
   type VersionRef
-} from '@keeco/plugins/builtin/data';
+} from '@keeco/plugins/data';
 import {
   dataMetadataOnly,
   dataMethodOwnerResult,

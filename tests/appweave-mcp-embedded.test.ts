@@ -9,11 +9,11 @@ import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
 import { StandardPluginService, SqliteStandardPluginStore } from '@keeco/plugin-platform';
-import { linKeeMemOffer } from '../apps/api/src/linkeemem-offer.js';
+import { linkeeMemOffer } from '../apps/api/src/linkeemem-offer.js';
 import { appweaveMcpOffer } from '../apps/api/src/appweave-mcp-offer.js';
 import { parseAgentPluginPackage, toStandardPackageSupply } from '@keeco/imports';
 import { registerStandardPluginRoutes } from '../apps/api/src/standard-plugin-import.js';
-import type { AppweaveServerStatus } from '../apps/api/src/standard-plugin-import.js';
+import type { AppweaveServerStatus } from '@keeco/plugins/appweave-mcp/management';
 
 // Route-level lifecycle for the embedded AppWeave MCP offer: catalog presence,
 // one-click install (start + failure taxonomy), the status endpoint, and the
@@ -62,11 +62,13 @@ it('serves the embedded AppWeave offer: catalog, one-click install, failure taxo
   registerStandardPluginRoutes(app, {
     service,
     resolveActor: () => actor,
-    builtins: [linKeeMemOffer, appweaveMcpOffer],
-    appweaveServer: {
-      start: (currentActor, installationId) => harness.start(currentActor, installationId),
-      status: async () => statusOf()
-    },
+    builtins: [
+      linkeeMemOffer,
+      appweaveMcpOffer({
+        start: (currentActor, installationId) => harness.start(currentActor, installationId),
+        status: async () => statusOf()
+      })
+    ],
     customMcpPrograms: () => ['reports']
   });
   const call = async (method: 'GET' | 'POST', url: string, payload?: object) => {
@@ -86,8 +88,8 @@ it('serves the embedded AppWeave offer: catalog, one-click install, failure taxo
         content: Buffer.from(
           readFileSync(
             new URL(
-              '../packages/plugins/src/builtin/appweave-mcp/agent-plugin/' + path,
-              import.meta.url
+              path,
+              import.meta.resolve('@keeco/plugins/appweave-mcp/agent-plugin/plugin.json')
             ),
             'utf8'
           ).replace('"version": "1.0.0"', '"version": "0.0.1"')
@@ -96,7 +98,17 @@ it('serves the embedded AppWeave offer: catalog, one-click install, failure taxo
     });
     expect(old.ok).toBe(true);
     if (!old.ok) throw new Error('old package fixture invalid');
-    await service.importPackage(original, toStandardPackageSupply(old.pkg), 'older-appweave');
+    const earlier = await service.importPackage(
+      original,
+      toStandardPackageSupply(old.pkg),
+      'older-appweave'
+    );
+    const existing = await service.install(original, {
+      packageId: earlier.packageId,
+      scopeKind: 'user',
+      scopeId: original.subjectId,
+      idempotencyKey: 'older-install'
+    });
     // The offer is a builtin catalog entry with its skill document.
     const packagesResponse = await call('GET', '/api/v1/standard-plugins/packages');
     const packages = packagesResponse.json();
@@ -104,24 +116,58 @@ it('serves the embedded AppWeave offer: catalog, one-click install, failure taxo
     const offer = packages.builtins?.find((row: { key: string }) => row.key === 'appweave-mcp');
     expect(offer).toMatchObject({
       packageKey: 'appweave-mcp',
+      section: 'lingji',
+      servicePanel: { label: { 'zh-CN': '织语引擎栈', en: 'AppWeave engines' } },
+      name: { 'zh-CN': '织语', en: 'AppWeave' },
+      localizedTags: { 'zh-CN': ['网站建模'], en: ['Website modeling'] },
       contents: {
         skills: [expect.objectContaining({ key: 'appweave-mcp' })]
       },
       components: expect.arrayContaining([
-        expect.objectContaining({ id: 'skill:appweave-mcp', kind: 'agent-skill' }),
-        expect.objectContaining({ id: 'mcp:service', kind: 'mcp-server' })
+        expect.objectContaining({
+          id: 'skill:appweave-mcp',
+          kind: 'agent-skill',
+          displayName: { 'zh-CN': '织语使用指南', en: 'AppWeave guide' },
+          localizedTags: {
+            'zh-CN': ['技能编写', '流程回放'],
+            en: ['Skill authoring', 'Workflow replay']
+          }
+        }),
+        expect.objectContaining({
+          id: 'mcp:service',
+          kind: 'mcp-server',
+          displayName: { 'zh-CN': '织语建模服务', en: 'AppWeave modeling service' },
+          localizedTags: {
+            'zh-CN': ['行为采集', '建模工具'],
+            en: ['Interaction recording', 'Modeling tools']
+          }
+        })
       ])
     });
     // Status endpoint answers with the injected engine states.
     expect(
       (await call('GET', '/api/v1/standard-plugins/builtins/appweave-mcp/server')).json()
-    ).toMatchObject({ state: 'running' });
+    ).toMatchObject({
+      ...harness.statusState,
+      view: {
+        title: { 'zh-CN': '织语引擎栈运行中', en: 'AppWeave engines running' },
+        action: 'refresh',
+        items: expect.arrayContaining([
+          {
+            id: 'tracer-db',
+            label: { 'zh-CN': '数据库探针', en: 'Database probe' },
+            value: 'healthy'
+          }
+        ])
+      }
+    });
     // One click installs the shipped package and starts the service.
     const install = await call('POST', '/api/v1/standard-plugins/builtins/appweave-mcp/install', {
       idempotencyKey: 'embedded-1'
     });
     expect(install.statusCode, install.body).toBe(200);
     expect(install.json()).toMatchObject({
+      id: existing.id,
       observedState: 'installed_disabled',
       server: { state: 'running', connection: { tools: 24 } }
     });

@@ -28,7 +28,7 @@ import type { SubmitRunInput } from './port.js';
  *   session_events, session_drafts, session_submissions, session_controls,
  *   session_items, session_projection_offsets, session_goals are A03's, created
  *   by SqliteSessionStore.initialize() under migrate('sessions', 1)
- *   (packages/plugins/src/builtin/sessions/service/src/sqlite.ts).
+ *   (packages/plugins/src/modules/sessions/service/src/sqlite.ts).
  * - session_questions, session_delegations, session_delegation_resources are
  *   ALSO the sessions domain's — migrate('sessions', 2) is the sole DDL
  *   authority (interfaces.md §10 ruling 2026-10-17; A03's admission-sqlite

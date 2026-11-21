@@ -335,7 +335,7 @@ export function seatbeltConfineProfile(params: ConfineSeatbeltParams): string {
 (allow mach-lookup)
 (allow file-map-executable)
 (allow process-info*)
-(allow signal)
+(allow signal (target same-sandbox))
 ${params.allowProcessFork ? '(allow process-fork)' : '(deny process-fork)'}
 (deny process-exec)
 ${execRules}

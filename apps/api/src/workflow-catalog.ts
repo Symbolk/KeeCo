@@ -4,7 +4,7 @@ import type {
   WorkflowAuthoringService,
   WorkflowLifecycleService,
   WorkflowRecord
-} from '@keeco/plugins/builtin/agents';
+} from '@keeco/plugins/agents';
 import { z } from 'zod';
 
 type Actor = { tenantId: string; userId: string };

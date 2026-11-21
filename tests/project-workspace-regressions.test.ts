@@ -1,4 +1,4 @@
-import { ProjectError, type ProjectGitIndexPort } from '@keeco/plugins/builtin/sessions';
+import { ProjectError, type ProjectGitIndexPort } from '@keeco/plugins/sessions';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';

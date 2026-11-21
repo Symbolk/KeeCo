@@ -11,7 +11,7 @@ import {
   dataChatCapabilities,
   dataChatEntry,
   dataChatRegistration
-} from '@keeco/plugins/builtin/data';
+} from '@keeco/plugins/data';
 import { NativeToolVisibility } from '../packages/execution-plane/src/harness/tool-visibility.js';
 
 // Real Cordis composition and tool projection; no model or dispatch implementation is substituted.

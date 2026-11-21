@@ -1,10 +1,6 @@
 import { expect } from 'vitest';
 import { newEntityId } from '@keeco/ids';
-import type {
-  BoardActor,
-  WhiteboardService,
-  WhiteboardStore
-} from '@keeco/plugins/builtin/whiteboard';
+import type { BoardActor, WhiteboardService, WhiteboardStore } from '@keeco/plugins/whiteboard';
 
 /** Real domain/storage exercise; no model invocation. */
 export async function verifyWhiteboardListing(

@@ -1,14 +1,15 @@
-import { PUBLIC_SKILL_SOURCE, hubRemoteAssetIdPattern } from '@keeco/plugins/builtin/skills';
-import { CommunityError } from '@keeco/plugins/builtin/lingji-community';
+import { CommunityError } from '@keeco/plugins/lingji-community';
 import { z } from 'zod';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
+  PUBLIC_SKILL_SOURCE,
+  hubRemoteAssetIdPattern,
   SkillError,
   SkillHubError,
   type HubAcquisitionRecord,
   type SkillHubAcquisitionService,
   type SkillHubClient
-} from '@keeco/plugins/builtin/skills';
+} from '@keeco/plugins/skills';
 import {
   type HubTarget,
   type SkillService,
@@ -17,13 +18,12 @@ import {
   exportCommunitySkill,
   hubCompatibilitySchema,
   sha256Digest
-} from '@keeco/plugins/builtin/skills';
+} from '@keeco/plugins/skills';
 
 /**
  * Skill Hub REST surface (§7.3 of the 2026-10-01 handoff). These are NEW
- * internal endpoints — they are not upstream hub routes. sourceKey is always
- * a backend-configured source key and remoteAssetId is always an upstream
- * UUID; no arbitrary URL is accepted from the client. Search is a read; an
+ * internal endpoints — they are not upstream hub routes. Configured hubs use their upstream asset UUIDs. Public sources use a verified HTTPS URL
+ * and entry path, with a digest or repository commit as the approved version. Search is a read; an
  * acquisition (preview/confirm) is a workspace content write. Install state
  * comes from local acquisition receipts, never from remote counters.
  */
@@ -205,10 +205,7 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
       if (!actor) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
       const client = clientFor(actor.tenantId);
       const sources = client?.listSources() ?? [];
-      // An explicit `skillHub.sources: []` builds a client with no sources.
-      // The route module answers 404 honestly when nothing is configured,
-      // rather than 200 with an empty list (app.ts skill-hub registration).
-      if (!client || sources.length === 0)
+      if (sources.length === 0)
         return fail(reply, 'hub_source_not_configured', 'No hub source is configured.', 404);
       return reply.send({
         data: sources.map((source) => ({

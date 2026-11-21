@@ -3,14 +3,14 @@ import { z } from 'zod';
 import {
   officeOperationArgumentSchema,
   parseInvocation
-} from '../../packages/plugins/src/builtin/office/service/src/arguments.js';
+} from '../../packages/plugins/src/modules/office/service/src/arguments.js';
 
 vi.mock('@keeco/office', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@keeco/office')>()),
   officeOperationArgumentSchema,
   parseInvocation
 }));
-import { officeBuiltinTools } from '../../packages/plugins/src/builtin/office/tools.js';
+import { officeBuiltinTools } from '../../packages/plugins/src/modules/office/tools.js';
 
 const tools = officeBuiltinTools({ invokeWithContext: vi.fn() } as never);
 const outline = {

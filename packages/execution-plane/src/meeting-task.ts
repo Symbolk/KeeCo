@@ -1,8 +1,8 @@
 import { personalDataOwnerId } from '@keeco/identity/portable';
 import type { MeetingResearchTask } from '@keeco/contracts';
 import { meetingOrganizationRequestSchema } from '@keeco/contracts';
-import type { MeetingActor, MeetingServiceOptions } from '@keeco/plugins/builtin/meeting';
-import type { SessionService, SessionAdmissionStore } from '@keeco/plugins/builtin/sessions';
+import type { MeetingActor, MeetingServiceOptions } from '@keeco/plugins/meeting';
+import type { SessionService, SessionAdmissionStore } from '@keeco/plugins/sessions';
 import { isDriverState, type RunStore } from '@keeco/agent-runtime';
 import type { RunLedgerPort } from '@keeco/harness';
 

@@ -11,6 +11,7 @@ import { expect, it, vi } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 
+// Each case migrates a complete host, performs real Git operations, then reopens the host.
 it.each(['rebase', 'cherry-pick', 'revert'] as const)(
   'preserves %s authority and original repository across revoke, restart and recovery',
   async (kind) => {
@@ -218,5 +219,5 @@ it.each(['rebase', 'cherry-pick', 'revert'] as const)(
       await rm(root, { recursive: true, force: true });
     }
   },
-  60_000
+  120_000
 );

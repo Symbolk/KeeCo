@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { officeBuiltinTools } from '../../packages/plugins/src/builtin/office/tools.js';
+import { officeBuiltinTools } from '../../packages/plugins/src/modules/office/tools.js';
 import { callBuiltinMcp } from '../../packages/execution-plane/src/builtin-mcp.js';
 import { localSessionOfficeTool } from '@keeco/execution-plane';
 

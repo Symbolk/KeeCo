@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { afterEach, expect, it } from 'vitest';
-import { PgNotificationStore } from '@keeco/notifications';
+import { PgNotificationStore } from '@keeco/plugins/notifications';
 import { accountWorld, accountCookie } from './helpers/account-world.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -44,7 +44,7 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
       .json()
       .find(
         (row: { revision: { packageKey: string } }) =>
-          row.revision.packageKey === '@keeco/bundle-notifications'
+          row.revision.packageKey === '@keeco/plugins/notifications'
       );
     expect(native.installation.owner).toEqual({ kind: 'account', id: first.accountId });
     const store = new PgNotificationStore(world.pool);

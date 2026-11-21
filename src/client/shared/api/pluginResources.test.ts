@@ -108,12 +108,9 @@ describe('app-store transport', () => {
       '/api/v1/plugin-resources/items?search=%E6%97%A5%E7%A8%8B&limit=100'
     );
   });
-  it('initializes only through an explicit command and preserves the existing scope behavior of other APIs', async () => {
-    await pluginResourcesApi.initialize();
-    expect(fetchMock.mock.calls[0]![0]).toBe('/api/v1/plugin-resources/initialize');
-    expect(fetchMock.mock.calls[0]![1]).toMatchObject({ method: 'POST', body: '{}' });
+  it('preserves the selected tenant scope of other APIs', async () => {
     await apiGet('/api/v1/projects');
-    expect(fetchMock.mock.calls[1]![0]).toBe('/api/v1/projects?tenantId=management-tenant');
+    expect(fetchMock.mock.calls[0]![0]).toBe('/api/v1/projects?tenantId=management-tenant');
   });
 });
 

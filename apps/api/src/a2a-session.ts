@@ -4,16 +4,12 @@ import {
   SessionRunProjection,
   type SessionAdmissionStore,
   type SessionStore
-} from '@keeco/plugins/builtin/sessions';
+} from '@keeco/plugins/sessions';
 
 /**
- * US11 inbound peer-protocol entry (migration map §2): every durably accepted
- * A2A peer task projects into the unified Session for its A2A conversation —
- * the task Run binds as a CHILD run (a peer task never competes for the human
- * mainline's single live-root slot), the conversation converges on one
- * Session keyed by the (agent endpoint, peer, contextId) composite, and the
- * participants land as facts: the authenticated boundary principal owns the
- * Session, the pinned executing agent joins the roster at the smallest scope.
+ * Ordinary A2A peer tasks enter their conversation as child runs. An explicit
+ * human card submission opens its own Session, with the accepted run as its
+ * mainline. Both paths preserve the authenticated owner and pinned agent.
  *
  * The protocol adapter keeps its own admission (inbound intent idempotency +
  * task binding over the run ledger); this projection carries product
@@ -56,6 +52,7 @@ export class SessionA2AProjection implements A2ASessionProjection {
   }
 
   async projectPeerTask(input: {
+    readonly cardConversation?: boolean;
     readonly run: { readonly id: string; readonly tenantId: string; readonly workspaceId: string };
     readonly agentKey: string;
     readonly agent: { readonly agentId: string; readonly installationId: string } | null;
@@ -63,7 +60,7 @@ export class SessionA2AProjection implements A2ASessionProjection {
     readonly contextId: string;
     readonly ownerSubject: { readonly kind: 'user' | 'service'; readonly id: string };
     readonly prompt: string;
-  }): Promise<void> {
+  }): Promise<string | void> {
     const scope = { tenantId: input.run.tenantId };
     // One neutral Session per A2A conversation, owned by the authenticated
     // boundary principal (the protocol lane is the projecting actor, never
@@ -72,7 +69,9 @@ export class SessionA2AProjection implements A2ASessionProjection {
       tenantId: input.run.tenantId,
       workspaceId: input.run.workspaceId,
       sourceKind: 'a2a',
-      sourceId: a2aConversationSourceId(input.agentKey, input.peerKey, input.contextId),
+      sourceId: input.cardConversation
+        ? `card:${input.run.id}`
+        : a2aConversationSourceId(input.agentKey, input.peerKey, input.contextId),
       ownerType: input.ownerSubject.kind === 'user' ? 'human' : 'service',
       ownerId: input.ownerSubject.id,
       title: collaborationTitleFromMessage(input.prompt),
@@ -93,28 +92,43 @@ export class SessionA2AProjection implements A2ASessionProjection {
         now: this.now()
       });
     }
-    // Child run, parentless by design: a peer task is an incoming piece of
-    // work, never the mainline driver — children never enter the live-root
-    // race, so no bind loop is needed and the settle lane will later emit it
-    // as a session fact (B09).
-    await this.store.bindRun(
+    const runRole = input.cardConversation ? 'root' : 'child';
+    const binding = await this.store.bindRun(
       scope,
       {
         sessionId: session.id,
         runId: input.run.id,
-        runRole: 'child',
+        runRole,
         parentRunId: null,
         sealedStrategy: 'agent',
         stopEpoch: session.stopEpoch
       },
       this.now()
     );
+    if (input.cardConversation) {
+      if (binding.outcome !== 'bound')
+        throw new Error('Card run could not be bound to its Session.');
+      if (!session.mainRunId) await this.store.setMainRun(scope, session.id, input.run.id);
+      const eventId = `a2a:${input.run.id}:input`;
+      await this.store.appendEvents(scope, session.id, [
+        {
+          eventId,
+          type: 'history.user_message',
+          source: { kind: 'run', id: input.run.id, eventId },
+          actor: { type: 'human', id: input.ownerSubject.id },
+          itemId: eventId,
+          payload: { text: input.prompt, historical: true },
+          occurredAt: this.now()
+        }
+      ]);
+    }
     // Non-item activity fact; idempotent by source event id.
     await this.runs.projectRunStarted(
       scope,
       session.id,
-      { runId: input.run.id, runRole: 'child' },
+      { runId: input.run.id, runRole },
       this.now()
     );
+    if (input.cardConversation) return session.id;
   }
 }

@@ -13,11 +13,10 @@ import {
   createCaldavAuth,
   createCaldavConnector,
   caldavProviders,
-  createAgendaService,
-  createSqliteAgendaStore,
   type CaldavProvider
-} from '@keeco/plugins/builtin/meeting-agenda';
-import { parseCaldavEvents } from '../packages/plugins/src/builtin/meeting-agenda/caldav-events.js';
+} from '@keeco/plugins/tencent-meeting';
+import { createAgendaService, createSqliteAgendaStore } from '@keeco/plugins/agenda';
+import { parseCaldavEvents } from '../packages/plugins/src/modules/connections/tencent-meeting/caldav-events.js';
 import { caldavFixture } from './fixtures/agenda-caldav.js';
 
 const clean: (() => Promise<unknown>)[] = [];

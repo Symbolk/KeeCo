@@ -1,0 +1,18 @@
+{
+  "repository": "https://github.com/TongmingLAIC/MCPWorkflow",
+  "branch": "master",
+  "commit": "6be276225febe482a996a973d06e0bf0dcaf1fe0",
+  "compiler": "compiler/build-runtime.mjs",
+  "adaptation": "adaptation/run.mjs",
+  "runtimeFiles": {
+    "engine.mjs": "615e04a496a3391bcf75903c401180dcc22e7c19758e687ebe08a496be8729d6",
+    "browser.mjs": "8a3b31e5cb0ff78afe50d355d812f2adc6415a28ef1f1d0734869b2ed2164ab5",
+    "control.js": "7e3fc0a099d18bf9ce68f25807d9a1e73eb158a3dd410aa36462f955b3bb1b98",
+    "contract.mjs": "cbb533c2972ad65c19af5618f289661c67655e65df6a9331d96371c848658239",
+    "form-data.mjs": "6d43b1b70fac38ddad819ce8ee185277382c5b674b71e8a855a57045b800caa4",
+    "package.mjs": "16a7c7f9c0f6278e140f7728d56e05a6f6040ee62dc283f90c424ff4a8f541e0",
+    "response.mjs": "f02eed9ec796adf48aa49cb89bf25c492f88e485da80b203d313df7259d86bdc",
+    "state-store.mjs": "8d4932be2462e44af10be83f832214e3c754685e72d0fa06ee264d7411df2703"
+  },
+  "compilerSha256": "178e5cc1f14bb21e61fbca36630325012f1f9b6774f2af20365d50a15eebadd5"
+}

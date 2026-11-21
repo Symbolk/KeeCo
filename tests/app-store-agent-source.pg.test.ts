@@ -5,7 +5,7 @@ import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { PgAgentPlatformStore } from '@keeco/agent-platform';
-import { PgAppStoreCatalog, PgAppStoreInstallations } from '../packages/app-store/dist/index.js';
+import { PgAppStoreCatalog, PgAppStoreInstallations } from '@keeco/plugin-platform/resources';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 import { agentStoreSourceContract } from './helpers/app-store-agent-source.js';
 const schema = `store_agent_${randomBytes(6).toString('hex')}`;
@@ -49,7 +49,7 @@ import {
   CandidateConfigurationService,
   AgentLifecycleService
 } from '@keeco/agent-platform';
-import { AgentAppStoreSource } from '../packages/plugins/dist/composition/app-store-agent.js';
+import { AgentPublicationSource } from '../packages/plugins/dist/modules/agents/publication.js';
 import { seedAgentSource } from './helpers/agent-source-evidence.js';
 it('rereads actual artifact bytes and sealed candidate evidence instead of accepting stored digest labels', async () => {
   const store = new PgAgentPlatformStore(pool);
@@ -78,7 +78,7 @@ it('rereads actual artifact bytes and sealed candidate evidence instead of accep
     channel: 'stable',
     actor: scope.userId
   });
-  const source = new AgentAppStoreSource(catalog, store, {
+  const source = new AgentPublicationSource(catalog, store, {
     authorize: async (p, resource) => p.kind === 'account' && p.scope.userId === resource.createdBy,
     owner: async (creation) => creation.creator
   });

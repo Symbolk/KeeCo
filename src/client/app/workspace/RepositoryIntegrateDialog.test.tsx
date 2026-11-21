@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { apiCommand, apiGet } from '@keeco/shared/api';
-import { RepositoryIntegrateDialog } from '@keeco/plugins/builtin/projects/client/workspace/RepositoryIntegrateDialog';
+import { RepositoryIntegrateDialog } from '@keeco/plugins/projects/client/workspace/RepositoryIntegrateDialog';
 import { FileOpenProvider } from '../../shared/pluginUI/fileNavigation';
 vi.mock('@keeco/shared/api', () => ({ apiCommand: vi.fn(), apiGet: vi.fn() }));
 const reference = {

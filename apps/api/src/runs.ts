@@ -1,9 +1,9 @@
-import { permissionSource } from '@keeco/plugins/builtin/permissions';
+import { permissionSource } from '@keeco/plugins/permissions';
 import {
   GenuiInteractions,
   type GenuiService,
   type GenuiConnectionInteractionsPort
-} from '@keeco/plugins/builtin/interactions';
+} from '@keeco/plugins/interactions';
 import { permissionDigest, type CapabilityPermissions } from '@keeco/execution-plane';
 import { z } from 'zod';
 import type { FastifyInstance } from 'fastify';

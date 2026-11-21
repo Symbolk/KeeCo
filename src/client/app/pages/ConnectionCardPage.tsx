@@ -10,8 +10,8 @@ import {
 } from '@keeco/contracts';
 import { Alert, Button, NameAvatar, copyTextToClipboard } from '@keeco/components/basic';
 import { useAuth, useCan } from '@keeco/shared/auth';
-import { ConnectionQRCode } from '@keeco/plugins/builtin/connections/client/ConnectionQRCode';
-import { EnterpriseInviteDialog } from '@keeco/plugins/builtin/connections/client/EnterpriseInviteDialog';
+import { ConnectionQRCode } from '@keeco/plugins/connections/client/ConnectionQRCode';
+import { EnterpriseInviteDialog } from '@keeco/plugins/connections/client/EnterpriseInviteDialog';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
   useAccountConnection,
@@ -20,15 +20,15 @@ import {
 import {
   peerCommand,
   preparePeerConnection
-} from '@keeco/plugins/builtin/connections/client/peerConnectionFlow';
-import { SystemScanDialog } from '@keeco/plugins/builtin/connections/client/SystemScanDialog';
+} from '@keeco/plugins/connections/client/peerConnectionFlow';
+import { SystemScanDialog } from '@keeco/plugins/connections/client/SystemScanDialog';
 import { nativeCodeScanner } from '../../shared/scan/codeScanner';
 import { ProfileUnifiedConnection } from './ProfileUnifiedConnection';
 import { AccountWorkContexts } from '@keeco/components/advanced/auth/AccountWorkContexts';
 import { AccountLoginMethods } from '@keeco/components/advanced/auth/AccountLoginMethods';
 import { nativeLinkSettings } from './ProfileDeviceConnections';
 import './ConnectionCardPage.css';
-import { ConnectionVerification } from '@keeco/plugins/builtin/connections/client/ConnectionVerification';
+import { ConnectionVerification } from '@keeco/plugins/connections/client/ConnectionVerification';
 
 export default function ConnectionCardPage() {
   useInterfaceLanguage();
@@ -123,7 +123,7 @@ export default function ConnectionCardPage() {
                 <h2>{interfaceCopy('企业')}</h2>
                 <Link to={nativeLinkSettings('enterprise-link')}>{interfaceCopy('连接企业')}</Link>
               </header>
-              <ProfileUnifiedConnection compact summary />
+              <ProfileUnifiedConnection summary />
             </section>
           )}
           {cloud && (

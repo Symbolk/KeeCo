@@ -12,7 +12,7 @@ import {
   chooseProjectFolder,
   updateProjectFolder,
   type LocalFolderSelection
-} from '@keeco/plugins/builtin/projects/client/projectApi';
+} from '@keeco/plugins/projects/client/projectApi';
 
 export function ProjectFolderSettings({
   project,

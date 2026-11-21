@@ -1,1 +1,1 @@
-export * from '@keeco/plugins/builtin/enterprise-link/flow';
+export * from '@keeco/plugins/enterprise-link/flow';

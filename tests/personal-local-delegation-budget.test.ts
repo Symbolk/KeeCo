@@ -5,25 +5,25 @@ import { beforeEach, afterEach, describe, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 // Pending A01 export requests (same note as the other personal-local
 // suites): deep-src imports until the sessions service index exports land.
-import { SqliteDelegationInboxStore } from '../packages/plugins/src/builtin/sessions/service/src/delegation-inbox-sqlite.js';
-import { SqliteDelegationOutboxStore } from '../packages/plugins/src/builtin/sessions/service/src/delegation-outbox-sqlite.js';
+import { SqliteDelegationInboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-sqlite.js';
+import { SqliteDelegationOutboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-outbox-sqlite.js';
 import {
   SqliteDelegationUsageStore,
   DelegationBudgetReconciler
-} from '../packages/plugins/src/builtin/sessions/service/src/delegation-usage.js';
-import { RemoteDelegationService } from '../packages/plugins/src/builtin/sessions/service/src/delegation-remote.js';
-import type { RemoteDelegationExecutionPort } from '../packages/plugins/src/builtin/sessions/service/src/delegation-remote.js';
+} from '../packages/plugins/src/modules/sessions/service/src/delegation-usage.js';
+import { RemoteDelegationService } from '../packages/plugins/src/modules/sessions/service/src/delegation-remote.js';
+import type { RemoteDelegationExecutionPort } from '../packages/plugins/src/modules/sessions/service/src/delegation-remote.js';
 import type {
   DelegationOrderIdentity,
   DelegationOrderPayload
-} from '../packages/plugins/src/builtin/sessions/service/src/delegation-inbox.js';
+} from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox.js';
 import {
   delegationReservationId,
   verifyDelegationBudget,
   DelegationBudgetUnavailableError,
   DelegationBudgetRecovery,
   type DelegationBudgetLedgerPort
-} from '../packages/plugins/src/builtin/sessions/service/src/delegation-budget-ledger.js';
+} from '../packages/plugins/src/modules/sessions/service/src/delegation-budget-ledger.js';
 // A03's real implementation — importing it against MY structural port is the
 // compile-time compatibility proof (no adapter shim should ever be needed).
 import { MemoryBudgetReservations } from '../packages/quota/src/reservations.js';

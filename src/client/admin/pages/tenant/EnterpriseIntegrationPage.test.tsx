@@ -65,6 +65,7 @@ describe('EnterpriseIntegrationPage responsibilities', () => {
       {
         tenantId: 'tenant-a',
         provider: 'feishu',
+        orgSyncProvider: 'feishu',
         enabled: true,
         corpId: 'cli_a1b2c3',
         clientId: '',
@@ -81,13 +82,23 @@ describe('EnterpriseIntegrationPage responsibilities', () => {
 
     expect(screen.getByText('cli_a1b2c3')).toBeTruthy();
     expect(screen.getByText('可发起同步')).toBeTruthy();
-    expect(screen.getByText('不可用')).toBeTruthy();
-    expect(screen.getByText('当前不支持')).toBeTruthy();
+    expect(screen.getAllByText('不可用')).toHaveLength(2);
     fireEvent.click(screen.getByRole('button', { name: '飞书' }));
     expect(screen.getByDisplayValue('cli_a1b2c3')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '解除企业绑定' }));
     expect(screen.getByRole('dialog')).toBeTruthy();
     expect(screen.getByText('不会解除个人账号自己的飞书登录方式。')).toBeTruthy();
+  });
+
+  it('shows a bound provider without a directory adapter as unavailable in both views', () => {
+    enterpriseState.settings = [
+      { tenantId: 'tenant-a', provider: 'dingtalk', enabled: true, corpId: 'demo' }
+    ];
+    renderPage();
+    expect(screen.getByText('当前不支持')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '钉钉' }));
+    expect(screen.getByText('当前不支持')).toBeTruthy();
+    expect(screen.queryByRole('link', { name: '团队与成员' })).toBeNull();
   });
 
   it('renders the email domains card with current domains', () => {

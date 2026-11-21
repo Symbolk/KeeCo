@@ -1,8 +1,8 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
-import { MemoryLibraryBrowser } from '@keeco/plugins/builtin/memory/client/MemoryLibraryBrowser';
-import type { LibraryAccess } from '@keeco/plugins/builtin/memory/public';
+import { MemoryLibraryBrowser } from '@keeco/plugins/memory/client/MemoryLibraryBrowser';
+import type { LibraryAccess } from '@keeco/plugins/memory/public';
 import { ApiError } from '@keeco/shared/api/errors';
 import { apiCommand } from '@keeco/shared/api/client';
 

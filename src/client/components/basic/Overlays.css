@@ -178,3 +178,100 @@
     flex: 1;
   }
 }
+
+/* Sectioned forms and detail views share the same portal layout. */
+.keeco-sectioned-overlay {
+  --keeco-sectioned-overlay-inset: var(--keeco-space-6);
+}
+.keeco-sectioned-overlay
+  .ant-modal:not(.keeco-overlay-square, .keeco-overlay-screen, .keeco-overlay-canvas)
+  .ant-modal-container {
+  border-radius: var(--keeco-radius-xl);
+}
+.keeco-sectioned-overlay .ant-modal-header:not(:empty) {
+  margin-block-end: var(--keeco-space-4);
+  padding-block-end: var(--keeco-space-4);
+  border-block-end: 1px solid var(--keeco-color-split);
+}
+.keeco-sectioned-overlay .ant-modal-title {
+  padding-inline-end: var(--keeco-space-8);
+}
+.keeco-sectioned-overlay :is(.ant-modal-title, .ant-drawer-title) {
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-content);
+  line-height: var(--keeco-leading-content);
+  font-weight: var(--keeco-weight-strong);
+  overflow-wrap: anywhere;
+}
+.keeco-sectioned-overlay .ant-modal-body,
+.keeco-sectioned-overlay .ant-drawer-body {
+  color: var(--keeco-color-text-body);
+  line-height: var(--keeco-leading-body);
+}
+.keeco-sectioned-overlay .ant-modal-body > :first-child,
+.keeco-sectioned-overlay .ant-drawer-body > :first-child {
+  margin-block-start: 0;
+}
+.keeco-sectioned-overlay .ant-modal-body > :last-child,
+.keeco-sectioned-overlay .ant-drawer-body > :last-child {
+  margin-block-end: 0;
+}
+.keeco-sectioned-overlay .ant-modal-footer:not(:empty) {
+  margin-block-start: var(--keeco-space-4);
+  padding-block-start: var(--keeco-space-3);
+  border-block-start: 1px solid var(--keeco-color-split);
+  gap: var(--keeco-space-2);
+}
+.keeco-sectioned-overlay .ant-drawer-header {
+  padding: var(--keeco-space-4) var(--keeco-sectioned-overlay-inset);
+}
+.keeco-sectioned-overlay .ant-drawer-footer {
+  padding-inline: var(--keeco-sectioned-overlay-inset);
+}
+.keeco-sectioned-overlay :is(.ant-modal-close, .ant-drawer-close) {
+  flex-shrink: 0;
+  border-radius: var(--keeco-radius-md);
+}
+.keeco-sectioned-overlay :is(.ant-modal-close, .ant-drawer-close):focus-visible {
+  outline: 2px solid var(--keeco-color-primary);
+  outline-offset: -2px;
+}
+
+@media (max-width: 767px) {
+  .keeco-sectioned-overlay {
+    --keeco-sectioned-overlay-inset: var(--keeco-space-4);
+  }
+  .keeco-sectioned-overlay .ant-modal.keeco-overlay-form .ant-modal-container {
+    border-radius: 0;
+  }
+  .keeco-sectioned-overlay :is(.ant-modal-close, .ant-drawer-close) {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+
+.keeco-sectioned-overlay .ant-form-vertical .ant-form-item {
+  margin-block-end: var(--keeco-space-4);
+}
+.keeco-sectioned-overlay .ant-form-vertical .ant-form-item:last-child {
+  margin-block-end: 0;
+}
+.keeco-sectioned-overlay .ant-form-item-extra {
+  min-height: 0;
+  padding-block-start: var(--keeco-space-1);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+}
+
+.keeco-sectioned-overlay :is(.ant-modal-footer, .ant-drawer-footer) {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--keeco-space-2);
+}
+.keeco-sectioned-overlay .ant-modal-body > .keeco-button:last-child {
+  display: flex;
+  width: fit-content;
+  margin-inline-start: auto;
+}

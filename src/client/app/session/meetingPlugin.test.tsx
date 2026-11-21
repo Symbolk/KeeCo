@@ -4,8 +4,8 @@ import {
   createMeetingUIPlugin,
   MeetingUIRegistry,
   bundledMeetingUIPlugin
-} from '@keeco/plugins/builtin/meeting/client';
-import type { MeetingUIContribution } from '@keeco/plugins/builtin/meeting/client';
+} from '@keeco/plugins/meeting/client';
+import type { MeetingUIContribution } from '@keeco/plugins/meeting/client';
 
 const definition = (version = '0.1.0'): MeetingUIContribution => ({
   pluginKey: 'keeco.meeting',

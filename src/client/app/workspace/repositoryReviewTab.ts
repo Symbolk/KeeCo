@@ -1,4 +1,4 @@
-import { repositoryReviewKey } from '@keeco/plugins/builtin/projects/client/workspace/repositoryReviewKey';
+import { repositoryReviewKey } from '@keeco/plugins/projects/client/workspace/repositoryReviewKey';
 import { repositoryReviewReferenceSchema, type RepositoryReviewReference } from '@keeco/contracts';
 import type { SessionTab } from './useWorkspaceTabs';
 

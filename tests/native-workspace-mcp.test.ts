@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
-import { workspaceMcp } from '../packages/plugins/src/builtin/external-agents/workspace-mcp.js';
+import { workspaceMcp } from '../packages/plugins/src/modules/external-agents/workspace-mcp.js';
 
 const cleanup: Array<() => Promise<unknown>> = [];
 afterEach(async () => {

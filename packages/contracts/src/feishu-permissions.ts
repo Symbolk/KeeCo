@@ -1,5 +1,24 @@
 import type { OperationManifest } from './connector-registry.js';
 
+export const feishuModuleOperations = {
+  calendar: ['list-calendars', 'read-events', 'update-event', 'delete-event'],
+  documents: ['read-document', 'list-document-blocks'],
+  'document-writing': ['create-document', 'append-paragraphs', 'replace-text-block'],
+  wiki: ['list-wiki-spaces', 'get-wiki-node', 'list-wiki-nodes'],
+  drive: ['list-files'],
+  sheets: ['read-sheet-range'],
+  base: ['read-base-records'],
+  tasks: ['read-task'],
+  minutes: ['read-transcript'],
+  whiteboard: ['read-nodes']
+} satisfies Record<string, string[]>;
+
+export function feishuModuleOfOperation(operation: string) {
+  return Object.entries(feishuModuleOperations).find(([, operations]) =>
+    operations.includes(operation)
+  )?.[0];
+}
+
 export interface FeishuPermissionFeature extends Pick<
   OperationManifest,
   'requiredScopes' | 'requiredScopeAlternatives'
@@ -14,6 +33,7 @@ export interface FeishuPermissionIdentity {
   id: string;
   label: string;
   kind: 'user' | 'app';
+  status?: 'active' | 'expired';
   clientId: string;
   tenantKey: string | null;
 }
@@ -33,7 +53,13 @@ export interface FeishuPermissionReport {
   identities: FeishuPermissionIdentity[];
   selectedId: string | null;
   features: FeishuPermissionFeature[];
-  account: { label: string; status: 'active' | 'expired'; scopes: readonly string[] } | null;
+  scopeTitles: Record<string, string>;
+  account: {
+    label: string;
+    status: 'active' | 'expired';
+    scopes: readonly string[];
+    disabledModules?: readonly string[];
+  } | null;
   platform:
     | { status: 'unconnected' | 'unavailable' | 'select' }
     | {
@@ -43,3 +69,8 @@ export interface FeishuPermissionReport {
         scopes: { scopeName: string; scopeType?: 'user' | 'tenant'; grantStatus: 1 | 2 }[];
       };
 }
+
+export type FeishuWebRegistration =
+  | { phase: 'starting'; attemptId: string; intervalMs: number }
+  | { phase: 'waiting'; attemptId: string; url: string; intervalMs: number }
+  | { phase: 'ready'; appId: string };

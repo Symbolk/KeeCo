@@ -47,7 +47,9 @@ export const ReasoningRow = memo(function ReasoningRow({
   onToggle(): void;
   children: ReactNode;
 }) {
-  const summaryText = running ? latestCompletedParagraphFirstLine(text) : firstLine(text);
+  const summaryText = running
+    ? latestCompletedParagraphFirstLine(text) || firstLine(text)
+    : firstLine(text);
   const summary = summaryText.replaceAll('**', '');
   const preview = !expanded && summary !== '' && (running || settledPreview);
   return (

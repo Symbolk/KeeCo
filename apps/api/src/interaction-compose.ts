@@ -47,17 +47,17 @@ import {
   preRunOpenError,
   verifyBrowserPreRun,
   type BrowserPreRunFacts
-} from '@keeco/plugins/builtin/browser';
+} from '@keeco/plugins/browser';
 import {
   BROWSER_TOOL_WHITELIST,
   type BrowserToolContext,
   type ToolInvoke
-} from '@keeco/plugins/builtin/browser';
+} from '@keeco/plugins/browser';
 import {
   COMPUTER_TOOL_WHITELIST,
   type ComputerToolContext,
   type ToolInvoke as ComputerToolInvoke
-} from '@keeco/plugins/builtin/computer';
+} from '@keeco/plugins/computer-use';
 
 /** Trusted composition chooses the identity authority. Local hosts resolve
  * host owners; Web resolves cloud accounts. Neither accepts a caller's ID as
@@ -267,9 +267,17 @@ export async function canResumeInteractionRun(
   runStore: Pick<RunStore, 'getRun' | 'revalidateSessionRun'>,
   directory: InteractionIdentityDirectory,
   runId: string,
-  subjectId: string
-): Promise<boolean> {
-  return (await liveLedgerRun(runStore, directory, runId))?.facts.subjectId === subjectId;
+  subjectId: string,
+  activeBrowsers: ActiveBrowserResources
+) {
+  const live = await liveLedgerRun(runStore, directory, runId);
+  if (!live || live.facts.subjectId !== subjectId) return false;
+  const key = activeResourceKey(live.run);
+  return {
+    onGranted(resource: { kind: string; id: string }) {
+      if (resource.kind === 'browser') activeBrowsers.set(key, resource.id);
+    }
+  };
 }
 
 /**

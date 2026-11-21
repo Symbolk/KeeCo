@@ -20,12 +20,7 @@ export function MarketplaceTagFilter<Value extends string>({
   onChange: (value: Value) => void;
 }) {
   return (
-    <div
-      className="marketplace-tag-filter tm-option-tags"
-      role="listbox"
-      aria-label={ariaLabel}
-      aria-orientation="horizontal"
-    >
+    <div className="marketplace-tag-filter tm-option-pills" role="group" aria-label={ariaLabel}>
       {options.map((option) => {
         const selected = value === option.value;
         const Icon = option.icon;
@@ -33,8 +28,8 @@ export function MarketplaceTagFilter<Value extends string>({
           <ControlButton
             key={option.value}
             htmlType="button"
-            role="option"
-            aria-selected={selected}
+            aria-pressed={selected}
+            type="text"
             className={`marketplace-tag-option${selected ? ' is-selected' : ''}`}
             onClick={() => onChange(option.value)}
           >

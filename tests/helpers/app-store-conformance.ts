@@ -3,10 +3,7 @@ import { appStoreKinds, type AppStoreVersionInput } from '@keeco/contracts';
 import { expect, it } from 'vitest';
 import { isEntityId, newEntityId } from '@keeco/ids';
 import type { AppStoreManifest, AppStoreOwner, AppStorePlanInput } from '@keeco/contracts';
-import type {
-  AppStoreCatalog,
-  AppStoreInstallations
-} from '../../packages/app-store/dist/index.js';
+import type { AppStoreCatalog, AppStoreInstallations } from '@keeco/plugin-platform/resources';
 export interface AppStoreFixture {
   catalog: AppStoreCatalog;
   store: AppStoreInstallations;

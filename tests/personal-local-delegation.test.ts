@@ -7,11 +7,11 @@ import { SqliteDatabase } from '@keeco/storage';
 // SQLite stores below ship from their packages' src until the '@keeco/session'
 // / index exports land; tests then resolve them through dist like every other
 // backend suite.
-import { SqliteSessionStore } from '../packages/plugins/src/builtin/sessions/service/src/sqlite.js';
-import { SqliteSessionDelegationStore } from '../packages/plugins/src/builtin/sessions/service/src/delegation-sqlite.js';
+import { SqliteSessionStore } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
+import { SqliteSessionDelegationStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-sqlite.js';
 import { SqliteRunStore } from '../packages/agent-runtime/src/store/sqlite.js';
-import type { CreateDelegationInput } from '../packages/plugins/src/builtin/sessions/service/src/delegation.js';
-import type { SessionRunBindingPort } from '../packages/plugins/src/builtin/sessions/service/src/sqlite.js';
+import type { CreateDelegationInput } from '../packages/plugins/src/modules/sessions/service/src/delegation.js';
+import type { SessionRunBindingPort } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
 
 const T0 = new Date();
 const BINDING: SessionRunBindingPort = {

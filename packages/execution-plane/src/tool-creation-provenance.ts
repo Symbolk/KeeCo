@@ -8,7 +8,7 @@ import {
   type RunStore
 } from '@keeco/agent-runtime';
 import type { Principal } from '@keeco/contracts';
-import type { BuiltinToolContribution } from '@keeco/plugins/builtin';
+import type { BuiltinToolContribution } from '@keeco/plugins/catalog';
 import type { RunRecord } from '@keeco/agent-runtime';
 import { nativeToolParameters } from './harness/tool-parameters.js';
 

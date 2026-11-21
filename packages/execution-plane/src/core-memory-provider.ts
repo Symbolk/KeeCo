@@ -1,11 +1,11 @@
 import { pgExecutor, pgResourceMutation, requirePgResourceResult } from '@keeco/storage';
-import { memoryWriteToolSchema } from '@keeco/plugins/builtin/memory';
+import { memoryWriteToolSchema } from '@keeco/plugins/memory';
 import { PgRunStore, revalidateSessionRun } from '@keeco/agent-runtime';
 import { readResourceIdentity, type AccountAuthentication } from '@keeco/identity';
 import type { Pool } from 'pg';
 import {
   CoreMemory,
-  openLinKeeMem,
+  openLinkeeMem,
   type CoreMemoryPort,
   memoryMaterialDigest,
   type MemoryCommandReceipt,
@@ -15,7 +15,7 @@ import {
   type ResourceMemoryProvider,
   type ResourceMemoryRequest,
   type ResourceMemoryMaterials
-} from '@keeco/plugins/builtin/memory';
+} from '@keeco/plugins/memory';
 import { PgMemoryScopeAuthority, type ScopedMemoryActor } from './scoped-memory-authority.js';
 
 /** The same records used by the editor, returned as untrusted reference material.
@@ -33,7 +33,7 @@ export class PgCoreMemoryProvider implements ResourceMemoryProvider, MemoryComma
     this.core.authorityHandoff.bindAccess(check);
   }
   private createCore() {
-    const core = openLinKeeMem(new CoreMemory(this.pool, new PgMemoryScopeAuthority()));
+    const core = openLinkeeMem(new CoreMemory(this.pool, new PgMemoryScopeAuthority()));
     if (this.handoffAccess) core.authorityHandoff.bindAccess(this.handoffAccess);
     return core;
   }

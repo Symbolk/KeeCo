@@ -5,8 +5,8 @@ import { localizedAsset, localizedAssetTags } from '@keeco/contracts';
 import { InMemorySkillStore, SkillService } from '@keeco/skills';
 import { ensureExtendedSkillLibrary } from '../apps/api/src/skill-library-content.js';
 import { ensureRecommendedSkills } from '../apps/api/src/office-scenario-skills.js';
-import { codingSkillDefinitions } from '../packages/plugins/src/builtin/coding/index.js';
-import { meetingSkillDefinitions } from '../packages/plugins/src/builtin/meeting/skills.js';
+import { codingSkillDefinitions } from '../packages/plugins/src/modules/coding/index.js';
+import { meetingSkillDefinitions } from '../packages/plugins/src/modules/meeting/skills.js';
 
 it('ships distinct display names, concise bilingual descriptions and categories for all 44 builtins', async () => {
   const service = new SkillService(new InMemorySkillStore());
@@ -36,7 +36,7 @@ it('ships distinct display names, concise bilingual descriptions and categories 
     const folder = key.startsWith('authoring-') ? 'authoring-guidance' : key;
     const source = readFileSync(
       new URL(
-        `../packages/plugins/src/builtin/authoring/${folder}/skills/${key}/SKILL.md`,
+        `../packages/plugins/src/modules/authoring/${folder}/skills/${key}/SKILL.md`,
         import.meta.url
       ),
       'utf8'

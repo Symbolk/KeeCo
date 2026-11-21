@@ -1,19 +1,9 @@
 import { createHash } from 'node:crypto';
-import type { ImportFinding, ParsedAsset, RawImportFile } from './types.js';
+import type { ImportFinding, ParsedAsset, RawImportFile } from '../local-preview/formats/types.js';
 
-/** sha256:<64 hex> content digest, mirroring the legacy ecosystem format. */
-export function contentDigest(content: Uint8Array | string): string {
-  const bytes = typeof content === 'string' ? new TextEncoder().encode(content) : content;
-  return `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
-}
+import { contentDigest } from '../local-preview/formats/bytes.js';
 
-export function decodeUtf8(content: Uint8Array): string | null {
-  try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(content);
-  } catch {
-    return null;
-  }
-}
+export { contentDigest, decodeUtf8 } from '../local-preview/formats/bytes.js';
 
 /** Lowercase kebab token usable as one capability-id / key segment. */
 export function sanitizeSegment(value: string, maxLength = 40): string {

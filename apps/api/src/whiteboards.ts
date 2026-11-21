@@ -7,7 +7,7 @@ import {
   commandSchema,
   entityId,
   type WhiteboardService
-} from '@keeco/plugins/builtin/whiteboard';
+} from '@keeco/plugins/whiteboard';
 
 export function mountWhiteboards(
   app: FastifyInstance,

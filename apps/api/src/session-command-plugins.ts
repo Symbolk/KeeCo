@@ -1,7 +1,8 @@
-import { ASSET_I18N_NAMESPACE, assetLocalization } from '@keeco/contracts';
+import { ASSET_I18N_NAMESPACE, assetLocalization, pluginReleaseIcons } from '@keeco/contracts';
 import { localizedAssetField } from '@keeco/contracts';
 
 import { isDeepStrictEqual } from 'node:util';
+import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import type { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
@@ -19,26 +20,38 @@ import {
   sessionCommandPlugins,
   type SessionCommandPorts,
   type CommandCompactionInput
-} from '@keeco/plugins/builtin/session-commands';
+} from '@keeco/plugins/session-commands';
 import type { SessionCommandDefinition } from '@keeco/contracts';
 
 const hash = (value: string | Uint8Array) =>
   `sha256:${createHash('sha256').update(value).digest('hex')}`;
 
 /** These supplies come only from installed application code. Imports cannot supply a command owner. */
-export function sessionCommandSupply(definition: SessionCommandDefinition): StandardPackageSupply {
+function commandSupply(definition: SessionCommandDefinition, icon?: Buffer): StandardPackageSupply {
   const manifest = {
     $schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json',
     name: `keeco-command-${definition.id}`,
-    extensions: { [ASSET_I18N_NAMESPACE]: { i18n: assetLocalization(definition).i18n } },
+    extensions: {
+      [ASSET_I18N_NAMESPACE]: {
+        i18n: assetLocalization(definition).i18n,
+        ...(icon ? { icons: { root: 'icon.svg' } } : {})
+      }
+    },
     description: `${definition.command} · ${localizedAssetField(definition, 'description', 'zh-CN')}`,
     version: definition.version
   };
   const content = Buffer.from(JSON.stringify(manifest));
-  const digest = hash(content);
+  const files = [
+    ...(icon
+      ? [{ path: 'icon.svg', content: icon, digest: hash(icon), mediaType: 'image/svg+xml' }]
+      : []),
+    { path: 'plugin.json', content, digest: hash(content), mediaType: 'application/json' }
+  ];
   return {
     packageKey: `keeco-command-${definition.id}`,
-    digest: hash(JSON.stringify({ files: [['plugin.json', digest]], directories: [] })),
+    digest: hash(
+      JSON.stringify({ files: files.map((file) => [file.path, file.digest]), directories: [] })
+    ),
     originalVersion: definition.version,
     format: 'agent-plugins',
     originalManifest: manifest,
@@ -51,10 +64,27 @@ export function sessionCommandSupply(definition: SessionCommandDefinition): Stan
         descriptor: { definition }
       }
     ],
-    files: [{ path: 'plugin.json', content, digest, mediaType: 'application/json' }],
+    files,
     directories: [],
     diagnostics: []
   };
+}
+
+// Both revisions execute the same trusted command. Existing installations stay pinned.
+const commands = sessionCommandDefinitions.map((definition) => ({
+  definition,
+  current: commandSupply(
+    definition,
+    readFileSync(new URL(import.meta.resolve(definition.plugin + '/icon.svg')))
+  ),
+  previous: commandSupply(definition)
+}));
+
+export function shippedSessionCommand(packageKey: string, digest: string) {
+  return commands.find(
+    ({ current, previous }) =>
+      current.packageKey === packageKey && (digest === current.digest || digest === previous.digest)
+  )?.definition;
 }
 
 const unavailable = () => new StandardPluginError('unauthorized', 'session_command_unavailable');
@@ -92,15 +122,14 @@ export class SessionCommandPlugins implements StandardResourceOwner {
     return this.service;
   }
   private definition(context: StandardResourceContext) {
-    const definition = sessionCommandDefinitions.find((d) => d.id === context.component.name);
-    if (!definition || context.component.kind !== 'session-command') throw unavailable();
-    const supply = sessionCommandSupply(definition);
+    const command = commands.find(({ definition }) => definition.id === context.component.name);
     if (
-      context.revisionDigest !== supply.digest ||
-      !isDeepStrictEqual(context.component, supply.components[0])
+      !command ||
+      !shippedSessionCommand(command.current.packageKey, context.revisionDigest) ||
+      !isDeepStrictEqual(context.component, command.current.components[0])
     )
       throw unavailable();
-    return definition;
+    return command.definition;
   }
   async acquire(context: StandardResourceContext) {
     const definition = this.definition(context);
@@ -164,23 +193,29 @@ export class SessionCommandPlugins implements StandardResourceOwner {
   private async seed(actor: StandardActor) {
     const service = this.platform();
     const rows = await service.listInstallations(actor);
-    for (const definition of sessionCommandDefinitions) {
-      const supply = sessionCommandSupply(definition);
-      if (
-        rows.some(
+    const missing = commands.filter(
+      ({ current }) =>
+        !rows.some(
           (row) =>
-            row.revision.packageKey === supply.packageKey &&
+            row.revision.packageKey === current.packageKey &&
             row.installation.scopeKind === 'user' &&
             row.installation.scopeId === actor.subjectId
         )
-      )
-        continue;
+    );
+    if (!missing.length) return;
+    const revisions = await service.listRevisions(actor);
+    for (const { current: supply, previous } of missing) {
       try {
+        const predecessor = revisions.some(
+          (row) => row.packageKey === supply.packageKey && row.digest === previous.digest
+        )
+          ? previous.digest
+          : null;
         const revision = await service.importPackage(
           actor,
           supply,
-          `bundled:${supply.packageKey}:${supply.digest}`,
-          null
+          `bundled:${supply.packageKey}:${supply.digest}:${predecessor ?? 'new'}`,
+          predecessor
         );
         const installed = await service.install(actor, {
           packageId: revision.packageId,
@@ -227,7 +262,10 @@ export class SessionCommandPlugins implements StandardResourceOwner {
         await this.acquire(context);
         const mounted = await this.mounts.get(context.acquisitionKey);
         if (!mounted) throw unavailable();
-        result.push(...mounted.host.registry.list());
+        const icon = pluginReleaseIcons(row.revision).root;
+        result.push(
+          ...mounted.host.registry.list().map((command) => (icon ? { ...command, icon } : command))
+        );
       } catch (error) {
         if (!(error instanceof StandardPluginError)) throw error;
       }

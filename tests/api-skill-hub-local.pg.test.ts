@@ -47,6 +47,8 @@ describePg('local Skill Hub records without configured remote sources', () => {
       built.app.inject({ method: 'POST', url, headers, payload });
     expect((await built.app.inject({ url: '/api/v1/skills/hub/installed' })).statusCode).toBe(401);
     const sources = await read('/api/v1/skills/hub/sources');
+    // d7123f89d (and dev #169): an explicitly empty hub source list answers 404
+    // honestly instead of 200 with an empty list.
     expect(sources.statusCode).toBe(404);
     expect(sources.json().error.code).toBe('hub_source_not_configured');
     const empty = await read('/api/v1/skills/hub/installed');

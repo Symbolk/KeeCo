@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { projectProcessNativeTools } from '../packages/plugins/src/builtin/project-files/tools.js';
+import { projectProcessNativeTools } from '../packages/plugins/src/modules/project-files/tools.js';
 import {
   OutputCollector,
   WORKSPACE_IGNORED_ENTRIES,

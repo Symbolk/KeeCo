@@ -7,10 +7,10 @@ import {
   isDataSelection,
   type DataChatTool,
   type DataSettings
-} from '@keeco/plugins/builtin/data';
+} from '@keeco/plugins/data';
 
 export const dataPluginBindingSchema = pluginComponentBindingSchema.extend({
-  packageKey: z.literal('@keeco/bundle-data'),
+  packageKey: z.literal('@keeco/plugins/data'),
   componentId: z.literal('host')
 });
 export type DataPluginBinding = z.infer<typeof dataPluginBindingSchema>;

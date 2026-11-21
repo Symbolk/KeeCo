@@ -8,14 +8,13 @@ import {
   PrimaryActionButton,
   theme
 } from '@keeco/components/basic';
-import { serviceConnectionCard, type ConnectionCode } from '@keeco/contracts';
+import { readConnectionCode, serviceConnectionCard, type ConnectionCode } from '@keeco/contracts';
 import { ArrowLeft, ScanLine, Check, type LucideIcon } from 'lucide-react';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
-import { SystemScanDialog } from '@keeco/plugins/builtin/connections/client/SystemScanDialog';
+import { SystemScanDialog } from '@keeco/plugins/connections/client/SystemScanDialog';
 import { nativeCodeScanner } from '../../shared/scan/codeScanner';
-import { resolveScanContent } from '../../shared/scan/scanContent';
-import { ConnectionConfirmation } from '@keeco/plugins/builtin/connections/client/ConnectionConfirmation';
+import { ConnectionConfirmation } from '@keeco/plugins/connections/client/ConnectionConfirmation';
 import { ModelSetupWizard } from './ModelConnectionForm';
 import { DefaultModelSetup } from './DefaultModelSetup';
 import { checkModelReadiness } from './modelReadiness';
@@ -314,7 +313,7 @@ export function PersonalWelcomeFlow({
                       step === 'enterprise' && /^https:\/\/[^/?#]+\/?$/iu.test(value)
                         ? serviceConnectionCard(value)
                         : value;
-                    setConnection(resolveScanContent(code).connection);
+                    setConnection(readConnectionCode(code));
                   } catch {
                     setConnectionError('连接内容无效，请扫描或粘贴完整的连接码或邀请链接。');
                   }

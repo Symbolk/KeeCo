@@ -6,7 +6,7 @@ import {
   type SessionStore,
   type SessionTitleResult,
   type SessionTitles
-} from '@keeco/plugins/builtin/sessions';
+} from '@keeco/plugins/sessions';
 
 /**
  * Provenance of one piece of prompt content, in the US08 policy shapes: the

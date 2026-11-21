@@ -214,7 +214,7 @@ try {
     const installations = await api<
       { installation: { id: string; controlVersion: number }; revision: { packageKey: string } }[]
     >('/api/v1/standard-plugins/installations');
-    const data = installations.find((row) => row.revision.packageKey === '@keeco/bundle-data');
+    const data = installations.find((row) => row.revision.packageKey === '@keeco/plugins/data');
     assert(
       data,
       'isolated data installation missing: ' + installations.map((row) => row.revision.packageKey)

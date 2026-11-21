@@ -1,3 +1,4 @@
+import { registerFeishuPersonalAppRoute } from './feishu-personal-app-registration.js';
 import { readFeishuChannelResponse } from './feishu-channel-delivery-authority.js';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
@@ -9,19 +10,23 @@ import type {
   FeishuPermissionReport,
   Principal
 } from '@keeco/contracts';
+import { feishuModuleOperations, pluginPublicActions } from '@keeco/contracts';
+import { shippedDeclaration } from '@keeco/plugins/composition';
 import { newEntityId } from '@keeco/ids';
 import {
   CONNECTION_RESOURCE_TYPE,
   parseLegacyConnectionRecord,
+  readDisabledConnectionModules,
   runWithAuthorizedFetch,
+  setConnectionModuleAccess,
   type ConnectionCoreStore,
   type ConnectionsHost,
   type EgressService
 } from '@keeco/connections';
 import { credentialKey, type CredentialStore } from '@keeco/credentials';
 import type { AuthorizationPortService } from '@keeco/identity';
-import { feishuCredential } from '@keeco/plugins/builtin/connections/feishu';
-import { readFeishuGrantedScopes } from '@keeco/plugins/builtin/connectors/feishu';
+import { feishuCredential } from '@keeco/plugins/feishu';
+import { readFeishuGrantedScopes } from '@keeco/plugins/feishu';
 import { channelCredentialKey, channelGrantFromPayload } from '@keeco/channels';
 import { feishuTenantToken } from './channels-feishu.js';
 import { PluginUnavailableError } from './plugin-errors.js';
@@ -51,19 +56,44 @@ type Options = {
 const unavailable = () => new PluginUnavailableError('飞书');
 const validUntil = (expiresAt: string | null) => !!expiresAt && Date.parse(expiresAt) > Date.now();
 const scopeQuery = z.strictObject({
+  view: z.literal('account').optional(),
   identity: z.union([z.uuidv7(), z.literal('directory')]).optional(),
   tenantId: z.string().optional()
 });
+const moduleChange = z.strictObject({
+  connectionId: z.uuidv7(),
+  module: z.string().refine((id) => Object.hasOwn(feishuModuleOperations, id)),
+  enabled: z.boolean()
+});
 
-function features(options: Options): FeishuPermissionFeature[] {
+// The installation capture pins the shipped Feishu release. Only a published
+// action with a live connector may request account consent for that connector.
+function publishedConnectorActions() {
+  const declaration = shippedDeclaration('feishu');
+  const capabilities = new Map(declaration.capabilities.map((cap) => [cap.id, cap]));
+  const actions = new Map<string, { id: string; title: string }>();
+  for (const action of pluginPublicActions(declaration.capabilities, declaration.publicActions)) {
+    for (const id of [action.id, ...(action.implementations ?? [])]) {
+      const cap = capabilities.get(id);
+      if (cap?.kind === 'connector') actions.set(cap.connector + '/' + cap.operation, action);
+    }
+  }
+  return actions;
+}
+
+function features(
+  options: Options,
+  actions: ReturnType<typeof publishedConnectorActions>
+): FeishuPermissionFeature[] {
   const result = new Map<string, FeishuPermissionFeature>();
   for (const connector of options.connections.registry.connectorsOfProvider('feishu')) {
-    if (!connector.applicationOnly) continue;
     for (const op of connector.operations) {
-      const id = connector.id.replace(/-(enterprise|personal)$/, '') + '/' + op.id;
+      const id = connector.id + '/' + op.id;
+      const action = actions.get(id);
+      if (!action || !op.credentialIdentities?.length) continue;
       result.set(id, {
         id,
-        title: op.title,
+        title: action.title,
         userAuthorization: op.credentialIdentities?.includes('user') === true,
         appAuthorization: op.credentialIdentities?.includes('app') === true,
         requiredScopes: op.requiredScopes,
@@ -261,103 +291,146 @@ function matching<T>(rows: T[]) {
 }
 
 export function registerFeishuPermissionRoutes(app: FastifyInstance, o: Options) {
-  app.get(
-    '/api/v1/standard-plugins/installations/:id/feishu-permissions',
-    async (request, reply) => {
-      reply.header('Cache-Control', 'private, no-store');
-      const principal = o.principalOf(request);
-      if (!principal) return reply.code(401).send();
-      if (principal.kind !== 'account' && principal.kind !== 'local-owner')
-        return reply.code(403).send();
-      const id = z.uuidv7().safeParse((request.params as { id: string }).id);
-      const query = scopeQuery.safeParse(request.query);
-      if (!id.success || !query.success) return reply.code(400).send();
-      if (query.data.tenantId && query.data.tenantId !== principal.scope.tenantId)
-        return reply.code(403).send();
-      const hostname = request.hostname.toLowerCase();
-      const verify = await o.capture(principal, id.data);
-      const load = () => readSources(o, principal, id.data, hostname);
-      const sources = await load();
-      const users = sources.filter((row) => row.kind === 'user');
-      const apps = sources.filter((row) => row.kind === 'app');
-      const selected = query.data.identity
-        ? sources.find((row) => row.id === query.data.identity)
-        : (matching(users) ?? (!users.length ? matching(apps) : undefined));
-      if (query.data.identity && !selected) return reply.code(404).send();
-      const account =
-        selected?.kind === 'user'
-          ? selected
-          : selected?.tenantKey
-            ? matching(
-                users.filter(
-                  (row) =>
-                    row.clientId === selected.clientId && row.tenantKey === selected.tenantKey
-                )
-              )
-            : undefined;
-      const platform =
-        selected?.kind === 'app'
-          ? selected
-          : selected &&
-            (matching(
-              apps.filter(
-                (row) =>
-                  row.active &&
-                  row.clientId === selected.clientId &&
-                  row.tenantKey === selected.tenantKey
-              )
-            ) ??
-              apps.find(
-                (row) => row.configured === 'channel' && row.clientId === selected.clientId
-              ));
-      const report: FeishuPermissionReport = {
-        identities: sources.map(({ id, label, kind, clientId, tenantKey }) => ({
-          id,
-          label,
-          kind,
-          clientId,
-          tenantKey
-        })),
-        ...(account?.binding
-          ? { userBinding: account.binding }
-          : account
-            ? { legacyConnectionId: account.id }
-            : {}),
-        ...(platform?.binding ? { appBinding: platform.binding } : {}),
-        ...(selected?.binding ? { providerAppId: selected.binding.appId } : {}),
-        selectedId: selected?.id ?? null,
-        features: features(o),
-        account: account
-          ? {
-              label: account.label,
-              status: account.active ? 'active' : 'expired',
-              scopes: account.active ? account.scopes : []
-            }
-          : null,
-        platform: { status: !selected && sources.length ? 'select' : 'unconnected' }
-      };
-      if (platform?.active) {
-        try {
-          report.platform = await observePlatform(
-            o,
-            principal,
-            platform,
-            account?.tenantKey ?? platform.tenantKey,
-            hostname,
-            id.data,
-            verify
-          );
-        } catch {
-          report.platform = { status: 'unavailable' };
-        }
-      } else if (platform) report.platform = { status: 'unavailable' };
-      await verify();
-      // A concurrent disconnect, rotation or login change invalidates the projection.
-      if (!isDeepStrictEqual(sources, await load())) return reply.code(409).send();
-      await verify();
-      return report;
+  registerFeishuPersonalAppRoute(app, o);
+  const actions = publishedConnectorActions();
+  const path = '/api/v1/standard-plugins/installations/:id/feishu-permissions';
+  app.patch(path, async (request, reply) => {
+    const principal = o.principalOf(request);
+    if (!principal) return reply.code(401).send();
+    if (principal.kind !== 'account' && principal.kind !== 'local-owner')
+      return reply.code(403).send();
+    const id = z.uuidv7().safeParse((request.params as { id: string }).id);
+    const change = moduleChange.safeParse(request.body);
+    if (!id.success || !change.success) return reply.code(400).send();
+    const verify = await o.capture(principal, id.data);
+    const sources = await readSources(o, principal, id.data, request.hostname.toLowerCase());
+    const { connectionId, module, enabled } = change.data;
+    const source = sources.find((row) => row.id === connectionId && row.kind === 'user');
+    if (!source) return reply.code(404).send();
+    if (source.binding) {
+      if (!o.connections.management) throw unavailable();
+      await o.connections.management.authorizeConnection(
+        principal,
+        connectionId,
+        'connection.update'
+      );
     }
-  );
+    await verify();
+    await setConnectionModuleAccess(
+      o.credentials,
+      principal.scope.tenantId,
+      connectionId,
+      module,
+      enabled
+    );
+    return reply.code(204).send();
+  });
+  app.get(path, async (request, reply) => {
+    reply.header('Cache-Control', 'private, no-store');
+    const principal = o.principalOf(request);
+    if (!principal) return reply.code(401).send();
+    if (principal.kind !== 'account' && principal.kind !== 'local-owner')
+      return reply.code(403).send();
+    const id = z.uuidv7().safeParse((request.params as { id: string }).id);
+    const query = scopeQuery.safeParse(request.query);
+    if (!id.success || !query.success) return reply.code(400).send();
+    if (query.data.tenantId && query.data.tenantId !== principal.scope.tenantId)
+      return reply.code(403).send();
+    const hostname = request.hostname.toLowerCase();
+    const verify = await o.capture(principal, id.data);
+    const load = () => readSources(o, principal, id.data, hostname);
+    const sources = await load();
+    const users = sources.filter((row) => row.kind === 'user');
+    const apps = sources.filter((row) => row.kind === 'app');
+    const selected = query.data.identity
+      ? sources.find((row) => row.id === query.data.identity)
+      : (matching(users) ?? (!users.length ? matching(apps) : undefined));
+    if (query.data.identity && !selected) return reply.code(404).send();
+    const account =
+      selected?.kind === 'user'
+        ? selected
+        : selected?.tenantKey
+          ? matching(
+              users.filter(
+                (row) => row.clientId === selected.clientId && row.tenantKey === selected.tenantKey
+              )
+            )
+          : undefined;
+    const platform =
+      selected?.kind === 'app'
+        ? selected
+        : selected &&
+          (matching(
+            apps.filter(
+              (row) =>
+                row.active &&
+                row.clientId === selected.clientId &&
+                row.tenantKey === selected.tenantKey
+            )
+          ) ??
+            apps.find((row) => row.configured === 'channel' && row.clientId === selected.clientId));
+    const report: FeishuPermissionReport = {
+      identities: sources.map(({ id, label, kind, clientId, tenantKey, active }) => ({
+        ...(query.data.view === 'account' && kind === 'user'
+          ? { status: active ? ('active' as const) : ('expired' as const) }
+          : {}),
+        id,
+        label,
+        kind,
+        clientId,
+        tenantKey
+      })),
+      ...(account?.binding
+        ? { userBinding: account.binding }
+        : account
+          ? { legacyConnectionId: account.id }
+          : {}),
+      ...(platform?.binding ? { appBinding: platform.binding } : {}),
+      ...(selected?.binding ? { providerAppId: selected.binding.appId } : {}),
+      selectedId: selected?.id ?? null,
+      features: query.data.view === 'account' ? [] : features(o, actions),
+      scopeTitles: Object.fromEntries(
+        Object.entries(o.connections.registry.providerOf('feishu')?.scopes ?? {}).map(
+          ([scope, value]) => [scope, value.title]
+        )
+      ),
+      account: account
+        ? {
+            label: account.label,
+            status: account.active ? 'active' : 'expired',
+            scopes: account.active ? account.scopes : [],
+            disabledModules: await readDisabledConnectionModules(
+              o.credentials,
+              principal.scope.tenantId,
+              account.id,
+              undefined,
+              o.connections.registry.providerOf('feishu')?.hooks.defaultDisabledModules
+            )
+          }
+        : null,
+      platform: { status: !selected && sources.length ? 'select' : 'unconnected' }
+    };
+    if (platform?.active && query.data.view !== 'account') {
+      try {
+        report.platform = await observePlatform(
+          o,
+          principal,
+          platform,
+          account?.tenantKey ?? platform.tenantKey,
+          hostname,
+          id.data,
+          verify
+        );
+      } catch {
+        report.platform = { status: 'unavailable' };
+      }
+    } else if (platform) report.platform = { status: 'unavailable' };
+    await verify();
+    // A concurrent disconnect, rotation or login change invalidates the projection.
+    if (!isDeepStrictEqual(sources, await load())) return reply.code(409).send();
+    await verify();
+    return report;
+  });
 }
 
 async function observePlatform(

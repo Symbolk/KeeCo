@@ -11,11 +11,7 @@
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { type SessionContentRelation, type SessionResourceRelation } from '@keeco/contracts';
-import type {
-  SessionActorRef,
-  SessionDelivery,
-  SessionResources
-} from '@keeco/plugins/builtin/sessions';
+import type { SessionActorRef, SessionDelivery, SessionResources } from '@keeco/plugins/sessions';
 import { z } from 'zod';
 
 export interface SessionSurfaceRouteOptions {

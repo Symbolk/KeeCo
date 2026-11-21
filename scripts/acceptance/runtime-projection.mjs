@@ -101,7 +101,7 @@ try {
     'keeco.model-routing'
   ]);
   const rows = host.runtime.composition.snapshot();
-  assert.ok(rows.find((row) => row.name === '@keeco/plugins/builtin/model-routing')?.active);
+  assert.ok(rows.find((row) => row.name === '@keeco/plugins/model-routing')?.active);
   assert.deepEqual(
     rows.flatMap((row) => (row.runtime?.ui ? [row.runtime.key] : [])).sort(),
     original.map((row) => row.pluginKey).sort()

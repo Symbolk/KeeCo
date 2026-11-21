@@ -1,16 +1,12 @@
-import {
-  contentVisible,
-  readingPositionOf,
-  type ReadingPosition
-} from '@keeco/plugins/builtin/sessions';
-import { sessionCommandDefinitions } from '@keeco/plugins/builtin/session-commands';
+import { contentVisible, readingPositionOf, type ReadingPosition } from '@keeco/plugins/sessions';
+import { sessionCommandDefinitions } from '@keeco/plugins/session-commands';
 import { StandardPluginError } from '@keeco/plugin-platform';
 import { sessionSubmissionRequestSchema, sessionOfficeScenarioSchema } from '@keeco/contracts';
 import { z } from 'zod';
 import { isGraphAgentSpec } from '@keeco/agent-platform';
 import { managementRequestContext } from './management-credentials.js';
 import { newEntityId } from '@keeco/ids';
-import type { SkillService } from '@keeco/plugins/builtin/skills';
+import type { SkillService } from '@keeco/plugins/skills';
 import { ensureRecommendedSkills } from './office-scenario-skills.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
@@ -29,7 +25,7 @@ import {
   type SessionRecord,
   type SessionStore,
   type SessionTitles
-} from '@keeco/plugins/builtin/sessions';
+} from '@keeco/plugins/sessions';
 import {
   sessionApplicationFor,
   sessionApplicationFailureOf,
@@ -99,11 +95,11 @@ export interface SessionRouteOptions {
   };
   automationSessions?: import('@keeco/automation').AutomationSessionLookup;
   nativeSources?: Pick<
-    import('@keeco/plugins/builtin/external-agents').NativeAgentCatalogLinks,
+    import('@keeco/plugins/external-agents').NativeAgentCatalogLinks,
     'sources' | 'history'
   >;
-  personalCompanion?: import('@keeco/plugins/builtin/sessions').PersonalCompanionRepository;
-  projects?: import('@keeco/plugins/builtin/sessions').ProjectRepository;
+  personalCompanion?: import('@keeco/plugins/sessions').PersonalCompanionRepository;
+  projects?: import('@keeco/plugins/sessions').ProjectRepository;
   scenarioSkills?: SkillService;
   context?: SessionContextService;
   commandPlugins?: import('./session-command-plugins.js').SessionCommandPlugins;

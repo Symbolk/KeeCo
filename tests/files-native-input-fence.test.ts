@@ -20,4 +20,4 @@ it('refuses native writer loss during an actual attachment owner read', async ()
     intercept.mockRestore();
     await f.cleanup();
   }
-}, 30000);
+});

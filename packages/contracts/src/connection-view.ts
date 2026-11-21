@@ -9,6 +9,7 @@
  * grant/revoke/takeover commands the routes already guard.
  */
 import { z } from 'zod';
+import { connectionIndexViewSchema } from './connector-registry.js';
 
 /** Where a peer endpoint lives (presentation label, never an address). */
 export const connectionPeerKindSchema = z.enum([
@@ -151,5 +152,14 @@ export const managedConnectionSchema = z
   });
 export const connectionsListSchema = z.strictObject({
   connections: z.array(managedConnectionSchema)
+});
+/** Both generations share the account directory during migration. */
+export const connectionDirectorySchema = connectionsListSchema.extend({
+  connections: z.array(
+    z.union([
+      managedConnectionSchema,
+      connectionIndexViewSchema.extend({ providerTitle: z.string().nullable().optional() })
+    ])
+  )
 });
 export type ManagedConnection = z.infer<typeof managedConnectionSchema>;

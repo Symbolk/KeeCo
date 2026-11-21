@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
-import { desktopProtocol } from '../packages/plugins/src/builtin/external-agents/desktop-protocols.js';
-import type { DesktopAgentRpc } from '../packages/plugins/src/builtin/external-agents/desktop-rpc.js';
+import { desktopProtocol } from '../packages/plugins/src/modules/external-agents/desktop-protocols.js';
+import type { DesktopAgentRpc } from '../packages/plugins/src/modules/external-agents/desktop-rpc.js';
 function peer(replies: Record<string, unknown>) {
   const request = vi.fn(async (method: string) => replies[method]);
   return {

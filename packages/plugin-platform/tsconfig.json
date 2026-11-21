@@ -21,6 +21,18 @@
     },
     {
       "path": "../identity"
+    },
+    {
+      "path": "../contracts"
+    },
+    {
+      "path": "../agent-runtime"
+    },
+    {
+      "path": "../artifacts"
+    },
+    {
+      "path": "../imports"
     }
   ]
 }

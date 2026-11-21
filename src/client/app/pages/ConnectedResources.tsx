@@ -29,6 +29,10 @@ export interface Receipt {
 export interface Catalog {
   models: Resource[];
   agents: Resource[];
+  skills?: Resource[];
+  plugins?: Resource[];
+  workflows?: Resource[];
+  [key: string]: Resource[] | undefined;
 }
 export const requestResource = <T,>(connectionId: string, action: string, input: unknown = {}) =>
   apiRequest<T>(`/api/v1/account/resources/${action}`, {

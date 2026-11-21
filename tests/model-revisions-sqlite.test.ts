@@ -66,6 +66,34 @@ describe('publication revisions', () => {
     expect(await store.read('tenant-a', `sha256:${hex('0')}`)).toBeNull();
   });
 
+  it('preserves unknown limits and capacities instead of collapsing them to zero', async () => {
+    const unknown = modelPublicationRevisionOf('tenant-a', {
+      ...pin(),
+      rpmLimit: null,
+      tpmLimit: null,
+      contextWindowTokens: null,
+      modelOutputTokens: null
+    });
+    expect(unknown).toMatchObject({
+      rpmLimit: null,
+      tpmLimit: null,
+      contextWindowTokens: null,
+      modelOutputTokens: null
+    });
+    // Unknown and explicitly zero are different publication facts.
+    const zero = modelPublicationRevisionOf('tenant-a', {
+      ...pin(),
+      rpmLimit: 0,
+      tpmLimit: 0,
+      contextWindowTokens: 0,
+      modelOutputTokens: 0
+    });
+    expect(unknown.revisionDigest).not.toBe(zero.revisionDigest);
+    expect(unknown.revisionDigest).not.toBe(revision().revisionDigest);
+    await store.save('tenant-a', unknown);
+    expect(await store.read('tenant-a', unknown.revisionDigest)).toEqual(unknown);
+  });
+
   it('binds the digest to the tenant', async () => {
     const a = revision('tenant-a');
     const b = revision('tenant-b');

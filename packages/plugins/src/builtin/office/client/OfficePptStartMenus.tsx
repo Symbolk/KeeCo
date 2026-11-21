@@ -7,6 +7,7 @@ import {
   AlignRight,
   AlignJustify,
   AlignVerticalJustifyCenter,
+  AlignVerticalSpaceAround,
   ArrowDownToLine,
   ArrowUpToLine,
   ArrowDown,
@@ -28,7 +29,6 @@ import {
   Scaling,
   Square,
   WandSparkles,
-  WrapText,
   type LucideIcon
 } from 'lucide-react';
 import { useOfficePptToolbarWidth } from './OfficePptToolbarLayout';
@@ -77,10 +77,12 @@ function Flyout({
 export function OfficePptParagraphTools({
   paragraphActions,
   alignmentActions,
+  lineSpacingAction,
   inline = false
 }: {
   paragraphActions?: ReactNode;
   alignmentActions?: ReactNode;
+  lineSpacingAction?: ReactNode;
   inline?: boolean;
 }) {
   useInterfaceLanguage();
@@ -120,7 +122,14 @@ export function OfficePptParagraphTools({
             />
           </>
         )}
-        <OfficePendingCommand label={interfaceCopy('行间距')} icon={WrapText} compact />
+        {lineSpacingAction ?? (
+          <OfficePendingCommand
+            label={interfaceCopy('行间距')}
+            icon={AlignVerticalSpaceAround}
+            compact
+            reason={interfaceCopy('请先选中可编辑文字对象')}
+          />
+        )}
         <OfficePendingCommand label={interfaceCopy('分栏')} icon={Columns2} compact />
       </div>
       <div>

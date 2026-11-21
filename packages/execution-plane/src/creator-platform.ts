@@ -68,8 +68,8 @@ export interface CreatorTestModel {
   revisionDigest: string;
   fingerprint: string;
   protocol: string;
-  contextWindowTokens: number;
-  modelOutputTokens: number;
+  contextWindowTokens: number | null;
+  modelOutputTokens: number | null;
 }
 
 export interface CreatorAdditionalTestModels {
@@ -333,13 +333,13 @@ export function createPersonalCreatorServices(options: {
               ...(input.automaticRepair
                 ? {
                     callBudget: {
-                      maxInputTokens: pin.contextWindowTokens,
+                      maxInputTokens: pin.contextWindowTokens ?? 0,
                       inputAccounting: 'capacity-reservation' as const,
                       maxOutputTokens: Math.min(
                         creatorRepairBudget.maxOutputTokens,
-                        pin.modelOutputTokens || pin.contextWindowTokens
+                        pin.modelOutputTokens || pin.contextWindowTokens || 0
                       ),
-                      outputReservationTokens: pin.modelOutputTokens || pin.contextWindowTokens
+                      outputReservationTokens: pin.modelOutputTokens || pin.contextWindowTokens || 0
                     }
                   }
                 : {}),
@@ -414,13 +414,13 @@ export function createPersonalCreatorServices(options: {
           ...(input.automaticRepair
             ? {
                 callBudget: {
-                  maxInputTokens: pin.contextWindowTokens,
+                  maxInputTokens: pin.contextWindowTokens ?? 0,
                   inputAccounting: 'capacity-reservation' as const,
                   maxOutputTokens: Math.min(
                     creatorRepairBudget.maxOutputTokens,
-                    pin.modelOutputTokens || pin.contextWindowTokens
+                    pin.modelOutputTokens || pin.contextWindowTokens || 0
                   ),
-                  outputReservationTokens: pin.modelOutputTokens || pin.contextWindowTokens
+                  outputReservationTokens: pin.modelOutputTokens || pin.contextWindowTokens || 0
                 }
               }
             : {}),
@@ -680,13 +680,13 @@ export function createPersonalCreatorServices(options: {
                     signal: evaluationSignal ?? signal,
                     auditRequestId: operationId + ':' + sequence++,
                     callBudget: {
-                      maxInputTokens: pin.contextWindowTokens,
+                      maxInputTokens: pin.contextWindowTokens ?? 0,
                       inputAccounting: 'capacity-reservation',
                       maxOutputTokens: Math.min(
                         8192,
-                        pin.modelOutputTokens || pin.contextWindowTokens
+                        pin.modelOutputTokens || pin.contextWindowTokens || 0
                       ),
-                      outputReservationTokens: pin.modelOutputTokens || pin.contextWindowTokens
+                      outputReservationTokens: pin.modelOutputTokens || pin.contextWindowTokens || 0
                     },
                     beforeDispatch: async (request) => {
                       if (request.recoveryAttempt)

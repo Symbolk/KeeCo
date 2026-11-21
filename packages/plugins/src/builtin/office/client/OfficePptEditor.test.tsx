@@ -878,6 +878,85 @@ it('toggles paragraph bullets and steps indent for the selected object', async (
   );
 });
 
+it('sets paragraph line spacing and reflects the stored value', async () => {
+  const view = render(workspace());
+  fireEvent.click(object('说明'));
+  fireEvent.click(screen.getByRole('button', { name: '段落' }));
+  const panel = await screen.findByRole('group', { name: '幻灯片段落工具' });
+  fireEvent.click(within(panel).getByRole('button', { name: '行间距' }));
+  const choices = await screen.findByRole('radiogroup', { name: '行间距（倍）' });
+  expect(screen.getByText('当前行间距：1 倍')).toBeTruthy();
+  fireEvent.click(within(choices).getByRole('radio', { name: '1.5' }));
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    [
+      expect.objectContaining({
+        type: 'setParagraphProps',
+        elementId: 'shape-1',
+        paragraphId: 'paragraph-1',
+        lineSpacingPercent: 150
+      })
+    ],
+    undefined
+  );
+
+  const spaced = {
+    ...elements[1]!,
+    paragraphs: [{ paragraphId: 'paragraph-1', text: '说明', lineSpacing: 1.5 }]
+  };
+  view.rerender(
+    workspace(true, 'slide-1', {
+      slide: { slideId: 'slide-1', elements: [elements[0]!, spaced] }
+    })
+  );
+  fireEvent.click(within(panel).getByRole('button', { name: '行间距' }));
+  expect(await screen.findByText('当前行间距：1.5 倍')).toBeTruthy();
+  expect(
+    (await screen.findByRole('radiogroup', { name: '行间距（倍）' })).querySelectorAll(
+      'input:checked'
+    ).length
+  ).toBe(1);
+});
+
+it('reports mixed line spacing across paragraphs and keeps non-preset values unchecked', async () => {
+  const mixed = {
+    ...elements[1]!,
+    paragraphs: [
+      { paragraphId: 'paragraph-1', text: '第一段', lineSpacing: 1 },
+      { paragraphId: 'paragraph-2', text: '第二段', lineSpacing: 2 }
+    ]
+  };
+  render(
+    workspace(true, 'slide-1', { slide: { slideId: 'slide-1', elements: [elements[0]!, mixed] } })
+  );
+  fireEvent.click(object('说明'));
+  fireEvent.click(screen.getByRole('button', { name: '段落' }));
+  const panel = await screen.findByRole('group', { name: '幻灯片段落工具' });
+  fireEvent.click(within(panel).getByRole('button', { name: '行间距' }));
+  expect(await screen.findByText('当前行间距：混合格式')).toBeTruthy();
+  expect(screen.getAllByRole('radio').every((radio) => !(radio as HTMLInputElement).checked)).toBe(
+    true
+  );
+});
+
+it('displays imported exact-point line spacing without checking a preset', async () => {
+  const spaced = {
+    ...elements[1]!,
+    paragraphs: [{ paragraphId: 'paragraph-1', text: '说明', lineSpacing: 1.23 }]
+  };
+  render(
+    workspace(true, 'slide-1', { slide: { slideId: 'slide-1', elements: [elements[0]!, spaced] } })
+  );
+  fireEvent.click(object('说明'));
+  fireEvent.click(screen.getByRole('button', { name: '段落' }));
+  const panel = await screen.findByRole('group', { name: '幻灯片段落工具' });
+  fireEvent.click(within(panel).getByRole('button', { name: '行间距' }));
+  expect(await screen.findByText('当前行间距：1.23 倍')).toBeTruthy();
+  expect(screen.getAllByRole('radio').every((radio) => !(radio as HTMLInputElement).checked)).toBe(
+    true
+  );
+});
+
 it('allows keyboard browsing of shapes without editing and closes nested catalogs on toolbar collapse', async () => {
   render(workspace());
   fireEvent.click(screen.getByRole('button', { name: '幻灯片插入' }));

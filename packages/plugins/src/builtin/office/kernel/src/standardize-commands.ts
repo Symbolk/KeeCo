@@ -131,6 +131,7 @@ function canonicalizeSetTextBody(command: SetTextBodyCommand): DocumentCommand {
     paragraphs
   };
   if (record.stylePolicy !== undefined) cleaned.stylePolicy = record.stylePolicy;
+  if (record.allowOverflow) cleaned.allowOverflow = true;
   return cleaned;
 }
 
@@ -150,6 +151,7 @@ function canonicalizeReplaceText(command: ReplaceTextCommand): DocumentCommand {
       text: body
     };
     if (record.paragraphId !== undefined) cleaned.paragraphId = record.paragraphId;
+    if (record.allowOverflow) cleaned.allowOverflow = true;
     return cleaned;
   }
   return command;

@@ -18,17 +18,17 @@ it('counts structured-clone BLOB bytes while preserving the total request ceilin
       { size: bytes.byteLength }
     ]);
     await expect(
-      db.query('INSERT INTO blobs VALUES (?)', [new Uint8Array(2 * 1024 * 1024)])
+      db.query('INSERT INTO blobs VALUES (?)', [new Uint8Array(32 * 1024 * 1024)])
     ).rejects.toThrow('sqlite_request_limit');
     await expect(
-      db.query('INSERT INTO blobs VALUES (?)', ['x'.repeat(2 * 1024 * 1024)])
+      db.query('INSERT INTO blobs VALUES (?)', ['x'.repeat(32 * 1024 * 1024)])
     ).rejects.toThrow('sqlite_request_limit');
     await expect(
       db.withCommitGuard(
         [
           {
             sql: 'SELECT 1 WHERE ? IS NOT NULL',
-            params: ['x'.repeat(1700 * 1024)],
+            params: ['x'.repeat(32 * 1024 * 1024 - 256 * 1024)],
             expectRows: 1
           }
         ],

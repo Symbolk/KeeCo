@@ -81,14 +81,21 @@ export async function discoverNativeAcp(provider: NativeAcpProvider, root: strin
       ))
     )
       continue;
-    let entrypoint = await realpath(candidate);
-    if (!(await stat(entrypoint)).isFile()) continue;
-    const file = await open(entrypoint, 'r');
+    let entrypoint: string;
     const buffer = Buffer.alloc(512);
     try {
-      await file.read(buffer, 0, buffer.length, 0);
-    } finally {
-      await file.close();
+      entrypoint = await realpath(candidate);
+      if (!(await stat(entrypoint)).isFile()) continue;
+      const file = await open(entrypoint, 'r');
+      try {
+        await file.read(buffer, 0, buffer.length, 0);
+      } finally {
+        await file.close();
+      }
+    } catch (error) {
+      // An executable found by the initial probe can disappear before inspection.
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
+      throw error;
     }
     const shebang = buffer.toString('utf8').split('\n')[0] ?? '';
     let executable = entrypoint;

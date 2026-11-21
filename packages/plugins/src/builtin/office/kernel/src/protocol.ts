@@ -58,6 +58,8 @@ export interface ReplaceTextCommand {
   paragraphId?: string | undefined;
   expectedText: string;
   text: string;
+  /** Interactive-editor opt-out of the overflow guard; agents leave this unset. */
+  allowOverflow?: boolean;
 }
 
 /** Exact, non-overlapping replacements in one slide, one object or the deck.
@@ -69,6 +71,8 @@ export interface ReplaceAllTextCommand {
   expectedMatches: number;
   slideId?: string;
   elementId?: string;
+  /** Interactive-editor opt-out of the overflow guard; agents leave this unset. */
+  allowOverflow?: boolean;
 }
 
 export interface ReplaceTextRangeCommand {
@@ -79,6 +83,8 @@ export interface ReplaceTextRangeCommand {
   expectedText: string;
   text: string;
   stylePolicy: StylePolicy;
+  /** Interactive-editor opt-out of the overflow guard; agents leave this unset. */
+  allowOverflow?: boolean;
 }
 
 export interface SetTextBodyCommand {
@@ -91,6 +97,8 @@ export interface SetTextBodyCommand {
   paragraphs: Array<{
     runs: Array<{ text: string; lang?: string; fontSizeHundredths?: number }>;
   }>;
+  /** Interactive-editor opt-out of the overflow guard; agents leave this unset. */
+  allowOverflow?: boolean;
 }
 
 export interface SetNotesCommand {

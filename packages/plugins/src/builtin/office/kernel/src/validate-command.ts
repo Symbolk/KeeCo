@@ -14,10 +14,18 @@ import { isThemeVariant } from './theme-variants.js';
 import { THEME_LAYOUTS } from './theme-package.js';
 
 const fields: Record<DocumentCommand['type'], string[]> = {
-  replaceText: ['elementId', 'paragraphId', 'expectedText', 'text'],
-  replaceAllText: ['find', 'replacement', 'expectedMatches', 'slideId', 'elementId'],
-  setTextBody: ['elementId', 'paragraphs', 'stylePolicy', 'expectedText'],
-  replaceTextRange: ['elementId', 'paragraphId', 'range', 'expectedText', 'text', 'stylePolicy'],
+  replaceText: ['elementId', 'paragraphId', 'expectedText', 'text', 'allowOverflow'],
+  replaceAllText: ['find', 'replacement', 'expectedMatches', 'slideId', 'elementId', 'allowOverflow'],
+  setTextBody: ['elementId', 'paragraphs', 'stylePolicy', 'expectedText', 'allowOverflow'],
+  replaceTextRange: [
+    'elementId',
+    'paragraphId',
+    'range',
+    'expectedText',
+    'text',
+    'stylePolicy',
+    'allowOverflow'
+  ],
   setTextRangeStyle: [
     'elementId',
     'range',
@@ -163,6 +171,7 @@ const optional = new Set([
   'minorLatin',
   'minorEa',
   'stylePolicy',
+  'allowOverflow',
   ...styleFields,
   ...paragraphFields
 ]);
@@ -216,6 +225,8 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
           : 'fields are missing or unsupported'
       );
     }
+    if ('allowOverflow' in command && command.allowOverflow !== true)
+      invalid('allowOverflow accepts only the literal true');
     for (const field of allowed) {
       const item = command[field];
       if (item === undefined && optional.has(field)) continue;
@@ -275,6 +286,8 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
       }
       if (styleFields.includes(field)) continue;
       if (paragraphFields.includes(field)) continue;
+      // Boolean opt-out; the literal-true requirement is checked above.
+      if (field === 'allowOverflow') continue;
       if (['xEmu', 'yEmu', 'cxEmu', 'cyEmu', 'row', 'column', 'rows', 'columns'].includes(field)) {
         if (!integer(item) || (['cxEmu', 'cyEmu', 'row', 'column'].includes(field) && item < 0))
           invalid();

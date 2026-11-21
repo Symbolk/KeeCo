@@ -117,6 +117,20 @@ export function registerA2APeersRoutes(app: FastifyInstance, options: A2APeersRo
       problem(reply, request, 401, 'authentication_required', 'Authentication required.');
       return null;
     }
+    // Approvals and sealed credentials live under the deployment scope, so the
+    // caller must belong to that same tenant. a2a.manage alone is not enough:
+    // a foreign tenant_admin must not read or mutate this deployment's peers.
+    // Mirrors a2a.ts's principal-vs-scope tenant check.
+    if (actor.tenantId !== tenantId) {
+      problem(
+        reply,
+        request,
+        403,
+        'a2a_scope_tenant_mismatch',
+        'A2A peer management is scoped to a different tenant.'
+      );
+      return null;
+    }
     if (!(await options.authorize(actor))) {
       problem(
         reply,

@@ -140,6 +140,7 @@ export function OfficePptAdvancedTools({
   fontTools,
   paragraphActions,
   alignmentActions,
+  lineSpacingAction,
   fillAction,
   onPresent,
   toolbarContainer
@@ -156,6 +157,7 @@ export function OfficePptAdvancedTools({
   fontTools?: ReactNode;
   paragraphActions?: ReactNode;
   alignmentActions?: ReactNode;
+  lineSpacingAction?: ReactNode;
   fillAction?: ReactNode;
   onPresent?: (fromStart: boolean) => void;
   toolbarContainer?: HTMLElement | null;
@@ -198,6 +200,7 @@ export function OfficePptAdvancedTools({
             fontTools={fontTools}
             paragraphActions={paragraphActions}
             alignmentActions={alignmentActions}
+            lineSpacingAction={lineSpacingAction}
             fillAction={fillAction}
             presentDisabled={locked || Boolean(session.dirty) || !onPresent}
             onPresent={onPresent}
@@ -244,6 +247,7 @@ export function OfficePptAdvancedTools({
                   <OfficePptParagraphTools
                     paragraphActions={paragraphActions}
                     alignmentActions={alignmentActions}
+                    lineSpacingAction={lineSpacingAction}
                   />
                 ) : null}
                 {!toolbarHidden ? <OfficePptDrawingTools fillAction={fillAction} /> : null}

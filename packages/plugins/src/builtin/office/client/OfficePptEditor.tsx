@@ -65,6 +65,7 @@ import { OfficeChartComposer } from './OfficeChartComposer';
 import { OfficePptTextBoxTools } from './OfficePptInsertMenus';
 import { OfficePptFontTools } from './OfficePptFontTools';
 import { OfficePptCharacterSpacing } from './OfficePptCharacterSpacing';
+import { OfficePptLineSpacing } from './OfficePptLineSpacing';
 import { OfficePptAdvancedTools } from './OfficePptAdvancedTools';
 import {
   OfficeColorPicker,
@@ -134,6 +135,8 @@ type PptParagraphPatch = {
   bullet?: 'none' | 'char' | 'number';
   bulletChar?: string;
   indentLevel?: number;
+  /** Percent of a single line, 100 = single spacing; matches the kernel command. */
+  lineSpacingPercent?: number;
 };
 const geometry = (element: OfficeElement): Bounds => ({
   xEmu: element.xEmu ?? 0,
@@ -1246,6 +1249,13 @@ export function OfficePptEditor({
   // to know whether *every* target is already at a bound.
   const canOutdent = indentLevels.some((level) => level > 0);
   const canIndent = indentLevels.some((level) => level < 8);
+  // Paragraphs without an explicit a:lnSpc render at PowerPoint's single
+  // spacing, so the meter reads them as 1 rather than "unset".
+  const lineSpacingValues = new Set(
+    paragraphFormatTargets.map((paragraph) => paragraph.lineSpacing ?? 1)
+  );
+  const lineSpacingMixed = lineSpacingValues.size > 1;
+  const currentLineSpacing = [...lineSpacingValues][0] ?? 1;
   const paragraphDisabled =
     styleDisabled || Boolean(textSelection && !exactTextTarget) || !paragraphFormatTargets.length;
   const fontTools = (
@@ -1604,6 +1614,15 @@ export function OfficePptEditor({
       </TextButton>
     </>
   ) : null;
+  const lineSpacingAction = textStyleEnabled ? (
+    <OfficePptLineSpacing
+      key={element?.elementId}
+      value={currentLineSpacing}
+      mixed={lineSpacingMixed}
+      disabled={paragraphDisabled}
+      onChange={(value) => styleParagraphs({ lineSpacingPercent: Math.round(value * 100) })}
+    />
+  ) : null;
   return (
     <div className="office-ppt-editor office-content-surface">
       <OfficePptAdvancedTools
@@ -1614,6 +1633,7 @@ export function OfficePptEditor({
         }
         fontTools={fontTools}
         paragraphActions={paragraphActions}
+        lineSpacingAction={lineSpacingAction}
         alignmentActions={
           textStyleEnabled ? (
             <>

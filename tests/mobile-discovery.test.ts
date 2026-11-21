@@ -16,7 +16,13 @@ const interfaceAddress: HostNetworkAddress = {
 /** Scripted native facility: discovery events are queued and drained via poll,
  * exactly as the Kotlin/Swift hosts deliver them. */
 function native(script: {
-  candidates?: Array<{ serviceName: string; address: string; port: number; version: string }>;
+  candidates?: Array<{
+    interfaceName?: string;
+    serviceName: string;
+    address: string;
+    port: number;
+    version: string;
+  }>;
   endAfterPolls?: number;
   startFails?: string;
   endError?: string;
@@ -36,7 +42,7 @@ function native(script: {
           return JSON.stringify({ error: { code: script.startFails, status: 503 } });
         if (scans > 1) return JSON.stringify({ error: { code: 'discovery_busy', status: 409 } });
         for (const candidate of script.candidates ?? [])
-          events.push({ kind: 'discovery', ...candidate });
+          events.push({ kind: 'discovery', interfaceName: 'wlan0', ...candidate });
         if (script.endAfterPolls === 0)
           events.push({ kind: 'discovery-end', code: script.endError });
         else if (script.endAfterPolls !== undefined)
@@ -117,6 +123,31 @@ describe('mobile mDNS discovery adapter', () => {
     expect(host.calls.some((call) => call.operation === 'discovery-stop')).toBe(true);
     transport.close();
   });
+  it('keeps only IPv4 candidates from the selected interface and subnet', async () => {
+    vi.useFakeTimers();
+    const peer = { serviceName: 'KeeCo', address: '192.0.2.12', port: 5000, version: '1' };
+    const host = native({
+      endAfterPolls: 0,
+      candidates: [
+        peer,
+        { ...peer, interfaceName: 'eth0', serviceName: 'other-interface' },
+        { ...peer, address: '198.51.100.8' },
+        { ...peer, address: '::1' }
+      ]
+    });
+    const transport = mobilePeerPlatform(host.facility);
+    try {
+      const scan = mobileDiscovery(transport).scan({
+        interfaceName: 'wlan0',
+        address: '192.0.2.30'
+      });
+      await vi.advanceTimersByTimeAsync(100);
+      expect((await scan).candidates.map((item) => item.serviceName)).toEqual(['KeeCo']);
+    } finally {
+      transport.close();
+    }
+  });
+
   it('enforces the single-flight scan from the portable service', async () => {
     vi.useFakeTimers();
     const host = native({ candidates: [], endAfterPolls: 1 });

@@ -96,7 +96,8 @@ internal class TrustedPeerTls(
                 val address = binding.address as? Inet4Address ?: continue
                 val internal = network.isLoopback || address.isLoopbackAddress
                 // mDNS browsing exists on this host; the flag is now truthful.
-                val discoveryAvailable = !internal && appContext != null
+                val discoveryAvailable = !internal && appContext != null &&
+                    NsdDiscovery.selectedNetwork(appContext, network.name, address.hostAddress ?: "") != null
                 result.put(JSONObject().put("interfaceName", network.name).put("address", address.hostAddress)
                     .put("family", "IPv4").put("cidr", "${address.hostAddress}/${binding.networkPrefixLength}")
                     .put("internal", internal).put("discoveryAvailable", discoveryAvailable))
@@ -121,7 +122,9 @@ internal class TrustedPeerTls(
         } ?: throw Refusal("discovery_interface_unavailable", 503)
         if (scans.size >= 2) throw Refusal("discovery_busy", 409)
         val scanId = ids.incrementAndGet()
-        val discovery = NsdDiscovery(manager, selected.getString("interfaceName"), context) { event ->
+        val network = NsdDiscovery.selectedNetwork(context, selected.getString("interfaceName"), address)
+            ?: throw Refusal("discovery_interface_unavailable", 503)
+        val discovery = NsdDiscovery(manager, interfaceName, network, address, context) { event ->
             event.put("scanId", scanId)
             if (!events.offer(event)) discoveryStop(scanId)
         }

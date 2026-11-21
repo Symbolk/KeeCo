@@ -5,13 +5,42 @@ import Network
 import Security
 import X509
 
+/// Best-effort Bonjour announcements must never evict a pending TLS completion.
+struct KeePeerEvents {
+  private var transport: [[String: Any]] = []
+  private var discovery: [[String: Any]] = []
+
+  mutating func appendTransport(_ event: [String: Any]) -> Bool {
+    guard transport.count < 64 else { return false }
+    transport.append(event)
+    return true
+  }
+
+  mutating func appendDiscovery(_ event: [String: Any]) {
+    if discovery.count >= 64 {
+      guard event["kind"] as? String == "discovery-end" else { return }
+      let candidate = discovery.firstIndex { $0["kind"] as? String == "discovery" }
+      discovery.remove(at: candidate ?? 0)
+    }
+    discovery.append(event)
+  }
+
+  mutating func poll() -> [[String: Any]] {
+    let replies = Array(transport.prefix(16))
+    transport.removeFirst(replies.count)
+    let announcements = Array(discovery.prefix(16 - replies.count))
+    discovery.removeFirst(announcements.count)
+    return replies + announcements
+  }
+}
+
 /// OS transport only. Pairing, grants, identity and session execution stay in the shared plugin.
 final class KeePeerTls {
   struct Refusal: Error { let code: String; var status = 403 }
   private let queue = DispatchQueue(label: "co.keeco.peer-tls")
   private let namespace: String
   private var sequence = 0
-  private var events: [[String: Any]] = []
+  private var events = KeePeerEvents()
   private var listeners: [Int: NWListener] = [:]
   private var connections: [Int: NWConnection] = [:]
   private var incoming: [Int: Int] = [:]
@@ -37,7 +66,7 @@ final class KeePeerTls {
         case "certificate-read": value = try certificate(string(input, "certificate"), now: (input["now"] as? Double).map { Date(timeIntervalSince1970: $0 / 1000) } ?? Date()).view
         case "listen": value = try listen(input)
         case "request": value = try request(input)
-        case "poll": value = Array(events.prefix(16)); events.removeFirst(min(events.count, 16))
+        case "poll": value = events.poll()
         case "respond": try respond(input); value = true
         case "cancel": end(integer(input, "id")); value = true
         case "stop": stop(integer(input, "id")); value = true
@@ -120,7 +149,7 @@ final class KeePeerTls {
     browser.stateUpdateHandler = stateUpdate
     browser.browseResultsChangedHandler = { [weak self] results, _ in
       guard let self else { return }
-      for case let result as NWBrowser.Result in results.prefix(8) {
+      for result in results.prefix(8) {
         guard case let .service(name, _, _, _) = result.endpoint else { continue }
         // Resolve address and TXT via a one-shot connection on the browse queue.
         let resolver = result
@@ -163,11 +192,10 @@ final class KeePeerTls {
         guard port > 0 else { return }
         self.queue.async {
           guard self.scans[scanId] != nil else { return }
-          self.events.append([
+          self.events.appendDiscovery([
             "kind": "discovery", "scanId": scanId, "serviceName": serviceName,
             "interfaceName": interfaceName, "address": host, "port": port, "version": version
           ])
-          self.trimEvents()
         }
       case .failed, .cancelled:
         break
@@ -182,10 +210,8 @@ final class KeePeerTls {
     browser.cancel()
     var event: [String: Any] = ["kind": "discovery-end", "scanId": scanId]
     if let code { event["code"] = code }
-    events.append(event)
-    trimEvents()
+    events.appendDiscovery(event)
   }
-  private func trimEvents() { if events.count > 64 { events.removeFirst(events.count - 64) } }
   private func certificate(_ pem: String, now: Date = Date()) throws -> (cert: SecCertificate, view: [String: Any]) {
     guard pem.utf8.count <= 16384 else { throw Refusal(code: "peer_certificate_invalid") }
     let parsed = try Certificate(pemEncoded: pem)
@@ -268,8 +294,7 @@ final class KeePeerTls {
   private func emit(_ event: [String: Any]) {
     guard !closed else { return }
     // Overflow closes native work; no unbounded queue or silent lost request.
-    guard events.count < 64 else { closeOnQueue(); return }
-    events.append(event)
+    if !events.appendTransport(event) { closeOnQueue() }
   }
   private func listen(_ input: [String: Any]) throws -> [String: Any] {
     guard listeners.count < 2 else { throw Refusal(code: "peer_rate_limited", status: 429) }
@@ -306,7 +331,7 @@ final class KeePeerTls {
     for listener in listeners.values { listener.cancel() }
     for connection in connections.values { connection.cancel() }
     for browser in scans.values { browser.cancel() }
-    listeners.removeAll(); connections.removeAll(); incoming.removeAll(); events.removeAll(); scans.removeAll()
+    listeners.removeAll(); connections.removeAll(); incoming.removeAll(); events = KeePeerEvents(); scans.removeAll()
   }
   func close() { queue.sync { closeOnQueue() } }
 

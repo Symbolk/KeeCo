@@ -1,6 +1,6 @@
 {
-  "release": "keeco-17c63e34df07",
-  "sourceDigest": "17c63e34df07335d769b9a4479da9354bd26c3193f1ccb4f4f28c2066bf62fe5",
+  "release": "keeco-aad7521c646f",
+  "sourceDigest": "aad7521c646f1fc43eaa5834ce627028926eec8a39842837feacfff12b37e3c7",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -24640,7 +24640,7 @@
     },
     {
       "file": "src/client/app/session/callPresentation.ts",
-      "sha256": "ff2b2f35bee6ffa7fd95407df1e59d5a0e3dff20a53c3979f82e1126bf9003fc"
+      "sha256": "3048cd4b4f077c70ae69e512c55ac70682138f5c87f1da428475e446bb07d8b3"
     },
     {
       "file": "src/client/app/session/collaborationTasks.ts",
@@ -28172,7 +28172,7 @@
     },
     {
       "file": "src/client/shared/assetLocalization.test.tsx",
-      "sha256": "16a0c1db2a23358aa15f8a65cc574d966c634a174b66cb3174946db46d5b0963"
+      "sha256": "288caa3606f84d9488b9ce2e84750d282eb9ead7b59a36bcf2790b3367f0773e"
     },
     {
       "file": "src/client/shared/assetLocalization.ts",

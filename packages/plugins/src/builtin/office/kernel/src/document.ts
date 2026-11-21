@@ -1117,8 +1117,7 @@ function assertTextFits(
       // The command carries no spacing; the rebuilt paragraphs inherit the
       // pPr of the native paragraph at the same index (clamped to the last),
       // exactly like preserveRuns clones paragraph properties.
-      lineSpacing:
-        element.paragraphs[Math.min(index, element.paragraphs.length - 1)]?.lineSpacing
+      lineSpacing: element.paragraphs[Math.min(index, element.paragraphs.length - 1)]?.lineSpacing
     }));
   } else {
     proposed = element.paragraphs.map(({ text, fontSizePt, lineSpacing }) => ({

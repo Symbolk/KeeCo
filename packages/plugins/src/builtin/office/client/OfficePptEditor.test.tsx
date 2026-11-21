@@ -1745,3 +1745,33 @@ it('does not report a mixed font for a uniformly formatted text box', async () =
   expect(within(panel).queryByText('混合格式')).toBeNull();
   expect(within(panel).getByText('宋体')).toBeTruthy();
 });
+
+it('keeps a layout-inherited title selectable and editable without a transform', () => {
+  // A PowerPoint title placeholder often carries no explicit a:xfrm and inherits
+  // its geometry from the slide layout, so the kernel reports transformEditable
+  // false. It still has bounds and text, so it must stay selectable and editable
+  // instead of being skipped from the interaction overlay (#184).
+  const inherited: OfficeElement = {
+    ...elements[0]!,
+    elementId: 'inherited-title',
+    name: '标题',
+    text: '内置标题',
+    paragraphs: [{ paragraphId: 'inherited-p', text: '内置标题' }],
+    transformEditable: false,
+    xEmu: 100_000,
+    yEmu: 100_000,
+    cxEmu: 2_000_000,
+    cyEmu: 800_000
+  };
+  render(
+    workspace(true, 'slide-1', {
+      slide: { slideId: 'slide-1', elements: [inherited] }
+    })
+  );
+  // The hit target exists even though the object cannot be dragged.
+  const target = screen.getByRole('button', { name: '选择 标题' });
+  fireEvent.click(target);
+  // Double-click enters text editing, which only needs the txBody, not an xfrm.
+  fireEvent.doubleClick(target);
+  expect(screen.getByRole('textbox', { name: '编辑 标题' })).toBeTruthy();
+});

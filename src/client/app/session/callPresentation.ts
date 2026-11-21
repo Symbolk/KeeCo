@@ -640,7 +640,7 @@ export function presentCall(value: unknown, language = i18n.language) {
         : undefined
       : undefined) ??
     officeLabel ??
-    (fileActivity ? interfaceCopy(names[identity]!, {}, language) : undefined) ??
+    (fileActivity && !toolDisplay ? interfaceCopy(names[identity]!, {}, language) : undefined) ??
     (skillRevisionRead
       ? interfaceCopy('读取技能版本', {}, language)
       : activity

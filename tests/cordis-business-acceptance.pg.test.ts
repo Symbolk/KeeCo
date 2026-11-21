@@ -10,7 +10,7 @@ import { nativeBundleFiles } from './helpers/native-bundle-fixture.js';
  */
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 import { SESSION_TITLE_INSTRUCTION } from '@keeco/execution-plane';
-import { DEFAULT_SESSION_TITLE } from '@keeco/plugins/builtin/sessions';
+import { DEFAULT_SESSION_TITLE } from '@keeco/plugins/sessions';
 import { configSchema, loadConfig } from '@keeco/config';
 import { createModelProviderFetch } from '@keeco/model-gateway';
 import { createPool, migrate } from '@keeco/storage';
@@ -406,6 +406,7 @@ describePg('authenticated Cordis business acceptance', () => {
     });
     const baseUrl = await listen(provider);
     closeFixture(provider);
+    cleanup.push(async () => releaseQueue());
     const model = await w.seedModel(person, baseUrl);
     const headers = { cookie: person.cookie };
     const call = async (method: 'POST' | 'GET', url: string, payload?: Record<string, unknown>) => {
@@ -442,7 +443,43 @@ describePg('authenticated Cordis business acceptance', () => {
         format: 'bundle',
         idempotencyKey: `${name}:${version}`,
         ...(expectedHeadDigest ? { expectedHeadDigest } : {}),
-        files: nativeBundleFiles(name, version, code, entryId).map((file) => ({
+        files: nativeBundleFiles(
+          name,
+          version,
+          code,
+          entryId,
+          [
+            {
+              id: 'measure',
+              title: 'Measure',
+              description: 'Measure input length',
+              output: {
+                type: 'object',
+                properties: { length: { type: 'integer' } },
+                required: ['length']
+              }
+            },
+            {
+              id: 'consult',
+              title: 'Consult',
+              description: 'Consult the governed model',
+              output: { type: 'string' }
+            }
+          ].map((op) => ({
+            ...op,
+            entry: entryId,
+            kind: 'tool' as const,
+            version: '1.0.0',
+            effect: 'none' as const,
+            permissions: [],
+            input: {
+              type: 'object',
+              properties: { text: { type: 'string' } },
+              required: ['text'],
+              additionalProperties: false
+            }
+          }))
+        ).map((file) => ({
           path: file.path,
           contentBase64: file.bytes.toString('base64')
         }))
@@ -505,6 +542,10 @@ describePg('authenticated Cordis business acceptance', () => {
         }
       ];
     };
+    async function boundConsultOperations(inputId: string) {
+      const tools = (await w.sealedPluginTools(inputId)) as { capability?: string }[];
+      return tools.filter((tool) => tool.capability === toolCapability);
+    }
     const run = async (plugins: Awaited<ReturnType<typeof selections>>, expected: string) => {
       const response = await w.send(person.cookie, {
         submissionToken: await w.newDraft(person.cookie),
@@ -523,7 +564,9 @@ describePg('authenticated Cordis business acceptance', () => {
           { timeout: 20000 }
         )
         .toContain(expected);
-      expect(await w.sealedPluginTools(accepted.inputId)).toHaveLength(plugins.length);
+      expect(await boundConsultOperations(accepted.inputId)).toHaveLength(
+        expected === 'NO_PLUGIN_SELECTED' ? 0 : 1
+      );
       return accepted;
     };
     const first = await selections();
@@ -584,7 +627,9 @@ describePg('authenticated Cordis business acceptance', () => {
     });
     expect(queueFirst.statusCode, queueFirst.body).toBe(202);
     const queueSession = queueFirst.json().sessionId;
-    await expect.poll(() => queueHeadAtProvider, { timeout: 5000 }).toBe(true);
+    // The head must reach tool execution before submitting the next input.
+    // Use the same dispatch budget as the other model-backed turns above.
+    await expect.poll(() => queueHeadAtProvider, { timeout: 20000 }).toBe(true);
     const queueNext = await w.send(person.cookie, {
       submissionToken: await w.newDraft(person.cookie),
       sessionId: queueSession,
@@ -626,11 +671,11 @@ describePg('authenticated Cordis business acceptance', () => {
         }),
         expect.objectContaining({
           run_role: 'continuation',
-          output: expect.stringContaining('NO_PLUGIN_SELECTED')
+          output: expect.stringContaining('1.0.0:INNER_RESULT')
         })
       ])
     );
-    expect(await w.sealedPluginTools(queueNext.json().inputId)).toEqual([]);
+    expect(await boundConsultOperations(queueNext.json().inputId)).toHaveLength(1);
 
     // Publish and trigger an Agent via the authenticated production launch surface.
     const plugin = (await call('GET', '/api/self/v1/plugins')).data.find(
@@ -827,7 +872,7 @@ describePg('authenticated Cordis business acceptance', () => {
       )
     ).rows;
     expect(workflowCall).toEqual([{ result: expect.objectContaining({ length: 8 }) }]);
-    await run([], 'NO_PLUGIN_SELECTED');
+    await run([], '1.0.0:INNER_RESULT');
     const foreign = await w.register('cordis-foreign');
     await w.seedModel(foreign, baseUrl);
     const denied = await w.send(foreign.cookie, {
@@ -941,7 +986,7 @@ describePg('authenticated Cordis business acceptance', () => {
           ).rows[0]?.output,
         { timeout: 20000 }
       )
-      .toContain('NO_PLUGIN_SELECTED');
+      .toContain('1.0.0:INNER_RESULT');
     await call('POST', `/api/v1/standard-plugins/installations/${id}/disable`, {
       expectedControlVersion: third[0]!.controlVersion
     });

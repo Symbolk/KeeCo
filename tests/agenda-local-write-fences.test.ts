@@ -5,18 +5,14 @@ import { afterEach, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import { SqliteRunStore } from '@keeco/agent-runtime';
 import { newEntityId } from '@keeco/ids';
-import {
-  SqliteProjects,
-  SqliteSessionStore,
-  SqliteRunBindingPort
-} from '@keeco/plugins/builtin/sessions';
+import { SqliteProjects, SqliteSessionStore, SqliteRunBindingPort } from '@keeco/plugins/sessions';
 import {
   createAgendaService,
   createAgendaMeetingPort,
   createSqliteAgendaStore,
   type AgendaService,
   type AgendaStore
-} from '@keeco/plugins/builtin/meeting-agenda';
+} from '@keeco/plugins/agenda';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];

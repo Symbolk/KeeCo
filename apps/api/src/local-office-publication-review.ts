@@ -8,7 +8,7 @@ import {
   OfficeArgumentError,
   OFFICE_PUBLICATION_WINDOW_MS,
   type OfficeServiceOptions
-} from '@keeco/plugins/builtin/office';
+} from '@keeco/plugins/documents';
 import { localDataGateway, dataGenerationBody } from './local-data-models.js';
 
 const REVIEW_VERSION = 'office-source-review-v13';

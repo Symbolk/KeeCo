@@ -8,12 +8,12 @@ import { formatFullDateTime } from '@keeco/shared/domain';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { MessageCircle } from 'lucide-react';
 import { type ReactNode } from 'react';
-import { DataSettings } from '@keeco/plugins/builtin/data/client/DataSettings';
+import { catalogProductDisplay } from './productDetailContributions';
 import { PluginAvailabilityStatus } from './PluginAvailabilityStatus';
 import { PluginBundledContents } from './PluginBundledContents';
 import { PluginDocumentation } from './PluginDocumentation';
 import { PluginIdentityIcon } from './PluginIdentityIcon';
-import { authoringIdentity } from '@keeco/shared/assets/logos/capabilities/authoring';
+import { authoringIdentity } from './authoringIdentity';
 import './authoringPlugin.css';
 import { PluginScenarioShowcase } from './PluginScenarioShowcase';
 import type { ProductDetailProps } from './localizedProductProps';
@@ -107,6 +107,7 @@ export function PluginProductDetail({
   useInterfaceLanguage();
   const { release } = document;
   const product = usePluginProductDisplay(document.product);
+  const detail = catalogProductDisplay(product);
   const authoring = authoringIdentity(product);
   const examples = pluginScenarios(product);
   const actions = document.actions.filter(
@@ -197,15 +198,13 @@ export function PluginProductDetail({
                 />
               ) : null
           },
-          ...(product.sourceNamespace === 'keeco-data' && product.packageKey === 'keeco-data'
-            ? [{ key: 'data-settings', label: interfaceCopy('设置'), children: <DataSettings /> }]
-            : []),
+          ...(detail.sections ?? []),
           {
             key: 'capabilities',
             label: interfaceCopy('能力与权限'),
             children: (
               <>
-                <PluginBundledContents product={product} />
+                <PluginBundledContents features={detail.features} />
                 {capabilityContent ??
                   (product.distributionSource !== 'bundled' && product.contracts.length > 0 ? (
                     <ul>
@@ -223,9 +222,9 @@ export function PluginProductDetail({
                 ) : (
                   <p>
                     {product.distributionSource === 'bundled'
-                      ? product.sourceNamespace === 'bundled' && product.packageKey === 'whiteboard'
-                        ? interfaceCopy('仅访问你明确分享的白板范围；锁定对象不会被修改。')
-                        : interfaceCopy('访问范围由当前账号及所用功能的权限控制。')
+                      ? interfaceCopy(
+                          detail.permission ?? '访问范围由当前账号及所用功能的权限控制。'
+                        )
                       : interfaceCopy('当前目录未提供权限清单，安装时以实际确认内容为准。')}
                   </p>
                 )}

@@ -14,16 +14,15 @@ import { resolveClickTarget } from './appweave-mcp-browser.js';
 
 // This executable is selected by the trusted host, never by a model argument.
 const entry = process.argv[2];
-const configuredRoot = process.env.APPWEAVE_REPO;
-if (!entry || !isAbsolute(entry) || !configuredRoot || !isAbsolute(configuredRoot))
+const root = process.env.APPWEAVE_REPO;
+if (!entry || !isAbsolute(entry) || !root || !isAbsolute(root))
   throw new Error('appweave_host_paths_required');
-const root = resolve(configuredRoot);
 await mkdir(root, { recursive: true });
 const workspace = new AppWeaveWorkspace(resolve(root));
 const guide = await readFile(
   new URL(
-    '../../../packages/plugins/src/builtin/appweave-mcp/agent-plugin/skills/appweave-mcp/SKILL.md',
-    import.meta.url
+    'skills/appweave-mcp/SKILL.md',
+    import.meta.resolve('@keeco/plugins/appweave-mcp/agent-plugin/plugin.json')
   ),
   'utf8'
 );
@@ -35,7 +34,7 @@ const workspacePaths = (text: string) => {
   return text;
 };
 const identity = { name: 'keeco-appweave', version: '1.0.0' };
-const upstream = await connectMcpStdioPeer({
+const peerOptions = {
   identity,
   command: process.execPath,
   args: [entry],
@@ -50,7 +49,44 @@ const upstream = await connectMcpStdioPeer({
       APPWEAVE_ORCHESTRATOR_URL: process.env.APPWEAVE_ORCHESTRATOR_URL
     }).filter((e): e is [string, string] => e[1] !== undefined)
   )
-});
+};
+const catalog = await connectMcpStdioPeer(peerOptions);
+type Peer = { client: typeof catalog; cdpPort?: number; calls: number; touched: number };
+const peers = new Map<string, Promise<Peer>>();
+// The installation shares engine services. Each conversation gets its own stdio browser driver.
+function peerFor(scope: string): Promise<Peer> {
+  const found = peers.get(scope);
+  if (found) return found;
+  if (peers.size >= 32)
+    throw new Error('appweave_browser_session_limit: close an idle browser session');
+  const pending = connectMcpStdioPeer(peerOptions)
+    .then((client): Peer => ({ client, calls: 0, touched: Date.now() }))
+    .catch((error: unknown) => {
+      peers.delete(scope);
+      throw error;
+    });
+  peers.set(scope, pending);
+  return pending;
+}
+// Release abandoned drivers without interrupting an open browser or an active invocation.
+const sweep = setInterval(() => {
+  for (const [scope, pending] of peers) {
+    void pending
+      .then(async (peer) => {
+        if (
+          peers.get(scope) === pending &&
+          !peer.cdpPort &&
+          !peer.calls &&
+          peer.touched < Date.now() - 60_000
+        ) {
+          peers.delete(scope);
+          await peer.client.close();
+        }
+      })
+      .catch(() => undefined);
+  }
+}, 30_000);
+sweep.unref();
 const files = z.object({
   action: z.enum(['list', 'read', 'search', 'write', 'copy', 'replace']),
   path: z.string(),
@@ -81,7 +117,6 @@ const extraTools: Tool[] = [
     inputSchema: schema(execution)
   }
 ];
-let cdpPort: number | undefined;
 const browserTools = new Set([
   'browser_list_pages',
   'browser_screenshot',
@@ -93,7 +128,7 @@ const browserTools = new Set([
   'page_wait'
 ]);
 async function listTools() {
-  const listed = await upstream.listTools();
+  const listed = await catalog.listTools();
   return {
     tools: [
       ...listed.tools.map((t) => {
@@ -114,6 +149,16 @@ async function listTools() {
 }
 async function callTool(params: StdioCallParams, signal: AbortSignal): Promise<StdioToolResult> {
   const { name } = params;
+  const key = params._meta?.['ac.cn.tlaic.keeco/conversation'];
+  // Standalone stdio clients have exactly one conversation per transport.
+  const scope =
+    key === undefined
+      ? 'standalone'
+      : z
+          .string()
+          .regex(/^[a-f0-9]{64}$/)
+          .parse(key);
+  let peer: Peer | undefined;
   try {
     let result: unknown;
     if (name === 'workspace_files') {
@@ -141,15 +186,20 @@ async function callTool(params: StdioCallParams, signal: AbortSignal): Promise<S
         args.action,
         args.operation,
         args.input,
-        cdpPort,
-        signal
+        (await peers.get(scope))?.cdpPort,
+        signal,
+        scope
       );
     } else {
       const args = { ...params.arguments };
-      // Upstream launches on a random port but defaults later tools to 9222.
-      // Keep omitted ports on the browser owned by this live MCP session.
-      if (browserTools.has(name) && args['cdpPort'] === undefined && cdpPort !== undefined)
-        args['cdpPort'] = cdpPort;
+      peer = await peerFor(scope);
+      peer.calls++;
+      const cdpPort = peer.cdpPort;
+      if (browserTools.has(name) || name === 'browser_close') {
+        if (!cdpPort || (args['cdpPort'] !== undefined && args['cdpPort'] !== cdpPort))
+          throw new Error('appweave_browser_launch_required_for_session');
+        if (browserTools.has(name)) args['cdpPort'] = cdpPort;
+      }
       if (name === 'layer_collect' && args['layer'] === '03-context-model') {
         const txId = z
           .string()
@@ -163,7 +213,12 @@ async function callTool(params: StdioCallParams, signal: AbortSignal): Promise<S
           undefined,
           signal
         );
-        if (checked.exitCode !== 0) throw new Error(checked.stderr || checked.stdout);
+        if (checked.exitCode !== 0)
+          throw new Error(
+            checked.stderr ||
+              ('executionError' in checked && checked.executionError) ||
+              checked.stdout
+          );
       }
       if (name === 'page_click') {
         if (!args['selector'])
@@ -177,7 +232,8 @@ async function callTool(params: StdioCallParams, signal: AbortSignal): Promise<S
       }
       if (name === 'browser_launch') {
         // One approved installation owns this browser profile, separate from daily browser data.
-        args['userDataDir'] = join(root, '.appweave', 'chrome-profile');
+        args['userDataDir'] = join(root, '.appweave', 'chrome-profile', scope);
+        args['port'] = 0;
       }
       if (name === 'skill_export') {
         const destination = join(
@@ -192,7 +248,7 @@ async function callTool(params: StdioCallParams, signal: AbortSignal): Promise<S
         args['dest'] =
           process.platform === 'win32' ? '//?/' + destination.replaceAll('\\', '/') : destination;
       }
-      const response = await upstream.callTool(
+      const response = await peer.client.callTool(
         { name, arguments: args },
         { timeout: 180000, signal: signal }
       );
@@ -200,8 +256,15 @@ async function callTool(params: StdioCallParams, signal: AbortSignal): Promise<S
         for (const part of response.content)
           if (part.type === 'text') {
             const match = /CDP 端点: http:\/\/127\.0\.0\.1:(\d+)/.exec(part.text);
-            if (match) cdpPort = Number(match[1]);
+            if (match) peer.cdpPort = Number(match[1]);
           }
+      }
+      if (name === 'browser_close' && !response.isError) {
+        delete peer.cdpPort;
+        if (peer.calls === 1) {
+          peers.delete(scope);
+          await peer.client.close();
+        }
       }
       return {
         ...response,
@@ -223,11 +286,22 @@ async function callTool(params: StdioCallParams, signal: AbortSignal): Promise<S
       isError: true,
       content: [{ type: 'text', text: error instanceof Error ? error.message : String(error) }]
     };
+  } finally {
+    if (peer) {
+      peer.calls--;
+      peer.touched = Date.now();
+    }
   }
 }
 await serveMcpStdioTools({
   identity,
   list: listTools,
   call: callTool,
-  close: () => upstream.close()
+  async close() {
+    clearInterval(sweep);
+    await Promise.allSettled([
+      catalog.close(),
+      ...[...peers.values()].map(async (p) => (await p).client.close())
+    ]);
+  }
 });

@@ -1,8 +1,15 @@
+import { pgDelegationCommand } from '@keeco/plugins/sessions';
+import { createSessionsResourcePlugin } from '@keeco/plugins/sessions';
+import { createProjectsResourcePlugin } from '@keeco/plugins/projects';
+import { createFilesResourcePlugin } from '@keeco/plugins/files';
+import { hostBundleRestoreFilter } from './builtin-bundles.js';
+import { createNotificationsResourcePlugin } from '@keeco/plugins/notifications';
+import { declaredBundleAccess } from './declared-bundle-access.js';
 import { publicSkillSource } from './public-skill-network.js';
 import { DNSAddressResolver, SafeWebTransport } from '@keeco/websearch';
 import { workspaceSkillProvider } from './workspace-skill-provider.js';
-import { SessionAgentProviders } from '@keeco/plugins/builtin/agents';
-import { SessionSkillProviders } from '@keeco/plugins/builtin/skills';
+import { SessionAgentProviders } from '@keeco/plugins/agents';
+import { SessionSkillProviders } from '@keeco/plugins/skills';
 import { installedSessionSkillProvider } from './session-skill-providers.js';
 import { installedSkillCatalog, type InstalledCatalogOptions } from './installed-skill-catalog.js';
 import {
@@ -17,11 +24,10 @@ import {
 import {
   CommunityError,
   communitySkillSource,
-  defaultCommunity,
-  createLingjiCommunityPlugin
-} from '@keeco/plugins/builtin/lingji-community';
+  defaultCommunity
+} from '@keeco/plugins/lingji-community';
+import { createLingjiCommunityPlugin } from '@keeco/plugins/lingji-community';
 import { recentRegistryCalls } from './mcp-registry-calls.js';
-import { registerPackageArchive } from './package-archive.js';
 import { feishuPermissionDirectory } from './feishu-permission-directory.js';
 import { registerFeishuPermissionRoutes } from './feishu-plugin-permissions.js';
 import {
@@ -29,7 +35,7 @@ import {
   webAccountPluginInstallation,
   webFeishuInstallation
 } from './web-feishu-installation.js';
-import { createFeishuPlugin } from '@keeco/plugins/builtin/feishu';
+import { createFeishuPlugin } from '@keeco/plugins/feishu';
 import { PgVideoJobStore, startVideoGatewayPump } from '@keeco/model-gateway';
 import { createGovernedVideoGateway } from '@keeco/execution-plane';
 import { assertGatewayKeyAddress, assertGatewayKeyScope } from './gateway-key-policy.js';
@@ -50,12 +56,12 @@ import {
   createPgChannelBindingUserReader,
   createPgChannelBindingAuditWriter
 } from './storage/channel-binding-pg.js';
-import { selectApplicationStorage } from '@keeco/config';
+import { apiOrigin, selectApplicationStorage } from '@keeco/config';
 import { desktopDownloadRoot, downloadPublisherPath } from '@keeco/contracts/download-publisher';
-import { InternalTodos } from '@keeco/plugins/builtin/personal-todos';
+import { InternalTodos } from '@keeco/plugins/todos';
 import { webTodoRuntime } from '@keeco/execution-plane';
 import { registerAccountTodoDeviceRoute } from './todo-account-device.js';
-import { deliverTodoReminders, startTodoReminderPump } from '@keeco/plugins/builtin/personal-todos';
+import { deliverTodoReminders, startTodoReminderPump } from '@keeco/plugins/todos';
 import { configurationDeprecations } from '@keeco/config';
 import { webCompositionPatches } from './web-composition-patches.js';
 import { officeHistoryInputGuard } from './local-office-history-input.js';
@@ -69,7 +75,7 @@ import {
   executionCapacity
 } from '@keeco/agent-runtime';
 import { adoptedGraphSteerInputIds, hasGraphDriverState } from '@keeco/agent-runtime/graph';
-import { ExternalContentScanner } from '@keeco/app-store';
+import { ExternalContentScanner } from '@keeco/plugin-platform/resources';
 import type { AutomationHost } from '@keeco/automation';
 import { createAutomationSkillsPlugin } from '@keeco/automation/skills';
 import {
@@ -192,10 +198,7 @@ import {
   OptimizationRegistry,
   createOptimizationRegistryPlugin
 } from '@keeco/optimization-runtime';
-import {
-  creatorSessionOwnedTools,
-  optimizationSessionOwnedTools
-} from '@keeco/plugins/builtin/authoring';
+import { creatorSessionOwnedTools, optimizationSessionOwnedTools } from '@keeco/plugins/authoring';
 import {
   BrowserFrameSource,
   BrowserHumanPort,
@@ -205,30 +208,26 @@ import {
   RemoteBrowserProvider,
   createBrowserUseCordisPlugin,
   defineBrowserUsePlugin
-} from '@keeco/plugins/builtin/browser';
-import { createCodingPlugin } from '@keeco/plugins/builtin/coding';
+} from '@keeco/plugins/browser';
+import { createCodingPlugin } from '@keeco/plugins/coding';
 import {
   ProviderRegistry as ComputerProviderRegistry,
   createComputerUseCordisPlugin,
   defineComputerUsePlugin
-} from '@keeco/plugins/builtin/computer';
-import { createFeishuAppAuthMethod } from '@keeco/plugins/builtin/connectors/feishu';
-import { createGiteeProviderPlugin } from '@keeco/plugins/builtin/connectors/gitee';
-import { createGithubProviderPlugin } from '@keeco/plugins/builtin/connectors/github';
+} from '@keeco/plugins/computer-use';
+import { createFeishuAppAuthMethod } from '@keeco/plugins/feishu';
+import { createGiteeProviderPlugin } from '@keeco/plugins/gitee';
+import { createGithubProviderPlugin } from '@keeco/plugins/github';
 import {
   PgGenuiStore,
   createGenuiActionHandlers,
   createGenuiPlugin,
   type GenuiSurfacePort
-} from '@keeco/plugins/builtin/interactions';
-import {
-  createMeetingPlugin,
-  createPgMeetingStore,
-  meetingProjection
-} from '@keeco/plugins/builtin/meeting';
+} from '@keeco/plugins/interactions';
+import { createMeetingPlugin } from '@keeco/plugins/meeting';
+import { createPgMeetingStore, meetingProjection } from '@keeco/plugins/meeting';
 import {
   artifactTemplateBlobs,
-  createDocumentOfficePlugin,
   membershipVisibleTenants,
   officeManagement,
   officeProjection,
@@ -236,19 +235,20 @@ import {
   pgOfficeTemplateCatalog,
   type OfficeHost,
   type OfficePluginOptions
-} from '@keeco/plugins/builtin/office';
-import { createPersonalTodosPlugin } from '@keeco/plugins/builtin/personal-todos';
+} from '@keeco/plugins/documents';
+import { createDocumentOfficePlugin } from '@keeco/plugins/documents';
+import { createPersonalTodosPlugin } from '@keeco/plugins/todos';
 import {
   PgProjects,
   PgProjectFiles,
   PgProjectMaterials,
   readProjectWorkspaceState
-} from '@keeco/plugins/builtin/sessions';
-import { AkoError, PgAkoStore, SkillsAdmin, type SkillsHost } from '@keeco/plugins/builtin/skills';
+} from '@keeco/plugins/sessions';
+import { AkoError, PgAkoStore, SkillsAdmin, type SkillsHost } from '@keeco/plugins/skills';
 import {
-  AgentAppStoreSource,
-  ModelAppStoreSource,
-  SkillAppStoreSource,
+  AgentPublicationSource,
+  ModelPublicationSource,
+  SkillPublicationSource,
   pluginResourceRegistration,
   authMethodRegistration,
   createBusinessToolContributions,
@@ -263,13 +263,13 @@ import { createSkillOptimizerPlugin } from '@keeco/skill-optimizer';
 import { registerAgentSessionDebugRoutes } from './agent-session-debug.js';
 import { pgAgentStoreAuthority } from './agent-store-authority.js';
 import { agentAuthoringPrincipal, agentStorePublisher } from './agent-store-publication.js';
-import { appStoreEnterpriseAuthorization } from './app-store-enterprise.js';
+import { resourceEnterpriseAuthorization } from './plugin-resource-enterprise.js';
 import {
   captureExternalPublicationAuthority,
   externalArtifactCipher,
   webExternalPublicationAuthority
-} from './app-store-external.js';
-import { registerAppStoreRoutes } from './app-store.js';
+} from './plugin-resource-external.js';
+import { registerPluginResourceRoutes } from './plugin-resources.js';
 import { registerCapabilityPermissionRoutes } from './capability-permissions.js';
 import { CLOUD_PEER_SESSION_PATHS, registerCloudPeerSessions } from './cloud-peer-sessions.js';
 import { CommunityModelHub, registerCommunityModelHubRoutes } from './community-model-hub.js';
@@ -584,7 +584,7 @@ import {
   type ModelCatalogStore,
   type ModelPrincipal
 } from '@keeco/model-gateway';
-import { NotificationService, PgNotificationStore } from '@keeco/notifications';
+import { NotificationService, PgNotificationStore } from '@keeco/plugins/notifications';
 import {
   PgHumanDecisions,
   PgPluginOwnerStore,
@@ -613,10 +613,10 @@ import {
   createMcpAuthMethod,
   createOAuthPkceAuthMethod,
   createSecretInputAuthMethod
-} from '@keeco/plugins/builtin/connections';
-import { createWebDeviceLinkPlugin } from '@keeco/plugins/builtin/device-link';
-import { createHttpRequestProviderPlugin } from '@keeco/plugins/builtin/connectors/http-request';
-import { PgCredentialStore, createCredentialsPlugin } from '@keeco/plugins/builtin/credentials';
+} from '@keeco/plugins/connections';
+import { createWebDeviceLinkPlugin } from '@keeco/plugins/device-link';
+import { createHttpRequestProviderPlugin } from '@keeco/plugins/http-request';
+import { PgCredentialStore, createCredentialsPlugin } from '@keeco/plugins/credentials';
 import {
   PgSkillHubStore,
   PgSkillPublicationStore,
@@ -628,7 +628,7 @@ import {
   SkillService,
   sha256Digest,
   type HubSourceConfig
-} from '@keeco/plugins/builtin/skills';
+} from '@keeco/plugins/skills';
 import {
   InstalledMcpOwner,
   PgInstalledMcpStore,
@@ -750,22 +750,19 @@ import {
   WorkflowDebugService,
   WorkflowLifecycleService,
   type AgentAuthoringAuthorization
-} from '@keeco/plugins/builtin/agents';
-import {
-  KNOWLEDGE_PERM_CONTENT_MANAGE,
-  createKnowledgeService
-} from '@keeco/plugins/builtin/knowledge';
-import { createMemoryContextPlugin, memoryWriteContributor } from '@keeco/plugins/builtin/memory';
-import { ResearchTools } from '@keeco/plugins/builtin/research';
-import { PgHubContributionStore } from '@keeco/plugins/builtin/skills';
+} from '@keeco/plugins/agents';
+import { KNOWLEDGE_PERM_CONTENT_MANAGE, createKnowledgeService } from '@keeco/plugins/knowledge';
+import { createMemoryContextPlugin, memoryWriteContributor } from '@keeco/plugins/memory';
+import { ResearchTools } from '@keeco/plugins/research';
+import { PgHubContributionStore } from '@keeco/plugins/skills';
 import {
   BoundCredentialCodec,
   PgPolicyStore,
   PgWebSearchAudit,
   createWebSearchUsageAdapter,
   type WebSearchService
-} from '@keeco/plugins/builtin/websearch';
-import { WorkManagement } from '@keeco/plugins/builtin/work-management';
+} from '@keeco/plugins/websearch';
+import { WorkManagement } from '@keeco/plugins/work-management';
 import {
   PgA2APeerApprovalStore,
   PgA2APeerCredentialVault,
@@ -777,6 +774,7 @@ import { archiveDueTraceTenants, createGatewayTraceSink } from '@keeco/traces';
 import type { FastifyRequest } from 'fastify';
 import { platform as skillHubHostPlatform } from 'node:os';
 import { registerA2APeersRoutes } from './a2a-peers.js';
+import { registerPublicAgentCards } from './a2a-cards.js';
 import { SessionA2AProjection } from './a2a-session.js';
 import { defineA2AProductionPlugin, defineSecretsBoxPeerCredentials } from './a2a.js';
 import { registerAccountContextRoutes } from './account-contexts.js';
@@ -784,7 +782,7 @@ import { registerAccountQuotaRoutes } from './account-quotas.js';
 import { registerAgentAttachmentRoutes } from './agent-attachments.js';
 import { registerAgentCandidateConfigurationRoutes } from './agent-candidate-configuration.js';
 import { registerAgentCandidateEvidenceRoutes } from './agent-candidate-evidence.js';
-import { readAgentGrants } from './agent-release-grants.js';
+import { mayUseAgentCardRelease, readAgentGrants } from './agent-release-grants.js';
 import { registerAgentCenterRoutes } from './agent-center.js';
 import { registerAgentConstructionRoutes } from './agent-construction.js';
 import { registerAgentConvRoutes } from './agent-conversations.js';
@@ -802,6 +800,7 @@ import {
 import { registerArtifactRoutes } from './artifacts.js';
 import { registerAuthRoutes } from './auth.js';
 import { automationProjectGuard, registerAutomationRoutes } from './automations.js';
+import { cordisInventory } from './cordis-inventory.js';
 import { bundledPluginCatalog } from './bundled-plugin-catalog.js';
 import { unavailableBundledChannels } from './bundled-plugin-readiness.js';
 import { registerConversionRoutes } from './conversion.js';
@@ -885,8 +884,7 @@ import { registerServiceAccountRoutes } from './service-accounts.js';
 import { webPluginPolicy } from './web-plugin-policy.js';
 import { WebPluginAdmission } from './web-plugin-admission.js';
 import { HostBundleOwner, readHostBundle, selectBundleOwner } from './builtin-bundles.js';
-import { linKeeMemOffer } from './linkeemem-offer.js';
-import { createHostResourcePlugin } from './host-resource-plugin.js';
+import { linkeeMemOffer } from './linkeemem-offer.js';
 import { createSessionGuard, readSessionToken } from './session-auth.js';
 import { registerSessionMemoryRoutes } from './session-memory.js';
 import { registerSessionPluginRoutes } from './session-plugins.js';
@@ -991,7 +989,7 @@ import {
   type SyncDomainPort,
   type SyncResourceKind,
   type SyncSelection
-} from '@keeco/plugins/builtin/sessions';
+} from '@keeco/plugins/sessions';
 import { registerConnectionTransportRoutes } from './connection-transport.js';
 import { registerDelegationTransportRoutes } from './delegation-transport.js';
 import { DEVICE_RESOURCE_PATHS, registerDeviceResources } from './device-resources.js';
@@ -1048,8 +1046,8 @@ type BuildAppOptions = {
       import('@keeco/connections').RepositoryHostingOptions
     >
   >;
-  repositoryPushTransport?: import('@keeco/plugins/builtin/project-files').RepositoryPushTransportFactory;
-  repositoryCloneRunner?: import('@keeco/plugins/builtin/project-files').RepositoryCloneRunner;
+  repositoryPushTransport?: import('@keeco/plugins/project-files').RepositoryPushTransportFactory;
+  repositoryCloneRunner?: import('@keeco/plugins/project-files').RepositoryCloneRunner;
   speechModelDial?: typeof import('@keeco/asr').dialAliyunDashScopeAt;
   /** Host-owned capacity policy shared by catalog Run, native, ad-hoc and consolidation calls. */
   contextBudget?: import('@keeco/model-gateway').ContextBudgetPolicy;
@@ -2491,8 +2489,6 @@ async function buildAppCore(
           retained: async (fact) =>
             (await videoJobs!.retained(fact)) ||
             (await pgPluginArtifactRetainer(pool).retained(fact)) ||
-            (await runtime.context.get('pluginResources')?.packageArchive.retained(fact)) ===
-              true ||
             (await externalArtifactRetainer?.retained(fact)) === true ||
             officeTemplateBytesRetained(
               async (sql, params) => (await pool.query(sql, params as never[])).rows,
@@ -2560,7 +2556,7 @@ async function buildAppCore(
         adapters: {
           ...(accountParticipation && resourceAuthorization
             ? {
-                enterprise: appStoreEnterpriseAuthorization(
+                enterprise: resourceEnterpriseAuthorization(
                   accountParticipation,
                   resourceAuthorization
                 )
@@ -2776,7 +2772,33 @@ async function buildAppCore(
               () =>
                 registerNativeCapability(runtime.harness, request, context.actor.tenantId, (name) =>
                   bundleSession?.target.describeCapability?.(name)
-                )
+                ),
+              declaredBundleAccess(context, {
+                artifacts,
+                withArtifactRead: async (p, id, task) => {
+                  if (!applicationPolicy) throw Error('plugin_resource_resolver_unavailable');
+                  return applicationPolicy.withResourceAccess(
+                    p.accountAuthentication,
+                    { userId: p.subjectId, tenantId: p.tenantId },
+                    'files',
+                    ['files.read'],
+                    async () => {
+                      const record = await artifacts.get(p.tenantId, id);
+                      if (record.personalSource !== 'personal-file-v1')
+                        throw Error('plugin_resource_forbidden');
+                      return task();
+                    }
+                  );
+                },
+                connections: () => runtime.context.connections,
+                platform: () => standardPluginsRef.current!,
+                principalOf: async (id) =>
+                  (await preparedConnectorAuthority.current?.principalOf(id)) ?? null,
+                isShipped: (key, digest) =>
+                  [...nativeBundles, ...accountBundles, feishuBundle].some(
+                    (b) => b.supply.packageKey === key && b.supply.digest === digest
+                  )
+              })
             ),
           read: async (context, id) => {
             const { stream } = await artifacts.open(context.actor.tenantId, id);
@@ -2802,6 +2824,7 @@ async function buildAppCore(
         'notifications',
         'files',
         'documents',
+        'agenda',
         'meeting',
         'directory'
       ] as const
@@ -2829,7 +2852,7 @@ async function buildAppCore(
     if (provider === 'feishu' || provider === 'feishu-calendar')
       return captureFeishu(scope.tenantId, scope.userId, reader);
     const bundle = accountBundles.find(
-      (bundle) => bundle.supply.packageKey === '@keeco/bundle-' + provider
+      (bundle) => bundle.supply.packageKey === '@keeco/plugins/' + provider
     );
     if (!bundle) return undefined;
     if (!pool) throw new PluginUnavailableError();
@@ -2849,7 +2872,9 @@ async function buildAppCore(
     : async () => {
         throw new PluginUnavailableError('飞书');
       };
-  const standardPlugins =
+  const directoryReader = (provider: string) =>
+    provider === 'feishu' ? runtime.context.get('feishuDirectory') : undefined;
+  const standardPlugins: StandardPluginService | null =
     standardPluginStore &&
     artifacts &&
     standardAuthority &&
@@ -2857,6 +2882,7 @@ async function buildAppCore(
       ? new StandardPluginService(standardPluginStore, {
           artifacts,
           authority: standardAuthority,
+          workspaceId: config.runtime.workspaceId,
           owners: {
             'session-command': commandPlugins,
             'bundle-host': webBundleHost
@@ -2935,7 +2961,7 @@ async function buildAppCore(
   const modelDescriptors = catalogStore ? new ModelDescriptorRevisionService(catalogStore) : null;
   const modelStoreSource =
     modelDescriptors && modelSourceAuthority
-      ? new ModelAppStoreSource(
+      ? new ModelPublicationSource(
           runtime.context.pluginResources.catalog,
           modelDescriptors,
           modelSourceAuthority
@@ -2944,7 +2970,7 @@ async function buildAppCore(
   if (modelStoreSource) runtime.context.pluginResources.attachModelSource(modelStoreSource);
   const skillStoreSource =
     pool && skills && skillPublications
-      ? new SkillAppStoreSource(
+      ? new SkillPublicationSource(
           runtime.context.pluginResources.catalog,
           skills,
           skillPublications,
@@ -3095,7 +3121,7 @@ async function buildAppCore(
   };
   const agentStoreSource =
     agentPlatformStore && pool && runtime.context.pluginResources
-      ? new AgentAppStoreSource(
+      ? new AgentPublicationSource(
           runtime.context.pluginResources.catalog,
           agentPlatformStore,
           pgAgentStoreAuthority(pool, authorizeAgentAuthoring),
@@ -3226,7 +3252,7 @@ async function buildAppCore(
     : null;
   if (credentialStore) {
     await composition.mount({
-      name: '@keeco/plugins/builtin/credentials',
+      name: '@keeco/plugins/credentials',
       plugin: createCredentialsPlugin(credentialStore)
     });
   }
@@ -3363,7 +3389,7 @@ async function buildAppCore(
       ...(skills && artifacts ? { skills, skillArtifacts: artifacts } : {})
     });
     const officeEntry = {
-      name: '@keeco/plugins/builtin/office',
+      name: '@keeco/plugins/documents',
       projection: runtimePluginControls
         ? { ...officeProjection, management: officeManagement }
         : officeProjection,
@@ -4566,7 +4592,7 @@ async function buildAppCore(
   }
   if (webTodos)
     await runtime.composition.mount({
-      name: '@keeco/plugins/builtin/personal-todos',
+      name: '@keeco/plugins/todos',
       plugin: createPersonalTodosPlugin(webTodos.service)
     });
   const nativePluginAdmission =
@@ -4582,10 +4608,8 @@ async function buildAppCore(
   if (pool && nativePluginAdmission) {
     await composition.mountAll([
       {
-        name: '@keeco/plugins/builtin/sessions',
-        plugin: createHostResourcePlugin({
-          name: 'keeco-sessions',
-          provide: 'sessionsPluginHost',
+        name: '@keeco/plugins/sessions',
+        plugin: createSessionsResourcePlugin({
           service: new PgSessionStore(pool),
           probe: async () => {
             await pool.query('SELECT id FROM sessions LIMIT 0');
@@ -4593,10 +4617,8 @@ async function buildAppCore(
         })
       },
       {
-        name: '@keeco/plugins/builtin/projects',
-        plugin: createHostResourcePlugin({
-          name: 'keeco-projects',
-          provide: 'projectsPluginHost',
+        name: '@keeco/plugins/projects',
+        plugin: createProjectsResourcePlugin({
           service: new PgProjects(pool),
           probe: async () => {
             await pool.query('SELECT id FROM projects LIMIT 0');
@@ -4606,10 +4628,8 @@ async function buildAppCore(
       ...(documentAttachments
         ? [
             {
-              name: '@keeco/plugins/builtin/files',
-              plugin: createHostResourcePlugin({
-                name: 'keeco-personal-files',
-                provide: 'filesPluginHost',
+              name: '@keeco/plugins/files',
+              plugin: createFilesResourcePlugin({
                 service: documentAttachments,
                 probe: async () => {
                   await pool.query('SELECT id FROM artifacts LIMIT 0');
@@ -4621,10 +4641,8 @@ async function buildAppCore(
       ...(notifications
         ? [
             {
-              name: '@keeco/plugins/builtin/notifications',
-              plugin: createHostResourcePlugin({
-                name: 'keeco-notifications',
-                provide: 'notificationsPluginHost',
+              name: '@keeco/plugins/notifications',
+              plugin: createNotificationsResourcePlugin({
                 service: notifications,
                 probe: async () => {
                   await pool.query('SELECT id FROM app_notifications LIMIT 0');
@@ -4652,7 +4670,7 @@ async function buildAppCore(
           await nativePluginAdmission.provision(proof);
       }
     });
-  const applicationPolicy =
+  const applicationPolicy: ReturnType<typeof webPluginPolicy> | undefined =
     pool && nativePluginAdmission ? webPluginPolicy(pool, nativePluginAdmission) : undefined;
   const fileReadPolicy: import('./files.js').FileReadPolicy | undefined = applicationPolicy
     ? (request, actor, capability, read) =>
@@ -5115,7 +5133,7 @@ async function buildAppCore(
       })
     });
     await composition.mount({
-      name: '@keeco/plugins/builtin/connections',
+      name: '@keeco/plugins/connections',
       projection: connectionsProjection,
       plugin: createConnectionsPlugin({
         resolveAccountId: async (tenantId, userId, reader) =>
@@ -5164,7 +5182,7 @@ async function buildAppCore(
       )
     );
     await composition.mount({
-      name: '@keeco/plugins/builtin/connectors/http-request/connector',
+      name: '@keeco/plugins/http-request',
       plugin: createHttpRequestProviderPlugin()
     });
     // §7.1.6 生成作用域的工具目录：按平台事实过滤的连接器操作清单。
@@ -5183,7 +5201,7 @@ async function buildAppCore(
   // connections host above exists (i.e. with a credential store).
   if (credentialStore && deviceTrust && accountIdentity)
     await composition.mount({
-      name: '@keeco/plugins/builtin/device-link',
+      name: '@keeco/plugins/device-link',
       plugin: createWebDeviceLinkPlugin(
         deviceTrust,
         async (token) => (await accountIdentity!.resolve(token))?.authentication.accountId ?? null
@@ -5223,7 +5241,7 @@ async function buildAppCore(
       : null;
   await composition.mountAll([
     {
-      name: '@keeco/plugins/builtin/lingji-community',
+      name: '@keeco/plugins/lingji-community',
       plugin: createLingjiCommunityPlugin(
         config.pluginCommunity ?? defaultCommunity,
         sealedCredentials
@@ -5244,14 +5262,14 @@ async function buildAppCore(
         : {})
     };
     await composition.mount({
-      name: '@keeco/plugins/builtin/connectors/github/provider',
+      name: '@keeco/plugins/github',
       plugin: createGithubProviderPlugin({
         ...options.repositoryHosting?.github,
         ...repositoryOptions
       })
     });
     await composition.mount({
-      name: '@keeco/plugins/builtin/connectors/gitee/provider',
+      name: '@keeco/plugins/gitee',
       plugin: createGiteeProviderPlugin({
         ...options.repositoryHosting?.gitee,
         ...repositoryOptions
@@ -5263,7 +5281,7 @@ async function buildAppCore(
       pool && secretsBox ? orgSnapshotLoader(pool, secretsBox, captureFeishu) : null;
     await composition.mountAll([
       {
-        name: '@keeco/plugins/builtin/feishu',
+        name: '@keeco/plugins/feishu',
         plugin: createFeishuPlugin({
           appAuth: authMethodRegistration(
             '@keeco/connections/auth-client-credentials',
@@ -6496,6 +6514,15 @@ async function buildAppCore(
       databaseMonitor: managementStores.databaseMonitor,
       audit: managementStores.audit,
       enterpriseAuth: managementStores.enterpriseAuth,
+      orgSyncProvider: async (tenantId, provider) => {
+        if (!secretsBox || !directoryReader(provider)) return;
+        try {
+          await captureFeishu(tenantId);
+          return 'feishu';
+        } catch (error) {
+          if (!(error instanceof PluginUnavailableError)) throw error;
+        }
+      },
       teams: managementStores.teams,
       directory: managementStores.directory,
       monthly: managementStores.monthly,
@@ -6677,8 +6704,6 @@ async function buildAppCore(
         resourceAuthorization,
         managementSessionService
       );
-      if (secretsBox)
-        currentStore.packageArchive.attach(artifacts, externalArtifactCipher(secretsBox));
       currentStore.attachExternalPublication(
         artifacts,
         config.appStoreScanner ? new ExternalContentScanner(config.appStoreScanner) : undefined,
@@ -6692,8 +6717,7 @@ async function buildAppCore(
       );
     }
   }
-  registerPackageArchive(app, () => runtime.context.get('pluginResources')?.packageArchive);
-  registerAppStoreRoutes(app, {
+  registerPluginResourceRoutes(app, {
     calendarSource: async (owner) =>
       (
         await runtime.context
@@ -6708,12 +6732,7 @@ async function buildAppCore(
           accountParticipation?.ownerContextOfAccount(accountId) ?? Promise.resolve(null)
       ),
     external: () => runtime.context.get('pluginResources')?.externalPublication,
-    service: () => runtime.context.pluginResources?.management,
-    initialize: async (owner) => {
-      const source = runtime.context.pluginResources?.nativeSource;
-      if (!source) throw new Error('app_store_unavailable');
-      return source.initialize(owner, { excludeSourceKey: 'feishu' });
-    }
+    service: () => runtime.context.pluginResources?.management
   });
   app.addHook('onSend', async (_request, reply, payload) => {
     if (String(reply.getHeader('content-type')).startsWith('text/html'))
@@ -7475,9 +7494,10 @@ async function buildAppCore(
     const unifiedGenuiSurfacesRef: {
       current: { store: PgSessionStore; admission: PgSessionAdmission } | null;
     } = { current: null };
-    if (pool && applicationPolicy) {
+    if (pool && applicationPolicy && nativePluginAdmission) {
       const unifiedSessionStore = new PgSessionStore(pool);
       await mountPgMeetingAgenda({
+        plugins: nativePluginAdmission,
         app,
         pool,
         context: runtime.context,
@@ -7486,7 +7506,7 @@ async function buildAppCore(
         workspaceId: scope.workspaceId
       });
       await composition.mount({
-        name: '@keeco/plugins/builtin/meeting',
+        name: '@keeco/plugins/meeting',
         projection: meetingProjection,
         plugin: createMeetingPlugin({
           ...(skills ? { skills } : {}),
@@ -9043,6 +9063,11 @@ async function buildAppCore(
       });
       sessionSurfaceRecovery = sessionSurfaceService;
       nativeSessionCapabilities = {
+        planRuntime: {
+          store: runStore!,
+          sessions: unifiedSessionStore,
+          commandId: pgDelegationCommand(pool)
+        },
         meetingTask: createSessionMeetingTaskTools(
           new CapabilityPermissions(pool, runtime.harness.capabilityCatalog.list),
           () => runtime.context.meeting
@@ -9401,7 +9426,7 @@ async function buildAppCore(
                 ),
               ...(workflowRunsHost
                 ? {
-                    checkGraph: (spec: import('@keeco/plugins/builtin/agents').AgentSpec) => {
+                    checkGraph: (spec: import('@keeco/plugins/agents').AgentSpec) => {
                       try {
                         const plan = compileSealedPlan(spec);
                         assertExecutableGraphPlan(plan);
@@ -9526,7 +9551,7 @@ async function buildAppCore(
                               provider,
                               hostname
                             );
-                          const reader = runtime.context.get('feishuDirectory');
+                          const reader = directoryReader(provider);
                           if (!reader) throw new PluginUnavailableError('飞书');
                           return reader(tenantId, hostname);
                         },
@@ -9700,7 +9725,7 @@ async function buildAppCore(
       });
     }
     // EC-05 sync transport, cloud side (C batch, interfaces.md §9.2): the
-    // PG-isomorphic stores from `@keeco/plugins/builtin/sessions` over the
+    // PG-isomorphic stores from `@keeco/plugins/sessions` over the
     // SAME pool, mounted only when a database exists. Only domains whose PG
     // tables live here are registered (session/artifact/document);
     // model-config is NOT registered this wave — its PG projection is unruled
@@ -9953,6 +9978,23 @@ async function buildAppCore(
         resolveActor: pluginActor
       });
       registerStandardPluginRoutes(app, {
+        connections: () => runtime.context.connections,
+        cordisInventory: async (actor) =>
+          cordisInventory({
+            runtime,
+            actor,
+            processVisible: actor.tenantId === config.runtime.tenantId,
+            bundles: [...nativeBundles, ...accountBundles, feishuBundle],
+            session: bundleSession,
+            native: await cordisPluginCatalog({
+              tenantId: actor.tenantId,
+              processTenantId: config.runtime.tenantId,
+              platform: [],
+              bootstrap: runtime.harness,
+              store: installationLifecycle?.store ?? new PgPluginPlatformStore(pool!),
+              pool: pool!
+            })
+          }),
         // Web accounts share the deployment-managed engine. A personal install observes its state.
         memoryServer: {
           status: async () => {
@@ -9982,14 +10024,14 @@ async function buildAppCore(
         hostBundles: [...nativeBundles, ...accountBundles, feishuBundle],
         service: standardPlugins,
         builtins: [
-          linKeeMemOffer,
+          linkeeMemOffer,
           ...[
             ...accountBundles,
             ...nativeBundles.filter(
-              (bundle) => bundle.supply.packageKey === '@keeco/bundle-device-link'
+              (bundle) => bundle.supply.packageKey === '@keeco/plugins/device-link'
             )
           ].map((bundle) => ({
-            key: bundle.supply.packageKey.slice('@keeco/bundle-'.length),
+            key: bundle.supply.packageKey.slice('@keeco/plugins/'.length),
             bundle,
             scope: async (actor: StandardActor) =>
               (await pgPluginOwner(pool!, actor.tenantId)).kind === 'account'
@@ -10237,6 +10279,14 @@ async function buildAppCore(
             runService: service,
             runStore,
             protocolStore: new PgA2AProtocolStore(pool),
+            mayUseRelease: (userId, agentId, releaseId) =>
+              mayUseAgentCardRelease(
+                pool,
+                { tenantId: scope.tenantId, userId },
+                agentId,
+                releaseId
+              ),
+            ...(apiRouteRun ? { routeRun: apiRouteRun } : {}),
             peerApprovals: a2aPeerApprovals,
             scope,
             // US11: accepted peer tasks project into unified Sessions.
@@ -10247,7 +10297,7 @@ async function buildAppCore(
             ...(a2aPeerCredentials ? { unsealPeerCredential: a2aPeerCredentials.unseal } : {})
           },
           {
-            baseUrl: `http://${config.server.host}:${config.server.port}`,
+            baseUrl: `${config.server.a2aPublicOrigin ? new URL(config.server.a2aPublicOrigin).origin : apiOrigin(config)}/a2a`,
             cookieName: config.identity.cookieName,
             // T7 deployment budgets for inbound peer traffic: 120 submissions
             // per peer per minute (replays of accepted intents never recount),
@@ -10286,6 +10336,8 @@ async function buildAppCore(
         inbound: runtime.context.a2aProtocol.inbound,
         authorization: runtime.context.a2aProtocol.authorization
       });
+      if (config.server.a2aPublicOrigin && unifiedGenuiSurfacesRef.current)
+        registerPublicAgentCards(app, runtime.context.a2aProtocol.inbound);
       app.route({
         method: ['GET', 'POST'],
         url: '/a2a/*',
@@ -10396,7 +10448,7 @@ async function buildAppCore(
     if (pool) {
       const coding = skills
         ? await runtime.composition.mount({
-            name: '@keeco/plugins/builtin/coding',
+            name: '@keeco/plugins/coding',
             plugin: createCodingPlugin(skills)
           })
         : null;
@@ -10530,7 +10582,7 @@ async function buildAppCore(
         lifecycle: agentLifecycle,
         ...(workflowRunsHost
           ? {
-              checkGraph: (spec: import('@keeco/plugins/builtin/agents').AgentSpec) => {
+              checkGraph: (spec: import('@keeco/plugins/agents').AgentSpec) => {
                 try {
                   const plan = compileSealedPlan(spec);
                   assertExecutableGraphPlan(plan);
@@ -11024,7 +11076,7 @@ async function buildAppCore(
       // and releases the provider through its fiber. The composition root's
       // shutdown hook still calls close(); the bundle memoizes it.
       await composition.mount({
-        name: '@keeco/plugins/builtin/browser',
+        name: '@keeco/plugins/browser',
         plugin: createBrowserUseCordisPlugin(browserUsePlugin)
       });
     }
@@ -11084,7 +11136,7 @@ async function buildAppCore(
       // Module ownership: the computer builtin plugin registers
       // `ctx.computerUse` and releases the provider through its fiber.
       await composition.mount({
-        name: '@keeco/plugins/builtin/computer',
+        name: '@keeco/plugins/computer-use',
         plugin: createComputerUseCordisPlugin(computerUsePlugin)
       });
     }
@@ -11175,7 +11227,7 @@ async function buildAppCore(
             app.log.warn(`interaction frame dropped (${reason})`);
           }
         },
-        (resourceId, frame) => interactionHub.ingest(resourceId, frame)
+        interactionHub
       );
       frameSource.start();
       // Boot-time visibility (2026-10-15 S3 rerun-15-08 lesson): a zero-frame
@@ -11452,7 +11504,13 @@ async function buildAppCore(
           context: {
             canResumeRun: async (runId) =>
               !!interactionAccountDirectory &&
-              canResumeInteractionRun(runStore, interactionAccountDirectory, runId, accountId),
+              canResumeInteractionRun(
+                runStore,
+                interactionAccountDirectory,
+                runId,
+                accountId,
+                interactionActiveResources
+              ),
             closeResource: async (resourceId) => {
               const resource = await interactionStore.getResource(resourceId);
               if (resource?.status === 'closed') return { confirmed: true, leftovers: [] };
@@ -11548,6 +11606,8 @@ async function buildAppCore(
                     interactionHuman.observeLive(resourceId, modes),
                   ...(interactionAttachments
                     ? {
+                        liveFramePixels: (resourceId: string, dataRef: string) =>
+                          interactionHub.ring(resourceId)?.livePixels(dataRef),
                         frameAvailable: (resourceId: string, attachmentId: string) =>
                           interactionHub.ring(resourceId)?.hasDataRef(attachmentId) ?? false,
                         openAttachment: (input: { attachmentId: string; asSubjectId: string }) =>
@@ -12214,7 +12274,12 @@ async function buildAppCore(
         ? registerPeerRelayRoutes(
             app,
             new PgDeviceAccess(pool, deviceTrust),
-            config.peerRelay?.stunServers
+            config.peerRelay?.stunServers,
+            (config.peerRelay?.iceServers ?? []).map((server) => ({
+              urls: server.url,
+              ...(server.username !== undefined ? { username: server.username } : {}),
+              ...(server.credential !== undefined ? { credential: server.credential } : {})
+            }))
           )
         : undefined;
     app.get('/api/v1/account/devices/presence', { websocket: true }, (socket) => {
@@ -12768,7 +12833,11 @@ async function buildAppCore(
       // lease TTL either way.
     }
 
-    if (standardPlugins) await standardPlugins.restoreProcessResources(['bundle-host']);
+    if (standardPlugins)
+      await standardPlugins.restoreProcessResources(
+        ['bundle-host'],
+        hostBundleRestoreFilter([...nativeBundles, ...accountBundles, feishuBundle])
+      );
     await app.ready();
     if (!runtime.harness.activeGeneration)
       monitor.record({

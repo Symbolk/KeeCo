@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { ProPageContainer } from '@keeco/components/advanced';
 import { Button } from '@keeco/components/basic';
-import './ConsolePolicy.css';
+import '@keeco/components/advanced/ConsolePolicy.css';
 import './SandboxGovernancePage.css';
 import {
   loadSandboxGovernance,

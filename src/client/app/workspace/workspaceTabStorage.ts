@@ -24,6 +24,13 @@ const object = (value: unknown): value is Record<string, unknown> =>
 function descriptor(value: unknown): SessionTab | undefined {
   if (!object(value) || !text(value.key) || !text(value.title, 1024)) return;
   const { key, title, kind } = value;
+  if (
+    kind === 'session-agent' &&
+    value.memberKey !== 'coordinator' &&
+    text(value.memberKey, 512) &&
+    key === 'session-agent:' + value.memberKey
+  )
+    return { kind, key, memberKey: value.memberKey, title };
   if (kind === 'kee' && key === 'kee') return { kind, key, title: 'Kee' };
   if (kind === 'plugin') return readPluginWorkspaceTab(value);
   if (kind === 'resource') return readResourceTab(value);
@@ -137,7 +144,7 @@ export function readWorkspaceLayout(scope: string): WorkspaceLayout | undefined 
     const guide = decoded.find((tab) => tab.kind === 'start');
     const tabs = decoded.filter((tab) => tab.kind !== 'start' || tab === guide);
     const active =
-      value.active === null
+      value.active === null || value.active === 'session-agent:coordinator'
         ? null
         : (tabs.find((tab) => tab.key === value.active)?.key ?? tabs[0]?.key ?? null);
     return {
@@ -149,7 +156,9 @@ export function readWorkspaceLayout(scope: string): WorkspaceLayout | undefined 
       ...(tabs.some((tab) => tab.key === value.lastActive)
         ? { lastActive: value.lastActive as string }
         : {}),
-      full: Boolean(tabs.length && value.full === true),
+      full: Boolean(
+        tabs.length && value.active !== 'session-agent:coordinator' && value.full === true
+      ),
       ratio:
         typeof value.ratio === 'number' &&
         Number.isFinite(value.ratio) &&

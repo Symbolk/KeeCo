@@ -1,4 +1,13 @@
 import { accountAuthority } from './helpers/account-world.js';
+import Fastify from 'fastify';
+import { agentCardPath } from '@keeco/contracts';
+import {
+  createMemorySessionCore,
+  InMemorySessionStore,
+  InMemorySessionAdmission
+} from '@keeco/session';
+import { registerPublicAgentCards } from '../apps/api/src/a2a-cards.js';
+import { SessionA2AProjection } from '../apps/api/src/a2a-session.js';
 import type { createSessionGuard } from '../apps/api/src/session-auth.js';
 import { recordApprovalFixture } from './helpers/approved-agent-fixture.js';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -357,7 +366,12 @@ interface ProductionHarness {
 }
 
 async function startProductionHarness(
-  options: { modelDelayMs?: number; a2a?: boolean } = {}
+  options: {
+    modelDelayMs?: number;
+    a2a?: boolean;
+    sharedSessions?: InMemorySessionStore;
+    sessionAdmission?: InMemorySessionAdmission;
+  } = {}
 ): Promise<ProductionHarness> {
   // 1. REAL identity: users + sessions of this deployment's tenant, plus the
   //    REAL service-account domain (identity C1) machine callers resolve to.
@@ -415,7 +429,13 @@ async function startProductionHarness(
     tenantId: SCOPE.tenantId,
     name: 'Support Bot',
     actor: 'author-1',
-    spec: { ...SPEC, protocolPolicy: { a2a: options.a2a ?? true } }
+    spec: {
+      ...SPEC,
+      protocolPolicy: {
+        a2a: options.a2a ?? true,
+        ...(options.sharedSessions ? { publicCard: true } : {})
+      }
+    }
   });
   const { candidate } = await lifecycle.createCandidate({
     tenantId: SCOPE.tenantId,
@@ -576,6 +596,16 @@ async function startProductionHarness(
         protocolStore,
         peerApprovals,
         scope: SCOPE,
+        ...(options.sharedSessions && options.sessionAdmission
+          ? {
+              sessionProjection: new SessionA2AProjection({
+                store: options.sharedSessions,
+                admission: options.sessionAdmission
+              }),
+              mayUseRelease: async (userId, agentId, releaseId) =>
+                userId === owner.id && agentId === agent.id && releaseId === release.id
+            }
+          : {}),
         // REAL machine authentication (P01c C5): the authority re-reads the
         // key store AND the account on every call; the execution-principal
         // mint is the adapter's DEFAULT (E01 http-api-key, no override).
@@ -765,10 +795,158 @@ afterEach(async () => {
 });
 
 describe('P25b production A2A adapter: real identity → published agent → E01 run chain', () => {
+  it('gates public cards on the installed release and checks the recipient grant on every send', async () => {
+    const platform = new InMemoryAgentPlatformStore();
+    const lifecycle = new AgentLifecycleService(platform);
+    const authoring = new AgentAuthoringService(platform);
+    const { agent } = await authoring.createAgent({
+      tenantId: SCOPE.tenantId,
+      actor: 'publisher',
+      name: 'Support Bot',
+      spec: { ...SPEC, protocolPolicy: { a2a: true, publicCard: true } }
+    });
+    const source = installedAgentCardSource({ lifecycle, scope: SCOPE });
+    const discover = () => source.findPublishedAgent!(agent.id, null);
+    expect(await discover()).toBeNull();
+    const { candidate } = await lifecycle.createCandidate({
+      tenantId: SCOPE.tenantId,
+      agentId: agent.id,
+      requiredSuites: ['suite-smoke'],
+      actor: 'publisher'
+    });
+    const { revision } = await recordApprovalFixture(platform, lifecycle, {
+      tenantId: SCOPE.tenantId,
+      candidateId: candidate.id,
+      outcome: 'approved',
+      ...DECISION
+    });
+    if (!revision) throw new Error('expected approved revision');
+    const personal = await lifecycle.publishRelease({
+      tenantId: SCOPE.tenantId,
+      agentId: agent.id,
+      revisionId: revision.id,
+      channel: 'stable',
+      audience: 'personal',
+      actor: 'publisher'
+    });
+    await lifecycle.install({
+      tenantId: SCOPE.tenantId,
+      agentId: agent.id,
+      releaseId: personal.release.id,
+      actor: 'publisher'
+    });
+    expect(await discover()).toMatchObject({ publicCard: false });
+    const { release } = await lifecycle.publishRelease({
+      tenantId: SCOPE.tenantId,
+      agentId: agent.id,
+      revisionId: revision.id,
+      channel: 'stable',
+      releaseNotes: '',
+      actor: 'publisher'
+    });
+    expect(await discover()).toMatchObject({ publicCard: false });
+    await lifecycle.install({
+      tenantId: SCOPE.tenantId,
+      agentId: agent.id,
+      releaseId: release.id,
+      actor: 'publisher'
+    });
+    expect(await discover()).toMatchObject({ publicCard: true, name: 'Support Bot' });
+    const authorized = new Set<string>();
+    const policy = deploymentA2AAuthorization({
+      scope: SCOPE,
+      lifecycle,
+      identity: { resolveSession: async () => null },
+      peerApprovals: new InMemoryA2APeerApprovalStore(),
+      cookieName: COOKIE_NAME,
+      trustedOrigins: [],
+      mayUseRelease: async (userId, agentId, releaseId) =>
+        agentId === agent.id && releaseId === release.id && authorized.has(userId)
+    });
+    const check = () =>
+      policy.authorize(
+        { ...SCOPE, kind: 'user', id: 'recipient', authenticatedBy: 'http-session' },
+        { kind: 'submit', agentKey: agent.id }
+      );
+    expect((await check()).allowed).toBe(false);
+    authorized.add('recipient');
+    expect((await check()).allowed).toBe(true);
+    authorized.clear();
+    expect((await check()).allowed).toBe(false);
+    await lifecycle.setA2ADisabled({
+      tenantId: SCOPE.tenantId,
+      agentId: agent.id,
+      actor: 'publisher',
+      disabled: true
+    });
+    expect(await discover()).toBeNull();
+  });
+  it('shares one public Agent Card, denies forwarded-link calls, and opens the authorized task in its own Session once', async () => {
+    const core = createMemorySessionCore();
+    const sessions = new InMemorySessionStore(core);
+    const host = await startProductionHarness({
+      sharedSessions: sessions,
+      sessionAdmission: new InMemorySessionAdmission(core)
+    });
+    const discovery = Fastify();
+    try {
+      registerPublicAgentCards(discovery, host.cordis.a2aProtocol.inbound);
+      const discover = () => discovery.inject({ url: agentCardPath(host.agentId) });
+      const published = await discover();
+      expect(published.statusCode).toBe(200);
+      expect(published.json()).toMatchObject({
+        name: 'Support Bot',
+        supportedInterfaces: [{ url: host.base + '/' + host.agentId + '/jsonrpc' }],
+        securitySchemes: { bearer: { httpAuthSecurityScheme: { scheme: 'Bearer' } } }
+      });
+      const params = {
+        ...wireSendParams('card-first-message', 'Hello from my card'),
+        metadata: { 'keeco.openSession': true }
+      };
+      const send = (cookie: string) =>
+        rawRpc(host.base, host.agentId, cookie, 'SendMessage', params);
+      expect((await send('')).status).toBe(401);
+      expect(
+        (await send(await host.login(host.peerUser.email, 'peer-user-password-1'))).status
+      ).toBe(403);
+      expect(await host.runStore.listRuns(SCOPE, { limit: 10 })).toHaveLength(0);
+      const cookie = await host.login(host.owner.email, 'owner-password-1');
+      const response = await send(cookie);
+      expect(response.body.result).toMatchObject({
+        task: { status: { state: 'TASK_STATE_COMPLETED' } }
+      });
+      const { task } = response.body.result as {
+        task: { id: string; metadata: { 'keeco.sessionId': string } };
+      };
+      expect(await sessions.getSession(SCOPE, task.metadata['keeco.sessionId'])).toMatchObject({
+        ownerId: host.owner.id
+      });
+      expect((await send(cookie)).body.result).toMatchObject({
+        task: { id: task.id, metadata: task.metadata }
+      });
+      expect(await host.runStore.listRuns(SCOPE, { limit: 10 })).toHaveLength(1);
+      expect(host.provider.requests).toHaveLength(1);
+      await host.lifecycle.setA2ADisabled({
+        ...SCOPE,
+        agentId: host.agentId,
+        actor: host.owner.id,
+        disabled: true
+      });
+      expect((await discover()).statusCode).toBe(404);
+      expect((await send(cookie)).status).toBe(403);
+    } finally {
+      await discovery.close();
+      await host.close();
+    }
+  });
+
   it('authenticates ONLY real sessions: no cookie, a foreign Origin, or an api key all fail closed', async () => {
     const h = await startProductionHarness();
     try {
       // No cookie at all.
+      expect(await h.cordis.a2aProtocol.inbound.cardFor(h.agentId, null, true)).toMatchObject({
+        ok: false
+      });
       expect((await fetch(`${h.base}/${h.agentId}/card.json`)).status).toBe(401);
       // A session cookie + a FOREIGN Origin never rides onto the bridge.
       const cookie = await h.login(h.owner.email, 'owner-password-1');

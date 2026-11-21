@@ -10,8 +10,7 @@ import type {
 } from './localizedProductProps';
 import './plugin-ui.css';
 import { PluginAvailabilityStatus } from './PluginAvailabilityStatus';
-import { displayProductTags, lingjiEntries, lingjiHostProduct } from './pluginProductTags';
-import { LingjiPreview } from './LingjiPreview';
+import { displayProductTags, lingjiHostProduct } from './pluginProductTags';
 import { PluginIdentityIcon } from './PluginIdentityIcon';
 import { PluginProductDetail } from './PluginProductDetail';
 import { usePluginProductDisplay } from './productPresentation';
@@ -45,7 +44,7 @@ export function CommunityProductCard({
   useInterfaceLanguage();
   const product = usePluginProductDisplay(document.product);
   const tags = displayProductTags(document);
-  const open = onOpen ?? (href ? () => window.location.assign(href) : () => undefined);
+  const open = onOpen ?? (href ? () => window.location.assign(href) : undefined);
   return (
     <CatalogItem
       className={variant === 'compact' ? 'is-compact' : undefined}
@@ -65,7 +64,7 @@ export function CommunityProductCard({
         source: '',
         status: <PluginAvailabilityStatus document={document} />
       }}
-      onOpen={open}
+      {...(open && { onOpen: open })}
       actions={undefined}
     />
   );
@@ -107,7 +106,7 @@ export function CommunityProductList({
       </div>
     );
   const visible = documents.filter((document) => document?.product?.packageKey);
-  if (!visible.length && !groupByCapability)
+  if (!visible.length)
     return (
       <div>
         <h3>{emptyTitle}</h3>
@@ -133,6 +132,10 @@ export function CommunityProductList({
   const groups = groupByCapability
     ? [
         {
+          label: interfaceCopy('灵玑专区'),
+          rows: visible.filter((item) => lingjiHostProduct(hostKey(item)))
+        },
+        {
           label: interfaceCopy('KeeCo 内置'),
           rows: remaining.filter((item) => item.product.distributionSource === 'bundled')
         },
@@ -146,14 +149,6 @@ export function CommunityProductList({
     <CatalogLayout layout={layout} surface="plain" density="gallery" iconTone="transparent">
       {groupByCapability ? (
         <div className="plugin-catalog-groups">
-          <section>
-            <h2>{interfaceCopy('灵玑专区')}</h2>
-            <div className="plugin-catalog-list" data-viewport={viewport} data-layout={layout}>
-              {lingjiEntries(visible, hostKey).map(({ entry, item }) =>
-                item ? renderCard(item) : <LingjiPreview key={entry.key} entry={entry} />
-              )}
-            </div>
-          </section>
           {groups
             .filter((group) => group.rows.length)
             .map((group) => (

@@ -136,7 +136,7 @@ describe('workspace search', () => {
                   kind: 'document',
                   title: '项目说明.md',
                   excerpt: '项目目标',
-                  location: '我的文件',
+                  location: '会话产物',
                   updated_at: new Date('2026-09-26T09:00:00.000Z'),
                   matched_field: 'content',
                   parent_id: 'folder-1'

@@ -16,7 +16,6 @@ const POSTGRES_METRICS: MetricDefinition[] = [
 // Scoped to the platform's own database (current_database()); bounded by a
 // local statement timeout so a loaded shared instance cannot stall the loop.
 const POSTGRES_STATS_SQL = `
-    WITH bound AS (SELECT set_config('statement_timeout', '15000', true) AS ok)
     SELECT
       (SELECT count(*)::int FROM pg_stat_activity WHERE datname = current_database()) AS backends,
       (SELECT count(*)::int FROM pg_stat_activity WHERE datname = current_database() AND state = 'active') AS active,
@@ -29,9 +28,8 @@ const POSTGRES_STATS_SQL = `
       coalesce(sum(deadlocks), 0)::bigint AS deadlocks,
       pg_database_size(current_database())::bigint AS dbsize,
       (SELECT count(*)::int FROM pg_locks
-        WHERE database = (SELECT oid FROM pg_database WHERE datname = current_database())) AS locks,
-      (SELECT ok FROM bound) AS bound
-    FROM pg_stat_database, bound
+        WHERE database = (SELECT oid FROM pg_database WHERE datname = current_database())) AS locks
+    FROM pg_stat_database
     WHERE datname = current_database()`;
 
 interface PostgresStats extends QueryResultRow {
@@ -45,7 +43,6 @@ interface PostgresStats extends QueryResultRow {
   rowops: string;
   dbsize: string;
   locks: number;
-  bound?: string;
 }
 
 export class PgDatabaseMonitor implements DatabaseMonitor {
@@ -79,7 +76,28 @@ export class PgDatabaseMonitor implements DatabaseMonitor {
     );
   }
   async sample(): Promise<Record<string, number>> {
-    const row = (await this.pool.query<PostgresStats>(POSTGRES_STATS_SQL)).rows[0];
+    // PostgreSQL starts the statement timer before evaluating the query, so
+    // set its budget in a separate command on this sampling connection. A
+    // private read-only transaction restores the pooled connection's defaults.
+    const client = await this.pool.connect();
+    let row: PostgresStats | undefined;
+    let releaseError: Error | undefined;
+    try {
+      await client.query('BEGIN READ ONLY');
+      await client.query("SET LOCAL statement_timeout = '15s'");
+      row = (await client.query<PostgresStats>(POSTGRES_STATS_SQL)).rows[0];
+      await client.query('COMMIT');
+    } catch (error) {
+      try {
+        await client.query('ROLLBACK');
+      } catch (rollbackError) {
+        releaseError =
+          rollbackError instanceof Error ? rollbackError : new Error('Monitoring rollback failed');
+      }
+      throw error;
+    } finally {
+      client.release(releaseError);
+    }
     if (!row) throw new Error('empty statistics');
     const values: Record<string, number> = {
       conns: row.backends,

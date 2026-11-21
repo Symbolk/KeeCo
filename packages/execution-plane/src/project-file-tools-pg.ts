@@ -1,5 +1,5 @@
 import type { Pool } from 'pg';
-import { PgProjectFiles, ownedSessionProjectFile } from '@keeco/plugins/builtin/sessions';
+import { PgProjectFiles, ownedSessionProjectFile } from '@keeco/plugins/sessions';
 import type { ProjectFileToolStorage } from './project-file-tools.js';
 import { withWebProjectFileWrite } from './web-application-call.js';
 

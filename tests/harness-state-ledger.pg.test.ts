@@ -7,6 +7,7 @@ import { newEntityId } from '@keeco/ids';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { PgRunStore } from '@keeco/agent-runtime';
+import { scanBridgeRecoverableRuns } from '../packages/execution-plane/src/harness/recovery-scan.js';
 import { PgRunLedgerPort } from '@keeco/plugin-platform';
 
 const configPath = resolve('.local/test-database.yaml');
@@ -76,6 +77,46 @@ describe.skipIf(!existsSync(configPath))(
       sideEffect: 'external-unknown' as const,
       executionPin: { capability: 'test.effect' }
     };
+
+    it('defers a dead parent until its submitted child graph is terminal', async () => {
+      const parent = await claimedRun();
+      const child = await claimedRun();
+      await pool.query("UPDATE agent_runs SET execution_kind='harness' WHERE id=$1", [
+        parent.runId
+      ]);
+      await ledger.beginDispatch({
+        ownership: parent,
+        callId: 'tool:plan',
+        attemptId: 'plan',
+        providerOrTool: 'agent.executePlan',
+        kind: 'tool',
+        intent: {
+          childWait: 'session-plan-v1',
+          executionPin: { capability: 'agent.executePlan' },
+          sideEffect: 'idempotent',
+          schemaDigest: 'test',
+          arguments: {}
+        }
+      });
+      await pool.query(
+        'UPDATE agent_runs SET parent_run_id=$1,tenant_id=$2,binding=$3::jsonb WHERE id=$4',
+        [
+          parent.runId,
+          parent.tenantId,
+          JSON.stringify({ graph: { fragment: { callId: 'plan' } } }),
+          child.runId
+        ]
+      );
+      await ledger.releaseWriter(parent);
+      expect(
+        (await scanBridgeRecoverableRuns(pool, parent.publicationId)).map((run) => run.runId)
+      ).not.toContain(parent.runId);
+      await pool.query("UPDATE agent_runs SET status='succeeded' WHERE id=$1", [child.runId]);
+      expect(
+        (await scanBridgeRecoverableRuns(pool, parent.publicationId)).map((run) => run.runId)
+      ).toContain(parent.runId);
+      await ledger.releaseWriter(child);
+    });
 
     it('replays a committed receipt under the new fence while rejecting the old holder’s delayed confirmation', async () => {
       const ownership = await claimedRun();

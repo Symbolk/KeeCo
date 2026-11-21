@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto';
 import type { DocumentActor, DocumentAttachments } from '@keeco/document';
-import type { AttachmentTextExtraction } from '@keeco/plugins/builtin/office';
+import type { AttachmentTextExtraction } from '@keeco/plugins/documents';
 import {
   dataSheetSnapshot,
   textDigest,
   type DataResourceOwner,
   type VersionRef
-} from '@keeco/plugins/builtin/data';
+} from '@keeco/plugins/data';
 
 /** Originals remain with the attachment owner. Parsed bytes have their own digest. */
 export function localDataAttachments(options: {

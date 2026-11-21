@@ -10,15 +10,18 @@ import {
   SkillPublicationService,
   SqliteSkillPublicationStore
 } from '@keeco/skills';
-import { SqliteAppStoreCatalog, SqliteAppStoreInstallations } from '@keeco/app-store';
+import {
+  SqliteAppStoreCatalog,
+  SqliteAppStoreInstallations
+} from '@keeco/plugin-platform/resources';
 import {
   ExecutionBindingAuthority,
   buildExecutionBinding,
   type ExecutionPrincipal
 } from '@keeco/agent-runtime';
 import { skillAuthorityOf } from '@keeco/execution-plane';
-import { SkillAppStoreSource } from '../packages/plugins/dist/composition/app-store-skill.js';
-import { AppStoreSkillHost } from '../packages/plugins/dist/composition/app-store-skill-host.js';
+import { SkillPublicationSource } from '../packages/plugins/dist/modules/skills/publication.js';
+import { SkillInstallationHost } from '../packages/plugins/dist/modules/skills/installation-host.js';
 
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), 'keeco-native-skill-host-'));
@@ -59,12 +62,12 @@ async function fixture() {
       proof
     }
   };
-  const source = new SkillAppStoreSource(catalog, service, publications, {
+  const source = new SkillPublicationSource(catalog, service, publications, {
     authorize: async (p) => p.kind === 'local-owner' && p.ownerId === owner.id,
     owner: async (creation) => creation.creator
   });
   let incarnation = newEntityId();
-  const host = new AppStoreSkillHost(catalog, installations, source, {
+  const host = new SkillInstallationHost(catalog, installations, source, {
     owner,
     target,
     tenantId,

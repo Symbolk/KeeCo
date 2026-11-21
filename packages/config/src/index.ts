@@ -148,6 +148,23 @@ export const configSchema = z.strictObject({
       stunServers: z
         .array(z.string().regex(/^stun:[a-zA-Z0-9.-]+:[0-9]{1,5}$/))
         .max(2)
+        .default([]),
+      /** Operator-owned TURN relay advertised on the v4 subprotocol only.
+       * Shared-secret authentication: username and credential are both required. */
+      iceServers: z
+        .array(
+          z
+            .strictObject({
+              url: z.string().regex(/^turn:[a-zA-Z0-9.-]+:[0-9]{1,5}$/),
+              username: z.string().min(1).max(128).optional(),
+              credential: z.string().min(1).max(128).optional()
+            })
+            .refine(
+              (server) => (server.username === undefined) === (server.credential === undefined),
+              'TURN entries need both username and credential'
+            )
+        )
+        .max(2)
         .default([])
     })
     .optional(),
@@ -195,6 +212,9 @@ export const configSchema = z.strictObject({
     .strictObject({
       host: host.default('127.0.0.1'),
       port: port.default(4310),
+      a2aPublicOrigin: communityOrigin
+        .refine((value) => new URL(value).protocol === 'https:')
+        .optional(),
       trustedProxyAddresses: z
         .array(z.string().refine((value) => isIP(value) !== 0, 'Expected a proxy IP address'))
         .max(32)

@@ -5,7 +5,7 @@ import {
   OFFICE_DEPLOYMENT_INSTALLATION,
   OfficeServiceError,
   type OfficeInvocationPort
-} from '@keeco/plugins/builtin/office';
+} from '@keeco/plugins/documents';
 
 /**
  * Template catalog HTTP. The Office plugin owns the catalog; these routes only

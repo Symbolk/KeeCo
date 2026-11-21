@@ -6,7 +6,7 @@ import {
   objectBody,
   objectSvg,
   type BoardObject
-} from '@keeco/plugins/builtin/whiteboard';
+} from '@keeco/plugins/whiteboard';
 
 /** Rasterize only the original server-owned object renderer, never client SVG or URLs. */
 export async function renderWhiteboardPng(objects: BoardObject[]): Promise<Buffer> {

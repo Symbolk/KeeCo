@@ -128,6 +128,7 @@ describe('versioned DSH Host target', () => {
   });
 
   it.each([
+    ["export const inject=['accountVault']; export function apply() {}", 'host-service-needs-port'],
     ["import { privateApi } from '@deepseek-ai/dsh-tools';", 'host-api-unsupported'],
     ["import something from '@deepseek-ai/dsh-private-service';", 'host-service-needs-port'],
     [

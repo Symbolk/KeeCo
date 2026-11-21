@@ -1,3 +1,4 @@
+import type { CordisPluginDocument } from './cordis-plugin-catalog.js';
 import type { BundleSession } from './bundle-session.js';
 import type { SessionPluginSelection } from '@keeco/contracts';
 import {
@@ -67,7 +68,7 @@ export async function resolveSessionPluginComposition(
   catalog: CordisCatalogReader,
   application: Composition,
   standardMcp?: StandardMcpSession | null,
-  bundles?: BundleSession | null,
+  bundles?: Pick<BundleSession, 'handles' | 'compose'> | null,
   resolveConfig?: (
     selection: Extract<SessionPluginSelection, { cordis: unknown }>,
     config: unknown
@@ -77,7 +78,8 @@ export async function resolveSessionPluginComposition(
   if (!selections.length) return { tools: [], composition: [] };
   if (new Set(selections.map(sessionPluginSelectionKey)).size !== selections.length)
     throw new Error('Duplicate Cordis composition entries');
-  const documents = await catalog({ tenantId: principal.tenantId, userId: principal.subject.id });
+  let documents: readonly CordisPluginDocument[] | undefined;
+  const selectedProducts = new Map<string, CordisPluginDocument['product']>();
   const composition: BoundSessionPlugin[] = [];
   const mcpTools: BoundTool[] = [];
   const moduleSelections: SessionPluginSelection[] = [];
@@ -94,11 +96,16 @@ export async function resolveSessionPluginComposition(
       ))
     ) {
       const projected = await bundles.compose(principal, selection);
+      if (projected.product)
+        selectedProducts.set(sessionPluginSelectionKey(selection), projected.product);
       mcpTools.push(...projected.tools);
       composition.push(...projected.composition);
       continue;
     }
 
+    // An installed Bundle was resolved by its owner above. Only the remaining
+    // selections need the discovery catalog and its public product identities.
+    documents ??= await catalog({ tenantId: principal.tenantId, userId: principal.subject.id });
     if (
       standardMcp &&
       (await standardMcp.handles(
@@ -210,17 +217,14 @@ export async function resolveSessionPluginComposition(
     targets,
     principal,
     moduleSelections,
-    async () => documents
+    async () => documents ?? []
   );
   // Capture the same public identity as the selector while the owned catalogue and
   // resolved installation are in hand. Store it only once per selected plugin.
-  const selectedProducts = new Map(
-    documents.flatMap(({ sessionExecution, product }) =>
-      sessionExecution
-        ? [[sessionPluginSelectionKey(sessionExecution.selection), product] as const]
-        : []
-    )
-  );
+  for (const { sessionExecution, product } of documents ?? []) {
+    if (sessionExecution)
+      selectedProducts.set(sessionPluginSelectionKey(sessionExecution.selection), product);
+  }
   function takeProduct(selection?: SessionPluginSelection) {
     if (!selection) return {};
     const key = sessionPluginSelectionKey(selection);

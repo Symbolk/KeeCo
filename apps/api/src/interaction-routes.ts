@@ -17,7 +17,7 @@ import {
   negotiateProtocolVersion,
   optionalCapabilityTokenSchema,
   protocolVersionSchema,
-  semanticActionSchema
+  humanControlActionSchema
 } from '@keeco/interaction-contracts';
 import type { HumanLaunchInput, HumanInteractionPrincipal } from './interaction-human-launch.js';
 import { ClientPortError, type ClientPortService } from '@keeco/interaction-view';
@@ -25,7 +25,7 @@ import { ClientPortError, type ClientPortService } from '@keeco/interaction-view
 const paramsSchema = z.strictObject({ resourceId: z.string().min(1).max(128) });
 
 const actionBodySchema = z.strictObject({
-  action: semanticActionSchema,
+  action: humanControlActionSchema,
   intent: z.string().max(2_000).optional(),
   /** Controller token from takeover; human input dies at the boundary without it. */
   controllerToken: z.string().min(1).max(128)
@@ -38,6 +38,9 @@ const viewBodySchema = z.strictObject({
 });
 
 const stopBodySchema = z.strictObject({ reason: z.string().min(1).max(128) });
+const resumeBodySchema = z.strictObject({
+  expectedFence: z.number().int().nonnegative().optional()
+});
 
 /**
  * Target annotation submission (§12.3): the picker's element marks bound to
@@ -133,6 +136,7 @@ export interface InteractionRouteOptions {
     resourceId: string,
     fence: number
   ): { sessionId: string; installationId: string; controlVersion: number } | undefined;
+  beforeTakeover?(tenantId: string, userId: string, resourceId: string): Promise<void>;
   apps?(): Promise<Array<{ appRef: string; name: string }>>;
   portFor(accountId: string): ClientPortService | null;
   /** Local protocol version the hello gate compares against. */
@@ -228,6 +232,7 @@ export function registerInteractionRoutes(app: FastifyInstance, options: Interac
           z.strictObject({
             kind: z.literal('browser'),
             replacesResourceId: z.string().uuid().optional(),
+            restartOnly: z.literal(true).optional(),
             sessionId: z.string().uuid().optional(),
             url: z
               .url()
@@ -343,7 +348,8 @@ export function registerInteractionRoutes(app: FastifyInstance, options: Interac
       reply.header('content-type', frame.mimeType);
       // Frames are fence-scoped live captures, not cacheable assets.
       reply.header('cache-control', 'no-store');
-      return reply.send(Buffer.from(frame.bytes));
+      const { buffer, byteOffset, byteLength } = frame.bytes;
+      return reply.send(Buffer.from(buffer, byteOffset, byteLength));
     });
 
     routes.get('/api/v1/interactions/:resourceId/events', async (request) => {
@@ -366,9 +372,13 @@ export function registerInteractionRoutes(app: FastifyInstance, options: Interac
       });
     });
 
-    routes.post('/api/v1/interactions/:resourceId/takeover', async (request) =>
-      port(request).takeover(resourceIdOf(request))
-    );
+    routes.post('/api/v1/interactions/:resourceId/takeover', async (request) => {
+      const id = resourceIdOf(request);
+      const actor = request.localActor;
+      const client = port(request);
+      if (actor) await options.beforeTakeover?.(actor.tenantId, actor.userId, id);
+      return client.takeover(id);
+    });
 
     routes.post('/api/v1/interactions/:resourceId/controller-token', async (request) => {
       const token = await port(request).controllerToken(resourceIdOf(request));
@@ -377,13 +387,15 @@ export function registerInteractionRoutes(app: FastifyInstance, options: Interac
 
     routes.post('/api/v1/interactions/:resourceId/resume', async (request) => {
       const id = resourceIdOf(request);
-      const result = await port(request).resume(id);
+      const { expectedFence } = resumeBodySchema.parse(request.body ?? {});
+      const result = await port(request).resume(id, expectedFence);
       const actor = request.localActor;
-      const continuation =
-        actor && (request.query as { workflow?: string }).workflow === 'true'
-          ? options.afterHandback?.(actor.tenantId, actor.userId, id, result.fence)
-          : undefined;
-      return continuation ? { ...result, continuation } : result;
+      const continuation = actor
+        ? options.afterHandback?.(actor.tenantId, actor.userId, id, result.fence)
+        : undefined;
+      return continuation && (request.query as { workflow?: string }).workflow === 'true'
+        ? { ...result, continuation }
+        : result;
     });
 
     routes.post('/api/v1/interactions/:resourceId/stop', async (request) => {

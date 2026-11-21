@@ -11,7 +11,10 @@ import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { SqliteModelCatalogStore } from '@keeco/model-gateway';
-import { SqliteAppStoreCatalog, SqliteAppStoreInstallations } from '@keeco/app-store';
+import {
+  SqliteAppStoreCatalog,
+  SqliteAppStoreInstallations
+} from '@keeco/plugin-platform/resources';
 import {
   SqliteAgentPlatformStore,
   AgentAuthoringService,
@@ -52,7 +55,7 @@ import {
   nativeCurrentRunContext,
   type CapabilityPermissions
 } from '@keeco/execution-plane';
-import { AgentAppStoreSource, SkillAppStoreSource } from '@keeco/plugins/composition';
+import { AgentPublicationSource, SkillPublicationSource } from '@keeco/plugins/composition';
 import {
   SessionService,
   SqliteSessionStore,
@@ -60,8 +63,8 @@ import {
   type SessionActorRef
 } from '@keeco/session';
 import { SqliteRunBindingPort, SqliteAdmissionRunPort } from '@keeco/session/portable';
-import { AppStoreAgentHost } from '../packages/plugins/dist/composition/app-store-agent-host.js';
-import { localAppStoreInsights } from '../apps/api/src/app-store-insights.js';
+import { AgentInstallationHost } from '../packages/plugins/dist/modules/agents/installation-host.js';
+import { localResourceInsights } from '../apps/api/src/plugin-resource-insights.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -109,11 +112,11 @@ async function fixture(withSkill = false) {
       proof
     }
   };
-  const skillSource = new SkillAppStoreSource(catalog, service, publications, {
+  const skillSource = new SkillPublicationSource(catalog, service, publications, {
     authorize: async () => true,
     owner: async (creation) => creation.creator
   });
-  const source = new AgentAppStoreSource(
+  const source = new AgentPublicationSource(
     catalog,
     store,
     {
@@ -224,7 +227,7 @@ async function fixture(withSkill = false) {
   let active = true,
     incarnation = newEntityId();
   const listeners = new Set<() => void>();
-  const host = new AppStoreAgentHost(catalog, installations, source, skillSource, {
+  const host = new AgentInstallationHost(catalog, installations, source, skillSource, {
     owner,
     target,
     tenantId: scope.tenantId,
@@ -457,7 +460,7 @@ async function acceptedRunningFixture(tool = false, legacy = false) {
 it('reads an installed Agent from the sealed run ledger and previews its active uninstall references', async () => {
   const w = await acceptedRunningFixture();
   const installation = (await w.installations.get(w.owner, w.id))!;
-  const insights = localAppStoreInsights({
+  const insights = localResourceInsights({
     db: w.db,
     catalog: w.catalog,
     currentOwner: async () => ({ ownerId: w.owner.id, ...w.scope })

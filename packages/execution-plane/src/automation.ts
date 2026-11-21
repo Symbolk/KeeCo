@@ -7,7 +7,7 @@ import {
   AgentPlatformError,
   isGraphAgentSpec,
   type AgentLifecycleService
-} from '@keeco/plugins/builtin/agents';
+} from '@keeco/plugins/agents';
 import {
   AgentRunService,
   isBindingIntact,

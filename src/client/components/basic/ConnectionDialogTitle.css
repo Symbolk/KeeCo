@@ -27,3 +27,14 @@
   color: var(--keeco-color-text-secondary);
   line-height: var(--keeco-leading-body);
 }
+.connection-dialog-symbol[data-brand] {
+  background: transparent;
+  color: var(--keeco-color-text-heading);
+}
+.connection-dialog-symbol[data-brand] img,
+.connection-dialog-symbol[data-brand] svg {
+  display: block;
+  width: var(--keeco-space-8);
+  height: var(--keeco-space-8);
+  object-fit: contain;
+}

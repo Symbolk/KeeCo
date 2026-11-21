@@ -1,3 +1,4 @@
+import { ArrowUpRight, FileText } from 'lucide-react';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { localizedAssetField } from '@keeco/contracts';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
@@ -112,6 +113,8 @@ export function PluginDocumentation({
                   return (
                     <ControlButton
                       className="plugin-documentation-link"
+                      icon={<ArrowUpRight size={14} aria-hidden />}
+                      variant="outlined"
                       htmlType="button"
                       onClick={() => openDocument(target.path)}
                     >
@@ -160,7 +163,10 @@ export function PluginDocumentation({
         {body}
         {documents.length > 1 && (
           <Disclosure className="plugin-documentation-related">
-            <Disclosure.Summary>{interfaceCopy('相关文档')}</Disclosure.Summary>
+            <Disclosure.Summary>
+              <FileText size={16} aria-hidden />
+              {interfaceCopy('相关文档')}
+            </Disclosure.Summary>
             <ul>
               {documents.map((file) => (
                 <li key={file.path}>

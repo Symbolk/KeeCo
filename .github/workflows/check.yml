@@ -373,10 +373,10 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .local/app-store-scanner/tools
-          key: scanner-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/install-test-scanner.mjs', 'packages/app-store/src/external-scan-policy.ts') }}
+          key: scanner-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/install-test-scanner.mjs', 'packages/imports/src/scanning/external-scan-policy.ts') }}
       - name: Reuse preinstalled scanner engines when available
         run: |
-          policy=$(sha256sum packages/app-store/src/external-scan-policy.ts | cut -d ' ' -f 1)
+          policy=$(sha256sum packages/imports/src/scanning/external-scan-policy.ts | cut -d ' ' -f 1)
           preinstalled="/opt/keeco/scanners/$policy"
           if ! test -e .local/app-store-scanner/tools && test -d "$preinstalled"; then
             mkdir -p .local/app-store-scanner

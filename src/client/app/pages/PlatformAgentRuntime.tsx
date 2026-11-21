@@ -1,6 +1,6 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { AgentConversationLayout, AgentInputComposer } from '@keeco/components/advanced';
-import type { ResolvedExperienceSurface } from '@keeco/plugins/builtin/sessions/client';
+import type { ResolvedExperienceSurface } from '@keeco/plugins/sessions/client';
 import {
   createClientCorrelationToken,
   type ExecutionPluginCatalogView,
@@ -13,7 +13,7 @@ import {
   useCancelAgentExecution,
   useReviseAgentExecutionPlugins,
   useTriggerAgentExecution
-} from '@keeco/plugins/builtin/sessions/client/hooks/executions';
+} from '@keeco/plugins/sessions/client/hooks/executions';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import { Alert, Select as AntSelect, Button, Flex, Tag, Typography } from '@keeco/components/basic';
 import { Unplug } from 'lucide-react';

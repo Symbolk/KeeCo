@@ -1,5 +1,5 @@
 import type { Pool } from 'pg';
-import type { AgentMemoryContexts } from '@keeco/plugins/builtin/memory';
+import type { AgentMemoryContexts } from '@keeco/plugins/memory';
 
 /** Minimal read boundary for pre-Session memory references. The archive is
  * immutable; aliases and the memory owner still enforce current authorization. */

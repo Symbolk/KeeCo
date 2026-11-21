@@ -29,13 +29,13 @@ import { useFileReadOnlyPresentation } from '../../shared/hooks/useFileReadOnlyP
 import { ChevronLeft } from 'lucide-react';
 import { useWorkspaceTabs, type SessionTab } from './useWorkspaceTabs';
 import { useWorkspaceGuards } from './useWorkspaceGuards';
-import { DocumentNavigationGuard } from '@keeco/plugins/builtin/office/client/DocumentNavigationGuard';
-import { FileEditingProvider } from '@keeco/plugins/builtin/office/client/FileEditingState';
+import { DocumentNavigationGuard } from '@keeco/plugins/documents/client/DocumentNavigationGuard';
+import { FileEditingProvider } from '@keeco/plugins/documents/client/FileEditingState';
 import {
   DesktopWindowContext,
   useDesktopWindow
 } from '@keeco/components/advanced/DesktopWindowContext';
-import '@keeco/plugins/builtin/projects/client/workspace/WorkspaceFiles.css';
+import '@keeco/plugins/projects/client/workspace/WorkspaceFiles.css';
 
 /** The Files application and conversation share the same tab host and file surfaces. */
 export function FilesWorkbench({

@@ -5,20 +5,20 @@ import { useState, type ReactNode } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { ApiError, selfModelsApi } from '@keeco/shared/api';
-import { agentLifecycleApi } from '@keeco/plugins/builtin/authoring/client/api/agentLifecycle';
+import { agentLifecycleApi } from '@keeco/plugins/authoring/client/api/agentLifecycle';
 import { type AgentPluginView } from '@keeco/shared/api/types/agentLifecycle';
 import type {
   AgentSpec,
   NativeNodeKind,
   WorkflowSpec
-} from '@keeco/plugins/builtin/agents/client/lifecycle';
+} from '@keeco/plugins/agents/client/lifecycle';
 import {
   createCatalogNode,
   createInitialAgentSpec,
   createInitialWorkflowSpec,
   createRunnableWorkflowSpec,
   createRunnableAgentSpec
-} from '@keeco/plugins/builtin/authoring/client/agentWorkflow/model/agentDraftFactory';
+} from '@keeco/plugins/authoring/client/agentWorkflow/model/agentDraftFactory';
 import AgentWorkbenchPage, {
   resolveAgentWorkbenchKind,
   resolveAgentWorkbenchMode
@@ -266,7 +266,7 @@ const membersGovernanceFixture = {
 };
 
 vi.mock('@keeco/shared/hooks', async () => ({
-  useAgentMcpTools: (await import('@keeco/plugins/builtin/authoring/client/hooks/agentLifecycle'))
+  useAgentMcpTools: (await import('@keeco/plugins/authoring/client/hooks/agentLifecycle'))
     .useAgentMcpTools,
   useAgent: () => projectQueryResult,
   useWorkflow: () => projectQueryResult,
@@ -448,8 +448,8 @@ vi.mock('@keeco/shared/hooks', async () => ({
   }),
   useCreateAgentRelease: () => mutation
 }));
-vi.mock('@keeco/plugins/builtin/agents/client/hooks/catalog', async () => ({
-  useAgentMcpTools: (await import('@keeco/plugins/builtin/authoring/client/hooks/agentLifecycle'))
+vi.mock('@keeco/plugins/agents/client/hooks/catalog', async () => ({
+  useAgentMcpTools: (await import('@keeco/plugins/authoring/client/hooks/agentLifecycle'))
     .useAgentMcpTools,
   useAgent: () => projectQueryResult,
   useWorkflow: () => projectQueryResult,
@@ -631,8 +631,8 @@ vi.mock('@keeco/plugins/builtin/agents/client/hooks/catalog', async () => ({
   }),
   useCreateAgentRelease: () => mutation
 }));
-vi.mock('@keeco/plugins/builtin/sessions/client/hooks/executions', async () => ({
-  useAgentMcpTools: (await import('@keeco/plugins/builtin/authoring/client/hooks/agentLifecycle'))
+vi.mock('@keeco/plugins/sessions/client/hooks/executions', async () => ({
+  useAgentMcpTools: (await import('@keeco/plugins/authoring/client/hooks/agentLifecycle'))
     .useAgentMcpTools,
   useAgent: () => projectQueryResult,
   useWorkflow: () => projectQueryResult,
@@ -814,8 +814,8 @@ vi.mock('@keeco/plugins/builtin/sessions/client/hooks/executions', async () => (
   }),
   useCreateAgentRelease: () => mutation
 }));
-vi.mock('@keeco/plugins/builtin/skills/client/hooks/skills', async () => ({
-  useAgentMcpTools: (await import('@keeco/plugins/builtin/authoring/client/hooks/agentLifecycle'))
+vi.mock('@keeco/plugins/skills/client/hooks/skills', async () => ({
+  useAgentMcpTools: (await import('@keeco/plugins/authoring/client/hooks/agentLifecycle'))
     .useAgentMcpTools,
   useAgent: () => projectQueryResult,
   useWorkflow: () => projectQueryResult,
@@ -997,8 +997,8 @@ vi.mock('@keeco/plugins/builtin/skills/client/hooks/skills', async () => ({
   }),
   useCreateAgentRelease: () => mutation
 }));
-vi.mock('@keeco/plugins/builtin/authoring/client/hooks/agentLifecycle', async () => ({
-  useAgentMcpTools: (await import('@keeco/plugins/builtin/authoring/client/hooks/agentLifecycle'))
+vi.mock('@keeco/plugins/authoring/client/hooks/agentLifecycle', async () => ({
+  useAgentMcpTools: (await import('@keeco/plugins/authoring/client/hooks/agentLifecycle'))
     .useAgentMcpTools,
   useAgent: () => projectQueryResult,
   useWorkflow: () => projectQueryResult,
@@ -1201,7 +1201,7 @@ vi.mock('@flowgram.ai/form-materials', () => ({
   JsonSchemaEditor: () => <div>FlowGram 数据结构编辑器</div>
 }));
 
-vi.mock('@keeco/plugins/builtin/authoring/client/agentWorkflow/canvas/WorkflowCanvas', () => ({
+vi.mock('@keeco/plugins/authoring/client/agentWorkflow/canvas/WorkflowCanvas', () => ({
   WorkflowCanvas: ({
     spec,
     editor,

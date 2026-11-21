@@ -16,16 +16,16 @@ import {
   pluginResourceRegistration,
   openComposition,
   sqliteOwnerRegistration,
-  SkillAppStoreSource
+  SkillPublicationSource
 } from '@keeco/plugins/composition';
-import { registerAppStoreRoutes } from '../apps/api/src/app-store.js';
+import { registerPluginResourceRoutes } from '../apps/api/src/plugin-resources.js';
 
 async function fixture(composed = false) {
   const root = await mkdtemp(join(tmpdir(), 'keeco-store-selection-'));
   const context = new Context();
   const composition = openComposition(context, [
     { id: 'db', name: '@keeco/storage-sqlite' },
-    { id: 'store', name: '@keeco/app-store' }
+    { id: 'store', name: '@keeco/plugin-platform/resources' }
   ]);
   await composition.mount(sqliteOwnerRegistration(join(root, 'isolated.sqlite')));
   await composition.mount(pluginResourceRegistration({ sqlite: true }));
@@ -47,7 +47,7 @@ async function fixture(composed = false) {
     }
   };
   const skills = new SkillService(await SqliteSkillStore.open(db));
-  const source = new SkillAppStoreSource(
+  const source = new SkillPublicationSource(
     store.catalog,
     skills,
     new SkillPublicationService(skills, await SqliteSkillPublicationStore.open(db)),
@@ -125,7 +125,7 @@ async function fixture(composed = false) {
   await host.tick();
   const app = Fastify();
   let requestingOwner = owner;
-  registerAppStoreRoutes(app, {
+  registerPluginResourceRoutes(app, {
     service: store.management,
     principal: () => ({ owner: requestingOwner })
   });

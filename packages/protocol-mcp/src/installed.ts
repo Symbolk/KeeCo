@@ -1405,6 +1405,17 @@ export class InstalledMcpOwner implements StandardResourceOwner {
       invocation,
       connectionId: live.id,
       toolName,
+      ...(live.session
+        ? {
+            hostMetadata: {
+              'ac.cn.tlaic.keeco/conversation': digest([
+                ...scopeKey(invocation.principal),
+                invocation.sessionId ? 'session' : 'run',
+                invocation.sessionId ?? invocation.runId
+              ])
+            }
+          }
+        : {}),
       arguments: args,
       signal: AbortSignal.any([live.stop.signal, ...(signal ? [signal] : [])]),
       onCatalog: (tools: readonly McpTool[]) => this.observeCatalog(live, tools)

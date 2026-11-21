@@ -5,7 +5,7 @@ import {
   mergeAssetLocalization,
   type AssetLocalization
 } from '@keeco/contracts';
-import { workManagementIds } from '@keeco/plugins/builtin/work-management';
+import { workManagementIds } from '@keeco/plugins/work-management';
 
 /** User-facing copy only. Tool prompts, schemas and execution identity stay with
  * their owners. Both personal authorization and enterprise policy use this copy. */

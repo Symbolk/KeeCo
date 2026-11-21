@@ -1701,7 +1701,7 @@ export function mergeLedger({
     ledgerVersion: LEDGER_VERSION,
     updatedAt: new Date().toISOString(),
     source: {
-      frontendScan: [...FRONTEND_TREES, 'packages/plugins/src/builtin/**/client'],
+      frontendScan: [...FRONTEND_TREES, 'packages/plugins/src/modules/**/client'],
       nodeScan: NODE_TREE,
       testScan: TEST_TREE,
       legacyBackendSource: {

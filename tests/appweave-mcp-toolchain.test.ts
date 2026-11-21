@@ -68,7 +68,7 @@ describe('AppWeave MCP toolchain seal', () => {
       await writeFile(join(root, 'appweave-mcp', 'dist'), 'bundle');
       const seal = await sealAppWeaveMcpStack(root, APPWEAVE_MCP_UPSTREAM.commit);
       await writeFile(
-        join(root, 'keeko-installation.json'),
+        join(root, 'keeco-installation.json'),
         JSON.stringify({ upstreamSeal: seal })
       );
       const diagnostics: string[] = [];

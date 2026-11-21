@@ -4,7 +4,7 @@ import { creatorActorIdentity } from '@keeco/creator-runtime';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import { newEntityId } from '@keeco/ids';
-import { isGraphAgentSpec, parseAgentSpec } from '@keeco/plugins/builtin/agents';
+import { isGraphAgentSpec, parseAgentSpec } from '@keeco/plugins/agents';
 import {
   compileGraphSource,
   GraphDriver,

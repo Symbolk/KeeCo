@@ -10,7 +10,7 @@ import {
   PersonalContacts,
   personalContactTools,
   type ContactAdmission
-} from '@keeco/plugins/builtin/directory';
+} from '@keeco/plugins/directory';
 import { executionValueDigest, type RunRecord } from '@keeco/agent-runtime';
 import { registerPersonalContactRoutes } from '../apps/api/src/personal-contacts.js';
 

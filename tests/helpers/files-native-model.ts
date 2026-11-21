@@ -1,4 +1,4 @@
-import { isMeetingContextSection } from '@keeco/plugins/builtin/meeting';
+import { isMeetingContextSection } from '@keeco/plugins/meeting';
 import { hostPluginAuthority, hostPluginBinding, setHostPluginEnabled } from './host-plugin.js';
 import { localMeetingAudio } from '../../apps/api/src/local-meeting-audio.js';
 import { localWhiteboardMaterial } from '../../apps/api/src/local-whiteboard-material.js';

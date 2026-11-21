@@ -1,10 +1,13 @@
 import { pluginPackageTags } from './standard-plugin-catalog-entry.js';
-import { documentAssetLocalization } from '@keeco/contracts';
+import {
+  documentAssetLocalization,
+  pluginDeclarationDisplay,
+  pluginReleaseIcons
+} from '@keeco/contracts';
 import type { StandardRevision } from '@keeco/plugin-platform';
-import { sessionCommandDefinitions } from '@keeco/plugins/builtin/session-commands';
 import { projectPluginDisplay } from './plugin-display.js';
 import { sha256Hex } from './plugin-http.js';
-import { sessionCommandSupply } from './session-command-plugins.js';
+import { shippedSessionCommand } from './session-command-plugins.js';
 
 /** The same immutable release identity serves the current catalog head and an
  * exact historical package detail. A newer import never rewrites these bytes. */
@@ -14,10 +17,7 @@ export function standardPluginDisplay(revision: StandardRevision): {
   release: Record<string, unknown>;
   display: Record<string, unknown>;
 } {
-  const command = sessionCommandDefinitions.some((d) => {
-    const supply = sessionCommandSupply(d);
-    return revision.packageKey === supply.packageKey && revision.digest === supply.digest;
-  });
+  const command = shippedSessionCommand(revision.packageKey, revision.digest);
   const manifest = revision.originalManifest;
   const tags = pluginPackageTags(manifest);
   const bundle = revision.components.some((component) => component.kind === 'bundle-host');
@@ -36,6 +36,7 @@ export function standardPluginDisplay(revision: StandardRevision): {
       name,
       summary,
       ...documentAssetLocalization(manifest),
+      ...(bundle ? pluginDeclarationDisplay(revision) : {}),
       publisher: command ? 'KeeCo' : bundle ? 'Bundle package' : 'Agent Plugins package',
       publisherOrigin: command ? 'first-party' : 'third-party',
       sceneTags: command
@@ -58,19 +59,9 @@ export function standardPluginDisplay(revision: StandardRevision): {
   );
   // Resolve only the logo declared by this immutable package. Do not turn an
   // arbitrary manifest URL into a network request when a conversation opens.
-  const declaredIcon = manifest['icon'];
-  if (typeof declaredIcon === 'string') {
-    const path = declaredIcon.replace(/^\.\//, '');
-    const asset = /\.(?:png|jpe?g|webp|gif|svg)$/i.test(path)
-      ? revision.assets.find((file) => file.path === path)
-      : undefined;
-    const icon = asset
-      ? '/api/v1/artifacts/' + encodeURIComponent(asset.artifactId) + '/content'
-      : declaredIcon.length <= 48 * 1024 &&
-          /^data:image\/(?:png|jpeg|webp|svg\+xml);base64,[A-Za-z0-9+/]+=*$/u.test(declaredIcon)
-        ? declaredIcon
-        : undefined;
-    if (icon) display['product'] = { ...(display['product'] as object), icon };
+  const resourceIcon = pluginReleaseIcons(revision).root;
+  if (resourceIcon && !/^https?:/i.test(resourceIcon)) {
+    display['product'] = { ...(display['product'] as object), icon: resourceIcon };
   }
   if (command) {
     display['product'] = {

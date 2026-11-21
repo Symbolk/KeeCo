@@ -1,3 +1,4 @@
+import { appStoreItemInputSchema, appStoreVersionInputSchema } from '@keeco/contracts';
 import { testHost, testReceipt, testScope } from './helpers/app-store-preparation.js';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -10,21 +11,22 @@ import {
   AppStoreManagementService,
   SqliteAppStoreCatalog,
   SqliteAppStoreInstallations
-} from '../packages/app-store/dist/index.js';
+} from '@keeco/plugin-platform/resources';
 import {
-  registerAppStoreRoutes,
-  resolveAppStorePrincipal,
-  type AppStoreRequestPrincipal
-} from '../apps/api/dist/app-store.js';
-import { policyEvidence } from './helpers/app-store-admission.js';
+  registerPluginResourceRoutes,
+  resolvePluginResourcePrincipal,
+  type PluginResourceRequestPrincipal
+} from '../apps/api/dist/plugin-resources.js';
+import { policyEvidence, publishFixtureVersion } from './helpers/app-store-admission.js';
 let dir: string,
   db: SqliteDatabase,
   app: FastifyInstance,
+  catalog: SqliteAppStoreCatalog,
   service: AppStoreManagementService,
   store: SqliteAppStoreInstallations;
 const owner = { kind: 'account' as const, id: newEntityId() },
   other = { kind: 'account' as const, id: newEntityId() };
-let principal: AppStoreRequestPrincipal | null, enterpriseAllowed: boolean;
+let principal: PluginResourceRequestPrincipal | null, enterpriseAllowed: boolean;
 const path = '/api/v1/plugin-resources';
 const itemInput = {
   kind: 'skill',
@@ -41,16 +43,15 @@ const versionInput = {
 beforeEach(async () => {
   dir = await mkdtemp(join(tmpdir(), 'store-http-'));
   db = await SqliteDatabase.open(join(dir, 'store.sqlite'));
-  const catalog = await SqliteAppStoreCatalog.open(db);
+  catalog = await SqliteAppStoreCatalog.open(db);
   store = await SqliteAppStoreInstallations.open(db);
   enterpriseAllowed = true;
   service = new AppStoreManagementService(catalog, store, {
-    publication: { verify: async (b) => policyEvidence(b) },
     enterprise: { authorize: async () => enterpriseAllowed }
   });
   app = Fastify();
   principal = { owner };
-  registerAppStoreRoutes(app, {
+  registerPluginResourceRoutes(app, {
     service,
     principal: () => principal,
     preparationTarget: async () => testHost
@@ -69,22 +70,19 @@ async function post(url: string, payload: Record<string, unknown>) {
     payload
   });
 }
+const draft = (input = itemInput) =>
+  catalog.createItem(owner, appStoreItemInputSchema.parse(input));
+const append = (itemId: string, input: unknown = versionInput) =>
+  catalog.appendVersion(owner, itemId, appStoreVersionInputSchema.parse(input));
 async function publish(input = itemInput) {
-  const item = (await post('/management/items', input)).json();
-  const version = (await post(`/management/items/${item.id}/versions`, versionInput)).json();
+  const item = await draft(input);
+  const version = await append(item.id);
   expect(
     (await app.inject(path + '/items'))
       .json()
       .some((entry: { item: { id: string } }) => entry.item.id === item.id)
   ).toBe(false);
-  expect(
-    (
-      await post(`/management/items/${item.id}/publish`, {
-        versionId: version.id,
-        expectedRevision: 0
-      })
-    ).statusCode
-  ).toBe(200);
+  await publishFixtureVersion(catalog, owner, item.id, version.id, 0);
   return { item, version };
 }
 it('filters publishers before cursor pagination and preserves the array response', async () => {
@@ -129,20 +127,20 @@ it('filters user categories without reinterpreting legacy domain kinds or exposi
     (await app.inject(path + '/items?category=builtin-app&kind=external-app')).statusCode
   ).toBe(400);
   expect((await app.inject(path + '/management/items/' + domain.item.id)).json()).toEqual(before);
-  expect((await post('/management/items', { ...itemInput, kind: 'os-app' })).statusCode).toBe(200);
+  expect((await post('/management/items', { ...itemInput, kind: 'os-app' })).statusCode).toBe(404);
 });
 it('derives only canonical trusted principals, never member or tenant IDs', () => {
   const request = (v: unknown) => v as FastifyRequest;
   expect(
-    resolveAppStorePrincipal(
+    resolvePluginResourcePrincipal(
       request({ sessionPrincipal: { user: { id: owner.id, tenantId: other.id } } })
     )
   ).toBeNull();
   expect(
-    resolveAppStorePrincipal(request({ sessionPrincipal: { accountId: owner.id } }))?.owner
+    resolvePluginResourcePrincipal(request({ sessionPrincipal: { accountId: owner.id } }))?.owner
   ).toEqual(owner);
   expect(
-    resolveAppStorePrincipal(
+    resolvePluginResourcePrincipal(
       request({
         accountPrincipal: { authentication: { accountId: other.id } },
         sessionPrincipal: { accountId: owner.id }
@@ -150,7 +148,7 @@ it('derives only canonical trusted principals, never member or tenant IDs', () =
     )?.owner
   ).toEqual(other);
   expect(
-    resolveAppStorePrincipal(
+    resolvePluginResourcePrincipal(
       request({ localActor: { ownerId: owner.id }, sessionPrincipal: { accountId: other.id } })
     )?.owner
   ).toEqual({ ...owner, kind: 'local-owner' });
@@ -160,7 +158,7 @@ it('returns401 without identity and503 without service', async () => {
   expect((await app.inject(path + '/items')).statusCode).toBe(401);
   expect((await app.inject(path + '/updates')).statusCode).toBe(401);
   const unavailable = Fastify();
-  registerAppStoreRoutes(unavailable, { principal: () => ({ owner }) });
+  registerPluginResourceRoutes(unavailable, { principal: () => ({ owner }) });
   try {
     expect((await unavailable.inject(path + '/items')).statusCode).toBe(503);
     expect((await unavailable.inject(path + '/updates')).statusCode).toBe(503);
@@ -171,7 +169,7 @@ it('returns401 without identity and503 without service', async () => {
 it.each(['owner', 'ready', 'trust', 'admissionOpen'])(
   'rejects forged %s fields and unknown query',
   async (key) => {
-    expect((await post('/management/items', { ...itemInput, [key]: true })).statusCode).toBe(400);
+    expect((await post('/management/items', { ...itemInput, [key]: true })).statusCode).toBe(404);
     expect((await app.inject(path + '/items?' + key + '=true')).statusCode).toBe(400);
     expect(await service.managedItems(owner)).toEqual([]);
   }
@@ -264,19 +262,19 @@ it('retains installed saved config after withdrawal without inventing effective 
 it('enterprise membership loss denies reads and writes; local identity cannot target enterprise', async () => {
   const enterpriseId = newEntityId(),
     url = `/management/items?enterpriseId=${enterpriseId}`;
-  expect((await post(url, itemInput)).statusCode).toBe(200);
+  expect((await app.inject(path + url)).statusCode).toBe(200);
   enterpriseAllowed = false;
   expect((await app.inject(path + url)).statusCode).toBe(403);
-  expect((await post(url, itemInput)).statusCode).toBe(403);
+  expect((await post(`/plans?enterpriseId=${enterpriseId}`, {})).statusCode).toBe(403);
   principal = { owner: { ...owner, kind: 'local-owner' } };
   enterpriseAllowed = true;
   expect((await app.inject(path + url)).statusCode).toBe(403);
 });
 
-import { publicationBinding } from '../packages/app-store/dist/index.js';
+import { publicationBinding } from '@keeco/plugin-platform/resources';
 it('does not allow HTTP management to alter an accepted native item', async () => {
-  const item = (await post('/management/items', itemInput)).json();
-  const version = (await post(`/management/items/${item.id}/versions`, versionInput)).json();
+  const item = await draft();
+  const version = await append(item.id);
   const catalog = await SqliteAppStoreCatalog.open(db);
   const evidence = policyEvidence(await publicationBinding(catalog, owner, item.id, version.id));
   evidence.source = 'native-infrastructure';
@@ -288,7 +286,7 @@ it('does not allow HTTP management to alter an accepted native item', async () =
   expect(
     (await post(`/management/items/${item.id}/versions`, { ...versionInput, label: '2' }))
       .statusCode
-  ).toBe(403);
+  ).toBe(404);
   expect(
     (
       await post(`/management/items/${item.id}/publish`, {
@@ -296,7 +294,7 @@ it('does not allow HTTP management to alter an accepted native item', async () =
         expectedRevision: 1
       })
     ).statusCode
-  ).toBe(403);
+  ).toBe(404);
   expect(
     (await post(`/management/items/${item.id}/withdraw`, { expectedRevision: 1 })).statusCode
   ).toBe(403);
@@ -309,8 +307,8 @@ it('does not allow HTTP management to alter an accepted native item', async () =
   ).toBe(403);
 });
 it('cannot submit publication receipts or preparation status through HTTP', async () => {
-  const item = (await post('/management/items', itemInput)).json();
-  const version = (await post(`/management/items/${item.id}/versions`, versionInput)).json();
+  const item = await draft();
+  const version = await append(item.id);
   for (const field of ['evidence', 'ready', 'trusted', 'owner'])
     expect(
       (
@@ -320,12 +318,12 @@ it('cannot submit publication receipts or preparation status through HTTP', asyn
           [field]: {}
         })
       ).statusCode
-    ).toBe(400);
+    ).toBe(404);
   expect((await post('/preparation/claim', {})).statusCode).toBe(404);
 });
 it('recovers all own draft versions from management detail', async () => {
-  const item = (await post('/management/items', itemInput)).json();
-  const version = (await post(`/management/items/${item.id}/versions`, versionInput)).json();
+  const item = await draft();
+  const version = await append(item.id);
   const detail = (await app.inject(path + `/management/items/${item.id}`)).json();
   expect(detail.item.head.versionId).toBeNull();
   expect(detail.versions).toEqual([version]);
@@ -335,25 +333,18 @@ it('recovers all own draft versions from management detail', async () => {
 
 it('reports an unpublished dependency version as a conflict without changing publication', async () => {
   const dep = await publish();
-  const hidden = (
-    await post(`/management/items/${dep.item.id}/versions`, { ...versionInput, label: '2' })
-  ).json();
-  const root = (await post('/management/items', itemInput)).json();
-  const version = (
-    await post(`/management/items/${root.id}/versions`, {
-      ...versionInput,
-      manifest: {
-        ...versionInput.manifest,
-        dependencies: [{ itemId: dep.item.id, versionId: hidden.id }]
-      }
-    })
-  ).json();
-  const response = await post(`/management/items/${root.id}/publish`, {
-    versionId: version.id,
-    expectedRevision: 0
+  const hidden = await append(dep.item.id, { ...versionInput, label: '2' });
+  const root = await draft();
+  const version = await append(root.id, {
+    ...versionInput,
+    manifest: {
+      ...versionInput.manifest,
+      dependencies: [{ itemId: dep.item.id, versionId: hidden.id }]
+    }
   });
-  expect(response.statusCode).toBe(409);
-  expect(response.json()).toEqual({ error: { code: 'app_store_unpublished' } });
+  await expect(publishFixtureVersion(catalog, owner, root.id, version.id, 0)).rejects.toMatchObject(
+    { code: 'app_store_unpublished' }
+  );
   expect((await service.managedItem(owner, root.id)).head).toEqual({
     versionId: null,
     revision: 0
@@ -362,35 +353,28 @@ it('reports an unpublished dependency version as a conflict without changing pub
 });
 
 it.each([
-  { sql: 'SELECT RAISE(IGNORE)', status: 409, code: 'app_store_revision_conflict' },
+  { sql: 'SELECT RAISE(IGNORE)', code: 'app_store_revision_conflict' },
   {
     sql: "SELECT RAISE(ABORT,'deliberate_test_storage_failure')",
-    status: 503,
-    code: 'app_store_unavailable'
+    code: 'sqlite_query_failed'
   }
-])(
-  'maps final SQL publication failures to $status/$code without partial writes',
-  async ({ sql, status, code }) => {
-    const item = (await post('/management/items', itemInput)).json();
-    const version = (await post(`/management/items/${item.id}/versions`, versionInput)).json();
-    await db.transaction([
-      {
-        sql: `CREATE TRIGGER test_publication_failure BEFORE UPDATE ON plugin_resource_item_heads BEGIN ${sql}; END`
-      }
-    ]);
-    const response = await post(`/management/items/${item.id}/publish`, {
-      versionId: version.id,
-      expectedRevision: 0
-    });
-    expect(response.statusCode).toBe(status);
-    expect(response.json()).toEqual({ error: { code } });
-    expect((await service.managedItem(owner, item.id)).head).toEqual({
-      versionId: null,
-      revision: 0
-    });
-    expect(await service.admission(owner, item.id, 1)).toBeNull();
-  }
-);
+])('maps final SQL publication failures to $code without partial writes', async ({ sql, code }) => {
+  const item = await draft();
+  const version = await append(item.id);
+  await db.transaction([
+    {
+      sql: `CREATE TRIGGER test_publication_failure BEFORE UPDATE ON plugin_resource_item_heads BEGIN ${sql}; END`
+    }
+  ]);
+  await expect(publishFixtureVersion(catalog, owner, item.id, version.id, 0)).rejects.toMatchObject(
+    { code }
+  );
+  expect((await service.managedItem(owner, item.id)).head).toEqual({
+    versionId: null,
+    revision: 0
+  });
+  expect(await service.admission(owner, item.id, 1)).toBeNull();
+});
 
 it('rejects missing/foreign origins before catalog writes or installation control and preserves GET', async () => {
   for (const headers of [{}, { origin: 'https://foreign.invalid' }]) {
@@ -398,9 +382,9 @@ it('rejects missing/foreign origins before catalog writes or installation contro
       (
         await app.inject({
           method: 'POST',
-          url: path + '/management/items',
+          url: path + '/plans',
           headers,
-          payload: itemInput
+          payload: {}
         })
       ).statusCode
     ).toBe(403);
@@ -515,11 +499,9 @@ it('serves advisory updates from persisted effective revisions and retains them 
     scope
   );
   const installed = await store.get(owner, accepted.installation.id);
-  const next = (
-    await post(`/management/items/${item.id}/versions`, { ...versionInput, label: '2' })
-  ).json();
+  const next = await append(item.id, { ...versionInput, label: '2' });
   expect((await app.inject(path + '/updates')).json()).toEqual({ itemIds: [] });
-  await post(`/management/items/${item.id}/publish`, { versionId: next.id, expectedRevision: 1 });
+  await publishFixtureVersion(catalog, owner, item.id, next.id, 1);
   expect((await app.inject(path + '/updates')).json()).toEqual({ itemIds: [item.id] });
   expect((await store.get(owner, accepted.installation.id))?.effectiveRevisionId).toBe(
     installed?.effectiveRevisionId

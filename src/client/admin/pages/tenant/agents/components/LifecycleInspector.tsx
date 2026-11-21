@@ -21,7 +21,7 @@ import {
   useAgentRevisions,
   useRequestAgentAdmission,
   useStartAgentValidation
-} from '@keeco/plugins/builtin/authoring/client/hooks/agentLifecycle';
+} from '@keeco/plugins/authoring/client/hooks/agentLifecycle';
 import type {
   ConstructionRunStatus,
   ValidationEvidence

@@ -17,7 +17,7 @@ import {
 } from '../packages/execution-plane/src/harness/context-overflow.js';
 import { Session, SessionId, type SessionEvent } from '@keeco/harness/runtime/session';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
-import { codingSkillDefinitions } from '../packages/plugins/src/builtin/coding/index.js';
+import { codingSkillDefinitions } from '../packages/plugins/src/modules/coding/index.js';
 
 type WireRequest = {
   stream?: boolean;

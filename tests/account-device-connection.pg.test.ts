@@ -312,7 +312,7 @@ it('refuses pairing through retired entry points while each plugin is stopped an
     const installations = (await web('standard-plugins/installations')).json();
     const device = installations.find(
       (row: { revision: { packageKey: string } }) =>
-        row.revision.packageKey === '@keeco/bundle-device-link'
+        row.revision.packageKey === '@keeco/plugins/device-link'
     ).installation;
     const lifecycle = 'standard-plugins/installations/' + device.id;
     const authorization = await web('device-access/authorization/start', {
@@ -375,7 +375,7 @@ it('refuses pairing through retired entry points while each plugin is stopped an
         .json()
         .find(
           (row: { revision: { packageKey: string } }) =>
-            row.revision.packageKey === '@keeco/bundle-device-link'
+            row.revision.packageKey === '@keeco/plugins/device-link'
         )?.installation;
       expect(legacyDevice).toMatchObject({
         owner: { kind: 'account', id: legacyAccountId },

@@ -2,7 +2,12 @@ import { createMcpToolServer, createMcpHttpHandler } from '@keeco/protocol-mcp/s
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import Fastify, { type FastifyInstance } from 'fastify';
-import { memoryScopeRefSchema, mcpFrameworkForClient, type McpClientCall } from '@keeco/contracts';
+import {
+  memoryScopeRefSchema,
+  mcpFrameworkForClient,
+  type McpFramework,
+  type McpClientCall
+} from '@keeco/contracts';
 import {
   memoryGrantScope,
   type MemoryGrantScope,
@@ -461,7 +466,7 @@ export async function registerPluginMcpSharing(
         const handler = createMcpHttpHandler(
           () => {
             const server = createMcpToolServer({
-              name: binding.packageKey === 'keeco.memory' ? 'LinKeeMem' : 'keeco-plugin',
+              name: binding.packageKey === 'keeco.memory' ? 'LinkeeMem' : 'keeco-plugin',
               version: 'scopeKey' in binding ? binding.version : '1.0.0'
             });
             for (const tool of tools)
@@ -609,6 +614,19 @@ export async function registerPluginMcpSharing(
   };
   return {
     recentCalls,
+    async clientConfigNames(ownerId: string) {
+      const owner = await ownerFor(ownerId);
+      const { rows } = await db.query(
+        'SELECT id,client FROM plugin_mcp_clients WHERE owner=? AND device=? AND installed_at IS NOT NULL',
+        [owner.ownerId, owner.deviceId]
+      );
+      const names: Partial<Record<McpFramework, string[]>> = {};
+      for (const row of rows) {
+        const framework = mcpFrameworkForClient(String(row.client));
+        if (framework) (names[framework] ??= []).push('keeco-' + row.id);
+      }
+      return names;
+    },
     start: ensureListener,
     async restoreMemoryGrants() {
       if (

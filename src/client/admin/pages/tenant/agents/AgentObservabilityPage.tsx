@@ -27,7 +27,7 @@ import {
   type WorkflowExecutionView
 } from '@keeco/shared/api';
 import { formatFullDateTime } from '@keeco/shared/domain';
-import { presentWorkflowActivity } from '@keeco/plugins/builtin/sessions/client/workflowActivityPresentation';
+import { presentWorkflowActivity } from '@keeco/plugins/sessions/client/workflowActivityPresentation';
 import {
   useRecordAttestation,
   useSavedAttestation,
@@ -40,7 +40,7 @@ import { ProPageContainer } from '@keeco/components/advanced';
 import {
   workflowExecutionStatusPresentation,
   workflowFailurePresentation
-} from '@keeco/plugins/builtin/authoring/client/agentWorkflow/model/workflowExecutionPresentation';
+} from '@keeco/plugins/authoring/client/agentWorkflow/model/workflowExecutionPresentation';
 import { buildSessionTrace, type SessionTracePair } from './sessionTraceReading';
 import type { MonitorEvent } from './sessionMonitorEvents';
 import { useSessionMonitorRuns, type SessionMonitorRun } from './useSessionMonitorRuns';

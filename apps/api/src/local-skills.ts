@@ -1,16 +1,16 @@
 import { publicSkillSource } from './public-skill-network.js';
 import { installedSkillCatalog, type InstalledCatalogOptions } from './installed-skill-catalog.js';
-import { communitySkillSource } from '@keeco/plugins/builtin/lingji-community';
+import { communitySkillSource } from '@keeco/plugins/lingji-community';
 import {
-  SkillAppStoreSource,
+  SkillPublicationSource,
   type PluginResourceServices,
-  type AppStoreSkillHost
+  type SkillInstallationHost
 } from '@keeco/plugins/composition';
 import { agentAuthoringPrincipal } from './agent-store-publication.js';
 import { registerSkillStorePublication } from './skill-store-publication.js';
 import { createAutomationSkillsPlugin } from '@keeco/automation/skills';
 import type { Composition } from '@keeco/plugins';
-import { createCodingPlugin } from '@keeco/plugins/builtin/coding';
+import { createCodingPlugin } from '@keeco/plugins/coding';
 import type { FastifyInstance } from 'fastify';
 import type { SqliteDatabase } from '@keeco/storage';
 import type { ArtifactService } from '@keeco/artifacts';
@@ -21,14 +21,14 @@ import {
   SqliteSkillStore,
   SqliteSkillPublicationStore,
   SkillPublicationService
-} from '@keeco/plugins/builtin/skills';
+} from '@keeco/plugins/skills';
 import {
   SkillHubClient,
   SkillHubAcquisitionService,
   SqliteSkillHubStore,
   SqliteHubContributionStore,
   type HubSourceConfig
-} from '@keeco/plugins/builtin/skills';
+} from '@keeco/plugins/skills';
 import { registerSkillHubRoutes } from './skill-hub.js';
 import { platform } from 'node:os';
 import { artifactsSkillAccess, skillAuthorityOf } from '@keeco/execution-plane';
@@ -91,11 +91,11 @@ export async function openLocalSkills(options: {
   actor(): Promise<{ tenantId: string; userId: string; ownerId: string } | null>;
 }) {
   let installedRuntime:
-    Pick<AppStoreSkillHost, 'resolveInstallation' | 'assertInstallation'> | undefined;
+    Pick<SkillInstallationHost, 'resolveInstallation' | 'assertInstallation'> | undefined;
   const { service, publications, owner } =
     options.services ?? (await createLocalSkillServices(options.db, options.artifacts));
   const coding = await options.composition.mount({
-    name: '@keeco/plugins/builtin/coding',
+    name: '@keeco/plugins/coding',
     plugin: createCodingPlugin(service)
   });
   const automation = await options.composition.mount({
@@ -103,30 +103,35 @@ export async function openLocalSkills(options: {
     plugin: createAutomationSkillsPlugin(service)
   });
   if (options.pluginResources) {
-    const source = new SkillAppStoreSource(options.pluginResources.catalog, service, publications, {
-      async authorize(principal, skill) {
-        const actor = await options.actor();
-        return (
-          principal.kind === 'local-owner' &&
-          !!actor &&
-          principal.ownerId === actor.ownerId &&
-          principal.scope.userId === actor.userId &&
-          principal.scope.tenantId === actor.tenantId &&
-          skill.tenantId === actor.tenantId
-        );
-      },
-      async owner(creation, skill) {
-        const actor = await options.actor();
-        return actor &&
-          creation.creator.kind === 'local-owner' &&
-          creation.creator.id === actor.ownerId &&
-          creation.scope.tenantId === actor.tenantId &&
-          creation.scope.userId === actor.userId &&
-          skill.createdBy === actor.userId
-          ? creation.creator
-          : null;
+    const source = new SkillPublicationSource(
+      options.pluginResources.catalog,
+      service,
+      publications,
+      {
+        async authorize(principal, skill) {
+          const actor = await options.actor();
+          return (
+            principal.kind === 'local-owner' &&
+            !!actor &&
+            principal.ownerId === actor.ownerId &&
+            principal.scope.userId === actor.userId &&
+            principal.scope.tenantId === actor.tenantId &&
+            skill.tenantId === actor.tenantId
+          );
+        },
+        async owner(creation, skill) {
+          const actor = await options.actor();
+          return actor &&
+            creation.creator.kind === 'local-owner' &&
+            creation.creator.id === actor.ownerId &&
+            creation.scope.tenantId === actor.tenantId &&
+            creation.scope.userId === actor.userId &&
+            skill.createdBy === actor.userId
+            ? creation.creator
+            : null;
+        }
       }
-    });
+    );
     options.pluginResources.attachSkillSource(source);
     registerSkillStorePublication(
       options.app,

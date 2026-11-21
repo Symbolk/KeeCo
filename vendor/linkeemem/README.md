@@ -1,7 +1,7 @@
-# Embedded LinKeeMem
+# Embedded LinkeeMem
 
 The runtime in `packages/linkeemem` embeds the long-term memory service and
-lexical scorer from [LinKeeMem](https://gitee.com/tlaic/link-to-memory).
+lexical scorer from [LinkeeMem](https://gitee.com/tlaic/link-to-memory).
 The pinned commit and selected Python methods are in `rebuild.py`. That script
 reads Git objects at the pin, attaches the host store in `bridge.py` and
 translates the module to ESM. Desktop, Web, workers and mobile run the same
@@ -19,7 +19,7 @@ and both licenses with the generated module.
 
 ## Full upstream tool service
 
-The shipped Agent Plugin in `packages/plugins/src/builtin/memory/agent-plugin` contains the upstream `skills/linkeemem/SKILL.md` from commit `5fe9cd1b8f2edd722513d08365fa6a156e4630b3` and declares the upstream default loopback HTTP endpoint in `mcp.json`.
+The shipped Agent Plugin in `packages/plugins/src/modules/memory/agent-plugin` adapts the branding in `skills/linkeemem/SKILL.md` from upstream commit `5fe9cd1b8f2edd722513d08365fa6a156e4630b3` and declares the upstream default loopback HTTP endpoint in `mcp.json`.
 
 The optional independent library connection uses master’s Streamable HTTP
 endpoint and the installed MCP owner. Tools are discovered at enablement, not
@@ -45,7 +45,7 @@ absolute source IDs. KeeCo verifies the profile location using an upload from
 the document catalog. Without a verifiable upload, only exact relative-source
 matches can be returned. A miss is reported as an unidentified document source.
 The SQL database may reside independently of the knowledge base. If master
-reports a stale index, KeeCo surfaces the need to rebuild it in LinKeeMem.
+reports a stale index, KeeCo surfaces the need to rebuild it in LinkeeMem.
 
 ### PostgreSQL preview upgrade
 

@@ -98,6 +98,7 @@ describe.runIf(process.env.KEECO_TEST_PROJECT_RUNTIME === '1')(
         userAgent: 'isolated-project-execution'
       });
       const owner = (await host.owners.current())!;
+      expect(host.runtime.context.codingSandbox.backend).toBe('docker');
       actor = { tenantId: owner.tenantId, userId: owner.userId };
       headers = {
         host: '127.0.0.1',
@@ -114,7 +115,7 @@ describe.runIf(process.env.KEECO_TEST_PROJECT_RUNTIME === '1')(
       expect(created.statusCode, created.body).toBe(200);
       projectId = created.json().project.id;
       installationId = (await hostPluginBinding(host, 'projects')).installationId;
-    }, 30000);
+    });
     afterEach(async () => {
       stop?.abort();
       vi.restoreAllMocks();
@@ -148,7 +149,7 @@ describe.runIf(process.env.KEECO_TEST_PROJECT_RUNTIME === '1')(
       });
       expect(fresh.result!.stdout.text).toContain('restored');
       expect(await containers(fresh.id)).toBe('');
-    }, 45000);
+    });
     it('stops a running container after the project plugin stops and preserves its receipt without replay', async () => {
       const execution = host.runtime.context.workspaceExecution;
       const command = input("console.log('permission-test-running'); setInterval(() => {}, 1000)");
@@ -194,6 +195,6 @@ describe.runIf(process.env.KEECO_TEST_PROJECT_RUNTIME === '1')(
         result: { exitCode: 0, canceled: false }
       });
       expect(await containers(fresh.id)).toBe('');
-    }, 45000);
+    });
   }
 );

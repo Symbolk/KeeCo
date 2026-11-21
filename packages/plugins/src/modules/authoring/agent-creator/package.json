@@ -1,0 +1,30 @@
+{
+  "name": "@keeco/agent-creator",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./keeco.yaml": "./keeco.yaml",
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "keeco.yaml",
+    "icon.svg",
+    "plugin.json",
+    "README.md",
+    "skills"
+  ],
+  "dependencies": {
+    "@keeco/creator-runtime": "0.1.0",
+    "@keeco/cordis": "0.1.0",
+    "zod": "4.6.6",
+    "@keeco/agent-platform": "0.1.0",
+    "@keeco/contracts": "0.1.0",
+    "@keeco/ids": "0.1.0",
+    "@keeco/authoring-guidance": "0.1.0"
+  }
+}

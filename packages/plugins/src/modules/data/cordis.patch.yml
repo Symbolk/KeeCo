@@ -1,0 +1,3 @@
+- insert:
+    - id: keeco-data-chat
+      name: '@keeco/plugins/data'

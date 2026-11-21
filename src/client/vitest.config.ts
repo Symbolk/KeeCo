@@ -69,7 +69,7 @@ export default defineConfig({
       'apiProxyTarget.test.ts',
       '{app,admin,shared,components}/**/*.test.{ts,tsx}',
       ...(process.env.KEECO_CI_PLUGIN_TEST_EXCLUDES === undefined
-        ? ['../../packages/plugins/src/builtin/**/client/**/*.test.{ts,tsx}']
+        ? ['../../packages/plugins/src/modules/**/client/**/*.test.{ts,tsx}']
         : [])
     ],
     exclude: ['node_modules/**', '**/*.browser.test.ts', ...systemExclusions]

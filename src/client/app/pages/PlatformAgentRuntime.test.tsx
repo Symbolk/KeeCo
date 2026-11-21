@@ -6,7 +6,7 @@ import type {
   AgentExecutionView,
   ExecutionPluginCatalogView
 } from '@keeco/shared/api';
-import type { ResolvedExperienceSurface } from '@keeco/plugins/builtin/sessions/client';
+import type { ResolvedExperienceSurface } from '@keeco/plugins/sessions/client';
 
 const succeededExecution: AgentExecutionView = {
   id: 'execution-1',
@@ -86,7 +86,7 @@ vi.mock('@keeco/shared/hooks', () => ({
     isPending: false
   })
 }));
-vi.mock('@keeco/plugins/builtin/sessions/client/hooks/executions', () => ({
+vi.mock('@keeco/plugins/sessions/client/hooks/executions', () => ({
   useTriggerAgentExecution: () => ({
     mutateAsync: hookState.trigger,
     data: undefined,

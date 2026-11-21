@@ -41,3 +41,12 @@ it('preserves every composition pin and refuses partial, duplicate or cross-inst
     expect(readSkillLaunchSelectionsState({ launchSkills, launchSkill: skill })).toBeUndefined();
   }
 });
+
+it('accepts a native skill revision without converting it into a store installation', () => {
+  const native = { skillId: skill.skillId, revisionId: skill.revisionId, name: skill.name };
+  expect(readSkillLaunchSelectionsState({ launchInstalledSkill: native })).toEqual([native]);
+  expect(readSkillLaunchSelectionsState({ launchInstalledSkill: skill })).toBeUndefined();
+  expect(
+    readSkillLaunchSelectionsState({ launchInstalledSkill: { ...native, revisionId: 'invalid' } })
+  ).toBeUndefined();
+});

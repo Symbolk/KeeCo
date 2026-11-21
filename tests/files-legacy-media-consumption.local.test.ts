@@ -180,6 +180,5 @@ it.each(['assistant', 'tool', 'without-digest'] as const)(
     } finally {
       await f.cleanup();
     }
-  },
-  30000
+  }
 );

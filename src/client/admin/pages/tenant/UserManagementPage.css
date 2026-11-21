@@ -5,6 +5,15 @@
   min-width: 0;
 }
 
+.tenant-access-list-content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--keeco-space-4);
+  min-width: 0;
+}
+.tenant-access-list-content > p {
+  margin: 0;
+}
 .tenant-access-list-page .keeco-page-header {
   margin-bottom: 0;
 }

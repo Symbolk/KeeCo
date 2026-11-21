@@ -8,7 +8,7 @@ import {
   MeetingAgendaHandoff,
   MeetingAgendaSurface,
   MeetingAgendaProjectSurface
-} from '@keeco/plugins/builtin/meeting-agenda/client';
+} from '@keeco/plugins/agenda/client';
 
 const state = vi.hoisted(() => ({
   accountId: 'account-one',

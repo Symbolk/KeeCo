@@ -362,6 +362,8 @@ export interface TeamMembersRequest {
 export type EnterpriseAuthProvider = 'saml' | 'oidc' | 'ldap' | 'wecom' | 'feishu' | 'dingtalk';
 
 export interface EnterpriseAuthSettings {
+  /** Directory adapter currently available for this tenant binding. */
+  orgSyncProvider?: 'feishu' | 'dingtalk';
   id?: string;
   tenantId: string;
   provider: EnterpriseAuthProvider;

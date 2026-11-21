@@ -44,7 +44,8 @@ const encode = (value: unknown) => `data: ${JSON.stringify(value)}\n\n`;
 
 async function fixture(
   reply: (path: string, body: Record<string, unknown>, response: ServerResponse) => void,
-  upstream: 'openai.chat' | 'anthropic.messages' = 'openai.chat'
+  upstream: 'openai.chat' | 'anthropic.messages' = 'openai.chat',
+  connection?: { baseUrl: string; model: string }
 ) {
   const captured: { path: string; body: Record<string, unknown>; authorization?: string }[] = [];
   const server = createServer((request, response) => {
@@ -83,14 +84,14 @@ async function fixture(
   const provider = await service.createProvider(actor, {
     providerKey: 'primary',
     name: 'Primary',
-    baseUrl: `${baseUrl}/primary/v1`,
+    baseUrl: connection?.baseUrl ?? `${baseUrl}/primary/v1`,
     apiKey: 'fixture-primary'
   });
   const model = await service.createModel(actor, {
     providerId: provider.id,
     modelId: 'logical-model',
     name: 'Logical model',
-    upstreamModelId: 'primary-model',
+    upstreamModelId: connection?.model ?? 'primary-model',
     protocol: upstream
   });
   const protocols = ['openai.chat', 'anthropic.messages'];
@@ -149,34 +150,42 @@ async function fixture(
 }
 
 describe('native OmniRoute core integration', () => {
-  it('resolves a required Messages limit on the selected route after translating an ordinary Chat request', async () => {
-    const f = await fixture((path, body, res) => {
-      res.writeHead(200, { 'content-type': 'application/json' });
-      if (path.endsWith('/models/primary-model')) res.end(JSON.stringify({ max_tokens: 8192 }));
-      else {
-        expect(body.max_tokens).toBe(8192);
-        res.end(
-          JSON.stringify({
-            type: 'message',
-            role: 'assistant',
-            content: [{ type: 'text', text: 'OK' }],
-            stop_reason: 'end_turn',
-            usage: { input_tokens: 3, output_tokens: 1 }
-          })
-        );
-      }
-    }, 'anthropic.messages');
-    const call = createNativeModelCall({ ...f.deps, structuredGeneration: true });
-    const result = await call({
-      ...f.input,
-      request: { protocol: 'openai.chat', body: { messages: [{ role: 'user', content: 'OK' }] } }
-    });
-    expect(result.status).toBe(200);
-    expect(f.captured.map((item) => item.path)).toEqual([
-      '/primary/v1/models/primary-model',
-      '/primary/v1/messages'
-    ]);
-  });
+  it.each([
+    [200, 32000],
+    [404, 8192],
+    [405, 8192]
+  ])(
+    'sends a translated Chat request when Messages model metadata returns HTTP %i',
+    async (status, limit) => {
+      const f = await fixture((path, body, res) => {
+        const metadata = path.endsWith('/models/primary-model');
+        res.writeHead(metadata ? status : 200, { 'content-type': 'application/json' });
+        if (metadata) res.end(JSON.stringify(status === 200 ? { max_tokens: 32000 } : {}));
+        else {
+          expect(body.max_tokens).toBe(limit);
+          res.end(
+            JSON.stringify({
+              type: 'message',
+              role: 'assistant',
+              content: [{ type: 'text', text: 'OK' }],
+              stop_reason: 'end_turn',
+              usage: { input_tokens: 3, output_tokens: 1 }
+            })
+          );
+        }
+      }, 'anthropic.messages');
+      const call = createNativeModelCall({ ...f.deps, structuredGeneration: true });
+      const result = await call({
+        ...f.input,
+        request: { protocol: 'openai.chat', body: { messages: [{ role: 'user', content: 'OK' }] } }
+      });
+      expect(result.status).toBe(200);
+      expect(f.captured.map((item) => item.path)).toEqual([
+        '/primary/v1/models/primary-model',
+        '/primary/v1/messages'
+      ]);
+    }
+  );
 
   it.each([429, 503])(
     'falls back after HTTP %i on the primary Messages metadata endpoint',
@@ -808,6 +817,52 @@ it.each(['openai.chat', 'anthropic.messages'] as const)(
     expect(f.receipts.map((r) => r.receipt.status)).toEqual(['failed', 'succeeded']);
   }
 );
+
+it.each([true, false])('retries one pre-stream GLM refusal, recovery=%s', async (recover) => {
+  const f = await fixture(() => {}, 'anthropic.messages', {
+    baseUrl: 'https://open.bigmodel.cn/api/anthropic/v1',
+    model: 'glm-5.3'
+  });
+  const bodies: string[] = [];
+  const attempts: number[] = [];
+  const call = createNativeModelCall({
+    ...f.deps,
+    structuredGeneration: true,
+    fetchImpl: async (_url, init) => {
+      bodies.push(String(init?.body));
+      if (bodies.length === 1 || !recover)
+        return Response.json(
+          {
+            error: {
+              code: '1210',
+              type: 'invalid_request_error',
+              message: '[1210][API 调用参数有误，请检查文档。][private-id]'
+            }
+          },
+          { status: 400 }
+        );
+      return Response.json({
+        content: [{ type: 'text', text: 'ok' }],
+        stop_reason: 'end_turn',
+        usage: { input_tokens: 1, output_tokens: 1 }
+      });
+    },
+    onStart: async (_binding, _principal, _request, context) => ({
+      settle: async () => {
+        attempts.push(context.attempt);
+      }
+    })
+  });
+  const execution = call({
+    ...f.input,
+    request: { ...f.input.request, protocol: 'anthropic.messages' }
+  });
+  if (recover) await new Response((await execution).body).json();
+  else await expect(execution).rejects.toThrow('model provider HTTP 400 (1210)');
+  expect(bodies).toHaveLength(2);
+  expect(bodies[0]).toBe(bodies[1]);
+  expect(attempts).toEqual([1, 2]);
+});
 
 it('reuses an upstream ceiling across structured calls within the same catalog and user', async () => {
   const f = await fixture((_path, body, response) => {

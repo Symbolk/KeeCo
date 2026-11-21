@@ -1,10 +1,10 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { AppStorePreparationPoller } from '../packages/plugins/dist/composition/app-store-preparation-poller.js';
+import { ResourcePreparationPoller } from '../packages/plugins/dist/composition/resource-preparation-poller.js';
 afterEach(() => vi.useRealTimers());
 it('starts promptly, bounds idle scans and discovers later work without overlapping', async () => {
   vi.useFakeTimers();
   const work = vi.fn(async () => {});
-  const poller = new AppStorePreparationPoller(work);
+  const poller = new ResourcePreparationPoller(work);
   try {
     poller.start();
     poller.start();
@@ -29,7 +29,7 @@ it('waits for the active scan and does not rearm after disposal during an await'
         release = resolve;
       })
   );
-  const poller = new AppStorePreparationPoller(work);
+  const poller = new ResourcePreparationPoller(work);
   poller.start();
   await vi.advanceTimersByTimeAsync(10000);
   expect(work).toHaveBeenCalledTimes(1);
@@ -44,7 +44,7 @@ it('continues discovery after a failed scan', async () => {
     .fn()
     .mockRejectedValueOnce(new Error('host unavailable'))
     .mockResolvedValue(undefined);
-  const poller = new AppStorePreparationPoller(work);
+  const poller = new ResourcePreparationPoller(work);
   try {
     poller.start();
     await vi.advanceTimersByTimeAsync(100);

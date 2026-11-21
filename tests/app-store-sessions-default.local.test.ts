@@ -82,7 +82,7 @@ it('prepares the current sessions Bundle and reads its workspace without creatin
     expect(detail.statusCode, detail.body).toBe(200);
     expect(detail.json().control.phase).toBe('idle');
     expect(detail.json().installation.observedState).toBe('active');
-    expect(detail.json().revision.packageKey).toBe('@keeco/bundle-sessions');
+    expect(detail.json().revision.packageKey).toBe('@keeco/plugins/sessions');
     expect(
       host!.pluginPlatform!.hostBundles!.ready(sessions.installationId, sessions.resourceId)
     ).toBe(true);

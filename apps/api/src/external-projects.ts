@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type {
   ExternalProjectGrants,
   NativeAgentCatalogLinks
-} from '@keeco/plugins/builtin/external-agents';
+} from '@keeco/plugins/external-agents';
 
 /** Mounted only by the local desktop composition; never accepts a caller path. */
 export function registerExternalProjectRoutes(

@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { CaldavConnectionDialog } from '../../../../packages/plugins/src/builtin/meeting-agenda/client/caldav-connection';
+import { CaldavConnectionDialog } from '../../../../packages/plugins/src/modules/meeting-agenda/client/caldav-connection';
 
 const state = vi.hoisted(() => ({ get: vi.fn(), command: vi.fn(), connected: false }));
 vi.mock('@keeco/shared/api/client', () => ({ apiGet: state.get, apiCommand: state.command }));

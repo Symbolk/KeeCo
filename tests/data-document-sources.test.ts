@@ -7,8 +7,8 @@ import { SqliteDatabase } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDocumentStore, documentDigest } from '@keeco/document';
 import { ArtifactService, FsBlobStore, SqliteArtifactMetaStore } from '@keeco/artifacts';
-import { SqliteFileCatalog } from '../packages/plugins/src/builtin/files/sqlite.js';
-import { documentResources } from '../packages/plugins/src/builtin/data/adapters/documents.js';
+import { SqliteFileCatalog } from '../packages/plugins/src/modules/files/sqlite.js';
+import { documentResources } from '../packages/plugins/src/modules/data/adapters/documents.js';
 import {
   DataPublications,
   UnifiedDataStore,
@@ -17,7 +17,7 @@ import {
   resolveDataCollection,
   type DataInvocation,
   type VersionRef
-} from '@keeco/plugins/builtin/data';
+} from '@keeco/plugins/data';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import {
   validateRecordedDataSource,

@@ -1,6 +1,11 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
-import { SafeWebTransport, type NetworkRequest, type NetworkResponse } from '@keeco/websearch';
+import {
+  SafeWebTransport,
+  WebSearchError,
+  type NetworkRequest,
+  type NetworkResponse
+} from '@keeco/websearch';
 import {
   createNpmDependencyRuntime,
   publicNpmArchiveUrl
@@ -94,6 +99,17 @@ describe('controlled npm archive download', () => {
       ).rejects.toThrow();
       expect(request).toHaveBeenCalledTimes(1);
     }
+  });
+  it('rechecks authorization when retrying a transient connection or registry failure', async () => {
+    const request = vi
+      .fn(async () => result())
+      .mockRejectedValueOnce(new WebSearchError('upstream_error', 'proxy_connection_failed'))
+      .mockResolvedValueOnce({ ...result(), statusCode: 503 });
+    const input = args();
+    const runtime = createNpmDependencyRuntime({ request, close: async () => {} });
+    expect(await runtime.download(input)).toEqual([{ bytes: body, integrity }]);
+    expect(input.validate).toHaveBeenCalledTimes(3);
+    expect(request).toHaveBeenCalledTimes(3);
   });
   it('uses the existing transport to reject private DNS answers before a socket is opened', async () => {
     const transport = new SafeWebTransport({

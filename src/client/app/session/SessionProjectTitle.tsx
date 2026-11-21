@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { ProjectView } from '@keeco/contracts';
 import { ProjectMark } from './ProjectAppearance';
-import { getProject, projectHref } from '@keeco/plugins/builtin/projects/client/projectApi';
+import { getProject, projectHref } from '@keeco/plugins/projects/client/projectApi';
 
 export function SessionConversationTitle({
   projectId,

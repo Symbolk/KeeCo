@@ -31,10 +31,9 @@ type Provider = (typeof providers)[number];
 const providerNames = { feishu: '飞书', dingtalk: '钉钉', wecom: '企业微信' };
 const isBound = (setting?: EnterpriseAuthSettings) =>
   Boolean(setting?.enabled && setting.corpId?.trim());
-const syncProviders = new Set<Provider>(['feishu', 'dingtalk']);
-function syncStatus(provider: Provider, bound: boolean) {
-  if (!syncProviders.has(provider)) return '当前不支持';
-  return bound ? '可发起同步' : '不可用';
+function syncStatus(setting?: EnterpriseAuthSettings) {
+  if (!isBound(setting)) return '不可用';
+  return setting?.orgSyncProvider ? '可发起同步' : '当前不支持';
 }
 
 export default function EnterpriseIntegrationPage() {
@@ -169,7 +168,7 @@ function IdentitySettings({ tenantId, canManage }: { tenantId: string; canManage
                           </td>
                           <td>{bound ? setting?.corpId : '未绑定'}</td>
                           <td>{bound ? '已绑定' : '未绑定'}</td>
-                          <td>{syncStatus(provider, bound)}</td>
+                          <td>{syncStatus(setting)}</td>
                         </tr>
                       );
                     })}
@@ -289,12 +288,12 @@ function BindingEditor({
           <dl className="enterprise-integration-details">
             <dt>同步入口</dt>
             <dd>
-              {syncProviders.has(provider) && bound ? (
+              {setting?.orgSyncProvider && bound ? (
                 <Link to={'../teams?' + new URLSearchParams({ tid: tenantId, section: 'sync' })}>
                   团队与成员
                 </Link>
               ) : (
-                syncStatus(provider, bound)
+                syncStatus(setting)
               )}
             </dd>
           </dl>

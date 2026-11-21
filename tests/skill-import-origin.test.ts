@@ -1,3 +1,4 @@
+import { skillAuthorityOf } from '@keeco/execution-plane';
 import { newEntityId } from '@keeco/ids';
 import { SkillImportService, SkillService, SqliteSkillStore, sha256Digest } from '@keeco/skills';
 import { SqliteDatabase } from '@keeco/storage';
@@ -62,6 +63,9 @@ describe('skill import origin derivation', () => {
       sourceUrl: 'https://raw.githubusercontent.com/example/imported/main/SKILL.md'
     });
     expect(revision.importedSource?.sourceDigest).toBe(registered.sourceDigest);
+    const authority = skillAuthorityOf(service);
+    expect((await authority.getRevision(tenantId, revision.id)).sourceTrust).toBe('hub');
+    expect((await authority.getInstruction(tenantId, revision.id)).sourceTrust).toBe('hub');
 
     const detail = await app.inject({
       method: 'GET',

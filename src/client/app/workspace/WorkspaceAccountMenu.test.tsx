@@ -1,9 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { App } from '@keeco/components/basic';
 import type { AuthUser } from '../../shared/auth/AuthContext';
 import { apiRequest } from '../../shared/api/client';
+import { useApplicationDownloads } from '../../shared/host/useApplicationDownloads';
 import { WorkspaceAccountMenu } from './WorkspaceAccountMenu';
 
 const state = vi.hoisted(() => ({
@@ -22,6 +23,8 @@ vi.mock('@keeco/shared/auth/authChallengeContext', async (importOriginal) => {
 vi.mock('../../shared/api/client', () => ({ apiRequest: vi.fn() }));
 vi.mock('@keeco/shared/hooks', () => ({ useAppNotifications: () => ({ data: { data: [] } }) }));
 vi.mock('../../shared/host/useHostFeature', () => ({ useHostFeature: () => true }));
+afterEach(() => vi.unstubAllGlobals());
+
 function Location() {
   const location = useLocation();
   return (
@@ -64,6 +67,7 @@ it('offers device and connection entry points without an account or logout actio
     '我的电脑',
     '设置',
     '通知',
+    '应用程序',
     '帮助'
   ]);
   expect(screen.queryByText('退出登录')).toBeNull();
@@ -201,4 +205,119 @@ it('keeps a refused navigation in place and preserves the file location when set
   fireEvent.click(settings);
   expect(screen.getByLabelText('当前位置').textContent).toBe('/settings');
   expect(screen.getByLabelText('当前位置').getAttribute('data-return')).toBe('/files?q=doc');
+});
+
+it('opens Web systems on hover and navigates installer choices and back by keyboard', async () => {
+  const origin = 'https://downloads.example.test';
+  const url = origin + '/downloads/desktop/v1.2.3/KeeCo-1.2.3-mac-arm64.dmg';
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        publisher: { origin, channel: 'stable', mobilePlatforms: ['android', 'ios'] }
+      })
+    })
+    .mockResolvedValueOnce({
+      ok: true,
+      text: async () =>
+        JSON.stringify({
+          schemaVersion: 1,
+          downloads: [
+            {
+              platform: 'darwin',
+              arch: 'arm64',
+              version: '1.2.3',
+              url,
+              bytes: 42,
+              sha256: 'a'.repeat(64),
+              acceptance: ''
+            }
+          ]
+        })
+    });
+  vi.stubGlobal('fetch', fetcher);
+  show();
+  fireEvent.click(screen.getByRole('button', { name: '应用菜单' }));
+  const apps = await screen.findByRole('menuitem', { name: '应用程序' });
+  expect(fetcher).not.toHaveBeenCalled();
+  fireEvent.mouseEnter(apps);
+  const mac = await screen.findByRole('menuitem', { name: 'macOS' });
+  for (const name of ['Windows', 'Linux', 'Android', 'iOS'])
+    expect(screen.getByRole('menuitem', { name })).toBeTruthy();
+  fireEvent.keyDown(apps, { key: 'ArrowRight' });
+  expect(document.activeElement).toBe(screen.getByRole('menuitem', { name: 'Windows' }));
+  fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+  expect(document.activeElement).toBe(mac);
+  fireEvent.keyDown(mac, { key: 'ArrowRight' });
+  const installer = await screen.findByRole('menuitem', { name: /Apple 芯片.*1\.2\.3/ });
+  expect(installer.textContent).toBe('下载');
+  expect(installer.getAttribute('href')).toBe(url);
+  expect(document.activeElement).toBe(installer);
+  fireEvent.keyDown(installer, { key: 'ArrowLeft' });
+  expect(document.activeElement).toBe(mac);
+  fireEvent.keyDown(mac, { key: 'Escape' });
+  expect(document.activeElement).toBe(apps);
+  expect(apps.getAttribute('aria-expanded')).toBe('false');
+});
+
+it('offers only mobile releases inside the desktop host and skips the desktop catalog', async () => {
+  const origin = 'https://downloads.example.test';
+  vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn() });
+  const fetcher = vi.fn().mockResolvedValue({
+    ok: true,
+    json: async () => ({
+      publisher: { origin, channel: 'stable', mobilePlatforms: ['android'] }
+    })
+  });
+  vi.stubGlobal('fetch', fetcher);
+  show();
+  fireEvent.click(screen.getByRole('button', { name: '应用菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '应用程序' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Android' }));
+  const release = await screen.findByRole('menuitem', { name: /APK 发布页/ });
+  expect(release.getAttribute('href')).toBe(origin + '/downloads/mobile/android/');
+  expect(release.querySelector('.keeco-qr')).toBeTruthy();
+  fireEvent.click(screen.getByRole('menuitem', { name: 'iOS' }));
+  await screen.findByText('暂未提供');
+  expect(screen.queryByRole('menuitem', { name: /macOS|Windows|Linux|TestFlight/ })).toBeNull();
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
+it('reports a request timeout and can retry without AbortSignal.any or timeout', async () => {
+  vi.useFakeTimers();
+  class LegacyAbortSignal extends AbortSignal {}
+  Object.defineProperties(LegacyAbortSignal, {
+    any: { value: undefined },
+    timeout: { value: undefined }
+  });
+  vi.stubGlobal('AbortSignal', LegacyAbortSignal);
+  const request = vi
+    .fn<typeof fetch>()
+    .mockImplementationOnce(
+      (_url, options) =>
+        new Promise((_resolve, reject) =>
+          options?.signal?.addEventListener('abort', () => reject(new Error('aborted')), {
+            once: true
+          })
+        )
+    )
+    .mockResolvedValueOnce(Response.json({ publisher: null }));
+  vi.stubGlobal('fetch', request);
+  try {
+    const view = renderHook(() => useApplicationDownloads(true));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000);
+    });
+    expect(view.result.current).toMatchObject({ loading: false, failed: true });
+    await act(async () => {
+      view.result.current.retry();
+    });
+    expect(view.result.current).toMatchObject({ loading: false, failed: false });
+    expect(request).toHaveBeenCalledTimes(2);
+    view.unmount();
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
 });

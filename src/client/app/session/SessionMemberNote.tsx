@@ -3,7 +3,7 @@ import { Button } from '@keeco/components/basic/Controls';
 import { MultilineInput } from '@keeco/components/basic/TextFields';
 import { ApiError } from '@keeco/shared/api';
 import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
-import { useAgentCatalog } from '@keeco/plugins/builtin/agents/client/hooks/catalog';
+import { useAgentCatalog } from '@keeco/plugins/agents/client/hooks/catalog';
 import { useInstalledSessionAgents } from './useSessionSkills';
 import { useRemoteSession, useSessionApi } from './SessionAccess';
 import { Select } from '@keeco/components/basic';

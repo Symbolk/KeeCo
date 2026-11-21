@@ -963,20 +963,21 @@ it('projects only a successful Office render receipt as a preview attachment', (
   ).toBeUndefined();
 });
 
-it('renders verified Plane steps from an installed workflow in the Session timeline', () => {
+it('renders arbitrary task graph nodes from an installed workflow in the Session timeline', () => {
   const view = presentCall(
     {
       tool: 'plugin.native-installed',
       status: 'succeeded',
       detail: JSON.stringify({
-        parameters: JSON.stringify({ operation: 'plane_workflow', arguments: { stage: 'resume' } }),
+        parameters: JSON.stringify({ operation: 'run_workflow', arguments: { action: 'start' } }),
         output: JSON.stringify({
           isError: false,
           value: {
             status: 'running',
             steps: [
-              { id: 'project', status: 'completed' },
-              { id: 'issue', status: 'completed_by_user' },
+              { id: 'lookup', status: 'completed' },
+              { id: 'optional', status: 'skipped' },
+              { id: 'create', status: 'waiting_user' },
               { id: 'cycle', status: 'pending' }
             ]
           }
@@ -986,5 +987,28 @@ it('renders verified Plane steps from an installed workflow in the Session timel
     'zh-CN'
   );
   expect(view.dedicatedToolRow).toBe(true);
-  expect(view.workflowProgress).toBe('项目 · 已创建 → 任务 · 已核实人工保存');
+  expect(view.label).toBe('工作流');
+  expect(view.workflowProgress).toBe(
+    'lookup · 已完成 → optional · 已跳过 → create · 等待原网页接管'
+  );
+});
+
+it('shows an interrupted graph as requiring verification', () => {
+  expect(
+    presentCall(
+      {
+        tool: 'plugin.native-installed',
+        status: 'succeeded',
+        receipt: {
+          parameters: { operation: 'run_workflow', arguments: { action: 'resume' } },
+          output: { isError: false, value: { status: 'needs_review' } }
+        }
+      },
+      'zh-CN'
+    )
+  ).toMatchObject({
+    statusLabel: '结果待核对',
+    resultTone: 'warning',
+    resultSummary: '步骤已中断，请先核对页面结果。'
+  });
 });

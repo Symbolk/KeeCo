@@ -3,7 +3,7 @@ import {
   type CandidatePluginResolutionService,
   type PluginProviderSelectionInput,
   type PluginResolutionRecord
-} from '@keeco/plugins/builtin/agents';
+} from '@keeco/plugins/agents';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { AgentPlatformActor } from './agent-platform.js';
 

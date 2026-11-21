@@ -15,8 +15,8 @@ import {
   projectWorkspaceDirectory,
   type ProjectRepositoryCloneStart
 } from '@keeco/execution-plane';
-import { PgProjectFiles, PgProjects, projectOwnerAccount } from '@keeco/plugins/builtin/sessions';
-import type { RepositoryCloneRunner } from '@keeco/plugins/builtin/project-files';
+import { PgProjectFiles, PgProjects, projectOwnerAccount } from '@keeco/plugins/sessions';
+import type { RepositoryCloneRunner } from '@keeco/plugins/project-files';
 import { accountWorld } from './helpers/account-world.js';
 import { mkDockerMountableDir } from './helpers/docker-mountable.js';
 import type { PoolClient } from 'pg';

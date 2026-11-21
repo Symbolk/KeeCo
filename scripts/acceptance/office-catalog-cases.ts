@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { posix } from 'node:path';
 import { unzipSync, strFromU8 } from 'fflate';
-import { OFFICE_THEME_VARIANTS } from '../../packages/plugins/src/builtin/office/kernel/src/theme-variants.js';
+import { OFFICE_THEME_VARIANTS } from '../../packages/plugins/src/modules/office/kernel/src/theme-variants.js';
 
 export interface CatalogCase {
   skill: string;
@@ -149,7 +149,7 @@ export function checkCatalogFile(task: CatalogCase, bytes: Uint8Array): string[]
     const source = parts(
       readFileSync(
         new URL(
-          `../../packages/plugins/src/builtin/office/kernel/templates/${task.sourceFile}`,
+          `../../packages/plugins/src/modules/office/kernel/templates/${task.sourceFile}`,
           import.meta.url
         )
       )

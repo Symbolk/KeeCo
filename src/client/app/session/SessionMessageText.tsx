@@ -19,7 +19,8 @@ import {
 import { useRemoteSession } from './SessionAccess';
 import { interfaceCopy as copy } from '../../shared/interfaceCopy';
 import remarkGfm from 'remark-gfm';
-import { remarkLineBreakTags } from '@keeco/plugins/builtin/sessions/client/remarkLineBreakTags';
+import { remarkMemberTables } from './remarkMemberTables';
+import { remarkLineBreakTags } from '@keeco/plugins/sessions/client/remarkLineBreakTags';
 import SessionCodeBlock from './SessionCodeBlock';
 import { agentVisibleText } from '../pages/agentVisibleText';
 
@@ -29,6 +30,7 @@ export default function SessionMessageText({
   deliveredFileIds,
   downloadFile,
   finalAnswer = false,
+  memberReport = false,
   sourceListCards = false,
   streaming = false
 }: {
@@ -36,6 +38,7 @@ export default function SessionMessageText({
   deliveredFileIds?: readonly string[] | undefined;
   downloadFile?: { artifactId: string; fileName?: string } | undefined;
   finalAnswer?: boolean;
+  memberReport?: boolean;
   streaming?: boolean;
   sourceListCards?: boolean;
 }) {
@@ -167,7 +170,11 @@ export default function SessionMessageText({
           }
           return defaultUrlTransform(url);
         }}
-        remarkPlugins={[remarkGfm, remarkLineBreakTags]}
+        remarkPlugins={
+          memberReport && !streaming
+            ? [remarkGfm, remarkLineBreakTags, remarkMemberTables]
+            : [remarkGfm, remarkLineBreakTags]
+        }
         rehypePlugins={[rehypeSessionMedia]}
         skipHtml
         components={components}

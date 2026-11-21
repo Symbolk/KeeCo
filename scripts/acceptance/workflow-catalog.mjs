@@ -11,7 +11,7 @@ import { createServer } from 'node:net';
 import { chromium } from 'playwright';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { SqliteAgentPlatformStore, WorkflowAuthoringService } from '@keeco/plugins/builtin/agents';
+import { SqliteAgentPlatformStore, WorkflowAuthoringService } from '@keeco/plugins/agents';
 import {
   baseNode,
   definition,

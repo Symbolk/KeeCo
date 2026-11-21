@@ -17,8 +17,8 @@ import {
   PgProjectFiles,
   type ProjectActor,
   type ProjectGitIndexPort
-} from '@keeco/plugins/builtin/sessions';
-import { repositoryTrackingRef } from '@keeco/plugins/builtin/project-files';
+} from '@keeco/plugins/sessions';
+import { repositoryTrackingRef } from '@keeco/plugins/project-files';
 import { accountCookie, accountWorld } from './helpers/account-world.js';
 import { mkDockerMountableDir } from './helpers/docker-mountable.js';
 

@@ -11,7 +11,7 @@ import {
   type RevisionTaskSpec,
   type SessionDelegation,
   type SessionStore
-} from '@keeco/plugins/builtin/sessions';
+} from '@keeco/plugins/sessions';
 
 export class RevisionSourceUpdating extends Error {}
 

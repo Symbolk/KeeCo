@@ -62,7 +62,7 @@ it.skipIf(!existsSync(process.env['KEECO_TEST_DATABASE_CONFIG'] ?? '.local/test-
         .json()
         .find(
           (row: { revision: { packageKey: string } }) =>
-            row.revision.packageKey === '@keeco/bundle-feishu'
+            row.revision.packageKey === '@keeco/plugins/feishu'
         );
       const path = '/api/v1/standard-plugins/installations/' + result.installation.id;
       const enabled = await call(path + '/enable', {

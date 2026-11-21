@@ -1,0 +1,21 @@
+[
+  {
+    "name": "量子位",
+    "listing": "https://www.qbitai.com/",
+    "article_path": "^/\\d{4}/\\d{2}/\\d+\\.html$",
+    "body": ".article",
+    "date": ".article_info"
+  },
+  {
+    "name": "机器之心",
+    "listing": "https://www.jiqizhixin.com/articles",
+    "article_path": "^/articles/[^/]+/?$"
+  },
+  {
+    "name": "InfoQ 中文站 · AI",
+    "listing": "https://www.infoq.cn/",
+    "article_path": "^/article/[^/]+/?$",
+    "body": "article",
+    "date": "time, .article-widget-head"
+  }
+]

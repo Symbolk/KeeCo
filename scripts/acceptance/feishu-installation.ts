@@ -119,17 +119,17 @@ try {
   assert.equal(resources.status(), 200, await resources.text());
   const feishu = (await resources.json()).find(
     (row: { revision: { packageKey: string } }) =>
-      row.revision.packageKey === '@keeco/bundle-feishu'
+      row.revision.packageKey === '@keeco/plugins/feishu'
   );
   const base = `/api/v1/plugins/installations/${feishu.installation.id}/feishu-calendar`;
-  const { item } = await host.runtime.context.pluginResources.nativeSource.initializeKey(
-    { kind: 'local-owner', id: owner.ownerId },
-    'feishu'
-  );
+  const { item } = await host.runtime.context.pluginResources.feishuSource.ensure({
+    kind: 'local-owner',
+    id: owner.ownerId
+  });
   const itemId = item.id;
   const detail = await (await page.request.get(origin + base + '/items/' + itemId)).json();
   assert.equal(detail.installAvailable, true);
-  await page.goto(origin + '/settings/capabilities/plugins?plugin=%40keeco%2Fbundle-feishu', {
+  await page.goto(origin + '/settings/capabilities/plugins?plugin=%40keeco%2Fplugins%2Ffeishu', {
     waitUntil: 'domcontentloaded'
   });
   const welcome = page.getByRole('button', { name: '先看看工作台', exact: true });
@@ -466,7 +466,7 @@ try {
   }
   await page.getByRole('textbox', { name: '搜索飞书权限', exact: true }).fill('wrapping:24');
   await page.getByText('isolated:permission:long_name_for_wrapping:24', { exact: true }).waitFor();
-  assert.equal(await page.locator('.app-store-permission-facts > div').count(), 1);
+  assert.equal(await page.locator('.plugin-resource-permission-facts > div').count(), 1);
   report.checks.push('platform_scope_identity_search_and_wrapping_use_original_management_egress');
   await sourceRow.getByRole('button', { name: '停用', exact: true }).click();
   await sourceRow.getByRole('button', { name: '启用', exact: true }).click();

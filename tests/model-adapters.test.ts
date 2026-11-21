@@ -762,21 +762,18 @@ describe('anthropic messages adapter', () => {
     }
   );
 
-  it('reports missing Messages capacity before inference, including for legacy configurations', async () => {
-    const mock = await mockServer(
-      (_request, response) => respondJson(response, ANTHROPIC_BODY),
-      {}
-    );
-    const options = { baseUrl: mock.baseUrl, model: 'claude-test', apiKey: 'key' };
-    const request = { transcript: [{ role: 'user' as const, content: 'hello' }], tools: [] };
-    await expect(
-      new AnthropicMessagesModelAdapter(options).generate(request)
-    ).rejects.toMatchObject({ code: 'provider_output_capacity_unknown' });
-    await expect(
-      new AnthropicMessagesModelAdapter({ ...options, maxTokens: 20_000 }).generate(request)
-    ).rejects.toMatchObject({ code: 'provider_output_capacity_unknown' });
-    expect(mock.requests).toHaveLength(0);
-    expect(mock.modelRequests).toHaveLength(2);
+  it('can generate when the provider returns model metadata without an output capacity', async () => {
+    const mock = await mockServer((_request, response) => respondJson(response, ANTHROPIC_BODY), {
+      id: 'claude-test'
+    });
+    const adapter = new AnthropicMessagesModelAdapter({
+      baseUrl: mock.baseUrl,
+      model: 'claude-test',
+      apiKey: 'key'
+    });
+    await adapter.generate({ transcript: [{ role: 'user', content: 'hello' }], tools: [] });
+    expect(mock.requests).toHaveLength(1);
+    expect(mock.requests[0]?.body?.max_tokens).toBe(8192);
   });
 
   it('posts to {base}/v1/messages with x-api-key and version headers', async () => {

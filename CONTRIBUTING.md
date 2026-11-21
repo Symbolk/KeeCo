@@ -67,7 +67,7 @@ CI runs a separate `local-sqlite` job with temporary SQLite stores for host iden
 
 ## Debugging the account-backed Web server
 
-Use the default SQLite desktop host when developing shared product behavior. The following setup exercises the account service and its PostgreSQL adapter from a browser on the development machine.
+Use the default SQLite desktop host when developing shared product behavior. Fresh checkouts keep its private profile beside the repository so a Coding Session can select the full checkout. With an existing in-repository profile, run `npm run setup -- --self-development` and start the separate host using the printed command. The existing profile and its sessions stay available through the original configuration. The following setup exercises the account service and its PostgreSQL adapter from a browser on the development machine.
 
 Run `npm run dev web` to open the local SQLite application in the default browser. Desktop and browser development use the same trusted host, local owner and data root. The host opens the browser at its configured origin. Vite and the backend use the same service configuration. To test a PostgreSQL deployment, explicitly pass `npm run dev web -- --config config/web.local.yaml`. A separately launched Vite instance reads `config/web.local.yaml` when present, falling back to `config/local.yaml` and then `config/example.yaml`.
 

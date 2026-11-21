@@ -1,6 +1,5 @@
 import type { CatalogItemData } from '@keeco/components/advanced';
 import type { ExecutionPluginCatalogItemView } from '@keeco/shared/api';
-import { authoringIdentity } from '@keeco/shared/assets/logos/capabilities/authoring';
 import {
   PluginAvatar,
   PluginIdentity,
@@ -31,11 +30,12 @@ export function PluginGlyph({
   plugin: ExecutionPluginCatalogItemView;
   size?: number;
 }) {
-  const identity = authoringIdentity(plugin.cordisDocument?.product);
-  return identity ? (
-    <img src={identity.mark} alt="" width={size} height={size} />
-  ) : (
-    <PluginAvatar plugin={plugin} size={size} className="plugin-icon" />
+  return (
+    <PluginAvatar
+      plugin={{ ...plugin, icon: plugin.cordisDocument?.product.icon ?? plugin.icon }}
+      size={size}
+      className="plugin-icon"
+    />
   );
 }
 
@@ -118,7 +118,7 @@ export function ExecutionPluginIdentity({
     plugin.statusDetail === 'plugin_managed_by_platform';
   return (
     <PluginIdentity
-      plugin={plugin}
+      plugin={{ ...plugin, icon: plugin.cordisDocument?.product.icon ?? plugin.icon }}
       summary={plugin.summary}
       badges={
         <>

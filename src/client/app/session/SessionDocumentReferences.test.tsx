@@ -5,7 +5,7 @@ import { SessionDocumentReferences } from './SessionDocumentReferences';
 import {
   OfficeReferenceSettingsProvider,
   useOfficeReferencePreview
-} from '@keeco/plugins/builtin/office/client/OfficeReferenceSettings';
+} from '@keeco/plugins/documents/client/OfficeReferenceSettings';
 const reference = (index: number): SessionDocumentReference => ({
   selection: {
     documentId: `doc-${index}`,

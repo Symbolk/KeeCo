@@ -47,7 +47,7 @@ it.each(['desktop', 'mobile'] as const)(
       const rows = (await get('/api/v1/standard-plugins/installations')).json();
       const todos = rows.find(
         (row: { revision: { packageKey: string } }) =>
-          row.revision.packageKey === '@keeco/bundle-todos'
+          row.revision.packageKey === '@keeco/plugins/todos'
       );
       const permissions = `/api/v1/plugins/installations/${todos.installation.id}/permissions`;
       const initial = await get(permissions);
@@ -181,7 +181,7 @@ it.each(['withdraw', 'revoke'] as const)(
       const headers = { host: '127.0.0.1', cookie: `isolated_todos_control=${boot.token}` };
       const service = host.pluginPlatform!.service;
       const todos = (await service.listInstallations(actor)).find(
-        (row) => row.revision.packageKey === '@keeco/bundle-todos'
+        (row) => row.revision.packageKey === '@keeco/plugins/todos'
       )!;
       expect(todos.installation.observedState).toBe('active');
       if (control === 'withdraw')

@@ -25,6 +25,8 @@ const resolve = {
 // mkdtemp roots, listen(0) ports) and safe to run in parallel.
 // Append by name when a new full-stack suite lands; do NOT widen to globs.
 const SERIAL_FILES = [
+  'tests/session-plan-execution.test.ts',
+  'tests/automation-execution.pg.test.ts',
   // Full application fixtures share a bounded host-boot lane.
   'tests/core-memory.pg.test.ts',
   'tests/tenant-isolation-regression.test.ts',
@@ -186,6 +188,14 @@ export default defineConfig({
           include: SERIAL_FILES,
           exclude: ['tests/e2e/**', ...systemExclusions],
           setupFiles: ['tests/helpers/office-node-platform.ts'],
+          // Large authority matrices boot many isolated hosts in one file;
+          // their module graphs exceed Node's default heap before the file exits.
+          // NODE_OPTIONS keeps V8 flags out of SQLite worker_threads' execArgv.
+          env: {
+            NODE_OPTIONS: [process.env.NODE_OPTIONS, '--max-old-space-size=8192']
+              .filter(Boolean)
+              .join(' ')
+          },
           // A full host can spend over 15s migrating and mounting plugins before its first request.
           testTimeout: 60_000,
           // Teardown waits for every real host and its storage handles before removing its root.

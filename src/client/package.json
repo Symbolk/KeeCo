@@ -15,7 +15,7 @@
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run --environment jsdom",
     "test:node": "node --test ./*.test.mjs",
-    "lint": "cd ../.. && eslint --config src/client/eslint.config.js src/client \"packages/plugins/src/builtin/**/client/**/*.{ts,tsx}\"",
+    "lint": "cd ../.. && eslint --config src/client/eslint.config.js src/client \"packages/plugins/src/modules/**/client/**/*.{ts,tsx}\"",
     "docs:verify": "node ../documentation/scripts/verify-docs-map.mjs",
     "docs:build": "npm run docs:verify && docusaurus build ../documentation --out-dir ../../dist/documentation"
   },
@@ -31,6 +31,7 @@
     "@jsonforms/core": "^3.8.0",
     "@jsonforms/react": "^3.8.0",
     "@keeco/contracts": "0.1.0",
+    "@keeco/imports": "0.1.0",
     "@keeco/session": "0.1.0",
     "@keeco/cordis": "0.1.0",
     "@monaco-editor/react": "^4.7.0",
@@ -74,7 +75,8 @@
     "web-vitals": "5.3.0",
     "write-excel-file": "4.1.1",
     "@keeco/automation": "0.1.0",
-    "dompurify": "3.4.17"
+    "dompurify": "3.4.17",
+    "@keeco/plugins": "0.1.0"
   },
   "devDependencies": {
     "@ant-design/cli": "6.6.1",

@@ -1,4 +1,4 @@
-import { OfficeServiceError, type OfficeHost } from '@keeco/plugins/builtin/office';
+import { OfficeServiceError, type OfficeHost } from '@keeco/plugins/documents';
 
 /** Calls follow the Office service currently on the composition, including after a control restart. */
 export function followOfficeHost(read: () => OfficeHost | null): OfficeHost {

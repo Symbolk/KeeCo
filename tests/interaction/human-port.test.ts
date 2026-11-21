@@ -90,7 +90,332 @@ describe.skipIf(!chromiumReady)('WP06 human port (real browser)', () => {
     });
   });
 
+  it('delivers both trackpad axes to the hovered pane as one cancelable wheel event', async () => {
+    const opened = await service.open({
+      context: runContext(),
+      scope: { tenantId: newEntityId(), workspaceId: newEntityId() },
+      url: site.baseUrl
+    });
+    if (!opened.opened) throw Error(opened.error.message);
+    const id = opened.resourceId;
+    try {
+      const page = await provider.borrowApplicationPage(
+        opened.binding,
+        async () => {},
+        async (value) => value as Page
+      );
+      await page.setContent(`
+        <style>body{margin:0;display:flex}main{width:150px;height:150px;overflow:auto}
+        section{width:800px;height:800px}</style>
+        <main id="a"><section></section></main><main id="b"><section></section></main>
+        <script>
+          for (const pane of document.querySelectorAll('main')) {
+            pane.addEventListener('mousemove', () => pane.dataset.moves = String(1 + Number(pane.dataset.moves || 0)));
+            pane.addEventListener('wheel', event => {
+              if (pane.id === 'b') event.preventDefault();
+              pane.dataset.wheel = [event.isTrusted, event.deltaX > 0, event.deltaY > 0].join(',');
+            }, { passive: false });
+          }
+        </script>`);
+      await port.takeover(id);
+      const controllerToken = await port.controllerToken(id);
+      const observed = await humanPort.observeLive(id, ['dom']);
+      const scrollAt = (x: number) =>
+        port.submitAction({
+          resourceId: id,
+          controllerToken,
+          action: {
+            kind: 'scroll',
+            axis: 'y',
+            delta: 40,
+            deltaX: 8,
+            target: {
+              observationId: observed.observationId,
+              targetRef: observed.targetRef!,
+              revision: observed.revision
+            },
+            at: {
+              x,
+              y: 32,
+              frameRef: 'test:wheel',
+              transformRevision: provider.transformRevision(id)!
+            }
+          }
+        });
+      for (const x of [32, 32, 180]) {
+        expect(await scrollAt(x)).toMatchObject({ receipt: { execution: 'completed' } });
+      }
+      const offsets = (id: string) =>
+        page.locator('#' + id).evaluate((el) => [el.scrollLeft, el.scrollTop]);
+      await expect.poll(() => offsets('a')).toEqual([16, 80]);
+      expect(await page.locator('#a').getAttribute('data-moves')).toBe('1');
+      expect(await page.locator('#b').getAttribute('data-wheel')).toBe('true,true,true');
+      expect(await offsets('b')).toEqual([0, 0]);
+    } finally {
+      await provider.close(opened.binding, 'user_stop');
+    }
+  });
+
+  it('keeps the selected popup, active pixels, native dialogs and human/agent input on one resource', async () => {
+    const context = runContext();
+    const opened = await service.open({
+      context,
+      scope: { tenantId: newEntityId(), workspaceId: newEntityId() },
+      url: site.baseUrl + '/windows'
+    });
+    if (!opened.opened) throw Error(opened.error.message);
+    const id = opened.resourceId;
+    const binding = opened.binding;
+    const agent = (action: SemanticAction) =>
+      service.act({ context, resourceId: id, invocationId: newEntityId(), action });
+    const node = async (name: string) => {
+      const seen = await service.observe({ context, resourceId: id, request: { modes: ['dom'] } });
+      if ('error' in seen) throw Error(seen.error.message);
+      const obs = seen.observation;
+      const element = obs.parts
+        .flatMap((p) => (p.mode === 'dom' ? p.nodes : []))
+        .find((n) => n.name === name);
+      if (!element) throw Error('Missing node ' + name);
+      return { targetRef: element.ref, observationId: obs.observationId, revision: obs.revision };
+    };
+    const tabs = () => provider.tabs(binding);
+    const active = async () => (await tabs()).find((t) => t.active)!;
+    const read = () => service.read({ context, resourceId: id });
+    const castRevisions: number[] = [];
+    const cast = await provider.startScreencast(id, (capture) => {
+      if (capture.transformRevision) castRevisions.push(capture.transformRevision);
+    });
+    try {
+      expect(await agent({ kind: 'activate', target: await node('Open details') })).toMatchObject({
+        receipt: { execution: 'completed' }
+      });
+      await expect.poll(async () => (await active()).url).toBe(site.baseUrl + '/detail');
+      expect(await read()).toMatchObject({ text: expect.stringContaining('Details') });
+      await expect.poll(() => castRevisions.includes(provider.transformRevision(id)!)).toBe(true);
+      const original = (await tabs()).find((t) => !t.active)!;
+      const query = await node('Query');
+      expect(await agent({ kind: 'activate', target: query })).toMatchObject({
+        receipt: { execution: 'completed' }
+      });
+      await expect
+        .poll(async () => (await active()).activity)
+        .toMatchObject({ kind: 'click', point: { x: expect.any(Number), y: expect.any(Number) } });
+      await read();
+      expect((await active()).activity).toMatchObject({ kind: 'read' });
+      const edit = await node('Edit');
+      expect(await agent({ kind: 'activate', target: edit })).toMatchObject({
+        receipt: { execution: 'completed' }
+      });
+      await expect.poll(async () => (await active()).dialog?.type).toBe('prompt');
+      const oldDialog = (await active()).dialog!;
+      await port.takeover(id);
+      const controllerToken = await port.controllerToken(id);
+      const human = (action: SemanticAction) =>
+        port.submitAction({ resourceId: id, controllerToken, action });
+      expect(
+        await agent({ kind: 'respond_dialog', target: oldDialog.target, decision: 'dismiss' })
+      ).toMatchObject({ error: { code: 'resource_busy' } });
+      expect(
+        await human({
+          kind: 'respond_dialog',
+          target: (await active()).dialog!.target,
+          decision: 'accept',
+          promptText: 'Alice'
+        })
+      ).toMatchObject({ receipt: { execution: 'completed' } });
+      expect(await read()).toMatchObject({ text: expect.stringContaining('Alice') });
+      // A background iframe settling after a painted login form must not invalidate its mouse coordinates.
+      const priorTransform = provider.transformRevision(id)!;
+      const priorSurface = provider.surfaceRevision(id)!;
+      let clickPoint = { x: 0, y: 0 };
+      await provider.borrowApplicationPage(
+        binding,
+        async () => {},
+        async (value) => {
+          const page = value as Page;
+          clickPoint = await page.locator('#value').evaluate((el) => {
+            const r = el.getBoundingClientRect();
+            return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+          });
+          await page.evaluate(() => {
+            const i = document.createElement('iframe');
+            i.style.position = 'fixed';
+            i.style.right = '0';
+            i.style.bottom = '0';
+            i.src = '/inner';
+            document.body.append(i);
+          });
+          await expect.poll(() => provider.surfaceRevision(id)).toBeGreaterThan(priorSurface);
+        }
+      );
+      expect(provider.transformRevision(id)).toBe(priorTransform);
+      const liveObs = await humanPort.observeLive(id, ['dom']);
+      const pointAction = {
+        kind: 'pointer' as const,
+        target: {
+          observationId: liveObs.observationId,
+          targetRef: liveObs.targetRef,
+          revision: liveObs.revision
+        },
+        frameRef: 'frame:captured',
+        transformRevision: priorTransform,
+        ...clickPoint,
+        action: 'click' as const
+      };
+      expect(await human(pointAction)).toMatchObject({ receipt: { execution: 'completed' } });
+      await provider.resizeViewport(binding, { width: 660, height: 600, deviceScaleFactor: 1 });
+      expect(await human(pointAction)).toMatchObject({ refused: { code: 'transform_stale' } });
+      await provider.borrowApplicationPage(
+        binding,
+        async () => {},
+        async (value) => {
+          const page = value as Page;
+          await expect
+            .poll(() => page.locator('#value').evaluate((el) => el === document.activeElement))
+            .toBe(true);
+        }
+      );
+      expect(
+        await human({ kind: 'respond_dialog', target: oldDialog.target, decision: 'accept' })
+      ).toMatchObject({ receipt: { execution: 'rejected' } });
+      await provider.navigateHistory(binding, 'reload');
+      expect(await provider.navigationInfo(binding)).toMatchObject({
+        url: site.baseUrl + '/detail'
+      });
+      expect(await human({ kind: 'activate', target: await node('Confirm') })).toMatchObject({
+        receipt: { execution: 'completed' }
+      });
+      await port.resume(id);
+      expect(
+        await agent({
+          kind: 'respond_dialog',
+          target: (await active()).dialog!.target,
+          decision: 'dismiss'
+        })
+      ).toMatchObject({ receipt: { execution: 'completed' } });
+      expect(await read()).toMatchObject({ text: expect.stringContaining('no') });
+      expect(await agent({ kind: 'activate', target: await node('Alert') })).toMatchObject({
+        receipt: { execution: 'completed' }
+      });
+      expect(
+        await agent({
+          kind: 'respond_dialog',
+          target: (await active()).dialog!.target,
+          decision: 'accept'
+        })
+      ).toMatchObject({ receipt: { execution: 'completed' } });
+      const field = await node('Query');
+      const waiting = service.wait({
+        context,
+        resourceId: id,
+        request: { condition: 'value_changed', target: field, previousValue: '', timeoutMs: 3000 }
+      });
+      expect(
+        await agent({ kind: 'set_text', target: field, mode: 'replace', text: 'updated' })
+      ).toMatchObject({ receipt: { execution: 'completed' } });
+      expect(await waiting).toMatchObject({ outcome: 'met' });
+      expect(await agent({ kind: 'activate', target: await node('Download') })).toMatchObject({
+        receipt: { execution: 'completed' }
+      });
+      expect(
+        await service.wait({
+          context,
+          resourceId: id,
+          request: { condition: 'download_finished', timeoutMs: 3000 }
+        })
+      ).toMatchObject({ outcome: 'met' });
+      const waitForUser = service.wait({
+        context,
+        resourceId: id,
+        request: {
+          condition: 'value_changed',
+          target: await node('Query'),
+          previousValue: 'updated',
+          timeoutMs: 5000
+        }
+      });
+      await port.takeover(id);
+      await expect(waitForUser).resolves.toMatchObject({ outcome: 'cancelled' });
+      const nextToken = await port.controllerToken(id);
+      const parent = (await tabs()).find((t) => t.targetRef === original.targetRef)!;
+      expect(
+        await port.submitAction({
+          resourceId: id,
+          controllerToken: nextToken,
+          action: { kind: 'switch_page', target: parent.target! }
+        })
+      ).toMatchObject({ receipt: { execution: 'completed' } });
+      expect(await read()).toMatchObject({ text: expect.stringContaining('Parent') });
+      expect(await provider.navigationInfo(binding)).toMatchObject({
+        url: site.baseUrl + '/windows'
+      });
+      await expect.poll(() => castRevisions.includes(provider.transformRevision(id)!)).toBe(true);
+      await port.resume(id);
+      expect(await agent({ kind: 'activate', target: edit })).toMatchObject({
+        receipt: { execution: 'rejected' }
+      });
+      // Chromium needs a trusted gesture before it will expose beforeunload.
+      await provider.borrowApplicationPage(
+        binding,
+        async () => {},
+        async (value) => {
+          const page = value as Page;
+          await page.getByRole('heading', { name: 'Parent' }).click();
+          await page.evaluate(() => {
+            document.title = 'Unsaved';
+            window.addEventListener('beforeunload', (event) => {
+              event.preventDefault();
+              event.returnValue = '';
+            });
+          });
+        }
+      );
+      await provider.navigateHistory(binding, 'reload');
+      const leave = (await active()).dialog!;
+      expect(leave.type).toBe('beforeunload');
+      // Showing a dialog can resize the canvas while the user is answering it.
+      await provider.resizeViewport(binding, { width: 700, height: 570, deviceScaleFactor: 1 });
+      expect(
+        await agent({ kind: 'respond_dialog', target: leave.target, decision: 'dismiss' })
+      ).toMatchObject({
+        receipt: { execution: 'completed' }
+      });
+      expect((await provider.navigationInfo(binding)).title).toBe('Unsaved');
+      await provider.navigateHistory(binding, 'reload');
+      expect(
+        await agent({
+          kind: 'respond_dialog',
+          target: (await active()).dialog!.target,
+          decision: 'accept'
+        })
+      ).toMatchObject({
+        receipt: { execution: 'completed' }
+      });
+      await expect.poll(async () => (await provider.navigationInfo(binding)).title).toBe('Parent');
+      // Closing the selected popup returns the cast and model to its opener.
+      const popup = (await tabs()).find((tab) => !tab.active)!;
+      expect(await agent({ kind: 'switch_page', target: popup.target! })).toMatchObject({
+        receipt: { execution: 'completed' }
+      });
+      let activePage!: Page;
+      await provider.borrowApplicationPage(
+        binding,
+        async () => {},
+        async (value) => {
+          activePage = value as Page;
+        }
+      );
+      await activePage.close();
+      await expect.poll(async () => (await active()).url).toBe(site.baseUrl + '/windows');
+      expect(await read()).toMatchObject({ text: expect.stringContaining('Parent') });
+    } finally {
+      await cast?.stop();
+      await service.stop({ resourceId: id, reason: 'model_stop' });
+    }
+  }, 30000);
+
   afterAll(async () => {
+    await provider.dispose();
     await rmLaunchRoot(launchRoot);
     await site.close();
   });

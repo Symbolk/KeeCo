@@ -18,8 +18,8 @@ import {
   AppStoreManagementService,
   type AppStoreCatalog,
   type AppStoreInstallations
-} from '@keeco/app-store';
-import { ModelAppStoreSource } from '../../packages/plugins/dist/composition/app-store-model.js';
+} from '@keeco/plugin-platform/resources';
+import { ModelPublicationSource } from '../../packages/plugins/dist/modules/model-routing/publication.js';
 export function modelSourceContract(
   open: () => Promise<{
     store: ModelCatalogStore & ModelCatalogSourceStore;
@@ -54,13 +54,12 @@ export function modelSourceContract(
     );
     const descriptors = new ModelDescriptorRevisionService(w.store);
     let allowed = true;
-    const source = new ModelAppStoreSource(w.catalog, descriptors, {
+    const source = new ModelPublicationSource(w.catalog, descriptors, {
       authorize: async () => allowed,
       ownerAvailable: async () => true
     });
     const management = new AppStoreManagementService(w.catalog, w.installations, {
-      source,
-      publication: source
+      source
     });
     const provider = await service.createProvider(actor, {
       providerKey: 'main',

@@ -12,7 +12,7 @@ import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { writeWorkspaceLayout } from '../workspace/workspaceTabStorage';
-import * as officeApi from '@keeco/plugins/builtin/office/client/api/office';
+import * as officeApi from '@keeco/plugins/documents/client/api/office';
 import * as platformApi from '../../shared/api';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { initialSessionViewState } from './sessionReducer';
@@ -54,7 +54,7 @@ vi.mock('../workspace/useWorkspaceGuards', async (original) => {
     useWorkspaceGuards: () => ({ ...actual.useWorkspaceGuards(), canClose: mocks.canCloseTab })
   };
 });
-vi.mock('./useSessionCreators', () => ({
+vi.mock('@keeco/plugins/authoring/client/session/useSessionCreators', () => ({
   useSessionCreators: () => ({
     loaded: mocks.creationsLoaded,
     creations: mocks.creations,
@@ -62,7 +62,7 @@ vi.mock('./useSessionCreators', () => ({
     onDecision: mocks.decideCreation
   })
 }));
-vi.mock('./useSessionOptimizations', () => ({
+vi.mock('@keeco/plugins/authoring/client/session/useSessionOptimizations', () => ({
   useSessionOptimizations: () => ({
     loaded: mocks.optimizationsLoaded,
     jobs: mocks.optimizations,
@@ -238,6 +238,51 @@ it('omits the desktop header history toggle when the sidebar is collapsed', () =
   open();
   expect(screen.queryByRole('button', { name: '展开会话历史' })).toBeNull();
   expect(screen.getByRole('button', { name: /^(打开|恢复)工作区$/ })).toBeTruthy();
+});
+
+it('selects an earlier member attempt by keyboard in the restored conversation tab', async () => {
+  const attempts = ['first', 'second'].map((id, index) => ({
+    itemId: id,
+    sessionId: 'session-one',
+    kind: 'call' as const,
+    parentItemId: null,
+    revision: 1,
+    throughCursor: 'cursor',
+    audience: 'members' as const,
+    payload: {
+      lastEventType: 'delegation.updated',
+      delegationId: id,
+      participantKind: 'agent',
+      memberRole: '审阅员',
+      memberAgentId: 'reviewer',
+      delegationState: index ? 'settled' : 'failed',
+      ...(index ? {} : { failure: { message: '上次复核失败' } })
+    }
+  }));
+  mocks.view.state = {
+    ...mocks.view.state,
+    items: Object.fromEntries(attempts.map((item) => [item.itemId, item])),
+    itemOrder: attempts.map((item) => item.itemId)
+  };
+  const key = 'session-agent:agent:reviewer';
+  writeWorkspaceLayout('undefined:owner:session:session-one', {
+    tabs: [{ key, kind: 'session-agent', title: '审阅员', memberKey: 'agent:reviewer' }],
+    active: key,
+    full: false
+  });
+  open();
+  const select = await screen.findByRole('combobox', { name: '执行记录' });
+  expect(screen.queryByText('上次复核失败')).toBeNull();
+  fireEvent.keyDown(select, { key: 'Enter', keyCode: 13 });
+  await screen.findByRole('listbox');
+  await waitFor(() =>
+    expect(select.getAttribute('aria-activedescendant')).toBe(
+      screen.getByRole('option', { selected: true }).id
+    )
+  );
+  fireEvent.keyDown(select, { key: 'ArrowUp', keyCode: 38 });
+  fireEvent.keyDown(select, { key: 'Enter', keyCode: 13 });
+  expect(await screen.findByText('上次复核失败')).toBeTruthy();
 });
 
 it('keeps the current session title visible with the document workspace open or closed', () => {

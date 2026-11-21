@@ -9,7 +9,7 @@ import type {
   NativeAgentCatalogLinks,
   NativeRunningAgents,
   NativeRunningSession
-} from '@keeco/plugins/builtin/external-agents';
+} from '@keeco/plugins/external-agents';
 
 type Actor = { tenantId: string; userId: string; ownerId?: string };
 /** Observation is read-only. A click imports just that verified session through existing owners. */

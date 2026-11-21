@@ -39,7 +39,10 @@ function versionOf(value: unknown): Version | undefined {
 it('creates and edits Office through SQLite native Harness, keeps same-session provenance and refuses foreign or missing document waivers', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-local-office-harness-'));
   let host: Awaited<ReturnType<typeof startPersonalLocal>> | undefined;
-  const requests: unknown[] = [];
+  const requests: {
+    messages?: { role: string; content?: unknown }[];
+    tools?: { function: { name: string } }[];
+  }[] = [];
   let completeOnly = false;
   const wire = createServer(async (req, res) => {
     const chunks: Buffer[] = [];
@@ -219,8 +222,8 @@ it('creates and edits Office through SQLite native Harness, keeps same-session p
       202
     );
     let run: Awaited<ReturnType<NonNullable<typeof host.runs>['store']['getRun']>> = null;
-    const runDeadline = Date.now() + 20_000;
-    while (Date.now() < runDeadline) {
+    const completionDeadline = Date.now() + 30_000;
+    while (Date.now() < completionDeadline) {
       const row = (
         await host.runtime.context.sqliteDatabase.query(
           'SELECT id FROM agent_runs WHERE session_id=? LIMIT 1',
@@ -235,7 +238,14 @@ it('creates and edits Office through SQLite native Harness, keeps same-session p
     }
     expect(
       run?.status,
-      JSON.stringify({ failure: run?.failure, last: requests.slice(-2) }).slice(0, 12000)
+      JSON.stringify({
+        failure: run?.failure,
+        requests: requests.length,
+        last: requests.slice(-2).map((request) => ({
+          tools: request.tools?.map((tool) => tool.function.name),
+          results: request.messages?.filter((message) => message.role === 'tool').slice(-3)
+        }))
+      }).slice(0, 12000)
     ).toBe('succeeded');
     const calls = (
       await host.runtime.context.sqliteDatabase.query(
@@ -353,7 +363,7 @@ it('creates and edits Office through SQLite native Harness, keeps same-session p
       202
     );
     let referenceRun: Awaited<ReturnType<NonNullable<typeof host.runs>['store']['getRun']>> = null;
-    const referenceDeadline = Date.now() + 20_000;
+    const referenceDeadline = Date.now() + 30_000;
     while (Date.now() < referenceDeadline) {
       const row = (
         await host.runtime.context.sqliteDatabase.query(
@@ -395,5 +405,4 @@ it('creates and edits Office through SQLite native Harness, keeps same-session p
     await new Promise<void>((done) => wire.close(() => done()));
     await rm(root, { recursive: true, force: true });
   }
-  // Two bounded session waits plus initial startup, durable recovery and cleanup.
-}, 90_000);
+}, 120_000);

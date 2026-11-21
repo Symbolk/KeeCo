@@ -30,8 +30,8 @@ import {
   type ApplicationPermissionScope
 } from '@keeco/execution-plane';
 import { SessionEvidenceReader, type SessionEvidenceOptions } from '@keeco/execution-plane';
-import { dataChatCapabilities } from '@keeco/plugins/builtin/data';
-import { agentRuntimeTools, SessionContextService } from '@keeco/plugins/builtin/sessions';
+import { dataChatCapabilities } from '@keeco/plugins/data';
+import { agentRuntimeTools, SessionContextService } from '@keeco/plugins/sessions';
 import { startPersonalLocal } from '../../apps/api/src/local-entry.js';
 
 export async function fixture(

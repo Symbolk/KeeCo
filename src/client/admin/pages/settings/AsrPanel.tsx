@@ -3,19 +3,13 @@ import { useCompactViewport } from '@keeco/shared/hooks/useCompactViewport';
 import { Alert, App, Button, Form, Input, Modal, Select, Switch } from '@keeco/components/basic';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  asrProviderFields,
-  asrProviderKeys
-} from '@keeco/plugins/builtin/speech/client/api/asrSettings';
+import { asrProviderFields, asrProviderKeys } from '@keeco/plugins/speech/client/api/asrSettings';
 import {
   type AsrProviderKey,
   type AsrSettings,
   type UpdateAsrSettingsRequest
 } from '@keeco/shared/api/types/asrSettings';
-import {
-  useAsrSettings,
-  useUpdateAsrSettings
-} from '@keeco/plugins/builtin/speech/client/hooks/settings';
+import { useAsrSettings, useUpdateAsrSettings } from '@keeco/plugins/speech/client/hooks/settings';
 
 const OPTIONAL_MARK = /(?:（可[选選]）|\(optional\)|（任意）|\(선택\))$/i;
 

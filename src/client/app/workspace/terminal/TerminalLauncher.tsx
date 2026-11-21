@@ -1,6 +1,6 @@
 import './terminalResource';
 import type { TerminalTarget } from '@keeco/contracts';
-import { TerminalLauncher as LaunchControl } from '@keeco/plugins/builtin/user-terminal/client/TerminalLauncher';
+import { TerminalLauncher as LaunchControl } from '@keeco/plugins/user-terminal/client/TerminalLauncher';
 import { resourceTab, type WorkspaceResourceTab } from '../workspaceResourceRegistry';
 export function TerminalLauncher({
   target,

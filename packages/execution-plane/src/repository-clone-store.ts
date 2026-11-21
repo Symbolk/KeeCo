@@ -7,7 +7,7 @@ import {
   projectOwnerAccount,
   readOwnedProject,
   type ProjectActor
-} from '@keeco/plugins/builtin/sessions';
+} from '@keeco/plugins/sessions';
 
 export interface RepositoryCloneAdmission {
   actor: ProjectActor;

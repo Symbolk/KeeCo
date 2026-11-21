@@ -1,28 +1,19 @@
-import { BookOpen, LockKeyhole, MessageSquare, X } from 'lucide-react';
+import { LockKeyhole, MessageSquare, X } from 'lucide-react';
 import { z } from 'zod';
 import { keePublicIdentity, keeTargetSchema } from '@keeco/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { EnterpriseKeeHome, KeeConnections, type KeeHomeSource } from './KeeActivity';
-import { OriginalPanorama } from './KeeExperience';
 import { useEffect, useRef, useState } from 'react';
 import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { Button } from '@keeco/components/basic/Controls';
 import { useAuth } from '@keeco/shared/auth';
-import { OfficePreviewProvider } from '@keeco/plugins/builtin/office/client/OfficePreview';
+import { OfficePreviewProvider } from '@keeco/plugins/documents/client/OfficePreview';
 import SessionComposerAdapter from '../session/SessionComposerAdapter';
 import { useSessionView } from '../session/useSessionView';
 import { eventRecords, sessionRecords } from './homeRecords';
-import {
-  HomeOverview,
-  HomeNav,
-  homeViews,
-  type HomeView,
-  SystemView,
-  SystemNav
-} from './KeeHomeSections';
-import { keeDesign } from './keeDesign';
+import { HomeOverview, HomeNav, homeViews, type HomeView } from './KeeHomeSections';
 import { useHomeSources } from './useHomeSources';
 import { KeeAvatar } from './KeeAvatar';
 import { applicationCatalog } from '@keeco/shared/applications/catalog';
@@ -72,19 +63,25 @@ function PrivateComposer({ sessionId, ownerId }: { sessionId: string | null; own
     />
   );
 }
-function KeeHeader({ children }: { children?: React.ReactNode }) {
+function KeeHeader({
+  privateHome,
+  children
+}: {
+  privateHome?: boolean;
+  children?: React.ReactNode;
+}) {
   return (
     <header className="kee-profile-header">
       <KeeAvatar className="kee-avatar" size={72} alt="Kee 的倾听头像" />
       <div className="kee-profile">
         <h1>{applicationCatalog.kee.name}</h1>
         <div className="kee-profile-meta">
-          {children ? (
+          {privateHome && (
             <small className="kee-private">
               <LockKeyhole aria-hidden />
               仅你可见
             </small>
-          ) : null}
+          )}
           <small>
             {new Intl.DateTimeFormat('zh-CN', {
               month: 'long',
@@ -94,7 +91,7 @@ function KeeHeader({ children }: { children?: React.ReactNode }) {
           </small>
         </div>
       </div>
-      {children && <div className="kee-header-actions">{children}</div>}
+      {children}
     </header>
   );
 }
@@ -213,9 +210,7 @@ export default function KeeWorkspace() {
   for (const [i, q] of sessions.entries())
     if (q.isSuccess) rows.push(...sessionRecords(sources[i]!, q.data));
   rows.sort((a, b) => (b.time ?? '').localeCompare(a.time ?? ''));
-  const system = keeDesign.find((s) => s.id === params.get('system'));
   const requested = params.get('view') ?? '';
-  const panorama = requested === 'panorama';
   const view: HomeView = Object.hasOwn(homeViews, requested)
     ? (requested as HomeView)
     : params.has('step') || params.has('experience')
@@ -258,15 +253,7 @@ export default function KeeWorkspace() {
     );
   return (
     <main className="kee-home">
-      <KeeHeader>
-        <Link
-          className="kee-design-link"
-          to="/kee?view=panorama"
-          aria-current={system || panorama ? 'page' : undefined}
-        >
-          <BookOpen aria-hidden />
-          工作方式
-        </Link>
+      <KeeHeader privateHome>
         {chat.isSuccess && (
           <KeeChat
             key={user.ownerId}
@@ -275,7 +262,7 @@ export default function KeeWorkspace() {
           />
         )}
       </KeeHeader>
-      <HomeNav view={system || panorama ? undefined : memoryId ? 'memory' : view} />
+      <HomeNav view={memoryId ? 'memory' : view} />
       <div className="kee-shell">
         <div className="kee-home-content">
           {events.isError && <ReadError retry={() => void events.refetch()} />}
@@ -300,16 +287,13 @@ export default function KeeWorkspace() {
           {(events.isPending || chat.isPending || sessions.some((q) => q.isPending)) && (
             <p role="status">正在读取工作记录…</p>
           )}
-          {(system || panorama) && <SystemNav selected={system?.id ?? 'panorama'} />}
-          {view === 'activity' && !system && !panorama && !memoryId ? (
+          {view === 'activity' && !memoryId ? (
             <KeeConnections
               key={user.ownerId}
               scope={user.ownerId}
               events={events.isSuccess ? events.data.events : []}
               activity={events.isSuccess ? (events.data.activity ?? []) : []}
             />
-          ) : panorama ? (
-            <OriginalPanorama />
           ) : memoryId ? (
             <section>
               <h2>会话记忆</h2>
@@ -323,8 +307,6 @@ export default function KeeWorkspace() {
               )}
               <Link to="/kee?view=memory">返回记住的事</Link>
             </section>
-          ) : system ? (
-            <SystemView system={system} rows={rows} uncertain={incomplete} />
           ) : (
             <HomeOverview
               view={view}

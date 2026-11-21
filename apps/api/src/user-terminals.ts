@@ -9,7 +9,7 @@ import {
   UserTerminalError,
   type UserTerminalService,
   type TerminalActor
-} from '@keeco/plugins/builtin/user-terminal';
+} from '@keeco/plugins/user-terminal';
 
 /** Only cookie-authenticated human local accounts; never bearer/model execution routes. */
 export function registerUserTerminalRoutes(

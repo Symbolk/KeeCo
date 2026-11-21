@@ -1,16 +1,15 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { useEffect, useId, useState } from 'react';
-import { AndroidFilled, AppleFilled, LinuxOutlined } from '@ant-design/icons';
+import { useId, useState } from 'react';
 import { ArrowDown } from 'lucide-react';
 import { Button, ContentState, QRCode } from '@keeco/components/basic';
+import { desktopDownloadRoot } from '@keeco/contracts/download-publisher';
+import { useApplicationDownloads } from '../../shared/host/useApplicationDownloads';
+import { mobileReleaseUrl, type DesktopDownload } from '../../shared/host/desktopDownloads';
 import {
-  desktopCatalogUrl,
-  desktopDownloadRoot,
-  downloadPublisherPath,
-  downloadPublisherSchema,
-  type DownloadPublisher
-} from '@keeco/contracts/download-publisher';
-import { parseDesktopDownloads, type DesktopDownload } from '../../shared/host/desktopDownloads';
+  downloadArchLabel,
+  DownloadPlatformIcon,
+  downloadPlatformNames
+} from '../components/DownloadPlatformIcon';
 import { useSettingsLayout } from '@keeco/components/advanced/SettingsLayout';
 import './DesktopDownloadsPage.css';
 
@@ -18,47 +17,7 @@ export default function DesktopDownloadsPage() {
   const settingsLayout = useSettingsLayout();
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
-  const [publisher, setPublisher] = useState<DownloadPublisher | null>(null);
-  const [downloads, setDownloads] = useState<DesktopDownload[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [failed, setFailed] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    const abort = new AbortController();
-    setLoading(true);
-    setFailed(false);
-    const options = {
-      credentials: 'omit',
-      cache: 'no-store',
-      redirect: 'error',
-      signal: AbortSignal.any([abort.signal, AbortSignal.timeout(15_000)])
-    } as const;
-    setPublisher(null);
-    async function load() {
-      const configuration = await fetch(downloadPublisherPath, options);
-      if (!configuration.ok) throw new Error('download_publisher_unavailable');
-      const { publisher: value } = await configuration.json();
-      if (value === null || abort.signal.aborted) return [];
-      const configured = downloadPublisherSchema.parse(value);
-      setPublisher(configured);
-      const response = await fetch(desktopCatalogUrl(configured), options);
-      if (!response.ok) throw new Error('download_catalog_unavailable');
-      const raw = await response.text();
-      if (raw.length > 32 * 1024) throw new Error('download_catalog_invalid');
-      return parseDesktopDownloads(JSON.parse(raw), configured);
-    }
-    void load()
-      .then((items) => {
-        if (!abort.signal.aborted) setDownloads(items);
-      })
-      .catch(() => {
-        if (!abort.signal.aborted) setFailed(true);
-      })
-      .finally(() => {
-        if (!abort.signal.aborted) setLoading(false);
-      });
-    return () => abort.abort();
-  }, [attempt]);
+  const { publisher, downloads, loading, failed, retry } = useApplicationDownloads(true);
 
   return (
     <section className="desktop-downloads" aria-label={interfaceCopy('下载应用')}>
@@ -75,9 +34,7 @@ export default function DesktopDownloadsPage() {
           title={interfaceCopy('暂时无法获取下载链接。')}
           actions={
             <>
-              <Button onClick={() => setAttempt((value) => value + 1)}>
-                {interfaceCopy('重试')}
-              </Button>
+              <Button onClick={retry}>{interfaceCopy('重试')}</Button>
               {publisher && (
                 <a href={desktopDownloadRoot(publisher)} target="_blank" rel="noreferrer">
                   {interfaceCopy('下载目录')}
@@ -105,15 +62,11 @@ export default function DesktopDownloadsPage() {
       {publisher && publisher.mobilePlatforms.length > 0 && (
         <div className="mobile-downloads-list" aria-label={interfaceCopy('手机客户端下载')}>
           {publisher.mobilePlatforms.map((platform) => {
-            const title = platform === 'android' ? 'Android' : 'iOS';
-            const url = `${publisher.origin}/downloads/mobile/${platform}/`;
+            const title = downloadPlatformNames[platform];
+            const url = mobileReleaseUrl(publisher, platform);
             return (
               <article className="mobile-downloads-card" key={platform}>
-                {platform === 'android' ? (
-                  <AndroidFilled className="desktop-downloads-icon" aria-hidden />
-                ) : (
-                  <AppleFilled className="desktop-downloads-icon" aria-hidden />
-                )}
+                <DownloadPlatformIcon platform={platform} className="desktop-downloads-icon" />
                 <h2>
                   {title}
                   {interfaceCopy(' 客户端')}
@@ -153,7 +106,7 @@ function PlatformDownloadCard({
   void interfaceLanguage;
   const [open, setOpen] = useState(false);
   const optionsId = useId();
-  const title = platform === 'darwin' ? 'macOS' : platform === 'win32' ? 'Windows' : 'Linux';
+  const title = downloadPlatformNames[platform];
   return (
     <div
       className={`desktop-downloads-card${open ? ' is-open' : ''}`}
@@ -179,18 +132,7 @@ function PlatformDownloadCard({
         aria-controls={optionsId}
         onClick={() => setOpen(true)}
       >
-        {platform === 'darwin' ? (
-          <AppleFilled className="desktop-downloads-icon" aria-hidden />
-        ) : platform === 'linux' ? (
-          <LinuxOutlined className="desktop-downloads-icon" aria-hidden />
-        ) : (
-          <svg className="desktop-downloads-icon" viewBox="0 0 24 24" aria-hidden="true">
-            <path fill="#f25022" d="M1 1h10v10H1z" />
-            <path fill="#7fba00" d="M13 1h10v10H13z" />
-            <path fill="#00a4ef" d="M1 13h10v10H1z" />
-            <path fill="#ffb900" d="M13 13h10v10H13z" />
-          </svg>
-        )}
+        <DownloadPlatformIcon platform={platform} className="desktop-downloads-icon" />
         <span>
           {title}
           {interfaceCopy(' 客户端')}
@@ -207,11 +149,8 @@ function PlatformDownloadCard({
               target="_blank"
               rel="noreferrer"
             >
-              {platform === 'darwin'
-                ? item.arch === 'arm64'
-                  ? interfaceCopy('Apple 芯片')
-                  : interfaceCopy('Intel 芯片')
-                : `${title} ${item.arch}`}
+              {platform === 'win32' ? `${title} ` : ''}
+              {downloadArchLabel(item)}
               <ArrowDown size={14} aria-hidden />
             </a>
           ))

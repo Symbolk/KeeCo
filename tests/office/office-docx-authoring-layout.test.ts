@@ -1,13 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { DocxFormatEngine } from '../../packages/plugins/src/builtin/office/service/src/docx-format.js';
-import { OoxmlPackage } from '../../packages/plugins/src/builtin/office/service/src/ooxml-package.js';
+import { DocxFormatEngine } from '../../packages/plugins/src/modules/office/service/src/docx-format.js';
+import { OoxmlPackage } from '../../packages/plugins/src/modules/office/service/src/ooxml-package.js';
 
 const engine = new DocxFormatEngine();
 const source = () =>
   readFileSync(
     new URL(
-      '../../packages/plugins/src/builtin/office/kernel/templates/article.docx',
+      '../../packages/plugins/src/modules/office/kernel/templates/article.docx',
       import.meta.url
     )
   );
@@ -114,7 +114,7 @@ it('preserves body indentation and heading separation through create-plan and la
 it('inherits template column proportions without copying template cell content', () => {
   const original = readFileSync(
     new URL(
-      '../../packages/plugins/src/builtin/office/kernel/templates/project-plan.docx',
+      '../../packages/plugins/src/modules/office/kernel/templates/project-plan.docx',
       import.meta.url
     )
   );

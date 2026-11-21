@@ -1,5 +1,5 @@
 import type { AssetLocalization } from './asset-localization.js';
-import type { AppStoreSessionSelection } from './app-store.js';
+import type { AppStoreSessionSelection } from './plugin-resources.js';
 
 export type CatalogSkillPin = Pick<
   AppStoreSessionSelection['skills'][number],
@@ -11,6 +11,11 @@ export type CatalogSkillPin = Pick<
       'storeInstallationId' | 'storeInstallationRevisionId'
     >
   >;
+
+// Standalone SKILL.md imports use a generated package key for versioning.
+export function isLocalSkillPackage(key: string) {
+  return /^local-skill-[a-f0-9]{32}$/.test(key);
+}
 
 export type InstalledSkillSource =
   | {
@@ -34,6 +39,7 @@ export type InstalledSkillSource =
   | { kind: 'imported'; remoteAssetId: string };
 
 export interface InstalledSkillEntry extends AssetLocalization {
+  icon?: string;
   name: string;
   source: InstalledSkillSource;
   skillId: string | null;

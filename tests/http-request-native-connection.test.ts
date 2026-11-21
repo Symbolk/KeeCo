@@ -23,7 +23,7 @@ import {
   createHttpRequestProviderPlugin,
   httpRequestProviderDefinition,
   httpRequestConnectorDefinition
-} from '../packages/plugins/src/builtin/connectors/http-request/connector.js';
+} from '../packages/plugins/src/modules/connectors/http-request/connector.js';
 
 // Real encrypted storage and auth/invocation services, with a controlled host transport/policy port.
 // No model or third-party request; this proves the connector's authority and dispatch contract.

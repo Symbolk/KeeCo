@@ -5,7 +5,7 @@ import { registerDeviceBundles, type DeviceBundleAdmission } from './trusted-dev
 import './shared-utf8.js';
 import './realm-url.js';
 import { mobileAccountTodoSchema } from '@keeco/contracts';
-import { requestAccountTodos } from '@keeco/plugins/builtin/personal-todos/remote';
+import { requestAccountTodos } from '@keeco/plugins/todos/remote';
 import { openTrustedTodoReminders } from './trusted-todo-reminders.js';
 import { openTrustedPersonalApplications } from './trusted-personal-entries.js';
 import { openTrustedPluginRegistry } from './trusted-plugin-registry.js';
@@ -104,7 +104,11 @@ import { openTrustedMeetings } from './trusted-meeting-entries.js';
  * timers — model execution is then honestly reported unavailable, never
  * polyfilled.
  */
-import { installRealmStandardFacilities, type RealmStandardHandle } from './realm-standard.js';
+import {
+  installRealmTextDecoder,
+  installRealmStandardFacilities,
+  type RealmStandardHandle
+} from './realm-standard.js';
 import type { TrustedInitializePayload } from '../src/trusted-abi.js';
 import { encodeUtf8 } from './shared-utf8.js';
 import {
@@ -394,9 +398,10 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
           // Pure value semantics require no network/timer authority. Offline
           // account/session reads use the same bounded faithful clone as full hosts.
           if (typeof structuredClone !== 'function') globalThis.structuredClone = cloneRealmValue;
+          installRealmTextDecoder();
           // Phase 5d realm standards: when the host injects the async event
           // pump with the http/timers facilities, the standard surface
-          // (fetch/Response streams, AbortController, TextDecoder, FormData,
+          // (fetch/Response streams, AbortController, FormData,
           // structuredClone, the timer family) is installed over them BEFORE
           // any store or service opens — the execution lane composes against
           // a realm whose globals already exist or honestly never will.
@@ -722,6 +727,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                 permissions: chatServices.permissions,
                 resolve: resolveCurrent,
                 composition: businessComposition,
+                ...(businessContext ? { context: businessContext } : {}),
                 ...(attachments ? { artifacts: attachments.artifacts } : {})
               });
               pluginComponents = plugins.components;
@@ -964,7 +970,8 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                   resolve: resolveCurrent,
                   token: () => sessionToken,
                   workspaceId: 'personal',
-                  ...(connectionServices ? { connections: connectionServices } : {})
+                  ...(connectionServices ? { connections: connectionServices } : {}),
+                  ...(facilities.socket ? { sockets: facilities.socket } : {})
                 });
               initializeStep = 'account-connection';
               entries.set('peer.command', (payload) =>
@@ -1007,16 +1014,17 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                 await plugins.register('enterprise-link', {
                   active: () => !!connectionServices,
                   probe: async () => {},
-                  activate: async () => {
+                  activate: async (ctx) => {
                     const controller = new AbortController();
                     enterpriseFlow = connectionServices!.createFlow(controller.signal);
+                    ctx.provide('enterpriseLink', enterpriseFlow);
                     return async () => {
                       controller.abort();
                       enterpriseFlow = undefined;
                     };
                   },
                   destination:
-                    '/market/plugins?panel=config&plugin=%40keeco%2Fbundle-enterprise-link'
+                    '/settings/capabilities/plugins?plugin=%40keeco%2Fplugins%2Fenterprise-link'
                 });
               if (openPeers)
                 await plugins.register('device-link', {
@@ -1035,7 +1043,8 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                       await reconcilePeers();
                     };
                   },
-                  destination: '/market/plugins?panel=config&plugin=%40keeco%2Fbundle-device-link'
+                  destination:
+                    '/settings/capabilities/plugins?plugin=%40keeco%2Fplugins%2Fdevice-link'
                 });
               for (const [name, handler] of entries) {
                 const domain = name.startsWith('account.connection.')

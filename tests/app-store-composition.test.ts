@@ -15,14 +15,14 @@ it('releases the store fiber without closing its borrowed database, and remounts
   const context = new Context();
   const composition = openComposition(context, [
     { id: 'db', name: '@keeco/storage-sqlite' },
-    { id: 'store', name: '@keeco/app-store' }
+    { id: 'store', name: '@keeco/plugin-platform/resources' }
   ]);
   try {
     await composition.mount(sqliteOwnerRegistration(join(root, 'store.sqlite')));
     const database = context.sqliteDatabase;
     const fiber = await composition.mount(pluginResourceRegistration({ sqlite: true }));
     const owner = { kind: 'local-owner' as const, id: newEntityId() };
-    const item = await context.pluginResources.management.createItem(owner, {
+    const item = await context.pluginResources.catalog.createItem(owner, {
       kind: 'skill',
       name: 'Lifecycle',
       summary: '',

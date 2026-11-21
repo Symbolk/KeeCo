@@ -16,7 +16,7 @@ export async function verifySelfCoding(input: {
   const { repository, evidence } = input;
   const git = (...args: string[]) =>
     execFileSync('git', ['-C', repository, ...args], { encoding: 'utf8' });
-  const path = 'packages/plugins/src/builtin/knowledge/client/knowledgePresentation.ts';
+  const path = 'packages/plugins/src/modules/knowledge/client/knowledgePresentation.ts';
   const original = git('show', 'HEAD:' + path);
   const changed = await readFile(join(repository, path), 'utf8');
   assert.notEqual(changed, original);

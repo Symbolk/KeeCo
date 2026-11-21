@@ -1,11 +1,11 @@
 import { expect, it, vi } from 'vitest';
-import { SqliteAppStoreInstallations } from '@keeco/app-store';
+import { SqliteAppStoreInstallations } from '@keeco/plugin-platform/resources';
 import { newEntityId } from '@keeco/ids';
-import { SqliteExternalAppContainers } from '../apps/api/src/app-store-external-containers.js';
+import { SqliteExternalAppContainers } from '../apps/api/src/plugin-resource-external-containers.js';
 import { credentialConsumptionFixture } from './helpers/app-store-credential-consumption.js';
 import { testReceipt } from './helpers/app-store-preparation.js';
 import type { ApplicationInvocation } from '@keeco/contracts';
-import { createAppStoreAgendaCalendars } from '../apps/api/src/app-store-agenda-calendars.js';
+import { createAppStoreAgendaCalendars } from '../apps/api/src/installed-agenda-calendar-resources.js';
 
 // Original isolated stores/crypto/credential authority. Preparation receipts below
 // are explicit protocol fixtures, not evidence of a ready Feishu host or live API.

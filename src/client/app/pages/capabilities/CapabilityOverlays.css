@@ -1,0 +1,75 @@
+.capability-overlay .connection-dialog-title {
+  padding-inline-end: 0;
+  font-size: inherit;
+}
+.capability-import-options {
+  display: grid;
+  padding-inline: var(--keeco-space-4);
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-lg);
+}
+.capability-import-options > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--keeco-space-2);
+  flex-wrap: wrap;
+  padding-block: var(--keeco-space-3);
+}
+.capability-import-options > div + div {
+  border-block-start: 1px solid var(--keeco-color-split);
+}
+.capability-import-options strong {
+  font-weight: var(--keeco-weight-medium);
+}
+.capability-import-selection {
+  color: var(--keeco-color-text-secondary);
+  overflow-wrap: anywhere;
+}
+.capability-import-options + [role='alert'] {
+  margin-block-start: var(--keeco-space-3);
+}
+
+.capability-overlay
+  :is(
+    .local-peer-actions,
+    .feishu-connection-actions,
+    .tencent-connection-actions,
+    .plugin-service-account-actions,
+    .community-actions,
+    .mcp-connection-actions
+  ) {
+  justify-content: flex-end;
+}
+
+.capability-overlay .tencent-authorization > a {
+  justify-self: end;
+}
+
+.declared-grant-fields,
+.declared-grant-permission,
+.declared-grant-fields label {
+  display: grid;
+  min-width: 0;
+  gap: var(--keeco-space-2);
+}
+.declared-grant-fields {
+  gap: var(--keeco-space-4);
+}
+.declared-grant-permission {
+  padding: var(--keeco-space-4);
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-lg);
+}
+.declared-grant-fields p {
+  margin: 0;
+}
+.declared-grant-fields [role='status'] {
+  color: var(--keeco-color-text-secondary);
+}
+.declared-grant-permission > p {
+  font-weight: var(--keeco-weight-medium);
+}
+.declared-grant-permission > button {
+  justify-self: end;
+}

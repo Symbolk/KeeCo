@@ -1,5 +1,5 @@
 import { assetLocalization, projectAssetLocalization } from '@keeco/contracts';
-import type { AgentPluginView } from '@keeco/plugins/builtin/agents';
+import type { AgentPluginView } from '@keeco/plugins/agents';
 import type { ToolCapability } from '@keeco/agent-runtime';
 import { createHash } from 'node:crypto';
 import { cordisDisplayDocument, type CordisPluginDocument } from './cordis-plugin-catalog.js';
@@ -179,6 +179,7 @@ export function cordisSessionItems(
       pluginKey: execution?.pluginKey ?? document.product.packageKey,
       contract: 'cordis.plugin',
       category: 'plugin',
+      ...(document.product.icon ? { icon: document.product.icon } : {}),
       ...projectAssetLocalization(document.product, { description: 'summary' }),
       name:
         assetLocalization(document.product).name ??

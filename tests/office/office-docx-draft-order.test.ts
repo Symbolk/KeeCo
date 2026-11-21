@@ -1,15 +1,15 @@
 import { expect, it } from 'vitest';
 import { zipFromParts } from '@keeco/office-kernel';
-import { DocxFormatEngine } from '../../packages/plugins/src/builtin/office/service/src/docx-format.js';
+import { DocxFormatEngine } from '../../packages/plugins/src/modules/office/service/src/docx-format.js';
 import {
   stageWordCommands,
   wordDraftBlock
-} from '../../packages/plugins/src/builtin/office/client/officeWordEditing.js';
+} from '../../packages/plugins/src/modules/office/client/officeWordEditing.js';
 import type { DocxBlock, OfficeCommand } from '../../src/client/shared/api/types/office.js';
 import {
   wordTypingChange,
   type WordTypingIntent
-} from '../../packages/plugins/src/builtin/office/client/officeWordTyping.js';
+} from '../../packages/plugins/src/modules/office/client/officeWordTyping.js';
 
 const engine = new DocxFormatEngine();
 const source = zipFromParts({

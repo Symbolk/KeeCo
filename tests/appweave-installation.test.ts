@@ -1,52 +1,20 @@
 import { describe, it, expect } from 'vitest';
 import { createServer } from 'node:http';
-import { readHostBundle } from '@keeco/plugins/composition';
-import { mkdtemp, rm, mkdir, writeFile } from 'node:fs/promises';
+import { newEntityId } from '@keeco/ids';
+import { toBundlePackageSupply } from '@keeco/imports';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { configSchema } from '@keeco/config';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
-import { applicationDomains } from '@keeco/execution-plane';
+import { installGeneratedBundle } from '../apps/api/src/generated-bundle.js';
+import { PluginBrowserHost } from '../apps/api/src/plugin-browser-host.js';
 import { invokeNativePeerTool } from './helpers/native-peer-tool.js';
-import { hostPluginBinding } from './helpers/host-plugin.js';
+import { archivedSkillFiles } from './helpers/archived-appweave-skill.js';
 
-// The migration starts from an already collected skill on disk. No upstream generator or model is mocked.
-async function stageCollectedSkill(evidenceDirectory: string, origin: string) {
-  const { openState } = await import(
-    new URL('../packages/plugins/bundles/appweave/engine/state.mjs', import.meta.url).href
-  );
-  const store = await openState(evidenceDirectory);
-  try {
-    const task = store.create('skills', 'sample-site-task');
-    const skillId = 'sample-site';
-    const source = join(store.directory(task.id), 'workspace/outputs/05-skills', skillId);
-    await mkdir(join(source, 'src'), { recursive: true });
-    await writeFile(
-      join(source, 'skill.json'),
-      JSON.stringify({
-        id: skillId,
-        version: '1.0.0',
-        site: { name: 'Sample site', baseUrl: origin },
-        operations: [{ id: 'query', effect: 'read', inputSchema: { type: 'object' } }]
-      })
-    );
-    await writeFile(join(source, 'SKILL.md'), 'Read sample site.');
-    await writeFile(
-      join(source, 'src/index.ts'),
-      `export const operations = {query: async (_, ctx) => ({
-      runId:ctx.runId,operationId:'query',status:'success',complete:true,data: await (await fetch(ctx.site.baseUrl + '/info')).json()
-    })};`
-    );
-    store.update(task.id, 'done', { skills: [skillId], summary: 'Sample collected output.' });
-    return { taskId: task.id, skillId };
-  } finally {
-    store.close();
-  }
-}
-
-describe('shipped AppWeave lifecycle', () => {
-  const checkLifecycle = async (nativeIsolation: boolean) => {
+describe('withdrawn native AppWeave', () => {
+  it('offers MCP and keeps a previously generated business plugin runnable across restart', async () => {
     const root = await mkdtemp(join(tmpdir(), 'weave-install-'));
     const key = randomBytes(32);
     let generatedReads = 0;
@@ -78,20 +46,7 @@ describe('shipped AppWeave lifecycle', () => {
       },
       logging: { level: 'error' }
     });
-    const upstreamRoot = join(root, 'upstream');
-    await mkdir(upstreamRoot);
-    await writeFile(join(upstreamRoot, 'LICENSE'), 'Isolated test source.');
-    const producer = await readHostBundle('appweave');
-    const lock = producer.supply.files.find((file) => file.path === 'upstream.lock.json')!;
-    const { sealUpstream } = await import(
-      new URL('../packages/plugins/bundles/appweave/toolchain.mjs', import.meta.url).href
-    );
-    const upstreamSeal = await sealUpstream(
-      upstreamRoot,
-      JSON.parse(new TextDecoder().decode(lock.content)).commit
-    );
     const options = {
-      appweaveToolchain: { upstreamRoot, upstreamSeal },
       admissionRuns: true,
       userTerminalHome: join(root, 'home'),
       hostKey: {
@@ -129,38 +84,21 @@ describe('shipped AppWeave lifecycle', () => {
         };
       };
       const { headers, request } = await api();
-      const packages = (await request('/api/v1/standard-plugins/packages')).json().packages;
+      const { packages, builtins } = (await request('/api/v1/standard-plugins/packages')).json();
+      expect(packages.some((row: { hostKey?: string }) => row.hostKey === 'appweave')).toBe(false);
       expect(
-        packages.filter((row: { hostKey?: string }) => row.hostKey === 'appweave')
-      ).toMatchObject([{ name: { 'zh-CN': '灵玑•织语' } }]);
-      const binding = await hostPluginBinding(host, 'appweave');
-      const find = async () =>
-        (await request('/api/v1/session-plugins'))
-          .json()
-          .items.find((row: { packageKey: string }) => row.packageKey === 'appweave');
-      const selection = (await find()).selection;
-      expect(selection.operations.sort()).toEqual([...applicationDomains.appweave].sort());
-      const compose = () =>
-        request('/api/v1/session-plugins/compose', {
-          plugins: [{ ...selection, operations: ['appweave.database.import'] }]
-        });
-      expect((await compose()).statusCode).toBe(200);
-      let sessionId = '';
-      expect(
-        await invokeNativePeerTool(
-          {
-            runtime: host,
-            headers,
-            installationId: binding.installationId,
-            plugins: [{ ...selection, operations: ['appweave.tasks.list'] }]
-          },
-          'appweave.tasks.list',
-          {},
-          (_, id) => {
-            sessionId = id;
-          }
-        )
-      ).toMatchObject({ result: [] });
+        builtins.filter((row: { packageKey: string }) => row.packageKey === 'appweave-mcp')
+      ).toHaveLength(1);
+      const sessionId = newEntityId();
+      await host.runtime.context.personalLocalSessions.store.createSession({
+        sessionId,
+        tenantId: actor.tenantId,
+        workspaceId: config.runtime.workspaceId,
+        ownerType: 'human',
+        ownerId: actor.subjectId,
+        title: 'Restored business plugin',
+        now: new Date()
+      });
       const resource = await request('/api/v1/interactions/resources', {
         kind: 'browser',
         sessionId,
@@ -168,29 +106,25 @@ describe('shipped AppWeave lifecycle', () => {
       });
       expect(resource.statusCode, resource.body).toBe(201);
       let resourceId = resource.json().resourceId;
-      const collected = await stageCollectedSkill(
-        join(host.layout.root, 'application-engine-evidence', binding.installationId),
-        origin
-      );
-      const installed = (await invokeNativePeerTool(
-        {
-          runtime: host,
-          headers,
-          installationId: binding.installationId,
-          sessionId,
-          plugins: [{ ...selection, operations: ['appweave.skills.install'] }]
-        },
-        'appweave.skills.install',
-        collected
-      )) as { result: { installationId: string; packageKey: string; state: string } };
-      expect(installed).toMatchObject({
-        result: {
-          packageKey: 'appweave.sample-site',
-          state: 'active',
-          operations: ['appweave.run.query']
+      const supply = toBundlePackageSupply(await archivedSkillFiles(join(root, 'export'), origin));
+      const db = host.runtime.context.sqliteDatabase;
+      const service = host.pluginPlatform!.service;
+      const browser = new PluginBrowserHost(
+        db,
+        () => service,
+        async () => {
+          throw Error('fixture cannot borrow pages');
         }
+      );
+      const generated = await installGeneratedBundle(service, browser, {
+        actor,
+        supply,
+        origin,
+        producer: 'appweave',
+        receipt: supply.digest,
+        assertCurrent: async () => {}
       });
-      const generated = installed.result;
+      expect(generated).toMatchObject({ packageKey: 'appweave.sample-site', state: 'active' });
       async function invokeSample(client: Awaited<ReturnType<typeof api>>) {
         const items = (await client.request('/api/v1/session-plugins')).json().items;
         const selected = items.find(
@@ -206,71 +140,61 @@ describe('shipped AppWeave lifecycle', () => {
           { operation: 'appweave.run.query', arguments: { resourceId, input: {} } }
         );
       }
-      const assertInvocation = async (client: Awaited<ReturnType<typeof api>>) => {
-        if (nativeIsolation) {
+      async function assertInvocation(client: Awaited<ReturnType<typeof api>>) {
+        if (process.platform === 'darwin') {
           expect(await invokeSample(client)).toMatchObject({
             complete: true,
             data: { site: 'isolated' }
           });
         } else {
-          // The generated worker requires Seatbelt. Installation must not turn
-          // unavailable isolation into unrestricted host execution on Linux.
           await expect(invokeSample(client)).rejects.toThrow('native_plugin_execution_failed');
           expect(generatedReads).toBe(0);
         }
-      };
+      }
+      await expect(invokeSample({ headers, request })).rejects.toThrow(/需要授权/);
+      const installationPath = '/api/v1/standard-plugins/installations/' + generated.installationId;
+      const revision = (await request(installationPath)).json().revision;
+      const grant = await request(installationPath + '/access', {
+        digest: revision.digest,
+        capability: 'appweave.run.query',
+        choices: [{}],
+        allowed: true
+      });
+      expect(grant.statusCode, grant.body).toBe(200);
       await assertInvocation({ headers, request });
-      const lifetime = host.runtime.context.appweave.signal;
-      const permissions = (
-        await request(`/api/v1/plugins/installations/${binding.installationId}/permissions`)
-      ).json();
-      expect(permissions.capabilities.map((row: { id: string }) => row.id).sort()).toEqual(
-        [...applicationDomains.appweave].sort()
-      );
-      await host.pluginPlatform!.service.disable(
-        actor,
-        binding.installationId,
-        binding.controlVersion
-      );
-      expect(lifetime.aborted).toBe(true);
-      expect((await compose()).statusCode).toBe(422);
       await host.close();
       host = await startPersonalLocal(config, options);
-      // A browser tab is a new resource after restart. Open it again in the original session.
       const restarted = await api();
-      const liveResource = await restarted.request('/api/v1/interactions/resources', {
-        kind: 'browser',
-        sessionId,
-        url: origin + '/'
+      const oldPage = await restarted.request(`/api/v1/interactions/${resourceId}/state`);
+      expect(oldPage.json()).toMatchObject({
+        status: 'unavailable',
+        hostRestarted: true,
+        browserPage: { url: origin + '/', recovery: 'available' }
       });
-      expect(liveResource.statusCode, liveResource.body).toBe(201);
-      resourceId = liveResource.json().resourceId;
+      // Two windows selecting the same tab should recover one page at its saved URL.
+      const restore = () =>
+        restarted.request('/api/v1/interactions/resources', {
+          kind: 'browser',
+          sessionId,
+          url: origin + '/stale',
+          replacesResourceId: resourceId,
+          restartOnly: true
+        });
+      const [first, second] = await Promise.all([restore(), restore()]);
+      for (const result of [first, second]) {
+        expect(result.statusCode, result.body).toBe(201);
+        expect(result.json()).toMatchObject({
+          resourceId: first.json().resourceId,
+          url: origin + '/'
+        });
+      }
+      expect(first.json().resourceId).not.toBe(resourceId);
+      resourceId = first.json().resourceId;
       await assertInvocation(restarted);
-      const stopped = await host.pluginPlatform!.service.inspect(actor, binding.installationId);
-      expect(stopped.installation.desiredState).toBe('disabled');
-      await host.pluginPlatform!.service.enable(
-        actor,
-        binding.installationId,
-        stopped.installation.controlVersion
-      );
-      const next = await hostPluginBinding(host, 'appweave');
-      expect(next.installationId).toBe(binding.installationId);
-      expect(next.resourceId).not.toBe(binding.resourceId);
-      expect(host.runtime.context.appweave.signal.aborted).toBe(false);
     } finally {
       await host?.close();
       await new Promise<void>((resolve) => site.close(() => resolve()));
       await rm(root, { recursive: true, force: true });
     }
-  };
-  it.runIf(process.platform === 'darwin')(
-    'exposes one selectable desktop Bundle, fences stopped sessions and retains intent across restart',
-    () => checkLifecycle(true),
-    90000
-  );
-  it.runIf(process.platform !== 'darwin')(
-    'retains installed lifecycle state and refuses generated code without supported OS isolation',
-    () => checkLifecycle(false),
-    90000
-  );
+  }, 90000);
 });

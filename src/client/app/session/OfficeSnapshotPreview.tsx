@@ -3,13 +3,13 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Button as TextButton } from '@keeco/components/basic';
 import type { OfficeDocument } from '@keeco/shared/api/types/office';
-import { useOfficePreview } from '@keeco/plugins/builtin/office/client/OfficePreview';
+import { useOfficePreview } from '@keeco/plugins/documents/client/OfficePreview';
 import type { SessionResourceDescription } from './sessionApi';
 import type { ReadOfficeSnapshot as ReadSnapshot } from '@keeco/shared/api/office-snapshot';
-import { OfficeSnapshotContent } from '@keeco/plugins/builtin/office/client/OfficeSnapshotContent';
-export { OfficeSnapshotContent } from '@keeco/plugins/builtin/office/client/OfficeSnapshotContent';
+import { OfficeSnapshotContent } from '@keeco/plugins/documents/client/OfficeSnapshotContent';
+export { OfficeSnapshotContent } from '@keeco/plugins/documents/client/OfficeSnapshotContent';
 export type { ReadOfficeSnapshot as ReadSnapshot } from '@keeco/shared/api/office-snapshot';
-import '@keeco/plugins/builtin/office/client/OfficeSnapshotPreview.css';
+import '@keeco/plugins/documents/client/OfficeSnapshotPreview.css';
 
 /** A pinned read model; no editable session, import, save, or mutation callback. */
 export function OfficeSnapshotPreview({

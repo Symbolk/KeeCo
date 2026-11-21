@@ -26,7 +26,7 @@ import {
   useAgentReleases,
   useAgentRevisions,
   useCreateAgentRelease
-} from '@keeco/plugins/builtin/authoring/client/hooks/agentLifecycle';
+} from '@keeco/plugins/authoring/client/hooks/agentLifecycle';
 import { formatFullDateTime } from '@keeco/shared/domain';
 import { createClientIdempotencyKey } from '@keeco/shared/api';
 import { type AgentReleaseChannel } from '@keeco/shared/api/types/agentLifecycle';

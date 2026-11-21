@@ -8,8 +8,8 @@ import { afterEach, expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { PgRunStore } from '@keeco/agent-runtime';
 import { createPool } from '@keeco/storage';
-import { PgSessionStore } from '@keeco/plugins/builtin/sessions';
-import { createPgMeetingStore } from '@keeco/plugins/builtin/meeting';
+import { PgSessionStore } from '@keeco/plugins/sessions';
+import { createPgMeetingStore } from '@keeco/plugins/meeting';
 import { accountWorld, accountCookie } from './helpers/account-world.js';
 import { sendMeetingModelReply } from '../scripts/acceptance/meeting-model.mjs';
 
@@ -210,7 +210,24 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
           message: 'Independent worker must complete the saved follow-up'
         }
       )
-      .toBe('succeeded');
+      .toBe('succeeded')
+      .catch(async (cause: unknown) => {
+        const state = await world.pool.query(
+          `SELECT body->'research' AS research,
+            body->'_researchDelivery'->'attempts' AS attempts,
+            body->'_researchDelivery'->'nextAttemptAt' AS next_attempt
+          FROM session_meetings WHERE session_id=$1`,
+          [sessionId]
+        );
+        const inputs = await world.pool.query(
+          'SELECT actor_id,status,blocked_reason FROM session_inputs WHERE session_id=$1 ORDER BY input_seq',
+          [sessionId]
+        );
+        throw new Error(
+          `Independent worker did not complete: ${JSON.stringify({ meeting: state.rows, inputs: inputs.rows })}\n${output.slice(-5000)}`,
+          { cause }
+        );
+      });
     const savedTask = (await store.read(sessionId))!.meeting.research!.task!;
     const run = await new PgRunStore(world.pool).getRunByIdempotency(
       { tenantId: me.tenantId, workspaceId: world.config.runtime.workspaceId },

@@ -11,7 +11,7 @@ import {
   claudeRunningSessions,
   NativeRunningAgents,
   readCodexRunning
-} from '../packages/plugins/src/builtin/external-agents/native-running.js';
+} from '../packages/plugins/src/modules/external-agents/native-running.js';
 import { LocalNativeRunningAgents } from '../apps/api/src/native-running-agents.js';
 import { RunningAgents, registerRunningAgentRoutes } from '../apps/api/src/running-agents.js';
 import type { RunningAgentGroup } from '@keeco/contracts';

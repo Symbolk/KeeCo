@@ -26,12 +26,12 @@ import {
   type SessionResourceStore,
   type GoalCalendarObserver,
   type SessionGoalStore
-} from '@keeco/plugins/builtin/sessions';
+} from '@keeco/plugins/sessions';
 import {
   createGenuiPlugin,
   SqliteGenuiStore,
   createGenuiActionHandlers
-} from '@keeco/plugins/builtin/interactions';
+} from '@keeco/plugins/interactions';
 import {
   SessionResourceAuthority,
   createGoalCompletionPreflight,

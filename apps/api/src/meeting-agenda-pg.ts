@@ -1,14 +1,12 @@
+import type { WebPluginAdmission } from './web-plugin-admission.js';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { agendaEventMutationSchema } from '@keeco/contracts';
 import { pgExecutor, pgTransaction } from '@keeco/storage';
 import type { Context, Plugin } from '@keeco/cordis';
-import { PgProjects, type SessionStore } from '@keeco/plugins/builtin/sessions';
-import {
-  createAgendaMeetingPort,
-  createMeetingAgendaPlugin,
-  createPgAgendaStore
-} from '@keeco/plugins/builtin/meeting-agenda';
+import { PgProjects, type SessionStore } from '@keeco/plugins/sessions';
+import { createAgendaMeetingPort, createPgAgendaStore } from '@keeco/plugins/agenda';
+import { createMeetingAgendaPlugin } from '@keeco/plugins/agenda';
 import { CapabilityPermissions } from '@keeco/execution-plane';
 import { mountMeetingAgenda } from './meeting-agenda.js';
 
@@ -17,6 +15,7 @@ export async function mountPgMeetingAgenda(options: {
   app: FastifyInstance;
   pool: Pool;
   context: Context;
+  plugins: WebPluginAdmission;
   sessions: SessionStore;
   mount: (entry: { name: string; plugin: Plugin.Object }) => Promise<unknown>;
   workspaceId: string;
@@ -33,7 +32,7 @@ export async function mountPgMeetingAgenda(options: {
     return row ? { accountId, userId: row.id, tenantId: row.tenant_id } : null;
   };
   await options.mount({
-    name: '@keeco/plugins/builtin/meeting-agenda',
+    name: '@keeco/plugins/agenda',
     plugin: createMeetingAgendaPlugin({
       admission: async (invocation, operation, args, action) => {
         const principal = invocation.principal;
@@ -84,20 +83,21 @@ export async function mountPgMeetingAgenda(options: {
           accountId: principal.accountId,
           sessionId: principal.proof.sessionId
         };
-        const owner = { kind: 'account' as const, id: auth.accountId };
         const rules = await Promise.all(
           required.map(async ({ key, capability }) => ({
             capability,
-            itemId: (await context.pluginResources.nativeSource.initializeKey(owner, key)).item.id
+            use: await options.plugins.resolve(auth, key)
           }))
         );
         return pgTransaction(pool, (client) =>
           rules.reduceRight(
-            (next, rule) => () =>
-              permissions.withApplicationPolicyOn(auth, rule.capability, client, next, {
+            (next, rule) => async () => {
+              await options.plugins.check(client, rule.use, true);
+              return permissions.withApplicationPolicyOn(auth, rule.capability, client, next, {
                 accountId: auth.accountId,
-                itemId: rule.itemId
-              }),
+                itemId: rule.use.binding.installationId
+              });
+            },
             action
           )()
         );

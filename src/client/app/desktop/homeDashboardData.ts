@@ -1,3 +1,5 @@
+import { agendaApprovalDisplay } from '@keeco/plugins/agenda/client/approvalDisplay';
+import type { ApprovalDisplay } from '@keeco/shared/pluginUI/approvalDisplay';
 import type {
   ConnectionInteractionView,
   AgendaEvent,
@@ -6,7 +8,7 @@ import type {
   SessionAttentionDetail,
   SessionAttentionPage
 } from '@keeco/contracts';
-import { groupAgendaOccurrences } from '@keeco/plugins/builtin/meeting-agenda/occurrences';
+import { groupAgendaOccurrences } from '@keeco/plugins/agenda/occurrences';
 import { pendingApprovals, type ApprovalRequest } from '../genui/approvalPresentation';
 import { openQuestions } from '../session/sessionReducer';
 import { apiGet } from '@keeco/shared/api';
@@ -38,7 +40,7 @@ export interface HomeTodo {
   itemId: string;
   sessionId: string;
   sessionTitle: string;
-  kind: 'question' | 'approval' | 'failure' | 'schedule' | 'connection';
+  kind: 'question' | 'approval' | 'failure' | 'connection';
   connection?: ConnectionInteractionView;
   title: string;
   description?: string;
@@ -48,7 +50,7 @@ export interface HomeTodo {
   question?: SessionItemView;
   questions?: SessionItemView[];
   decision?: HumanDecisionView;
-  schedule?: { startsAt: string; endsAt: string; destination: string };
+  display?: ApprovalDisplay;
 }
 
 /** The same pending interaction selectors as the session; never infer tasks from prose. */
@@ -96,32 +98,17 @@ export function homeTodos(detail: SessionAttentionDetail, items: SessionItemView
     ...pendingApprovals(items).map((approval): HomeTodo => {
       const item = items.find((entry) => entry.itemId === approval.itemId)!;
       const payload = record(item.payload);
-      const input = record(decodeCallValue(payload?.input));
-      const schedule =
-        payload?.tool === 'agenda.events.create' &&
-        typeof input?.title === 'string' &&
-        typeof input.startsAt === 'string' &&
-        typeof input.endsAt === 'string';
+      const input = decodeCallValue(payload?.input);
+      const display = agendaApprovalDisplay(payload?.tool, input);
       return {
         ...base,
         itemId: approval.itemId,
         approval,
-        approvalInput: JSON.stringify(decodeCallValue(payload?.input), null, 2),
-        kind: schedule ? 'schedule' : 'approval',
-        title: schedule
-          ? (input.title as string)
-          : [approval.action, approval.target].filter(Boolean).join(' · '),
+        approvalInput: JSON.stringify(input, null, 2),
+        kind: 'approval',
+        title: display?.title ?? [approval.action, approval.target].filter(Boolean).join(' · '),
         description: approval.reason,
-        ...(schedule
-          ? {
-              schedule: {
-                startsAt: input.startsAt as string,
-                endsAt: input.endsAt as string,
-                destination: 'KeeCo 日程'
-              },
-              sourceQuote: typeof input.text === 'string' ? input.text : undefined
-            }
-          : {})
+        ...(display && { display, sourceQuote: display.sourceQuote })
       };
     })
   ];

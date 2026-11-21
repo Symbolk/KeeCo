@@ -6,7 +6,7 @@ import {
 } from './capability-permissions-core.js';
 import { OfficeTaskPermissionEvidence, officeTaskResourceKey } from './office-task-permission.js';
 import { newEntityId } from '@keeco/ids';
-import { permissionDigest, permissionSource } from '@keeco/plugins/builtin/permissions';
+import { permissionDigest, permissionSource } from '@keeco/plugins/permissions';
 import type { IdentityAuthentication } from '@keeco/identity';
 import { toolUserArguments, type RunRecord, type RunStore } from '@keeco/agent-runtime/portable';
 import type {

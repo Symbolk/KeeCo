@@ -1,0 +1,56 @@
+{
+  "name": "@keeco/plugins",
+  "version": "1.0.0",
+  "private": true,
+  "description": "会议",
+  "type": "module",
+  "main": "./dist/plugin.mjs",
+  "exports": {
+    "./meeting": {
+      "keeco-source": "./entry.ts",
+      "import": "./dist/plugin.mjs"
+    },
+    "./meeting/mobile": {
+      "keeco-source": "./mobile.ts",
+      "import": "./dist/mobile.mjs"
+    },
+    "./meeting/portable": {
+      "keeco-source": "./portable.ts",
+      "import": "./dist/portable.mjs"
+    },
+    "./meeting/package.json": "./package.json"
+  },
+  "files": [
+    "keeco.yaml",
+    "icon.svg",
+    "cordis.patch.yml",
+    "dist/plugin.mjs",
+    "skills",
+    "dist/mobile.mjs",
+    "README.md",
+    "dist/portable.mjs"
+  ],
+  "keeco": {
+    "runtime": {
+      "schemaVersion": 1,
+      "bundle": {
+        "platforms": ["desktop", "mobile", "web"],
+        "patch": ["cordis.patch.yml"],
+        "entry": "./meeting"
+      }
+    }
+  },
+  "peerDependencies": {
+    "@keeco/authoring-guidance": "0.1.0",
+    "@keeco/contracts": "0.1.0",
+    "@keeco/identity": "0.1.0",
+    "@keeco/ids": "0.1.0",
+    "@keeco/plugin-metadata": "0.1.0",
+    "@keeco/session": "0.1.0",
+    "@keeco/skills": "0.1.0",
+    "@keeco/storage": "0.1.0"
+  },
+  "dependencies": {
+    "zod": "4.6.6"
+  }
+}

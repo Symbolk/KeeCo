@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
-import { LocalCodeExecution } from '@keeco/plugins/builtin/project-files';
-import { initializeCodingRoots } from '../packages/plugins/src/builtin/projects/session-folders.js';
+import { LocalCodeExecution } from '@keeco/plugins/project-files';
+import { initializeCodingRoots } from '../packages/plugins/src/modules/projects/session-folders.js';
 
 it('upgrades the original execution ledger and reopens without changing historical receipts', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-execution-upgrade-'));
@@ -26,6 +26,7 @@ it('upgrades the original execution ledger and reopens without changing historic
       sessionId = newEntityId();
     await db.query('INSERT INTO projects(id) VALUES(?)', [projectId]);
     await db.query('INSERT INTO sessions(id) VALUES(?)', [sessionId]);
+    await initializeCodingRoots(db);
     // The exact original migration is retained so checksum checks remain meaningful.
     await db.migrate('local-code-executions', 1, [
       {

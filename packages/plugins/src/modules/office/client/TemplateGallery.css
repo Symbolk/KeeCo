@@ -1,0 +1,167 @@
+.office-template-gallery {
+  container-type: inline-size;
+  display: grid;
+  gap: var(--keeco-space-6);
+  min-width: 0;
+  padding-bottom: var(--keeco-space-8);
+}
+.template-gallery-search {
+  flex: 1 1 12em;
+  max-width: 17em;
+}
+.office-template-gallery:has(> .content-state--fill) {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  padding-bottom: 0;
+}
+.template-gallery-group {
+  display: grid;
+  gap: var(--keeco-space-4);
+  min-width: 0;
+}
+.template-gallery-group h2 {
+  margin: 0;
+  font-size: var(--keeco-font-section);
+  line-height: var(--keeco-leading-section);
+  font-weight: var(--keeco-weight-strong);
+  color: var(--keeco-color-text-heading);
+}
+.template-gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--keeco-space-4);
+}
+.template-gallery-card.keeco-list-row {
+  gap: var(--keeco-space-3);
+  padding: var(--keeco-space-3);
+  overflow: hidden;
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-md);
+  background: var(--keeco-color-bg-container);
+}
+.template-gallery-card.keeco-list-row:is(:hover, :focus-visible) {
+  border-color: var(--keeco-color-primary);
+}
+.template-gallery-card.keeco-list-row[data-preview] {
+  padding: 0;
+  align-items: stretch;
+}
+.template-gallery-card[data-preview]:not([data-preview='docx']) {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+.template-card-print {
+  width: 100%;
+  display: block;
+  object-fit: contain;
+  background: var(--keeco-color-bg-fill);
+}
+[data-preview='pptx'] .template-card-print {
+  aspect-ratio: 16 / 9;
+}
+[data-preview='xlsx'] .template-card-print {
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  object-position: top;
+}
+[data-preview='docx'] .template-card-print {
+  width: 30%;
+  max-width: 128px;
+  border-inline-end: 1px solid var(--keeco-color-split);
+}
+.template-gallery-grid[data-format='all'] .template-gallery-card[data-preview='docx'] {
+  flex-direction: column;
+  gap: 0;
+}
+.template-gallery-grid[data-format='all'] [data-preview='docx'] .template-card-print {
+  width: 100%;
+  max-width: none;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  object-position: top;
+  border-inline-end: none;
+}
+.template-gallery-grid[data-format='all'] [data-preview='docx'] .template-card-info {
+  padding-inline: var(--keeco-space-4);
+}
+.template-card-info {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: start;
+  gap: var(--keeco-space-1);
+}
+[data-preview] .template-card-info {
+  padding: var(--keeco-space-3) var(--keeco-space-4);
+}
+[data-preview='docx'] .template-card-info {
+  padding-inline-start: 0;
+}
+.template-card-info strong {
+  font-size: var(--keeco-font-content);
+  line-height: var(--keeco-leading-content);
+  font-weight: var(--keeco-weight-strong);
+  color: var(--keeco-color-text-heading);
+}
+.template-card-description {
+  font-size: var(--keeco-font-label);
+  line-height: var(--keeco-leading-label);
+  color: var(--keeco-color-text-body);
+}
+.template-card-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-1) var(--keeco-space-2);
+  margin-block-start: var(--keeco-space-1);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+  color: var(--keeco-color-text-secondary);
+}
+.template-card-status {
+  color: var(--keeco-color-text-heading);
+}
+.template-theme-sample,
+.template-file-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+}
+.template-theme-sample {
+  grid-template-rows: 1fr 8px;
+  overflow: hidden;
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-sm);
+  font-size: var(--keeco-font-display);
+  font-weight: var(--keeco-weight-medium);
+}
+.template-theme-sample i {
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  border-inline-end: 20px solid currentColor;
+}
+@container (max-width: 760px) {
+  .template-gallery-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .office-template-gallery .keeco-list-filters {
+    flex-basis: 100%;
+  }
+}
+@container (max-width: 480px) {
+  .template-gallery-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .template-gallery-search {
+    flex-basis: 100%;
+    max-width: 100%;
+  }
+}

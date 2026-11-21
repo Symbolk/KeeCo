@@ -42,6 +42,7 @@ export function registerManagementApplication<A, Tx>(
     tags: TagsRoutesOptions;
     loginHosts?: Pick<LoginHostRouteOptions, 'store' | 'secrets'>;
     enterpriseAuth: EnterpriseAuthRouteOptions['enterpriseAuth'];
+    orgSyncProvider?: EnterpriseAuthRouteOptions['orgSyncProvider'];
   }
 ) {
   const authorizePlatform = async (
@@ -110,6 +111,7 @@ export function registerManagementApplication<A, Tx>(
   if (options.loginHosts)
     registerEnterpriseAuthRoutes(app, {
       enterpriseAuth: options.enterpriseAuth,
+      ...(options.orgSyncProvider && { orgSyncProvider: options.orgSyncProvider }),
       loginHosts: options.loginHosts.store,
       secrets: options.loginHosts.secrets,
       resolveActor: options.tenants.resolveActor,

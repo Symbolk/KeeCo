@@ -6,7 +6,7 @@ Session is the conversation identity. The retired Assistant and Collaboration bu
 
 ## Application catalog and installation APIs
 
-The `/api/v1/applications` and `/api/v1/app-store` API families are retired. Published skills and agents use `/api/v1/plugin-resources`. Desktop Feishu calendar sources and authorization use `/api/v1/plugins/installations/:pluginId/feishu-calendar`. Existing resource installations keep their IDs and pinned revisions. Historical application packages and Session deliveries remain readable.
+The `/api/v1/applications` and `/api/v1/app-store` API families are retired. Published skills and agents use `/api/v1/plugin-resources`. Desktop Feishu calendar sources and authorization use `/api/v1/plugins/installations/:pluginId/feishu-calendar`. Existing resource installations keep their IDs and pinned revisions. The storefront editor, catalog initialization and package archive browsing endpoints are retired. AppWeave installs the verified generated plugin directly. Session attachments and execution bindings continue to use their existing references.
 
 ## OCI agent APIs
 

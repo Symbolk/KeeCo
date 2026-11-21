@@ -5,7 +5,7 @@ import { memoryCallPlugin } from '@keeco/execution-plane';
 import { InMemorySessionStore, createMemorySessionCore } from '@keeco/session';
 import { sealModelDispatchInput, type CallCorrelationRecord } from '@keeco/harness';
 import type { RunRecord } from '@keeco/agent-runtime';
-import { memoryMaterialDigest, type ResourceMemoryMaterials } from '@keeco/plugins/builtin/memory';
+import { memoryMaterialDigest, type ResourceMemoryMaterials } from '@keeco/plugins/memory';
 import { hasEnteredMemory } from '../packages/execution-plane/src/session-memory-event.js';
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {

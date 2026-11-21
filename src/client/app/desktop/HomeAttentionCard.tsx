@@ -12,7 +12,7 @@ import {
   decideRunApproval,
   respondConnectionRequest
 } from '../session/sessionApi';
-import { SessionConnectionRequiredCard } from '@keeco/plugins/builtin/connections/client/SessionConnectionRequiredCard';
+import { SessionConnectionRequiredCard } from '@keeco/plugins/connections/client/SessionConnectionRequiredCard';
 import type { ConnectionInteractionView } from '@keeco/contracts';
 import InteractionDock from '../genui/InteractionDock';
 import type { HomeTodo } from './homeDashboardData';
@@ -57,20 +57,23 @@ export function HomeAttentionCard({
         decision.runId
       );
   }, [todo]);
-  const Icon = {
-    approval: ShieldCheck,
-    question: CircleHelp,
-    failure: TriangleAlert,
-    schedule: CalendarDays,
-    connection: ShieldCheck
-  }[todo.kind];
-  const label = {
-    approval: '授权审批',
-    question: '智能体提问',
-    failure: '任务失败',
-    schedule: '日程确认',
-    connection: '服务连接'
-  }[todo.kind];
+  const Icon =
+    todo.display?.icon === 'calendar'
+      ? CalendarDays
+      : {
+          approval: ShieldCheck,
+          question: CircleHelp,
+          failure: TriangleAlert,
+          connection: ShieldCheck
+        }[todo.kind];
+  const label =
+    todo.display?.label ??
+    {
+      approval: '授权审批',
+      question: '智能体提问',
+      failure: '任务失败',
+      connection: '服务连接'
+    }[todo.kind];
   const source =
     `/session/${encodeURIComponent(todo.sessionId)}` +
     (todo.connection ? '' : `?highlightItem=${encodeURIComponent(todo.itemId)}`);
@@ -122,6 +125,22 @@ export function HomeAttentionCard({
   };
   const retryAllowed =
     todo.decision?.status === 'pending' && todo.decision.candidates.includes('retry');
+  const facts = todo.display?.facts.map((fact) => (
+    <p key={fact.label} className="home-approval-destination">
+      {interfaceCopy(fact.label)}{' '}
+      {'text' in fact ? (
+        interfaceCopy(fact.text)
+      ) : (
+        <>
+          {new Date(fact.from).toLocaleString(interfaceLocale())} —{' '}
+          {new Date(fact.to).toLocaleTimeString(interfaceLocale(), {
+            hour: '2-digit',
+            minute: '2-digit'
+          })}
+        </>
+      )}
+    </p>
+  ));
   if (preview)
     return (
       <article className="home-attention-preview" aria-label={todo.title || interfaceCopy(label)}>
@@ -149,26 +168,14 @@ export function HomeAttentionCard({
   if (todo.approval)
     return (
       <article
-        className={`home-attention-card home-attention-approval home-pending-${todo.kind}`}
+        className={`home-attention-card home-attention-approval home-pending-${todo.display?.icon ?? todo.kind}`}
         aria-label={todo.title}
         onClickCapture={(event) => {
           if (event.target instanceof Element && event.target.closest('a,button'))
             productMeasurements.begin('attention', todo.itemId);
         }}
       >
-        {todo.schedule && (
-          <p className="home-approval-destination">
-            {interfaceCopy('建议时间')}：
-            {new Date(todo.schedule.startsAt).toLocaleString(interfaceLocale())}
-            {' — '}
-            {new Date(todo.schedule.endsAt).toLocaleTimeString(interfaceLocale(), {
-              hour: '2-digit',
-              minute: '2-digit'
-            })}
-            <br />
-            {interfaceCopy('将写入')} {interfaceCopy(todo.schedule.destination)}
-          </p>
-        )}
+        {facts}
         {(todo.approval.more > 0 || todo.approval.changes.some((change) => change.includes('…'))) &&
           !todo.approval.fileContent &&
           todo.approvalInput && (
@@ -197,7 +204,7 @@ export function HomeAttentionCard({
     );
   return (
     <article
-      className={`home-attention-card home-pending-${todo.kind}`}
+      className={`home-attention-card home-pending-${todo.display?.icon ?? todo.kind}`}
       aria-label={todo.title || interfaceCopy(label)}
       aria-busy={busy}
       onClickCapture={(event) => {
@@ -211,18 +218,7 @@ export function HomeAttentionCard({
       <div className="home-pending-content">
         <span className="home-pending-state">{interfaceCopy(label)}</span>
         <strong>{todo.title || interfaceCopy('等待答复')}</strong>
-        {todo.schedule && (
-          <p>
-            {interfaceCopy('建议时间')}：
-            {new Date(todo.schedule.startsAt).toLocaleString(interfaceLocale())} —{' '}
-            {new Date(todo.schedule.endsAt).toLocaleTimeString(interfaceLocale(), {
-              hour: '2-digit',
-              minute: '2-digit'
-            })}
-            <br />
-            {interfaceCopy('将写入')} {interfaceCopy(todo.schedule.destination)}
-          </p>
-        )}
+        {facts}
         {todo.description && <p>{todo.description}</p>}
         <Link className="home-pending-source" to={source}>
           {interfaceCopy('来源')}：{todo.sessionTitle || interfaceCopy('未命名会话')}{' '}

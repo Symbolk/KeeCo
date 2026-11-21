@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
-import { MeetingControls } from '../../../../packages/plugins/src/builtin/meeting/client/surfaces';
+import { MeetingControls } from '../../../../packages/plugins/src/modules/meeting/client/surfaces';
 import type { UnifiedMeeting } from './useUnifiedMeeting';
 import { emptyMeetingDraft } from '@keeco/contracts';
 

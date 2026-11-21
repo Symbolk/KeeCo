@@ -4,7 +4,7 @@ import {
   AgentPlatformError,
   type WorkflowInstallationActor,
   type WorkflowInstallationService
-} from '@keeco/plugins/builtin/agents';
+} from '@keeco/plugins/agents';
 import { z } from 'zod';
 
 const id = z.string().trim().min(1).max(256);

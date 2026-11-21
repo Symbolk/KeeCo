@@ -5,7 +5,7 @@ import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { SqliteSessionStore, SqliteSessionAdmission } from '@keeco/session';
-import { SessionService } from '../packages/plugins/src/builtin/sessions/service/src/service.js';
+import { SessionService } from '../packages/plugins/src/modules/sessions/service/src/service.js';
 
 it.each(['after-accept', 'during-dispatch'] as const)(
   'requeues input revoked %s without charging a delivery failure or inheriting an expired predicate',

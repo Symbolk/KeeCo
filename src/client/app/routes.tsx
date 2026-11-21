@@ -1,11 +1,11 @@
-import { linKeeMemWorkspaceHref } from '@keeco/plugins/builtin/memory/public';
+import { linkeeMemWorkspaceHref } from '@keeco/plugins/memory/public';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { RouteErrorBoundary } from '@keeco/components/basic/errors';
 import { AuthProcessingPage } from '@keeco/components/advanced/auth/AuthProcessingPage';
 import { RequireAnyPermission } from '@keeco/components/advanced/auth/RequireAnyPermission';
 import { useAuth } from '@keeco/shared/auth/core';
 import { BrandingProvider } from '@keeco/shared/branding/provider';
-import { useAgentCatalog } from '@keeco/plugins/builtin/agents/client/hooks/catalog';
+import { useAgentCatalog } from '@keeco/plugins/agents/client/hooks/catalog';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { lazy, useEffect } from 'react';
 import {
@@ -32,7 +32,7 @@ import {
 import { legacyManagementSurfaceHref } from './adminConsoleRedirect';
 import { agentMentionNavigationState } from './agentLaunchNavigation';
 import { useSignedIn } from '@keeco/shared/auth/useSignedIn';
-import { automationTemplateById } from '@keeco/plugins/builtin/automation/client/automationTemplates';
+import { automationTemplateById } from '@keeco/plugins/automation/client/automationTemplates';
 import { collaborationPurposePath } from './pages/collaborationPurpose';
 import {
   marketAgentEditorPath,
@@ -58,13 +58,14 @@ const AppLayout = appLayoutRoute.Component;
 const SessionLayout = sessionLayoutRoute.Component;
 const SessionPage = sessionPageRoute.Component;
 const MeetingAgendaPage = lazy(() =>
-  import('@keeco/plugins/builtin/meeting-agenda/client').then((module) => ({
+  import('@keeco/plugins/agenda/client').then((module) => ({
     default: module.MeetingAgendaSurface
   }))
 );
 const KeeWorkspace = lazy(() => import('./kee/KeeWorkspace'));
 const PersonalCompanionEntry = lazy(() => import('./session/PersonalCompanionEntry'));
 const LoginPage = lazy(() => import('./pages/login/LoginPage'));
+const AgentCardPage = lazy(() => import('./pages/AgentCardPage'));
 const LoginTransitionPage = lazy(() => import('./pages/login/LoginTransitionPage'));
 const LegacySessionRedirect = lazy(() => import('./session/LegacySessionRedirect'));
 const DesktopWorkspace = lazy(() => import('./workspace/DesktopWorkspace'));
@@ -74,10 +75,22 @@ const CapabilitiesPage = lazy(() => import('./pages/CapabilitiesPage'));
 const MarketAuthoringPage = lazy(() => import('./pages/MarketAuthoringPage'));
 const AgentWorkspacePage = lazy(() => import('./pages/AgentWorkspacePage'));
 const AssetConversionPage = lazy(() => import('./pages/AssetConversionPage'));
+
+function LegacyCapabilityDetail({ kind }: { kind: 'agent' | 'workflow' }) {
+  const location = useLocation();
+  const params = new URLSearchParams(location.search);
+  const id = params.get('id');
+  const target =
+    kind === 'workflow' && !params.has('plugin') && id
+      ? marketWorkflowEditorPath + '?' + new URLSearchParams({ id })
+      : (kind === 'agent' ? '/market/agents' : marketWorkflowsPath) + location.search;
+  return <Navigate to={target} replace state={location.state} />;
+}
+
 function MemoryCatalogRoute() {
   const [params] = useSearchParams();
   if (params.get('section') === 'libraries' && !params.has('scope'))
-    return <Navigate replace to={linKeeMemWorkspaceHref(params.get('library'))} />;
+    return <Navigate replace to={linkeeMemWorkspaceHref(params.get('library'))} />;
   return (
     <ResourcesCenter>
       <MemoryPage />
@@ -85,25 +98,19 @@ function MemoryCatalogRoute() {
   );
 }
 
-const MemoryPage = lazy(() => import('./pages/memory/MemoryPage'));
+const MemoryPage = lazy(() => import('@keeco/plugins/memory/client/MemoryPage'));
 const HighlightsPage = lazy(() => import('./pages/highlights/HighlightsPage'));
 const KnowledgeHubPage = lazy(() => import('./pages/knowledge/KnowledgeHubPage'));
 const FilesPage = lazy(() => import('./pages/FilesPage'));
 const WhiteboardsPage = lazy(() => import('./pages/WhiteboardsPage'));
-const MeetingRecordsPage = lazy(
-  () => import('@keeco/plugins/builtin/meeting/client/MeetingRecordsPage')
-);
-const ConnectedDataPage = lazy(
-  () => import('@keeco/plugins/builtin/data/client/ConnectedDataPage')
-);
+const MeetingRecordsPage = lazy(() => import('@keeco/plugins/meeting/client/MeetingRecordsPage'));
+const ConnectedDataPage = lazy(() => import('@keeco/plugins/data/client/ConnectedDataPage'));
 const PersonalContactsPage = lazy(
-  () => import('@keeco/plugins/builtin/directory/client/PersonalContactsPage')
+  () => import('@keeco/plugins/directory/client/PersonalContactsPage')
 );
-const CodingAgentPage = lazy(
-  () => import('@keeco/plugins/builtin/external-agents/client/CodingAgentPage')
-);
+const CodingAgentPage = lazy(() => import('@keeco/plugins/external-agents/client/CodingAgentPage'));
 const DeviceAuthorizationPage = lazy(
-  () => import('@keeco/plugins/builtin/connections/client/DeviceAuthorizationPage')
+  () => import('@keeco/plugins/connections/client/DeviceAuthorizationPage')
 );
 const EnterpriseConsentPage = lazy(() => import('./pages/EnterpriseConsentPage'));
 const DesktopDownloadsPage = lazy(() => import('./pages/DesktopDownloadsPage'));
@@ -111,7 +118,7 @@ const CompanionSettingsPage = lazy(() => import('./settings/CompanionSettings'))
 const ModelSettingsPage = lazy(() => import('./settings/ModelSettingsPage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
 const NotificationsPage = lazy(() => import('./pages/NotificationsPage'));
-const MattersPage = lazy(() => import('@keeco/plugins/builtin/work-management/client/MattersPage'));
+const MattersPage = lazy(() => import('@keeco/plugins/work-management/client/MattersPage'));
 const MatterPage = lazy(() => import('./pages/MatterHistoryPage'));
 const AdminApp = lazy(() => import('../admin/App'));
 const WelcomePage = lazy(() => import('./onboarding/WelcomePage'));
@@ -147,8 +154,8 @@ const applicationPageRoutes: RouteObject[] = [
   { path: '/automations/create/*', element: <LegacyAutomationConversationRedirect /> },
   { path: '/market', element: <CapabilitiesPage /> },
   { path: '/market/agents', element: <CapabilitiesPage /> },
-  { path: '/market/agents/detail', element: <Navigate to="/market/agents" replace /> },
-  { path: '/market/workflows/detail', element: <Navigate to="/market/workflows" replace /> },
+  { path: '/market/agents/detail', element: <LegacyCapabilityDetail kind="agent" /> },
+  { path: '/market/workflows/detail', element: <LegacyCapabilityDetail kind="workflow" /> },
   { path: '/market/models/detail', element: <Navigate to="/market/models" replace /> },
   { path: marketModelsPath, element: <CapabilitiesPage /> },
   { path: '/market/skills', element: <CapabilitiesPage /> },
@@ -290,6 +297,7 @@ export const router = createBrowserRouter([
     children: [
       { path: '/companion-widget', element: <CompanionWidget /> },
       { path: '/device/authorize', element: <DeviceAuthorizationPage /> },
+      { path: '/agent-cards/:agentId', element: <AgentCardPage /> },
       { path: '/connections/result', element: <ConnectionsResultPage /> },
       { path: '/enterprise/authorizations', element: <EnterpriseConsentPage /> },
       { path: '/welcome', element: <WelcomePage /> },

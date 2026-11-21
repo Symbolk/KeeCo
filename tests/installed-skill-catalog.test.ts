@@ -6,7 +6,7 @@ import {
   installedSkillCatalog,
   type InstalledCatalogOptions
 } from '../apps/api/src/installed-skill-catalog.js';
-import { skillTools } from '@keeco/plugins/builtin/skills';
+import { skillTools } from '@keeco/plugins/skills';
 
 const actor = { tenantId: newEntityId(), userId: newEntityId(), ownerId: newEntityId() };
 const owner = { owner: { kind: 'local-owner' as const, id: actor.ownerId } };

@@ -1,0 +1,263 @@
+.capability-list-section {
+  min-width: 0;
+  container-type: inline-size;
+}
+.plugin-directory > .capability-list-section + .capability-list-section {
+  margin-block-start: var(--keeco-space-6);
+}
+.capability-list-section > header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-2) var(--keeco-space-3);
+  padding-block-end: var(--keeco-space-2);
+  border-bottom: 1px solid var(--keeco-color-split);
+}
+.capability-list-section > header h2 {
+  flex: 1;
+  margin: 0;
+  font-size: var(--keeco-font-section);
+  line-height: var(--keeco-leading-section);
+  font-weight: var(--keeco-weight-strong);
+}
+.capability-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.capability-list-item {
+  --item-icon-size: var(--keeco-space-8);
+  display: grid;
+  grid-template-columns: var(--item-icon-size) minmax(0, 1fr);
+  align-items: center;
+  column-gap: var(--keeco-space-3);
+  row-gap: var(--keeco-space-1);
+  border-bottom: 1px solid var(--keeco-color-split);
+  padding: var(--keeco-space-3) 0;
+  color: var(--keeco-color-text-body);
+  overflow-wrap: anywhere;
+}
+.capability-list-item:has(.capability-item-meta:not(:empty)) {
+  --item-icon-size: var(--keeco-space-12);
+}
+.capability-list-item:has(.capability-item-actions) {
+  grid-template-columns: var(--item-icon-size) minmax(0, 1fr) auto;
+}
+/* The link contributes its children to the card grid so actions can sit on the title row. */
+.capability-item-main {
+  display: contents;
+  color: inherit;
+  text-decoration: none;
+}
+:is(a, button).capability-item-main:hover strong {
+  color: var(--keeco-color-primary);
+}
+button.capability-item-main {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+.capability-list-item:has(> :is(a, button).capability-item-main:focus-visible) {
+  outline: 2px solid var(--keeco-color-primary);
+  outline-offset: 2px;
+}
+.capability-item-icon {
+  display: grid;
+  grid-column: 1;
+  grid-row: 1;
+  place-items: center;
+  align-self: center;
+  width: var(--item-icon-size);
+  height: var(--item-icon-size);
+}
+.capability-list-item:has(.capability-item-meta:not(:empty)) .capability-item-icon {
+  grid-row: 1 / span 2;
+}
+.capability-item-icon > :is(img, svg) {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.capability-item-title {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: center;
+  min-width: 0;
+}
+.capability-item-meta {
+  grid-column: 2 / -1;
+  grid-row: 2;
+  align-self: center;
+  min-width: 0;
+}
+.capability-item-meta:empty {
+  display: none;
+}
+.capability-item-body {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: var(--keeco-space-1);
+  min-width: 0;
+  margin-block-start: var(--keeco-space-1);
+}
+.capability-item-title,
+.capability-item-meta,
+.capability-item-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-1) var(--keeco-space-2);
+}
+.capability-item-meta {
+  flex-wrap: nowrap;
+  overflow: hidden;
+}
+.capability-item-origin {
+  flex: none;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+  white-space: nowrap;
+}
+.capability-item-title > :not(strong) {
+  flex: none;
+}
+.capability-item-title strong {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: var(--keeco-weight-medium);
+  font-size: var(--keeco-font-body);
+  line-height: var(--keeco-leading-body);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.capability-item-summary,
+.capability-item-body > code,
+.capability-item-meta,
+.capability-item-source {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+  line-height: var(--keeco-leading-label);
+}
+.capability-item-source,
+.capability-item-content {
+  min-width: 0;
+  grid-column: 1 / -1;
+  margin-block-start: var(--keeco-space-1);
+}
+.capability-item-actions {
+  grid-column: 3;
+  grid-row: 1;
+  align-self: center;
+  justify-content: end;
+  flex-wrap: nowrap;
+  position: relative;
+  z-index: 1;
+}
+/* Two columns by default. Wider sections add a column so cards stay near the same size.
+   Card height is the title row, one tag row, and a two-line body. A source line adds one row. */
+.capability-list[data-layout='grid'] {
+  --card-title: max(var(--ant-control-height, 32px), var(--keeco-leading-body));
+  --card-tags: var(--keeco-leading-body);
+  --card-body: calc(var(--keeco-leading-label) * 2);
+  --card-source: var(--card-tags);
+  --card-block: calc(
+    var(--card-title) + var(--card-tags) + var(--card-body) + var(--keeco-space-1) * 2
+  );
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--keeco-space-3);
+  align-items: start;
+  margin-block-start: var(--keeco-space-3);
+}
+@container (min-width: 68rem) {
+  .capability-list[data-layout='grid'] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@container (min-width: 96rem) {
+  .capability-list[data-layout='grid'] {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+/* Detail sections already set the page width. Each card uses that full width. */
+.capability-list[data-layout='grid'][data-width='parent'] {
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr);
+}
+.capability-list[data-layout='grid'] > .capability-list-item {
+  --item-icon-size: var(--keeco-space-8);
+  box-sizing: border-box;
+  grid-template-rows: var(--card-title) var(--card-tags) var(--card-body);
+  align-items: center;
+  align-content: start;
+  height: calc(var(--card-block) + var(--keeco-space-4) * 2 + 2px);
+  min-width: 0;
+  overflow: hidden;
+  padding: var(--keeco-space-4);
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-lg);
+  background: var(--keeco-color-bg-container);
+}
+.capability-list[data-layout='grid'] > .capability-list-item:has(> .capability-item-source) {
+  --card-block: calc(
+    var(--card-title) + var(--card-tags) + var(--card-body) + var(--card-source) +
+      var(--keeco-space-1) * 3
+  );
+  grid-template-rows: var(--card-title) var(--card-tags) var(--card-body) var(--card-source);
+}
+.capability-list[data-layout='grid'] > .capability-list-item:hover {
+  background: var(--keeco-color-bg-fill);
+}
+.capability-list[data-layout='grid'] .capability-item-icon {
+  grid-row: 1 / span 2;
+  align-self: center;
+}
+.capability-list[data-layout='grid'] .capability-item-title,
+.capability-list[data-layout='grid'] .capability-item-actions {
+  height: var(--card-title);
+}
+.capability-list[data-layout='grid'] .capability-item-meta {
+  height: var(--card-tags);
+  overflow: hidden;
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+}
+.capability-list[data-layout='grid'] .capability-item-meta > * {
+  flex-wrap: nowrap;
+  min-width: 0;
+  overflow: hidden;
+}
+.capability-list[data-layout='grid'] .capability-item-body {
+  grid-row: 3;
+  height: var(--card-body);
+  margin: 0;
+  overflow: hidden;
+  align-content: start;
+}
+.capability-list[data-layout='grid'] .capability-item-summary {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: var(--keeco-leading-label);
+  max-height: var(--card-body);
+}
+.capability-list[data-layout='grid'] .capability-item-source {
+  display: flex;
+  grid-row: 4;
+  align-items: center;
+  height: var(--card-source);
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+@container (max-width: 40rem) {
+  .capability-list[data-layout='grid'] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

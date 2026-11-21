@@ -4,18 +4,18 @@ import type { ReserveExperienceId } from './memory-library-experience-ids.js';
 import { profileDocumentSource } from './memory-library-document-sources.js';
 import { registerLibraryExperiences } from './memory-library-experiences.js';
 import { StandardPluginError, type StandardActor } from '@keeco/plugin-platform';
-import { experienceOperations } from '@keeco/plugins/builtin/memory/experience-workflow';
+import { experienceOperations } from '@keeco/plugins/memory/experience-workflow';
 import {
-  isLinKeeMemRegistration,
+  isLinkeeMemRegistration,
   type LibraryAccess,
   type LibrarySection
-} from '@keeco/plugins/builtin/memory/public';
+} from '@keeco/plugins/memory/public';
 import {
   libraryReadSchema,
   projectLibraryContent,
   projectLibraryPassages,
   type LibraryRead
-} from '@keeco/plugins/builtin/memory/library-content';
+} from '@keeco/plugins/memory/library-content';
 import { McpBoundaryError } from '@keeco/protocol-mcp';
 import type { StandardMcpSession } from './standard-mcp-session.js';
 
@@ -66,7 +66,7 @@ export async function browsableMemoryLibraries(
     source
   });
   for (const component of ready) {
-    if (!isLinKeeMemRegistration(component.packageKey, component.componentId)) continue;
+    if (!isLinkeeMemRegistration(component.packageKey, component.componentId)) continue;
     const tools = new Set(component.tools.map((tool) => tool.name));
     available.set(component.installationId, {
       packageDigest: component.packageDigest,

@@ -5,7 +5,7 @@ import type {
   SessionStore,
   SessionAdmissionStore,
   SessionDelegationStore
-} from '@keeco/plugins/builtin/sessions';
+} from '@keeco/plugins/sessions';
 
 export interface BoundSessionEntryInput {
   title?: string;

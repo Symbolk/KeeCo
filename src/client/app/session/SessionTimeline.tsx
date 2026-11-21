@@ -973,7 +973,9 @@ function PlanItem({
         contentLayoutClassName="sess-dsh-tool-content"
         collapsedContent={
           <span className="sess-plan-summary">
-            {steps.length > 0 && <progress aria-hidden="true" max={steps.length} value={summary.done} />}
+            {steps.length > 0 && (
+              <progress aria-hidden="true" max={steps.length} value={summary.done} />
+            )}
             {steps.length ? `${summary.done}/${steps.length}` : null}
             {!expanded && summaryText
               ? ` · ${summaryText}${!completedOnly && summary.activeExtra ? ` +${summary.activeExtra}` : ''}`

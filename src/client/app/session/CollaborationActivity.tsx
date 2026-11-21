@@ -1,14 +1,18 @@
 import { Bot, ChevronRight } from 'lucide-react';
-import { useCallback, useId, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useId, useMemo, useRef, useState } from 'react';
 import type { AuthUser } from '@keeco/shared/auth/AuthContext';
 import { Button, ListItemButton } from '@keeco/components/basic';
 import { PickerPopover, PickerPopoverDialog } from '@keeco/components/basic/PickerPopover';
 import { ConversationContentButton } from '@keeco/components/advanced/ConversationContent';
+import { Disclosure } from '@keeco/components/basic/Disclosure';
+import { InlineTabs } from '@keeco/components/basic/InlineTabs';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { decodeCallValue, record } from './callPresentation';
 import { discussionAuthor } from './discussionAuthor';
 import { type SessionAgentMember } from './memberConversation';
 import type { SessionViewState } from './sessionReducer';
+import type { SessionItemView } from './types';
+import { collaborationActivities, taskStatus, type CollaborationTask } from './collaborationTasks';
 
 const labels: Record<string, string> = {
   pending: '等待调度',
@@ -252,13 +256,10 @@ export default function CollaborationActivity({
         </Button>
       </PickerPopover>
     </div>
+  );
+}
 
-import { lazy, Suspense, useMemo, useState } from 'react';
-import { Disclosure } from '@keeco/components/basic/Disclosure';
-import { InlineTabs } from '@keeco/components/basic/InlineTabs';
-import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import type { SessionItemView } from './types';
-import { collaborationActivities, taskStatus, type CollaborationTask } from './collaborationTasks';
+const copy = interfaceCopy;
 
 const TaskDependencyGraph = lazy(() => import('./TaskDependencyGraph'));
 
@@ -390,3 +391,5 @@ export function CollaborationTasks({
         <p className="sess-muted">{copy('此处展示最近 100 项，完整记录保留在下方执行过程。')}</p>
       )}
     </Disclosure>
+  );
+}

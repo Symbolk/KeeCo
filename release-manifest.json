@@ -1,6 +1,6 @@
 {
-  "release": "keeco-511f32d331d7",
-  "sourceDigest": "511f32d331d75fef4cf88692830eaa99dd707babae37445e054acabe02e495c7",
+  "release": "keeco-446777653226",
+  "sourceDigest": "446777653226d787c41f1e10a1e55a7eda81d7712e34136ff9a153e577e393cb",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -20308,7 +20308,7 @@
     },
     {
       "file": "src/client/admin/navigationAvailability.test.tsx",
-      "sha256": "bf8f0612e3f3497be4d7818fe5189d76c9f7fee7b06b2223bd3154a7ba75b7cf"
+      "sha256": "54e54f2e520fa7fe63d98c9fb2569fd187ab1bdd29a0a278e29bafe4b3ad2b4f"
     },
     {
       "file": "src/client/admin/pages/EnterpriseCapabilityPendingPage.tsx",
@@ -23968,11 +23968,11 @@
     },
     {
       "file": "src/client/app/session/CollaborationActivity.test.tsx",
-      "sha256": "b43b937d14f6b6a90718b77b9cf22595a921a563ba96119b91bd2adbf6bbef14"
+      "sha256": "d5c708e67b57cc492467c9f98526551066290abc5013cad798b54ab070d37167"
     },
     {
       "file": "src/client/app/session/CollaborationActivity.tsx",
-      "sha256": "80af9ea64091922238ea4e818a8c1f44c589709da98639e692b6a73831e9d78c"
+      "sha256": "789140c448821c62773c6d4dcc457bf9eeb6d51c1f72355a9ed1c5db08cd3711"
     },
     {
       "file": "src/client/app/session/ComputerTabStart.test.tsx",
@@ -24536,7 +24536,7 @@
     },
     {
       "file": "src/client/app/session/SessionTimeline.tsx",
-      "sha256": "0d54c621cefc7bf47de76ca2cad30aeb07876fc259ddae501c04f71c67afefe9"
+      "sha256": "a81ed038a2c0efd2c9bf1316472b3a5fe4e817e0fefab1e00290544afb0016cc"
     },
     {
       "file": "src/client/app/session/SessionTurnDisclosure.test.tsx",

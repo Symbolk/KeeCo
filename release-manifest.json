@@ -1,6 +1,6 @@
 {
-  "release": "keeco-0ae803f28db9",
-  "sourceDigest": "0ae803f28db93c9e027d6f88f3495c87e79ddcdcd7d72f424c8772fade1bbed2",
+  "release": "keeco-29de4891eb45",
+  "sourceDigest": "29de4891eb45a898479effe10cdffea153df9d94366ade4af49347654e128a71",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -15656,11 +15656,11 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficePptEditor.test.tsx",
-      "sha256": "b79b417a3d593ca00331586af1737e40f7e2dd1d1358cade94fd19f7b04b9d58"
+      "sha256": "edbdbde169ede16950b3f8adf64c07e1a523b6e7b043445301c923dace914b85"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficePptEditor.tsx",
-      "sha256": "92a672d32dde1a2f289b6fd381e3f8857c948c6067b00f2dc92c6fc2ef982ec1"
+      "sha256": "081a3b044314935b479d37de4cb5ec132b1f674213e8ff30e35676b1030cf429"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficePptFindReplace.test.tsx",

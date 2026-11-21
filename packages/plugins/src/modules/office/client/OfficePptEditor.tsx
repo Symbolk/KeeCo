@@ -1168,18 +1168,38 @@ export function OfficePptEditor({
   const fontSizeMixed = selectedFontSizes.size > 1;
   const largerFontSize = FONT_SIZES.find((value) => value > currentFontSizePt);
   const smallerFontSize = [...FONT_SIZES].reverse().find((value) => value < currentFontSizePt);
-  const selectedFont =
-    (selectedTextRuns.length
-      ? (selectedTextRuns[0]?.ea ?? selectedTextRuns[0]?.latin)
-      : undefined) ??
-    element?.fontEa ??
-    element?.fontLatin ??
-    '';
+  const selectionFont = selectedTextRuns.length
+    ? (selectedTextRuns[0]?.ea ?? selectedTextRuns[0]?.latin)
+    : undefined;
   // Compare the semantic typeface, not the rendered CSS stack: cssFontFamily
   // orders a CJK piece's family list differently from a Latin piece, so a run
   // that mixes scripts (e.g. "第1页") would otherwise read as two fonts.
-  const selectedFonts = new Set(selectedTextRuns.map((run) => run.ea ?? run.latin ?? selectedFont));
+  // With the box selected and no text range, aggregate every run the way the
+  // highlight and spacing meters do, so a box of genuinely different typefaces
+  // still reports 混合格式 before a box-level font change rewrites them all.
+  // Runs without an explicit typeface inherit the element default, matching
+  // the kernel projection.
+  const selectedFonts = new Set(
+    selectedTextRuns.length
+      ? selectedTextRuns.map(
+          (run) =>
+            run.ea ?? run.latin ?? selectionFont ?? element?.fontEa ?? element?.fontLatin ?? ''
+        )
+      : (element?.paragraphs.flatMap((paragraph) =>
+          paragraph.runs?.length
+            ? paragraph.runs.map(
+                (run) => run.ea ?? run.latin ?? element?.fontEa ?? element?.fontLatin ?? ''
+              )
+            : [element?.fontEa ?? element?.fontLatin ?? '']
+        ) ?? [])
+  );
   const fontNameMixed = selectedFonts.size > 1;
+  const selectedFont =
+    selectionFont ??
+    (selectedTextRuns.length || fontNameMixed ? undefined : ([...selectedFonts][0] ?? undefined)) ??
+    element?.fontEa ??
+    element?.fontLatin ??
+    '';
   const selectedTextColor =
     (renderedTextRuns.length
       ? renderedTextRuns[0]?.color

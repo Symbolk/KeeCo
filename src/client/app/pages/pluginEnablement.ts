@@ -1,4 +1,4 @@
-import { apiCommand } from '@keeco/shared/api/client';
+import { apiCommand, apiGet } from '@keeco/shared/api/client';
 
 /** The installation fields required to show and change the enable switch. */
 export type PluginInstallControl = {
@@ -46,6 +46,11 @@ export function canTogglePlugin(row: PluginInstallControl) {
   const active = pluginInstallActive(row.installation.observedState);
   if (active) return true;
   return !row.revision.hostRequirement && row.installation.observedState === 'installed_disabled';
+}
+
+export async function loadStandardInstall(id: string) {
+  const rows = await apiGet<PluginInstallControl[]>('/api/v1/standard-plugins/installations');
+  return rows.find((row) => row.installation.id === id);
 }
 
 export async function setPluginEnabled(row: PluginInstallControl, enabled: boolean) {

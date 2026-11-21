@@ -1,3 +1,4 @@
+import { pgDelegationCommand } from '@keeco/plugins/sessions';
 import { PgVideoJobStore } from '@keeco/model-gateway';
 import { createGovernedVideoGateway } from './model-video-governance.js';
 import { pgProjectFileToolStorage } from './project-file-tools-pg.js';
@@ -78,7 +79,7 @@ import {
   defineNativeTargetToolDefinitions,
   createLedgerNativeRunResolver
 } from './harness/native-tool-bridge.js';
-import { nativeToolDispatchOf } from './harness/tool-dispatch-reference.js';
+import { nativeToolDispatchOf, nativeChildWaitOf } from './harness/tool-dispatch-reference.js';
 import { type AutomationHost, type AutomationExecutionPort } from '@keeco/automation';
 import { NativeAutomationExecution } from './automation.js';
 import {
@@ -2015,6 +2016,7 @@ async function composeExecutionWorkerWithPool(
     host.registerCapabilities?.({
       register: registerTools,
       dispatchOf: nativeToolDispatchOf,
+      childWaitOf: nativeChildWaitOf,
       runFor: createLedgerNativeRunResolver(pool, runStore)
     });
   }
@@ -2315,6 +2317,11 @@ async function composeExecutionWorkerWithPool(
         })
       : undefined;
   const capabilities: import('./native-agent-tools.js').NativeSessionCapabilities = {
+    planRuntime: {
+      store: runStore,
+      sessions: nativeSessionStore,
+      commandId: pgDelegationCommand(pool)
+    },
     goalCompletionPreflight: createGoalCompletionPreflight({
       admission: nativeSessionAdmission,
       goals: nativeSessionStore

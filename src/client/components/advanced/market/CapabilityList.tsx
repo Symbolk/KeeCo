@@ -7,12 +7,15 @@ export function CapabilityList({
   title,
   controls,
   notice,
-  children
+  children,
+  layout = 'grid'
 }: {
   title: string;
   controls?: ReactNode;
   notice?: ReactNode;
   children: ReactNode;
+  /** Cards use two columns, add columns on a wide section, and become one column when narrow. */
+  layout?: 'list' | 'grid';
 }) {
   const heading = useId();
   return (
@@ -22,8 +25,21 @@ export function CapabilityList({
         {controls}
       </header>
       {notice}
-      <ul className="capability-list">{children}</ul>
+      <ul className="capability-list" data-layout={layout}>
+        {children}
+      </ul>
     </section>
+  );
+}
+
+/** The catalog card grid without a section heading, for a page that already has one. */
+export function CapabilityCardGrid({ children }: { children: ReactNode }) {
+  return (
+    <div className="capability-list-section">
+      <ul className="capability-list" data-layout="grid" data-width="parent">
+        {children}
+      </ul>
+    </div>
   );
 }
 
@@ -39,6 +55,7 @@ export function CapabilityListItem({
   actions,
   children,
   link,
+  onOpen,
   focusKey
 }: {
   name: string;
@@ -51,6 +68,8 @@ export function CapabilityListItem({
   actions?: ReactNode;
   children?: ReactNode;
   link?: LinkProps;
+  /** Opens an in-page detail when the card is not a navigation link. */
+  onOpen?: () => void;
   focusKey?: string;
 }) {
   const identity = (
@@ -58,15 +77,17 @@ export function CapabilityListItem({
       <span className="capability-item-icon" aria-hidden>
         {icon}
       </span>
-      <span className="capability-item-copy">
-        <span className="capability-item-title">
-          <strong>{name}</strong>
-          {status}
-        </span>
-        {description && <span className="capability-item-summary">{description}</span>}
-        {identifier && <code>{identifier}</code>}
-        {meta && <span className="capability-item-meta">{meta}</span>}
+      <span className="capability-item-title">
+        <strong>{name}</strong>
+        {status}
       </span>
+      {meta && <span className="capability-item-meta">{meta}</span>}
+      {(description || identifier) && (
+        <span className="capability-item-body">
+          {description && <span className="capability-item-summary">{description}</span>}
+          {identifier && <code>{identifier}</code>}
+        </span>
+      )}
     </>
   );
   return (
@@ -75,6 +96,15 @@ export function CapabilityListItem({
         <Link {...link} data-plugin-key={focusKey} className="capability-item-main">
           {identity}
         </Link>
+      ) : onOpen ? (
+        <button
+          type="button"
+          data-plugin-key={focusKey}
+          className="capability-item-main"
+          onClick={onOpen}
+        >
+          {identity}
+        </button>
       ) : (
         <div className="capability-item-main">{identity}</div>
       )}

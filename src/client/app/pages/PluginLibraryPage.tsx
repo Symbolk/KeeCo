@@ -55,15 +55,18 @@ import {
   useCommunityConnection,
   hubNames
 } from '@keeco/plugins/lingji-community/client';
-import { catalogStatus, catalogStatusLabel, PluginCatalogStatus } from './PluginCatalogStatus';
+import { catalogStatus, catalogStatusLabel } from './PluginCatalogStatus';
 import { PluginMarketSource } from './PluginMarketSource';
 import { MarketplaceTagFilter } from './MarketplaceTagFilter';
 import { PublishedPluginResourceRecord } from './PublishedPluginResourceRecord';
 import {
+  canTogglePublishedResource,
   loadPublishedPluginResources,
   resourceStatus,
+  setPublishedResourceEnabled,
   type PublishedPluginKind
 } from './publishedPluginResources';
+import { pluginResourcesApi } from '@keeco/shared/api/pluginResources';
 import {
   capabilityMembers,
   inventoryMatches,
@@ -74,10 +77,15 @@ import {
 import { CapabilityCatalogMark } from '@keeco/shared/icons/CapabilityCatalogMark';
 import { StandaloneSkillRecord, CapabilityMemberSection } from './CapabilityMemberRecord';
 import { PluginMarketActions } from './PluginMarketActions';
-import { PluginEnableSwitch } from './PluginEnableSwitch';
+import { CatalogEnableSwitch, PluginEnableSwitch } from './PluginEnableSwitch';
 import { PluginMemberManagement } from './PluginMemberManagement';
 import { PluginLibraryRecord } from './PluginLibraryRecord';
-import { describeInstall, preferredInstall, setPluginEnabled } from './pluginEnablement';
+import {
+  describeInstall,
+  loadStandardInstall,
+  preferredInstall,
+  setPluginEnabled
+} from './pluginEnablement';
 import { PluginMark } from './PluginLibraryMark';
 import {
   capabilityHref,
@@ -102,6 +110,7 @@ import {
   InstalledSkillRecord,
   InstalledSkillSection,
   RegisteredSkillLinks,
+  installedSkillCanEnable,
   installedSkillRow,
   type InstalledSkillRow,
   useSkillRegistry
@@ -114,6 +123,7 @@ import {
   suppliesCategory,
   packageProductTags,
   packageKeywords,
+  packageAttribution,
   pluginLibrarySections,
   pluginName,
   localText,
@@ -399,6 +409,40 @@ export function PluginLibraryPage({
   };
   const installPackage = (pkg: Package, endpoint?: string) =>
     operate(() => install(pkg, endpoint), pkg);
+  const toggleInstalledSkill = (row: InstalledSkillRow, enabled: boolean) => {
+    if (!row.installation || !installedSkillCanEnable(row)) return;
+    const installationId = row.installation;
+    void operate(async () => {
+      if (row.plugin.startsWith('resource:')) {
+        const known = resources.data?.installations.find((item) => item.id === installationId);
+        const current =
+          known && canTogglePublishedResource(known)
+            ? known
+            : (await pluginResourcesApi.installation(installationId)).installation;
+        await setPublishedResourceEnabled(current, enabled);
+        await client.invalidateQueries({ queryKey: resourceScope });
+        return;
+      }
+      const known = query.data?.installations.find(
+        (item) => item.installation.id === installationId
+      );
+      const current = known ?? (await loadStandardInstall(installationId));
+      if (!current) throw new Error(copy('找不到此安装，请刷新后重试。'));
+      await setPluginEnabled(describeInstall(current, current.revision.hostRequirement), enabled);
+    });
+  };
+  const installationControl = (id: string | null) => {
+    if (!id) return undefined;
+    const row = query.data?.installations.find((item) => item.installation.id === id);
+    return row ? describeInstall(row, row.revision.hostRequirement) : undefined;
+  };
+  const enableInventory = (
+    row: { installationId: string | null; pkg: Package },
+    enabled: boolean
+  ) => {
+    const control = installationControl(row.installationId);
+    if (control) void operate(() => setPluginEnabled(control, enabled), row.pkg);
+  };
   const packages = [
     ...pluginCatalog(query.data?.packages ?? [], query.data?.offers ?? []),
     ...(resources.data?.packages ?? [])
@@ -1226,7 +1270,12 @@ export function PluginLibraryPage({
             }}
           />
         ) : selectedSource ? (
-          <InstalledSkillRecord row={selectedSource} onBack={() => go(href(null), { state })} />
+          <InstalledSkillRecord
+            row={selectedSource}
+            busy={busy}
+            onEnable={toggleInstalledSkill}
+            onBack={() => go(href(null), { state })}
+          />
         ) : detail?.resource ? (
           <PublishedPluginResourceRecord
             pkg={detail}
@@ -1250,6 +1299,8 @@ export function PluginLibraryPage({
             row={pinned}
             onInstall={() => void installPackage(pinned.pkg)}
             busy={busy || query.isError}
+            installation={installationControl(pinned.installationId)}
+            onEnable={(enabled) => enableInventory(pinned, enabled)}
             onBack={() => go(href(null), { state })}
           />
         ) : detail && inventoryCategory && legacyMembers.length ? (
@@ -1261,6 +1312,9 @@ export function PluginLibraryPage({
                 href={inventoryHref}
                 context={context}
                 heading={copy(labels.name)}
+                busy={busy}
+                installationFor={(row) => installationControl(row.installationId)}
+                onEnable={enableInventory}
               />
             ) : (
               <CapabilityMemberSection
@@ -1269,6 +1323,9 @@ export function PluginLibraryPage({
                 href={inventoryHref}
                 context={context}
                 heading={copy(labels.name)}
+                busy={busy}
+                installationFor={(row) => installationControl(row.installationId)}
+                onEnable={enableInventory}
               />
             )}
           </>
@@ -1286,12 +1343,12 @@ export function PluginLibraryPage({
             onDetail={() => navigate(detail.packageKey)}
             onInstall={(endpoint) => void installPackage(detail, endpoint)}
             enablement={
-              isPluginDirectory && !management && preferredInstall(installs(detail))
+              !management && !detail.resource && preferredInstall(installs(detail))
                 ? describeInstall(preferredInstall(installs(detail))!, detail.hostRequirement)
                 : undefined
             }
             onSetEnabled={
-              isPluginDirectory && !management
+              !management && !detail.resource
                 ? (enabled) => {
                     const row = preferredInstall(installs(detail));
                     if (row)
@@ -1547,6 +1604,8 @@ export function PluginLibraryPage({
                     rows={installedSkillRows}
                     href={installedSkillHref}
                     context={context}
+                    busy={busy}
+                    onEnable={toggleInstalledSkill}
                   />
                 )}
                 {mcpServiceList && group !== 'frameworks' && (
@@ -1556,6 +1615,9 @@ export function PluginLibraryPage({
                     context={context}
                     heading={copy(connectedOnly ? '已连接' : installedOnly ? '已安装' : 'MCP 服务')}
                     filter={management && statusFilter}
+                    busy={busy}
+                    installationFor={(row) => installationControl(row.installationId)}
+                    onEnable={enableInventory}
                   />
                 )}
                 {!mcpServiceList && inventoryCategory && inventoryRows.length > 0 && (
@@ -1564,6 +1626,9 @@ export function PluginLibraryPage({
                     category={inventoryCategory}
                     href={inventoryHref}
                     context={context}
+                    busy={busy}
+                    installationFor={(row) => installationControl(row.installationId)}
+                    onEnable={enableInventory}
                     heading={copy(skillRegistry ? '已登记技能' : '已安装')}
                   />
                 )}
@@ -1575,6 +1640,7 @@ export function PluginLibraryPage({
                           ? []
                           : packageKeywords(pkg, category, language);
                       const tags = packageProductTags(pkg, category);
+                      const attribution = packageAttribution(pkg, language);
                       const installations = installs(pkg);
                       const hasInstall = installations.length > 0;
                       const marketSkill = pkg.resource && category === 'skills';
@@ -1583,7 +1649,6 @@ export function PluginLibraryPage({
                           key={pkg.packageKey}
                           name={name}
                           icon={<PluginMark pkg={pkg} />}
-                          status={<PluginCatalogStatus state={catalogStatus(installations, pkg)} />}
                           focusKey={pkg.packageKey}
                           link={{
                             to: href(pkg.packageKey),
@@ -1606,16 +1671,21 @@ export function PluginLibraryPage({
                             pkg.packageKey
                           }
                           meta={
-                            <>
-                              <ProductTags tags={tags} />
-                              {keywords.length > 0 && (
-                                <GlobalTagList
-                                  labels={keywords}
-                                  max={isPluginDirectory ? 3 : 2}
-                                  size="small"
-                                />
-                              )}
-                            </>
+                            attribution || tags.length || keywords.length ? (
+                              <>
+                                {attribution && (
+                                  <span className="capability-item-origin">{attribution}</span>
+                                )}
+                                <ProductTags tags={tags} />
+                                {keywords.length > 0 && (
+                                  <GlobalTagList
+                                    labels={keywords}
+                                    max={isPluginDirectory ? 3 : 2}
+                                    size="small"
+                                  />
+                                )}
+                              </>
+                            ) : undefined
                           }
                           source={
                             marketSkill && (
@@ -1633,27 +1703,49 @@ export function PluginLibraryPage({
                           }
                           actions={
                             <>
-                              {isPluginDirectory &&
-                                hasInstall &&
-                                preferredInstall(installs(pkg)) && (
-                                  <PluginEnableSwitch
-                                    row={describeInstall(
-                                      preferredInstall(installs(pkg))!,
-                                      pkg.hostRequirement
-                                    )}
+                              {!pkg.resource && preferredInstall(installations) && (
+                                <PluginEnableSwitch
+                                  row={describeInstall(
+                                    preferredInstall(installations)!,
+                                    pkg.hostRequirement
+                                  )}
+                                  name={name}
+                                  busy={busy}
+                                  onChange={(enabled) => {
+                                    const row = preferredInstall(installs(pkg));
+                                    if (row)
+                                      void operate(
+                                        () =>
+                                          setPluginEnabled(
+                                            describeInstall(row, pkg.hostRequirement),
+                                            enabled
+                                          ),
+                                        pkg
+                                      );
+                                  }}
+                                />
+                              )}
+                              {pkg.resource &&
+                                resourceInstalls(pkg).some(canTogglePublishedResource) && (
+                                  <CatalogEnableSwitch
                                     name={name}
+                                    checked={resourceInstalls(pkg).some(
+                                      (row) => row.desiredState === 'enabled'
+                                    )}
                                     busy={busy}
                                     onChange={(enabled) => {
-                                      const row = preferredInstall(installs(pkg));
+                                      const row = resourceInstalls(pkg).find((item) =>
+                                        enabled
+                                          ? item.desiredState !== 'enabled'
+                                          : item.desiredState === 'enabled'
+                                      );
                                       if (row)
-                                        void operate(
-                                          () =>
-                                            setPluginEnabled(
-                                              describeInstall(row, pkg.hostRequirement),
-                                              enabled
-                                            ),
-                                          pkg
-                                        );
+                                        void operate(async () => {
+                                          await setPublishedResourceEnabled(row, enabled);
+                                          await client.invalidateQueries({
+                                            queryKey: resourceScope
+                                          });
+                                        }, pkg);
                                     }}
                                   />
                                 )}

@@ -1,6 +1,7 @@
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import type { AppStoreInstallation } from '@keeco/contracts';
 import { pluginResourcesApi, type PluginResourceDetail } from '@keeco/shared/api/pluginResources';
+import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
 import type { PluginPackage } from './pluginLibraryPresentation';
 
 export type PublishedPluginKind = 'agent' | 'skill';
@@ -77,6 +78,25 @@ export async function loadPublishedPluginResources(
     installations,
     listedIds: new Set(groups.flatMap((group) => group.listedIds))
   };
+}
+
+export function publishedResourceEnabled(row: AppStoreInstallation) {
+  return row.desiredState === 'enabled';
+}
+
+export function canTogglePublishedResource(row: AppStoreInstallation) {
+  return (
+    ['ready', 'disabled', 'failed'].includes(row.realizationState) &&
+    (row.desiredState === 'enabled' || row.desiredState === 'disabled')
+  );
+}
+
+export async function setPublishedResourceEnabled(row: AppStoreInstallation, enabled: boolean) {
+  await pluginResourcesApi.control(row.id, {
+    action: enabled ? 'enable' : 'disable',
+    expectedRevision: row.controlRevision,
+    idempotencyKey: createClientIdempotencyKey('plugin-resource-control')
+  });
 }
 
 export function resourceStatus(row: AppStoreInstallation) {

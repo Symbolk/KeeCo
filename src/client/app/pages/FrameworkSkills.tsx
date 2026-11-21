@@ -2,7 +2,7 @@ import { installedSkillCatalogKey } from '@keeco/shared/api/installedSkillCatalo
 import { useEffect, useId, useRef, useState } from 'react';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, ChoiceInput, ContentState, Select } from '@keeco/components/basic';
+import { Button, ChoiceInput, ContentState, Modal, Select } from '@keeco/components/basic';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { apiCommand, apiGet } from '@keeco/shared/api/client';
 import { externalAgentIcons } from '@keeco/shared/assets/logos/coding-agents';
@@ -32,6 +32,83 @@ type Candidate = {
   state: string;
   enabled: boolean;
 };
+type InstallStatus = 'waiting' | 'installing' | 'installed' | 'failed';
+type InstallItem = { key: string; name: string; status: InstallStatus; error?: string };
+const installStatusLabel = (status: InstallStatus) =>
+  copy(
+    (
+      {
+        waiting: '等待安装',
+        installing: '正在安装',
+        installed: '已安装',
+        failed: '安装失败'
+      } as Record<InstallStatus, string>
+    )[status]
+  );
+function installSummary(items: InstallItem[]) {
+  if (items.length < 2) return null;
+  const installed = items.filter((item) => item.status === 'installed').length;
+  const failed = items.filter((item) => item.status === 'failed').length;
+  if (installed + failed < items.length)
+    return copy('正在安装 {{current}} / {{total}}', {
+      current: Math.min(installed + failed + 1, items.length),
+      total: items.length
+    });
+  if (failed === 0) return copy('已安装 {{count}} 个', { count: installed });
+  if (installed === 0) return copy('{{count}} 个安装失败', { count: failed });
+  return copy('{{installed}} 个已安装，{{failed}} 个失败', { installed, failed });
+}
+function FrameworkInstallDialog({ items, onClose }: { items: InstallItem[]; onClose: () => void }) {
+  const running = items.some((item) => item.status === 'waiting' || item.status === 'installing');
+  const summary = installSummary(items);
+  return (
+    <Modal
+      open
+      title={copy('安装到 KeeCo')}
+      closable={false}
+      maskClosable={!running}
+      keyboard={!running}
+      onCancel={() => {
+        if (!running) onClose();
+      }}
+      footer={
+        <Button
+          type="primary"
+          disabled={running}
+          onClick={() => {
+            if (!running) onClose();
+          }}
+        >
+          {copy('关闭')}
+        </Button>
+      }
+    >
+      {summary && (
+        <p className="framework-install-summary" role="status">
+          {summary}
+        </p>
+      )}
+      <ul className="framework-install-progress" aria-label={copy('安装进度')}>
+        {items.map((item) => (
+          <li key={item.key} aria-busy={item.status === 'installing'}>
+            <span className="framework-install-name">{item.name}</span>
+            <span
+              className={
+                item.status === 'failed'
+                  ? 'framework-install-status is-failed'
+                  : 'framework-install-status'
+              }
+              role={items.length === 1 ? 'status' : undefined}
+            >
+              {installStatusLabel(item.status)}
+            </span>
+            {item.error && <p role="alert">{item.error}</p>}
+          </li>
+        ))}
+      </ul>
+    </Modal>
+  );
+}
 const scopeLabel = (scope: string) =>
   copy(
     ({ repo: '项目', user: '用户', system: '系统', admin: '管理员' } as Record<string, string>)[
@@ -282,15 +359,54 @@ function FrameworkActions({
     ]);
     scan.mutate();
   };
-  const add = useMutation({
-    mutationFn: (key: string) => apiCommand(root + '/import', { ...props, key }),
-    onSuccess: () => refreshInstalled()
-  });
-  const addMany = useMutation({
+  const [installProgress, setInstallProgress] = useState<InstallItem[] | null>(null);
+  const install = useMutation({
     mutationFn: async (keys: string[]) => {
-      for (const key of keys) await apiCommand(root + '/import', { ...props, key });
+      const names = new Map((scan.data ?? []).map((row) => [row.key, row.name]));
+      const succeeded = new Set<string>();
+      setInstallProgress(
+        keys.map((key, index) => ({
+          key,
+          name: names.get(key) ?? key,
+          status: index === 0 ? 'installing' : 'waiting'
+        }))
+      );
+      for (let index = 0; index < keys.length; index += 1) {
+        const key = keys[index] ?? '';
+        if (index > 0)
+          setInstallProgress(
+            (current) =>
+              current?.map((item, itemIndex) =>
+                itemIndex === index ? { ...item, status: 'installing' } : item
+              ) ?? null
+          );
+        try {
+          await apiCommand(root + '/import', { ...props, key });
+          succeeded.add(key);
+          setInstallProgress(
+            (current) =>
+              current?.map((item, itemIndex) =>
+                itemIndex === index ? { ...item, status: 'installed' } : item
+              ) ?? null
+          );
+        } catch (error) {
+          setInstallProgress(
+            (current) =>
+              current?.map((item, itemIndex) =>
+                itemIndex === index
+                  ? {
+                      ...item,
+                      status: 'failed',
+                      ...(error instanceof Error && error.message ? { error: error.message } : {})
+                    }
+                  : item
+              ) ?? null
+          );
+        }
+      }
+      if (succeeded.size > 0)
+        setSelected((current) => current.filter((key) => !succeeded.has(key)));
     },
-    onSuccess: () => setSelected([]),
     onSettled: () => refreshInstalled()
   });
   const previous = useQuery({
@@ -306,8 +422,6 @@ function FrameworkActions({
   const state = status.data?.state;
   const error =
     action.error ??
-    add.error ??
-    addMany.error ??
     scan.error ??
     status.error ??
     previous.error ??
@@ -324,7 +438,7 @@ function FrameworkActions({
       return next.length === current.length ? current : next;
     });
   }, [installableKeys]);
-  const installing = add.isPending || addMany.isPending;
+  const installing = install.isPending || installProgress !== null;
   const linked = ['installed', 'disabled', 'other-version', 'previous', 'unconfirmed'].includes(
     state ?? ''
   );
@@ -372,7 +486,7 @@ function FrameworkActions({
         ) : (
           <Button
             variant="outlined"
-            disabled={add.isPending}
+            disabled={installing}
             loading={scan.isPending}
             onClick={() => scan.mutate()}
           >
@@ -430,8 +544,8 @@ function FrameworkActions({
                     <Button
                       variant="outlined"
                       disabled={installing || scan.isPending}
-                      loading={addMany.isPending}
-                      onClick={() => addMany.mutate(selected)}
+                      loading={install.isPending && (install.variables?.length ?? 0) > 1}
+                      onClick={() => install.mutate(selected)}
                     >
                       {copy('安装所选')}
                     </Button>
@@ -481,8 +595,12 @@ function FrameworkActions({
                           <Button
                             variant="outlined"
                             disabled={installing || scan.isPending}
-                            loading={add.isPending && add.variables === row.key}
-                            onClick={() => add.mutate(row.key)}
+                            loading={
+                              install.isPending &&
+                              install.variables?.length === 1 &&
+                              install.variables[0] === row.key
+                            }
+                            onClick={() => install.mutate([row.key])}
                           >
                             {copy(row.state === 'updated' ? '导入新版本' : '安装到 KeeCo')}
                           </Button>
@@ -498,6 +616,9 @@ function FrameworkActions({
           )}
           {error && <p role="alert">{error.message}</p>}
         </div>
+      )}
+      {installProgress && (
+        <FrameworkInstallDialog items={installProgress} onClose={() => setInstallProgress(null)} />
       )}
     </>
   );

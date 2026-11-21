@@ -125,6 +125,8 @@ export const DELEGATION_READ_LIMIT_CAP = 200;
 export interface DelegationContext {
   taskPrompt: string;
   inputs: Record<string, unknown>;
+  /** Admission path, outside member-supplied inputs. Only the local host writes this fact. */
+  participation?: 'selection' | 'parent-run';
 }
 
 export interface SessionDelegationRecord {
@@ -597,6 +599,51 @@ export class SessionDelegation {
   private readonly remote: SessionRemoteDelegationPort | undefined;
   private readonly now: () => Date;
   private readonly limits: SessionDelegationLimits;
+  private readonly settlementListeners = new Map<string, Set<() => void>>();
+
+  /** Notification carries no result or authority. A bounded retry also observes another worker's commits. */
+  waitForSettlement(
+    scope: SessionTenantScope,
+    sessionId: string,
+    id: string,
+    timeoutMs: number,
+    signal?: AbortSignal
+  ): Promise<void> {
+    signal?.throwIfAborted();
+    const key = JSON.stringify([scope.tenantId, sessionId, id]);
+    const listeners = this.settlementListeners.get(key) ?? new Set<() => void>();
+    this.settlementListeners.set(key, listeners);
+    return new Promise((resolve, reject) => {
+      let done = false;
+      const cleanup = () => {
+        if (done) return false;
+        done = true;
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', finish);
+        listeners.delete(finish);
+        if (!listeners.size) this.settlementListeners.delete(key);
+        return true;
+      };
+      const finish = () => {
+        if (cleanup()) resolve();
+      };
+      const timer = setTimeout(finish, timeoutMs);
+      listeners.add(finish);
+      signal?.addEventListener('abort', finish, { once: true });
+      // Subscribe BEFORE reading: a settlement between the caller's pending
+      // read and this subscription must not incur the entire fallback interval.
+      // The read also catches a commit by another worker; results still pass
+      // through the caller's live authorization and receipt fences.
+      void (async () => {
+        try {
+          const row = await this.delegations.getDelegation(scope, sessionId, id);
+          if (!row || TERMINAL_DELEGATION_STATES.has(row.state)) finish();
+        } catch (error) {
+          if (cleanup()) reject(error);
+        }
+      })();
+    });
+  }
 
   constructor(options: SessionDelegationOptions) {
     this.store = options.store;
@@ -621,6 +668,30 @@ export class SessionDelegation {
         ?.historyFromInputSeq;
       return contentVisible(position, 'members', floor ?? null);
     });
+  }
+
+  async readMemberContribution(
+    scope: SessionTenantScope,
+    actor: SessionActorRef,
+    sessionId: string,
+    id: string
+  ) {
+    const position = await this.delegationReadingPosition(scope, actor, sessionId);
+    if (!position) return null;
+    const row = await this.delegations.getDelegation(scope, sessionId, id);
+    const ceiling = row?.authorityCeiling as {
+      historyFromInputSeq?: number;
+      sessionPlan?: unknown;
+    } | null;
+    return row &&
+      row.createdById === actor.id &&
+      row.createdByType === actor.type &&
+      row.state === 'settled' &&
+      row.resultValid &&
+      !ceiling?.sessionPlan &&
+      contentVisible(position, 'members', ceiling?.historyFromInputSeq ?? null)
+      ? row
+      : null;
   }
 
   async readConsultation(
@@ -692,6 +763,7 @@ export class SessionDelegation {
     input: {
       delegationId: string;
       parentRunId: string;
+      sessionPlan?: { callId: string; proposal: import('@keeco/contracts').SessionPlan };
       catalogTarget?: SessionCatalogTarget;
       kind?: DelegationKind;
       taskPrompt: string;
@@ -834,8 +906,14 @@ export class SessionDelegation {
         code: 'permission_denied',
         message: '数字分身暂不支持将子任务委派到其他设备；可在当前运行节点执行。'
       };
+    const inherited = {
+      ...(childCeiling && typeof childCeiling === 'object' ? childCeiling : {})
+    } as Record<string, unknown>;
+    // A plan belongs to one dispatch and is never inherited by another child.
+    delete inherited.sessionPlan;
     childCeiling = {
-      ...(childCeiling && typeof childCeiling === 'object' ? childCeiling : {}),
+      ...inherited,
+      ...(input.sessionPlan ? { sessionPlan: input.sessionPlan } : {}),
       ...(parent.companionPolicy ? { companionPolicy: parent.companionPolicy } : {}),
       ...(parent.executionBinding ? { executionBinding: parent.executionBinding } : {}),
       ...(parent.executionOptions ? { executionOptions: parent.executionOptions } : {}),
@@ -1029,7 +1107,11 @@ export class SessionDelegation {
       kind,
       taskPrompt: input.taskPrompt,
       resultSchema: input.resultSchema,
-      context: { taskPrompt: input.taskPrompt, inputs: input.contextInputs ?? {} },
+      context: {
+        taskPrompt: input.taskPrompt,
+        inputs: input.contextInputs ?? {},
+        participation: input.agent ? 'selection' : 'parent-run'
+      },
       recoveryCapability: input.recoveryCapability ?? null,
       depth,
       resourceKeys: [...new Set(input.resourceKeys ?? [])],
@@ -1262,6 +1344,9 @@ export class SessionDelegation {
       this.now()
     );
     if (!settled) return { outcome: 'already_terminal', message: '委托已处于终态。' };
+    this.settlementListeners
+      .get(JSON.stringify([scope.tenantId, sessionId, delegationId]))
+      ?.forEach((wake) => wake());
     await this.store.appendEvents(scope, sessionId, [
       {
         eventId: `delegation:${delegationId}:settled`,
@@ -2146,6 +2231,15 @@ export class SessionDelegation {
       kind: 'advance',
       runRole: 'child',
       parentRunId: record.parentRunId,
+      ...((record.authorityCeiling as { sessionPlan?: unknown } | null)?.sessionPlan
+        ? {
+            sessionPlan: (
+              record.authorityCeiling as {
+                sessionPlan: { callId: string; proposal: import('@keeco/contracts').SessionPlan };
+              }
+            ).sessionPlan
+          }
+        : {}),
       contextInputs: record.context.inputs,
       stopEpoch: session.stopEpoch
     });

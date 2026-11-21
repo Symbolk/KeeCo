@@ -11,6 +11,7 @@
   flex-direction: column;
   min-height: 0;
   min-width: 0;
+  container-type: inline-size;
 }
 .resources-center-main:has(> .resources-center-content > [data-empty-catalog])
   > .catalog-page-header {
@@ -166,8 +167,8 @@
 
 .resources-center-content > :is(.materials-library, .connected-data-page, .meeting-records-page) {
   width: 100%;
-  max-width: var(--keeco-width-page);
-  margin-inline: auto;
+  max-width: none;
+  margin-inline: 0;
   padding: var(--keeco-space-4) var(--catalog-gutter) 0;
   box-sizing: border-box;
 }

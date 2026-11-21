@@ -7,10 +7,13 @@ import { PluginDetailLayout } from '@keeco/components/advanced/market/PluginDeta
 import { Button } from '@keeco/components/basic';
 import { useAuth } from '@keeco/shared/auth';
 import { CapabilityCatalogMark } from '@keeco/shared/icons/CapabilityCatalogMark';
-import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
+import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { packageAttribution } from './pluginLibraryPresentation';
 import { CapabilitySourceTag } from './CapabilitySourceTag';
 import { FrameworkSkills } from './FrameworkSkills';
 import { PluginCatalogStatus } from './PluginCatalogStatus';
+import { PluginEnableSwitch } from './PluginEnableSwitch';
+import { describeInstall, type PluginInstallControl } from './pluginEnablement';
 import { PluginMemberContent } from './PluginMemberList';
 import { StandardPluginManagement } from './StandardPluginManagement';
 import type { InventoryRow } from './capabilityInventory';
@@ -19,12 +22,16 @@ export function StandaloneSkillRecord({
   row,
   onBack,
   onInstall,
-  busy
+  busy,
+  installation,
+  onEnable
 }: {
   row: InventoryRow;
   onBack(): void;
   onInstall(): void;
   busy: boolean;
+  installation?: PluginInstallControl;
+  onEnable?(enabled: boolean): void;
 }) {
   const { member, pkg, installationId } = row;
   const { user } = useAuth();
@@ -54,10 +61,19 @@ export function StandaloneSkillRecord({
         }
         facts={pkg.originalVersion ? [{ label: copy('版本'), value: pkg.originalVersion }] : []}
         actions={
-          !installationId && (
-            <Button disabled={busy} onClick={onInstall}>
-              {copy('安装')}
-            </Button>
+          installation && onEnable ? (
+            <PluginEnableSwitch
+              row={describeInstall(installation, pkg.hostRequirement)}
+              name={row.name}
+              busy={busy}
+              onChange={onEnable}
+            />
+          ) : (
+            !installationId && (
+              <Button disabled={busy} onClick={onInstall}>
+                {copy('安装')}
+              </Button>
+            )
           )
         }
       >
@@ -79,6 +95,7 @@ export function StandaloneSkillRecord({
             installationId={installationId}
             digest={pkg.digest}
             showConnectionEditors={false}
+            hideToggle={!!installation && !!onEnable}
           />
         )}
       </PluginDetailLayout>
@@ -91,38 +108,68 @@ export function CapabilityMemberSection({
   category,
   heading,
   href,
-  context
+  context,
+  busy = false,
+  installationFor,
+  onEnable
 }: {
   rows: InventoryRow[];
   category: 'skills' | 'mcp';
   heading: string;
   href(row: InventoryRow): string;
   context(key: string): { pluginFocus: string; pluginScroll: number };
+  busy?: boolean;
+  installationFor?(row: InventoryRow): PluginInstallControl | undefined;
+  onEnable?(row: InventoryRow, enabled: boolean): void;
 }) {
+  const language = useInterfaceLanguage();
   return (
     <CapabilityList title={heading}>
-      {rows.map((row) => (
-        <CapabilityListItem
-          key={row.key}
-          name={row.name}
-          icon={
-            <CapabilityCatalogMark category={category} src={row.member?.icon ?? row.pkg.icon} />
-          }
-          link={{ to: href(row), state: context(row.key) }}
-          meta={row.member?.localizedTags && <PluginMemberTags tags={row.member.localizedTags} />}
-          focusKey={row.key}
-          status={<PluginCatalogStatus state={row.state} />}
-          identifier={row.slug !== row.name ? row.slug : undefined}
-          description={row.summary}
-          source={
-            row.standaloneSkill && !row.sourceHref.startsWith('/market/skills') ? (
-              row.source
-            ) : (
-              <CapabilitySourceTag source={row.source} to={row.sourceHref} />
-            )
-          }
-        />
-      ))}
+      {rows.map((row) => {
+        const attribution = packageAttribution(row.pkg, language);
+        return (
+          <CapabilityListItem
+            key={row.key}
+            name={row.name}
+            icon={
+              <CapabilityCatalogMark category={category} src={row.member?.icon ?? row.pkg.icon} />
+            }
+            link={{ to: href(row), state: context(row.key) }}
+            meta={
+              attribution || row.member?.localizedTags ? (
+                <>
+                  {attribution && <span className="capability-item-origin">{attribution}</span>}
+                  {row.member?.localizedTags && (
+                    <PluginMemberTags tags={row.member.localizedTags} />
+                  )}
+                </>
+              ) : undefined
+            }
+            focusKey={row.key}
+            identifier={row.slug !== row.name ? row.slug : undefined}
+            description={row.summary}
+            actions={
+              installationFor &&
+              onEnable &&
+              installationFor(row) && (
+                <PluginEnableSwitch
+                  row={describeInstall(installationFor(row)!, row.pkg.hostRequirement)}
+                  name={row.name}
+                  busy={busy}
+                  onChange={(enabled) => onEnable(row, enabled)}
+                />
+              )
+            }
+            source={
+              row.standaloneSkill && !row.sourceHref.startsWith('/market/skills') ? (
+                row.source
+              ) : (
+                <CapabilitySourceTag source={row.source} to={row.sourceHref} />
+              )
+            }
+          />
+        );
+      })}
     </CapabilityList>
   );
 }

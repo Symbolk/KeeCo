@@ -249,6 +249,8 @@ export interface PersonalLocalPluginOptions {
    * route — never awaited, never allowed to fail the admit.
    */
   readonly onSubmitted?: (runId: string) => void;
+  /** Wake Session convergence after an attempt and its graph transition commit. */
+  readonly onDispatchSettled?: () => void;
   /** A2 slice: mount the model catalog and publication revision stores. */
   readonly modelCatalog?: boolean;
   /** A02 account resolution for per-account model preferences. */
@@ -323,6 +325,9 @@ export function personalLocalRegistrations(
                       : null;
                   const graph = options.graph?.();
                   agent = new AgentRunService({
+                    ...(options.onDispatchSettled
+                      ? { onDispatchSettled: options.onDispatchSettled }
+                      : {}),
                     ...(options.approvalPolicy ? { approvalPolicy: options.approvalPolicy } : {}),
                     ...(graph ? { graph } : {}),
                     context: ctx.agentContext,

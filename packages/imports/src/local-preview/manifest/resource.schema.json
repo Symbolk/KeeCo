@@ -109,6 +109,18 @@
           "pattern": "\\S",
           "maxLength": 4096
         },
+        "developer": {
+          "type": "string",
+          "pattern": "\\S",
+          "maxLength": 256,
+          "description": "Who develops this plugin or skill."
+        },
+        "source": {
+          "type": "string",
+          "pattern": "\\S",
+          "maxLength": 256,
+          "description": "Where this plugin or skill comes from."
+        },
         "icon": {
           "type": "string",
           "pattern": "\\S",

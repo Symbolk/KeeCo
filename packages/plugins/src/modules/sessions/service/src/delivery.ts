@@ -1,3 +1,8 @@
+import {
+  deliveryReceiptEventId,
+  isTerminalReceipt,
+  type DeliveryRecoveryCursor
+} from './delivery-recovery.js';
 import { newEntityId } from '@keeco/ids';
 import {
   deliveryManifestSchema,
@@ -94,7 +99,8 @@ export interface SessionDeliveryStore {
   getManifest(scope: SessionTenantScope, manifestId: string): Promise<DeliveryManifest | null>;
   canExecuteManifest?(scope: SessionTenantScope, manifestId: string): Promise<boolean>;
   pendingTargets(
-    limit: number
+    limit: number,
+    after?: DeliveryRecoveryCursor
   ): Promise<Array<{ tenantId: string; manifestId: string; targetId: string }>>;
   setApproval(input: {
     scope: SessionTenantScope;
@@ -128,6 +134,7 @@ export type DeliveryAccessGuard = <T>(
 
 export class SessionDelivery {
   private readonly store: SessionStore;
+  private recoveryCursor?: DeliveryRecoveryCursor;
   private readonly deliveries: SessionDeliveryStore;
   private readonly authority: ResourceAuthority;
   private readonly channels: ReadonlyMap<string, DeliveryChannel>;
@@ -380,7 +387,9 @@ export class SessionDelivery {
     if (manifest.status === 'draft' || manifest.status === 'pending_approval') {
       return { outcome: 'not_approved' };
     }
-    if (manifest.receipts.some((r) => r.targetId === targetId && r.outcome !== 'unknown')) {
+    const hasTerminalReceipt = (current: DeliveryManifest) =>
+      current.receipts.some((r) => r.targetId === targetId && isTerminalReceipt(r.outcome));
+    if (hasTerminalReceipt(manifest)) {
       await this.projectReceipt(scope, manifest, targetId);
       return { outcome: 'already_executed', manifest };
     }
@@ -408,9 +417,14 @@ export class SessionDelivery {
       if (!authorized || authorized.digest !== item.digest) return { outcome: 'not_approved' };
     }
     const claimed = await this.deliveries.claimTarget({ scope, manifestId, targetId });
-    if (!claimed && !channel.replaySafe) {
-      const raced = await this.deliveries.getManifest(scope, manifestId);
-      return { outcome: 'already_executed', manifest: raced ?? manifest };
+    if (!claimed) {
+      const latest = await this.deliveries.getManifest(scope, manifestId);
+      if (!latest) return { outcome: 'not_found' };
+      if (hasTerminalReceipt(latest)) {
+        await this.projectReceipt(scope, latest, targetId);
+        return { outcome: 'already_executed', manifest: latest };
+      }
+      if (!channel.replaySafe) return { outcome: 'already_executed', manifest: latest };
     }
     // Only an explicitly idempotent owner may retry a lost acknowledgement.
     // Other channels retain their claim and unknown effect for reconciliation.
@@ -469,7 +483,7 @@ export class SessionDelivery {
   ): Promise<void> {
     const receipt = manifest.receipts.find((candidate) => candidate.targetId === targetId);
     if (!receipt) return;
-    const eventId = `delivery:${manifest.manifestId}:receipt:${targetId}:${receipt.outcome}`;
+    const eventId = deliveryReceiptEventId(manifest.manifestId, targetId, receipt.outcome);
     await this.store.appendEvents(scope, manifest.sessionId, [
       {
         eventId,
@@ -505,7 +519,8 @@ export class SessionDelivery {
 
   /** Pump resumes only claimed effects, never executes an unrequested target. */
   async recoverPending(limit = 100): Promise<void> {
-    for (const row of await this.deliveries.pendingTargets(limit)) {
+    for (const row of await this.deliveries.pendingTargets(limit, this.recoveryCursor)) {
+      this.recoveryCursor = { manifestId: row.manifestId, targetId: row.targetId };
       await this.execute({ tenantId: row.tenantId }, row.manifestId, row.targetId);
     }
   }

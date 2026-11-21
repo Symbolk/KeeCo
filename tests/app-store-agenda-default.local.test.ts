@@ -222,4 +222,4 @@ it('prepares the current agenda Bundle automatically and preserves its owner per
     await host.close();
     await rm(root, { recursive: true, force: true });
   }
-}, 30_000);
+});

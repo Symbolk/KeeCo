@@ -29,6 +29,8 @@ export function manifestResourceDisplay(metadata: ManifestResource['metadata']) 
   for (const [locale, fields] of Object.entries(metadata.i18n ?? {})) {
     add(locale, 'name', fields.displayName);
     add(locale, 'description', fields.summary);
+    add(locale, 'developer', fields.developer);
+    add(locale, 'source', fields.source);
   }
   const tags = metadata.tags;
   if (tags && isLocaleTagLists(tags)) {
@@ -46,6 +48,8 @@ export function manifestResourceDisplay(metadata: ManifestResource['metadata']) 
   return {
     name: metadata.displayName ?? metadata.name,
     description: metadata.summary ?? '',
+    ...(metadata.developer ? { developer: metadata.developer } : {}),
+    ...(metadata.source ? { source: metadata.source } : {}),
     ...(metadata.icon ? { icon: metadata.icon } : {}),
     ...(locales.size
       ? {
@@ -163,6 +167,8 @@ export function manifestContract(resource: ManifestResource, readJson: (path: st
   return {
     displayName: metadata.displayName ?? metadata.name,
     summary: metadata.summary ?? metadata.displayName ?? metadata.name,
+    ...(metadata.developer ? { developer: metadata.developer } : {}),
+    ...(metadata.source ? { source: metadata.source } : {}),
     purpose: metadata.purpose ?? 'other',
     ...(metadata.section ? { section: metadata.section } : {}),
     ...(metadata.i18n ? { translations: metadata.i18n } : {}),

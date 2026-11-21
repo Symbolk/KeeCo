@@ -1,9 +1,9 @@
+import { reconcileItemConflict } from './projection-rebuild-sql.js';
 import { prepareConversationEvent } from './conversation-events.js';
 import {
   ProcessAppendGuard,
   prepareProcessEvent,
-  assertProcessReplay,
-  staleProcessCheckpoint
+  assertProcessReplay
 } from './process-event-integrity.js';
 import { attentionSql, attentionSessionsSql } from './attention.js';
 import { sessionImportOriginSchema } from '@keeco/contracts';
@@ -65,9 +65,10 @@ import type {
 } from './ports.js';
 import {
   ITEM_PROJECTION_KIND,
-  staleExternalSnapshot,
+  foldProjectedItem,
   type FoldOutcome,
   type ItemFoldInput,
+  type ItemProjectionSnapshot,
   type SessionProjectionStore
 } from './projection.js';
 import type {
@@ -1667,6 +1668,7 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
         )
       ).rows[0];
       if (!existing) {
+        const item = foldProjectedItem(undefined, fold)!;
         await this.database.transaction([
           {
             sql: `INSERT INTO session_items
@@ -1681,10 +1683,7 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
               fold.parentItemId,
               fold.audience,
               fold.throughSeq,
-              JSON.stringify({
-                ...((fold.payload as Record<string, unknown> | null) ?? {}),
-                firstSeq: String(fold.throughSeq)
-              }),
+              JSON.stringify(item.payload),
               fold.now.getTime()
             ]
           }
@@ -1703,12 +1702,15 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
           return { folded: true, revision: 1 };
       }
       if (!existing) throw new Error('session_item_fold_lost');
-      if (fold.throughSeq <= num(existing['through_seq']))
-        return { folded: false, revision: num(existing['revision']) };
-      const previous = (json(existing['payload']) as Record<string, unknown> | null) ?? {};
-      const incoming = (fold.payload as Record<string, unknown> | null) ?? {};
-      if (staleExternalSnapshot(previous, incoming) || staleProcessCheckpoint(previous, incoming))
-        return { folded: false, revision: num(existing['revision']) };
+      const item = foldProjectedItem(
+        {
+          throughSeq: num(existing['through_seq']),
+          revision: num(existing['revision']),
+          payload: (json(existing['payload']) ?? {}) as Record<string, unknown>
+        },
+        fold
+      );
+      if (!item) return { folded: false, revision: num(existing['revision']) };
       await this.database.transaction([
         {
           sql: `UPDATE session_items SET revision=revision+1,through_seq=?,kind=?,parent_item_id=?,
@@ -1718,12 +1720,7 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
             fold.kind,
             fold.parentItemId,
             fold.audience,
-            JSON.stringify({
-              ...previous,
-              ...incoming,
-              firstSeq: previous['firstSeq'] ?? String(existing['through_seq']),
-              timelineAt: previous['timelineAt'] ?? incoming['timelineAt']
-            }),
+            JSON.stringify(item.payload),
             fold.now.getTime(),
             sessionId,
             scope.tenantId,
@@ -1887,6 +1884,63 @@ export class SqliteSessionStore implements SessionStore, SessionProjectionStore,
         params: [sessionId, kind, throughSeq, now.getTime(), sessionId, scope.tenantId]
       }
     ]);
+  }
+
+  async reconcileItemProjection(
+    scope: SessionTenantScope,
+    sessionId: string,
+    snapshot: ItemProjectionSnapshot
+  ) {
+    // Stage on this connection in bounded requests. Only the final transaction touches live sources.
+    return this.database.coordinate('session-item-rebuild', async () => {
+      await this.database.query(
+        'CREATE TEMP TABLE session_item_replay(id TEXT PRIMARY KEY, data TEXT NOT NULL)'
+      );
+      try {
+        for (const row of snapshot.items) {
+          await this.database.query('INSERT INTO temp.session_item_replay VALUES(?,?)', [
+            row.itemId,
+            JSON.stringify(row)
+          ]);
+        }
+        return await this.database.coordinate(this.lockKey(scope.tenantId, sessionId), async () => {
+          try {
+            await this.database.transaction([
+              {
+                sql: 'SELECT 1 FROM sessions WHERE id=? AND tenant_id=? AND next_event_seq=?',
+                params: [sessionId, scope.tenantId, snapshot.nextEventSeq],
+                expectRows: 1
+              },
+              {
+                sql: `INSERT INTO session_items(id,session_id,tenant_id,kind,parent_item_id,audience,revision,through_seq,payload,updated_at)
+                SELECT id,?,?,data->>'kind',data->>'parentItemId',data->>'audience',data->>'revision',data->>'throughSeq',data->'payload',?
+                FROM temp.session_item_replay WHERE true ${reconcileItemConflict}`,
+                params: [sessionId, scope.tenantId, snapshot.now.getTime()]
+              },
+              {
+                sql: 'DELETE FROM session_items WHERE session_id=? AND tenant_id=? AND id NOT IN (SELECT id FROM temp.session_item_replay)',
+                params: [sessionId, scope.tenantId]
+              },
+              {
+                sql: `INSERT INTO session_projection_offsets(session_id,source_kind,source_event_id,projection_kind,durable_offset,updated_at)
+                VALUES(?,'session','log',?,?,?) ON CONFLICT(session_id,source_kind,source_event_id,projection_kind)
+                DO UPDATE SET durable_offset=excluded.durable_offset,updated_at=excluded.updated_at`,
+                params: [sessionId, ITEM_PROJECTION_KIND, snapshot.through, snapshot.now.getTime()]
+              }
+            ]);
+            return true;
+          } catch (error) {
+            if (error instanceof Error && error.message === 'sqlite_compare_and_swap_failed') {
+              const head = await this.getSession(scope, sessionId);
+              if (head?.nextEventSeq !== snapshot.nextEventSeq) return false;
+            }
+            throw error;
+          }
+        });
+      } finally {
+        await this.database.query('DROP TABLE temp.session_item_replay');
+      }
+    });
   }
 
   async resetItemProjection(scope: SessionTenantScope, sessionId: string): Promise<void> {

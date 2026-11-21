@@ -10,6 +10,7 @@
 }
 .plugin-account-box {
   padding-inline: var(--keeco-space-4);
+  overflow: hidden;
 }
 .plugin-personal-account,
 .plugin-connect-account,
@@ -84,6 +85,14 @@
   padding: var(--keeco-space-2) 0;
   color: var(--keeco-color-primary-on-soft);
 }
+/* Rows are the card. Pull the hover fill through the inset so it meets the border. */
+.plugin-account-box > .plugin-connect-account {
+  box-sizing: border-box;
+  width: calc(100% + 2 * var(--keeco-space-4));
+  margin-inline: calc(-1 * var(--keeco-space-4));
+  padding-inline: var(--keeco-space-4);
+  border-radius: 0;
+}
 .plugin-connect-account svg {
   box-sizing: content-box;
   padding: var(--keeco-space-2);
@@ -107,6 +116,9 @@
 .plugin-connect-account:focus-visible {
   outline: 2px solid var(--keeco-color-primary);
   outline-offset: 2px;
+}
+.plugin-account-box > .plugin-connect-account:focus-visible {
+  outline-offset: -2px;
 }
 .plugin-access-link:hover,
 .plugin-connect-account:hover:enabled,
@@ -155,13 +167,25 @@ a.plugin-connect-account {
   max-width: 100%;
 }
 
-.plugin-connection-disclosure > .keeco-disclosure-summary {
+.plugin-account-box > .plugin-connection-disclosure.keeco-disclosure > .keeco-disclosure-summary {
   display: flex;
   align-items: center;
   gap: var(--keeco-space-3);
   min-height: 48px;
-  padding: 0 var(--keeco-space-8) 0 0;
+  margin-inline: calc(-1 * var(--keeco-space-4));
+  padding-block: 0;
+  padding-inline-start: var(--keeco-space-4);
+  padding-inline-end: calc(var(--keeco-space-4) + var(--keeco-space-8));
+  border-radius: 0;
   color: var(--keeco-color-text-body);
+}
+.plugin-account-box > .plugin-connection-disclosure.keeco-disclosure > .keeco-disclosure-summary::after {
+  inset-inline-end: calc(14px + var(--keeco-space-4));
+}
+.plugin-account-box
+  > .plugin-connection-disclosure.keeco-disclosure
+  > .keeco-disclosure-summary:focus-visible {
+  outline-offset: -2px;
 }
 .plugin-connection-details {
   padding-block-end: var(--keeco-space-3);

@@ -1030,6 +1030,8 @@ export interface PersonalLocalOptions {
    * driver acts — never a fabricated result.
    */
   readonly admissionRuns?: boolean;
+  /** Host admission control for bounded conversation plans. */
+  readonly sessionPlans?: boolean;
   readonly projectDependencies?: () => import('@keeco/plugins/project-files').ProjectDependencyRuntimePort;
   /**
    * EC-06a target side (interfaces.md §9.6): present ⇒ this host accepts
@@ -2042,7 +2044,7 @@ export async function startPersonalLocal(
   // A04 request 18 wake holder: filled after the pump and the bridge exist
   // (both compose later than the runtime options below) — until then a
   // durable admit simply waits the pump interval, same as before the seam.
-  const submissionWake: { wake?: (runId: string) => void } = {};
+  const submissionWake: { wake?: (runId: string) => void; settled?: () => void } = {};
   const workspacePlugins =
     options.admissionRuns && options.hostKey?.chooseProjectDirectory
       ? personalWorkspaceRegistrations(
@@ -2140,7 +2142,8 @@ export async function startPersonalLocal(
                   runs: () => runtime.context.personalLocalRuns?.agent() ?? Promise.resolve(null)
                 })
               : null),
-          onSubmitted: (runId: string) => submissionWake.wake?.(runId)
+          onSubmitted: (runId: string) => submissionWake.wake?.(runId),
+          onDispatchSettled: () => submissionWake.settled?.()
         }
       : {})
   });
@@ -7654,6 +7657,7 @@ export async function startPersonalLocal(
         'session.delegate',
         'session.continue.remote',
         'session.delegations',
+        ...(options.sessionPlans === false ? [] : ['agent.executePlan', 'session.member.result']),
         'session.surface.publish',
         'genui.catalog',
         'genui.publish',
@@ -7846,6 +7850,14 @@ export async function startPersonalLocal(
                   if (!resolved || resolved.tenantId !== run.tenantId)
                     throw new Error('remote_delegation_unavailable');
                   return resolved.initiator.cancel({ tenantId: run.tenantId }, sessionId, id);
+                }
+              },
+              planRuntime: {
+                store: runs.store,
+                sessions: sessions.store,
+                commandId: (tenantId, sessionId, key) => {
+                  if (!delegationCommands) throw new Error('session_plan_storage_unavailable');
+                  return delegationCommands.resolve(tenantId, sessionId, key);
                 }
               },
               meetingTask: createSessionMeetingTaskTools(
@@ -8535,6 +8547,7 @@ export async function startPersonalLocal(
       ...(localConnectionPreparation ? { preparation: localConnectionPreparation } : {}),
       maxConcurrentRuns: config.runtime.maxConcurrentAttempts,
       onReleased: () => sessionLoop?.kick(),
+      onCapacityAvailable: () => sessionLoop?.kick(),
       bootstrap: runtime.harness,
       ledger: sqliteRunLedger,
       sessionPlugins: loadLocalSessionComposition,
@@ -9185,6 +9198,7 @@ export async function startPersonalLocal(
   const sessionKick = (): void => {
     sessionLoop?.kick();
   };
+  submissionWake.settled = sessionKick;
   const localSteer = runsLedger
     ? createSessionSteerDelivery({
         getRun: (id) => runsLedger.store.getRun(id),

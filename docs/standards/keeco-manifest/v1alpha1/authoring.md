@@ -35,10 +35,12 @@ spec:
 | `name`        | 必填，字符串                     | 可用小写英文字母、数字、短横线和点。每个点分段以字母或数字开头和结尾，最多 63 字符，总长最多 253 字符。              |
 | `displayName` | 可选，非空字符串，最多 256 字符  | 默认展示名称，例如“飞书”。省略时用 `name`。                                                                          |
 | `summary`     | 可选，非空字符串，最多 4096 字符 | 用一句话描述本资源。                                                                                                 |
+| `developer`   | 可选，非空字符串，最多 256 字符  | 开发者。插件和技能都可以填写。省略时目录用发行包的发布者。                                                           |
+| `source`      | 可选，非空字符串，最多 256 字符  | 来源，例如内置、灵玑社区或外部发行渠道。                                                                             |
 | `icon`        | 可选，字符串                     | 资源图标，可填包内图片路径、HTTP(S) 图片地址、内联 SVG 或 Base64 图片数据 URL。                                      |
 | `purpose`     | 可选，枚举                       | 资源用途，支持 `integrations`、`content`、`tasks`、`agents`、`platform`、`other`。生成 Bundle 1.1 时缺省为 `other`。 |
 | `section`     | 可选，枚举                       | 目录分区，支持 `lingji`、`builtin`、`apps`、`other`。需要指定目录位置时填写。                                        |
-| `i18n`        | 可选，语言 → 文案映射            | 用 `displayName`、`summary` 翻译当前资源的展示文案。缺少译文的字段使用默认文案。                                     |
+| `i18n`        | 可选，语言 → 文案映射            | 用 `displayName`、`summary`、`developer`、`source` 翻译当前资源的展示文案。缺少译文的字段使用默认文案。              |
 | `tags`        | 可选，语言 → 字符串列表          | 列出本资源在各语言下的标签，按书写顺序展示。每种语言可独立填写数量和内容。                                           |
 
 ```yaml
@@ -46,6 +48,8 @@ metadata:
   name: feishu
   displayName: 飞书
   summary: 查看和整理日程。
+  developer: KeeCo
+  source: 官方应用
   icon: icon.svg
   purpose: integrations
   section: apps

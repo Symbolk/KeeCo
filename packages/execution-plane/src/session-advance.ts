@@ -24,6 +24,7 @@ import {
   sessionModelMessageItemId
 } from './session-messages.js';
 import { prepareAttachmentInput } from './attachment-understanding.js';
+import { sessionMemberFacts } from './session-member-participation.js';
 import type { SessionTitleGeneration } from './session-title-generation.js';
 
 /**
@@ -748,6 +749,7 @@ export class SessionAdvance {
         : null;
       const eventId = `delegation:${delegation.id}:trace:${delegation.updatedAt.toISOString()}:${delegation.state}`;
       const status = delegation.state === 'settled' ? 'succeeded' : delegation.state;
+      const memberResultItemId = child && this.resultReference(child).resultItemId;
       await this.store.appendEvents(scope, sessionId, [
         {
           eventId,
@@ -758,8 +760,10 @@ export class SessionAdvance {
           payload: {
             delegationId: delegation.id,
             delegationState: delegation.state,
+            ...sessionMemberFacts(delegation),
             parentRunId: delegation.parentRunId,
             childRunId: delegation.childRunId,
+            ...(memberResultItemId ? { memberResultItemId } : {}),
             waitFor: delegation.waitFor,
             resultValid: delegation.resultValid,
             failure: delegation.failure,
@@ -769,6 +773,7 @@ export class SessionAdvance {
             status,
             ...(parentDelegation ? { parentItemId: `delegation:${parentDelegation.id}` } : {}),
             sourceInputSeq: parent?.sourceInputSeq ?? null,
+            answeringInputSeq: parent?.answeringInputSeq ?? null,
             detail: JSON.stringify({
               kind: delegation.kind,
               depth: delegation.depth,

@@ -29,6 +29,7 @@ import type { SessionDelegation, SessionResources, SessionTitles } from '@keeco/
 import type { GenuiService } from '@keeco/plugins/interactions';
 
 export interface NativeSessionCapabilities {
+  planRuntime?: NonNullable<import('@keeco/plugins/sessions').SessionRuntimeHost['planRuntime']>;
   beforeCodingFinish?(run: RunRecord): Promise<void>;
   meetingTask?: NonNullable<import('@keeco/plugins/sessions').SessionRuntimeHost['meetingTask']>;
   goalCompletionPreflight?: ReturnType<
@@ -512,6 +513,7 @@ export class NativeAgentTools implements ExecutionTarget {
     register: (definitions: readonly ToolDefinition[]) => () => void;
     runFor: NativeRunResolver;
     dispatchOf?: NativeToolBridgeInput['dispatchOf'];
+    childWaitOf?: NativeToolBridgeInput['childWaitOf'];
   }): () => void {
     if (this.closed) throw new Error('native_tool_owner_closed');
     const handles: (() => void)[] = [];
@@ -542,6 +544,7 @@ export class NativeAgentTools implements ExecutionTarget {
           invoke: (id, args, run, signal, dispatch) =>
             this.invokeTool(id, args, run, signal, dispatch),
           runFor: input.runFor,
+          ...(input.childWaitOf ? { childWaitOf: input.childWaitOf } : {}),
           ...(input.dispatchOf ? { dispatchOf: input.dispatchOf } : {})
         });
         if (tool.id === 'tools.load') {
@@ -669,6 +672,7 @@ export class NativeAgentTools implements ExecutionTarget {
       readonly callId: string;
       readonly attemptId?: string;
       readonly native?: import('@keeco/contracts').NativeToolDispatchReference;
+      readonly waitForChild?: <T>(work: () => Promise<T>, signal: AbortSignal) => Promise<T>;
       readonly toolCatalog?: readonly import('@keeco/agent-runtime').ModelToolSpec[];
     }
   ): Promise<Record<string, unknown>> {

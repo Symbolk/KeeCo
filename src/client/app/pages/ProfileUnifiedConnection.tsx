@@ -229,7 +229,6 @@ export function ProfileUnifiedConnection({ summary = false }: { summary?: boolea
             />
           </Disclosure.Summary>
           <div className="plugin-connection-details">
-            {!cloud && <small>{connection.baseUrl}</small>}
             {details}
           </div>
         </Disclosure>

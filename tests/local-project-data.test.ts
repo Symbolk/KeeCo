@@ -120,7 +120,7 @@ beforeAll(async () => {
     management: { commandKey: 'project-data-session', projectId }
   });
   sessionId = session.id;
-}, 30000);
+});
 afterAll(async () => {
   await runtime?.close();
   if (root) await rm(root, { recursive: true, force: true });

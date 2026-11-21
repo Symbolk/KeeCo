@@ -214,10 +214,17 @@ const current = z.strictObject({
     )
     .max(4096)
     .optional(),
+  developer: text.max(256).optional(),
+  source: text.max(256).optional(),
   translations: z
     .record(
       z.string().max(35),
-      z.strictObject({ displayName: text.max(256), summary: text.max(4096) })
+      z.strictObject({
+        displayName: text.max(256),
+        summary: text.max(4096),
+        developer: text.max(256).optional(),
+        source: text.max(256).optional()
+      })
     )
     .optional(),
   connections: z.array(connection).max(128).optional(),

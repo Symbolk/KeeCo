@@ -8,6 +8,7 @@ import {
   documentAssetLocalization,
   normalizeAssetI18n,
   localizedAsset,
+  localizedAssetField,
   parsePluginPackageMetadata,
   parseResourceIcon,
   pluginCatalogTagPairs,
@@ -342,9 +343,16 @@ export function manifestPackageSupply(
           translations: Object.fromEntries(
             Object.keys(contract.translations).map((locale) => {
               const text = localizedAsset(rootPart.display, locale);
+              const developer = localizedAssetField(rootPart.display, 'developer', locale);
+              const source = localizedAssetField(rootPart.display, 'source', locale);
               return [
                 assetLocale(locale),
-                { displayName: text.name, summary: text.description || contract.summary }
+                {
+                  displayName: text.name,
+                  summary: text.description || contract.summary,
+                  ...(developer ? { developer } : {}),
+                  ...(source ? { source } : {})
+                }
               ];
             })
           )

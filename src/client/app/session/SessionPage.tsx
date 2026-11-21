@@ -1,3 +1,4 @@
+import { record } from './callPresentation';
 import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
 import { EnterpriseKeeHome } from '../kee/KeeActivity';
 import { KeeSessionFeed } from '../kee/KeeSessionFeed';
@@ -6,7 +7,7 @@ import { sessionReturnPath } from './sessionReturnPath';
 import { AgentDraftSessionActions } from './AgentDraftSessionActions';
 import { sessionTitle } from './sessionTitle';
 import { useSessionConnectionRequests } from './useSessionConnectionRequests';
-import { ContentState } from '@keeco/components/basic';
+import { ContentState, Select } from '@keeco/components/basic';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import {
   SessionAccessProvider,
@@ -128,6 +129,8 @@ import { ApiError } from '@keeco/shared/api';
 
 import SessionComposerAdapter from './SessionComposerAdapter';
 import { usePluginWebsite } from './usePluginWebsite';
+import { memberStatusLabel } from './CollaborationActivity';
+import { sessionAgentMembers, coordinatorView, memberConversation } from './memberConversation';
 import SessionTimeline, { type BranchFrom } from './SessionTimeline';
 import WorkflowSessionActions, { workflowExecutionOf } from './WorkflowSessionActions';
 import InputQueue from './InputQueue';
@@ -896,6 +899,9 @@ function SessionPageContent() {
     setRecovering(false);
   }, [sessionId]);
   const state = session.state;
+  const [chosenAttempts, setChosenAttempts] = useState<Record<string, string>>({});
+  const members = useMemo(() => sessionAgentMembers(Object.values(state.items)), [state.items]);
+  const mainConversation = useMemo(() => coordinatorView(state, members), [state, members]);
   // Titles also change by agent or by another member; the history list follows.
   const shownTitle = useRef<{ id: string; title: string; historyRequested: boolean } | null>(null);
   const observedSessionId = state.session?.id;
@@ -1176,6 +1182,72 @@ function SessionPageContent() {
   const renderTab = (tab: SessionTab, actionsContainer: HTMLElement | null) => {
     if (state.connection === 'revoked')
       return <p className="sess-muted">{interfaceCopy('会话访问权限已失效')}</p>;
+    if (tab.kind === 'session-agent') {
+      const groupKey =
+        members.find((m) => m.item.itemId === tab.memberKey)?.participantKey ?? tab.memberKey;
+      const attempts = members.filter((m) => m.participantKey === groupKey);
+      const member =
+        attempts.find((m) => m.item.itemId === chosenAttempts[groupKey]) ?? attempts.at(-1);
+      if (!member)
+        return (
+          <div className="sess-side-content">
+            <p role="status">{interfaceCopy('当前记录未包含该智能体。')}</p>
+            {session.hasOlder && (
+              <ControlButton
+                disabled={session.loadingOlder}
+                onClick={() => void session.loadOlder()}
+              >
+                {interfaceCopy('加载更早记录')}
+              </ControlButton>
+            )}
+          </div>
+        );
+      const failure = record(member.item.payload)?.failure;
+      return (
+        <div className="sess-member-conversation">
+          {attempts.length > 1 && (
+            <div className="sess-member-attempts">
+              <label htmlFor={`member-attempt-${groupKey}`}>{interfaceCopy('执行记录')}</label>
+              <Select
+                id={`member-attempt-${groupKey}`}
+                size="small"
+                value={member.item.itemId}
+                onChange={(selection) =>
+                  setChosenAttempts((prior) => ({ ...prior, [groupKey]: selection }))
+                }
+                options={attempts.map((attempt, index) => ({
+                  value: attempt.item.itemId,
+                  label: interfaceCopy('第 {{v0}} 次 · {{v1}}', {
+                    v0: index + 1,
+                    v1: memberStatusLabel(attempt.state)
+                  })
+                }))}
+              />
+            </div>
+          )}
+          {failure && typeof record(failure)?.message === 'string' ? (
+            <p role="status" className="sess-notice">
+              {String(record(failure)?.message)}
+            </p>
+          ) : null}
+          <SessionTimeline
+            key={member.item.itemId}
+            sessionKey={member.item.itemId}
+            draft={false}
+            state={memberConversation(state, member)}
+            presentation="member"
+            agentProfile={{ name: tab.title }}
+            showForkOrigin={false}
+            hasOlder={session.hasOlder}
+            loadingOlder={session.loadingOlder}
+            onLoadOlder={session.loadOlder}
+            processDefinitions={contributionUI.processDefinitions}
+            onSurfaceApplied={() => void session.refresh()}
+            onOpenArtifact={remoteSession ? undefined : openArtifact}
+          />
+        </div>
+      );
+    }
     if (tab.kind === 'kee')
       return keeSession && state.session && sessionId ? (
         user?.kind !== 'local-owner' ? (
@@ -1762,7 +1834,36 @@ function SessionPageContent() {
                         }}
                         sessionKey={sessionId ?? 'new'}
                         bottomRequest={bottomRequest}
-                        state={state}
+                        state={mainConversation}
+                        collaboration={
+                          members.length &&
+                          state.session?.id === sessionId &&
+                          state.connection !== 'revoked'
+                            ? {
+                                members,
+                                onOpen: (memberKey, title) => {
+                                  const previous = tabs.tabs.find(
+                                    (t) =>
+                                      t.kind === 'session-agent' &&
+                                      members.some(
+                                        (m) =>
+                                          m.item.itemId === t.memberKey &&
+                                          m.participantKey === memberKey
+                                      )
+                                  );
+                                  tabs.open(
+                                    previous ?? {
+                                      key: 'session-agent:' + memberKey,
+                                      kind: 'session-agent',
+                                      memberKey,
+                                      title
+                                    },
+                                    { full: mobile }
+                                  );
+                                }
+                              }
+                            : undefined
+                        }
                         draft={!sessionId}
                         inheritedMessages={
                           state.session?.nativeHistory?.state === 'ready'

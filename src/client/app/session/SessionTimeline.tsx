@@ -3,6 +3,8 @@ import { transcriptPolicy } from './sessionTranscriptPolicy';
 import { AuthContext } from '@keeco/shared/auth/AuthContext';
 import { DecisionMarker, DecisionMarkers } from '../kee/DecisionMarker';
 import { discussionAuthor } from './discussionAuthor';
+import CollaborationActivity, { memberActivityRows, MemberJoinCard } from './CollaborationActivity';
+import { withMemberArrivals, type SessionAgentMember } from './memberConversation';
 import { planSummary } from '@keeco/components/advanced/conversation/dsh/plan-summary';
 import { ReasoningRow } from '@keeco/components/advanced/conversation/dsh/ReasoningRow';
 import { DisclosureRow } from '@keeco/components/advanced/conversation/dsh/DisclosureRow';
@@ -67,7 +69,6 @@ import {
   Undo2
 } from 'lucide-react';
 import RunTree from './RunTree';
-import CollaborationActivity from './CollaborationActivity';
 import SessionNavigation, { type SessionNavigationEntry } from './SessionNavigation';
 import { parallelDelegations, presentCall } from './callPresentation';
 import ProcessDisclosure from './ProcessDisclosure';
@@ -129,7 +130,11 @@ export interface BranchFrom {
 
 interface SessionTimelineProps {
   /** Compact assistant entry: current exchange and results; full history remains in the main session. */
-  presentation?: 'full' | 'assistant';
+  presentation?: 'full' | 'assistant' | 'member';
+  /** Participants whose admissions open a member conversation. */
+  collaboration?:
+    | { members: readonly SessionAgentMember[]; onOpen: (key: string, name: string) => void }
+    | undefined;
   /** An existing task that continues alongside the conversation; presentation only. */
   backgroundRunIds?: readonly string[];
   supplementalEntries?: readonly SessionTimelineEntry[];
@@ -708,6 +713,7 @@ function AgentMessageItem({
   item,
   deliveredFileIds,
   text: savedText,
+  memberReport = false,
   compactFailure = false,
   preview,
   summaryPreview,
@@ -719,6 +725,7 @@ function AgentMessageItem({
   deliveredFileIds?: readonly string[] | undefined;
   text?: string;
   compactFailure?: boolean;
+  memberReport?: boolean;
   preview?: string;
   summaryPreview?: string;
   pageLabel?: string | undefined;
@@ -771,6 +778,7 @@ function AgentMessageItem({
           <SessionMessageText
             text={text}
             deliveredFileIds={deliveredFileIds}
+            memberReport={memberReport}
             streaming={streaming}
             finalAnswer={payload.phase === 'final_answer'}
           />
@@ -1107,7 +1115,7 @@ function AgentTurn({
             entries={turn.process?.entries ?? turn.inline}
             renderEntry={(entry) => {
               if (entry.kind !== 'item') return [];
-              if (entry.item.kind === 'question') return renderEntry(entry);
+              if (entry.memberArrival || entry.item.kind === 'question') return renderEntry(entry);
               return callFamily([entry.item], items)
                 .filter((item) => item.kind === 'call' && approvalResultStatus(item.payload))
                 .map((item) => <ApprovalResult key={item.itemId} item={item} items={items} />);
@@ -1148,6 +1156,7 @@ function AgentTurn({
 
 export default function SessionTimeline({
   presentation = 'full',
+  collaboration,
   backgroundRunIds = [],
   state,
   agentProfile,
@@ -1308,8 +1317,13 @@ export default function SessionTimeline({
     [state, assembler, processDefinitions]
   );
   const entries = useMemo(
-    () => presentationEntries(state, conversation, failureCards.kinds),
-    [state, conversation, failureCards]
+    () =>
+      withMemberArrivals(
+        presentationEntries(state, conversation, failureCards.kinds),
+        collaboration?.members ?? [],
+        state
+      ),
+    [state, conversation, failureCards, collaboration?.members]
   );
   const parallel = useMemo(() => parallelDelegations(items), [items]);
   // Incoming data, not reveal animation, scrolling, or an expanded disclosure.
@@ -1491,6 +1505,28 @@ export default function SessionTimeline({
     }
     return grouped;
   }, [entries]);
+
+  const memberRows = useMemo(
+    () => memberActivityRows(collaboration?.members ?? [], state, viewer),
+    [collaboration?.members, state, viewer, interfaceLanguage]
+  );
+  const memberRowsByKey = useMemo(() => new Map(memberRows.map((r) => [r.key, r])), [memberRows]);
+  // A newest-first history window can begin halfway through a collaboration. Fetch the
+  // preceding page once so its initiating message and early delegates can appear together.
+  const rosterHistoryKey = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (
+      !hasOlder ||
+      loadingOlder ||
+      !onLoadOlder ||
+      !memberRows.length ||
+      rounds[0]?.key !== 'lead' ||
+      rosterHistoryKey.current === sessionKey
+    )
+      return;
+    rosterHistoryKey.current = sessionKey;
+    void onLoadOlder();
+  }, [hasOlder, loadingOlder, memberRows.length, rounds, onLoadOlder, sessionKey]);
 
   const inheritedRounds = useMemo(() => {
     const grouped: {
@@ -1674,7 +1710,11 @@ export default function SessionTimeline({
         tabIndex={text ? undefined : 0}
       >
         {text ? <CopyButton text={text} label={interfaceCopy('复制回复')} /> : null}
-        {!remoteSession && text && !draft && turn.answer?.kind === 'item' ? (
+        {presentation !== 'member' &&
+        !remoteSession &&
+        text &&
+        !draft &&
+        turn.answer?.kind === 'item' ? (
           <ReplyFeedback
             key={`${turn.answer.item.sessionId}:${turn.answer.item.itemId}`}
             sessionId={turn.answer.item.sessionId}
@@ -1702,6 +1742,12 @@ export default function SessionTimeline({
 
   const renderEntry = (entry: PresentationEntry): JSX.Element | null => {
     if (entry.kind === 'item') {
+      if (entry.memberArrival && collaboration) {
+        const row = memberRowsByKey.get(entry.memberArrival);
+        return row ? (
+          <MemberJoinCard key={entry.item.itemId} row={row} onOpen={collaboration.onOpen} />
+        ) : null;
+      }
       const node = conversation.byId.get(entry.item.itemId);
       if (
         node &&
@@ -1792,6 +1838,7 @@ export default function SessionTimeline({
           <Fragment key={item.itemId}>
             <AgentMessageItem
               item={item}
+              memberReport={presentation === 'member'}
               compactFailure={
                 entry.retainedStep || (!!payload.runId && failureCards.runs.has(payload.runId))
               }
@@ -2060,7 +2107,7 @@ export default function SessionTimeline({
 
   const timeline = (
     <div className="sess-timeline-frame" data-presentation={presentation}>
-      {!draft && presentation === 'full' ? (
+      {!draft && presentation !== 'assistant' ? (
         <SessionNavigation
           key={sessionKey}
           entries={navigationEntries}
@@ -2112,7 +2159,6 @@ export default function SessionTimeline({
           }}
         >
           <div className="sess-chat-projection">
-            <CollaborationActivity items={items} hasOlder={hasOlder} />
             {state.session?.nativeHistory?.state === 'unavailable' && (
               <p className="sess-muted" role="status">
                 {interfaceCopy('历史暂未加载，请刷新重试。')}
@@ -2232,6 +2278,13 @@ export default function SessionTimeline({
               ))}
           </div>
           {children}
+          {collaboration && memberRows.length > 0 && (
+            <CollaborationActivity
+              rows={memberRows}
+              onOpen={collaboration.onOpen}
+              onLoadOlder={hasOlder && !loadingOlder ? onLoadOlder : undefined}
+            />
+          )}
         </div>
         {!pinned ? (
           <ConversationContentButton

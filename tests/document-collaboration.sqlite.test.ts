@@ -148,4 +148,4 @@ it('exposes durable document review state through the authenticated local owner 
     await host?.close();
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
-}, 45_000);
+});

@@ -1,13 +1,9 @@
-/* Directory titles and content share a measure even when the outer window is wider. */
+/* Titles and content share the pane. The gutter tracks that pane instead of a fixed measure. */
 .resources-center,
 .materials-shell,
 .capabilities-workspace {
-  --catalog-gutter: var(--keeco-space-8);
-  --catalog-sidebar-width: var(--keeco-workspace-sidebar-width);
-}
-.capabilities-workspace {
   --catalog-gutter: var(--keeco-workspace-gutter);
-  --catalog-max-width: calc(var(--keeco-width-workspace) + 2 * var(--catalog-gutter));
+  --catalog-sidebar-width: var(--keeco-workspace-sidebar-width);
 }
 .catalog-page-header.keeco-page-header {
   flex: none;
@@ -17,8 +13,8 @@
 .catalog-page-header .keeco-page-header-main {
   box-sizing: border-box;
   width: 100%;
-  max-width: var(--catalog-max-width, var(--keeco-width-page));
-  margin-inline: auto;
+  max-width: none;
+  margin-inline: 0;
   padding: var(--keeco-space-5) var(--catalog-gutter, var(--keeco-page-padding));
 }
 .catalog-page-header h1 {
@@ -78,8 +74,18 @@
   padding-inline: var(--catalog-gutter);
   margin: 0;
 }
-.capabilities-content .plugin-detail-document {
+.capabilities-workspace .capabilities-content .plugin-detail-document,
+.capabilities-workspace .capabilities-content .plugin-settings-record {
+  width: min(100%, max(var(--keeco-width-reading), 72%));
+  max-width: none;
+  margin-inline: auto;
+}
+.capabilities-workspace .capabilities-content .plugin-settings-record .plugin-detail-document {
+  width: 100%;
+  max-width: none;
   margin-inline: 0;
+}
+.capabilities-content .plugin-detail-document {
   padding-inline: 0;
   padding-block-start: 0;
 }
@@ -92,11 +98,6 @@
   margin-block-end: var(--keeco-space-2);
 }
 @media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
-  .resources-center,
-  .materials-shell,
-  .capabilities-workspace {
-    --catalog-gutter: var(--keeco-space-4);
-  }
   .catalog-page-header .keeco-page-header-main {
     padding-block: var(--keeco-space-3);
   }

@@ -49,13 +49,14 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  container-type: inline-size;
 }
 .capabilities-content {
   flex: 1;
   box-sizing: border-box;
   width: 100%;
-  max-width: var(--catalog-max-width);
-  margin-inline: auto;
+  max-width: none;
+  margin-inline: 0;
   container-type: inline-size;
   padding: var(--keeco-space-4) var(--catalog-gutter) var(--keeco-space-8);
   min-width: 0;

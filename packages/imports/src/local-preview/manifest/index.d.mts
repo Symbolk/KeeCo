@@ -14,6 +14,8 @@ export interface ManifestResource {
     name: string;
     displayName?: string;
     summary?: string;
+    developer?: string;
+    source?: string;
     icon?: string;
     purpose?: string;
     section?: string;

@@ -227,17 +227,25 @@ export function pluginDeclarationDisplay(release: BundleRelease) {
   const members = result.data.specVersion === '1.1' ? pluginClientMembers(result.data) : [];
   function localized(
     original: string,
-    field: 'displayName' | 'summary'
+    field: 'displayName' | 'summary' | 'developer' | 'source'
   ): string | Record<string, string> {
     if (!translations) return original;
     return Object.fromEntries([
       ['zh-CN', original],
-      ...Object.entries(translations).map(([language, t]) => [language, t[field]])
+      ...Object.entries(translations).flatMap(([language, copy]) =>
+        copy[field] ? [[language, copy[field]]] : []
+      )
     ]);
   }
   return {
     name: localized(result.data.displayName, 'displayName'),
     summary: localized(result.data.summary, 'summary'),
+    ...(result.data.specVersion === '1.1' && result.data.developer
+      ? { developer: localized(result.data.developer, 'developer') }
+      : {}),
+    ...(result.data.specVersion === '1.1' && result.data.source
+      ? { source: localized(result.data.source, 'source') }
+      : {}),
     purpose: result.data.purpose,
     declaredCapabilities: result.data.capabilities,
     publicActions: pluginPublicActions(

@@ -1,3 +1,4 @@
+import { pgDelegationCommand } from '@keeco/plugins/sessions';
 import { createSessionsResourcePlugin } from '@keeco/plugins/sessions';
 import { createProjectsResourcePlugin } from '@keeco/plugins/projects';
 import { createFilesResourcePlugin } from '@keeco/plugins/files';
@@ -9061,6 +9062,11 @@ async function buildAppCore(
       });
       sessionSurfaceRecovery = sessionSurfaceService;
       nativeSessionCapabilities = {
+        planRuntime: {
+          store: runStore!,
+          sessions: unifiedSessionStore,
+          commandId: pgDelegationCommand(pool)
+        },
         meetingTask: createSessionMeetingTaskTools(
           new CapabilityPermissions(pool, runtime.harness.capabilityCatalog.list),
           () => runtime.context.meeting

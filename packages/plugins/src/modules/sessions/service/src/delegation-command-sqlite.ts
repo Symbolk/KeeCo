@@ -20,22 +20,12 @@ export class SqliteDelegationCommands {
     ]);
   }
   async resolve(tenantId: string, sessionId: string, commandKey: string): Promise<string> {
-    return this.db.coordinate(`session:${tenantId}:${sessionId}`, async () => {
-      const existing = (
-        await this.db.query(
-          'SELECT delegation_id FROM session_delegation_commands WHERE tenant_id=? AND session_id=? AND command_key=?',
-          [tenantId, sessionId, commandKey]
-        )
-      ).rows[0];
-      if (existing) return String(existing.delegation_id);
-      const id = newEntityId();
-      await this.db.query('INSERT INTO session_delegation_commands VALUES(?,?,?,?)', [
-        tenantId,
-        sessionId,
-        commandKey,
-        id
-      ]);
-      return id;
-    });
+    const { rows } = await this.db.query(
+      `INSERT INTO session_delegation_commands(tenant_id,session_id,command_key,delegation_id)
+       VALUES(?,?,?,?) ON CONFLICT(tenant_id,session_id,command_key) DO UPDATE
+       SET command_key=excluded.command_key RETURNING delegation_id`,
+      [tenantId, sessionId, commandKey, newEntityId()]
+    );
+    return String(rows[0]!.delegation_id);
   }
 }

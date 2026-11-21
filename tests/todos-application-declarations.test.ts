@@ -570,6 +570,5 @@ it.each([false, true])(
       await host.close();
       await rm(root, { recursive: true, force: true });
     }
-  },
-  30_000
+  }
 );

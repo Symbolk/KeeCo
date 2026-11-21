@@ -34,7 +34,8 @@ COPY deploy/container.yaml deploy/container.yaml
 COPY deploy/Dockerfile deploy/Dockerfile
 COPY deploy/project-runtime.Dockerfile deploy/project-runtime.Dockerfile
 COPY .dockerignore .dockerignore
-COPY scripts/release-manifest.mjs scripts/check-container.mjs scripts/
+COPY .prettierrc.json .prettierrc.json
+COPY scripts/build-plugin-bundles.mjs scripts/release-manifest.mjs scripts/check-container.mjs scripts/
 COPY release-manifest.json release-manifest.json
 RUN node scripts/release-manifest.mjs --verify-source
 # Client type-checking needs a larger heap. Pruning preserves the lockfile.

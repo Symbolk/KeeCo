@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { isLocalSkillPackage, localizedAssetField } from '@keeco/contracts';
 import { Button, ContentState } from '@keeco/components/basic';
+import { CatalogEnableSwitch } from './PluginEnableSwitch';
+import { pluginInstallActive } from './pluginEnablement';
 import { apiGet, apiCommand } from '@keeco/shared/api/client';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { FrameworkSkillDisclosure } from './FrameworkSkills';
@@ -77,14 +79,32 @@ export function installedSkillRow(entry: InstalledSkillEntry, language: string) 
 }
 export type InstalledSkillRow = ReturnType<typeof installedSkillRow>;
 
+export function installedSkillEnabled(row: InstalledSkillRow) {
+  return row.plugin.startsWith('resource:')
+    ? row.state === 'active'
+    : pluginInstallActive(row.state);
+}
+
+/** Standard and published installations can be enabled. Community imports cannot. */
+export function installedSkillCanEnable(row: InstalledSkillRow) {
+  if (!row.installation) return false;
+  return row.plugin.startsWith('resource:')
+    ? ['active', 'unavailable', 'disabled', 'failed'].includes(row.state)
+    : ['active', 'partially_active', 'installed_disabled'].includes(row.state);
+}
+
 export function InstalledSkillSection({
   rows,
   href,
-  context
+  context,
+  busy = false,
+  onEnable
 }: {
   rows: InstalledSkillRow[];
   href: (row: InstalledSkillRow) => string;
   context: (key: string) => { pluginFocus: string; pluginScroll: number };
+  busy?: boolean;
+  onEnable?: (row: InstalledSkillRow, enabled: boolean) => void;
 }) {
   return (
     <CapabilityList title={copy('已安装')}>
@@ -95,7 +115,6 @@ export function InstalledSkillSection({
           link={{ to: href(row), state: context(row.key) }}
           focusKey={row.key}
           icon={<CapabilityCatalogMark category="skills" src={row.icon} />}
-          status={<PluginCatalogStatus state={row.state} />}
           description={row.description}
           identifier={row.slug !== row.name ? row.slug : undefined}
           meta={
@@ -104,21 +123,31 @@ export function InstalledSkillSection({
               : copy('暂无可用版本')
           }
           actions={
-            row.member && (
-              <>
-                {row.nativeSelection && (
-                  <Link
-                    to="/session"
-                    state={{ launchInstalledSkill: { ...row.nativeSelection, name: row.name } }}
-                  >
-                    {copy('在会话中使用')}
+            <>
+              {onEnable && installedSkillCanEnable(row) && (
+                <CatalogEnableSwitch
+                  name={row.name}
+                  checked={installedSkillEnabled(row)}
+                  busy={busy}
+                  onChange={(enabled) => onEnable(row, enabled)}
+                />
+              )}
+              {row.member && (
+                <>
+                  {row.nativeSelection && (
+                    <Link
+                      to="/session"
+                      state={{ launchInstalledSkill: { ...row.nativeSelection, name: row.name } }}
+                    >
+                      {copy('在会话中使用')}
+                    </Link>
+                  )}
+                  <Link to={href(row)} state={context(row.key)}>
+                    {copy('管理')}
                   </Link>
-                )}
-                <Link to={href(row)} state={context(row.key)}>
-                  {copy('管理')}
-                </Link>
-              </>
-            )
+                </>
+              )}
+            </>
           }
           source={
             row.sourceHref ? (
@@ -134,10 +163,14 @@ export function InstalledSkillSection({
 }
 export function InstalledSkillRecord({
   row,
-  onBack
+  onBack,
+  busy = false,
+  onEnable
 }: {
   row: InstalledSkillRow;
   onBack: () => void;
+  busy?: boolean;
+  onEnable?: (row: InstalledSkillRow, enabled: boolean) => void;
 }) {
   return (
     <div className="plugin-record">
@@ -151,6 +184,17 @@ export function InstalledSkillRecord({
         onBack={onBack}
         backLabel={copy('返回技能目录')}
         backInlineLabel={copy('技能')}
+        actions={
+          onEnable &&
+          installedSkillCanEnable(row) && (
+            <CatalogEnableSwitch
+              name={row.name}
+              checked={installedSkillEnabled(row)}
+              busy={busy}
+              onChange={(enabled) => onEnable(row, enabled)}
+            />
+          )
+        }
         facts={[
           {
             label: copy('可用版本'),

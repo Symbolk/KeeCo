@@ -2225,6 +2225,18 @@ export function createAgentRunSessionExecutionPort(options: {
         ) {
           executionOptions.initialTools = [...initial, 'session.attachment.read'];
         }
+        if (
+          input.runRole !== 'child' &&
+          (!executionOptions.taskMode || executionOptions.taskMode === 'execute') &&
+          new Set(accepted?.attachmentVersionIds ?? []).size > 1
+        ) {
+          const visible = executionOptions.initialTools ?? initial;
+          const memberTools = ['session.delegate', 'session.delegations'].filter(
+            (name) =>
+              !visible.includes(name) && saved?.tools.some((tool) => tool.capability === name)
+          );
+          executionOptions.initialTools = [...visible, ...memberTools].slice(0, 16);
+        }
         snapshot = {
           ...(refresh?.ranges.length ? { sourceRefreshes: refresh.ranges } : {}),
           ...(refresh?.changed ? { sourceRevisionChanged: true } : {}),
@@ -2262,7 +2274,7 @@ export function createAgentRunSessionExecutionPort(options: {
           saved = buildExecutionBinding({ ...saved, budget: reservation.budget });
           if (reservation.deadlineAt !== null) snapshot.budgetDeadlineAt = reservation.deadlineAt;
         }
-        const executor = saved.graph ? options.graphRuns?.() : runs;
+        const executor = saved.graph || input.sessionPlan ? options.graphRuns?.() : runs;
         if (!executor) return { outcome: 'refused', reason: 'graph_execution_unavailable' };
         result = await executor.submit(
           {
@@ -2284,6 +2296,7 @@ export function createAgentRunSessionExecutionPort(options: {
           {
             principal: executionPrincipal,
             existingBinding: saved,
+            ...(input.sessionPlan ? { sessionPlan: input.sessionPlan } : {}),
             ...(saved.agentDebug ? { agentDebug: saved.agentDebug } : {}),
             ...(saved.agent
               ? {

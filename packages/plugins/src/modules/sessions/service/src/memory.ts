@@ -2,8 +2,7 @@ import { prepareConversationEvent } from './conversation-events.js';
 import {
   ProcessAppendGuard,
   prepareProcessEvent,
-  assertProcessReplay,
-  staleProcessCheckpoint
+  assertProcessReplay
 } from './process-event-integrity.js';
 import { needsAttention, attentionEvent } from './attention.js';
 import { itemInRecovery } from './recovery/model.js';
@@ -42,7 +41,8 @@ import {
 } from './delegation.js';
 import {
   ITEM_PROJECTION_KIND,
-  staleExternalSnapshot,
+  foldProjectedItem,
+  type ItemProjectionSnapshot,
   type FoldOutcome,
   type ItemFoldInput,
   type SessionProjectionStore
@@ -1120,47 +1120,12 @@ export class InMemorySessionStore
       const rows = this.core.items.get(sessionId) ?? [];
       this.core.items.set(sessionId, rows);
       const existing = rows.find((row) => row.itemId === fold.itemId);
-      if (existing) {
-        if (
-          fold.throughSeq <= existing.throughSeq ||
-          staleExternalSnapshot(existing.payload, fold.payload) ||
-          staleProcessCheckpoint(existing.payload, fold.payload)
-        ) {
-          return { folded: false, revision: existing.revision };
-        }
-        const firstSeq = existing.payload['firstSeq'] ?? String(existing.throughSeq);
-        existing.revision += 1;
-        existing.throughSeq = fold.throughSeq;
-        existing.kind = fold.kind;
-        existing.parentItemId = fold.parentItemId;
-        existing.audience = fold.audience;
-        const timelineAt =
-          existing.payload['timelineAt'] ??
-          (fold.payload as Record<string, unknown>)?.['timelineAt'];
-        existing.payload = {
-          ...existing.payload,
-          ...(fold.payload as Record<string, unknown>),
-          firstSeq,
-          timelineAt
-        };
-        existing.updatedAt = fold.now;
-        return { folded: true, revision: existing.revision };
-      }
-      rows.push({
-        itemId: fold.itemId,
-        sessionId,
-        kind: fold.kind,
-        parentItemId: fold.parentItemId,
-        audience: fold.audience,
-        revision: 1,
-        throughSeq: fold.throughSeq,
-        payload: {
-          ...((fold.payload as Record<string, unknown>) ?? {}),
-          firstSeq: String(fold.throughSeq)
-        },
-        updatedAt: fold.now
-      });
-      return { folded: true, revision: 1 };
+      const updated = foldProjectedItem(existing, fold);
+      if (!updated) return { folded: false, revision: existing!.revision };
+      const row = { ...updated, sessionId, updatedAt: fold.now };
+      if (existing) Object.assign(existing, row);
+      else rows.push(row);
+      return { folded: true, revision: updated.revision };
     });
   }
 
@@ -1261,6 +1226,22 @@ export class InMemorySessionStore
       this.require(scope, sessionId);
       const key = `${sessionId}|${kind}`;
       this.core.offsets.set(key, Math.max(this.core.offsets.get(key) ?? -1, throughSeq));
+    });
+  }
+
+  async reconcileItemProjection(
+    scope: SessionTenantScope,
+    sessionId: string,
+    snapshot: ItemProjectionSnapshot
+  ) {
+    return this.core.lock(sessionId, async () => {
+      if (this.require(scope, sessionId).nextEventSeq !== snapshot.nextEventSeq) return false;
+      this.core.items.set(
+        sessionId,
+        snapshot.items.map((row) => ({ ...row, sessionId, updatedAt: snapshot.now }))
+      );
+      this.core.offsets.set(`${sessionId}|${ITEM_PROJECTION_KIND}`, snapshot.through);
+      return true;
     });
   }
 

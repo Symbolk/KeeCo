@@ -138,4 +138,4 @@ it('persists validated project marks, preserves omitted values, and upgrades leg
     await runtime?.close();
     await rm(root, { recursive: true, force: true });
   }
-}, 30_000);
+});

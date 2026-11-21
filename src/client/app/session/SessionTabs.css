@@ -62,6 +62,11 @@
   height: 100%;
   box-sizing: border-box;
 }
+.sess-tab-panel:not([hidden]):has(> .sess-member-conversation) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
 .sess-tab-panel:has(> :is(.sess-artifact-detail, .sess-artifacts)),
 .sess-tab-document {
   display: flex;

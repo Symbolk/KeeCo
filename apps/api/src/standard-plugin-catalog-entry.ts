@@ -247,6 +247,9 @@ export function standardPluginCatalogEntry(
     summary: bundledFeatures[0]?.summary ?? (labelOnly ? '' : field('description')),
     features,
     ...declaration,
+    ...(!(declaration && 'developer' in declaration && declaration.developer) && publisher
+      ? { developer: publisher }
+      : {}),
     components: revision.components.map(({ id, name, kind, descriptor, assetPaths }) => {
       if (kind !== 'agent-skill' && kind !== 'mcp-server') return { id, name, kind };
       const path = `skills/${name}/SKILL.md`;

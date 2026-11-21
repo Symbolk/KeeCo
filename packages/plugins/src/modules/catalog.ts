@@ -62,7 +62,7 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
   {
     module: 'sessions',
     entrypoint: '@keeco/plugins/sessions',
-    operationCount: 28,
+    operationCount: 30,
     status: 'migrated',
     owner: 'packages/plugins/src/modules/sessions',
     capabilities: [
@@ -71,6 +71,8 @@ export const builtinModules: readonly BuiltinModuleEntry[] = [
       'catalog.consult',
       'catalog.result',
       'agent.plan',
+      'agent.executePlan',
+      'session.member.result',
       'agent.finish',
       'agent.result',
       'session.prompt',
@@ -409,7 +411,7 @@ export function builtinModule(module: string): BuiltinModuleEntry | undefined {
 }
 
 /** The baseline this catalogue accounts for; it must never drift silently. */
-export const BUILTIN_OPERATION_BASELINE = 209;
+export const BUILTIN_OPERATION_BASELINE = 211;
 
 export function builtinOperationTotal(): number {
   return builtinModules.reduce((total, entry) => total + entry.operationCount, 0);

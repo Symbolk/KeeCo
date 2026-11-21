@@ -39,6 +39,7 @@ export type SessionTab =
       reference: RepositoryComparisonReference;
     }
   | { key: string; kind: 'repository-review'; title: string; reference: RepositoryReviewReference }
+  | { key: string; kind: 'session-agent'; title: string; memberKey: string }
   | { key: string; kind: 'whiteboard'; title: string; boardId?: string }
   | { key: string; kind: SessionTool | 'kee' | 'start'; title: string }
   | {

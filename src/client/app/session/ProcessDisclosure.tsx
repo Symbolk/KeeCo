@@ -54,6 +54,7 @@ export default function ProcessDisclosure({
   const keepVisible = (entry: TimelineEntry) => {
     if (entry === answer) return true;
     if (entry.kind !== 'item') return false;
+    if (entry.memberArrival) return true;
     if (process?.outcome === 'failed' && ['agent_message', 'plan'].includes(entry.item.kind))
       return true;
     if (entry.item.process?.status === 'waiting') return true;
@@ -62,11 +63,23 @@ export default function ProcessDisclosure({
       callFamily([entry.item], items).some((item) => hasPendingApproval(item.payload))
     );
   };
+  const answerPayload =
+    answer?.kind === 'item'
+      ? (answer.item.payload as {
+          reasoningSummary?: string;
+          reasoning?: string;
+          externalActivity?: unknown;
+        } | null)
+      : null;
+  const answerHasReasoning = !!(
+    answerPayload?.reasoningSummary ||
+    (answerPayload?.externalActivity && answerPayload.reasoning)
+  );
   const foldable =
     completed &&
     process.outcome === 'succeeded' &&
     transcriptPolicy.foldCompletedTurns &&
-    entries.some((entry) => !keepVisible(entry));
+    (answerHasReasoning || entries.some((entry) => !keepVisible(entry)));
   const open = !foldable || expanded;
   const turnLabel =
     process?.outcome === 'failed'

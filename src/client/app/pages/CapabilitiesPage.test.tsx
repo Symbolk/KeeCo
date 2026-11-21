@@ -200,7 +200,8 @@ it('shows one Feishu application for its nested modules and preserves purpose, m
   });
   mount('/market/plugins?group=cordis');
   const library = within(await screen.findByLabelText('插件库'));
-  await library.findByRole('link', { name: /飞书/ });
+  const feishu = await library.findByRole('link', { name: /飞书/ });
+  expect(feishu.closest('.capability-list')?.getAttribute('data-layout')).toBe('grid');
   expect(library.getAllByRole('link')).toHaveLength(1);
   expect(screen.getByText('共 1 个插件')).toBeTruthy();
   expect(vi.mocked(pluginApiGet).mock.calls.some(([path]) => path.endsWith('/cordis'))).toBe(false);
@@ -1865,15 +1866,15 @@ it('renders supplied resources in order and ends the detail with About', async (
     .map((el) => el.textContent);
   expect(headings).toEqual(['连接', '授权', '智能体', '技能', 'MCP 服务', '工作流', '关于']);
   expect(within(detail).queryByText('模板库')).toBeNull();
-  fireEvent.click(within(detail).getByRole('button', { name: /Skill S/ }));
+  fireEvent.click(within(detail).getByRole('link', { name: /Skill S/ }));
   expect(await screen.findByRole('heading', { level: 1, name: 'Skill S' })).toBeTruthy();
   expect(screen.getByText('逐项核对本期报表。')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '返回插件详情' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Agent A' }));
+  fireEvent.click(await screen.findByRole('link', { name: 'Agent A' }));
   expect(await screen.findByRole('heading', { level: 1, name: 'Agent A' })).toBeTruthy();
   expect(screen.getByLabelText('location').textContent).toContain('panel=agent');
   fireEvent.click(screen.getByRole('button', { name: '返回插件详情' }));
-  fireEvent.click(await screen.findByRole('button', { name: 'Workflow W' }));
+  fireEvent.click(await screen.findByRole('link', { name: 'Workflow W' }));
   expect(await screen.findByRole('heading', { level: 1, name: 'Workflow W' })).toBeTruthy();
   expect(screen.getByLabelText('location').textContent).toContain('panel=workflow');
   expect(pluginApiCommand).not.toHaveBeenCalled();
@@ -1967,7 +1968,7 @@ it.each(['agent', 'skill'] as const)(
     const category = kind === 'agent' ? 'agents' : 'skills';
     mount(`/market/${category}?status=active&q=${encodeURIComponent(title)}`);
     const card = await screen.findByRole('link', {
-      name: new RegExp(title + '已启用|' + title + ' 已启用')
+      name: title
     });
     fireEvent.click(card);
     await screen.findByRole('button', { name: '管理' });

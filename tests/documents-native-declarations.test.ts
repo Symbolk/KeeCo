@@ -331,6 +331,5 @@ it.each(['office.create', 'session.office', 'office.startgeneration', 'office.li
       await host.close();
       await rm(root, { recursive: true, force: true });
     }
-  },
-  30000
+  }
 );

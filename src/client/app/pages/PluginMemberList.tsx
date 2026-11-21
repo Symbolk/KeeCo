@@ -1,13 +1,17 @@
 import { ResourceIconImage } from '@keeco/shared/icons/ResourceIconImage';
 import { PluginMemberTags } from './PluginMemberTags';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { useLocation } from 'react-router-dom';
 import { pluginMemberHref } from './capabilities/capabilityNavigation';
-import { ListItemButton } from '@keeco/components/basic/ListItemButton';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Bot, ChevronRight, Workflow } from 'lucide-react';
-import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
+import { Bot } from 'lucide-react';
+import { CapabilityCatalogMark } from '@keeco/shared/icons/CapabilityCatalogMark';
+import { SpectrumIcon, spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { Button, ContentState, Modal } from '@keeco/components/basic';
+import {
+  CapabilityCardGrid,
+  CapabilityListItem
+} from '@keeco/components/advanced/market/CapabilityList';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { apiGet, apiErrorFromResponse, apiResponse } from '@keeco/shared/api/client';
@@ -22,6 +26,20 @@ import {
 
 type Kind = 'agent' | 'skill' | 'workflow';
 
+function MemberMark({ kind, src }: { kind: Kind; src?: string | undefined }) {
+  if (kind === 'skill') return <CapabilityCatalogMark category="skills" src={src} />;
+  return (
+    <ResourceIconImage src={src} size={32} className="capability-mark">
+      <SpectrumIcon
+        name={kind === 'workflow' ? 'workflow' : 'agent'}
+        size={32}
+        fitArtwork
+        className="capability-mark"
+      />
+    </ResourceIconImage>
+  );
+}
+
 export function PluginMemberList({
   pkg,
   kind,
@@ -34,53 +52,42 @@ export function PluginMemberList({
   members: PluginMember[];
 }) {
   const language = useInterfaceLanguage();
-  const Icon = kind === 'skill' ? spectrumIcons.skill : kind === 'workflow' ? Workflow : Bot;
   const [selected, setSelected] = useState<PluginMember>();
-  const navigate = useNavigate();
   const location = useLocation();
+  const returnState = {
+    memberReturn: location.pathname + location.search,
+    catalogState: location.state
+  };
   return (
     <>
-      <ul className="plugin-member-list" data-kind={kind}>
-        {members.map((member) => (
-          <li key={member.key}>
-            <ListItemButton
-              variant="navigation"
-              className="plugin-member-open"
-              onClick={() => {
-                if (kind === 'skill' || !pkg.resource)
-                  navigate(
-                    pluginMemberHref(pkg.packageKey, kind, {
-                      installation: installationId,
-                      member: member.key,
-                      digest: pkg.digest
-                    }),
-                    {
-                      state: {
-                        memberReturn: location.pathname + location.search,
-                        catalogState: location.state
-                      }
-                    }
-                  );
-                else setSelected(member);
-              }}
-            >
-              <span className="plugin-member-mark">
-                <ResourceIconImage src={member.icon} size={19}>
-                  <Icon size={19} aria-hidden />
-                </ResourceIconImage>
-              </span>
-              <span className="plugin-member-copy">
-                <strong>{localText(member.name, language)}</strong>
-                {localText(member.summary, language) && (
-                  <span>{localText(member.summary, language)}</span>
-                )}
-                <PluginMemberTags tags={member.localizedTags} />
-              </span>
-              <ChevronRight className="plugin-member-arrow" size={16} aria-hidden />
-            </ListItemButton>
-          </li>
-        ))}
-      </ul>
+      <CapabilityCardGrid>
+        {members.map((member) => {
+          const name = localText(member.name, language);
+          const summary = localText(member.summary, language);
+          const destination = pluginMemberHref(pkg.packageKey, kind, {
+            installation: installationId,
+            member: member.key,
+            digest: pkg.digest
+          });
+          const openHere = kind !== 'skill' && !!pkg.resource;
+          return (
+            <CapabilityListItem
+              key={member.key}
+              name={name}
+              icon={<MemberMark kind={kind} src={member.icon} />}
+              description={summary || undefined}
+              meta={
+                member.localizedTags ? (
+                  <PluginMemberTags tags={member.localizedTags} />
+                ) : undefined
+              }
+              {...(openHere
+                ? { onOpen: () => setSelected(member) }
+                : { link: { to: destination, state: returnState } })}
+            />
+          );
+        })}
+      </CapabilityCardGrid>
       {selected && (
         <MemberDetail
           key={selected.key}

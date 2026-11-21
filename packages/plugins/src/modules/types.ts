@@ -46,6 +46,7 @@ export interface BuiltinToolContribution {
       /** Host-captured arguments sealed in the native dispatch, before schema defaults. */
       readonly declaredArguments?: Record<string, unknown>;
       readonly native?: import('@keeco/contracts').NativeToolDispatchReference;
+      readonly waitForChild?: <T>(work: () => Promise<T>, signal: AbortSignal) => Promise<T>;
       readonly toolCatalog?: readonly ModelToolSpec[];
     }
   ): Promise<Record<string, unknown>>;

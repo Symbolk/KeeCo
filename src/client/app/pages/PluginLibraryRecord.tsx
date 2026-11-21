@@ -1,5 +1,9 @@
-import { ResourceIconImage } from '@keeco/shared/icons/ResourceIconImage';
 import { PluginMemberTags } from './PluginMemberTags';
+import { CapabilityCatalogMark } from '@keeco/shared/icons/CapabilityCatalogMark';
+import {
+  CapabilityCardGrid,
+  CapabilityListItem
+} from '@keeco/components/advanced/market/CapabilityList';
 import { DeclaredPluginCapabilities, DeclaredPluginContracts } from './DeclaredPluginCapabilities';
 import { DeclaredOperationGrant, DeclaredPluginConnections } from './DeclaredPluginAccess';
 import { PluginMemberList } from './PluginMemberList';
@@ -15,7 +19,6 @@ import { authSubjectId } from '@keeco/shared/auth/subject';
 import { useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { MessageCircle, Settings2, Download, BookOpen } from 'lucide-react';
-import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { Button, Modal, ProductTags } from '@keeco/components/basic';
 import {
   PluginDetailLayout,
@@ -301,32 +304,35 @@ export function PluginLibraryRecord({
       key: 'mcp',
       label: copy('MCP 服务'),
       children: (
-        <ul className="plugin-features plugin-resource-list">
-          {listedServers.map((item) => (
-            <li key={item.key}>
-              <ResourceIconImage src={item.icon} size={16}>
-                <spectrumIcons.mcp size={16} aria-hidden />
-              </ResourceIconImage>
-              <div>
-                <Link
-                  to={
+        <CapabilityCardGrid>
+          {listedServers.map((item) => {
+            const summary = localText(item.summary, language);
+            return (
+              <CapabilityListItem
+                key={item.key}
+                name={localText(item.displayName, language)}
+                icon={<CapabilityCatalogMark category="mcp" src={item.icon} />}
+                description={summary || undefined}
+                meta={
+                  item.localizedTags ? (
+                    <PluginMemberTags tags={item.localizedTags} />
+                  ) : undefined
+                }
+                link={{
+                  to:
                     matching.length === 1 && matching[0]!.standaloneMcp
                       ? registeredMcpHref(matching[0]!.installation.id, item.key)
                       : pluginMemberHref(pkg.packageKey, 'mcp', {
                           member: item.key,
-                          installation: matching.length === 1 ? matching[0]!.installation.id : null,
+                          installation:
+                            matching.length === 1 ? matching[0]!.installation.id : null,
                           digest: pkg.digest
                         })
-                  }
-                >
-                  {localText(item.displayName, language)}
-                </Link>
-                {localText(item.summary, language) && <p>{localText(item.summary, language)}</p>}
-                <PluginMemberTags tags={item.localizedTags} />
-              </div>
-            </li>
-          ))}
-        </ul>
+                }}
+              />
+            );
+          })}
+        </CapabilityCardGrid>
       )
     });
   if (workflows.length)

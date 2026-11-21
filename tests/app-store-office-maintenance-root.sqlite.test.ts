@@ -702,6 +702,5 @@ it.each([undefined, 'result', 'arguments'] as const)(
       await host.close();
       await rm(root, { recursive: true, force: true });
     }
-  },
-  30000
+  }
 );

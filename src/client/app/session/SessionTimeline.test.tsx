@@ -1942,6 +1942,10 @@ describe('SessionTimeline', () => {
     const view = render(<SessionTimeline {...props} state={state} />);
     const details = () => view.container.querySelector('.sess-reasoning [aria-expanded]');
     expect(details()?.getAttribute('aria-expanded')).toBe('false');
+    expect(
+      view.container.querySelector('[data-variant="think"]')?.hasAttribute('data-preview')
+    ).toBe(true);
+    expect(screen.getByText('核对')).toBeTruthy();
     fireEvent.click(details()!);
     expect(await screen.findByText('核对')).toBeTruthy();
     const preview = state.previews.message!;
@@ -3063,6 +3067,83 @@ it('assistant presentation keeps the current exchange while the full session pre
   expect(screen.getByText('上一件事情')).toBeTruthy();
 });
 
+it('keeps the coordinator process in the main conversation and links only the member', () => {
+  const state = stateWith([
+    item('u1', 'user_message', {
+      inputSeq: 1,
+      text: '核对报价',
+      timelineAt: '2026-11-20T10:00:00Z'
+    }),
+    item('plan', 'plan', {
+      runId: 'pricing',
+      answeringInputSeq: 1,
+      timelineAt: '2026-11-20T10:00:01Z',
+      steps: [{ text: '核对两种价格', status: 'in_progress' }]
+    }),
+    item('a1', 'agent_message', {
+      runId: 'pricing',
+      answeringInputSeq: 1,
+      text: '选乙',
+      timelineAt: '2026-11-20T10:00:03Z',
+      phase: 'final_answer'
+    }),
+    item('u2', 'user_message', { inputSeq: 2, text: '收到', timelineAt: '2026-11-20T10:01:00Z' }),
+    item('a2', 'agent_message', {
+      runId: 'next',
+      answeringInputSeq: 2,
+      phase: 'final_answer',
+      text: '已记录',
+      timelineAt: '2026-11-20T10:01:12Z'
+    })
+  ]);
+  const onOpen = vi.fn();
+  const props = { state, draft: false, onSurfaceApplied: vi.fn() };
+  const view = render(
+    <SessionTimeline
+      {...props}
+      collaboration={{
+        members: [
+          {
+            name: '报价员',
+            item: item('delegation:price', 'call', {
+              createdAt: '2026-11-20T10:00:02Z',
+              participation: { kind: 'delegated', runId: 'pricing', depth: 1 }
+            }),
+            parentRunId: 'pricing',
+            task: '核对预算',
+            state: 'settled'
+          }
+        ],
+        onOpen
+      }}
+    />
+  );
+  const card = screen.getByRole('button', { name: '查看报价员的会话' });
+  const count = screen.getByRole('button', { name: '参与智能体 1' });
+  const answer = screen.getByText('选乙');
+  expect(
+    screen.getByText('核对报价').compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING
+  ).toBeTruthy();
+  expect(card.compareDocumentPosition(answer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(answer.compareDocumentPosition(count) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(
+    card.compareDocumentPosition(screen.getByText('收到')) & Node.DOCUMENT_POSITION_FOLLOWING
+  ).toBeTruthy();
+  expect(
+    screen.getByText('已记录').compareDocumentPosition(count) & Node.DOCUMENT_POSITION_FOLLOWING
+  ).toBeTruthy();
+  expect(card.getAttribute('data-content-kind')).toBe('file');
+  expect(card.textContent).toContain('由KeeCo委派');
+  expect(count.getAttribute('aria-expanded')).toBe('false');
+  fireEvent.click(card);
+  expect(onOpen).toHaveBeenCalledWith('delegation:price', '报价员');
+  expect(screen.getByText(/核对两种价格/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '查看KeeCo的会话' })).toBeNull();
+  view.rerender(<SessionTimeline {...props} />);
+  expect(screen.getByText(/核对两种价格/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /参与智能体|查看报价员的会话/ })).toBeNull();
+});
+
 it('folds only the designated background run and its plan while keeping replies readable', () => {
   const state = stateWith(
     [
@@ -3401,4 +3482,46 @@ it('keeps a retrying input visible and clears its notice when durable delivery c
   );
   expect(screen.queryByText('服务暂时不可用，消息已保留，正在等待重试。')).toBeNull();
   expect(screen.getAllByText('重启后继续')).toHaveLength(1);
+});
+
+it('keeps graph branches and the contributing member in the ordinary reply process', () => {
+  const summary =
+    '分支 content · A · 读取资料 · 已完成\n分支 review · B · 引用成员结论 · 已完成 · 版本复核员 · Run member-run';
+  const process = {
+    version: 1,
+    kind: 'session.plan.execution',
+    role: 'progress',
+    status: 'succeeded',
+    visibility: 'visible',
+    title: '核对附件与成员结论',
+    summary,
+    runId: 'r1',
+    groupId: 'graph-run',
+    inputSeq: 1
+  };
+  const state = stateWith([
+    item('u', 'user_message', { inputSeq: 1, text: '核对附件' }),
+    item('graph', 'notice', {
+      lastEventType: 'process.updated',
+      runId: 'r1',
+      answeringInputSeq: 1,
+      process
+    }),
+    item('a', 'agent_message', { runId: 'r1', answeringInputSeq: 1, text: '批号已核对' }),
+    item('r', 'notice', {
+      lastEventType: 'run.settled',
+      runId: 'r1',
+      answeringInputSeq: 1,
+      status: 'succeeded',
+      resultItemId: 'a'
+    })
+  ]);
+  render(<SessionTimeline state={state} draft={false} onSurfaceApplied={vi.fn()} />);
+  const turn = screen.getByRole('article', { name: 'KeeCo 的回复' });
+  expect(within(turn).getByText('批号已核对')).toBeTruthy();
+  const history = within(turn).getByRole('region', { name: '处理过程' });
+  for (const toggle of within(history).queryAllByRole('button', { expanded: false }))
+    fireEvent.click(toggle);
+  expect(within(history).getByText('核对附件与成员结论')).toBeTruthy();
+  expect(within(history).getByText(/版本复核员 · Run member-run/)).toBeTruthy();
 });

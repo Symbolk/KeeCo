@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-11-20T18:42:52.201Z",
+  "updatedAt": "2026-11-20T19:39:31.267Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -10874,7 +10874,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/app.ts:12278",
+        "locator": "apps/api/src/app.ts:12284",
         "route": "GET /api/v1/account/devices/presence"
       },
       "evidence": [
@@ -35786,7 +35786,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/local-entry.ts:3090",
+        "locator": "apps/api/src/local-entry.ts:3092",
         "route": "GET /api/v1/system/local-performance"
       },
       "evidence": [

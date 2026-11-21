@@ -74,6 +74,10 @@ export type PluginPackage = {
   name?: Localized;
   summary?: Localized;
   publisher?: string;
+  /** Author of the plugin or skill. Falls back to publisher when the manifest omits it. */
+  developer?: Localized;
+  /** Where the plugin or skill comes from, as written in keeco.yaml. */
+  source?: Localized;
   tags?: string[];
   generatedBy?: string;
   features?: Feature[];
@@ -316,6 +320,15 @@ export function catalogTagLabels(tags: PluginCatalogTags, language: string) {
   return Array.isArray(tags)
     ? tags.map((tag) => localText(tag, language))
     : tagListForLanguage(tags, language);
+}
+/** Developer and declared source for a catalog card. Publisher fills in when the manifest omits a developer. */
+export function packageAttribution(pkg: PluginPackage, language: string) {
+  return [
+    localText(pkg.developer, language) || pkg.publisher || '',
+    localText(pkg.source, language)
+  ]
+    .filter(Boolean)
+    .join(' · ');
 }
 export function localText(value: Localized | undefined, language: string) {
   return typeof value === 'string'

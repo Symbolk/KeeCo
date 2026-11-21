@@ -109,9 +109,10 @@ export class WebPluginAdmission {
     const binding = await this.options.service
       .componentBinding(actor, installation.id, 'host')
       .catch((error) => {
+        // Revocation can advance the installation between the binding snapshot and its CAS.
         if (
           error instanceof StandardPluginError &&
-          ['conflict', 'not_found', 'owner_unavailable'].includes(error.code)
+          ['conflict', 'cas_conflict', 'not_found', 'owner_unavailable'].includes(error.code)
         )
           throw new PluginUnavailableError();
         throw error;

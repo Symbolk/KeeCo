@@ -351,6 +351,8 @@ describe('builtin session runtime tools', () => {
       'session.meeting.read',
       'session.meeting.next',
       'session.meeting.update',
+      'session.member.result',
+      'agent.executePlan',
       'session.prompt',
       'intent.suggest',
       'session.continuation',

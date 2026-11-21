@@ -161,6 +161,47 @@
   align-items: center;
   justify-content: flex-end;
 }
+.framework-install-summary {
+  margin: 0 0 var(--keeco-space-2);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+  line-height: var(--keeco-leading-label);
+}
+.framework-install-progress {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.framework-install-progress li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--keeco-space-1) var(--keeco-space-3);
+  align-items: start;
+  padding-block: var(--keeco-space-3);
+  border-top: 1px solid var(--keeco-color-split);
+}
+.framework-install-name {
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-body);
+  line-height: var(--keeco-leading-body);
+  font-weight: var(--keeco-weight-medium);
+  overflow-wrap: anywhere;
+}
+.framework-install-status {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+  line-height: var(--keeco-leading-label);
+}
+.framework-install-status.is-failed,
+.framework-install-progress [role='alert'] {
+  margin: 0;
+  color: var(--keeco-color-danger);
+  font-size: var(--keeco-font-label);
+  line-height: var(--keeco-leading-label);
+}
+.framework-install-progress [role='alert'] {
+  grid-column: 1 / -1;
+}
 
 @container (max-width: 32rem) {
   .framework-source {

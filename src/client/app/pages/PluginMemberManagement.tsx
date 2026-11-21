@@ -2,7 +2,14 @@ import { PluginMemberTags } from './PluginMemberTags';
 import { PageErrorBoundary } from '@keeco/components/basic/PageErrorBoundary';
 import { useContext, useState } from 'react';
 import { PluginMemberViewsContext, pluginMemberViewKey } from '@keeco/shared/pluginUI/members';
-import { pluginInstallActive } from './pluginEnablement';
+import { describeInstall, pluginInstallActive, setPluginEnabled } from './pluginEnablement';
+import { PluginEnableSwitch } from './PluginEnableSwitch';
+import { standardPluginActionFailure } from '../plugins/catalog/standardFailure';
+import { useQueryClient } from '@tanstack/react-query';
+import {
+  installedSkillCatalogKey,
+  useInstalledSkillCatalog
+} from '@keeco/shared/api/installedSkillCatalog';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { Button, ContentState } from '@keeco/components/basic';
 import { PluginDetailLayout } from '@keeco/components/advanced/market/PluginDetailLayout';
@@ -10,7 +17,6 @@ import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { isLinkeeMemRegistration, memoryManagement } from '@keeco/plugins/memory/public';
-import { useInstalledSkillCatalog } from '@keeco/shared/api/installedSkillCatalog';
 import { installedSkillRow, SkillLinksList, useRegisteredSkillLinks } from './SkillRegistry';
 import { FrameworkSkills } from './FrameworkSkills';
 import { ResourceIconImage } from '@keeco/shared/icons/ResourceIconImage';
@@ -51,6 +57,9 @@ export function PluginMemberManagement({
   busy: boolean;
 }) {
   const language = useInterfaceLanguage();
+  const client = useQueryClient();
+  const [enabling, setEnabling] = useState(false);
+  const [enableError, setEnableError] = useState('');
   const { user } = useAuth();
   const location = useLocation();
   const owner = user?.kind === 'local-owner' ? 'local-owner:' + user.ownerId : undefined;
@@ -205,6 +214,7 @@ export function PluginMemberManagement({
           registrySettings={{ publisher: pkg.publisher }}
           showConnectionEditors={false}
           hideRemove
+          hideToggle
         />
       ) : (
         <ContentState title={copy('当前账号无权查看连接授权。')} />
@@ -314,6 +324,7 @@ export function PluginMemberManagement({
         componentId={server.key}
         digest={pkg.digest}
         hideRemove
+        hideToggle
         memoryConnection={isLinkeeMemRegistration(pkg.packageKey, server.key)}
       />
     );
@@ -335,7 +346,30 @@ export function PluginMemberManagement({
         backLabel={copy('返回插件详情')}
         backInlineLabel={copy('返回')}
         facts={pkg.originalVersion ? [{ label: copy('插件版本'), value: pkg.originalVersion }] : []}
+        actions={
+          install && (
+            <PluginEnableSwitch
+              row={describeInstall(install, pkg.hostRequirement)}
+              name={title}
+              busy={busy || enabling}
+              onChange={(enabled) => {
+                setEnabling(true);
+                setEnableError('');
+                void setPluginEnabled(describeInstall(install, pkg.hostRequirement), enabled)
+                  .then(() =>
+                    Promise.all([
+                      client.invalidateQueries({ queryKey: ['plugin-installations'] }),
+                      client.invalidateQueries({ queryKey: installedSkillCatalogKey })
+                    ])
+                  )
+                  .catch((cause: unknown) => setEnableError(standardPluginActionFailure(cause)))
+                  .finally(() => setEnabling(false));
+              }}
+            />
+          )
+        }
       >
+        {enableError && <p role="alert">{enableError}</p>}
         {body}
       </PluginDetailLayout>
     </div>

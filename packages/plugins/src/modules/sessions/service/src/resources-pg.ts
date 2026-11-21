@@ -1,3 +1,4 @@
+import { pendingDeliveryTargetsQuery, type DeliveryRecoveryCursor } from './delivery-recovery.js';
 import { canonicalJson } from './canonical-json.js';
 import type { Pool } from 'pg';
 import type {
@@ -276,21 +277,15 @@ export class PgSessionResourceStore implements SessionResourceStore, SessionDeli
   }
 
   async pendingTargets(
-    limit: number
+    limit: number,
+    after?: DeliveryRecoveryCursor
   ): Promise<Array<{ tenantId: string; manifestId: string; targetId: string }>> {
-    const result = await this.pool.query<{ tenant_id: string; id: string; target_id: string }>(
-      `SELECT m.tenant_id,m.id,t.target_id
-      FROM session_delivery_manifests m CROSS JOIN LATERAL unnest(m.executing_targets) t(target_id)
-      WHERE keeco_owns_execution(m.execution_scope) AND m.status IN ('executing','partial','completed','failed') AND
-        (NOT EXISTS (SELECT 1 FROM jsonb_array_elements(m.receipts) r WHERE r->>'targetId'=t.target_id)
-         OR EXISTS (SELECT 1 FROM jsonb_array_elements(m.receipts) r WHERE r->>'targetId'=t.target_id AND r->>'outcome'='unknown')
-         OR NOT EXISTS (SELECT 1 FROM session_events e JOIN LATERAL jsonb_array_elements(m.receipts) r ON true
-           WHERE e.session_id=m.session_id AND r->>'targetId'=t.target_id
-           AND e.source_event_id='delivery:'||m.id||':receipt:'||t.target_id||':'||(r->>'outcome')))
-      ORDER BY m.updated_at,m.id,t.target_id LIMIT $1`,
-      [Math.max(1, Math.min(100, limit))]
+    const query = pendingDeliveryTargetsQuery('pg', limit, after);
+    const { rows } = await this.pool.query<{ tenant_id: string; id: string; target_id: string }>(
+      query.sql,
+      query.params
     );
-    return result.rows.map((row) => ({
+    return rows.map((row) => ({
       tenantId: row.tenant_id,
       manifestId: row.id,
       targetId: row.target_id

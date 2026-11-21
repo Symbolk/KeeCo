@@ -150,4 +150,4 @@ it('requires an installed OS adapter, explicit domain permission and live OS aut
       await rm(root, { recursive: true, force: true });
     }
   }
-}, 30000);
+});

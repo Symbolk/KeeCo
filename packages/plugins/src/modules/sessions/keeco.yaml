@@ -141,6 +141,28 @@ spec:
         sessions:
           resourceType: sessions
           action: catalog.result
+    agent.executePlan:
+      kind: session
+      entry: keeco-sessions
+      version: 1.0.0
+      title: agent.executePlan
+      description: agent.executePlan
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: agent.executePlan
+    session.member.result:
+      kind: session
+      entry: keeco-sessions
+      version: 1.0.0
+      title: session.member.result
+      description: session.member.result
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: session.member.result
     agent.plan:
       kind: session
       entry: keeco-sessions

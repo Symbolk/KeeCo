@@ -86,7 +86,7 @@ beforeAll(async () => {
   };
   const localOwner = (await host.owners.current())!;
   actor = { tenantId: localOwner.tenantId, userId: localOwner.userId };
-}, 30000);
+});
 afterEach(async () => {
   await owner?.dispose();
   owner = undefined;
@@ -420,7 +420,6 @@ describe('durable project dependency owner', () => {
         } finally {
           await service.dispose();
         }
-      },
-      45000
+      }
     );
 });

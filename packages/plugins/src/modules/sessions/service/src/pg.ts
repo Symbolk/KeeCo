@@ -1,9 +1,9 @@
+import { reconcileItemConflict } from './projection-rebuild-sql.js';
 import { prepareConversationEvent } from './conversation-events.js';
 import {
   ProcessAppendGuard,
   prepareProcessEvent,
-  assertProcessReplay,
-  staleProcessCheckpoint
+  assertProcessReplay
 } from './process-event-integrity.js';
 import { pgExecutor, pgTransaction } from '@keeco/storage';
 import { checkSessionCommitPolicy, commitSessionTransaction } from './commit-policy-pg.js';
@@ -52,9 +52,10 @@ import {
 } from './delegation.js';
 import {
   ITEM_PROJECTION_KIND,
-  staleExternalSnapshot,
+  foldProjectedItem,
   type FoldOutcome,
   type ItemFoldInput,
+  type ItemProjectionSnapshot,
   type SessionProjectionStore
 } from './projection.js';
 import type {
@@ -1624,21 +1625,26 @@ export class PgSessionStore
          FOR UPDATE`,
         [sessionId, scope.tenantId, fold.itemId]
       );
-      if ((existing.rowCount ?? 0) === 1) {
-        const row = requiredRow(existing.rows[0]);
-        if (
-          fold.throughSeq <= num(row.through_seq) ||
-          staleExternalSnapshot(row.payload, fold.payload) ||
-          staleProcessCheckpoint(row.payload, fold.payload)
-        ) {
-          // Replay of an already-folded event: nothing changes.
-          await commitSessionTransaction(this.pool, client);
-          return { folded: false, revision: num(row.revision) };
-        }
+      const row = existing.rows[0];
+      const item = foldProjectedItem(
+        row
+          ? {
+              throughSeq: num(row.through_seq),
+              revision: num(row.revision),
+              payload: (row.payload ?? {}) as Record<string, unknown>
+            }
+          : undefined,
+        fold
+      );
+      if (!item) {
+        await commitSessionTransaction(this.pool, client);
+        return { folded: false, revision: num(requiredRow(row).revision) };
+      }
+      if (row) {
         const updated = await client.query<ItemRow>(
           `UPDATE session_items
            SET revision = revision + 1, through_seq = $4, kind = $5, parent_item_id = $6,
-               audience = $7, payload = payload || $8::jsonb, updated_at = $9
+               audience = $7, payload = $8::jsonb, updated_at = $9
            WHERE session_id = $1 AND tenant_id = $2 AND id = $3
            RETURNING *`,
           [
@@ -1649,15 +1655,7 @@ export class PgSessionStore
             fold.kind,
             fold.parentItemId,
             fold.audience,
-            JSON.stringify({
-              ...((fold.payload as Record<string, unknown>) ?? {}),
-              firstSeq:
-                (row.payload as Record<string, unknown> | null)?.['firstSeq'] ??
-                String(row.through_seq),
-              timelineAt:
-                (row.payload as Record<string, unknown> | null)?.['timelineAt'] ??
-                (fold.payload as Record<string, unknown> | null)?.['timelineAt']
-            }),
+            JSON.stringify(item.payload),
             fold.now
           ]
         );
@@ -1678,10 +1676,7 @@ export class PgSessionStore
           fold.parentItemId,
           fold.audience,
           fold.throughSeq,
-          JSON.stringify({
-            ...((fold.payload as Record<string, unknown>) ?? {}),
-            firstSeq: String(fold.throughSeq)
-          }),
+          JSON.stringify(item.payload),
           fold.now
         ]
       );
@@ -1805,6 +1800,56 @@ export class PgSessionStore
          updated_at = EXCLUDED.updated_at`,
       [sessionId, scope.tenantId, kind, throughSeq, now]
     );
+  }
+
+  async reconcileItemProjection(
+    scope: SessionTenantScope,
+    sessionId: string,
+    snapshot: ItemProjectionSnapshot
+  ) {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const head = await client.query(
+        'SELECT next_event_seq FROM sessions WHERE id=$1 AND tenant_id=$2 FOR UPDATE',
+        [sessionId, scope.tenantId]
+      );
+      if (!head.rows.length || num(head.rows[0].next_event_seq) !== snapshot.nextEventSeq) {
+        await client.query('ROLLBACK');
+        return false;
+      }
+      for (let i = 0; i < snapshot.items.length; i += 200) {
+        await client.query(
+          `INSERT INTO session_items(id,session_id,tenant_id,kind,parent_item_id,audience,revision,through_seq,payload,updated_at)
+          SELECT "itemId",$1,$2,kind,"parentItemId",audience,revision,"throughSeq",payload,$4
+          FROM jsonb_to_recordset($3::jsonb) AS r("itemId" text,kind text,"parentItemId" text,audience text,revision bigint,"throughSeq" bigint,payload jsonb)
+          ${reconcileItemConflict}`,
+          [
+            sessionId,
+            scope.tenantId,
+            JSON.stringify(snapshot.items.slice(i, i + 200)),
+            snapshot.now
+          ]
+        );
+      }
+      await client.query(
+        'DELETE FROM session_items WHERE session_id=$1 AND tenant_id=$2 AND NOT (id=ANY($3::text[]))',
+        [sessionId, scope.tenantId, snapshot.items.map((row) => row.itemId)]
+      );
+      await client.query(
+        `INSERT INTO session_projection_offsets(session_id,source_kind,source_event_id,projection_kind,durable_offset,updated_at)
+        VALUES($1,'session','log',$2,$3,$4) ON CONFLICT(session_id,source_kind,source_event_id,projection_kind)
+        DO UPDATE SET durable_offset=excluded.durable_offset, updated_at=excluded.updated_at`,
+        [sessionId, ITEM_PROJECTION_KIND, snapshot.through, snapshot.now]
+      );
+      await commitSessionTransaction(this.pool, client);
+      return true;
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   async resetItemProjection(scope: SessionTenantScope, sessionId: string): Promise<void> {

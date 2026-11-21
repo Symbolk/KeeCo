@@ -9,6 +9,7 @@ import {
   ASSET_I18N_NAMESPACE,
   documentAssetLocalization,
   localizedAsset,
+  localizedAssetField,
   localizedAssetTags,
   parsePluginPackageMetadata,
   pluginDeclarationDisplay,
@@ -680,6 +681,44 @@ describe('versioned resource package assembly', () => {
     expect(() => assembleManifestPackage(pack({ $ref: '#/$defs/other' }))).toThrow(
       'cannot be resolved'
     );
+  });
+
+  it('carries developer and source from a plugin or skill manifest', () => {
+    const assembly = assembleManifestPackage([
+      file(
+        'keeco.yaml',
+        `apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: sample
+  developer: Ada
+  source: 工作室
+  i18n:
+    en:
+      source: Studio
+spec:
+  contains:
+    skills:
+      - brief
+---
+apiVersion: keeco.dev/v1alpha1
+kind: Skill
+metadata:
+  name: brief
+  developer: Ada
+  source: 工作室
+spec:
+  path: skills/brief/SKILL.md
+`
+      ),
+      file('skills/brief/SKILL.md', '---\nname: brief\ndescription: Brief\n---\nWrite it.\n')
+    ]);
+    const pluginPart = assembly.parts.get('Plugin/sample');
+    const skillPart = assembly.parts.get('Skill/brief');
+    if (pluginPart?.asset.kind !== 'Plugin') throw Error('missing plugin');
+    expect(pluginPart.asset.contract).toMatchObject({ developer: 'Ada', source: '工作室' });
+    expect(skillPart?.resource.metadata).toMatchObject({ developer: 'Ada', source: '工作室' });
+    expect(localizedAssetField(pluginPart.display, 'source', 'en')).toBe('Studio');
   });
 
   it('applies external DSH rows to the supplied base in order, leaving the original base intact', () => {

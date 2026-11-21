@@ -28,7 +28,7 @@ it('validates a repeated DOCX reference using one prepared source under the real
   } finally {
     await f.cleanup();
   }
-}, 30000);
+});
 
 it('reads each live native proof once per state fence and reuses only its immutable request facts', async () => {
   const f = await filesNativeModelFixture(
@@ -55,7 +55,7 @@ it('reads each live native proof once per state fence and reuses only its immuta
     nativeReads.mockRestore();
     await f.cleanup();
   }
-}, 30000);
+});
 
 it('revalidates original tool sources using only the sealed native request before model consumption', async () => {
   let denied = false;
@@ -91,7 +91,7 @@ it('revalidates original tool sources using only the sealed native request befor
   } finally {
     await f.cleanup();
   }
-}, 30000);
+});
 
 it.each(['none', 'original', 'adopted'] as const)(
   'validates real SQLite native model dispatch with %s attachment evidence',
@@ -131,8 +131,7 @@ it.each(['none', 'original', 'adopted'] as const)(
     } finally {
       await f.cleanup();
     }
-  },
-  30000
+  }
 );
 
 it.each(['original', 'adopted'] as const)(
@@ -148,8 +147,7 @@ it.each(['original', 'adopted'] as const)(
     } finally {
       await f.cleanup();
     }
-  },
-  30000
+  }
 );
 it.each(['missing', 'unaccepted', 'changed', 'wrong-order', 'future-receipt'] as const)(
   'refuses %s original initial Run evidence',
@@ -186,8 +184,7 @@ it.each(['missing', 'unaccepted', 'changed', 'wrong-order', 'future-receipt'] as
     } finally {
       await f.cleanup();
     }
-  },
-  30000
+  }
 );
 it('does not treat another missing adopted Session input as initial Run evidence', async () => {
   const f = await filesNativeModelFixture('none', undefined, true);
@@ -198,7 +195,7 @@ it('does not treat another missing adopted Session input as initial Run evidence
   } finally {
     await f.cleanup();
   }
-}, 30000);
+});
 
 it('refuses a sealed non-user message claiming the initial user receipt', async () => {
   const f = await filesNativeModelFixture('none', undefined, 'wrong-role');
@@ -209,7 +206,7 @@ it('refuses a sealed non-user message claiming the initial user receipt', async 
   } finally {
     await f.cleanup();
   }
-}, 30000);
+});
 
 it('discards only an exact previously entered model’s in-flight read on SQLite takeover', async () => {
   const f = await filesNativeModelFixture('none');
@@ -227,4 +224,4 @@ it('discards only an exact previously entered model’s in-flight read on SQLite
   } finally {
     await f.cleanup();
   }
-}, 30000);
+});

@@ -217,4 +217,4 @@ it('admits only an explicitly bound installed sync and retains policy, invocatio
     await host.close();
     await rm(root, { recursive: true, force: true });
   }
-}, 30_000);
+});

@@ -229,4 +229,4 @@ it('routes meeting analysis through the selected enterprise connection and recov
     await host?.close();
     await rm(root, { recursive: true, force: true });
   }
-}, 30000);
+});

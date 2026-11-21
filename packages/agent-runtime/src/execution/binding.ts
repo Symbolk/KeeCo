@@ -926,7 +926,17 @@ export function buildExecutionBinding(
     assertDigest(source.agentDebug.behaviorDigest, 'agentDebug.behaviorDigest');
   }
   if (source.graph !== undefined) {
-    if ((!source.agent && !source.agentDebug) || source.model !== null)
+    if (
+      (source.graph.fragment
+        ? !!source.agent ||
+          !!source.agentDebug ||
+          !source.tools.length ||
+          source.tools.some(
+            (tool) => !['session.resource.read', 'session.member.result'].includes(tool.capability)
+          )
+        : !source.agent && !source.agentDebug) ||
+      source.model !== null
+    )
       throw new Error('execution binding: graph requires an agent and no implicit primary model');
     assertBoundGraph(source.graph, checkModel);
   }
@@ -1249,7 +1259,7 @@ export function isBindingIntact(binding: ExecutionBinding): boolean {
     if (
       !binding.graph ||
       binding.model !== null ||
-      (!binding.agent && !binding.agentDebug) ||
+      (!binding.agent && !binding.agentDebug && !binding.graph.fragment) ||
       Boolean(binding.agent && binding.agentDebug) ||
       binding.compilerVersion !== GRAPH_BINDING_COMPILER_VERSION
     )

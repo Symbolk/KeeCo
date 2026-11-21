@@ -9,6 +9,8 @@
  * supersedes them by construction (UX §5).
  */
 
+import { staleProcessCheckpoint } from './process-event-integrity.js';
+import { SessionError } from './domain.js';
 import type { SessionItemKind, SessionItemView } from '@keeco/contracts';
 import type {
   AppendEventInput,
@@ -42,6 +44,49 @@ export interface ItemFoldInput {
   readonly throughSeq: number;
   readonly payload: unknown;
   readonly now: Date;
+}
+
+export type RebuiltItem = Omit<ItemFoldInput, 'now' | 'payload'> & {
+  revision: number;
+  payload: Record<string, unknown>;
+};
+
+/** A complete item after folding one event, using the same checkpoint rules as live projection. */
+export function foldProjectedItem(
+  previous: Pick<RebuiltItem, 'throughSeq' | 'payload' | 'revision'> | undefined,
+  fold: Omit<ItemFoldInput, 'now'>
+): RebuiltItem | null {
+  const incoming = (fold.payload ?? {}) as Record<string, unknown>;
+  if (
+    previous &&
+    (fold.throughSeq <= previous.throughSeq ||
+      staleExternalSnapshot(previous.payload, incoming) ||
+      staleProcessCheckpoint(previous.payload, incoming))
+  )
+    return null;
+  return {
+    itemId: fold.itemId,
+    kind: fold.kind,
+    parentItemId: fold.parentItemId,
+    audience: fold.audience,
+    throughSeq: fold.throughSeq,
+    revision: (previous?.revision ?? 0) + 1,
+    payload: previous
+      ? {
+          ...previous.payload,
+          ...incoming,
+          firstSeq: previous.payload.firstSeq ?? String(previous.throughSeq),
+          timelineAt: previous.payload.timelineAt ?? incoming.timelineAt
+        }
+      : { ...incoming, firstSeq: String(fold.throughSeq) }
+  };
+}
+
+export interface ItemProjectionSnapshot {
+  items: RebuiltItem[];
+  nextEventSeq: number;
+  through: number;
+  now: Date;
 }
 
 export interface FoldOutcome {
@@ -99,6 +144,13 @@ export interface SessionProjectionStore {
     throughSeq: number,
     now: Date
   ): Promise<void>;
+
+  /** Publish the full replay atomically, retaining surviving source rows. False means the log advanced. */
+  reconcileItemProjection(
+    scope: SessionTenantScope,
+    sessionId: string,
+    snapshot: ItemProjectionSnapshot
+  ): Promise<boolean>;
 
   /** Recovery/admin: delete the session's item rows and reset the watermark. */
   resetItemProjection(scope: SessionTenantScope, sessionId: string): Promise<void>;
@@ -295,7 +347,7 @@ export function compactModelCallPayload(payload: Record<string, unknown>): Recor
 
 /**
  * The folder itself. `advance` is the steady-state entry (fold whatever is
- * new); `rebuild` proves derivability by resetting and refolding from zero.
+ * new); `rebuild` reconciles a fresh replay with the stored items.
  */
 export class SessionItemProjection {
   private readonly store: SessionStore & SessionProjectionStore;
@@ -336,14 +388,45 @@ export class SessionItemProjection {
     return { foldedEvents, throughSeq: through };
   }
 
-  /** Refold from zero after resetting — the rebuildability proof. */
+  /** Replay before publishing so a rebuild never withdraws a surviving source. */
   async rebuild(
     scope: SessionTenantScope,
     sessionId: string,
     now: Date = new Date()
   ): Promise<{ foldedEvents: number; throughSeq: number }> {
-    await this.store.resetItemProjection(scope, sessionId);
-    return this.advance(scope, sessionId, now);
+    const items = new Map<string, RebuiltItem>();
+    let through = -1,
+      foldedEvents = 0;
+    for (;;) {
+      const session = await this.store.getSession(scope, sessionId);
+      if (!session) throw new SessionError('session_not_found', 'Session not found');
+      while (through < session.nextEventSeq - 1) {
+        const { events } = await this.store.listEvents(scope, sessionId, {
+          afterSeq: through,
+          limit: 200
+        });
+        const rows = events.filter((row) => row.seq < session.nextEventSeq);
+        if (!rows.length) break;
+        for (const row of rows) {
+          const fold = this.foldOf(row);
+          if (fold) {
+            const updated = foldProjectedItem(items.get(fold.itemId), fold);
+            if (updated) items.set(fold.itemId, updated);
+          }
+          foldedEvents++;
+          through = row.seq;
+        }
+      }
+      if (
+        await this.store.reconcileItemProjection(scope, sessionId, {
+          items: [...items.values()],
+          nextEventSeq: session.nextEventSeq,
+          through,
+          now
+        })
+      )
+        return { foldedEvents, throughSeq: through };
+    }
   }
 
   /**

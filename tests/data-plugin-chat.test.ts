@@ -602,7 +602,7 @@ it('can inspect the tool catalog without loading a session plugin', async () => 
     statusOnly = false;
     projectReadSequence = null;
   }
-}, 25000);
+});
 
 it('loads DataMind only after discovering a data tool in an ordinary chat', async () => {
   statusOnly = true;
@@ -636,7 +636,7 @@ it('loads DataMind only after discovering a data tool in an ordinary chat', asyn
   } finally {
     statusOnly = false;
   }
-}, 25000);
+});
 
 it('uses the prepared native application without legacy installation and seals through the existing session API', async () => {
   const [first, second] = await Promise.all([catalog(), catalog()]);
@@ -863,7 +863,7 @@ it('stops its original run after an observation timeout before another protocol 
   } finally {
     statusOnly = prior;
   }
-}, 30000);
+});
 it('uploads files through the real API and ingests with empty arguments, automatic types, replay and original evidence', async () => {
   // This end-to-end case parses and rechecks DOCX plus three CSV attachments.
   // Allow the full-host authorization and evidence pipeline to finish under suite load;
@@ -1057,7 +1057,7 @@ it('does not discover uploaded files from another chat merely by guessing their 
   } finally {
     ingestOnlyArgs = null;
   }
-}, 25000);
+});
 it('ingests a real project PPTX without attachments and includes project context on the model wire', async () => {
   await writeFile(
     join(projectFolder, '首开.pptx'),
@@ -1321,7 +1321,7 @@ it('keeps every exported data operation available with historical settings unset
       .map((tool) => tool.capability)
       .sort()
   ).toEqual([...DATA_APPLICATION_PERMISSIONS].sort());
-}, 30000);
+});
 
 it('preserves native binding, original references across a real host restart', async () => {
   expect(uploadedSessionId).toBeTruthy();
@@ -1490,7 +1490,7 @@ it('consumes original method-search evidence with omitted schema defaults on the
     methodOnly = false;
     statusOnly = prior;
   }
-}, 30000);
+});
 
 it('restores an actual archive through the native Session and preserves its source in the model input', async () => {
   const content = JSON.stringify({ format: 'keeco-data-bundle', version: 1, sources: [] });
@@ -1552,7 +1552,7 @@ it('restores an actual archive through the native Session and preserves its sour
     statusOnly = prior;
     await setHostPluginEnabled(runtime, projectsItemId, true);
   }
-}, 30000);
+});
 
 it('restores an actual project archive and consumes the original receipt after new generations are allocated', async () => {
   const path = 'restore-source.txt';

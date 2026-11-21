@@ -6,7 +6,7 @@ import { nativeToolParameters } from './tool-parameters.js';
 import { withAgentBindingUse, type AgentBindingUseGuard } from '../agent-binding-use.js';
 import { localizedAssetField } from '@keeco/contracts';
 import { ownedToolMediaBlocks } from './tool-media.js';
-import { nativeToolDispatchOf } from './tool-dispatch-reference.js';
+import { nativeToolDispatchOf, nativeChildWaitOf } from './tool-dispatch-reference.js';
 /**
  * Native ToolDefinitions over the KeeCo tool inventory (handoff B05).
  *
@@ -64,6 +64,7 @@ export type NativeToolInvoker = (
   dispatch?: {
     readonly callId: string;
     readonly native?: import('@keeco/contracts').NativeToolDispatchReference;
+    readonly waitForChild?: <T>(work: () => Promise<T>, signal: AbortSignal) => Promise<T>;
     readonly toolCatalog?: readonly ModelToolSpec[];
   }
 ) => Promise<Record<string, unknown>>;
@@ -102,6 +103,7 @@ export interface NativeToolBridgeInput {
   readonly leaseFor?: NativeCallLeaseProvider;
   /** The dispatching host owns the reference even when this definition came from a pinned archive. */
   readonly dispatchOf?: typeof nativeToolDispatchOf;
+  readonly childWaitOf?: typeof nativeChildWaitOf;
   /** Name prefix for registration; tools register under `<prefix>.<id>` when set. */
   readonly namePrefix?: string;
 }
@@ -395,7 +397,12 @@ export function defineNativeToolDefinitions(
             ];
           });
           const native = (input.dispatchOf ?? nativeToolDispatchOf)(exec);
+          const waitForChild =
+            spec.id === 'agent.executePlan'
+              ? (input.childWaitOf ?? nativeChildWaitOf)(exec)
+              : undefined;
           const result = await input.invoke(spec.id, record, run, signal, {
+            ...(waitForChild ? { waitForChild } : {}),
             callId: exec.callId,
             ...(native ? { native } : {}),
             ...(toolCatalog ? { toolCatalog } : {})

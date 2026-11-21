@@ -17,7 +17,7 @@ import {
 import { orderedItems } from './sessionReducer';
 export type ReplyFailureKind = 'model' | 'blocked' | 'incomplete';
 export type TimelineEntry =
-  | { kind: 'item'; item: SessionItemView; retainedStep?: true }
+  | { kind: 'item'; item: SessionItemView; retainedStep?: true; memberArrival?: string }
   | { kind: 'preview'; itemId: string; runId?: string | undefined };
 export interface ProcessEntry {
   kind: 'process';

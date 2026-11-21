@@ -20,9 +20,22 @@ function mount(child: React.ReactNode) {
   );
 }
 const target = [{ key: 'codex', label: 'Codex', projects: true }];
+function deferred() {
+  let settle!: () => void;
+  return {
+    promise: new Promise<void>((resolve) => {
+      settle = resolve;
+    }),
+    settle: () => settle()
+  };
+}
+function installDialog() {
+  return screen.findByRole('dialog', { name: '安装到 KeeCo' });
+}
 it('scans the selected project and imports the selected skill once', async () => {
   vi.mocked(apiGet).mockResolvedValue(target);
   let installed = false;
+  const gate = deferred();
   vi.mocked(apiCommand).mockImplementation(async (path) => {
     if (path.endsWith('/previous-links')) return [];
     if (path.endsWith('/project')) return { id: 'project-id', path: '/example/project' };
@@ -39,6 +52,7 @@ it('scans the selected project and imports the selected skill once', async () =>
         }
       ];
     if (path.endsWith('/import')) {
+      await gate.promise;
       installed = true;
       return {};
     }
@@ -50,6 +64,15 @@ it('scans the selected project and imports the selected skill once', async () =>
   fireEvent.click(screen.getByRole('button', { name: '扫描 Codex' }));
   await screen.findByText('Read notes');
   fireEvent.click(screen.getByRole('button', { name: '安装到 KeeCo' }));
+  const dialog = await installDialog();
+  expect(within(dialog).getByRole('status').textContent).toBe('正在安装');
+  expect((within(dialog).getByRole('button', { name: '关闭' }) as HTMLButtonElement).disabled).toBe(
+    true
+  );
+  gate.settle();
+  expect((await within(dialog).findByRole('status')).textContent).toBe('已安装');
+  fireEvent.click(within(dialog).getByRole('button', { name: '关闭' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(await screen.findByText('已安装')).toBeTruthy();
   expect(apiCommand).toHaveBeenCalledWith('/api/v1/standard-plugins/frameworks/import', {
     key: 'one',
@@ -60,6 +83,7 @@ it('scans the selected project and imports the selected skill once', async () =>
 it('installs every skill chosen with the checkboxes', async () => {
   vi.mocked(apiGet).mockResolvedValue(target);
   const installed = new Set<string>();
+  const gates: ReturnType<typeof deferred>[] = [];
   vi.mocked(apiCommand).mockImplementation(async (path, body) => {
     if (path.endsWith('/previous-links')) return [];
     if (path.endsWith('/scan'))
@@ -73,6 +97,9 @@ it('installs every skill chosen with the checkboxes', async () => {
         state: installed.has(key) ? 'installed' : 'available'
       }));
     if (path.endsWith('/import')) {
+      const gate = deferred();
+      gates.push(gate);
+      await gate.promise;
       installed.add((body as { key: string }).key);
       return {};
     }
@@ -82,6 +109,15 @@ it('installs every skill chosen with the checkboxes', async () => {
   fireEvent.click(await screen.findByRole('button', { name: '扫描 Codex' }));
   fireEvent.click(await screen.findByRole('checkbox', { name: '全选' }));
   fireEvent.click(screen.getByRole('button', { name: '安装所选' }));
+  const dialog = await installDialog();
+  expect(within(dialog).getByText('正在安装 1 / 2')).toBeTruthy();
+  expect(within(dialog).getByText('等待安装')).toBeTruthy();
+  gates[0]?.settle();
+  expect(await within(dialog).findByText('正在安装 2 / 2')).toBeTruthy();
+  gates[1]?.settle();
+  expect(await within(dialog).findByText('已安装 2 个')).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole('button', { name: '关闭' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(await screen.findAllByText('已安装')).toHaveLength(2);
   expect(apiCommand).toHaveBeenCalledWith('/api/v1/standard-plugins/frameworks/import', {
     key: 'one',
@@ -91,6 +127,50 @@ it('installs every skill chosen with the checkboxes', async () => {
     key: 'two',
     framework: 'codex'
   });
+});
+it('reports a failed skill and continues with the rest', async () => {
+  vi.mocked(apiGet).mockResolvedValue(target);
+  const installed = new Set<string>();
+  const gates: ReturnType<typeof deferred>[] = [];
+  vi.mocked(apiCommand).mockImplementation(async (path, body) => {
+    if (path.endsWith('/previous-links')) return [];
+    if (path.endsWith('/scan'))
+      return ['one', 'two'].map((key) => ({
+        key,
+        name: key,
+        description: key,
+        scope: 'user',
+        path: '/' + key,
+        enabled: true,
+        state: installed.has(key) ? 'installed' : 'available'
+      }));
+    if (path.endsWith('/import')) {
+      const gate = deferred();
+      gates.push(gate);
+      await gate.promise;
+      const key = (body as { key: string }).key;
+      if (key === 'one') throw new Error('技能清单已更改，请重新扫描。');
+      installed.add(key);
+      return {};
+    }
+    throw new Error('unexpected request');
+  });
+  mount(<FrameworkSkills owner="local-owner:test" />);
+  fireEvent.click(await screen.findByRole('button', { name: '扫描 Codex' }));
+  fireEvent.click(await screen.findByRole('checkbox', { name: '全选' }));
+  fireEvent.click(screen.getByRole('button', { name: '安装所选' }));
+  const dialog = await installDialog();
+  gates[0]?.settle();
+  expect((await within(dialog).findByRole('alert')).textContent).toBe(
+    '技能清单已更改，请重新扫描。'
+  );
+  expect(within(dialog).getByText('正在安装 2 / 2')).toBeTruthy();
+  gates[1]?.settle();
+  expect(await within(dialog).findByText('1 个已安装，1 个失败')).toBeTruthy();
+  fireEvent.click(within(dialog).getByRole('button', { name: '关闭' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(await screen.findByRole('button', { name: '安装到 KeeCo' })).toBeTruthy();
+  expect(screen.getByText('已安装')).toBeTruthy();
 });
 it('shows the observed source and offers removal after link verification', async () => {
   const detail = {

@@ -85,7 +85,8 @@ export class LocalFolderRunLedger extends SqliteRunLedgerPort {
   }
   override async beginDispatch(input: Begin): ReturnType<RunLedgerPort['beginDispatch']> {
     const reviewed = input.reviewedResourceInputIds;
-    if (!reviewed || input.replayOnly) return super.beginDispatch(input);
+    if (!reviewed || input.replayOnly || input.intent?.childWait === 'session-plan-v1')
+      return super.beginDispatch(input);
     const { runId, runtimeSessionId, writerFence } = input.ownership;
     return this.db.coordinate('agent-run:' + runId, async () => {
       const run = await this.runs.getRun(runId);

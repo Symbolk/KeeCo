@@ -1,3 +1,4 @@
+import type { DeliveryRecoveryCursor } from './delivery-recovery.js';
 import { canonicalJson } from './canonical-json.js';
 import type {
   DeliveryManifest,
@@ -213,17 +214,31 @@ export class InMemorySessionResourceStore implements SessionResourceStore, Sessi
   }
 
   async pendingTargets(
-    limit: number
+    limit: number,
+    after?: DeliveryRecoveryCursor
   ): Promise<Array<{ tenantId: string; manifestId: string; targetId: string }>> {
-    return [...this.manifests.values()]
-      .flatMap((manifest) =>
-        manifest.executing.map((targetId) => ({
-          tenantId: manifest.tenantId,
-          manifestId: manifest.manifestId,
-          targetId
-        }))
-      )
-      .slice(0, Math.max(1, Math.min(100, limit)));
+    const rows = [...this.manifests.values()].flatMap((manifest) =>
+      manifest.executing.map((targetId) => ({
+        tenantId: manifest.tenantId,
+        manifestId: manifest.manifestId,
+        targetId
+      }))
+    );
+    rows.sort(
+      (a, b) => a.manifestId.localeCompare(b.manifestId) || a.targetId.localeCompare(b.targetId)
+    );
+    const next = after
+      ? rows.findIndex(
+          (row) =>
+            row.manifestId.localeCompare(after.manifestId) > 0 ||
+            (row.manifestId === after.manifestId && row.targetId.localeCompare(after.targetId) > 0)
+        )
+      : 0;
+    const start = Math.max(0, next);
+    return [...rows.slice(start), ...rows.slice(0, start)].slice(
+      0,
+      Math.max(1, Math.min(100, limit))
+    );
   }
 
   async getManifest(

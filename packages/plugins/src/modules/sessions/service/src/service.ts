@@ -107,6 +107,7 @@ export interface SessionExecutionPort {
     stopEpoch?: number;
     parentRunId?: string;
     runRole?: 'root' | 'continuation' | 'child';
+    sessionPlan?: { callId: string; proposal: import('@keeco/contracts').SessionPlan };
     /** Explicit child inputs only; a child never receives Session history. */
     contextInputs?: Record<string, unknown>;
   }): Promise<

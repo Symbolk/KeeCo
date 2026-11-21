@@ -147,3 +147,4 @@ export {
   createProcessPublisher,
   type ProcessCheckpointInput
 } from './process-events.js';
+export * from './delegation-command-pg.js';

@@ -11,7 +11,7 @@ import { BookOpen, ExternalLink, MessageCircle, MoreHorizontal, Settings } from 
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { externalAgentIcons } from '@keeco/shared/assets/logos/coding-agents';
 import { PluginCatalogStatus } from '../PluginCatalogStatus';
-import { ExternalAgentDetail } from './ExternalAgentDetail';
+import { ExternalAgentDetail, ExternalAgentListSwitch } from './ExternalAgentDetail';
 import { capabilityDetailHref, capabilitySettingsHref } from './capabilityNavigation';
 import { agentDescriptions, agentStateLabels } from '../../permissions/externalAgentPresentation';
 import { loadNativeAgentCatalog } from '../../permissions/nativeAgentCatalog';
@@ -245,61 +245,68 @@ export function ExternalAgentsCatalog({
             description={copy(agentDescriptions[agent.provider])}
             meta={[copy('本机'), agent.connectionProtocol].filter(Boolean).join(' · ')}
             actions={
-              <Dropdown
-                trigger={['click']}
-                placement="bottomRight"
-                menu={{
-                  items: [
-                    {
-                      key: 'start',
-                      label: copy('开始会话'),
-                      icon: <MessageCircle size={16} />,
-                      disabled: !ready
-                    },
-                    { key: 'manage', label: copy('管理'), icon: <Settings size={16} /> },
-                    {
-                      key: 'history',
-                      label: copy('查看项目与会话'),
-                      icon: <BookOpen size={16} />,
-                      disabled: !agent.installed || loadingHistory || catalog.loading
-                    },
-                    ...(!agent.installed && guide
-                      ? [
-                          {
-                            key: 'guide',
-                            label: (
-                              <a href={guide} target="_blank" rel="noopener noreferrer">
-                                {copy('安装指南')}
-                              </a>
-                            ),
-                            icon: <ExternalLink size={16} />
-                          }
-                        ]
-                      : [])
-                  ],
-                  onClick: ({ key }) => {
-                    if (key === 'start') start(agent);
-                    if (key === 'manage') {
-                      checkConnections();
-                      navigate(
-                        capabilitySettingsHref(
-                          'agents',
-                          { external: agent.provider },
-                          management ? (params.get('returnTo') ?? undefined) : manageHref(agent)
-                        ),
-                        { state: context('external:' + agent.provider) }
-                      );
+              <>
+                {agent.installed &&
+                  agent.state !== 'unsupported' &&
+                  agent.state !== 'not-installed' && (
+                    <ExternalAgentListSwitch agent={agent} onChanged={checkConnections} />
+                  )}
+                <Dropdown
+                  trigger={['click']}
+                  placement="bottomRight"
+                  menu={{
+                    items: [
+                      {
+                        key: 'start',
+                        label: copy('开始会话'),
+                        icon: <MessageCircle size={16} />,
+                        disabled: !ready
+                      },
+                      { key: 'manage', label: copy('管理'), icon: <Settings size={16} /> },
+                      {
+                        key: 'history',
+                        label: copy('查看项目与会话'),
+                        icon: <BookOpen size={16} />,
+                        disabled: !agent.installed || loadingHistory || catalog.loading
+                      },
+                      ...(!agent.installed && guide
+                        ? [
+                            {
+                              key: 'guide',
+                              label: (
+                                <a href={guide} target="_blank" rel="noopener noreferrer">
+                                  {copy('安装指南')}
+                                </a>
+                              ),
+                              icon: <ExternalLink size={16} />
+                            }
+                          ]
+                        : [])
+                    ],
+                    onClick: ({ key }) => {
+                      if (key === 'start') start(agent);
+                      if (key === 'manage') {
+                        checkConnections();
+                        navigate(
+                          capabilitySettingsHref(
+                            'agents',
+                            { external: agent.provider },
+                            management ? (params.get('returnTo') ?? undefined) : manageHref(agent)
+                          ),
+                          { state: context('external:' + agent.provider) }
+                        );
+                      }
+                      if (key === 'history') void history(agent);
                     }
-                    if (key === 'history') void history(agent);
-                  }
-                }}
-              >
-                <IconButton
-                  label={copy('{{v0}}的更多操作', { v0: agent.name })}
-                  icon={<MoreHorizontal size={16} />}
-                  aria-haspopup="menu"
-                />
-              </Dropdown>
+                  }}
+                >
+                  <IconButton
+                    label={copy('{{v0}}的更多操作', { v0: agent.name })}
+                    icon={<MoreHorizontal size={16} />}
+                    aria-haspopup="menu"
+                  />
+                </Dropdown>
+              </>
             }
           />
         );

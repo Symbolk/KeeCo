@@ -2,6 +2,7 @@ import type { GenuiStore } from '@keeco/plugins/interactions';
 import type { RunRecord, CallRecord } from '@keeco/agent-runtime';
 import type { SessionItemView } from '@keeco/contracts';
 import { withSessionProcess } from '@keeco/session/process-projection';
+import { sessionMemberFacts } from './session-member-participation.js';
 import {
   readLegacySessionModelMessage,
   readSessionAssistantMessage,
@@ -34,7 +35,8 @@ export interface HydrationSources {
     listCalls(id: string): Promise<readonly LegacyMessageCall[]>;
   };
   ledger: { loadCorrelations(id: string): Promise<readonly NativeMessageCall[]> };
-  questions?: Pick<SessionDelegationStore, 'getQuestion'>;
+  questions?: Pick<SessionDelegationStore, 'getQuestion'> &
+    Partial<Pick<SessionDelegationStore, 'getDelegation'>>;
   admission: Pick<SessionAdmissionStore, 'getInput'>;
   resources: Pick<GenuiStore, 'getSurface'>;
   runBelongsToSession: (runId: string, sessionId: string) => Promise<boolean>;
@@ -79,6 +81,33 @@ export async function hydrateSessionItems(
       delete item.requestedExecution;
     }
     let payload = (item.payload ?? {}) as Record<string, unknown>;
+    if (Object.hasOwn(payload, 'memberMessage')) {
+      payload = { ...payload };
+      delete payload.memberMessage;
+      item = { ...item, payload };
+    }
+    if (
+      item.kind === 'call' &&
+      payload.lastEventType === 'delegation.updated' &&
+      (!payload.participantKind ||
+        !payload.participation ||
+        (!payload.memberAgentId &&
+          ['assigned', 'self'].includes(
+            (payload.participation as { kind?: string })?.kind ?? ''
+          ))) &&
+      typeof payload.delegationId === 'string' &&
+      item.itemId === 'delegation:' + payload.delegationId
+    ) {
+      const row = await sources.questions?.getDelegation?.(
+        scope,
+        item.sessionId,
+        payload.delegationId
+      );
+      if (row && row.parentRunId === payload.parentRunId) {
+        payload = { ...payload, ...sessionMemberFacts(row) };
+        item = { ...item, payload };
+      }
+    }
     if (
       item.kind === 'agent_message' &&
       !payload['externalActivity'] &&
@@ -118,6 +147,29 @@ export async function hydrateSessionItems(
       ) {
         run = candidate;
         payload = { ...payload, agentProfile: run.agentProfile ?? null };
+        if (
+          run.runRole === 'child' &&
+          item.kind === 'call' &&
+          item.parentItemId &&
+          typeof payload.callId === 'string'
+        ) {
+          const id = payload.callId;
+          const native =
+            item.itemId === `native-call:${run.id}:${id}` &&
+            (payload.kind === 'model' || payload.tool === 'agent.finish')
+              ? (await getCalls(run.id)).find((call) => call.callId === id)
+              : undefined;
+          const legacy =
+            item.itemId === 'call:' + id && payload.kind === 'model'
+              ? (await getLegacyCalls(run.id)).find((call) => call.id === id)
+              : undefined;
+          const message = native
+            ? readSessionAssistantMessage(native)
+            : legacy
+              ? readLegacySessionModelMessage(legacy)
+              : null;
+          if (message?.text) payload.memberMessage = message.text;
+        }
         // Older terminal runs can retain an unexecuted approval intent. It
         // cannot be approved or dispatched; repair the read projection without
         // rewriting the historical approval decision or executing its effect.

@@ -33,6 +33,7 @@ Agent Plugins 的可移植单元是 Skill 和 MCP，适合独立分发。Cordis 
 | `kind`                                     | 必填。区分大小写，取 `Plugin`、`Agent`、`Skill`、`Mcp` 或 `Workflow`。                                                |
 | `metadata.name`                            | 必填。使用 DNS 子域名格式。同一发行包内，相同 API 组、相同资源类型的名称唯一，版本不参与区分。Skill 和 Mcp 可以同名。 |
 | `metadata.displayName`、`metadata.summary` | 可选。默认展示名和简介。国际化文案使用相同的字段名。                                                                  |
+| `metadata.developer`、`metadata.source`    | 可选。插件和技能的开发者与来源。国际化文案使用相同的字段名。                                                          |
 | `metadata.icon`                            | 可选。资源自己的图标。支持包内图片路径、HTTP(S) 图片地址、内联 SVG 和 Base64 图片数据 URL。                           |
 | `metadata.purpose`、`metadata.section`     | 可选。分别指定资源用途和目录分区，取值见[作者指南](authoring.md#每个资源的-metadata)。                                |
 | `metadata.i18n`、`metadata.tags`           | 五类资源各自填写翻译。标签按语言键列出字符串，数量和顺序由该资源在该语言下单独决定。                                  |

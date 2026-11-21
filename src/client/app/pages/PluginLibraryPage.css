@@ -398,22 +398,6 @@
 :is(.plugin-record, .plugin-settings-record) .plugin-detail-metadata .plugin-detail-facts {
   grid-template-columns: minmax(0, 1fr);
 }
-.plugin-member-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  border: 1px solid var(--keeco-color-split);
-  border-radius: var(--keeco-radius-lg);
-}
-.plugin-member-list > li + li {
-  border-top: 1px solid var(--keeco-color-split);
-}
-.plugin-member-list .plugin-member-open {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  column-gap: var(--keeco-space-3);
-}
 .plugin-member-mark {
   display: grid;
   place-items: center;
@@ -428,23 +412,12 @@
   background: var(--keeco-color-info-soft);
   color: var(--keeco-color-info-on-soft);
 }
-.plugin-member-copy {
-  display: grid;
-  gap: var(--keeco-space-1);
-}
-.plugin-member-copy strong,
 .plugin-member-heading h2 {
   color: var(--keeco-color-text-heading);
 }
-.plugin-member-copy > span,
 .plugin-member-context,
-.plugin-member-arrow,
 .plugin-member-facts dt {
   color: var(--keeco-color-text-secondary);
-}
-.plugin-member-copy > span {
-  font-size: var(--keeco-font-label);
-  line-height: var(--keeco-leading-body);
 }
 .plugin-member-heading {
   display: flex;

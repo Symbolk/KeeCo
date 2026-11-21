@@ -1,3 +1,4 @@
+import { enableMemoryHighlightRetention } from '@keeco/highlights';
 import type { FastifyInstance } from 'fastify';
 import type { Context } from '@keeco/cordis';
 import type { SqliteDatabase } from '@keeco/storage';
@@ -15,7 +16,11 @@ export async function openLocalMemory(
 ) {
   const owner = await openLocalMemoryOwner({
     ...options,
-    openStore: (authority) => SqliteCoreMemory.open(options.db, authority)
+    openStore: async (authority) => {
+      const store = await SqliteCoreMemory.open(options.db, authority);
+      await enableMemoryHighlightRetention(options.db);
+      return store;
+    }
   });
   await registerCoreMemoryRoutes(
     options.app,

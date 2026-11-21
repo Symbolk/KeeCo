@@ -465,23 +465,22 @@ it('uses native installation, MCP approval and lifecycle on SQLite and resumes o
   expect(await page.locator('body').innerText()).not.toContain('hidden-argument');
   await page.getByRole('textbox', { name: '搜索MCP' }).fill('');
   await page.getByRole('link', { name: '注册中心', exact: true }).click();
-  const embedded = page.getByRole('listitem').filter({ hasText: 'LinkeeMem' });
-  await embedded.getByText('Server', { exact: true }).waitFor();
-  await embedded.getByText('Client', { exact: true }).waitFor();
-  expect(await embedded.innerText()).toContain('memory.write');
-  await embedded.getByRole('button', { name: '管理共享' }).click();
-  const memoryDialog = page.getByRole('dialog');
-  await memoryDialog.getByRole('checkbox', { name: '个人记忆 读取' }).check();
-  await memoryDialog.getByRole('button', { name: '仅授权' }).click();
-  await memoryDialog.getByRole('heading', { name: 'Codex 已获授权' }).waitFor();
-  await memoryDialog.getByRole('button', { name: '完成', exact: true }).click();
-  await memoryDialog.waitFor({ state: 'hidden' });
-  const publication = page
-    .getByRole('listitem')
-    .filter({ hasText: '待办' })
-    .filter({ has: page.getByRole('button', { name: '管理共享' }) });
-  await publication.getByRole('button', { name: '管理共享' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: '仅授权' }).waitFor();
+  await page.getByText('尚未登记 MCP 服务', { exact: true }).waitFor();
+  expect(await page.getByRole('listitem').filter({ hasText: 'LinkeeMem' }).count()).toBe(0);
+  expect(await page.getByRole('listitem').filter({ hasText: '待办' }).count()).toBe(0);
+  // Plugin-owned services keep their sharing controls inside the owning plugin.
+  await page.goto(origin + '/market/plugins?plugin=linkeemem');
+  await page.getByRole('button', { name: '安装并启动服务', exact: true }).click();
+  await page.getByRole('heading', { name: '记忆服务已启动', exact: true }).waitFor();
+  await page.getByRole('link', { name: '管理共享', exact: true }).click();
+  await page.getByRole('checkbox', { name: '个人记忆 读取' }).check();
+  await page.getByRole('button', { name: '仅授权' }).click();
+  await page.getByRole('heading', { name: 'Codex 已获授权' }).waitFor();
+  await page.getByRole('button', { name: '完成', exact: true }).click();
+  await page.waitForURL((url) => url.searchParams.get('panel') === null);
+  await page.goto(origin + '/market/plugins?plugin=' + encodeURIComponent('@keeco/plugins/todos'));
+  await page.getByRole('link', { name: '管理共享', exact: true }).click();
+  await page.getByRole('button', { name: '仅授权' }).waitFor();
   await page.goto(`${origin}/session/${confirming.sessionId}`);
   await page.getByText('插件需要补充信息', { exact: true }).waitFor();
   await page.getByRole('combobox', { name: 'answer', exact: true }).click();
@@ -780,4 +779,4 @@ it('uses the SQLite host allowlist and sealed environment for a real stdio MCP c
       (item: { selection?: { installationId?: string } }) => item.selection?.installationId === id
     )
   ).toBe(false);
-}, 30_000);
+});

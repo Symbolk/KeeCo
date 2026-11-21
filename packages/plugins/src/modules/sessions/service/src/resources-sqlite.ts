@@ -1,3 +1,4 @@
+import { pendingDeliveryTargetsQuery, type DeliveryRecoveryCursor } from './delivery-recovery.js';
 /**
  * Desktop-lite resource/surface/delivery stores (US09 twin of
  * `PgSessionResourceStore`). Relations live here; bytes never do —
@@ -95,6 +96,7 @@ const toManifest = (row: ManifestRow): DeliveryManifest => ({
 });
 
 export class SqliteSessionResourceStore implements SessionResourceStore, SessionDeliveryStore {
+  private eventLogReady = false;
   constructor(private readonly database: SessionSqliteDatabase) {}
 
   /** Idempotent; a separate migration domain so v1 sessions stays frozen. */
@@ -375,35 +377,25 @@ export class SqliteSessionResourceStore implements SessionResourceStore, Session
   }
 
   async pendingTargets(
-    limit: number
+    limit: number,
+    after?: DeliveryRecoveryCursor
   ): Promise<Array<{ tenantId: string; manifestId: string; targetId: string }>> {
-    // Single owner: only `local` manifests are this process's to execute.
-    const rows = (
-      await this.database.query(
-        `SELECT * FROM session_delivery_manifests
-          WHERE execution_scope='local' AND status IN ('executing','partial','completed','failed')
-          ORDER BY updated_at,id LIMIT ?`,
-        [Math.max(1, Math.min(100, limit)) * 8]
-      )
-    ).rows as unknown as ManifestRow[];
-    const pending: Array<{ tenantId: string; manifestId: string; targetId: string }> = [];
-    for (const row of rows) {
-      const manifest = toManifest(row);
-      const executing = JSON.parse(row.executing_targets) as string[];
-      for (const target of executing) {
-        const receipt = manifest.receipts.find((r) => r.targetId === target);
-        // A settled receipt needs no retry; an unknown outcome is retried and
-        // may be replaced by a proven one (R08).
-        if (receipt && receipt.outcome !== 'unknown') continue;
-        pending.push({
-          tenantId: row.tenant_id,
-          manifestId: manifest.manifestId,
-          targetId: target
-        });
-        if (pending.length >= limit) return pending;
-      }
-    }
-    return pending;
+    // The resource domain can open first. Until the session domain opens, no receipt
+    // can have been projected. Recheck on the next poll until the event table exists.
+    if (!this.eventLogReady)
+      this.eventLogReady =
+        (
+          await this.database.query(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='session_events'"
+          )
+        ).rows.length > 0;
+    const query = pendingDeliveryTargetsQuery('sqlite', limit, after, this.eventLogReady);
+    const { rows } = await this.database.query(query.sql, query.params);
+    return rows.map((row) => ({
+      tenantId: String(row.tenant_id),
+      manifestId: String(row.id),
+      targetId: String(row.target_id)
+    }));
   }
 
   async canExecuteManifest(scope: SessionTenantScope, manifestId: string): Promise<boolean> {

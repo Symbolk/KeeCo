@@ -6,6 +6,7 @@ import { hasPermission } from '@keeco/shared/auth/rbac';
 import { useAuth } from '@keeco/shared/auth';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { Button, ContentState, Modal } from '@keeco/components/basic';
+import { CatalogEnableSwitch } from './PluginEnableSwitch';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { ProPageContainer } from '@keeco/components/advanced/ProPageContainer';
 import {
@@ -130,16 +131,17 @@ export function WorkflowLibraryPage() {
                 row.latestRelease &&
                 !installs.isError &&
                 installs.isSuccess && (
-                  <Button
-                    disabled={control.isPending}
-                    onClick={() =>
-                      control.mutate(() =>
-                        workflowInstallationApi.install(row.id, row.latestRelease!.id)
-                      )
-                    }
-                  >
-                    {copy('安装')}
-                  </Button>
+                  <CatalogEnableSwitch
+                    name={row.name}
+                    checked={false}
+                    busy={control.isPending}
+                    onChange={(enabled) => {
+                      if (enabled && row.latestRelease)
+                        control.mutate(() =>
+                          workflowInstallationApi.install(row.id, row.latestRelease!.id)
+                        );
+                    }}
+                  />
                 )
               }
             />
@@ -164,6 +166,14 @@ export function WorkflowLibraryPage() {
                 icon={<Workflow size={20} />}
                 actions={
                   <>
+                    <CatalogEnableSwitch
+                      name={source?.name ?? row.workflowId}
+                      checked
+                      busy={control.isPending}
+                      onChange={(enabled) => {
+                        if (!enabled) setRemoving(row.id);
+                      }}
+                    />
                     <Button onClick={() => setRunning(row.id)}>{copy('运行工作流')}</Button>
                     {update && (
                       <Button

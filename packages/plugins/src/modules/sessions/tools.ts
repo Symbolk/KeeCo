@@ -1,3 +1,4 @@
+import { sessionPlanTools, type SessionPlanHost } from './execute-plan.js';
 import { meetingToolContributions } from '../meeting/tools.js';
 import { z } from 'zod';
 import { delegationSourceSchema, type RevisionTasks } from './revision-tasks.js';
@@ -101,6 +102,7 @@ export interface SessionLedgerPort {
 }
 
 export interface SessionRuntimeHost {
+  planRuntime?: SessionPlanHost;
   revisionTasks?: RevisionTasks;
   meetingTask?: {
     next(
@@ -252,6 +254,7 @@ export function sessionRuntimeTools(options: {
   };
   return [
     ...meetingToolContributions(resolve),
+    ...sessionPlanTools(resolve),
     {
       id: 'session.prompt',
       sideEffect: 'idempotent',

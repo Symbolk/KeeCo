@@ -12,11 +12,15 @@ export const shellRunSchema = z
     fileRootId: z
       .uuidv7()
       .optional()
-      .describe('fileRootId from the current keeco.session-folder.v1 snapshot'),
+      .describe(
+        'For a session folder, supply this fileRootId and omit projectId. Exactly one root identity is required.'
+      ),
     projectId: z
       .uuidv7()
       .optional()
-      .describe('projectId from the current keeco.project-context.v1 snapshot'),
+      .describe(
+        'For a project, supply this projectId from keeco.project-context.v1 and omit fileRootId. Exactly one root identity is required.'
+      ),
     folderRevision: z
       .number()
       .int()
@@ -39,7 +43,7 @@ export const shellRunSchema = z
   })
   .refine(
     (input) => Boolean(input.fileRootId) !== Boolean(input.projectId),
-    'Supply the root identity from the current context'
+    'Supply exactly one of projectId (from keeco.project-context.v1) or fileRootId (from keeco.session-folder.v1); keep folderRevision from the same snapshot. The script was not executed.'
   );
 const outputOffset = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const outputCursor = z.strictObject({ stdout: outputOffset, stderr: outputOffset });
@@ -83,7 +87,7 @@ const definitions = [
     id: 'project.shell.run',
     sideEffect: 'external-unknown',
     description:
-      '在当前绑定的本机项目目录执行命令或脚本，改动直接保存。Execute a POSIX shell script (terminal, bash, git clone, build, test) in the real project. Omit cwd for project root. For a requested public HTTPS clone, pass the exact repository hostname in httpsHosts. Use POSIX shell commands and pipelines. macOS tools requiring posix_spawn, including npm lifecycle subprocesses, need the isolated project.process.run environment. Root .git is protected; use project.git tools for its metadata. Output is bounded. If running, use project.shell.wait with executionId until a terminal status and inspect exitCode. Do not launch a second copy.',
+      '在当前绑定的本机项目目录执行命令或脚本，改动直接保存。Execute a POSIX shell script (terminal, bash, git clone, build, test) in the real project. Every call requires folderRevision and exactly one root identity: projectId from keeco.project-context.v1 for a project, or fileRootId from keeco.session-folder.v1 for a session folder. Do not omit both or send both. Omit cwd for project root. For a requested public HTTPS clone, pass the exact repository hostname in httpsHosts. Use POSIX shell commands and pipelines. macOS tools requiring posix_spawn, including npm lifecycle subprocesses, need the isolated project.process.run environment. Root .git is protected; use project.git tools for its metadata. Output is bounded. If running, use project.shell.wait with executionId until a terminal status and inspect exitCode. Do not launch a second copy.',
     schema: shellRunSchema
   },
   {

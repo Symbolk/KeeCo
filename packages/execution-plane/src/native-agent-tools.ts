@@ -706,7 +706,11 @@ export class NativeAgentTools implements ExecutionTarget {
     // Policy preparation records the exact invocation before schema defaults
     // are materialized. Keep that evidence separate from the business arguments.
     const declared = structuredClone(input);
-    const arguments_ = tool.schema.parse(declared);
+    const parsed = tool.schema.safeParse(declared);
+    // Validation happens before the tool body: this call cannot have an external effect.
+    if (!parsed.success)
+      throw new HarnessError(parsed.error.message, 'DISPATCH_REFUSED', { cause: parsed.error });
+    const arguments_ = parsed.data;
     // A call ID names the work; only the dispatch presented by its current
     // writer can read these resources or receive their asynchronous results.
     const guardedDispatch =

@@ -39,7 +39,6 @@ export const criticalBackendFiles = [
   'tests/whiteboard-material-boundaries.test.ts',
   'tests/native-git-workbench.test.ts',
   'tests/companion-execution.test.ts',
-  'tests/meeting-quality-acceptance.test.ts',
   'tests/local-office-harness.test.ts',
   'tests/appweave-installation.test.ts',
   'tests/project-workspace.pg.test.ts',
@@ -88,7 +87,6 @@ const criticalCaseMinimums = {
   'tests/coding-real-model-acceptance.test.ts': 14,
   'tests/session-title-local.test.ts': 6,
   'tests/projects-execution-permissions.local.test.ts': 2,
-  'tests/meeting-quality-acceptance.test.ts': 2,
   'tests/repository-worker.pg.test.ts': 4,
   'tests/container-delivery.test.ts': 13,
   'tests/boundaries-api-coverage.test.ts': 39

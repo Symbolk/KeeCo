@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { parse } from 'yaml';
+import { changedScope, classifyPaths } from './system-scope.mjs';
 import { packBuild, restoreBuild } from './build-artifact.mjs';
 import { digest, relativeFile, root, writeJson } from './common.mjs';
 import { summarizeResults, validateResult } from './run-tests.mjs';
@@ -50,6 +52,7 @@ function evidence() {
 
 test('every required job rejects missing, failed, cancelled and skipped results', () => {
   const jobs = Object.fromEntries(requiredJobs.map((name) => [name, { result: 'success' }]));
+  jobs.scope = { result: 'success', outputs: { scope: 'system' } };
   jobs['external-content-scanner-macos'] = { result: 'skipped' };
   verifyJobs(jobs, false);
   for (const name of requiredJobs) {
@@ -60,6 +63,87 @@ test('every required job rejects missing, failed, cancelled and skipped results'
   assert.throws(() => verifyJobs(jobs, true), /macOS/);
   jobs['external-content-scanner-macos'].result = 'success';
   verifyJobs(jobs, true);
+});
+
+test('historical plugin-only and mixed PRs select the intended system scope', () => {
+  const office = 'packages/plugins/src/builtin/office/client/';
+  // #181 changed exactly these two files. #172 and #170 also changed shared inputs.
+  const ppt = [office + 'OfficePptEditor.tsx', office + 'OfficePptEditor.test.tsx'];
+  assert.equal(classifyPaths(ppt), 'plugins');
+  assert.equal(classifyPaths([...ppt, 'release-manifest.json']), 'plugins');
+  assert.equal(classifyPaths(['release-manifest.json']), 'system');
+  for (const system of [
+    'src/client/shared/api/types/office.ts',
+    'src/client/shared/locales/interface-en-US.json',
+    'apps/api/src/sessions.ts',
+    'packages/plugins/src/composition/index.ts',
+    'packages/plugins/src/builtin/permissions/index.ts',
+    'packages/plugin-platform/src/index.ts',
+    'packages/plugins/src/builtin/office/kernel/package.json',
+    'package-lock.json',
+    '.github/workflows/check.yml',
+    'scripts/ci/plugin-test-owners.json',
+    'tests/api-authz.test.ts'
+  ])
+    assert.equal(classifyPaths([...ppt, system]), 'system', system);
+  assert.equal(classifyPaths([]), 'system');
+  assert.equal(
+    classifyPaths(['packages/plugins/src/modules/office/client/OfficePptEditor.tsx']),
+    'plugins'
+  );
+});
+
+test('changed scope accounts for both sides of a rename and unavailable push history', (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), 'keeco-ci-scope-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const git = (...args) =>
+    execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  git('init');
+  git('config', 'user.name', 'CI fixture');
+  git('config', 'user.email', 'ci@example.test');
+  writeFileSync(join(cwd, 'host.ts'), 'host');
+  git('add', '.');
+  git('commit', '-m', 'host');
+  const base = git('rev-parse', 'HEAD');
+  const plugin = 'packages/plugins/src/builtin/demo';
+  mkdirSync(join(cwd, plugin), { recursive: true });
+  git('mv', 'host.ts', plugin + '/demo.ts');
+  git('commit', '-m', 'move');
+  assert.equal(
+    changedScope('pull_request', { pull_request: { base: { sha: base } } }, cwd),
+    'system'
+  );
+  const moved = git('rev-parse', 'HEAD');
+  writeFileSync(join(cwd, plugin, 'demo.ts'), 'updated');
+  git('add', '.');
+  git('commit', '-m', 'plugin');
+  for (const [event, payload] of [
+    ['pull_request', { pull_request: { base: { sha: moved } } }],
+    ['push', { before: moved }],
+    ['merge_group', { merge_group: { base_sha: moved } }]
+  ])
+    assert.equal(changedScope(event, payload, cwd), 'plugins');
+  assert.equal(changedScope('push', { before: 'f'.repeat(40) }, cwd), 'system');
+  assert.equal(changedScope('workflow_dispatch', {}, cwd), 'system');
+});
+
+test('plugin-only verification requires a successful scope decision and every heavy job skipped', () => {
+  const jobs = Object.fromEntries(
+    [...requiredJobs, 'external-content-scanner-macos'].map((name) => [name, { result: 'skipped' }])
+  );
+  jobs.scope = { result: 'success', outputs: { scope: 'plugins' } };
+  assert.equal(verifyJobs(jobs, true), 'plugins');
+  for (const scope of [
+    undefined,
+    { result: 'skipped' },
+    { result: 'success', outputs: { scope: 'unknown' } }
+  ])
+    assert.throws(() => verifyJobs({ ...jobs, scope }, false));
+  for (const result of ['failure', 'cancelled', 'success', undefined])
+    assert.throws(() => verifyJobs({ ...jobs, 'backend-tests': { result } }, false));
+  assert.throws(() =>
+    verifyJobs({ ...jobs, scope: { result: 'success', outputs: { scope: 'system' } } }, false)
+  );
 });
 
 test('a complete report set passes and a missing shard fails', () => {
@@ -349,6 +433,12 @@ test('workflow matrices and final needs cover the registered suites', () => {
     "${{ always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}"
   );
   assert.match(firstGateStep.run, /exit 1/);
+  assert.equal(jobs.prepare.needs, 'scope');
+  assert.equal(jobs.prepare.if, "needs.scope.outputs.scope == 'system'");
+  for (const step of jobs.verify.steps.filter(
+    (step) => step.uses === 'actions/download-artifact@v4'
+  ))
+    assert.equal(step.if, "needs.scope.outputs.scope == 'system'");
   assert.equal(jobs['deployment-image'].needs, 'prepare');
   const sandboxPreparation = jobs['backend-tests'].steps.find(
     (step) => step.name === 'Prepare native Linux workspace sandbox'
@@ -378,7 +468,7 @@ test('workflow matrices and final needs cover the registered suites', () => {
   );
   assert.deepEqual(
     [...jobs.verify.needs].sort(),
-    [...requiredJobs, 'external-content-scanner-macos'].sort()
+    ['scope', ...requiredJobs, 'external-content-scanner-macos'].sort()
   );
   for (const name of [
     'backend-tests',

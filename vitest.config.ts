@@ -1,6 +1,9 @@
 import { defineConfig } from 'vitest/config';
 import { fileURLToPath } from 'node:url';
 
+// CI passes exclusions relative to the Vitest project root. Ordinary runs discover all tests.
+const systemExclusions: string[] = JSON.parse(process.env.KEECO_CI_PLUGIN_TEST_EXCLUDES ?? '[]');
+
 const resolve = {
   // Cross-layer contract tests reuse pure browser helpers without starting a browser.
   alias: [
@@ -166,7 +169,7 @@ export default defineConfig({
         test: {
           name: 'unit',
           include: ['tests/**/*.test.ts'],
-          exclude: ['tests/e2e/**', ...SERIAL_FILES],
+          exclude: ['tests/e2e/**', ...SERIAL_FILES, ...systemExclusions],
           setupFiles: ['tests/helpers/office-node-platform.ts'],
           // Private PostgreSQL schema setup can outlast an assertion while migrations share disk.
           hookTimeout: 30_000,
@@ -180,7 +183,7 @@ export default defineConfig({
           // Keep each host worker bounded; split large matrices into fresh processes.
           env: { NODE_OPTIONS: '--max-old-space-size=4096' },
           include: SERIAL_FILES,
-          exclude: ['tests/e2e/**'],
+          exclude: ['tests/e2e/**', ...systemExclusions],
           setupFiles: ['tests/helpers/office-node-platform.ts'],
           // A full host can spend over 15s migrating and mounting plugins before its first request.
           testTimeout: 60_000,

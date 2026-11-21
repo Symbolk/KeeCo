@@ -13,7 +13,22 @@ permissions:
 env:
   DEBIAN_MIRROR: ${{ vars.CI_DEBIAN_MIRROR || 'http://deb.debian.org' }}
 jobs:
+  scope:
+    runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
+    outputs:
+      scope: ${{ steps.classify.outputs.scope }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - id: classify
+        run: node scripts/ci/system-scope.mjs
   prepare:
+    needs: scope
+    if: needs.scope.outputs.scope == 'system'
     runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
     outputs:
       node-version: ${{ steps.node.outputs.node-version }}
@@ -120,9 +135,9 @@ jobs:
       - name: Verify patched packages against pinned upstream releases
         run: python3 scripts/dependency-patches/rebuild.py --check
       - run: npm run setup -- --config-only
-      - run: npm run lint
-      - run: npm run typecheck:prepared
-      - run: npm run format:check
+      - run: node scripts/ci/system-source.mjs lint
+      - run: node scripts/ci/system-source.mjs typecheck
+      - run: node scripts/ci/system-source.mjs format
   client-tests:
     needs: prepare
     name: Client tests (${{ matrix.shard }})
@@ -280,6 +295,7 @@ jobs:
     runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
     timeout-minutes: 10
     needs:
+      - scope
       - prepare
       - local-sqlite
       - source-checks
@@ -301,11 +317,20 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - *download-plan
       - uses: actions/download-artifact@v4
+        if: needs.scope.outputs.scope == 'system'
+        with:
+          artifact-ids: ${{ needs.prepare.outputs.plan-id }}
+          path: .local/ci/plan
+          merge-multiple: true
+      - uses: actions/download-artifact@v4
+        if: needs.scope.outputs.scope == 'system'
         with:
           pattern: ci-report-*
           path: .local/ci/reports
+      - name: Check the source receipt for the shipped system
+        if: needs.scope.outputs.scope == 'plugins'
+        run: node scripts/release-manifest.mjs --verify-source
       - name: Require every verification job to pass
         env:
           CI_JOB_RESULTS: ${{ toJSON(needs) }}

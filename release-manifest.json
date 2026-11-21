@@ -1,6 +1,6 @@
 {
-  "release": "keeco-0b50c7726551",
-  "sourceDigest": "0b50c7726551643267838cad9229b4b0c7dfbac699c1984bc5c7ca5b4ca7a993",
+  "release": "keeco-690ad656228f",
+  "sourceDigest": "690ad656228f8b48d8b5a515c493957ca2b79af5fc01c8550c8c7e69820e7a9d",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -26680,7 +26680,7 @@
     },
     {
       "file": "src/client/package.json",
-      "sha256": "2ab3d6b761119e6c0ba5a15a671702ddab19fe76e7b17b9d09c6ae485386c569"
+      "sha256": "ec34f5e98cd3b9d4aefe67958d24885a1c9a16ac623d01d7571ecd90b2eb415d"
     },
     {
       "file": "src/client/pdfAssets.ts",
@@ -28807,6 +28807,10 @@
       "sha256": "a0a3f731166d239e98a0d143d75af5d698a3c10e9e82cccb70b7f605e2afcbb2"
     },
     {
+      "file": "src/client/tsconfig.build.json",
+      "sha256": "32c5c9c60bb927fe94673a59e217c4c35ae0987402f4261ad159e2685e422d78"
+    },
+    {
       "file": "src/client/tsconfig.json",
       "sha256": "7491180a4b569599dae48b4a161312407af9a7adefee814811a268823d17dd42"
     },
@@ -28816,7 +28820,7 @@
     },
     {
       "file": "src/client/vitest.config.ts",
-      "sha256": "98d7919249fbcfc0cefe51abea9f3a8ccb15eeae1db3627e4f39d3bfd7e83ef9"
+      "sha256": "6086e0775d8c5e653e48ccc5036a7f6f7b1651b61eb6a526b5b1342352508624"
     },
     {
       "file": "src/documentation/README.md",

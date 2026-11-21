@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { dirname, join, resolve } from 'node:path';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
+import { isPluginPath, productTestPaths } from './system-scope.mjs';
 import { validateCriticalPlan } from './critical-tests.mjs';
 import {
   assertFiles,
@@ -71,7 +72,23 @@ export function vitestCommand(directory, suite) {
   return { cwd, cli: join(dirname(require.resolve('vitest/package.json')), 'vitest.mjs') };
 }
 
-export function discover(directory, suite, output) {
+export function suiteEnvironment(suite, systemOnly = true) {
+  const env = { ...process.env };
+  if (systemOnly) {
+    const client = suite.cwd === 'src/client';
+    const files = productTestPaths.filter((file) =>
+      file.startsWith(client ? 'src/client/' : 'tests/')
+    );
+    env.KEECO_CI_PLUGIN_TEST_EXCLUDES = JSON.stringify(
+      client ? files.map((file) => file.slice('src/client/'.length)) : files
+    );
+  } else {
+    delete env.KEECO_CI_PLUGIN_TEST_EXCLUDES;
+  }
+  return env;
+}
+
+export function discover(directory, suite, output, systemOnly = true) {
   const { cwd } = vitestCommand(directory, suite);
   mkdirSync(resolve(output, '..'), { recursive: true });
   rmSync(output, { force: true });
@@ -80,6 +97,7 @@ export function discover(directory, suite, output) {
     [join(root, 'scripts/ci/discover-tests.mjs'), JSON.stringify(suite.args), output],
     {
       cwd,
+      env: suiteEnvironment(suite, systemOnly),
       stdio: 'inherit'
     }
   );
@@ -102,6 +120,7 @@ export function validatePlan(plan) {
   for (const [name, suite] of Object.entries(plan.suites)) {
     assert(Object.hasOwn(plan.groups, suite.group), `Unknown test group: ${name}`);
     assert(suite.files.length > 0, `Empty test shard: ${name}`);
+    assert(!suite.files.some(isPluginPath), `Plugin test in system plan: ${name}`);
   }
 }
 
@@ -120,16 +139,42 @@ export function createPlan(directory, destination, macos = false) {
       );
     }
   }
-  const plan = { version: 1, ...identity(directory), suites, groups };
+  // Independently account for the full local discovery. Every omitted file must
+  // have a known plugin owner, even if it lives outside the plugin workspace.
+  const deferredPluginTests = [];
+  for (const [name, cwd, included] of [
+    [
+      'backend',
+      '.',
+      Object.entries(groups)
+        .filter(([group]) => group.startsWith('backend-'))
+        .flatMap(([, files]) => files)
+    ],
+    ['client', 'src/client', groups.client]
+  ]) {
+    const all = discover(
+      directory,
+      { cwd, args: [] },
+      join(destination, `${name}.all.json`),
+      false
+    );
+    assertFiles(
+      included,
+      all.filter((file) => !isPluginPath(file)),
+      `All ${name} system tests`
+    );
+    deferredPluginTests.push(...all.filter(isPluginPath));
+  }
+  const plan = {
+    version: 1,
+    ...identity(directory),
+    scope: 'system',
+    suites,
+    groups,
+    deferredPluginTests: deferredPluginTests.sort()
+  };
   validatePlan(plan);
   validateCriticalPlan(plan);
-  assertFiles(
-    Object.entries(groups)
-      .filter(([name]) => name.startsWith('backend-'))
-      .flatMap(([, files]) => files),
-    discover(directory, { cwd: '.', args: [] }, join(destination, 'backend.all.json')),
-    'All backend projects'
-  );
   writeJson(join(destination, 'plan.json'), plan);
   return plan;
 }

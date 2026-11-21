@@ -20,10 +20,18 @@ export const requiredJobs = [
 ];
 
 export function verifyJobs(jobs, macos) {
+  assert.equal(jobs.scope?.result, 'success', 'Required job scope');
+  const scope = jobs.scope.outputs?.scope;
+  assert(['system', 'plugins'].includes(scope), 'Missing or invalid verification scope');
   for (const name of requiredJobs)
-    assert.equal(jobs[name]?.result, 'success', `Required job ${name}`);
+    assert.equal(
+      jobs[name]?.result,
+      scope === 'system' ? 'success' : 'skipped',
+      `Required job ${name}`
+    );
   const result = jobs['external-content-scanner-macos']?.result;
-  assert.equal(result, macos ? 'success' : 'skipped', 'macOS scanner result');
+  assert.equal(result, macos && scope === 'system' ? 'success' : 'skipped', 'macOS scanner result');
+  return scope;
 }
 
 export function verifyReports(plan, planDigest, reports, context, attempt) {
@@ -56,9 +64,17 @@ export function verifyReports(plan, planDigest, reports, context, attempt) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const macos = process.env.ENABLE_MACOS_SCANNER === 'true';
-  verifyJobs(JSON.parse(process.env.CI_JOB_RESULTS || '{}'), macos);
+  const scope = verifyJobs(JSON.parse(process.env.CI_JOB_RESULTS || '{}'), macos);
+  if (scope === 'plugins') {
+    const message = 'Plugin-only changes. System verification jobs were intentionally skipped.';
+    console.log(message);
+    if (process.env.GITHUB_STEP_SUMMARY)
+      appendFileSync(process.env.GITHUB_STEP_SUMMARY, message + '\n');
+    process.exit(0);
+  }
   const planPath = join(ciDirectory, 'plan/plan.json');
   const plan = readJson(planPath);
+  assert.equal(plan.scope, 'system', 'Expected a system test plan');
   assert.deepEqual(
     Object.keys(plan.suites).sort(),
     Object.keys(suiteDefinitions(undefined, macos)).sort(),
@@ -77,6 +93,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     Number(process.env.GITHUB_RUN_ATTEMPT || 1)
   );
   const lines = [
+    `System verification. ${plan.deferredPluginTests.length} plugin-owned test files deferred before execution.`,
+    '',
     '| Suite | Passed | Skipped | Todo | Minutes |',
     '| --- | ---: | ---: | ---: | ---: |'
   ];

@@ -14,7 +14,7 @@ import {
   root,
   writeJson
 } from './common.mjs';
-import { validatePlan, vitestCommand } from './test-plan.mjs';
+import { suiteEnvironment, validatePlan, vitestCommand } from './test-plan.mjs';
 import { validateCriticalResult } from './critical-tests.mjs';
 
 export function summarizeResults(result, directory) {
@@ -81,7 +81,7 @@ export function runSuite(
       '--reporter=json',
       `--outputFile.json=${output}`
     ],
-    { cwd, stdio: 'inherit' }
+    { cwd, env: suiteEnvironment(suite), stdio: 'inherit' }
   );
   const report = {
     version: 1,

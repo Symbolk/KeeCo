@@ -1,6 +1,6 @@
 {
-  "release": "keeco-090de889f268",
-  "sourceDigest": "090de889f268057d13be3a0b3417d76b4ada7c0da4a3d0156632de290ea74d2d",
+  "release": "keeco-401e74e9e847",
+  "sourceDigest": "401e74e9e847c9110539cded3428e16f6969298e342c0bbc22a5b6fbacaea9ac",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -29392,11 +29392,11 @@
     },
     {
       "file": "src/client/shared/locales/interface-en-US.json",
-      "sha256": "5564fbe9d55810608d662dc8b3c97da3bc7640e8fe2cb7aa03bab3e647378dad"
+      "sha256": "3732a1fc8a71d22aa7aa15dfffe8fce6b87e9421dc1b412a90d2a02f0304e137"
     },
     {
       "file": "src/client/shared/locales/interface-zh-CN.json",
-      "sha256": "7489578970b4b03a8060d49348fc9ebd90f06956de50423261928c2d556eeade"
+      "sha256": "cac09d02cd5f9a6b97a90bc7d705ca8918b3edcd2ed84f4a21764855e287999a"
     },
     {
       "file": "src/client/shared/locales/ja-JP.json",

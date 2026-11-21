@@ -798,6 +798,85 @@ it('keeps paragraph actions bound to selection and dismisses their flyout when c
   await waitFor(() => expect(screen.queryByRole('group', { name: '幻灯片段落工具' })).toBeNull());
 });
 
+it('toggles paragraph bullets and steps indent for the selected object', async () => {
+  const view = render(workspace());
+  fireEvent.click(object('说明'));
+  fireEvent.click(screen.getByRole('button', { name: '段落' }));
+  const panel = await screen.findByRole('group', { name: '幻灯片段落工具' });
+  const bullets = within(panel).getByRole('button', { name: '项目符号' });
+  expect(bullets.getAttribute('aria-pressed')).toBe('false');
+  fireEvent.click(bullets);
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    [
+      expect.objectContaining({
+        type: 'setParagraphProps',
+        elementId: 'shape-1',
+        paragraphId: 'paragraph-1',
+        bullet: 'char',
+        bulletChar: '•'
+      })
+    ],
+    undefined
+  );
+
+  const withBullet = {
+    ...elements[1]!,
+    paragraphs: [
+      { paragraphId: 'paragraph-1', text: '说明', bullet: 'char' as const, bulletChar: '•' }
+    ]
+  };
+  view.rerender(
+    workspace(true, 'slide-1', {
+      slide: { slideId: 'slide-1', elements: [elements[0]!, withBullet] }
+    })
+  );
+  const pressed = within(panel).getByRole('button', { name: '项目符号' });
+  expect(pressed.getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(pressed);
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    [expect.objectContaining({ type: 'setParagraphProps', elementId: 'shape-1', bullet: 'none' })],
+    undefined
+  );
+
+  const outdent = within(panel).getByRole('button', { name: '减少缩进' });
+  const indent = within(panel).getByRole('button', { name: '增加缩进' });
+  expect((outdent as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(indent);
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    [
+      expect.objectContaining({
+        type: 'setParagraphProps',
+        elementId: 'shape-1',
+        paragraphId: 'paragraph-1',
+        indentLevel: 1
+      })
+    ],
+    undefined
+  );
+
+  const indented = {
+    ...elements[1]!,
+    paragraphs: [{ paragraphId: 'paragraph-1', text: '说明', indentLevel: 2 }]
+  };
+  view.rerender(
+    workspace(true, 'slide-1', {
+      slide: { slideId: 'slide-1', elements: [elements[0]!, indented] }
+    })
+  );
+  expect(
+    (within(panel).getByRole('button', { name: '减少缩进' }) as HTMLButtonElement).disabled
+  ).toBe(false);
+  fireEvent.click(within(panel).getByRole('button', { name: '减少缩进' }));
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    [expect.objectContaining({ type: 'setParagraphProps', elementId: 'shape-1', indentLevel: 1 })],
+    undefined
+  );
+});
+
 it('allows keyboard browsing of shapes without editing and closes nested catalogs on toolbar collapse', async () => {
   render(workspace());
   fireEvent.click(screen.getByRole('button', { name: '幻灯片插入' }));

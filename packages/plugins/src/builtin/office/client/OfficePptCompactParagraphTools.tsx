@@ -19,8 +19,10 @@ import { OfficeToolbarPopover } from './OfficeToolbarPopover';
 
 /** Single-row paragraph controls, shared between the bar and its overflow panel. */
 export function OfficePptCompactParagraphTools({
+  paragraphActions,
   alignmentActions
 }: {
+  paragraphActions?: ReactNode;
   alignmentActions?: ReactNode;
 }) {
   useInterfaceLanguage();
@@ -30,8 +32,22 @@ export function OfficePptCompactParagraphTools({
       role="group"
       aria-label={interfaceCopy('幻灯片段落工具')}
     >
-      <OfficePendingCommand label={interfaceCopy('项目符号')} icon={List} compact dropdown />
-      <OfficePendingCommand label={interfaceCopy('数字编号')} icon={ListOrdered} compact dropdown />
+      {paragraphActions ?? (
+        <>
+          <OfficePendingCommand
+            label={interfaceCopy('项目符号')}
+            icon={List}
+            compact
+            reason={interfaceCopy('请先选中可编辑文字对象')}
+          />
+          <OfficePendingCommand
+            label={interfaceCopy('数字编号')}
+            icon={ListOrdered}
+            compact
+            reason={interfaceCopy('请先选中可编辑文字对象')}
+          />
+        </>
+      )}
       <OfficeToolbarPopover
         placement="bottomLeft"
         trigger={(open) => (
@@ -78,7 +94,14 @@ export function OfficePptCompactParagraphTools({
           <OfficePendingCommand label={interfaceCopy('分散对齐')} icon={ListStart} compact />
         </div>
       </OfficeToolbarPopover>
-      <OfficePendingCommand label={interfaceCopy('缩进')} icon={IndentIncrease} compact dropdown />
+      {paragraphActions ? null : (
+        <OfficePendingCommand
+          label={interfaceCopy('缩进')}
+          icon={IndentIncrease}
+          compact
+          reason={interfaceCopy('请先选中可编辑文字对象')}
+        />
+      )}
       <OfficePendingCommand label={interfaceCopy('行间距')} icon={WrapText} compact dropdown />
       <OfficePendingCommand
         label={interfaceCopy('垂直对齐')}

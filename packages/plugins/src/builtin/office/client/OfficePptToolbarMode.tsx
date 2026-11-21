@@ -114,6 +114,7 @@ export function OfficePptCompactTools({
   leadingActions,
   insertContent,
   fontTools,
+  paragraphActions,
   alignmentActions,
   fillAction,
   presentDisabled,
@@ -122,6 +123,7 @@ export function OfficePptCompactTools({
   leadingActions?: ReactNode;
   insertContent: ReactNode;
   fontTools?: ReactNode;
+  paragraphActions?: ReactNode;
   alignmentActions?: ReactNode;
   fillAction?: ReactNode;
   presentDisabled: boolean;
@@ -199,7 +201,10 @@ export function OfficePptCompactTools({
       </span>
       {fontTools ?? <OfficePptFontTools />}
       {showParagraphs ? (
-        <OfficePptCompactParagraphTools alignmentActions={alignmentActions} />
+        <OfficePptCompactParagraphTools
+          paragraphActions={paragraphActions}
+          alignmentActions={alignmentActions}
+        />
       ) : null}
       <OfficeToolbarPopover
         trigger={(open) => (
@@ -220,7 +225,10 @@ export function OfficePptCompactTools({
           aria-label={interfaceCopy('更多幻灯片工具')}
         >
           {!showParagraphs ? (
-            <OfficePptCompactParagraphTools alignmentActions={alignmentActions} />
+            <OfficePptCompactParagraphTools
+              paragraphActions={paragraphActions}
+              alignmentActions={alignmentActions}
+            />
           ) : null}
           <OfficePendingCommand label={interfaceCopy('分栏')} icon={Columns2} compact dropdown />
           <OfficePptDrawingTools fillAction={fillAction} inline />

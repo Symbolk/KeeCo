@@ -1392,6 +1392,43 @@ it.each(['escape', 'hidden', 'page', 'version', 'pointercancel', 'lostpointercap
     if (reason === 'escape') expect(object('说明').getAttribute('aria-pressed')).toBe('true');
   }
 );
+it('keeps the authored text size while a text box is being resized', () => {
+  canvas();
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg"><g data-element="shape-0"><rect x="10" y="10" width="100" height="50"/><g data-office-text-layout="{}"><text data-paragraph-index="0"><tspan data-text-start="0" data-text-end="2">标题</tspan></text></g></g></svg>';
+  const mounted = render(workspace(true, 'slide-1', { svg }));
+  fireEvent.click(object());
+  const handle = screen.getByRole('slider', { name: '调整 标题 se 尺寸' });
+  capture(handle);
+  pointer(handle, 'pointerdown', 100, 100);
+  pointer(handle, 'pointermove', 220, 140);
+  const group = mounted.container.querySelector('.office-ppt-scene [data-element="shape-0"]')!;
+  // The box artwork follows the pointer ...
+  expect(group.querySelector('rect')!.getAttribute('transform')).toContain('scale(');
+  // ... but the text keeps its authored size instead of being stretched.
+  expect(group.querySelector('[data-office-text-layout]')!.getAttribute('transform')).toBeNull();
+  pointer(handle, 'pointerup', 220, 140);
+});
+
+it('moves the unpainted text with the box when resizing from a top-left handle', () => {
+  canvas();
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg"><g data-element="shape-0"><rect x="10" y="10" width="100" height="50"/><g data-office-text-layout="{}"><text data-paragraph-index="0"><tspan data-text-start="0" data-text-end="2">标题</tspan></text></g></g></svg>';
+  const mounted = render(workspace(true, 'slide-1', { svg }));
+  fireEvent.click(object());
+  const handle = screen.getByRole('slider', { name: '调整 标题 nw 尺寸' });
+  capture(handle);
+  pointer(handle, 'pointerdown', 220, 140);
+  pointer(handle, 'pointermove', 100, 100);
+  const text = mounted.container.querySelector(
+    '.office-ppt-scene [data-element="shape-0"] [data-office-text-layout]'
+  )!;
+  const transform = text.getAttribute('transform') ?? '';
+  expect(transform).toMatch(/^translate\(/);
+  expect(transform).not.toContain('scale(');
+  pointer(handle, 'pointerup', 100, 100);
+});
+
 it('does not save pointer jitter or a resize handle click', () => {
   canvas();
   render(workspace());

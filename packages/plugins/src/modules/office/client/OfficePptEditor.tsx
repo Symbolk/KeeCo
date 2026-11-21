@@ -188,10 +188,34 @@ function composeSlideSvg(
     ) {
       const x = current.xEmu / 9525,
         y = current.yEmu / 9525;
-      node.setAttribute(
-        'transform',
-        `translate(${preview.xEmu / 9525} ${preview.yEmu / 9525}) scale(${preview.cxEmu / current.cxEmu} ${preview.cyEmu / current.cyEmu}) translate(${-x} ${-y})`
-      );
+      const scale = `translate(${preview.xEmu / 9525} ${preview.yEmu / 9525}) scale(${preview.cxEmu / current.cxEmu} ${preview.cyEmu / current.cyEmu}) translate(${-x} ${-y})`;
+      // A live resize stretches the box artwork with the pointer, but scaling
+      // the whole group also stretched (and distorted) the glyphs for as long
+      // as the gesture lasted. Keep the text at its authored size and only
+      // move it with the box; the kernel re-lays it out when the transform
+      // lands.
+      const textLayout =
+        options.dragBounds?.id === original.elementId
+          ? [...node.children].find((child) => child.hasAttribute('data-office-text-layout'))
+          : undefined;
+      if (textLayout) {
+        for (const child of [...node.children]) {
+          if (child === textLayout) continue;
+          const own = child.getAttribute('transform');
+          child.setAttribute('transform', own ? `${scale} ${own}` : scale);
+        }
+        const dx = (preview.xEmu - current.xEmu) / 9525,
+          dy = (preview.yEmu - current.yEmu) / 9525;
+        if (dx || dy) {
+          const own = textLayout.getAttribute('transform');
+          textLayout.setAttribute(
+            'transform',
+            own ? `translate(${dx} ${dy}) ${own}` : `translate(${dx} ${dy})`
+          );
+        }
+      } else {
+        node.setAttribute('transform', scale);
+      }
     }
     const text = options.values[`text:${original.elementId}`];
     if (text !== undefined && text !== original.text)

@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdtemp, mkdir, realpath, rm, writeFile } from 'node:fs/promises';
+import { delimiter, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { nativeAcpProtocol } from '../packages/plugins/src/builtin/external-agents/native-acp.js';
 import { NativeAcpLibrary } from '../packages/plugins/src/builtin/external-agents/native-acp-library.js';
@@ -13,6 +13,8 @@ import {
   deepseekModelArgs,
   DSH_MODEL_OPTION
 } from '../packages/plugins/src/builtin/external-agents/deepseek-model-patch.js';
+
+vi.mock('node:fs/promises', { spy: true });
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -390,6 +392,25 @@ it('does not call a shell wrapper installed just to look like a native entrypoin
     installed: true,
     config: null
   });
+});
+
+it('continues discovery when an executable candidate disappears after the access check', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'keeco-native-acp-'));
+  roots.push(root);
+  const first = join(root, 'first');
+  const second = join(root, 'second');
+  await mkdir(first);
+  await mkdir(second);
+  for (const bin of [first, second])
+    await writeFile(join(bin, 'dsh'), '#!/usr/bin/env node\n', { mode: 0o700 });
+  const entrypoint = await realpath(join(second, 'dsh'));
+  vi.mocked(realpath).mockRejectedValueOnce(
+    Object.assign(new Error('Candidate disappeared'), { code: 'ENOENT' })
+  );
+
+  expect(
+    await discoverNativeAcp('deepseek-harness', root, [first, second].join(delimiter))
+  ).toMatchObject({ installed: true, config: { entrypoint, executable: process.execPath } });
 });
 it.each(['deepseek-harness', 'hermes-agent'] as const)(
   'accepts %s through the shared session/project contract',

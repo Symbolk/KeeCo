@@ -5,6 +5,7 @@ import { expect, it, vi } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { LocalCodeExecution } from '@keeco/plugins/builtin/project-files';
+import { initializeCodingRoots } from '../packages/plugins/src/builtin/projects/session-folders.js';
 
 it('upgrades the original execution ledger and reopens without changing historical receipts', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-execution-upgrade-'));
@@ -19,10 +20,12 @@ it('upgrades the original execution ledger and reopens without changing historic
   let service: LocalCodeExecution | undefined;
   try {
     await db.query('CREATE TABLE projects(id TEXT PRIMARY KEY)');
+    await db.query('CREATE TABLE sessions(id TEXT PRIMARY KEY)');
     const projectId = newEntityId(),
       id = newEntityId(),
       sessionId = newEntityId();
     await db.query('INSERT INTO projects(id) VALUES(?)', [projectId]);
+    await db.query('INSERT INTO sessions(id) VALUES(?)', [sessionId]);
     // The exact original migration is retained so checksum checks remain meaningful.
     await db.migrate('local-code-executions', 1, [
       {
@@ -48,6 +51,8 @@ it('upgrades the original execution ledger and reopens without changing historic
       'legacy',
       original
     ]);
+    // The production host migrates project/session roots before execution history.
+    await initializeCodingRoots(db);
     for (let attempt = 0; attempt < 2; attempt++) {
       service = new LocalCodeExecution(
         db,
@@ -70,6 +75,10 @@ it('upgrades the original execution ledger and reopens without changing historic
       expect(
         (await db.query("PRAGMA index_list('local_code_executions')")).rows.map((row) => row.name)
       ).toContain('local_code_executions_project_order');
+      expect((await db.query('PRAGMA foreign_key_check')).rows).toEqual([]);
+      expect((await db.query('SELECT id,project_id FROM local_coding_roots')).rows).toEqual([
+        { id: projectId, project_id: projectId }
+      ]);
       await service.dispose();
       service = undefined;
       if (attempt === 0) {

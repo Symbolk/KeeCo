@@ -165,7 +165,8 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
       configPath,
       JSON.stringify({
         ...world.config,
-        artifacts: null,
+        // Recovery must serve every capability sealed by the API, including attachments.
+        artifacts: world.config.artifacts,
         runtime: {
           ...world.config.runtime,
           workerId: 'isolated-meeting-worker'

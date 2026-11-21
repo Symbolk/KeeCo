@@ -1965,6 +1965,7 @@ function EditableOfficeDocument({
             <EditorTabAction
               htmlType="button"
               className="office-statusbar-scroll"
+              color="primary"
               data-hidden={!statusEdges.start || undefined}
               tabIndex={!statusEdges.start ? -1 : undefined}
               aria-label={interfaceCopy('向左滚动状态栏')}
@@ -2076,6 +2077,7 @@ function EditableOfficeDocument({
             <EditorTabAction
               htmlType="button"
               className="office-statusbar-scroll"
+              color="primary"
               data-hidden={!statusEdges.end || undefined}
               tabIndex={!statusEdges.end ? -1 : undefined}
               aria-label={interfaceCopy('向右滚动状态栏')}

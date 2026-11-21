@@ -5,7 +5,7 @@
   "type": "module",
   "exports": {
     "./text": {
-      "browser": "./dist/text.js",
+      "browser": "./src/text/index.ts",
       "types": "./dist/text.d.ts",
       "import": "./dist/text.js"
     },

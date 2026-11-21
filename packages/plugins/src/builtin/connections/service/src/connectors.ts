@@ -322,8 +322,9 @@ export function parseLegacyConnectionRecord(payload: unknown, where: string): Co
 export interface ConnectionsOptions {
   readonly captureLegacyUse?: (
     connectorId: string,
-    scope: { tenantId: string; userId: string }
-  ) => Promise<(() => Promise<void>) | undefined>;
+    scope: { tenantId: string; userId: string },
+    reader?: CredentialMutationReader
+  ) => Promise<((reader?: CredentialMutationReader) => Promise<void>) | undefined>;
   /** Explicit read-side migration of encrypted legacy records. A new write persists ownerId. */
   readonly legacyOwner?: (
     accountId: string,
@@ -639,9 +640,9 @@ export class ConnectionsService {
             );
           return undefined;
         }
-        const check = await this.options.captureLegacyUse?.(adapter.id, input);
+        const check = await this.options.captureLegacyUse?.(adapter.id, input, reader);
         const credential = await adapter.connect(input.account);
-        await check?.();
+        await check?.(reader);
         if (this.registrations.get(adapter.id) !== registration)
           throw new ConnectionError(
             'connector_unavailable',
@@ -773,12 +774,16 @@ export class ConnectionsService {
           );
         if (record.status === 'revoked') return undefined;
         await this.requireLegacyAuthority(tenantId, connectionId, reader);
-        const check = await this.options.captureLegacyUse?.(record.connectorId, {
-          tenantId,
-          userId
-        });
+        const check = await this.options.captureLegacyUse?.(
+          record.connectorId,
+          {
+            tenantId,
+            userId
+          },
+          reader
+        );
         const rotated = await this.rotate(record);
-        await check?.();
+        await check?.(reader);
         return rotated;
       }
     );
@@ -815,12 +820,16 @@ export class ConnectionsService {
         if (!adapter.updateCredential)
           throw new ConnectionError('connector_unavailable', '此服务不支持直接更新凭据。');
         await this.requireLegacyAuthority(tenantId, connectionId, reader);
-        const check = await this.options.captureLegacyUse?.(record.connectorId, {
-          tenantId,
-          userId
-        });
+        const check = await this.options.captureLegacyUse?.(
+          record.connectorId,
+          {
+            tenantId,
+            userId
+          },
+          reader
+        );
         const credential = await adapter.updateCredential(record.credential, input);
-        await check?.();
+        await check?.(reader);
         if (this.registrations.get(record.connectorId) !== registration)
           throw new ConnectionError('connector_unavailable', '连接插件已停用。');
         if (!(await this.isOwner(tenantId, userId, record, undefined, reader)))
@@ -1088,7 +1097,7 @@ export class ConnectionsService {
         connectionId: selection.connectionId,
         lifetime: registration.controller.signal,
         revalidate: async (reader?: ConnectorAuthorityReader) => {
-          await check?.();
+          await check?.(reader?.database);
           if (
             registration.controller.signal.aborted ||
             this.registrations.get(selection.connectorId) !== registration

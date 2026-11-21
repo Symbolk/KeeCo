@@ -200,7 +200,15 @@ export default function UserManagementPage() {
     </Button>
   );
   return (
-    <ProPageContainer surface="admin" className="tenant-access-list-page">
+    <ProPageContainer
+      surface="admin"
+      className="tenant-access-list-page"
+      childrenContentStyle={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 'var(--keeco-space-4)'
+      }}
+    >
       {narrow && enterpriseName ? <p className="keeco-member-context">{enterpriseName}</p> : null}
       <PageHeader
         title="用户管理"
@@ -360,7 +368,15 @@ function UserDetailPage({
     onUpdated();
   };
   return (
-    <ProPageContainer surface="admin" className="tenant-access-list-page">
+    <ProPageContainer
+      surface="admin"
+      className="tenant-access-list-page"
+      childrenContentStyle={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 'var(--keeco-space-4)'
+      }}
+    >
       <PageHeader
         title={user.displayName}
         actions={

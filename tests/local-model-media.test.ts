@@ -251,8 +251,9 @@ it('executes media and embedding tools on SQLite through the actual Harness, sto
     expect(images, JSON.stringify(diagnostics.slice(-2)).slice(0, 12000)).toBe(1);
     expect(embeddings, JSON.stringify(diagnostics.slice(-2)).slice(0, 12000)).toBe(1);
     const me = await call('GET', '/api/v1/me');
+    // Installed plugin icons are owned assets too, but are not generated media.
     const files = await host.runtime.context.sqliteDatabase.query(
-      "SELECT id,tenant_id,created_by FROM artifacts WHERE created_by=? AND media_type='image/png'",
+      "SELECT id,tenant_id,created_by FROM artifacts WHERE created_by=? AND media_type='image/png' AND (idempotency_key IS NULL OR idempotency_key NOT LIKE 'standard:%')",
       [me.scope.userId]
     );
     expect(files.rows).toHaveLength(1);
@@ -301,4 +302,4 @@ it('executes media and embedding tools on SQLite through the actual Harness, sto
     await new Promise<void>((done) => wire.close(() => done()));
     await rm(root, { recursive: true, force: true });
   }
-}, 30_000);
+});

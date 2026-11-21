@@ -258,10 +258,7 @@ export function FilesWorkbench({
                 {navigation}
               </FileNavigationRail>
             )}
-            <div
-              className="files-workbench-content"
-              key={`content:${user?.tenantId}:${user?.id}`}
-            >
+            <div className="files-workbench-content" key={`content:${user?.tenantId}:${user?.id}`}>
               <EditorTabMenu
                 trigger={['contextMenu']}
                 menu={{
@@ -276,7 +273,11 @@ export function FilesWorkbench({
                     : []
                 }}
               >
-                <div ref={browser} className="files-workbench-browser" hidden={Boolean(tabs.active)}>
+                <div
+                  ref={browser}
+                  className="files-workbench-browser"
+                  hidden={Boolean(tabs.active)}
+                >
                   <DesktopWindowContext.Provider
                     value={desktop && tabs.active ? { ...desktop, titlebarElement: null } : desktop}
                   >

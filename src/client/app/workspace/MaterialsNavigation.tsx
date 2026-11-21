@@ -248,7 +248,7 @@ export function MaterialsNavigation({ current }: { current: string }) {
         const recent = (history?.items ?? []).filter((item) =>
           item.name.toLocaleLowerCase().includes(needle)
         );
-        return Boolean(recent.length) ? (
+        return recent.length > 0 ? (
           <div className="materials-recent">
             <h2>{interfaceCopy('最近')}</h2>
             {recent.map((item) => (

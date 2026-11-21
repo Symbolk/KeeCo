@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-11-19T08:58:18.661Z",
+  "updatedAt": "2026-11-21T02:28:50.535Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -8460,6 +8460,10 @@
         },
         {
           "kind": "test-locator",
+          "ref": "tests/appweave-mcp-bridge.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/coding-skills-harness.test.ts"
         },
         {
@@ -8469,10 +8473,6 @@
         {
           "kind": "test-locator",
           "ref": "tests/harness-capacity-real.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/helpers/native-peer-tool.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -8521,6 +8521,10 @@
         },
         {
           "kind": "test-locator",
+          "ref": "tests/appweave-mcp-bridge.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/coding-skills-harness.test.ts"
         },
         {
@@ -8530,10 +8534,6 @@
         {
           "kind": "test-locator",
           "ref": "tests/harness-capacity-real.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/helpers/native-peer-tool.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -9919,6 +9919,10 @@
         },
         {
           "kind": "test-locator",
+          "ref": "tests/appweave-mcp-bridge.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/automation-execution.pg.test.ts"
         },
         {
@@ -9928,10 +9932,6 @@
         {
           "kind": "test-locator",
           "ref": "tests/capability-grant-authority.sqlite.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/cordis-business-acceptance.pg.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -10488,7 +10488,7 @@
         },
         {
           "kind": "test-locator",
-          "ref": "tests/peer-connectivity-cloud.pg.test.ts"
+          "ref": "tests/kee-enterprise.pg.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -10595,7 +10595,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/cloud-peer-sessions.ts:556",
+        "locator": "apps/api/src/cloud-peer-sessions.ts:591",
         "route": "POST /api/v1/account/device-access/revoke-session-grant"
       },
       "evidence": [
@@ -10634,10 +10634,14 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/cloud-peer-sessions.ts:528",
+        "locator": "apps/api/src/cloud-peer-sessions.ts:563",
         "route": "POST /api/v1/account/device-access/session-grant"
       },
       "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/kee-enterprise.pg.test.ts"
+        },
         {
           "kind": "test-locator",
           "ref": "tests/peer-sessions-cloud.pg.test.ts"
@@ -10673,7 +10677,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/cloud-peer-sessions.ts:547",
+        "locator": "apps/api/src/cloud-peer-sessions.ts:582",
         "route": "POST /api/v1/account/device-access/session-grants"
       },
       "evidence": [],
@@ -10870,7 +10874,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/app.ts:12213",
+        "locator": "apps/api/src/app.ts:12216",
         "route": "GET /api/v1/account/devices/presence"
       },
       "evidence": [
@@ -10960,10 +10964,15 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/cloud-peer-sessions.ts:488",
+        "locator": "apps/api/src/cloud-peer-sessions.ts:509",
         "route": "POST /api/v1/account/kee/home"
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/kee-enterprise.pg.test.ts"
+        }
+      ],
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": ["no-test-locator-found"],
@@ -10984,16 +10993,21 @@
       "frontendCallers": [
         {
           "file": "src/client/app/kee/KeeActivity.tsx",
-          "line": 63,
+          "line": 66,
           "group": "EnterpriseKeeHome",
           "anchor": "/api/v1/account/kee/snapshot"
         }
       ],
       "node": {
-        "locator": "apps/api/src/cloud-peer-sessions.ts:458",
+        "locator": "apps/api/src/cloud-peer-sessions.ts:476",
         "route": "POST /api/v1/account/kee/snapshot"
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/kee-enterprise.pg.test.ts"
+        }
+      ],
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": ["no-test-locator-found"],
@@ -15858,25 +15872,25 @@
       "frontendCallers": [
         {
           "file": "src/client/app/kee/KeeActivity.tsx",
-          "line": 176,
+          "line": 184,
           "group": "r",
           "anchor": "/api/v1/connectors/devices/lan/sessions-request"
         },
         {
           "file": "src/client/app/kee/KeeActivity.tsx",
-          "line": 235,
+          "line": 243,
           "group": "reply",
           "anchor": "/api/v1/connectors/devices/lan/sessions-request"
         },
         {
           "file": "src/client/app/kee/KeeActivity.tsx",
-          "line": 391,
+          "line": 401,
           "group": "r",
           "anchor": "/api/v1/connectors/devices/lan/sessions-request"
         },
         {
           "file": "src/client/app/kee/KeeActivity.tsx",
-          "line": 426,
+          "line": 436,
           "group": "r",
           "anchor": "/api/v1/connectors/devices/lan/sessions-request"
         },
@@ -17867,6 +17881,10 @@
         },
         {
           "kind": "test-locator",
+          "ref": "tests/kee-model-dispatch.local.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/local-highlights.test.ts"
         },
         {
@@ -17915,6 +17933,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/highlights-isolated.pg.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/kee-model-dispatch.local.test.ts"
         },
         {
           "kind": "test-locator",
@@ -19312,16 +19334,25 @@
       "frontendCallers": [
         {
           "file": "src/client/app/kee/KeeActivity.tsx",
-          "line": 111,
+          "line": 119,
           "group": "local",
           "anchor": "/api/v1/kee/connections/activity"
         }
       ],
       "node": {
-        "locator": "apps/api/src/kee/connections.ts:157",
+        "locator": "apps/api/src/kee/connections.ts:158",
         "route": "GET /api/v1/kee/connections/activity"
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/app-store-sessions-policy.local.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/peer-session-application.local.test.ts"
+        }
+      ],
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": ["no-test-locator-found"],
@@ -19342,19 +19373,19 @@
       "frontendCallers": [
         {
           "file": "src/client/app/kee/KeeActivity.tsx",
-          "line": 264,
+          "line": 272,
           "group": "action",
           "anchor": "/api/v1/kee/connections/collaborate"
         },
         {
           "file": "src/client/app/kee/KeeActivity.tsx",
-          "line": 277,
+          "line": 285,
           "group": "retry",
           "anchor": "/api/v1/kee/connections/collaborate"
         }
       ],
       "node": {
-        "locator": "apps/api/src/kee/connections.ts:181",
+        "locator": "apps/api/src/kee/connections.ts:184",
         "route": "POST /api/v1/kee/connections/collaborate"
       },
       "evidence": [],
@@ -19384,10 +19415,19 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/kee/routes.ts:37",
+        "locator": "apps/api/src/kee/routes.ts:39",
         "route": "GET /api/v1/kee/events"
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/app-store-sessions-policy.local.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/kee-model-dispatch.local.test.ts"
+        }
+      ],
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": ["no-test-locator-found"],
@@ -19417,7 +19457,12 @@
         "locator": "apps/api/src/kee/routes.ts:23",
         "route": "GET /api/v1/kee/home"
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/app-store-sessions-policy.local.test.ts"
+        }
+      ],
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": ["no-test-locator-found"],
@@ -19444,7 +19489,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/kee/connections.ts:65",
+        "locator": "apps/api/src/kee/connections.ts:66",
         "route": "GET /api/v1/kee/home-source"
       },
       "evidence": [],
@@ -19468,13 +19513,13 @@
       "frontendCallers": [
         {
           "file": "src/client/app/kee/KeeActivity.tsx",
-          "line": 158,
+          "line": 166,
           "group": "changeSource",
           "anchor": "/api/v1/kee/home-source"
         }
       ],
       "node": {
-        "locator": "apps/api/src/kee/connections.ts:71",
+        "locator": "apps/api/src/kee/connections.ts:72",
         "route": "POST /api/v1/kee/home-source"
       },
       "evidence": [],
@@ -19510,7 +19555,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/cloud-peer-sessions.ts:443",
+        "locator": "apps/api/src/cloud-peer-sessions.ts:461",
         "route": "GET /api/v1/kee/identity"
       },
       "evidence": [],
@@ -19540,7 +19585,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/kee/sync.ts:221",
+        "locator": "apps/api/src/kee/sync.ts:244",
         "route": "GET /api/v1/kee/sync"
       },
       "evidence": [],
@@ -19570,7 +19615,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/kee/sync.ts:234",
+        "locator": "apps/api/src/kee/sync.ts:257",
         "route": "POST /api/v1/kee/sync"
       },
       "evidence": [],
@@ -20324,7 +20369,7 @@
         },
         {
           "file": "src/client/app/pages/StandardPluginManagement.tsx",
-          "line": 144,
+          "line": 143,
           "group": "approvals",
           "anchor": "/api/v1/mcp/approvals"
         }
@@ -20344,6 +20389,10 @@
         },
         {
           "kind": "test-locator",
+          "ref": "tests/appweave-mcp-bridge.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/execution-worker-mcp-recovery.pg.test.ts"
         },
         {
@@ -20353,10 +20402,6 @@
         {
           "kind": "test-locator",
           "ref": "tests/local-agent-plugin-mixed.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/local-authoring-plugin-sandbox.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -20379,13 +20424,13 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/StandardPluginManagement.tsx",
-          "line": 578,
+          "line": 590,
           "group": "run",
           "anchor": "/api/v1/mcp/approvals"
         }
       ],
       "node": {
-        "locator": "apps/api/src/mcp-admin.ts:269",
+        "locator": "apps/api/src/mcp-admin.ts:277",
         "route": "POST /api/v1/mcp/approvals"
       },
       "evidence": [
@@ -20399,6 +20444,10 @@
         },
         {
           "kind": "test-locator",
+          "ref": "tests/appweave-mcp-bridge.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/execution-worker-mcp-recovery.pg.test.ts"
         },
         {
@@ -20408,10 +20457,6 @@
         {
           "kind": "test-locator",
           "ref": "tests/local-agent-plugin-mixed.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/local-authoring-plugin-sandbox.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -20440,7 +20485,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/mcp-admin.ts:296",
+        "locator": "apps/api/src/mcp-admin.ts:304",
         "route": "POST /api/v1/mcp/approvals/revoke"
       },
       "evidence": [
@@ -20481,13 +20526,13 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/StandardPluginManagement.tsx",
-          "line": 544,
+          "line": 549,
           "group": "result",
           "anchor": "/api/v1/mcp/endpoint-addresses"
         }
       ],
       "node": {
-        "locator": "apps/api/src/mcp-admin.ts:225",
+        "locator": "apps/api/src/mcp-admin.ts:233",
         "route": "POST /api/v1/mcp/endpoint-addresses"
       },
       "evidence": [],
@@ -20517,7 +20562,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/mcp-admin.ts:323",
+        "locator": "apps/api/src/mcp-admin.ts:331",
         "route": "GET /api/v1/mcp/input-requests"
       },
       "evidence": [
@@ -20560,7 +20605,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/mcp-admin.ts:330",
+        "locator": "apps/api/src/mcp-admin.ts:338",
         "route": "POST /api/v1/mcp/input-requests/decide"
       },
       "evidence": [
@@ -28495,6 +28540,10 @@
       "evidence": [
         {
           "kind": "test-locator",
+          "ref": "tests/appweave-mcp-bridge.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/asset-i18n-roundtrip.test.ts"
         },
         {
@@ -28512,10 +28561,6 @@
         {
           "kind": "test-locator",
           "ref": "tests/local-automation-harness.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/peer-files-native.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -28547,6 +28592,10 @@
       "evidence": [
         {
           "kind": "test-locator",
+          "ref": "tests/appweave-mcp-bridge.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/helpers/local-application-permissions.ts"
         },
         {
@@ -28564,10 +28613,6 @@
         {
           "kind": "test-locator",
           "ref": "tests/local-workflow-plugin-isolated.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/run-approvals.test.ts"
         }
       ],
       "status": "pending-migration",
@@ -29618,6 +29663,10 @@
       "evidence": [
         {
           "kind": "test-locator",
+          "ref": "tests/appweave-mcp-bridge.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/asset-i18n-roundtrip.test.ts"
         },
         {
@@ -29635,10 +29684,6 @@
         {
           "kind": "test-locator",
           "ref": "tests/companion-continuation.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/companion-delegation.test.ts"
         }
       ],
       "status": "pending-migration",
@@ -29673,6 +29718,10 @@
       "evidence": [
         {
           "kind": "test-locator",
+          "ref": "tests/appweave-mcp-bridge.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/asset-i18n-roundtrip.test.ts"
         },
         {
@@ -29690,10 +29739,6 @@
         {
           "kind": "test-locator",
           "ref": "tests/companion-continuation.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/companion-delegation.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -29798,6 +29843,10 @@
       "evidence": [
         {
           "kind": "test-locator",
+          "ref": "tests/appweave-mcp-bridge.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/asset-i18n-roundtrip.test.ts"
         },
         {
@@ -29815,10 +29864,6 @@
         {
           "kind": "test-locator",
           "ref": "tests/companion-execution.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/cordis-business-acceptance.pg.test.ts"
         }
       ],
       "status": "pending-migration",
@@ -29853,6 +29898,10 @@
       "evidence": [
         {
           "kind": "test-locator",
+          "ref": "tests/appweave-mcp-bridge.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/asset-i18n-roundtrip.test.ts"
         },
         {
@@ -29870,10 +29919,6 @@
         {
           "kind": "test-locator",
           "ref": "tests/companion-execution.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/cordis-business-acceptance.pg.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -29924,6 +29969,10 @@
         },
         {
           "kind": "test-locator",
+          "ref": "tests/appweave-mcp-bridge.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/asset-i18n-roundtrip.test.ts"
         },
         {
@@ -29937,10 +29986,6 @@
         {
           "kind": "test-locator",
           "ref": "tests/execution-worker-mcp-recovery.pg.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/klein-installation.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -29979,6 +30024,10 @@
         },
         {
           "kind": "test-locator",
+          "ref": "tests/appweave-mcp-bridge.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/data-plugin-chat.test.ts"
         },
         {
@@ -29992,10 +30041,6 @@
         {
           "kind": "test-locator",
           "ref": "tests/knowledge-subscription-plugin.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/local-agent-plugin-mixed.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -30290,15 +30335,15 @@
         },
         {
           "kind": "test-locator",
+          "ref": "tests/appweave-mcp-bridge.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/asset-i18n-roundtrip.test.ts"
         },
         {
           "kind": "test-locator",
           "ref": "tests/coding-skills-harness.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/companion-execution.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -30357,15 +30402,15 @@
         },
         {
           "kind": "test-locator",
+          "ref": "tests/appweave-mcp-bridge.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/asset-i18n-roundtrip.test.ts"
         },
         {
           "kind": "test-locator",
           "ref": "tests/coding-skills-harness.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/companion-execution.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -34152,19 +34197,27 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/PluginLibraryPage.tsx",
-          "line": 248,
+          "line": 250,
           "group": "install",
           "anchor": "/api/v1/standard-plugins/builtins/"
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:370",
+        "locator": "apps/api/src/standard-plugin-import.ts:439",
         "route": "POST /api/v1/standard-plugins/builtins/:key/install"
       },
       "evidence": [
         {
           "kind": "test-locator",
           "ref": "tests/api-channels-feishu.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/appweave-mcp-bridge.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/appweave-mcp-embedded.test.ts"
         },
         {
           "kind": "test-locator",
@@ -34177,20 +34230,47 @@
         {
           "kind": "test-locator",
           "ref": "tests/feishu-plugin-permissions.pg.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/mcp-registry-isolated.pg.test.ts"
-        },
-        {
-          "kind": "test-locator",
-          "ref": "tests/org-sync-root.pg.test.ts"
         }
       ],
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": [],
       "needsReview": ["dynamic-path"],
+      "notes": null,
+      "reviewOverrides": null,
+      "unsupportedDecision": null
+    },
+    {
+      "key": "GET /api/v1/standard-plugins/builtins/appweave-mcp/server",
+      "method": "GET",
+      "path": "/api/v1/standard-plugins/builtins/appweave-mcp/server",
+      "matchPath": "/api/v1/standard-plugins/builtins/appweave-mcp/server",
+      "protocol": "http",
+      "surface": "tenant",
+      "domain": "standard-plugins",
+      "queryTemplate": null,
+      "frontendCallers": [
+        {
+          "file": "src/client/app/pages/AppweaveServerPanel.tsx",
+          "line": 60,
+          "group": "server",
+          "anchor": "/api/v1/standard-plugins/builtins/appweave-mcp/server"
+        }
+      ],
+      "node": {
+        "locator": "apps/api/src/standard-plugin-import.ts:427",
+        "route": "GET /api/v1/standard-plugins/builtins/appweave-mcp/server"
+      },
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/appweave-mcp-embedded.test.ts"
+        }
+      ],
+      "status": "implemented-unverified",
+      "statusReason": null,
+      "gaps": [],
+      "needsReview": [],
       "notes": null,
       "reviewOverrides": null,
       "unsupportedDecision": null
@@ -34213,7 +34293,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:346",
+        "locator": "apps/api/src/standard-plugin-import.ts:403",
         "route": "GET /api/v1/standard-plugins/builtins/memory/server"
       },
       "evidence": [
@@ -34264,7 +34344,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:255",
+        "locator": "apps/api/src/standard-plugin-import.ts:312",
         "route": "GET /api/v1/standard-plugins/capabilities"
       },
       "evidence": [
@@ -34602,7 +34682,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:675",
+        "locator": "apps/api/src/standard-plugin-import.ts:757",
         "route": "POST /api/v1/standard-plugins/imports"
       },
       "evidence": [
@@ -34657,13 +34737,13 @@
         },
         {
           "file": "src/client/app/pages/StandardPluginManagement.tsx",
-          "line": 89,
+          "line": 88,
           "group": "installations",
           "anchor": "/api/v1/standard-plugins/installations"
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:439",
+        "locator": "apps/api/src/standard-plugin-import.ts:521",
         "route": "GET /api/v1/standard-plugins/installations"
       },
       "evidence": [
@@ -34712,13 +34792,13 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/PluginLibraryPage.tsx",
-          "line": 256,
+          "line": 258,
           "group": "install",
           "anchor": "/api/v1/standard-plugins/installations"
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:749",
+        "locator": "apps/api/src/standard-plugin-import.ts:831",
         "route": "POST /api/v1/standard-plugins/installations"
       },
       "evidence": [
@@ -34767,13 +34847,13 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/StandardPluginManagement.tsx",
-          "line": 183,
+          "line": 182,
           "group": "action",
           "anchor": "/api/v1/standard-plugins/installations/"
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:783",
+        "locator": "apps/api/src/standard-plugin-import.ts:873",
         "route": "POST /api/v1/standard-plugins/installations/:id/{action}"
       },
       "evidence": [
@@ -34795,11 +34875,11 @@
         },
         {
           "kind": "test-locator",
-          "ref": "tests/cordis-business-acceptance.pg.test.ts"
+          "ref": "tests/appweave-mcp-bridge.test.ts"
         },
         {
           "kind": "test-locator",
-          "ref": "tests/data-plugin-chat.test.ts"
+          "ref": "tests/cordis-business-acceptance.pg.test.ts"
         }
       ],
       "status": "implemented-unverified",
@@ -34889,10 +34969,14 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:567",
+        "locator": "apps/api/src/standard-plugin-import.ts:649",
         "route": "GET /api/v1/standard-plugins/mcp-registrations"
       },
       "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/appweave-mcp-embedded.test.ts"
+        },
         {
           "kind": "test-locator",
           "ref": "tests/custom-mcp-connector.test.ts"
@@ -34936,10 +35020,14 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:652",
+        "locator": "apps/api/src/standard-plugin-import.ts:734",
         "route": "POST /api/v1/standard-plugins/mcp-registrations"
       },
       "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/appweave-mcp-embedded.test.ts"
+        },
         {
           "kind": "test-locator",
           "ref": "tests/custom-mcp-connector.test.ts"
@@ -35043,7 +35131,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:486",
+        "locator": "apps/api/src/standard-plugin-import.ts:568",
         "route": "GET /api/v1/standard-plugins/mcp-registry"
       },
       "evidence": [
@@ -35090,7 +35178,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:516",
+        "locator": "apps/api/src/standard-plugin-import.ts:598",
         "route": "GET /api/v1/standard-plugins/mcp-registry/client-installations"
       },
       "evidence": [],
@@ -35126,7 +35214,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:531",
+        "locator": "apps/api/src/standard-plugin-import.ts:613",
         "route": "POST /api/v1/standard-plugins/mcp-registry/framework"
       },
       "evidence": [
@@ -35210,7 +35298,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:267",
+        "locator": "apps/api/src/standard-plugin-import.ts:324",
         "route": "GET /api/v1/standard-plugins/packages"
       },
       "evidence": [
@@ -35221,6 +35309,10 @@
         {
           "kind": "test-locator",
           "ref": "tests/appweave-installation.test.ts"
+        },
+        {
+          "kind": "test-locator",
+          "ref": "tests/appweave-mcp-embedded.test.ts"
         },
         {
           "kind": "test-locator",
@@ -35261,7 +35353,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:312",
+        "locator": "apps/api/src/standard-plugin-import.ts:369",
         "route": "GET /api/v1/standard-plugins/packages/:id/skill-document"
       },
       "evidence": [
@@ -35296,7 +35388,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:430",
+        "locator": "apps/api/src/standard-plugin-import.ts:512",
         "route": "GET /api/v1/standard-plugins/updates"
       },
       "evidence": [
@@ -35370,7 +35462,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/local-entry.ts:3114",
+        "locator": "apps/api/src/local-entry.ts:3116",
         "route": "GET /api/v1/system/local-performance"
       },
       "evidence": [
@@ -45368,19 +45460,19 @@
       "method": "GET",
       "path": "/api/v1/system",
       "matchPath": "/api/v1/system",
-      "locator": "apps/api/src/app.ts:7206"
+      "locator": "apps/api/src/app.ts:7209"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/events",
       "matchPath": "/api/v1/monitor/events",
-      "locator": "apps/api/src/app.ts:7217"
+      "locator": "apps/api/src/app.ts:7220"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/stream",
       "matchPath": "/api/v1/monitor/stream",
-      "locator": "apps/api/src/app.ts:12602"
+      "locator": "apps/api/src/app.ts:12605"
     },
     {
       "method": "POST",
@@ -46070,19 +46162,19 @@
       "method": "POST",
       "path": "/api/v1/kee/events/:id/attention",
       "matchPath": "/api/v1/kee/events/{}/attention",
-      "locator": "apps/api/src/kee/routes.ts:50"
+      "locator": "apps/api/src/kee/routes.ts:52"
     },
     {
       "method": "POST",
       "path": "/api/v1/kee/events/:id/method",
       "matchPath": "/api/v1/kee/events/{}/method",
-      "locator": "apps/api/src/kee/routes.ts:88"
+      "locator": "apps/api/src/kee/routes.ts:92"
     },
     {
       "method": "POST",
       "path": "/api/v1/kee/events/:id/retry",
       "matchPath": "/api/v1/kee/events/{}/retry",
-      "locator": "apps/api/src/kee/routes.ts:116"
+      "locator": "apps/api/src/kee/routes.ts:122"
     },
     {
       "method": "POST",
@@ -46220,7 +46312,7 @@
       "method": "GET",
       "path": "/api/v1/mcp/capabilities",
       "matchPath": "/api/v1/mcp/capabilities",
-      "locator": "apps/api/src/mcp-admin.ts:314"
+      "locator": "apps/api/src/mcp-admin.ts:322"
     },
     {
       "method": "GET",
@@ -46784,13 +46876,13 @@
       "method": "GET",
       "path": "/api/v1/sessions/:sessionId/memory",
       "matchPath": "/api/v1/sessions/{}/memory",
-      "locator": "apps/api/src/session-memory.ts:56"
+      "locator": "apps/api/src/session-memory.ts:71"
     },
     {
       "method": "POST",
       "path": "/api/v1/sessions/:sessionId/memory",
       "matchPath": "/api/v1/sessions/{}/memory",
-      "locator": "apps/api/src/session-memory.ts:65"
+      "locator": "apps/api/src/session-memory.ts:80"
     },
     {
       "method": "GET",
@@ -46946,13 +47038,13 @@
       "method": "POST",
       "path": "/api/v1/standard-plugins/packages/:id/code-approval",
       "matchPath": "/api/v1/standard-plugins/packages/{}/code-approval",
-      "locator": "apps/api/src/standard-plugin-import.ts:738"
+      "locator": "apps/api/src/standard-plugin-import.ts:820"
     },
     {
       "method": "GET",
       "path": "/api/v1/standard-plugins/installations/:id",
       "matchPath": "/api/v1/standard-plugins/installations/{}",
-      "locator": "apps/api/src/standard-plugin-import.ts:776"
+      "locator": "apps/api/src/standard-plugin-import.ts:866"
     },
     {
       "method": "POST",

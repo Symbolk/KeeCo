@@ -1,3 +1,4 @@
+import { appweaveProcessEnvironment } from './appweave-toolchain-path.js';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createWriteStream, type WriteStream } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
@@ -307,7 +308,7 @@ export function createAppWeaveEngineSupervisor(options: AppWeaveEngineSupervisor
       ...(def.args ?? [])
     ];
     const environment: NodeJS.ProcessEnv = {
-      ...process.env,
+      ...appweaveProcessEnvironment(),
       ...appWeaveServiceEnv(def, ports, options.workspaceRoot, dotenv),
       PATH: [dirname(nodePath), process.env.PATH ?? ''].filter(Boolean).join(delimiter)
     };

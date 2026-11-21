@@ -74,11 +74,12 @@ const supervisorOf = (
 
 describe('appweaveMcp configuration section', () => {
   it('parses the operator section with defaults and rejects relative roots', () => {
+    const repoRoot = join(tmpdir(), 'appweave-mcp');
     const parsed = configSchema.parse({
-      appweaveMcp: { repoRoot: 'F:\\projects\\appweave-mcp' }
+      appweaveMcp: { repoRoot }
     });
     expect(parsed.appweaveMcp).toMatchObject({
-      repoRoot: 'F:\\projects\\appweave-mcp',
+      repoRoot,
       startTimeoutMs: 120000
     });
     expect(parsed.appweaveMcp?.workspaceRoot).toBeUndefined();

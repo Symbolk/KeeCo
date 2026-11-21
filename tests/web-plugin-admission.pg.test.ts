@@ -186,6 +186,17 @@ it.skipIf(!existsSync(configPath))(
         second = enterprises[1]!;
       const pin = await replica(first.tenantId);
       const other = await replica(second.tenantId);
+      // Publication already holds a connection and identity locks. Revalidation
+      // must use that transaction even when unrelated requests exhaust the pool.
+      const held = await Promise.all(Array.from({ length: 4 }, () => pool.connect()));
+      try {
+        await held[0]!.query('BEGIN');
+        await pin({ query: (sql, values) => held[0]!.query(sql, [...values]) });
+        await held[0]!.query('COMMIT');
+      } finally {
+        await held[0]!.query('ROLLBACK');
+        for (const client of held) client.release();
+      }
       const stoppedFeishu = await enterpriseService.disable(
         first,
         enabled[0]!.id,

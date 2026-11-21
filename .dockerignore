@@ -4,6 +4,7 @@
 !package-lock.json
 !.npmrc
 !.dockerignore
+!.prettierrc.json
 !tsconfig.json
 !tsconfig.base.json
 !release-manifest.json
@@ -17,6 +18,7 @@
 !scripts
 scripts/*
 !scripts/check-container.mjs
+!scripts/build-plugin-bundles.mjs
 !scripts/prepare-terminal-runtime.mjs
 !scripts/release-manifest.mjs
 !deploy

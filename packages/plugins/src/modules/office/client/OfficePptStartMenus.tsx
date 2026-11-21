@@ -5,7 +5,6 @@ import {
   AlignLeft,
   AlignCenter,
   AlignRight,
-  AlignJustify,
   AlignVerticalJustifyCenter,
   AlignVerticalSpaceAround,
   ArrowDownToLine,
@@ -155,7 +154,6 @@ export function OfficePptParagraphTools({
             />
           </>
         )}
-        <OfficePendingCommand label={interfaceCopy('两端对齐')} icon={AlignJustify} compact />
         <OfficePendingCommand label={interfaceCopy('分散对齐')} icon={ListStart} compact />
         <OfficePendingCommand
           label={interfaceCopy('垂直对齐')}

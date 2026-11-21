@@ -73,7 +73,9 @@ const metrics = {
 export function wrapParagraph(
   paragraph: DisplayParagraph,
   maxWidth: number,
-  fonts: EmbeddedFontMetrics[] = []
+  fonts: EmbeddedFontMetrics[] = [],
+  /** Receives the indexes of lines ended by an explicit break (\n / <a:br>). */
+  breakEndedLines?: Set<number>
 ): string[][] {
   const lines: string[][] = [];
   let line: string[] = [];
@@ -88,6 +90,9 @@ export function wrapParagraph(
     const size = run.fontSizePt * 1.333;
     for (const chunk of run.text.split(/(\n)/)) {
       if (chunk === '\n') {
+        // The line being closed ends with a hard break, so PowerPoint never
+        // justifies it. It becomes lines[lines.length] once pushed.
+        breakEndedLines?.add(lines.length);
         push(true);
         endedWithBreak = true;
         continue;

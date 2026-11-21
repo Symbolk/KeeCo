@@ -11,7 +11,7 @@ permissions:
   contents: read
 jobs:
   prepare:
-    runs-on: [self-hosted, linux, x64, keeco-linux]
+    runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
     outputs:
       node-version: ${{ steps.node.outputs.node-version }}
       build-id: ${{ steps.build-upload.outputs.artifact-id }}
@@ -23,6 +23,16 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 24
+      - name: Report CI runner resource limits
+        run: |
+          printf 'runner=%s cpus=%s\n' "$RUNNER_NAME" "$(getconf _NPROCESSORS_ONLN)"
+          for resource_file in /sys/fs/cgroup/memory.max /sys/fs/cgroup/cpu.max /sys/fs/cgroup/memory/memory.limit_in_bytes; do
+            if [ -f "$resource_file" ]; then
+              printf '%s=' "${resource_file##*/}"
+              cat "$resource_file"
+            fi
+          done
+          docker info --format 'docker_engine={{.ID}} docker_cpus={{.NCPU}} docker_memory={{.MemTotal}}'
       - &install-linux-dependencies
         name: Install dependencies with the setup-node headers
         run: |
@@ -57,7 +67,7 @@ jobs:
           retention-days: 7
   local-sqlite:
     needs: prepare
-    runs-on: [self-hosted, linux, x64, keeco-linux]
+    runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -95,7 +105,7 @@ jobs:
           retention-days: 14
   source-checks:
     needs: prepare
-    runs-on: [self-hosted, linux, x64, keeco-linux]
+    runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -113,7 +123,7 @@ jobs:
   client-tests:
     needs: prepare
     name: Client tests (${{ matrix.shard }})
-    runs-on: [self-hosted, linux, x64, keeco-linux]
+    runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
     strategy:
       fail-fast: false
       matrix:
@@ -136,7 +146,7 @@ jobs:
   client-builds:
     needs: prepare
     name: Build ${{ matrix.target }}
-    runs-on: [self-hosted, linux, x64, keeco-linux]
+    runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
     strategy:
       fail-fast: false
       matrix:
@@ -157,7 +167,7 @@ jobs:
   backend-tests:
     needs: prepare
     name: Backend ${{ matrix.project }} (${{ matrix.shard }})
-    runs-on: [self-hosted, linux, x64, keeco-linux, isolated-docker]
+    runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
     strategy:
       fail-fast: false
       max-parallel: 8
@@ -233,7 +243,7 @@ jobs:
           node scripts/ci/run-tests.mjs "backend-$TEST_PROJECT-${TEST_SHARD%/*}"
       - *upload-reports
   deployment-image:
-    runs-on: [self-hosted, linux, x64, keeco-linux, isolated-docker]
+    runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
     env:
       DEPLOYMENT_IMAGE: keeco:ci-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
@@ -254,7 +264,7 @@ jobs:
             docker image rm "$DEPLOYMENT_IMAGE"
           fi
   verify:
-    runs-on: [self-hosted, linux, x64, keeco-linux]
+    runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
     timeout-minutes: 10
     needs:
       - prepare
@@ -285,7 +295,7 @@ jobs:
         run: node scripts/ci/verify.mjs
   external-content-scanner:
     needs: prepare
-    runs-on: [self-hosted, linux, x64, keeco-linux, isolated-docker]
+    runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
     services:
       postgres:
         image: postgres:17-alpine

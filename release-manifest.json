@@ -1,6 +1,6 @@
 {
-  "release": "keeco-7e4cbeefbbcf",
-  "sourceDigest": "7e4cbeefbbcfa737e256473346762396b7a3991fa06cdf861615769b2612780b",
+  "release": "keeco-924743a85172",
+  "sourceDigest": "924743a8517231bafff3d36e93e32c9c04e428c3473960ca066a673cc87511e1",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -11372,7 +11372,7 @@
     },
     {
       "file": "packages/plugins/src/builtin/authoring/client/agentWorkflow/canvas/WorkflowCanvas.render.test.tsx",
-      "sha256": "aca0369f513f8645a70397648f89ab2523d2703a25bc88c313b9908f83948b7b"
+      "sha256": "1137659651fc42099360c2af01753a70d398d42bf24dc36e693aedb0c3f98691"
     },
     {
       "file": "packages/plugins/src/builtin/authoring/client/agentWorkflow/canvas/WorkflowCanvas.tsx",
@@ -14840,7 +14840,7 @@
     },
     {
       "file": "packages/plugins/src/builtin/office/client/OfficeStructuredEditors.test.tsx",
-      "sha256": "26cd3822c6c791dda2c0b7239b2194e8772862a45f0cbeb346c6b0b1d305ca88"
+      "sha256": "f57588ef7e9fe6a6e2a216885d57a76174f9382ff5c3d304c561222905dfc197"
     },
     {
       "file": "packages/plugins/src/builtin/office/client/OfficeStructuredEditors.tsx",

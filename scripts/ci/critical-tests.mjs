@@ -21,6 +21,11 @@ export const criticalBackendFiles = [
   'tests/uuid-v7-numeric-migration.pg.test.ts',
   'tests/migration/migration-ledger.test.ts',
   'tests/storage.integration.test.ts',
+  'tests/resource-read-recovery-isolated.pg.test.ts',
+  'tests/sandbox-execution.test.ts',
+  'tests/app-store-office-selected-native.local.test.ts',
+  'tests/local-model-media.test.ts',
+  'tests/local-meeting-connected-model.test.ts',
   'tests/project-workspace.pg.test.ts',
   'tests/project-repositories.pg.test.ts',
   'tests/published-api.pg.test.ts',
@@ -40,12 +45,26 @@ export const criticalClientFiles = [
 // Exact exceptions for scenarios outside the full Linux CI's supplied resources.
 // All other assertions in these files must execute, including offline npm and Chromium.
 const permittedSkips = {
+  // Linux must execute the no-isolation refusal; these positive paths need macOS Seatbelt.
+  'tests/sandbox-execution.test.ts': [
+    'untrusted cancel kills the isolated tree and reports containment',
+    'executes the sealed tool in the real sandbox lane with no host fallback',
+    "seals the lane's registered tools when the submission carries none (session debug surface)",
+    'holds the sealed lane tool for approval before any sandbox execution (T8)'
+  ],
   'tests/interaction/browser-provider.test.ts': [
     'WP05 Playwright provider (real browser) uses the pinned full headless browser on macOS so background password fields do not claim system keyboard input'
   ],
   'tests/project-npm-sandbox.test.ts': [
     'compiles a real TypeScript project from a verified public archive in a networkless container'
   ]
+};
+
+const criticalCaseMinimums = {
+  ...permissionMatrixMinimums,
+  // Twelve original cases plus the Linux refusal: four require Seatbelt.
+  'tests/sandbox-execution.test.ts': 9,
+  'tests/app-store-office-selected-native.local.test.ts': 34
 };
 
 export function criticalFiles(suite) {
@@ -75,7 +94,7 @@ export function validateCriticalResult(report, suite) {
   for (const path of criticalFiles(suite)) {
     const file = report.result.files.find((entry) => entry.path === path);
     assert(file?.passed > 0, `Critical test did not execute: ${path}`);
-    const minimum = permissionMatrixMinimums[path];
+    const minimum = criticalCaseMinimums[path];
     if (minimum)
       assert(file.passed >= minimum, `Critical cases missing: ${path}: ${file.passed}/${minimum}`);
     assert(Array.isArray(file.skipped), `Missing skipped assertions: ${path}`);

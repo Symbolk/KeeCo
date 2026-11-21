@@ -190,6 +190,30 @@ test('a green shard with silently skipped critical assertions is rejected', () =
   }
 });
 
+test('Linux sandbox skips are limited to the exact Seatbelt cases and never include fail-closed coverage', () => {
+  const path = 'tests/sandbox-execution.test.ts';
+  const suite = { group: 'backend-serial', files: [path] };
+  const file = {
+    path,
+    passed: 9,
+    skipped: [
+      'untrusted cancel kills the isolated tree and reports containment',
+      'executes the sealed tool in the real sandbox lane with no host fallback',
+      "seals the lane's registered tools when the submission carries none (session debug surface)",
+      'holds the sealed lane tool for approval before any sandbox execution (T8)'
+    ]
+  };
+  const report = { result: { files: [file] } };
+  validateCriticalResult(report, suite);
+  file.passed = 8;
+  assert.throws(() => validateCriticalResult(report, suite), /Critical cases missing/);
+  file.passed = 9;
+  file.skipped.push(
+    'refuses a sandbox-pinned graph before any model or tool execution without OS isolation'
+  );
+  assert.throws(() => validateCriticalResult(report, suite), /Critical assertion skipped/);
+});
+
 test('permission matrix partitions reject lost cases even when every reported case passes', () => {
   for (const [path, minimum] of Object.entries(permissionMatrixMinimums)) {
     const suite = { group: 'backend-serial', files: [path] };

@@ -1197,6 +1197,10 @@ export function OfficePptEditor({
         ) ?? [])
   );
   const fontNameMixed = selectedFonts.size > 1;
+  // A Set index reads as `string` without noUncheckedIndexedAccess, so TypeScript 6
+  // flags `[...selectedFonts][0] ?? undefined` as always-nullish (TS2871). An
+  // empty Set already yields undefined at runtime, so drop the redundant inner
+  // fallback and let the outer ?? chain handle it.
   const selectedFont =
     selectionFont ??
     (selectedTextRuns.length || fontNameMixed ? undefined : [...selectedFonts][0]) ??

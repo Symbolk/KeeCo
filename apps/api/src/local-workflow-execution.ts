@@ -6,8 +6,8 @@ import {
   AgentPlatformError,
   type AgentPlatformStore,
   type WorkflowInstallationService
-} from '@keeco/plugins/builtin/agents';
-import type { SessionStore, SessionAdmissionStore } from '@keeco/plugins/builtin/sessions';
+} from '@keeco/plugins/agents';
+import type { SessionStore, SessionAdmissionStore } from '@keeco/plugins/sessions';
 import {
   WorkflowRuntime,
   WorkflowAgentPinAuthority,

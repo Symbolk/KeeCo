@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { createPool } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
-import { RepositoryPushStore } from '@keeco/plugins/builtin/project-files';
+import { RepositoryPushStore } from '@keeco/plugins/project-files';
 import type { RepositoryPushReview } from '@keeco/contracts';
 import { dropTestSchema } from './helpers/bounded-test-database.js';
 const endpoint = (connection: string) => {

@@ -1,10 +1,10 @@
-# LinKeeMem
+# LinkeeMem
 
 Stores, retrieves, corrects and forgets memory within explicit account and resource boundaries, returning sources and actual receipts. Enterprise membership does not transfer all personal memory. The embedded engine recalls authorized Markdown documents from the global, personal, team, project and agent scopes. Personal-local hosts provide personal and authorized project documents.
 
-## Using LinKeeMem on desktop
+## Using LinkeeMem on desktop
 
-Open **Capabilities → Plugins → LinKeeMem** to install the built-in memory plugin. It includes the shared-memory Skill, server and client. During installation KeeCo looks for an existing LinKeeMem server on this machine. If it finds one, review the endpoint and authorize the connection. KeeCo then uses that server as a client. Otherwise KeeCo starts the built-in server for its sessions. Manage other clients’ access to the hosted server in the MCP Registry.
+Open **Capabilities → Plugins → LinkeeMem** to install the built-in memory plugin. It includes the shared-memory Skill, server and client. During installation KeeCo looks for an existing LinkeeMem server on this machine. If it finds one, review the endpoint and authorize the connection. KeeCo then uses that server as a client. Otherwise KeeCo starts the built-in server for its sessions. Manage other clients’ access to the hosted server in the MCP Registry.
 
 Choose **Open memory** on the plugin page to access the active library. An existing deployment supplies its own tool catalog. You can also select the authorized library in a session.
 

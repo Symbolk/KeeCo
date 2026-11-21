@@ -48,6 +48,25 @@ export interface RemoteBranchPage {
   hasMore: boolean;
 }
 
+export interface RemoteTagPage {
+  tags: { name: string; commit: string }[];
+  page: number;
+  hasMore: boolean;
+}
+export interface RemoteReleasePage {
+  releases: {
+    id: string;
+    tag: string;
+    name: string;
+    notes: string;
+    notesTruncated: boolean;
+    prerelease: boolean;
+    draft: boolean;
+  }[];
+  page: number;
+  hasMore: boolean;
+}
+
 export const repositoryPullListSchema = repositoryBranchesQuerySchema.extend({
   state: z.enum(['open', 'closed', 'all']).default('open')
 });

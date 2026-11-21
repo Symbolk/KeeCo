@@ -124,7 +124,7 @@ describe('bundled Cordis plugin market projection', () => {
   it('shows exact retained code only for an active API entry in a verified release', () => {
     const entries = [
       { id: 'keeco-monitor', name: '@keeco/monitor' },
-      { id: 'keeco-office', name: '@keeco/plugins/builtin/office', disabled: true }
+      { id: 'keeco-office', name: '@keeco/plugins/documents', disabled: true }
     ];
     const resolved = resolveProfile(
       [{ id: 'test-bundle', version: '1.0.0', entries, peers: cordisHost }],
@@ -183,11 +183,11 @@ it('projects actual packaged authoring READMEs with meaningful names and safe re
       { id: `keeco-${key}`, name: `@keeco/${key}`, active: true }
     ])[0]!;
     const readme = await readFile(
-      new URL(`../packages/plugins/src/builtin/authoring/${key}/README.md`, import.meta.url),
+      new URL(`../packages/plugins/src/modules/authoring/${key}/README.md`, import.meta.url),
       'utf8'
     );
     expect(document.product.documentation).toBe(readme);
-    expect(document.product.name).not.toBe(`@keeco/${key}`);
+    expect(document.product.name).not.toBe(`@keeco/plugins/${key}`);
     validateBundledDisplay(document);
     const files = bundledPluginDocumentation(key);
     expect(files.map((file) => file.path)).toEqual([
@@ -196,15 +196,25 @@ it('projects actual packaged authoring READMEs with meaningful names and safe re
       `skills/${key}/SKILL.md`,
       `skills/${key}/references/workflow.md`,
       `skills/${key}/references/limits.md`,
+      'keeco.yaml',
       'plugin.json',
       'configuration.md',
       'en/configuration.md'
     ]);
-    const { parseAgentPluginPackage } = await import('@keeco/imports');
-    const parsed = parseAgentPluginPackage({
-      market: 'agent-plugins',
-      files: files.map((f) => ({ path: f.path, content: new TextEncoder().encode(f.content) }))
-    });
+    const { importManifestPackage, parseAgentPluginPackage } = await import('@keeco/imports');
+    const assets = files.map((f) => ({
+      path: f.path,
+      content: new TextEncoder().encode(f.content)
+    }));
+    const icon = await readFile(
+      new URL(`../packages/plugins/src/modules/authoring/${key}/icon.svg`, import.meta.url)
+    );
+    assets.push({ path: 'icon.svg', content: new Uint8Array(icon) });
+    expect(document.product.icon).toBe('data:image/svg+xml;base64,' + icon.toString('base64'));
+    const { supply } = importManifestPackage(assets);
+    expect(supply.packageKey).toBe(key);
+    expect(supply.components.map((c) => c.id)).toEqual(['skill:' + key]);
+    const parsed = parseAgentPluginPackage({ market: 'agent-plugins', files: assets });
     expect(parsed.ok).toBe(true);
     if (parsed.ok) {
       expect(parsed.pkg.skills.map((s) => s.name)).toEqual([key]);

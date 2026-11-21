@@ -3,11 +3,6 @@ import type { Dict } from '@keeco/cosmokit';
 import { Entry } from './entry.js';
 
 declare module './entry.js' {
-  interface EntryOptions {
-    intercept?: Dict | null;
-    isolate?: Dict<true | string> | null;
-  }
-
   interface Entry {
     realm: LocalRealm;
   }

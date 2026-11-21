@@ -1,3 +1,4 @@
+import { officeCallFailure } from '@keeco/plugins/documents/client/callFailure';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 type FailurePayload = { failure?: { message?: string; code?: string } | null };
 
@@ -14,65 +15,10 @@ export function toolFailureText(error: unknown, failureCode?: string): string | 
         : '';
   // The legacy Session Office bridge appended argument guidance to every review error.
   const message = raw.replace(/\. Supply correct parameters before retrying\.$/, '');
-  const [summary, finding] = message.split('\n已发现待修改内容：', 2);
-  const timeout =
-    /^内容核验超时，草稿已保存。已完成 (\d{1,7}) 条初核、(\d{1,7}) 条复核。继续导出将从这里接续。$/.exec(
-      summary ?? message
-    );
-  if (timeout) {
-    const status = interfaceCopy(
-      '内容核验超时，草稿已保存。已完成 {{facts}} 条初核、{{relations}} 条复核。继续导出将从这里接续。',
-      { facts: timeout[1], relations: timeout[2] }
-    );
-    // Only the Office owner's typed timeout can disclose a document finding.
-    return failureCode === 'office.publication_review_timeout' && finding
-      ? status + '\n' + finding.slice(0, 450)
-      : status;
-  }
-  switch (failureCode) {
-    case 'office.publication_review_timeout':
-      return interfaceCopy('内容核验超时，草稿和进度已保存。请继续导出同一版文档。');
-    case 'office.publication_review_rejected': {
-      const excerpt =
-        message.startsWith('内容核验未通过，草稿已保存但尚未发布。') &&
-        message.split('\n')[1]?.match(/^[^「\n]{1,160}(「.{1,160}」：.{1,320})/u);
-      if (excerpt) return excerpt[1]!;
-      return interfaceCopy(
-        '部分内容缺少原材料支持。请按核验指出的问题修改草稿或补充依据，再导出。'
-      );
-    }
-    case 'office.publication_review_stalled':
-      return interfaceCopy(
-        '多次核验均无新进展，已停止自动重试。草稿已保存，可稍后在会话中继续导出。'
-      );
-    case 'office.publication_review_pending':
-      return interfaceCopy('内容核验暂未完成，草稿已保存。请在同一文档上重试导出。');
-    case 'office.not_found':
-      return interfaceCopy('未找到文档或方案。请检查所选文档。');
-    case 'office.version_conflict':
-      return interfaceCopy('文档版本已变化。请打开最新版本后重试。');
-    case 'office.permission_denied':
-      return interfaceCopy('当前身份没有执行这项文档操作的权限。');
-  }
-  // Older receipts contain only the public message from the Office service.
-  if (message === 'office: document or proposal not found')
-    return interfaceCopy('未找到文档或方案。请检查所选文档。');
-  if (/^生成已启动（generationId=/.test(message))
-    return interfaceCopy('此文档已启动生成。请继续生成页面或修改大纲，无需重新创建文档。');
-  if (message.includes('的占位符放不下这段内容。请改版式或拆页，不要删掉内容。'))
-    return interfaceCopy('当前版式容纳不下内容。请调整版式或拆页，并保留原有内容。');
+  const officeFailure = officeCallFailure(message, failureCode);
+  if (officeFailure) return officeFailure;
   if (message === 'Error: Native tool owner closed' || message === 'Native tool owner closed')
     return interfaceCopy('工具服务已关闭，请先核对本次操作的结果。');
-  if (message === '内容核验暂未完成，草稿已保存。可对同一文档重试导出；不要重新创建文档。')
-    return interfaceCopy('内容核验暂未完成，草稿已保存。请在同一文档上重试导出。');
-  if (message.startsWith('内容核验未通过，草稿已保存但尚未发布。'))
-    return interfaceCopy('部分内容缺少原材料支持。请按核验指出的问题修改草稿或补充依据，再导出。');
-  if (message.startsWith('同一草稿的内容核验已连续中断三次，'))
-    return interfaceCopy('连续三次核验中断，已停止自动重试。草稿已保存，可在会话中继续导出。');
-  if (message.startsWith('同一草稿的内容核验已连续三次未取得进展，'))
-    return interfaceCopy(
-      '多次核验均无新进展，已停止自动重试。草稿已保存，可稍后在会话中继续导出。'
-    );
   // Native schema refinements can arrive as a serialized Zod issue list.
   if (message.startsWith('[')) {
     try {
@@ -200,6 +146,22 @@ const PROVIDER_FAILURES: readonly { code: string; message: RegExp; text: string 
     get text() {
       return interfaceCopy(
         '模型服务返回了服务端错误。请稍后重新发送，或在输入框选择其他可用模型。'
+      );
+    }
+  },
+  {
+    code: 'bigmodel_parameter_refusal',
+    message: /^model provider HTTP 400 \(1210\)$/,
+    get text() {
+      return interfaceCopy('模型服务拒绝了本次请求参数（HTTP 400，服务代码 1210）。可以重新发送。');
+    }
+  },
+  {
+    code: 'provider_bad_request',
+    message: /^model provider HTTP 400$/,
+    get text() {
+      return interfaceCopy(
+        '模型服务拒绝了本次请求（HTTP 400）。这次记录没有包含服务端的具体原因。'
       );
     }
   },
@@ -357,7 +319,10 @@ export function providerFailure(payload: FailurePayload) {
   );
 }
 
-export function failureText(payload: FailurePayload, enterpriseProvided?: boolean): string {
+export function knownFailureText(
+  payload: FailurePayload,
+  enterpriseProvided?: boolean
+): string | undefined {
   if (payload.failure?.message?.includes('decision_blocked:tool_recovery_exhausted'))
     return interfaceCopy(
       '同一操作多次失败，已停止自动重试。请查看最后一条错误，检查已保存内容后继续。'
@@ -376,5 +341,9 @@ export function failureText(payload: FailurePayload, enterpriseProvided?: boolea
       : interfaceCopy(
           '模型服务认证失败，未能生成回复。请检查该模型服务的 API Key，或在输入框选择其他可用模型后重新发送。'
         );
-  return known?.text ?? interfaceCopy('本次执行未完成，请检查运行记录后重新发送。');
+  return known?.text;
+}
+
+export function failureText(payload: FailurePayload, enterpriseProvided?: boolean): string {
+  return knownFailureText(payload, enterpriseProvided) ?? interfaceCopy('这次回复未完成');
 }

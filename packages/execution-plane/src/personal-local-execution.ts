@@ -331,7 +331,7 @@ export function createPersonalLocalExecutionPump(
  *
  *    The hub itself stays composition-owned: a personal-local host is single
  *    process, so the plain `SessionPreviewHub` from
- *    `@keeco/plugins/builtin/sessions` is enough (the API's
+ *    `@keeco/plugins/sessions` is enough (the API's
  *    SharedSessionPreviewHub subclass only adds cross-process Redis relay).
  *    The composition hands the hub to BOTH this port (publish side) and the
  *    host's session read route (subscribe side) — one hub, one channel.

@@ -1,9 +1,0 @@
-.external-agent-catalog-heading {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--keeco-space-3);
-}
-.external-agents-catalog .external-agent-catalog-protocol {
-  font-size: var(--keeco-font-label);
-}

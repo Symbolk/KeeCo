@@ -11,9 +11,9 @@ import {
   type DocumentAttachments
 } from '@keeco/document';
 import { ComputeHost, OfficeService } from '@keeco/office';
-import { createOfficePlugin } from '@keeco/plugins/builtin/office';
+import { createOfficePlugin } from '@keeco/plugins/documents';
 import { Context } from '@keeco/cordis';
-import { DocxFormatEngine } from '../packages/plugins/src/builtin/office/service/src/docx-format.js';
+import { DocxFormatEngine } from '../packages/plugins/src/modules/office/service/src/docx-format.js';
 import {
   registerAgentAttachmentRoutes,
   type AgentAttachmentRouteOptions

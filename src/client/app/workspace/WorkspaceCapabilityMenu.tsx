@@ -2,6 +2,7 @@ import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { Badge } from '@keeco/components/basic';
 import { SidebarLink } from '@keeco/components/advanced/SidebarNavigation';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { marketPluginsPath } from '@keeco/shared/menu/marketRoutes';
 
 import type { LinkProps } from 'react-router-dom';
 
@@ -9,7 +10,7 @@ import type { LinkProps } from 'react-router-dom';
 export function WorkspaceCapabilityMenu({
   active,
   updateCount = 0,
-  to = '/market/protocols',
+  to = marketPluginsPath,
   state
 }: {
   active: boolean;

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { OfficeServiceError } from '@keeco/plugins/builtin/office';
+import { OfficeServiceError } from '@keeco/plugins/documents';
 import {
   assertOfficeControlEnabled,
   followOfficeHost

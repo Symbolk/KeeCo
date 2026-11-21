@@ -11,7 +11,7 @@ import { PgRunLedgerPort } from '@keeco/plugin-platform';
 import { PgSessionStore } from '@keeco/session';
 import { memoryCallPlugin } from '@keeco/execution-plane';
 import { sealModelDispatchInput } from '@keeco/harness';
-import { memoryMaterialDigest } from '@keeco/plugins/builtin/memory';
+import { memoryMaterialDigest } from '@keeco/plugins/memory';
 
 it.skipIf(!existsSync('.local/test-database.yaml'))(
   'reads durable PG call inputs through the same service and enforces current membership',

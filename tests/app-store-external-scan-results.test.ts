@@ -1,9 +1,9 @@
 import { expect, it } from 'vitest';
-import { ExternalContentScanner } from '@keeco/app-store';
+import { ExternalContentScanner } from '@keeco/plugin-platform/resources';
 import {
   normalizeInstructions,
   normalizeSecrets
-} from '../packages/app-store/dist/external-scan-results.js';
+} from '../packages/imports/dist/scanning/external-scan-results.js';
 
 // Synthetic engine documents exercise failure normalization only. Real detection is tested separately.
 const report = () =>

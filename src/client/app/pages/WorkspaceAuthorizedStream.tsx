@@ -1,7 +1,7 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Alert, Button, Flex, Tag, Typography } from '@keeco/components/basic';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ResolvedExperienceSurface } from '@keeco/plugins/builtin/sessions/client';
+import type { ResolvedExperienceSurface } from '@keeco/plugins/sessions/client';
 import { ConnectionManager } from '@keeco/shared/sandbox';
 
 const { Text, Paragraph } = Typography;

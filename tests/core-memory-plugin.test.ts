@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { CoreMemory } from '@keeco/memory';
-import { createMemoryPlugin } from '@keeco/plugins/builtin/memory';
+import { createMemoryPlugin } from '@keeco/plugins/memory';
 import type { Pool } from 'pg';
 
 function fixture(read: () => Promise<{ rows: unknown[] }>) {

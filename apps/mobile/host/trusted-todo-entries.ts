@@ -6,7 +6,7 @@ import {
   todoDetailsMigration,
   todoInitialMigration,
   type TodoRow
-} from '@keeco/plugins/builtin/personal-todos/portable';
+} from '@keeco/plugins/todos/portable';
 import type { TrustedEntryHandler } from './trusted-engine-core.js';
 import { openTrustedBuiltin, type TrustedBuiltinInput } from './trusted-builtin-plugin.js';
 export async function openTrustedTodos(input: TrustedBuiltinInput) {

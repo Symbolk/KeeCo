@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { TencentMeetingConnection } from '@keeco/plugins/builtin/connections/tencent-meeting';
+import type { TencentMeetingConnection } from '@keeco/plugins/tencent-meeting';
 const fail = (statusCode: number, message: string) =>
   Object.assign(new Error(message), { statusCode });
 const command = z.discriminatedUnion('action', [

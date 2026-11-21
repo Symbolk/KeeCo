@@ -7,16 +7,16 @@ const mocks = vi.hoisted(() => ({ list: vi.fn(), changed: vi.fn() }));
 vi.mock('@keeco/shared/api', () => ({
   getEntryContextOptions: (...args: unknown[]) => mocks.list(...args)
 }));
-vi.mock('@keeco/plugins/builtin/knowledge/client/api/knowledge', async (importOriginal) => {
+vi.mock('@keeco/plugins/knowledge/client/api/knowledge', async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import('@keeco/plugins/builtin/knowledge/client/api/knowledge')>();
+    await importOriginal<typeof import('@keeco/plugins/knowledge/client/api/knowledge')>();
   return { ...actual, knowledgeBaseCanRetrieve: () => true };
 });
 
 vi.mock('@keeco/shared/hooks', () => ({
   useKnowledgeBases: () => ({ data: [], isLoading: false })
 }));
-vi.mock('@keeco/plugins/builtin/knowledge/client/hooks', () => ({
+vi.mock('@keeco/plugins/knowledge/client/hooks', () => ({
   useKnowledgeBases: () => ({ data: [], isLoading: false })
 }));
 afterEach(cleanup);

@@ -28,7 +28,7 @@ import {
   ConnectionInvokeError,
   ConnectorInvokeError,
   ConnectorEffectUnknownError,
-  hostRequirementDenial,
+  connectorToolCapabilities,
   type ConnectionInvocationService,
   type ConnectionInvocationAuthorityContext,
   type ConnectorAdapter,
@@ -752,27 +752,19 @@ export function connectionToolPins(
   host: HostFacts | null
 ): readonly BoundTool[] {
   if (!registry || !host) return [];
-  const tools: BoundTool[] = [];
-  for (const connector of registry.connectorsAll()) {
-    if (!registry.providerOf(connector.provider)) continue;
-    if (hostRequirementDenial(connector.hostRequirements, host)) continue;
-    for (const operation of connector.operations) {
-      tools.push({
-        capability: `connector.${connector.id}.${operation.id}`,
-        capabilityVersion: operation.version,
-        plugin: null,
-        operations: [operation.id],
-        connector: {
-          connectorId: connector.id,
-          connectionId: null,
-          ownerAccountId: null,
-          visibility: 'personal',
-          accountLabel: null,
-          grantedOperations: [operation.id],
-          unbound: true
-        }
-      });
+  return connectorToolCapabilities(registry, host).map((tool) => ({
+    capability: tool.id,
+    capabilityVersion: tool.version,
+    plugin: null,
+    operations: [tool.operationId],
+    connector: {
+      connectorId: tool.connectorId,
+      connectionId: null,
+      ownerAccountId: null,
+      visibility: 'personal',
+      accountLabel: null,
+      grantedOperations: [tool.operationId],
+      unbound: true
     }
-  }
-  return tools;
+  }));
 }

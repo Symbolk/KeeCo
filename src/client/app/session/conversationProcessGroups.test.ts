@@ -41,6 +41,19 @@ it('uses DSH reply boundaries and real settlement independently of tool completi
   expect(done[2]?.key).toBe(open[2]?.key);
   expect(done[2]?.kind === 'group' && done[2].closed).toBe(true);
 });
+it('folds a receipt-confirmed discovery note with the actual tools and preserves its text', () => {
+  const note = entry('note', 'agent_message') as Extract<TimelineEntry, { kind: 'item' }>;
+  note.item.payload = {
+    runId: 'run',
+    status: 'succeeded',
+    text: '先查目录',
+    accompaniesToolDiscovery: true
+  };
+  const groups = new ConversationProcessGroups();
+  const seats = groups.replace([note, entry('lookup'), entry('result', 'agent_message')], false);
+  expect(seats.map((seat) => seat.kind)).toEqual(['group', 'node']);
+  expect(seats[0]?.kind === 'group' && seats[0].entries[0]).toEqual(note);
+});
 it('keeps a streaming tool in its original group after the committed result arrives', () => {
   const groups = new ConversationProcessGroups();
   const draft: TimelineEntry = { kind: 'preview', itemId: 'tool' };

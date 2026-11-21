@@ -6,10 +6,7 @@ import { Context } from '@keeco/cordis';
 import { SqliteDatabase } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { openComposition, mobileProfile } from '@keeco/plugins/composition/portable';
-import {
-  OFFICE_DEPLOYMENT_INSTALLATION,
-  type OfficeHost
-} from '@keeco/plugins/builtin/office/portable';
+import { OFFICE_DEPLOYMENT_INSTALLATION, type OfficeHost } from '@keeco/plugins/documents/portable';
 import { mapDomainError, officePlatform } from '@keeco/office/portable';
 import { zipFromParts } from '@keeco/office-kernel';
 import { deflateRawSync } from 'node:zlib';

@@ -14,7 +14,7 @@ import {
   exploreData,
   type DataInvocation,
   type VersionRef
-} from '../packages/plugins/src/builtin/data/index.js';
+} from '../packages/plugins/src/modules/data/index.js';
 
 let root: string,
   db: SqliteDatabase,

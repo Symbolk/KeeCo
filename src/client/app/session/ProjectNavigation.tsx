@@ -26,7 +26,7 @@ import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import { useAuth } from '@keeco/shared/auth';
 import { ApiError } from '@keeco/shared/api';
 import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
-import { projectHref } from '@keeco/plugins/builtin/projects/client/projectApi';
+import { projectHref } from '@keeco/plugins/projects/client/projectApi';
 import { readProjectSessionPage, ProjectSessionReadError } from './projectSessionQueries';
 import type { ProjectSessionEntry, ProjectSessionQuery } from '@keeco/contracts';
 import { CreateProjectDialog, projectMessage, useProjectsCatalog } from './ProjectControls';

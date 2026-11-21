@@ -267,7 +267,7 @@ export async function firstLaunch({ page, origin, request, evidence, report }) {
   let previewFile;
   for (const [name, path] of [
     ['files', '/files'],
-    ['capabilities', '/market/protocols'],
+    ['capabilities', '/market/plugins'],
     ['automations', '/automations'],
     ['authorizations', '/authorizations'],
     ['general-settings', '/settings'],
@@ -282,12 +282,12 @@ export async function firstLaunch({ page, origin, request, evidence, report }) {
   ]) {
     if (name === 'files') {
       await page.goto(origin + path);
-      await page.getByRole('group', { name: '全部资料筛选', exact: true }).waitFor();
+      await page.getByRole('link', { name: '会话产物', exact: true }).waitFor();
     } else {
       await navigate(page, origin, path);
     }
     if (name === 'authorizations' || name === 'connections') {
-      await page.waitForURL(origin + '/market/plugins?view=installed');
+      await page.waitForURL(origin + '/settings/capabilities/plugins');
     }
     if (name === 'files') {
       const categories = page.getByRole('navigation', { name: '资料分类', exact: true });
@@ -316,6 +316,7 @@ export async function firstLaunch({ page, origin, request, evidence, report }) {
       await page
         .getByRole('button', { name: 'desktop-design-fixture.txt', exact: true })
         .waitFor({ state: 'visible' });
+      await page.goto(origin + '/files?view=recent');
       const filters = page.getByRole('group', { name: '全部资料筛选', exact: true });
       await filters.getByRole('button', { name: '收藏', exact: true }).click();
       await filters.getByRole('button', { name: '收藏', exact: true, pressed: true }).waitFor();
@@ -325,6 +326,7 @@ export async function firstLaunch({ page, origin, request, evidence, report }) {
         .getByRole('button', { name: 'desktop-design-fixture.txt', exact: true })
         .waitFor({ state: 'visible' });
       report.design.checks.push('resource_filters_preserve_query_and_results');
+      await categories.getByRole('link', { name: '会话产物', exact: true }).click();
     }
     await capture(page, evidence, report, `route-${name}-zh`);
     report.design.routes.push({
@@ -334,8 +336,7 @@ export async function firstLaunch({ page, origin, request, evidence, report }) {
         name === 'files'
           ? await page
               .getByRole('navigation', { name: '资料分类', exact: true })
-              .locator('strong')
-              .first()
+              .locator('a[aria-current="page"]')
               .innerText()
           : await page.getByRole('heading', { level: 1 }).first().innerText()
     });

@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { sameLocalOwnerExecutionAuthority } from '@keeco/contracts';
 import type { DocumentActor } from '@keeco/document';
-import { parseInvocation } from '@keeco/plugins/builtin/office';
+import { parseInvocation } from '@keeco/plugins/documents';
 export type OfficeCatalogHistoryReader = (
   actor: DocumentActor,
   operation: string,

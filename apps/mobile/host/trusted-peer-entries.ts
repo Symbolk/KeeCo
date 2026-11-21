@@ -19,6 +19,8 @@ import {
 } from './trusted-account-connection-entries.js';
 import { buildTrustedChatEntries, type TrustedChatServices } from './trusted-chat-entries.js';
 import { mobilePeerPlatform } from './peer-platform.js';
+import { mobileDiscovery } from './mobile-discovery.js';
+import { MobileRelayTransport } from './mobile-relay.js';
 import type { MobileSqliteDriver } from './sqlite-driver.js';
 import type { TrustedLocalOwnerView } from './trusted-entries.js';
 import type { TrustedEntryHandler } from './trusted-engine-core.js';
@@ -38,6 +40,8 @@ export async function openTrustedPeers(deps: {
     import('./trusted-account-connection-entries.js').TrustedAccountConnectionServices,
     'links' | 'credentials'
   >;
+  /** WSS facility; without it no relay transport is attached (LAN + discovery only). */
+  sockets?: import('../src/trusted-socket.js').TrustedSocketFacility;
 }) {
   const trust = await SqlitePeerTrustStore.open(
     deps.db,
@@ -49,7 +53,37 @@ export async function openTrustedPeers(deps: {
   const identity = await SqliteAuthorityCeilingSource.open(deps.db);
   await drafts.initialize();
   const transport = mobilePeerPlatform(deps.facilities.peer);
-  const peer = new PeerConnectionsCore(transport.platform, trust, transport.network);
+  // Scan-only mDNS via the same trusted facility; enables both the
+  // discovery-scan command and the core's automatic endpoint rediscovery.
+  const discovery = mobileDiscovery(transport);
+  const peer = new PeerConnectionsCore(
+    transport.platform,
+    trust,
+    transport.network,
+    undefined,
+    discovery
+  );
+  // WSS control alone cannot carry peer TLS. Advertise remote connections only
+  // when the native host can also request and accept TLS over relay channels.
+  let relay: MobileRelayTransport | undefined;
+  if (deps.sockets && deps.connections && transport.relayAvailable()) {
+    relay = new MobileRelayTransport({
+      peer: {
+        trust,
+        resolveInvitationCode: (token, code, connectionId) =>
+          peer.resolveInvitationCode(token, code, connectionId),
+        sync: (token, pairingId) => peer.sync(token, pairingId)
+      },
+      sockets: deps.sockets,
+      links: deps.connections.links,
+      credentials: deps.connections.credentials,
+      resolve: async () => {
+        const account = await deps.resolve();
+        return account ? { ownerId: account.ownerId, scope: account.scope } : null;
+      }
+    });
+    peer.attachTransport(relay);
+  }
   const owner = async () => {
     const account = await deps.resolve();
     const local = await trust.configured();
@@ -312,6 +346,25 @@ export async function openTrustedPeers(deps: {
     try {
       await trust.session(token);
       if (parsed.data.action === 'interfaces') return { addresses: transport.network.addresses() };
+      if (parsed.data.action === 'discovery-scan') {
+        try {
+          return await discovery.scan(parsed.data.input);
+        } catch (error) {
+          // Native discovery failures surface as typed refusals, never throws.
+          const code =
+            error instanceof PeerTrustError
+              ? error.code
+              : error instanceof Error && error.message.startsWith('discovery_')
+                ? error.message
+                : 'discovery_network_failed';
+          return {
+            ok: false,
+            status: 503,
+            code,
+            message: '附近设备发现不可用'
+          };
+        }
+      }
       if (parsed.data.action === 'sync-resources') {
         const account = await deps.resolve();
         if (!account?.scope) throw new PeerTrustError('peer_local_auth_required', 401);
@@ -341,6 +394,7 @@ export async function openTrustedPeers(deps: {
     releaseAuthorization: unbind,
     async close(options?: { preserveAuthorization?: boolean }) {
       try {
+        await relay?.close();
         await peer.close();
       } finally {
         if (!options?.preserveAuthorization) unbind();

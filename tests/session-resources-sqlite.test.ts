@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteSessionResourceStore } from '@keeco/session';
+import { SessionDelivery, SqliteSessionResourceStore, SqliteSessionStore } from '@keeco/session';
 
 /**
  * Desktop resource/surface/delivery store (US09). Relations live here and
@@ -310,6 +310,35 @@ describe('delivery manifests', () => {
       now: after(4000)
     });
     expect(failed).toMatchObject({ status: 'failed' });
+    // The standalone resource store has receipts, but the session event log has not opened.
+    expect(await store.pendingTargets(10)).toEqual([
+      { tenantId: tenant.tenantId, manifestId: 'm1', targetId: 'email-1' },
+      { tenantId: tenant.tenantId, manifestId: 'm1', targetId: 'export-1' }
+    ]);
+    const sessions = new SqliteSessionStore(database, {
+      bindSessionRun: async () => ({ outcome: 'run_not_found' })
+    });
+    await sessions.initialize();
+    await sessions.createSession({
+      ...tenant,
+      sessionId: 's1',
+      workspaceId: 'default',
+      ownerType: 'human',
+      ownerId: 'test-owner',
+      title: 'recovery',
+      now: T0
+    });
+    const recovery = new SessionDelivery({
+      store: sessions,
+      deliveries: store,
+      authority: {
+        describe: async () => null,
+        read: async () => {
+          throw Error('no attachments');
+        }
+      }
+    });
+    await recovery.recoverPending(10);
     expect(await store.pendingTargets(10)).toEqual([]);
   });
 

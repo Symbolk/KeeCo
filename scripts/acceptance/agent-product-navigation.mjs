@@ -9,7 +9,7 @@ import { createServer } from 'node:net';
 import { chromium } from 'playwright';
 import { newEntityId } from '@keeco/ids';
 import { configSchema } from '@keeco/config';
-import { UnifiedDataStore, textDigest } from '@keeco/plugins/builtin/data';
+import { UnifiedDataStore, textDigest } from '@keeco/plugins/data';
 import { startPersonalLocal } from '../../apps/api/dist/local-entry.js';
 
 const root = await mkdtemp(join(tmpdir(), 'keeco-agent-product-ui-'));

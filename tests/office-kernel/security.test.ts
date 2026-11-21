@@ -1,26 +1,26 @@
 import { expect, test } from 'vitest';
-import { OfficeError } from '../../packages/plugins/src/builtin/office/kernel/src/protocol.js';
+import { OfficeError } from '../../packages/plugins/src/modules/office/kernel/src/protocol.js';
 import {
   parseZip,
   rawCompressedEqual,
   replaceZipParts,
   writeZip,
   zipFromParts
-} from '../../packages/plugins/src/builtin/office/kernel/src/zip.js';
-import { attr, parseXml } from '../../packages/plugins/src/builtin/office/kernel/src/xml.js';
+} from '../../packages/plugins/src/modules/office/kernel/src/zip.js';
+import { attr, parseXml } from '../../packages/plugins/src/modules/office/kernel/src/xml.js';
 import {
   crc32,
   utf8Encode,
   writeU16,
   writeU32
-} from '../../packages/plugins/src/builtin/office/kernel/src/bytes.js';
+} from '../../packages/plugins/src/modules/office/kernel/src/bytes.js';
 import { capture } from './host.js';
 import { c1Presentation, titleElementId } from './fixtures.js';
 import {
   applyCommands,
   inspectDocument,
   openDocument
-} from '../../packages/plugins/src/builtin/office/kernel/src/document.js';
+} from '../../packages/plugins/src/modules/office/kernel/src/document.js';
 import { testHost } from './host.js';
 
 test('path traversal ZIP names are rejected', () => {

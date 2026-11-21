@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { newEntityId } from '@keeco/ids';
 import { researchCapabilities, type AgentResearch } from '@keeco/contracts';
-import { researchToolDefinitions, type ResearchTools } from '@keeco/plugins/builtin/research';
+import { researchToolDefinitions, type ResearchTools } from '@keeco/plugins/research';
 import type { AuthoringExecutionPort } from './authoring-execution.js';
 
 /** Preserve explicit research scopes when a candidate also uses core tools. */

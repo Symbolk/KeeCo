@@ -1,0 +1,455 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { parse, parseAllDocuments, stringify } from 'yaml';
+import semver from 'semver';
+import { parseManifest } from '@keeco/imports/manifest';
+import { checkManifest } from './check-keeco-manifest.mjs';
+
+const feishuDir = new URL('../../docs/integration/examples/feishu/', import.meta.url);
+const sample = readFileSync(new URL('keeco.yaml', feishuDir), 'utf8');
+const readSample = () => parseAllDocuments(sample).map((doc) => doc.toJS());
+const encode = (resources) => resources.map((resource) => stringify(resource)).join('---\n');
+const skill = {
+  apiVersion: 'keeco.dev/v1alpha1',
+  kind: 'Skill',
+  metadata: { name: 'brief' },
+  spec: { path: 'SKILL.md' }
+};
+
+test('independent skill and complete Feishu resource tree', () => {
+  assert.deepEqual(checkManifest(encode([skill])), { root: 'Skill/brief', resources: 1 });
+  assert.deepEqual(checkManifest(sample), { root: 'Plugin/feishu', resources: 7 });
+  assert.deepEqual(checkManifest(encode(readSample().reverse())), checkManifest(sample));
+});
+
+test('validates resource icon references without resolving package files or making requests', () => {
+  const manifest = (icon) => encode([{ ...skill, metadata: { ...skill.metadata, icon } }]);
+  for (const icon of [
+    'assets/mark.svg',
+    './image.PNG',
+    'https://cdn.example/icon?v=1',
+    'http://localhost:8080/icon',
+    '<svg xmlns="http://www.w3.org/2000/svg"/>',
+    'data:image/png;base64,AAAA'
+  ])
+    assert.equal(checkManifest(manifest(icon)).root, 'Skill/brief');
+  for (const icon of [
+    '',
+    123,
+    {},
+    '../outside.svg',
+    '/outside.png',
+    '//cdn.example/icon.png',
+    'file:///private/mark.svg',
+    'javascript:example',
+    'data:text/html;base64,AAAA',
+    'https://user:password@host/icon',
+    'readme.md'
+  ])
+    assert.throws(() => checkManifest(manifest(icon)), /icon/);
+});
+
+test('LinkeeMem dependencies select the actual version and its two named members', () => {
+  const dir = new URL('../../packages/plugins/src/modules/memory/agent-plugin/', import.meta.url);
+  const published = JSON.parse(readFileSync(new URL('plugin.json', dir), 'utf8'));
+  const servers = JSON.parse(readFileSync(new URL('mcp.json', dir), 'utf8')).mcpServers;
+  const resources = readSample();
+  const dep = resources.find((r) => r.metadata.name === 'feishu').spec.dependencies.linkeemem;
+  const uses = resources.find((r) => r.kind === 'Agent').spec.uses;
+  assert.equal(dep.package, published.name);
+  assert.ok(semver.satisfies(published.version, dep.version));
+  assert.ok(uses.mcps.includes('linkeemem'));
+  assert.ok(uses.skills.includes('linkeemem'));
+  assert.ok(Object.hasOwn(servers, 'linkeemem'));
+  const [, frontmatter] = readFileSync(new URL('skills/linkeemem/SKILL.md', dir), 'utf8').split(
+    '---'
+  );
+  assert.equal(parse(frontmatter).name, 'linkeemem');
+});
+
+test('the published example preserves the Cordis insert and all operation entry bindings', () => {
+  const spec = readSample().find((r) => r.metadata.name === 'feishu').spec;
+  const [declaration, patch] = parse(readFileSync(new URL('cordis.patch.yaml', feishuDir), 'utf8'));
+  const inserted = spec.patches.insert;
+  assert.deepEqual(inserted, patch.insert);
+  assert.deepEqual(
+    Object.keys(spec.operations).sort(),
+    declaration.keeco.operations.map((o) => o.id).sort()
+  );
+  for (const op of Object.values(spec.operations))
+    assert.ok(inserted.some((entry) => entry.id === op.entry));
+});
+
+test('validates connection scopes, authentication methods and endpoint origins in the shipping Feishu manifest', () => {
+  const url = new URL('../../packages/plugins/src/modules/feishu/keeco.yaml', import.meta.url);
+  const plugin = parse(readFileSync(url, 'utf8'));
+  assert.deepEqual(checkManifest(encode([plugin])), { root: 'Plugin/feishu', resources: 1 });
+  function rejects(change, error) {
+    const { spec } = globalThis.structuredClone(plugin);
+    change(spec, spec.connections.feishu);
+    assert.throws(() => checkManifest(encode([{ ...plugin, spec }])), error);
+  }
+  rejects((_, c) => {
+    c.endpoints.token = 'https://example.invalid/token';
+  }, /authentication origin/i);
+  rejects((_, c) => {
+    c.authorizationScopesByMethod.cli = ['offline_access'];
+  }, /authentication method/i);
+  rejects((_, c) => {
+    c.authorizationScopes = ['missing'];
+  }, /authorization scope/i);
+  const calendar = (spec) =>
+    spec.operations['feishu-calendar.list-calendars'].permissions['feishu.calendar'];
+  rejects((spec) => {
+    calendar(spec).connection = 'missing';
+  }, /unknown connection missing/i);
+  rejects((spec) => {
+    calendar(spec).scopeAlternatives = { read: ['missing'] };
+  }, /unknown scope missing/i);
+});
+
+test('only Plugin can declare contains and members is an unknown field', () => {
+  const contains = { skills: ['brief'] };
+  const plugin = { apiVersion: skill.apiVersion, kind: 'Plugin', metadata: { name: 'kit' } };
+  for (const spec of [{ members: contains }, { contains, members: contains }]) {
+    assert.throws(() => parseManifest(encode([{ ...plugin, spec }, skill])), /members/);
+  }
+  const invalid = { ...skill, spec: { ...skill.spec, contains } };
+  assert.throws(() => parseManifest(encode([invalid])), /contains/);
+});
+
+test('same name in different kinds is a distinct local reference', () => {
+  const root = {
+    apiVersion: skill.apiVersion,
+    kind: 'Plugin',
+    metadata: { name: 'kit' },
+    spec: {
+      contains: { skills: { brief: {} }, mcps: { brief: {} } },
+      uses: { skills: { brief: {} }, mcps: { brief: {} } }
+    }
+  };
+  assert.equal(
+    checkManifest(encode([root, skill, { ...skill, kind: 'Mcp', spec: { path: 'mcp.json' } }]))
+      .resources,
+    3
+  );
+});
+
+for (const [name, change, expected] of [
+  [
+    'unknown version',
+    (r) => {
+      r.apiVersion = 'keeco.dev/v9';
+    },
+    /apiVersion/
+  ],
+  [
+    'author-supplied status',
+    (r) => {
+      r.status = {};
+    },
+    /status/
+  ],
+  [
+    'reserved graph semantics',
+    (r) => {
+      r.spec.graph = {};
+    },
+    /graph/
+  ],
+  [
+    'escaping asset path',
+    (r) => {
+      r.spec.path = '../SKILL.md';
+    },
+    /path/
+  ],
+  [
+    'sequence',
+    (r) => {
+      r.spec.uses = [];
+    },
+    /object|uses/
+  ],
+  [
+    'undeclared provider',
+    (r) => {
+      r.spec.uses = { mcps: { brief: { dependency: 'missing' } } };
+    },
+    /unknown dependency/
+  ],
+  [
+    'missing local skill',
+    (r) => {
+      r.spec.uses = { skills: { absent: {} } };
+    },
+    /missing Skill\/absent/
+  ],
+  [
+    'invalid range',
+    (r) => {
+      r.spec.dependencies = { memory: { package: 'linkeemem', version: 'banana' } };
+    },
+    /SemVer/
+  ]
+])
+  test('rejects ' + name, () => {
+    const resource = globalThis.structuredClone(skill);
+    change(resource);
+    assert.throws(() => checkManifest(encode([resource])), expected);
+  });
+
+test('rejects duplicate keys and duplicate resource identities', () => {
+  assert.throws(
+    () => checkManifest(encode([skill]).replace('name: brief', 'name: brief\n  name: other')),
+    /unique/i
+  );
+  assert.throws(() => checkManifest(encode([skill, skill])), /duplicate resource/);
+});
+
+test('rejects ambiguous ownership, cycles and order', () => {
+  const resources = readSample();
+  const root = resources.find((r) => r.metadata.name === 'feishu');
+  const child = resources.find((r) => r.metadata.name === 'meeting-notes');
+  child.spec.contains.agents = { 'calendar-assistant': {} };
+  assert.throws(() => checkManifest(encode(resources)), /already owned/);
+  delete child.spec.contains.agents;
+  child.spec.contains.plugins = { 'meeting-notes': {} };
+  delete root.spec.contains.plugins;
+  assert.throws(() => checkManifest(encode(resources)), /ownership cycle/);
+  delete child.spec.contains.plugins;
+  root.spec.contains.plugins = { 'meeting-notes': {} };
+  const actions = Object.values(root.spec.publicActions);
+  actions[1].order = actions[0].order;
+  assert.throws(() => checkManifest(encode(resources)), /unique integer order/);
+});
+
+test('rejects unknown operation and authorization references in the publishing plugin', () => {
+  const resources = readSample();
+  const spec = resources.find((r) => r.metadata.name === 'feishu').spec;
+  const id = 'calendar.list-calendars';
+  const action = spec.publicActions[id];
+  const operation = spec.operations[id];
+  action.implementations.absent = { order: 100 };
+  assert.throws(() => checkManifest(encode(resources)), /unknown operation absent/);
+  delete action.implementations.absent;
+  const permission = Object.values(operation.permissions).find((p) => p.identity);
+  permission.identity = 'absent';
+  assert.throws(() => checkManifest(encode(resources)), /unknown identity absent/);
+});
+
+test('short uses select the same typed member as an explicit reference and reject collisions', () => {
+  const manifest = globalThis.structuredClone(skill);
+  manifest.spec.dependencies = { linkeemem: { package: 'linkeemem', version: '~0.1.0' } };
+  manifest.spec.uses = { skills: ['linkeemem'], mcps: ['linkeemem'] };
+  const normalized = (source) =>
+    parseManifest(encode([source])).resources.get('Skill/brief').spec.uses;
+  assert.deepEqual(normalized(manifest), {
+    skills: { linkeemem: { dependency: 'linkeemem' } },
+    mcps: { linkeemem: { dependency: 'linkeemem' } }
+  });
+  manifest.spec.uses.skills = ['linkeemem', 'linkeemem'];
+  assert.throws(() => normalized(manifest), /unique|array|items/i);
+  manifest.spec.uses.skills = ['brief'];
+  manifest.spec.dependencies.brief = { package: 'other-provider', version: '1.0.0' };
+  assert.throws(() => normalized(manifest), /ambiguous short reference/);
+  manifest.spec.uses.skills = { brief: {}, shared: { name: 'brief', dependency: 'brief' } };
+  assert.deepEqual(normalized(manifest).skills, manifest.spec.uses.skills);
+});
+
+test('all five kinds keep display metadata in metadata and reject former spec placement', () => {
+  const docs = readSample();
+  for (const resource of docs)
+    Object.assign(resource.metadata, {
+      displayName: '示例',
+      summary: '展示此资源。',
+      icon: 'assets/' + resource.metadata.name + '.svg',
+      purpose: 'content',
+      section: 'apps',
+      i18n: { en: { displayName: 'Example' } },
+      tags: { en: ['Example'] }
+    });
+  assert.equal(checkManifest(encode(docs)).resources, 7);
+  docs[0].spec.translations = { en: { displayName: 'Example' } };
+  assert.throws(() => checkManifest(encode(docs)), /translations/);
+  delete docs[0].spec.translations;
+  docs[0].spec.tags = { example: { en: 'Example' } };
+  assert.throws(() => checkManifest(encode(docs)), /tags/);
+});
+
+test('reads legacy metadata per field and preserves other annotations and labels', () => {
+  const metadata = {
+    name: 'brief',
+    annotations: {
+      'keeco.dev/display-name': '会前简报',
+      'keeco.dev/summary': '准备参会材料。',
+      source: 'calendar'
+    },
+    labels: { 'keeco.dev/purpose': 'content', 'keeco.dev/section': 'apps', owner: 'events' }
+  };
+  const read = (overrides) =>
+    parseManifest(encode([{ ...skill, metadata: { ...metadata, ...overrides } }])).resources.get(
+      'Skill/brief'
+    ).metadata;
+  const legacy = {
+    ...metadata,
+    displayName: '会前简报',
+    summary: '准备参会材料。',
+    purpose: 'content',
+    section: 'apps'
+  };
+  assert.deepEqual(read({}), legacy);
+  const current = {
+    displayName: '会议准备',
+    summary: '汇总会议议题。',
+    purpose: 'tasks',
+    section: 'other'
+  };
+  assert.deepEqual(read(current), { ...legacy, ...current });
+  assert.deepEqual(read({ summary: current.summary }), { ...legacy, summary: current.summary });
+  for (const [field, value] of Object.entries({
+    displayName: ' ',
+    summary: 42,
+    purpose: 'app',
+    section: 'content'
+  }))
+    assert.throws(() => read({ [field]: value }), new RegExp(field));
+});
+
+test('checks whole tag lists per language and keeps named legacy tags readable', () => {
+  const read = (tags) =>
+    parseManifest(encode([{ ...skill, metadata: { ...skill.metadata, tags } }])).resources.get(
+      'Skill/brief'
+    ).metadata.tags;
+  const lists = { en: ['Preparation'], 'zh-CN': ['会前准备', '简报'], ja: [] };
+  assert.deepEqual(read(lists), lists);
+  assert.deepEqual(read({ 'zh-cn': ['会前准备'] }), { 'zh-CN': ['会前准备'] });
+  assert.throws(() => read({ en: ['Brief'], EN: ['Other'] }), /duplicate language/);
+  for (const tags of [
+    { en: 'Notes' },
+    { en: [123] },
+    { en: ['  '] },
+    { en: ['Notes'], legacy: { en: 'Old' } }
+  ])
+    assert.throws(() => read(tags));
+  const legacy = { notes: { order: 2, en: 'Notes' }, agenda: { order: 1, 'zh-CN': '议程' } };
+  assert.deepEqual(read(legacy), legacy);
+  assert.throws(() => read({ ...legacy, notes: { en: 'Notes' } }), /order/);
+});
+
+test('a native insert requires stable entry ids and rejects mixed patch forms', () => {
+  const read = (patches) =>
+    checkManifest(
+      encode([
+        {
+          apiVersion: skill.apiVersion,
+          kind: 'Plugin',
+          metadata: { name: 'kit' },
+          spec: { patches }
+        }
+      ])
+    );
+  for (const patches of [
+    { insert: [{ name: 'notes' }] },
+    { insert: [{ id: 'notes' }] },
+    { insert: [{ id: 'group', name: 'group', group: true, config: [{ name: 'notes' }] }] },
+    { insert: [{ id: 'notes', name: 'notes' }], load: { insert: { notes: { name: 'notes' } } } }
+  ])
+    assert.throws(() => read(patches));
+});
+
+test('defaults apply only to omitted fields and preserve literal Cordis configuration', () => {
+  const source = 'apiVersion: keeco.dev/v1alpha1\nkind: Plugin\nmetadata: {name: notes}\n';
+  const specOf = (suffix) => parseManifest(source + suffix).resources.get('Plugin/notes').spec;
+  assert.deepEqual(specOf(''), specOf('spec: {}'));
+  const spec = specOf(`spec:
+  operations:
+    notes.read: &read
+      kind: tool
+      entry: notes
+      version: 1.0.0
+      title: Read
+      description: Read notes
+  patches:
+    load:
+      insert:
+        notes:
+          name: notes
+          config:
+            request: *read
+            language: null
+`);
+  assert.deepEqual(spec.operations['notes.read'].permissions, {});
+  assert.equal(spec.patches.load.insert.notes.config.language, null);
+  assert.ok(!Object.hasOwn(spec.patches.load.insert.notes.config.request, 'permissions'));
+  for (const kind of ['Agent', 'Workflow', 'Skill', 'Mcp']) {
+    assert.throws(() => parseManifest(source.replace('Plugin', kind)), /spec|path/);
+  }
+});
+
+test('name lists match keyed sets, including nested schemas and ordered operations', () => {
+  const root = {
+    apiVersion: skill.apiVersion,
+    kind: 'Plugin',
+    metadata: { name: 'kit' },
+    spec: {
+      contains: { skills: ['brief'] },
+      operations: Object.fromEntries(
+        ['primary', 'second', 'third'].map((id) => [
+          id,
+          {
+            kind: 'tool',
+            entry: 'tools',
+            version: '1.0.0',
+            title: id,
+            description: id,
+            permissions: {
+              read: {
+                resourceType: 'calendar',
+                action: 'read',
+                scopeAlternatives: { all: ['calendar', 'events'], alt: ['readonly'] }
+              }
+            },
+            output: {
+              type: 'array',
+              items: {
+                anyOfVariants: { summary: { type: 'object', requiredFields: ['when', 'meeting'] } }
+              }
+            }
+          }
+        ])
+      ),
+      publicActions: { primary: { implementations: ['third', 'second'] } },
+      operationGroups: { calendar: { title: 'Calendar', operations: ['primary'] } }
+    }
+  };
+  const parseRoot = () => parseManifest(encode([root, skill])).resources.get('Plugin/kit').spec;
+  const expected = parseRoot();
+  root.spec.contains.skills = { brief: {} };
+  root.spec.publicActions.primary.implementations = { third: { order: 1 }, second: { order: 2 } };
+  root.spec.operationGroups.calendar.operations = { primary: { order: 1 } };
+  for (const op of Object.values(root.spec.operations)) {
+    op.permissions.read.scopeAlternatives = {
+      all: { calendar: {}, events: {} },
+      alt: { readonly: {} }
+    };
+    op.output.items.anyOfVariants.summary.requiredFields = { when: {}, meeting: {} };
+  }
+  assert.deepEqual(parseRoot(), expected);
+  root.spec.publicActions = ['third', 'primary'];
+  root.spec.operationGroups.calendar.operations = ['primary', 'third'];
+  assert.deepEqual(parseRoot().publicActions, { third: { order: 1 }, primary: { order: 2 } });
+  root.spec.contains.skills = ['brief', 'brief'];
+  assert.throws(parseRoot);
+  root.spec.contains.skills = ['missing'];
+  assert.throws(parseRoot, /missing Skill/);
+  root.spec.contains.skills = ['brief'];
+  root.spec.operations.primary.permissions.read.scopeAlternatives.all = [];
+  assert.throws(parseRoot);
+  root.spec.operations.primary.permissions.read.scopeAlternatives.all = ['calendar'];
+  root.spec.operations.primary.permissions = null;
+  assert.throws(parseRoot);
+  root.spec.operations.primary.permissions = { read: { resourceType: 'calendar' } };
+  assert.throws(parseRoot, /action/);
+});

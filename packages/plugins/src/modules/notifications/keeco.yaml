@@ -1,0 +1,63 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: notifications
+  icon: icon.svg
+  displayName: 通知
+  summary: 读取和更新当前主体的通知状态。
+  purpose: tasks
+  section: builtin
+  i18n:
+    en:
+      displayName: Notifications
+      summary: Read and update notification state for the current owner.
+  tags:
+    zh-CN:
+      - 通知
+    en:
+      - Notifications
+spec:
+  permissions:
+    notifications.read:
+      order: 1
+      resourceType: notifications
+      title: 读取通知
+      description: 读取通知
+      group: 通知
+      effect: none
+      hosts:
+        - web
+    notifications.markRead:
+      order: 2
+      resourceType: notifications
+      title: 标记已读
+      description: 标记已读
+      group: 通知
+      effect: external-unknown
+      hosts:
+        - web
+  operations:
+    notifications.list:
+      kind: application
+      entry: keeco-notifications
+      version: 1.0.0
+      title: 通知 · list
+      description: 通知 · list
+      operation: list
+      availability: host
+      permissions:
+        notifications:
+          resourceType: notifications
+          action: notifications.read
+    notifications.markRead:
+      kind: application
+      entry: keeco-notifications
+      version: 1.0.0
+      title: 通知 · markRead
+      description: 通知 · markRead
+      operation: markRead
+      availability: host
+      permissions:
+        notifications:
+          resourceType: notifications
+          action: notifications.markRead

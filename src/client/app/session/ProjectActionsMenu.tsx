@@ -18,7 +18,7 @@ import {
   getProject,
   projectHref,
   updateProject
-} from '@keeco/plugins/builtin/projects/client/projectApi';
+} from '@keeco/plugins/projects/client/projectApi';
 import { projectMessage } from './ProjectControls';
 import { useSharedSessionLayout } from './SessionLayout';
 import { NativeAgentBadge } from '../permissions/NativeAgentBadge';

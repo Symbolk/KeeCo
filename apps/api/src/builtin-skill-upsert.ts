@@ -1,1 +1,1 @@
-export { upsertInstructionSkill } from '@keeco/plugins/builtin/skills';
+export { upsertInstructionSkill } from '@keeco/plugins/skills';

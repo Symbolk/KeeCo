@@ -1,4 +1,4 @@
-import { requestAccountTodos } from '@keeco/plugins/builtin/personal-todos/remote';
+import { requestAccountTodos } from '@keeco/plugins/todos/remote';
 import { mobileAccountTodoSchema } from '@keeco/contracts';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';

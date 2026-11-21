@@ -4,7 +4,10 @@ import { tmpdir } from 'node:os';
 import { expect } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import { SqliteModelCatalogStore } from '@keeco/model-gateway';
-import { SqliteAppStoreCatalog, SqliteAppStoreInstallations } from '@keeco/app-store';
+import {
+  SqliteAppStoreCatalog,
+  SqliteAppStoreInstallations
+} from '@keeco/plugin-platform/resources';
 import { modelSourceContract } from './helpers/app-store-model-source.js';
 modelSourceContract(async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-model-source-')),

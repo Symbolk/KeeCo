@@ -27,7 +27,7 @@ vi.mock('../../shared/hooks/useAccountConnection', () => ({
 }));
 vi.mock('../session/RemoteSessionNavigation', () => ({ RemoteSessionNavigation: () => null }));
 
-vi.mock('@keeco/plugins/builtin/office/client/api/office', () => ({
+vi.mock('@keeco/plugins/documents/client/api/office', () => ({
   fetchOfficeCapabilities: async () => ({
     formatCapabilities: [{ format: 'text', creatable: true, mediaType: 'text/plain' }]
   }),
@@ -54,7 +54,7 @@ vi.mock('@keeco/shared/auth/authChallengeContext', async (importOriginal) => {
   return { ...actual, useAuthChallenge: () => ({ requestLogin: vi.fn() }) };
 });
 
-vi.mock('@keeco/plugins/builtin/projects/client/projectApi', () => ({
+vi.mock('@keeco/plugins/projects/client/projectApi', () => ({
   getProjectRecovery: async () => ({
     available: false,
     revision: '',
@@ -195,7 +195,7 @@ describe('unified application shell', () => {
       )
     ).toEqual(workspaceNavEntries.map(({ title }) => title));
     fireEvent.click(within(rail).getByRole('link', { name: '能力' }));
-    await waitFor(() => expect(router.state.location.pathname).toBe('/market/protocols'));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/market/plugins'));
     expect(screen.queryByRole('menu', { name: '能力分类' })).toBeNull();
     for (const name of ['记忆', '智能体中心', '系统设置', '授权'])
       expect(within(rail).queryByRole('link', { name })).toBeNull();
@@ -462,10 +462,12 @@ describe('unified application shell', () => {
     );
     await waitFor(() => expect(router.state.location.search).toBe('?id=first'));
     expect((screen.getByLabelText('文件草稿') as HTMLInputElement).value).toBe('文件草稿内容');
-    fireEvent.click(within(categories).getByRole('button', { name: '创建' }));
-    const template = await screen.findByRole('link', { name: '从模板新建' });
-    expect(template.getAttribute('href')).toBe('/files?section=templates');
-    fireEvent.click(template);
+    expect(within(categories).getAllByRole('link')[0]?.textContent).toBe('会话产物');
+    expect(within(categories).queryByText('资料空间')).toBeNull();
+    expect(within(categories).queryByRole('searchbox')).toBeNull();
+    expect(within(categories).queryByRole('button', { name: '创建' })).toBeNull();
+    expect(within(categories).queryByRole('link', { name: '全部' })).toBeNull();
+    fireEvent.click(templates);
     await waitFor(() => expect(router.state.location.search).toBe('?section=templates'));
     expect(
       within(categories).getByRole('link', { name: '模板' }).getAttribute('aria-current')

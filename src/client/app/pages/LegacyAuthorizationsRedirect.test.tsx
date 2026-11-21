@@ -14,7 +14,7 @@ function Destination() {
 }
 
 it.each([
-  ['?executorKey=external%3Acodex&capability=project.read', '/market/plugins?view=installed'],
+  ['?executorKey=external%3Acodex&capability=project.read', '/settings/capabilities/plugins'],
   ['?view=waiting', '/']
 ])('migrates the old authorization link %s and retains navigation state', (search, expected) => {
   render(

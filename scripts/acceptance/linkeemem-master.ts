@@ -13,10 +13,7 @@ import { startMcpDshToolSync } from '@keeco/execution-plane';
 import type { ToolDefinition } from '@keeco/harness/runtime/tools';
 import { createPluginTarget, SqliteRunStore } from '@keeco/agent-runtime';
 import { createMcpPluginExecutorResolver } from '@keeco/protocol-mcp';
-import {
-  linKeeMemConnection,
-  type MemoryLibraryRegistration
-} from '@keeco/plugins/builtin/memory/public';
+import { linkeeMemConnection, type MemoryLibraryRegistration } from '@keeco/plugins/memory/public';
 import {
   browsableMemoryLibraries,
   readMemoryLibrary,
@@ -29,8 +26,8 @@ import { configSchema } from '@keeco/config';
 import { startPersonalLocal } from '../../apps/api/src/local-entry.js';
 import { defaultMcpProfile } from '@keeco/contracts';
 import { localMcpListenerScan } from '../../apps/api/src/local-mcp-discovery.js';
-import { detectLocalLinKeeMem } from '../../apps/api/src/local-linkeemem.js';
-import { configureLinKeeMemPlugin } from '../../apps/api/src/linkeemem-offer.js';
+import { detectLocalLinkeeMem } from '../../apps/api/src/local-linkeemem.js';
+import { configureLinkeeMemPlugin } from '../../apps/api/src/linkeemem-offer.js';
 import { createLocalSkillServices } from '../../apps/api/src/local-skills.js';
 import { isEntityId, newEntityId } from '@keeco/ids';
 import { openExperienceIds } from '../../apps/api/src/memory-library-experience-ids.js';
@@ -111,7 +108,7 @@ async function verifyDesktopClient(root: string, url: string, token: string) {
     const registered = await backend.app.inject({ url: api + '/mcp-registry', headers });
     const services = registered
       .json()
-      .entries.filter((entry: { name: string }) => entry.name === 'LinKeeMem');
+      .entries.filter((entry: { name: string }) => entry.name === 'LinkeeMem');
     assert.equal(services.length, 1);
     assert.equal(services[0].installationId, id);
     assert.equal(services[0].role, 'client');
@@ -142,7 +139,7 @@ assert.equal(
   ''
 );
 const root = await mkdtemp(join(tmpdir(), 'keeco-linkeemem-acceptance-'));
-// LinKeeMem can put SQL storage under a different tree with the same profile layout.
+// LinkeeMem can put SQL storage under a different tree with the same profile layout.
 const sqlDir = join(root, 'elsewhere', 'storage', 'shared');
 await mkdir(sqlDir, { recursive: true });
 const token = randomBytes(32).toString('hex');
@@ -221,17 +218,17 @@ try {
       ([line]) => JSON.parse(line) as { port: number; names: string[] }
     ),
     exited.then(() => {
-      throw new Error('LinKeeMem exited before serving its catalog');
+      throw new Error('LinkeeMem exited before serving its catalog');
     })
   ]);
   const url = 'http://127.0.0.1:' + ready.port + '/mcp';
-  const detected = await detectLocalLinKeeMem(localMcpListenerScan(async () => [url]));
+  const detected = await detectLocalLinkeeMem(localMcpListenerScan(async () => [url]));
   assert(
     detected?.url === url && detected.requiresAuthorization,
     'Detect the upstream Bearer-protected MCP before offering to host memory'
   );
   await verifyDesktopClient(root, url, token);
-  const supply = configureLinKeeMemPlugin(linKeeMemConnection.serverName, 'LinKeeMem', url);
+  const supply = configureLinkeeMemPlugin(linkeeMemConnection.serverName, 'LinkeeMem', url);
   const { revision, row } = await installPackage(h, supply, {
     scopeKind: 'user',
     scopeId: actor.subjectId
@@ -475,7 +472,7 @@ try {
   ] as const) {
     await writeFile(join(root, 'test-catalog.json'), JSON.stringify(tools));
     const { supply } = customMcpSupply(actor, {
-      integration: linKeeMemConnection.serverName,
+      integration: linkeeMemConnection.serverName,
       name: key,
       transport: 'streamable-http',
       url,
@@ -496,7 +493,7 @@ try {
       url,
       addresses: ['127.0.0.1'],
       allowPrivateNetwork: true,
-      profile: linKeeMemConnection.profile,
+      profile: linkeeMemConnection.profile,
       headers: { Authorization: 'Bearer ' + token }
     });
     await h.service.enable(actor, row.id, row.controlVersion);

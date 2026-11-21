@@ -7,7 +7,7 @@ import {
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
-import * as store from '@keeco/app-store';
+import * as store from '@keeco/plugin-platform/resources';
 
 const toolDirectory = resolve('.local/app-store-scanner/tools');
 const temporary: string[] = [];
@@ -343,7 +343,7 @@ describe('data-only code-fence syntax', () => {
   ];
   it.each(unsupportedFences)('rejects %s as unsupported inventory', async (_name, body) => {
     const { validateInventory } =
-      await import('../packages/app-store/dist/external-scan-inventory.js');
+      await import('../packages/imports/dist/scanning/external-scan-inventory.js');
     expect(() => validateInventory(files(body))).toThrow();
   });
 
@@ -359,7 +359,7 @@ describe('data-only code-fence syntax', () => {
   ];
   it.each(supportedFences)('accepts %s as supported inventory', async (_name, body) => {
     const { validateInventory } =
-      await import('../packages/app-store/dist/external-scan-inventory.js');
+      await import('../packages/imports/dist/scanning/external-scan-inventory.js');
     expect(() => validateInventory(files(body))).not.toThrow();
   });
   test('scans valid text and markdown fences with actual pinned engines', async () => {

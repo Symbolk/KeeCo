@@ -9,12 +9,8 @@ import {
   type RepositoryCloneRecoveryReview
 } from '@keeco/contracts';
 import type { ConnectorAuthorityReader, ConnectorInvokeContext } from '@keeco/connections';
-import type { RepositoryCloneRunner } from '@keeco/plugins/builtin/project-files';
-import {
-  createImportedProject,
-  ProjectError,
-  type ProjectActor
-} from '@keeco/plugins/builtin/sessions';
+import type { RepositoryCloneRunner } from '@keeco/plugins/project-files';
+import { createImportedProject, ProjectError, type ProjectActor } from '@keeco/plugins/sessions';
 import { ContainerRepositoryCloneRunner } from './repository-clone-runtime.js';
 import { PgRepositoryCloneStore } from './repository-clone-store.js';
 import { readRepositoryCloneImport } from './repository-clone-import.js';

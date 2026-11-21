@@ -42,11 +42,38 @@ it('serves only approved, active, digest-verified Client bytes and closes reads 
           })
         )
       },
-      { path: 'cordis.patch.yml', content: Buffer.from('[]') },
+      {
+        path: 'cordis.patch.yml',
+        content: Buffer.from(
+          JSON.stringify([
+            {
+              keeco: {
+                specVersion: '1.1',
+                displayName: 'Client',
+                summary: 'Client assets',
+                purpose: 'platform',
+                capabilities: [],
+                mcps: ['records'],
+                agents: [{ id: 'review', title: 'Reviewer', description: 'Review records' }],
+                workflows: [{ id: 'close', title: 'Close', description: 'Close a period' }]
+              }
+            }
+          ])
+        )
+      },
+      {
+        path: 'mcp.json',
+        content: Buffer.from(
+          JSON.stringify({
+            $schema: 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json',
+            mcpServers: { records: { type: 'streamable-http', url: 'https://example.invalid/mcp' } }
+          })
+        )
+      },
       {
         path: 'client.js',
         content: Buffer.from(
-          'window.__ModuleLoader__.load({id:"@test/client",factory(){return {apply(){}}}})'
+          'window.__ModuleLoader__.load({id:"@test/client",factory(){return {apply(){},members:{review(){return "Reviewer"},close(){return "Close"}}}}})'
         )
       }
     ]);
@@ -64,8 +91,17 @@ it('serves only approved, active, digest-verified Client bytes and closes reads 
     // Host is independently unavailable; that does not hide a verified browser contribution.
     expect(installation.observedState).toBe('partially_active');
     const [module] = await client.snapshot(actor);
-    expect(module?.moduleId).toBe('@test/client');
+    expect(module).toMatchObject({
+      moduleId: '@test/client',
+      installationId: installation.id,
+      generation: revision.packageId + ':' + installation.controlVersion,
+      members: [
+        { id: 'review', kind: 'agent' },
+        { id: 'close', kind: 'workflow' }
+      ]
+    });
     const url = module!.assets.find((asset) => asset.path === 'client.js')!.url;
+    expect(module!.assets.map((asset) => asset.path)).not.toContain('mcp.json');
     const served = await app.inject({ url });
     expect(served.statusCode).toBe(200);
     expect(served.headers['content-type']).toContain('text/javascript');

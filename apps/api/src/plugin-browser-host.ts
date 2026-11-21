@@ -1,5 +1,4 @@
-import type { PlaneWorkflowHost } from './klein-plane-workflow.js';
-import { callWebMcp, webOperations, webPageCatalog } from './klein-web-mcp.js';
+import type { KleinWorkflowHost } from './klein-workflow.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Plugin } from '@keeco/cordis';
 import type {
@@ -246,7 +245,7 @@ export class PluginBrowserHost {
       const value = await work(call, page, checkPage);
       await checkPage();
       return value;
-    });
+    }).finally(() => call.afterBrowserRelease?.());
   }
 
   /** Desktop-owned admission before Bundle dispatch. The package receives only sessionBrowser. */
@@ -266,7 +265,7 @@ export class PluginBrowserHost {
     request: Parameters<BundleHost['mount']>[0],
     bytes?: Uint8Array,
     browserKind: 'read' | 'page' = 'read',
-    plane?: Awaited<ReturnType<PlaneWorkflowHost['mount']>>
+    workflow?: Awaited<ReturnType<KleinWorkflowHost['mount']>>
   ): Plugin[] {
     if (!bytes) return [];
     const document = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
@@ -305,41 +304,24 @@ export class PluginBrowserHost {
       await admitted.check();
       return work(admitted.call, admitted.page, admitted.check);
     };
-    if (plane)
+    if (workflow)
       return [
         {
-          name: 'compiled-plane-workflow-host',
+          name: 'compiled-workflow-host',
           provide: ['sessionBrowser'],
           apply(ctx) {
             ctx.effect(() => {
-              const unregister = register(new Set(['plane_workflow']), () => false);
+              const unregister = register(new Set(['run_workflow']), () => false);
               return async () => {
                 unregister();
-                await plane.dispose();
+                await workflow.dispose();
               };
             });
-            ctx.provide('sessionBrowser', { runPlaneWorkflow: () => withPage(plane.run) });
+            ctx.provide('sessionBrowser', { runWorkflow: () => withPage(workflow.run) });
           }
         }
       ];
-    if (browserKind === 'page') {
-      const graph = webPageCatalog.parse(document);
-      return [
-        {
-          name: 'compiled-page-mcp',
-          provide: ['sessionBrowser'],
-          apply: (ctx) => {
-            ctx.effect(() => register(new Set(webOperations), (name) => name === 'web_inspect'));
-            ctx.provide('sessionBrowser', {
-              callPageMcp: () =>
-                withPage((call, page, check) =>
-                  callWebMcp(page, call.toolName, call.arguments, graph, check)
-                )
-            });
-          }
-        }
-      ];
-    }
+    if (browserKind === 'page') throw Error('klein_workflow_recompile_required');
     const { tools } = browserReadCatalog.parse(document);
     const routes = new Map(tools.map((tool) => [tool.name, tool.request.path]));
     if (routes.size !== tools.length) throw Error('plugin_browser_duplicate_operation');

@@ -1,4 +1,7 @@
 import type { AgentInputComposerModelSource } from '@keeco/shared/pluginUI/composer';
+import { SpectrumIcon, spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
+import { CapabilityCatalogMark } from '@keeco/shared/icons/CapabilityCatalogMark';
+import { capabilityMarks } from '@keeco/shared/assets/logos/capabilities';
 import { ModelOriginMark } from '@keeco/components/basic/ModelOriginMark';
 import { SessionPluginReference, type SessionPluginReferenceInfo } from './SessionPluginReference';
 import { MobileComposerMenu, type MobileComposerMenuAction } from './MobileComposerMenu';
@@ -18,7 +21,6 @@ import {
   AppWindow,
   ArrowUp,
   AtSign,
-  Blocks,
   Bot,
   Camera,
   Image as ImageIcon,
@@ -46,7 +48,6 @@ import {
   Pause,
   Pencil,
   Play,
-  MessageCircle,
   Target,
   Plus,
   Presentation,
@@ -390,6 +391,7 @@ export interface AgentInputComposerCommand {
   pendingName?: string;
   selected?: boolean;
   icon?: LucideIcon;
+  packageIcon?: string;
   /** Local UI action: execute without admitting a human message. */
   onExecute?: () => void;
   /** Session commands are admitted only at the start of a human message. */
@@ -419,6 +421,7 @@ export interface AgentInputComposerExtensionAction {
 
 export interface AgentInputComposerCapabilityItem {
   enterpriseProvided?: boolean;
+  icon?: string;
   id: string;
   name: string;
   description?: string;
@@ -704,33 +707,29 @@ export function AgentInputComposer({
   const catalog = useComposerCommandCatalog();
   const reservedCommands = useReservedComposerCommands();
   const commands: readonly AgentInputComposerCommand[] = [
-    ...catalog.map((definition): AgentInputComposerCommand => {
+    ...catalog.map(({ icon, ...definition }): AgentInputComposerCommand => {
       const action = definition.action;
       let disabledReason: string | undefined;
       let selected = false;
       let pending = false;
-      let icon: LucideIcon = TerminalSquare;
       let execute: () => void = () => {};
       if (action.type === 'task-mode') {
         disabledReason = taskMode
           ? (taskMode.disabledReason ?? taskMode.unavailableModes?.[action.mode])
           : interfaceCopy('当前输入不支持切换任务方式');
         selected = !taskMode?.goal?.active && taskMode?.value === action.mode;
-        icon = action.mode === 'ask' ? MessageCircle : action.mode === 'plan' ? ListTodo : Play;
         execute = () => taskMode?.onChange(action.mode);
       } else if (action.type === 'goal') {
         disabledReason = taskMode?.goal
           ? (taskMode.disabledReason ?? taskMode.goal.disabledReason)
           : interfaceCopy('当前输入不支持持续目标');
         selected = Boolean(taskMode?.goal?.active);
-        icon = Target;
         execute = () => taskMode?.goal?.onSelect();
       } else if (action.type === 'compact') {
         disabledReason = compact
           ? compact.disabledReason
           : interfaceCopy('当前输入没有可压缩的会话历史');
         pending = Boolean(compact?.pending);
-        icon = LoaderCircle;
         execute = () => compact?.onExecute();
       } else if (action.type === 'permission') {
         disabledReason = !enabled.permission
@@ -738,7 +737,6 @@ export function AgentInputComposer({
           : permissionPending
             ? interfaceCopy('正在更新权限')
             : undefined;
-        icon = ShieldCheck;
         execute = () => {
           if (mobile) setMobileEditing(true);
           setPermissionOpen(true);
@@ -746,7 +744,7 @@ export function AgentInputComposer({
       }
       return {
         ...definition,
-        icon,
+        packageIcon: icon ?? capabilityMarks.plugin,
         selected,
         pending,
         pendingName: interfaceCopy('正在压缩…'),
@@ -1314,7 +1312,7 @@ export function AgentInputComposer({
       id: 'session-plugins',
       label: pluginControl.label ?? interfaceCopy('插件'),
       description: interfaceCopy('已选择 {{v0}} 项', { v0: pluginControl.count }),
-      icon: Blocks,
+      icon: spectrumIcons.plugin,
       disabled: inputDisabled || pluginControl.disabled,
       onSelect: pluginControl.onOpen
     });
@@ -1640,7 +1638,7 @@ export function AgentInputComposer({
           {
             id: 'plugins',
             label: interfaceCopy('插件'),
-            icon: Blocks,
+            icon: spectrumIcons.plugin,
             disabled: inputDisabled || !pluginControl || pluginControl.disabled,
             reason: !pluginControl ? interfaceCopy('当前设备暂不支持') : undefined,
             onSelect: () => {
@@ -2300,7 +2298,7 @@ export function AgentInputComposer({
             aria-haspopup={pluginCapability ? 'listbox' : undefined}
             aria-expanded={pluginCapability ? pluginMenuOpen : undefined}
           >
-            <Blocks size={16} aria-hidden />
+            <SpectrumIcon name="plugin" size={16} />
           </button>
         </Popover>
       ) : null}
@@ -3839,6 +3837,15 @@ export function AgentInputComposer({
                               <ComposerPaletteOption
                                 key={command.id}
                                 icon={command.icon ?? TerminalSquare}
+                                mark={
+                                  command.packageIcon && (
+                                    <CapabilityCatalogMark
+                                      category="plugins"
+                                      src={command.packageIcon}
+                                      size={20}
+                                    />
+                                  )
+                                }
                                 selected={command.selected}
                                 checkable={command.selected !== undefined}
                                 name={
@@ -3944,7 +3951,7 @@ export function AgentInputComposer({
                             {skillCommandSuggestions.map((command) => (
                               <ComposerPaletteOption
                                 key={command.id}
-                                icon={Sparkles}
+                                icon={spectrumIcons.skill}
                                 name={`/${command.name}`}
                                 description={command.description}
                                 onSelect={() => selectQuickCommand(command)}
@@ -4319,6 +4326,7 @@ function ComposerPaletteOption({
   disabled = false,
   icon: Icon,
   iconUrl,
+  mark,
   badge,
   tags,
   name,
@@ -4332,6 +4340,7 @@ function ComposerPaletteOption({
   disabled?: boolean;
   icon: LucideIcon;
   iconUrl?: string | undefined;
+  mark?: ReactNode;
   badge?: string | undefined;
   tags?: readonly string[] | undefined;
   name: string;
@@ -4351,11 +4360,12 @@ function ComposerPaletteOption({
       title={title}
       onClick={onSelect}
     >
-      {iconUrl ? (
-        <img src={iconUrl} alt="" width={20} height={20} />
-      ) : (
-        <Icon size={17} aria-hidden />
-      )}
+      {mark ??
+        (iconUrl ? (
+          <img src={iconUrl} alt="" width={20} height={20} />
+        ) : (
+          <Icon size={17} aria-hidden />
+        ))}
       <span className="agent-home-palette-option-copy">
         <span className="agent-home-palette-option-heading">
           <b>{name}</b>
@@ -4454,6 +4464,11 @@ function ComposerCapabilityList({
                 checkable
                 enterpriseProvided={item.enterpriseProvided}
                 icon={group.icon}
+                mark={
+                  group.id === 'skill' ? (
+                    <CapabilityCatalogMark category="skills" src={item.icon} size={20} />
+                  ) : undefined
+                }
                 name={item.name}
                 description={item.warning ?? item.description ?? ''}
                 selected={item.selected}

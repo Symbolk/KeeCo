@@ -135,7 +135,7 @@ try {
         modelRevisionDigest: `sha256:${'a'.repeat(64)}`
       });
     },
-    `/@fs/${resolve('packages/plugins/src/builtin/authoring/client/agentWorkflow/model/agentDraftFactory.ts')}`
+    `/@fs/${resolve('packages/plugins/src/modules/authoring/client/agentWorkflow/model/agentDraftFactory.ts')}`
   );
   spec.conversation = conversation;
   const agent = await api('POST', '/api/v1/agents', {

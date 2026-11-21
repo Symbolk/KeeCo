@@ -21,7 +21,7 @@ it('opens the capability workspace by link without a hover or focus menu', () =>
   expect(screen.queryByRole('menu')).toBeNull();
   expect(entry.hasAttribute('aria-haspopup')).toBe(false);
   fireEvent.click(entry);
-  expect(screen.getByLabelText('地址').textContent).toBe('/market/protocols');
+  expect(screen.getByLabelText('地址').textContent).toBe('/market/plugins');
 });
 
 it('restores the retained category and its query rather than resetting navigation', () => {

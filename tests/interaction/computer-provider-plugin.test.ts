@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { ProviderRegistry } from '@keeco/computer-use';
 import type { Provider, InteractionStore, AuthoritySource } from '@keeco/interaction-runtime';
 import { newEntityId } from '@keeco/ids';
-import { defineComputerProviderPlugin } from '../../packages/plugins/src/builtin/computer/provider-plugin.js';
+import { defineComputerProviderPlugin } from '../../packages/plugins/src/modules/computer/provider-plugin.js';
 
 it('owns an injected provider and retracts tools before one idempotent disposal', async () => {
   const order: string[] = [];

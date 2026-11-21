@@ -36,7 +36,17 @@
     },
     "permissionState": { "enum": ["granted", "denied", "prompt", "not_applicable", "unknown"] },
     "actionKind": {
-      "enum": ["activate", "set_text", "select", "scroll", "key", "pointer", "drag"]
+      "enum": [
+        "switch_page",
+        "respond_dialog",
+        "activate",
+        "set_text",
+        "select",
+        "scroll",
+        "key",
+        "pointer",
+        "drag"
+      ]
     },
     "actionKindList": {
       "type": "array",

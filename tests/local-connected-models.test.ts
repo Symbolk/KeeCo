@@ -830,8 +830,7 @@ it.each([
     } finally {
       await f.cleanup();
     }
-  },
-  30000
+  }
 );
 
 it('charges application auxiliary inference to the parent goal with independent audit requests', async () => {

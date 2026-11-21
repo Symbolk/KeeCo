@@ -99,7 +99,7 @@ it('keeps upstream unified i18n in Hub search results', async () => {
 });
 it('displays translated plugin summaries after projection as agent descriptions', () => {
   const doc = bundledPluginCatalog([
-    { id: 'keeco-office', name: '@keeco/plugins/builtin/office', active: true }
+    { id: 'keeco-office', name: '@keeco/plugins/documents', active: true }
   ])[0]!;
   const view = cordisAgentItems([doc as never], [])[0]!;
   expect(localizedAssetField(view, 'description', 'en')).toBe(

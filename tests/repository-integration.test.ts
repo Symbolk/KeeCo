@@ -9,7 +9,7 @@ import {
   RepositoryIntegration,
   RepositoryComparisonReader,
   repositoryTrackingRef
-} from '@keeco/plugins/builtin/project-files';
+} from '@keeco/plugins/project-files';
 import { ProjectGitOperation, type ProjectGitIndexPort } from '@keeco/session';
 import type { RemoteRepositoryView } from '@keeco/contracts';
 const execute = promisify(execFile),

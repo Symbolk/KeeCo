@@ -4,10 +4,10 @@ import { emptyMeetingDraft } from '@keeco/contracts';
 import {
   MeetingRecordPane,
   MeetingControls
-} from '../../../../packages/plugins/src/builtin/meeting/client/surfaces';
+} from '../../../../packages/plugins/src/modules/meeting/client/surfaces';
 import type { UnifiedMeeting } from './useUnifiedMeeting';
-import { meetingMarkdown } from '../../../../packages/plugins/src/builtin/meeting/client/markdown';
-import { nearbyMeetingAudio } from '../../../../packages/plugins/src/builtin/meeting/client/audioEvidence';
+import { meetingMarkdown } from '../../../../packages/plugins/src/modules/meeting/client/markdown';
+import { nearbyMeetingAudio } from '../../../../packages/plugins/src/modules/meeting/client/audioEvidence';
 import * as api from '@keeco/shared/api';
 
 beforeEach(() => {
@@ -453,7 +453,7 @@ it('groups cited points by topic and shows only live recent discussion', async (
 
 it('keeps full transcript opt-in while the recording strip updates its short caption', async () => {
   const { MeetingTranscript } =
-    await import('../../../../packages/plugins/src/builtin/meeting/client/surfaces');
+    await import('../../../../packages/plugins/src/modules/meeting/client/surfaces');
   const m = meeting();
   m.recording = true;
   m.interim = '新的发言正在识别';

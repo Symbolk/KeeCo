@@ -7,12 +7,12 @@ import { SqliteDocumentStore } from '@keeco/document';
 import { ArtifactService, FsBlobStore, SqliteArtifactMetaStore } from '@keeco/artifacts';
 import { newEntityId } from '@keeco/ids';
 import type { ApplicationInvocation } from '@keeco/contracts';
-import { PersonalFilesService, SqliteFileCatalog } from '@keeco/plugins/builtin/files';
+import { PersonalFilesService, SqliteFileCatalog } from '@keeco/plugins/files';
 import {
   WhiteboardService,
   type BoardActor
-} from '../packages/plugins/src/builtin/whiteboard/service.js';
-import { createSqliteWhiteboardStore } from '../packages/plugins/src/builtin/whiteboard/store.js';
+} from '../packages/plugins/src/modules/whiteboard/service.js';
+import { createSqliteWhiteboardStore } from '../packages/plugins/src/modules/whiteboard/store.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];

@@ -50,8 +50,7 @@ it.each(['assistant', 'tool', 'without-digest'] as const)(
     } finally {
       await f.cleanup();
     }
-  },
-  30000
+  }
 );
 
 it('rejects retained native media whose sealed digest disagrees with its owner', async () => {
@@ -74,7 +73,7 @@ it('rejects retained native media whose sealed digest disagrees with its owner',
   } finally {
     await f.cleanup();
   }
-}, 30000);
+});
 
 it('fences a selected media read with the original native dispatch and current file permission', async () => {
   let historyReads = 0;
@@ -135,4 +134,4 @@ it('fences a selected media read with the original native dispatch and current f
   } finally {
     await f.cleanup();
   }
-}, 30000);
+});

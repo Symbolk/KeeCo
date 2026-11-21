@@ -1,0 +1,152 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: directory
+  icon: icon.svg
+  displayName: 通讯录
+  summary: 查询和维护本机所有者的联系人。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      displayName: Personal contacts
+      summary: Find and maintain contacts belonging to the local owner.
+  tags:
+    zh-CN:
+      - 联系人
+    en:
+      - Contacts
+spec:
+  permissions:
+    directory.read:
+      order: 1
+      resourceType: directory
+      title: 读取通讯录
+      description: 读取通讯录
+      group: 成员与通讯录
+      effect: none
+      hosts:
+        - desktop
+        - web
+    directory.create:
+      order: 2
+      resourceType: directory
+      title: 新建联系人
+      description: 新建联系人
+      group: 成员与通讯录
+      effect: idempotent
+      hosts:
+        - desktop
+    directory.update:
+      order: 3
+      resourceType: directory
+      title: 修改联系人
+      description: 修改联系人
+      group: 成员与通讯录
+      effect: idempotent
+      hosts:
+        - desktop
+    directory.delete:
+      order: 4
+      resourceType: directory
+      title: 删除联系人
+      description: 删除联系人
+      group: 成员与通讯录
+      effect: idempotent
+      hosts:
+        - desktop
+  operations:
+    directory.searchPeople:
+      kind: application
+      entry: keeco-personal-contacts
+      version: 1.0.0
+      title: 成员与通讯录 · searchPeople
+      description: 成员与通讯录 · searchPeople
+      operation: searchPeople
+      availability: host
+      permissions:
+        directory:
+          resourceType: directory
+          action: directory.read
+    directory.searchTeams:
+      kind: application
+      entry: keeco-personal-contacts
+      version: 1.0.0
+      title: 成员与通讯录 · searchTeams
+      description: 成员与通讯录 · searchTeams
+      operation: searchTeams
+      availability: host
+      permissions:
+        directory:
+          resourceType: directory
+          action: directory.read
+    directory.list:
+      kind: application
+      entry: keeco-personal-contacts
+      version: 1.0.0
+      title: 成员与通讯录 · list
+      description: 成员与通讯录 · list
+      operation: list
+      availability: host
+      permissions:
+        directory:
+          resourceType: directory
+          action: directory.read
+    directory.create:
+      kind: application
+      entry: keeco-personal-contacts
+      version: 1.0.0
+      title: 成员与通讯录 · create
+      description: 成员与通讯录 · create
+      operation: create
+      availability: host
+      permissions:
+        directory:
+          resourceType: directory
+          action: directory.create
+    directory.update:
+      kind: application
+      entry: keeco-personal-contacts
+      version: 1.0.0
+      title: 成员与通讯录 · update
+      description: 成员与通讯录 · update
+      operation: update
+      availability: host
+      permissions:
+        directory:
+          resourceType: directory
+          action: directory.update
+    directory.remove:
+      kind: application
+      entry: keeco-personal-contacts
+      version: 1.0.0
+      title: 成员与通讯录 · remove
+      description: 成员与通讯录 · remove
+      operation: remove
+      availability: host
+      permissions:
+        directory:
+          resourceType: directory
+          action: directory.delete
+    organization.people.search:
+      kind: session
+      entry: keeco-personal-contacts
+      version: 1.0.0
+      title: organization.people.search
+      description: organization.people.search
+      availability: host
+      permissions:
+        directory:
+          resourceType: directory
+          action: organization.people.search
+    organization.teams.search:
+      kind: session
+      entry: keeco-personal-contacts
+      version: 1.0.0
+      title: organization.teams.search
+      description: organization.teams.search
+      availability: host
+      permissions:
+        directory:
+          resourceType: directory
+          action: organization.teams.search

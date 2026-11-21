@@ -144,6 +144,8 @@ export function cancelledStreamedReadReceipt(): DispatchReceipt {
 
 /** Immutable evidence of the exact native tool invocation admitted to dispatch. */
 export interface ToolDispatchIntent {
+  /** Host-owned replay contract: submission uses the original run/call command key. */
+  readonly childWait?: 'session-plan-v1';
   /** Trusted parent of an owner-attested, provisional side-effect-free read. */
   readonly streamedRead?: { readonly modelCallId: string; readonly requestDigest: string };
   /** This resource owner commits the mutation and Run result in one PostgreSQL transaction. */
@@ -164,6 +166,21 @@ export interface ToolDispatchIntent {
   readonly schemaDigest: string;
   readonly arguments: Record<string, unknown>;
   readonly sideEffect: 'none' | 'idempotent' | 'external-unknown';
+}
+
+/** Only the built-in idempotent graph submission has this recovery contract. */
+export function isSessionPlanWaitIntent(
+  intent: ToolDispatchIntent | import('./model-input.js').ModelDispatchInput | null | undefined
+): boolean {
+  return (
+    !!intent &&
+    'childWait' in intent &&
+    intent.childWait === 'session-plan-v1' &&
+    intent.executionPin?.capability === 'agent.executePlan' &&
+    intent.sideEffect === 'idempotent' &&
+    !intent.notDispatched &&
+    !intent.streamedRead
+  );
 }
 
 /** A call correlation row preventing duplicate dispatch and recursion (C10.7). */
@@ -600,7 +617,7 @@ export interface RunLedgerPort {
     readonly intent?: ToolDispatchIntent;
     /** Never reserve or reclaim an attempt; only an existing receipt may be read. */
     readonly replayOnly?: boolean;
-    /** Pending inputs proven present in the original model request by the recovery planner. */
+    /** Pending inputs proven present in the original model request, for resource or child-wait recovery. */
     readonly reviewedResourceInputIds?: readonly string[];
     readonly modelInput?: import('./model-input.js').ModelDispatchInput;
     /** Only entry-aware adapters may request a durable prepared (unsent) state. */

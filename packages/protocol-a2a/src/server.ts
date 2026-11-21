@@ -111,6 +111,7 @@ export interface A2AInboundConfig {
  */
 export interface A2ASessionProjection {
   projectPeerTask(input: {
+    readonly cardConversation?: boolean;
     readonly run: { readonly id: string; readonly tenantId: string; readonly workspaceId: string };
     /** The addressed local agent endpoint key. */
     readonly agentKey: string;
@@ -124,7 +125,7 @@ export interface A2ASessionProjection {
     readonly ownerSubject: { readonly kind: 'user' | 'service'; readonly id: string };
     /** The origin message text (session title derivation). */
     readonly prompt: string;
-  }): Promise<void>;
+  }): Promise<void | string>;
 }
 
 export interface A2AInboundDeps {
@@ -164,6 +165,7 @@ function rpcError(code: number, message: string, data?: Record<string, unknown>)
 }
 
 interface AdmittedSend {
+  readonly sessionId: string | void;
   readonly intent: A2AInboundIntentRecord;
   readonly binding: A2ATaskBindingRecord;
   readonly run: RunRecord;
@@ -220,15 +222,14 @@ export class RunBackedA2ARequestHandler implements A2ARequestHandler {
   ): Promise<Message | Task> {
     const admitted = await this.admitSend(params, context);
     const returnImmediately = params.configuration?.returnImmediately ?? false;
-    if (!returnImmediately) {
-      const settled = await this.waitTerminal(admitted.run.id, this.deps.config.blockingWaitMs);
-      return this.snapshotTask(settled ?? admitted.run, admitted.binding, {
-        historyLength: params.configuration?.historyLength
-      });
-    }
-    return this.snapshotTask(admitted.run, admitted.binding, {
+    const settled = returnImmediately
+      ? null
+      : await this.waitTerminal(admitted.run.id, this.deps.config.blockingWaitMs);
+    const task = this.snapshotTask(settled ?? admitted.run, admitted.binding, {
       historyLength: params.configuration?.historyLength
     });
+    if (admitted.sessionId) task.metadata = { 'keeco.sessionId': admitted.sessionId };
+    return task;
   }
 
   async *sendMessageStream(
@@ -469,6 +470,20 @@ export class RunBackedA2ARequestHandler implements A2ARequestHandler {
     if (!params.message) throw new RequestMalformedError('SendMessageRequest.message is required');
     const principal = this.requirePrincipal(context);
     await this.requireAuthorized(principal, { kind: 'submit', agentKey: this.agent.agentKey });
+    const cardConversation = params.metadata?.['keeco.openSession'] === true;
+    if (
+      cardConversation &&
+      (!this.agent.publicCard ||
+        principal.kind !== 'user' ||
+        principal.authenticatedBy !== 'http-session' ||
+        !this.deps.sessionProjection ||
+        params.message.contextId ||
+        params.message.taskId)
+    )
+      throw rpcError(
+        A2A_SERVER_ERROR.FORBIDDEN,
+        'A new card conversation requires a published card and an authorized user session.'
+      );
     const { messageId, text } = this.normalizeMessage(params.message);
     const budgets = this.deps.config.budgets;
     if (budgets) this.refuseAboveDepth(params.message.metadata, budgets.maxDepth);
@@ -529,8 +544,17 @@ export class RunBackedA2ARequestHandler implements A2ARequestHandler {
           throw rpcError(-32603, 'bound task does not belong to this agent endpoint');
         // Replay also (re)projects: a first attempt may have failed between
         // the durable accept and the session binding (US11).
-        await this.project(existingRun, peerKey, principal, intent.contextId, text);
-        return { intent, binding: existingBinding, run: existingRun };
+        const sessionId = await this.project(
+          existingRun,
+          peerKey,
+          principal,
+          intent.contextId,
+          text,
+          cardConversation
+        );
+        if (cardConversation && this.deps.routeRun && !isTerminalRunStatus(existingRun.status))
+          await this.deps.routeRun(existingRun);
+        return { intent, binding: existingBinding, run: existingRun, sessionId };
       }
     }
 
@@ -591,7 +615,7 @@ export class RunBackedA2ARequestHandler implements A2ARequestHandler {
         A2A_SERVER_ERROR.IDEMPOTENCY_CONFLICT,
         `local submit key ${intent.localSubmitKey} exists with a different digest`
       );
-    if (this.deps.routeRun)
+    if (this.deps.routeRun && !cardConversation)
       await this.deps.routeRun({ id: submission.run.id, tenantId: submission.run.tenantId });
     const run = submission.run;
 
@@ -625,9 +649,17 @@ export class RunBackedA2ARequestHandler implements A2ARequestHandler {
     }
     // US11: project the accepted peer task into the unified Session (child
     // run + participant facts) after the durable intent/binding writes.
-    await this.project(run, peerKey, principal, intent.contextId, text);
+    const sessionId = await this.project(
+      run,
+      peerKey,
+      principal,
+      intent.contextId,
+      text,
+      cardConversation
+    );
+    if (cardConversation && this.deps.routeRun) await this.deps.routeRun(run);
     this.deps.config.kickExecution?.();
-    return { intent, binding: bind.record, run };
+    return { intent, binding: bind.record, run, sessionId };
   }
 
   /** US11: delegate the unified-Session projection to the composed adapter. */
@@ -636,9 +668,11 @@ export class RunBackedA2ARequestHandler implements A2ARequestHandler {
     peerKey: string,
     principal: A2ATransportPrincipal,
     contextId: string,
-    prompt: string
-  ): Promise<void> {
-    await this.deps.sessionProjection?.projectPeerTask({
+    prompt: string,
+    cardConversation: boolean
+  ): Promise<string | void> {
+    return this.deps.sessionProjection?.projectPeerTask({
+      ...(cardConversation ? { cardConversation } : {}),
       run: { id: run.id, tenantId: run.tenantId, workspaceId: run.workspaceId },
       agentKey: this.agent.agentKey,
       agent: this.agent.agent,
@@ -779,11 +813,11 @@ export class A2AInboundService {
   /** Card projection for an agent with the principal-scoped publication check applied. */
   async cardFor(
     agentKey: string,
-    principal: A2ATransportPrincipal | null
+    principal: A2ATransportPrincipal | null,
+    publicOnly = false
   ): Promise<{ ok: true; card: AgentCard } | { ok: false; reason: 'unknown-agent' | 'forbidden' }> {
-    const agents = await this.deps.agents.listPublishedAgents(principal);
-    const agent = agents.find((candidate) => candidate.agentKey === agentKey);
-    if (!agent) return { ok: false, reason: 'unknown-agent' };
+    const agent = await this.findLiveAgent(agentKey, principal);
+    if (!agent || (publicOnly && !agent.publicCard)) return { ok: false, reason: 'unknown-agent' };
     if (principal) {
       let decision;
       try {
@@ -805,8 +839,17 @@ export class A2AInboundService {
     };
   }
 
-  handlerFor(agentKey: string): RunBackedA2ARequestHandler | null {
-    const agent = this.agentOf(agentKey);
+  async findLiveAgent(agentKey: string, principal: A2ATransportPrincipal | null) {
+    const source = this.deps.agents;
+    if (source.findPublishedAgent) return source.findPublishedAgent(agentKey, principal);
+    return (
+      (await source.listPublishedAgents(principal)).find(
+        (candidate) => candidate.agentKey === agentKey
+      ) ?? null
+    );
+  }
+
+  handlerFor(agentKey: string, agent = this.agentOf(agentKey)): RunBackedA2ARequestHandler | null {
     if (!agent) return null;
     return new RunBackedA2ARequestHandler(this.deps, agent, {
       isClosed: () => this.closed,
@@ -815,8 +858,11 @@ export class A2AInboundService {
   }
 
   /** Official SDK transport handler over the domain handler (per agent). */
-  transportHandlerFor(agentKey: string): JsonRpcTransportHandler | null {
-    const handler = this.handlerFor(agentKey);
+  transportHandlerFor(
+    agentKey: string,
+    agent = this.agentOf(agentKey)
+  ): JsonRpcTransportHandler | null {
+    const handler = this.handlerFor(agentKey, agent);
     if (!handler) return null;
     return new JsonRpcTransportHandler(handler);
   }

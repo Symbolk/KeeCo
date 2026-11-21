@@ -801,7 +801,7 @@
         "catalogEmptyDescription": "Once available, you can browse reusable skills here."
       },
       "memory": {
-        "title": "Memory (LinKeeMem)",
+        "title": "Memory (LinkeeMem)",
         "kicker": "Long-term Context Layer",
         "description": "Save personal and team knowledge, preferences, and project experience for later tasks to retrieve as needed.",
         "heroFeature1Title": "Consolidate personal and team memory",

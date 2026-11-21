@@ -3,10 +3,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import MemoryPage from './MemoryPage';
+import MemoryPage from '@keeco/plugins/memory/client/MemoryPage';
 
 const api = vi.hoisted(() => ({ scopes: vi.fn(), read: vi.fn(), save: vi.fn() }));
-vi.mock('@keeco/plugins/builtin/memory/client/api/scopedMemory', () => ({ scopedMemoryApi: api }));
+vi.mock('@keeco/plugins/memory/client/api/scopedMemory', () => ({ scopedMemoryApi: api }));
 vi.mock('@keeco/shared/auth/useSignedIn', () => ({ useSignedIn: () => true }));
 
 const kinds = ['personal', 'global', 'team', 'agent', 'project'] as const;
@@ -141,7 +141,9 @@ it('explains an absent team without requiring organization membership', async ()
     { kind: 'personal', id: 'own', label: '个人记忆', writable: true }
   ]);
   page('team', '');
-  expect(await screen.findByText('尚未加入团队')).toBeTruthy();
+  expect((await screen.findByText('尚未加入团队')).closest('.content-state--fill')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '全部' }));
+  expect(await screen.findByRole('link', { name: '个人记忆' })).toBeTruthy();
 });
 it('lets the user compare the latest revision and merge without losing a conflicting draft', async () => {
   api.save.mockRejectedValueOnce(new Error('版本冲突'));

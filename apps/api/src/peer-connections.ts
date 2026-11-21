@@ -38,6 +38,7 @@ export function registerPeerConnectionRoutes(
     'revoke-grant',
     'inspect',
     'check-connection',
+    'nearby-verify',
     'files-projects',
     'files-local-list'
   ]) {
@@ -111,6 +112,7 @@ function peerErrorMessage(code: string): string {
     peer_certificate_invalid: '设备证书无效或已到期，请在设备设置中重新签发并重新配对。',
     peer_local_auth_required: '请重新打开本机应用',
     peer_transfer_busy: '已有两个传输正在进行，请稍后重试',
+    peer_rate_limited: '操作过于频繁，请稍后重试',
     peer_transfer_conflict: '源文件版本不一致，请重新选择文件',
     peer_files_unavailable: '此设备不支持本地文件',
     peer_capability_unavailable: '对方不支持文件传输',

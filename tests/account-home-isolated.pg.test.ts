@@ -4,6 +4,7 @@ import { afterEach, expect, it } from 'vitest';
 import { isEntityId, newEntityId } from '@keeco/ids';
 import type { InvocationContext } from '@keeco/agent-protocol';
 import { defaultCompanionSettings } from '@keeco/contracts';
+import { PgAppStoreCatalog } from '@keeco/plugin-platform/resources';
 import { accountCookie, accountWorld } from './helpers/account-world.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -142,11 +143,29 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
       headers: { cookie }
     });
     expect(reopened.json().record).toEqual(save.json().record);
+    // Shipped plugins no longer create duplicate resource-catalog entries on login.
+    // Create an actual account-owned resource to verify its identity and access.
+    const item = await new PgAppStoreCatalog(world.pool).createItem(
+      { kind: 'account', id: accountId },
+      {
+        kind: 'skill',
+        name: 'Private account resource',
+        summary: '',
+        publisherName: 'Owner',
+        visibility: 'owner'
+      }
+    );
+    const resource = await world.app.inject({
+      url: `/api/v1/plugin-resources/management/items/${item.id}`,
+      headers: { cookie }
+    });
+    expect(resource.statusCode, resource.body).toBe(200);
+    expect(resource.json().item).toEqual(item);
     const owned = await world.pool.query(
       'SELECT id,owner_id FROM plugin_resource_items WHERE owner_kind=$1 AND owner_id=$2',
       ['account', accountId]
     );
-    expect(owned.rows.length).toBeGreaterThan(0);
+    expect(owned.rows).toContainEqual({ id: item.id, owner_id: accountId });
     expect(owned.rows.every((row) => isEntityId(row.id) && row.owner_id === accountId)).toBe(true);
     // Current allocation never accepts caller-invented historical identity strings.
     await expect(

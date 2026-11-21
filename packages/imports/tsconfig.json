@@ -3,10 +3,24 @@
   "compilerOptions": {
     "composite": true,
     "rootDir": "src",
-    "outDir": "dist"
+    "outDir": "dist",
+    "allowJs": true
   },
-  "include": ["src/**/*.ts"],
+  "include": [
+    "src/**/*.ts",
+    "src/local-preview/manifest/index.mjs",
+    "src/local-preview/manifest/resource.schema.json"
+  ],
   "references": [
+    {
+      "path": "../harness"
+    },
+    {
+      "path": "../cordis-plugin-include"
+    },
+    {
+      "path": "../cordis-plugin-loader"
+    },
     {
       "path": "../ids"
     },

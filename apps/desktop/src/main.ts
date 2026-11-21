@@ -83,6 +83,9 @@ import {
   type VaultSnapshot
 } from './protocol.js';
 import { OsKeyVault, VaultError } from './vault.js';
+import { confirmLocalFolder } from './local-folder-trust.js';
+import { LocalFiles } from './local-files.js';
+import { registerLocalFiles } from './local-files-ipc.js';
 import { SecurityScopedFolders } from './security-scoped-folders.js';
 import {
   createSenderGuard,
@@ -181,6 +184,7 @@ class DesktopHost {
   private config: PreparedDesktopConfig | null = null;
   private origin: string | null = null;
   private files = new FileSelections();
+  private localFiles?: LocalFiles;
   private settingsPath = '';
   private language: DesktopLanguage = 'zh-CN';
   private settingsWrites: Promise<void> = Promise.resolve();
@@ -386,6 +390,26 @@ class DesktopHost {
     }
     this.rendererRecovery = new RendererRecoveryPolicy(lastRestart);
     const settings = await readDesktopSettings(this.settingsPath);
+    if (platform === 'darwin' || platform === 'win32') {
+      const trusted = new Set(settings.trustedLocalFolders ?? []);
+      this.localFiles = new LocalFiles({
+        remembered: (id) => trusted.has(id),
+        remember: async (id, enabled) => {
+          const next = new Set(trusted);
+          if (enabled) next.add(id);
+          else next.delete(id);
+          await this.saveSettings({ trustedLocalFolders: [...next] });
+          if (enabled) trusted.add(id);
+          else trusted.delete(id);
+        },
+        confirm: async (path) =>
+          this.window ? confirmLocalFolder(this.window, path, this.language) : 'cancel',
+        ...(platform === 'darwin' && {
+          openDocument: (reference: string) => shell.openPath(reference)
+        }),
+        reveal: (path) => shell.showItemInFolder(path)
+      });
+    }
     this.companionPreferences = settings.companion ?? desktopCompanionPreferencesSchema.parse({});
     this.language = settings.language ?? desktopLanguage(app.getLocale());
     this.defaultRoot = join(this.homeDir, '.keeco');
@@ -688,12 +712,16 @@ class DesktopHost {
     window.webContents.on('did-start-navigation', (_event, _url, inPlace, mainFrame) => {
       if (mainFrame && !inPlace) {
         navigation++;
+        this.localFiles?.close();
         this.cancelRendererExitConfirmation?.();
         this.cancelRendererExitConfirmation = null;
         this.setMenuReady(false);
       }
     });
-    window.webContents.on('render-process-gone', () => this.setMenuReady(false));
+    window.webContents.on('render-process-gone', () => {
+      this.localFiles?.close();
+      this.setMenuReady(false);
+    });
 
     window.on('close', (event) => {
       if (this.quitting) return;
@@ -704,6 +732,7 @@ class DesktopHost {
       }
     });
     window.on('closed', () => {
+      this.localFiles?.close();
       this.cancelRendererExitConfirmation?.();
       this.cancelRendererExitConfirmation = null;
       this.window = null;
@@ -1122,6 +1151,12 @@ class DesktopHost {
     const guard = createSenderGuard(
       () => this.window,
       () => this.origin
+    );
+    registerLocalFiles(
+      guard,
+      () => this.localFiles,
+      () => this.window,
+      () => this.language
     );
     const releaseCaptureWakeLocks = installCaptureWakeLocks(
       ipcMain,

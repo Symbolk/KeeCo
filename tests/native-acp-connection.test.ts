@@ -2,17 +2,17 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { mkdtemp, mkdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { nativeAcpProtocol } from '../packages/plugins/src/builtin/external-agents/native-acp.js';
-import { NativeAcpLibrary } from '../packages/plugins/src/builtin/external-agents/native-acp-library.js';
-import { discoverNativeAcp } from '../packages/plugins/src/builtin/external-agents/native-acp-config.js';
-import type { DesktopAgentRpc } from '../packages/plugins/src/builtin/external-agents/desktop-rpc.js';
+import { nativeAcpProtocol } from '../packages/plugins/src/modules/external-agents/native-acp.js';
+import { NativeAcpLibrary } from '../packages/plugins/src/modules/external-agents/native-acp-library.js';
+import { discoverNativeAcp } from '../packages/plugins/src/modules/external-agents/native-acp-config.js';
+import type { DesktopAgentRpc } from '../packages/plugins/src/modules/external-agents/desktop-rpc.js';
 import { externalAgentProviderSchema, sessionSubmissionRequestSchema } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import {
   deepseekModelPatch,
   deepseekModelArgs,
   DSH_MODEL_OPTION
-} from '../packages/plugins/src/builtin/external-agents/deepseek-model-patch.js';
+} from '../packages/plugins/src/modules/external-agents/deepseek-model-patch.js';
 
 vi.mock('node:fs/promises', { spy: true });
 

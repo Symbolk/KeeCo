@@ -6,7 +6,7 @@ import { loadConfig } from '@keeco/config';
 import { createPool } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { emptyMeetingDraft, meetingDigestSchema, type SessionMeeting } from '@keeco/contracts';
-import { createPgMeetingStore } from '@keeco/plugins/builtin/meeting';
+import { createPgMeetingStore } from '@keeco/plugins/meeting';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 
 it.skipIf(!existsSync('.local/test-database.yaml'))(

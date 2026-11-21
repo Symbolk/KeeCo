@@ -38,6 +38,8 @@ it('loads the same human decision and approval owners without Node or a runtime 
     crypto: webcrypto,
     TextEncoder,
     TextDecoder,
+    URL,
+    URLSearchParams,
     setTimeout,
     clearTimeout
   }) as {

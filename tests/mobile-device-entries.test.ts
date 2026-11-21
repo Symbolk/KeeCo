@@ -153,8 +153,18 @@ it('isolates jobs by account, imports into the real artifact owner once, and exp
   );
   const call = async (name: string, input: unknown = {}) =>
     (await host.entries.get(name)!(input)) as Record<string, unknown>;
-  calls.length = 0;
   try {
+    const listPackages = plugins.entries.get('plugin.packages.list')!;
+    expect(await listPackages({ inventory: 'cordis' })).toMatchObject({
+      items: expect.arrayContaining([expect.objectContaining({ entryId: 'keeco-system-photos' })])
+    });
+    expect(await listPackages(null)).toMatchObject({
+      packages: expect.arrayContaining([
+        expect.objectContaining({ packageKey: '@keeco/plugins/photos', hostKey: 'photos' }),
+        expect.objectContaining({ packageKey: '@keeco/plugins/contacts', hostKey: 'contacts' })
+      ])
+    });
+    calls.length = 0;
     expect(await call('device.start', { action: 'sms.read', input: {} })).toMatchObject({
       ok: false
     });
@@ -239,7 +249,7 @@ it('isolates jobs by account, imports into the real artifact owner once, and exp
       subjectKind: 'user' as const
     };
     const photo = (await plugins.service.listInstallations(pluginActor)).find(
-      (row) => row.revision.packageKey === '@keeco/bundle-photos'
+      (row) => row.revision.packageKey === '@keeco/plugins/photos'
     )!;
     const proof = await (
       await SqliteAuthorityCeilingSource.open(db)

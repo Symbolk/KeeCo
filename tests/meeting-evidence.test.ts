@@ -5,8 +5,8 @@ import {
   createMeetingContextReader,
   createMeetingEvidenceReader,
   meetingEvidenceQuery
-} from '../packages/plugins/src/builtin/meeting/service.js';
-import type { MeetingStore } from '../packages/plugins/src/builtin/meeting/store.js';
+} from '../packages/plugins/src/modules/meeting/service.js';
+import type { MeetingStore } from '../packages/plugins/src/modules/meeting/store.js';
 import type { SessionStore } from '@keeco/session';
 
 function world() {

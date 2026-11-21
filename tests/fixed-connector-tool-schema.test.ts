@@ -34,7 +34,7 @@ import {
   ConnectorToolTarget,
   createConnectorRunAuthority
 } from '@keeco/execution-plane';
-import { createFeishuDomainReaders } from '../packages/plugins/dist/builtin/connectors/feishu/domain-readers.js';
+import { createFeishuDomainReaders } from '../packages/plugins/dist/modules/feishu/provider/domain-readers.js';
 import { modelFacingToolSchema } from '@keeco/agent-runtime';
 import { Ajv } from 'ajv';
 import {

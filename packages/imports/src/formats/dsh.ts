@@ -6,7 +6,7 @@ import type {
   ParsedAsset,
   ParsedCapability,
   RawEcosystemBundle
-} from './types.js';
+} from '../local-preview/formats/types.js';
 
 /**
  * DSH release document parser (`tlaic.plugin.release/v1`) — the immutable

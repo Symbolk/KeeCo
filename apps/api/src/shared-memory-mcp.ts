@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { memoryManagement } from '@keeco/plugins/builtin/memory/public';
+import { memoryManagement } from '@keeco/plugins/memory/public';
 import { z } from 'zod';
 import { memoryScopeRefSchema, type MemoryScopeRef, type Principal } from '@keeco/contracts';
 import type { RuntimePluginControls } from '@keeco/plugins/composition';

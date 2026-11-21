@@ -506,7 +506,7 @@ it('marks unresolved durable jobs interrupted on startup without replaying Git',
 });
 it('runs actual Git through the IPC worker and stops a worker whose host disconnects', async () => {
   const workerPath = resolve(
-    'packages/plugins/dist/builtin/project-files/repository-clone-process.js'
+    'packages/plugins/dist/modules/project-files/repository-clone-process.js'
   );
   const worker = fork(workerPath, ['--keeco-git-worker'], {
     env: { PATH: process.env.PATH },

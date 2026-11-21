@@ -20,7 +20,7 @@ import { HomeRunningAgents, HomeRunningAgentScope } from './HomeRunningAgents';
 import { useSessionAttention } from './useSessionAttention';
 import { useHomeRefresh } from './useHomeRefresh';
 import { HomeAttentionCard } from './HomeAttentionCard';
-import { HomeTodos, useHomeTodos } from '@keeco/plugins/builtin/personal-todos/client/HomeTodos';
+import { HomeTodos, useHomeTodos } from '@keeco/plugins/todos/client/HomeTodos';
 import {
   HomeCalendar,
   eventOnDate,
@@ -29,11 +29,8 @@ import {
   weekDates,
   weekStart
 } from './HomeCalendar';
-import {
-  MeetingAgendaCard,
-  AgendaSourceStatus
-} from '@keeco/plugins/builtin/meeting-agenda/client';
-import { groupAgendaOccurrences } from '@keeco/plugins/builtin/meeting-agenda/occurrences';
+import { MeetingAgendaCard, AgendaSourceStatus } from '@keeco/plugins/agenda/client';
+import { groupAgendaOccurrences } from '@keeco/plugins/agenda/occurrences';
 
 export function HomeOverview({
   composer,
@@ -334,7 +331,7 @@ function HomeDashboard({
           )}
           {agenda.error instanceof ApiError && agenda.error.status === 409 ? (
             <p className="home-section-status">
-              <Link to="/market/plugins?plugin=%40keeco%2Fbundle-agenda">
+              <Link to="/market/plugins?plugin=%40keeco%2Fplugins%2Fagenda">
                 {interfaceCopy('查看日程状态')}
               </Link>
             </p>

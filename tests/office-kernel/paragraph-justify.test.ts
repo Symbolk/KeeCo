@@ -1,13 +1,13 @@
 import { expect, test } from 'vitest';
-import { createPresentation } from '../../packages/plugins/src/builtin/office/kernel/src/create.js';
+import { createPresentation } from '../../packages/plugins/src/modules/office/kernel/src/create.js';
 import {
   applyCommands,
   inspectDocument,
   openDocument
-} from '../../packages/plugins/src/builtin/office/kernel/src/document.js';
-import { displayList } from '../../packages/plugins/src/builtin/office/kernel/src/render-tree.js';
-import { renderSvg } from '../../packages/plugins/src/builtin/office/kernel/src/render.js';
-import { renderText } from '../../packages/plugins/src/builtin/office/kernel/src/text-svg.js';
+} from '../../packages/plugins/src/modules/office/kernel/src/document.js';
+import { displayList } from '../../packages/plugins/src/modules/office/kernel/src/render-tree.js';
+import { renderSvg } from '../../packages/plugins/src/modules/office/kernel/src/render.js';
+import { renderText } from '../../packages/plugins/src/modules/office/kernel/src/text-svg.js';
 import { testHost } from './host.js';
 
 const LONG_LINE =
@@ -154,4 +154,42 @@ test('justify keeps a bullet marker on its indent instead of stretching it', () 
   expect(firstBody).not.toBeNull();
   expect(Number(firstBody![1])).toBeGreaterThan(0);
   expect(Number(firstBody![2])).toBeLessThan(200);
+});
+
+test('justified bullet decorations align with the body instead of the marker', () => {
+  const svg = renderText(
+    [
+      {
+        align: 'justify',
+        level: 0,
+        bullet: { kind: 'char', char: '•' },
+        runs: [
+          {
+            text: 'Long decorated text that wraps across several lines to exercise bullet alignment and spacing.',
+            fontSizePt: 18,
+            underline: true,
+            color: '#ff0000',
+            highlightColor: '#ffff00'
+          }
+        ]
+      }
+    ],
+    0,
+    0,
+    200,
+    400,
+    't',
+    1,
+    []
+  );
+  const body = /<text x="([\d.]+)"[^>]*textLength="([\d.]+)"[^>]*data-line-index="0"/.exec(svg);
+  expect(body).not.toBeNull();
+  for (const kind of ['underline', 'highlight']) {
+    const decoration = new RegExp(
+      `<text x="([\\d.]+)"[^>]*textLength="([\\d.]+)"[^>]*data-office-decoration="${kind}"`
+    ).exec(svg);
+    expect(decoration).not.toBeNull();
+    expect(decoration![1]).toBe(body![1]);
+    expect(decoration![2]).toBe(body![2]);
+  }
 });

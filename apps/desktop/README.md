@@ -22,7 +22,8 @@ the desktop product. No separate companion host or Mac TestFlight release is pla
 The retained `mas-dev`/`mas` paths are experimental signing research, not supported
 release channels.
 
-Web users can open **我的 → 下载应用** or go directly to `/download`. To enable
+Web users can open **我的 → 应用程序** and choose an operating system and installer,
+or go directly to `/download`. The desktop account menu offers Android and iOS releases. To enable
 downloads, set the optional `downloadPublisher` section in the API's YAML
 configuration and restart the service. This example uses a reserved domain:
 
@@ -48,8 +49,7 @@ Serve the Android release page at `/downloads/mobile/android/` and the iPhone/iP
 TestFlight information at `/downloads/mobile/ios/` on that origin. List only
 platforms with an actual published page in `mobilePlatforms`. Omit the field for
 desktop-only distribution. Each enabled mobile card opens its release page and
-includes a QR code for that exact URL. Desktop hosts redirect `/download` to
-Settings → About.
+includes a QR code for that exact URL. The **应用程序** menu uses the same release pages and QR codes.
 
 Update-enabled installed hosts check after startup and every four hours. Only a
 new version shows **下载更新** at the lower left; a click starts differential

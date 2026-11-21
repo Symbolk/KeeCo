@@ -26,16 +26,34 @@ const item: PluginDisplayDocument = {
 };
 
 describe('Community visual baselines', () => {
+  it('shows an empty directory when the host has no products and offers only working entries', () => {
+    const { rerender } = render(<CommunityProductList documents={[]} groupByCapability />);
+    expect(screen.getByRole('heading', { name: '暂无可用插件' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: '灵玑专区' })).toBeNull();
+    rerender(<CommunityProductList documents={[item]} groupByCapability />);
+    expect(screen.getByRole('heading', { name: '扩展插件' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /资料检索/ })).toBeNull();
+    rerender(<CommunityProductList documents={[item]} onOpen={() => {}} />);
+    expect(screen.getByRole('button', { name: /资料检索/ })).toBeTruthy();
+  });
+
   it('updates names and summaries together in lists and details while preserving source identity', async () => {
     const document = structuredClone(item);
     document.product.i18n = {
       defaultLocale: 'zh-CN',
       translations: {
-        'zh-CN': { name: '资料检索', summary: '检索获准访问的资料。', 'sceneTags.0': '检索' },
+        'zh-CN': {
+          name: '资料检索',
+          summary: '检索获准访问的资料。',
+          'tags.count': '1',
+          'tags.0': '检索'
+        },
         en: {
           name: 'Resource search',
           summary: 'Search authorized material.',
-          'sceneTags.0': 'Search'
+          'tags.count': '2',
+          'tags.0': 'Search',
+          'tags.1': 'Sources'
         }
       }
     };
@@ -59,6 +77,7 @@ describe('Community visual baselines', () => {
       expect(container.querySelector('.plugin-detail-description')?.textContent).toBe(
         'Search authorized material.'
       );
+      expect(screen.getByText('Search、Sources')).toBeTruthy();
       expect(document).toEqual(original);
     } finally {
       await act(() => i18n.changeLanguage('zh-CN'));

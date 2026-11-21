@@ -33,6 +33,7 @@ export interface ConnectionView {
   status: ConnectionStatus;
   /** Purpose names come verbatim from the frozen contracts; never invented here. */
   scopes: readonly string[];
+  providerScoped?: boolean;
   credentialGeneration: number;
   lastSeenAt: string | null;
   expiresAt: string | null;
@@ -45,13 +46,19 @@ export type ViewTone = 'ready' | 'pending' | 'warning' | 'offline';
  * Nothing is inferred: the `id` is dropped because rows are keyed by the
  * caller, and every shown value comes from the server's own authority rows.
  */
-export function connectionViewFromWire(summary: ConnectionSummary): ConnectionView {
+export type ConnectionDisplayFacts = Omit<ConnectionSummary, 'establishedAt' | 'lastSeenAt'> & {
+  providerScoped?: boolean;
+  establishedAt?: string;
+  lastSeenAt: string | null;
+};
+export function connectionViewFromWire(summary: ConnectionDisplayFacts): ConnectionView {
   return {
     direction: summary.direction,
     peerKind: summary.peer.kind,
     peerLabel: summary.peer.label,
     status: summary.status,
     scopes: summary.scopes,
+    ...(summary.providerScoped && { providerScoped: true }),
     credentialGeneration: summary.credentialGeneration,
     lastSeenAt: summary.lastSeenAt,
     expiresAt: summary.expiresAt
@@ -90,7 +97,7 @@ export function connectionSummary(view: ConnectionView): ViewSummary {
     view.credentialGeneration <= 0 ? '已无有效凭据' : `凭据第 ${view.credentialGeneration} 代`;
   const detail =
     view.peerKind === 'service'
-      ? `已连接的服务账号 · 可用操作 ${view.scopes.length} 项${view.expiresAt ? ` · 到期 ${view.expiresAt}` : ''}`
+      ? `${view.providerScoped ? '按服务账号的授权范围访问' : '已连接的服务账号 · 可用操作 ' + view.scopes.length + ' 项'}${view.expiresAt ? ` · 到期 ${view.expiresAt}` : ''}`
       : `${DIRECTION_LABEL[view.direction]} · 授权用途 ${view.scopes.length} 项 · ${credential}${
           view.expiresAt === null ? '' : ` · 到期 ${view.expiresAt}`
         }`;
@@ -108,7 +115,7 @@ export function connectionSummary(view: ConnectionView): ViewSummary {
     case 'expired':
       return { label: `已过期 · ${peer}`, tone: 'offline', detail };
     case 'active':
-      if (view.scopes.length === 0) {
+      if (view.scopes.length === 0 && !view.providerScoped) {
         return {
           label: `已连接，未授权用途 · ${peer}`,
           tone: 'warning',

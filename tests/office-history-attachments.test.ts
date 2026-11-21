@@ -10,7 +10,7 @@ import {
   ComputeHost,
   OfficeService,
   officeAttachmentsFromDocumentHost
-} from '@keeco/plugins/builtin/office';
+} from '@keeco/plugins/documents';
 import { evidenceFixture } from './fixtures/session-evidence.js';
 
 async function fixture(operation: 'open' | 'export') {

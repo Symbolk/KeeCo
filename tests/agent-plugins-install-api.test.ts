@@ -52,6 +52,44 @@ describe('standard plugin thin API contract (persistence proven separately)', ()
       }
     }
   });
+  it('returns a migration reason for a retired Bundle declaration before storing it', async () => {
+    const app = Fastify();
+    const { calls, service } = stub();
+    registerStandardPluginRoutes(app, { service, resolveActor: () => actor });
+    try {
+      const result = await app.inject({
+        method: 'POST',
+        url: path,
+        payload: {
+          idempotencyKey: 'old-bundle',
+          format: 'bundle',
+          files: [
+            {
+              path: 'package.json',
+              contentBase64: Buffer.from(
+                JSON.stringify({
+                  name: 'old-bundle',
+                  version: '1.0.0',
+                  keeco: {
+                    runtime: { schemaVersion: 1, bundle: { patch: 'cordis.patch.yml' } },
+                    plugin: {}
+                  }
+                })
+              ).toString('base64')
+            }
+          ]
+        }
+      });
+      expect(result.statusCode).toBe(400);
+      expect(result.json().error).toMatchObject({
+        code: 'invalid_package',
+        reason: 'manifest_plugin_declaration_unsupported'
+      });
+      expect(calls.importPackage).not.toHaveBeenCalled();
+    } finally {
+      await app.close();
+    }
+  });
   it('accepts only canonical bytes and trusted actor, preserving nonSemVer without body authority', async () => {
     const app = Fastify();
     const { calls, service } = stub();
@@ -91,6 +129,55 @@ describe('standard plugin thin API contract (persistence proven separately)', ()
       expect((await app.inject({ method: 'POST', url: path, payload: malformed })).statusCode).toBe(
         400
       );
+    } finally {
+      await app.close();
+    }
+  });
+  it('resolves a KeeCo manifest from the uploaded bytes before handing a revision to persistence', async () => {
+    const app = Fastify();
+    const { calls, service } = stub();
+    registerStandardPluginRoutes(app, { service, resolveActor: () => actor });
+    const contents = {
+      'keeco.yaml':
+        'apiVersion: keeco.dev/v1alpha1\nkind: Plugin\nmetadata: {name: notes}\nspec: {contains: {skills: [brief]}}\n---\napiVersion: keeco.dev/v1alpha1\nkind: Skill\nmetadata: {name: brief, i18n: {en: {displayName: Meeting Brief}}}\nspec: {path: skills/brief/SKILL.md}',
+      'skills/brief/SKILL.md':
+        '---\nname: brief\ndescription: Meeting brief\n---\nPrepare an agenda.'
+    };
+    const files = Object.entries(contents).map(([path, text]) => ({
+      path,
+      contentBase64: Buffer.from(text).toString('base64')
+    }));
+    try {
+      for (const format of [undefined, 'keeco-manifest']) {
+        const response = await app.inject({
+          method: 'POST',
+          url: path,
+          payload: { format, idempotencyKey: 'keeco-notes', files }
+        });
+        expect(response.statusCode, response.body).toBe(200);
+      }
+      expect(calls.importPackage.mock.calls[0]).toMatchObject([
+        actor,
+        {
+          packageKey: 'notes',
+          components: [
+            {
+              id: 'skill:brief',
+              descriptor: { display: { i18n: { translations: { en: { name: 'Meeting Brief' } } } } }
+            }
+          ]
+        },
+        'keeco-notes',
+        null
+      ]);
+      const missing = await app.inject({
+        method: 'POST',
+        url: path,
+        payload: { idempotencyKey: 'missing', files: files.slice(0, 1) }
+      });
+      expect(missing.statusCode).toBe(400);
+      expect(missing.body).toContain('skills/brief/SKILL.md');
+      expect(calls.importPackage).toHaveBeenCalledTimes(2);
     } finally {
       await app.close();
     }

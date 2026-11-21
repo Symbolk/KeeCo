@@ -6,8 +6,8 @@ import {
   type RepositoryCloneRunner,
   type RepositoryGitCommand,
   type RepositoryGitRuntime
-} from '@keeco/plugins/builtin/project-files';
-import { ProjectError, type ProjectGitCommandResult } from '@keeco/plugins/builtin/sessions';
+} from '@keeco/plugins/project-files';
+import { ProjectError, type ProjectGitCommandResult } from '@keeco/plugins/sessions';
 import { ContainerRepositoryGitRuntime } from './repository-git-runtime.js';
 
 type Input = Parameters<RepositoryCloneRunner['run']>[0];

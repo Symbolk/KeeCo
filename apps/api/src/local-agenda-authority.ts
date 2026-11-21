@@ -2,11 +2,7 @@ import { agendaEventMutationSchema } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import { StandardPluginError } from '@keeco/plugin-platform';
 import type { LocalPluginAdmission } from './local-plugin-authority.js';
-import type {
-  AgendaInvocation,
-  AgendaServiceOptions,
-  AgendaStore
-} from '@keeco/plugins/builtin/meeting-agenda';
+import type { AgendaInvocation, AgendaServiceOptions, AgendaStore } from '@keeco/plugins/agenda';
 import type { Principal } from '@keeco/contracts';
 import type { AuthorizationPortService, ResourceEvaluator } from '@keeco/identity';
 import { SqliteOwnerError, type SqliteDatabase } from '@keeco/storage';

@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
+import { createPool } from '@keeco/storage';
 import { openMigratedTestPool } from './helpers/bounded-test-database.js';
 import { registerTenantRoutes } from '../apps/api/src/tenants.js';
 import { registerOpsRoutes } from '../apps/api/src/ops.js';
@@ -49,6 +50,41 @@ async function makeApp(pool: Pool): Promise<FastifyInstance> {
 }
 
 describePg('tenants + ops center surfaces (PostgreSQL)', () => {
+  it('bounds slow monitoring separately and restores the pooled connection after success and failure', async () => {
+    const fileConfig = await loadConfig(databaseConfig);
+    if (!fileConfig.database) throw new Error('Integration database is not configured');
+    const pool = createPool({ ...fileConfig.database, maxConnections: 1 }, () => {});
+    cleanup.push(() => pool.end());
+    const client = await pool.connect();
+    let failSampling = false;
+    try {
+      await client.query("SET statement_timeout = '100ms'");
+      client.query = new Proxy(client.query, {
+        apply(target, receiver, args) {
+          const sql = args[0];
+          if (typeof sql === 'string' && sql.includes('FROM pg_stat_database')) {
+            args[0] = failSampling
+              ? 'SELECT 1 / 0'
+              : `WITH delayed AS MATERIALIZED (SELECT pg_sleep(0.2))
+                 SELECT statistics.* FROM (${sql}) AS statistics CROSS JOIN delayed`;
+          }
+          return Reflect.apply(target, receiver, args);
+        }
+      });
+    } finally {
+      client.release();
+    }
+    const monitor = new PgDatabaseMonitor(pool);
+    const sample = await monitor.sample();
+    expect(sample.dbsize).toBeGreaterThan(0);
+    expect(sample.conns).toBeGreaterThan(0);
+    expect((await pool.query('SHOW statement_timeout')).rows[0].statement_timeout).toBe('100ms');
+    failSampling = true;
+    await expect(monitor.sample()).rejects.toMatchObject({ code: '22012' });
+    expect((await pool.query('SHOW statement_timeout')).rows[0].statement_timeout).toBe('100ms');
+    expect((await pool.query('SELECT 1 AS usable')).rows[0].usable).toBe(1);
+  });
+
   it('serves the tenant lifecycle with governance and quota round-trips', async () => {
     const fileConfig = await loadConfig(databaseConfig);
     if (!fileConfig.database) throw new Error('Integration database is not configured');

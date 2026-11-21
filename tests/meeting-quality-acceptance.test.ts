@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { runMeetingQuality } from '../scripts/acceptance/meeting-quality.js';
 import { meetingQualityCases } from '../scripts/acceptance/meeting-quality-cases.js';
-import { meetingSkillDefinitions } from '../packages/plugins/src/builtin/meeting/index.js';
+import { meetingSkillDefinitions } from '../packages/plugins/src/modules/meeting/index.js';
 
 it('keeps semantic quality pending even when all cases have valid but useless output, and cleans failures without leaking credentials', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-meeting-quality-report-'));
@@ -74,7 +74,8 @@ it('keeps semantic quality pending even when all cases have valid but useless ou
         evidence: join(root, 'invalid'),
         provenance: 'protocol-fixture',
         cases: [meetingQualityCases[0]],
-        timeoutMs: 20000
+        // Includes a fresh host, model setup and the deliberately rejected exchange.
+        timeoutMs: 60000
       }
     );
     expect(sentInvalidDigest).toBe(true);
@@ -87,7 +88,7 @@ it('keeps semantic quality pending even when all cases have valid but useless ou
     await new Promise<void>((done) => wire.close(() => done()));
     await rm(root, { recursive: true, force: true });
   }
-}, 180000);
+}, 240000);
 
 it('runs all four published skills, verifies full original evidence receipts and rejects skipped evidence', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-meeting-quality-skills-'));
@@ -209,10 +210,12 @@ it('runs all four published skills, verifies full original evidence receipts and
       provenance: 'protocol-fixture',
       includeSkills: true,
       cases: [meetingQualityCases[0]],
-      timeoutMs: 30000
+      // Includes host setup and a full meeting pipeline before the negative skill case.
+      timeoutMs: 90000
     });
     expect(failed.pipelinePassed).toBe(false);
     expect(failed.cleaned).toBe(true);
+    expect(failed.failure).toBe('pipeline-failed');
     expect(failed.results[0]?.skill?.readComplete).toBe(false);
     expect(failed.results[0]?.skill?.readPositions).toEqual([]);
     expect(failed.results[0]?.skill?.output).toContain('固定答复仅测试协议');
@@ -221,4 +224,4 @@ it('runs all four published skills, verifies full original evidence receipts and
     await new Promise<void>((done) => wire.close(() => done()));
     await rm(root, { recursive: true, force: true });
   }
-}, 240000);
+}, 360000);

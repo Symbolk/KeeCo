@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
-import { SqliteSessionStore } from '../packages/plugins/src/builtin/sessions/service/src/sqlite.js';
-import { SqlitePersonalCompanion } from '../packages/plugins/src/builtin/sessions/service/src/personal-companion-sqlite.js';
+import { SqliteSessionStore } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
+import { SqlitePersonalCompanion } from '../packages/plugins/src/modules/sessions/service/src/personal-companion-sqlite.js';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 
 let root: string;

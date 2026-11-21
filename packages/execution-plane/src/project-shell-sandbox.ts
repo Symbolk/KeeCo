@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { EgressProxy } from '@keeco/agent-runtime';
 import { openShellTunnel, type ShellNetworkOptions } from './project-shell-network.js';
-import type { ProjectShellRequest } from '@keeco/plugins/builtin/project-files';
+import type { ProjectShellRequest } from '@keeco/plugins/project-files';
 
 export const hasProjectShellSandbox = () =>
   process.platform === 'darwin' && existsSync('/usr/bin/sandbox-exec');
@@ -41,6 +41,7 @@ const profile = `(version 1)
 const reserved = [
   '[.]env([.][^/]*)?',
   '[.]npmrc',
+  '[.]local',
   '[.]pypirc',
   '[.]netrc',
   '[.]ssh',
@@ -112,7 +113,11 @@ export async function runProjectShell(
         ? ['(allow file-read* (literal (param "SOURCE")) (literal (param "PRELOAD")))']
         : []),
       '(deny file-read-data file-write* (subpath (param "GIT")))',
-      '(deny file-read-data file-write* (require-all (subpath (param "ROOT")) (regex #"/(' +
+      // A snapshot starts without any node_modules. Offline npm installs verified
+      // packages there, including packages with names like @keeco/credentials.
+      '(deny file-read-data file-write* (require-all (subpath (param "ROOT")) ' +
+        (snapshot ? '(require-not (regex #"/node_modules/")) ' : '') +
+        '(regex #"/(' +
         reserved +
         ')(/|$)")))',
       ...(proxy ? ['(allow network-outbound (remote ip "localhost:' + proxy.port + '"))'] : [])

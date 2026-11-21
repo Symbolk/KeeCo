@@ -4,7 +4,7 @@ import { ConversationContentButton } from '@keeco/components/advanced/Conversati
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useMemo, type ReactNode } from 'react';
 import { FileDiff, X } from 'lucide-react';
-import { useOfficePreview } from '@keeco/plugins/builtin/office/client/OfficePreview';
+import { useOfficePreview } from '@keeco/plugins/documents/client/OfficePreview';
 import { ArtifactCard } from './ArtifactCard';
 import { isOlderArtifactVersion } from '../../shared/domain/artifactPayload';
 import type { SessionItemView } from './types';
@@ -89,7 +89,7 @@ export function SessionChangesCard({
       ) : null}
       {files.length ? (
         <div className="sess-changes-files">
-          <p>{interfaceCopy('会话文件')}</p>
+          <p>{interfaceCopy('会话产物')}</p>
           {files.map((item) => (
             <ArtifactCard compact key={item.itemId} item={item} onOpen={onOpen} />
           ))}

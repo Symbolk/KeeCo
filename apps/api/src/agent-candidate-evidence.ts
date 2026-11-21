@@ -4,7 +4,7 @@ import {
   type CandidateEvidenceService,
   type AgentAdmissionService,
   type ValidationEvidenceRecord
-} from '@keeco/plugins/builtin/agents';
+} from '@keeco/plugins/agents';
 import type { AgentPlatformActor } from './agent-platform.js';
 import { requireServerValidationRequest } from './agent-lifecycle.js';
 

@@ -43,5 +43,5 @@ apps/mobile/ios/App/Generated
 # Pinned DSH runtime, generated from vendor/dsh-conversation-core/upstream.
 packages/dsh-conversation-core/src
 
-# Regenerated from pinned LinKeeMem Python sources.
+# Regenerated from pinned LinkeeMem Python sources.
 packages/linkeemem/index.js

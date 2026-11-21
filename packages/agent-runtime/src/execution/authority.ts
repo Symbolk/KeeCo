@@ -1108,7 +1108,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       !input.skills?.length &&
       principal.subject.kind === 'user' &&
       sealedTools.length === 1 &&
-      /^external\.(codex|claude-code|opencode|zcode|workbuddy|deepseek-harness|openclaw|hermes-agent|cursor)\.run$/.test(
+      /^external\.(registered|codex|claude-code|opencode|zcode|workbuddy|deepseek-harness|openclaw|hermes-agent|cursor)\.run$/.test(
         sealedTools[0]!.capability
       )
     ) {
@@ -3034,7 +3034,10 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       );
       return {
         ok: true as const,
-        composition: resolved.composition,
+        composition:
+          automatic && defaults.some((tool) => tool.capability === 'tools.load')
+            ? resolved.composition?.map((entry) => ({ ...entry, onDemand: true as const }))
+            : resolved.composition,
         tools: [
           ...defaults.filter((tool) => !capabilities.has(tool.capability)),
           ...tools.map((tool): BoundTool =>

@@ -1,0 +1,50 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: photos
+  icon: icon.svg
+  displayName: 相册
+  summary: 选择照片或视频，将图片保存到系统相册。
+  purpose: content
+  section: builtin
+  i18n:
+    en:
+      displayName: photos
+      summary: photos
+  tags:
+    zh-CN:
+      - 照片
+      - 视频
+    en:
+      - Photos
+      - Videos
+spec:
+  operations:
+    media.pick:
+      kind: application
+      entry: keeco-system-photos
+      version: 1.0.0
+      title: 设备 · media.pick
+      description: 设备 · media.pick
+      operation: media.pick
+      availability: host
+      input:
+        $ref: schemas/operations.json#/$defs/media.pick
+      permissions:
+        device:
+          resourceType: device
+          action: media.pick
+    photo.save:
+      kind: application
+      entry: keeco-system-photos
+      version: 1.0.0
+      title: 设备 · photo.save
+      description: 设备 · photo.save
+      operation: photo.save
+      availability: host
+      input:
+        $ref: schemas/operations.json#/$defs/photo.save
+      permissions:
+        device:
+          resourceType: device
+          action: photo.save

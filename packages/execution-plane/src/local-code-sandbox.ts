@@ -6,7 +6,7 @@ import {
   LocalCodeExecution,
   type CodeSandboxPort,
   type CodeCommandResult
-} from '@keeco/plugins/builtin/project-files';
+} from '@keeco/plugins/project-files';
 import { cleanupProjectSandboxes, DEFAULT_PROJECT_IMAGE } from './project-sandbox.js';
 import { buildCommandEnv, OutputCollector, validateCommandArgv } from './project-workspace.js';
 import { createLocalSnapshotSandbox } from './local-snapshot-sandbox.js';

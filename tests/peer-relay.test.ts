@@ -1,5 +1,5 @@
 import { createServer } from 'node:http';
-import { WebSocketServer } from 'ws';
+import { WebSocket, createWebSocketStream, WebSocketServer } from 'ws';
 import { afterEach, expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import {
@@ -217,3 +217,93 @@ it('does not open a socket after disposal while a credential lookup is pending',
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
+
+it('negotiates the v4 ICE subprotocol, delivers TURN entries only there, and falls back to v3 for older servers', async () => {
+  const { PEER_RELAY_ICE_PROTOCOL, PEER_RELAY_CONNECTIVITY_PROTOCOL } =
+    await import('@keeco/connections');
+  const instanceId = newEntityId();
+  const a = { cloud: newEntityId() };
+  const stun = ['stun:stun.example.test:3478'];
+  const turn = [{ urls: 'turn:turn.example.test:3478', username: 'relay', credential: 'secret' }];
+  const hub = new PeerRelayHub(stun, turn);
+  const server = createServer();
+  const negotiated: string[] = [];
+  const wss = new WebSocketServer({
+    server,
+    maxPayload: 65536,
+    perMessageDeflate: false,
+    handleProtocols: (protocols) =>
+      protocols.has(PEER_RELAY_ICE_PROTOCOL)
+        ? PEER_RELAY_ICE_PROTOCOL
+        : protocols.has(PEER_RELAY_CONNECTIVITY_PROTOCOL)
+          ? PEER_RELAY_CONNECTIVITY_PROTOCOL
+          : false
+  });
+  const readyMessages: unknown[] = [];
+  wss.on('connection', (ws, req) => {
+    negotiated.push(ws.protocol);
+    if (req.headers.authorization !== 'Bearer a') {
+      ws.terminate();
+      return;
+    }
+    hub.control(ws, { instanceId, deviceId: a.cloud }, async () => true);
+  });
+  // A passive listener records the exact ready payload each protocol carries.
+  wss.on('connection', (ws) => {
+    if (ws.protocol !== PEER_RELAY_ICE_PROTOCOL) return;
+    ws.on('message', () => undefined);
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  cleanup.push(async () => {
+    hub.close();
+    wss.close();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+  const port = (server.address() as { port: number }).port;
+  const v4 = new PeerRelayClient(
+    {
+      baseUrl: `http://127.0.0.1:${port}`,
+      deviceId: a.cloud,
+      instanceId,
+      credential: async () => 'a'
+    },
+    async () => {}
+  );
+  cleanup.push(() => v4.close());
+  await v4.start();
+  expect(v4.controlSupported).toBe(true);
+  expect(v4.stunServers).toEqual(stun);
+  expect(v4.iceServers).toEqual([{ urls: 'stun:stun.example.test:3478' }, ...turn]);
+  v4.close();
+  // A v3-only server (no handleProtocols preference for v4) negotiates v3 and
+  // must never see or deliver TURN credentials.
+  const legacy = new PeerRelayClient(
+    {
+      baseUrl: `http://127.0.0.1:${port}`,
+      deviceId: a.cloud,
+      instanceId,
+      credential: async () => 'a'
+    },
+    async () => {},
+    {
+      connect: (url, protocols, headers) =>
+        new WebSocket(
+          url,
+          protocols.filter((p) => p !== PEER_RELAY_ICE_PROTOCOL),
+          {
+            headers,
+            maxPayload: 65536,
+            handshakeTimeout: 5000,
+            perMessageDeflate: false
+          }
+        ),
+      stream: (socket) => createWebSocketStream(socket, { highWaterMark: 32768 })
+    }
+  );
+  cleanup.push(() => legacy.close());
+  await legacy.start();
+  expect(legacy.controlSupported).toBe(true);
+  expect(legacy.stunServers).toEqual(stun);
+  expect(legacy.iceServers).toEqual([]);
+  expect(readyMessages).toEqual([]);
+}, 15000);

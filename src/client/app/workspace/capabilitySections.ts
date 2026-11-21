@@ -1,20 +1,18 @@
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 
 export const capabilitySections = [
-  { key: 'protocols', label: '协议', icon: spectrumIcons.connection },
   { key: 'agents', label: '智能体', icon: spectrumIcons.agent },
+  { key: 'workflows', label: '工作流', icon: spectrumIcons.workflow },
   { key: 'plugins', label: '插件', icon: spectrumIcons.plugin },
   { key: 'skills', label: '技能', icon: spectrumIcons.skill },
   { key: 'mcp', label: 'MCP', icon: spectrumIcons.mcp }
 ] as const;
 
-export type CapabilityCategory = (typeof capabilitySections)[number]['key'];
+export type CatalogCategory = Exclude<(typeof capabilitySections)[number]['key'], 'workflows'>;
 
 export function capabilitySection(pathname: string) {
   return capabilitySections.find((section) => pathname === `/market/${section.key}`);
 }
-
-export type CatalogCategory = Exclude<CapabilityCategory, 'protocols'>;
 
 export const catalogCopy = {
   plugins: {

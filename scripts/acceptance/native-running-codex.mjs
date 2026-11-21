@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import WebSocket from 'ws';
-import { readCodexRunning } from '../../packages/plugins/dist/builtin/external-agents/native-running.js';
+import { readCodexRunning } from '../../packages/plugins/dist/modules/external-agents/native-running.js';
 const binary =
   process.env.CODEX_OBSERVER_TEST_BINARY ??
   '/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex';

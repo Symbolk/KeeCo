@@ -1,9 +1,8 @@
-import { SpectrumIcon } from '@keeco/shared/icons/SpectrumIcon';
-import { Modal } from '@keeco/components/basic';
-import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
-import type { MemoryLibraryRegistration } from '@keeco/plugins/builtin/memory/public';
+import type { MemoryLibraryRegistration } from '@keeco/plugins/memory/public';
+import { MemoryConnectionDialog as PluginDialog } from '@keeco/plugins/memory/client/MemoryConnectionDialog';
 import { StandardPluginManagement } from './StandardPluginManagement';
 
+// The host supplies its installation and credential controls inside the plugin dialog.
 export function MemoryConnectionDialog({
   library,
   onClose
@@ -12,29 +11,13 @@ export function MemoryConnectionDialog({
   onClose(): void;
 }) {
   return (
-    <Modal
-      open
-      overlaySize="standard"
-      mobileFullscreen
-      className="memory-connection-modal"
-      title={
-        <span className="memory-connection-title">
-          <SpectrumIcon name="memory" fitArtwork size={36} aria-hidden />
-          <span>
-            <small>{library.name}</small>
-            {copy('独立记忆库连接设置')}
-          </span>
-        </span>
-      }
-      footer={null}
-      onCancel={onClose}
-    >
+    <PluginDialog library={library} onClose={onClose}>
       <StandardPluginManagement
         packageKey={library.packageKey}
         packageId={library.packageId}
         installationId={library.installationId}
         memoryConnection
       />
-    </Modal>
+    </PluginDialog>
   );
 }

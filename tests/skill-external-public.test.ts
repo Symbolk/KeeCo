@@ -3,9 +3,9 @@ import { expect } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SkillService, SqliteSkillStore } from '@keeco/skills';
 import { SqliteRunStore } from '@keeco/agent-runtime';
-import { SqliteAppStoreInstallations } from '@keeco/app-store';
+import { SqliteAppStoreInstallations } from '@keeco/plugin-platform/resources';
 import { externalSkillPackageAccess } from '@keeco/plugins/composition';
-import { localAppStoreInsights } from '../apps/api/src/app-store-insights.js';
+import { localResourceInsights } from '../apps/api/src/plugin-resource-insights.js';
 import { externalWorld } from './helpers/external-publication-world.js';
 
 it('retains the publisher identity for a public external skill consumed by another local owner', async () => {
@@ -80,7 +80,7 @@ it('retains the publisher identity for a public external skill consumed by anoth
     );
     const committed = await installations.commit(owner, plan.id, plan.id);
     await SqliteRunStore.open(w.db!);
-    const insights = localAppStoreInsights({
+    const insights = localResourceInsights({
       db: w.db!,
       catalog: w.catalog,
       currentOwner: async () => ({ ownerId: owner.id, ...scope })

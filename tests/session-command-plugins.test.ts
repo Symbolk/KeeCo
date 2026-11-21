@@ -4,8 +4,8 @@ import {
   createSessionCommands,
   mountSessionCommands,
   SessionCommandRegistry
-} from '@keeco/plugins/builtin/session-commands';
-import { compactCommandPlugin } from '@keeco/plugins/builtin/command-compact';
+} from '@keeco/plugins/session-commands';
+import { compactCommandPlugin } from '@keeco/plugins/command-compact';
 
 declare module '@keeco/cordis' {
   interface Events {

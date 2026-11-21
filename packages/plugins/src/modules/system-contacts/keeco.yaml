@@ -1,0 +1,34 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: contacts
+  icon: icon.svg
+  displayName: 通讯录
+  summary: 从系统通讯录选择联系人号码。
+  purpose: integrations
+  section: builtin
+  i18n:
+    en:
+      displayName: contacts
+      summary: contacts
+  tags:
+    zh-CN:
+      - 系统通讯录
+    en:
+      - System contacts
+spec:
+  operations:
+    contact.pick:
+      kind: application
+      entry: keeco-system-contacts
+      version: 1.0.0
+      title: 设备 · contact.pick
+      description: 设备 · contact.pick
+      operation: contact.pick
+      availability: host
+      input:
+        $ref: schemas/operations.json#/$defs/contact.pick
+      permissions:
+        device:
+          resourceType: device
+          action: contact.pick

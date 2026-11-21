@@ -65,7 +65,7 @@ export class WebPluginAdmission {
     await this.provision(proof);
     const actor = await this.actor(proof);
     const bundle = this.options.bundles.find(
-      (row) => row.supply.packageKey === `@keeco/bundle-${domain}`
+      (row) => row.supply.packageKey === `@keeco/plugins/${domain}`
     );
     if (!bundle) throw new PluginUnavailableError();
     const installation = await initializeHostBundle(this.options.service, actor, bundle);
@@ -84,7 +84,7 @@ export class WebPluginAdmission {
   async devicePairing(accountId: string) {
     const actor = await this.ownerActor(accountId);
     const bundle = this.options.bundles.find(
-      (row) => row.supply.packageKey === '@keeco/bundle-device-link'
+      (row) => row.supply.packageKey === '@keeco/plugins/device-link'
     );
     if (!bundle) throw new PluginUnavailableError();
     const installation = await initializeHostBundle(this.options.service, actor, bundle, {
@@ -109,9 +109,10 @@ export class WebPluginAdmission {
     const binding = await this.options.service
       .componentBinding(actor, installation.id, 'host')
       .catch((error) => {
+        // Revocation can advance the installation between the binding snapshot and its CAS.
         if (
           error instanceof StandardPluginError &&
-          ['conflict', 'not_found', 'owner_unavailable'].includes(error.code)
+          ['conflict', 'cas_conflict', 'not_found', 'owner_unavailable'].includes(error.code)
         )
           throw new PluginUnavailableError();
         throw error;
@@ -148,6 +149,6 @@ export class WebPluginAdmission {
       !this.options.host.ownsDigest(state.revision.digest)
     )
       throw Object.assign(new Error('plugin_permission_out_of_scope'), { statusCode: 403 });
-    return state.revision.packageKey.replace('@keeco/bundle-', '');
+    return state.revision.packageKey.replace(/^@keeco\/plugins\//, '');
   }
 }

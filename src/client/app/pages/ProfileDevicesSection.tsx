@@ -204,7 +204,7 @@ function AccountLoginDevices({ hideHeading = false }: { hideHeading?: boolean })
       <header className="devices-heading">
         {!hideHeading && <h2>{interfaceCopy('登录设备')}</h2>}
         <Button
-          type="text"
+          variant="outlined"
           icon={<RefreshCw size={16} />}
           loading={query.isFetching}
           onClick={() => void query.refetch()}

@@ -1,0 +1,149 @@
+"""User-approved website columns and feeds. All reads use the same host and robots policy as briefs."""
+import json
+import socket
+import sys
+from collections import defaultdict
+from dataclasses import asdict, dataclass, field
+from datetime import datetime
+from http.client import HTTPException
+from itertools import zip_longest
+from pathlib import Path
+from urllib.parse import urlsplit
+from xml.etree import ElementTree
+
+from bs4 import BeautifulSoup
+from tech_news import web as upstream
+from tech_news.cli import load_sources
+from . import adapter
+from .worker import Host, emit
+
+
+@dataclass(frozen=True)
+class Column(upstream.Source):
+    articles: dict = field(default_factory=dict, compare=False)
+
+    def matches(self, url):
+        return url in self.articles
+
+
+def feed_links(raw):
+    class FeedTree(ElementTree.TreeBuilder):
+        def doctype(self, name, pubid, system):
+            raise ValueError("不支持含文档类型声明的订阅文件")
+    root = ElementTree.fromstring(raw, parser=ElementTree.XMLParser(target=FeedTree()))
+    if root.tag.rsplit('}', 1)[-1] not in ('rss', 'RDF', 'feed'):
+        raise ValueError("需要 RSS 或 Atom 订阅地址")
+    for entry in root.iter():
+        if entry.tag.rsplit('}', 1)[-1] not in ('item', 'entry'):
+            continue
+        title = entry.findtext('{*}title') or ''
+        for link in entry.findall('{*}link'):
+            if link.get('rel', 'alternate') == 'alternate':
+                yield link.get('href') or link.text or '', title
+                break
+
+
+def column_links(web, source):
+    final, mime, charset, raw = web.request(source.listing, 2_000_000, {source.host})
+    if 'xml' in mime and 'xhtml' not in mime or raw.lstrip().startswith((b'<?xml', b'<rss', b'<feed')):
+        try:
+            links = list(feed_links(raw))
+        except ElementTree.ParseError as error:
+            raise ValueError("无法读取订阅内容") from error
+    elif mime in ('text/html', 'application/xhtml+xml'):
+        page = BeautifulSoup(raw, 'html.parser', from_encoding=charset or 'utf-8')
+        for node in page.select('nav, footer, aside, form, script, style'):
+            node.decompose()
+        priority = page.select('article a[href], h1 a[href], h2 a[href], h3 a[href]')
+        links = ((a['href'], a.get_text(' ', strip=True) or a.get('aria-label', ''))
+                 for a in [*priority, *page.select('a[href]')])
+    else:
+        raise ValueError("需要公开的网页栏目、RSS 或 Atom 订阅地址")
+    for href, title in links:
+        try:
+            url = upstream.public_url(href, final)
+        except ValueError:
+            continue
+        title = ' '.join(title.split())
+        if (title and urlsplit(url).hostname == source.host and url not in (source.listing, final)
+                and urlsplit(url).path not in ('', '/')):
+            source.articles.setdefault(url, title[:180])
+        if len(source.articles) >= 60:
+            break
+    return list(source.articles.items())
+
+
+class ColumnWeb(adapter.HostWeb):
+    def listing(self, source):
+        if isinstance(source, Column):
+            if source.listing not in self.listings:
+                self.listings[source.listing] = column_links(self, source)
+            return self.listings[source.listing]
+        return super().listing(source)
+
+    def fetch(self, url):
+        host = urlsplit(upstream.public_url(url)).hostname
+        for source in self.sources:
+            if isinstance(source, Column) and source.host == host and source.listing not in self.listings:
+                try:
+                    self.listing(source)
+                except (ValueError, OSError, HTTPException):
+                    self.warnings.append(f"{source.name} 订阅页不可用")
+        return super().fetch(url)
+
+    def search(self, query):
+        groups = defaultdict(list)
+        for item in super().search(query):
+            groups[item['source']].append(item)
+        return [item for group in zip_longest(*groups.values()) for item in group if item]
+
+
+def main():
+    initial = json.loads(sys.stdin.readline(100000))
+    host = Host()
+    upstream.PublicConnection = host.connection
+
+    def denied(*args, **kwargs):
+        raise OSError("worker_direct_network_denied")
+    socket.socket = denied
+    if 'preview' in initial:
+        source = Column('', initial['preview'])
+        articles = []
+        try:
+            candidates = column_links(host.web, source)
+        except (OSError, HTTPException, ValueError) as error:
+            reason = 'access' if 'robots.txt' in str(error) else 'listing'
+            emit({'result': {'articles': [], 'reason': reason}})
+            return
+        for url, _ in candidates[:5]:
+            try:
+                final, mime, charset, body = host.web.request(url, 2_000_000, {source.host})
+                if mime not in ('text/html', 'application/xhtml+xml'):
+                    continue
+                article = upstream.extract(final, source, body, charset)
+                if article['published_at'] and article['title']:
+                    articles.append({'url': url, 'title': article['title'][:180]})
+                if len(articles) == 3:
+                    break
+            except (ValueError, OSError, HTTPException):
+                continue
+        emit({'result': {'articles': articles}})
+        return
+    args = initial['arguments']
+    custom = [Column(row['name'], row['listing']) for row in args['customSources']]
+    available = load_sources(Path(initial['sourcesPath']) if initial.get('sourcesPath') else None) + custom
+    by_name = {s.name: s for s in available}
+    sources = [by_name[name] for name in args['sources']]
+    # This disposable process uses the column-aware discovery adapter for this brief only.
+    adapter.HostWeb = ColumnWeb
+    brief = adapter.generate_brief(host, sources, args['request'], now=datetime.now(upstream.ZONE),
+                                   days=args.get('days', 3), rounds=4, max_fetches=max(3, len(sources)))
+    emit({'result': asdict(brief)})
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except Exception as exc:
+        emit({'error': type(exc).__name__})
+        sys.exit(1)

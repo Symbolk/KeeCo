@@ -1,16 +1,17 @@
 import { CompanionNotifications, createCompanionWebPush } from '@keeco/h2h';
 import { SecretsBox } from '@keeco/secrets';
-import { NotificationService, PgNotificationStore } from '@keeco/notifications';
+import { NotificationService, PgNotificationStore } from '@keeco/plugins/notifications';
 import { effectiveApprovalMode } from '@keeco/agent-runtime';
+import { MEETING_RESEARCH_TOOLS, meetingResearchBasisSchema } from '@keeco/contracts';
 import { readResourceIdentity } from '@keeco/identity';
-import { createMeetingContextReader, createPgMeetingStore } from '@keeco/plugins/builtin/meeting';
+import { createMeetingContextReader, createPgMeetingStore } from '@keeco/plugins/meeting';
 import { executionCapacity, ExecutionCapacityExceededError } from '@keeco/agent-runtime';
 import {
   createGenuiPlugin,
   PgGenuiStore,
   type GenuiSurfacePort
-} from '@keeco/plugins/builtin/interactions';
-import { createGenuiActionHandlers } from '@keeco/plugins/builtin/interactions';
+} from '@keeco/plugins/interactions';
+import { createGenuiActionHandlers } from '@keeco/plugins/interactions';
 import { adoptedGraphSteerInputIds, hasGraphDriverState } from '@keeco/agent-runtime/graph';
 import { randomUUID } from 'node:crypto';
 import { Context, createConsoleExporter, type Fiber } from '@keeco/cordis';
@@ -47,8 +48,8 @@ import {
   type RunFacts,
   createSessionSteerDelivery
 } from '@keeco/execution-plane';
-import { BROWSER_TOOL_WHITELIST } from '@keeco/plugins/builtin/browser';
-import { COMPUTER_TOOL_WHITELIST } from '@keeco/plugins/builtin/computer';
+import { BROWSER_TOOL_WHITELIST } from '@keeco/plugins/browser';
+import { COMPUTER_TOOL_WHITELIST } from '@keeco/plugins/computer-use';
 import {
   isDriverState,
   LiveExecutorRegistry,
@@ -72,7 +73,7 @@ import {
   SessionService,
   SessionTitles,
   firstInputTextOf
-} from '@keeco/plugins/builtin/sessions';
+} from '@keeco/plugins/sessions';
 import { boundCatalogRouteRegistration } from '@keeco/execution-plane';
 import {
   PgRunLedgerPort,
@@ -113,7 +114,7 @@ import {
   runPublishedExecutionWorker
 } from './published-worker.js';
 import { trustedWorkerModules } from './trusted-worker-modules.js';
-import { createKnowledgeService } from '@keeco/plugins/builtin/knowledge';
+import { createKnowledgeService } from '@keeco/plugins/knowledge';
 
 type Disposable = { dispose(): Promise<unknown> };
 
@@ -602,19 +603,6 @@ export async function workerCommand(
       // G1: late-bound fan-out — delegations below consumes this service;
       // the hook fires at runtime, never at construction.
       const delegationsRef: { current: SessionDelegation | null } = { current: null };
-      const sessions = new SessionService({
-        store,
-        admission,
-        execution: sessionExecutionPort,
-        // Pass cadence bounds follow-up latency here; the evented kick is
-        // the API's HTTP lane. Nothing is lost — every fact is durable.
-        kick: () => undefined,
-        onInputAccepted: (...args) => titles?.afterInput(...args),
-        fanoutAgents: (scope, sessionId, hint) =>
-          delegationsRef.current
-            ? delegationsRef.current.fanoutAgentSelections(scope, sessionId, hint)
-            : Promise.resolve()
-      });
       const runFactsPort = {
         getRun: async (tenantId: string, runId: string): Promise<RunFacts | null> => {
           const run = await runStore.getRun(runId);
@@ -683,6 +671,36 @@ export async function workerCommand(
       // inputs recorded here still converge on a capable process.
       const capabilityGatedAdmission = createCapabilityGatedAdmission({
         admission,
+        firstTurnBinding: async (scope, sessionId, claimedInput) => {
+          const input =
+            claimedInput ??
+            (
+              await admission.listInputs(scope, sessionId, {
+                pendingOnly: true,
+                limit: 1
+              })
+            )[0];
+          if (input?.kind !== 'queue') return null;
+          return (
+            (
+              input.authorityCeiling as
+                | {
+                    executionBinding?: import('@keeco/agent-runtime').ExecutionBinding;
+                  }
+                | undefined
+            )?.executionBinding ?? null
+          );
+        },
+        firstInputCapabilities: (input) =>
+          input.actorType === 'service' &&
+          input.actorId === 'meeting-research' &&
+          meetingResearchBasisSchema.safeParse(
+            (input.authorityCeiling as { meetingResearch?: unknown } | null)?.meetingResearch
+          ).success
+            ? lane.nativeTools.filter((id) =>
+                (MEETING_RESEARCH_TOOLS as readonly string[]).includes(id)
+              )
+            : null,
         mainlineFacts: async (scope, sessionId) => {
           const session = await store.getSession(scope, sessionId);
           if (!session?.mainRunId) return null;
@@ -716,6 +734,19 @@ export async function workerCommand(
             : [])
         ],
         canServeCapabilities: lane.canServeCapabilities
+      });
+      const sessions = new SessionService({
+        store,
+        admission: capabilityGatedAdmission,
+        execution: sessionExecutionPort,
+        // Pass cadence bounds follow-up latency here; the evented kick is
+        // the API's HTTP lane. Nothing is lost — every fact is durable.
+        kick: () => undefined,
+        onInputAccepted: (...args) => titles?.afterInput(...args),
+        fanoutAgents: (scope, sessionId, hint) =>
+          delegationsRef.current
+            ? delegationsRef.current.fanoutAgentSelections(scope, sessionId, hint)
+            : Promise.resolve()
       });
       const observeFailure = (name: string, sessionId: string, error: unknown): void => {
         console.error(

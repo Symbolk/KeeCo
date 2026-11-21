@@ -27,7 +27,7 @@ import {
   queryInputSchema,
   versionRefSchema,
   evidenceBundleSchema
-} from '../packages/plugins/src/builtin/data/index.js';
+} from '../packages/plugins/src/modules/data/index.js';
 let db: SqliteDatabase,
   root: string,
   server: Server,

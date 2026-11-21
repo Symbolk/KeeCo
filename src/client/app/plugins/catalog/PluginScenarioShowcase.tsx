@@ -3,7 +3,7 @@ import { PromptChoice } from '@keeco/components/basic/PromptChoice';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { usePluginProductDisplay } from './productPresentation';
 import { PluginIdentityIcon } from './PluginIdentityIcon';
-import { authoringIdentity } from '@keeco/shared/assets/logos/capabilities/authoring';
+import { authoringIdentity } from './authoringIdentity';
 import './PluginScenarioShowcase.css';
 
 export function PluginScenarioShowcase({

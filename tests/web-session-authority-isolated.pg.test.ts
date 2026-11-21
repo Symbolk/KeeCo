@@ -34,7 +34,7 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
         .json()
         .find(
           (entry: { revision: { packageKey: string } }) =>
-            entry.revision.packageKey === '@keeco/bundle-sessions'
+            entry.revision.packageKey === '@keeco/plugins/sessions'
         );
       expect(installed).toBeDefined();
       const settings = `/api/v1/plugins/installations/${installed.installation.id}/permissions`;

@@ -8,10 +8,10 @@ import { SqliteDatabase } from '@keeco/storage';
 // exports land; tests then resolve them through dist like every other
 // backend suite.
 import { SqliteRunStore } from '../packages/agent-runtime/src/store/sqlite.js';
-import { SqliteSessionStore } from '../packages/plugins/src/builtin/sessions/service/src/sqlite.js';
-import { SqliteSessionDelegationStore } from '../packages/plugins/src/builtin/sessions/service/src/delegation-sqlite.js';
+import { SqliteSessionStore } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
+import { SqliteSessionDelegationStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-sqlite.js';
 import { createRunExitFactsPort } from '../packages/execution-plane/src/session-exit-facts.js';
-import type { SessionRunBindingPort } from '../packages/plugins/src/builtin/sessions/service/src/sqlite.js';
+import type { SessionRunBindingPort } from '../packages/plugins/src/modules/sessions/service/src/sqlite.js';
 import type { RunExitFactsPort } from '../packages/execution-plane/src/session-exit-facts.js';
 
 const T0 = new Date();

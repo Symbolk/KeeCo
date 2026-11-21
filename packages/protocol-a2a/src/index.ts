@@ -41,6 +41,7 @@ export type {
 export { isA2ATransportPrincipal, sessionExecutionPrincipalOf, subjectRefOf } from './authz.js';
 
 export type { A2APublishedAgent, A2ACardSource } from './card.js';
+export { AgentCard } from '@a2a-js/sdk';
 export {
   A2A_JSONRPC_BINDING,
   A2A_PROTOCOL_VERSION,
@@ -93,6 +94,8 @@ export {
   A2AOutboundCredentialError,
   A2AOutboundNotOwnedError,
   A2AOutboundRefusedError,
+  approvedCardClient,
+  sendRegisteredAgentMessage,
   A2AOutboundService,
   A2AUnknownPeerError,
   classifySendFailure,

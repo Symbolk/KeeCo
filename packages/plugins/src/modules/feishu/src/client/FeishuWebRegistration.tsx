@@ -1,0 +1,123 @@
+import type { reserveAuthorizationWindow } from '@keeco/shared/authorizationWindow';
+import { useEffect, useRef, useState } from 'react';
+import { ExternalLink } from 'lucide-react';
+import type { FeishuWebRegistration as Registration } from '@keeco/contracts';
+import { Button, PrimaryActionButton } from '@keeco/components/basic';
+import { apiResponse, apiErrorFromResponse } from '@keeco/shared/api/client';
+import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
+import { feishuAuthorizationUrl } from '@keeco/plugins/feishu/authorization-url';
+
+export function FeishuAuthorizationStatus({
+  message,
+  url,
+  onCancel,
+  onRetry
+}: {
+  message: string;
+  url?: string | null | undefined;
+  onCancel: () => void;
+  onRetry?: (() => void) | undefined;
+}) {
+  return (
+    <div className="plugin-registration-status">
+      <p role={onRetry ? 'alert' : 'status'}>{message}</p>
+      <div className="plugin-registration-actions">
+        {onRetry && <PrimaryActionButton onClick={onRetry}>{copy('重试')}</PrimaryActionButton>}
+        {url && (
+          <PrimaryActionButton
+            href={url}
+            target="_blank"
+            rel="noopener noreferrer"
+            icon={<ExternalLink size={16} aria-hidden />}
+            iconPlacement="end"
+          >
+            {copy('打开飞书授权网页')}
+          </PrimaryActionButton>
+        )}
+        <Button variant="outlined" onClick={onCancel}>
+          {copy('取消')}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+export function FeishuWebRegistration({
+  installationId,
+  authorizationWindow,
+  onCancel,
+  onReady
+}: {
+  installationId: string;
+  authorizationWindow?: ReturnType<typeof reserveAuthorizationWindow> | null;
+  onCancel: () => void;
+  onReady: (appId: string) => void;
+}) {
+  const [url, setUrl] = useState('');
+  const [error, setError] = useState('');
+  const [retry, setRetry] = useState(0);
+  const callback = useRef(onReady);
+  callback.current = onReady;
+  const opened = useRef('');
+  useEffect(() => {
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const abort = new AbortController();
+    async function check(attemptId?: string) {
+      try {
+        const response = await apiResponse(
+          '/api/v1/standard-plugins/installations/' +
+            encodeURIComponent(installationId) +
+            '/feishu-personal-app',
+          {
+            method: 'POST',
+            body: attemptId ? { action: 'poll', attemptId } : { action: 'start' },
+            signal: abort.signal
+          }
+        );
+        if (response.status !== 200) throw await apiErrorFromResponse(response);
+        const result: Registration = await response.json();
+        if (!active) return;
+        if (result.phase === 'ready') {
+          callback.current(result.appId);
+          return;
+        }
+        if (result.phase === 'starting') {
+          timer = setTimeout(() => void check(result.attemptId), result.intervalMs);
+          return;
+        }
+        if (result.phase !== 'waiting') throw Error(copy('飞书网页登记未完成，请重新授权。'));
+        const address = feishuAuthorizationUrl(result.url);
+        setUrl(address);
+        if (opened.current !== result.attemptId) {
+          opened.current = result.attemptId;
+          if (authorizationWindow) authorizationWindow.navigate(address);
+          else window.open(address, '_blank', 'noopener,noreferrer');
+        }
+        timer = setTimeout(() => void check(result.attemptId), result.intervalMs);
+      } catch (cause) {
+        if (active) authorizationWindow?.cancel();
+        if (active)
+          setError(
+            cause instanceof Error ? cause.message : copy('飞书网页登记未完成，请重新授权。')
+          );
+      }
+    }
+    setUrl('');
+    setError('');
+    void check();
+    return () => {
+      active = false;
+      abort.abort();
+      clearTimeout(timer);
+    };
+  }, [installationId, retry, authorizationWindow]);
+  return (
+    <FeishuAuthorizationStatus
+      message={error || copy(url ? '请在飞书网页上完成登记，随后继续账号授权。' : '正在发起授权…')}
+      url={error ? undefined : url}
+      onCancel={onCancel}
+      onRetry={error ? () => setRetry((n) => n + 1) : undefined}
+    />
+  );
+}

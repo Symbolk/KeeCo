@@ -8,13 +8,13 @@ import { newEntityId } from '@keeco/ids';
 import { SqlitePersonalMemory, parseResourceMemoryMaterials } from '@keeco/memory';
 import { SqliteSkillStore, SkillService, PersonalSkillOwner } from '@keeco/skills';
 import { SqliteDocumentStore, documentDigest } from '@keeco/document';
-import { SqliteFileCatalog } from '../packages/plugins/src/builtin/files/sqlite.js';
+import { SqliteFileCatalog } from '../packages/plugins/src/modules/files/sqlite.js';
 import {
   UnifiedDataStore,
   DataOwners,
   documentResources,
   type DataInvocation
-} from '../packages/plugins/src/builtin/data/index.js';
+} from '../packages/plugins/src/modules/data/index.js';
 import { SqliteArtifactMetaStore } from '@keeco/artifacts';
 let root: string, db: SqliteDatabase;
 let subjectId: string, tenantId: string;

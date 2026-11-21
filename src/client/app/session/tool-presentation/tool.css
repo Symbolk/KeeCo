@@ -149,7 +149,7 @@ a.sess-tool-provider:focus-visible {
 .sess-tool-identity {
   margin: 0;
   color: var(--sess-muted);
-  font-size: 12px;
+  font-size: var(--keeco-font-content);
   overflow-wrap: anywhere;
 }
 
@@ -191,7 +191,7 @@ a.sess-tool-provider:focus-visible {
   margin-top: 12px;
 }
 .sess-tool-result[data-error] {
-  color: var(--keeco-color-error);
+  color: var(--keeco-color-text-body);
 }
 .sess-tool-file-facts {
   display: flex;
@@ -208,7 +208,7 @@ a.sess-tool-provider:focus-visible {
 }
 .sess-tool-file-path {
   color: var(--sess-muted, #74777e);
-  font-size: 12px;
+  font-size: var(--keeco-font-content);
   overflow-wrap: anywhere;
 }
 .sess-tool-file-preview pre {

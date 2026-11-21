@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { companionTaskAllows, h2hAllows } from '@keeco/contracts';
-import { agendaTools } from '@keeco/plugins/builtin/meeting-agenda';
+import { agendaTools } from '@keeco/plugins/agenda';
 it('keeps calendar capabilities behind delegation rather than the legacy chat ceiling', () => {
   for (const tool of ['agenda.events.read', 'agenda.events.create']) {
     expect(h2hAllows(tool)).toBe(false);

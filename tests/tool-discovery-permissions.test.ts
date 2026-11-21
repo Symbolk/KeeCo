@@ -1,9 +1,9 @@
-import { builtinCapabilityOwner } from '@keeco/plugins/builtin';
+import { builtinCapabilityOwner } from '@keeco/plugins/catalog';
 import { localizedText } from '@keeco/contracts';
 import { expect, it, vi } from 'vitest';
 import { InMemoryRunStore } from '@keeco/agent-runtime';
 import { NativeAgentTools } from '@keeco/execution-plane';
-import { agentRuntimeTools } from '@keeco/plugins/builtin/sessions';
+import { agentRuntimeTools } from '@keeco/plugins/sessions';
 import {
   CapabilityPermissions,
   permissionDigest,

@@ -1,3 +1,4 @@
+import { isLocalSkillPackage } from '@keeco/contracts';
 import { capabilityHref } from './capabilities/capabilityNavigation';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import {
@@ -10,13 +11,17 @@ import {
 } from './pluginLibraryPresentation';
 
 export type CatalogInstall = {
+  standaloneMcp?: boolean;
   memoryEndpoint?: string;
-  installation: { id: string; observedState: string };
+  installation: { id: string; observedState: string; controlVersion?: number };
+  control?: { phase: string };
   revision: PluginPackage;
   connectedComponentIds?: string[];
   skillOrigin?: string;
 };
 export type InventoryRow = {
+  standaloneSkill?: boolean;
+  standaloneMcp?: boolean;
   key: string;
   pkg: PluginPackage;
   name: string;
@@ -41,7 +46,7 @@ export function pluginInventory(
     if (row.installation.observedState === 'tombstoned') return [];
     const pkg = packages.get(row.revision.packageId) ?? row.revision;
     if (
-      pkg.packageKey === '@keeco/bundle-http-request' ||
+      pkg.packageKey === '@keeco/plugins/http-request' ||
       (pkg.hostKey ?? pkg.builtin) === 'http-request'
     )
       return [];
@@ -57,14 +62,17 @@ export function capabilityMembers(
 ): InventoryRow[] {
   const parent = pluginName(pkg, language);
   const source =
-    row?.skillOrigin ??
-    (/^local-skill-[a-f0-9]{32}$/.test(pkg.packageKey) ? copy('从本地导入') : parent);
+    row?.skillOrigin ?? (isLocalSkillPackage(pkg.packageKey) ? copy('从本地导入') : parent);
   const members =
     category === 'skills'
       ? pluginMembers(pkg, 'skills')
       : componentMembers(pkg, ['mcp-server']).map((c) => ({ ...c, name: c.displayName }));
   const base = {
     pkg,
+    ...(category === 'skills' && (row?.skillOrigin || isLocalSkillPackage(pkg.packageKey))
+      ? { standaloneSkill: true }
+      : {}),
+    ...(row?.standaloneMcp ? { standaloneMcp: true } : {}),
     source,
     sourceHref: row?.skillOrigin
       ? capabilityHref(

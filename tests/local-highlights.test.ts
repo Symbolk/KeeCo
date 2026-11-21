@@ -84,7 +84,7 @@ beforeAll(async () => {
       Date.now()
     ]
   );
-}, 30_000);
+});
 afterAll(async () => {
   await runtime?.close();
   if (root) await rm(root, { recursive: true, force: true });
@@ -183,7 +183,7 @@ it('retains favorites and preferences through a host restart', async () => {
     total: 1,
     highlights: [{ id: highlightId, note: '保存的备注', pinnedForMe: true, featured: true }]
   });
-}, 30_000);
+});
 it('enforces source history, membership and recovery boundaries before counts and search', async () => {
   await db().query(
     'UPDATE session_memberships SET history_grant=0,history_from_input_seq=2 WHERE session_id=?',
@@ -236,6 +236,16 @@ it('loads memory favorites, paginates without duplicates and redacts superseded 
   expect(second.total).toBe(2);
   expect(second.nextCursor).toBeNull();
   expect(new Set([...first.highlights, ...second.highlights].map((v) => v.id)).size).toBe(2);
+  const appended = await post(`/api/v1/projects/${projectId}/memory`, {
+    commandId: 'highlight-memory-append',
+    memory: { text: '项目记忆：统一个人体验。\n新增下一步安排。' }
+  });
+  expect(appended.statusCode, appended.body).toBe(200);
+  expect((await get(`/api/v1/highlights/${memoryId}`)).json()).toMatchObject({
+    excerpt: '项目记忆：统一个人体验。',
+    canEdit: true,
+    source: { available: true }
+  });
   const updated = await post(`/api/v1/projects/${projectId}/memory`, {
     commandId: 'highlight-memory-2',
     memory: { text: '修订后的项目记忆' }

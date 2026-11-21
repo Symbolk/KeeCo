@@ -1,15 +1,22 @@
 import { existsSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { chromium } from 'playwright';
+import { chromium, type Page } from 'playwright';
 import { newEntityId } from '@keeco/ids';
 import {
   imageDimensions,
   InMemoryInteractionStore,
+  LeaseManager,
   InteractionAuthority
 } from '@keeco/interaction-runtime';
-import type { Observation } from '@keeco/interaction-contracts';
+import {
+  humanControlActionSchema,
+  semanticActionSchema,
+  type HumanDragAction,
+  type Observation
+} from '@keeco/interaction-contracts';
 import { pinnedPlaywrightVersion, PlaywrightProvider } from '@keeco/browser-use-playwright';
-import { BrowserUseService, type RunContext } from '@keeco/browser-use';
+import { ClientPortService, ControlChannel, ViewGateway } from '@keeco/interaction-view';
+import { BrowserHumanPort, BrowserUseService, type RunContext } from '@keeco/browser-use';
 import {
   FakeAuthoritySource,
   mkLaunchRoot,
@@ -59,6 +66,7 @@ describe.skipIf(!chromiumReady)('WP05 Playwright provider (real browser)', () =>
   });
 
   afterAll(async () => {
+    await provider.dispose();
     await rmLaunchRoot(launchRoot);
     await site.close();
   });
@@ -96,6 +104,174 @@ describe.skipIf(!chromiumReady)('WP05 Playwright provider (real browser)', () =>
     expect(capabilities.actions).toContain('set_text');
     expect(capabilities.fileTransfer).toEqual({ download: true, upload: true });
   });
+
+  it('tracks a HiDPI slider in both directions and releases it before handback fences late input', async () => {
+    const context = runContext();
+    const opened = await service.open({
+      scope: { tenantId: newEntityId(), workspaceId: newEntityId() },
+      context,
+      url: site.baseUrl
+    });
+    if (!opened.opened) throw Error('browser did not open');
+    const { binding, resourceId } = opened;
+    const human = new BrowserHumanPort({ store, provider });
+    const port = new ClientPortService({
+      store,
+      leases: new LeaseManager({ store }),
+      control: new ControlChannel(store, human, human),
+      subjectId: context.subjectId,
+      gateway: new ViewGateway(),
+      context: {
+        canResumeRun: async () => true,
+        viewFacts: (id, who) => human.viewFacts(id, who),
+        observeFresh: (id) => human.observeFresh(id)
+      }
+    });
+    const frames: { moving: boolean; mime: string; width: number | undefined }[] = [];
+    const cast = await provider.startScreencast(resourceId, (frame) => {
+      frames.push({
+        moving: !!frame.motion,
+        mime: frame.mimeType,
+        width: imageDimensions(frame.mimeType, frame.bytes)?.width
+      });
+    });
+    try {
+      await provider.resizeViewport(binding, { width: 640, height: 480, deviceScaleFactor: 2 });
+      const page = await provider.borrowApplicationPage(
+        binding,
+        async () => {},
+        async (value) => value as Page
+      );
+      await page.setContent(
+        `<input type="range" value="0" style="position:fixed;left:0;top:10px;width:220px;height:20px;margin:0" onpointerup="this.dataset.released='yes'">`
+      );
+      await port.takeover(resourceId);
+      const controllerToken = await port.controllerToken(resourceId);
+      await expect.poll(() => frames.at(-1)?.width).toBe(1280);
+      const slider = page.locator('input');
+      const values: number[] = [];
+      await page.exposeFunction('recordSliderValue', (value: number) => values.push(value));
+      await slider.evaluate((input) => {
+        input.addEventListener('input', () => {
+          void (window as unknown as { recordSliderValue(value: number): void }).recordSliderValue(
+            Number((input as HTMLInputElement).value)
+          );
+        });
+      });
+      const observed = await human.observeLive(resourceId, ['dom']);
+      const drag = (phase: HumanDragAction['stream']['phase'], x: number): HumanDragAction => ({
+        kind: 'drag',
+        target: {
+          observationId: observed.observationId,
+          targetRef: observed.targetRef,
+          revision: observed.revision
+        },
+        frameRef: 'test:visible',
+        transformRevision: provider.transformRevision(resourceId)!,
+        stream: { key: 'test:range', phase },
+        from: { x: 8, y: 20 },
+        to: { x, y: 20 }
+      });
+      const send = (phase: HumanDragAction['stream']['phase'], x: number) =>
+        port.submitAction({ resourceId, controllerToken, action: drag(phase, x) });
+      expect(humanControlActionSchema.safeParse(drag('start', 70)).success).toBe(true);
+      expect(semanticActionSchema.safeParse(drag('start', 70)).success).toBe(false);
+      // Start while an idle, full-resolution capture may still be in flight.
+      const idleCapture = cast!.refresh!();
+      expect(await send('start', 70)).toMatchObject({ receipt: { execution: 'completed' } });
+      await idleCapture;
+      await expect
+        .poll(() => frames.filter((frame) => frame.moving).at(-1))
+        .toEqual({
+          moving: true,
+          mime: 'image/jpeg',
+          width: 640
+        });
+      for (const x of [95, 120, 150, 180]) {
+        expect(await send('move', x)).toMatchObject({ receipt: { execution: 'completed' } });
+        await cast!.refresh!();
+      }
+      expect(Number(await slider.inputValue())).toBe(84);
+      expect(values).toEqual([...values].sort((a, b) => a - b));
+      const turningPoint = values.length;
+      for (const x of [150, 123, 120])
+        expect(await send('move', x)).toMatchObject({ receipt: { execution: 'completed' } });
+      const last = await slider.inputValue();
+      expect(last).toBe('55');
+      const reverse = values.slice(turningPoint);
+      expect(reverse).toEqual([...reverse].sort((a, b) => b - a));
+      expect(await slider.getAttribute('data-released')).toBeNull();
+      await port.resume(resourceId);
+      expect(await slider.getAttribute('data-released')).toBe('yes');
+      await expect
+        .poll(() => frames.at(-1))
+        .toEqual({ moving: false, mime: 'image/png', width: 1280 });
+      expect(await send('move', 20)).toHaveProperty('refused');
+      expect(await slider.inputValue()).toBe(last);
+    } finally {
+      await cast?.stop();
+      await provider.close(binding, 'user_stop');
+    }
+  });
+
+  it.skipIf(process.platform !== 'darwin')(
+    'uses the pinned full headless browser on macOS so background password fields do not claim system keyboard input',
+    async () => {
+      const opened = await service.open({
+        scope: { tenantId: newEntityId(), workspaceId: newEntityId() },
+        context: runContext(),
+        url: site.baseUrl
+      });
+      if (!opened.opened) throw Error('browser did not open');
+      try {
+        await provider.borrowApplicationPage(
+          opened.binding,
+          async () => {},
+          async (value) => {
+            const page = value as import('playwright').Page;
+            const context = page.context();
+            const session = await context.browser()!.newBrowserCDPSession();
+            try {
+              const { commandLine } = await session.send('SystemInfo.getInfo');
+              expect(commandLine.startsWith(chromium.executablePath() + ' ')).toBe(true);
+              expect(commandLine).toMatch(/ --headless(?:\s|=)/);
+              await provider.resizeViewport(opened.binding, {
+                width: 640,
+                height: 480,
+                deviceScaleFactor: 2
+              });
+              const resized = await context.newCDPSession(page);
+              try {
+                expect((await resized.send('Browser.getWindowForTarget')).bounds.windowState).toBe(
+                  'minimized'
+                );
+                expect(await page.evaluate(() => innerWidth)).toBe(640);
+              } finally {
+                await resized.detach();
+              }
+              const popup = await context.newPage();
+              const target = await context.newCDPSession(popup);
+              try {
+                await expect
+                  .poll(
+                    async () => (await target.send('Browser.getWindowForTarget')).bounds.windowState
+                  )
+                  .toBe('minimized');
+                expect(await popup.evaluate(() => document.visibilityState)).toBe('visible');
+              } finally {
+                await target.detach();
+                await popup.close();
+              }
+            } finally {
+              await session.detach();
+            }
+          }
+        );
+      } finally {
+        await service.stop({ resourceId: opened.resourceId, reason: 'model_stop' });
+      }
+    }
+  );
 
   it('resizes a live page to a narrow tall viewport with lossless HiDPI frames and invalidates old coordinates', async () => {
     const context = runContext();
@@ -376,6 +552,114 @@ describe.skipIf(!chromiumReady)('WP05 Playwright provider (real browser)', () =>
     }
 
     await service.stop({ resourceId, reason: 'model_stop' });
+  }, 120_000);
+
+  it('keeps clicks and focused input on the streamed page after reload with a popup open', async () => {
+    const context = runContext();
+    const opened = await service.open({
+      scope: { tenantId: newEntityId(), workspaceId: newEntityId() },
+      context,
+      url: `${site.baseUrl}/upload`
+    });
+    if (!opened.opened) throw Error('browser did not open');
+    const { binding, resourceId } = opened;
+    const frames: number[] = [];
+    const cast = await provider.startScreencast(resourceId, (capture) => {
+      if (capture.surfaceRevision !== undefined) frames.push(capture.surfaceRevision);
+    });
+    try {
+      await provider.borrowApplicationPage(
+        binding,
+        async () => {},
+        async (value) => {
+          const page = value as import('playwright').Page;
+          await expect.poll(() => frames.length).toBeGreaterThan(0);
+          const popup = await page.context().newPage();
+          await popup.goto(`${site.baseUrl}/`);
+          const popupRevision = provider.surfaceRevision(resourceId)!;
+          await expect.poll(() => frames.includes(popupRevision)).toBe(true);
+          const observe = async () => {
+            const read = await service.observe({
+              context,
+              resourceId,
+              request: { modes: ['dom'] }
+            });
+            if ('error' in read) throw Error(read.error.message);
+            return read.observation;
+          };
+          await observe();
+          await page.reload();
+          const observed = await observe();
+          const primary = observed.parts.find(
+            (part) => part.mode === 'dom' && part.url === page.url()
+          );
+          expect(primary?.mode).toBe('dom');
+          expect(observed.targetRef).toBe(primary?.mode === 'dom' && primary.frameRef);
+          for (const tab of [page, popup])
+            await tab.evaluate(() => {
+              window.addEventListener(
+                'click',
+                () => {
+                  document.title = 'clicked';
+                },
+                { once: true }
+              );
+              window.addEventListener(
+                'keydown',
+                () => {
+                  document.title = 'typed';
+                },
+                { once: true }
+              );
+            });
+          const clicked = await service.act({
+            context,
+            resourceId,
+            invocationId: newEntityId(),
+            action: {
+              kind: 'pointer',
+              action: 'click',
+              x: 1,
+              y: 1,
+              frameRef: 'test-frame',
+              transformRevision: observed.revision,
+              target: {
+                observationId: observed.observationId,
+                revision: observed.revision,
+                targetRef: 'dom:any'
+              }
+            }
+          });
+          expect(clicked).toMatchObject({ receipt: { execution: 'completed' } });
+          expect(await page.title()).toBe('clicked');
+          expect(await popup.title()).not.toBe('clicked');
+          const keyed = await service.act({
+            context,
+            resourceId,
+            invocationId: newEntityId(),
+            action: {
+              kind: 'key',
+              keys: ['ArrowLeft'],
+              target: {
+                observationId: observed.observationId,
+                revision: observed.revision,
+                targetRef: observed.targetRef
+              }
+            }
+          });
+          expect(keyed).toMatchObject({ receipt: { execution: 'completed' } });
+          expect(await page.title()).toBe('typed');
+          expect(await popup.title()).not.toBe('typed');
+          expect(await provider.navigationInfo(binding)).toMatchObject({
+            url: page.url(),
+            title: 'typed'
+          });
+        }
+      );
+    } finally {
+      await cast?.stop();
+      await provider.close(binding, 'test_complete');
+    }
   }, 120_000);
 
   it('A06: navigation kills old frame tokens — target_changed, reobserve lane', async () => {

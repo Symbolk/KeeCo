@@ -1,0 +1,95 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: todos
+  icon: icon.svg
+  displayName: 待办
+  summary: 记录待办、到期时间及完成状态。
+  purpose: tasks
+  section: builtin
+  i18n:
+    en:
+      displayName: To-dos
+      summary: Maintain to-do items, due dates and completion status.
+  tags:
+    zh-CN:
+      - 待办
+      - 任务跟踪
+    en:
+      - To-dos
+      - Task tracking
+spec:
+  permissions:
+    todos.read:
+      order: 1
+      resourceType: todos
+      title: 读取待办
+      description: 读取待办
+      group: 待办
+      effect: none
+      hosts:
+        - web
+    todos.create:
+      order: 2
+      resourceType: todos
+      title: 新建待办
+      description: 新建待办
+      group: 待办
+      effect: idempotent
+      hosts:
+        - web
+    todos.update:
+      order: 3
+      resourceType: todos
+      title: 更新待办
+      description: 更新待办
+      group: 待办
+      effect: idempotent
+      hosts:
+        - web
+    todos.delete:
+      order: 4
+      resourceType: todos
+      title: 删除待办
+      description: 删除待办
+      group: 待办
+      effect: idempotent
+      hosts:
+        - web
+  operations:
+    todos.list:
+      kind: application
+      entry: keeco-personal-todos
+      version: 1.0.0
+      title: 待办 · list
+      description: 待办 · list
+      operation: list
+      availability: host
+      permissions:
+        todos:
+          resourceType: todos
+          action: todos.read
+    todos.create:
+      kind: application
+      entry: keeco-personal-todos
+      version: 1.0.0
+      title: 待办 · create
+      description: 待办 · create
+      operation: create
+      availability: host
+      permissions:
+        todos:
+          resourceType: todos
+          action: todos.create
+    todos.update:
+      kind: application
+      entry: keeco-personal-todos
+      version: 1.0.0
+      title: 待办 · update
+      description: 待办 · update
+      operation: update
+      availability: host
+      permissions:
+        todos:
+          resourceType: todos
+          action: todos.update

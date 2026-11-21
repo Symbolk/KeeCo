@@ -36,6 +36,9 @@ export interface Paragraph {
   lineSpacing?: number | undefined;
   spaceBeforePt?: number | undefined;
   spaceAfterPt?: number | undefined;
+  indentLevel?: number | undefined;
+  bullet?: 'none' | 'char' | 'number' | undefined;
+  bulletChar?: string | undefined;
 }
 
 export interface ElementModel {
@@ -216,6 +219,21 @@ function primaryRunProperties(txBody: XmlElement): XmlElement | undefined {
   );
 }
 
+/** Read a paragraph's bullet kind from its pPr, matching the writer in
+ * style-ops applySetParagraphProps: buNone / buAutoNum / buChar. */
+function paragraphBullet(
+  pPr: XmlElement
+): { kind: 'none' | 'char' | 'number'; char?: string } | undefined {
+  if (directChildren(pPr, NS.drawing, 'buNone')[0]) return { kind: 'none' };
+  if (directChildren(pPr, NS.drawing, 'buAutoNum')[0]) return { kind: 'number' };
+  const buChar = directChildren(pPr, NS.drawing, 'buChar')[0];
+  if (buChar) {
+    const char = attr(buChar, 'char');
+    return char ? { kind: 'char', char } : { kind: 'char' };
+  }
+  return undefined;
+}
+
 function paragraphsFrom(
   host: KernelHost,
   txBody: XmlElement,
@@ -301,6 +319,7 @@ function paragraphsFrom(
     const lineSpacing = pPr && directChildren(pPr, NS.drawing, 'lnSpc')[0];
     const percent = lineSpacing && directChildren(lineSpacing, NS.drawing, 'spcPct')[0];
     const points = lineSpacing && directChildren(lineSpacing, NS.drawing, 'spcPts')[0];
+    const bullet = pPr && paragraphBullet(pPr);
     paragraphs.push({
       ...(sizes.length
         ? { fontSizePt: sizes.reduce((largest, size) => Math.max(largest, size), 0) }
@@ -321,7 +340,12 @@ function paragraphsFrom(
           ? { lineSpacing: Number(attr(points, 'val')) / 100 / Math.max(1, sizes[0] ?? 18) }
           : {}),
       ...(spacing('spcBef') !== undefined ? { spaceBeforePt: spacing('spcBef') } : {}),
-      ...(spacing('spcAft') !== undefined ? { spaceAfterPt: spacing('spcAft') } : {})
+      ...(spacing('spcAft') !== undefined ? { spaceAfterPt: spacing('spcAft') } : {}),
+      ...(pPr && attr(pPr, 'lvl') !== undefined && Number.isFinite(Number(attr(pPr, 'lvl')))
+        ? { indentLevel: Number(attr(pPr, 'lvl')) }
+        : {}),
+      ...(bullet ? { bullet: bullet.kind } : {}),
+      ...(bullet?.kind === 'char' && bullet.char ? { bulletChar: bullet.char } : {})
     });
   });
   return paragraphs;

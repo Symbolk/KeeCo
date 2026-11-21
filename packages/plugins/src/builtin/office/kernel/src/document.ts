@@ -547,7 +547,10 @@ export function inspectDocument(opened: OpenedDocument): InspectView {
               : {}),
             ...(paragraph.spaceAfterPt !== undefined
               ? { spaceAfterPt: paragraph.spaceAfterPt }
-              : {})
+              : {}),
+            ...(paragraph.indentLevel !== undefined ? { indentLevel: paragraph.indentLevel } : {}),
+            ...(paragraph.bullet ? { bullet: paragraph.bullet } : {}),
+            ...(paragraph.bulletChar ? { bulletChar: paragraph.bulletChar } : {})
           })),
           cells,
           rowCount: cells ? Math.max(0, ...cells.map((cell) => cell.row + 1)) : undefined,
@@ -1728,11 +1731,11 @@ function assertF2(
         return 'fail';
       if (command.bullet === 'none' && !directChildren(pPr, NS.drawing, 'buNone').length)
         return 'fail';
-      if (
-        command.bullet === 'char' &&
-        attr(directChildren(pPr, NS.drawing, 'buChar')[0]!, 'char') !== command.bulletChar
-      )
-        return 'fail';
+      if (command.bullet === 'char') {
+        // A missing buChar is a failed postcondition, not a crash.
+        const buChar = directChildren(pPr, NS.drawing, 'buChar')[0];
+        if (!buChar || attr(buChar, 'char') !== command.bulletChar) return 'fail';
+      }
       if (command.bullet === 'number' && !directChildren(pPr, NS.drawing, 'buAutoNum').length)
         return 'fail';
     }

@@ -17,8 +17,12 @@ import {
   ChartColumn,
   ImagePlus,
   Highlighter,
+  IndentDecrease,
+  IndentIncrease,
   Italic,
   Link2,
+  List,
+  ListOrdered,
   MessageSquareText,
   Sparkles,
   Subscript,
@@ -125,6 +129,11 @@ type PptTextStylePatch = {
   align?: 'left' | 'center' | 'right';
   fontLatin?: string;
   fontEa?: string;
+};
+type PptParagraphPatch = {
+  bullet?: 'none' | 'char' | 'number';
+  bulletChar?: string;
+  indentLevel?: number;
 };
 const geometry = (element: OfficeElement): Bounds => ({
   xEmu: element.xEmu ?? 0,
@@ -802,6 +811,38 @@ export function OfficePptEditor({
       { type: 'setElementStyle', elementId: element.elementId, ...patch }
     ]);
   };
+  // Paragraph-level formatting (bullet / indent) targets every paragraph that
+  // intersects the text selection, or all paragraphs when nothing is selected.
+  // Unlike character styles it never goes through setElementStyle, which has
+  // no bullet/indent fields. A function patch lets indentation step each
+  // paragraph from its own level instead of forcing a shared absolute level.
+  const styleParagraphs = (
+    patch:
+      | PptParagraphPatch
+      | ((paragraph: OfficeElement['paragraphs'][number]) => PptParagraphPatch | undefined)
+  ) => {
+    if (!element || locked) return;
+    let cursor = 0;
+    const commands = element.paragraphs.flatMap((paragraph) => {
+      const start = cursor;
+      const end = start + [...paragraph.text].length;
+      cursor = end + 1;
+      const inSelection =
+        !textSelection || (start < textSelection.end && end > textSelection.start);
+      const resolved = typeof patch === 'function' ? patch(paragraph) : patch;
+      return inSelection && resolved
+        ? [
+            {
+              type: 'setParagraphProps' as const,
+              elementId: element.elementId,
+              paragraphId: paragraph.paragraphId,
+              ...resolved
+            }
+          ]
+        : [];
+    });
+    if (commands.length) apply(`paragraphs:${element.elementId}`, commands);
+  };
   const styleSelectedTextBaseline = (baseline: number) => {
     if (!element || locked || !textSelection || !selectedTextTarget()) return;
     apply(`style:${element.elementId}`, [
@@ -1165,6 +1206,29 @@ export function OfficePptEditor({
         })
       : [];
   const selectedParagraphAlignmentKinds = new Set(selectedParagraphAlignments);
+  // styleParagraphs applies to every paragraph when there is no text
+  // selection, so the button state must read the same set of paragraphs.
+  let bulletCursor = 0;
+  const paragraphFormatTargets = element
+    ? element.paragraphs.filter((paragraph) => {
+        const start = bulletCursor;
+        const end = start + [...paragraph.text].length;
+        bulletCursor = end + 1;
+        return !textSelection || (start < textSelection.end && end > textSelection.start);
+      })
+    : [];
+  const paragraphBulletState = (kind: 'char' | 'number'): boolean | 'mixed' => {
+    const has = paragraphFormatTargets.filter((paragraph) => paragraph.bullet === kind).length;
+    if (!paragraphFormatTargets.length || !has) return false;
+    return has === paragraphFormatTargets.length ? true : 'mixed';
+  };
+  const indentLevels = paragraphFormatTargets.map((paragraph) => paragraph.indentLevel ?? 0);
+  // Indent steps act on each paragraph's own level, so the buttons only need
+  // to know whether *every* target is already at a bound.
+  const canOutdent = indentLevels.some((level) => level > 0);
+  const canIndent = indentLevels.some((level) => level < 8);
+  const paragraphDisabled =
+    styleDisabled || Boolean(textSelection && !exactTextTarget) || !paragraphFormatTargets.length;
   const fontTools = (
     <OfficePptFontTools
       fontName={element?.fontEa ?? element?.fontLatin}
@@ -1457,6 +1521,70 @@ export function OfficePptEditor({
       }
     />
   );
+  const paragraphActions = textStyleEnabled ? (
+    <>
+      <TextButton
+        autoInsertSpace={false}
+        htmlType="button"
+        aria-label={interfaceCopy('项目符号')}
+        aria-pressed={paragraphBulletState('char')}
+        disabled={paragraphDisabled}
+        onClick={() =>
+          styleParagraphs(
+            paragraphBulletState('char') === true
+              ? { bullet: 'none' }
+              : { bullet: 'char', bulletChar: '•' }
+          )
+        }
+        type="text"
+      >
+        <List size={14} />
+      </TextButton>
+      <TextButton
+        autoInsertSpace={false}
+        htmlType="button"
+        aria-label={interfaceCopy('数字编号')}
+        aria-pressed={paragraphBulletState('number')}
+        disabled={paragraphDisabled}
+        onClick={() =>
+          styleParagraphs(
+            paragraphBulletState('number') === true ? { bullet: 'none' } : { bullet: 'number' }
+          )
+        }
+        type="text"
+      >
+        <ListOrdered size={14} />
+      </TextButton>
+      <TextButton
+        autoInsertSpace={false}
+        htmlType="button"
+        aria-label={interfaceCopy('减少缩进')}
+        disabled={paragraphDisabled || !canOutdent}
+        onClick={() =>
+          styleParagraphs((paragraph) => ({
+            indentLevel: Math.max(0, (paragraph.indentLevel ?? 0) - 1)
+          }))
+        }
+        type="text"
+      >
+        <IndentDecrease size={14} />
+      </TextButton>
+      <TextButton
+        autoInsertSpace={false}
+        htmlType="button"
+        aria-label={interfaceCopy('增加缩进')}
+        disabled={paragraphDisabled || !canIndent}
+        onClick={() =>
+          styleParagraphs((paragraph) => ({
+            indentLevel: Math.min(8, (paragraph.indentLevel ?? 0) + 1)
+          }))
+        }
+        type="text"
+      >
+        <IndentIncrease size={14} />
+      </TextButton>
+    </>
+  ) : null;
   return (
     <div className="office-ppt-editor office-content-surface">
       <OfficePptAdvancedTools
@@ -1466,6 +1594,7 @@ export function OfficePptEditor({
           <OfficeSuiteToolbar section="history" session={session} zoom={100} onZoom={() => {}} />
         }
         fontTools={fontTools}
+        paragraphActions={paragraphActions}
         alignmentActions={
           textStyleEnabled ? (
             <>

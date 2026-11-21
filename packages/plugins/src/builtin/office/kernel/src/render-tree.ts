@@ -123,6 +123,8 @@ export type RenderTree = DisplayList;
 
 const EMU_PER_PX = 9525;
 const px = (emu: number) => emu / EMU_PER_PX;
+/** PowerPoint's default per-level indent step when no master marL applies. */
+const DEFAULT_LEVEL_MARL_EMU = 342900;
 
 // ---------------------------------------------------------------------------
 // Package part navigation
@@ -750,11 +752,16 @@ function paragraphOf(
     const endPr = directChildren(paragraph, NS.drawing, 'endParaRPr')[0];
     runs.push(runProperties(endPr ?? defRPr, theme, base));
   }
+  // marL normally arrives from the master's lvl1pPr…lvl9pPr ladder. A deck
+  // authored without txStyles (the kernel's own minimal master, for one) has
+  // none, so fall back to PowerPoint's built-in 0.375" step per outline level
+  // or an indent change would write lvl with no visible effect.
+  const marL = attrFrom('marL');
   const result: DisplayParagraph = {
     runs,
     align: ALIGNMENTS[attrFrom('algn') ?? ''] ?? 'left',
     level,
-    marginLeftPx: px(Number(attrFrom('marL') ?? '0'))
+    marginLeftPx: marL !== undefined ? px(Number(marL)) : px(level * DEFAULT_LEVEL_MARL_EMU)
   };
   // Bullet: the closest explicit choice wins; buNone stops inheritance.
   let bullet: DisplayBullet | undefined;

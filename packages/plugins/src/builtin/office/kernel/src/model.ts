@@ -594,12 +594,15 @@ export function layoutOverflow(element: ElementModel): {
 
 /** Conservative geometry-aware text occupancy estimate. It intentionally uses
  * the element's real EMU bounds instead of one global character cap: a title,
- * a KPI card and a full-page body box therefore receive different limits. */
+ * a KPI card and a full-page body box therefore receive different limits.
+ * Paragraph lineSpacing (a:lnSpc multiple) scales the per-line pitch so an
+ * enlarged spacing cannot slip visually overflowing edits past the guard. */
 export function textOccupancy(
   element: ElementModel,
   paragraphs: Array<{
     text: string;
     fontSizePt?: number | undefined;
+    lineSpacing?: number | undefined;
     runs?: ReadonlyArray<{ text: string; characterSpacingPt?: number | undefined }>;
   }>
 ): {
@@ -655,18 +658,26 @@ export function textOccupancy(
         Math.ceil(Math.max(0, width + (extraByLine[index] ?? 0)) / availableWidthPt)
       );
     }
-    estimatedHeightPt += visualLines * fontSize * 1.24 + Math.min(8, fontSize * 0.28);
+    estimatedHeightPt +=
+      visualLines * fontSize * 1.24 * (paragraph.lineSpacing ?? 1) + Math.min(8, fontSize * 0.28);
     estimatedLines += visualLines;
   }
   // Mixed-size paragraphs have a different capacity from a box filled with its first run.
   const mixedSizes = paragraphs.some(
     (p) => p.fontSizePt !== undefined && p.fontSizePt !== inheritedSize
   );
+  // Capacity in whole lines of the inherited size at the widest spacing in
+  // play; the protocol bounds the multiple at 0.1–10.
+  const spacingMultiplier = Math.max(
+    0.1,
+    ...paragraphs.map((paragraph) => paragraph.lineSpacing ?? 1)
+  );
   const lineCapacity =
     mixedSizes && estimatedHeightPt > 0
       ? Math.floor((estimatedLines * availableHeightPt) / estimatedHeightPt)
       : Math.floor(
-          (availableHeightPt - Math.min(8, inheritedSize * 0.28)) / (inheritedSize * 1.24)
+          (availableHeightPt - Math.min(8, inheritedSize * 0.28)) /
+            (inheritedSize * 1.24 * spacingMultiplier)
         );
   return {
     ratio: estimatedHeightPt / availableHeightPt,

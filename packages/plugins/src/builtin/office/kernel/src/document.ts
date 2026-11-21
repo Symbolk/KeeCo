@@ -1101,16 +1101,25 @@ function assertTextFits(
   const current = element.paragraphs;
   let proposed: Array<{ text: string; fontSizePt?: number | undefined }>;
   if (command.type === 'setTextBody') {
-    proposed = command.paragraphs.map((paragraph) => ({
+    proposed = command.paragraphs.map((paragraph, index) => ({
       text: paragraph.runs.map((run) => run.text).join(''),
       fontSizePt: paragraph.runs.reduce<number | undefined>((largest, run) => {
         const size =
           run.fontSizeHundredths === undefined ? undefined : run.fontSizeHundredths / 100;
         return size === undefined ? largest : Math.max(largest ?? 0, size);
-      }, undefined)
+      }, undefined),
+      // The command carries no spacing; the rebuilt paragraphs inherit the
+      // pPr of the native paragraph at the same index (clamped to the last),
+      // exactly like preserveRuns clones paragraph properties.
+      lineSpacing:
+        element.paragraphs[Math.min(index, element.paragraphs.length - 1)]?.lineSpacing
     }));
   } else {
-    proposed = element.paragraphs.map(({ text, fontSizePt }) => ({ text, fontSizePt }));
+    proposed = element.paragraphs.map(({ text, fontSizePt, lineSpacing }) => ({
+      text,
+      fontSizePt,
+      lineSpacing
+    }));
     const index = command.paragraphId
       ? element.paragraphs.findIndex((paragraph) => paragraph.paragraphId === command.paragraphId)
       : 0;

@@ -53,3 +53,94 @@ test('PPT paragraph line spacing survives apply, save and reopen', () => {
   ).slides[0]!.elements.find((item) => item.elementId === element.elementId)!;
   expect(doubledView.paragraphs[0]!.lineSpacing).toBe(2);
 });
+
+test('text-overflow guard counts the enlarged line spacing', () => {
+  const titleOf = (opened: ReturnType<typeof openDocument>) =>
+    opened.model.slides[0]!.elements.find(
+      (item) => item.kind === 'shape' && item.capability === 'editableVerified'
+    )!;
+  // Double the title box so it admits a third line at single spacing.
+  const boxDoubled = (opened: ReturnType<typeof openDocument>) => {
+    const element = titleOf(opened);
+    return openDocument(
+      applyCommands(
+        opened,
+        [
+          {
+            type: 'setTransform',
+            elementId: element.elementId,
+            xEmu: element.xEmu,
+            yEmu: element.yEmu,
+            cxEmu: element.cxEmu,
+            cyEmu: element.cyEmu * 2
+          }
+        ],
+        testHost
+      ).output,
+      testHost
+    );
+  };
+  const setText = (
+    opened: ReturnType<typeof openDocument>,
+    lines: string[]
+  ) => {
+    const element = titleOf(opened);
+    const current = inspectDocument(opened).slides[0]!.elements.find(
+      (item) => item.elementId === element.elementId
+    )!;
+    return {
+      elementId: element.elementId,
+      expectedText: current.text,
+      paragraphs: lines.map((text) => ({ runs: [{ text }] }))
+    };
+  };
+  const twoLines = ['一', '二'];
+  const threeLines = ['一', '二', '三'];
+
+  // Unspaced: the doubled box admits the third line.
+  const plainGrown = boxDoubled(openDocument(createPresentation('溢出基线'), testHost));
+  const widened = applyCommands(
+    plainGrown,
+    [{ type: 'setTextBody', stylePolicy: 'preserveRuns', ...setText(plainGrown, threeLines) }],
+    testHost
+  );
+  expect(widened.certificate.f2).toBe('pass');
+
+  // At a 2.0x multiple the doubled box is back to its original line budget:
+  // same-size edits still pass, an added line is rejected before any write.
+  const spacedBase = boxDoubled(openDocument(createPresentation('溢出行距'), testHost));
+  const withTwo = applyCommands(
+    spacedBase,
+    [{ type: 'setTextBody', stylePolicy: 'preserveRuns', ...setText(spacedBase, twoLines) }],
+    testHost
+  );
+  const spacedDoc = openDocument(withTwo.output, testHost);
+  const element = titleOf(spacedDoc);
+  const spacedApply = applyCommands(
+    spacedDoc,
+    inspectDocument(spacedDoc)
+      .slides[0]!.elements.find((item) => item.elementId === element.elementId)!
+      .paragraphs.map((paragraph) => ({
+        type: 'setParagraphProps' as const,
+        elementId: element.elementId,
+        paragraphId: paragraph.paragraphId,
+        lineSpacingPercent: 200
+      })),
+    testHost
+  );
+  expect(spacedApply.certificate.f2).toBe('pass');
+  const spacedAfter = openDocument(spacedApply.output, testHost);
+  expect(() =>
+    applyCommands(
+      spacedAfter,
+      [
+        {
+          type: 'setTextBody',
+          stylePolicy: 'preserveRuns',
+          ...setText(spacedAfter, threeLines)
+        }
+      ],
+      testHost
+    )
+  ).toThrowError(/文字内容超出当前文本框/);
+});

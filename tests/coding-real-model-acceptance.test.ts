@@ -98,11 +98,8 @@ it.each([
         const emitPrelude = (operation?: [string, object]) => {
           if (operation)
             expect(
-              body.tools.some(
-                (t: { function: { name: string } }) =>
-                  t.function.name === operation[0].replaceAll('.', '_')
-              )
-            ).toBe(true);
+              body.tools.map((t: { function: { name: string } }) => t.function.name)
+            ).toContain(operation[0].replaceAll('.', '_'));
           const delta = operation
             ? {
                 tool_calls: [
@@ -374,11 +371,8 @@ it.each([
         expect(operation, 'a successful finalization must end inference').toBeDefined();
         if (operation)
           expect(
-            body.tools.some(
-              (tool: { function: { name: string } }) =>
-                tool.function.name === operation[0].replaceAll('.', '_')
-            )
-          ).toBe(true);
+            body.tools.map((tool: { function: { name: string } }) => tool.function.name)
+          ).toContain(operation[0].replaceAll('.', '_'));
         const delta = operation
           ? {
               role: 'assistant',

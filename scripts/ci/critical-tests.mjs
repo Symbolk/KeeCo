@@ -26,6 +26,9 @@ export const criticalBackendFiles = [
   'tests/app-store-office-selected-native.local.test.ts',
   'tests/local-model-media.test.ts',
   'tests/local-meeting-connected-model.test.ts',
+  'tests/native-code-sandbox.test.ts',
+  'tests/coding-real-model-acceptance.test.ts',
+  'tests/session-title-local.test.ts',
   'tests/project-workspace.pg.test.ts',
   'tests/project-repositories.pg.test.ts',
   'tests/published-api.pg.test.ts',
@@ -64,7 +67,10 @@ const criticalCaseMinimums = {
   ...permissionMatrixMinimums,
   // Twelve original cases plus the Linux refusal: four require Seatbelt.
   'tests/sandbox-execution.test.ts': 9,
-  'tests/app-store-office-selected-native.local.test.ts': 34
+  'tests/app-store-office-selected-native.local.test.ts': 34,
+  'tests/native-code-sandbox.test.ts': 4,
+  'tests/coding-real-model-acceptance.test.ts': 14,
+  'tests/session-title-local.test.ts': 6
 };
 
 export function criticalFiles(suite) {

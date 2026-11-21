@@ -331,6 +331,22 @@ test('workflow matrices and final needs cover the registered suites', () => {
     "${{ always() && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}"
   );
   assert.match(firstGateStep.run, /exit 1/);
+  assert.equal(jobs['deployment-image'].needs, 'prepare');
+  const sandboxPreparation = jobs['backend-tests'].steps.find(
+    (step) => step.name === 'Prepare native Linux workspace sandbox'
+  );
+  assert(sandboxPreparation);
+  assert.match(sandboxPreparation.run, /apt-get install .*bubblewrap/);
+  assert.match(
+    sandboxPreparation.run,
+    /bwrap --unshare-all --die-with-parent --ro-bind \/ \/ -- \/bin\/true/
+  );
+  assert(
+    jobs['backend-tests'].steps.indexOf(sandboxPreparation) <
+      jobs['backend-tests'].steps.findIndex(
+        (step) => step.name === 'Run backend test shard with an isolated database'
+      )
+  );
   const suites = suiteDefinitions(root, true);
   const backend = jobs['backend-tests'].strategy.matrix.include.map(
     ({ project, shard }) => `backend-${project}-${shard.split('/')[0]}`

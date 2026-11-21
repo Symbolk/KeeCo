@@ -209,6 +209,14 @@ jobs:
       - *download-build
       - *restore-build
       - *download-plan
+      - name: Prepare native Linux workspace sandbox
+        run: |
+          if ! test -x /usr/bin/bwrap; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends bubblewrap
+          fi
+          /usr/bin/bwrap --version
+          /usr/bin/bwrap --unshare-all --die-with-parent --ro-bind / / -- /bin/true
       - name: Prepare Chromium for browser integration tests
         run: |
           browsers=/opt/keeco/pw-browsers
@@ -246,6 +254,8 @@ jobs:
           node scripts/ci/run-tests.mjs "backend-$TEST_PROJECT-${TEST_SHARD%/*}"
       - *upload-reports
   deployment-image:
+    # Unblock every test shard before the independent image build occupies a runner.
+    needs: prepare
     runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
     env:
       DEPLOYMENT_IMAGE: keeco:ci-${{ github.run_id }}-${{ github.run_attempt }}

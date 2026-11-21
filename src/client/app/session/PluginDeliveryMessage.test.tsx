@@ -1,7 +1,18 @@
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { PluginDeliveryMessage } from './PluginDeliveryMessage';
 afterEach(cleanup);
+it('groups a primary photo with adjacent delivery photos once and retains separate documents', () => {
+  const one = { artifactId: 'first', fileName: '客流.png', mediaType: 'image/png', sizeBytes: 100 };
+  const two = { ...one, artifactId: 'second', fileName: '座位.png' };
+  const doc = { ...one, artifactId: 'doc', fileName: '周报.pdf', mediaType: 'application/pdf' };
+  render(
+    <PluginDeliveryMessage title="本周" text="" media={{ ...one, attachments: [one, two, doc] }} />
+  );
+  const gallery = screen.getByRole('group', { name: '图片组' });
+  expect(gallery.querySelectorAll('button')).toHaveLength(2);
+  expect(screen.getByRole('button', { name: '周报.pdf' })).toBeTruthy();
+});
 it('keeps host video controls and download visible and reports playback failures', () => {
   const view = render(
     <PluginDeliveryMessage
@@ -14,8 +25,44 @@ it('keeps host video controls and download visible and reports playback failures
   expect(video.controls).toBe(true);
   expect(video.getAttribute('src')).toContain('attachmentId=01900000-0000-7000-8000-000000000001');
   expect(screen.getByRole('link', { name: '下载视频' })).toBeTruthy();
+  const play = vi.spyOn(video, 'play').mockResolvedValue();
+  const start = screen.getByRole('button', { name: /播放视频/ });
+  fireEvent.click(start);
+  expect(play).toHaveBeenCalledOnce();
+  fireEvent.play(video);
+  expect(screen.queryByRole('button', { name: /播放视频/ })).toBeNull();
+  fireEvent.pause(video);
+  expect(screen.getByRole('button', { name: /播放视频/ })).toBeTruthy();
   fireEvent.error(video);
   expect(screen.getByRole('alert').textContent).toContain('下载链接');
+});
+
+it('seeks by timestamp and keyboard, and exposes replay after the audio ends', () => {
+  const { container } = render(
+    <PluginDeliveryMessage
+      title="录音"
+      text=""
+      media={{ artifactId: 'recording', fileName: '周报.wav', mediaType: 'audio/wav' }}
+    />
+  );
+  const audio = container.querySelector('audio')!;
+  const seek = screen.getByRole('slider', { name: '播放进度' }) as HTMLInputElement;
+  expect(seek.disabled).toBe(true);
+  Object.defineProperty(audio, 'duration', { configurable: true, value: 70.5 });
+  fireEvent.durationChange(audio);
+  expect(seek.disabled).toBe(false);
+  fireEvent.change(seek, { target: { value: '69' } });
+  expect(audio.currentTime).toBe(69);
+  fireEvent.keyDown(seek, { key: 'ArrowRight' });
+  fireEvent.keyDown(seek, { key: 'ArrowRight' });
+  expect(audio.currentTime).toBe(70.5);
+  expect(seek.getAttribute('aria-valuetext')).toBe('1:10 / 1:10');
+  fireEvent.play(audio);
+  expect(screen.getByRole('button', { name: '暂停音频：周报.wav' })).toBeTruthy();
+  fireEvent.ended(audio);
+  expect(screen.getByRole('button', { name: '重播音频：周报.wav' })).toBeTruthy();
+  fireEvent.seeked(audio);
+  expect(screen.getByRole('button', { name: '播放音频：周报.wav' })).toBeTruthy();
 });
 it('does not turn model-authored HTML into a playable host result', () => {
   const view = render(
@@ -31,7 +78,8 @@ it('renders the editable brief format with a photo, inline citation and attribut
   const source = 'https://example.org/observations';
   const body = `正文 [S1](${source})。\n\n![观测照片](/api/v1/agent-attachments/download?attachmentId=01900000-0000-7000-8000-000000000001)\n\n## 原文\n\n- S1 · 2026-11-15 · 天文台 · [观测记录](${source})`;
   const { container } = render(<PluginDeliveryMessage title="观测周报" text={body} />);
-  expect(screen.getByRole('link', { name: 'S1' }).getAttribute('href')).toBe(source);
+  fireEvent.click(screen.getByRole('button', { name: 'S1' }));
+  expect((await screen.findByRole('link', { name: '打开原文' })).getAttribute('href')).toBe(source);
   const card = screen.getByRole('link', { name: /观测记录.*S1.*天文台.*example.org/ });
   expect(card.getAttribute('href')).toBe(source);
   expect(container.querySelectorAll('a.sess-source-link')).toHaveLength(1);
@@ -97,7 +145,8 @@ it('uses host audio metadata for playback, download and evidence without duplica
     />
   );
   const audio = container.querySelector('audio')!;
-  expect(audio.controls).toBe(true);
+  expect(screen.getByRole('button', { name: '播放音频：周报.mp3' })).toBeTruthy();
+  expect(screen.getByRole('slider', { name: '播放进度' })).toBeTruthy();
   expect(audio.autoplay).toBe(false);
   expect(audio.getAttribute('src')).toContain(id);
   expect(screen.getByRole('link', { name: '下载周报.mp3' }).getAttribute('download')).toBe(

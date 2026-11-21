@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { selectOption } from '@keeco/shared/test/selectOption';
+import { renderText } from '@keeco/office-kernel/text';
 import type { ComponentProps } from 'react';
 import type { OfficeElement, OfficeSelection } from '@keeco/shared/api/types/office';
 import { OfficePptEditor } from './OfficePptEditor';
@@ -798,6 +799,85 @@ it('keeps paragraph actions bound to selection and dismisses their flyout when c
   await waitFor(() => expect(screen.queryByRole('group', { name: '幻灯片段落工具' })).toBeNull());
 });
 
+it('toggles paragraph bullets and steps indent for the selected object', async () => {
+  const view = render(workspace());
+  fireEvent.click(object('说明'));
+  fireEvent.click(screen.getByRole('button', { name: '段落' }));
+  const panel = await screen.findByRole('group', { name: '幻灯片段落工具' });
+  const bullets = within(panel).getByRole('button', { name: '项目符号' });
+  expect(bullets.getAttribute('aria-pressed')).toBe('false');
+  fireEvent.click(bullets);
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    [
+      expect.objectContaining({
+        type: 'setParagraphProps',
+        elementId: 'shape-1',
+        paragraphId: 'paragraph-1',
+        bullet: 'char',
+        bulletChar: '•'
+      })
+    ],
+    undefined
+  );
+
+  const withBullet = {
+    ...elements[1]!,
+    paragraphs: [
+      { paragraphId: 'paragraph-1', text: '说明', bullet: 'char' as const, bulletChar: '•' }
+    ]
+  };
+  view.rerender(
+    workspace(true, 'slide-1', {
+      slide: { slideId: 'slide-1', elements: [elements[0]!, withBullet] }
+    })
+  );
+  const pressed = within(panel).getByRole('button', { name: '项目符号' });
+  expect(pressed.getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(pressed);
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    [expect.objectContaining({ type: 'setParagraphProps', elementId: 'shape-1', bullet: 'none' })],
+    undefined
+  );
+
+  const outdent = within(panel).getByRole('button', { name: '减少缩进' });
+  const indent = within(panel).getByRole('button', { name: '增加缩进' });
+  expect((outdent as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(indent);
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    [
+      expect.objectContaining({
+        type: 'setParagraphProps',
+        elementId: 'shape-1',
+        paragraphId: 'paragraph-1',
+        indentLevel: 1
+      })
+    ],
+    undefined
+  );
+
+  const indented = {
+    ...elements[1]!,
+    paragraphs: [{ paragraphId: 'paragraph-1', text: '说明', indentLevel: 2 }]
+  };
+  view.rerender(
+    workspace(true, 'slide-1', {
+      slide: { slideId: 'slide-1', elements: [elements[0]!, indented] }
+    })
+  );
+  expect(
+    (within(panel).getByRole('button', { name: '减少缩进' }) as HTMLButtonElement).disabled
+  ).toBe(false);
+  fireEvent.click(within(panel).getByRole('button', { name: '减少缩进' }));
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    [expect.objectContaining({ type: 'setParagraphProps', elementId: 'shape-1', indentLevel: 1 })],
+    undefined
+  );
+});
+
 it('allows keyboard browsing of shapes without editing and closes nested catalogs on toolbar collapse', async () => {
   render(workspace());
   fireEvent.click(screen.getByRole('button', { name: '幻灯片插入' }));
@@ -1464,4 +1544,125 @@ it('moves compact paragraph tools between the bar and overflow without duplicati
   expect(screen.getAllByRole('group', { name: '幻灯片段落工具' })).toHaveLength(1);
   expect(within(more).getByRole('button', { name: '分栏' })).toBeTruthy();
   expect(session.apply).not.toHaveBeenCalled();
+});
+
+it('does not report a mixed font for a single typeface across mixed scripts', async () => {
+  const element: OfficeElement = {
+    ...elements[0]!,
+    text: '第1页',
+    paragraphs: [
+      {
+        paragraphId: 'paragraph-0',
+        text: '第1页',
+        runs: [
+          {
+            startScalar: 0,
+            endScalar: 3,
+            fontSizePt: 18,
+            ea: '微软雅黑',
+            latin: 'Arial'
+          }
+        ]
+      }
+    ]
+  };
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg"><g data-element="shape-0">${renderText(
+    [
+      {
+        align: 'left',
+        level: 0,
+        lineSpacing: 1.2,
+        runs: [{ text: '第1页', fontSizePt: 18, ea: '微软雅黑', latin: 'Arial' }]
+      }
+    ],
+    0,
+    0,
+    300,
+    200,
+    't',
+    1
+  )}</g></svg>`;
+  render(
+    workspace(true, 'slide-1', {
+      svg,
+      slide: { slideId: 'slide-1', elements: [element] }
+    })
+  );
+  fireEvent.doubleClick(object());
+  selectEditorText(textEditor(), 0, 3);
+  fireEvent.click(screen.getByRole('button', { name: '字体' }));
+  const panel = await screen.findByRole('group', { name: '幻灯片字体工具' });
+  const select = within(panel).getByRole('combobox', { name: '幻灯片字体' });
+  expect(within(panel).queryByText('混合格式')).toBeNull();
+  expect(select.getAttribute('title') ?? '').not.toContain('混合');
+  expect(select.querySelector('.ant-select-selection-item')?.textContent ?? '').not.toBe(
+    '混合格式'
+  );
+});
+
+it('reports a mixed font when only the text box is selected and its runs differ', async () => {
+  const element: OfficeElement = {
+    ...elements[0]!,
+    paragraphs: [
+      {
+        paragraphId: 'paragraph-0',
+        text: '中文字体',
+        runs: [
+          { startScalar: 0, endScalar: 2, ea: '宋体' },
+          { startScalar: 2, endScalar: 4, ea: '黑体' }
+        ]
+      }
+    ]
+  };
+  render(
+    workspace(true, 'slide-1', {
+      slide: { slideId: 'slide-1', elements: [element] }
+    })
+  );
+  fireEvent.click(object());
+  fireEvent.click(screen.getByRole('button', { name: '字体' }));
+  const panel = await screen.findByRole('group', { name: '幻灯片字体工具' });
+  const select = within(panel).getByRole('combobox', { name: '幻灯片字体' });
+  expect(within(panel).getByText('混合格式')).toBeTruthy();
+  // A box-level font change rewrites every run, so picking a font from the
+  // mixed state must go through the whole-element style command.
+  await selectOption(select, '微软雅黑');
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    expect.arrayContaining([
+      expect.objectContaining({
+        type: 'setElementStyle',
+        elementId: 'shape-0',
+        fontEa: '微软雅黑',
+        fontLatin: '微软雅黑'
+      })
+    ]),
+    undefined
+  );
+});
+
+it('does not report a mixed font for a uniformly formatted text box', async () => {
+  const element: OfficeElement = {
+    ...elements[0]!,
+    paragraphs: [
+      {
+        paragraphId: 'paragraph-0',
+        text: '中文字体',
+        runs: [
+          { startScalar: 0, endScalar: 2, ea: '宋体', latin: 'Arial' },
+          { startScalar: 2, endScalar: 4, ea: '宋体', latin: 'Arial' }
+        ]
+      }
+    ]
+  };
+  render(
+    workspace(true, 'slide-1', {
+      slide: { slideId: 'slide-1', elements: [element] }
+    })
+  );
+  fireEvent.click(object());
+  fireEvent.click(screen.getByRole('button', { name: '字体' }));
+  const panel = await screen.findByRole('group', { name: '幻灯片字体工具' });
+  expect(within(panel).queryByText('混合格式')).toBeNull();
+  expect(within(panel).getByText('宋体')).toBeTruthy();
 });

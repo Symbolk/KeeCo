@@ -101,21 +101,30 @@ it('locates saved nearby audio without claiming sentence alignment or starting p
   const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
   const m = meeting();
   m.record!.audioIds = ['audio'];
+  m.record!.sources[1]!.elapsedMs = 18000;
   m.record!.audioSegments = [
     {
       attachmentId: 'audio',
       captureId: 'capture',
       sequence: 0,
       startMs: 0,
-      endMs: 4000,
+      endMs: 17000,
       complete: false
     }
   ];
   render(<MeetingRecordPane meeting={m} embedded />);
   fireEvent.click(await screen.findByRole('tab', { name: '原始转写' }));
   fireEvent.click(screen.getByRole('button', { name: '定位转写 2 附近录音' }));
-  const player = screen.getByLabelText('会议录音回放 1');
-  await waitFor(() => expect(document.activeElement).toBe(player));
+  const player = screen.getByLabelText<HTMLAudioElement>('会议录音回放 1');
+  Object.defineProperty(player, 'readyState', { configurable: true, value: 1 });
+  Object.defineProperty(player, 'duration', { configurable: true, value: 17 });
+  fireEvent.loadedMetadata(player);
+  expect(player.currentTime).toBe(9);
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      screen.getByRole('button', { name: '播放音频：会议录音回放 1' })
+    )
+  );
   expect(player.closest('.sess-meeting-audio')?.getAttribute('data-selected')).toBe('true');
   expect(screen.getByText('附近录音 · 按转写接收时间定位，请播放核对')).toBeTruthy();
   expect(screen.getByText(/中断恢复，末尾可能缺失/)).toBeTruthy();

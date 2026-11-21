@@ -190,7 +190,7 @@ function CodeBlock({ code, language }: { code: string; language: string }) {
   );
 }
 
-function DiagramBlock({ code, language }: { code: string; language: string }) {
+export function DiagramBlock({ code, language }: { code: string; language: string }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const frameRef = useRef<HTMLElement>(null);

@@ -75,9 +75,11 @@ function Flyout({
 }
 
 export function OfficePptParagraphTools({
+  paragraphActions,
   alignmentActions,
   inline = false
 }: {
+  paragraphActions?: ReactNode;
   alignmentActions?: ReactNode;
   inline?: boolean;
 }) {
@@ -90,10 +92,34 @@ export function OfficePptParagraphTools({
       aria-label={interfaceCopy('幻灯片段落工具')}
     >
       <div>
-        <OfficePendingCommand label={interfaceCopy('项目符号')} icon={List} compact />
-        <OfficePendingCommand label={interfaceCopy('数字编号')} icon={ListOrdered} compact />
-        <OfficePendingCommand label={interfaceCopy('减少缩进')} icon={IndentDecrease} compact />
-        <OfficePendingCommand label={interfaceCopy('增加缩进')} icon={IndentIncrease} compact />
+        {paragraphActions ?? (
+          <>
+            <OfficePendingCommand
+              label={interfaceCopy('项目符号')}
+              icon={List}
+              compact
+              reason={interfaceCopy('请先选中可编辑文字对象')}
+            />
+            <OfficePendingCommand
+              label={interfaceCopy('数字编号')}
+              icon={ListOrdered}
+              compact
+              reason={interfaceCopy('请先选中可编辑文字对象')}
+            />
+            <OfficePendingCommand
+              label={interfaceCopy('减少缩进')}
+              icon={IndentDecrease}
+              compact
+              reason={interfaceCopy('请先选中可编辑文字对象')}
+            />
+            <OfficePendingCommand
+              label={interfaceCopy('增加缩进')}
+              icon={IndentIncrease}
+              compact
+              reason={interfaceCopy('请先选中可编辑文字对象')}
+            />
+          </>
+        )}
         <OfficePendingCommand label={interfaceCopy('行间距')} icon={WrapText} compact />
         <OfficePendingCommand label={interfaceCopy('分栏')} icon={Columns2} compact />
       </div>

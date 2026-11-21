@@ -98,3 +98,5 @@ export function SystemCalendarAccess({
     </>
   );
 }
+
+export { SystemCalendarAccess as AppStoreSystemCalendarAccess };

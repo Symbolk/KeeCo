@@ -1,9 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { App } from '@keeco/components/basic';
 import type { AuthUser } from '../../shared/auth/AuthContext';
 import { apiRequest } from '../../shared/api/client';
+import { useApplicationDownloads } from '../../shared/host/useApplicationDownloads';
 import { WorkspaceAccountMenu } from './WorkspaceAccountMenu';
 
 const state = vi.hoisted(() => ({
@@ -281,4 +282,42 @@ it('offers only mobile releases inside the desktop host and skips the desktop ca
   await screen.findByText('暂未提供');
   expect(screen.queryByRole('menuitem', { name: /macOS|Windows|Linux|TestFlight/ })).toBeNull();
   expect(fetcher).toHaveBeenCalledTimes(1);
+});
+
+it('reports a request timeout and can retry without AbortSignal.any or timeout', async () => {
+  vi.useFakeTimers();
+  class LegacyAbortSignal extends AbortSignal {}
+  Object.defineProperties(LegacyAbortSignal, {
+    any: { value: undefined },
+    timeout: { value: undefined }
+  });
+  vi.stubGlobal('AbortSignal', LegacyAbortSignal);
+  const request = vi
+    .fn<typeof fetch>()
+    .mockImplementationOnce(
+      (_url, options) =>
+        new Promise((_resolve, reject) =>
+          options?.signal?.addEventListener('abort', () => reject(new Error('aborted')), {
+            once: true
+          })
+        )
+    )
+    .mockResolvedValueOnce(Response.json({ publisher: null }));
+  vi.stubGlobal('fetch', request);
+  try {
+    const view = renderHook(() => useApplicationDownloads(true));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(15_000);
+    });
+    expect(view.result.current).toMatchObject({ loading: false, failed: true });
+    await act(async () => {
+      view.result.current.retry();
+    });
+    expect(view.result.current).toMatchObject({ loading: false, failed: false });
+    expect(request).toHaveBeenCalledTimes(2);
+    view.unmount();
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
 });

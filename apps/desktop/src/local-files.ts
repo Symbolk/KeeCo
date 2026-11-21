@@ -1,8 +1,10 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { lstat, readdir, realpath } from 'node:fs/promises';
+import { constants, type BigIntStats } from 'node:fs';
+import { lstat, open, readdir, realpath, stat as fsStat, type FileHandle } from 'node:fs/promises';
 import { basename, dirname, extname, join, parse, win32 } from 'node:path';
 import type {
   DesktopLocalEntry,
+  DesktopLocalFilePage,
   DesktopLocalFolder,
   DesktopLocalFolderChoice
 } from '@keeco/contracts';
@@ -36,9 +38,26 @@ async function identifyFolder(path: string) {
   const stat = await lstat(path, { bigint: true });
   if (!stat.isDirectory() || (await realpath(path)) !== path)
     throw new Error('local_folder_changed');
+  return folderIdentity(path, stat);
+}
+
+function folderIdentity(path: string, stat: BigIntStats) {
   return createHash('sha256')
     .update(JSON.stringify([path, String(stat.dev), String(stat.ino), String(stat.birthtimeNs)]))
     .digest('hex');
+}
+
+async function reference(handle: FileHandle, stat: BigIntStats) {
+  // The Linux path is also usable in host tests that inject a document opener.
+  const ref =
+    process.platform === 'darwin'
+      ? `/.vol/${stat.dev}/${stat.ino}`
+      : process.platform === 'linux'
+        ? `/proc/${process.pid}/fd/${handle.fd}`
+        : undefined;
+  if (!ref) return undefined;
+  const actual = await fsStat(ref, { bigint: true }).catch(() => undefined);
+  return actual?.dev === stat.dev && actual.ino === stat.ino ? ref : undefined;
 }
 
 /** A Windows drive and a UNC share each have their own root. Finder mounts
@@ -62,6 +81,7 @@ export async function localVolume(path: string, platform: NodeJS.Platform = proc
 type OpenFolder = Required<DesktopLocalFolder> & {
   path: string;
   identity: string;
+  listing?: { id: string; path: string; entries: DesktopLocalEntry[] };
   release: (() => void) | undefined;
 };
 
@@ -74,7 +94,7 @@ export class LocalFiles {
       remembered(identity: string): boolean;
       remember(identity: string, trusted: boolean): Promise<void>;
       confirm(path: string): Promise<FolderDecision>;
-      openDocument(path: string): Promise<string>;
+      openDocument?(reference: string): Promise<string>;
       reveal(path: string): void;
     }
   ) {}
@@ -89,8 +109,12 @@ export class LocalFiles {
         return this.view(previous);
       }
       const volume = await localVolume(path);
-      const remembered = this.host.remembered(identity);
-      const decision = remembered ? 'trust' : await this.host.confirm(path);
+      const remembered = Boolean(this.host.openDocument) && this.host.remembered(identity);
+      const decision = !this.host.openDocument
+        ? 'browse'
+        : remembered
+          ? 'trust'
+          : await this.host.confirm(path);
       if (decision === 'cancel') {
         release?.();
         return null;
@@ -151,6 +175,7 @@ export class LocalFiles {
 
   async setTrust(token: string, trusted: boolean) {
     const folder = await this.folder(token);
+    if (trusted && !this.host.openDocument) return this.view(folder);
     if (trusted && !folder.trusted && (await this.host.confirm(folder.path)) !== 'trust')
       return this.view(folder);
     await this.folder(token);
@@ -186,15 +211,84 @@ export class LocalFiles {
     });
   }
 
+  async listPage(
+    token: string,
+    segments: string[],
+    cursor?: NonNullable<DesktopLocalFilePage['next']>
+  ): Promise<DesktopLocalFilePage> {
+    const { folder, path } = await this.resolve(token, segments);
+    let listing = folder.listing;
+    if (cursor === undefined) {
+      listing = { id: randomBytes(16).toString('hex'), path, entries: [] };
+      folder.listing = listing;
+      const entries = await this.list(token, segments);
+      const names = new Intl.Collator(undefined, { numeric: true });
+      entries.sort(
+        (a, b) =>
+          Number(b.kind === 'directory') - Number(a.kind === 'directory') ||
+          names.compare(a.name, b.name)
+      );
+      listing.entries = entries;
+    } else if (
+      !listing ||
+      !cursor ||
+      listing.path !== path ||
+      listing.id !== cursor.snapshot ||
+      !Number.isSafeInteger(cursor.offset) ||
+      cursor.offset < 0 ||
+      cursor.offset >= listing.entries.length
+    ) {
+      throw new Error('local_listing_changed');
+    }
+    const offset = cursor?.offset ?? 0;
+    const end = offset + 200;
+    return {
+      entries: listing.entries.slice(offset, end),
+      next: end < listing.entries.length ? { snapshot: listing.id, offset: end } : null
+    };
+  }
+
   async open(token: string, segments: string[]): Promise<'opened' | 'revealed'> {
     if (!segments.length) throw new Error('local_path_invalid');
     const { path, folder } = await this.resolve(token, segments);
     const info = await lstat(path);
     if (!info.isFile()) throw new Error('local_file_unavailable');
     await this.resolve(token, segments);
-    if (folder.trusted && documentExtensions.has(extname(path).toLowerCase())) {
-      if (await this.host.openDocument(path)) throw new Error('local_open_failed');
-      return 'opened';
+    if (
+      process.platform !== 'win32' &&
+      folder.trusted &&
+      this.host.openDocument &&
+      documentExtensions.has(extname(path).toLowerCase())
+    ) {
+      const files: FileHandle[] = [];
+      try {
+        const flags = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+        const root = await open(folder.path, flags | constants.O_DIRECTORY);
+        files.push(root);
+        let stat = await root.stat({ bigint: true });
+        if (folderIdentity(folder.path, stat) !== folder.identity)
+          throw new Error('local_folder_changed');
+        // Resolve every component relative to a pinned directory. Darwin's file-ID
+        // path also lets Launch Services open the original inode through the handoff.
+        let ref = await reference(root, stat);
+        for (const [index, name] of segments.entries()) {
+          if (!ref) break;
+          const file = await open(
+            join(ref, name),
+            flags | (index < segments.length - 1 ? constants.O_DIRECTORY : 0)
+          );
+          files.push(file);
+          stat = await file.stat({ bigint: true });
+          ref = await reference(file, stat);
+        }
+        if (ref && stat.isFile() && this.folders.get(token) === folder && folder.trusted) {
+          if (await this.host.openDocument(ref)) throw new Error('local_open_failed');
+          return 'opened';
+        }
+      } finally {
+        await Promise.all(files.map((file) => file.close()));
+      }
+      await this.resolve(token, segments);
     }
     this.host.reveal(path);
     return 'revealed';

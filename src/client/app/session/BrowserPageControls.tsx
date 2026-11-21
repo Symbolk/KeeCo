@@ -1,3 +1,4 @@
+import { parseBrowserUrl } from '@keeco/shared/browserAddress';
 import { useState } from 'react';
 import {
   Copy,
@@ -42,7 +43,7 @@ export function browserPageMenuItems({
   onStop: () => void;
   onNotice: (notice: string) => void;
 }): NonNullable<MenuProps['items']> {
-  const url = URL.canParse(address) ? new URL(address) : null;
+  const url = parseBrowserUrl(address);
   const webLink = url?.protocol === 'http:' || url?.protocol === 'https:';
   const desktop = !!readHostBridge();
   return [

@@ -1,4 +1,4 @@
-import type { DesktopLocalEntry } from '@keeco/contracts';
+import type { DesktopLocalEntry, DesktopLocalFilePage } from '@keeco/contracts';
 import {
   Button,
   ContentState,
@@ -35,6 +35,7 @@ export function LocalFilesBrowser() {
     token: string;
     parts: string[];
     entries: DesktopLocalEntry[];
+    next?: DesktopLocalFilePage['next'];
     error?: string;
   }>();
   const [revision, setRevision] = useState(0);
@@ -55,16 +56,20 @@ export function LocalFilesBrowser() {
     setDirectory(undefined);
     setLimit(200);
     setMessage(undefined);
-    void host
-      .list(token, parts)
-      .then((items) => {
-        if (!active) return;
-        items.sort(
-          (a, b) =>
-            Number(b.kind === 'directory') - Number(a.kind === 'directory') ||
-            a.name.localeCompare(b.name, undefined, { numeric: true })
-        );
-        setDirectory({ token, parts, entries: items });
+    const firstPage = async (): Promise<DesktopLocalFilePage> => {
+      if (host.listPage) return host.listPage(token, parts);
+      const entries = await host.list(token, parts);
+      const names = new Intl.Collator(undefined, { numeric: true });
+      entries.sort(
+        (a, b) =>
+          Number(b.kind === 'directory') - Number(a.kind === 'directory') ||
+          names.compare(a.name, b.name)
+      );
+      return { entries, next: null };
+    };
+    void firstPage()
+      .then((page) => {
+        if (active) setDirectory({ token, parts, ...page });
       })
       .catch((reason) => {
         if (active) setDirectory({ token, parts, entries: [], error: failure(reason) });
@@ -153,25 +158,27 @@ export function LocalFilesBrowser() {
           />
         )}
         <span>{interfaceCopy(folder.trusted ? '已信任此文件夹' : '仅浏览')}</span>
-        <Button
-          variant="outlined"
-          disabled={busy}
-          onClick={() =>
-            void run(async () => {
-              const result = await host.setTrust(folder.token, !folder.trusted);
-              workspace.update(result.token, { trusted: result.trusted });
-            })
-          }
-        >
-          {interfaceCopy(folder.trusted ? '撤销信任' : '信任此文件夹')}
-        </Button>
+        {host.supportsDocumentOpen !== false && (
+          <Button
+            variant="outlined"
+            disabled={busy}
+            onClick={() =>
+              void run(async () => {
+                const result = await host.setTrust(folder.token, !folder.trusted);
+                workspace.update(result.token, { trusted: result.trusted });
+              })
+            }
+          >
+            {interfaceCopy(folder.trusted ? '撤销信任' : '信任此文件夹')}
+          </Button>
+        )}
       </ListToolbar>
       {text && !text.error && <p role="status">{text.text}</p>}
       <FileSystemExplorer
         key={folder.token}
         browse
         label={folder.name}
-        items={entries.slice(0, limit).map((entry) => ({
+        items={(host.listPage ? entries : entries.slice(0, limit)).map((entry) => ({
           ...entry,
           id: entry.name,
           folder: entry.kind === 'directory',
@@ -211,8 +218,31 @@ export function LocalFilesBrowser() {
         centerEmpty
         emptyText={interfaceCopy('此文件夹为空')}
         footer={
-          limit < entries.length && (
-            <Button onClick={() => setLimit(limit + 200)}>{interfaceCopy('加载更多')}</Button>
+          ((!host.listPage && limit < entries.length) || listing?.next) && (
+            <Button
+              disabled={busy}
+              onClick={() => {
+                if (!listing?.next || !host.listPage) {
+                  setLimit(limit + 200);
+                  return;
+                }
+                const cursor = listing.next;
+                void run(async () => {
+                  const page = await host.listPage!(folder.token, folder.parts, cursor);
+                  setDirectory((current) =>
+                    current === listing
+                      ? {
+                          ...listing,
+                          entries: [...listing.entries, ...page.entries],
+                          next: page.next
+                        }
+                      : current
+                  );
+                });
+              }}
+            >
+              {interfaceCopy('加载更多')}
+            </Button>
           )
         }
       />

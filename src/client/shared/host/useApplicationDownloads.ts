@@ -15,13 +15,15 @@ export function useApplicationDownloads(includeDesktop: boolean) {
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     const abort = new AbortController();
+    let active = true;
+    const timeout = setTimeout(() => abort.abort(), 15_000);
     setLoading(true);
     setFailed(false);
     const options = {
       credentials: 'omit',
       cache: 'no-store',
       redirect: 'error',
-      signal: AbortSignal.any([abort.signal, AbortSignal.timeout(15_000)])
+      signal: abort.signal
     } as const;
     setPublisher(null);
     setDownloads([]);
@@ -44,12 +46,17 @@ export function useApplicationDownloads(includeDesktop: boolean) {
         if (!abort.signal.aborted) setDownloads(items);
       })
       .catch(() => {
-        if (!abort.signal.aborted) setFailed(true);
+        if (active) setFailed(true);
       })
       .finally(() => {
-        if (!abort.signal.aborted) setLoading(false);
+        clearTimeout(timeout);
+        if (active) setLoading(false);
       });
-    return () => abort.abort();
+    return () => {
+      active = false;
+      clearTimeout(timeout);
+      abort.abort();
+    };
   }, [attempt, includeDesktop]);
 
   return { publisher, downloads, loading, failed, retry: () => setAttempt((value) => value + 1) };

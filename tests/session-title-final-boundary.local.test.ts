@@ -2,11 +2,7 @@ import { sessionPluginHost } from './helpers/session-plugin-host.js';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SessionTitleGeneration, type SessionTitleSourceFact } from '@keeco/execution-plane';
-import {
-  DEFAULT_SESSION_TITLE,
-  SessionTitles,
-  SqliteSessionStore
-} from '@keeco/plugins/builtin/sessions';
+import { DEFAULT_SESSION_TITLE, SessionTitles, SqliteSessionStore } from '@keeco/plugins/sessions';
 import { unavailableSessionRunPorts } from '@keeco/plugins/composition';
 import {
   createSessionTitleDispatchGuard,

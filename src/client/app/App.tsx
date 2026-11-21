@@ -1,4 +1,4 @@
-import { useTodoNotificationNavigation } from '@keeco/plugins/builtin/personal-todos/client/useTodoNotificationNavigation';
+import { useTodoNotificationNavigation } from '@keeco/plugins/todos/client/useTodoNotificationNavigation';
 import {
   readStoredCustomThemeColor,
   customThemePreferenceChanged,

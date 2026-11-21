@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { Plus, ScanLine } from 'lucide-react';
 import { Dropdown, Button } from '@keeco/components/basic';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
-import { SystemScanDialog } from '@keeco/plugins/builtin/connections/client/SystemScanDialog';
+import { SystemScanDialog } from '@keeco/plugins/connections/client/SystemScanDialog';
 
 export function MobileHomeActions() {
   const [menuOpen, setMenuOpen] = useState(false);

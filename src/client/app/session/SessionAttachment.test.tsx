@@ -17,7 +17,7 @@ vi.mock('../../shared/api/agentAttachments', () => ({
   readAgentAttachmentBlob: api.blob,
   downloadAgentAttachment: api.download
 }));
-vi.mock('@keeco/plugins/builtin/office/client/OfficePreview', () => ({
+vi.mock('@keeco/plugins/documents/client/OfficePreview', () => ({
   useOfficePreview: () => ({ officeWorkspaceAvailable: false, openOfficePreview: vi.fn() }),
   OfficePreviewSurface: ({
     attachmentId,

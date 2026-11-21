@@ -14,7 +14,7 @@ import { useAuth } from '@keeco/shared/auth';
 import {
   useUnifiedMeeting as useMeetingOwner,
   type UnifiedMeeting
-} from '@keeco/plugins/builtin/meeting/client';
+} from '@keeco/plugins/meeting/client';
 import { publishCompanionMeetings } from '../companion/meetingActivity';
 
 type Entry = { sessionId: string; consumers: number; value?: UnifiedMeeting };

@@ -1,12 +1,11 @@
 import { expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import { UIAvailabilityContext } from '@keeco/shared/pluginUI/index';
-import {
-  MeetingUIContext,
-  useMeetingComposerContribution
-} from '@keeco/plugins/builtin/meeting/client';
+import { MeetingUIContext, useMeetingComposerContribution } from '@keeco/plugins/meeting/client';
 import { createApplicationUI, type UIPluginSnapshot } from './runtime';
 import type { ClientModuleDescriptor } from './clientModules';
+import type { Context } from '@keeco/cordis';
+import { pluginMemberViewKey } from '@keeco/shared/pluginUI/members';
 it('disposes only changed bindings, restores stopped plugins, and rejects unknown UI versions', async () => {
   const runtime = createApplicationUI();
   const state = (routing: boolean, generation = 'one'): UIPluginSnapshot => ({
@@ -207,4 +206,148 @@ it('isolates failed external clients, drains replaced modules, and fences a late
     await runtime.dispose();
   }
   expect(loader.dispose).toHaveBeenCalledOnce();
+});
+
+it('mounts only declared member exports from the exact approved client and drains them on replacement', async () => {
+  const installationId = '01960d4d-6400-7000-8000-000000000005';
+  const module = (generation: string): ClientModuleDescriptor => ({
+    installationId,
+    moduleId: '@test/month-end',
+    version: '1.0.0',
+    generation,
+    format: 'keeco-client-v1',
+    entry: 'client.js',
+    assets: [],
+    dependencies: [],
+    external: [],
+    members: [
+      { id: 'review', kind: 'agent' },
+      { id: 'close', kind: 'workflow' }
+    ]
+  });
+  const review = () => null,
+    close = () => null;
+  const runtime = createApplicationUI(undefined, {
+    loader: {
+      load: async () => ({
+        exports: { default: { apply() {} }, members: { review, close, extra: review } },
+        dispose() {}
+      }),
+      dispose() {}
+    }
+  });
+  const key = (generation: string, kind: 'agent' | 'workflow', id: string) =>
+    pluginMemberViewKey(installationId, generation, '@test/month-end', kind, id);
+  try {
+    await runtime.reconcile({ bindings: [], modules: [module('first')] });
+    const first = runtime.memberViews();
+    expect(first.size).toBe(2);
+    expect(first.get(key('first', 'agent', 'review'))?.View).toBe(review);
+    const owned = first.get(key('first', 'workflow', 'close'))!;
+    expect(owned.View).toBe(close);
+    await runtime.reconcile({ bindings: [], modules: [module('next')] });
+    expect(owned.signal.aborted).toBe(true);
+    expect(runtime.memberViews().has(key('first', 'workflow', 'close'))).toBe(false);
+    await runtime.reconcile({ bindings: [] });
+    expect(runtime.memberViews().size).toBe(0);
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+it('loads two active receipts of one Bundle independently and drains both across account changes', async () => {
+  const makeModule = (installationId: string): ClientModuleDescriptor => ({
+    installationId,
+    moduleId: '@test/review',
+    version: '1.0.0',
+    generation: 'same-release:1',
+    format: 'keeco-client-v1',
+    entry: 'client.js',
+    assets: [
+      {
+        path: 'client.js',
+        url: '/api/v1/plugins/client-assets/' + installationId + '/client.js',
+        integrity: 'sha256-' + 'A'.repeat(43) + '=',
+        kind: 'script'
+      }
+    ],
+    dependencies: [],
+    external: [],
+    members: [{ id: 'review', kind: 'agent' }]
+  });
+  const first = makeModule('01960d4d-6400-7000-8000-000000000005');
+  const second = makeModule('01960d4d-6400-7000-8000-000000000006');
+  const runtime = createApplicationUI();
+  async function register(module: ClientModuleDescriptor) {
+    const script = await vi.waitFor(() => {
+      const element = [...document.scripts].find(
+        (script) => script.src === new URL(module.assets[0]!.url, document.baseURI).href
+      );
+      expect(element).toBeDefined();
+      return element!;
+    });
+    const current = vi.spyOn(document, 'currentScript', 'get').mockReturnValue(script);
+    try {
+      (
+        window as unknown as { __ModuleLoader__: { load(value: unknown): void } }
+      ).__ModuleLoader__.load({
+        id: module.moduleId,
+        factory: () => ({
+          apply(ctx: Context) {
+            ctx.uiSurfaces.register(ctx, {
+              id: 'review-home',
+              slot: 'review',
+              title: module.installationId,
+              pluginKey: module.moduleId,
+              version: module.version,
+              contractVersion: 1,
+              load: async () => () => null
+            });
+          },
+          members: { review: () => module.installationId }
+        })
+      });
+    } finally {
+      current.mockRestore();
+    }
+    script.dispatchEvent(new Event('load'));
+  }
+  const member = (module: ClientModuleDescriptor) =>
+    runtime
+      .memberViews()
+      .get(
+        pluginMemberViewKey(
+          module.installationId,
+          module.generation,
+          module.moduleId,
+          'agent',
+          'review'
+        )
+      )!;
+  try {
+    await runtime.ready;
+    const both = runtime.reconcile({ bindings: [], modules: [first, second] }, 'owner-a');
+    await register(first);
+    await register(second);
+    await both;
+    expect(runtime.clientFailures().size).toBe(0);
+    expect(runtime.memberViews().size).toBe(2);
+    expect(runtime.registry.snapshot().map((row) => row.title)).toEqual([first.installationId]);
+    expect(member(first).View).not.toBe(member(second).View);
+    const originalFirst = member(first),
+      originalSecond = member(second);
+    const promote = runtime.reconcile({ bindings: [], modules: [second] }, 'owner-a');
+    await register(second);
+    await promote;
+    expect(originalFirst.signal.aborted && originalSecond.signal.aborted).toBe(true);
+    expect(runtime.registry.snapshot().map((row) => row.title)).toEqual([second.installationId]);
+    const previous = member(second);
+    const switchOwner = runtime.reconcile({ bindings: [], modules: [second] }, 'owner-b');
+    await register(second);
+    await switchOwner;
+    expect(previous.signal.aborted).toBe(true);
+    expect(member(second).View).not.toBe(previous.View);
+  } finally {
+    await runtime.dispose();
+  }
 });

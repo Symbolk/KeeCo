@@ -9,10 +9,7 @@ import {
 } from 'react-router-dom';
 import { Button } from '@keeco/components/basic';
 import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
-import {
-  WhiteboardSurface,
-  type WhiteboardEditorProps
-} from '@keeco/plugins/builtin/whiteboard/client';
+import { WhiteboardSurface, type WhiteboardEditorProps } from '@keeco/plugins/whiteboard/client';
 import './WhiteboardsPage.css';
 
 function NavigationGuard({

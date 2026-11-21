@@ -241,7 +241,8 @@ describe('InteractionLaneClient', () => {
   });
 
   it('被拒的 watch_result 令 open 拒绝并给出原因', async () => {
-    const client = new InteractionLaneClient('r1', {});
+    const onClose = vi.fn();
+    const client = new InteractionLaneClient('r1', { onClose });
     const opening = client.open('ticket-dead');
     const socket = FakeWebSocket.instances[0]!;
     socket.serverOpen();
@@ -253,6 +254,8 @@ describe('InteractionLaneClient', () => {
       refused: 'ticket_fence_stale'
     });
     await expect(opening).rejects.toThrow('ticket_fence_stale');
+    expect(socket.readyState).toBe(FakeWebSocket.CLOSED);
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it('view 帧抵达后可读元数据，ack 回传 upToFrameId', async () => {

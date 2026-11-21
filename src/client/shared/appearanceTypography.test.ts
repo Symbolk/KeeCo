@@ -63,7 +63,7 @@ describe('global typography', () => {
     expect(
       await compile(
         '.panel { font-size: 14px }',
-        '/repo/packages/plugins/src/builtin/meeting/client/UnifiedMeeting.css'
+        '/repo/packages/plugins/src/modules/meeting/client/UnifiedMeeting.css'
       )
     ).toContain('calc(14px');
     expect(await compile('.office-ppt-object { font-size: 18px }')).toBe(

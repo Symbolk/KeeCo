@@ -44,9 +44,8 @@ vi.mock('@keeco/shared/hooks', async (importOriginal) => {
     useKnowledgeWorkflowUsage: sharedMock.useKnowledgeWorkflowUsage
   };
 });
-vi.mock('@keeco/plugins/builtin/knowledge/client/hooks', async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import('@keeco/plugins/builtin/knowledge/client/hooks')>();
+vi.mock('@keeco/plugins/knowledge/client/hooks', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/plugins/knowledge/client/hooks')>();
   return {
     ...actual,
     useKnowledgeBase: sharedMock.useKnowledgeBase,
@@ -229,6 +228,16 @@ describe('KnowledgeHubPage', () => {
     expect(screen.getByRole('button', { name: '新建知识库' })).toBeTruthy();
   });
 
+  it('places the authorized create action in the empty knowledge catalog', async () => {
+    sharedMock.useKnowledgeBases.mockReturnValue({ data: [], isLoading: false, error: null });
+    renderKnowledgeHub();
+    const create = screen.getByRole('button', { name: '新建知识库' });
+    expect(create.closest('.content-state--fill')).toBeTruthy();
+    expect(screen.queryByRole('list', { name: '文件列表' })).toBeNull();
+    fireEvent.click(create);
+    expect(await screen.findByRole('dialog')).toBeTruthy();
+  });
+
   it('shows the guest empty state before sign-in', () => {
     state.signedIn = false;
     renderKnowledgeHub();
@@ -240,7 +249,10 @@ describe('KnowledgeHubPage', () => {
   it('shows the host-unavailable empty state when the knowledge feature is off', () => {
     state.knowledgeAvailable = false;
     renderKnowledgeHub();
-    expect(screen.getByText('当前设备尚未接入团队知识库')).toBeTruthy();
+    expect(
+      screen.getByText('当前设备尚未接入团队知识库').closest('.content-state--fill')
+    ).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '新建知识库' })).toBeNull();
     expect(screen.queryByText('产品手册')).toBeNull();
   });
 

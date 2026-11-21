@@ -28,7 +28,7 @@ function world() {
   const binding: PluginComponentBinding = {
     installationId: newEntityId(),
     packageId: newEntityId(),
-    packageKey: '@keeco/bundle-directory',
+    packageKey: '@keeco/plugins/directory',
     packageDigest: 'sha256:' + 'a'.repeat(64),
     componentId: 'host',
     controlVersion: 1,

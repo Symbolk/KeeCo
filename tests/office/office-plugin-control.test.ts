@@ -7,13 +7,13 @@ import { InMemoryDocumentStore } from '@keeco/document';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { openComposition, runtimeManagementEntries } from '@keeco/plugins/composition';
+import { createDocumentOfficePlugin } from '@keeco/plugins/documents';
 import {
-  createDocumentOfficePlugin,
   firstPartyOfficeAuthorizer,
   memoryOfficeTemplateCatalog,
   officeManagement,
   officeProjection
-} from '@keeco/plugins/builtin/office';
+} from '@keeco/plugins/documents';
 import { openRuntimePluginControls } from '../../apps/api/src/runtime-plugin-management.js';
 
 class DocumentProbe extends Service {
@@ -38,7 +38,7 @@ it('hides the office surface when disabled and keeps the template row for the ne
   const context = new Context();
   const composition = openComposition(context, [
     { id: 'document', name: '@keeco/document' },
-    { id: 'keeco-office', name: '@keeco/plugins/builtin/office' }
+    { id: 'keeco-office', name: '@keeco/plugins/documents' }
   ]);
   const catalog = memoryOfficeTemplateCatalog();
   const person = { tenantId: newEntityId(), userId: newEntityId() };
@@ -64,7 +64,7 @@ it('hides the office surface when disabled and keeps the template row for the ne
     await composition.mount(
       controls.registration('keeco.office', {
         id: 'keeco-office',
-        name: '@keeco/plugins/builtin/office',
+        name: '@keeco/plugins/documents',
         projection: { ...officeProjection, management: officeManagement },
         plugin: createDocumentOfficePlugin({
           templates: catalog,

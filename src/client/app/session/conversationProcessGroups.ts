@@ -76,19 +76,25 @@ export class ConversationProcessGroups {
         const item = entry.kind === 'item' ? entry.item : undefined;
         const call = item?.kind === 'call' ? presentCall(item.payload) : undefined;
         if (call?.status === 'failed') failedCalls.add(key);
+        const message = item?.kind === 'agent_message' ? record(item.payload) : undefined;
+        const discoveryNote =
+          message?.accompaniesToolDiscovery === true &&
+          message.phase !== 'final_answer' &&
+          message.status === 'succeeded';
         const standalone =
           actionable(entry) ||
-          (!foldReplies && !!call?.dedicatedToolRow) ||
-          (entry.kind === 'preview'
-            ? !toolPreviews.has(key)
-            : (entry.item.kind === 'agent_message'
-                ? !foldReplies
-                : ['user_message', 'question'].includes(entry.item.kind) ||
-                  (entry.item.kind === 'plan' && !foldReplies)) ||
-              (item?.kind === 'call' && hasPendingApproval(item.payload)) ||
-              (item?.process?.kind === 'decision' && item.process.role === 'control') ||
-              ['model', 'plugin', 'skill'].includes(item?.process?.kind ?? '') ||
-              (item?.process?.role === 'result' && item.process.kind !== 'decision'));
+          (!discoveryNote &&
+            ((!foldReplies && !!call?.dedicatedToolRow) ||
+              (entry.kind === 'preview'
+                ? !toolPreviews.has(key)
+                : (entry.item.kind === 'agent_message'
+                    ? !foldReplies
+                    : ['user_message', 'question'].includes(entry.item.kind) ||
+                      (entry.item.kind === 'plan' && !foldReplies)) ||
+                  (item?.kind === 'call' && hasPendingApproval(item.payload)) ||
+                  (item?.process?.kind === 'decision' && item.process.role === 'control') ||
+                  ['model', 'plugin', 'skill'].includes(item?.process?.kind ?? '') ||
+                  (item?.process?.role === 'result' && item.process.kind !== 'decision'))));
         const args = record(call?.input) ?? {};
         const invocation = call
           ? {

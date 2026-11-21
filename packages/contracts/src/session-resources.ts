@@ -89,6 +89,7 @@ export const surfaceComponentSchema = z.discriminatedUnion('component', [
   }),
   z.strictObject({
     component: z.literal('web_search'),
+    // Wire compatibility for persisted baidu.search v1 surfaces. Destinations are never model input.
     engine: z.literal('baidu'),
     query: z.string().max(500)
   }),

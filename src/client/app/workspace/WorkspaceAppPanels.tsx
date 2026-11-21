@@ -1,16 +1,16 @@
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { useHostFeature } from '../../shared/host/useHostFeature';
 import { useAuth } from '@keeco/shared/auth';
-import { useKnowledgeBases } from '@keeco/plugins/builtin/knowledge/client/hooks';
+import { useKnowledgeBases } from '@keeco/plugins/knowledge/client/hooks';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Button, UnifiedSearchInput } from '@keeco/components/basic';
 import { MaterialPreviewLayout } from '../../components/advanced/resourceDocument/MaterialPreviewLayout';
-import { KnowledgeBaseDetail } from '@keeco/plugins/builtin/knowledge/client/KnowledgeBaseDetail';
+import { KnowledgeBaseDetail } from '@keeco/plugins/knowledge/client/KnowledgeBaseDetail';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
-import { WorkResultsBrowser } from './WorkResultsBrowser';
+import { PersonalFilesBrowser } from './PersonalFilesBrowser';
 import '../desktop/DesktopHome.css';
 import { CompactFilesBrowser } from './CompactFilesBrowser';
 import { MaterialsCatalog } from './MaterialsCatalog';
@@ -18,7 +18,7 @@ import { FileSystemExplorer } from './FileSystemExplorer';
 import './WorkspaceAppPanels.css';
 import { WidgetSections } from './WorkspacePanelPrimitives';
 
-export type FilesSection = 'self' | 'tenant' | 'results';
+export type FilesSection = 'self' | 'tenant';
 export const filesPanelHref = (section: FilesSection) => `/files?section=${section}`;
 
 export function FilesPanel({
@@ -39,9 +39,8 @@ export function FilesPanel({
       value={section}
       onChange={onChange}
       options={[
-        { value: 'self', label: interfaceCopy('我的文件'), icon: spectrumIcons.document },
-        { value: 'tenant', label: interfaceCopy('共享资料'), icon: spectrumIcons.team },
-        { value: 'results', label: interfaceCopy('工作成果'), icon: spectrumIcons.office }
+        { value: 'self', label: interfaceCopy('会话产物'), icon: spectrumIcons.document },
+        { value: 'tenant', label: interfaceCopy('共享资料'), icon: spectrumIcons.team }
       ]}
     />
   );
@@ -64,7 +63,7 @@ export function FilesScopeResources({
   expanded?: boolean;
 }) {
   useInterfaceLanguage();
-  if (section === 'results') return <WorkResultsBrowser expanded={expanded} />;
+  if (section === 'self') return <PersonalFilesBrowser compact={!expanded} />;
   return <SharedKnowledgeBrowser key={section} scope={section} expanded={expanded} />;
 }
 
@@ -77,8 +76,7 @@ function SharedKnowledgeBrowser({
 }) {
   const { status } = useAuth();
   const knowledgeAvailable = useHostFeature('knowledge');
-  // The files page binds its search to the URL so the materials navigation
-  // input drives this list; embedded panels keep a local term (issue #93).
+  // Bookmarked searches use the URL. Embedded panels keep their own search term.
   const [searchParams, setSearchParams] = useSearchParams();
   const [panelSearch, setPanelSearch] = useState('');
   const search = expanded ? (searchParams.get('q') ?? '') : panelSearch;
@@ -97,7 +95,7 @@ function SharedKnowledgeBrowser({
     enabled: knowledgeAvailable && status === 'authenticated',
     retry: false
   });
-  const items = knowledge.error ? [] : (knowledge.data ?? []);
+  const items = !knowledgeAvailable || knowledge.error ? [] : (knowledge.data ?? []);
   const active = items.find((base) => base.id === id);
   const title = interfaceCopy(scope === 'tenant' ? '共享资料' : '个人资料');
   const searchField = (
@@ -169,7 +167,12 @@ function SharedKnowledgeBrowser({
             onOpen={(item) => setId(item.id)}
             loading={knowledge.isLoading}
             error={error}
+            centerEmpty
             emptyText={emptyText}
+            emptyActions={
+              knowledgeAvailable &&
+              search && <Button onClick={() => setSearch('')}>{interfaceCopy('清除搜索')}</Button>
+            }
             footer={
               knowledge.error ? (
                 <Button onClick={() => void knowledge.refetch()}>{interfaceCopy('重试')}</Button>
@@ -198,10 +201,5 @@ function SharedKnowledgeBrowser({
       </div>
     );
   }
-  return (
-    <div className="materials-library">
-      {/* The materials navigation hosts the search input (issue #93). */}
-      {browser}
-    </div>
-  );
+  return <div className="materials-library">{browser}</div>;
 }

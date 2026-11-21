@@ -290,10 +290,13 @@ describe('shared automatic title through the SQLite HTTP composition', () => {
     });
     const id = await h.send();
     await expect
-      .poll(async () => {
-        const runId = (await h.read(id)).mainRunId;
-        return runId ? (await h.host().runs!.store.getRun(runId))?.status : null;
-      })
+      .poll(
+        async () => {
+          const runId = (await h.read(id)).mainRunId;
+          return runId ? (await h.host().runs!.store.getRun(runId))?.status : null;
+        },
+        { timeout: 10_000 }
+      )
       .toBe('failed');
     expect(h.titleCalls).toHaveLength(0);
     expect((await h.read(id)).title).toBe('新的会话');
@@ -316,7 +319,7 @@ describe('shared automatic title through the SQLite HTTP composition', () => {
     await h.setPolicy({});
     await h.send(id);
     await expect.poll(async () => (await h.read(id)).title).toBe('季度复盘计划');
-  }, 25_000);
+  });
   it('retries on a later send when the model leaves the default title unchanged', async () => {
     let title = '新的会话';
     const h = await fixture(async () => title);
@@ -327,7 +330,7 @@ describe('shared automatic title through the SQLite HTTP composition', () => {
     await h.send(id);
     await expect.poll(async () => (await h.read(id)).title).toBe(title);
     expect(h.titleCalls).toHaveLength(2);
-  }, 25_000);
+  });
   it('accepts without waiting, survives run revision changes, and persists title/events across restart', async () => {
     let finish!: (title: string) => void;
     const gate = new Promise<string>((done) => {
@@ -350,7 +353,7 @@ describe('shared automatic title through the SQLite HTTP composition', () => {
     expect((await h.read(id)).title).toBe('季度复盘计划');
     await h.send(id);
     expect(h.titleCalls).toHaveLength(1);
-  }, 25_000);
+  });
 
   it('protects a manual rename made while an automatic title is in flight', async () => {
     let finish!: (title: string) => void;
@@ -367,7 +370,7 @@ describe('shared automatic title through the SQLite HTTP composition', () => {
     expect(await h.renamedEvents(id)).toEqual([
       expect.objectContaining({ title: '人工确定的标题', source: 'manual' })
     ]);
-  }, 25_000);
+  });
 
   // ---- Task8 §4 final boundary over the real wire -------------------------------
 
@@ -389,7 +392,7 @@ describe('shared automatic title through the SQLite HTTP composition', () => {
       expect.objectContaining({ title: '季度复盘计划', source: 'auto' })
     ]);
     expect(h.titleCalls).toHaveLength(1);
-  }, 25_000);
+  });
 
   it('refuses the automatic title when the sessions plugin is disabled while the model answers', async () => {
     let finish!: (title: string) => void;
@@ -405,5 +408,5 @@ describe('shared automatic title through the SQLite HTTP composition', () => {
     expect((await h.trustedRead(id))!.title).toBe('新的会话');
     expect(await h.renamedEvents(id)).toEqual([]);
     expect(h.titleCalls).toHaveLength(1);
-  }, 25_000);
+  });
 });

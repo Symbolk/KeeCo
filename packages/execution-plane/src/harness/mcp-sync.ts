@@ -13,7 +13,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import { isLinKeeMemRegistration } from '@keeco/plugins/builtin/memory/public';
+import { isLinkeeMemRegistration } from '@keeco/plugins/memory/public';
 import {
   mcpInstallationVariants,
   matchesMcpBinding,
@@ -125,7 +125,7 @@ export function mcpToolIdentity(tool: {
  * names for replay, and keep the original operation and installation pin for dispatch. */
 function modelToolName(component: InstalledMcpReadyComponent, operation: string): string {
   const full = `mcp.${component.packageKey}.${component.componentId}.${operation}`;
-  if (!isLinKeeMemRegistration(component.packageKey, component.componentId)) return full;
+  if (!isLinkeeMemRegistration(component.packageKey, component.componentId)) return full;
   const suffix = createHash('sha256').update(full).digest('hex').slice(0, 20);
   return `linkeemem_${operation.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 33)}_${suffix}`;
 }

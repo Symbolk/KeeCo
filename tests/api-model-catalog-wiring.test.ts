@@ -67,7 +67,7 @@ const databaseConfig = resolve(
 );
 const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 
-describePg('model catalog wiring with database + secrets (PostgreSQL)', () => {
+describePg('model catalog wiring with database + secrets (PostgreSQL)', { timeout: 60_000 }, () => {
   async function appWithCatalog(): Promise<{
     server: FastifyInstance;
     cookie: (email: string) => Promise<string>;

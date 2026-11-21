@@ -7,18 +7,18 @@ import {
   type RunStore,
   type RunToolEvidence
 } from '@keeco/agent-runtime/portable';
-import { parseResourceMemoryMaterials } from '@keeco/plugins/builtin/memory/portable';
+import { parseResourceMemoryMaterials } from '@keeco/plugins/memory/portable';
 import {
   evidencePage,
   recordedEvidenceParameters,
   validateAgentResultIndex,
   toolFailureReadbackSupported
-} from '@keeco/plugins/builtin/sessions';
+} from '@keeco/plugins/sessions';
 import {
   readAgentMemory,
   type AgentMemorySource,
   type AgentMemoryContexts
-} from '@keeco/plugins/builtin/memory/portable';
+} from '@keeco/plugins/memory/portable';
 import { coreMemoryRunEvidenceAuthorizer } from './core-memory-evidence.js';
 import type { SessionEvidenceOptions, SessionEvidenceReader } from './session-evidence.js';
 import {

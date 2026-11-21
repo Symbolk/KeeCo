@@ -28,7 +28,7 @@ vi.mock('@keeco/shared/hooks', () => ({
   }),
   useUpdateAsrSettings: () => ({ mutateAsync: save, isPending: false })
 }));
-vi.mock('@keeco/plugins/builtin/speech/client/hooks/settings', () => ({
+vi.mock('@keeco/plugins/speech/client/hooks/settings', () => ({
   useAsrSettings: () => ({
     data: queryState.error && queryState.hideData ? undefined : { ...settings },
     isLoading: Boolean(queryState.loading),

@@ -1,0 +1,1323 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: feishu
+  displayName: 飞书
+  icon: icon.svg
+  summary: 在会话中读写飞书文档、浏览知识库，管理飞书日程。企业服务可接入消息和通讯录。
+  purpose: integrations
+  section: apps
+  i18n:
+    en:
+      displayName: Feishu
+      summary: Read and write Feishu documents, browse wikis and manage calendars. Connect messages and the directory on an enterprise server.
+  tags:
+    zh-CN:
+      - 日程
+      - 通讯录
+    en:
+      - Calendars
+      - Directory
+spec:
+  targets:
+    dsh:
+      path: dsh
+  connections:
+    feishu:
+      title: 飞书
+      appTypes:
+        - personal
+        - enterprise
+        - product
+      clientTypes:
+        - confidential
+      authMethods:
+        - device-code
+        - oauth-pkce
+        - client-credentials
+      scopes:
+        calendar:calendar:read:
+          title: 读取日历
+          dataClasses:
+            - personal-read
+        calendar:calendar.event:read:
+          title: 读取日历事件
+          dataClasses:
+            - personal-read
+        calendar:calendar.event:update:
+          title: 更新日程
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        calendar:calendar.event:delete:
+          title: 删除日程
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        offline_access:
+          title: 离线访问（刷新令牌）
+          dataClasses:
+            - personal-read
+        calendar:calendar:
+          title: 管理日历
+          dataClasses:
+            - external-write
+        calendar:calendar:readonly:
+          title: 读取日历（只读）
+          dataClasses:
+            - personal-read
+        contact:user.base:readonly:
+          title: 读取基本信息
+          dataClasses:
+            - personal-read
+        wiki:space:retrieve:
+          title: 查看知识空间列表
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        wiki:node:retrieve:
+          title: 查看知识库目录
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        wiki:node:read:
+          title: 查看知识库节点
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        wiki:wiki:readonly:
+          title: 查看知识库
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        wiki:wiki:
+          title: 查看、编辑和管理知识库
+          dataClasses:
+            - personal-read
+            - enterprise-read
+            - personal-write
+            - enterprise-write
+            - external-write
+        docx:document:create:
+          title: 创建新版文档
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        docx:document:readonly:
+          title: 读取文档
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        docx:document:
+          title: 创建及编辑新版文档
+          dataClasses:
+            - personal-read
+            - enterprise-read
+            - personal-write
+            - enterprise-write
+            - external-write
+        drive:drive:readonly:
+          title: 查看、评论和下载云空间文件
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        drive:drive:
+          title: 查看、评论、编辑和管理云空间文件
+          dataClasses:
+            - personal-read
+            - enterprise-read
+            - personal-write
+            - enterprise-write
+            - external-write
+        docx:document:write_only:
+          title: 修改文档
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        space:document:retrieve:
+          title: 读取文件夹清单
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        space:document:move:
+          title: 移动文件
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        drive:drive.metadata:readonly:
+          title: 读取文件元数据与异步任务状态
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        sheets:spreadsheet:readonly:
+          title: 读取电子表格
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        sheets:spreadsheet:
+          title: 修改电子表格
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        base:record:retrieve:
+          title: 读取多维表格记录
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        base:record:update:
+          title: 修改多维表格记录
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        base:field:read:
+          title: 读取多维表格字段
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        task:task:read:
+          title: 读取任务
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        task:task:write:
+          title: 查看、创建、更新和删除任务
+          dataClasses:
+            - personal-read
+            - enterprise-read
+            - personal-write
+            - enterprise-write
+            - external-write
+        task:task:writeonly:
+          title: 修改任务
+          dataClasses:
+            - personal-write
+            - enterprise-write
+            - external-write
+        minutes:minutes.transcript:export:
+          title: 读取妙记转写
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        board:whiteboard:node:read:
+          title: 读取画板
+          dataClasses:
+            - personal-read
+            - enterprise-read
+        approval:approval:readonly:
+          title: 读取原生审批（应用身份）
+          dataClasses:
+            - enterprise-read
+        approval:approval:
+          title: 查看、创建、更新和删除审批应用相关信息
+          dataClasses:
+            - enterprise-read
+            - enterprise-write
+            - external-write
+        approval:task:
+          title: 处理原生审批任务（应用身份）
+          dataClasses:
+            - enterprise-write
+            - external-write
+        approval:instance:
+          title: 操作原生审批实例（应用身份）
+          dataClasses:
+            - enterprise-write
+            - external-write
+        approval:instance.comment:
+          title: 操作原生审批评论（应用身份）
+          dataClasses:
+            - enterprise-write
+            - external-write
+        tenant:tenant:readonly:
+          title: 读取应用所属企业信息
+          dataClasses:
+            - enterprise-read
+        application:application:self_manage:
+          title: 管理应用自身信息
+          dataClasses:
+            - enterprise-read
+            - enterprise-write
+            - external-write
+      authorizationScopes:
+        - offline_access
+      authorizationScopesByMethod:
+        client-credentials:
+          - tenant:tenant:readonly
+      endpoints:
+        authorize: https://accounts.feishu.cn/open-apis/authen/v1/authorize
+        token: https://accounts.feishu.cn/oauth/v3/token
+        deviceCode: https://accounts.feishu.cn/oauth/v1/device_authorization
+        origins:
+          - https://open.feishu.cn
+          - https://accounts.feishu.cn
+  publicActions:
+    calendar.list-calendars:
+      order: 1
+      requirements: 连接飞书，并允许读取日历列表。
+      implementations:
+        - feishu-calendar.list-calendars
+        - feishu-application-calendar.list-calendars
+      metadata:
+        i18n:
+          en:
+            title: List calendars
+            description: Choose a calendar from the personal, shared and resource calendars visible to the connected identity.
+            requirements: Connect Feishu and allow calendar listing.
+    calendar.read-events:
+      order: 2
+      requirements: 在日历来源中选定日历，并授权读取日程。
+      implementations:
+        - feishu-calendar.read-events
+        - feishu-application-calendar.read-events
+      metadata:
+        i18n:
+          en:
+            title: View events
+            description: See events in a selected calendar for a given time range.
+            requirements: Select a source calendar and grant access to its events.
+    calendar.update-event:
+      order: 3
+      requirements: 使用有编辑权的飞书用户账号，单独允许智能体修改日程。
+      implementations:
+        - feishu-application-calendar-write.update-event
+      metadata:
+        i18n:
+          en:
+            title: Edit an event
+            description: Ask the desktop agent to change the title, time or location of a previously read event in its original calendar.
+            requirements: Use a Feishu user account with edit access and grant the agent permission to update events.
+    calendar.delete-event:
+      order: 4
+      requirements: 使用有删除权的飞书用户账号，单独允许智能体删除日程。
+      implementations:
+        - feishu-application-calendar-write.delete-event
+      metadata:
+        i18n:
+          en:
+            title: Delete an event
+            description: Ask the desktop agent to delete a previously read event from its original calendar.
+            requirements: Use a Feishu user account with delete access and grant the agent permission to delete events.
+    messages.sendFeishuMessage:
+      order: 5
+      requirements: 在企业服务中配置机器人，并允许它向目标会话发送消息。
+      metadata:
+        i18n:
+          en:
+            title: Send a message
+            description: Send a session message to a selected Feishu user or chat via the bot.
+            requirements: Configure the bot on the enterprise server and allow delivery to the destination.
+    messages.updateFeishuCard:
+      order: 6
+      requirements: 在企业服务中配置机器人，并允许更新目标消息。
+      metadata:
+        i18n:
+          en:
+            title: Update a message card
+            description: Update the contents of a card the bot previously sent.
+            requirements: Configure the bot on the enterprise server and allow updates to the target message.
+    message-ingress.decodeFeishuEvent:
+      order: 7
+      requirements: 在企业服务中配置飞书事件订阅，并提供回调验证凭据。
+      metadata:
+        i18n:
+          en:
+            title: Receive chat messages
+            description: Receive messages sent to the bot as KeeCo conversation events.
+            requirements: Configure event subscriptions and callback verification on the enterprise server.
+    organization.orgSnapshotLoader:
+      order: 8
+      requirements: 由企业管理员配置通讯录来源，授权应用读取所属企业、部门、成员姓名和邮箱。
+      metadata:
+        i18n:
+          en:
+            title: Sync the organization directory
+            description: Sync departments and members within the authorized Feishu directory to KeeCo.
+            requirements: An administrator must configure directory sync and grant access to tenant, department, member name and email data.
+    feishu-workspace.read-document:
+      order: 9
+      requirements: 连接个人飞书账号，并授权文档读取。
+      metadata:
+        i18n:
+          en:
+            title: Read a document
+            description: Read a document that the connected account can view.
+            requirements: Connect a Feishu user account and grant the corresponding access.
+    feishu-workspace.list-document-blocks:
+      order: 10
+      requirements: 连接个人飞书账号，并授权文档读取。
+      metadata:
+        i18n:
+          en:
+            title: List document blocks
+            description: List block IDs and the original text of editable paragraphs, one page at a time.
+            requirements: Connect a Feishu user account and grant the corresponding access.
+    feishu-workspace.create-document:
+      order: 11
+      requirements: 连接个人飞书账号，并授权文档写入。
+      metadata:
+        i18n:
+          en:
+            title: Create a document
+            description: Create a titled, empty document at the root or in a selected Drive folder.
+            requirements: Connect a Feishu user account and grant the corresponding access.
+    feishu-workspace.append-paragraphs:
+      order: 12
+      requirements: 连接个人飞书账号，并授权文档写入。
+      metadata:
+        i18n:
+          en:
+            title: Append paragraphs
+            description: Add plain-text paragraphs at the end of a document.
+            requirements: Connect a Feishu user account and grant the corresponding access.
+    feishu-workspace.replace-text-block:
+      order: 13
+      requirements: 连接个人飞书账号，并授权文档写入。
+      metadata:
+        i18n:
+          en:
+            title: Replace a paragraph
+            description: Check the original text and replace the selected plain-text paragraph.
+            requirements: Connect a Feishu user account and grant the corresponding access.
+    feishu-workspace.list-wiki-spaces:
+      order: 14
+      requirements: 连接个人飞书账号，并授权知识库。
+      metadata:
+        i18n:
+          en:
+            title: List wiki spaces
+            description: List the wiki spaces visible to the connected account.
+            requirements: Connect a Feishu user account and grant the corresponding access.
+    feishu-workspace.get-wiki-node:
+      order: 15
+      requirements: 连接个人飞书账号，并授权知识库。
+      metadata:
+        i18n:
+          en:
+            title: Resolve a wiki link
+            description: Get the title, object type and cloud document ID behind a wiki link.
+            requirements: Connect a Feishu user account and grant the corresponding access.
+    feishu-workspace.list-wiki-nodes:
+      order: 16
+      requirements: 连接个人飞书账号，并授权知识库。
+      metadata:
+        i18n:
+          en:
+            title: Browse wiki pages
+            description: List child pages at the root of a space or under a selected node.
+            requirements: Connect a Feishu user account and grant the corresponding access.
+  operationGroups:
+    calendar:
+      order: 1
+      title: 日历与日程
+      summary: 桌面端的飞书日历来源
+      metadata:
+        i18n:
+          en:
+            title: Calendars and events
+            summary: Feishu calendar sources on desktop
+      operations:
+        - calendar.list-calendars
+        - calendar.read-events
+        - calendar.update-event
+        - calendar.delete-event
+    messages:
+      order: 2
+      title: 会话消息
+      summary: 企业服务中的飞书机器人
+      metadata:
+        i18n:
+          en:
+            title: Chat messages
+            summary: Feishu bot on the enterprise server
+      operations:
+        - messages.sendFeishuMessage
+        - messages.updateFeishuCard
+        - message-ingress.decodeFeishuEvent
+    directory:
+      order: 3
+      title: 企业通讯录
+      summary: 飞书组织同步
+      metadata:
+        i18n:
+          en:
+            title: Organization directory
+            summary: Feishu organization sync
+      operations:
+        - organization.orgSnapshotLoader
+    documents:
+      order: 4
+      title: 文档读取
+      summary: 读取飞书新版文档的正文和段落。
+      metadata:
+        i18n:
+          en:
+            title: Document reading
+            summary: Read Feishu document text and paragraphs.
+      operations:
+        - feishu-workspace.read-document
+        - feishu-workspace.list-document-blocks
+    document-writing:
+      order: 5
+      title: 文档写入
+      summary: 在个人云盘或指定文件夹创建文档，向文档追加或替换段落。
+      metadata:
+        i18n:
+          en:
+            title: Document writing
+            summary: Create documents, append paragraphs and edit plain text.
+      operations:
+        - feishu-workspace.create-document
+        - feishu-workspace.append-paragraphs
+        - feishu-workspace.replace-text-block
+    wiki:
+      order: 6
+      title: 知识库
+      summary: 浏览知识空间、目录和节点对应的云文档。
+      metadata:
+        i18n:
+          en:
+            title: Knowledge bases
+            summary: Browse wiki spaces and find the cloud documents behind their nodes.
+      operations:
+        - feishu-workspace.list-wiki-spaces
+        - feishu-workspace.get-wiki-node
+        - feishu-workspace.list-wiki-nodes
+  operations:
+    calendar.list-calendars:
+      kind: application
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 查看日历列表
+      description: 列出已连接身份可见的个人日历、共享日历和资源日历，供你选择日程来源。
+      effect: none
+      operation: list-calendars
+      availability: host
+      permissions:
+        agenda:
+          resourceType: agenda
+          action: agenda.events.read
+    calendar.read-events:
+      kind: application
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 查看日程
+      description: 按时间范围查看所选日历里的日程。
+      effect: none
+      operation: read-events
+      availability: host
+      permissions:
+        agenda:
+          resourceType: agenda
+          action: agenda.events.read
+    calendar.update-event:
+      kind: application
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 修改日程
+      description: 让桌面端智能体修改已读取日程的标题、时间或地点，并写回原日历。
+      effect: external-unknown
+      operation: update-event
+      availability: host
+      permissions:
+        agenda:
+          resourceType: agenda
+          action: agenda.events.update
+    calendar.delete-event:
+      kind: application
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 删除日程
+      description: 让桌面端智能体从原日历删除一条已读取的日程。
+      effect: external-unknown
+      operation: delete-event
+      availability: host
+      permissions:
+        agenda:
+          resourceType: agenda
+          action: agenda.events.delete
+    messages.sendFeishuMessage:
+      kind: application
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 发送消息
+      description: 通过飞书机器人，将会话消息发给指定用户或群聊。
+      effect: external-unknown
+      operation: sendFeishuMessage
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: sendFeishuMessage
+    messages.updateFeishuCard:
+      kind: application
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 更新消息卡片
+      description: 在原消息中更新机器人发出的卡片内容。
+      effect: external-unknown
+      operation: updateFeishuCard
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: updateFeishuCard
+    message-ingress.decodeFeishuEvent:
+      kind: application
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 接收会话消息
+      description: 将飞书推送给机器人的消息接入 KeeCo 会话。
+      operation: decodeFeishuEvent
+      availability: host
+      permissions:
+        sessions:
+          resourceType: sessions
+          action: decodeFeishuEvent
+    notification-delivery.sendFeishuMessage:
+      kind: application
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 通过飞书发送通知
+      description: 通过飞书发送通知
+      operation: sendFeishuMessage
+      availability: host
+      permissions:
+        notifications:
+          resourceType: notifications
+          action: sendFeishuMessage
+    organization.orgSnapshotLoader:
+      kind: application
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 同步企业通讯录
+      description: 将飞书授权范围内的部门层级和成员同步到 KeeCo 企业通讯录。
+      operation: orgSnapshotLoader
+      availability: host
+      permissions:
+        directory:
+          resourceType: directory
+          action: orgSnapshotLoader
+    feishu-calendar.list-calendars:
+      kind: connector
+      entry: keeco-feishu
+      version: 2.0.0
+      title: 查询已连接账号的日历
+      description: 查询已连接账号的日历
+      connector: feishu-calendar
+      operation: list-calendars
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/list-calendars
+      permissions:
+        feishu.calendar:
+          resourceType: feishu.calendar
+          action: list-calendars
+          connection: feishu
+          scopeAlternatives:
+            calendar:calendar:read:
+              - calendar:calendar:read
+    feishu-calendar.read-events:
+      kind: connector
+      entry: keeco-feishu
+      version: 2.0.0
+      title: 查询已连接账号的日程
+      description: 查询已连接账号的日程
+      connector: feishu-calendar
+      operation: read-events
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/read-events
+      permissions:
+        feishu.calendar:
+          resourceType: feishu.calendar
+          action: read-events
+          connection: feishu
+          scopeAlternatives:
+            calendar:calendar.event:read:
+              - calendar:calendar.event:read
+    feishu-application-calendar-write.update-event:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 更新飞书日程
+      description: 更新飞书日程
+      connector: feishu-application-calendar-write
+      operation: update-event
+      effect: external-unknown
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/update-event
+      permissions:
+        feishu.calendar-event:
+          resourceType: feishu.calendar-event
+          action: update-event
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            calendar:calendar.event:update:
+              - calendar:calendar.event:update
+            calendar:calendar:
+              - calendar:calendar
+    feishu-application-calendar-write.delete-event:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 删除飞书日程
+      description: 删除飞书日程
+      connector: feishu-application-calendar-write
+      operation: delete-event
+      effect: external-unknown
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/delete-event
+      permissions:
+        feishu.calendar-event:
+          resourceType: feishu.calendar-event
+          action: delete-event
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            calendar:calendar.event:delete:
+              - calendar:calendar.event:delete
+            calendar:calendar:
+              - calendar:calendar
+    feishu-application-calendar.list-calendars:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 列出应用可访问的日历
+      description: 列出应用可访问的日历
+      connector: feishu-application-calendar
+      operation: list-calendars
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/list-calendars
+      permissions:
+        feishu.calendar:
+          resourceType: feishu.calendar
+          action: list-calendars
+          connection: feishu
+          identities:
+            - user
+            - app
+          scopeAlternatives:
+            calendar:calendar:read:
+              - calendar:calendar:read
+            calendar:calendar:readonly:
+              - calendar:calendar:readonly
+            calendar:calendar:
+              - calendar:calendar
+    feishu-application-calendar.read-events:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 读取应用可访问的日程
+      description: 读取应用可访问的日程
+      connector: feishu-application-calendar
+      operation: read-events
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/read-events
+      permissions:
+        feishu.calendar:
+          resourceType: feishu.calendar
+          action: read-events
+          connection: feishu
+          identities:
+            - user
+            - app
+          scopeAlternatives:
+            calendar:calendar.event:read:
+              - calendar:calendar.event:read
+            calendar:calendar:readonly:
+              - calendar:calendar:readonly
+            calendar:calendar:
+              - calendar:calendar
+    feishu-workspace.read-document:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 阅读文档
+      description: 读取你有权查看的飞书文档正文。
+      connector: feishu-workspace
+      operation: read-document
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/workspace-read-document
+      permissions:
+        feishu.workspace:
+          resourceType: feishu.workspace
+          action: read-document
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            docx:document:readonly:
+              - docx:document:readonly
+            docx:document:
+              - docx:document
+    feishu-workspace.list-document-blocks:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 查看文档段落
+      description: 分页查看文档块 ID 和可编辑段落的原文。
+      connector: feishu-workspace
+      operation: list-document-blocks
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/workspace-list-document-blocks
+      permissions:
+        feishu.workspace:
+          resourceType: feishu.workspace
+          action: list-document-blocks
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            docx:document:readonly:
+              - docx:document:readonly
+            docx:document:
+              - docx:document
+    feishu-workspace.create-document:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 新建文档
+      description: 在个人云盘根目录或指定文件夹创建带标题的空白文档。
+      connector: feishu-workspace
+      operation: create-document
+      effect: external-unknown
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/workspace-create-document
+      permissions:
+        feishu.workspace:
+          resourceType: feishu.workspace
+          action: create-document
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            docx:document:create:
+              - docx:document:create
+            docx:document:
+              - docx:document
+    feishu-workspace.append-paragraphs:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 追加文档段落
+      description: 将一个或多个普通文本段落追加到文档末尾。
+      connector: feishu-workspace
+      operation: append-paragraphs
+      effect: external-unknown
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/workspace-append-paragraphs
+      permissions:
+        feishu.workspace:
+          resourceType: feishu.workspace
+          action: append-paragraphs
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            docx:document:write_only:
+              - docx:document:write_only
+            docx:document:
+              - docx:document
+    feishu-workspace.replace-text-block:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 替换文档段落
+      description: 核对指定段落的原文后，替换该普通文本段落。
+      connector: feishu-workspace
+      operation: replace-text-block
+      effect: external-unknown
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/workspace-replace-text-block
+      permissions:
+        feishu.workspace:
+          resourceType: feishu.workspace
+          action: replace-text-block
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            read-and-write:
+              - docx:document:readonly
+              - docx:document:write_only
+            docx:document:
+              - docx:document
+    feishu-workspace.list-wiki-spaces:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.1.0
+      title: 查看知识空间
+      description: 分页列出当前飞书账号有权访问的知识空间。
+      connector: feishu-workspace
+      operation: list-wiki-spaces
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/workspace-list-wiki-spaces
+      permissions:
+        feishu.workspace:
+          resourceType: feishu.workspace
+          action: list-wiki-spaces
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            wiki:space:retrieve:
+              - wiki:space:retrieve
+            wiki:wiki:readonly:
+              - wiki:wiki:readonly
+            wiki:wiki:
+              - wiki:wiki
+    feishu-workspace.get-wiki-node:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 解析知识库链接
+      description: 从节点链接获取标题、文档类型和对应的云文档 ID。
+      connector: feishu-workspace
+      operation: get-wiki-node
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/workspace-get-wiki-node
+      permissions:
+        feishu.workspace:
+          resourceType: feishu.workspace
+          action: get-wiki-node
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            wiki:node:read:
+              - wiki:node:read
+            wiki:wiki:readonly:
+              - wiki:wiki:readonly
+            wiki:wiki:
+              - wiki:wiki
+    feishu-workspace.list-wiki-nodes:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 浏览知识库目录
+      description: 分页列出空间根目录或指定节点下的子页面。
+      connector: feishu-workspace
+      operation: list-wiki-nodes
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/workspace-list-wiki-nodes
+      permissions:
+        feishu.workspace:
+          resourceType: feishu.workspace
+          action: list-wiki-nodes
+          connection: feishu
+          identities:
+            - user
+          scopeAlternatives:
+            wiki:node:retrieve:
+              - wiki:node:retrieve
+            wiki:wiki:readonly:
+              - wiki:wiki:readonly
+            wiki:wiki:
+              - wiki:wiki
+    feishu-documents-personal.read-document:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 阅读个人文档
+      description: 阅读个人文档
+      connector: feishu-documents-personal
+      operation: read-document
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/read-document
+      permissions:
+        feishu.document:
+          resourceType: feishu.document
+          action: read-document
+          connection: feishu
+          identities:
+            - user
+            - app
+          scopeAlternatives:
+            docx:document:readonly:
+              - docx:document:readonly
+            docx:document:
+              - docx:document
+    feishu-documents-enterprise.read-document:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 阅读企业文档
+      description: 阅读企业文档
+      connector: feishu-documents-enterprise
+      operation: read-document
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/read-document
+      permissions:
+        feishu.document:
+          resourceType: feishu.document
+          action: read-document
+          connection: feishu
+          identities:
+            - user
+            - app
+          scopeAlternatives:
+            docx:document:readonly:
+              - docx:document:readonly
+            docx:document:
+              - docx:document
+    feishu-files-personal.list-files:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 列出个人文件夹内容
+      description: 列出个人文件夹内容
+      connector: feishu-files-personal
+      operation: list-files
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/list-files
+      permissions:
+        feishu.folder:
+          resourceType: feishu.folder
+          action: list-files
+          connection: feishu
+          identities:
+            - user
+            - app
+          scopeAlternatives:
+            space:document:retrieve:
+              - space:document:retrieve
+            drive:drive:readonly:
+              - drive:drive:readonly
+            drive:drive:
+              - drive:drive
+    feishu-files-enterprise.list-files:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 列出企业文件夹内容
+      description: 列出企业文件夹内容
+      connector: feishu-files-enterprise
+      operation: list-files
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/list-files
+      permissions:
+        feishu.folder:
+          resourceType: feishu.folder
+          action: list-files
+          connection: feishu
+          identities:
+            - user
+            - app
+          scopeAlternatives:
+            space:document:retrieve:
+              - space:document:retrieve
+            drive:drive:readonly:
+              - drive:drive:readonly
+            drive:drive:
+              - drive:drive
+    feishu-data-personal.read-sheet-range:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 读取个人电子表格单元格
+      description: 读取个人电子表格单元格
+      connector: feishu-data-personal
+      operation: read-sheet-range
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/read-sheet-range
+      permissions:
+        feishu.spreadsheet:
+          resourceType: feishu.spreadsheet
+          action: read-sheet-range
+          connection: feishu
+          identities:
+            - user
+            - app
+          scopeAlternatives:
+            sheets:spreadsheet:readonly:
+              - sheets:spreadsheet:readonly
+            sheets:spreadsheet:
+              - sheets:spreadsheet
+            drive:drive:readonly:
+              - drive:drive:readonly
+            drive:drive:
+              - drive:drive
+    feishu-data-personal.read-base-records:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 读取个人多维表格记录
+      description: 读取个人多维表格记录
+      connector: feishu-data-personal
+      operation: read-base-records
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/read-base-records
+      permissions:
+        feishu.base-table:
+          resourceType: feishu.base-table
+          action: read-base-records
+          connection: feishu
+          identities:
+            - user
+            - app
+          scopeAlternatives:
+            base:record:retrieve:
+              - base:record:retrieve
+    feishu-data-enterprise.read-sheet-range:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 读取企业电子表格单元格
+      description: 读取企业电子表格单元格
+      connector: feishu-data-enterprise
+      operation: read-sheet-range
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/read-sheet-range
+      permissions:
+        feishu.spreadsheet:
+          resourceType: feishu.spreadsheet
+          action: read-sheet-range
+          connection: feishu
+          identities:
+            - user
+            - app
+          scopeAlternatives:
+            sheets:spreadsheet:readonly:
+              - sheets:spreadsheet:readonly
+            sheets:spreadsheet:
+              - sheets:spreadsheet
+            drive:drive:readonly:
+              - drive:drive:readonly
+            drive:drive:
+              - drive:drive
+    feishu-data-enterprise.read-base-records:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 读取企业多维表格记录
+      description: 读取企业多维表格记录
+      connector: feishu-data-enterprise
+      operation: read-base-records
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/read-base-records
+      permissions:
+        feishu.base-table:
+          resourceType: feishu.base-table
+          action: read-base-records
+          connection: feishu
+          identities:
+            - user
+            - app
+          scopeAlternatives:
+            base:record:retrieve:
+              - base:record:retrieve
+    feishu-todos-personal.read-task:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 查看个人任务详情
+      description: 查看个人任务详情
+      connector: feishu-todos-personal
+      operation: read-task
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/read-task
+      permissions:
+        feishu.task:
+          resourceType: feishu.task
+          action: read-task
+          connection: feishu
+          identities:
+            - user
+            - app
+          scopeAlternatives:
+            task:task:read:
+              - task:task:read
+            task:task:write:
+              - task:task:write
+    feishu-todos-enterprise.read-task:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 查看企业任务详情
+      description: 查看企业任务详情
+      connector: feishu-todos-enterprise
+      operation: read-task
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/read-task
+      permissions:
+        feishu.task:
+          resourceType: feishu.task
+          action: read-task
+          connection: feishu
+          identities:
+            - user
+            - app
+          scopeAlternatives:
+            task:task:read:
+              - task:task:read
+            task:task:write:
+              - task:task:write
+    feishu-meetings-personal.read-transcript:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 读取个人妙记转写
+      description: 读取个人妙记转写
+      connector: feishu-meetings-personal
+      operation: read-transcript
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/read-transcript
+      permissions:
+        feishu.minute:
+          resourceType: feishu.minute
+          action: read-transcript
+          connection: feishu
+          identities:
+            - user
+            - app
+          scopeAlternatives:
+            minutes:minutes.transcript:export:
+              - minutes:minutes.transcript:export
+    feishu-meetings-enterprise.read-transcript:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 读取企业妙记转写
+      description: 读取企业妙记转写
+      connector: feishu-meetings-enterprise
+      operation: read-transcript
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/read-transcript
+      permissions:
+        feishu.minute:
+          resourceType: feishu.minute
+          action: read-transcript
+          connection: feishu
+          identities:
+            - user
+            - app
+          scopeAlternatives:
+            minutes:minutes.transcript:export:
+              - minutes:minutes.transcript:export
+    feishu-whiteboards-personal.read-nodes:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 读取个人画板节点
+      description: 读取个人画板节点
+      connector: feishu-whiteboards-personal
+      operation: read-nodes
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/read-nodes
+      permissions:
+        feishu.whiteboard:
+          resourceType: feishu.whiteboard
+          action: read-nodes
+          connection: feishu
+          identities:
+            - user
+            - app
+          scopeAlternatives:
+            board:whiteboard:node:read:
+              - board:whiteboard:node:read
+    feishu-whiteboards-enterprise.read-nodes:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 读取企业画板节点
+      description: 读取企业画板节点
+      connector: feishu-whiteboards-enterprise
+      operation: read-nodes
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/read-nodes
+      permissions:
+        feishu.whiteboard:
+          resourceType: feishu.whiteboard
+          action: read-nodes
+          connection: feishu
+          identities:
+            - user
+            - app
+          scopeAlternatives:
+            board:whiteboard:node:read:
+              - board:whiteboard:node:read
+    feishu-approvals-enterprise.read-instance:
+      kind: connector
+      entry: keeco-feishu
+      version: 1.0.0
+      title: 查看企业审批实例
+      description: 查看企业审批实例
+      connector: feishu-approvals-enterprise
+      operation: read-instance
+      effect: none
+      availability: host
+      input:
+        $ref: schemas/inputs.json#/$defs/read-instance
+      permissions:
+        feishu.approval-instance:
+          resourceType: feishu.approval-instance
+          action: read-instance
+          connection: feishu
+          identities:
+            - app
+          scopeAlternatives:
+            approval:approval:readonly:
+              - approval:approval:readonly
+            approval:instance:
+              - approval:instance
+            approval:approval:
+              - approval:approval

@@ -1765,7 +1765,7 @@ describe('AgentInputComposer', () => {
     const control = screen.getByRole('button', { name: '插件，当前 3 项' });
     const model = screen.getByRole('button', { name: '配置模型与执行偏好' });
     expect(control.closest('.agent-home-composer-actions')).toBeTruthy();
-    expect(control.querySelector('.lucide-blocks')).toBeTruthy();
+    expect(control.querySelector('[data-spectrum-icon="plugin"]')).toBeTruthy();
     expect(control.textContent).not.toContain('插件');
     expect(usage.compareDocumentPosition(control) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(control.compareDocumentPosition(model) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

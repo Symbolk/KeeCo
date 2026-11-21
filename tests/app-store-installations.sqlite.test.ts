@@ -11,7 +11,7 @@ import {
   SqliteAppStoreInstallations,
   type AppStoreCatalog,
   type AppStoreInstallations
-} from '../packages/app-store/dist/index.js';
+} from '@keeco/plugin-platform/resources';
 
 describe('App Store installation lifecycle / isolated SQLite', () => {
   let directory: string, db: SqliteDatabase, catalog: AppStoreCatalog, store: AppStoreInstallations;

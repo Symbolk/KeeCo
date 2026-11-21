@@ -52,6 +52,7 @@ import {
   validModelDispatchInput,
   sameModelDispatchInput,
   cancelledStreamedReadReceipt,
+  isSessionPlanWaitIntent,
   validNativeModelEntry,
   validNativeInputContinuation,
   validNativeInputSuccessor,
@@ -359,6 +360,11 @@ export class PgRunLedgerPort implements RunLedgerPort {
     )
       return { state: 'refused', reason: 'dispatch_resource_protocol_invalid' };
     if (
+      input.intent?.childWait &&
+      (input.kind !== 'tool' || !isSessionPlanWaitIntent(input.intent))
+    )
+      return { state: 'refused', reason: 'dispatch_child_wait_protocol_invalid' };
+    if (
       input.continuedFrom &&
       (!input.deferModelEntry ||
         input.kind !== 'model' ||
@@ -439,7 +445,7 @@ export class PgRunLedgerPort implements RunLedgerPort {
           const observed = this.mapExisting(existing, ownership.writerFence, input);
           if (!(
             input.reviewedResourceInputIds &&
-            atomicResourceIntent(existing.intent) &&
+            (atomicResourceIntent(existing.intent) || isSessionPlanWaitIntent(existing.intent)) &&
             (observed.state === 'in-flight' || observed.state === 'external-unknown')
           ))
             return observed;
@@ -460,7 +466,7 @@ export class PgRunLedgerPort implements RunLedgerPort {
         const run = runStatus.rows[0]!;
         if (
           row.kind === 'tool' &&
-          atomicResourceIntent(row.intent) &&
+          (atomicResourceIntent(row.intent) || isSessionPlanWaitIntent(row.intent)) &&
           row.writer_fence !== null &&
           row.writer_fence !== ownership.writerFence &&
           ['external-unknown', 'in-flight'].includes(row.dispatch_state) &&

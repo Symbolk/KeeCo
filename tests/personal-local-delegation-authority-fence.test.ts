@@ -5,21 +5,21 @@ import { beforeEach, afterEach, describe, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 // Pending A01 export requests (same note as the other personal-local
 // suites): deep-src imports until the sessions service index exports land.
-import { SqliteDelegationInboxStore } from '../packages/plugins/src/builtin/sessions/service/src/delegation-inbox-sqlite.js';
-import { RemoteDelegationService } from '../packages/plugins/src/builtin/sessions/service/src/delegation-remote.js';
-import type { RemoteDelegationExecutionPort } from '../packages/plugins/src/builtin/sessions/service/src/delegation-remote.js';
+import { SqliteDelegationInboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-sqlite.js';
+import { RemoteDelegationService } from '../packages/plugins/src/modules/sessions/service/src/delegation-remote.js';
+import type { RemoteDelegationExecutionPort } from '../packages/plugins/src/modules/sessions/service/src/delegation-remote.js';
 import type {
   DelegationOrderIdentity,
   DelegationOrderPayload
-} from '../packages/plugins/src/builtin/sessions/service/src/delegation-inbox.js';
+} from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox.js';
 import {
   evaluateAuthorityFence,
   storeDerivedSelf,
   DelegationAuthorityFenceError,
   type DelegationAuthorityFencePort
-} from '../packages/plugins/src/builtin/sessions/service/src/delegation-authority-fence.js';
-import type { DelegationBudgetLedgerPort } from '../packages/plugins/src/builtin/sessions/service/src/delegation-budget-ledger.js';
-import { DelegationBudgetUnavailableError } from '../packages/plugins/src/builtin/sessions/service/src/delegation-budget-ledger.js';
+} from '../packages/plugins/src/modules/sessions/service/src/delegation-authority-fence.js';
+import type { DelegationBudgetLedgerPort } from '../packages/plugins/src/modules/sessions/service/src/delegation-budget-ledger.js';
+import { DelegationBudgetUnavailableError } from '../packages/plugins/src/modules/sessions/service/src/delegation-budget-ledger.js';
 // A03's REAL EC-05c handoff coordinator — driving it (not hand-written fact
 // rows) is the proof that this fence reads A03's actual record semantics:
 // phase vocabulary, seal permanence, activation-once-at-epoch. The structural
@@ -29,7 +29,7 @@ import {
   buildManifest,
   type HandoffRecord,
   type HandoffStore
-} from '../packages/plugins/src/builtin/sessions/service/src/sync/handoff.js';
+} from '../packages/plugins/src/modules/sessions/service/src/sync/handoff.js';
 
 const T0 = new Date('2026-10-17T12:00:00.000Z');
 

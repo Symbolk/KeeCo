@@ -6,8 +6,8 @@ import { join } from 'node:path';
 import {
   readCodexDesktopRunning,
   readZCodeRunning
-} from '../packages/plugins/src/builtin/external-agents/native-desktop-running.js';
-import { NativeRunningAgents } from '../packages/plugins/src/builtin/external-agents/native-running.js';
+} from '../packages/plugins/src/modules/external-agents/native-desktop-running.js';
+import { NativeRunningAgents } from '../packages/plugins/src/modules/external-agents/native-running.js';
 
 // Fields consumed by this fixture after dispatching on the message method.
 type TestMessage = {

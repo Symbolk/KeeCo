@@ -269,3 +269,113 @@ describe('US11 delegation pump lane', () => {
     expect(h.errors.length).toBe(1);
   });
 });
+
+describe('child settlement notifications', () => {
+  it.each(['succeeded', 'failed', 'canceled'] as const)(
+    'observes a %s commit that preceded listener registration without waiting for the fallback',
+    async (status) => {
+      const h = harness();
+      const sessionId = await startSession(h);
+      const parent = (await h.store.getSession(scope, sessionId))!.mainRunId!;
+      await delegate(h, sessionId, parent, 'late-subscriber');
+      await h.delegations.settleChild(
+        scope,
+        actor,
+        sessionId,
+        'late-subscriber',
+        status === 'succeeded'
+          ? { status, output: { summary: 'ready' } }
+          : status === 'failed'
+            ? { status, failure: { code: 'failed', message: 'failed' } }
+            : { status }
+      );
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        let woke = false;
+        const waiting = h.delegations
+          .waitForSettlement(scope, sessionId, 'late-subscriber', 1000)
+          .then(() => {
+            woke = true;
+          });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(woke).toBe(true);
+        await waiting;
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    }
+  );
+
+  it('notifies an existing subscriber and keeps a late read from removing a newer listener', async () => {
+    const h = harness();
+    const sessionId = await startSession(h);
+    const parent = (await h.store.getSession(scope, sessionId))!.mainRunId!;
+    await delegate(h, sessionId, parent, 'racing-subscriber');
+    const delayed = Promise.withResolvers<Awaited<ReturnType<typeof h.store.getDelegation>>>();
+    const get = vi.spyOn(h.store, 'getDelegation').mockImplementationOnce(() => delayed.promise);
+    const abort = new AbortController();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const old = h.delegations.waitForSettlement(
+        scope,
+        sessionId,
+        'racing-subscriber',
+        1000,
+        abort.signal
+      );
+      abort.abort();
+      await old;
+      let woke = false;
+      const current = h.delegations
+        .waitForSettlement(scope, sessionId, 'racing-subscriber', 1000)
+        .then(() => {
+          woke = true;
+        });
+      delayed.resolve(null);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(woke).toBe(false);
+      await h.delegations.settleChild(scope, actor, sessionId, 'racing-subscriber', {
+        status: 'succeeded',
+        output: { summary: 'ready' }
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(woke).toBe(true);
+      await current;
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      get.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('cleans up a failed durable read and preserves the cross-worker fallback', async () => {
+    const h = harness();
+    const sessionId = await startSession(h);
+    const parent = (await h.store.getSession(scope, sessionId))!.mainRunId!;
+    await delegate(h, sessionId, parent, 'remote');
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const get = vi
+      .spyOn(h.store, 'getDelegation')
+      .mockRejectedValueOnce(new Error('storage unavailable'));
+    try {
+      await expect(
+        h.delegations.waitForSettlement(scope, sessionId, 'remote', 1000)
+      ).rejects.toThrow('storage unavailable');
+      expect(vi.getTimerCount()).toBe(0);
+      let woke = false;
+      const waiting = h.delegations.waitForSettlement(scope, sessionId, 'remote', 1000).then(() => {
+        woke = true;
+      });
+      await vi.advanceTimersByTimeAsync(999);
+      expect(woke).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await waiting;
+      expect(woke).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      get.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+});

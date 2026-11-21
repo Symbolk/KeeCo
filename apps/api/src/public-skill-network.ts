@@ -1,4 +1,4 @@
-import { PublicSkillSource, SkillHubError } from '@keeco/plugins/builtin/skills';
+import { PublicSkillSource, SkillHubError } from '@keeco/plugins/skills';
 import { WebSearchError, type SafeWebTransport } from '@keeco/websearch';
 
 /** Public packages use the deployment's normal DNS/proxy and current tenant egress rules. */

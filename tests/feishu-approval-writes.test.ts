@@ -7,8 +7,8 @@ import {
   EgressService,
   type ConnectorExec
 } from '@keeco/connections';
-import { createFeishuApprovalWriter } from '../packages/plugins/src/builtin/connectors/feishu/approval-writes.js';
-import { feishuProviderDefinition } from '../packages/plugins/src/builtin/connectors/feishu/provider.js';
+import { createFeishuApprovalWriter } from '../packages/plugins/src/modules/feishu/provider/approval-writes.js';
+import { feishuProviderDefinition } from '../packages/plugins/src/modules/feishu/provider/provider.js';
 
 const resource = { approvalCode: 'definition-original', instanceCode: 'instance-original' };
 const task = { ...resource, taskId: 'task-original' };

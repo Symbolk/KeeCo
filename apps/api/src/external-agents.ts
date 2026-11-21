@@ -10,7 +10,7 @@ import type {
   DesktopExternalAgentSetup,
   DesktopExternalAgentLibrary,
   NativeAgentCatalogLinks
-} from '@keeco/plugins/builtin/external-agents';
+} from '@keeco/plugins/external-agents';
 import { z } from 'zod';
 import type { CapabilityPermissions } from '@keeco/execution-plane';
 

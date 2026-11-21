@@ -14,10 +14,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterEach, expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
-import {
-  RepositoryComparisonReader,
-  repositoryTrackingRef
-} from '@keeco/plugins/builtin/project-files';
+import { RepositoryComparisonReader, repositoryTrackingRef } from '@keeco/plugins/project-files';
 import type { RemoteRepositoryView } from '@keeco/contracts';
 const execute = promisify(execFile);
 const roots: string[] = [];

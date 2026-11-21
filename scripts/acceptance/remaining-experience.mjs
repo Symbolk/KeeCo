@@ -6,7 +6,7 @@ import { resolve } from 'node:path';
 import { chromium } from 'playwright';
 import { loadConfig } from '@keeco/config';
 import { createPool } from '@keeco/storage';
-import { PgNotificationStore } from '@keeco/notifications';
+import { PgNotificationStore } from '@keeco/plugins/notifications';
 
 const fixture = JSON.parse(await readFile('.local/control-audit/browser-environment.json', 'utf8'));
 const info = JSON.parse(await readFile(process.env.COMMUNITY_PREVIEW_INFO, 'utf8'));

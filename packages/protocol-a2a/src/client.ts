@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { AgentCard, Role, TaskState } from '@a2a-js/sdk';
 import type {
   CancelTaskRequest,
@@ -387,6 +388,97 @@ export function classifySendFailure(error: unknown): FailureClassification {
     };
   }
   return { kind: 'unknown', reason: 'network', detail };
+}
+
+export function approvedCardClient(
+  cardJson: unknown,
+  baseUrl: string,
+  baseFetch: typeof fetch
+): Promise<Client> {
+  const card = AgentCard.fromJSON(cardJson);
+  const iface = (card.supportedInterfaces ?? []).find(
+    (candidate) => candidate.protocolBinding === 'JSONRPC'
+  );
+  if (!iface) throw new Error(`approved card declares no JSONRPC interface`);
+  const urlOrigin = new URL(iface.url).origin;
+  const approvedOrigin = new URL(baseUrl).origin;
+  if (urlOrigin !== approvedOrigin)
+    throw new Error(
+      `approved card points at ${urlOrigin}, outside the approved origin ${approvedOrigin}`
+    );
+  const factory = new ClientFactory({
+    transports: [new JsonRpcTransportFactory({ fetchImpl: guardedFetchFor(baseUrl, baseFetch) })]
+  });
+  return factory.createFromAgentCard(card);
+}
+
+// A Session Run supplies the durable call identity and guards retries before dispatch.
+export async function sendRegisteredAgentMessage(input: {
+  cardJson: unknown;
+  cardUrl: string;
+  fetch: typeof fetch;
+  messageId: string;
+  prompt: string;
+  signal: AbortSignal;
+  contextId: string | null;
+  onContext: (id: string) => Promise<void>;
+}): Promise<string> {
+  const client = await approvedCardClient(input.cardJson, input.cardUrl, async (url, init) => {
+    const response = await input.fetch(url, init);
+    if (!response.body) return response;
+    let bytes = 0;
+    const bounded = response.body.pipeThrough(
+      new TransformStream<Uint8Array, Uint8Array>({
+        transform(chunk, controller) {
+          bytes += chunk.byteLength;
+          if (bytes > 1024 * 1024) throw new Error('a2a_response_too_large');
+          controller.enqueue(chunk);
+        }
+      })
+    );
+    return new Response(bounded, { status: response.status, headers: response.headers });
+  });
+  const options = { signal: input.signal };
+  let result = await client.sendMessage(
+    {
+      tenant: '',
+      metadata: {},
+      message: {
+        messageId: input.messageId,
+        contextId: input.contextId ?? '',
+        taskId: '',
+        role: Role.ROLE_USER,
+        parts: [textPart(input.prompt)],
+        metadata: { [A2A_DEPTH_METADATA_KEY]: 1 },
+        extensions: [],
+        referenceTaskIds: []
+      },
+      configuration: {
+        acceptedOutputModes: ['text/plain'],
+        taskPushNotificationConfig: undefined,
+        returnImmediately: false
+      }
+    },
+    options
+  );
+  if (result.contextId) await input.onContext(result.contextId);
+  if ('messageId' in result) return visibleText(result.parts);
+  const taskId = result.id;
+  while (['TASK_STATE_SUBMITTED', 'TASK_STATE_WORKING'].includes(snapshotOfTask(result).state)) {
+    await delay(750, undefined, { signal: input.signal });
+    result = await client.getTask({ id: taskId, tenant: '' }, options);
+  }
+  if (snapshotOfTask(result).state !== 'TASK_STATE_COMPLETED')
+    throw new Error('a2a_task_incomplete');
+  const artifacts = result.artifacts.flatMap((artifact) => artifact.parts);
+  return visibleText(artifacts.length ? artifacts : (result.status?.message?.parts ?? []));
+}
+function visibleText(parts: Message['parts']): string {
+  const output = parts
+    .flatMap((part) => (part.content?.$case === 'text' ? [part.content.value] : []))
+    .join('');
+  if (!output.trim()) throw new Error('a2a_text_response_missing');
+  return output;
 }
 
 export class A2AOutboundService {
@@ -948,24 +1040,7 @@ export class A2AOutboundService {
   private async clientFor(peer: A2AApprovedPeer): Promise<Client> {
     const cached = this.clients.get(peer.peerId);
     if (cached) return cached;
-    const card = AgentCard.fromJSON(peer.cardJson);
-    const iface = (card.supportedInterfaces ?? []).find(
-      (candidate) => candidate.protocolBinding === 'JSONRPC'
-    );
-    if (!iface)
-      throw new Error(`approved card for peer ${peer.peerId} declares no JSONRPC interface`);
-    const urlOrigin = new URL(iface.url).origin;
-    const approvedOrigin = new URL(peer.baseUrl).origin;
-    if (urlOrigin !== approvedOrigin)
-      throw new Error(
-        `approved card for peer ${peer.peerId} points at ${urlOrigin}, outside the approved origin ${approvedOrigin}`
-      );
-    const factory = new ClientFactory({
-      transports: [
-        new JsonRpcTransportFactory({ fetchImpl: guardedFetchFor(peer.baseUrl, this.baseFetch) })
-      ]
-    });
-    const created = factory.createFromAgentCard(card);
+    const created = approvedCardClient(peer.cardJson, peer.baseUrl, this.baseFetch);
     this.clients.set(peer.peerId, created);
     return created;
   }

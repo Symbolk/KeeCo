@@ -1,4 +1,28 @@
-import { documentAssetLocalization, localizedAssetField } from '@keeco/contracts';
+import { createMobilePlugin as agenda } from '@keeco/plugins/agenda/mobile';
+import { createMobilePlugin as calendar } from '@keeco/plugins/calendar/mobile';
+import { createMobilePlugin as computer } from '@keeco/plugins/computer/mobile';
+import { createMobilePlugin as contacts } from '@keeco/plugins/contacts/mobile';
+import { createMobilePlugin as deviceActions } from '@keeco/plugins/device-actions/mobile';
+import { createMobilePlugin as deviceLink } from '@keeco/plugins/device-link/mobile';
+import { createMobilePlugin as directory } from '@keeco/plugins/directory/mobile';
+import { createMobilePlugin as documents } from '@keeco/plugins/documents/mobile';
+import { createMobilePlugin as enterpriseLink } from '@keeco/plugins/enterprise-link/mobile';
+import { createMobilePlugin as files } from '@keeco/plugins/files/mobile';
+import { createMobilePlugin as meeting } from '@keeco/plugins/meeting/mobile';
+import { createMobilePlugin as notifications } from '@keeco/plugins/notifications/mobile';
+import { createMobilePlugin as photos } from '@keeco/plugins/photos/mobile';
+import { createMobilePlugin as projects } from '@keeco/plugins/projects/mobile';
+import { createMobilePlugin as sessions } from '@keeco/plugins/sessions/mobile';
+import { createMobilePlugin as sms } from '@keeco/plugins/sms/mobile';
+import { createMobilePlugin as todos } from '@keeco/plugins/todos/mobile';
+import {
+  documentAssetLocalization,
+  pluginCatalogTags,
+  pluginReleaseIcons,
+  pluginComponentPresentation,
+  localizedAssetField,
+  pluginDeclarationDisplay
+} from '@keeco/contracts';
 import { mobilePluginPayloads } from '@keeco/contracts/mobile-native-bridge';
 import type { TrustedEntryHandler } from './trusted-engine-core.js';
 import {
@@ -7,8 +31,10 @@ import {
   type StandardActor
 } from '@keeco/plugin-platform/portable';
 import {
+  createCordisInventory,
   HostBundleOwner,
   initializeHostBundle,
+  hostBundleRestoreFilter,
   readHostBundle,
   type Composition
 } from '@keeco/plugins/composition/portable';
@@ -28,6 +54,26 @@ import type { RunStore } from '@keeco/agent-runtime/portable';
 import type { PluginComponentBinding } from '@keeco/contracts';
 import type { TrustedLocalOwnerView } from './trusted-entries.js';
 import { openBundleArtifacts } from './bundle-artifacts.js';
+
+const mobileEntries = {
+  agenda,
+  calendar,
+  computer,
+  contacts,
+  'device-actions': deviceActions,
+  'device-link': deviceLink,
+  directory,
+  documents,
+  'enterprise-link': enterpriseLink,
+  files,
+  meeting,
+  notifications,
+  photos,
+  projects,
+  sessions,
+  sms,
+  todos
+};
 
 type PolicyDomain = 'todos' | 'directory' | 'agenda' | 'notifications' | 'computer';
 type Domain =
@@ -51,7 +97,7 @@ type Host = {
   destination: string;
   active(): boolean;
   probe(): Promise<void>;
-  activate?(): Promise<() => Promise<void>>;
+  activate?(ctx: import('@keeco/cordis').Context): Promise<() => Promise<void>>;
 };
 
 /** Native hosts use the same Standard installation owner and the original
@@ -67,6 +113,7 @@ export async function openTrustedPluginRegistry(input: {
   runs: Pick<RunStore, 'getRun' | 'revalidateSessionRun'>;
   permissions: Pick<CapabilityPermissions, 'attachApplications'>;
   resolve(): Promise<TrustedLocalOwnerView | null>;
+  context?: import('@keeco/cordis').Context;
   composition: Composition;
   artifacts?: import('@keeco/plugin-platform/portable').StandardArtifactPort;
 }) {
@@ -109,7 +156,7 @@ export async function openTrustedPluginRegistry(input: {
   const host = new HostBundleOwner({
     bundles: bundles.filter(
       (bundle) =>
-        !['@keeco/bundle-documents', '@keeco/bundle-meeting'].includes(bundle.supply.packageKey)
+        !['@keeco/plugins/documents', '@keeco/plugins/meeting'].includes(bundle.supply.packageKey)
     ),
     composition: input.composition,
     platform: 'mobile',
@@ -117,7 +164,7 @@ export async function openTrustedPluginRegistry(input: {
   });
   const shared = new HostBundleOwner({
     bundles: bundles.filter((bundle) =>
-      ['@keeco/bundle-documents', '@keeco/bundle-meeting'].includes(bundle.supply.packageKey)
+      ['@keeco/plugins/documents', '@keeco/plugins/meeting'].includes(bundle.supply.packageKey)
     ),
     composition: input.composition,
     platform: 'mobile',
@@ -159,7 +206,9 @@ export async function openTrustedPluginRegistry(input: {
   });
   let restored: Promise<void> | undefined;
   const restore = async () => {
-    restored ??= service.restoreProcessResources(['bundle-host']).then(() => {});
+    restored ??= service
+      .restoreProcessResources(['bundle-host'], hostBundleRestoreFilter(bundles))
+      .then(() => {});
     await restored;
   };
   const ensureProfile = async () => {
@@ -304,13 +353,23 @@ export async function openTrustedPluginRegistry(input: {
     [
       'plugin.packages.list',
       async (raw) => {
-        mobilePluginPayloads['plugin.packages.list'].parse(raw ?? null);
+        const request = mobilePluginPayloads['plugin.packages.list'].parse(raw ?? null);
+        if (request?.inventory === 'cordis') {
+          const { actor } = await identities();
+          await service.assertAction(actor, 'read');
+          const inventory = createCordisInventory(bundles);
+          inventory.host(input.composition.snapshot(), input.context);
+          return { items: inventory.entries() };
+        }
         return {
           packages: (await service.listRevisions(await ensureProfile())).map((revision) => {
             const bundled = bundles.find(
               (b) =>
                 b.supply.packageKey === revision.packageKey && b.supply.digest === revision.digest
             );
+            const icons = bundled
+              ? pluginReleaseIcons(bundled.supply, bundled.supply.files)
+              : pluginReleaseIcons(revision);
             const fields = documentAssetLocalization(revision.originalManifest);
             const description = localizedAssetField(fields, 'description');
             return {
@@ -318,9 +377,11 @@ export async function openTrustedPluginRegistry(input: {
               packageKey: revision.packageKey,
               originalVersion: revision.originalVersion,
               digest: revision.digest,
+              ...pluginCatalogTags(fields),
+              ...(icons.root ? { icon: icons.root } : {}),
               ...(bundled
                 ? {
-                    hostKey: bundled.supply.packageKey.replace(/^@keeco\/bundle-/, ''),
+                    hostKey: bundled.supply.packageKey.replace(/^@keeco\/plugins\//, ''),
                     publisher: 'KeeCo',
                     name: description || revision.packageKey
                   }
@@ -334,7 +395,18 @@ export async function openTrustedPluginRegistry(input: {
                       en: localizedAssetField(fields, 'description', 'en')
                     }
                   }),
-              components: revision.components.map(({ id, name, kind }) => ({ id, name, kind }))
+              ...(revision.components.some((part) => part.kind === 'bundle-host')
+                ? pluginDeclarationDisplay(revision)
+                : {}),
+              components: revision.components.map(({ id, name, kind, descriptor }) => ({
+                id,
+                name,
+                kind,
+                ...(icons[id] ? { icon: icons[id] } : {}),
+                ...(kind === 'agent-skill' || kind === 'mcp-server'
+                  ? pluginComponentPresentation(name, descriptor)
+                  : {})
+              }))
             };
           })
         };
@@ -424,14 +496,7 @@ export async function openTrustedPluginRegistry(input: {
         await input.composition.mountAll([
           {
             name: entry.name!,
-            plugin: {
-              name: entry.id,
-              async apply(ctx) {
-                if (!implementation.active()) throw new Error('plugin_host_unavailable');
-                await implementation.probe();
-                if (implementation.activate) await ctx.effect(implementation.activate);
-              }
-            }
+            plugin: mobileEntries[domain](implementation)
           }
         ]);
       return {

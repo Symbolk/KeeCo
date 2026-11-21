@@ -9,13 +9,13 @@ import {
   readingPositionOf,
   type SessionStore,
   type SessionProjectionStore
-} from '@keeco/plugins/builtin/sessions';
+} from '@keeco/plugins/sessions';
 import {
   memoryMaterialDigest,
   parseResourceMemoryMaterials,
   type ResourceMemoryProvider,
   type ResourceMemoryMaterials
-} from '@keeco/plugins/builtin/memory/portable';
+} from '@keeco/plugins/memory/portable';
 
 export interface MemoryCallReader {
   read(

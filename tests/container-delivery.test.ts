@@ -12,6 +12,7 @@ import {
   checkWorkspaceManifestCoverage,
   evaluateContextWalk,
   isContextDenied,
+  parseDockerfile,
   runStaticChecks
 } from '../scripts/check-container.mjs';
 
@@ -32,6 +33,7 @@ function makeContextFixture(): string {
   write('package.json', '{"name":"fixture","workspaces":["apps/*","packages/*","src/client"]}\n');
   write('package-lock.json', JSON.stringify({ packages: {} }));
   write('.npmrc');
+  write('.prettierrc.json', '{"singleQuote":true}\n');
   write('tsconfig.json');
   write('tsconfig.base.json');
   write('apps/api/package.json');
@@ -45,6 +47,7 @@ function makeContextFixture(): string {
   write('migrations/0001_init.sql');
   write('deploy/container.yaml');
   write('public/logo.svg');
+  write('scripts/build-plugin-bundles.mjs');
   // Markers that must never enter the context:
   write('.env'); // root env
   write('config/custom.yaml'); // custom-named operator configuration
@@ -76,6 +79,7 @@ describe('build context whitelist (.dockerignore)', () => {
       expect(included.sort()).toEqual(
         [
           '.npmrc',
+          '.prettierrc.json',
           'apps/api/package.json',
           'apps/api/src/index.ts',
           'deploy/container.yaml',
@@ -86,6 +90,7 @@ describe('build context whitelist (.dockerignore)', () => {
           'packages/contracts/src/index.ts',
           'packages/future-workspace/package.json',
           'public/logo.svg',
+          'scripts/build-plugin-bundles.mjs',
           'src/client/package.json',
           'src/client/src/main.ts',
           'tsconfig.base.json',
@@ -129,6 +134,40 @@ describe('build context whitelist (.dockerignore)', () => {
   it('denies operator and local paths under the real repository rules', async () => {
     const { violations } = await checkContextRules(repoRoot);
     expect(violations).toEqual([]);
+  });
+
+  it('copies the plugin bundle builder and its formatting policy before the application build', () => {
+    const text = dockerfile();
+    const build = parseDockerfile(text).find((stage) => stage.name === 'build');
+    const instructions = (
+      text.split(/(?=^FROM\s)/m).find((stage) => /^FROM\s+\S+\s+AS\s+build$/im.test(stage)) ?? ''
+    )
+      .split('\n')
+      .map((line) => line.trim());
+    const buildIndex = instructions.findIndex(
+      (line) => /^RUN\s/.test(line) && line.includes('npm run "${KEECO_IMAGE_BUILD}"')
+    );
+    const defaultBuild = instructions.indexOf('ARG KEECO_IMAGE_BUILD=build');
+    expect(defaultBuild).toBeGreaterThanOrEqual(0);
+    expect(defaultBuild).toBeLessThan(buildIndex);
+    expect(buildIndex).toBeGreaterThanOrEqual(0);
+    for (const [source, dest] of [
+      ['scripts/build-plugin-bundles.mjs', 'scripts/'],
+      ['.prettierrc.json', './']
+    ] as const) {
+      // Multiple inputs may share a COPY; they must still land at the required
+      // build-stage destination before npm starts building the application.
+      expect(build?.copies).toContainEqual({
+        flags: {},
+        sources: expect.arrayContaining([source]),
+        dest
+      });
+      const copyIndex = instructions.findIndex(
+        (line) => /^COPY\s/.test(line) && line.split(/\s+/).slice(1, -1).includes(source)
+      );
+      expect(copyIndex, source).toBeGreaterThanOrEqual(0);
+      expect(copyIndex, source).toBeLessThan(buildIndex);
+    }
   });
 
   it('prunes excluded directories: a file under them is never re-included', () => {

@@ -8,7 +8,7 @@ import { loadConfig, configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
 import { createPool, migrate } from '@keeco/storage';
 import { buildApp } from '../../apps/api/dist/app.js';
-import { builtinModules } from '@keeco/plugins/builtin';
+import { builtinModules } from '@keeco/plugins/catalog';
 import { dropTestSchema } from '../../tests/helpers/bounded-test-database.ts';
 const test = await loadConfig('.local/test-database.yaml');
 if (!test.database) throw Error('Independent TEST database required');

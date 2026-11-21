@@ -11,7 +11,7 @@ import {
   PgNotificationStore,
   type CreateNotification,
   type NotificationStore
-} from '@keeco/notifications';
+} from '@keeco/plugins/notifications';
 
 /**
  * P15 batch 1 contract: user notifications (legacy notifications module —

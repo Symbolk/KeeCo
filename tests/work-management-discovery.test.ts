@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { NativeAgentTools } from '@keeco/execution-plane';
-import { workManagementSpecs } from '@keeco/plugins/builtin/work-management';
+import { workManagementSpecs } from '@keeco/plugins/work-management';
 import { InMemoryRunStore } from '@keeco/agent-runtime';
-import { searchToolCatalog } from '@keeco/plugins/builtin/sessions';
+import { searchToolCatalog } from '@keeco/plugins/sessions';
 
 describe('project/session discovery from everyday requests', () => {
   const native = new NativeAgentTools({ store: new InMemoryRunStore() });

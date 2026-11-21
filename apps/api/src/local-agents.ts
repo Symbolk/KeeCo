@@ -1,4 +1,4 @@
-import { AgentAppStoreSource, type PluginResourceServices } from '@keeco/plugins/composition';
+import { AgentPublicationSource, type PluginResourceServices } from '@keeco/plugins/composition';
 import { agentStorePublisher } from './agent-store-publication.js';
 import { registerWorkflowCatalogRoutes } from './workflow-catalog.js';
 import { registerWorkflowInstallationRoutes } from './workflow-installations.js';
@@ -27,7 +27,7 @@ import {
   AgentPlatformError,
   CandidatePluginResolutionService,
   type AgentAuthoringAuthorization
-} from '@keeco/plugins/builtin/agents';
+} from '@keeco/plugins/agents';
 import {
   agentPinAuthorityOf,
   modelPublicationResolver,
@@ -42,7 +42,7 @@ import { registerAgentNativeBuildRoutes } from './agent-native-build.js';
 import { registerAgentCandidateConfigurationRoutes } from './agent-candidate-configuration.js';
 import { registerAgentInstallationConfigurationRoutes } from './agent-installation-configuration.js';
 import { registerAgentCenterRoutes } from './agent-center.js';
-import type { SessionStore } from '@keeco/plugins/builtin/sessions';
+import type { SessionStore } from '@keeco/plugins/sessions';
 import { registerAgentSessionDebugRoutes } from './agent-session-debug.js';
 import { assertLocalGraphPlan } from './local-graph.js';
 import { registerAgentPluginResolutionRoutes } from './agent-plugin-resolutions.js';
@@ -219,7 +219,7 @@ export async function openLocalAgents(options: {
       (request as { keecoPrincipal?: Principal | null }).keecoPrincipal ?? null
   });
   const agentSource = options.pluginResources
-    ? new AgentAppStoreSource(
+    ? new AgentPublicationSource(
         options.pluginResources.catalog,
         store,
         {

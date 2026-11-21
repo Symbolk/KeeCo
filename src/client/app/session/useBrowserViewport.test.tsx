@@ -25,6 +25,7 @@ beforeEach(() => {
   width = 700;
   height = 900;
   onError.mockReset();
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true);
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -132,4 +133,21 @@ it('surfaces resize failure and retries after a new measurement', async () => {
   resize();
   await settle();
   expect(interactionsApi.resizeViewport).toHaveBeenCalledTimes(2);
+});
+
+it('lets the foreground window size the page and remeasures when focus returns', async () => {
+  render(<Surface />);
+  await settle();
+  act(() => window.dispatchEvent(new Event('blur')));
+  width = 820;
+  resize();
+  await settle();
+  expect(interactionsApi.resizeViewport).toHaveBeenCalledTimes(1);
+  act(() => window.dispatchEvent(new Event('focus')));
+  await settle();
+  expect(interactionsApi.resizeViewport).toHaveBeenLastCalledWith(
+    'browser-resource',
+    { width: 820, height, deviceScaleFactor: 2 },
+    'controller'
+  );
 });

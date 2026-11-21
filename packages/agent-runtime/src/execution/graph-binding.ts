@@ -9,6 +9,14 @@ export const GRAPH_BINDING_VERSION = 'execution-graph/v1';
 /** Non-secret graph execution closure. Absent on historical agent-loop runs. */
 export interface BoundGraph {
   readonly version: typeof GRAPH_BINDING_VERSION;
+  readonly fragment?: {
+    version: 'session-fragment/v1';
+    parentRunId: string;
+    callId: string;
+    proposal: import('@keeco/contracts').SessionPlan;
+    schemaDigest: string;
+    capabilityDigest: string;
+  };
   readonly planDigest: string;
   readonly definitionDigest: string;
   readonly artifactRevisionDigest: string;
@@ -38,6 +46,17 @@ export function assertBoundGraph(graph: BoundGraph, checkModel: (model: BoundMod
     graph.nodes.length > 1024
   )
     throw new Error('execution binding: invalid graph closure');
+  if (
+    graph.fragment &&
+    (graph.fragment.version !== 'session-fragment/v1' ||
+      !id(graph.fragment.parentRunId) ||
+      !id(graph.fragment.callId) ||
+      !digest(graph.fragment.schemaDigest) ||
+      !digest(graph.fragment.capabilityDigest) ||
+      graph.models.length ||
+      graph.nodes.length)
+  )
+    throw new Error('invalid_session_fragment_binding');
   const dependencies = new Set<string>();
   for (const pin of graph.models) {
     if (!id(pin.dependencyId) || dependencies.has(pin.dependencyId) || !digest(pin.revisionDigest))

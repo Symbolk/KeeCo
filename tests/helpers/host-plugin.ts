@@ -11,13 +11,13 @@ export function hostPluginAuthority(
 ) {
   const platform = host.pluginPlatform!;
   return new LocalPluginAuthority({
-    packageKey: `@keeco/bundle-${key}`,
+    packageKey: `@keeco/plugins/${key}`,
     service: () => platform.service,
     store: () => platform.store,
     host: () => platform.hostBundles!,
     database: host.runtime.context.sqliteDatabase,
     currentOwner: () => host.owners.current(),
-    lifetime: () => platform.hostBundles!.lifetime(`@keeco/bundle-${key}`)
+    lifetime: () => platform.hostBundles!.lifetime(`@keeco/plugins/${key}`)
   });
 }
 

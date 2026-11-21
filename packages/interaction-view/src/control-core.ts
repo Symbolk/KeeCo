@@ -15,7 +15,7 @@
  */
 
 import type { InteractionStore } from '@keeco/interaction-runtime';
-import type { ActionReceipt, SemanticAction } from '@keeco/interaction-contracts';
+import type { ActionReceipt, HumanControlAction } from '@keeco/interaction-contracts';
 
 /** Opaque controller token issued when a human takeover is granted. */
 export interface ControllerToken {
@@ -47,14 +47,14 @@ export interface TransformLookup {
 /** The executor that actually runs admitted actions (service act path). */
 export interface ControlExecutor {
   execute(input: {
-    action: SemanticAction;
+    action: HumanControlAction;
     controllerToken: ControllerToken;
   }): Promise<{ receipt: ActionReceipt } | { refused: { code: string; message: string } }>;
 }
 
 export interface ControlLogEntry {
   readonly at: string;
-  readonly actionKind: SemanticAction['kind'];
+  readonly actionKind: HumanControlAction['kind'];
   readonly targetRef: string | null;
 }
 
@@ -68,6 +68,7 @@ export const HANDOFF_PENDING_STATES = [
 
 export class ControlChannel {
   private readonly tokens = new Map<string, ControllerToken>();
+  private readonly pendingControl = new Map<string, Promise<void>>();
   private readonly log: ControlLogEntry[] = [];
 
   constructor(
@@ -79,6 +80,24 @@ export class ControlChannel {
       throw new Error('controller_token_source_required');
     }
   ) {}
+
+  /** Order mutations across HTTP requests and watch lanes for the same resource.
+   * Each operation checks its own lease after the previous operation settles. */
+  async withResourceControl<T>(resourceId: string, run: () => Promise<T>): Promise<T> {
+    const previous = this.pendingControl.get(resourceId) ?? Promise.resolve();
+    let release!: () => void;
+    const turn = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    this.pendingControl.set(resourceId, turn);
+    try {
+      await previous;
+      return await run();
+    } finally {
+      release();
+      if (this.pendingControl.get(resourceId) === turn) this.pendingControl.delete(resourceId);
+    }
+  }
 
   /** Grant a controller token after LeaseManager.takeover succeeded. */
   grantToken(input: Omit<ControllerToken, 'token'> & { token?: string }): ControllerToken {
@@ -110,12 +129,18 @@ export class ControlChannel {
    */
   async submit(input: {
     token: string;
-    action: SemanticAction;
+    action: HumanControlAction;
   }): Promise<
     | { receipt: ActionReceipt }
     | { refused: { at: 'control_boundary'; code: ControlRefusal; message: string } }
     | { refused: { at: 'executor'; code: string; message: string } }
   > {
+    const token = this.tokens.get(input.token);
+    if (!token) return this.refuse('token_unknown', 'controller token is not known here');
+    return this.withResourceControl(token.resourceId, () => this.submitCurrent(input));
+  }
+
+  private async submitCurrent(input: { token: string; action: HumanControlAction }) {
     const authorized = await this.authorize(input.token);
     if ('refused' in authorized) return authorized;
     const token = authorized.token;
@@ -138,7 +163,11 @@ export class ControlChannel {
     this.appendLog(input.action);
     if ('refused' in executed)
       return {
-        refused: { at: 'executor', code: executed.refused.code, message: executed.refused.message }
+        refused: {
+          at: 'executor' as const,
+          code: executed.refused.code,
+          message: executed.refused.message
+        }
       };
     return executed;
   }
@@ -202,7 +231,7 @@ export class ControlChannel {
     return { refused: { at: 'control_boundary', code, message } };
   }
 
-  private appendLog(action: SemanticAction): void {
+  private appendLog(action: HumanControlAction): void {
     this.log.push({
       at: this.now().toISOString(),
       actionKind: action.kind,

@@ -2,16 +2,12 @@ import { describe, it, expect, vi } from 'vitest';
 import Fastify from 'fastify';
 import { agentResearchSchema, researchAllows } from '@keeco/contracts';
 import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
-import {
-  ResearchTools,
-  renderResearchReport,
-  researchReportSchema
-} from '@keeco/plugins/builtin/research';
+import { ResearchTools, renderResearchReport, researchReportSchema } from '@keeco/plugins/research';
 import { registerReportRoutes } from '../apps/api/src/reports.js';
 import { registerArtifactRoutes } from '../apps/api/src/artifacts.js';
 import { SafeWebTransport } from '@keeco/websearch';
 import { fixture } from './fixtures/websearch/server.js';
-import { pageMetadata } from '../packages/plugins/src/builtin/websearch/service/src/page-metadata.js';
+import { pageMetadata } from '../packages/plugins/src/modules/websearch/service/src/page-metadata.js';
 import { savedExecutionReports } from '../apps/api/src/native-agent-executions.js';
 import type { CallRecord } from '@keeco/agent-runtime';
 

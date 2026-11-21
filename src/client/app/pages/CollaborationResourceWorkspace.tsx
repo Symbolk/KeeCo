@@ -21,9 +21,9 @@ import {
   useQuery,
   useQueryClient
 } from '@tanstack/react-query';
-import { collaborationResourcesApi } from '@keeco/plugins/builtin/sessions/client/api/collaborationResources';
+import { collaborationResourcesApi } from '@keeco/plugins/sessions/client/api/collaborationResources';
 import { createClientIdempotencyKey, uploadAgentAttachment } from '@keeco/shared/api';
-import { subscribeCollaborationEvents } from '@keeco/plugins/builtin/sessions/client/api/collaborationChannel';
+import { subscribeCollaborationEvents } from '@keeco/plugins/sessions/client/api/collaborationChannel';
 import {
   type CollaborationResource,
   type ResourceKind,
@@ -189,7 +189,7 @@ function ScopedCollaborationResourceWorkspace({ kind, ...props }: Props) {
         });
       }
       await refresh();
-      message.success('已收录可验证的会话文件');
+      message.success('已收录可验证的会话产物');
     } catch (error) {
       message.error(error instanceof Error ? error.message : '收录失败，请重试');
       await refresh();

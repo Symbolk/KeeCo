@@ -12,11 +12,12 @@ import {
   type PluginPackage,
   type BuiltinOffer
 } from '../pages/pluginLibraryPresentation';
-import { useAgentCatalog } from '@keeco/plugins/builtin/agents/client/hooks/catalog';
-import { useSelfSkills } from '@keeco/plugins/builtin/skills/client/hooks/skills';
+import { useAgentCatalog } from '@keeco/plugins/agents/client/hooks/catalog';
+import { useSelfSkills } from '@keeco/plugins/skills/client/hooks/skills';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useQuery } from '@tanstack/react-query';
-import { Bot, MessageSquare, Plug, Search, Sparkles, X } from 'lucide-react';
+import { Bot, MessageSquare, Search, X } from 'lucide-react';
+import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
@@ -38,8 +39,8 @@ import {
 const sectionIcons: Record<AppSearchKind, typeof Search> = {
   collaboration: MessageSquare,
   agent: Bot,
-  skill: Sparkles,
-  plugin: Plug
+  skill: spectrumIcons.skill,
+  plugin: spectrumIcons.plugin
 };
 
 export function AppSearch({

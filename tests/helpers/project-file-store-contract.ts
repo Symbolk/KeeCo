@@ -2,7 +2,7 @@ import { newEntityId } from '@keeco/ids';
 import { expect } from 'vitest';
 import type { ProjectActor } from '@keeco/session';
 import type { ProjectFileStore } from '@keeco/session/project-files';
-import type { ProjectFileToolsPort } from '@keeco/plugins/builtin/project-files';
+import type { ProjectFileToolsPort } from '@keeco/plugins/project-files';
 
 /** Identical observations through the file owner and session-scoped tools on both deployments. */
 export async function checkProjectFileStore(

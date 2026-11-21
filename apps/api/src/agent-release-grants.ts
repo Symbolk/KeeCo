@@ -1,6 +1,6 @@
 import { assetLocalization } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
-import type { AgentSpec } from '@keeco/plugins/builtin/agents';
+import type { AgentSpec } from '@keeco/plugins/agents';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 import { z } from 'zod';
@@ -72,15 +72,33 @@ const grantFields = `jsonb_build_object('grantId',g.id,'tenantId',g.tenant_id,'a
   'installationId',(SELECT i.id FROM agent_installations i WHERE i.tenant_id=g.tenant_id AND i.agent_id=g.grant_key AND i.release_id=g.config->>'releaseId' AND i.status='installed'),
   'visibility',g.config->'visibility','pinned',g.config->'pinned','grantedAt',g.created_at,
   'createdAt',g.created_at,'updatedAt',g.updated_at) AS grant`;
+const visibleToMember = `(g.config->'visibility'->>'scope'='tenant' OR
+  (g.config->'visibility'->>'scope'='private' AND g.config->>'ownerUserId'=$3) OR
+  (g.config->'visibility'->>'scope'='users' AND g.config->'visibility'->'userIds' ? $3))`;
+
+export async function mayUseAgentCardRelease(
+  pool: Pool,
+  actor: Actor,
+  agentId: string,
+  releaseId: string
+) {
+  const result = await pool.query(
+    `SELECT 1 ${releaseJoin}
+     JOIN agent_center_grants g ON g.tenant_id=r.tenant_id AND g.grant_key=r.agent_id AND g.config->>'releaseId'=r.id
+     JOIN agent_installations i ON i.tenant_id=r.tenant_id AND i.agent_id=r.agent_id AND i.release_id=r.id
+     WHERE r.tenant_id=$1 AND r.id=$2 AND r.agent_id=$4 AND r.audience='store' AND i.status='installed'
+       AND g.provider='native-agent' AND g.enabled AND ${available} AND ${visibleToMember} LIMIT 1`,
+    [actor.tenantId, releaseId, actor.userId, agentId]
+  );
+  return result.rowCount === 1;
+}
 export async function readAgentGrants(pool: Pool, actor: Actor, self: boolean) {
   const rows = await pool.query<ReleaseRow & { grant: Record<string, unknown> }>(
     `SELECT ${releaseFields}, ${grantFields} ${releaseJoin}
      JOIN agent_center_grants g ON g.tenant_id=r.tenant_id AND g.grant_key=r.agent_id AND g.config->>'releaseId'=r.id
      WHERE r.tenant_id=$1 AND r.audience='store' AND g.provider='native-agent'
        AND (NOT $2 OR (g.enabled AND ${available} AND
-        (g.config->'visibility'->>'scope'='tenant' OR
-         (g.config->'visibility'->>'scope'='private' AND g.config->>'ownerUserId'=$3) OR
-         (g.config->'visibility'->>'scope'='users' AND g.config->'visibility'->'userIds' ? $3))))
+        ${visibleToMember}))
      ORDER BY g.display_name,g.id`,
     [actor.tenantId, self, actor.userId]
   );

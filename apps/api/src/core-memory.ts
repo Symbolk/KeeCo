@@ -5,7 +5,7 @@ import {
   CoreMemoryError,
   memoryOrganizationPlugin,
   previewMemoryRecall
-} from '@keeco/plugins/builtin/memory';
+} from '@keeco/plugins/memory';
 import type { Context } from '@keeco/cordis';
 import { type ScopedMemoryActor } from '@keeco/execution-plane';
 import {

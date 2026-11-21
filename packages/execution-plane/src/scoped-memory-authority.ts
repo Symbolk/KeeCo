@@ -4,7 +4,7 @@ import {
   CoreMemoryError,
   type MemoryScopeAccess,
   type MemoryScopeAuthority
-} from '@keeco/plugins/builtin/memory';
+} from '@keeco/plugins/memory';
 
 /** Constructed only from verified HTTP credentials or a sealed execution principal. */
 export interface ScopedMemoryActor {

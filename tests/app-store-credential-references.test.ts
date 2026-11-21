@@ -16,11 +16,11 @@ import {
   type AppStoreCredentialReferenceInput,
   type AppStoreCredentialReferenceAuthorities,
   type AppStoreCredentialReferenceStore
-} from '../packages/app-store/src/credential-references.js';
+} from '../packages/plugin-platform/src/resources/credential-references.js';
 import {
   SqliteAppStoreCredentialReferences,
   PgAppStoreCredentialReferences
-} from '../packages/app-store/src/credential-reference-store.js';
+} from '../packages/plugin-platform/src/resources/credential-reference-store.js';
 import { isolatedAppStorePg } from './helpers/app-store-pg.js';
 
 // Original-domain callbacks are deterministic protocol checks, not production root wiring.

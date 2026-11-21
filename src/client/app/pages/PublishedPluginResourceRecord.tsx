@@ -1,7 +1,14 @@
+import { SettingsSection } from '@keeco/components/advanced/PageSkeletons';
+import { installedSkillCatalogKey } from '@keeco/shared/api/installedSkillCatalog';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import { Button, ContentState, Modal } from '@keeco/components/basic';
+import { CatalogEnableSwitch } from './PluginEnableSwitch';
+import {
+  canTogglePublishedResource,
+  setPublishedResourceEnabled
+} from './publishedPluginResources';
 import type { AppStoreInstallation } from '@keeco/contracts';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { pluginResourcesApi, type PluginResourceDetail } from '@keeco/shared/api/pluginResources';
@@ -15,10 +22,11 @@ import type { PluginDetailSection } from '@keeco/components/advanced/market/Plug
 import { ChevronRight, Settings2 } from 'lucide-react';
 import { catalogCopy, type CatalogCategory } from '../workspace/capabilitySections';
 import { CapabilitySourceTag } from './CapabilitySourceTag';
+import { packagePurpose, packageSection, pluginPurposes, pluginSections } from './pluginDirectory';
 import { PluginCatalogStatus } from './PluginCatalogStatus';
-import { AppStoreInstallActions } from './AppStoreInstallActions';
-import { AppStoreInstallationSettings } from './AppStoreInstallationSettings';
-import { installationStatus } from './appStoreNavigation';
+import { ResourceInstallActions } from './plugin-resources/ResourceInstallActions';
+import { ResourceInstallationSettings } from './plugin-resources/ResourceInstallationSettings';
+import { installationStatus } from '@keeco/shared/pluginUI/installationStatus';
 
 export function PublishedPluginResourceRecord({
   detail,
@@ -46,16 +54,36 @@ export function PublishedPluginResourceRecord({
   onBack(): void;
 }) {
   const labels = catalogCopy[category];
-  const controls = installations.map((installation) => (
+  const client = useQueryClient();
+  const [enabling, setEnabling] = useState(false);
+  const owned = useQuery({
+    queryKey: [...scope, 'item-installations', detail.item.id],
+    enabled: installations.length === 0,
+    retry: false,
+    queryFn: async ({ signal }) =>
+      (
+        await pluginResourcesApi.installations(
+          signal,
+          detail.item.kind === 'agent' ? 'agent' : 'skill'
+        )
+      ).filter((row) => row.itemId === detail.item.id && row.realizationState !== 'uninstalled')
+  });
+  const currentInstallations = installations.length > 0 ? installations : (owned.data ?? []);
+  const headerInstallation =
+    currentInstallations.length === 1 && canTogglePublishedResource(currentInstallations[0]!)
+      ? currentInstallations[0]
+      : undefined;
+  const controls = currentInstallations.map((installation) => (
     <PublishedInstallation
       key={installation.id}
       installation={installation}
       detail={detail}
       scope={scope}
       management={management}
+      hideToggle={installation.id === headerInstallation?.id}
     />
   ));
-  const install = <AppStoreInstallActions detail={detail} installations={[]} queryScope={scope} />;
+  const install = <ResourceInstallActions detail={detail} installations={[]} queryScope={scope} />;
   const manifest = detail.version.manifest;
   const sections: PluginDetailSection[] = [];
   if (!management) {
@@ -117,26 +145,49 @@ export function PublishedPluginResourceRecord({
         }
         description={detail.item.summary}
         icon={icon}
-        backLabel={copy(labels.back)}
-        backInlineLabel={copy(labels.name)}
+        backLabel={copy(management ? labels.settings : labels.back)}
+        backInlineLabel={copy(management ? labels.settings : labels.name)}
         onBack={onBack}
         actions={
-          management ? (
-            <Button type="text" onClick={onDetail}>
-              {copy('查看详情')}
-            </Button>
-          ) : installations.length ? (
-            <Button icon={<Settings2 size={16} />} onClick={onManage}>
-              {copy('管理')}
-            </Button>
-          ) : (
-            install
-          )
+          <>
+            {headerInstallation && (
+              <CatalogEnableSwitch
+                name={detail.item.name}
+                checked={headerInstallation.desiredState === 'enabled'}
+                busy={enabling}
+                onChange={(enabled) => {
+                  setEnabling(true);
+                  void setPublishedResourceEnabled(headerInstallation, enabled)
+                    .then(() => client.invalidateQueries({ queryKey: scope }))
+                    .finally(() => setEnabling(false));
+                }}
+              />
+            )}
+            {management ? (
+              <Button type="text" onClick={onDetail}>
+                {copy('查看详情')}
+              </Button>
+            ) : currentInstallations.length ? (
+              <Button icon={<Settings2 size={16} />} onClick={onManage}>
+                {copy('管理')}
+              </Button>
+            ) : (
+              install
+            )}
+          </>
         }
         sections={sections}
         factsHeading={copy('关于')}
         facts={[
-          { label: copy('类别'), value: copy(detail.item.kind === 'agent' ? '智能体' : '技能') },
+          ...(category === 'plugins'
+            ? [{ label: copy('分区'), value: copy(pluginSections[packageSection(pkg)]) }]
+            : []),
+          category === 'plugins'
+            ? { label: copy('用途'), value: copy(pluginPurposes[packagePurpose(pkg)]) }
+            : {
+                label: copy('类别'),
+                value: copy(detail.item.kind === 'agent' ? '智能体' : '技能')
+              },
           { label: copy('版本'), value: detail.version.label }
         ]}
       />
@@ -218,12 +269,14 @@ function PublishedInstallation({
   management,
   installation,
   detail,
-  scope
+  scope,
+  hideToggle = false
 }: {
   management: boolean;
   installation: AppStoreInstallation;
   detail: PluginResourceDetail;
   scope: string[];
+  hideToggle?: boolean;
 }) {
   const navigate = useNavigate();
   const client = useQueryClient();
@@ -309,7 +362,7 @@ function PublishedInstallation({
       if (action !== 'use')
         await Promise.all([
           client.invalidateQueries({ queryKey: scope }),
-          client.invalidateQueries({ queryKey: ['session-skills'] }),
+          client.invalidateQueries({ queryKey: installedSkillCatalogKey }),
           client.invalidateQueries({ queryKey: ['session-installed-agents'] })
         ]);
       pending.current = false;
@@ -317,8 +370,7 @@ function PublishedInstallation({
     }
   }
   return (
-    <section className="plugin-setting-section">
-      <h2>{copy('安装状态')}</h2>
+    <SettingsSection className="plugin-setting-section" title={copy('安装状态')}>
       <p>
         {copy(installationStatus(current))} {result?.effective?.version?.label}
       </p>
@@ -336,7 +388,7 @@ function PublishedInstallation({
               {copy('在会话中使用')}
             </Button>
           )}
-          {management && stable && (
+          {management && stable && !hideToggle && (
             <Button disabled={busy} onClick={() => void perform(enabled ? 'disable' : 'enable')}>
               {copy(enabled ? '停用' : '启用')}
             </Button>
@@ -349,7 +401,7 @@ function PublishedInstallation({
         </>
       )}
       {management && (
-        <AppStoreInstallActions
+        <ResourceInstallActions
           detail={detail}
           installations={[current]}
           queryScope={scope}
@@ -358,13 +410,13 @@ function PublishedInstallation({
       )}
       {management &&
         result?.effective?.plan.graph.some((node) => node.manifest.configuration?.length) && (
-          <AppStoreInstallationSettings
+          <ResourceInstallationSettings
             installation={result}
             queryScope={scope}
             unavailable={busy || state.isError}
           />
         )}
       {error && <p role="alert">{error}</p>}
-    </section>
+    </SettingsSection>
   );
 }

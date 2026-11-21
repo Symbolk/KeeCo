@@ -100,13 +100,15 @@ export class InMemoryArtifactMetaStore implements ArtifactMetaStore {
 
   async list(
     tenantId: string,
-    options: { limit: number; status?: string }
+    options: Parameters<ArtifactMetaStore['list']>[1]
   ): Promise<ArtifactRecord[]> {
     return [...this.records.values()]
       .filter(
         (record) =>
           record.tenantId === tenantId &&
-          (options.status === undefined || record.status === options.status)
+          (options.status === undefined || record.status === options.status) &&
+          (!options.excludePackageAssets ||
+            !this.publicationKeys.get(record.id)?.startsWith('standard:'))
       )
       .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id))
       .slice(0, options.limit)

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 import { isEntityId, newEntityId } from '@keeco/ids';
 import { appStoreKinds, type AppStoreOwner, type AppStoreVersionInput } from '@keeco/contracts';
-import { SqliteAppStoreCatalog, type AppStoreCatalog } from '../packages/app-store/dist/index.js';
+import { SqliteAppStoreCatalog, type AppStoreCatalog } from '@keeco/plugin-platform/resources';
 
 describe('App Store catalog authority / isolated SQLite', () => {
   let directory: string;

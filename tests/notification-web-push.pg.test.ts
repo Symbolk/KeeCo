@@ -9,7 +9,7 @@ import {
   NotificationWebPush,
   PgNotificationStore,
   type WebPushTransport
-} from '@keeco/notifications';
+} from '@keeco/plugins/notifications';
 import { registerNotificationRoutes } from '../apps/api/src/notifications.js';
 import Fastify from 'fastify';
 const cleanup: (() => Promise<unknown>)[] = [];

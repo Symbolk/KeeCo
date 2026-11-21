@@ -14,7 +14,7 @@ afterEach(async () => {
 it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml'))(
   'discovers deployment services for both accounts and keeps their MCP client installations separate',
   async () => {
-    const source = { name: 'LinKeeMem', url: 'https://memory.example.org/mcp' };
+    const source = { name: 'LinkeeMem', url: 'https://memory.example.org/mcp' };
     const { app, pool, config } = await accountWorld(cleanup, 'mcp_registry', {
       mcp: { discovery: [source] },
       secrets: { masterKey: randomBytes(32).toString('base64') }
@@ -39,7 +39,7 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
     expect(await directory(owner)).toEqual(
       expect.arrayContaining([
         discovered,
-        expect.objectContaining({ kind: 'embedded', role: 'server-and-client', name: 'LinKeeMem' })
+        expect.objectContaining({ kind: 'embedded', role: 'server-and-client', name: 'LinkeeMem' })
       ])
     );
     const registered = await app.inject({
@@ -155,7 +155,7 @@ it.skipIf(!existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-dat
         entry.serviceKey === 'keeco.memory' || entry.packageKey === 'linkeemem'
     );
     expect(memoryEntries).toEqual([
-      expect.objectContaining({ role: 'server-and-client', name: 'LinKeeMem' })
+      expect.objectContaining({ role: 'server-and-client', name: 'LinkeeMem' })
     ]);
     const independent = await directory(other);
     expect(independent).toContainEqual(discovered);

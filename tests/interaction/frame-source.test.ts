@@ -9,7 +9,7 @@ import type {
   ScreencastHandle,
   SessionChange
 } from '@keeco/browser-use-playwright';
-import type { ScreenFrame } from '@keeco/interaction-view';
+import { FrameHub, type ScreenFrame } from '@keeco/interaction-view';
 import {
   createArtifactOwnedAttachmentPort,
   type InteractionIdentityDirectory
@@ -181,6 +181,7 @@ interface Harness {
 }
 
 async function harness(options?: {
+  hub?: FrameHub;
   minFrameIntervalMs?: number;
   identity?: InteractionIdentityDirectory;
   useGuard?: (input: {
@@ -212,9 +213,10 @@ async function harness(options?: {
       ...(options?.onUnauthorized === undefined ? {} : { onUnauthorized: options.onUnauthorized }),
       onDropped: (reason) => dropped.push(reason)
     },
-    (resourceId, frame) => {
-      ingested.push({ resourceId, frame });
-    }
+    options?.hub ??
+      ((resourceId, frame) => {
+        ingested.push({ resourceId, frame });
+      })
   );
   source.start();
   return { provider, store, source, ingested, port, artifacts, dropped };
@@ -257,6 +259,44 @@ describe('WP07 slice B: BrowserFrameSource capture runner', () => {
     }
 
     await h.source.stop();
+  });
+
+  it('serves motion pixels only inside their bounded resource ring and persists the settled frame', async () => {
+    const hub = new FrameHub();
+    const h = await harness({ hub, minFrameIntervalMs: 0 });
+    const resourceId = await seedResource(h.store);
+    h.provider.sessions.add(resourceId);
+    h.provider.emit({ resourceId, kind: 'started' });
+    try {
+      await until(() => h.provider.attached.includes(resourceId));
+      let firstRef = '';
+      for (let i = 1; i <= 9; i++) {
+        const capture = captureOf(200 + i, 120, 200 + i, 120);
+        h.provider.deliver(resourceId, { ...capture, motion: true });
+        await until(() => hub.ring(resourceId)?.latest()?.frameId === i);
+        const ring = hub.ring(resourceId)!;
+        const ref = ring.latest()!.dataRef;
+        expect(ring.livePixels(ref)?.bytes).toEqual(capture.bytes);
+        expect(await h.port.open({ attachmentId: ref, asSubjectId: ACCOUNT })).toHaveProperty(
+          'refused'
+        );
+        if (i === 1) firstRef = ref;
+      }
+      const ring = hub.ring(resourceId)!;
+      expect(ring.livePixels(firstRef)).toBeUndefined();
+      const lastMotion = ring.latest()!.dataRef;
+      h.provider.deliver(resourceId, captureOf(420, 240, 210, 120));
+      await until(() => ring.latest()?.frameId === 10);
+      const finalRef = ring.latest()!.dataRef;
+      expect(ring.livePixels(finalRef)).toBeUndefined();
+      expect(await h.port.open({ attachmentId: finalRef, asSubjectId: ACCOUNT })).toHaveProperty(
+        'bytes'
+      );
+      hub.fenceMoved(resourceId, true);
+      expect(ring.livePixels(lastMotion)).toBeUndefined();
+    } finally {
+      await h.source.stop();
+    }
   });
 
   it('skips repeated static paints but republishes changed geometry or control epochs', async () => {

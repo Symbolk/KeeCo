@@ -60,8 +60,8 @@ describe('personal-local composition', () => {
       'keeco-connector-github',
       'keeco-connector-gitee',
       'personal-local-storage',
-      'keeco-app-store',
-      'keeco-app-store-external-containers',
+      'keeco-plugin-resources',
+      'keeco-feishu-calendar-containers',
       'keeco-sessions',
       'keeco-projects',
       'personal-local-sessions',
@@ -82,7 +82,6 @@ describe('personal-local composition', () => {
       'keeco-lingji-community',
       'keeco-connectors-gitee',
       'keeco-knowledge-subscription',
-      'keeco-appweave',
       'keeco-klein',
       'keeco-feishu'
     ]);
@@ -101,13 +100,13 @@ describe('personal-local composition', () => {
     // The store and sessions borrow the same storage owner; both dispose before it.
     expect(registrations.map((registration) => registration.name)).toEqual([
       '@keeco/storage-sqlite',
-      '@keeco/app-store',
+      '@keeco/plugin-platform/resources',
       '@keeco/personal-local-sessions'
     ]);
     const withCatalog = personalLocalRegistrations('/tmp/keeco.sqlite3', { modelCatalog: true });
     expect(withCatalog.map((registration) => registration.name)).toEqual([
       '@keeco/storage-sqlite',
-      '@keeco/app-store',
+      '@keeco/plugin-platform/resources',
       '@keeco/personal-local-sessions',
       '@keeco/personal-local-model-catalog'
     ]);

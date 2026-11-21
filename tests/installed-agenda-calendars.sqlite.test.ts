@@ -1,9 +1,9 @@
-import type { AgendaEventWriteReceipt } from '../packages/plugins/src/builtin/meeting-agenda/mutations.js';
+import type { AgendaEventWriteReceipt } from '../packages/plugins/src/modules/meeting-agenda/mutations.js';
 import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import { Context } from '@keeco/cordis';
 import { EgressService } from '@keeco/connections';
-import { createFeishuCalendarWriter } from '../packages/plugins/src/builtin/connectors/feishu/calendar-writes.js';
-import { feishuProviderDefinition } from '../packages/plugins/src/builtin/connectors/feishu/provider.js';
+import { createFeishuCalendarWriter } from '../packages/plugins/src/modules/feishu/provider/calendar-writes.js';
+import { feishuProviderDefinition } from '../packages/plugins/src/modules/feishu/provider/provider.js';
 import { EventEmitter } from 'node:events';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -21,20 +21,16 @@ import type {
 } from '@keeco/contracts';
 import {
   createAgendaService,
-  createMeetingAgendaPlugin,
   startAgendaReminderPump,
   createAgendaMeetingPort,
   createSqliteAgendaStore,
   type AgendaMeetingPort,
   type AgendaServiceOptions
-} from '@keeco/plugins/builtin/meeting-agenda';
+} from '@keeco/plugins/agenda';
+import { createMeetingAgendaPlugin } from '@keeco/plugins/agenda';
 import { SqliteRunLedgerPort } from '@keeco/plugin-platform';
 import { SqliteRunStore, buildExecutionBinding } from '@keeco/agent-runtime';
-import {
-  SqliteProjects,
-  SqliteSessionStore,
-  SqliteRunBindingPort
-} from '@keeco/plugins/builtin/sessions';
+import { SqliteProjects, SqliteSessionStore, SqliteRunBindingPort } from '@keeco/plugins/sessions';
 import { ExternalAppData } from '../apps/api/src/external-app-data.js';
 import { SqliteExternalAppDataStorage } from '../apps/api/src/external-app-data-storage.js';
 import {

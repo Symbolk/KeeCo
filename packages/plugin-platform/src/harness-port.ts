@@ -25,7 +25,7 @@ import {
   configurationRevision,
   defaultDeploymentPolicy,
   loadPackageProfileLayers,
-  parsePatchDocument,
+  parseBundlePatch,
   sanitizeReason,
   type ArchiveEntry,
   type ArchiveReader,
@@ -462,6 +462,9 @@ export class HarnessInstallationService {
           installationId: row.id,
           candidateId,
           entries: compiled.entries,
+          ...(compiled.bundleContracts
+            ? { spec: { bundleContracts: compiled.bundleContracts } }
+            : {}),
           moduleResolver: resolver,
           ownerId: this.options.ownerId
         });
@@ -591,6 +594,9 @@ export class HarnessInstallationService {
         installationId: request.installationId,
         candidateId,
         entries: compiled.entries,
+        ...(compiled.bundleContracts
+          ? { spec: { bundleContracts: compiled.bundleContracts } }
+          : {}),
         moduleResolver: resolver,
         ownerId: this.options.ownerId
       });
@@ -704,6 +710,9 @@ export class HarnessInstallationService {
           candidateId: context.operationId,
           publicationId,
           entries: compiled.entries,
+          ...(compiled.bundleContracts
+            ? { spec: { bundleContracts: compiled.bundleContracts } }
+            : {}),
           moduleResolver: resolver,
           ownerId: this.options.ownerId
         });
@@ -859,6 +868,9 @@ export class HarnessInstallationService {
         installationId: request.installationId,
         candidateId,
         entries: compiled.entries,
+        ...(compiled.bundleContracts
+          ? { spec: { bundleContracts: compiled.bundleContracts } }
+          : {}),
         moduleResolver: resolver,
         ownerId: this.options.ownerId
       });
@@ -1179,10 +1191,13 @@ export class HarnessInstallationService {
     if (asset.trim() !== '') {
       // The installation's own overlay is user-submitted: `!!js` expressions
       // are refused at parse time (C02.7), never silently dropped.
+      const parsed = parseBundlePatch(asset, `installation ${installation.id}`, false);
+      if (parsed.declaration)
+        throw Error('An installation overlay cannot publish a Bundle contract');
       layers.push({
         origin: { kind: 'installation', installationId: installation.id },
         expressionsApproved: false,
-        patches: parsePatchDocument(asset, `installation ${installation.id}`, false),
+        patches: parsed.patches,
         assetDigest: hashOf(asset)
       });
     }
@@ -1674,6 +1689,7 @@ export interface HarnessBootstrapPort {
     readonly candidateId: string;
     readonly entries: readonly HarnessEntrySnapshot[];
     readonly moduleResolver: ModuleResolver;
+    readonly spec?: Pick<CompiledProfile, 'bundleContracts'>;
     readonly ownerId: string;
   }): Promise<{ readonly id: string; readonly publicationId: string }>;
   /**

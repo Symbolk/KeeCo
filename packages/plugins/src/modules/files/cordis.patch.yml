@@ -1,0 +1,3 @@
+- insert:
+    - id: keeco-personal-files
+      name: '@keeco/plugins/files'

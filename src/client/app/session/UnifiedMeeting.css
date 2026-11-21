@@ -1,2 +1,2 @@
 /* Compatibility stylesheet; the meeting plugin owns its presentation. */
-@import '../../../../packages/plugins/src/builtin/meeting/client/UnifiedMeeting.css';
+@import '../../../../packages/plugins/src/modules/meeting/client/UnifiedMeeting.css';

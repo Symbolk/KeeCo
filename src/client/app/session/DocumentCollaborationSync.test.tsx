@@ -5,7 +5,7 @@ import { useEffect } from 'react';
 import {
   OfficePreviewProvider,
   useOfficePreview
-} from '@keeco/plugins/builtin/office/client/OfficePreview';
+} from '@keeco/plugins/documents/client/OfficePreview';
 import {
   DocumentCollaborationSync,
   useDocumentCollaborationSync

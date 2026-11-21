@@ -11,13 +11,13 @@ import type {
 } from '@keeco/model-gateway';
 import type { ModelClient, ModelGenerateRequest, RunRecord } from '@keeco/agent-runtime';
 import { MemoryBudgetReservations } from '../packages/quota/src/reservations.js';
-import { SqliteDelegationInboxStore } from '../packages/plugins/src/builtin/sessions/service/src/delegation-inbox-sqlite.js';
-import { SqliteDelegationOutboxStore } from '../packages/plugins/src/builtin/sessions/service/src/delegation-outbox-sqlite.js';
+import { SqliteDelegationInboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-sqlite.js';
+import { SqliteDelegationOutboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-outbox-sqlite.js';
 import {
   SqliteDelegationUsageStore,
   DelegationBudgetReconciler
-} from '../packages/plugins/src/builtin/sessions/service/src/delegation-usage.js';
-import { DelegationBudgetRecovery } from '../packages/plugins/src/builtin/sessions/service/src/delegation-budget-ledger.js';
+} from '../packages/plugins/src/modules/sessions/service/src/delegation-usage.js';
+import { DelegationBudgetRecovery } from '../packages/plugins/src/modules/sessions/service/src/delegation-budget-ledger.js';
 import { createPersonalLocalDelegationBilling } from '../apps/api/src/local-entry.js';
 
 const T0 = new Date('2026-10-18T05:00:00.000Z');

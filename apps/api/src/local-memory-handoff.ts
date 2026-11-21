@@ -3,7 +3,7 @@ import {
   memoryHandoffSnapshot,
   CoreMemoryError,
   type MemoryAuthorityHandoffPort
-} from '@keeco/plugins/builtin/memory';
+} from '@keeco/plugins/memory';
 import type { ScopedMemoryActor } from '@keeco/execution-plane';
 import type { OwnedHandoffStore, HandoffGovernancePort } from '@keeco/session';
 import {

@@ -5,11 +5,11 @@ const operations = {
   'klein.inspect': { title: '检查项目源码', capabilities: ['projects.source'] },
   'klein.compile': {
     title: '编译项目',
-    capabilities: ['projects.source', 'ids.allocate', 'plugins.validate']
+    capabilities: ['projects.source', 'ids.allocate', 'plugins.validate', 'model.chat']
   },
-  'klein.trial': {
-    title: '试跑网页产物',
-    capabilities: ['projects.source', 'plugins.trial']
+  'klein.observe': {
+    title: '观察工作流页面',
+    capabilities: []
   },
   'klein.install': {
     title: '安装编译产物',
@@ -35,10 +35,12 @@ export function kleinTools(options: ProducerToolOptions) {
       id: name,
       description,
       schema: z.fromJSONSchema(inputSchema) as z.ZodObject,
-      sideEffect: name === 'klein.inspect' ? 'none' : 'external-unknown',
+      sideEffect:
+        name === 'klein.inspect' || name === 'klein.observe' ? 'none' : 'external-unknown',
       display: { provider: 'Klein', operation: operations[name].title },
-      resources: 'host',
-      readOnlyBrowser: (args) => name !== 'klein.trial' || args.action === 'web_inspect',
+      resources: name === 'klein.observe' ? 'browser' : 'host',
+      useUniqueBrowser: name === 'klein.observe',
+      readOnlyBrowser: () => true,
       capabilities: operations[name].capabilities
     }))
   );

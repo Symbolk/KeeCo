@@ -37,7 +37,13 @@ export interface ArtifactMetaStore {
    * own tenant's row, never by somebody else's bytes.
    */
   findLiveByDigest(tenantId: string, digest: string): Promise<ArtifactRecord | null>;
-  list(tenantId: string, options: { limit: number; status?: string }): Promise<ArtifactRecord[]>;
+  /** Package imports use the durable standard: publication namespace. Filter
+   * those assets before pagination for user-facing lists; direct reads and GC
+   * continue to use the original records and references. */
+  list(
+    tenantId: string,
+    options: { limit: number; status?: string; excludePackageAssets?: boolean }
+  ): Promise<ArtifactRecord[]>;
   updateStatus(
     tenantId: string,
     id: string,

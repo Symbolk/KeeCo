@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
 import { chromium } from 'playwright';
 import { configSchema } from '@keeco/config';
-import { DesktopExternalAgentLibrary } from '@keeco/plugins/builtin/external-agents';
+import { DesktopExternalAgentLibrary } from '@keeco/plugins/external-agents';
 import { startPersonalLocal } from '../../apps/api/dist/local-entry.js';
 import { allocateLoopbackPort } from '../../apps/desktop/dist/config-bootstrap.js';
 import { openConnectedCodingModel } from './connected-coding-model.ts';

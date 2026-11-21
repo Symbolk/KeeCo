@@ -14,7 +14,7 @@
       "path": "../ids"
     },
     {
-      "path": "../plugins/src/builtin/sessions/service"
+      "path": "../plugins/src/modules/sessions/service"
     }
   ]
 }

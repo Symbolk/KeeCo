@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage/local';
 import { LocalProjectShell } from '@keeco/execution-plane';
 import { newEntityId } from '@keeco/ids';
-import type { ProjectShellScope } from '@keeco/plugins/builtin/project-files';
+import type { ProjectShellScope } from '@keeco/plugins/project-files';
 
 describe.skipIf(process.platform !== 'darwin')('personal project shell', () => {
   let directory: string,

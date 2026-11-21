@@ -1,6 +1,7 @@
+import { CapabilityRecordHeader } from '@keeco/components/advanced/market/PluginDetailLayout';
 import { Globe, Terminal } from 'lucide-react';
 import { capabilityMarks } from '@keeco/shared/assets/logos/capabilities';
-import type { ArchivedMcpRegistration, DiscoveredMcpService } from '@keeco/contracts';
+import type { DiscoveredMcpService } from '@keeco/contracts';
 import { useId, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -17,7 +18,7 @@ import {
 } from '@keeco/components/basic';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { apiCommand, apiGet } from '../../shared/api/client';
-import { ApiError, apiProblemCode } from '../../shared/api/errors';
+import { ApiError } from '../../shared/api/errors';
 import { createClientIdempotencyKey } from '../../shared/api/idempotency';
 import { StandardPluginManagement } from './StandardPluginManagement';
 import './McpRegistrationDialog.css';
@@ -31,45 +32,33 @@ type RegisteredPlugin = {
 };
 const endpoint = '/api/v1/standard-plugins/mcp-registrations';
 const queryKey = ['mcp-registration-options'];
-function useMcpRegistrationOptions(owner?: string) {
-  const options = owner ? { inheritTenantScope: false, query: { scope: 'own' } } : undefined;
-  return useQuery({
-    queryKey: owner ? [...queryKey, owner] : queryKey,
-    retry: false,
-    queryFn: () => apiGet<{ stdioPrograms?: string[] }>(endpoint, options)
-  });
-}
 export function McpRegistrationDialog({
   open,
-  recovery,
   discovered,
+  initialTransport,
   onClose,
   onConnected
 }: {
   open: boolean;
   discovered?: DiscoveredMcpService;
-  recovery?: { owner: string; registration: ArchivedMcpRegistration };
+  initialTransport?: 'streamable-http' | 'stdio';
   onClose(): void;
   onConnected(): void;
 }) {
   useInterfaceLanguage();
   const formId = useId();
   const client = useQueryClient();
-  const catalog = useMcpRegistrationOptions(recovery?.owner);
-  const registration = recovery?.registration;
-  const initialName = registration?.name ?? discovered?.name ?? '';
-  const [name, setName] = useState(initialName);
-  const [url, setUrl] = useState(
-    registration?.transport === 'streamable-http'
-      ? (registration.url ?? '')
-      : (discovered?.url ?? '')
-  );
+  const catalog = useQuery({
+    queryKey,
+    retry: false,
+    queryFn: () => apiGet<{ stdioPrograms?: string[] }>(endpoint)
+  });
+  const [name, setName] = useState(discovered?.name ?? '');
+  const [url, setUrl] = useState(discovered?.url ?? '');
   const [transport, setTransport] = useState<'streamable-http' | 'stdio'>(
-    registration?.transport ?? 'streamable-http'
+    initialTransport ?? 'streamable-http'
   );
-  const [program, setProgram] = useState(
-    registration?.transport === 'stdio' ? (registration.command ?? '') : ''
-  );
+  const [program, setProgram] = useState('');
   const [argumentsJson, setArgumentsJson] = useState('');
   const programs = catalog.data?.stdioPrograms ?? [];
   const stdio = transport === 'stdio';
@@ -121,17 +110,13 @@ export function McpRegistrationDialog({
       const serialized = JSON.stringify(input);
       if (submission.current?.input !== serialized)
         submission.current = { input: serialized, key: createClientIdempotencyKey('custom-mcp') };
-      const result = await apiCommand<{ plugin: RegisteredPlugin }>(
-        endpoint,
-        {
-          ...input,
-          idempotencyKey: submission.current.key
-        },
-        ...(recovery ? ([{ inheritTenantScope: false, query: { scope: 'own' } }] as const) : [])
-      );
+      const result = await apiCommand<{ plugin: RegisteredPlugin }>(endpoint, {
+        ...input,
+        idempotencyKey: submission.current.key
+      });
       setManaged(result.plugin);
       onConnected();
-      setName(initialName);
+      setName(discovered?.name ?? '');
       setUrl('');
       setProgram('');
       setArgumentsJson('');
@@ -142,15 +127,13 @@ export function McpRegistrationDialog({
     } catch (cause) {
       setError(
         cause instanceof ApiError
-          ? recovery && apiProblemCode(cause) === 'personal_plugin_catalog_required'
-            ? '请切换到此归档所属的个人空间，再重新登记 MCP。'
-            : cause.status === 403
-              ? '没有权限添加 MCP 服务。'
-              : cause.status === 400
-                ? stdio
-                  ? '程序或参数不可用，请刷新后选择已注册的程序。'
-                  : '地址无效：远程服务须使用 HTTPS；HTTP 仅支持本机回环地址。'
-                : 'MCP 服务保存失败，请重试。'
+          ? cause.status === 403
+            ? '没有权限添加 MCP 服务。'
+            : cause.status === 400
+              ? stdio
+                ? '程序或参数不可用，请刷新后选择已注册的程序。'
+                : '地址无效：远程服务须使用 HTTPS；HTTP 仅支持本机回环地址。'
+              : 'MCP 服务保存失败，请重试。'
           : cause instanceof Error
             ? cause.message
             : 'MCP 服务保存失败，请重试。'
@@ -166,24 +149,19 @@ export function McpRegistrationDialog({
         forceRender
         open={open || !!managed}
         title={
-          <div className="mcp-drawer-heading">
-            <img src={capabilityMarks.mcp} alt="" />
-            <div>
-              <span className="mcp-service-title">
-                <strong>
-                  {managed ? managed.name : (discovered?.name ?? interfaceCopy('添加 MCP 服务'))}
-                </strong>
-                <Tag variant="filled" color="purple">
-                  Client
-                </Tag>
-              </span>
-              <span className="mcp-drawer-meta">
-                {interfaceCopy(
-                  managed ? '连接设置' : '连接外部工具与数据，发现和调用服务提供的能力。'
-                )}
-              </span>
-            </div>
-          </div>
+          <CapabilityRecordHeader
+            compact
+            name={managed ? managed.name : (discovered?.name ?? interfaceCopy('添加 MCP 服务'))}
+            icon={<img src={capabilityMarks.mcp} alt="" />}
+            titleTags={
+              <Tag variant="filled" color="purple">
+                Client
+              </Tag>
+            }
+            publisher={interfaceCopy(
+              managed ? '连接设置' : '连接外部工具与数据，发现和调用服务提供的能力。'
+            )}
+          />
         }
         rootClassName="mcp-registration-drawer"
         overlaySize="standard"

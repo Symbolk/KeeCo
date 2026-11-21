@@ -9,7 +9,7 @@ import type { SqliteDatabase } from '@keeco/storage';
 import { PersonalSkillOwner, type SkillService } from '@keeco/skills';
 import type { ArtifactService, ArtifactReferenceRetainer } from '@keeco/artifacts';
 import type { DocumentStore, DocumentAttachments } from '@keeco/document';
-import type { AttachmentTextExtraction } from '@keeco/plugins/builtin/office';
+import type { AttachmentTextExtraction } from '@keeco/plugins/documents';
 import type { DataProjectFilesPort } from './local-data-project-files.js';
 import { localDataResources } from './local-data-resources.js';
 import { createDataDirectoryCallCompletion } from './local-data-directory-call.js';
@@ -87,7 +87,7 @@ import {
   isDataSelection,
   type DataInvocation,
   type DataChatTool
-} from '@keeco/plugins/builtin/data';
+} from '@keeco/plugins/data';
 import {
   PersonalLocalModelAccessPolicy,
   type ModelCatalogStore,
@@ -1772,4 +1772,12 @@ export async function mountLocalDataChat(options: {
       }),
     sweep
   };
+}
+
+declare module '@keeco/cordis' {
+  interface Context {
+    dataPluginHost: import('@keeco/plugins/data').DataPluginHost & {
+      service: Awaited<ReturnType<typeof mountLocalDataChat>>;
+    };
+  }
 }

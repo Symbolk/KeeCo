@@ -5,8 +5,8 @@ import type {
   ResourceAuthority,
   ResourceDescription,
   SessionActorRef
-} from '@keeco/plugins/builtin/sessions';
-import { FORMATS, isOfficeFormat } from '@keeco/plugins/builtin/office';
+} from '@keeco/plugins/sessions';
+import { FORMATS, isOfficeFormat } from '@keeco/plugins/documents';
 
 /**
  * US09 production ResourceAuthority for session delivery manifests. Bytes

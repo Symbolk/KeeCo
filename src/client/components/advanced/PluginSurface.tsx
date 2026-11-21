@@ -7,7 +7,7 @@ import {
   useSyncExternalStore,
   type ReactNode
 } from 'react';
-import { Button } from '@keeco/components/basic';
+import { Button, ContentState } from '@keeco/components/basic';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import {
   type SurfaceProps,
@@ -70,8 +70,9 @@ function Surface({ binding, props }: { binding: Binding; props: SurfaceProps }) 
 export function PluginSurface({
   slot,
   id,
+  unavailableTitle,
   ...props
-}: SurfaceProps & { slot: string; id?: string }) {
+}: SurfaceProps & { slot: string; id?: string; unavailableTitle?: string }) {
   const registry = useContext(RegistryContext);
   const availability = useContext(UIAvailabilityContext);
   const entries = useSyncExternalStore(
@@ -93,18 +94,20 @@ export function PluginSurface({
     (entry) =>
       entry.slot === slot && (!id || entry.id === id) && (!entry.matches || entry.matches(props))
   );
-  if (!bindings.length)
-    return id ? (
+  if (!bindings.length) {
+    if (!id) return null;
+    const message = interfaceCopy('插件已停用或暂不可用');
+    const manage = availability?.managementHref && (
+      <a href={availability.managementHref}>{interfaceCopy('插件管理')}</a>
+    );
+    return unavailableTitle ? (
+      <ContentState layout="fill" title={unavailableTitle} description={message} actions={manage} />
+    ) : (
       <p role="status">
-        {interfaceCopy('插件已停用或暂不可用')}
-        {availability?.managementHref ? (
-          <>
-            {' '}
-            <a href={availability.managementHref}>{interfaceCopy('插件管理')}</a>
-          </>
-        ) : null}
+        {message} {manage}
       </p>
-    ) : null;
+    );
+  }
   return (
     <>
       {availability?.error && id ? (

@@ -91,6 +91,12 @@ const english: Readonly<Record<string, string>> = {
   关闭窗口: 'Close Window',
   前置全部窗口: 'Bring All to Front',
   帮助: 'Help',
+  '是否信任此文件夹？': 'Do you trust this folder?',
+  '仅浏览时，可以查看文件名并在系统文件管理器中定位文件。信任后，点击文档会用默认应用打开原文件。选择适用于此文件夹及其子文件夹。':
+    'Browse Only lets you list and locate files in your file manager. Trust this folder to open documents in their default apps. This choice covers this folder and its subfolders.',
+  仅浏览: 'Browse Only',
+  信任此文件夹: 'Trust This Folder',
+  打开本机文件夹: 'Open Local Folder',
   选择本地项目文件夹: 'Choose Local Project Folder',
   选择项目: 'Choose Project',
   界面加载失败: 'The interface could not load',

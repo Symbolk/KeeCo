@@ -20,8 +20,8 @@ import {
   startMcpDshToolSync,
   createPgSessionApprovalPolicy
 } from '@keeco/execution-plane';
-import { knowledgeTools } from '@keeco/plugins/builtin/knowledge';
-import { directoryTools, DirectoryService } from '@keeco/plugins/builtin/directory';
+import { knowledgeTools } from '@keeco/plugins/knowledge';
+import { directoryTools, DirectoryService } from '@keeco/plugins/directory';
 import { KnowledgeService, PgKnowledgeRepository, FakeKnowledgeEngine } from '@keeco/knowledge';
 import { standardMcpPluginKey, type InstalledMcpReadyComponent } from '@keeco/protocol-mcp';
 import { buildApp } from '../apps/api/src/app.js';
@@ -447,7 +447,7 @@ suite('unified capability authorization, isolated database', () => {
         .json()
         .find(
           (entry: { revision: { packageKey: string } }) =>
-            entry.revision.packageKey === '@keeco/bundle-directory'
+            entry.revision.packageKey === '@keeco/plugins/directory'
         );
       expect(directoryBundle).toBeDefined();
       const directoryPath = `/api/v1/standard-plugins/installations/${directoryBundle.installation.id}`;

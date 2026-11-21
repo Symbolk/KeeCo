@@ -22,7 +22,7 @@ import {
   type SessionStore,
   type SessionTitles,
   type SessionServiceOptions
-} from '@keeco/plugins/builtin/sessions';
+} from '@keeco/plugins/sessions';
 import { unavailableSessionRunPorts } from '@keeco/plugins/composition';
 
 /**
@@ -418,7 +418,7 @@ export interface LocalSessionRouteOptions {
   readonly context?: import('./sessions.js').SessionRouteOptions['context'];
   readonly automationSessions?: import('./sessions.js').SessionRouteOptions['automationSessions'];
   readonly nativeSources?: import('./sessions.js').SessionRouteOptions['nativeSources'];
-  readonly projects?: import('@keeco/plugins/builtin/sessions').ProjectRepository;
+  readonly projects?: import('@keeco/plugins/sessions').ProjectRepository;
   readonly store: SessionStore;
   readonly admission: SessionAdmissionStore;
   /** A1: the unavailable port (structured refusals). A2: the real ledger port. */

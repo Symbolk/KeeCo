@@ -3,13 +3,13 @@ import {
   objectBody,
   objectSvg,
   type BoardObject
-} from '../../../../packages/plugins/src/builtin/whiteboard/model';
+} from '../../../../packages/plugins/src/modules/whiteboard/model';
 import {
   bodyFromShape,
   sceneFromObjects,
   entityForShape,
   isLabel
-} from '../../../../packages/plugins/src/builtin/whiteboard/client/engine-shapes';
+} from '../../../../packages/plugins/src/modules/whiteboard/client/engine-shapes';
 const id = '0194c900-0000-7000-8000-000000000001';
 const group = '0194c900-0000-7000-8000-000000000002';
 const object = (extra: Record<string, unknown> = {}): BoardObject => ({

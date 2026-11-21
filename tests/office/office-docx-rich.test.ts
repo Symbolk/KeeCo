@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'vitest';
 import { PNG } from 'pngjs';
 import { zipFromParts } from '@keeco/office-kernel';
-import { DocxFormatEngine } from '../../packages/plugins/src/builtin/office/service/src/docx-format.js';
-import { OoxmlPackage } from '../../packages/plugins/src/builtin/office/service/src/ooxml-package.js';
-import { OfficeService } from '../../packages/plugins/src/builtin/office/service/src/service.js';
-import { ComputeHost } from '../../packages/plugins/src/builtin/office/service/src/worker-host.js';
+import { DocxFormatEngine } from '../../packages/plugins/src/modules/office/service/src/docx-format.js';
+import { OoxmlPackage } from '../../packages/plugins/src/modules/office/service/src/ooxml-package.js';
+import { OfficeService } from '../../packages/plugins/src/modules/office/service/src/service.js';
+import { ComputeHost } from '../../packages/plugins/src/modules/office/service/src/worker-host.js';
 import { InMemoryDocumentStore } from '@keeco/document';
 import { newEntityId, isEntityId } from '@keeco/ids';
 

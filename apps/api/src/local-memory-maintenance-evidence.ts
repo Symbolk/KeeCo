@@ -6,7 +6,7 @@ import {
   parseResourceMemoryMaterials,
   type ResourceMemoryProvider,
   type ResourceMemoryRequest
-} from '@keeco/plugins/builtin/memory/portable';
+} from '@keeco/plugins/memory/portable';
 import {
   assertSessionMaintenanceRequestScope,
   assertSessionMaintenanceEvidenceScope,

@@ -7,7 +7,7 @@ import {
   type Notification,
   type NotificationInvocation,
   type NotificationService
-} from '@keeco/notifications';
+} from '@keeco/plugins/notifications';
 import { notificationPushRequestSchema } from '@keeco/contracts';
 import { z } from 'zod';
 

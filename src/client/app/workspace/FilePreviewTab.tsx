@@ -4,9 +4,9 @@ import { AlertCircle } from 'lucide-react';
 import type { FileEntry } from './FileEntries';
 import { FilePreviewContent, filePreviewPresentation } from './FilePreviewContent';
 import { fileEntryKey } from '../../shared/pluginUI/fileNavigation';
-import type { RegisterFileGuard } from '@keeco/plugins/builtin/projects/client/workspace/ProjectFileEditor';
-import { FileTabActions } from '@keeco/plugins/builtin/office/client/FileTabActions';
-import { FileDownloadButton } from '@keeco/plugins/builtin/office/client/FileDownloadButton';
+import type { RegisterFileGuard } from '@keeco/plugins/projects/client/workspace/ProjectFileEditor';
+import { FileTabActions } from '@keeco/plugins/documents/client/FileTabActions';
+import { FileDownloadButton } from '@keeco/plugins/documents/client/FileDownloadButton';
 import { Button } from '@keeco/components/basic/Controls';
 import { useFileReadOnlyPresentation } from '../../shared/hooks/useFileReadOnlyPresentation';
 

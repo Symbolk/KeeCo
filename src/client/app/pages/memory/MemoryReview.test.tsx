@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { MemoryReview } from '../../../../../packages/plugins/src/builtin/memory/client/MemoryReview';
+import { MemoryReview } from '../../../../../packages/plugins/src/modules/memory/client/MemoryReview';
 
 const api = vi.hoisted(() => ({
   history: vi.fn(),
@@ -9,7 +9,7 @@ const api = vi.hoisted(() => ({
   historyVersion: vi.fn(),
   organize: vi.fn()
 }));
-vi.mock('../../../../../packages/plugins/src/builtin/memory/client/transport', () => ({
+vi.mock('../../../../../packages/plugins/src/modules/memory/client/transport', () => ({
   useMemoryTransport: () => ({ scopedMemoryApi: api })
 }));
 vi.mock('@keeco/components/basic', () => ({

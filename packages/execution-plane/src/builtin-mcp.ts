@@ -5,7 +5,7 @@ import {
 } from '@keeco/protocol-mcp/sdk';
 import { localizedAssetField } from '@keeco/contracts';
 
-import type { BuiltinToolContribution } from '@keeco/plugins/builtin';
+import type { BuiltinToolContribution } from '@keeco/plugins/catalog';
 
 export type BuiltinToolDispatch = (
   name: string,

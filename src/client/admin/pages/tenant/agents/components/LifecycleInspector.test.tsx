@@ -90,7 +90,7 @@ vi.mock('@keeco/shared/hooks', () => ({
   useAgentRevisions: () => revisionsQuery,
   useAgentReleases: () => releasesQuery
 }));
-vi.mock('@keeco/plugins/builtin/authoring/client/hooks/agentLifecycle', () => ({
+vi.mock('@keeco/plugins/authoring/client/hooks/agentLifecycle', () => ({
   useAgentEvidence: () => evidenceQuery,
   useAgentAdmissionStatus: () => admissionQuery,
   useStartAgentValidation: () => ({ isPending: false, mutateAsync: vi.fn() }),

@@ -78,6 +78,65 @@ describe('native Bundle loading', () => {
       )
     ).rejects.toThrow('Host platform');
   });
+  it.each([true, false])(
+    'selects the same business plugin from an aggregate or standalone release (nested=%s)',
+    async (nested) => {
+      const root = await workspace();
+      const name = '@keeco/plugins';
+      const selection = name + '/feishu';
+      const release = {
+        name,
+        version: '1.0.0',
+        exports: { './feishu': './dist/plugin.mjs' },
+        keeco: {
+          runtime: { schemaVersion: 1, bundle: { entry: './feishu', patch: 'cordis.patch.yml' } }
+        }
+      };
+      const profile = {
+        name: 'profile',
+        version: '1.0.0',
+        keeco: { runtime: { schemaVersion: 1, profile: { bundles: [selection] } } }
+      };
+      const directory = join(root, 'plugins');
+      const releaseDir = nested ? join(directory, 'releases', 'feishu') : directory;
+      await mkdir(releaseDir, { recursive: true });
+      await writeFile(join(root, 'package.json'), JSON.stringify(profile));
+      if (nested)
+        await writeFile(
+          join(directory, 'package.json'),
+          JSON.stringify({
+            name,
+            version: '0.1.0',
+            exports: { './feishu/package.json': './releases/feishu/package.json' }
+          })
+        );
+      await writeFile(join(releaseDir, 'package.json'), JSON.stringify(release));
+      await writeFile(
+        join(releaseDir, 'cordis.patch.yml'),
+        '- insert:\n  - { id: feishu, name: "@keeco/plugins/feishu" }'
+      );
+      const descriptor = {
+        dependencies: {},
+        source: 'builtin' as const,
+        contentDigest: 'fixture',
+        version: '1.0.0'
+      };
+      const selected = {
+        directory,
+        descriptor: { ...descriptor, name, version: nested ? '0.1.0' : '1.0.0' }
+      };
+      const layers = await loadPackageProfileLayers(
+        { directory: root, descriptor: { ...descriptor, name: 'profile' } },
+        [selected]
+      );
+      expect(layers.map((layer) => layer.origin)).toEqual([
+        { kind: 'bundle', packageName: selection, patchPath: 'cordis.patch.yml' }
+      ]);
+      expect((await compileNativeProfile(layers)).entries).toEqual([
+        { id: 'feishu', name: selection }
+      ]);
+    }
+  );
   it('loads ordered native metadata through the existing profile compiler', async () => {
     const root = await workspace();
     await writeFile(

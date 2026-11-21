@@ -1,0 +1,194 @@
+import { useRef, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import { Plus } from 'lucide-react';
+import { Button, Form, Input, Modal, Select } from '@keeco/components/basic';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { fetchOfficeCapabilities, invokeOffice } from '@keeco/plugins/documents/client/api/office';
+import { type OfficeCapabilities } from '@keeco/shared/api/types/office';
+import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
+import { useFileReadOnlyPresentation } from '@keeco/shared/hooks/useFileReadOnlyPresentation';
+import type { FileEntry } from '@keeco/shared/api/types/files';
+import { FILE_CATALOG_CHANGED } from '@keeco/shared/host/fileCatalogEvents';
+
+const formatLabels: Record<string, string> = {
+  docx: 'Word',
+  xlsx: 'Excel',
+  pptx: 'PowerPoint',
+  markdown: 'Markdown',
+  text: '文本',
+  code: '代码'
+};
+export function NewDocumentButton({
+  onOpen,
+  subtle = false
+}: {
+  subtle?: boolean;
+  onOpen(entry: FileEntry): boolean | Promise<boolean>;
+}) {
+  const location = useLocation();
+  const readOnly = useFileReadOnlyPresentation();
+  const [open, setOpen] = useState(false),
+    [title, setTitle] = useState(''),
+    [format, setFormat] = useState('docx');
+  const [formats, setFormats] = useState<NonNullable<OfficeCapabilities['formatCapabilities']>>([]);
+  const [loading, setLoading] = useState(false),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState('');
+  const pending = useRef<
+    | {
+        input: { title: string; format: string };
+        key: string;
+        entry?: FileEntry;
+        uncertain?: boolean;
+      }
+    | undefined
+  >(undefined);
+  const working = useRef(false);
+  async function load() {
+    setLoading(true);
+    setError('');
+    try {
+      const choices =
+        (await fetchOfficeCapabilities()).formatCapabilities?.filter(
+          (item) => item.creatable && formatLabels[item.format]
+        ) ?? [];
+      setFormats(choices);
+      if (!choices.some((item) => item.format === format)) setFormat(choices[0]?.format ?? '');
+      if (!choices.length) setError(interfaceCopy('当前没有可新建的文档格式。'));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : interfaceCopy('文档服务暂不可用。'));
+    } finally {
+      setLoading(false);
+    }
+  }
+  async function save() {
+    if (
+      working.current ||
+      !title.trim() ||
+      !format ||
+      !formats.some((item) => item.format === format)
+    )
+      return;
+    working.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      if (!pending.current)
+        pending.current = {
+          input: { title: title.trim(), format },
+          key: createClientCorrelationToken()
+        };
+      const request = pending.current;
+      if (!request.entry) {
+        const result = await invokeOffice('create', request.input, request.key);
+        if (!result.documentId || !result.name || !result.format)
+          throw new Error(interfaceCopy('文档保存结果不完整，请重试。'));
+        request.entry = {
+          id: result.documentId,
+          kind: 'document',
+          name: result.name,
+          version: result.version,
+          mediaType: formats.find((item) => item.format === result.format)?.mediaType ?? ''
+        };
+        window.dispatchEvent(new Event(FILE_CATALOG_CHANGED));
+      }
+      if (!(await onOpen(request.entry)))
+        throw new Error(interfaceCopy('文档已保存，打开失败，请重试。'));
+      pending.current = undefined;
+      setOpen(false);
+      setTitle('');
+    } catch (reason) {
+      const request = pending.current;
+      const invalid =
+        reason &&
+        typeof reason === 'object' &&
+        'status' in reason &&
+        (reason.status === 400 || reason.status === 422);
+      if (request && !request.entry && !request.uncertain && invalid) pending.current = undefined;
+      else if (request && !request.entry) request.uncertain = true;
+      setError(reason instanceof Error ? reason.message : interfaceCopy('文档创建失败，请重试。'));
+    } finally {
+      working.current = false;
+      setBusy(false);
+    }
+  }
+  if (readOnly) return null;
+  return (
+    <>
+      <Button
+        type={subtle ? 'text' : 'primary'}
+        icon={subtle ? <Plus size={16} aria-hidden /> : undefined}
+        onClick={() => {
+          setOpen(true);
+          void load();
+        }}
+      >
+        {interfaceCopy(subtle ? '创建' : '新建')}
+      </Button>
+      <Modal
+        open={open}
+        title={interfaceCopy('新建文档')}
+        overlaySize="standard"
+        okText={interfaceCopy(
+          pending.current?.entry ? '打开文档' : pending.current ? '重试创建' : '创建'
+        )}
+        cancelText={interfaceCopy('取消')}
+        confirmLoading={busy}
+        okButtonProps={{ disabled: loading || !title.trim() || !formats.length }}
+        onOk={() => void save()}
+        onCancel={() => {
+          if (!busy) setOpen(false);
+        }}
+      >
+        {!busy && !pending.current && (
+          <Link
+            to="/files?section=templates"
+            state={{ materialsReturn: location.pathname + location.search }}
+            onClick={() => setOpen(false)}
+          >
+            {interfaceCopy('从模板新建')}
+          </Link>
+        )}
+        <Form layout="vertical">
+          <Form.Item label={interfaceCopy('名称')}>
+            <Input
+              aria-label={interfaceCopy('名称')}
+              autoFocus
+              value={title}
+              disabled={busy || !!pending.current}
+              onChange={(event) => setTitle(event.target.value)}
+              onPressEnter={() => void save()}
+            />
+          </Form.Item>
+          <Form.Item label={interfaceCopy('格式')}>
+            <Select
+              aria-label={interfaceCopy('格式')}
+              value={format}
+              disabled={busy || loading || !!pending.current}
+              options={formats.map((item) => ({
+                value: item.format,
+                label: formatLabels[item.format]
+              }))}
+              onChange={setFormat}
+            />
+          </Form.Item>
+        </Form>
+        <p>
+          {interfaceCopy('位置')}：{interfaceCopy('会话产物')}
+        </p>
+        {loading && <p role="status">{interfaceCopy('正在加载文档格式…')}</p>}
+        {error && (
+          <p role="alert">
+            {error}
+            {pending.current?.uncertain &&
+              !pending.current.entry &&
+              interfaceCopy(' 创建结果尚未确认，重试将恢复本次文档。')}
+          </p>
+        )}
+        {!loading && !formats.length && (
+          <Button onClick={() => void load()}>{interfaceCopy('重试')}</Button>
+        )}
+      </Modal>
+    </>
+  );
+}

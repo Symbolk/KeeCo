@@ -1,0 +1,41 @@
+{
+  "name": "@keeco/plugins",
+  "version": "0.6.0",
+  "private": true,
+  "description": "知识订阅",
+  "type": "module",
+  "main": "./dist/plugin.mjs",
+  "exports": {
+    "./knowledge-subscription": {
+      "keeco-source": "./entry.ts",
+      "import": "./dist/plugin.mjs"
+    },
+    "./knowledge-subscription/package.json": "./package.json"
+  },
+  "files": [
+    "keeco.yaml",
+    "icon.svg",
+    "schemas/operations.json",
+    "cordis.patch.yml",
+    "dist/plugin.mjs",
+    "engine",
+    "patches",
+    "python",
+    "skills",
+    "upstream.lock.json"
+  ],
+  "keeco": {
+    "runtime": {
+      "schemaVersion": 1,
+      "bundle": {
+        "platforms": ["desktop"],
+        "patch": ["cordis.patch.yml"],
+        "entry": "./knowledge-subscription"
+      }
+    }
+  },
+  "peerDependencies": {
+    "@keeco/contracts": "0.1.0",
+    "@keeco/plugin-metadata": "0.1.0"
+  }
+}

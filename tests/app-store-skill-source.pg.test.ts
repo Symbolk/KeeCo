@@ -5,7 +5,7 @@ import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { PgSkillStore, PgSkillPublicationStore } from '@keeco/skills';
-import { PgAppStoreCatalog, PgAppStoreInstallations } from '../packages/app-store/dist/index.js';
+import { PgAppStoreCatalog, PgAppStoreInstallations } from '@keeco/plugin-platform/resources';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 import { skillStoreSourceContract } from './helpers/app-store-skill-source.js';
 const schema = `store_skill_${randomBytes(6).toString('hex')}`;

@@ -1,4 +1,4 @@
-import { AppStoreError } from '@keeco/app-store';
+import { AppStoreError } from '@keeco/plugin-platform/resources';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   AgentPlatformError,
@@ -10,7 +10,7 @@ import {
   type AgentReleaseRecord,
   type AgentReleaseRevocationRecord,
   type ReleaseChannel
-} from '@keeco/plugins/builtin/agents';
+} from '@keeco/plugins/agents';
 import type { AgentPlatformActor } from './agent-platform.js';
 
 /** Existing frontend sends {}. There is deliberately no operator-result

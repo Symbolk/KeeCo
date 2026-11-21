@@ -4,12 +4,12 @@ import {
   OfficeResourceError,
   isMutation,
   type OfficeErrorCode
-} from '@keeco/plugins/builtin/office';
+} from '@keeco/plugins/documents';
 import {
   isOfficeOperation,
   OFFICE_DEPLOYMENT_INSTALLATION,
   type OfficeInvocationPort
-} from '@keeco/plugins/builtin/office';
+} from '@keeco/plugins/documents';
 import { PluginToolFailure, type PluginToolInvoker } from './plugin-tools.js';
 export {
   createOfficePluginExecutor,
@@ -20,13 +20,13 @@ export {
   isOfficeOperation,
   OFFICE_PLUGIN_KEY,
   OFFICE_DEPLOYMENT_INSTALLATION
-} from '@keeco/plugins/builtin/office';
+} from '@keeco/plugins/documents';
 export type {
   OfficeExecutorOptions,
   OfficeExecutorRuntime,
   OfficeExecutorBinding,
   OfficeInvocationPort
-} from '@keeco/plugins/builtin/office';
+} from '@keeco/plugins/documents';
 
 /**
  * Frontend `invokeOffice` installation id (src/client/shared/api/office.ts) —

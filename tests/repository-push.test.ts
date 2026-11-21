@@ -14,7 +14,7 @@ import {
   repositoryPushOutcome,
   type RepositoryPushAccess,
   type RepositoryPushTransport
-} from '@keeco/plugins/builtin/project-files';
+} from '@keeco/plugins/project-files';
 import type { RemoteRepositoryView } from '@keeco/contracts';
 import type { ProjectGitIndexPort, ProjectGitCommandResult } from '@keeco/session';
 const execute = promisify(execFile);

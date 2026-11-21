@@ -111,4 +111,4 @@ it('offers actual application authentication on the trusted local root and refus
     await host?.close();
     await rm(root, { recursive: true, force: true });
   }
-}, 30000);
+});

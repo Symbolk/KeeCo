@@ -1,9 +1,9 @@
 import { posix } from 'node:path';
-import type { RawImportFile } from '../formats/types.js';
+import type { RawImportFile } from '../local-preview/formats/types.js';
 import { contentDigest } from '../formats/util.js';
-import { MCP_SCHEMA, diagnostic } from './types.js';
-import type { StandardDiagnostic, StandardPluginPackage } from './types.js';
-import { parseAgentPluginPackage } from './package.js';
+import { MCP_SCHEMA, diagnostic } from '../local-preview/standard/types.js';
+import type { StandardDiagnostic, StandardPluginPackage } from '../local-preview/standard/types.js';
+import { parseAgentPluginPackage } from '../local-preview/standard/package.js';
 
 function stable(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(stable);

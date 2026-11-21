@@ -36,7 +36,7 @@ describe('one capability plugin registration and permission boundary', () => {
     expect(plugins.map((p) => p.provider.id)).toEqual([
       '@keeco/knowledge',
       '@keeco/identity-directory',
-      '@keeco/projects',
+      '@keeco/plugins/projects',
       '@keeco/session-management',
       'browser-use'
     ]);
@@ -141,7 +141,7 @@ describe('one capability plugin registration and permission boundary', () => {
       const runtime = generation.internalContext().get('tools') as ToolRuntime;
       expect(
         bootstrap.capabilityCatalog.list().find((c) => c.id === 'project.create')
-      ).toMatchObject({ registered: true, provider: { id: '@keeco/projects' } });
+      ).toMatchObject({ registered: true, provider: { id: '@keeco/plugins/projects' } });
       const removePlugin = bootstrap.registerCapabilityPlugin({
         provider: { id: 'search-plugin', name: '搜索插件', kind: 'plugin' },
         tools: [definition('extension.search')]

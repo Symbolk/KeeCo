@@ -16,7 +16,7 @@ import {
 } from '../packages/execution-plane/src/harness/run-compaction.js';
 import { GoalModelBudgetError } from '../packages/execution-plane/src/goal-model-budget.js';
 import { evidenceFixture } from './fixtures/session-evidence.js';
-import { agentRuntimeTools } from '@keeco/plugins/builtin/sessions';
+import { agentRuntimeTools } from '@keeco/plugins/sessions';
 import {
   modelSemanticDigest,
   historyContentDigest,

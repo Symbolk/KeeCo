@@ -5,7 +5,7 @@ import {
   externalMemoryReadSchema,
   externalMemoryWriteSchema,
   type ExternalAgentMemoryFactory
-} from '@keeco/plugins/builtin/external-agents';
+} from '@keeco/plugins/external-agents';
 import type { openLocalMemory } from './local-memory.js';
 import { createExternalResourceApproval } from './external-agent-approvals.js';
 

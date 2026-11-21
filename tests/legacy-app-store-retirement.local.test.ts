@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 
-it('removes old store reads and writes for the authenticated local owner while retaining the new store', async () => {
+it('removes old store reads and writes for the authenticated local owner while retaining plugin resource operations', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-retired-store-'));
   const key = randomBytes(32);
   let host: Awaited<ReturnType<typeof startPersonalLocal>> | undefined;
@@ -50,6 +50,7 @@ it('removes old store reads and writes for the authenticated local owner while r
       cookie: `isolated_retired_store=${boot.token}`
     };
     for (const url of [
+      '/api/v1/standard-plugins/package-archive',
       '/api/v1/app-store/items',
       '/api/v1/app-store/installations',
       '/api/v1/plugin-market/catalog',
@@ -72,7 +73,7 @@ it('removes old store reads and writes for the authenticated local owner while r
     }
     const store = await host.app.inject({ url: '/api/v1/plugin-resources/items', headers });
     expect(store.statusCode, store.body).toBe(200);
-    expect(store.json().length).toBeGreaterThan(0);
+    expect(store.json()).toEqual([]);
     const runtime = await host.app.inject({ url: '/api/v1/session-plugins', headers });
     expect(runtime.statusCode, runtime.body).toBe(200);
   } finally {

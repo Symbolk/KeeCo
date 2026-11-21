@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { EgressService, type ConnectorExec } from '@keeco/connections';
-import { createFeishuDocumentWriter } from '../packages/plugins/src/builtin/connectors/feishu/document-writes.js';
-import { feishuProviderDefinition } from '../packages/plugins/src/builtin/connectors/feishu/provider.js';
+import { createFeishuDocumentWriter } from '../packages/plugins/src/modules/feishu/provider/document-writes.js';
+import { feishuProviderDefinition } from '../packages/plugins/src/modules/feishu/provider/provider.js';
 
 const selection = { documentId: 'doc-original', blockId: 'block-original' };
 const input = { ...selection, text: 'New paragraph\nSecond line' };

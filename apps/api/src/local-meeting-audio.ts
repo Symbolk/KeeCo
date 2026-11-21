@@ -1,12 +1,12 @@
 import { isEntityId } from '@keeco/ids';
 import type { SqliteDatabase, SqliteStatement } from '@keeco/storage';
 import type { ArtifactMetaStore, ArtifactService } from '@keeco/artifacts';
-import type { SessionStore } from '@keeco/plugins/builtin/sessions';
+import type { SessionStore } from '@keeco/plugins/sessions';
 import {
   authorizeMeeting,
   type MeetingApplicationGuard,
   type MeetingActor
-} from '@keeco/plugins/builtin/meeting';
+} from '@keeco/plugins/meeting';
 import { DocumentHostAttachments } from './document-attachments.js';
 import type { DocumentActor, DocumentAttachment } from '@keeco/document';
 

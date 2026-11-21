@@ -2,7 +2,7 @@ import type { DocumentRevisionMetadata } from '@keeco/document';
 // Ledger, selection and metadata protocol checks; no model adapter or model calls.
 import { expect, it, vi } from 'vitest';
 import { runHistorySource, type RunToolEvidence } from '@keeco/agent-runtime';
-import type { ReviewScope } from '@keeco/plugins/builtin/office';
+import type { ReviewScope } from '@keeco/plugins/documents';
 import { officeEvidenceAuthorizer } from '../packages/execution-plane/src/office-history-context.js';
 import { evidenceFixture } from './fixtures/session-evidence.js';
 

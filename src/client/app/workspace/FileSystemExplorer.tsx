@@ -1,8 +1,9 @@
+import { ListItemButton } from '@keeco/components/basic/ListItemButton';
 import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { Dropdown, Input, Modal, type MenuProps } from '@keeco/components/basic';
+import { ContentState, Dropdown, Input, Modal, type MenuProps } from '@keeco/components/basic';
 import {
   ChevronRight,
   Copy,
@@ -26,6 +27,8 @@ export interface FileSystemItem {
   id: string;
   name: string;
   folder?: boolean;
+  /** Version-pinned resources can be opened but are outside the editable file catalog. */
+  previewOnly?: boolean;
   mediaType?: string;
   icon?: ReactNode;
   modified?: string;
@@ -62,10 +65,14 @@ export interface FileSystemExplorerProps<T extends FileSystemItem> {
   children?: ReactNode;
   compact?: boolean;
   showItemCount?: boolean;
+  rememberScroll?: boolean;
   browse?: boolean;
   /** Render the shared window toolbar above the list; catalog-style pages pass false. */
   chrome?: boolean;
   emptyText?: string;
+  /** Present an empty page in the center of the file pane. */
+  centerEmpty?: boolean;
+  emptyActions?: ReactNode;
   /** List columns after the name. Defaults to source, modified time and size. */
   columns?: ReadonlyArray<string>;
   /** Headers for columns beyond the builtin type/source/modified/size. */
@@ -95,11 +102,17 @@ export function FileSystemExplorer<T extends FileSystemItem>({
   browse = false,
   chrome = true,
   emptyText,
+  centerEmpty = false,
+  emptyActions,
   showItemCount = !compact,
+  rememberScroll = true,
   columns,
   columnLabels
 }: FileSystemExplorerProps<T>) {
   useInterfaceLanguage();
+  const empty = !error && !loading && !items.length;
+  const centered = centerEmpty && empty;
+  const countVisible = showItemCount && !centered;
   const readOnly = useFileReadOnlyPresentation();
   const onOperation = readOnly ? undefined : requestedOperation;
   const [localLayout, setLocalLayout] = useState<'grid' | 'list'>(browse ? 'list' : 'grid');
@@ -118,7 +131,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
   }, [location]);
   useEffect(() => {
     const node = surface.current;
-    if (!node) return;
+    if (!node || !rememberScroll) return;
     const key = `keeco.materials.scroll:${label}:${location}`;
     const saved = (() => {
       try {
@@ -137,7 +150,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
     };
     node.addEventListener('scroll', remember, { passive: true });
     return () => node.removeEventListener('scroll', remember);
-  }, [label, location]);
+  }, [label, location, rememberScroll]);
   const selection = items.filter((item) => selected.includes(item.id));
   const fields = [...(columns ?? ['source', 'modified', 'size'])];
   const fieldLabel: Record<string, string> = {
@@ -162,6 +175,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
     onLayoutChange?.(next);
   }
   function ask(action: FileSystemAction, targets: T[] = []) {
+    if (targets.some((item) => item.previewOnly)) return;
     setNotice('');
     setName(
       action === 'rename'
@@ -204,6 +218,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
       setClipboard(undefined);
   }
   function copy(targets: T[], cut: boolean) {
+    if (targets.some((item) => item.previewOnly)) return;
     setClipboard({ items: targets, cut });
     setNotice(
       interfaceCopy('已{{v0}} {{v1}} 个项目，可进入目标文件夹后粘贴', {
@@ -228,6 +243,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
   }
   function menu(targets: T[]): MenuProps {
     const writable = Boolean(onOperation) && !busy;
+    const editableSelection = targets.every((item) => !item.previewOnly);
     return {
       items: (
         [
@@ -239,6 +255,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
           },
           ...(onDraft &&
           !readOnly &&
+          editableSelection &&
           targets.length &&
           targets.length <= 15 &&
           targets.every((item) => !item.folder)
@@ -296,14 +313,14 @@ export function FileSystemExplorer<T extends FileSystemItem>({
             key: 'cut',
             label: interfaceCopy('剪切'),
             icon: <Scissors size={15} />,
-            disabled: !writable || !targets.length,
+            disabled: !writable || !editableSelection || !targets.length,
             onClick: () => copy(targets, true)
           },
           {
             key: 'copy',
             label: interfaceCopy('复制'),
             icon: <Copy size={15} />,
-            disabled: !writable || !targets.length,
+            disabled: !writable || !editableSelection || !targets.length,
             onClick: () => copy(targets, false)
           },
           {
@@ -316,10 +333,10 @@ export function FileSystemExplorer<T extends FileSystemItem>({
             key: 'rename',
             label: interfaceCopy('重命名'),
             icon: <Pencil size={15} />,
-            disabled: !writable || targets.length !== 1,
+            disabled: !writable || !editableSelection || targets.length !== 1,
             onClick: () => ask('rename', targets)
           },
-          ...(onDownload
+          ...(onDownload && editableSelection
             ? [
                 {
                   key: 'download',
@@ -336,7 +353,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
             label: interfaceCopy('删除'),
             danger: true,
             icon: <Trash2 size={15} />,
-            disabled: !writable || !targets.length,
+            disabled: !writable || !editableSelection || !targets.length,
             onClick: () => ask('delete', targets)
           }
         ] satisfies NonNullable<MenuProps['items']>
@@ -503,6 +520,7 @@ export function FileSystemExplorer<T extends FileSystemItem>({
             }}
           >
             <div
+              hidden={centered}
               className="file-system-entries"
               data-layout={layout}
               data-columns={fields.join(' ')}
@@ -533,9 +551,9 @@ export function FileSystemExplorer<T extends FileSystemItem>({
                       if (!selected.includes(item.id)) setSelected([item.id]);
                     }}
                   >
-                    <ControlButton
+                    <ListItemButton
                       className="file-system-entry-open"
-                      htmlType="button"
+                      variant="row"
                       title={item.name}
                       aria-label={item.name}
                       aria-pressed={selected.includes(item.id)}
@@ -608,13 +626,14 @@ export function FileSystemExplorer<T extends FileSystemItem>({
                           </small>
                         )
                       )}
-                    </ControlButton>
+                    </ListItemButton>
                     <Dropdown
                       trigger={['click']}
                       menu={menu(selected.includes(item.id) ? selection : [item])}
                     >
                       <ControlButton
                         className="file-system-entry-menu"
+                        color="primary"
                         htmlType="button"
                         aria-label={interfaceCopy('更多操作')}
                         title={interfaceCopy('更多操作')}
@@ -631,15 +650,24 @@ export function FileSystemExplorer<T extends FileSystemItem>({
                 {interfaceCopy('正在加载文件…')}
               </p>
             )}
-            {!error && !loading && !items.length && (
-              <p className="file-system-empty">{emptyText || interfaceCopy('这里还没有文件')}</p>
+            {centered ? (
+              <ContentState
+                layout="fill"
+                title={label}
+                description={emptyText ?? interfaceCopy('这里还没有文件')}
+                actions={emptyActions}
+              />
+            ) : (
+              empty && (
+                <p className="file-system-empty">{emptyText || interfaceCopy('这里还没有文件')}</p>
+              )
             )}
           </div>
         </Dropdown>
       )}
-      {showItemCount || footer ? (
+      {countVisible || footer ? (
         <footer className="file-system-status">
-          {showItemCount ? (
+          {countVisible ? (
             <span>
               {items.length} {interfaceCopy(' 个项目')}
               {selection.length

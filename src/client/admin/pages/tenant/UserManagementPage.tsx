@@ -1,6 +1,6 @@
 import { MemberAccountId } from './MemberAccountId';
 import { useCan, useCurrentUser } from '@keeco/shared/auth';
-import { EnterpriseInviteDialog } from '@keeco/plugins/builtin/connections/client/EnterpriseInviteDialog';
+import { EnterpriseInviteDialog } from '@keeco/plugins/connections/client/EnterpriseInviteDialog';
 import {
   App,
   Button,
@@ -201,104 +201,106 @@ export default function UserManagementPage() {
   );
   return (
     <ProPageContainer surface="admin" className="tenant-access-list-page">
-      {narrow && enterpriseName ? <p className="keeco-member-context">{enterpriseName}</p> : null}
-      <PageHeader
-        title="用户管理"
-        actions={
-          <>
-            {!narrow && refresh}
-            {canManage && (
-              <Button type="primary" onClick={() => setCreateOpen(true)}>
-                邀请成员
-              </Button>
-            )}
-          </>
-        }
-      />
-      <Form
-        key={search + '|' + status}
-        layout="vertical"
-        className="keeco-member-filter"
-        initialValues={{ search, status }}
-        onFinish={(values: { search?: string; status: UserStatusFilter }) =>
-          updateQuery({
-            users_q: values.search?.trim() ?? '',
-            users_status: values.status === 'all' ? '' : values.status,
-            users_page: ''
-          })
-        }
-      >
-        <Form.Item name="search" label="查找成员">
-          <Input placeholder="姓名或邮箱" allowClear />
-        </Form.Item>
-        <Form.Item name="status" label="成员状态">
-          <Select options={userStatusOptions} />
-        </Form.Item>
-        <Form.Item className="keeco-member-filter-actions">
-          <Space>
-            {narrow && refresh}
-            <Button type="link" htmlType="submit">
-              查询
-            </Button>
-          </Space>
-        </Form.Item>
-      </Form>
-      {usersQuery.error && (
-        <Alert
-          type="error"
-          showIcon
-          title="用户列表加载失败"
-          action={
-            <Button type="text" onClick={() => void usersQuery.refetch()}>
-              重试
-            </Button>
+      <div className="tenant-access-list-content">
+        {narrow && enterpriseName ? <p className="keeco-member-context">{enterpriseName}</p> : null}
+        <PageHeader
+          title="用户管理"
+          actions={
+            <>
+              {!narrow && refresh}
+              {canManage && (
+                <Button type="primary" onClick={() => setCreateOpen(true)}>
+                  邀请成员
+                </Button>
+              )}
+            </>
           }
         />
-      )}
-      {(!usersQuery.error || users.length > 0) &&
-        (narrow ? (
-          <MemberRecords
-            users={users}
-            teams={teams}
-            loading={usersQuery.isLoading}
-            empty={search || status !== 'all' ? '没有匹配的成员' : '暂无成员'}
-            page={page}
-            pageSize={pageSize}
-            total={total}
-            onOpen={setSelectedId}
-            onPage={(next) => updateQuery({ users_page: next === 1 ? '' : String(next) })}
+        <Form
+          key={search + '|' + status}
+          layout="vertical"
+          className="keeco-member-filter"
+          initialValues={{ search, status }}
+          onFinish={(values: { search?: string; status: UserStatusFilter }) =>
+            updateQuery({
+              users_q: values.search?.trim() ?? '',
+              users_status: values.status === 'all' ? '' : values.status,
+              users_page: ''
+            })
+          }
+        >
+          <Form.Item name="search" label="查找成员">
+            <Input placeholder="姓名或邮箱" allowClear />
+          </Form.Item>
+          <Form.Item name="status" label="成员状态">
+            <Select options={userStatusOptions} />
+          </Form.Item>
+          <Form.Item className="keeco-member-filter-actions">
+            <Space>
+              {narrow && refresh}
+              <Button type="link" htmlType="submit">
+                查询
+              </Button>
+            </Space>
+          </Form.Item>
+        </Form>
+        {usersQuery.error && (
+          <Alert
+            type="error"
+            showIcon
+            title="用户列表加载失败"
+            action={
+              <Button type="text" onClick={() => void usersQuery.refetch()}>
+                重试
+              </Button>
+            }
           />
-        ) : (
-          <ManagementList>
-            <Table<UserDTO>
-              rowKey="id"
-              columns={columns}
-              size="small"
-              dataSource={users}
+        )}
+        {(!usersQuery.error || users.length > 0) &&
+          (narrow ? (
+            <MemberRecords
+              users={users}
+              teams={teams}
               loading={usersQuery.isLoading}
-              onRow={(user) => ({ onClick: () => setSelectedId(user.id) })}
-              rowClassName="admin-row-clickable"
-              locale={{ emptyText: search || status !== 'all' ? '没有匹配的成员' : '暂无成员' }}
-              pagination={{
-                current: page,
-                pageSize,
-                total,
-                showSizeChanger: tableShowSizeChanger(true),
-                showTotal: (n) => '共 ' + n + ' 条',
-                onChange: (next, size) =>
-                  updateQuery({
-                    users_page: next === 1 ? '' : String(next),
-                    users_pageSize: size === 20 ? '' : String(size)
-                  })
-              }}
+              empty={search || status !== 'all' ? '没有匹配的成员' : '暂无成员'}
+              page={page}
+              pageSize={pageSize}
+              total={total}
+              onOpen={setSelectedId}
+              onPage={(next) => updateQuery({ users_page: next === 1 ? '' : String(next) })}
             />
-          </ManagementList>
-        ))}
-      <EnterpriseInviteDialog
-        key={tenantId || 'current'}
-        open={createOpen}
-        onCancel={() => setCreateOpen(false)}
-      />
+          ) : (
+            <ManagementList>
+              <Table<UserDTO>
+                rowKey="id"
+                columns={columns}
+                size="small"
+                dataSource={users}
+                loading={usersQuery.isLoading}
+                onRow={(user) => ({ onClick: () => setSelectedId(user.id) })}
+                rowClassName="admin-row-clickable"
+                locale={{ emptyText: search || status !== 'all' ? '没有匹配的成员' : '暂无成员' }}
+                pagination={{
+                  current: page,
+                  pageSize,
+                  total,
+                  showSizeChanger: tableShowSizeChanger(true),
+                  showTotal: (n) => '共 ' + n + ' 条',
+                  onChange: (next, size) =>
+                    updateQuery({
+                      users_page: next === 1 ? '' : String(next),
+                      users_pageSize: size === 20 ? '' : String(size)
+                    })
+                }}
+              />
+            </ManagementList>
+          ))}
+        <EnterpriseInviteDialog
+          key={tenantId || 'current'}
+          open={createOpen}
+          onCancel={() => setCreateOpen(false)}
+        />
+      </div>
     </ProPageContainer>
   );
 }
@@ -361,157 +363,164 @@ function UserDetailPage({
   };
   return (
     <ProPageContainer surface="admin" className="tenant-access-list-page">
-      <PageHeader
-        title={user.displayName}
-        actions={
-          <>
-            <Button type="link" onClick={refreshDetail}>
-              刷新
-            </Button>
-            <Button type="link" onClick={onClose}>
-              返回用户列表
-            </Button>
-            {canManage && operator?.id !== user.id && !roleDraft && (
-              <Button type="primary" onClick={() => setRoleDraft(user.roles ?? [])}>
-                修改企业角色
+      <div className="tenant-access-list-content">
+        <PageHeader
+          title={user.displayName}
+          actions={
+            <>
+              <Button type="link" onClick={refreshDetail}>
+                刷新
               </Button>
-            )}
-          </>
-        }
-      />
-      <dl className="keeco-member-properties">
-        <MemberProperty label="账号 ID" account>
-          {canManage ? (
-            <MemberAccountId
-              userId={user.id}
-              blockedIds={[user.id, user.email, user.tenantId]}
-              refreshKey={accountRefresh}
-            />
-          ) : (
-            '无读取权限'
-          )}
-        </MemberProperty>
-        <MemberProperty label="邮箱">{user.email}</MemberProperty>
-        <MemberProperty label="成员状态">{memberStatusLabel(memberStatus)}</MemberProperty>
-        <MemberProperty label="团队">{teamPath}</MemberProperty>
-        <MemberProperty label="企业角色">
-          <Space wrap>
-            {!roleDraft && roleText(user.roles)}
-            {roleDraft && (
-              <>
-                <Select
-                  mode="multiple"
-                  aria-label="企业角色"
-                  className="keeco-member-roles"
-                  value={roleDraft}
-                  loading={roleCatalog.isLoading}
-                  disabled={updateRoles.isPending}
-                  options={(roleCatalog.data?.roles ?? [])
-                    .filter((r) => r.code !== 'system_admin' || user.roles?.includes(r.code))
-                    .map((r) => ({ value: r.code, label: r.name }))}
-                  onChange={setRoleDraft}
-                />
-                {roleCatalog.error && (
-                  <Button type="link" onClick={() => void roleCatalog.refetch()}>
-                    角色读取失败，重试
-                  </Button>
-                )}
-                <Button
-                  type="text"
-                  disabled={updateRoles.isPending}
-                  onClick={() => setRoleDraft(undefined)}
-                >
-                  取消
+              <Button type="link" onClick={onClose}>
+                返回用户列表
+              </Button>
+              {canManage && operator?.id !== user.id && !roleDraft && (
+                <Button type="primary" onClick={() => setRoleDraft(user.roles ?? [])}>
+                  修改企业角色
                 </Button>
-                <Button
-                  type="primary"
-                  disabled={!roleCatalog.data || !roleDraft.length}
-                  loading={updateRoles.isPending}
-                  onClick={() => void saveRoles()}
-                >
-                  保存角色
-                </Button>
-              </>
+              )}
+            </>
+          }
+        />
+        <dl className="keeco-member-properties">
+          <MemberProperty label="账号 ID" account>
+            {canManage ? (
+              <MemberAccountId
+                userId={user.id}
+                blockedIds={[user.id, user.email, user.tenantId]}
+                refreshKey={accountRefresh}
+              />
+            ) : (
+              '无读取权限'
             )}
-          </Space>
-        </MemberProperty>
-        <MemberProperty label="加入时间">{joinedLabel(user.joinedAt)}</MemberProperty>
-        <MemberProperty label="最近登录">
-          {recentLogin.title ? (
-            <span title={recentLogin.title}>{recentLogin.label}</span>
-          ) : (
-            recentLogin.label
-          )}
-        </MemberProperty>
-      </dl>
-      <hr className="keeco-member-divider" />
-      <h2 className="keeco-member-section">相关记录</h2>
-      <div className="keeco-member-actions">
-        <Button
-          type="link"
-          onClick={() =>
-            navigate(
-              rebaseAdminHref(
-                tenantRoute(tid, 'login-events', {
-                  logins_member: user.id,
-                  logins_member_label: user.email
-                }),
-                pathname
-              )
-            )
-          }
-        >
-          登录记录
-        </Button>
-        <Button
-          type="link"
-          onClick={() =>
-            navigate(
-              rebaseAdminHref(gatewayRequestTracesPath(tid, { q: user.email || user.id }), pathname)
-            )
-          }
-        >
-          查看模型调用
-        </Button>
-      </div>
-      <hr className="keeco-member-divider" />
-      <h2 className="keeco-member-section">成员管理</h2>
-      <div className="keeco-member-actions">
-        {canChangeStatus && (
-          <ConfirmActionButton
-            confirmTitle={memberStatus === 'suspended' ? '恢复企业成员？' : '停用企业成员？'}
-            confirmContent={
-              memberStatus === 'suspended'
-                ? '该成员将恢复对本企业资源的访问。'
-                : '该成员将失去本企业资源的访问权限，其个人账号和个人资源保留。'
-            }
-            onConfirm={changeMemberStatus}
-          >
-            {memberStatus === 'suspended' ? '恢复成员' : '停用成员'}
-          </ConfirmActionButton>
-        )}
-        <Button
-          type="link"
-          aria-expanded={securityOpen}
-          onClick={() => setSecurityOpen((open) => !open)}
-        >
-          登录安全操作
-        </Button>
-      </div>
-      {securityOpen && (
-        <dl className="keeco-member-properties" aria-label="登录安全">
-          <MemberProperty label="首次登录改密">
-            {user.passwordResetRequired === undefined
-              ? '未提供'
-              : user.passwordResetRequired
-                ? '需要'
-                : '不需要'}
           </MemberProperty>
-          <MemberProperty label="登录错误次数">{user.loginFailureCount ?? '未提供'}</MemberProperty>
-          <MemberProperty label="密码重置">暂不可用，统一账号密码由账号本人管理。</MemberProperty>
-          <MemberProperty label="清除登录错误次数">暂不可用</MemberProperty>
+          <MemberProperty label="邮箱">{user.email}</MemberProperty>
+          <MemberProperty label="成员状态">{memberStatusLabel(memberStatus)}</MemberProperty>
+          <MemberProperty label="团队">{teamPath}</MemberProperty>
+          <MemberProperty label="企业角色">
+            <Space wrap>
+              {!roleDraft && roleText(user.roles)}
+              {roleDraft && (
+                <>
+                  <Select
+                    mode="multiple"
+                    aria-label="企业角色"
+                    className="keeco-member-roles"
+                    value={roleDraft}
+                    loading={roleCatalog.isLoading}
+                    disabled={updateRoles.isPending}
+                    options={(roleCatalog.data?.roles ?? [])
+                      .filter((r) => r.code !== 'system_admin' || user.roles?.includes(r.code))
+                      .map((r) => ({ value: r.code, label: r.name }))}
+                    onChange={setRoleDraft}
+                  />
+                  {roleCatalog.error && (
+                    <Button type="link" onClick={() => void roleCatalog.refetch()}>
+                      角色读取失败，重试
+                    </Button>
+                  )}
+                  <Button
+                    type="text"
+                    disabled={updateRoles.isPending}
+                    onClick={() => setRoleDraft(undefined)}
+                  >
+                    取消
+                  </Button>
+                  <Button
+                    type="primary"
+                    disabled={!roleCatalog.data || !roleDraft.length}
+                    loading={updateRoles.isPending}
+                    onClick={() => void saveRoles()}
+                  >
+                    保存角色
+                  </Button>
+                </>
+              )}
+            </Space>
+          </MemberProperty>
+          <MemberProperty label="加入时间">{joinedLabel(user.joinedAt)}</MemberProperty>
+          <MemberProperty label="最近登录">
+            {recentLogin.title ? (
+              <span title={recentLogin.title}>{recentLogin.label}</span>
+            ) : (
+              recentLogin.label
+            )}
+          </MemberProperty>
         </dl>
-      )}
+        <hr className="keeco-member-divider" />
+        <h2 className="keeco-member-section">相关记录</h2>
+        <div className="keeco-member-actions">
+          <Button
+            type="link"
+            onClick={() =>
+              navigate(
+                rebaseAdminHref(
+                  tenantRoute(tid, 'login-events', {
+                    logins_member: user.id,
+                    logins_member_label: user.email
+                  }),
+                  pathname
+                )
+              )
+            }
+          >
+            登录记录
+          </Button>
+          <Button
+            type="link"
+            onClick={() =>
+              navigate(
+                rebaseAdminHref(
+                  gatewayRequestTracesPath(tid, { q: user.email || user.id }),
+                  pathname
+                )
+              )
+            }
+          >
+            查看模型调用
+          </Button>
+        </div>
+        <hr className="keeco-member-divider" />
+        <h2 className="keeco-member-section">成员管理</h2>
+        <div className="keeco-member-actions">
+          {canChangeStatus && (
+            <ConfirmActionButton
+              confirmTitle={memberStatus === 'suspended' ? '恢复企业成员？' : '停用企业成员？'}
+              confirmContent={
+                memberStatus === 'suspended'
+                  ? '该成员将恢复对本企业资源的访问。'
+                  : '该成员将失去本企业资源的访问权限，其个人账号和个人资源保留。'
+              }
+              onConfirm={changeMemberStatus}
+            >
+              {memberStatus === 'suspended' ? '恢复成员' : '停用成员'}
+            </ConfirmActionButton>
+          )}
+          <Button
+            type="link"
+            aria-expanded={securityOpen}
+            onClick={() => setSecurityOpen((open) => !open)}
+          >
+            登录安全操作
+          </Button>
+        </div>
+        {securityOpen && (
+          <dl className="keeco-member-properties" aria-label="登录安全">
+            <MemberProperty label="首次登录改密">
+              {user.passwordResetRequired === undefined
+                ? '未提供'
+                : user.passwordResetRequired
+                  ? '需要'
+                  : '不需要'}
+            </MemberProperty>
+            <MemberProperty label="登录错误次数">
+              {user.loginFailureCount ?? '未提供'}
+            </MemberProperty>
+            <MemberProperty label="密码重置">暂不可用，统一账号密码由账号本人管理。</MemberProperty>
+            <MemberProperty label="清除登录错误次数">暂不可用</MemberProperty>
+          </dl>
+        )}
+      </div>
     </ProPageContainer>
   );
 }

@@ -1,4 +1,4 @@
-import type { PluginCatalog } from '@keeco/plugins/builtin/agents';
+import type { PluginCatalog } from '@keeco/plugins/agents';
 import {
   cordisSessionItems,
   cordisSealedItems,

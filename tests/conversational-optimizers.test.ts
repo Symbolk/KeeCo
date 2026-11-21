@@ -16,7 +16,7 @@ import {
 } from '@keeco/optimization-runtime';
 import { skillOptimizerContribution } from '@keeco/skill-optimizer';
 import { agentOptimizerContribution } from '@keeco/agent-optimizer';
-import { optimizationTools } from '@keeco/plugins/builtin/authoring';
+import { optimizationTools } from '@keeco/plugins/authoring';
 import { executeAuthoringTools } from '../packages/execution-plane/src/authoring-execution.js';
 function setup(kind: 'skill' | 'agent' = 'skill') {
   const actor = { tenantId: newEntityId(), userId: newEntityId(), sessionId: newEntityId() };

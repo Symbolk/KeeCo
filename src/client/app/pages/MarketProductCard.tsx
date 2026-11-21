@@ -1,15 +1,9 @@
-import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
+import { CapabilityCatalogMark } from '@keeco/shared/icons/CapabilityCatalogMark';
 import { localizedAssetTags } from '@keeco/contracts';
 import { i18n } from '@keeco/shared/i18n';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { type LucideIcon } from 'lucide-react';
 import type { TenantSkillView } from '@keeco/shared/api';
 import { CatalogItem } from '@keeco/components/advanced';
-
-const KIND_ICON: Record<'skill' | 'plugin', LucideIcon> = {
-  skill: spectrumIcons.skill,
-  plugin: spectrumIcons.plugin
-};
 
 export function marketProductStatus(
   product: Pick<
@@ -43,7 +37,6 @@ export function MarketProductCard({
   onOpen?: () => void;
 }) {
   useInterfaceLanguage();
-  const Icon = KIND_ICON[kind];
   const status = marketProductStatus(product);
   const openSkillSource = (() => {
     if (kind !== 'skill' || !product.key?.startsWith('oss.')) return null;
@@ -65,7 +58,7 @@ export function MarketProductCard({
         title: product.name,
         enterpriseProvided: product.enterpriseProvided,
         description: product.description,
-        icon: <Icon size={24} strokeWidth={1.75} />,
+        icon: <CapabilityCatalogMark category={kind === 'skill' ? 'skills' : 'plugins'} />,
         source: openSkillSource ?? '',
         tags: localizedAssetTags(product, i18n.language).map((tag) => tag.label),
         status: status.label

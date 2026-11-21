@@ -109,7 +109,7 @@ describe('unified connections Cordis plugin', () => {
     const ctx = new Context();
     const composition = openComposition(ctx, personalLocalProfile);
     const host = await composition.mount({
-      name: '@keeco/plugins/builtin/connections',
+      name: '@keeco/plugins/connections',
       plugin: createConnectionsPlugin({ store: null, resolveAccountId })
     });
     const lease = vi.fn(async () => true);
@@ -123,7 +123,7 @@ describe('unified connections Cordis plugin', () => {
     };
     await composition.mountAll([
       {
-        name: '@keeco/plugins/builtin/device-link',
+        name: '@keeco/plugins/device-link',
         plugin: createConnectorPlugin(provider)
       }
     ]);

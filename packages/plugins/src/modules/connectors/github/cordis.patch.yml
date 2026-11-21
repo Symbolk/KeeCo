@@ -1,0 +1,3 @@
+- insert:
+    - id: keeco-connectors-github
+      name: '@keeco/plugins/github'

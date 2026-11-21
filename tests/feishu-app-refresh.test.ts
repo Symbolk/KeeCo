@@ -1,8 +1,8 @@
 import { expect, it, vi } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { EgressService, type AuthorizedFetch } from '@keeco/connections';
-import { refreshFeishuAppCredential } from '../packages/plugins/src/builtin/connectors/feishu/app-refresh.js';
-import { feishuProviderDefinition } from '../packages/plugins/src/builtin/connectors/feishu/provider.js';
+import { refreshFeishuAppCredential } from '../packages/plugins/src/modules/feishu/provider/app-refresh.js';
+import { feishuProviderDefinition } from '../packages/plugins/src/modules/feishu/provider/provider.js';
 
 const scope = 'tenant:tenant:readonly';
 const tokenUrl = 'https://accounts.feishu.cn/oauth/v3/token';

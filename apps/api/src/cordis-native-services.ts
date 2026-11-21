@@ -1,3 +1,4 @@
+import type { declaredBundleAccess } from './declared-bundle-access.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { InvocationContext, ModelClient, ToolCapability } from '@keeco/agent-runtime';
 import {
@@ -17,6 +18,7 @@ import type { LlmRuntime } from '@keeco/harness/runtime/models';
 /** Authority exists only during an admitted tool call; package arguments cannot mint it. */
 export const nativeInvocation = new AsyncLocalStorage<{
   invocation: InvocationContext;
+  onPermissionDenied?(): void;
   /** Immutable, validated arguments of this exact operation, before handing control to package code. */
   operation?: { name: string; argumentsJson: string };
   installationId: string;
@@ -89,13 +91,15 @@ export function nativeHostServices(
   request: HarnessMountRequest,
   tenantId: string,
   client: () => ModelClient | null,
-  registerCapability?: () => () => void
+  registerCapability?: () => () => void,
+  declared?: ReturnType<typeof declaredBundleAccess>
 ): readonly Plugin[] {
   return [
     {
       name: 'keeco-installed-services',
       inject: ['llm'],
-      apply(ctx) {
+      async apply(ctx) {
+        if (declared) await declared.activate(ctx);
         if (registerCapability) ctx.effect(registerCapability);
         const approval: ApprovalService = {
           check: async (execution) => {
@@ -120,6 +124,21 @@ export function nativeHostServices(
             scope.token = execution.token;
             return { kind: 'allow' };
           },
+          ...(declared
+            ? {
+                authorizeDeclared: async (
+                  exec: Parameters<NonNullable<ApprovalService['authorizeDeclared']>>[0]
+                ) => {
+                  const scope = nativeInvocation.getStore();
+                  try {
+                    return await declared.authorize(exec, scope);
+                  } catch (error) {
+                    scope?.onPermissionDenied?.();
+                    throw error;
+                  }
+                }
+              }
+            : {}),
           request: async () => 'rejected'
         };
         ctx.provide('approval', approval);

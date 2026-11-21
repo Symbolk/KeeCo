@@ -1,0 +1,51 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: data-tools
+  displayName: JSON 数据工具
+  summary: 格式化 JSON，或列出对象的顶层键。
+  purpose: content
+spec:
+  patches:
+    insert:
+      - id: keeco-data-tools
+        name: '@keeco/data-tools'
+        config:
+          indent: 2
+  operations:
+    json.format:
+      kind: tool
+      entry: keeco-data-tools
+      version: 1.0.0
+      title: 格式化 JSON
+      description: 按安装配置中的缩进宽度输出 JSON 文本。
+      effect: none
+      input: &textInput
+        type: object
+        properties:
+          text:
+            type: string
+            maxLength: 100000
+        requiredFields:
+          - text
+        additionalProperties: false
+      output:
+        type: object
+        properties:
+          text:
+            type: string
+        requiredFields:
+          - text
+        additionalProperties: false
+    json.keys:
+      kind: tool
+      entry: keeco-data-tools
+      version: 1.0.0
+      title: 列出对象键
+      description: 按字典序返回 JSON 对象的顶层键。
+      effect: none
+      input: *textInput
+      output:
+        type: array
+        items:
+          type: string

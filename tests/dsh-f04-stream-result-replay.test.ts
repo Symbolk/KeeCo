@@ -257,6 +257,48 @@ describe('F04 — persisted stream results and outcome-true replay', () => {
     ]);
   });
 
+  it('publishes reasoning summaries before settlement when lookup text is deferred', async () => {
+    const suffix = 'lookup-reasoning-preview';
+    await bridgeRun(suffix);
+    previews.length = 0;
+    client.script = {
+      kind: 'stream',
+      deltas: [{ reasoningSummary: '正在核对可用能力。' }],
+      response: {
+        content: '已核对。',
+        reasoningSummary: '正在核对可用能力。',
+        toolCalls: []
+      }
+    };
+    const gate = Promise.withResolvers<void>();
+    client.waitBeforeResponse = gate.promise;
+    const options = {
+      ...streamOptions(suffix),
+      tools: [
+        {
+          name: 'catalog.search',
+          description: 'Find capabilities',
+          parameters: { type: 'object' }
+        }
+      ]
+    } satisfies GenerateOptions;
+    const pending = collect(options);
+    try {
+      await until(() => previews.some((frame) => frame.contentKind === 'reasoning_summary'));
+      expect(rowOf(suffix, dispatchCallId(options))?.receipt).toBeFalsy();
+      expect(
+        previews
+          .filter((frame) => frame.contentKind === 'reasoning_summary')
+          .map((frame) => frame.delta)
+          .join('')
+      ).toBe('正在核对可用能力。');
+    } finally {
+      gate.resolve();
+      client.waitBeforeResponse = undefined;
+    }
+    expect((await pending).error).toBeUndefined();
+  });
+
   it('streams only the final answer summary onto the eventual tool-message identity', async () => {
     const suffix = 'finish-preview';
     await bridgeRun(suffix);

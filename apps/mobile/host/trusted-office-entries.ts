@@ -11,7 +11,7 @@ import {
   OFFICE_DEPLOYMENT_INSTALLATION,
   officeAttachmentsFromDocumentHost,
   type OfficeHost
-} from '@keeco/plugins/builtin/office/portable';
+} from '@keeco/plugins/documents/portable';
 import { OfficeServiceError, officeHttpEnvelope } from '@keeco/office/portable';
 import { mobileOfficePayloads } from '@keeco/contracts/mobile-native-bridge';
 import type { Context } from '@keeco/cordis';
@@ -65,7 +65,7 @@ export async function openTrustedOffice(input: {
   };
   const fiber = await input.composition.mount({
     id: 'keeco-office',
-    name: '@keeco/plugins/builtin/office',
+    name: '@keeco/plugins/documents',
     plugin: createOfficePlugin(options)
   });
   const host = input.context.get('office') as OfficeHost;

@@ -3,7 +3,7 @@ import type { MemoryScopeRef } from '@keeco/contracts';
 import {
   CoreMemoryError,
   memoryMaterialDigest,
-  openLinKeeMem,
+  openLinkeeMem,
   type CoreMemoryPort,
   type ResourceMemoryProvider,
   type ResourceMemoryRequest,
@@ -11,7 +11,7 @@ import {
   type MemoryCommands,
   type MemoryWritePolicySource,
   type MemoryScopeAccess
-} from '@keeco/plugins/builtin/memory/portable';
+} from '@keeco/plugins/memory/portable';
 import type { CapabilityPermissions } from './capability-permissions-core.js';
 import type { ScopedMemoryActor } from './scoped-memory-authority.js';
 import type { SqliteProjects, SessionStore } from '@keeco/session/portable';
@@ -81,7 +81,7 @@ export async function openLocalMemoryOwner(options: {
       })
       .then((opened) => {
         if (handoffAccess) opened.authorityHandoff.bindAccess(handoffAccess);
-        return openLinKeeMem(opened);
+        return openLinkeeMem(opened);
       });
   let core = await openCore();
   async function boundScopes(

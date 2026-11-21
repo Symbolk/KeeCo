@@ -1,0 +1,418 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: documents
+  icon: icon.svg
+  displayName: KeeCo-Office
+  summary: 创建、检查和修改 Word、Excel 与 PowerPoint 文件。
+  purpose: content
+  section: builtin
+  tags:
+    zh-CN:
+      - 办公文档
+      - 文档编辑
+    en:
+      - Office documents
+      - Document editing
+spec:
+  permissions:
+    documents.read:
+      order: 1
+      resourceType: documents
+      title: 读取文档
+      description: 读取文档
+      group: 文档
+      effect: none
+      hosts:
+        - desktop
+        - web
+    documents.create:
+      order: 2
+      resourceType: documents
+      title: 新建和导入文档
+      description: 新建和导入文档
+      group: 文档
+      effect: idempotent
+      hosts:
+        - desktop
+    documents.edit:
+      order: 3
+      resourceType: documents
+      title: 编辑文档
+      description: 编辑文档
+      group: 文档
+      effect: idempotent
+      hosts:
+        - desktop
+    documents.review:
+      order: 4
+      resourceType: documents
+      title: 文档提案
+      description: 文档提案
+      group: 文档
+      effect: idempotent
+      hosts:
+        - desktop
+    documents.export:
+      order: 5
+      resourceType: documents
+      title: 导出文档
+      description: 导出文档
+      group: 文档
+      effect: idempotent
+      hosts:
+        - desktop
+    documents.templates:
+      order: 6
+      resourceType: documents
+      title: 管理模板和品牌
+      description: 管理模板和品牌
+      group: 文档
+      effect: idempotent
+      hosts:
+        - desktop
+    documents.defaults:
+      order: 7
+      resourceType: documents
+      title: 保存文档默认值
+      description: 保存文档默认值
+      group: 文档
+      effect: idempotent
+      hosts:
+        - desktop
+  operations:
+    office.capabilities:
+      kind: application
+      entry: keeco-office
+      version: 1.0.0
+      title: 办公文档 · capabilities
+      description: 办公文档 · capabilities
+      operation: capabilities
+      availability: host
+      permissions:
+        documents:
+          resourceType: documents
+          action: documents.read
+    office.inspect:
+      kind: application
+      entry: keeco-office
+      version: 1.0.0
+      title: 办公文档 · inspect
+      description: 办公文档 · inspect
+      operation: inspect
+      availability: host
+      permissions:
+        documents:
+          resourceType: documents
+          action: documents.read
+    office.render:
+      kind: application
+      entry: keeco-office
+      version: 1.0.0
+      title: 办公文档 · render
+      description: 办公文档 · render
+      operation: render
+      availability: host
+      permissions:
+        documents:
+          resourceType: documents
+          action: documents.read
+    office.listproposals:
+      kind: application
+      entry: keeco-office
+      version: 1.0.0
+      title: 办公文档 · listproposals
+      description: 办公文档 · listproposals
+      operation: listproposals
+      availability: host
+      permissions:
+        documents:
+          resourceType: documents
+          action: documents.read
+    office.listtemplates:
+      kind: application
+      entry: keeco-office
+      version: 1.0.0
+      title: 办公文档 · listtemplates
+      description: 办公文档 · listtemplates
+      operation: listtemplates
+      availability: host
+      permissions:
+        documents:
+          resourceType: documents
+          action: documents.read
+    office.listthemes:
+      kind: application
+      entry: keeco-office
+      version: 1.0.0
+      title: 办公文档 · listthemes
+      description: 办公文档 · listthemes
+      operation: listthemes
+      availability: host
+      permissions:
+        documents:
+          resourceType: documents
+          action: documents.read
+    office.listbrands:
+      kind: application
+      entry: keeco-office
+      version: 1.0.0
+      title: 办公文档 · listbrands
+      description: 办公文档 · listbrands
+      operation: listbrands
+      availability: host
+      permissions:
+        documents:
+          resourceType: documents
+          action: documents.read
+    office.getdefaults:
+      kind: application
+      entry: keeco-office
+      version: 1.0.0
+      title: 办公文档 · getdefaults
+      description: 办公文档 · getdefaults
+      operation: getdefaults
+      availability: host
+      permissions:
+        documents:
+          resourceType: documents
+          action: documents.read
+    office.previewtemplate:
+      kind: application
+      entry: keeco-office
+      version: 1.0.0
+      title: 办公文档 · previewtemplate
+      description: 办公文档 · previewtemplate
+      operation: previewtemplate
+      availability: host
+      permissions:
+        documents:
+          resourceType: documents
+          action: documents.read
+    office.create:
+      kind: application
+      entry: keeco-office
+      version: 1.0.0
+      title: 办公文档 · create
+      description: 办公文档 · create
+      operation: create
+      availability: host
+      permissions:
+        documents:
+          resourceType: documents
+          action: documents.create
+    office.open:
+      kind: application
+      entry: keeco-office
+      version: 1.0.0
+      title: 办公文档 · open
+      description: 办公文档 · open
+      operation: open
+      availability: host
+      permissions:
+        documents:
+          resourceType: documents
+          action: documents.create
+    office.compose:
+      kind: application
+      entry: keeco-office
+      version: 1.0.0
+      title: 办公文档 · compose
+      description: 办公文档 · compose
+      operation: compose
+      availability: host
+      permissions:
+        documents:
+          resourceType: documents
+          action: documents.edit
+    office.transact:
+      kind: application
+      entry: keeco-office
+      version: 1.0.0
+      title: 办公文档 · transact
+      description: 办公文档 · transact
+      operation: transact
+      availability: host
+      permissions:
+        documents:
+          resourceType: documents
+          action: documents.edit
+    office.undo:
+      kind: application
+      entry: keeco-office
+      version: 1.0.0
+      title: 办公文档 · undo
+      description: 办公文档 · undo
+      operation: undo
+      availability: host
+      permissions:
+        documents:
+          resourceType: documents
+          action: documents.edit
+    office.startgeneration:
+      kind: application
+      entry: keeco-office
+      version: 1.0.0
+      title: 办公文档 · startgeneration
+      description: 办公文档 · startgeneration
+      operation: startgeneration
+      availability: host
+      permissions:
+        documents:
+          resourceType: documents
+          action: documents.edit
+    office.generatepage:
+      kind: application
+      entry: keeco-office
+      version: 1.0.0
+      title: 办公文档 · generatepage
+      description: 办公文档 · generatepage
+      operation: generatepage
+      availability: host
+      permissions:
+        documents:
+          resourceType: documents
+          action: documents.edit
+    office.updateoutline:
+      kind: application
+      entry: keeco-office
+      version: 1.0.0
+      title: 办公文档 · updateoutline
+      description: 办公文档 · updateoutline
+      operation: updateoutline
+      availability: host
+      permissions:
+        documents:
+          resourceType: documents
+          action: documents.edit
+    office.applybrand:
+      kind: application
+      entry: keeco-office
+      version: 1.0.0
+      title: 办公文档 · applybrand
+      description: 办公文档 · applybrand
+      operation: applybrand
+      availability: host
+      permissions:
+        documents:
+          resourceType: documents
+          action: documents.edit
+    office.propose:
+      kind: application
+      entry: keeco-office
+      version: 1.0.0
+      title: 办公文档 · propose
+      description: 办公文档 · propose
+      operation: propose
+      availability: host
+      permissions:
+        documents:
+          resourceType: documents
+          action: documents.review
+    office.confirm:
+      kind: application
+      entry: keeco-office
+      version: 1.0.0
+      title: 办公文档 · confirm
+      description: 办公文档 · confirm
+      operation: confirm
+      availability: host
+      permissions:
+        documents:
+          resourceType: documents
+          action: documents.review
+    office.reject:
+      kind: application
+      entry: keeco-office
+      version: 1.0.0
+      title: 办公文档 · reject
+      description: 办公文档 · reject
+      operation: reject
+      availability: host
+      permissions:
+        documents:
+          resourceType: documents
+          action: documents.review
+    office.export:
+      kind: application
+      entry: keeco-office
+      version: 1.0.0
+      title: 办公文档 · export
+      description: 办公文档 · export
+      operation: export
+      availability: host
+      permissions:
+        documents:
+          resourceType: documents
+          action: documents.export
+    office.savetemplate:
+      kind: application
+      entry: keeco-office
+      version: 1.0.0
+      title: 办公文档 · savetemplate
+      description: 办公文档 · savetemplate
+      operation: savetemplate
+      availability: host
+      permissions:
+        documents:
+          resourceType: documents
+          action: documents.templates
+    office.confirmtemplate:
+      kind: application
+      entry: keeco-office
+      version: 1.0.0
+      title: 办公文档 · confirmtemplate
+      description: 办公文档 · confirmtemplate
+      operation: confirmtemplate
+      availability: host
+      permissions:
+        documents:
+          resourceType: documents
+          action: documents.templates
+    office.revoketemplate:
+      kind: application
+      entry: keeco-office
+      version: 1.0.0
+      title: 办公文档 · revoketemplate
+      description: 办公文档 · revoketemplate
+      operation: revoketemplate
+      availability: host
+      permissions:
+        documents:
+          resourceType: documents
+          action: documents.templates
+    office.savebrand:
+      kind: application
+      entry: keeco-office
+      version: 1.0.0
+      title: 办公文档 · savebrand
+      description: 办公文档 · savebrand
+      operation: savebrand
+      availability: host
+      permissions:
+        documents:
+          resourceType: documents
+          action: documents.templates
+    office.setdefaults:
+      kind: application
+      entry: keeco-office
+      version: 1.0.0
+      title: 办公文档 · setdefaults
+      description: 办公文档 · setdefaults
+      operation: setdefaults
+      availability: host
+      permissions:
+        documents:
+          resourceType: documents
+          action: documents.defaults
+    session.office:
+      kind: session
+      entry: keeco-office
+      version: 1.0.0
+      title: 在会话中处理办公文档
+      description: 在会话中处理办公文档
+      availability: host
+      permissions:
+        documents:
+          resourceType: documents
+          action: documents.read

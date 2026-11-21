@@ -26,6 +26,9 @@ import {
   type Plugin
 } from '@keeco/cordis';
 import { cloneLoaderConfig, Loader, type EntryOptions } from '@keeco/cordis-plugin-loader/portable';
+import type { PluginDeclaration } from '@keeco/contracts';
+import type { CompiledProfile } from './profile-core.js';
+import { bundleToolContract, verifyPluginCapabilities } from './runtime/plugin-capabilities.js';
 import { LlmRuntime } from './runtime/models.js';
 import { SystemPrompt } from './runtime/context.js';
 import { ToolRuntime } from './runtime/tools.js';
@@ -77,8 +80,14 @@ export type GenerationState =
   | 'release-failed';
 
 /** Loader whose module table was preloaded from the package closure (C03.6). */
-function makeControlledLoader(modules: ReadonlyMap<string, Plugin>): typeof Loader {
+function makeControlledLoader(
+  modules: ReadonlyMap<string, Plugin>,
+  contracts: ReadonlyMap<string, PluginDeclaration>
+): typeof Loader {
   return class ControlledLoader extends Loader {
+    [bundleToolContract](entry: EntryOptions) {
+      return contracts.get(entry.id);
+    }
     override import(name: string): Plugin {
       const plugin = modules.get(name);
       if (!plugin)
@@ -111,6 +120,10 @@ export interface GenerationSpec {
   readonly sessionPersistence?: Plugin;
   /** Host-owned adapters mounted before package entries, disposed with this generation. */
   readonly hostServices?: readonly Plugin[];
+  /** Immutable Bundle declaration checked during preparation, before the generation can be activated. */
+  readonly pluginDeclaration?: PluginDeclaration;
+  /** A Profile can select multiple Bundles. Each contract owns only entries introduced by its layer. */
+  readonly bundleContracts?: CompiledProfile['bundleContracts'];
   /** Services that must be resolvable before the generation is ready. */
   readonly requiredServices?: readonly string[];
 }
@@ -368,7 +381,23 @@ export class HarnessGeneration {
         modules.set(entry.name, unwrapPlugin(loaded));
       }
       // 3. Controlled Loader.
-      const ControlledLoader = makeControlledLoader(modules);
+      const bundles =
+        this.spec.bundleContracts ??
+        (this.spec.pluginDeclaration
+          ? [
+              {
+                declaration: this.spec.pluginDeclaration,
+                entryIds: this.spec.entries.map((entry) => entry.id)
+              }
+            ]
+          : []);
+      const contracts = new Map<string, PluginDeclaration>();
+      for (const bundle of bundles)
+        for (const id of bundle.entryIds) {
+          if (contracts.has(id)) throw Error(`Ambiguous Bundle ownership of entry ${id}`);
+          contracts.set(id, bundle.declaration);
+        }
+      const ControlledLoader = makeControlledLoader(modules, contracts);
       this.loaderFiber = this.loaderScopeCtx.plugin(ControlledLoader);
       await this.loaderFiber;
       const loader = this.loaderFiber.ctx.loader as Loader;
@@ -402,6 +431,20 @@ export class HarnessGeneration {
       const tools = this.rootCtx.get('tools') as ToolRuntime | undefined;
       if (!tools) throw new Error('tool runtime is not resolvable after mount');
       void tools.schemas();
+      for (const bundle of bundles) {
+        const roots = bundle.entryIds.flatMap((id) => {
+          const fiber = this.entryFibers.get(id);
+          return fiber ? [fiber] : [];
+        });
+        verifyPluginCapabilities(
+          bundle.declaration,
+          tools,
+          roots,
+          (name) =>
+            (modules.get(name) as { session?: { capabilities?: readonly string[] } } | undefined)
+              ?.session?.capabilities ?? []
+        );
+      }
       this.state = 'ready';
     } catch (cause) {
       this.preparationError = sanitizeReason(cause);

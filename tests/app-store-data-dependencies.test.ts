@@ -25,8 +25,8 @@ import {
   syncDataDirectory,
   type DataInvocation,
   type Representation
-} from '@keeco/plugins/builtin/data';
-import { appStoreDataDependencies } from '../apps/api/src/app-store-data-dependencies.js';
+} from '@keeco/plugins/data';
+import { dataSourceDependencies } from '../apps/api/src/data-dependencies.js';
 import { dataPluginEntry } from '../apps/api/src/local-data-plugin-binding.js';
 import { openTestLocalOwner } from './helpers/local-owner.js';
 import {
@@ -68,7 +68,7 @@ async function fixture(
     };
     const application = {
       installationId: newEntityId(),
-      packageKey: '@keeco/bundle-data' as const,
+      packageKey: '@keeco/plugins/data' as const,
       componentId: 'host' as const,
       packageId: newEntityId(),
       packageDigest: `sha256:${'c'.repeat(64)}`,
@@ -202,7 +202,7 @@ async function fixture(
       bindingDigest: binding.closureDigest
     };
     let directoryCall: ReturnType<typeof createDataDirectoryCallCompletion> | undefined;
-    const resolve = appStoreDataDependencies({
+    const resolve = dataSourceDependencies({
       directoryAccess: {
         permissions: archivePermissions,
         executingCompletion: (candidate, capability, args, origin) =>

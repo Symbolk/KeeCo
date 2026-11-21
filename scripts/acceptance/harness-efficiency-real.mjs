@@ -1,11 +1,11 @@
-// Run with Node 24 after building the checkout. The private config describes an
-// already-running OpenAI-compatible inference endpoint for this experiment.
+// Run with Node 24 after building the checkout and starting its normal desktop host.
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
 import { scoreHarnessTask } from './harness-efficiency-score.mjs';
+import { openOwnerDefaultInference } from './owner-default-inference.mjs';
 import { observeLocalInference } from './harness-efficiency-meter.mjs';
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdir, mkdtemp, open, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -18,8 +18,14 @@ const filler = Array.from({ length: 680 }, (_, n) => `Archived row ${n} ${'-'.re
 );
 const tasks = [
   {
+    id: 'graph',
+    prompts: [
+      '用 tools.load 加载 agent.executePlan，通过一张图核对附件。建立两个并行分支：content 的 A 读取附件、C 使用 A 返回的 resourceId 和 versionRef 再读取；version 的 B 读取同一附件的 digest。所有节点使用 session.resource.read。join 导出 content.C.text 和 version.B.digest，收到工具的终态结果后再回答。最终只返回两个值，用中文逗号隔开。件数只写数字，省略标签、单位和句号。'
+    ]
+  },
+  {
     id: 'attachment',
-    prompts: ['请从附件中提取批号与件数，用中文逗号隔开，只返回这两个值。']
+    prompts: ['请从附件中提取批号与件数，用中文逗号隔开。件数只写数字，不加单位。只返回这两个值。']
   },
   {
     id: 'direct',
@@ -57,33 +63,18 @@ const tasks = [
   }
 ];
 const output = process.argv[2];
-assert(
-  output && process.env.HARNESS_REAL_LOCAL_CONFIG,
-  'Pass output path and HARNESS_REAL_LOCAL_CONFIG'
-);
 const selected = process.argv[3];
-assert(
-  tasks.some((task) => task.id === selected),
-  'Pass one task ID: direct, planned, office, readback, history, attachment. Restart inference between cases for a cold cache.'
-);
-const file = await open(process.env.HARNESS_REAL_LOCAL_CONFIG, 'r');
-let upstream;
-try {
-  assert(((await file.stat()).mode & 0o077) === 0, 'Model config must be private');
-  upstream = JSON.parse(await file.readFile('utf8'));
-} finally {
-  await file.close();
-}
-assert.equal(new URL(upstream.baseUrl).hostname, '127.0.0.1');
-assert(upstream.apiKey && upstream.modelId && upstream.maxOutputTokens);
-if (upstream.contextLength != null)
-  assert(Number.isSafeInteger(upstream.contextLength) && upstream.contextLength > 0);
+assert(output && tasks.some((task) => task.id === selected), 'Pass a report path and task ID.');
+const plansEnabled = !process.argv.includes('--without-session-plans');
+const upstream = await openOwnerDefaultInference();
 const root = await mkdtemp(join(tmpdir(), 'keeco-harness-efficiency-'));
 const port = await allocateLoopbackPort();
 const origin = 'http://127.0.0.1:' + port;
 const key = randomBytes(32);
 const report = {
   model: upstream.modelId,
+  plansEnabled,
+  protocol: upstream.protocol,
   contextLength: upstream.contextLength ?? null,
   maxOutputTokens: upstream.maxOutputTokens,
   taskDigest: createHash('sha256')
@@ -122,6 +113,7 @@ try {
     }),
     {
       admissionRuns: true,
+      sessionPlans: plansEnabled,
       userTerminalHome: root,
       hostKey: {
         id: 'efficiency',
@@ -132,11 +124,35 @@ try {
       }
     }
   );
-  await api(
-    '/api/v1/auth/local-host',
-    {},
-    { 'x-keeco-local-bootstrap': '1', 'x-keeco-local-proof': host.issueLocalBootstrapProof() }
-  );
+  const bootstrap = await host.owners.bootstrap({
+    ip: '127.0.0.1',
+    userAgent: 'efficiency-acceptance'
+  });
+  cookie = 'efficiency_' + port + '=' + bootstrap.token;
+  const directory = '/api/v1/standard-plugins/installations';
+  for (const item of await api(directory)) {
+    if (
+      ['@keeco/plugins/sessions', '@keeco/plugins/files'].includes(item.revision.packageKey) &&
+      item.installation.desiredState !== 'enabled'
+    )
+      await api(directory + '/' + item.installation.id + '/enable', {
+        expectedControlVersion: item.installation.controlVersion
+      });
+  }
+  if (selected === 'graph') {
+    const catalog = await api('/api/v1/account/capability-authorizations');
+    const grant = catalog.capabilities.find((c) => c.id === 'session.resource.read');
+    await api('/api/v1/account/capability-settings/batch', {
+      enabled: true,
+      items: [
+        {
+          capability: grant.id,
+          revision: grant.settingsRevision,
+          definitionDigest: grant.definitionDigest
+        }
+      ]
+    });
+  }
   const provider = (
     await api('/api/v1/model-providers?scope=own', {
       providerKey: 'benchmark',
@@ -151,7 +167,7 @@ try {
       modelId: upstream.modelId,
       upstreamModelId: upstream.modelId,
       name: upstream.modelId,
-      protocol: 'openai.chat'
+      protocol: upstream.protocol
     })
   ).data;
   await api('/api/v1/models/update?scope=own&id=' + model.id, {
@@ -172,11 +188,14 @@ try {
       title: task.id
     });
     const previewItems = new Map();
+    let firstTextAt;
+    let firstVisibleAnswerAt;
     const unsubscribe = host.bridge.previewHub.subscribe(sessionId, (frame) => {
       if (
         (frame.contentKind === 'text' || frame.contentKind === 'reasoning_summary') &&
         frame.delta
       ) {
+        if (frame.contentKind === 'text') firstTextAt ??= performance.now();
         previewItems.set(frame.itemId, frame.runId);
       }
     });
@@ -184,7 +203,8 @@ try {
     const start = performance.now();
     for (const prompt of task.prompts) {
       let attachmentId;
-      if (task.id === 'attachment') {
+      let reference = '';
+      if (task.id === 'attachment' || task.id === 'graph') {
         const form = new globalThis.FormData();
         form.append(
           'file',
@@ -204,7 +224,14 @@ try {
           payload: Buffer.from(await upload.arrayBuffer())
         });
         assert.equal(res.statusCode, 201, res.body);
-        attachmentId = res.json().id;
+        const uploaded = res.json();
+        attachmentId = uploaded.id;
+        if (task.id === 'graph')
+          reference =
+            '\n附件 resourceId 为 artifact:' +
+            (uploaded.artifactId ?? attachmentId) +
+            '，versionRef 为 sha256:' +
+            createHash('sha256').update('批号 MICA-742，共 37 件。').digest('hex');
       }
       const draft = await api('/api/v1/session-drafts', {});
       const input = await api('/api/v1/session-inputs', {
@@ -212,7 +239,7 @@ try {
         ...(sessionId ? { sessionId } : {}),
         kind: 'advance',
         modelId: model.id,
-        text: prompt,
+        text: prompt + reference,
         ...(attachmentId ? { attachmentVersionIds: [attachmentId] } : {}),
         executionOptions: {
           approvalMode: 'full_access',
@@ -224,8 +251,29 @@ try {
       let turn;
       do {
         const { items } = await api('/api/v1/sessions/' + sessionId + '/items?conversation=1');
+        if (
+          items.some(
+            (x) =>
+              x.kind === 'agent_message' &&
+              x.payload.text?.trim() &&
+              !previousRuns.has(x.payload.runId)
+          )
+        )
+          firstVisibleAnswerAt ??= performance.now();
+        const children = new Set(
+          task.id === 'graph'
+            ? (
+                await query("SELECT id FROM agent_runs WHERE session_id=? AND run_role='child'", [
+                  sessionId
+                ])
+              ).map((row) => row.id)
+            : []
+        );
         const settled = items.find(
-          (x) => x.payload.lastEventType === 'run.settled' && !previousRuns.has(x.payload.runId)
+          (x) =>
+            x.payload.lastEventType === 'run.settled' &&
+            !previousRuns.has(x.payload.runId) &&
+            !children.has(x.payload.runId)
         );
         if (settled) {
           const p = settled.payload;
@@ -268,6 +316,10 @@ try {
       if (!turn || turn.status !== 'succeeded') break;
     }
     unsubscribe();
+    const firstAnswer = Math.min(firstTextAt ?? Infinity, firstVisibleAnswerAt ?? Infinity);
+    result.firstVisibleAnswerMs = Number.isFinite(firstAnswer)
+      ? Math.round(firstAnswer - start)
+      : null;
     result.elapsedMs = Math.round(performance.now() - start);
     const rows = await query('SELECT record FROM usage_events WHERE seq>? ORDER BY seq', [seq]);
     result.usage = rows.map(({ record }) => {
@@ -312,6 +364,19 @@ try {
                         )
                       ]
                     : []
+              }
+            : {}),
+          ...(c.name === 'agent.executePlan'
+            ? {
+                graphStatus: value?.status,
+                childRunId: value?.childRunId,
+                graphNodes: value?.nodes?.map(({ node, status, operation }) => ({
+                  node,
+                  status,
+                  operation
+                })),
+                observedText:
+                  value?.result && Object.values(value.result).includes('批号 MICA-742，共 37 件。')
               }
             : {}),
           ...(c.name === 'agent.plan'
@@ -371,6 +436,7 @@ try {
 } finally {
   await host?.close();
   await meter.close();
+  await upstream.close();
   await rm(root, { recursive: true, force: true });
   await persist();
 }

@@ -1,5 +1,5 @@
 import { cordisSessionItems, type CordisCatalogReader } from './cordis-plugin-views.js';
-import type { PluginCatalog } from '@keeco/plugins/builtin/agents';
+import type { PluginCatalog } from '@keeco/plugins/agents';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   sessionCatalogQuery,

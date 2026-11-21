@@ -32,10 +32,10 @@ export async function installFeishuTestSource(
   };
   const plugin = await hostPluginBinding(host, 'feishu');
   const base = `/api/v1/plugins/installations/${plugin.installationId}/feishu-calendar`;
-  const { item } = await host.runtime.context.pluginResources.nativeSource.initializeKey(
-    { kind: 'local-owner', id: owner.ownerId },
-    'feishu'
-  );
+  const { item } = await host.runtime.context.pluginResources.feishuSource.ensure({
+    kind: 'local-owner',
+    id: owner.ownerId
+  });
   const detail = await request(`${base}/items/${item.id}`);
   const core = new SqliteConnectionCoreStore(host.runtime.context.sqliteDatabase);
   const app = await core.saveApp({

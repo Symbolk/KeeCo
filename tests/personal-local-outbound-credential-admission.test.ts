@@ -21,7 +21,7 @@ import {
   type OutboundCredentialPort,
   type OutboundCredentialSealer
 } from '@keeco/identity';
-import { createDeviceConnectorPlugin } from '../packages/plugins/src/builtin/connections/devices/index.js';
+import { createDeviceConnectorPlugin } from '../packages/plugins/src/modules/connections/devices/index.js';
 import { registerConnectionTransportRoutes } from '../apps/api/src/connection-transport.js';
 import { registerOutboundEnrollmentRoutes } from '../apps/api/src/outbound-enrollment.js';
 import { readSessionToken } from '../apps/api/src/session-auth.js';
@@ -813,7 +813,7 @@ describe('admission: personal local outbound credential secrecy and restart', ()
     // property of these two sources, so pin it here rather than trusting it
     // to survive: the day either names the outbound secret or a provider
     // credentialRef, a page or an exit payload could start carrying it.
-    const syncRoot = join(repoRoot, 'packages/plugins/src/builtin/sessions/service/src/sync');
+    const syncRoot = join(repoRoot, 'packages/plugins/src/modules/sessions/service/src/sync');
     const projections = await Promise.all(
       ['model-domain.ts', 'exit-resources.ts'].map(
         async (name) => [name, await readFile(join(syncRoot, name), 'utf8')] as const

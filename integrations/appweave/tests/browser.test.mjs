@@ -7,8 +7,8 @@ import { tmpdir } from 'node:os';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { newEntityId } from '@keeco/ids';
-import { digest } from '../../../packages/plugins/bundles/appweave/engine/state.mjs';
-import { createPluginEngine } from '../../../packages/plugins/bundles/appweave/engine/host-adapter.mjs';
+import { digest } from '../../../packages/plugins/src/modules/appweave/engine/state.mjs';
+import { createPluginEngine } from '../../../packages/plugins/src/modules/appweave/engine/host-adapter.mjs';
 import { chromium } from 'playwright';
 
 const upstreamRoot = process.env.APPWEAVE_UPSTREAM_ROOT;

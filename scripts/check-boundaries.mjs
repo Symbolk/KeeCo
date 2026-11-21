@@ -106,6 +106,78 @@ export const KNOWN_VIOLATIONS = [
     owner: 'runtime-kernel',
     reason:
       'vendored upstream loader reads process.env.CORDIS_SHARED (Cordis inter-process context protocol), not service config'
+  },
+  // appweave-mcp (introduced by 66b4c842) ships a standalone stdio facade that
+  // talks to the upstream appweave-mcp child process. The facade imports the
+  // official SDK directly because @keeco/protocol-mcp exposes no stdio
+  // client/server factory; adding one and migrating the facade is
+  // appweave-owned work, tracked separately from this CI repair.
+  {
+    match:
+      'apps/api/src/appweave-mcp-adapter.ts:1: mcp-sdk-boundary: Use @keeco/protocol-mcp adapters; official MCP SDK imports belong to packages/protocol-mcp.',
+    owner: 'lingpan',
+    reason:
+      'appweave stdio facade imports the official Client/StdioClientTransport; no protocol-mcp stdio factory exists yet'
+  },
+  {
+    match:
+      'apps/api/src/appweave-mcp-adapter.ts:2: mcp-sdk-boundary: Use @keeco/protocol-mcp adapters; official MCP SDK imports belong to packages/protocol-mcp.',
+    owner: 'lingpan',
+    reason:
+      'appweave stdio facade imports the official StdioClientTransport; no protocol-mcp stdio factory exists yet'
+  },
+  {
+    match:
+      'apps/api/src/appweave-mcp-adapter.ts:3: mcp-sdk-boundary: Use @keeco/protocol-mcp adapters; official MCP SDK imports belong to packages/protocol-mcp.',
+    owner: 'lingpan',
+    reason:
+      'appweave stdio facade imports the official Server/Tool pair; no protocol-mcp stdio server wrapper exists yet'
+  },
+  {
+    match:
+      'apps/api/src/appweave-mcp-adapter.ts:4: mcp-sdk-boundary: Use @keeco/protocol-mcp adapters; official MCP SDK imports belong to packages/protocol-mcp.',
+    owner: 'lingpan',
+    reason:
+      'appweave stdio facade imports the official StdioServerTransport; no protocol-mcp stdio server wrapper exists yet'
+  },
+  // The appweave facade and its installer/supervisor run as spawned child
+  // processes outside the service config path. They read the approval-lease
+  // environment, the scrubbed installer environment and process PATH, not
+  // validated YAML configuration; rewriting those channels is appweave-owned.
+  {
+    match:
+      'apps/api/src/appweave-mcp-adapter.ts:0: yaml-config: services read YAML configuration, not environment variables',
+    owner: 'lingpan',
+    reason:
+      'spawned stdio facade reads APPWEAVE_REPO from the sealed approval-lease environment, not service config'
+  },
+  {
+    match:
+      'apps/api/src/appweave-mcp-engines.ts:0: yaml-config: services read YAML configuration, not environment variables',
+    owner: 'lingpan',
+    reason:
+      'engine supervisor forwards the workspace process environment to spawned engines, not service config'
+  },
+  {
+    match:
+      'apps/api/src/appweave-mcp-toolchain.ts:0: yaml-config: services read YAML configuration, not environment variables',
+    owner: 'lingpan',
+    reason:
+      'installer scrubs and forwards a fixed PATH/HOME/win32 environment to git and corepack, not service config'
+  },
+  {
+    match:
+      'apps/api/src/appweave-toolchain-path.ts:0: yaml-config: services read YAML configuration, not environment variables',
+    owner: 'lingpan',
+    reason:
+      'toolchain discovery composes PATH and probes win32 SystemDrive/ProgramFiles for git.exe, not service config'
+  },
+  {
+    match:
+      'packages/plugins/bundles/appweave/toolchain.mjs:0: yaml-config: services read YAML configuration, not environment variables',
+    owner: 'lingpan',
+    reason:
+      'bundled appweave installer forwards a fixed PATH/HOME/win32 environment to git and corepack, not service config'
   }
 ];
 

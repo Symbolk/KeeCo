@@ -1175,11 +1175,10 @@ export function OfficePptEditor({
     element?.fontEa ??
     element?.fontLatin ??
     '';
-  const selectedFonts = new Set(
-    renderedTextRuns.length
-      ? renderedTextRuns.map((run) => run.fontFamily ?? selectedFont)
-      : selectedTextRuns.map((run) => run.ea ?? run.latin ?? selectedFont)
-  );
+  // Compare the semantic typeface, not the rendered CSS stack: cssFontFamily
+  // orders a CJK piece's family list differently from a Latin piece, so a run
+  // that mixes scripts (e.g. "第1页") would otherwise read as two fonts.
+  const selectedFonts = new Set(selectedTextRuns.map((run) => run.ea ?? run.latin ?? selectedFont));
   const fontNameMixed = selectedFonts.size > 1;
   const selectedTextColor =
     (renderedTextRuns.length

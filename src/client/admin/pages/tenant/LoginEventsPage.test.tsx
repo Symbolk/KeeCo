@@ -69,10 +69,10 @@ describe('LoginEventsPage', () => {
 
     expect(document.querySelector('[role="tab"]')).toBeNull();
     expect(screen.getByPlaceholderText('搜索登录账号')).toBeTruthy();
-    expect(screen.getByRole('button', { name: '查询' }).closest('button')).toBeTruthy();
+    expect(screen.getByText(/^查\s*询$/).closest('button')).toBeTruthy();
     expect(screen.getByText('暂无登录记录')).toBeTruthy();
     expect(loginEventsHook).toHaveBeenCalledWith(expect.objectContaining({ userId: 'member-a' }));
-    fireEvent.click(screen.getByRole('button', { name: '查看全部登录记录' }));
+    fireEvent.click(screen.getByText('查看全部登录记录').closest('button')!);
     expect(loginEventsHook).toHaveBeenLastCalledWith(
       expect.objectContaining({ userId: undefined })
     );

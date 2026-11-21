@@ -1199,7 +1199,7 @@ export function OfficePptEditor({
   const fontNameMixed = selectedFonts.size > 1;
   const selectedFont =
     selectionFont ??
-    (selectedTextRuns.length || fontNameMixed ? undefined : ([...selectedFonts][0] ?? undefined)) ??
+    (selectedTextRuns.length || fontNameMixed ? undefined : [...selectedFonts][0]) ??
     element?.fontEa ??
     element?.fontLatin ??
     '';

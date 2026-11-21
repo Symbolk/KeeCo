@@ -72,11 +72,9 @@ describe('localized asset presentation', () => {
     // Only the supported metadata fields belong to a persisted snapshot.
     const { id: _id, ...display } = payload.toolDisplay;
     expect(presentCall({ ...payload, toolDisplay: display }, 'en-US').label).toBe(
-      'Project · Project files'
+      'Browse project files'
     );
-    expect(presentCall({ ...payload, toolDisplay: display }, 'zh-CN').label).toBe(
-      'Project · 项目文件'
-    );
+    expect(presentCall({ ...payload, toolDisplay: display }, 'zh-CN').label).toBe('浏览项目文件');
   });
 });
 

@@ -36,9 +36,10 @@ export default defineConfig({
   },
   test: {
     // Whole UI flows can mount Office/FlowGram and exercise several interactions.
-    // Keep assertion-level wait limits unchanged; match the backend's bounded
-    // per-test budget instead of assigning timeouts to individual flaky cases.
+    // Keep per-test budgets bounded; lazy surfaces get one shared assertion wait
+    // limit in `shared/test/browser-setup.ts` instead of per-case timeouts.
     testTimeout: 15_000,
+    env: { TZ: 'Asia/Shanghai' },
     environment: 'jsdom',
     // FlowGram/Office suites are CPU-heavy; an unbounded worker pool makes
     // their async render timeouts load-dependent and cascades stale act scopes.

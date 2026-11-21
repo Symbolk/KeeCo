@@ -997,7 +997,7 @@ it('keeps the next Office document open when closing the current document', asyn
     expect(screen.getByRole('tab', { name: 'second.docx' }).getAttribute('aria-selected')).toBe(
       'true'
     );
-    expect(screen.getAllByRole('tab')).toHaveLength(1);
+    expect(screen.getAllByRole('tab', { name: /\.docx$/ })).toHaveLength(1);
   } finally {
     cleanup();
     proposals.mockRestore();

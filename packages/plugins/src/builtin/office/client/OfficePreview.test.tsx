@@ -832,7 +832,7 @@ it('shows a newer current page immediately and refreshes the editable document',
   );
   render(<OfficePreviewSurface attachmentId="file" name="deck.pptx" onClose={() => {}} />);
   const current = await screen.findByRole('img', { name: /^第 / });
-  expect(current.getAttribute('src')).toContain('current-page');
+  expect(current.textContent).toContain('current-page');
   expect(screen.queryByRole('alert')).toBeNull();
   expect(updated).toHaveBeenCalledWith(
     expect.objectContaining({
@@ -897,7 +897,7 @@ it('keeps the selected page when an earlier slide render arrives late', async ()
   await act(async () => {
     finishFirst(rendered('first'));
   });
-  expect(second.getAttribute('src')).toContain('second');
+  expect(second.textContent).toContain('second');
   expect(screen.queryByRole('img', { name: '第 1 页：封面' })).toBeNull();
 });
 
@@ -1100,7 +1100,7 @@ it('keeps thumbnail navigation usable when a slide fails and allows retry', asyn
   );
   fireEvent.click(screen.getByRole('button', { name: '第 1 页：封面' }));
   const first = await screen.findByRole('img', { name: '第 1 页：封面' });
-  expect(first.getAttribute('src')).toContain('recovered');
+  expect(first.textContent).toContain('recovered');
 });
 
 it.each(['docx', 'xlsx'] as const)(

@@ -1,6 +1,13 @@
 import { vi } from 'vitest';
 import { createRequire } from 'node:module';
 import { useId } from 'react';
+import { configure } from '@testing-library/react';
+
+// Office/FlowGram surfaces render through lazy Suspense boundaries, so their
+// first paint can take ~1s in isolation and longer while shards run in
+// parallel. Raise the query wait budget once for the whole client suite
+// instead of patching individual cases.
+configure({ asyncUtilTimeout: 5_000 });
 
 // rc-util hardcodes every generated ID to "test-id" in test mode. A Select
 // and Modal on the same page then share aria-labelledby and get the wrong

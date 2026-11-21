@@ -566,6 +566,11 @@ export function useWorkspaceTabs(
     },
     [newTab]
   );
+  const resumableTabs = current.tabs.filter((tab) => tab.kind !== 'kee');
+  const resumableKey = (key: string | null | undefined) =>
+    key && resumableTabs.some((tab) => tab.key === key) ? key : undefined;
+  const resumeKey =
+    resumableKey(current.active) ?? resumableKey(current.lastActive) ?? resumableTabs.at(-1)?.key;
   return {
     ...current,
     isCurrent,
@@ -576,7 +581,7 @@ export function useWorkspaceTabs(
     pin,
     openTool,
     updateBrowserLocation,
-    resumeKey: current.active ?? current.lastActive ?? current.tabs.at(-1)?.key,
+    resumeKey,
     newTab,
     hide,
     hideIfActive,

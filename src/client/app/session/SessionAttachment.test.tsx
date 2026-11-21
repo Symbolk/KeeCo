@@ -8,6 +8,8 @@ import {
 import { FileOpenProvider } from '../../shared/pluginUI/fileNavigation';
 import * as sessionAccess from './SessionAccess';
 import * as remoteAttachments from './remoteSessionAttachments';
+import * as mobileDevice from '../../shared/api/mobileDevice';
+import * as nativeTransport from '../../shared/api/mobileNativeTransport';
 import { SessionMediaFile } from './SessionMedia';
 const api = vi.hoisted(() => ({ read: vi.fn(), blob: vi.fn(), download: vi.fn() }));
 vi.mock('../../shared/api/agentAttachments', () => ({
@@ -85,6 +87,48 @@ describe('Session attachment preview', () => {
     fireEvent.click(screen.getByRole('button', { name: '周报.pdf' }));
     expect(openFile).toHaveBeenCalledOnce();
     expect(openFile).toHaveBeenCalledWith(expect.objectContaining({ id: 'doc' }));
+  });
+  it('reads a large native gallery original on demand and exports the selected local attachment', async () => {
+    vi.spyOn(nativeTransport, 'hasMobileNativeCarrier').mockReturnValue(true);
+    const small = new Blob(['png'], { type: 'image/png' });
+    const large = new Blob([new Uint8Array(5 * 1024 * 1024)], { type: 'image/png' });
+    api.read.mockImplementation(async (id: string) => ({
+      id,
+      name: id + '.png',
+      mediaType: 'image/png',
+      sizeBytes: id === 'large' ? large.size : small.size
+    }));
+    api.blob.mockImplementation(async (id: string) => (id === 'large' ? large : small));
+    createObjectURL.mockImplementation((blob: Blob) => 'blob:' + blob.size);
+    const deviceAction = vi
+      .spyOn(mobileDevice, 'performMobileDeviceAction')
+      .mockRejectedValueOnce(new Error('无法导出原图'))
+      .mockResolvedValue({ status: 'completed' });
+    render(<SessionAttachmentGroup ids={['small', 'large']} />);
+    const first = await screen.findByRole('button', { name: 'small.png' });
+    await waitFor(() => expect(first.querySelector('img')).toBeTruthy());
+    fireEvent.click(first);
+    await screen.findByRole('dialog', { name: 'small.png' });
+    expect(api.blob.mock.calls.some(([id]) => id === 'large')).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: '下一张' }));
+    expect((await screen.findByRole('img', { name: 'large.png' })).getAttribute('src')).toBe(
+      'blob:' + large.size
+    );
+    const download = screen.getByRole('button', { name: '下载原图' });
+    fireEvent.click(download);
+    expect((await screen.findByRole('alert')).textContent).toBe('无法导出原图');
+    fireEvent.click(download);
+    await waitFor(() =>
+      expect(deviceAction).toHaveBeenLastCalledWith('file.export', { attachmentId: 'large' })
+    );
+    fireEvent.click(screen.getByRole('button', { name: '上一张' }));
+    await screen.findByRole('dialog', { name: 'small.png' });
+    fireEvent.click(screen.getByRole('button', { name: '下载原图' }));
+    await waitFor(() =>
+      expect(deviceAction).toHaveBeenLastCalledWith('file.export', { attachmentId: 'small' })
+    );
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:' + large.size);
+    expect(api.download).not.toHaveBeenCalled();
   });
   it('loads paired media on demand, retries a failed read and releases it on replacement', async () => {
     const target = { pairingId: 'pair', grantId: 'grant', deviceId: 'peer', sessionId: 'chat' };

@@ -21,7 +21,6 @@ type TaskNode = Node<
     task: CollaborationTask;
     current: boolean;
     compact: boolean;
-    select: (id: string) => void;
   },
   'task'
 >;
@@ -49,7 +48,6 @@ function TaskCard({ data }: NodeProps<TaskNode>) {
         className="sess-graph-task nodrag"
         aria-pressed={data.current}
         title={task.title}
-        onClick={() => data.select(task.id)}
       >
         <strong>{task.title}</strong>
         <span data-tone={attention ? 'attention' : done ? 'done' : 'normal'}>
@@ -127,7 +125,7 @@ export default function TaskDependencyGraph({
         position: compact
           ? { x: offset * 150, y: layer * 108 }
           : { x: layer * 216, y: offset * 94 },
-        data: { task, select, current: current === task.id, compact }
+        data: { task, current: current === task.id, compact }
       };
     })
   );
@@ -138,6 +136,7 @@ export default function TaskDependencyGraph({
         nodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
+        onNodeClick={(_, node) => select(node.id)}
         fitView
         fitViewOptions={{ padding: 0.13, maxZoom: 1, minZoom: 0.56 }}
         minZoom={0.15}

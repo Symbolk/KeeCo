@@ -15,6 +15,9 @@ import { FileMediaPreview } from '@keeco/components/advanced/resourceDocument/Fi
 import type { PluginDeliveryAttachment } from '@keeco/contracts';
 import { formatByteSize, resourceTypeLabel } from '../../shared/domain/artifactPayload';
 import { interfaceCopy as copy } from '../../shared/interfaceCopy';
+import { getAgentAttachment, readAgentAttachmentBlob } from '../../shared/api/agentAttachments';
+import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
+import { performMobileDeviceAction } from '../../shared/api/mobileDevice';
 import { useRemoteSession } from './SessionAccess';
 import { createRemoteSessionAttachments } from './remoteSessionAttachments';
 import './sessionMedia.css';
@@ -35,9 +38,16 @@ export function attachmentLinkId(href?: string) {
     );
   return match?.[1];
 }
+const nativeAttachments = {
+  get: getAgentAttachment,
+  readBlob: readAgentAttachmentBlob,
+  download: (id: string) => performMobileDeviceAction('file.export', { attachmentId: id })
+};
+
 export function useMediaTransport() {
   const remote = useRemoteSession();
-  return useMemo(() => (remote ? createRemoteSessionAttachments(remote) : null), [remote]);
+  const paired = useMemo(() => (remote ? createRemoteSessionAttachments(remote) : null), [remote]);
+  return paired ?? (hasMobileNativeCarrier() ? nativeAttachments : null);
 }
 export function useMediaUrl(
   id: string | undefined,

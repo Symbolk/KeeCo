@@ -123,7 +123,7 @@ export function GalleryViewer({
             onClick={() => move(1)}
           />
           {id ? (
-            <AttachmentDownload id={id} name={photo.caption}>
+            <AttachmentDownload key={id} id={id} name={photo.caption}>
               {copy('下载原图')}
             </AttachmentDownload>
           ) : (

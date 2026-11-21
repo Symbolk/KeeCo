@@ -759,7 +759,9 @@ function applySetTextBody(
         : {}),
       paragraphs: element.paragraphs.map((paragraph) => ({
         runs: paragraph.runs.map((run) => ({ text: run.text }))
-      }))
+      })),
+      // Undo must always restore the previous text, never trip the guard.
+      ...(command.allowOverflow ? { allowOverflow: true } : {})
     },
     impact
   };
@@ -797,7 +799,8 @@ function resolveTextCommand(
         range: { startScalar, endScalar: startScalar + scalarCount(command.expectedText) },
         expectedText: command.expectedText,
         text: command.text,
-        stylePolicy: 'inheritRangeStart'
+        stylePolicy: 'inheritRangeStart',
+        ...(command.allowOverflow ? { allowOverflow: true } : {})
       };
       // Include overlapping matches (e.g. aa inside aaa) in ambiguity checks.
       offset = index + 1;
@@ -850,7 +853,8 @@ function planDeckReplaceAll(
       range: { startScalar: match.startScalar, endScalar: match.endScalar },
       expectedText: command.find,
       text: command.replacement,
-      stylePolicy: 'inheritRangeStart'
+      stylePolicy: 'inheritRangeStart',
+      ...(command.allowOverflow ? { allowOverflow: true } : {})
     });
     slideIds.add(match.slideId);
     elementIds.add(match.elementId);
@@ -1084,7 +1088,9 @@ function applyReplaceTextRange(
       },
       expectedText: command.text,
       text: command.expectedText,
-      stylePolicy: command.stylePolicy
+      stylePolicy: command.stylePolicy,
+      // Undo must always restore the previous text, never trip the guard.
+      ...(command.allowOverflow ? { allowOverflow: true } : {})
     },
     impact
   };
@@ -1185,7 +1191,9 @@ export function applyCommands(
     let commandInverses: DocumentCommand[] | undefined;
     if (command.type === 'setTextBody' || command.type === 'replaceTextRange') {
       const { element } = findElement(model, command.elementId);
-      assertTextFits(element, command);
+      // PowerPoint displays overflowing text, so an interactive editor edit
+      // may exceed the box (allowOverflow). Agent edits keep the guard.
+      if (!command.allowOverflow) assertTextFits(element, command);
       const current = parts.get(element.partName);
       if (!current) {
         throw new OfficeError('targetMissing', `Part ${element.partName} is missing.`);

@@ -27,6 +27,8 @@ export function pptTextCommands(element: OfficeElement, text: string): OfficeCom
   if (element.text === text) return [];
   const paragraphs = text.split('\n');
   const patch = officeTextPatch(element.text, text);
+  // PowerPoint displays overflowing text, so a direct user edit never fails
+  // on layout grounds; the kernel's overflow guard stays on for agent edits.
   if (!patch.expectedText.includes('\n') && !patch.text.includes('\n'))
     return element.paragraphs.flatMap((paragraph, index) =>
       paragraph.text === paragraphs[index]
@@ -37,7 +39,8 @@ export function pptTextCommands(element: OfficeElement, text: string): OfficeCom
               elementId: element.elementId,
               paragraphId: paragraph.paragraphId,
               ...officeTextPatch(paragraph.text, paragraphs[index]!),
-              stylePolicy: 'inheritRangeStart'
+              stylePolicy: 'inheritRangeStart',
+              allowOverflow: true
             }
           ]
     );
@@ -48,7 +51,8 @@ export function pptTextCommands(element: OfficeElement, text: string): OfficeCom
       elementId: element.elementId,
       stylePolicy: 'preserveRuns',
       expectedText: element.text,
-      paragraphs: paragraphs.map((line) => ({ runs: [{ text: line }] }))
+      paragraphs: paragraphs.map((line) => ({ runs: [{ text: line }] })),
+      allowOverflow: true
     }
   ];
 }

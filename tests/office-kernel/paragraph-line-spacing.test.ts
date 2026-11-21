@@ -143,4 +143,24 @@ test('text-overflow guard counts the enlarged line spacing', () => {
       testHost
     )
   ).toThrowError(/文字内容超出当前文本框/);
+
+  // The interactive editor opts out: PowerPoint displays overflowing text,
+  // so the same edit carries allowOverflow and must succeed.
+  const overflowed = applyCommands(
+    spacedAfter,
+    [
+      {
+        type: 'setTextBody',
+        stylePolicy: 'preserveRuns',
+        ...setText(spacedAfter, threeLines),
+        allowOverflow: true
+      }
+    ],
+    testHost
+  );
+  expect(overflowed.certificate.f2).toBe('pass');
+  const overflowView = inspectDocument(
+    openDocument(overflowed.output, testHost)
+  ).slides[0]!.elements.find((item) => item.elementId === element.elementId)!;
+  expect(overflowView.text).toBe('一\n二\n三');
 });

@@ -217,4 +217,54 @@ describe('App Store catalog authority / isolated SQLite', () => {
     ).rejects.toThrow('app_store_history_immutable');
     expect((await catalog.getVersion(owner, item.id, version.id))?.publishedAt).not.toBeNull();
   });
+
+  it('upgrades an existing database built before the published-version guards', async () => {
+    // A database created by an earlier build already renamed store_versions to
+    // plugin_resource_versions in its plugin-resources v1, then published a
+    // version. The guard migration must attach to the renamed table and read
+    // the version back, not fail with `no such table: main.store_versions`.
+    const item = await catalog.createItem(owner, input);
+    const version = await catalog.appendVersion(owner, item.id, release);
+    await catalog.publish(owner, item.id, version.id, 0);
+    await db.close();
+
+    // Rewind this database to the state that build left behind: plugin-resources
+    // at v1 (the rename-only checksum), external containers not yet cut over,
+    // and no guard triggers.
+    db = await SqliteDatabase.open(join(directory, 'catalog.sqlite'));
+    await db.query('DROP TRIGGER IF EXISTS plugin_resource_version_published_immutable');
+    await db.query('DROP TRIGGER IF EXISTS plugin_resource_version_retained');
+    await db.query('DELETE FROM keeco_domain_migrations WHERE domain=? AND version>=2', [
+      'plugin-resources'
+    ]);
+    await db.query('UPDATE keeco_domain_migrations SET checksum=? WHERE domain=? AND version=1', [
+      'd2da668a9351aa641a3a84424209fe7d455c72ced2da7e358038194d5d6783d7',
+      'plugin-resources'
+    ]);
+    await db.query('UPDATE keeco_schema_versions SET version=1 WHERE domain=?', [
+      'plugin-resources'
+    ]);
+    await db.query(
+      'ALTER TABLE plugin_resource_external_containers RENAME TO app_store_external_containers'
+    );
+    await db.query(
+      'ALTER TABLE plugin_resource_calendar_sources RENAME TO app_store_calendar_sources'
+    );
+    await db.close();
+
+    db = await SqliteDatabase.open(join(directory, 'catalog.sqlite'));
+    catalog = await SqliteAppStoreCatalog.open(db);
+    const items = await catalog.listItems(owner);
+    expect(items).toHaveLength(1);
+    const published = items[0]!.head.versionId!;
+    expect(await catalog.getVersion(owner, items[0]!.id, published)).not.toBeNull();
+
+    // Both guards must now be enforced on the upgraded database.
+    await expect(
+      db.query('UPDATE plugin_resource_versions SET published_at=NULL WHERE id=?', [published])
+    ).rejects.toThrow(/app_store_version_immutable/);
+    await expect(
+      db.query('DELETE FROM plugin_resource_versions WHERE id=?', [published])
+    ).rejects.toThrow(/app_store_history_immutable/);
+  });
 });

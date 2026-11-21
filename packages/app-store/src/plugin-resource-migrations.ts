@@ -69,8 +69,7 @@ export function migratePluginResources(db: AppStoreDatabase): Promise<void> {
 async function migrate(db: AppStoreDatabase) {
   await withdrawArchivedApplications(db);
   await applyDomainMigrations(db, 'app-store-catalog', [
-    { version: 1, statements: appStoreCatalogSchema },
-    { version: 2, statements: appStoreCatalogGuardSchema }
+    { version: 1, statements: appStoreCatalogSchema }
   ]);
   await db.migrate('app-store-admission', 1, appStoreAdmissionSchema);
   await db.migrate('app-store-sources', 1, sourceSchema);
@@ -174,9 +173,13 @@ async function migrate(db: AppStoreDatabase) {
   ) {
     await applyDomainMigrations(db, 'plugin-resources', [
       { version: 1, statements: cutover },
-      { version: 2, statements: externalCutover }
+      { version: 2, statements: externalCutover },
+      { version: 3, statements: appStoreCatalogGuardSchema }
     ]);
   } else {
-    await db.migrate('plugin-resources', 1, [...cutover, ...externalCutover]);
+    await applyDomainMigrations(db, 'plugin-resources', [
+      { version: 1, statements: [...cutover, ...externalCutover] },
+      { version: 2, statements: appStoreCatalogGuardSchema }
+    ]);
   }
 }

@@ -5,13 +5,13 @@ import { beforeEach, afterEach, describe, expect, it } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage';
 // Pending A01 export requests (same note as the other personal-local
 // suites): deep-src imports until the sessions service index exports land.
-import { SqliteDelegationInboxStore } from '../packages/plugins/src/builtin/sessions/service/src/delegation-inbox-sqlite.js';
-import { RemoteDelegationService } from '../packages/plugins/src/builtin/sessions/service/src/delegation-remote.js';
+import { SqliteDelegationInboxStore } from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox-sqlite.js';
+import { RemoteDelegationService } from '../packages/plugins/src/modules/sessions/service/src/delegation-remote.js';
 import type {
   DelegationOrderIdentity,
   DelegationOrderPayload
-} from '../packages/plugins/src/builtin/sessions/service/src/delegation-inbox.js';
-import type { RemoteDelegationExecutionPort } from '../packages/plugins/src/builtin/sessions/service/src/delegation-remote.js';
+} from '../packages/plugins/src/modules/sessions/service/src/delegation-inbox.js';
+import type { RemoteDelegationExecutionPort } from '../packages/plugins/src/modules/sessions/service/src/delegation-remote.js';
 // A03's real quota ledger, wired the way the production composition wires it
 // (local-entry: R16/R24 admit-time verification needs a FUNDED reservation —
 // a target without the ledger refuses a referenced order by design).

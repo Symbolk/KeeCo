@@ -9,7 +9,11 @@ import {
   type PluginAuthority
 } from '@keeco/agent-runtime';
 import type { HarnessBootstrap } from '@keeco/execution-plane';
-import { parsePluginPackageMetadata, type SessionPluginSelection } from '@keeco/contracts';
+import {
+  hasUnsupportedBundleDeclaration,
+  parsePluginPackageMetadata,
+  type SessionPluginSelection
+} from '@keeco/contracts';
 import type {
   StandardActor,
   StandardPluginService,
@@ -117,7 +121,11 @@ export class BundleSession {
         entry.installation.observedState !== 'tombstoned' &&
         entry.revision.components.some((part) => part.kind === 'bundle-host')
     )) {
-      if (this.options.hostBundle?.(row.revision.digest)) continue;
+      if (
+        this.options.hostBundle?.(row.revision.digest) ||
+        hasUnsupportedBundleDeclaration(row.revision)
+      )
+        continue;
       const owned = await this.owned(principal, row.installation.id);
       const capability = owned && nativeCapability(this.options, row.installation.id);
       let hasSession = false;

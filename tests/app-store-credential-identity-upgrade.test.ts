@@ -7,8 +7,8 @@ import { SqliteDatabase } from '@keeco/storage';
 import {
   SqliteAppStoreCredentialReferences,
   PgAppStoreCredentialReferences
-} from '@keeco/app-store';
-import { sqliteCredentialReferenceSchema } from '../packages/app-store/src/credential-reference-schema.js';
+} from '@keeco/plugin-platform/resources';
+import { sqliteCredentialReferenceSchema } from '../packages/plugin-platform/src/resources/credential-reference-schema.js';
 import { isolatedAppStorePg } from './helpers/app-store-pg.js';
 
 for (const engine of ['sqlite', 'postgres'] as const)

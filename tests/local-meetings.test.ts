@@ -6,9 +6,10 @@ import Fastify from 'fastify';
 import { afterEach, expect, it, vi } from 'vitest';
 import { SqliteDatabase } from '@keeco/storage/local';
 import { newEntityId } from '@keeco/ids';
-import type { SessionStore } from '@keeco/plugins/builtin/sessions';
+import type { SessionStore } from '@keeco/plugins/sessions';
 import { Context } from '@keeco/cordis';
-import { createMeetingPlugin, createSqliteMeetingStore } from '@keeco/plugins/builtin/meeting';
+import { createMeetingPlugin } from '@keeco/plugins/meeting';
+import { createSqliteMeetingStore } from '@keeco/plugins/meeting';
 import { PersonalTodos, registerPersonalTodoRoutes } from '../apps/api/src/personal-todos.js';
 import { mountSessionMeetings } from '../apps/api/src/session-meetings.js';
 
@@ -35,7 +36,7 @@ async function world(withTodos = false) {
     submit: vi.fn(async () => taskInputId),
     status: vi.fn(async () => ({ state: taskState }))
   };
-  let service: import('@keeco/plugins/builtin/meeting').MeetingService;
+  let service: import('@keeco/plugins/meeting').MeetingService;
   const sessions = {
     getSession: async (_scope: unknown, id: string) =>
       id === sessionId ? { id, lifecycle } : null,
@@ -102,7 +103,7 @@ async function world(withTodos = false) {
     overview: () => app.inject({ url: '/api/v1/meeting-research' }),
     researchStatus: (
       status: NonNullable<
-        import('@keeco/plugins/builtin/meeting').MeetingServiceOptions['tasks']
+        import('@keeco/plugins/meeting').MeetingServiceOptions['tasks']
       >['researchStatus']
     ) => {
       Object.assign(tasks, { researchStatus: status });
@@ -111,7 +112,7 @@ async function world(withTodos = false) {
       taskState = state;
     },
     update: (
-      input: import('@keeco/plugins/builtin/meeting').MeetingUpdate,
+      input: import('@keeco/plugins/meeting').MeetingUpdate,
       callId = newEntityId(),
       runId = taskInputId
     ) =>

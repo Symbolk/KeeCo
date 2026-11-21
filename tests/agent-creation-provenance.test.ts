@@ -11,7 +11,7 @@ import {
   SqliteAgentPlatformStore,
   validateAgentCreationEvidence
 } from '@keeco/agent-platform';
-import { agentAuthoringTools } from '@keeco/plugins/builtin/agents';
+import { agentAuthoringTools } from '@keeco/plugins/agents';
 import {
   createAgentCreationProvenanceReader,
   createConnectorRunAuthority

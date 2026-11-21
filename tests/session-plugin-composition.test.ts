@@ -1,11 +1,22 @@
 import { expect, it, vi } from 'vitest';
 import type { SessionOwnershipRecord } from '@keeco/harness';
-import { AgentRunBridge, HarnessBootstrap, sessionPluginComposition } from '@keeco/execution-plane';
-import type { ExecutionBinding, ExecutionTarget } from '@keeco/agent-runtime';
+import {
+  AgentRunBridge,
+  HarnessBootstrap,
+  defineNativeToolDefinitions,
+  sessionPluginComposition
+} from '@keeco/execution-plane';
+import type {
+  BoundSessionPlugin,
+  BoundTool,
+  ExecutionBinding,
+  ExecutionTarget
+} from '@keeco/agent-runtime';
 import type { ToolRuntime } from '@keeco/harness/runtime/tools';
 import { ToolRuntime as ScopedTools } from '@keeco/harness/runtime/tools';
 import { SystemPrompt } from '@keeco/harness/runtime/context';
 import { Context } from '@keeco/cordis';
+import { createScope } from '@keeco/harness/runtime/scope';
 import { assembleContextFor } from '@keeco/harness/runtime/agent';
 import {
   FixtureSessionTable,
@@ -444,3 +455,121 @@ it.each(['cordis', 'connector'] as const)(
     }
   }
 );
+
+it('mounts only the requested default installation and shares concurrent loads in its scope', async () => {
+  const root = new Context();
+  const agent = { ctx: root };
+  const scope = createScope(root, agent);
+  const selection = (key: string) => ({
+    cordis: { sourceNamespace: 'fixture', packageKey: key },
+    operations: [key]
+  });
+  const keys = ['community.search', 'klein.compile', 'ruoyi.inspect', 'data.query'];
+  const modules = keys.filter((key) => key !== 'ruoyi.inspect');
+  const tools: BoundTool[] = modules.map((key) => ({
+    capability: key,
+    capabilityVersion: '1',
+    operations: [],
+    plugin: null,
+    cordis: { ...selection(key).cordis, version: '1', selectionOperations: [key] },
+    sessionPlugin: selection(key)
+  }));
+  tools.push(
+    {
+      capability: 'ruoyi.inspect',
+      capabilityVersion: '1',
+      operations: ['read'],
+      automaticSessionPlugin: true,
+      sessionPlugin: { installationId: 'ruoyi', controlVersion: 1, operations: ['read'] },
+      plugin: {
+        installationId: 'ruoyi',
+        installationControlVersion: 1,
+        packageKey: 'ruoyi',
+        packageVersion: '1.0',
+        packageDigest: 'a'.repeat(64)
+      }
+    },
+    { capability: 'tools.load', capabilityVersion: '1', operations: [], plugin: null }
+  );
+  const rows = modules.map((key) => ({
+    onDemand: true as const,
+    selection: selection(key),
+    version: '1',
+    entry: { id: key, name: key },
+    provide: [],
+    inject: ['sessionCapabilities', 'systemPrompt']
+  }));
+  const unexpectedDispatch = async (): Promise<never> => {
+    throw new Error('no business dispatch');
+  };
+  const target: ExecutionTarget = {
+    id: 'test',
+    kind: 'local-trusted',
+    trusted: true,
+    canExecute: (id) => keys.includes(id),
+    execute: unexpectedDispatch,
+    describeCapability: (id: string) => ({
+      id,
+      version: '1',
+      sideEffect: 'none',
+      run: unexpectedDispatch,
+      inputSchema: { type: 'object', properties: {} }
+    })
+  };
+  const resolve = vi.fn(async ({ entry }: BoundSessionPlugin) => ({
+    id: entry.id,
+    name: entry.name,
+    plugin: {
+      inject: ['sessionCapabilities', 'systemPrompt'],
+      apply(ctx: Context) {
+        ctx.systemPrompt.section({ name: entry.name, text: entry.name, order: 10 });
+        ctx.get('sessionCapabilities').register(ctx, [entry.id]);
+      }
+    }
+  }));
+  try {
+    await root.plugin(SystemPrompt);
+    await root.plugin(ScopedTools);
+    const adapters = await sessionPluginComposition(
+      {
+        bindingId: 'default-plugins',
+        tools,
+        pluginComposition: rows
+      } as unknown as ExecutionBinding,
+      [target],
+      unexpectedDispatch,
+      resolve
+    );
+    for (const adapter of adapters) await scope.ctx.plugin(adapter);
+    expect(root.tools.schemas(agent)).toEqual([]);
+    expect(resolve).not.toHaveBeenCalled();
+    const load = defineNativeToolDefinitions({
+      specs: [
+        { id: 'tools.load', schema: { type: 'object' }, description: 'lookup', sideEffect: 'none' }
+      ],
+      runFor: async () => ({ binding: { tools, pluginComposition: rows }, input: {} }) as never,
+      invoke: async (_id, args, _run, _signal, dispatch) => {
+        expect(dispatch?.toolCatalog?.map((tool) => tool.id).sort()).toEqual([...keys].sort());
+        return { toolDiscovery: 'catalog-v2', loadedTools: args.names };
+      }
+    })[0]!;
+    const exec = { agent, callId: 'lookup', signal: AbortSignal.timeout(3000) } as never;
+    await Promise.all([
+      load.execute({ names: ['data.query'] }, exec),
+      load.execute({ names: ['data.query'] }, exec)
+    ]);
+    expect(resolve.mock.calls.map(([row]) => row.entry.name)).toEqual(['data.query']);
+    expect(root.tools.schemas(agent).map((tool) => tool.name)).toEqual(['data.query']);
+    await load.execute({ names: ['ruoyi.inspect'] }, exec);
+    expect(
+      root.tools
+        .schemas(agent)
+        .map((tool) => tool.name)
+        .sort()
+    ).toEqual(['data.query', 'ruoyi.inspect']);
+    expect(root.tools.schemas()).toEqual([]);
+  } finally {
+    await scope.dispose();
+    await root.fiber.dispose();
+  }
+});

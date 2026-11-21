@@ -1,4 +1,12 @@
+import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import {
+  Server,
+  type Tool,
+  type CallToolRequest,
+  type CallToolResult
+} from '@modelcontextprotocol/server';
+import {
+  Client,
   StreamableHTTPClientTransport,
   isInitializeRequest,
   isJSONRPCRequest
@@ -71,4 +79,56 @@ export async function startMcpStdioBridge(options: {
     if (options.signal?.aborted) return;
     throw error;
   }
+}
+
+/** A trusted stdio facade can extend a peer's catalog while preserving its MCP results. */
+export async function connectMcpStdioPeer(options: {
+  identity: { name: string; version: string };
+  command: string;
+  args: string[];
+  cwd: string;
+  env: Record<string, string>;
+}) {
+  const client = new Client(options.identity);
+  try {
+    await client.connect(
+      new StdioClientTransport({
+        command: options.command,
+        args: options.args,
+        cwd: options.cwd,
+        env: options.env,
+        stderr: 'inherit'
+      })
+    );
+    return {
+      listTools: () => client.listTools(),
+      callTool: (
+        params: { name: string; arguments: Record<string, unknown> },
+        request: { timeout: number; signal: AbortSignal }
+      ) => client.callTool(params, request),
+      close: () => client.close()
+    };
+  } catch (error) {
+    await client.close();
+    throw error;
+  }
+}
+
+export type StdioTool = Tool;
+
+export async function serveMcpStdioTools(options: {
+  identity: { name: string; version: string };
+  list(): Promise<{ tools: Tool[] }>;
+  call(params: CallToolRequest['params'], signal: AbortSignal): Promise<CallToolResult>;
+  close(): Promise<void>;
+}) {
+  const server = new Server(options.identity, { capabilities: { tools: {} } });
+  server.setRequestHandler('tools/list', () => options.list());
+  server.setRequestHandler('tools/call', (request, context) =>
+    options.call(request.params, context.mcpReq.signal)
+  );
+  server.onclose = () => {
+    void options.close();
+  };
+  await server.connect(new StdioServerTransport());
 }

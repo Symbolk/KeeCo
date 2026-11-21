@@ -1,5 +1,5 @@
 import { Select } from '@keeco/components/basic';
-import { NewDocumentButton } from '@keeco/plugins/builtin/office/client/NewDocumentButton';
+import { NewDocumentButton } from '@keeco/plugins/documents/client/NewDocumentButton';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -7,10 +7,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { apiQuery } from '@keeco/shared/api';
 import { FILE_CATALOG_CHANGED, useFileCatalogOperation } from './fileCatalogOperations';
-import { DocumentNavigationGuard } from '@keeco/plugins/builtin/office/client/DocumentNavigationGuard';
+import { DocumentNavigationGuard } from '@keeco/plugins/documents/client/DocumentNavigationGuard';
 import { FilePreviewDialog } from './FilePreviewDialog';
 import { useFileOpen } from '../../shared/pluginUI/fileNavigation';
-import { downloadFileEntry } from '@keeco/plugins/builtin/office/client/FileDownloadButton';
+import { downloadFileEntry } from '@keeco/plugins/documents/client/FileDownloadButton';
 import { FileEntryArtwork, readFileDirectory, type FileEntry, type FileList } from './FileEntries';
 import type { PersonalFilesView } from './useWorkspaceTabs';
 import {
@@ -20,7 +20,18 @@ import {
 } from './FileSystemExplorer';
 import { useAuth } from '@keeco/shared/auth';
 
-type Item = FileSystemItem & { entry: FileEntry };
+import { MaterialPreviewLayout } from '../../components/advanced/resourceDocument/MaterialPreviewLayout';
+import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
+import { catalogFileKey, groupMaterialFiles, type MaterialFileListing } from './materialFiles';
+import {
+  resultListing,
+  ResultPreview,
+  useSessionDeliveries,
+  type Result
+} from './SessionDeliveries';
+
+type Item = FileSystemItem &
+  MaterialFileListing & { entry?: FileEntry; delivery?: Result; bytes?: number };
 export function PersonalFilesBrowser({
   compact = false,
   onLocationChange,
@@ -69,6 +80,8 @@ export function PersonalFilesBrowser({
         ? 'attachment'
         : 'all';
   const folderId = params.get('folderId') ?? '';
+  const deliveries = useSessionDeliveries(!folderId);
+  const [deliveryId, setDeliveryId] = useState<string>();
   const fileId = params.get('fileId') ?? '';
   const fileKind = params.get('fileKind') ?? '';
   const keyword = params.get('q') ?? '';
@@ -160,6 +173,7 @@ export function PersonalFilesBrowser({
   }, [fileId, fileKind, revision, openInWorkspace, compact, setRouteParams]);
   async function navigate(id: string) {
     if (!(await canLeave())) return;
+    setDeliveryId(undefined);
     const next = new URLSearchParams(params);
     next.delete('fileId');
     next.delete('fileKind');
@@ -174,6 +188,12 @@ export function PersonalFilesBrowser({
     }
   }
   async function open(item: Item) {
+    if (item.delivery) {
+      if (await canLeave()) setDeliveryId(item.id);
+      return;
+    }
+    if (!item.entry) return;
+    setDeliveryId(undefined);
     if (item.entry.kind === 'folder') {
       navigate(item.entry.id);
       return;
@@ -189,6 +209,7 @@ export function PersonalFilesBrowser({
     setParams(next);
   }
   function refresh() {
+    if (deliveries.isEnabled) void deliveries.refetch();
     setOffset(0);
     setRevision((value) => value + 1);
   }
@@ -200,31 +221,66 @@ export function PersonalFilesBrowser({
       operation.name
     );
   }
-  const items: Item[] = (directory?.data ?? [])
-    .map((entry) => ({
-      id: `${entry.kind}:${entry.id}`,
-      name: entry.name,
-      folder: entry.kind === 'folder',
-      entry,
-      icon: <FileEntryArtwork entry={entry} size={layout === 'grid' ? 48 : 24} />,
-      source: interfaceCopy(user?.kind === 'local-owner' ? '本机' : '我的文件'),
-      modified: entry.updatedAt ? formatMaterialTime(entry.updatedAt) : '—',
-      type:
-        entry.kind === 'folder'
-          ? interfaceCopy('文件夹')
-          : interfaceCopy(fileTypeName(entry.name, entry.kind)),
-      size:
-        entry.kind === 'folder' || entry.sizeBytes === undefined
-          ? '—'
-          : formatFileSize(entry.sizeBytes)
-    }))
+  const catalogRows: Item[] = (directory?.data ?? []).map((entry) => ({
+    id: catalogFileKey(entry),
+    access: 'current',
+    versionRef: entry.version ? 'v' + entry.version : undefined,
+    date: entry.updatedAt,
+    bytes: entry.sizeBytes,
+    name: entry.name,
+    folder: entry.kind === 'folder',
+    entry,
+    icon: <FileEntryArtwork entry={entry} size={layout === 'grid' ? 48 : 24} />,
+    source: interfaceCopy('会话产物'),
+    modified: entry.updatedAt ? formatMaterialTime(entry.updatedAt) : '—',
+    type:
+      entry.kind === 'folder'
+        ? interfaceCopy('文件夹')
+        : interfaceCopy(fileTypeName(entry.name, entry.kind)),
+    size:
+      entry.kind === 'folder' || entry.sizeBytes === undefined
+        ? '—'
+        : formatFileSize(entry.sizeBytes)
+  }));
+  const term = keyword.trim().toLocaleLowerCase();
+  const deliveredRows: Item[] = [];
+  if (deliveries.isEnabled && !deliveries.isError) {
+    for (const page of deliveries.data?.pages ?? []) {
+      for (const result of page.results) {
+        const kind = result.id.startsWith('document:') ? 'document' : 'attachment';
+        if (type !== 'all' && type !== kind) continue;
+        const bytes = result.description?.contentLength;
+        deliveredRows.push({
+          ...resultListing(result),
+          delivery: result,
+          previewOnly: true,
+          bytes,
+          icon: (
+            <FileTypeIcon
+              name={result.name}
+              mediaType={result.description?.mediaType}
+              size={layout === 'grid' ? 48 : 24}
+            />
+          ),
+          type: interfaceCopy(fileTypeName(result.name, kind)),
+          modified: formatMaterialTime(result.linkedAt),
+          size: bytes === undefined ? '—' : formatFileSize(bytes)
+        });
+      }
+    }
+  }
+  const items = groupMaterialFiles([...catalogRows, ...deliveredRows])
+    .filter(
+      (row) => row.entry || [row.name, row.source].some((v) => v.toLocaleLowerCase().includes(term))
+    )
     .sort((a, b) => {
-      if (a.folder !== b.folder) return a.folder ? -1 : 1;
+      if (Boolean(a.folder) !== Boolean(b.folder)) return a.folder ? -1 : 1;
       if (sort === 'name') return a.name.localeCompare(b.name, 'zh-Hans-CN');
-      if (sort === 'size') return (b.entry.sizeBytes ?? 0) - (a.entry.sizeBytes ?? 0);
-      return (b.entry.updatedAt ?? '').localeCompare(a.entry.updatedAt ?? '');
+      if (sort === 'size') return (b.bytes ?? 0) - (a.bytes ?? 0);
+      return (b.date ?? '').localeCompare(a.date ?? '');
     });
-  const title = interfaceCopy(type === 'document' ? '文档' : '我的文件');
+  const activeDelivery = items.find((item) => item.id === deliveryId)?.delivery;
+  const title = interfaceCopy(type === 'document' ? '文档' : '会话产物');
   const canCreate =
     type === 'document' || (!compact && type === 'all' && !folderId && directory?.access?.manage);
   const typeFilter = (
@@ -272,6 +328,13 @@ export function PersonalFilesBrowser({
       }}
     />
   ) : null;
+  const filtered = Boolean(keyword || type !== 'all');
+  function clearFilters() {
+    const next = new URLSearchParams(params);
+    next.delete('q');
+    next.delete('type');
+    setParams(next);
+  }
   const nested = (directory?.ancestors.length ?? 0) > 0;
   const explorer = (
     <FileSystemExplorer
@@ -279,7 +342,17 @@ export function PersonalFilesBrowser({
       browse={!compact}
       columns={['source', 'modified', 'size']}
       columnLabels={{ modified: interfaceCopy('最近更新') }}
-      emptyText={keyword ? interfaceCopy('没有匹配的文件') : undefined}
+      centerEmpty={!compact}
+      emptyText={interfaceCopy(
+        filtered ? '没有匹配的文件' : folderId ? '此文件夹为空' : '会话中生成的文件会显示在这里。'
+      )}
+      emptyActions={
+        filtered ? (
+          <ControlButton onClick={clearFilters}>{interfaceCopy('清除筛选')}</ControlButton>
+        ) : (
+          create
+        )
+      }
       leading={!compact && !nested ? <></> : undefined}
       toolbar={
         compact ? (
@@ -310,53 +383,81 @@ export function PersonalFilesBrowser({
                 state: {
                   materialsReturn: location.pathname + location.search,
                   draftSourceOwner: user?.id,
-                  draftSources: selected.map((item) => ({
-                    id: item.entry.id,
-                    kind: item.entry.kind,
-                    name: item.entry.name,
-                    mediaType: item.entry.mediaType,
-                    version: item.entry.version
-                  }))
+                  draftSources: selected.flatMap(({ entry }) =>
+                    entry
+                      ? [
+                          {
+                            id: entry.id,
+                            kind: entry.kind,
+                            name: entry.name,
+                            mediaType: entry.mediaType,
+                            version: entry.version
+                          }
+                        ]
+                      : []
+                  )
                 }
               })
           : undefined
       }
-      onDownload={(item) => downloadFileEntry(item.entry)}
+      onDownload={(item) => item.entry && downloadFileEntry(item.entry)}
       layout={layout}
       onLayoutChange={(value) => {
         const next = new URLSearchParams(params);
         next.set('layout', value);
         setParams(next);
       }}
-      loading={loading}
+      loading={loading || (deliveries.isEnabled && deliveries.isLoading)}
       error={error}
       footer={
-        directory?.hasMore && (
-          <ControlButton
-            htmlType="button"
-            disabled={loading}
-            onClick={() => setOffset((value) => value + 100)}
-          >
-            {interfaceCopy('加载更多')}
-          </ControlButton>
-        )
+        <>
+          {deliveries.isEnabled &&
+            (deliveries.isError || deliveries.data?.pages.some((page) => page.partial)) && (
+              <span role="status">
+                {interfaceCopy('部分会话的成果暂不可读')}{' '}
+                <ControlButton onClick={() => void deliveries.refetch()}>
+                  {interfaceCopy('重试')}
+                </ControlButton>
+              </span>
+            )}
+          {(directory?.hasMore || (deliveries.isEnabled && deliveries.hasNextPage)) && (
+            <ControlButton
+              htmlType="button"
+              disabled={loading || deliveries.isFetchingNextPage}
+              onClick={() => {
+                if (directory?.hasMore) setOffset(directory.data.length);
+                if (deliveries.isEnabled && deliveries.hasNextPage) void deliveries.fetchNextPage();
+              }}
+            >
+              {interfaceCopy('加载更多')}
+            </ControlButton>
+          )}
+        </>
       }
     />
   );
   return (
     <>
       <DocumentNavigationGuard active={Boolean(opened)} canLeave={canLeave} />
-      {compact ? (
-        explorer
-      ) : (
-        <div className="materials-library">
-          {/* Search and create moved to the materials navigation (issue #93). */}
+      <div className={compact ? 'compact-files-content' : 'materials-library'}>
+        <MaterialPreviewLayout
+          onReturn={() => setDeliveryId(undefined)}
+          preview={
+            activeDelivery && (
+              <ResultPreview
+                key={activeDelivery.id}
+                row={activeDelivery}
+                onBack={() => setDeliveryId(undefined)}
+              />
+            )
+          }
+        >
           {explorer}
-        </div>
-      )}
+        </MaterialPreviewLayout>
+      </div>
       {error && folderId && !directory && (
         <ControlButton htmlType="button" onClick={() => void navigate('')}>
-          {interfaceCopy('返回我的文件')}
+          {interfaceCopy('返回会话产物')}
         </ControlButton>
       )}
       {opened && (

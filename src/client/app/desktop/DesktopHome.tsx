@@ -4,7 +4,7 @@ import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { resolveBrandingAsset, useBranding } from '@keeco/shared/branding';
 import { useTranslation } from 'react-i18next';
-import { WhiteboardDialog, useWhiteboardCommands } from '@keeco/plugins/builtin/whiteboard/client';
+import { WhiteboardDialog, useWhiteboardCommands } from '@keeco/plugins/whiteboard/client';
 import { useAuth } from '@keeco/shared/auth';
 import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import { useHostFeature } from '@keeco/shared/host/useHostFeature';
@@ -20,9 +20,9 @@ import { ApplicationGlyph as SharedApplicationGlyph } from '@keeco/components/ba
 import {
   OfficePreviewProvider,
   useOfficePreview
-} from '@keeco/plugins/builtin/office/client/OfficePreview';
-import { readOpenOfficeDocument } from '@keeco/plugins/builtin/office/client/openOfficeDocument';
-import { useMeetingComposerContribution } from '@keeco/plugins/builtin/meeting/client';
+} from '@keeco/plugins/documents/client/OfficePreview';
+import { readOpenOfficeDocument } from '@keeco/plugins/documents/client/openOfficeDocument';
+import { useMeetingComposerContribution } from '@keeco/plugins/meeting/client';
 import SessionComposerAdapter, {
   type SessionComposerSurface
 } from '../session/SessionComposerAdapter';

@@ -15,7 +15,7 @@ import {
   WorkflowAuthoringService,
   WorkflowDebugService,
   WorkflowLifecycleService
-} from '@keeco/plugins/builtin/agents';
+} from '@keeco/plugins/agents';
 import { startPersonalLocal } from '../../apps/api/dist/local-entry.js';
 import { modelCallGraph } from '../../tests/helpers/graph-driver-fixtures.ts';
 import { openConnectedCodingModel } from './connected-coding-model.ts';

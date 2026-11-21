@@ -2,4 +2,4 @@ export {
   MeetingControls,
   MeetingTranscript,
   MeetingRecordPane
-} from '@keeco/plugins/builtin/meeting/client';
+} from '@keeco/plugins/meeting/client';

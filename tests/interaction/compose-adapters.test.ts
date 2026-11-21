@@ -2,13 +2,13 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
 import { newEntityId } from '@keeco/ids';
-import { searchToolCatalog } from '@keeco/plugins/builtin/sessions';
+import { searchToolCatalog } from '@keeco/plugins/sessions';
 import type { RunRecord, RunStore, ExecutionBinding } from '@keeco/agent-runtime';
 import {
   BROWSER_TOOL_WHITELIST,
   type BrowserToolContext,
   type ToolInvoke
-} from '@keeco/plugins/builtin/browser';
+} from '@keeco/plugins/browser';
 import {
   ActiveBrowserResources,
   browserNativeToolSpecs,

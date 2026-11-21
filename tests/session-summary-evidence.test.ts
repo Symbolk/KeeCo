@@ -6,7 +6,7 @@ import {
   sessionContextDisplaySections,
   historyContentDigest
 } from '@keeco/agent-runtime';
-import { sessionItemEvidence } from '@keeco/plugins/builtin/sessions';
+import { sessionItemEvidence } from '@keeco/plugins/sessions';
 import { evidenceFixture } from './fixtures/session-evidence.js';
 
 async function fixture() {

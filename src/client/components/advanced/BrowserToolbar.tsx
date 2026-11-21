@@ -1,14 +1,24 @@
 import './BrowserToolbar.css';
-import type { ReactNode } from 'react';
-import { ArrowLeft, ArrowRight, Globe, RotateCw } from 'lucide-react';
+import { useId, useRef, useState, type ReactNode } from 'react';
+import { ArrowLeft, ArrowRight, MoreHorizontal, RotateCw, Search, Settings } from 'lucide-react';
 import { Button } from '@keeco/components/basic/Controls';
+import { Dropdown, Form, Modal, Radio, Switch, type MenuProps } from '@keeco/components/basic';
 import { TextInput } from '@keeco/components/basic/TextFields';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { browserAddressTarget, parseBrowserUrl } from '@keeco/shared/browserAddress';
+import { useBrowserPreferences, type BrowserPreferences } from '@keeco/shared/browserPreferences';
 
-/** DSH BrowserBody navigation, shared by the empty tab and its live resource. */
+/** The input keeps the full URL available for selection, copying and editing. */
+function displayAddress(address: string) {
+  const url = parseBrowserUrl(address);
+  if (!url) return address;
+  if (url.protocol === 'https:') return url.host;
+  if (url.protocol === 'http:') return url.origin;
+  return address;
+}
+
 export function BrowserToolbar({
-  address,
-  onAddress,
+  address = '',
   onNavigate,
   onBack,
   onForward,
@@ -17,13 +27,12 @@ export function BrowserToolbar({
   canGoForward = false,
   disabled = false,
   readOnly = false,
-  autoFocus = false,
-  onEditing,
+  newTab = false,
+  pageMenuItems,
   children
 }: {
-  address: string;
-  onAddress: (value: string) => void;
-  onNavigate: () => void;
+  address?: string;
+  onNavigate: (url: string) => void;
   onBack?: () => void;
   onForward?: () => void;
   onReload?: () => void;
@@ -31,76 +40,215 @@ export function BrowserToolbar({
   canGoForward?: boolean;
   disabled?: boolean;
   readOnly?: boolean;
-  autoFocus?: boolean;
-  onEditing?: (editing: boolean) => void;
+  newTab?: boolean;
+  pageMenuItems?: MenuProps['items'];
   children?: ReactNode;
 }) {
+  const { preferences, update } = useBrowserPreferences();
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
+  const fieldId = useId();
+  const save = (value: Partial<BrowserPreferences>) => setSaveFailed(!update(value));
   return (
-    <form
-      className="workspace-browser-toolbar"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (!disabled && !readOnly && address.trim()) onNavigate();
-      }}
-    >
+    <div className="workspace-browser-toolbar">
       <nav className="workspace-browser-navigation" aria-label={interfaceCopy('浏览器导航')}>
         <Button
           variant="text"
-          size="small"
           aria-label={interfaceCopy('后退')}
           title={interfaceCopy('后退')}
           disabled={disabled || readOnly || !canGoBack}
           onClick={onBack}
-        >
-          <ArrowLeft size={18} />
-        </Button>
+          icon={<ArrowLeft size={16} />}
+        />
         <Button
           variant="text"
-          size="small"
           aria-label={interfaceCopy('前进')}
           title={interfaceCopy('前进')}
           disabled={disabled || readOnly || !canGoForward}
           onClick={onForward}
-        >
-          <ArrowRight size={18} />
-        </Button>
+          icon={<ArrowRight size={16} />}
+        />
         <Button
           variant="text"
-          size="small"
           aria-label={interfaceCopy('刷新')}
           title={interfaceCopy('刷新')}
           disabled={disabled || readOnly || !onReload}
           onClick={onReload}
-        >
-          <RotateCw size={17} />
-        </Button>
-      </nav>
-      <div className="workspace-browser-location">
-        <Globe size={15} aria-hidden />
-        <TextInput
-          aria-label={interfaceCopy('浏览器地址')}
-          placeholder={interfaceCopy('输入网址')}
-          value={address}
-          onChange={(event) => onAddress(event.target.value)}
-          onFocus={() => onEditing?.(true)}
-          onBlur={() => onEditing?.(false)}
-          spellCheck={false}
-          autoFocus={autoFocus}
-          disabled={disabled}
-          readOnly={readOnly}
+          icon={<RotateCw size={15} />}
         />
+      </nav>
+      <BrowserAddress
+        key={readOnly ? 'view' : 'edit'}
+        address={address}
+        disabled={disabled}
+        readOnly={readOnly}
+        newTab={newTab}
+        preferences={preferences}
+        onNavigate={onNavigate}
+      />
+      <div className="workspace-browser-tools">
+        {children}
+        <Dropdown
+          trigger={['click']}
+          menu={{
+            items: [
+              {
+                key: 'settings',
+                icon: <Settings size={15} />,
+                label: interfaceCopy('浏览器设置'),
+                onClick: () => {
+                  setSaveFailed(false);
+                  setSettingsOpen(true);
+                }
+              },
+              ...(pageMenuItems?.length ? [{ type: 'divider' as const }, ...pageMenuItems] : [])
+            ]
+          }}
+        >
+          <Button
+            size="small"
+            variant="text"
+            icon={<MoreHorizontal size={18} />}
+            aria-label={interfaceCopy('更多操作')}
+            title={interfaceCopy('更多操作')}
+          />
+        </Dropdown>
+      </div>
+      <Modal
+        open={settingsOpen}
+        title={interfaceCopy('浏览器设置')}
+        footer={null}
+        onCancel={() => setSettingsOpen(false)}
+      >
+        <Form layout="vertical" component="div">
+          <Form.Item label={<span id={fieldId}>{interfaceCopy('地址栏搜索引擎')}</span>}>
+            <Radio.Group
+              aria-labelledby={fieldId}
+              value={preferences.searchEngine}
+              options={['Google', 'Bing']}
+              onChange={(event) => save({ searchEngine: event.target.value })}
+            />
+          </Form.Item>
+          <Form.Item label={interfaceCopy('显示完整网址')} htmlFor={fieldId + '-url'}>
+            <Switch
+              id={fieldId + '-url'}
+              aria-label={interfaceCopy('显示完整网址')}
+              checked={preferences.fullAddress}
+              onChange={(fullAddress) => save({ fullAddress })}
+            />
+          </Form.Item>
+          {saveFailed && <p role="alert">{interfaceCopy('浏览器设置未保存，请检查本地存储。')}</p>}
+        </Form>
+      </Modal>
+    </div>
+  );
+}
+
+function BrowserAddress({
+  address,
+  onNavigate,
+  disabled,
+  readOnly,
+  newTab,
+  preferences
+}: {
+  address: string;
+  onNavigate: (url: string) => void;
+  disabled: boolean;
+  readOnly: boolean;
+  newTab: boolean;
+  preferences: BrowserPreferences;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const [draft, setDraft] = useState<string | null>(null);
+  const value = draft ?? address;
+  const canSubmit = !disabled && !readOnly && !!value.trim();
+  const target = draft !== null ? browserAddressTarget(draft, preferences.searchEngine) : null;
+  const submitLabel =
+    target?.kind === 'search'
+      ? interfaceCopy(preferences.searchEngine === 'Bing' ? '使用 Bing 搜索' : '使用 Google 搜索')
+      : interfaceCopy('打开网页');
+  return (
+    <form
+      className="workspace-browser-location"
+      data-has-address={Boolean(address)}
+      onBlur={(event) => {
+        input.current?.setCustomValidity('');
+        if (!newTab && !event.currentTarget.contains(event.relatedTarget)) setDraft(null);
+      }}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!canSubmit) return;
+        const destination = target ?? browserAddressTarget(value, preferences.searchEngine);
+        if (!destination) {
+          input.current?.setCustomValidity(interfaceCopy('请输入有效的 HTTP 或 HTTPS 网址。'));
+          input.current?.reportValidity();
+          return;
+        }
+        onNavigate(destination.url);
+        if (!newTab) {
+          setDraft(null);
+          input.current?.blur();
+        }
+      }}
+    >
+      {address && (
+        <span className="workspace-browser-site" aria-hidden="true" dir="ltr">
+          {preferences.fullAddress ? address : displayAddress(address)}
+        </span>
+      )}
+      <TextInput
+        ref={input}
+        aria-label={interfaceCopy('浏览器地址')}
+        aria-keyshortcuts="Meta+L Control+L"
+        placeholder={interfaceCopy(
+          preferences.searchEngine === 'Bing' ? '搜索 Bing 或输入网址' : '搜索 Google 或输入网址'
+        )}
+        value={value}
+        dir="ltr"
+        autoComplete="off"
+        autoCapitalize="none"
+        inputMode="search"
+        spellCheck={false}
+        autoFocus={newTab}
+        disabled={disabled}
+        readOnly={readOnly}
+        onFocus={(event) => {
+          setDraft(value);
+          event.currentTarget.select();
+        }}
+        onChange={(event) => {
+          input.current?.setCustomValidity('');
+          setDraft(event.target.value);
+        }}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+          if (
+            event.key === 'Escape' &&
+            !event.altKey &&
+            !event.metaKey &&
+            !event.ctrlKey &&
+            !event.shiftKey
+          ) {
+            event.preventDefault();
+            event.stopPropagation();
+            setDraft(null);
+            const panel = event.currentTarget.closest<HTMLElement>('[role="tabpanel"]');
+            event.currentTarget.blur();
+            panel?.focus({ preventScroll: true });
+          }
+        }}
+      />
+      {draft !== null && !readOnly && value.trim() && value !== address ? (
         <Button
           htmlType="submit"
           variant="text"
-          size="small"
-          aria-label={interfaceCopy('打开网页')}
-          title={interfaceCopy('打开网页')}
-          disabled={disabled || readOnly || !address.trim()}
-        >
-          <ArrowRight size={16} />
-        </Button>
-      </div>
-      {children}
+          aria-label={submitLabel}
+          title={submitLabel}
+          disabled={!canSubmit}
+          icon={target?.kind === 'search' ? <Search size={16} /> : <ArrowRight size={16} />}
+        />
+      ) : null}
     </form>
   );
 }

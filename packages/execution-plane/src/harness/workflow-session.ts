@@ -1,9 +1,9 @@
-import type { AgentPlatformStore } from '@keeco/plugins/builtin/agents';
+import type { AgentPlatformStore } from '@keeco/plugins/agents';
 import {
   SessionRunProjection,
   type SessionAdmissionStore,
   type SessionStore
-} from '@keeco/plugins/builtin/sessions';
+} from '@keeco/plugins/sessions';
 
 /**
  * US11 workflow entry (migration map §2, Workflows row): every workflow

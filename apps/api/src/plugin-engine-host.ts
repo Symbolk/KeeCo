@@ -24,6 +24,8 @@ export interface PluginEngineCall {
   /** Trusted in-process Bundle dispatch, never accepted from model arguments. */
   bundleGuard?<T>(task: () => Promise<T>): Promise<T>;
   browserBinding?: { resourceId: string; fence: number };
+  /** Host callback after the final browser authorization check and lease release. */
+  afterBrowserRelease?(): void;
   readOnlyBrowser?: boolean;
   useUniqueBrowser?: boolean;
   browserOrigin?: string;

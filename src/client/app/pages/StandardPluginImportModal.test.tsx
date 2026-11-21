@@ -1,4 +1,7 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { i18n } from '../../shared/i18n';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { apiCommand, apiGet } from '../../shared/api/client';
 import { ApiError } from '../../shared/api/errors';
@@ -13,14 +16,29 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-function pluginFiles() {
-  return ['plugin.json', 'mcp.json'].map((name) => {
-    const file = new File([JSON.stringify({ name: 'my-plugin' })], name);
-    Object.defineProperty(file, 'webkitRelativePath', { value: `my-plugin/${name}` });
+const pluginSchema = 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json';
+const skillText = '---\nname: notes\ndescription: Notes\n---\nUse these notes.';
+
+function pluginFiles(name = 'my-plugin') {
+  const data = {
+    'plugin.json': JSON.stringify({
+      $schema: pluginSchema,
+      name,
+      version: '1.2',
+      author: { name: 'Example' }
+    }),
+    'mcp.json': JSON.stringify({
+      $schema: 'https://agent-plugins.org/schemas/1.0.0/mcp.schema.json',
+      mcpServers: { calendar: { type: 'stdio', command: 'node' } }
+    }),
+    'skills/notes/SKILL.md': skillText
+  };
+  return Object.entries(data).map(([path, content]) => {
+    const file = new File([content], path.split('/').pop()!);
+    Object.defineProperty(file, 'webkitRelativePath', { value: name + '/' + path });
     return file;
   });
 }
-
 it('imports immutable folder bytes, retaining the idempotency key when retrying a refused request', async () => {
   const imported = vi.fn();
   vi.mocked(apiCommand).mockRejectedValueOnce(new ApiError(403, 'unauthorized'));
@@ -29,19 +47,23 @@ it('imports immutable folder bytes, retaining the idempotency key when retrying 
     expect((screen.getByLabelText('插件目录') as HTMLInputElement).disabled).toBe(false)
   );
   fireEvent.change(screen.getByLabelText('插件目录'), { target: { files: pluginFiles() } });
-  fireEvent.click(screen.getByRole('button', { name: '导入插件目录' }));
+  fireEvent.click(await screen.findByRole('button', { name: '确认导入并安装' }));
   await screen.findByText('无权管理该范围的插件；企业插件需要相应的企业授权。');
   const payload = vi.mocked(apiCommand).mock.calls[0]![1] as {
     idempotencyKey: string;
     files: { path: string; contentBase64: string }[];
   };
-  expect(payload.files.map((file) => file.path)).toEqual(['plugin.json', 'mcp.json']);
-  expect(JSON.parse(atob(payload.files[0]!.contentBase64))).toEqual({ name: 'my-plugin' });
+  expect(payload.files.map((file) => file.path)).toEqual([
+    'plugin.json',
+    'mcp.json',
+    'skills/notes/SKILL.md'
+  ]);
+  expect(JSON.parse(atob(payload.files[0]!.contentBase64))).toMatchObject({ name: 'my-plugin' });
   expect(imported).not.toHaveBeenCalled();
   vi.mocked(apiCommand).mockResolvedValueOnce({
     revision: { packageId: 'server-issued-package', packageKey: 'my-plugin' }
   });
-  fireEvent.click(screen.getByRole('button', { name: '导入插件目录' }));
+  fireEvent.click(await screen.findByRole('button', { name: '确认导入并安装' }));
   await waitFor(() =>
     expect(imported).toHaveBeenCalledWith({
       packageId: 'server-issued-package',
@@ -49,6 +71,188 @@ it('imports immutable folder bytes, retaining the idempotency key when retrying 
     })
   );
   expect(vi.mocked(apiCommand).mock.calls[1]![1]).toEqual(payload);
+  expect(apiCommand).toHaveBeenNthCalledWith(3, '/api/v1/standard-plugins/installations', {
+    packageId: 'server-issued-package',
+    scopeKind: 'user',
+    idempotencyKey: payload.idempotencyKey + ':install'
+  });
+  expect(apiCommand).toHaveBeenCalledTimes(3);
+});
+
+it.each([
+  [403, '插件已导入。当前账号没有安装权限。'],
+  [409, '插件已导入。请在安装管理中检查现有版本，再决定是否升级。'],
+  [503, '插件已导入。请查看当前安装状态，必要时重试安装。']
+] as const)(
+  'opens the imported revision with the installation failure (%s)',
+  async (status, message) => {
+    const imported = vi.fn();
+    const revision = { packageId: 'server-issued-package', packageKey: 'my-plugin' };
+    vi.mocked(apiCommand)
+      .mockResolvedValueOnce({ revision })
+      .mockRejectedValueOnce(new ApiError(status, 'Install failed'));
+    render(<StandardPluginImportModal onClose={() => {}} onImported={imported} />);
+    const input = screen.getByLabelText('插件目录') as HTMLInputElement;
+    await waitFor(() => expect(input.disabled).toBe(false));
+    fireEvent.change(input, { target: { files: pluginFiles() } });
+    fireEvent.click(await screen.findByRole('button', { name: '确认导入并安装' }));
+    await waitFor(() => expect(imported).toHaveBeenCalledWith(revision, message));
+    expect(apiCommand).toHaveBeenCalledTimes(2);
+  }
+);
+
+it('previews members of all four declared groups before installing their Bundle', async () => {
+  const manifest = {
+    name: '@example/review',
+    version: '1.0.0',
+    exports: { './client': './client.js' },
+    keeco: {
+      runtime: {
+        schemaVersion: 1,
+        bundle: { patch: 'cordis.patch.yaml' },
+        client: { platform: 'web' }
+      }
+    }
+  };
+  const declaration = {
+    specVersion: '1.1',
+    displayName: '审阅插件',
+    summary: '审阅月报',
+    purpose: 'tasks',
+    capabilities: [],
+    agents: [{ id: 'review', title: '审阅智能体', description: '核对账目' }],
+    workflows: [{ id: 'close', title: '月结工作流', description: '完成本期结算' }],
+    skills: ['notes'],
+    mcps: ['calendar']
+  };
+  render(<StandardPluginImportModal onClose={() => {}} onImported={() => {}} />);
+  const input = screen.getByLabelText('插件目录') as HTMLInputElement;
+  await waitFor(() => expect(input.disabled).toBe(false));
+  fireEvent.change(input, {
+    target: {
+      files: [
+        new File([JSON.stringify(manifest)], 'package.json'),
+        new File([JSON.stringify([{ keeco: declaration }])], 'cordis.patch.yaml'),
+        new File(['export function apply() {}'], 'client.js'),
+        ...pluginFiles().filter((file) => file.name !== 'plugin.json')
+      ]
+    }
+  });
+  await screen.findByText('审阅智能体');
+  expect(screen.getByText('月结工作流')).toBeTruthy();
+  expect(screen.getByText('notes')).toBeTruthy();
+  expect(screen.getByText('calendar')).toBeTruthy();
+  expect(apiCommand).not.toHaveBeenCalled();
+});
+
+it('previews a versioned KeeCo resource with a short external use before any installation', async () => {
+  const yaml =
+    'apiVersion: keeco.dev/v1alpha1\nkind: Skill\nmetadata:\n  name: notes\n  icon: mark.svg\n  displayName: Meeting brief\n  summary: 汇总下一场会议的议程。\n  i18n:\n    zh-CN: {displayName: 会议简报}\n    zh: {displayName: 会议简报}\nspec:\n  path: SKILL.md\n  dependencies: {linkeemem: {package: linkeemem, version: "~0.1.0"}}\n  uses:\n    skills:\n      - linkeemem';
+  render(<StandardPluginImportModal onClose={() => {}} onImported={() => {}} />);
+  const input = screen.getByLabelText('插件目录') as HTMLInputElement;
+  await waitFor(() => expect(input.disabled).toBe(false));
+  fireEvent.change(input, {
+    target: {
+      files: [
+        new File([yaml], 'keeco.yaml'),
+        new File([skillText], 'SKILL.md'),
+        new File(['<svg/>'], 'mark.svg')
+      ]
+    }
+  });
+  await screen.findByText('linkeemem');
+  const preview = screen.getByRole('region', { name: '导入预览' });
+  const image = preview.querySelector('header img')!;
+  expect(image.getAttribute('src')).toBe('data:image/svg+xml;base64,' + btoa('<svg/>'));
+  const declaredSource = image.getAttribute('src');
+  fireEvent.error(image);
+  expect(preview.querySelector('header img')?.getAttribute('src')).not.toBe(declaredSource);
+  expect(screen.getAllByText('会议简报').length).toBeGreaterThan(0);
+  expect(screen.getAllByText('汇总下一场会议的议程。').length).toBeGreaterThan(0);
+  expect(screen.getByText(/支持成员依赖绑定/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '确认导入并安装' })).toBeNull();
+  expect(apiCommand).not.toHaveBeenCalled();
+});
+
+it('switches names, descriptions and resource-local tags for all five manifest kinds in the open preview', async () => {
+  const dir = resolve(import.meta.dirname, '../../../../docs/integration/examples/feishu');
+  const files = [
+    'keeco.yaml',
+    'agents/calendar-assistant.json',
+    'workflows/morning-agenda.json',
+    'skills/agenda-brief/SKILL.md',
+    'skills/extract-action-items/SKILL.md',
+    'mcp.json'
+  ].map((path) => {
+    const file = new File([readFileSync(resolve(dir, path), 'utf8')], path.split('/').pop()!);
+    Object.defineProperty(file, 'webkitRelativePath', { value: 'feishu/' + path });
+    return file;
+  });
+  const original = i18n.language;
+  try {
+    await act(async () => {
+      await i18n.changeLanguage('zh-CN');
+    });
+    render(<StandardPluginImportModal onClose={() => {}} onImported={() => {}} />);
+    const input = screen.getByLabelText('插件目录') as HTMLInputElement;
+    await waitFor(() => expect(input.disabled).toBe(false));
+    fireEvent.change(input, { target: { files } });
+    const header = (await screen.findByRole('heading', { name: '飞书' })).closest('header')!;
+    expect(within(header).getByText('日历')).toBeTruthy();
+    const row = (title: string) =>
+      within(screen.getByText(title, { selector: 'strong' }).closest('li')!);
+    expect(row('会前简报').getByText('会前准备')).toBeTruthy();
+    expect(row('飞书日程助手').queryByText('会前准备')).toBeNull();
+    await act(async () => {
+      await i18n.changeLanguage('en-US');
+    });
+    expect(within(header).getByRole('heading', { name: 'Feishu' })).toBeTruthy();
+    expect(within(header).getByText('Scheduling')).toBeTruthy();
+    for (const [name, tag] of [
+      ['Feishu calendar assistant', 'Calendar assistance'],
+      ['Pre-meeting brief', 'Meeting preparation'],
+      ['Feishu calendar lookup', 'Read-only lookup'],
+      ['Feishu meeting notes', 'Meeting notes'],
+      ['Daily agenda brief', 'Daily briefing'],
+      ['Extract action items', 'Action items']
+    ] as const)
+      expect(row(name).getByText(tag)).toBeTruthy();
+    expect(
+      row('Pre-meeting brief').getByText(
+        'Summarize the meeting time, participants, and preparation items.'
+      )
+    ).toBeTruthy();
+    expect(row('Feishu calendar assistant').queryByText('Meeting preparation')).toBeNull();
+    expect(apiCommand).not.toHaveBeenCalled();
+    await act(async () => {
+      await i18n.changeLanguage('zh-CN');
+    });
+    expect(row('飞书日历查询').getByText('只读查询')).toBeTruthy();
+  } finally {
+    await act(async () => {
+      await i18n.changeLanguage(original);
+    });
+  }
+});
+
+it('shows the migration action for a Bundle with the retired manifest field', async () => {
+  const imported = vi.fn();
+  render(<StandardPluginImportModal onClose={() => {}} onImported={imported} />);
+  const input = screen.getByLabelText('插件目录') as HTMLInputElement;
+  await waitFor(() => expect(input.disabled).toBe(false));
+  fireEvent.change(input, {
+    target: {
+      files: [
+        new File(
+          [JSON.stringify({ name: 'retired', version: '1.0.0', keeco: { plugin: {} } })],
+          'package.json'
+        )
+      ]
+    }
+  });
+  await screen.findByText(/keeco\.plugin 移到 Cordis patch 的 keeco 行/);
+  expect(apiCommand).not.toHaveBeenCalled();
+  expect(imported).not.toHaveBeenCalled();
 });
 
 it('rejects an incomplete folder without sending an import', async () => {
@@ -59,8 +263,7 @@ it('rejects an incomplete folder without sending an import', async () => {
   fireEvent.change(screen.getByLabelText('插件目录'), {
     target: { files: [new File(['text'], 'README.md')] }
   });
-  fireEvent.click(screen.getByRole('button', { name: '导入插件目录' }));
-  await screen.findByText('请选择包含 plugin.json、package.json 或 SKILL.md 的目录。');
+  await screen.findByText('请选择包含 keeco.yaml、plugin.json、package.json 或 SKILL.md 的目录。');
   expect(apiCommand).not.toHaveBeenCalled();
 });
 
@@ -69,9 +272,7 @@ it('does not stage an import when the host has no import capability', async () =
   render(<StandardPluginImportModal onClose={() => {}} onImported={() => {}} />);
   await waitFor(() => expect(apiGet).toHaveBeenCalled());
   expect((screen.getByLabelText('插件目录') as HTMLInputElement).disabled).toBe(true);
-  expect((screen.getByRole('button', { name: '导入插件目录' }) as HTMLButtonElement).disabled).toBe(
-    true
-  );
+  expect(screen.queryByRole('button', { name: '确认导入并安装' })).toBeNull();
   expect(apiCommand).not.toHaveBeenCalled();
 });
 
@@ -86,7 +287,7 @@ it('imports a standalone SKILL.md through the plugin package endpoint', async ()
   fireEvent.change(input, {
     target: { files: [new File(['---\nname: notes\ndescription: Notes\n---\nNotes'], 'SKILL.md')] }
   });
-  fireEvent.click(screen.getByRole('button', { name: '导入插件目录' }));
+  fireEvent.click(await screen.findByRole('button', { name: '确认导入技能' }));
   await waitFor(() => expect(imported).toHaveBeenCalled());
   expect(apiCommand).toHaveBeenCalledWith(
     '/api/v1/standard-plugins/imports',
@@ -96,6 +297,7 @@ it('imports a standalone SKILL.md through the plugin package endpoint', async ()
     }),
     expect.anything()
   );
+  expect(apiCommand).toHaveBeenCalledTimes(1);
 });
 
 it('imports a skill directory with its own package.json as skill assets', async () => {
@@ -105,13 +307,12 @@ it('imports a skill directory with its own package.json as skill assets', async 
   const input = screen.getByLabelText('技能目录') as HTMLInputElement;
   await waitFor(() => expect(input.disabled).toBe(false));
   fireEvent.change(input, { target: { files: [new File(['{}'], 'package.json')] } });
-  fireEvent.click(screen.getByRole('button', { name: '导入技能' }));
   await screen.findByText('请选择 SKILL.md 文件或包含它的技能目录。');
   expect(apiCommand).not.toHaveBeenCalled();
   fireEvent.change(input, {
-    target: { files: [new File(['notes'], 'SKILL.md'), new File(['{}'], 'package.json')] }
+    target: { files: [new File([skillText], 'SKILL.md'), new File(['{}'], 'package.json')] }
   });
-  fireEvent.click(screen.getByRole('button', { name: '导入技能' }));
+  fireEvent.click(await screen.findByRole('button', { name: '确认导入技能' }));
   await waitFor(() => expect(imported).toHaveBeenCalled());
   expect(apiCommand).toHaveBeenCalledWith(
     '/api/v1/standard-plugins/imports',
@@ -139,8 +340,8 @@ it('requires explicit confirmation against the current digest before importing a
   render(<StandardPluginImportModal onClose={() => {}} onImported={imported} />);
   const input = screen.getByLabelText('技能文件') as HTMLInputElement;
   await waitFor(() => expect(input.disabled).toBe(false));
-  fireEvent.change(input, { target: { files: [new File(['new instruction'], 'SKILL.md')] } });
-  fireEvent.click(screen.getByRole('button', { name: '导入插件目录' }));
+  fireEvent.change(input, { target: { files: [new File([skillText], 'SKILL.md')] } });
+  fireEvent.click(await screen.findByRole('button', { name: '确认导入技能' }));
   const update = await screen.findByRole('button', { name: '导入新版本' });
   expect(apiCommand).toHaveBeenCalledTimes(1);
   fireEvent.click(update);
@@ -149,4 +350,59 @@ it('requires explicit confirmation against the current digest before importing a
     format: 'skill',
     expectedHeadDigest: digest
   });
+});
+
+it('previews local contents, can change the selection and cancels without uploading any files', async () => {
+  const close = vi.fn();
+  render(<StandardPluginImportModal onClose={close} onImported={vi.fn()} />);
+  const choose = async (name: string) => {
+    const input = screen.getByLabelText('插件目录') as HTMLInputElement;
+    await waitFor(() => expect(input.disabled).toBe(false));
+    fireEvent.change(input, { target: { files: pluginFiles(name) } });
+    await screen.findByRole('heading', { name });
+  };
+  await choose('first');
+  expect(screen.getByText('calendar')).toBeTruthy();
+  expect(screen.getByText('notes')).toBeTruthy();
+  expect(screen.getByText(/Example · 版本 1.2/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '重新选择' }));
+  expect(screen.queryByRole('button', { name: '确认导入并安装' })).toBeNull();
+  await choose('second');
+  expect(screen.queryByRole('heading', { name: 'first' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '取消' }));
+  expect(close).toHaveBeenCalledOnce();
+  expect(apiCommand).not.toHaveBeenCalled();
+});
+it('previews a Bundle using the capability declaration in its selected Cordis patch', async () => {
+  render(<StandardPluginImportModal onClose={vi.fn()} onImported={vi.fn()} />);
+  const input = screen.getByLabelText('插件目录') as HTMLInputElement;
+  await waitFor(() => expect(input.disabled).toBe(false));
+  const manifest = {
+    name: 'readme-helper',
+    version: '1.0.0',
+    keeco: { runtime: { schemaVersion: 1, bundle: { patch: 'cordis.yml' } } }
+  };
+  const patch = [
+    {
+      keeco: {
+        specVersion: '1.1',
+        displayName: '文档助手',
+        summary: '读取项目说明',
+        purpose: 'content',
+        capabilities: []
+      }
+    }
+  ];
+  fireEvent.change(input, {
+    target: {
+      files: [
+        new File([JSON.stringify(manifest)], 'package.json'),
+        new File([JSON.stringify(patch)], 'cordis.yml')
+      ]
+    }
+  });
+  await screen.findByRole('heading', { name: '文档助手' });
+  expect(screen.getByText('读取项目说明')).toBeTruthy();
+  expect(screen.getByRole('button', { name: '确认导入并安装' })).toBeTruthy();
+  expect(apiCommand).not.toHaveBeenCalled();
 });

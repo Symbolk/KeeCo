@@ -1,3 +1,4 @@
+import { Disclosure, Select } from '@keeco/components/basic';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { KeeSnapshotRef, KeeSharedSession } from '@keeco/contracts';
@@ -67,14 +68,15 @@ export function KeeSharedMemory({ snapshots, scope, load }: Props) {
       <h2>从我的设备同步的会话</h2>
       <label>
         来源会话{' '}
-        <select value={current?.stream ?? ''} onChange={(e) => select(e.target.value)}>
-          <option value="">选择会话</option>
-          {snapshots.map((s) => (
-            <option key={s.stream} value={s.stream}>
-              {s.title || s.sourceSession}
-            </option>
-          ))}
-        </select>
+        <Select
+          value={current?.stream ?? ''}
+          onChange={(value) => select(value)}
+          aria-label="来源会话"
+          options={[
+            { value: '', label: '选择会话' },
+            ...snapshots.map((s) => ({ value: s.stream, label: s.title || s.sourceSession }))
+          ]}
+        />
       </label>
       {current &&
         (query.isError ? (
@@ -89,23 +91,25 @@ export function KeeSharedMemory({ snapshots, scope, load }: Props) {
               Kee {current.subjectId} · 同步于 {new Date(current.updatedAt).toLocaleString()}
             </p>
             {query.data.memory?.text && (
-              <details>
-                <summary>会话记忆 · 版本 {query.data.memory.revision}</summary>
+              <Disclosure>
+                <Disclosure.Summary>
+                  会话记忆 · 版本 {query.data.memory.revision}
+                </Disclosure.Summary>
                 <p className="kee-memory-text">{query.data.memory.text}</p>
-              </details>
+              </Disclosure>
             )}
             {query.data.events
               .filter((e) => e.summary || e.methods?.length)
               .map((e) => (
-                <details key={e.id}>
-                  <summary>{e.title}</summary>
+                <Disclosure key={e.id}>
+                  <Disclosure.Summary>{e.title}</Disclosure.Summary>
                   <p>{e.summary}</p>
                   {e.methods?.map((m) => (
                     <p key={m.revision}>
                       {m.active ? '采用的做法' : '曾用的做法'} · {m.guidance}
                     </p>
                   ))}
-                </details>
+                </Disclosure>
               ))}
             <Observations rows={query.data.activity} sourceUser="来源用户" />
             <ConversationActivity rows={query.data.runtime ?? []} sourceUser="来源用户" />

@@ -3,7 +3,7 @@ import { MemoryRouter } from 'react-router-dom';
 import type { ReactElement } from 'react';
 import { fireEvent, render as renderView, screen, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
-import Page from '../../../../packages/plugins/src/builtin/meeting-agenda/client/page';
+import Page from '../../../../packages/plugins/src/modules/meeting-agenda/client/page';
 const get = vi.hoisted(() =>
   vi.fn(async (path: string) =>
     path.endsWith('/capability')

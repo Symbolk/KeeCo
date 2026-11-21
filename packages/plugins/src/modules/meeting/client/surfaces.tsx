@@ -1,0 +1,1139 @@
+import { ViewTabs } from '@keeco/components/basic/ViewTabs';
+import { speechModelSelections } from '@keeco/plugins/speech/client/api/asrStream';
+import { Disclosure } from '@keeco/components/basic/Disclosure';
+import { ModelLabel } from '@keeco/components/basic/ModelLabel';
+import { ProductStatus } from '@keeco/components/basic/ProductStatus';
+import { localizedAssetField, meetingStatusLabel } from '@keeco/contracts';
+
+import { useTranslation } from 'react-i18next';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import {
+  Mic,
+  Pause,
+  Play,
+  Square,
+  X,
+  RefreshCw,
+  CircleDot,
+  AudioLines,
+  NotebookPen,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  Sparkles,
+  CheckCheck,
+  ListTodo,
+  UserRound,
+  CalendarDays,
+  ListChecks,
+  CircleHelp,
+  TriangleAlert,
+  CircleAlert,
+  Settings2
+} from 'lucide-react';
+import { Button } from '@keeco/components/basic/Controls';
+import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
+import { Modal, Select, Switch } from '@keeco/components/basic';
+import { meetingCaptureIssueLabel, type MeetingPoint } from '@keeco/contracts';
+import { formatMeetingClock } from './transcription';
+import { meetingMarkdown } from './markdown';
+import { meetingDetailSections, meetingTopicGroups } from './digest';
+import { nearbyMeetingAudio } from './audioEvidence';
+import { MeetingActionTodo, useMeetingTodos } from './MeetingActionTodo';
+import { MeetingEvidence } from './MeetingEvidence';
+import type { MeetingSource, MeetingDigest, SessionMeeting } from '@keeco/contracts';
+import { apiQuery, readAgentAttachmentBlob } from '@keeco/shared/api';
+import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
+import type { UnifiedMeeting } from './useUnifiedMeeting';
+import './UnifiedMeeting.css';
+
+export function MeetingControls({
+  meeting: m,
+  onConfigureSpeech
+}: {
+  meeting: UnifiedMeeting;
+  onConfigureSpeech?: () => void;
+}) {
+  const { i18n } = useTranslation();
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [ending, setEnding] = useState(false);
+  if (!m.open && !m.record) return null;
+  const choices = speechModelSelections(m.speechModels, m.transcriptionModel);
+  const modelOptions = [
+    { value: '', label: '个人语音配置', source: '' },
+    ...(m.transcriptionModel && !choices.some((item) => item.value === m.transcriptionModel)
+      ? [
+          {
+            value: m.transcriptionModel,
+            label: '所选模型暂不可用',
+            source: '请选择其他模型',
+            disabled: true
+          }
+        ]
+      : []),
+    ...choices.map((item) => ({
+      value: item.value,
+      modelOrigin: item.modelOrigin,
+      label: localizedAssetField(item, 'name', i18n.language),
+      source: item.designation
+        ? item.designation +
+          ' · ' +
+          (i18n.language.startsWith('en') ? 'Organization selection' : '企业指定')
+        : localizedAssetField(item, 'source', i18n.language)
+    }))
+  ];
+  return (
+    <section className="sess-meeting-strip" aria-label="会议录音">
+      <div className="sess-meeting-strip-main">
+        <div className="sess-meeting-strip-status">
+          <span className="sess-meeting-indicator" data-recording={m.recording}>
+            <CircleDot size={15} />
+          </span>
+          <strong role={m.startError ? 'alert' : 'status'}>
+            {m.startError ||
+              (m.busy
+                ? m.awaitingAudioPermission
+                  ? '等待音频授权…'
+                  : m.starting
+                    ? '正在启动录音…'
+                    : '正在保存录音…'
+                : m.recording
+                  ? '录音中'
+                  : m.record?.status === 'ended'
+                    ? '会议已结束'
+                    : m.record?.status === 'recording'
+                      ? '录音待恢复'
+                      : m.record?.status === 'interrupted'
+                        ? '录音已中断'
+                        : m.record
+                          ? '录音已暂停'
+                          : '会议模式')}
+          </strong>
+          <time role="timer">{formatMeetingClock(m.elapsed)}</time>
+        </div>
+        <div className="sess-meeting-strip-actions" role="group" aria-label="录音工具">
+          <Button
+            size="small"
+            aria-label="会议设置"
+            title="会议设置"
+            onClick={() => setSettingsOpen(true)}
+          >
+            <Settings2 size={15} aria-hidden />
+          </Button>
+          {m.awaitingAudioPermission ? (
+            <Button size="small" onClick={m.cancelAudioRequest}>
+              取消启动
+            </Button>
+          ) : m.recording ? (
+            <Button
+              size="small"
+              aria-label="暂停"
+              title="暂停录音"
+              disabled={m.busy}
+              onClick={() => void m.stop('paused')}
+            >
+              <Pause size={14} />
+            </Button>
+          ) : (
+            <Button
+              size="small"
+              color="primary"
+              disabled={m.busy || !!m.pendingAudio || m.pendingState}
+              onClick={() => void m.start()}
+            >
+              <Play size={14} />
+              {m.startError ? '重试录音' : m.record ? '继续录音' : '开始录音并整理'}
+            </Button>
+          )}
+          {m.startError &&
+            m.audioSource === 'system-and-microphone' &&
+            /系统声音|系统音频|系统音轨/.test(m.startError) && (
+              <Button
+                size="small"
+                disabled={m.busy}
+                onClick={() => void m.start({ audioSource: 'microphone' })}
+              >
+                仅录麦克风
+              </Button>
+            )}
+          {m.record && m.record.status !== 'ended' ? (
+            <Button
+              size="small"
+              aria-label="结束会议"
+              title="结束会议"
+              disabled={m.busy}
+              onClick={() => setEnding(true)}
+            >
+              <Square size={13} />
+            </Button>
+          ) : null}
+        </div>
+      </div>
+      {m.speechStatus && (
+        <div className="sess-meeting-strip-notice" role="status">
+          {m.speechStatus}
+        </div>
+      )}
+      {m.recording ? (
+        <p className="sess-meeting-live-caption" aria-label="当前转写">
+          <AudioLines size={15} aria-hidden="true" />
+          <span>{m.interim || m.record?.sources.at(-1)?.text || '等待语音…'}</span>
+        </p>
+      ) : null}
+      {m.record?.research?.error && (
+        <div className="sess-meeting-strip-notice" role="alert">
+          <span>{m.record.research.error}</span>
+          <Button size="small" disabled={m.researchBusy} onClick={() => void m.setResearch(true)}>
+            重试跟进
+          </Button>
+        </div>
+      )}
+      {!m.recording &&
+      !m.transcriptionModel &&
+      m.speechConfiguration &&
+      m.speechConfiguration !== 'configured' ? (
+        <div className="sess-meeting-strip-notice" role="status">
+          <span>
+            {m.speechConfiguration === 'loading'
+              ? '正在读取语音配置…'
+              : m.speechConfiguration === 'unavailable'
+                ? '语音配置读取失败'
+                : m.speechConfiguration === 'browser'
+                  ? '会议转写需要流式语音服务'
+                  : '尚未配置个人语音服务'}
+          </span>
+          {m.speechModels.length > 0 && (
+            <Button size="small" disabled={m.busy} onClick={() => setSettingsOpen(true)}>
+              选择转写模型
+            </Button>
+          )}
+          {onConfigureSpeech && m.speechConfiguration !== 'loading' ? (
+            <Button size="small" disabled={m.busy} onClick={onConfigureSpeech}>
+              配置语音
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+      {m.record?.analysis === 'failed' || m.analysisError ? (
+        <div className="sess-meeting-strip-notice" role="alert">
+          <span>
+            <ProductStatus
+              domain="meeting"
+              value="整理失败"
+              description={m.analysisError || m.record?.error}
+            />
+            {m.recording ? ' 录音仍在继续。' : ''}
+          </span>
+          <Button
+            size="small"
+            disabled={m.analysisBusy}
+            onClick={() => void m.analyze(true).catch(() => undefined)}
+          >
+            {m.analysisBusy ? '正在重试…' : '重试整理'}
+          </Button>
+        </div>
+      ) : m.record && !m.record.finalized ? (
+        <small role="status">
+          {m.analysisBusy ? (
+            '正在启动整理…'
+          ) : m.record.analysis === 'running' ? (
+            <ProductStatus domain="meeting" value="整理中" />
+          ) : m.record.status === 'ended' && !m.record.sources.length ? (
+            <ProductStatus domain="meeting" value={meetingStatusLabel(m.record)} />
+          ) : !m.analysisModel ? (
+            '请在输入框选择整理模型'
+          ) : (
+            <ProductStatus domain="meeting" value={meetingStatusLabel(m.record)} />
+          )}
+        </small>
+      ) : null}
+      {m.record?.status === 'ended' && !m.record.sources.length && (
+        <p role="status">没有可整理的转写。可以继续录音，或在会议设置中检查语音服务。</p>
+      )}
+      {m.audioError || (!m.recording && m.audioPending > 0) ? (
+        <div className="sess-meeting-strip-notice" role="alert">
+          <span>{m.audioError || `${m.audioPending} 段录音待恢复保存`}</span>
+          <Button size="small" disabled={m.busy} onClick={() => void m.retry()}>
+            恢复保存
+          </Button>
+        </div>
+      ) : null}
+      {m.record?.status === 'recording' && !m.recording && !m.busy ? (
+        <small>录音未在此窗口运行，已保存内容仍保留。</small>
+      ) : null}
+      {m.error && m.error !== m.startError && m.error !== m.audioError ? (
+        <div className="sess-meeting-strip-notice" role="alert">
+          <span>{m.error}</span>{' '}
+          {m.pendingState || m.pendingTranscript || m.pendingAudio ? (
+            <Button size="small" disabled={m.busy} onClick={() => void m.retry()}>
+              重试保存
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+      {m.unsavedTranscript.length > 0 && (
+        <div role="alert" className="sess-meeting-strip-notice">
+          <span>部分转写未保存</span>
+          <Button onClick={m.exportUnsavedTranscript}>导出</Button>
+          <ConfirmActionButton onConfirm={m.discardUnsavedTranscript}>丢弃</ConfirmActionButton>
+        </div>
+      )}
+      {m.unsavedAudio.map((audio) => (
+        <div key={audio.key} role="alert" className="sess-meeting-strip-notice">
+          <span>录音片段未保存：{audio.blockedReason}</span>
+          <Button onClick={() => m.exportUnsavedAudio(audio.key)}>导出</Button>
+          <ConfirmActionButton onConfirm={() => m.discardUnsavedAudio(audio.key)}>
+            丢弃
+          </ConfirmActionButton>
+        </div>
+      ))}
+      <Modal
+        title="结束会议？"
+        open={ending}
+        overlaySize="compact"
+        onCancel={() => setEnding(false)}
+        footer={
+          <>
+            <Button onClick={() => setEnding(false)}>继续录音</Button>
+            <Button
+              type="primary"
+              onClick={() => {
+                setEnding(false);
+                void m.stop('ended');
+              }}
+            >
+              结束会议
+            </Button>
+          </>
+        }
+      >
+        <p>将停止录音并保存已记录的内容。</p>
+      </Modal>
+      <Modal
+        title="会议设置"
+        open={settingsOpen}
+        onCancel={() => setSettingsOpen(false)}
+        footer={null}
+        overlaySize="compact"
+        destroyOnHidden
+      >
+        <div className="sess-meeting-settings">
+          <span>转写模型</span>
+          <div className="sess-meeting-model-choice">
+            <Select
+              aria-label="转写模型"
+              title={m.recording ? '暂停录音后可切换转写模型' : '选择转写模型'}
+              value={m.transcriptionModel}
+              disabled={m.recording || m.busy}
+              onChange={m.setTranscriptionModel}
+              variant="borderless"
+              prefix={<AudioLines size={15} aria-hidden />}
+              showSearch={{
+                filterOption: (input, option) =>
+                  `${option?.label ?? ''} ${option?.source ?? ''}`
+                    .toLocaleLowerCase()
+                    .includes(input.toLocaleLowerCase())
+              }}
+              options={modelOptions}
+              labelRender={({ value, label }) => (
+                <ModelLabel
+                  model={{
+                    modelOrigin: choices.find((item) => item.value === value)?.modelOrigin
+                  }}
+                >
+                  {label}
+                </ModelLabel>
+              )}
+              optionRender={(option) => (
+                <div className="sess-meeting-model-option">
+                  <ModelLabel
+                    model={{
+                      modelOrigin:
+                        'modelOrigin' in option.data ? option.data.modelOrigin : undefined
+                    }}
+                  >
+                    {option.data.label}
+                  </ModelLabel>
+                  {option.data.source ? <small>{option.data.source}</small> : null}
+                </div>
+              )}
+              notFoundContent="没有匹配的转写模型"
+              popupRender={(menu) => (
+                <>
+                  <div className="sess-meeting-model-heading">
+                    <span>转写模型</span>
+                    <Button
+                      size="small"
+                      aria-label="刷新转写模型"
+                      title="刷新转写模型"
+                      disabled={m.recording || m.busy}
+                      onClick={() => void m.refreshSpeechModels()}
+                    >
+                      <RefreshCw size={14} aria-hidden />
+                    </Button>
+                  </div>
+                  {menu}
+                </>
+              )}
+            />
+          </div>
+          {m.speechModelsError ? <small role="status">{m.speechModelsError}</small> : null}
+          {m.systemAudioAvailable && (
+            <Select
+              aria-label="录音来源"
+              variant="borderless"
+              value={m.audioSource}
+              disabled={m.recording || m.busy}
+              onChange={m.setAudioSource}
+              options={[
+                { value: 'system-and-microphone', label: '系统声音＋麦克风' },
+                { value: 'microphone', label: '仅麦克风' }
+              ]}
+            />
+          )}
+          <small>选择自动保存为此设备新会议的默认值，已有会议的单独设置保留。</small>
+          {m.settingsError ? (
+            <div role="alert">
+              <small>{m.settingsError}</small>
+              {m.settingsSavePending && (
+                <Button size="small" onClick={m.retrySettings}>
+                  重试保存设置
+                </Button>
+              )}
+            </div>
+          ) : null}
+          {onConfigureSpeech ? (
+            <Button
+              aria-label="会议语音设置"
+              disabled={m.recording || m.busy}
+              onClick={() => {
+                setSettingsOpen(false);
+                onConfigureSpeech();
+              }}
+            >
+              语音服务设置
+            </Button>
+          ) : null}
+          {m.record && (
+            <div className="sess-meeting-settings-followup">
+              <label
+                className="sess-meeting-research-label"
+                htmlFor={`meeting-research-${m.record.id}`}
+              >
+                考拉跟进
+              </label>
+              <Switch
+                id={`meeting-research-${m.record.id}`}
+                aria-label="考拉跟进"
+                checked={m.record.research?.enabled ?? false}
+                disabled={m.researchBusy}
+                onChange={(enabled) => void m.setResearch(enabled)}
+              />
+              <span>仅使用本会话内容和附件，可能产生模型费用。</span>
+              {m.researchError ? <span role="alert">{m.researchError}</span> : null}
+            </div>
+          )}
+        </div>
+      </Modal>
+    </section>
+  );
+}
+
+export function MeetingTranscript({ meeting: m }: { meeting: UnifiedMeeting }) {
+  const [expanded, setExpanded] = useState(false);
+  if (!m.record || (!m.record.sources.length && !m.recording)) return null;
+  const sources = expanded ? m.record.sources : m.recording ? m.record.sources.slice(-3) : [];
+  return (
+    <div className="sess-meeting-transcript-group">
+      <div className="sess-meeting-start">
+        <time>
+          {new Date(m.record.createdAt).toLocaleTimeString('zh-CN', {
+            hour: '2-digit',
+            minute: '2-digit'
+          })}
+        </time>
+        开始录音
+      </div>
+      <section className="sess-meeting-timeline" aria-label="会议实时转写">
+        <header>
+          <Mic size={22} />
+          <strong>实时转写</strong>
+          <span className="sess-meeting-strip-spacer" />
+          <Button
+            disabled={!m.record.sources.length && !m.recording}
+            onClick={() => setExpanded(!expanded)}
+            aria-expanded={expanded}
+          >
+            {expanded ? '收起原文' : '展开原文'}
+            <ChevronDown size={15} />
+          </Button>
+        </header>
+        {sources.map((source) => (
+          <p key={source.position}>
+            <time>{formatMeetingClock(source.elapsedMs)}</time>
+            <span>{source.text}</span>
+          </p>
+        ))}
+        {m.recording ? (
+          <p className="sess-meeting-interim">
+            <AudioLines size={24} />
+            <span>{m.interim || '正在识别…'}</span>
+          </p>
+        ) : null}
+      </section>
+    </div>
+  );
+}
+
+/** Actual processing receipts only; meeting conclusions stay in the workspace. */
+export function MeetingRecordPane({
+  meeting: m,
+  embedded = false,
+  controls
+}: {
+  meeting: UnifiedMeeting;
+  embedded?: boolean;
+  controls?: ReactNode;
+}) {
+  return (
+    <MeetingRecordContent
+      key={m.record ? `${m.record.sessionId}:${m.record.id}` : 'pending'}
+      meeting={m}
+      embedded={embedded}
+      controls={controls}
+    />
+  );
+}
+
+function MeetingRecordContent({
+  meeting: m,
+  embedded,
+  controls
+}: {
+  meeting: UnifiedMeeting;
+  embedded: boolean;
+  controls?: ReactNode;
+}) {
+  const tabId = useId();
+  const [tab, setTab] = useState<'notes' | 'transcript' | 'history'>(
+    controls && !m.record?.digest && m.record?.status !== 'ended' ? 'transcript' : 'notes'
+  );
+  const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({});
+  const [actionOwner, setActionOwner] = useState<string>();
+  const [selected, setSelected] = useState<number>();
+  const locatePending = useRef(false);
+  const [historyRevision, setHistoryRevision] = useState<number>();
+  const [history, setHistory] = useState<SessionMeeting>();
+  const [historyError, setHistoryError] = useState('');
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyAttempt, setHistoryAttempt] = useState(0);
+  const [exporting, setExporting] = useState(false);
+  const [exportError, setExportError] = useState('');
+  const exportAbort = useRef<AbortController | null>(null);
+  const [returnTab, setReturnTab] = useState<'notes' | 'history'>();
+  const returnPoint = useRef<string | undefined>(undefined);
+  const [playbackError, setPlaybackError] = useState('');
+  const playbackRequest = useRef<{ id: string; seconds: number } | null>(null);
+  const [selectedAudio, setSelectedAudio] = useState<string>();
+  const [locatedAudio, setLocatedAudio] = useState<string>();
+  const audioPlayer = useRef<HTMLAudioElement>(null);
+  const value = m.record;
+  const followups = useMeetingTodos(
+    tab === 'notes' && value?.digest?.actions.length ? value.sessionId : undefined
+  );
+  const revisions = history?.revisions ?? value?.revisions;
+  useEffect(() => () => exportAbort.current?.abort(), []);
+  useEffect(() => {
+    if (tab !== 'history' || !value || value.revisions) return;
+    const abort = new AbortController();
+    setHistoryLoading(true);
+    setHistoryError('');
+    void apiQuery<{ meeting: SessionMeeting | null }>(
+      `/api/v1/sessions/${encodeURIComponent(value.sessionId)}/meeting`,
+      { signal: abort.signal, query: { history: 1 } }
+    )
+      .then(({ meeting }) => {
+        if (abort.signal.aborted) return;
+        if (!meeting || meeting.id !== value.id) throw new Error('会议记录已变化，请重新打开。');
+        setHistory(meeting);
+        setHistoryRevision((previous) => previous ?? meeting.revisions?.at(-1)?.revision);
+      })
+      .catch(() => {
+        if (!abort.signal.aborted) setHistoryError('整理记录读取失败，请重试。');
+      })
+      .finally(() => {
+        if (!abort.signal.aborted) setHistoryLoading(false);
+      });
+    return () => abort.abort();
+  }, [tab, value?.id, value?.sessionId, value?.revision, historyAttempt]);
+  const audioIds = value?.audioIds ?? [];
+  const audioIndex = Math.max(0, audioIds.indexOf(selectedAudio ?? ''));
+  const audioId = audioIds[audioIndex];
+  const nativePlayback = hasMobileNativeCarrier();
+  const [audioReadAttempt, setAudioReadAttempt] = useState(0);
+  const [loadedAudio, setLoadedAudio] = useState<{ id: string; url: string }>();
+  useEffect(() => {
+    if (!nativePlayback || !audioId) return;
+    const controller = new AbortController();
+    let url: string | undefined;
+    setLoadedAudio(undefined);
+    setPlaybackError('');
+    void readAgentAttachmentBlob(audioId, controller.signal)
+      .then((blob) => {
+        if (controller.signal.aborted) return;
+        url = URL.createObjectURL(blob);
+        setLoadedAudio({ id: audioId, url });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setPlaybackError('录音读取失败，请重试。');
+      });
+    return () => {
+      controller.abort();
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [nativePlayback, audioId, audioReadAttempt]);
+  const audioSegment = value?.audioSegments?.find((item) => item.attachmentId === audioId);
+  function selectTab(next: typeof tab) {
+    if (next === 'history' && historyRevision === undefined)
+      setHistoryRevision(revisions?.at(-1)?.revision);
+    setTab(next);
+  }
+  useEffect(() => {
+    const player = audioPlayer.current;
+    return () => player?.pause();
+  }, [audioId]);
+  function chooseAudio(id: string) {
+    playbackRequest.current = null;
+    setPlaybackError('');
+    setSelectedAudio(id);
+    setLocatedAudio(undefined);
+  }
+  function audioLabel(id: string, index: number) {
+    const segment = value?.audioSegments?.find((item) => item.attachmentId === id);
+    return `片段 ${index + 1} / ${audioIds.length}${segment ? ` · ${formatMeetingClock(segment.startMs)}–${formatMeetingClock(segment.endMs)}` : ''}`;
+  }
+  function locate(source: MeetingSource) {
+    if (tab !== 'transcript') {
+      setReturnTab(tab);
+    }
+    locatePending.current = true;
+    setTab('transcript');
+    setSelected(source.position);
+  }
+  useEffect(() => {
+    if (tab !== 'transcript' || selected === undefined || !locatePending.current) return;
+    locatePending.current = false;
+    const node = document.getElementById(`${tabId}-source-${selected}`);
+    node?.scrollIntoView?.({ block: 'nearest' });
+    node?.focus({ preventScroll: true });
+  }, [tab, selected, tabId]);
+  function startPlayback() {
+    const request = playbackRequest.current;
+    const player = audioPlayer.current;
+    if (!request || !player || request.id !== audioId || player.readyState < 1) return;
+    playbackRequest.current = null;
+    player.currentTime = Math.max(
+      0,
+      Math.min(
+        request.seconds,
+        Number.isFinite(player.duration) ? Math.max(0, player.duration - 0.1) : request.seconds
+      )
+    );
+    void player.play().catch(() => setPlaybackError('无法自动播放，请使用播放器重试。'));
+  }
+  function listen(source: MeetingSource) {
+    const segment = value && nearbyMeetingAudio(value, source);
+    if (!segment) return;
+    setPlaybackError('');
+    playbackRequest.current = {
+      id: segment.attachmentId,
+      seconds:
+        Math.max(0, Math.min(source.elapsedMs, segment.endMs) - segment.startMs - 8000) / 1000
+    };
+    setSelectedAudio(segment.attachmentId);
+    setLocatedAudio(segment.attachmentId);
+    if (audioId === segment.attachmentId && audioPlayer.current) {
+      if (audioPlayer.current.readyState >= 1) startPlayback();
+      else audioPlayer.current.load();
+    }
+  }
+  useEffect(() => {
+    if (!playbackRequest.current || playbackRequest.current.id !== audioId) return;
+    audioPlayer.current?.load();
+  }, [audioId]);
+  function reference(point: MeetingPoint) {
+    return value ? (
+      <MeetingEvidence
+        meeting={value}
+        point={point}
+        onLocate={(source) => {
+          returnPoint.current = JSON.stringify(point);
+          locate(source);
+        }}
+        onListen={listen}
+      />
+    ) : null;
+  }
+  const archived =
+    historyRevision === undefined
+      ? revisions?.at(-1)
+      : revisions?.find((entry) => entry.revision === historyRevision);
+  const shownDigest: MeetingDigest | undefined =
+    tab === 'history' ? archived?.digest : value?.digest;
+  const actionOwners = [...new Set((shownDigest?.actions ?? []).map((point) => point.owner))];
+  const selectedOwner = actionOwner && actionOwners.includes(actionOwner) ? actionOwner : undefined;
+  function pointBody(point: MeetingPoint) {
+    return (
+      <>
+        <span>{point.text}</span>
+        {'owner' in point ? (
+          <div className="sess-meeting-action-meta">
+            <span>
+              <UserRound size={12} aria-hidden="true" />
+              负责人：{String(point.owner)}
+            </span>
+            <span>
+              <CalendarDays size={12} aria-hidden="true" />
+              期限：{'due' in point ? String(point.due) : '待确认'}
+            </span>
+          </div>
+        ) : null}
+        {reference(point)}
+      </>
+    );
+  }
+  function ungrouped(points: MeetingPoint[] = []) {
+    return points.filter((point) => !point.topic);
+  }
+  function followupFor(point: MeetingPoint) {
+    if (tab !== 'notes' || !value?.digest) return null;
+    const index = value.digest.actions.findIndex((action) => action === point);
+    return index < 0 ? null : (
+      <MeetingActionTodo
+        key={`${value.id}:${value.revision}:${index}`}
+        meeting={value}
+        index={index}
+        linked={followups.todos}
+        confirmed={followups.confirmed}
+        refresh={followups.refresh}
+      />
+    );
+  }
+  function section(
+    kind: 'notes' | 'decisions' | 'actions' | 'requirements' | 'issues' | 'risks' | 'questions',
+    title: string,
+    points: MeetingPoint[],
+    options: { core?: boolean; topic?: boolean; controls?: React.ReactNode } = {}
+  ) {
+    if (!points.length) return null;
+    const Icon = {
+      notes: NotebookPen,
+      decisions: CheckCheck,
+      actions: ListTodo,
+      requirements: ListChecks,
+      issues: CircleAlert,
+      risks: TriangleAlert,
+      questions: CircleHelp
+    }[kind];
+    return (
+      <section className="sess-meeting-note-section" data-kind={kind} data-core={options.core}>
+        <h3>
+          <Icon size={17} aria-hidden="true" />
+          {title}
+        </h3>
+        {options.controls}
+        {points.length ? (
+          <ul>
+            {(options.core && !expandedSections[title] ? points.slice(0, 3) : points).map(
+              (point, index) => (
+                <li key={index}>
+                  {options.topic && point.topic ? (
+                    <span className="sess-meeting-point-label">{point.topic}</span>
+                  ) : null}
+                  {pointBody(point)}
+                  {kind === 'actions' && followupFor(point)}
+                </li>
+              )
+            )}
+          </ul>
+        ) : null}
+        {options.core && points.length > 3 ? (
+          <Button
+            className="sess-meeting-expand"
+            aria-expanded={!!expandedSections[title]}
+            aria-label={`${expandedSections[title] ? '收起' : '展开全部'}${title}`}
+            onClick={() =>
+              setExpandedSections((previous) => ({ ...previous, [title]: !previous[title] }))
+            }
+          >
+            {expandedSections[title] ? '收起' : `展开其余 ${points.length - 3} 项`}
+          </Button>
+        ) : null}
+      </section>
+    );
+  }
+  async function download() {
+    if (!value || exporting) return;
+    const abort = new AbortController();
+    exportAbort.current = abort;
+    setExporting(true);
+    setExportError('');
+    try {
+      const { meeting } = await apiQuery<{ meeting: SessionMeeting | null }>(
+        `/api/v1/sessions/${encodeURIComponent(value.sessionId)}/meeting`,
+        { signal: abort.signal, query: { history: 1 } }
+      );
+      if (abort.signal.aborted) return;
+      if (!meeting || meeting.id !== value.id || meeting.sessionId !== value.sessionId)
+        throw new Error('会议记录已变化');
+      const url = URL.createObjectURL(
+        new Blob([meetingMarkdown(meeting)], { type: 'text/markdown;charset=utf-8' })
+      );
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = '会议笔记与纪要.md';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      if (!abort.signal.aborted) setExportError('导出失败，请重试。');
+    } finally {
+      if (!abort.signal.aborted) setExporting(false);
+    }
+  }
+  return (
+    <aside className="sess-meeting-pane" aria-label="会议记录" data-embedded={embedded}>
+      {!embedded ? (
+        <header>
+          <span className="sess-meeting-pane-symbol" aria-hidden="true">
+            <NotebookPen size={20} />
+          </span>
+          <div className="sess-meeting-pane-title">
+            <strong>会议记录</strong>
+          </div>
+          <span className="sess-meeting-strip-spacer" />
+          <Button aria-label="关闭会议记录" onClick={() => m.setOpen(false)}>
+            <X size={18} />
+          </Button>
+        </header>
+      ) : null}
+      {controls}
+      <div className="sess-meeting-tabs">
+        <ViewTabs
+          id={tabId}
+          panelId={`${tabId}-panel`}
+          value={tab}
+          label="会议记录内容"
+          onChange={selectTab}
+          items={[
+            {
+              key: 'notes',
+              label: (
+                <>
+                  <Sparkles size={15} aria-hidden />
+                  AI 整理
+                </>
+              )
+            },
+            {
+              key: 'transcript',
+              label: (
+                <>
+                  <AudioLines size={15} aria-hidden />
+                  原始转写
+                </>
+              )
+            },
+            { key: 'history', label: '整理记录' }
+          ]}
+        />
+      </div>
+      <div
+        className="sess-meeting-pane-body"
+        role="tabpanel"
+        id={`${tabId}-panel`}
+        aria-labelledby={`${tabId}-${tab}-tab`}
+      >
+        {m.analysisError || value?.error ? (
+          <p role="alert">{m.analysisError || value?.error}</p>
+        ) : null}
+        {value?.captureIssues?.length ? (
+          <Disclosure className="sess-meeting-capture-issues">
+            <Disclosure.Summary>
+              {value.captureIssues.length} 次采集中断 · 请核对中断处
+            </Disclosure.Summary>
+            <ul>
+              {value.captureIssues.map((issue) => (
+                <li key={issue.captureId}>
+                  {formatMeetingClock(issue.atMs)} · {meetingCaptureIssueLabel(issue.reason)}
+                </li>
+              ))}
+            </ul>
+          </Disclosure>
+        ) : null}
+        {tab === 'history' ? (
+          <div className="sess-meeting-history">
+            <Select
+              aria-label="整理版本"
+              value={archived?.revision}
+              placeholder="选择整理版本"
+              onChange={setHistoryRevision}
+              options={[...(revisions ?? [])].reverse().map((entry) => ({
+                value: entry.revision,
+                label: `${new Date(entry.at).toLocaleString()}${entry.final ? ' · 会后整理' : ''}`
+              }))}
+            />
+            {historyLoading ? <p role="status">正在读取整理记录…</p> : null}
+            {historyError ? (
+              <p role="alert">
+                {historyError}
+                <Button onClick={() => setHistoryAttempt((attempt) => attempt + 1)}>重试</Button>
+              </p>
+            ) : null}
+            {!historyLoading && !historyError && !revisions?.length ? (
+              <p className="sess-meeting-muted">暂无整理记录</p>
+            ) : null}
+          </div>
+        ) : null}
+        {tab !== 'transcript' ? (
+          <>
+            {tab === 'notes' &&
+            !m.analysisError &&
+            value?.analysis !== 'failed' &&
+            !Object.values(shownDigest ?? {}).some((points) => points?.length) ? (
+              <p className="sess-meeting-muted">
+                {value?.sources.length ? '等待整理结果' : '暂无会议内容'}
+              </p>
+            ) : null}
+            {section('notes', '核心内容', shownDigest?.overview ?? [], { core: true })}
+            {section('decisions', '已定事项', shownDigest?.decisions ?? [], {
+              core: true,
+              topic: true
+            })}
+            {followups.failed && tab === 'notes' && (
+              <p role="status">
+                关联待办暂不可读。<Button onClick={followups.refresh}>重试</Button>
+              </p>
+            )}
+            {section(
+              'actions',
+              '下一步',
+              (shownDigest?.actions ?? []).filter(
+                (point) => !selectedOwner || point.owner === selectedOwner
+              ),
+              {
+                core: true,
+                topic: true,
+                controls:
+                  actionOwners.length > 1 ? (
+                    <Select
+                      className="sess-meeting-owner-filter"
+                      aria-label="按负责人筛选待办"
+                      variant="borderless"
+                      value={selectedOwner ?? ''}
+                      onChange={(owner) => setActionOwner(owner || undefined)}
+                      options={[
+                        { value: '', label: '全部负责人' },
+                        ...actionOwners
+                          .filter(Boolean)
+                          .map((owner) => ({ value: owner, label: owner }))
+                      ]}
+                    />
+                  ) : null
+              }
+            )}
+            {section('questions', '待确认', shownDigest?.questions ?? [], {
+              core: true,
+              topic: true
+            })}
+            {meetingTopicGroups(shownDigest, meetingDetailSections).map(({ title, items }) => (
+              <section className="sess-meeting-note-section sess-meeting-topic" key={title}>
+                <h3>{title}</h3>
+                <ul>
+                  {items.map(({ point, label }, index) => (
+                    <li key={index}>
+                      {label ? <span className="sess-meeting-point-label">{label}</span> : null}
+                      {pointBody(point)}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ))}
+            {section(
+              'notes',
+              '讨论重点',
+              (shownDigest?.notes ?? []).filter(
+                (point) =>
+                  !point.topic && !shownDigest?.overview.some((item) => item.text === point.text)
+              )
+            )}
+            {section('requirements', '需求', ungrouped(shownDigest?.requirements))}
+            {section('issues', '问题', ungrouped(shownDigest?.issues))}
+            {section('risks', '风险', ungrouped(shownDigest?.risks))}
+            {tab === 'notes' &&
+            value?.status === 'recording' &&
+            shownDigest?.currentDiscussion?.length ? (
+              <div className="sess-meeting-current-discussion">
+                {section('notes', '当前正在聊', shownDigest.currentDiscussion)}
+              </div>
+            ) : null}
+          </>
+        ) : (
+          <>
+            {returnTab ? (
+              <Button
+                onClick={() => {
+                  setTab(returnTab);
+                  requestAnimationFrame(() => {
+                    const panel = document.getElementById(`${tabId}-panel`);
+                    const origin = Array.from(
+                      panel?.querySelectorAll<HTMLElement>('[data-meeting-point]') ?? []
+                    ).find((node) => node.dataset.meetingPoint === returnPoint.current);
+                    const button = (origin ?? panel)?.querySelector<HTMLButtonElement>(
+                      `[data-meeting-reference="${selected}"]`
+                    );
+                    const details = button?.closest('details');
+                    if (details) details.open = true;
+                    button?.focus();
+                  });
+                }}
+              >
+                返回{returnTab === 'history' ? '整理记录' : '要点'}
+              </Button>
+            ) : null}
+            {!value?.sources.length && !m.interim ? (
+              <p className="sess-meeting-muted">暂无转写</p>
+            ) : null}
+            <ol className="sess-meeting-original">
+              {value?.sources.map((source) => (
+                <li
+                  key={source.position}
+                  id={`${tabId}-source-${source.position}`}
+                  tabIndex={-1}
+                  data-selected={selected === source.position}
+                >
+                  <div className="sess-meeting-source-tools">
+                    <time title="转写接收时间，并非精确发言时间">
+                      {formatMeetingClock(source.elapsedMs)}
+                    </time>
+                    <Button
+                      aria-label={`定位转写 ${source.position} 附近录音`}
+                      title={
+                        value && nearbyMeetingAudio(value, source)
+                          ? '按转写接收时间查找附近录音片段，并非逐句音频对齐'
+                          : '此时间附近暂无已保存的录音片段'
+                      }
+                      disabled={!value || !nearbyMeetingAudio(value, source)}
+                      onClick={() => {
+                        const segment = value && nearbyMeetingAudio(value, source);
+                        if (!segment) return;
+                        playbackRequest.current = null;
+                        setPlaybackError('');
+                        setSelectedAudio(segment.attachmentId);
+                        setLocatedAudio(segment.attachmentId);
+                        requestAnimationFrame(() => {
+                          const player = audioPlayer.current;
+                          player?.scrollIntoView({ block: 'nearest' });
+                          player?.focus({ preventScroll: true });
+                        });
+                      }}
+                    >
+                      <AudioLines size={14} aria-hidden />
+                    </Button>
+                  </div>
+                  <p>{source.text}</p>
+                </li>
+              ))}
+              {m.interim ? <li className="sess-meeting-interim">{m.interim}</li> : null}
+            </ol>
+          </>
+        )}
+        {audioId ? (
+          <div className="sess-meeting-audio" data-selected={locatedAudio === audioId}>
+            <div className="sess-meeting-audio-tools" role="group" aria-label="录音片段导航">
+              <Select
+                aria-label="录音片段"
+                variant="borderless"
+                value={audioId}
+                onChange={chooseAudio}
+                showSearch={{ optionFilterProp: 'label' }}
+                options={audioIds.map((id, index) => ({ value: id, label: audioLabel(id, index) }))}
+              />
+              <Button
+                aria-label="上一段录音"
+                title="上一段录音"
+                disabled={audioIndex === 0}
+                onClick={() => chooseAudio(audioIds[audioIndex - 1]!)}
+              >
+                <ChevronLeft size={16} aria-hidden />
+              </Button>
+              <Button
+                aria-label="下一段录音"
+                title="下一段录音"
+                disabled={audioIndex === audioIds.length - 1}
+                onClick={() => chooseAudio(audioIds[audioIndex + 1]!)}
+              >
+                <ChevronRight size={16} aria-hidden />
+              </Button>
+            </div>
+            {locatedAudio === audioId ? (
+              <small role="status">附近录音 · 按转写接收时间定位，请播放核对</small>
+            ) : null}
+            {audioSegment?.complete === false ? <small>中断恢复，末尾可能缺失</small> : null}
+            {playbackError ? (
+              <p role="alert">
+                {playbackError}
+                <Button
+                  onClick={() => {
+                    setPlaybackError('');
+                    if (nativePlayback) setAudioReadAttempt((attempt) => attempt + 1);
+                    else audioPlayer.current?.load();
+                  }}
+                >
+                  重试播放
+                </Button>
+              </p>
+            ) : null}
+            <audio
+              onLoadedMetadata={startPlayback}
+              onError={() => {
+                playbackRequest.current = null;
+                setPlaybackError('录音读取失败，请重试。');
+              }}
+              key={audioId}
+              ref={audioPlayer}
+              tabIndex={0}
+              controls
+              preload="metadata"
+              aria-label={`会议录音回放 ${audioIndex + 1}`}
+              src={
+                nativePlayback
+                  ? loadedAudio?.id === audioId
+                    ? loadedAudio.url
+                    : undefined
+                  : `/api/self/v1/agent-attachments/download?attachmentId=${encodeURIComponent(audioId)}`
+              }
+            />
+          </div>
+        ) : null}
+      </div>
+      <footer>
+        <span>
+          {value?.audioIds.length ?? 0} 段录音 · {formatMeetingClock(m.elapsed)}
+          {m.audioPending > 0 ? ` · 本机 ${m.audioPending} 段待保存` : ''}
+        </span>
+
+        <Button
+          aria-label="导出"
+          title="导出纪要与完整原文"
+          disabled={!value?.sources.length || exporting}
+          loading={exporting}
+          onClick={() => void download()}
+        >
+          <Download size={14} />
+        </Button>
+        {exportError ? <span role="alert">{exportError}</span> : null}
+      </footer>
+    </aside>
+  );
+}

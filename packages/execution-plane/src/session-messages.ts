@@ -1,5 +1,5 @@
 import type { CallCorrelationRecord } from '@keeco/harness';
-import type { SessionStore } from '@keeco/plugins/builtin/sessions';
+import type { SessionStore } from '@keeco/plugins/sessions';
 import type { Pool } from 'pg';
 import {
   isRoutineLookup,
@@ -9,7 +9,7 @@ import {
   type SessionModelDelta
 } from '@keeco/agent-runtime';
 import type { SessionPreviewFrame } from '@keeco/contracts';
-import { creatorModelReceipt } from '@keeco/plugins/builtin/authoring';
+import { creatorModelReceipt } from '@keeco/plugins/authoring';
 
 /**
  * A model dispatch owns its reply. Run settlement never replaces it with

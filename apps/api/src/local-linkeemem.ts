@@ -1,8 +1,8 @@
 import type { StandardActor, StandardResourceContext } from '@keeco/plugin-platform';
 import type { SqliteDatabase } from '@keeco/storage';
 import type { DiscoveredMcpService } from '@keeco/contracts';
-import type { MemoryServerStatus } from '@keeco/plugins/builtin/memory/public';
-import { linKeeMemOffer } from './linkeemem-offer.js';
+import type { MemoryServerStatus } from '@keeco/plugins/memory/public';
+import { isShippedLinkeeMemDigest } from './linkeemem-offer.js';
 
 type Target = {
   installation: string;
@@ -16,7 +16,7 @@ const component = 'mcp:linkeemem';
 
 type ExistingClient = (actor: StandardActor, installation: string, url: string) => Promise<string>;
 type Scan = () => Promise<{ listeners: DiscoveredMcpService[]; scanFailed: boolean }>;
-export function isLocalLinKeeMem(server: DiscoveredMcpService) {
+export function isLocalLinkeeMem(server: DiscoveredMcpService) {
   const url = URL.parse(server.url);
   return (
     !!url &&
@@ -29,19 +29,19 @@ export function isLocalLinKeeMem(server: DiscoveredMcpService) {
     /^(127(?:\.\d+){3}|\[::1\])$/.test(url.hostname)
   );
 }
-export function preferredLocalLinKeeMem(listeners: readonly DiscoveredMcpService[]) {
-  const candidates = listeners.filter(isLocalLinKeeMem);
+export function preferredLocalLinkeeMem(listeners: readonly DiscoveredMcpService[]) {
+  const candidates = listeners.filter(isLocalLinkeeMem);
   // The scan is URL-sorted, with the shipped port preferred on first selection.
   return candidates.find((s) => s.url === 'http://127.0.0.1:8765/mcp') ?? candidates[0];
 }
-export async function detectLocalLinKeeMem(scan: Scan) {
+export async function detectLocalLinkeeMem(scan: Scan) {
   const result = await scan();
-  const server = preferredLocalLinKeeMem(result.listeners);
+  const server = preferredLocalLinkeeMem(result.listeners);
   if (!server && result.scanFailed) throw new Error('linkeemem_discovery_unavailable');
   return server;
 }
 /** The installed client keeps one endpoint across restarts, including when its server is offline. */
-export async function openLocalLinKeeMem(db: SqliteDatabase) {
+export async function openLocalLinkeeMem(db: SqliteDatabase) {
   await db.migrate('linkeemem-client-target', 1, [
     {
       sql: 'CREATE TABLE linkeemem_client_target(installation TEXT PRIMARY KEY, tenant TEXT NOT NULL, subject TEXT NOT NULL, url TEXT NOT NULL)'
@@ -109,7 +109,7 @@ export async function openLocalLinKeeMem(db: SqliteDatabase) {
         if (expectedUrl && saved.url !== expectedUrl) throw new Error('linkeemem_endpoint_changed');
         return saved;
       }
-      const server = await detectLocalLinKeeMem(scan);
+      const server = await detectLocalLinkeeMem(scan);
       if (expectedUrl && server?.url !== expectedUrl) throw new Error('linkeemem_endpoint_changed');
       current = undefined;
       if (!server) return;
@@ -137,7 +137,7 @@ export async function openLocalLinKeeMem(db: SqliteDatabase) {
     },
     resolve(context: StandardResourceContext) {
       if (context.component.id !== component) return undefined;
-      const core = context.revisionDigest === linKeeMemOffer.agentPlugin.digest;
+      const core = isShippedLinkeeMemDigest(context.revisionDigest);
       if (!current || current.client_installation !== context.installationId) {
         return core ? null : undefined;
       }

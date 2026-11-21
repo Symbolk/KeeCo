@@ -1,14 +1,57 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Building2, Bot, Cpu, ExternalLink, LineChart, ReceiptText, RefreshCw } from 'lucide-react';
+import {
+  Blocks,
+  Bot,
+  Boxes,
+  Cpu,
+  ExternalLink,
+  LineChart,
+  ReceiptText,
+  RefreshCw,
+  Sparkles,
+  Workflow
+} from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { Alert, Button, UnifiedSearchInput } from '@keeco/components/basic';
 import { apiRequest } from '@keeco/shared/api/client';
-import { EnterpriseResourceMark } from '@keeco/components/basic/EnterpriseResourceMark';
 import { CapabilityEmpty, CapabilityStatus } from '../plugins/capabilities/CapabilityDirectory';
 import type { AccountConnectionView } from '../../shared/hooks/useAccountConnection';
-import type { Catalog } from './ConnectedResources';
+import type { Catalog, Resource } from './ConnectedResources';
 import './ConnectedEnterpriseCards.css';
+
+/** Known grant lists. Models and agents are always offered; any other array on
+ * the catalog — skills, plugins, workflows, or a later kind — joins the same row. */
+const RESOURCE_KINDS: { key: string; label: string; Icon: LucideIcon }[] = [
+  { key: 'models', label: '模型', Icon: Cpu },
+  { key: 'agents', label: '智能体', Icon: Bot },
+  { key: 'skills', label: '技能', Icon: Sparkles },
+  { key: 'plugins', label: '插件', Icon: Blocks },
+  { key: 'workflows', label: '工作流', Icon: Workflow }
+];
+
+function resourceGroups(resources: Catalog | undefined, enterpriseId?: string) {
+  const record = (resources ?? {}) as Record<string, Resource[] | undefined>;
+  const known = new Set(RESOURCE_KINDS.map((kind) => kind.key));
+  const keys = [
+    ...RESOURCE_KINDS.map((kind) => kind.key),
+    ...Object.keys(record).filter((key) => Array.isArray(record[key]) && !known.has(key))
+  ];
+  return keys
+    .filter((key) => key === 'models' || key === 'agents' || Array.isArray(record[key]))
+    .map((key) => {
+      const meta = RESOURCE_KINDS.find((kind) => kind.key === key);
+      return {
+        key,
+        label: meta?.label ?? key,
+        Icon: meta?.Icon ?? Boxes,
+        items: (record[key] ?? []).filter(
+          (item) => !enterpriseId || item.source?.id === enterpriseId
+        )
+      };
+    });
+}
 
 /** Enterprise resources are a read-only projection of this service's grants. */
 export function ConnectedEnterpriseCards({
@@ -20,7 +63,7 @@ export function ConnectedEnterpriseCards({
   void interfaceLanguage;
   const [selected, setSelected] = useState<string>();
   const [search, setSearch] = useState('');
-  const [kind, setKind] = useState<'models' | 'agents'>('models');
+  const [kind, setKind] = useState('models');
   const connected = connection.state === 'connected' && connection.availability === 'available';
   const catalog = useQuery({
     queryKey: ['account-resources', connection.id],
@@ -38,11 +81,9 @@ export function ConnectedEnterpriseCards({
   const enterprise = enterprises.find((item) => item.id === selected) ?? enterprises[0];
   // Failed refreshes must not present a cached grant as currently available.
   const resources = connected && !catalog.isError ? catalog.data : undefined;
-  const scoped = {
-    models: resources?.models.filter((item) => item.source.id === enterprise?.id) ?? [],
-    agents: resources?.agents.filter((item) => item.source.id === enterprise?.id) ?? []
-  };
-  const items = scoped[kind].filter((item) =>
+  const groups = resourceGroups(resources, enterprise?.id);
+  const active = groups.find((group) => group.key === kind) ?? groups[0];
+  const items = (active?.items ?? []).filter((item) =>
     [item.name, item.providerName, item.description]
       .join(' ')
       .toLowerCase()
@@ -52,8 +93,8 @@ export function ConnectedEnterpriseCards({
   return (
     <div className="connected-enterprise-directory cap-page">
       <div className="enterprise-service-address">
-        <span>{interfaceCopy('企业服务')}</span>
-        <span>{connection.baseUrl}</span>
+        <span className="enterprise-service-kicker">{interfaceCopy('企业服务')}</span>
+        <span className="enterprise-service-url">{connection.baseUrl}</span>
         <CapabilityStatus tone={connected ? 'success' : 'warning'}>
           {connected
             ? interfaceCopy('已连接')
@@ -69,85 +110,100 @@ export function ConnectedEnterpriseCards({
             : interfaceCopy('连接恢复后可重新核验企业资源。')}
         </CapabilityEmpty>
       ) : (
-        <div className="cap-directory">
-          <aside className="cap-directory-nav">
-            <div className="cap-nav-caption">
-              <span className="cap-eyebrow">{interfaceCopy('连接的企业')}</span>
-            </div>
-            <nav aria-label={interfaceCopy('连接的企业')}>
-              {enterprises.map((item) => (
-                <Button
-                  htmlType="button"
-                  key={item.id}
-                  aria-current={enterprise.id === item.id ? 'true' : undefined}
-                  onClick={() => {
-                    setSelected(item.id);
-                    setSearch('');
-                    setKind('models');
-                  }}
-                >
-                  <Building2 size={17} aria-hidden />
-                  <span>{item.name}</span>
-                </Button>
-              ))}
-            </nav>
-          </aside>
+        <div className="enterprise-resource-board">
           <section
-            className="cap-directory-main"
+            className="enterprise-resource-stage"
             aria-label={interfaceCopy('{{v0}}授权资源', { v0: enterprise.name })}
           >
-            <header className="enterprise-resource-heading">
-              <div>
-                <h3>
-                  {enterprise.name}
-                  <EnterpriseResourceMark />
-                </h3>
-                <p>
-                  {!connected
-                    ? interfaceCopy('连接暂不可用')
-                    : catalog.isError
-                      ? interfaceCopy('资源暂不可用')
-                      : !resources
-                        ? interfaceCopy('正在读取资源…')
-                        : interfaceCopy('{{v0}} 个模型 · {{v1}} 个智能体', {
-                            v0: scoped.models.length,
-                            v1: scoped.agents.length
-                          })}
-                </p>
+            {enterprises.length > 1 && (
+              <div
+                className="enterprise-multi-switch tm-option-switch"
+                role="group"
+                aria-label={interfaceCopy('连接的企业')}
+              >
+                {enterprises.map((item) => (
+                  <Button
+                    htmlType="button"
+                    key={item.id}
+                    aria-pressed={enterprise.id === item.id}
+                    onClick={() => {
+                      setSelected(item.id);
+                      setSearch('');
+                      setKind('models');
+                    }}
+                  >
+                    {item.name}
+                  </Button>
+                ))}
+              </div>
+            )}
+            <div className="enterprise-resource-toolbar">
+              <div
+                className="enterprise-resource-kinds tm-option-switch"
+                role="group"
+                aria-label={interfaceCopy('资源类型')}
+              >
+                {groups.map((group) => {
+                  const Icon = group.Icon;
+                  return (
+                    <Button
+                      htmlType="button"
+                      key={group.key}
+                      aria-pressed={active?.key === group.key}
+                      onClick={() => setKind(group.key)}
+                    >
+                      <Icon size={16} aria-hidden />
+                      {interfaceCopy(group.label)}
+                      <small>{resources ? group.items.length : '—'}</small>
+                    </Button>
+                  );
+                })}
+              </div>
+              <div className="enterprise-resource-search">
+                <UnifiedSearchInput
+                  aria-label={interfaceCopy('搜索{{v0}}授权资源', { v0: enterprise.name })}
+                  placeholder={interfaceCopy('搜索资源名称或提供方')}
+                  value={search}
+                  onChange={setSearch}
+                  allowClear
+                />
               </div>
               <div className="enterprise-service-actions">
                 {connected && (
                   <>
-                    <a
-                      className="profile-link"
+                    <Button
+                      size="small"
+                      variant="outlined"
                       href={`${serviceUrl}/profile/token`}
                       target="_blank"
                       rel="noopener noreferrer"
+                      icon={<LineChart size={15} />}
                       aria-label={interfaceCopy('在企业服务查看{{v0}}的 Token 用量', {
                         v0: enterprise.name
                       })}
                     >
-                      <LineChart size={15} aria-hidden />
                       {interfaceCopy('Token 用量')}
                       <ExternalLink size={12} aria-hidden />
-                    </a>
-                    <a
-                      className="profile-link"
+                    </Button>
+                    <Button
+                      size="small"
+                      variant="outlined"
                       href={`${serviceUrl}/profile/billing`}
                       target="_blank"
                       rel="noopener noreferrer"
+                      icon={<ReceiptText size={15} />}
                       aria-label={interfaceCopy('在企业服务查看{{v0}}的费用账单', {
                         v0: enterprise.name
                       })}
                     >
-                      <ReceiptText size={15} aria-hidden />
                       {interfaceCopy('费用账单')}
                       <ExternalLink size={12} aria-hidden />
-                    </a>
+                    </Button>
                   </>
                 )}
                 <Button
-                  type="text"
+                  size="small"
+                  variant="outlined"
                   aria-label={interfaceCopy('刷新{{v0}}资源', { v0: enterprise.name })}
                   icon={<RefreshCw size={15} />}
                   loading={catalog.isFetching}
@@ -155,37 +211,6 @@ export function ConnectedEnterpriseCards({
                   onClick={() => void catalog.refetch()}
                 />
               </div>
-            </header>
-            <div className="enterprise-resource-toolbar">
-              <div
-                className="cap-tabs tm-option-switch"
-                role="group"
-                aria-label={interfaceCopy('资源类型')}
-              >
-                {(['models', 'agents'] as const).map((value) => {
-                  const Icon = value === 'models' ? Cpu : Bot;
-                  return (
-                    <Button
-                      htmlType="button"
-                      key={value}
-                      aria-pressed={kind === value}
-                      onClick={() => setKind(value)}
-                    >
-                      <Icon size={16} aria-hidden />
-                      {value === 'models' ? interfaceCopy('模型') : interfaceCopy('智能体')}
-                      <small>{resources ? scoped[value].length : '—'}</small>
-                    </Button>
-                  );
-                })}
-              </div>
-              <UnifiedSearchInput
-                aria-label={interfaceCopy('搜索{{v0}}授权资源', { v0: enterprise.name })}
-
-                placeholder={interfaceCopy('搜索资源名称或提供方')}
-                value={search}
-                onChange={(event) => setSearch(event)}
-                allowClear
-              />
             </div>
             {!connected ? (
               <Alert type="warning" title={interfaceCopy('连接恢复后才能核验和使用企业资源')} />
@@ -204,7 +229,7 @@ export function ConnectedEnterpriseCards({
             ) : items.length ? (
               <ul className="enterprise-resource-list">
                 {items.map((item) => {
-                  const Icon = kind === 'models' ? Cpu : Bot;
+                  const Icon = active?.Icon ?? Boxes;
                   return (
                     <li key={item.id} className="cap-row">
                       <span className="cap-group-icon">
@@ -225,7 +250,7 @@ export function ConnectedEnterpriseCards({
                   search
                     ? interfaceCopy('没有匹配的资源')
                     : interfaceCopy('暂无获授权的{{v0}}', {
-                        v0: kind === 'models' ? interfaceCopy('模型') : interfaceCopy('智能体')
+                        v0: interfaceCopy(active?.label ?? '资源')
                       })
                 }
               />

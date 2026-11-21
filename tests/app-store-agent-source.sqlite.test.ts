@@ -15,8 +15,8 @@ import {
   SqliteAppStoreCatalog,
   SqliteAppStoreInstallations,
   AppStoreManagementService
-} from '../packages/app-store/dist/index.js';
-import { AgentAppStoreSource } from '../packages/plugins/dist/composition/app-store-agent.js';
+} from '@keeco/plugin-platform/resources';
+import { AgentPublicationSource } from '../packages/plugins/dist/modules/agents/publication.js';
 import { seedAgentSource } from './helpers/agent-source-evidence.js';
 
 it('publishes real native evidence privately, retains accepted retry and rejects revoked fresh acquisition', async () => {
@@ -59,7 +59,7 @@ it('publishes real native evidence privately, retains accepted retry and rejects
       channel: 'stable',
       actor: scope.userId
     });
-    const source = new AgentAppStoreSource(catalog, store, {
+    const source = new AgentPublicationSource(catalog, store, {
       authorize: async (p, resource) =>
         p.kind === 'account' && p.scope.userId === resource.createdBy,
       owner: async (_creation, resource) => (resource.tenantId === scope.tenantId ? owner : null)
@@ -76,7 +76,6 @@ it('publishes real native evidence privately, retains accepted retry and rejects
       receipt
     );
     const management = new AppStoreManagementService(catalog, installations, {
-      publication: source,
       source: source
     });
     const input = {

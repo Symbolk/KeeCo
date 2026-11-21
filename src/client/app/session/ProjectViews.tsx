@@ -1,4 +1,4 @@
-import { memoryScopeHref } from '@keeco/plugins/builtin/memory/client/sections';
+import { memoryScopeHref } from '@keeco/plugins/memory/client/sections';
 import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -22,8 +22,8 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useProjectOpen } from '../../shared/pluginUI/fileNavigation';
 import { useSharedSessionLayout } from './SessionLayout';
-import { ProjectFilesNavigation } from '@keeco/plugins/builtin/projects/client/workspace/ProjectFilesNavigation';
-import { ProjectReferences } from '@keeco/plugins/builtin/projects/client/workspace/ProjectReferenceManager';
+import { ProjectFilesNavigation } from '@keeco/plugins/projects/client/workspace/ProjectFilesNavigation';
+import { ProjectReferences } from '@keeco/plugins/projects/client/workspace/ProjectReferenceManager';
 import { HighlightsList } from './HighlightsList';
 import {
   announceProjectsChanged,
@@ -36,7 +36,7 @@ import {
   projectHref,
   readProjectFile,
   updateProject
-} from '@keeco/plugins/builtin/projects/client/projectApi';
+} from '@keeco/plugins/projects/client/projectApi';
 import { useProjectsCatalog } from './ProjectControls';
 import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
 import { defaultProjectAppearance, type ProjectAppearance } from '@keeco/contracts';

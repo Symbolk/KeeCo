@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { parseAgentSkill } from '@keeco/imports';
 import { readHostBundle } from '../apps/api/src/builtin-bundles.js';
+import { previousLinkeeMemDigest } from '../apps/api/src/linkeemem-offer.js';
 import { standardPluginCatalogEntry } from '../apps/api/src/standard-plugin-catalog-entry.js';
 
 it('attributes usage and documentation to the shipped release, not an imported namesake', async () => {
@@ -10,6 +11,8 @@ it('attributes usage and documentation to the shipped release, not an imported n
     hostKey: 'feishu',
     publisher: 'KeeCo',
     name: { 'zh-CN': '飞书' },
+    section: 'apps',
+    localizedTags: { 'zh-CN': ['日程', '通讯录'], en: ['Calendars', 'Directory'] },
     features: [{ key: 'feishu' }]
   });
   expect(entry.documentationFiles?.some((file) => file.path === 'README.md')).toBe(true);
@@ -33,9 +36,27 @@ it('attributes usage and documentation to the shipped release, not an imported n
   expect(JSON.stringify(imported)).not.toContain('never expose');
 });
 
+it('displays the current brand for the archived memory package and preserves its manifest', () => {
+  const archivedName = 'LinkeeMem'.replace('k', 'K');
+  const revision = {
+    packageKey: 'linkeemem',
+    digest: previousLinkeeMemDigest,
+    originalManifest: { keywords: [archivedName], description: archivedName },
+    components: []
+  };
+  expect(standardPluginCatalogEntry(revision, [])).toMatchObject({
+    tags: ['LinkeeMem'],
+    summary: { 'zh-CN': 'LinkeeMem' }
+  });
+  expect(revision.originalManifest.keywords).toEqual([archivedName]);
+  expect(standardPluginCatalogEntry({ ...revision, digest: 'imported' }, []).tags).toEqual([
+    archivedName
+  ]);
+});
+
 it('projects the tools, Skills and library of the shipped KeeCo-Office revision', async () => {
   const { OFFICE_TOOLS, officeSkillDefinitions, officeManagement } =
-    await import('@keeco/plugins/builtin/office');
+    await import('@keeco/plugins/documents');
   const bundle = await readHostBundle('documents');
   const entry = standardPluginCatalogEntry(bundle.supply, [bundle]);
   expect(entry.name).toBe('KeeCo-Office');
@@ -74,7 +95,7 @@ it('shows the Skills shipped in a matching host bundle', async () => {
 });
 
 it('publishes the individual instructions of the four shipped meeting skills', async () => {
-  const { meetingSkillDefinitions } = await import('@keeco/plugins/builtin/meeting');
+  const { meetingSkillDefinitions } = await import('@keeco/plugins/meeting');
   const bundle = await readHostBundle('meeting');
   const entry = standardPluginCatalogEntry(bundle.supply, [bundle]);
   expect(entry.contents?.skills.map((s) => [s.key, s.instruction])).toEqual(
@@ -86,44 +107,20 @@ it('publishes the individual instructions of the four shipped meeting skills', a
   );
 });
 
-async function compiledEntry(web: boolean, catalog?: unknown) {
+it('publishes the installed MCPWorkflow task and its operation', async () => {
   const { bundleLayout } = await import(
-    new URL('../packages/plugins/bundles/klein/compiler/bundle-layout.mjs', import.meta.url).href
+    new URL('../packages/plugins/src/modules/klein/compiler/bundle-layout.mjs', import.meta.url)
+      .href
   );
   const manifest = bundleLayout(
-    { key: 'example', name: 'Example', version: '0.1.0' },
-    web,
-    catalog
+    { key: 'example', name: 'Example', version: '1.0.0' },
+    { id: 'records.create', description: 'Create a record' }
   )['package.json'];
-  return standardPluginCatalogEntry(
+  const entry = standardPluginCatalogEntry(
     { packageKey: 'example', digest: 'compiled', originalManifest: manifest, components: [] },
     []
   );
-}
-
-it('publishes searchable fields only for pages with a supported search action', async () => {
-  const fields = [
-    { page_id: 'users', kind: 'input', semantic_name: '登录名称' },
-    { page_id: 'editor', kind: 'input', semantic_name: '新密码' },
-    { page_id: 'editor', kind: 'button', semantic_name: '修改' }
-  ];
-  const withoutSearch = await compiledEntry(true, { elements: fields });
-  expect(withoutSearch.features.map((f) => f.key)).toEqual(['web_inspect', 'web_menu']);
-  const entry = await compiledEntry(true, {
-    elements: [...fields, { page_id: 'users', kind: 'button', semantic_name: '搜索' }]
-  });
-  const search = entry.features.find((f) => f.key === 'web_search');
-  expect(search?.name['zh-CN']).toBe('按条件查询表格');
-  expect(search?.summary['zh-CN']).toContain('登录名称');
-  expect(JSON.stringify(entry.features)).not.toMatch(/新密码|修改/);
-});
-
-it('lists compiled GET endpoints and accepts packages predating feature declarations', async () => {
-  const entry = await compiledEntry(false, {
-    tools: [{ name: 'users', request: { path: '/users' } }]
-  });
   expect(entry.features).toMatchObject([
-    { key: 'users', name: { 'zh-CN': '读取 /users', en: 'Read /users' } }
+    { key: 'run_workflow', name: { 'zh-CN': 'records.create' }, summary: { en: 'Create a record' } }
   ]);
-  expect((await compiledEntry(false)).features).toEqual([]);
 });

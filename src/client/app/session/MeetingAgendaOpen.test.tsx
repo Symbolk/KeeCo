@@ -9,7 +9,7 @@ import {
   waitFor
 } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { OpenMeetingButton } from '../../../../packages/plugins/src/builtin/meeting-agenda/client/open-meeting';
+import { OpenMeetingButton } from '../../../../packages/plugins/src/modules/meeting-agenda/client/open-meeting';
 
 const render = (ui: ReactElement) =>
   renderUI(ui, {

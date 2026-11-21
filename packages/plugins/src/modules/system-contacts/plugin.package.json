@@ -1,0 +1,40 @@
+{
+  "name": "@keeco/plugins",
+  "version": "1.0.0",
+  "private": true,
+  "description": "通讯录",
+  "type": "module",
+  "main": "./dist/plugin.mjs",
+  "exports": {
+    "./contacts": {
+      "keeco-source": "./entry.ts",
+      "import": "./dist/plugin.mjs"
+    },
+    "./contacts/mobile": {
+      "keeco-source": "./mobile.ts",
+      "import": "./dist/mobile.mjs"
+    },
+    "./contacts/package.json": "./package.json"
+  },
+  "files": [
+    "keeco.yaml",
+    "icon.svg",
+    "schemas/operations.json",
+    "cordis.patch.yml",
+    "dist/plugin.mjs",
+    "dist/mobile.mjs"
+  ],
+  "keeco": {
+    "runtime": {
+      "schemaVersion": 1,
+      "bundle": {
+        "platforms": ["mobile"],
+        "patch": ["cordis.patch.yml"],
+        "entry": "./contacts"
+      }
+    }
+  },
+  "peerDependencies": {
+    "@keeco/plugin-metadata": "0.1.0"
+  }
+}

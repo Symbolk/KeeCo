@@ -7,6 +7,20 @@ export function scoreHarnessTask({ id, turns, tools }) {
   )
     return false;
   const final = turns.at(-1).final?.trim() ?? '';
+  if (id === 'graph') {
+    const child = tools.filter((t) => t.name === 'agent.executePlan');
+    return (
+      final === 'MICA-742，37' &&
+      child.length === 1 &&
+      child[0].graphStatus === 'succeeded' &&
+      !!child[0].childRunId &&
+      child[0].observedText &&
+      child[0].graphNodes?.length === 3 &&
+      child[0].graphNodes.every(
+        (n) => n.status === 'succeeded' && n.operation === 'session.resource.read'
+      )
+    );
+  }
   if (id === 'attachment')
     return tools.length === 0 && final === 'MICA-742，37' && turns[0].intermediateReplies === 0;
   if (id === 'direct')
@@ -66,6 +80,7 @@ export function scoreHarnessTask({ id, turns, tools }) {
     const pages = tools.filter((tool) => tool.name === 'agent.result');
     if (
       pages.length !== 1 ||
+      tools.indexOf(pages[0]) < tools.indexOf(catalog[0]) ||
       !(pages[0].modelResultCharacters > 0 && pages[0].modelResultCharacters <= 4096)
     )
       return false;

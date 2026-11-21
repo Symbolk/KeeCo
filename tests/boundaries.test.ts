@@ -36,6 +36,19 @@ async function rendered(root: string): Promise<string[]> {
   return result.violations.map((v) => `${v.file}:${v.line}: ${v.rule}: ${v.message}`);
 }
 
+it('excludes the packaged iOS carrier while checking its source and other Generated directories', async () => {
+  const source = 'export const value = process.env.EXAMPLE;';
+  const root = await fixture('native-build-output', {
+    'apps/mobile/ios/App/Generated/keeco-trusted-carrier.js': source,
+    'apps/mobile/host/carrier.ts': source,
+    'apps/mobile/Generated/source.ts': source
+  });
+  const violations = (await rendered(root)).filter((line) => line.includes('yaml-config'));
+  expect(violations).toHaveLength(2);
+  expect(violations.some((line) => line.startsWith('apps/mobile/host/carrier.ts:'))).toBe(true);
+  expect(violations.some((line) => line.startsWith('apps/mobile/Generated/source.ts:'))).toBe(true);
+});
+
 describe('official MCP SDK ownership', () => {
   it.each([
     "import { Client } from '@modelcontextprotocol/client';",
@@ -136,27 +149,50 @@ describe('shared browser exports and host configuration', () => {
       (await rendered(root)).some((line) => line.includes('shared-component-dependency'))
     ).toBe(true);
   });
+  it('keeps plugin browser implementations out of the shared catalog detail renderer', async () => {
+    const root = await fixture('plugin-detail-owner', {
+      'src/client/app/pages/PluginLibraryRecord.tsx':
+        "export { Page } from '@keeco/plugins/example/client';",
+      'src/client/app/plugins/catalog/bundledDetail.ts':
+        "export { Page } from '@keeco/plugins/example/client';"
+    });
+    const hits = (await rendered(root)).filter((line) => line.includes('plugin-detail-owner'));
+    expect(hits).toHaveLength(1);
+    expect(hits[0]).toContain('src/client/app/pages/PluginLibraryRecord.tsx');
+  });
+  it('rejects hardcoded product identity checks while allowing capability checks in a detail view', async () => {
+    const root = await fixture('plugin-detail-identity', {
+      'src/client/app/pages/PluginLibraryRecord.tsx':
+        "const custom = pkg?.builtin === 'example'; const declared = pkg.purpose === 'agents';",
+      'src/client/app/pages/plugin-resources/ResourceInstallActions.tsx':
+        "const custom = detail.brandKey === 'example';",
+      'src/client/app/plugins/catalog/PluginProductDetail.tsx':
+        "const title = doc.packageKey === 'example' ? 'example' : '';"
+    });
+    const hits = (await rendered(root)).filter((line) => line.includes('plugin-detail-owner'));
+    expect(hits).toHaveLength(3);
+  });
   it('rejects recreating retired implementations or forwarding modules', async () => {
     const root = await fixture('retired-client-owner', {
       'scripts/client-ownership.json': JSON.stringify({
         retiredPaths: {
-          'src/client/app/Office.ts': 'packages/plugins/src/builtin/office/client/Office.ts'
+          'src/client/app/Office.ts': 'packages/plugins/src/modules/office/client/Office.ts'
         }
       }),
       'src/client/app/Office.ts': 'export const Office = () => null;',
-      'packages/plugins/src/builtin/office/client/Office.ts': 'export const Office = () => null;'
+      'packages/plugins/src/modules/office/client/Office.ts': 'export const Office = () => null;'
     });
     expect((await rendered(root)).some((line) => line.includes('client-owner-location'))).toBe(
       true
     );
   });
   it.each([
-    "import type { Model } from '../../../packages/plugins/src/builtin/example/client/model';",
-    "export { Model } from '../../../packages/plugins/src/builtin/example/client/model';"
+    "import type { Model } from '../../../packages/plugins/src/modules/example/client/model';",
+    "export { Model } from '../../../packages/plugins/src/modules/example/client/model';"
   ])('keeps shared infrastructure independent of plugin business: %s', async (source) => {
     const root = await fixture('shared-plugin-owner', {
       'src/client/shared/model.ts': source,
-      'packages/plugins/src/builtin/example/client/model.ts': 'export class Model {}'
+      'packages/plugins/src/modules/example/client/model.ts': 'export class Model {}'
     });
     expect((await rendered(root)).some((line) => line.includes('shared-plugin-business'))).toBe(
       true
@@ -236,7 +272,7 @@ describe('shared browser exports and host configuration', () => {
     const root = await fixture('missing-client-owner', {
       'scripts/client-ownership.json': JSON.stringify({
         retiredPaths: {
-          'src/client/app/Office.ts': 'packages/plugins/src/builtin/office/client/Office.ts'
+          'src/client/app/Office.ts': 'packages/plugins/src/modules/office/client/Office.ts'
         }
       })
     });
@@ -376,13 +412,13 @@ describe('shared browser exports and host configuration', () => {
 describe('boundary guard regressions', () => {
   it('keeps grouped development packages in the workspace dependency boundary', async () => {
     const root = await fixture('development-runtime', {
-      'packages/plugins/src/builtin/authoring/agent-creator/package.json': manifest(
+      'packages/plugins/src/modules/authoring/agent-creator/package.json': manifest(
         '@keeco/agent-creator',
         {
           '@keeco/api': '0.1.0'
         }
       ),
-      'packages/plugins/src/builtin/authoring/agent-creator/src/index.ts': "import '@keeco/api';",
+      'packages/plugins/src/modules/authoring/agent-creator/src/index.ts': "import '@keeco/api';",
       'apps/api/package.json': manifest('@keeco/api'),
       'apps/api/src/index.ts': 'export {};'
     });
@@ -391,17 +427,17 @@ describe('boundary guard regressions', () => {
     ).toContainEqual(
       expect.objectContaining({
         rule: 'pkg-imports-app',
-        file: 'packages/plugins/src/builtin/authoring/agent-creator/src/index.ts'
+        file: 'packages/plugins/src/modules/authoring/agent-creator/src/index.ts'
       })
     );
   });
   it('keeps memory isolated from the execution engine after moving its implementation into builtin', async () => {
     const root = await fixture('builtin-memory-boundary', {
       'packages/plugins/package.json': manifest('@keeco/plugins', { '@keeco/memory': '0.1.0' }),
-      'packages/plugins/src/builtin/memory/engine/package.json': manifest('@keeco/memory', {
+      'packages/plugins/src/modules/memory/engine/package.json': manifest('@keeco/memory', {
         '@keeco/agent-runtime': '0.1.0'
       }),
-      'packages/plugins/src/builtin/memory/engine/src/index.ts':
+      'packages/plugins/src/modules/memory/engine/src/index.ts':
         "import '../../../../../../agent-runtime/src/index.js';",
       'packages/agent-runtime/package.json': manifest('@keeco/agent-runtime'),
       'packages/agent-runtime/src/index.ts': 'export {};'
@@ -503,7 +539,7 @@ describe('boundary guard regressions', () => {
   it('preserves standard model roles and explicit immutable migration sources', async () => {
     const root = await fixture('session-protocol-history', {
       'packages/model/src/protocol.ts': 'export interface AssistantMessage { role: "assistant" }',
-      'packages/plugins/src/builtin/sessions/service/src/history.ts':
+      'packages/plugins/src/modules/sessions/service/src/history.ts':
         'export const sourceKinds = ["assistant"]; export const sql = "SELECT id FROM assistant_inputs";',
       'src/client/app/session/draft.ts':
         'const oldKey = "keeco.assistant.draft"; export const currentKey = "keeco.session.draft";'
@@ -517,7 +553,7 @@ describe('boundary guard regressions', () => {
 
   it('prevents abandoned work-item writers and product surfaces from returning', async () => {
     const root = await fixture('retired-work-items', {
-      'packages/plugins/src/builtin/sessions/service/src/work.ts':
+      'packages/plugins/src/modules/sessions/service/src/work.ts':
         'export const sql = "INSERT INTO session_work_items (id) VALUES ($1)";',
       'apps/api/src/work.ts': 'export function registerCollaborationWorkRoutes() {}',
       'apps/api/src/legacy-work.ts':
@@ -536,7 +572,7 @@ describe('boundary guard regressions', () => {
       'apps/api/src/relative-work.ts',
       'apps/api/src/work.ts',
       'packages/execution-plane/src/work.ts',
-      'packages/plugins/src/builtin/sessions/service/src/work.ts',
+      'packages/plugins/src/modules/sessions/service/src/work.ts',
       'src/client/app/work.ts'
     ]);
   });
@@ -562,7 +598,7 @@ describe('boundary guard regressions', () => {
         'export const sql = "INSERT INTO collaboration_work (id) VALUES ($1)";',
       'packages/identity/src/purge.ts':
         'export const sql = "DELETE FROM collaboration_work WHERE id=$1";',
-      'packages/plugins/src/builtin/sessions/service/src/history.ts':
+      'packages/plugins/src/modules/sessions/service/src/history.ts':
         'export const sql = "SELECT id FROM session_work_items";',
       'migrations/0164_unified_sessions.sql': 'CREATE TABLE session_work_items (id text);'
     });

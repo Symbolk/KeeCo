@@ -71,7 +71,7 @@ import {
   type CatalogActor,
   type ModelView
 } from '@keeco/model-gateway/portable';
-import { buildRuntimeModeCatalog, nativeRuntimeModeReadiness } from '@keeco/plugins/builtin/agents';
+import { buildRuntimeModeCatalog, nativeRuntimeModeReadiness } from '@keeco/plugins/agents';
 
 import { TrustedEntryFailure, type TrustedEntryHandler } from './trusted-engine-core.js';
 import type { TrustedChatServices } from './trusted-chat-entries.js';

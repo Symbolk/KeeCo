@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { parseAgentPluginMcp } from '../packages/imports/src/standard/mcp.js';
-import { parseAgentPluginPackage } from '../packages/imports/src/standard/package.js';
-import { MCP_SCHEMA, PLUGIN_SCHEMA } from '../packages/imports/src/standard/types.js';
+import { parseAgentPluginMcp } from '../packages/imports/src/local-preview/standard/mcp.js';
+import { parseAgentPluginPackage } from '../packages/imports/src/local-preview/standard/package.js';
+import { MCP_SCHEMA, PLUGIN_SCHEMA } from '../packages/imports/src/local-preview/standard/types.js';
 
 const bytes = (value: unknown) => Buffer.from(JSON.stringify(value));
 

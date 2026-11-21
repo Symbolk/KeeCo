@@ -4,20 +4,44 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./local-preview": {
+      "browser": "./src/local-preview/index.ts",
+      "types": "./dist/local-preview.d.ts",
+      "import": "./dist/local-preview.js"
+    },
     "./agent-skill": {
-      "types": "./dist/standard/skill.d.ts",
-      "import": "./dist/standard/skill.js"
+      "types": "./dist/local-preview/standard/skill.d.ts",
+      "import": "./dist/local-preview/standard/skill.js"
     },
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./scanning": {
+      "types": "./dist/scanning/index.d.ts",
+      "import": "./dist/scanning/index.js"
+    },
+    "./manifest": {
+      "types": "./src/local-preview/manifest/index.d.mts",
+      "browser": "./src/local-preview/manifest/index.mjs",
+      "import": "./dist/local-preview/manifest/index.mjs"
+    },
+    "./manifest-assembly": {
+      "types": "./dist/local-preview/manifest-assembly.d.ts",
+      "import": "./dist/local-preview/manifest-assembly.js"
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "src/local-preview",
+    "manifest"
   ],
   "dependencies": {
+    "@cfworker/json-schema": "4.1.1",
     "@keeco/contracts": "0.1.0",
+    "@keeco/cordis-plugin-include": "0.1.0",
+    "@keeco/cordis-plugin-loader": "0.1.0",
+    "@keeco/harness": "0.1.0",
     "@keeco/ids": "0.1.0",
     "pg": "8.23.0",
     "semver": "7.8.5",

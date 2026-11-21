@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
 import { InMemoryCredentialStore } from '@keeco/credentials';
 import { ConnectionsHost, ConnectionInvokeError, type ConnectorExec } from '@keeco/connections';
-import { createGithubProviderPlugin } from '../packages/plugins/src/builtin/connectors/github/provider.js';
-import { createGiteeProviderPlugin } from '../packages/plugins/src/builtin/connectors/gitee/provider.js';
+import { createGithubProviderPlugin } from '../packages/plugins/src/modules/connectors/github/provider.js';
+import { createGiteeProviderPlugin } from '../packages/plugins/src/modules/connectors/gitee/provider.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -112,6 +112,53 @@ for (const provider of ['github', 'gitee'] as const) {
       expect(url.searchParams.get('per_page')).toBe('1');
     });
 
+    it('reads tags and release notes using only the numbered page and published fields', async () => {
+      const sha = 'a'.repeat(40);
+      const input = { owner: 'org', repo: 'source', page: 2, perPage: 1 };
+      const tags = await fixture([
+        { name: 'v1', commit: provider === 'github' ? { sha } : sha, url: 'private' }
+      ]);
+      expect(await tags.connector.invoke('tags', input, tags.exec)).toEqual({
+        tags: [{ name: 'v1', commit: sha }],
+        page: 2,
+        hasMore: true
+      });
+      const notes = 'x'.repeat(4097);
+      const releases = await fixture([
+        {
+          id: 12,
+          name: 'First release',
+          tag_name: 'v1',
+          body: notes,
+          prerelease: true,
+          author: 'private'
+        }
+      ]);
+      expect(await releases.connector.invoke('releases', input, releases.exec)).toEqual({
+        releases: [
+          {
+            id: '12',
+            name: 'First release',
+            tag: 'v1',
+            notes: notes.slice(0, 4096),
+            notesTruncated: true,
+            prerelease: true,
+            draft: false
+          }
+        ],
+        page: 2,
+        hasMore: true
+      });
+      for (const [operation, f] of [
+        ['tags', tags],
+        ['releases', releases]
+      ] as const) {
+        expect(f.sent.map((r) => [r.method, r.url])).toEqual([
+          ['GET', origin + prefix + '/repos/org/source/' + operation + '?page=2&per_page=1']
+        ]);
+      }
+    });
+
     it('reads validated branch commits without accepting arbitrary response fields', async () => {
       const f = await fixture([
         {
@@ -159,6 +206,8 @@ for (const provider of ['github', 'gitee'] as const) {
 
     it.each([
       ['repository', { owner: 'org', repo: 'source' }, { ...repository, id: null }],
+      ['tags', { owner: 'org', repo: 'source' }, [{ name: 'v1', commit: {} }]],
+      ['releases', { owner: 'org', repo: 'source' }, [{ id: 1, name: 'Missing tag' }]],
       ['repositories', { perPage: 1 }, [repository, repository]],
       [
         'branches',

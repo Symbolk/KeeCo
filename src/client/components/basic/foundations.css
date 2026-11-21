@@ -50,13 +50,12 @@
   --keeco-width-reading: 880px;
   --keeco-width-form: 720px;
   --keeco-width-page: 1280px;
-  --keeco-width-workspace: 960px;
   --keeco-workspace-sidebar-width: 240px;
-  --keeco-workspace-gutter: var(--keeco-space-12);
-  --keeco-workspace-inset: max(
-    var(--keeco-workspace-gutter),
-    (100% - var(--keeco-width-workspace)) / 2
-  );
+  --keeco-workspace-sidebar-width-compact: 192px;
+  /* Follows the content pane. Narrow panes stay tight; wide panes stop growing
+     the margin and give the remaining width to the page. */
+  --keeco-workspace-gutter: clamp(var(--keeco-space-3), 2.5cqw, var(--keeco-space-6));
+  --keeco-workspace-inset: var(--keeco-workspace-gutter);
   --keeco-width-side: 320px;
   --keeco-page-padding: 24px;
 
@@ -84,7 +83,6 @@
 @media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
   :root {
     --keeco-workspace-sidebar-width: 0px;
-    --keeco-workspace-gutter: var(--keeco-space-4);
   }
 }
 

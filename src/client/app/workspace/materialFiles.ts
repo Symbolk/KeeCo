@@ -1,4 +1,11 @@
+import type { FileEntry } from '@keeco/shared/api/types/files';
 import { isOlderArtifactVersion } from '../../shared/domain/artifactPayload';
+
+export function catalogFileKey(entry: FileEntry) {
+  return entry.kind === 'attachment'
+    ? 'artifact:' + (entry.artifactId ?? entry.id)
+    : entry.kind + ':' + entry.id;
+}
 
 // Session resource authority accepts both the bare artifact ID and its prefixed form.
 export function sessionFileKey(resourceId: string) {

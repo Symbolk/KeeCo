@@ -48,6 +48,7 @@ jobs:
       - run: npm run setup -- --config-only
       - run: npm run bundles:check
       - run: npm run lint
+      - run: npm run test:client:node
       - run: npm run typecheck
       - run: npm run format:check
   client-tests:
@@ -109,8 +110,8 @@ jobs:
     services:
       postgres:
         image: postgres:17-alpine
-        command: postgres -c max_locks_per_transaction=256
         env:
+          POSTGRES_INITDB_ARGS: -c max_locks_per_transaction=256
           POSTGRES_USER: keeco
           POSTGRES_PASSWORD: test_only
           POSTGRES_DB: keeco_test
@@ -204,8 +205,8 @@ jobs:
     services:
       postgres:
         image: postgres:17-alpine
-        command: postgres -c max_locks_per_transaction=256
         env:
+          POSTGRES_INITDB_ARGS: -c max_locks_per_transaction=256
           POSTGRES_USER: scanner
           POSTGRES_PASSWORD: test_only
           POSTGRES_DB: scanner_test
@@ -227,7 +228,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .local/app-store-scanner/tools
-          key: scanner-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/install-test-scanner.mjs', 'packages/app-store/src/external-scan-policy.ts') }}
+          key: scanner-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/install-test-scanner.mjs', 'packages/imports/src/scanning/external-scan-policy.ts') }}
       - run: npm run test:scanner:install
       - name: Cache verified scanner tools before running tests
         if: steps.scanner-cache.outputs.cache-hit != 'true'

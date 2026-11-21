@@ -96,6 +96,7 @@ function FrameworkCard({
   term,
   installed,
   previouslySynced,
+  pluginClients,
   visible,
   selected,
   select
@@ -104,6 +105,7 @@ function FrameworkCard({
   term: string;
   installed: boolean | undefined;
   previouslySynced: boolean;
+  pluginClients?: string[] | undefined;
   visible: boolean;
   selected: boolean;
   select(client: McpFramework | null): void;
@@ -131,11 +133,13 @@ function FrameworkCard({
   });
   const nameMatches = name.toLocaleLowerCase().includes(term);
   const peers =
-    scan.data?.peers.filter(
-      (peer) =>
-        nameMatches ||
-        [peer.name, peer.transport, peer.origin].join(' ').toLocaleLowerCase().includes(term)
-    ) ?? [];
+    scan.data?.peers
+      .filter((peer) => !pluginClients?.includes(peer.name))
+      .filter(
+        (peer) =>
+          nameMatches ||
+          [peer.name, peer.transport, peer.origin].join(' ').toLocaleLowerCase().includes(term)
+      ) ?? [];
   if (!visible || (!nameMatches && !peers.length)) return null;
   const hasResult = scan.isSuccess || scan.isError;
   const peerMatch = !!term && !nameMatches && peers.length > 0;
@@ -179,6 +183,7 @@ function FrameworkCard({
           <div className="mcp-result-heading">
             <strong>{copy('{{name}} 检测结果', { name })}</strong>
             <Button
+              variant="outlined"
               size="small"
               icon={<RefreshCw size={14} aria-hidden />}
               disabled={sync.isPending}
@@ -214,6 +219,7 @@ function FrameworkCard({
           {scan.isSuccess && (scan.data.found || previouslySynced) && (
             <div className="mcp-sync-actions">
               <Button
+                variant="outlined"
                 size="small"
                 loading={sync.isPending}
                 disabled={scan.isPending}
@@ -240,11 +246,13 @@ function FrameworkCard({
 export function McpFrameworkDiscovery({
   search,
   ownerKey,
-  sources
+  sources,
+  pluginClientNames
 }: {
   search: string;
   ownerKey: string;
   sources: LocalMcpInventory['sources'];
+  pluginClientNames?: LocalMcpInventory['pluginClientNames'];
 }) {
   const term = search.trim().toLocaleLowerCase();
   const [showAll, setShowAll] = useState(false);
@@ -326,6 +334,7 @@ export function McpFrameworkDiscovery({
               <FrameworkCard
                 key={framework}
                 framework={framework}
+                pluginClients={pluginClientNames?.[framework]}
                 previouslySynced={!!sources?.some((source) => source.framework === framework)}
                 term={term}
                 installed={installed?.[framework]}
@@ -347,6 +356,7 @@ export function McpFrameworkDiscovery({
 }
 
 export function McpRecentCalls({
+  direction,
   search,
   local,
   outbound,
@@ -355,6 +365,7 @@ export function McpRecentCalls({
   refreshing
 }: {
   search: string;
+  direction: string | null;
   local: LocalMcpInventory | undefined;
   outbound: McpOutboundCall[];
   serverNames: Map<string, string>;
@@ -367,6 +378,7 @@ export function McpRecentCalls({
   ].sort((a, b) => Date.parse(b.call.at) - Date.parse(a.call.at));
   const term = search.trim().toLocaleLowerCase();
   const visibleCalls = calls.filter((item) => {
+    if (direction && direction !== item.direction) return false;
     const state = item.direction === 'in' ? item.call.outcome : item.call.state;
     return [
       ...Object.values(item.call),

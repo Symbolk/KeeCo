@@ -4,8 +4,8 @@ import { CapabilityPermissions } from './capability-permissions.js';
 import type { SystemCapabilitySource } from './system-capability-catalog.js';
 import type { Pool } from 'pg';
 import type { ToolApprovalPolicy } from '@keeco/agent-runtime';
-import { isMutation } from '@keeco/plugins/builtin/office';
-import { isOfficeOperation } from '@keeco/plugins/builtin/office';
+import { isMutation } from '@keeco/plugins/documents';
+import { isOfficeOperation } from '@keeco/plugins/documents';
 import { authorizeSessionOffice } from './collaboration-office.js';
 
 import { SESSION_INTERNAL_TOOLS } from './session-internal-tools.js';

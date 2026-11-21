@@ -15,14 +15,14 @@ import {
   type DeckPlan
 } from '@keeco/office-kernel';
 import { createNodeHost } from '@keeco/office-kernel/node-host';
-import { XlsxFormatEngine } from '../../packages/plugins/src/builtin/office/service/src/xlsx-format.js';
+import { XlsxFormatEngine } from '../../packages/plugins/src/modules/office/service/src/xlsx-format.js';
 import {
   validateOutline,
   newGenerationState,
   writeGeneration,
   readGeneration
-} from '../../packages/plugins/src/builtin/office/service/src/generation.js';
-import { parseInvocation } from '../../packages/plugins/src/builtin/office/service/src/arguments.js';
+} from '../../packages/plugins/src/modules/office/service/src/generation.js';
+import { parseInvocation } from '../../packages/plugins/src/modules/office/service/src/arguments.js';
 
 const host = createNodeHost();
 const title =

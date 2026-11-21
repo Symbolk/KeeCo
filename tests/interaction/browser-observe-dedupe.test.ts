@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
-import {
-  createBrowserUseToolAccess,
-  type BrowserToolContext
-} from '@keeco/plugins/builtin/browser';
+import { createBrowserUseToolAccess, type BrowserToolContext } from '@keeco/plugins/browser';
 import type { BrowserUseService } from '@keeco/browser-use';
 import type { Observation } from '@keeco/interaction-contracts';
 

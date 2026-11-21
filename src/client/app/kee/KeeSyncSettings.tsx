@@ -1,3 +1,4 @@
+import { Disclosure, Select } from '@keeco/components/basic';
 import { useState } from 'react';
 import { useMutation, useQuery, useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@keeco/components/basic/Controls';
@@ -76,14 +77,15 @@ export function SyncSettings({
         <>
           <label>
             来源会话{' '}
-            <select value={source} onChange={(e) => setSource(e.target.value)}>
-              <option value="">选择会话</option>
-              {Array.from(sources, ([id, title]) => (
-                <option key={id} value={id}>
-                  {title}
-                </option>
-              ))}
-            </select>
+            <Select
+              value={source}
+              onChange={(value) => setSource(value)}
+              aria-label="来源会话"
+              options={[
+                { value: '', label: '选择会话' },
+                ...Array.from(sources, ([id, title]) => ({ value: id, label: title }))
+              ]}
+            />
           </label>
           {sessions.isError && <ReadError retry={() => void sessions.refetch()} />}
           {sessions.hasNextPage && (
@@ -113,8 +115,8 @@ export function SyncSettings({
             <p>
               {sources.get(s.sourceSessionId) ?? s.sourceSessionId} · {labels[s.status] ?? s.status}
             </p>
-            <details>
-              <summary>同步授权与记录</summary>
+            <Disclosure>
+              <Disclosure.Summary>同步授权与记录</Disclosure.Summary>
               <p>
                 目标会话 {s.target.sessionId} · 授权 {s.target.grantId}
               </p>
@@ -127,7 +129,7 @@ export function SyncSettings({
                     版本 {h.revision} · {h.confirmed ? '已确认' : '尚无回执'} · Kee {h.subject}
                   </p>
                 ))}
-            </details>
+            </Disclosure>
             {s.enabled && (
               <Button
                 disabled={change.isPending}

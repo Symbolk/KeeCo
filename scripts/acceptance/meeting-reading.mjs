@@ -28,7 +28,7 @@ try {
 import React, {useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {App,ComponentsProvider,theme} from '@keeco/components/basic';
-import {MeetingRecordPane} from '${resolve('packages/plugins/src/builtin/meeting/client/surfaces.tsx')}';
+import {MeetingRecordPane} from '${resolve('packages/plugins/src/modules/meeting/client/surfaces.tsx')}';
 import {setupI18n} from '${client}/shared/i18n.ts';
 import '@keeco/components/basic/reset.css';
 import '${client}/app/session/session.css';

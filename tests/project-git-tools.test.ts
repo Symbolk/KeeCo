@@ -4,7 +4,7 @@ import type { RunRecord } from '@keeco/agent-runtime';
 import {
   projectGitWorkbenchTools,
   type ProjectGitWorkbenchPort
-} from '../packages/plugins/src/builtin/projects/git-workbench-tools.js';
+} from '../packages/plugins/src/modules/projects/git-workbench-tools.js';
 import { taskModeAllowsTool } from '../packages/execution-plane/src/harness/task-mode.js';
 
 it.each(['index', 'commit'] as const)(

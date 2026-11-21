@@ -4,7 +4,7 @@ import {
   AgentPlatformError,
   type AgentPluginView,
   type PluginCatalog
-} from '@keeco/plugins/builtin/agents';
+} from '@keeco/plugins/agents';
 
 /**
  * Agent plugin catalog REST surface (P12c batch 6 b-4a), ported from the

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
-import { descriptionDigest } from '@keeco/app-store';
+import { descriptionDigest } from '@keeco/plugin-platform/resources';
 import { isolatedAppStorePg } from './helpers/app-store-pg.js';
 
 it('preserves a populated PostgreSQL catalog, publication head and immutable version through the plugin migration', async () => {

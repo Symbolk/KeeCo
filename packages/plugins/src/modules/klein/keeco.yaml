@@ -1,0 +1,74 @@
+apiVersion: keeco.dev/v1alpha1
+kind: Plugin
+metadata:
+  name: klein
+  icon: icon.svg
+  displayName: Klein
+  summary: 根据网站源码和页面证据编译任务图，在原网页执行并支持人工接管。
+  purpose: integrations
+  section: lingji
+  i18n:
+    en:
+      displayName: Klein
+      summary: Build MCPWorkflow task graphs from source and page evidence, then run them in the original tab with human handoff.
+  tags:
+    zh-CN:
+      - 网页自动化
+      - 任务编排
+    en:
+      - Web automation
+      - Task orchestration
+spec:
+  operations:
+    klein.inspect:
+      kind: session
+      entry: keeco-klein
+      version: 2.0.0
+      title: klein.inspect
+      description: Inspect the authorized project. With discover=true, extract source-backed interface contracts using MCPWorkflow.
+      availability: host
+      input:
+        $ref: schemas/operations.json#/$defs/klein.inspect
+      permissions:
+        klein:
+          resourceType: klein
+          action: klein.inspect
+    klein.observe:
+      kind: session
+      entry: keeco-klein
+      version: 2.0.0
+      title: klein.observe
+      description: Collect structural MCPWorkflow page evidence for a graph node from the selected session tab.
+      availability: host
+      input:
+        $ref: schemas/operations.json#/$defs/klein.observe
+      permissions:
+        klein:
+          resourceType: klein
+          action: klein.observe
+    klein.compile:
+      kind: session
+      entry: keeco-klein
+      version: 2.0.0
+      title: klein.compile
+      description: Validate the MCPWorkflow adaptation against source, page and network evidence and build an installable graph plugin. Supply project files or workflow, catalog and evidence together. The configured model proposes bindings when no saved proposal is supplied.
+      availability: host
+      input:
+        $ref: schemas/operations.json#/$defs/klein.compile
+      permissions:
+        klein:
+          resourceType: klein
+          action: klein.compile
+    klein.install:
+      kind: session
+      entry: keeco-klein
+      version: 2.0.0
+      title: klein.install
+      description: Install the compiled MCPWorkflow plugin. Bind the selected website when requested by the user.
+      availability: host
+      input:
+        $ref: schemas/operations.json#/$defs/klein.install
+      permissions:
+        klein:
+          resourceType: klein
+          action: klein.install

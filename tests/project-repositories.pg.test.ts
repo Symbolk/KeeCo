@@ -12,11 +12,11 @@ import {
   ProjectWorkspaceManager,
   type WorkspaceSyncReport
 } from '@keeco/execution-plane';
-import type { ProjectActor, ProjectGitIndexPort } from '@keeco/plugins/builtin/sessions';
+import type { ProjectActor, ProjectGitIndexPort } from '@keeco/plugins/sessions';
 import {
   NativeRepositoryPushTransport,
   type RepositoryGitRuntime
-} from '@keeco/plugins/builtin/project-files';
+} from '@keeco/plugins/project-files';
 import { buildApp } from '../apps/api/src/app.js';
 import { boundedTestDatabase, dropTestSchema } from './helpers/bounded-test-database.js';
 import { mkDockerMountableDir } from './helpers/docker-mountable.js';

@@ -13,11 +13,11 @@ const documents = bundledPluginCatalog([
   { id: 'identity', name: '@keeco/identity', active: true },
   {
     id: 'office',
-    name: '@keeco/plugins/builtin/office',
+    name: '@keeco/plugins/documents',
     active: true,
     session: {
       entryId: 'office',
-      name: '@keeco/plugins/builtin/office',
+      name: '@keeco/plugins/documents',
       capabilities: ['session.office'],
       inject: ['sessionCapabilities'],
       provide: [],

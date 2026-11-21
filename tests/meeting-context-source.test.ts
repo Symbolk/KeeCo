@@ -5,8 +5,8 @@ import { emptyMeetingDraft } from '@keeco/contracts';
 import {
   createMeetingContextReader,
   createMeetingNoticeReader
-} from '../packages/plugins/src/builtin/meeting/service.js';
-import type { MeetingServiceOptions } from '../packages/plugins/src/builtin/meeting/service.js';
+} from '../packages/plugins/src/modules/meeting/service.js';
+import type { MeetingServiceOptions } from '../packages/plugins/src/modules/meeting/service.js';
 
 it('seals new trusted meeting provenance while preserving the exact original text API', async () => {
   const actor = { ownerId: newEntityId(), userId: newEntityId(), tenantId: newEntityId() },
@@ -49,8 +49,8 @@ it('seals new trusted meeting provenance while preserving the exact original tex
   expect(await createMeetingNoticeReader(options)(actor, sessionId)).toEqual([]);
 });
 
-import { createMeetingContextValidator } from '../packages/plugins/src/builtin/meeting/context-source.js';
-import { meetingContextText } from '../packages/plugins/src/builtin/meeting/service.js';
+import { createMeetingContextValidator } from '../packages/plugins/src/modules/meeting/context-source.js';
+import { meetingContextText } from '../packages/plugins/src/modules/meeting/service.js';
 it('reconstructs typed and historical exact projections, refuses damaged sources and preserves ordinary lookalikes', async () => {
   const actor = { ownerId: newEntityId(), userId: newEntityId(), tenantId: newEntityId() },
     sessionId = newEntityId();

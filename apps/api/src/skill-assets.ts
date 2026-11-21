@@ -6,7 +6,7 @@ import {
   type SkillManifest,
   sha256Digest,
   type SkillService
-} from '@keeco/plugins/builtin/skills';
+} from '@keeco/plugins/skills';
 
 export async function storeSkillAsset(
   artifacts: ArtifactService,

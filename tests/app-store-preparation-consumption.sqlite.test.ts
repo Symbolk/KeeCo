@@ -8,7 +8,10 @@ import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { SqliteCredentialStore, credentialKey } from '@keeco/credentials';
-import { SqliteAppStoreCatalog, SqliteAppStoreInstallations } from '@keeco/app-store';
+import {
+  SqliteAppStoreCatalog,
+  SqliteAppStoreInstallations
+} from '@keeco/plugin-platform/resources';
 import type { AppStoreOperation, AppStorePreparationScope } from '@keeco/contracts';
 import { ExternalAppData } from '../apps/api/src/external-app-data.js';
 import { SqliteExternalAppDataStorage } from '../apps/api/src/external-app-data-storage.js';

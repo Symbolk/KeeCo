@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { prepareToolInput } from '@keeco/agent-runtime';
-import { createAgentAuthoringTools } from '@keeco/plugins/builtin/agents';
-import { createWorkflowAuthoringTools } from '@keeco/plugins/builtin/workflows';
+import { createAgentAuthoringTools } from '@keeco/plugins/agents';
+import { createWorkflowAuthoringTools } from '@keeco/plugins/workflows';
 import { createInteractionPermissionBoundary } from '../apps/api/src/interaction-compose.js';
 
 it('authoring create arguments survive the original runtime admission envelope', () => {

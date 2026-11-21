@@ -3,7 +3,7 @@ import {
   type CandidatePluginResolutionService,
   type PluginProviderSelectionInput,
   type WorkflowPluginResolutionRecord
-} from '@keeco/plugins/builtin/agents';
+} from '@keeco/plugins/agents';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
 /** B03: one plugin's live capability projection row. */

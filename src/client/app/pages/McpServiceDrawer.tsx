@@ -1,10 +1,13 @@
+import { CapabilityRecordHeader } from '@keeco/components/advanced/market/PluginDetailLayout';
 import { useState } from 'react';
 import type { McpRegistryEntry } from '@keeco/contracts';
 import { Drawer, InlineTabs, Tag } from '@keeco/components/basic';
-import { capabilityMarks } from '@keeco/shared/assets/logos/capabilities';
+import { CapabilityCatalogMark } from '@keeco/shared/icons/CapabilityCatalogMark';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { pluginStatusLabels } from '../plugins/catalog/statusLabels';
+import { pluginStatusLabels } from '@keeco/shared/pluginUI/pluginStatusLabels';
 import { PluginMcpSharing } from './PluginMcpSharing';
+import { PluginMemberTags } from './PluginMemberTags';
+import { localText } from './pluginLibraryPresentation';
 import { StandardPluginManagement, useManagedInstallation } from './StandardPluginManagement';
 
 export type ManagedService = Exclude<McpRegistryEntry, { kind: 'discovered' }>;
@@ -18,23 +21,6 @@ export function serviceIdentifier(entry: McpRegistryEntry) {
     entry.kind === 'connection' ? entry.componentId : entry.kind
   ]);
 }
-export function packageServiceMark(packageKey: string) {
-  return packageKey.startsWith('@keeco/bundle-')
-    ? packageKey.slice('@keeco/bundle-'.length)
-    : 'mcp';
-}
-
-export function serviceMark(entry: McpRegistryEntry) {
-  if (entry.kind === 'embedded' && entry.serviceKey === 'keeco.memory') return 'memory';
-  if (
-    (entry.kind === 'connection' && entry.memoryLibrary) ||
-    (entry.kind === 'discovered' && entry.managedByMemory)
-  )
-    return 'memory';
-  if (entry.kind === 'publication') return packageServiceMark(entry.packageKey);
-  return 'mcp';
-}
-
 export function ServiceRoles({ role }: { role: McpRegistryEntry['role'] }) {
   return (
     <span className="mcp-role-tags">
@@ -52,15 +38,6 @@ export function ServiceRoles({ role }: { role: McpRegistryEntry['role'] }) {
     </span>
   );
 }
-export function ServiceTitle({ name, role }: { name: string; role: McpRegistryEntry['role'] }) {
-  return (
-    <span className="mcp-service-title">
-      <strong>{name}</strong>
-      <ServiceRoles role={role} />
-    </span>
-  );
-}
-
 export function McpServiceDrawer({
   entry,
   name,
@@ -74,7 +51,7 @@ export function McpServiceDrawer({
   ownerKey: string;
   onClose(): void;
 }) {
-  useInterfaceLanguage();
+  const language = useInterfaceLanguage();
   const [issuing, setIssuing] = useState(false);
   const installed = entry.kind !== 'embedded';
   const installationId = installed ? entry.installationId : entry.serviceKey;
@@ -91,7 +68,6 @@ export function McpServiceDrawer({
         ? copy('已启用')
         : observed && pluginStatusLabels[observed];
   const version = installed ? entry.packageSource?.version : entry.version;
-  const mark = serviceMark(entry);
   const tabs = [];
   if (local && entry.kind !== 'connection') {
     tabs.push({
@@ -140,25 +116,31 @@ export function McpServiceDrawer({
       keyboard={!issuing}
       mask={{ closable: !issuing }}
       title={
-        <div className="mcp-drawer-heading">
-          <img alt="" src={capabilityMarks[mark] ?? capabilityMarks.mcp} />
-          <div>
-            <ServiceTitle role={entry.role} name={name} />
-            <div className="mcp-drawer-meta">
+        <CapabilityRecordHeader
+          compact
+          name={name}
+          description={entry.kind === 'connection' ? localText(entry.summary, language) : undefined}
+          icon={<CapabilityCatalogMark category="mcp" src={entry.icon} />}
+          titleTags={
+            <>
+              <ServiceRoles role={entry.role} />
+              {entry.kind === 'connection' && <PluginMemberTags tags={entry.localizedTags} />}
               {status && (
                 <Tag variant="filled" color={active ? 'success' : 'default'}>
                   {status}
                 </Tag>
               )}
-              <span>
-                {copy(
-                  installed ? (entry.kind === 'connection' ? '已安装组件' : '宿主插件') : '宿主内嵌'
-                )}
-              </span>
-              {version && <span>· {version.startsWith('v') ? version : 'v' + version}</span>}
-            </div>
-          </div>
-        </div>
+            </>
+          }
+          publisher={[
+            copy(
+              installed ? (entry.kind === 'connection' ? '已安装组件' : '宿主插件') : '宿主内嵌'
+            ),
+            version && (version.startsWith('v') ? version : 'v' + version)
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+        />
       }
     >
       <InlineTabs

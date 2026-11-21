@@ -17,6 +17,11 @@
     "./portable": {
       "types": "./dist/core.d.ts",
       "import": "./dist/core.js"
+    },
+    "./config-data": {
+      "types": "./dist/config-data.d.ts",
+      "browser": "./src/config-data.ts",
+      "import": "./dist/config-data.js"
     }
   },
   "author": "Shigma <shigma10826@gmail.com>",

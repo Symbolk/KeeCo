@@ -10,7 +10,7 @@ import {
   createSqliteAgendaStore,
   startAgendaReminderPump,
   type AgendaInvocation
-} from '@keeco/plugins/builtin/meeting-agenda';
+} from '@keeco/plugins/agenda';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {

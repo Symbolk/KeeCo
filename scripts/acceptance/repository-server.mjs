@@ -11,7 +11,7 @@ import { createServer as createViteServer } from 'vite';
 import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { ContainerRepositoryGitRuntime, ProjectWorkspaceManager } from '@keeco/execution-plane';
-import { NativeRepositoryPushTransport } from '@keeco/plugins/builtin/project-files';
+import { NativeRepositoryPushTransport } from '@keeco/plugins/project-files';
 import { buildApp } from '../../apps/api/dist/app.js';
 import { boundedTestDatabase, dropTestSchema } from '../../tests/helpers/bounded-test-database.ts';
 import { mkDockerMountableDir } from '../../tests/helpers/docker-mountable.ts';

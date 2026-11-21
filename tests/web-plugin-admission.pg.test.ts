@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { loadConfig } from '@keeco/config';
 import { Context } from '@keeco/cordis';
@@ -136,6 +136,33 @@ it.skipIf(!existsSync(configPath))(
       await expect(admission.check(pool, use, false)).rejects.toThrow('plugin_unavailable');
       await admission.check(pool, uses[1]!, false);
       expect(composition.snapshot()[0]!.active).toBe(true);
+      // Revoke after componentBinding reads its snapshot, before its final CAS.
+      // Identity lookup is a fixture; the binding, revocation and CAS use real PostgreSQL.
+      const live = uses[1]!;
+      const installation = (await service.inspect(live.actor, live.binding.installationId))
+        .installation;
+      const resolveInstallation = vi
+        .spyOn(admission, 'installation')
+        .mockResolvedValue({ actor: live.actor, installation });
+      const authorize = service.authorizeComponent.bind(service);
+      const finalCheck = vi
+        .spyOn(service, 'authorizeComponent')
+        .mockImplementationOnce(async (...args) => {
+          await service.disable(live.actor, installation.id, installation.controlVersion);
+          return authorize(...args);
+        });
+      try {
+        await expect(
+          admission.resolve(
+            { kind: 'account-session', accountId: live.accountId, sessionId: newEntityId() },
+            'sessions'
+          )
+        ).rejects.toThrow('plugin_unavailable');
+        expect(finalCheck).toHaveBeenCalledOnce();
+      } finally {
+        finalCheck.mockRestore();
+        resolveInstallation.mockRestore();
+      }
       // A second replica needs no local acquisition map. Tenant admission comes
       // from the shared DB and the exact code running on that replica.
       await pool.query(

@@ -7,7 +7,7 @@ it('pins a host contribution and refuses old or missing resources before executi
   let pin = {
     installationId: newEntityId(),
     packageId: newEntityId(),
-    packageKey: '@keeco/bundle-probe',
+    packageKey: '@keeco/probe',
     packageDigest: `sha256:${'1'.repeat(64)}`,
     controlVersion: 2,
     componentId: 'host',

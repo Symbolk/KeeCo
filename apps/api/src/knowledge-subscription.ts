@@ -1,5 +1,17 @@
-import { basename, dirname } from 'node:path';
-import { isKnowledgeSubscription, knowledgeSessionConfig } from '@keeco/contracts';
+import { pathToFileURL } from 'node:url';
+import type { SafeWebTransport } from '@keeco/websearch';
+import { pluginNetworkReader } from './plugin-host-capabilities.js';
+import {
+  KnowledgeSubscriptionError,
+  type KnowledgeSubscriptionPlans
+} from './knowledge-subscription-plans.js';
+import type { LocalActor } from './app-core.js';
+import { basename, dirname, join } from 'node:path';
+import {
+  isKnowledgeSubscription,
+  knowledgeSourcePreview,
+  knowledgeSessionConfig
+} from '@keeco/contracts';
 import type { BoundSessionPlugin, RunRecord } from '@keeco/agent-runtime';
 import { z } from 'zod';
 import type { HostBundle } from './builtin-bundles.js';
@@ -8,12 +20,17 @@ import { producerTools, type ProducerToolOptions } from './producer-tools.js';
 
 type Configuration = { configuration: Record<string, string>; networkHosts: string[] };
 
-/** Only the configured desktop host can supply the crawler and its network allowlist. */
+/** The desktop supplies an offline interpreter unless its operator selected a native runtime. */
 export class KnowledgeSubscriptionHost {
   private snapshot?: { parent: string; name: string; upload: SkillSnapshot };
+  private preparedSettings?: Configuration;
+  get settings() {
+    if (!this.preparedSettings) throw Error('knowledge_host_not_initialized');
+    return this.preparedSettings;
+  }
   constructor(
     private readonly directory: string,
-    private readonly settings: Configuration
+    private readonly override?: Configuration
   ) {}
 
   async initialize(bundle: HostBundle) {
@@ -30,8 +47,97 @@ export class KnowledgeSubscriptionHost {
       }))
     };
     const directory = await materialize(parent, name, upload);
+    if (this.override) {
+      const configuration = { ...this.override.configuration };
+      delete configuration.bundledInterpreter;
+      this.preparedSettings = { ...this.override, configuration };
+    } else {
+      const sourceFile = bundle.supply.files.find(
+        (f) => f.path === 'python/tech_news/sources.json'
+      );
+      if (!sourceFile) throw Error('knowledge_sources_missing');
+      const sources = z
+        .array(z.object({ listing: z.url({ protocol: /^https$/ }) }))
+        .min(1)
+        .parse(JSON.parse(new TextDecoder().decode(sourceFile.content)));
+      this.preparedSettings = {
+        configuration: {
+          modelTimeoutMs: '60000',
+          bundledInterpreter: import.meta.resolve('pyodide'),
+          sourcesPath: join(directory, sourceFile.path),
+          sourcesSha256: sourceFile.digest.replace(/^sha256:/, '')
+        },
+        networkHosts: [
+          ...new Set([
+            ...sources.map(({ listing }) => new URL(listing).hostname),
+            'i.qbitai.com',
+            'image.jiqizhixin.com',
+            'static001.geekbang.org',
+            'static001.infoq.cn',
+            'media001.geekbang.org'
+          ])
+        ]
+      };
+    }
     this.snapshot = { parent, name, upload };
     return { directory, configuration: this.settings.configuration };
+  }
+
+  async preview(
+    listing: string,
+    network: SafeWebTransport,
+    tenantId: string,
+    check: () => Promise<void>,
+    caller?: AbortSignal
+  ) {
+    await this.validateProgram('bundle.knowledge-subscription');
+    const { parent, name } = this.snapshot!;
+    const { previewKnowledgeSource } = await import(
+      pathToFileURL(join(parent, name, 'engine/host-adapter.mjs')).href
+    );
+    const signal = AbortSignal.any([AbortSignal.timeout(45000), ...(caller ? [caller] : [])]);
+    const reader = pluginNetworkReader(
+      network,
+      [new URL(listing).hostname],
+      tenantId,
+      signal,
+      check
+    );
+    try {
+      const result = await previewKnowledgeSource({
+        listing,
+        interpreter: import.meta.resolve('pyodide'),
+        signal,
+        host: {
+          call(operation: string, value: unknown) {
+            if (operation !== 'network.request') throw Error('knowledge_preview_network_only');
+            return reader(value);
+          }
+        }
+      });
+      if (result.reason === 'access')
+        throw new KnowledgeSubscriptionError(
+          '网站的抓取规则暂不允许读取，或无法访问 robots.txt。请换一个公开来源。',
+          422
+        );
+      if (result.reason === 'listing')
+        throw new KnowledgeSubscriptionError(
+          '无法读取这个栏目或订阅地址，请检查网址和网站访问状态。',
+          422
+        );
+      const parsed = knowledgeSourcePreview.safeParse({ listing, articles: result.articles });
+      if (parsed.success) return parsed.data;
+    } catch (error) {
+      if (error instanceof KnowledgeSubscriptionError) throw error;
+      caller?.throwIfAborted();
+      if (signal.aborted) {
+        const message = '来源响应超时，请重试或更换栏目网址。';
+        throw new KnowledgeSubscriptionError(message, 504);
+      }
+    }
+    const message =
+      '未找到可读取正文和发布日期的同站文章。请检查网址，或试试该网站的 RSS 或 Atom 订阅地址。';
+    throw new KnowledgeSubscriptionError(message, 422);
   }
 
   async validateProgram(id: string) {
@@ -65,14 +171,34 @@ export function knowledgeBriefArguments(
   };
 }
 
-export function knowledgeTools(options: ProducerToolOptions, networkHosts: string[]) {
+const operationLabels = {
+  'knowledge.brief': '生成简报',
+  'knowledge.video': '制作视频',
+  'knowledge.plans.list': '查看订阅来源和方案',
+  'knowledge.plans.save': '保存订阅方案',
+  'knowledge.sources.preview': '预览订阅来源',
+  'knowledge.sources.add': '添加订阅来源'
+} as const;
+
+export function knowledgeTools(
+  options: ProducerToolOptions,
+  networkHosts: string[],
+  directory: () => KnowledgeSubscriptionPlans
+) {
   const file = options.bundle.supply.files.find((f) => f.path === 'engine/catalog.json');
   if (!file) throw Error('knowledge_tool_catalog_missing');
   const catalog = z
     .object({
       tools: z.array(
         z.object({
-          name: z.enum(['knowledge.brief', 'knowledge.video']),
+          name: z.enum([
+            'knowledge.brief',
+            'knowledge.video',
+            'knowledge.plans.list',
+            'knowledge.plans.save',
+            'knowledge.sources.preview',
+            'knowledge.sources.add'
+          ]),
           description: z.string(),
           inputSchema: z.record(z.string(), z.unknown())
         })
@@ -87,29 +213,46 @@ export function knowledgeTools(options: ProducerToolOptions, networkHosts: strin
       id: tool.name,
       description: tool.description,
       schema: z.fromJSONSchema(tool.inputSchema) as z.ZodObject,
-      sideEffect: 'external-unknown',
+      sideEffect: tool.name === 'knowledge.plans.list' ? 'none' : 'external-unknown',
       display: {
         provider: '知识订阅',
-        operation: tool.name === 'knowledge.brief' ? '生成简报' : '制作视频'
+        operation: operationLabels[tool.name]
       },
       resources: 'host',
       readOnlyBrowser: () => true,
-      networkHosts,
+      ...(tool.name === 'knowledge.brief' ? { networkHosts } : {}),
       ...(tool.name === 'knowledge.brief'
         ? {
-            engineArguments: (args: Record<string, unknown>, run: RunRecord) =>
-              knowledgeBriefArguments(args, run.binding?.pluginComposition)
+            prepare: async (args: Record<string, unknown>, run: RunRecord, actor: LocalActor) => {
+              const effective = knowledgeBriefArguments(args, run.binding?.pluginComposition);
+              const names = z.array(z.string()).optional().parse(effective.sources);
+              const customSources = names
+                ? await directory().selectedCustomSources(actor, names)
+                : [];
+              return {
+                arguments: customSources.length ? { ...effective, customSources } : effective,
+                networkHosts: [
+                  ...new Set([
+                    ...networkHosts,
+                    ...customSources.map((source) => new URL(source.listing).hostname)
+                  ])
+                ]
+              };
+            }
           }
         : {}),
-      capabilities: [
-        'model.chat',
-        'artifacts.write',
-        'progress.report',
-        'artifacts.deliver',
-        ...(tool.name === 'knowledge.brief'
-          ? ['network.request']
-          : ['artifacts.context', 'artifacts.read', 'speech.synthesize', 'ids.allocate'])
-      ]
+      capabilities:
+        tool.name !== 'knowledge.brief' && tool.name !== 'knowledge.video'
+          ? [tool.name]
+          : [
+              'model.chat',
+              'artifacts.write',
+              'progress.report',
+              'artifacts.deliver',
+              ...(tool.name === 'knowledge.brief'
+                ? ['network.request']
+                : ['artifacts.context', 'artifacts.read', 'speech.synthesize', 'ids.allocate'])
+            ]
     }))
   ).filter((tool) => tool.id !== 'knowledge.video' || !!options.configuration['videoRoot']);
 }

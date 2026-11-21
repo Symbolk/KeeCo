@@ -2,9 +2,9 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { openClawResourcePlugin } from '../packages/plugins/src/builtin/external-agents/openclaw-resource-plugin.js';
-import { openClawOutcomeConfirmed } from '../packages/plugins/src/builtin/external-agents/openclaw-host.js';
-import { workspaceMcp } from '../packages/plugins/src/builtin/external-agents/workspace-mcp.js';
+import { openClawResourcePlugin } from '../packages/plugins/src/modules/external-agents/openclaw-resource-plugin.js';
+import { openClawOutcomeConfirmed } from '../packages/plugins/src/modules/external-agents/openclaw-host.js';
+import { workspaceMcp } from '../packages/plugins/src/modules/external-agents/workspace-mcp.js';
 
 const cleanup: Array<() => Promise<unknown>> = [];
 afterEach(async () => {

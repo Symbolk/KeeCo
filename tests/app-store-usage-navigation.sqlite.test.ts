@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { sessionPluginHost } from './helpers/session-plugin-host.js';
-import { appStoreUsageNavigation } from '../apps/api/src/app-store-usage-navigation.js';
+import { resourceUsageNavigation } from '../apps/api/src/plugin-resource-usage-navigation.js';
 import { sessionApplicationGuardOf } from '../apps/api/src/session-application-policy.js';
 
 it('offers navigation only with a live Sessions plugin, the original owner and session membership', async () => {
@@ -15,7 +15,7 @@ it('offers navigation only with a live Sessions plugin, the original owner and s
   } = await sessionPluginHost();
   try {
     const application = sessionApplicationGuardOf(permissions);
-    const navigate = appStoreUsageNavigation({
+    const navigate = resourceUsageNavigation({
       db,
       sessions,
       application: () => application,
@@ -65,7 +65,7 @@ it('offers navigation only with a live Sessions plugin, the original owner and s
     await setEnabled(false);
     expect(await navigate(owner, sessionId)).toBeNull();
     expect(
-      await appStoreUsageNavigation({
+      await resourceUsageNavigation({
         db,
         sessions,
         application: () => undefined,

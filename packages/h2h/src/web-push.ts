@@ -4,7 +4,7 @@ import {
   createWebPushTransport,
   NotificationWebPush,
   type WebPushConfiguration
-} from '@keeco/notifications';
+} from '@keeco/notification-service';
 import { companionNotificationAllowed } from './settings.js';
 import type { CompanionActor } from '@keeco/session';
 

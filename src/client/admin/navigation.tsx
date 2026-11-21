@@ -1,3 +1,4 @@
+import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import {
   Activity,
   AudioLines,
@@ -14,10 +15,8 @@ import {
   LogIn,
   Network,
   PlugZap,
-  Puzzle,
   Route,
   ShieldCheck,
-  Sparkles,
   Tags,
   UserRoundCog,
   WalletCards
@@ -262,7 +261,7 @@ export function buildTenantNavigation(tenantId: string): AdminNavigationItemDefi
       key: 'plugins',
       view: 'tenant',
       group: 'agent-apps',
-      icon: Puzzle,
+      icon: spectrumIcons.plugin,
       i18nKey: 'nav.tenant.plugins',
       fallbackLabel: '插件治理',
       to: path('plugins')
@@ -271,7 +270,7 @@ export function buildTenantNavigation(tenantId: string): AdminNavigationItemDefi
       key: 'skills',
       view: 'tenant',
       group: 'agent-apps',
-      icon: Sparkles,
+      icon: spectrumIcons.skill,
       i18nKey: 'nav.tenant.skills',
       fallbackLabel: '技能管理',
       to: path('skills')

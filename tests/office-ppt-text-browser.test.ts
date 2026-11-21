@@ -5,7 +5,7 @@ import { createServer, type Server } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { once } from 'node:events';
 import { resolve } from 'node:path';
-import { renderText } from '../packages/plugins/src/builtin/office/kernel/src/text.js';
+import { renderText } from '../packages/plugins/src/modules/office/kernel/src/text.js';
 
 let browser: Browser;
 let server: Server;
@@ -571,7 +571,7 @@ beforeAll(async () => {
     },
     define: { 'process.env.NODE_ENV': '"production"', 'import.meta.env': '{}' }
   });
-  const css = await readFile('packages/plugins/src/builtin/office/client/OfficeEditor.css', 'utf8');
+  const css = await readFile('packages/plugins/src/modules/office/client/OfficeEditor.css', 'utf8');
   const html = `<style>${css}\nbody{margin:0}.office-ppt-scene{width:100%;height:100%}.office-ppt-text-caret{visibility:hidden}output{display:none}</style><div id="root"></div><script>${bundle.outputFiles[0]!.text}</script>`;
   server = createServer((_request, response) => {
     response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });

@@ -8,19 +8,16 @@
   "include": ["src/**/*.ts"],
   "references": [
     {
-      "path": "../app-store"
+      "path": "./src/modules/skills/service"
     },
     {
-      "path": "./src/builtin/skills/service"
-    },
-    {
-      "path": "./src/builtin/sessions/service"
+      "path": "./src/modules/sessions/service"
     },
     {
       "path": "../agent-context"
     },
     {
-      "path": "./src/builtin/agents/platform"
+      "path": "./src/modules/agents/platform"
     },
     {
       "path": "../agent-runtime"
@@ -44,10 +41,10 @@
       "path": "../document"
     },
     {
-      "path": "./src/builtin/interactions/genui"
+      "path": "./src/modules/interactions/genui"
     },
     {
-      "path": "./src/builtin/knowledge/engine"
+      "path": "./src/modules/knowledge/engine"
     },
     {
       "path": "../ids"
@@ -59,10 +56,10 @@
       "path": "../identity"
     },
     {
-      "path": "./src/builtin/sessions/intent-router"
+      "path": "./src/modules/sessions/intent-router"
     },
     {
-      "path": "./src/builtin/memory/engine"
+      "path": "./src/modules/memory/engine"
     },
     {
       "path": "../model-gateway"
@@ -71,13 +68,13 @@
       "path": "../monitor"
     },
     {
-      "path": "./src/builtin/office/service"
+      "path": "./src/modules/office/service"
     },
     {
       "path": "../tags"
     },
     {
-      "path": "./src/builtin/websearch/service"
+      "path": "./src/modules/websearch/service"
     },
     {
       "path": "../cordis"
@@ -92,25 +89,25 @@
       "path": "../plugin-platform"
     },
     {
-      "path": "./src/builtin/authoring/authoring-guidance"
+      "path": "./src/modules/authoring/authoring-guidance"
     },
     {
-      "path": "./src/builtin/authoring/creator-runtime"
+      "path": "./src/modules/authoring/creator-runtime"
     },
     {
-      "path": "./src/builtin/authoring/optimization-runtime"
+      "path": "./src/modules/authoring/optimization-runtime"
     },
     {
-      "path": "./src/builtin/browser/service"
+      "path": "./src/modules/browser/service"
     },
     {
-      "path": "./src/builtin/browser/playwright"
+      "path": "./src/modules/browser/playwright"
     },
     {
-      "path": "./src/builtin/computer/service"
+      "path": "./src/modules/computer/service"
     },
     {
-      "path": "./src/builtin/computer/cua"
+      "path": "./src/modules/computer/cua"
     },
     {
       "path": "../interaction-contracts"
@@ -119,10 +116,10 @@
       "path": "../interaction-runtime"
     },
     {
-      "path": "src/builtin/connections/service"
+      "path": "src/modules/connections/service"
     },
     {
-      "path": "src/builtin/credentials/service"
+      "path": "src/modules/credentials/service"
     },
     {
       "path": "../asr"
@@ -144,30 +141,30 @@
     }
   ],
   "exclude": [
-    "src/builtin/knowledge/engine/**",
-    "src/builtin/websearch/service/**",
-    "src/builtin/memory/engine/**",
-    "src/builtin/office/service/**",
-    "src/builtin/office/kernel/**",
-    "src/builtin/browser/service/**",
-    "src/builtin/browser/playwright/**",
-    "src/builtin/browser/mcp/**",
-    "src/builtin/computer/service/**",
-    "src/builtin/computer/cua/**",
-    "src/builtin/skills/service/**",
-    "src/builtin/agents/platform/**",
-    "src/builtin/interactions/genui/**",
-    "src/builtin/sessions/service/**",
-    "src/builtin/sessions/intent-router/**",
-    "src/builtin/authoring/optimization-runtime/**",
-    "src/builtin/authoring/authoring-guidance/**",
-    "src/builtin/authoring/agent-optimizer/**",
-    "src/builtin/authoring/skill-optimizer/**",
-    "src/builtin/authoring/agent-creator/**",
-    "src/builtin/authoring/creator-runtime/**",
-    "src/builtin/authoring/skill-creator/**",
-    "src/builtin/credentials/service/**",
-    "src/builtin/connections/service/**",
-    "src/builtin/**/client"
+    "src/modules/knowledge/engine/**",
+    "src/modules/websearch/service/**",
+    "src/modules/memory/engine/**",
+    "src/modules/office/service/**",
+    "src/modules/office/kernel/**",
+    "src/modules/browser/service/**",
+    "src/modules/browser/playwright/**",
+    "src/modules/browser/mcp/**",
+    "src/modules/computer/service/**",
+    "src/modules/computer/cua/**",
+    "src/modules/skills/service/**",
+    "src/modules/agents/platform/**",
+    "src/modules/interactions/genui/**",
+    "src/modules/sessions/service/**",
+    "src/modules/sessions/intent-router/**",
+    "src/modules/authoring/optimization-runtime/**",
+    "src/modules/authoring/authoring-guidance/**",
+    "src/modules/authoring/agent-optimizer/**",
+    "src/modules/authoring/skill-optimizer/**",
+    "src/modules/authoring/agent-creator/**",
+    "src/modules/authoring/creator-runtime/**",
+    "src/modules/authoring/skill-creator/**",
+    "src/modules/credentials/service/**",
+    "src/modules/connections/service/**",
+    "src/modules/**/client"
   ]
 }

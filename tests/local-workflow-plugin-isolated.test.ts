@@ -14,7 +14,7 @@ import {
   WorkflowAuthoringService,
   WorkflowDebugService,
   WorkflowLifecycleService
-} from '@keeco/plugins/builtin/agents';
+} from '@keeco/plugins/agents';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import {
   baseNode,

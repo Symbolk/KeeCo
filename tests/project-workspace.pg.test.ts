@@ -17,12 +17,12 @@ import {
   projectWorkspaceDirectory,
   workspaceGitAvailable
 } from '@keeco/execution-plane';
-import { PgProjectFiles } from '@keeco/plugins/builtin/sessions';
+import { PgProjectFiles } from '@keeco/plugins/sessions';
 import { projectWorkspaceFacts } from '@keeco/session';
 import { buildApp } from '../apps/api/src/app.js';
 import { mkDockerMountableDir } from './helpers/docker-mountable.js';
 import type { RunRecord } from '@keeco/agent-runtime';
-import { projectGitWorkbenchTools } from '../packages/plugins/src/builtin/projects/git-workbench-tools.js';
+import { projectGitWorkbenchTools } from '../packages/plugins/src/modules/projects/git-workbench-tools.js';
 
 const describePg = existsSync(process.env.KEECO_TEST_DATABASE_CONFIG ?? '.local/test-database.yaml')
   ? describe

@@ -3,7 +3,7 @@ import { newEntityId } from '@keeco/ids';
 import type { RunRecord, RunStore, ExecutionBinding } from '@keeco/agent-runtime';
 import type { BrowserPreRunFacts, PreRunCheckResult } from '@keeco/browser-use';
 import { preRunOpenError, verifyBrowserPreRun } from '@keeco/browser-use';
-import type { ToolInvoke } from '@keeco/plugins/builtin/browser';
+import type { ToolInvoke } from '@keeco/plugins/browser';
 import {
   ActiveBrowserResources,
   createBrowserToolInvoker,

@@ -92,8 +92,6 @@ export function lookupPreviewTurn(messages: readonly PreviewMessage[]) {
     : content;
   return (
     typeof text === 'string' &&
-    /搜索|检索|查询|回读|查找|\b(?:search|lookup|look up|agent\.capabilities|agent\.result)\b/i.test(
-      text
-    )
+    /搜索|检索|查询|回读|查找|\b(?:search|lookup|look up|tools\.load|agent\.result)\b/i.test(text)
   );
 }

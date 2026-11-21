@@ -13,8 +13,8 @@ import {
   AppStoreManagementService,
   type AppStoreCatalog,
   type AppStoreInstallations
-} from '@keeco/app-store';
-import { SkillAppStoreSource } from '../../packages/plugins/dist/composition/app-store-skill.js';
+} from '@keeco/plugin-platform/resources';
+import { SkillPublicationSource } from '../../packages/plugins/dist/modules/skills/publication.js';
 export function skillStoreSourceContract(
   open: () => Promise<{
     store: SkillStore;
@@ -41,7 +41,7 @@ export function skillStoreSourceContract(
     };
     const skills = new SkillService(world.store),
       pins = new SkillPublicationService(skills, world.pins);
-    const source = new SkillAppStoreSource(world.catalog, skills, pins, {
+    const source = new SkillPublicationSource(world.catalog, skills, pins, {
       authorize: async (p) => p.kind === 'account' && p.accountId === owner.id,
       owner: async (creation) => creation.creator
     });
@@ -62,8 +62,7 @@ export function skillStoreSourceContract(
         visibility
       });
     const management = new AppStoreManagementService(world.catalog, world.installations, {
-      source,
-      publication: source
+      source
     });
     return { ...world, owner, scope, principal, skills, pins, source, create, publish, management };
   }

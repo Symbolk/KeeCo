@@ -1,12 +1,12 @@
 import { randomBytes } from 'node:crypto';
 import { SecretsBox } from '@keeco/secrets';
-import { notificationPushKeyAad } from '@keeco/notifications';
+import { notificationPushKeyAad } from '@keeco/plugins/notifications';
 import { afterEach, expect, it } from 'vitest';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import webPush from 'web-push';
-import { assertPushEndpoint, createWebPushTransport } from '@keeco/notifications';
+import { assertPushEndpoint, createWebPushTransport } from '@keeco/plugins/notifications';
 const paths: string[] = [];
 afterEach(async () => {
   for (const path of paths.splice(0)) await rm(path, { force: true, recursive: true });

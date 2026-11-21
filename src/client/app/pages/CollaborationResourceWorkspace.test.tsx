@@ -2,39 +2,33 @@ import { App } from 'antd';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { collaborationResourcesApi } from '@keeco/plugins/builtin/sessions/client/api/collaborationResources';
+import { collaborationResourcesApi } from '@keeco/plugins/sessions/client/api/collaborationResources';
 import { CollaborationResourceWorkspace } from './CollaborationResourceWorkspace';
 import { savedResource } from './collaborationResourceTestFixture';
 
-vi.mock(
-  '@keeco/plugins/builtin/sessions/client/api/collaborationChannel',
-  async (importOriginal) => {
-    const actual =
-      await importOriginal<
-        typeof import('@keeco/plugins/builtin/sessions/client/api/collaborationChannel')
-      >();
-    return { ...actual, subscribeCollaborationEvents: vi.fn(() => () => {}) };
-  }
-);
+vi.mock('@keeco/plugins/sessions/client/api/collaborationChannel', async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import('@keeco/plugins/sessions/client/api/collaborationChannel')
+    >();
+  return { ...actual, subscribeCollaborationEvents: vi.fn(() => () => {}) };
+});
 
-vi.mock(
-  '@keeco/plugins/builtin/sessions/client/api/collaborationResources',
-  async (importOriginal) => {
-    const actual =
-      await importOriginal<
-        typeof import('@keeco/plugins/builtin/sessions/client/api/collaborationResources')
-      >();
-    return {
-      ...actual,
-      collaborationResourcesApi: {
-        list: vi.fn(),
-        save: vi.fn(),
-        history: vi.fn(),
-        reconcile: vi.fn()
-      }
-    };
-  }
-);
+vi.mock('@keeco/plugins/sessions/client/api/collaborationResources', async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import('@keeco/plugins/sessions/client/api/collaborationResources')
+    >();
+  return {
+    ...actual,
+    collaborationResourcesApi: {
+      list: vi.fn(),
+      save: vi.fn(),
+      history: vi.fn(),
+      reconcile: vi.fn()
+    }
+  };
+});
 
 vi.mock('./collaborationArtifactWorkspace', () => ({
   CollaborationArtifactWorkspace: ({

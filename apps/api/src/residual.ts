@@ -5,7 +5,7 @@ import {
   SkillError,
   type SkillImportService,
   type SkillImportRequest
-} from '@keeco/plugins/builtin/skills';
+} from '@keeco/plugins/skills';
 import { GatewaySecurityPolicyService } from '@keeco/model-gateway';
 import { newEntityId } from '@keeco/ids';
 import { MonthlyBudgetService, MonthlyBudgetError } from '@keeco/usage';

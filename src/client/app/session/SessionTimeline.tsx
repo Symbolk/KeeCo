@@ -3,10 +3,12 @@ import { transcriptPolicy } from './sessionTranscriptPolicy';
 import { AuthContext } from '@keeco/shared/auth/AuthContext';
 import { DecisionMarker, DecisionMarkers } from '../kee/DecisionMarker';
 import { discussionAuthor } from './discussionAuthor';
+import CollaborationActivity, { memberActivityRows, MemberJoinCard } from './CollaborationActivity';
+import { withMemberArrivals, type SessionAgentMember } from './memberConversation';
 import { planSummary } from '@keeco/components/advanced/conversation/dsh/plan-summary';
 import { ReasoningRow } from '@keeco/components/advanced/conversation/dsh/ReasoningRow';
 import { DisclosureRow } from '@keeco/components/advanced/conversation/dsh/DisclosureRow';
-import { providerFailure, failureText } from './executionFailure';
+import { providerFailure, failureText, knownFailureText } from './executionFailure';
 import { callFamily, record, savedPageMessages } from './callPresentation';
 import type { SessionTimelineEntry } from '@keeco/shared/pluginUI/session';
 import { remoteSessionLink, useRemoteSession } from './SessionAccess';
@@ -67,10 +69,10 @@ import {
   Undo2
 } from 'lucide-react';
 import RunTree from './RunTree';
-import CollaborationActivity from './CollaborationActivity';
 import SessionNavigation, { type SessionNavigationEntry } from './SessionNavigation';
 import { parallelDelegations, presentCall } from './callPresentation';
 import ProcessDisclosure from './ProcessDisclosure';
+import ConversationProcessFlow from './ConversationProcessFlow';
 import { SessionUserBubble, SessionUserMessage } from './SessionUserBubble';
 import {
   LiveElapsed,
@@ -86,6 +88,7 @@ import {
   liveRootRunId,
   timeOf,
   type PresentationEntry,
+  type ReplyFailureKind,
   type TimelineEntry,
   type TurnEntry
 } from './timelinePresentation';
@@ -127,7 +130,11 @@ export interface BranchFrom {
 
 interface SessionTimelineProps {
   /** Compact assistant entry: current exchange and results; full history remains in the main session. */
-  presentation?: 'full' | 'assistant';
+  presentation?: 'full' | 'assistant' | 'member';
+  /** Participants whose admissions open a member conversation. */
+  collaboration?:
+    | { members: readonly SessionAgentMember[]; onOpen: (key: string, name: string) => void }
+    | undefined;
   /** An existing task that continues alongside the conversation; presentation only. */
   backgroundRunIds?: readonly string[];
   supplementalEntries?: readonly SessionTimelineEntry[];
@@ -228,35 +235,9 @@ interface ItemPayload {
 const payloadOf = (item: SessionItemView): ItemPayload =>
   (item.payload && typeof item.payload === 'object' ? item.payload : {}) as ItemPayload;
 
-function FailureMessage({
-  item,
-  onContinueRead,
-  items
-}: {
-  item: SessionItemView;
-  onContinueRead?: ((callId: string) => Promise<void>) | undefined;
-  items: readonly SessionItemView[];
-}): JSX.Element {
-  useInterfaceLanguage();
-  const [copyFailed, setCopyFailed] = useState(false);
-  const payload = payloadOf(item);
-  // Use only this run's model binding, never the current selector or the
-  // person's enterprise membership. History keeps its original resource owner.
-  const modelCall = payload.runId
-    ? items.findLast(
-        (candidate) =>
-          candidate.kind === 'call' &&
-          payloadOf(candidate).runId === payload.runId &&
-          presentCall(candidate.payload).identity === 'model.generate'
-      )
-    : undefined;
-  const enterpriseProvided = modelCall ? payloadOf(modelCall).enterpriseProvided : undefined;
-  const text = failureText(payload, enterpriseProvided);
-  const code = providerFailure(payload)?.code ?? payload.failure?.code;
-  const [continuing, setContinuing] = useState(false);
-  const [continueError, setContinueError] = useState('');
+function savedReadCallId(payload: ItemPayload, items: readonly SessionItemView[]) {
   const savedRead =
-    code === 'recovery_unavailable' &&
+    payload.failure?.code === 'recovery_unavailable' &&
     payload.runId &&
     items.findLast((candidate) => {
       if (candidate.kind !== 'call' || payloadOf(candidate).runId !== payload.runId) return false;
@@ -269,8 +250,32 @@ function FailureMessage({
         !!payloadOf(candidate).callId
       );
     });
-  const savedCallId = savedRead ? payloadOf(savedRead).callId : undefined;
-  const authenticationFailed = code === 'provider_authentication_failed';
+  return savedRead ? payloadOf(savedRead).callId : undefined;
+}
+
+function compactFailureKind(
+  item: SessionItemView,
+  items: readonly SessionItemView[]
+): ReplyFailureKind | undefined {
+  const payload = payloadOf(item);
+  if (
+    payload.status !== 'failed' ||
+    (payload.lastEventType !== 'run.settled' && !payload.modelMessageProjection)
+  )
+    return undefined;
+  const provider = providerFailure(payload);
+  // These failures have their own content-policy or device-access guidance.
+  if (provider) {
+    if (
+      provider.code.startsWith('model_dlp_') ||
+      provider.code === 'device_access_revoked' ||
+      provider.code === 'connected_model_not_authorized'
+    )
+      return undefined;
+    return 'model';
+  }
+  const code = payload.failure?.code;
+  if (code === 'model_unavailable') return 'model';
   const taskBlocked =
     code === 'task_blocked' ||
     (code === 'bridge_settled_failed' &&
@@ -285,34 +290,66 @@ function FailureMessage({
           typeof result.summary === 'string'
         );
       }));
-  const hasSavedReply = items.some(
-    (candidate) =>
-      candidate.kind === 'agent_message' &&
-      payloadOf(candidate).runId === payload.runId &&
-      !!(
-        payloadOf(candidate).text ||
-        payloadOf(candidate).summary ||
-        payloadOf(candidate).outputLength
-      )
+  if (taskBlocked) return 'blocked';
+  if (knownFailureText(payload) || savedReadCallId(payload, items)) return undefined;
+  return 'incomplete';
+}
+
+const failureTitles: Record<ReplyFailureKind, string> = {
+  model: '模型没能完成这次回复',
+  blocked: '任务未完成',
+  incomplete: '这次回复未完成'
+};
+
+function replyFailureDescription(kind: ReplyFailureKind, turn?: TurnEntry) {
+  if (turn?.files.some((entry) => entry.kind === 'item' && entry.item.kind === 'artifact_version'))
+    return interfaceCopy('文件已经生成，可以先打开看看。需要调整的话，告诉我想改哪里就好。');
+  if (kind === 'blocked') return interfaceCopy('你可以补充相关信息，或告诉 KeeCo 换一种做法。');
+  if (
+    turn?.incomplete?.steps.length ||
+    turn?.surfaces.some(
+      (entry) =>
+        entry.kind === 'item' &&
+        (entry.item.kind === 'surface' ||
+          entry.item.process?.status === 'succeeded' ||
+          payloadOf(entry.item).status === 'partial')
+    )
+  )
+    return interfaceCopy('你可以直接说「继续」，也可以补充新的要求。');
+  return interfaceCopy('你可以稍后在这段对话里说「再试一次」，不用重新输入刚才的请求。');
+}
+
+function ReplyFailureCard({ kind, turn }: { kind: ReplyFailureKind; turn?: TurnEntry }) {
+  return (
+    <div className="sess-reply-failure-card" role="status">
+      <CircleAlert size={16} strokeWidth={1.7} aria-hidden />
+      <div>
+        <strong>{interfaceCopy(failureTitles[kind])}</strong>
+        <p>{replyFailureDescription(kind, turn)}</p>
+      </div>
+    </div>
   );
-  const title = savedCallId
-    ? interfaceCopy('回复生成中断')
-    : authenticationFailed
-      ? interfaceCopy('模型服务认证失败')
-      : taskBlocked
-        ? interfaceCopy(hasSavedReply ? '任务未完成，已有回复已保留' : '任务受阻，尚未完成')
-        : interfaceCopy('这次回复未完成');
-  const description = savedCallId
-    ? interfaceCopy('已读取的网页内容已保留。')
-    : authenticationFailed
-      ? enterpriseProvided === true
-        ? interfaceCopy('企业模型的服务凭据需要检查，请联系管理员处理。')
-        : enterpriseProvided === false
-          ? interfaceCopy('请检查这个模型配置的 API Key 是否有效。')
-          : interfaceCopy('请检查模型服务凭据；企业提供的模型请联系管理员处理。')
-      : taskBlocked
-        ? interfaceCopy('任务仍有未完成事项，请查看回复中的具体原因。已有内容已保留。')
-        : text;
+}
+
+function FailureMessage({
+  item,
+  onContinueRead,
+  items
+}: {
+  item: SessionItemView;
+  onContinueRead?: ((callId: string) => Promise<void>) | undefined;
+  items: readonly SessionItemView[];
+}): JSX.Element {
+  useInterfaceLanguage();
+  const [copyFailed, setCopyFailed] = useState(false);
+  const payload = payloadOf(item);
+  const text = failureText(payload);
+  const code = providerFailure(payload)?.code ?? payload.failure?.code;
+  const [continuing, setContinuing] = useState(false);
+  const [continueError, setContinueError] = useState('');
+  const savedCallId = savedReadCallId(payload, items);
+  const title = savedCallId ? interfaceCopy('回复生成中断') : interfaceCopy('这次回复未完成');
+  const description = savedCallId ? interfaceCopy('已读取的网页内容已保留。') : text;
   const diagnostic = [
     interfaceCopy('错误标识：{{v0}}', {
       v0: code && /^[a-zA-Z0-9_.:-]{1,100}$/.test(code) ? code : interfaceCopy('未记录')
@@ -337,9 +374,6 @@ function FailureMessage({
           <span>{title}</span>
         </div>
         <p className="sess-failure-description">{description}</p>
-        {authenticationFailed ? (
-          <p className="sess-failure-hint">{interfaceCopy('你也可以在下方换个模型，重新发送。')}</p>
-        ) : null}
       </div>
       {savedCallId && onContinueRead ? (
         <ActionButton
@@ -679,6 +713,8 @@ function AgentMessageItem({
   item,
   deliveredFileIds,
   text: savedText,
+  memberReport = false,
+  compactFailure = false,
   preview,
   summaryPreview,
   pageLabel,
@@ -688,6 +724,8 @@ function AgentMessageItem({
   item?: SessionItemView;
   deliveredFileIds?: readonly string[] | undefined;
   text?: string;
+  compactFailure?: boolean;
+  memberReport?: boolean;
   preview?: string;
   summaryPreview?: string;
   pageLabel?: string | undefined;
@@ -718,7 +756,7 @@ function AgentMessageItem({
     return <></>;
   return (
     <div className="sess-message" data-role="agent" data-item-id={item ? item.itemId : undefined}>
-      {reasoning ? (
+      {reasoning && !compactFailure ? (
         <ReasoningRow
           text={reasoning.trim() === String(text ?? '').trim() ? '' : reasoning}
           title={interfaceCopy('思考过程')}
@@ -740,6 +778,7 @@ function AgentMessageItem({
           <SessionMessageText
             text={text}
             deliveredFileIds={deliveredFileIds}
+            memberReport={memberReport}
             streaming={streaming}
             finalAnswer={payload.phase === 'final_answer'}
           />
@@ -758,7 +797,10 @@ function AgentMessageItem({
           {interfaceCopy('结果待核对，以上为已保存的部分内容。')}
         </span>
       ) : null}
-      {payload.externalActivity && payload.interrupted && payload.status !== 'unknown' ? (
+      {!compactFailure &&
+      payload.externalActivity &&
+      payload.interrupted &&
+      payload.status !== 'unknown' ? (
         <span className="sess-item-flag" role="note">
           {payload.status === 'canceled'
             ? interfaceCopy('已停止，以上为部分内容。')
@@ -783,7 +825,7 @@ function AgentMessageItem({
                   : interfaceCopy('正在读取已保存的回复。')}
         </span>
       ) : null}
-      {payload.interrupted ? (
+      {payload.interrupted && !compactFailure ? (
         <span className="sess-item-flag" role="note">
           {payload.status === 'cancelled'
             ? interfaceCopy('已停止，以上为部分内容。')
@@ -865,7 +907,15 @@ const PLAN_STATUS: Record<string, string> = {
 };
 
 /** `live`: the plan of the running turn, kept above its status line. */
-function PlanItem({ item, live }: { item: SessionItemView; live?: boolean }): JSX.Element {
+function PlanItem({
+  item,
+  live,
+  completedOnly = false
+}: {
+  item: SessionItemView;
+  live?: boolean;
+  completedOnly?: boolean;
+}): JSX.Element {
   useInterfaceLanguage();
   const payload = payloadOf(item);
   const [expanded, setExpanded] = useState(false);
@@ -900,7 +950,8 @@ function PlanItem({ item, live }: { item: SessionItemView; live?: boolean }): JS
     );
   const steps = payload.steps ?? [];
   const summary = planSummary(steps.map((step) => ({ content: step.text, status: step.status })));
-  const done = summary.done;
+  const visibleSteps = completedOnly ? steps.filter((step) => step.status === 'completed') : steps;
+  const summaryText = completedOnly ? visibleSteps.at(-1)?.text : summary.activeContent;
   const objective = payload.text ?? payload.objective ?? payload.summary;
   return (
     <section
@@ -922,9 +973,9 @@ function PlanItem({ item, live }: { item: SessionItemView; live?: boolean }): JS
         contentLayoutClassName="sess-dsh-tool-content"
         collapsedContent={
           <span>
-            {steps.length ? `${done}/${steps.length}` : null}
-            {!expanded && summary.activeContent
-              ? ` · ${summary.activeContent}${summary.activeExtra ? ` +${summary.activeExtra}` : ''}`
+            {steps.length ? `${summary.done}/${steps.length}` : null}
+            {!expanded && summaryText
+              ? ` · ${summaryText}${!completedOnly && summary.activeExtra ? ` +${summary.activeExtra}` : ''}`
               : ''}
           </span>
         }
@@ -942,9 +993,9 @@ function PlanItem({ item, live }: { item: SessionItemView; live?: boolean }): JS
                 : ''}
         </p>
       ) : null}
-      {expanded && steps.length ? (
+      {expanded && visibleSteps.length ? (
         <ol className="sess-plan-steps">
-          {steps.map((step, index) => (
+          {visibleSteps.map((step, index) => (
             <li key={index} data-status={step.status}>
               <span className="sess-plan-mark" aria-hidden>
                 {step.status === 'completed' ? (
@@ -986,10 +1037,15 @@ function AgentTurn({
   actions?: ReactNode;
 }): JSX.Element {
   useInterfaceLanguage();
-  const answer = turn.answer ? renderEntry(turn.answer) : null;
+  const incomplete = turn.incomplete;
   const renderStep = (entry: TimelineEntry) =>
     entry.kind === 'item' && entry.item.kind === 'plan' ? (
-      <PlanItem key={entry.item.itemId} item={entry.item} live={entry === turn.plan} />
+      <PlanItem
+        key={entry.item.itemId}
+        item={entry.item}
+        live={entry === turn.plan}
+        completedOnly={!!incomplete}
+      />
     ) : (
       renderEntry(entry)
     );
@@ -1040,7 +1096,17 @@ function AgentTurn({
       data-running={turn.running || undefined}
     >
       {!compact && !turn.continuesHeading && <AgentHeading profile={profile} />}
-      {compact && !turn.process?.attention ? (
+      {incomplete ? (
+        <ConversationProcessFlow
+          sessionId={state.session?.id}
+          entries={incomplete.steps}
+          settled
+          open
+          urgent={(entry) => entry.kind === 'item' && entry.item.kind !== 'call'}
+          parallelGroup={() => undefined}
+          renderEntry={renderStep}
+        />
+      ) : compact && !turn.process?.attention ? (
         <>
           {turn.process?.outcome === 'failed' || needsRecovery ? (
             <p role="status">{interfaceCopy('调用未完成，请查看完整记录处理')}</p>
@@ -1049,13 +1115,13 @@ function AgentTurn({
             entries={turn.process?.entries ?? turn.inline}
             renderEntry={(entry) => {
               if (entry.kind !== 'item') return [];
-              if (entry.item.kind === 'question') return renderEntry(entry);
+              if (entry.memberArrival || entry.item.kind === 'question') return renderEntry(entry);
               return callFamily([entry.item], items)
                 .filter((item) => item.kind === 'call' && approvalResultStatus(item.payload))
                 .map((item) => <ApprovalResult key={item.itemId} item={item} items={items} />);
             }}
           />
-          {answer}
+          {turn.answer ? renderEntry(turn.answer) : null}
         </>
       ) : (
         <ProcessDisclosure
@@ -1083,13 +1149,14 @@ function AgentTurn({
       ) : null}
       {!groupActivity && liveStatus}
       {turn.notices.map(renderEntry)}
-      {actions}
+      {incomplete ? <ReplyFailureCard kind={incomplete.kind} turn={turn} /> : actions}
     </article>
   );
 }
 
 export default function SessionTimeline({
   presentation = 'full',
+  collaboration,
   backgroundRunIds = [],
   state,
   agentProfile,
@@ -1199,6 +1266,18 @@ export default function SessionTimeline({
   const historyThreshold = 240;
 
   const items = useMemo(() => orderedItems(state), [state.items, state.itemOrder, state.inputs]);
+  const failureCards = useMemo(() => {
+    const kinds = new Map<string, ReplyFailureKind>();
+    const runs = new Set<string>();
+    for (const item of items) {
+      const kind = compactFailureKind(item, items);
+      if (!kind) continue;
+      kinds.set(item.itemId, kind);
+      const runId = payloadOf(item).runId;
+      if (runId) runs.add(runId);
+    }
+    return { kinds, runs };
+  }, [items]);
   const memberRequests = useMemo(
     () =>
       new Map(
@@ -1237,7 +1316,15 @@ export default function SessionTimeline({
     () => assembleSessionConversation(state, assembler),
     [state, assembler, processDefinitions]
   );
-  const entries = useMemo(() => presentationEntries(state, conversation), [state, conversation]);
+  const entries = useMemo(
+    () =>
+      withMemberArrivals(
+        presentationEntries(state, conversation, failureCards.kinds),
+        collaboration?.members ?? [],
+        state
+      ),
+    [state, conversation, failureCards, collaboration?.members]
+  );
   const parallel = useMemo(() => parallelDelegations(items), [items]);
   // Incoming data, not reveal animation, scrolling, or an expanded disclosure.
   const receivedPreviews = useMemo(
@@ -1418,6 +1505,28 @@ export default function SessionTimeline({
     }
     return grouped;
   }, [entries]);
+
+  const memberRows = useMemo(
+    () => memberActivityRows(collaboration?.members ?? [], state, viewer),
+    [collaboration?.members, state, viewer, interfaceLanguage]
+  );
+  const memberRowsByKey = useMemo(() => new Map(memberRows.map((r) => [r.key, r])), [memberRows]);
+  // A newest-first history window can begin halfway through a collaboration. Fetch the
+  // preceding page once so its initiating message and early delegates can appear together.
+  const rosterHistoryKey = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (
+      !hasOlder ||
+      loadingOlder ||
+      !onLoadOlder ||
+      !memberRows.length ||
+      rounds[0]?.key !== 'lead' ||
+      rosterHistoryKey.current === sessionKey
+    )
+      return;
+    rosterHistoryKey.current = sessionKey;
+    void onLoadOlder();
+  }, [hasOlder, loadingOlder, memberRows.length, rounds, onLoadOlder, sessionKey]);
 
   const inheritedRounds = useMemo(() => {
     const grouped: {
@@ -1601,7 +1710,11 @@ export default function SessionTimeline({
         tabIndex={text ? undefined : 0}
       >
         {text ? <CopyButton text={text} label={interfaceCopy('复制回复')} /> : null}
-        {!remoteSession && text && !draft && turn.answer?.kind === 'item' ? (
+        {presentation !== 'member' &&
+        !remoteSession &&
+        text &&
+        !draft &&
+        turn.answer?.kind === 'item' ? (
           <ReplyFeedback
             key={`${turn.answer.item.sessionId}:${turn.answer.item.itemId}`}
             sessionId={turn.answer.item.sessionId}
@@ -1629,6 +1742,12 @@ export default function SessionTimeline({
 
   const renderEntry = (entry: PresentationEntry): JSX.Element | null => {
     if (entry.kind === 'item') {
+      if (entry.memberArrival && collaboration) {
+        const row = memberRowsByKey.get(entry.memberArrival);
+        return row ? (
+          <MemberJoinCard key={entry.item.itemId} row={row} onOpen={collaboration.onOpen} />
+        ) : null;
+      }
       const node = conversation.byId.get(entry.item.itemId);
       if (
         node &&
@@ -1671,6 +1790,8 @@ export default function SessionTimeline({
     }
     const item = entry.item;
     const payload = payloadOf(item);
+    const failureKind = failureCards.kinds.get(item.itemId);
+    if (failureKind) return <ReplyFailureCard key={item.itemId} kind={failureKind} />;
     if (
       payload.lastEventType === 'run.settled' &&
       ['failed', 'canceled', 'cancelled'].includes(payload.status ?? '')
@@ -1717,6 +1838,10 @@ export default function SessionTimeline({
           <Fragment key={item.itemId}>
             <AgentMessageItem
               item={item}
+              memberReport={presentation === 'member'}
+              compactFailure={
+                entry.retainedStep || (!!payload.runId && failureCards.runs.has(payload.runId))
+              }
               deliveredFileIds={payload.runId ? deliveredFilesByRun.get(payload.runId) : undefined}
               pageLabel={savedPages.get(
                 JSON.stringify([payload.runId, record(item.payload)?.callId])
@@ -1740,9 +1865,13 @@ export default function SessionTimeline({
               executionRelation
               key={item.itemId}
               item={item}
-              children={items.filter(
-                (child) => child.kind === 'call' && child.parentItemId === item.itemId
-              )}
+              children={
+                entry.retainedStep
+                  ? []
+                  : items.filter(
+                      (child) => child.kind === 'call' && child.parentItemId === item.itemId
+                    )
+              }
               descendants={items}
               parallel={parallel}
               onOpenArtifact={onOpenArtifact}
@@ -1978,7 +2107,7 @@ export default function SessionTimeline({
 
   const timeline = (
     <div className="sess-timeline-frame" data-presentation={presentation}>
-      {!draft && presentation === 'full' ? (
+      {!draft && presentation !== 'assistant' ? (
         <SessionNavigation
           key={sessionKey}
           entries={navigationEntries}
@@ -2030,7 +2159,6 @@ export default function SessionTimeline({
           }}
         >
           <div className="sess-chat-projection">
-            <CollaborationActivity items={items} hasOlder={hasOlder} />
             {state.session?.nativeHistory?.state === 'unavailable' && (
               <p className="sess-muted" role="status">
                 {interfaceCopy('历史暂未加载，请刷新重试。')}
@@ -2150,6 +2278,13 @@ export default function SessionTimeline({
               ))}
           </div>
           {children}
+          {collaboration && memberRows.length > 0 && (
+            <CollaborationActivity
+              rows={memberRows}
+              onOpen={collaboration.onOpen}
+              onLoadOlder={hasOlder && !loadingOlder ? onLoadOlder : undefined}
+            />
+          )}
         </div>
         {!pinned ? (
           <ConversationContentButton

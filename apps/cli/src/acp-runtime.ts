@@ -45,7 +45,7 @@ import { SecretsBox } from '@keeco/secrets';
 import { Context, type Fiber } from '@keeco/cordis';
 import { createPgRateWindows } from '@keeco/quota';
 import { PgUsageOutboxStore, PgUsageStore } from '@keeco/usage';
-import { PgSessionAdmission, PgSessionStore } from '@keeco/plugins/builtin/sessions';
+import { PgSessionAdmission, PgSessionStore } from '@keeco/plugins/sessions';
 import {
   PgModelCatalogStore,
   ProviderCredentialResolver,

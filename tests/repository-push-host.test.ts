@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import { repositoryPushArguments } from '@keeco/plugins/builtin/project-files';
+import { repositoryPushArguments } from '@keeco/plugins/project-files';
 import { startPersonalLocal, type PersonalLocalRuntime } from '../apps/api/src/local-entry.js';
 
 const execute = promisify(execFile);

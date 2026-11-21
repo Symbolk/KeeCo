@@ -75,3 +75,45 @@ it('removes private bases from public SDP and confines legacy ICE to its approve
   await expect(resolvePeerStun('stun:169.254.169.254:3478')).rejects.toThrow();
   await expect(resolvePeerStun('stun:8.8.8.8:3478')).resolves.toEqual(['8.8.8.8', 3478]);
 });
+
+it('accepts relay candidates only against an explicitly configured TURN server', async () => {
+  const { allowedRelayAddress, resolvePeerIceServer } = await import('@keeco/connections');
+  const turn = { address: ['8.8.8.8', 3478] as const, username: 'relay', password: 'secret' };
+  const withTurn = { ...policy, turn };
+  const relayLine = (address: string, port = 40000) =>
+    [
+      'v=0',
+      'm=application 9 UDP/DTLS/SCTP webrtc-datachannel',
+      `a=candidate:1 1 udp 2130706431 ${address} ${port} typ relay`
+    ].join('\r\n');
+  // Without TURN, a relay candidate is denied regardless of address.
+  expect(() => validatePeerSdp(relayLine('8.8.8.8'), policy)).toThrow('peer_ice_candidate_denied');
+  // With TURN, only the configured server's address is accepted.
+  expect(() => validatePeerSdp(relayLine('8.8.8.8'), withTurn)).not.toThrow();
+  expect(() => validatePeerSdp(relayLine('9.9.9.9'), withTurn)).toThrow(
+    'peer_ice_candidate_denied'
+  );
+  expect(() => validatePeerSdp(relayLine('192.168.1.5'), withTurn)).toThrow();
+  expect(allowedRelayAddress('8.8.8.8', withTurn)).toBe(true);
+  expect(allowedRelayAddress('9.9.9.9', withTurn)).toBe(false);
+  expect(allowedRelayAddress('8.8.8.8', policy)).toBe(false);
+  // Host/srflx rules are unchanged when TURN is present.
+  expect(() => validatePeerSdp(sdp('8.8.8.8'), withTurn)).not.toThrow();
+  expect(() => validatePeerSdp(sdp('192.168.1.5'), withTurn)).toThrow();
+  // TURN resolution requires public addresses and paired credentials.
+  await expect(resolvePeerIceServer({ url: 'turn:8.8.8.8:3478' })).rejects.toThrow(
+    'peer_ice_server_invalid'
+  );
+  await expect(
+    resolvePeerIceServer({ url: 'turn:8.8.8.8:3478', username: 'relay' })
+  ).rejects.toThrow('peer_ice_server_invalid');
+  await expect(
+    resolvePeerIceServer({ url: 'turn:8.8.8.8:3478', username: 'relay', credential: 'secret' })
+  ).resolves.toEqual({ address: ['8.8.8.8', 3478], username: 'relay', password: 'secret' });
+  await expect(
+    resolvePeerIceServer({ url: 'turn:127.0.0.1:3478', username: 'r', credential: 's' })
+  ).rejects.toThrow('peer_ice_server_invalid');
+  await expect(
+    resolvePeerIceServer({ url: 'stun:8.8.8.8:3478', username: 'r', credential: 's' })
+  ).rejects.toThrow('peer_ice_server_invalid');
+});

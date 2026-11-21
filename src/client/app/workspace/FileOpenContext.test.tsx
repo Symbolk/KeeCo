@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -7,6 +8,7 @@ import { PersonalFilesBrowser } from './PersonalFilesBrowser';
 import type { FileEntry } from './FileEntries';
 const read = vi.hoisted(() => vi.fn());
 vi.mock('@keeco/shared/api', () => ({ apiQuery: read, apiRequest: vi.fn() }));
+vi.mock('../session/sessionApi', () => ({ listSessions: async () => ({ sessions: [] }) }));
 vi.mock('@keeco/shared/auth', () => ({ useAuth: () => ({ user: null }) }));
 const entry: FileEntry = {
   id: 'server-document',
@@ -28,9 +30,11 @@ it('opens a file from the existing personal filesystem through the host, preserv
   const open = vi.fn(() => true);
   render(
     <MemoryRouter>
-      <FileOpenProvider openFile={open}>
-        <PersonalFilesBrowser compact />
-      </FileOpenProvider>
+      <QueryClientProvider client={new QueryClient()}>
+        <FileOpenProvider openFile={open}>
+          <PersonalFilesBrowser compact />
+        </FileOpenProvider>
+      </QueryClientProvider>
     </MemoryRouter>
   );
   fireEvent.doubleClick(await screen.findByRole('button', { name: /方案.md/ }));

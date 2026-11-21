@@ -13,17 +13,17 @@ import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { ConnectionsService, createConnectionsPlugin } from '@keeco/connections';
 import {
   createAgendaService,
-  createMeetingAgendaPlugin,
   createSqliteAgendaStore,
   type AgendaMeetingPort
-} from '@keeco/plugins/builtin/meeting-agenda';
+} from '@keeco/plugins/agenda';
+import { createMeetingAgendaPlugin } from '@keeco/plugins/agenda';
 import {
   createFeishuConnectionPlugin,
   createFeishuApi,
   createFeishuAuth,
   createFeishuCalendarConnector,
   FEISHU_CALLBACK_PATH
-} from '@keeco/plugins/builtin/connections/feishu';
+} from '@keeco/plugins/feishu';
 import { mountFeishuConnection } from '../apps/api/src/feishu-connection.js';
 
 const clean: (() => Promise<unknown>)[] = [];

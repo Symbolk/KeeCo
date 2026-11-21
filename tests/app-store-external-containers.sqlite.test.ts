@@ -2,12 +2,12 @@ import { expect, it, vi } from 'vitest';
 import { AsyncResource } from 'node:async_hooks';
 import { testReceipt } from './helpers/app-store-preparation.js';
 import { credentialKey } from '@keeco/credentials';
-import { SqliteAppStoreInstallations } from '@keeco/app-store';
+import { SqliteAppStoreInstallations } from '@keeco/plugin-platform/resources';
 import {
   SqliteExternalAppContainers,
   type ExternalAppContainerAccess,
   type ExternalAppContainerData
-} from '../apps/api/src/app-store-external-containers.js';
+} from '../apps/api/src/plugin-resource-external-containers.js';
 import { credentialConsumptionFixture } from './helpers/app-store-credential-consumption.js';
 
 async function fixture() {

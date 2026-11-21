@@ -63,7 +63,7 @@ export default defineConfig({
     include: [
       'apiProxyTarget.test.ts',
       '{app,admin,shared,components}/**/*.test.{ts,tsx}',
-      '../../packages/plugins/src/builtin/**/client/**/*.test.{ts,tsx}'
+      '../../packages/plugins/src/modules/**/client/**/*.test.{ts,tsx}'
     ],
     exclude: ['node_modules/**', '**/*.browser.test.ts']
   }

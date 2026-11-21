@@ -15,8 +15,9 @@ import {
   type ConversationNode
 } from '@keeco/session/conversation';
 import { orderedItems } from './sessionReducer';
+export type ReplyFailureKind = 'model' | 'blocked' | 'incomplete';
 export type TimelineEntry =
-  | { kind: 'item'; item: SessionItemView }
+  | { kind: 'item'; item: SessionItemView; retainedStep?: true; memberArrival?: string }
   | { kind: 'preview'; itemId: string; runId?: string | undefined };
 export interface ProcessEntry {
   kind: 'process';
@@ -68,6 +69,8 @@ export interface TurnEntry {
   /** Latest version of each file produced in the turn, then file notices. */
   files: TimelineEntry[];
   notices: TimelineEntry[];
+  /** Public work already performed, in recorded order, before the final failure card. */
+  incomplete?: { kind: ReplyFailureKind; steps: TimelineEntry[] };
   running: boolean;
   /** The active checklist is also retained in its chronological step position. */
   plan?: TimelineEntry;
@@ -86,6 +89,7 @@ export type PresentationEntry = TimelineEntry | TurnEntry;
 function hasVisibleTurnContent(turn: TurnEntry): boolean {
   return !!(
     turn.running ||
+    turn.incomplete ||
     turn.answer ||
     turn.inline.length ||
     turn.surfaces.length ||
@@ -171,6 +175,37 @@ function newestFile(entries: TimelineEntry[], candidate: TimelineEntry): Timelin
   return entries.map((entry, index) => (index === same ? candidate : entry));
 }
 
+/** A stopped turn may have produced public text or completed part of a
+ * checklist even if the enclosing item never reached a successful status. */
+function hasRetainedWork(node: ConversationNode, plan: ConversationNode | undefined): boolean {
+  const { item, process } = node;
+  if (
+    !item ||
+    process.visibility === 'trajectory' ||
+    process.role === 'control' ||
+    process.kind === 'model'
+  )
+    return false;
+  const payload = record(item.payload);
+  if (payload?.lastEventType === 'process.updated') return process.status === 'succeeded';
+  if (item.kind === 'agent_message')
+    return !!(
+      payload?.text ||
+      payload?.summary ||
+      payload?.pluginDelivery ||
+      payload?.applicationDelivery
+    );
+  if (item.kind === 'plan') {
+    if (payload?.goalId) return payload.status === 'complete';
+    return (
+      node === plan &&
+      Array.isArray(payload?.steps) &&
+      payload.steps.some((step) => record(step)?.status === 'completed')
+    );
+  }
+  return process.status === 'succeeded';
+}
+
 export function assembleSessionConversation(
   state: SessionViewState,
   assembler = new ConversationAssembler()
@@ -197,7 +232,8 @@ export function assembleSessionConversation(
  * and chooses placement; it never compares reply text or recognizes tool names. */
 export function presentationEntries(
   state: SessionViewState,
-  snapshot = assembleSessionConversation(state)
+  snapshot = assembleSessionConversation(state),
+  failureKinds?: ReadonlyMap<string, ReplyFailureKind>
 ): PresentationEntry[] {
   const liveRunId = liveRootRunId(state);
   const inputOfRun = new Map<string, number>();
@@ -468,6 +504,37 @@ export function presentationEntries(
       !!resuming ||
       (!settled &&
         (!!waiting || liveNodes.length > 0 || (!!liveRunId && runIds.includes(liveRunId))));
+    const failureNotice =
+      !turn.running &&
+      failureKinds?.size &&
+      [...turn.notices, ...(turn.answer ? [turn.answer] : [])].findLast(
+        (entry) =>
+          entry.kind === 'item' &&
+          failureKinds.has(entry.item.itemId) &&
+          record(entry.item.payload)?.runId === currentRunId
+      );
+    if (failureNotice && failureNotice.kind === 'item') {
+      // Files and result surfaces already have their own seats. Read call nodes
+      // individually so a failed parent cannot hide its successful children.
+      turn.incomplete = {
+        kind: failureKinds.get(failureNotice.item.itemId)!,
+        steps: nodes.flatMap((node): TimelineEntry[] => {
+          if (!node.item || failureKinds.has(node.key)) return [];
+          if (
+            node !== answer &&
+            (node.process.role === 'result' ||
+              ['resource_notice', 'artifact_version'].includes(node.item.kind))
+          )
+            return [];
+          return hasRetainedWork(node, plan)
+            ? [{ kind: 'item', item: node.item, retainedStep: true }]
+            : [];
+        })
+      };
+      turn.notices = turn.notices.filter(
+        (entry) => entry.kind !== 'item' || !failureKinds.has(entry.item.itemId)
+      );
+    }
     if (turn.running) {
       const live = liveNodes.at(-1);
       turn.live = pendingQuestion?.item

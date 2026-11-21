@@ -77,7 +77,15 @@ describe('management menu availability', () => {
       const layoutKeys = getAdminMenuLayout(view).flatMap((node) =>
         'itemKey' in node ? [node.itemKey] : node.children.map((child) => child.itemKey)
       );
-      expect(layoutKeys.sort()).toEqual(items.map((item) => item.key).sort());
+      // These routes have documentation and direct links but no tenant sidebar entry.
+      const routeOnly = view === 'tenant' ? ['gateway-security', 'speech-recognition'] : [];
+      expect(layoutKeys.sort()).toEqual(
+        items
+          .map((item) => item.key)
+          .filter((key) => !routeOnly.includes(key))
+          .sort()
+      );
+      for (const key of routeOnly) expect(items.find((item) => item.key === key)?.to).toBeTruthy();
     }
     expect(tenant.find((item) => item.key === 'agent-runtime-observability')).toBeDefined();
     expect(tenant.find((item) => item.key === 'usage')?.to).toBe('/tenant/usage?tid=tenant-a');

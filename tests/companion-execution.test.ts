@@ -44,7 +44,7 @@ it('executes the selected companion model through native Session/Run, preserves 
         /project[._]create$/.test(tool.function?.name ?? '')
       );
       const discoveryTool = body.tools?.find((tool: { function?: { name?: string } }) =>
-        /agent[._]capabilities$/.test(tool.function?.name ?? '')
+        /tools[._]load$/.test(tool.function?.name ?? '')
       );
       const discover = body.model === 'fixture-1' && discoveryTool && !discovered.has(body.model);
       if (discover) discovered.add(body.model);

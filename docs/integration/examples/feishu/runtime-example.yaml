@@ -1,0 +1,53 @@
+# 拟议运行时记录示例。所有标识、显示名和时间均为虚构值。
+# 09:02 张三在飞书登录，并同意本次请求的日程读取和离线访问。
+# KeeCo 根据已核验的飞书返回值建立账号连接。此时智能体的委托授权仍为空。
+connection:
+  id: 01a1f153-2340-7000-8000-000000000001
+  tenantId: 01a1f135-d740-7000-8000-000000000001
+  ownerUserId: 01a1f136-c1a0-7000-8000-000000000001
+  service: feishu
+  kind: user
+  externalTenantKey: tenant_demo
+  externalSubject: ou_demo_zhangsan
+  accountLabel: 张三
+  grantedScopes:
+    - calendar:calendar.event:read
+    - offline_access
+  credentialRef: 01a1f153-2340-7000-8000-000000000002
+  connectedAt: '2026-11-19T09:02:00+08:00'
+  accessTokenExpiresAt: '2026-11-19T11:02:00+08:00'
+
+# 09:04 张三选择一个已可见的飞书日历。宿主核验其归属，并解析为 KeeCo 的资源 ID。
+# 选择器使用自己的读取依据。智能体获得查看日程的委托后，仍需另行取得列举账号全部日历的许可。
+resource:
+  id: 01a1f154-f800-7000-8000-000000000001
+  tenantId: 01a1f135-d740-7000-8000-000000000001
+  connectionId: 01a1f153-2340-7000-8000-000000000001
+  resourceType: feishu.calendar
+  externalId: cal_demo_work
+  title: 工作日历
+
+# 09:05 张三在 KeeCo 确认“允许日程助手使用我的飞书账号查看工作日历”。
+# 授权人和智能体、插件安装、账号连接分别具有自己的 ID。
+authorization:
+  id: 01a1f155-e260-7000-8000-000000000001
+  tenantId: 01a1f135-d740-7000-8000-000000000001
+  installationId: 01a1f13e-ff00-7000-8000-000000000001
+  grantedByUserId: 01a1f136-c1a0-7000-8000-000000000001
+  grantee:
+    kind: agent
+    id: 01a1f13a-6b20-7000-8000-000000000001 # 日程助手
+  operationId: calendar.read-events
+  implementationId: feishu-calendar.read-events
+  contractDigest: 'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
+  identityId: feishu-user
+  connectionId: 01a1f153-2340-7000-8000-000000000001
+  resourceIds:
+    - 01a1f154-f800-7000-8000-000000000001 # 工作日历
+  grantedAt: '2026-11-19T09:05:00+08:00'
+  expiresAt: '2026-12-19T09:05:00+08:00'
+  revokedAt: null
+
+# 安装、用户和智能体在本例开始前已存在。contractDigest 代表批准时绑定的契约摘要。
+# accessTokenExpiresAt 由飞书令牌结果决定，expiresAt 由 KeeCo 中的委托决定。
+# 飞书令牌由宿主的凭据服务保存。实际调用还须满足本机日程权限、当前飞书 scope 和日历访问权。

@@ -48,6 +48,7 @@ export {
   type ManagementResultKind
 } from './errors.js';
 
+export { parseBundlePatch } from './bundle-patch.js';
 export {
   PROFILE_COMPILER_VERSION,
   compileNativeProfile,
@@ -165,6 +166,7 @@ export {
   type BridgedToolApprovalRecord,
   type CallCorrelationRecord,
   cancelledStreamedReadReceipt,
+  isSessionPlanWaitIntent,
   type ToolDispatchIntent,
   type DispatchReceipt,
   type DispatchState,

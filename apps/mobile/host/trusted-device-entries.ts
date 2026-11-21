@@ -11,7 +11,7 @@ import {
   type MobileDeviceAction,
   type MobileDeviceResult
 } from '@keeco/contracts/mobile-device';
-import type { BuiltinToolContribution } from '@keeco/plugins/builtin';
+import type { BuiltinToolContribution } from '@keeco/plugins/catalog';
 import type { RunRecord } from '@keeco/agent-runtime/portable';
 import type { TrustedDeviceFacility } from '../src/trusted-device.js';
 import type { TrustedLocalOwnerView } from './trusted-entries.js';

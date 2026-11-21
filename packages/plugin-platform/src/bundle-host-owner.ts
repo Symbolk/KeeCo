@@ -9,6 +9,7 @@ import {
   sealPortablePackage,
   type RuntimeHostPeer,
   type HarnessGeneration,
+  type GenerationSpec,
   type ModuleResolver,
   type EntryOptions
 } from '@keeco/harness';
@@ -29,7 +30,7 @@ export interface BundleHost {
     installationId: string;
     entries: readonly EntryOptions[];
     moduleResolver: ModuleResolver;
-    spec?: { hostServices: readonly Plugin[] };
+    spec?: Pick<GenerationSpec, 'hostServices' | 'bundleContracts'>;
   }): Promise<HarnessGeneration>;
   installationGeneration(installationId: string): HarnessGeneration | undefined;
   releaseInstallation(
@@ -99,7 +100,7 @@ export class BundleHostOwner implements StandardResourceOwner {
     if (existing) throw new Error('Native cleanup must finish before reactivation');
     if (context.component.kind !== 'bundle-host')
       throw new Error('Expected a Bundle host contribution');
-    const files = [];
+    const files: { path: string; bytes: Uint8Array }[] = [];
     for (const asset of context.assets) {
       const bytes = await this.options.read(context, asset.artifactId);
       if (
@@ -115,8 +116,11 @@ export class BundleHostOwner implements StandardResourceOwner {
     const metadata = parsePluginPackageMetadata(manifest);
     if (metadata.format !== 'keeco' || !metadata.name || !metadata.version)
       throw new Error('An adapted KeeCo Bundle is required');
+    const store = metadata.runtime?.bundle?.entry
+      ? this.options.store.forBundleEntry(metadata.packageKey!)
+      : this.options.store;
     const installed = await sealPortablePackage({
-      store: this.options.store,
+      store,
       files: files.map((file) => ({ path: file.path, content: file.bytes })),
       approval: {
         kind: 'approved-archive',
@@ -126,7 +130,7 @@ export class BundleHostOwner implements StandardResourceOwner {
       hostPeers: this.options.hostPeers
     });
     const runtime = await preparePackageRuntime({
-      store: this.options.store,
+      store,
       roots: [installed.descriptor],
       runtimeRoot: this.options.runtimeRoot,
       hostPeers: this.options.hostPeers
@@ -146,7 +150,7 @@ export class BundleHostOwner implements StandardResourceOwner {
         installed,
         runtime.packages.map((descriptor) => ({
           descriptor,
-          directory: this.options.store.contentDir(descriptor)
+          directory: store.contentDir(descriptor)
         })),
         this.options.hostRole ? { hostRole: this.options.hostRole } : {}
       );
@@ -173,9 +177,10 @@ export class BundleHostOwner implements StandardResourceOwner {
       const browserKind = metadata.runtime?.bundle?.browserPages ? 'page' : 'read';
       owned.generation = await this.options.host.mount({
         ...request,
-        ...(this.options.services
-          ? {
-              spec: {
+        spec: {
+          ...(compiled.bundleContracts ? { bundleContracts: compiled.bundleContracts } : {}),
+          ...(this.options.services
+            ? {
                 hostServices: await this.options.services(
                   context,
                   request,
@@ -184,8 +189,8 @@ export class BundleHostOwner implements StandardResourceOwner {
                   browserKind
                 )
               }
-            }
-          : {})
+            : {})
+        }
       });
       await this.current(context);
       return { resourceId: owned.generation.id, acquisitionKey: context.acquisitionKey };

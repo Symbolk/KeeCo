@@ -1,4 +1,5 @@
 import { newEntityId } from '@keeco/ids';
+import { storedBuiltinPackageName, releasePluginDeclaration } from '@keeco/contracts';
 import type { Composition } from './mount.js';
 import type { HostBundle } from './host-bundle.js';
 import {
@@ -48,7 +49,15 @@ export class HostBundleOwner implements StandardResourceOwner {
   ) {}
 
   accepts(context: StandardResourceContext): boolean {
-    return this.ownsDigest(context.revisionDigest);
+    if (!this.ownsDigest(context.revisionDigest)) return false;
+    const declaration = releasePluginDeclaration({
+      originalManifest: {},
+      components: [context.component]
+    });
+    // Portable public tools get an isolated installation generation on both release paths.
+    return !(
+      declaration?.specVersion === '1.1' && declaration.capabilities.some((c) => c.kind === 'tool')
+    );
   }
   ownsDigest(digest: string): boolean {
     return this.options.bundles.some((bundle) => bundle.supply.digest === digest);
@@ -104,6 +113,11 @@ export class HostBundleOwner implements StandardResourceOwner {
       throw new StandardPluginError('invalid_package', 'Unknown host Bundle');
     if (bundle.platforms.length && !bundle.platforms.includes(this.options.platform))
       throw new StandardPluginError('owner_unavailable', 'Bundle is unavailable on this host');
+    if (!this.accepts(context))
+      throw new StandardPluginError(
+        'owner_unavailable',
+        'Portable Bundle tools require an installation runtime'
+      );
     const persisted = await this.current(context);
     const existing = this.resources.get(context.acquisitionKey);
     if (existing) {
@@ -156,6 +170,12 @@ export class HostBundleOwner implements StandardResourceOwner {
       await this.current(context);
       if (!this.ready(context.installationId, resource.id))
         throw new Error('Host Bundle services are unavailable');
+      const declaration = releasePluginDeclaration(persisted.revision);
+      if (declaration)
+        this.options.composition.verifyCapabilities(
+          bundle.entries.map((entry) => entry.id),
+          declaration
+        );
       return { resourceId: resource.id, acquisitionKey: context.acquisitionKey };
     } catch (error) {
       await this.release(context);
@@ -218,6 +238,37 @@ export function hostBundleInstallKey(packageKey: string, scopeKind: 'tenant' | '
   return `host:${packageKey}${scopeKind === 'tenant' ? ':tenant' : ''}`;
 }
 
+export function isHostBundleInstallation(
+  key: string,
+  packageKey: string,
+  scope: 'tenant' | 'user'
+) {
+  if (key === hostBundleInstallKey(packageKey, scope)) return true;
+  const stored = /^host:([^:]+)(:tenant)?$/.exec(key);
+  return (
+    !!stored &&
+    Boolean(stored[2]) === (scope === 'tenant') &&
+    storedBuiltinPackageName(stored[1]!) === packageKey
+  );
+}
+
+/** A replaced factory cannot restore a prior receipt. The provisioning pass carries its intent forward. */
+export function hostBundleRestoreFilter(bundles: readonly HostBundle[]) {
+  const shipped = new Map(bundles.map(({ supply }) => [supply.packageKey, supply.digest]));
+  return (
+    row: { scopeKind: string; idempotencyKey: string },
+    revision: { packageKey: string; digest: string }
+  ) => {
+    const digest = shipped.get(storedBuiltinPackageName(revision.packageKey));
+    return (
+      !digest ||
+      digest === revision.digest ||
+      (row.scopeKind !== 'user' && row.scopeKind !== 'tenant') ||
+      !isHostBundleInstallation(row.idempotencyKey, revision.packageKey, row.scopeKind)
+    );
+  };
+}
+
 /** Initial selection is a host Profile decision. A restart never overrides a user's stop or trust withdrawal. */
 export async function initializeHostBundle(
   service: StandardPluginService,
@@ -228,15 +279,18 @@ export async function initializeHostBundle(
   const scopeKind = options.scopeKind ?? 'user';
   const scopeId = scopeKind === 'user' ? actor.subjectId : null;
   const hostInstallKey = hostBundleInstallKey(bundle.supply.packageKey, scopeKind);
-  const installed = (await service.listInstallations(actor)).find(
+  const installations = (await service.listInstallations(actor, 'bundle-host')).filter(
     (row) =>
-      row.revision.packageKey === bundle.supply.packageKey &&
+      storedBuiltinPackageName(row.revision.packageKey) === bundle.supply.packageKey &&
       row.installation.scopeKind === scopeKind &&
       row.installation.scopeId === scopeId
   );
+  const installed =
+    installations.find((row) => row.installation.observedState !== 'tombstoned') ??
+    installations[0];
   if (installed) {
     if (
-      options.syncShippedRevision &&
+      options.syncShippedRevision !== false &&
       installed.installation.observedState !== 'tombstoned' &&
       installed.revision.digest !== bundle.supply.digest
     ) {
@@ -249,11 +303,15 @@ export async function initializeHostBundle(
         (await service.importPackage(
           actor,
           bundle.supply,
-          `host-update:${versions[0]!.digest}:${bundle.supply.digest}`,
-          versions[0]!.digest
+          `host-update:${versions[0]?.digest ?? null}:${bundle.supply.digest}`,
+          versions[0]?.digest ?? null
         ));
       if (
-        installed.installation.idempotencyKey === hostInstallKey &&
+        isHostBundleInstallation(
+          installed.installation.idempotencyKey,
+          bundle.supply.packageKey,
+          scopeKind
+        ) &&
         installed.control.phase === 'idle'
       ) {
         return service.synchronizeHostRevision(
@@ -271,14 +329,16 @@ export async function initializeHostBundle(
     bundle.supply,
     `host:${bundle.supply.digest}`
   );
-  await service.setCodeApproval(actor, revision.packageId, revision.digest, true);
   const installation = await service.install(actor, {
     packageId: revision.packageId,
     idempotencyKey: hostInstallKey,
     scopeKind,
     scopeId
   });
-  if (options.enabled === false || installation.controlVersion !== 1) return installation;
+  if (installation.idempotencyKey !== hostInstallKey || installation.controlVersion !== 1)
+    return installation;
+  await service.setCodeApproval(actor, revision.packageId, revision.digest, true);
+  if (options.enabled === false) return installation;
   try {
     return await service.enable(actor, installation.id, installation.controlVersion);
   } catch (error) {

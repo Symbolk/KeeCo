@@ -3,10 +3,7 @@ import { createPluginTarget, type InvocationContext } from '@keeco/agent-runtime
 import type { ExecutionCommand } from '@keeco/contracts';
 import { InMemoryDocumentStore } from '@keeco/document';
 import { ComputeHost } from '@keeco/office';
-import {
-  createOfficePluginExecutor,
-  firstPartyOfficeAuthorizer
-} from '@keeco/plugins/builtin/office';
+import { createOfficePluginExecutor, firstPartyOfficeAuthorizer } from '@keeco/plugins/documents';
 
 const closes: (() => Promise<unknown>)[] = [];
 afterEach(async () => {

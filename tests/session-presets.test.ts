@@ -14,7 +14,7 @@ import {
   nativeSessionPresets,
   recordedSessionPreset,
   type SessionInputRecord
-} from '@keeco/plugins/builtin/sessions';
+} from '@keeco/plugins/sessions';
 import type { SessionPresetId } from '@keeco/contracts';
 
 const principal: ExecutionPrincipal = {

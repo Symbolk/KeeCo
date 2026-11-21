@@ -1,4 +1,5 @@
 import { CatalogItem } from '@keeco/components/advanced';
+import { SpectrumIcon } from '@keeco/shared/icons/SpectrumIcon';
 import {
   Alert,
   Button,
@@ -21,16 +22,7 @@ import { useSessionPluginCatalog } from '@keeco/shared/hooks';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { PluginContractFilter, pluginContractSearchText } from '../plugins/catalog';
-import {
-  Ban,
-  Check,
-  Plug,
-  Plus,
-  SlidersHorizontal,
-  TriangleAlert,
-  UsersRound,
-  X
-} from 'lucide-react';
+import { Ban, ExternalLink, Check, Plus, Info, TriangleAlert, UsersRound, X } from 'lucide-react';
 import { useDeferredValue, useEffect, useRef, useState, type Ref } from 'react';
 import './CollaborationPluginModal.css';
 import { PluginDetailPanel } from './PluginDetailDrawer';
@@ -85,14 +77,6 @@ export function PluginCombinationModal({
   void interfaceLanguage;
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  const [directoryTab, setDirectoryTab] = useState<'installed' | 'recommended' | 'community'>(
-    'installed'
-  );
-
-  useEffect(() => {
-    if (open) setDirectoryTab('installed');
-  }, [open]);
-
   return (
     <Modal
       className="plugin-combination-modal"
@@ -100,7 +84,7 @@ export function PluginCombinationModal({
       title={
         <div className="plugin-combination-modal__title">
           <span className="plugin-combination-modal__mark">
-            <Plug size={19} aria-hidden />
+            <SpectrumIcon name="plugin" size={19} />
           </span>
           <span>
             <strong>{title}</strong>
@@ -139,59 +123,19 @@ export function PluginCombinationModal({
           className="plugin-combination-directory"
           aria-label={interfaceCopy('会话插件目录')}
         >
-          <div
-            className="plugin-combination-directory__tabs tm-option-switch"
-            role="tablist"
-            aria-label={interfaceCopy('插件来源')}
-          >
-            <ControlButton
-              htmlType="button"
-              role="tab"
-              id="plugin-directory-installed-tab"
-              aria-controls="plugin-directory-content"
-              aria-selected={directoryTab === 'installed'}
-              onClick={() => setDirectoryTab('installed')}
+          <div className="plugin-combination-directory-heading">
+            <strong>{interfaceCopy('已安装')}</strong>
+            <Button
+              href="/market/plugins?view=community"
+              target="_blank"
+              rel="noopener noreferrer"
+              type="link"
             >
-              {interfaceCopy('已安装')}
-            </ControlButton>
-            <ControlButton
-              htmlType="button"
-              role="tab"
-              id="plugin-directory-recommended-tab"
-              aria-controls="plugin-directory-content"
-              aria-selected={directoryTab === 'recommended'}
-              onClick={() => setDirectoryTab('recommended')}
-            >
-              {interfaceCopy('推荐')}
-            </ControlButton>
-            <ControlButton
-              htmlType="button"
-              role="tab"
-              id="plugin-directory-community-tab"
-              aria-controls="plugin-directory-content"
-              aria-selected={directoryTab === 'community'}
-              onClick={() => setDirectoryTab('community')}
-            >
-              {interfaceCopy('社区发现')}
-            </ControlButton>
+              {interfaceCopy('社区发现')} <ExternalLink size={14} aria-hidden />
+            </Button>
           </div>
-          <div
-            id="plugin-directory-content"
-            role="tabpanel"
-            aria-labelledby={`plugin-directory-${directoryTab}-tab`}
-            className="plugin-combination-directory__content"
-          >
-            {directoryTab === 'community' ? (
-              <div className="plugin-combination-community-empty">
-                <Plug size={24} aria-hidden />
-                <strong>{interfaceCopy('社区插件暂未接入')}</strong>
-              </div>
-            ) : directoryTab === 'recommended' ? (
-              <div className="plugin-combination-community-empty">
-                <Plug size={24} aria-hidden />
-                <strong>{interfaceCopy('推荐目录尚未接入')}</strong>
-              </div>
-            ) : directCollaboration ? (
+          <div className="plugin-combination-directory__content">
+            {directCollaboration ? (
               <DirectCollaborationPluginDirectory enabled={open} searchInputRef={searchInputRef} />
             ) : (
               <PluginCombinationPanel
@@ -726,7 +670,7 @@ function PluginChoice({
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const canToggle = active || plugin.selectable;
-  const canConfigure = Boolean(onInspect && pluginSupportsConfiguration(plugin));
+  const canInspectConfiguration = Boolean(onInspect && pluginSupportsConfiguration(plugin));
   const platformManaged =
     plugin.availability === 'ready' &&
     !plugin.selectable &&
@@ -741,15 +685,15 @@ function PluginChoice({
         onOpen={onInspect ? () => onInspect(plugin) : undefined}
         actions={
           <div className="plugin-combination-choice-actions">
-            {canConfigure ? (
+            {canInspectConfiguration ? (
               <ControlButton
                 htmlType="button"
                 className="plugin-quiet-action plugin-choice-configure"
-                aria-label={interfaceCopy('配置插件 {{v0}}', { v0: plugin.name })}
-                title={interfaceCopy('配置 {{v0}}', { v0: plugin.name })}
+                aria-label={interfaceCopy('查看{{v0}}配置状态', { v0: plugin.name })}
+                title={interfaceCopy('查看{{v0}}配置状态', { v0: plugin.name })}
                 onClick={() => onInspect?.(plugin)}
               >
-                <SlidersHorizontal size={15} aria-hidden />
+                <Info size={15} aria-hidden />
               </ControlButton>
             ) : null}
             {canToggle ? (
@@ -779,7 +723,7 @@ function PluginChoice({
                   </>
                 )}
               </ControlButton>
-            ) : !canConfigure && !platformManaged ? (
+            ) : !canInspectConfiguration && !platformManaged ? (
               <span
                 className="plugin-combination-unavailable"
                 aria-label={interfaceCopy('不可用')}

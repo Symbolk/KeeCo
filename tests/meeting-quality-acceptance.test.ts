@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { runMeetingQuality } from '../scripts/acceptance/meeting-quality.js';
 import { meetingQualityCases } from '../scripts/acceptance/meeting-quality-cases.js';
-import { meetingSkillDefinitions } from '../packages/plugins/src/builtin/meeting/index.js';
+import { meetingSkillDefinitions } from '../packages/plugins/src/modules/meeting/index.js';
 
 it('keeps semantic quality pending even when all cases have valid but useless output, and cleans failures without leaking credentials', async () => {
   const root = await mkdtemp(join(tmpdir(), 'keeco-meeting-quality-report-'));

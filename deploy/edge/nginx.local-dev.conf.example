@@ -53,7 +53,7 @@ http {
         proxy_read_timeout 10m;
         proxy_send_timeout 10m;
 
-        location ~ ^/api(/|$) {
+        location ~ ^/(api|a2a)(/|$) {
             proxy_buffering off;
             proxy_request_buffering off;
             proxy_read_timeout 1h;

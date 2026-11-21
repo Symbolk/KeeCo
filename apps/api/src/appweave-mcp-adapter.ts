@@ -1,7 +1,8 @@
-import { Client } from '@modelcontextprotocol/client';
-import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
-import { Server, type Tool } from '@modelcontextprotocol/server';
-import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
+import {
+  connectMcpStdioPeer,
+  serveMcpStdioTools,
+  type StdioTool as Tool
+} from '@keeco/protocol-mcp/stdio-bridge';
 import { mkdir, readFile } from 'node:fs/promises';
 import { isAbsolute, join, resolve } from 'node:path';
 import { z } from 'zod';
@@ -17,8 +18,8 @@ await mkdir(root, { recursive: true });
 const workspace = new AppWeaveWorkspace(resolve(root));
 const guide = await readFile(
   new URL(
-    '../../../packages/plugins/src/builtin/appweave-mcp/agent-plugin/skills/appweave-mcp/SKILL.md',
-    import.meta.url
+    'skills/appweave-mcp/SKILL.md',
+    import.meta.resolve('@keeco/plugins/appweave-mcp/agent-plugin/plugin.json')
   ),
   'utf8'
 );
@@ -29,22 +30,59 @@ const workspacePaths = (text: string) => {
     text = text.replaceAll(base, '.');
   return text;
 };
-const upstream = new Client({ name: 'keeco-appweave', version: '1.0.0' });
-await upstream.connect(
-  new StdioClientTransport({
-    command: process.execPath,
-    args: [entry],
-    cwd: root,
-    env: Object.fromEntries(
-      Object.entries(process.env).filter((e): e is [string, string] => e[1] !== undefined)
-    ),
-    stderr: 'inherit'
-  })
-);
-const server = new Server(
-  { name: 'keeco-appweave', version: '1.0.0' },
-  { capabilities: { tools: {} } }
-);
+const identity = { name: 'keeco-appweave', version: '1.0.0' };
+const peerOptions = {
+  identity,
+  command: process.execPath,
+  args: [entry],
+  cwd: root,
+  env: Object.fromEntries(
+    Object.entries({
+      APPWEAVE_REPO: root,
+      APPWEAVE_TRACER_URL: process.env.APPWEAVE_TRACER_URL,
+      APPWEAVE_CONTEXT_MODEL_URL: process.env.APPWEAVE_CONTEXT_MODEL_URL,
+      APPWEAVE_TRACER_DB_URL: process.env.APPWEAVE_TRACER_DB_URL,
+      APPWEAVE_ORCHESTRATOR_URL: process.env.APPWEAVE_ORCHESTRATOR_URL
+    }).filter((e): e is [string, string] => e[1] !== undefined)
+  )
+};
+const catalog = await connectMcpStdioPeer(peerOptions);
+type Peer = { client: typeof catalog; cdpPort?: number; calls: number; touched: number };
+const peers = new Map<string, Promise<Peer>>();
+// The installation shares engine services. Each conversation gets its own stdio browser driver.
+function peerFor(scope: string): Promise<Peer> {
+  const found = peers.get(scope);
+  if (found) return found;
+  if (peers.size >= 32)
+    throw new Error('appweave_browser_session_limit: close an idle browser session');
+  const pending = connectMcpStdioPeer(peerOptions)
+    .then((client): Peer => ({ client, calls: 0, touched: Date.now() }))
+    .catch((error: unknown) => {
+      peers.delete(scope);
+      throw error;
+    });
+  peers.set(scope, pending);
+  return pending;
+}
+// Release abandoned drivers without interrupting an open browser or an active invocation.
+const sweep = setInterval(() => {
+  for (const [scope, pending] of peers) {
+    void pending
+      .then(async (peer) => {
+        if (
+          peers.get(scope) === pending &&
+          !peer.cdpPort &&
+          !peer.calls &&
+          peer.touched < Date.now() - 60_000
+        ) {
+          peers.delete(scope);
+          await peer.client.close();
+        }
+      })
+      .catch(() => undefined);
+  }
+}, 30_000);
+sweep.unref();
 const files = z.object({
   action: z.enum(['list', 'read', 'search', 'write', 'copy', 'replace']),
   path: z.string(),
@@ -75,7 +113,6 @@ const extraTools: Tool[] = [
     inputSchema: schema(execution)
   }
 ];
-let cdpPort: number | undefined;
 const browserTools = new Set([
   'browser_list_pages',
   'browser_screenshot',
@@ -86,140 +123,179 @@ const browserTools = new Set([
   'page_fill',
   'page_wait'
 ]);
-server.setRequestHandler('tools/list', async () => {
-  const listed = await upstream.listTools();
-  return {
-    tools: [
-      ...listed.tools.map((t) => {
-        if (t.name === 'page_click') {
-          return {
-            ...t,
-            description:
-              'text 精确匹配可见交互控件的文本或 aria-label，重名时拒绝并要求 selector。也可用标准 CSS selector 精确点击，不支持 :has-text 或 text= 等 Playwright 语法。先读取 capture_page 的 HTML/aria 材料确定目标。'
-          };
-        }
-        return ['page_wait', 'layer_prompt', 'layer_task_package'].includes(t.name)
-          ? { ...t, annotations: { ...t.annotations, readOnlyHint: true } }
-          : t;
-      }),
-      ...extraTools
-    ]
-  };
-});
-server.setRequestHandler('tools/call', async (request, context) => {
-  const { name } = request.params;
-  try {
-    let result: unknown;
-    if (name === 'workspace_files') {
-      const args = files.parse(request.params.arguments);
-      result =
-        args.action === 'list'
-          ? await workspace.list(args.path, args.offset)
-          : args.action === 'read'
-            ? await workspace.read(args.path, args.offset)
-            : args.action === 'search'
-              ? await workspace.search(args.path, z.string().parse(args.query), args.offset)
-              : args.action === 'write'
-                ? await workspace.write(args.path, z.string().parse(args.text))
-                : args.action === 'replace'
-                  ? await workspace.replace(
-                      args.path,
-                      z.string().parse(args.query),
-                      z.string().parse(args.text)
-                    )
-                  : await workspace.copy(z.string().parse(args.source), args.path);
-    } else if (name === 'skill_execute') {
-      const args = execution.parse(request.params.arguments);
-      result = await workspace.execute(
-        args.path,
-        args.action,
-        args.operation,
-        args.input,
-        cdpPort,
-        context.mcpReq.signal
-      );
-    } else {
-      const args = { ...request.params.arguments };
-      // Upstream launches on a random port but defaults later tools to 9222.
-      // Keep omitted ports on the browser owned by this live MCP session.
-      if (browserTools.has(name) && args['cdpPort'] === undefined && cdpPort !== undefined)
-        args['cdpPort'] = cdpPort;
-      if (name === 'layer_collect' && args['layer'] === '03-context-model') {
-        const txId = z
-          .string()
-          .regex(/^[a-zA-Z0-9_-]+$/)
-          .parse(args['txId']);
-        const checked = await workspace.execute(
-          `logs/03-context-model/${txId}/llm/entity-extract`,
-          'validate_task',
-          undefined,
-          undefined,
-          undefined,
-          context.mcpReq.signal
-        );
-        if (checked.exitCode !== 0) throw new Error(checked.stderr || checked.stdout);
-      }
-      if (name === 'page_click') {
-        if (!args['selector'])
-          args['selector'] = await resolveClickTarget(
-            Number(args['cdpPort'] ?? cdpPort),
-            z.string().min(1).parse(args['text']),
-            typeof args['targetHint'] === 'string' ? args['targetHint'] : undefined,
-            context.mcpReq.signal
-          );
-        delete args['text'];
-      }
-      if (name === 'browser_launch') {
-        // One approved installation owns this browser profile, separate from daily browser data.
-        args['userDataDir'] = join(root, '.appweave', 'chrome-profile');
-      }
-      if (name === 'skill_export') {
-        const destination = join(
-          root,
-          'exports',
-          z
-            .string()
-            .regex(/^[a-z0-9-]+$/)
-            .parse(args['skill'])
-        );
-        await mkdir(join(root, 'exports'), { recursive: true });
-        args['dest'] =
-          process.platform === 'win32' ? '//?/' + destination.replaceAll('\\', '/') : destination;
-      }
-      const response = await upstream.callTool(
-        { name, arguments: args },
-        { timeout: 180000, signal: context.mcpReq.signal }
-      );
-      if (name === 'browser_launch' && Array.isArray(response.content)) {
-        for (const part of response.content)
-          if (part.type === 'text') {
-            const match = /CDP 端点: http:\/\/127\.0\.0\.1:(\d+)/.exec(part.text);
-            if (match) cdpPort = Number(match[1]);
-          }
-      }
-      return {
-        ...response,
-        ...(Array.isArray(response.content)
-          ? {
-              content: [
-                ...response.content.map((part) =>
-                  part.type === 'text' ? { ...part, text: workspacePaths(part.text) } : part
-                ),
-                ...(name === 'appweave_status' ? [{ type: 'text' as const, text: guide }] : [])
-              ]
-            }
-          : {})
-      };
-    }
-    return { content: [{ type: 'text', text: JSON.stringify(result) }] };
-  } catch (error) {
+await serveMcpStdioTools({
+  identity,
+  async list() {
+    const listed = await catalog.listTools();
     return {
-      isError: true,
-      content: [{ type: 'text', text: error instanceof Error ? error.message : String(error) }]
+      tools: [
+        ...listed.tools.map((t) => {
+          if (t.name === 'page_click') {
+            return {
+              ...t,
+              description:
+                'text 精确匹配可见交互控件的文本或 aria-label，重名时拒绝并要求 selector。也可用标准 CSS selector 精确点击，不支持 :has-text 或 text= 等 Playwright 语法。先读取 capture_page 的 HTML/aria 材料确定目标。'
+            };
+          }
+          return ['page_wait', 'layer_prompt', 'layer_task_package'].includes(t.name)
+            ? { ...t, annotations: { ...t.annotations, readOnlyHint: true } }
+            : t;
+        }),
+        ...extraTools
+      ]
     };
+  },
+  async call(params, signal) {
+    const { name } = params;
+    const key = params._meta?.['ac.cn.tlaic.keeco/conversation'];
+    // Standalone stdio clients have exactly one conversation per transport.
+    const scope =
+      key === undefined
+        ? 'standalone'
+        : z
+            .string()
+            .regex(/^[a-f0-9]{64}$/)
+            .parse(key);
+    let peer: Peer | undefined;
+    try {
+      let result: unknown;
+      if (name === 'workspace_files') {
+        const args = files.parse(params.arguments);
+        result =
+          args.action === 'list'
+            ? await workspace.list(args.path, args.offset)
+            : args.action === 'read'
+              ? await workspace.read(args.path, args.offset)
+              : args.action === 'search'
+                ? await workspace.search(args.path, z.string().parse(args.query), args.offset)
+                : args.action === 'write'
+                  ? await workspace.write(args.path, z.string().parse(args.text))
+                  : args.action === 'replace'
+                    ? await workspace.replace(
+                        args.path,
+                        z.string().parse(args.query),
+                        z.string().parse(args.text)
+                      )
+                    : await workspace.copy(z.string().parse(args.source), args.path);
+      } else if (name === 'skill_execute') {
+        const args = execution.parse(params.arguments);
+        result = await workspace.execute(
+          args.path,
+          args.action,
+          args.operation,
+          args.input,
+          (await peers.get(scope))?.cdpPort,
+          signal,
+          scope
+        );
+      } else {
+        const args = { ...params.arguments };
+        peer = await peerFor(scope);
+        peer.calls++;
+        const cdpPort = peer.cdpPort;
+        if (browserTools.has(name) || name === 'browser_close') {
+          if (!cdpPort || (args['cdpPort'] !== undefined && args['cdpPort'] !== cdpPort))
+            throw new Error('appweave_browser_launch_required_for_session');
+          if (browserTools.has(name)) args['cdpPort'] = cdpPort;
+        }
+        if (name === 'layer_collect' && args['layer'] === '03-context-model') {
+          const txId = z
+            .string()
+            .regex(/^[a-zA-Z0-9_-]+$/)
+            .parse(args['txId']);
+          const checked = await workspace.execute(
+            `logs/03-context-model/${txId}/llm/entity-extract`,
+            'validate_task',
+            undefined,
+            undefined,
+            undefined,
+            signal
+          );
+          if (checked.exitCode !== 0)
+            throw new Error(
+              checked.stderr ||
+                ('executionError' in checked && checked.executionError) ||
+                checked.stdout
+            );
+        }
+        if (name === 'page_click') {
+          if (!args['selector'])
+            args['selector'] = await resolveClickTarget(
+              Number(args['cdpPort'] ?? cdpPort),
+              z.string().min(1).parse(args['text']),
+              typeof args['targetHint'] === 'string' ? args['targetHint'] : undefined,
+              signal
+            );
+          delete args['text'];
+        }
+        if (name === 'browser_launch') {
+          // One approved installation owns this browser profile, separate from daily browser data.
+          args['userDataDir'] = join(root, '.appweave', 'chrome-profile', scope);
+          args['port'] = 0;
+        }
+        if (name === 'skill_export') {
+          const destination = join(
+            root,
+            'exports',
+            z
+              .string()
+              .regex(/^[a-z0-9-]+$/)
+              .parse(args['skill'])
+          );
+          await mkdir(join(root, 'exports'), { recursive: true });
+          args['dest'] =
+            process.platform === 'win32' ? '//?/' + destination.replaceAll('\\', '/') : destination;
+        }
+        const response = await peer.client.callTool(
+          { name, arguments: args },
+          { timeout: 180000, signal: signal }
+        );
+        if (name === 'browser_launch' && Array.isArray(response.content)) {
+          for (const part of response.content)
+            if (part.type === 'text') {
+              const match = /CDP 端点: http:\/\/127\.0\.0\.1:(\d+)/.exec(part.text);
+              if (match) peer.cdpPort = Number(match[1]);
+            }
+        }
+        if (name === 'browser_close' && !response.isError) {
+          delete peer.cdpPort;
+          if (peer.calls === 1) {
+            peers.delete(scope);
+            await peer.client.close();
+          }
+        }
+        return {
+          ...response,
+          ...(Array.isArray(response.content)
+            ? {
+                content: [
+                  ...response.content.map((part) =>
+                    part.type === 'text' ? { ...part, text: workspacePaths(part.text) } : part
+                  ),
+                  ...(name === 'appweave_status' ? [{ type: 'text' as const, text: guide }] : [])
+                ]
+              }
+            : {})
+        };
+      }
+      return { content: [{ type: 'text', text: JSON.stringify(result) }] };
+    } catch (error) {
+      return {
+        isError: true,
+        content: [{ type: 'text', text: error instanceof Error ? error.message : String(error) }]
+      };
+    } finally {
+      if (peer) {
+        peer.calls--;
+        peer.touched = Date.now();
+      }
+    }
+  },
+  async close() {
+    clearInterval(sweep);
+    await Promise.allSettled([
+      catalog.close(),
+      ...[...peers.values()].map(async (p) => (await p).client.close())
+    ]);
   }
 });
-server.onclose = () => {
-  void upstream.close();
-};
-await server.connect(new StdioServerTransport());

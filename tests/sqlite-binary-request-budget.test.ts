@@ -17,18 +17,19 @@ it('counts structured-clone BLOB bytes while preserving the total request ceilin
       { size: bytes.byteLength },
       { size: bytes.byteLength }
     ]);
+    const requestLimit = 32 * 1024 * 1024;
     await expect(
-      db.query('INSERT INTO blobs VALUES (?)', [new Uint8Array(2 * 1024 * 1024)])
+      db.query('INSERT INTO blobs VALUES (?)', [new Uint8Array(requestLimit)])
     ).rejects.toThrow('sqlite_request_limit');
     await expect(
-      db.query('INSERT INTO blobs VALUES (?)', ['x'.repeat(2 * 1024 * 1024)])
+      db.query('INSERT INTO blobs VALUES (?)', ['x'.repeat(requestLimit)])
     ).rejects.toThrow('sqlite_request_limit');
     await expect(
       db.withCommitGuard(
         [
           {
             sql: 'SELECT 1 WHERE ? IS NOT NULL',
-            params: ['x'.repeat(1700 * 1024)],
+            params: ['x'.repeat(requestLimit - 256 * 1024)],
             expectRows: 1
           }
         ],
@@ -37,12 +38,16 @@ it('counts structured-clone BLOB bytes while preserving the total request ceilin
     ).rejects.toThrow('sqlite_request_limit');
     expect((await db.query('SELECT count(*) AS count FROM blobs')).rows).toEqual([{ count: 2 }]);
     // Nested serialized evidence remains a string on the worker wire. JSON
-    // backslashes must not double-charge a valid 1.5 MB durable intent.
-    const nested = '\\'.repeat(1500 * 1024);
+    // backslashes must not double-charge a valid 17 MiB durable intent.
+    const nested = '\\'.repeat(17 * 1024 * 1024);
     await db.transaction([{ sql: 'INSERT INTO blobs VALUES (?)', params: [nested] }]);
     expect(
-      (await db.query('SELECT bytes FROM blobs ORDER BY rowid DESC LIMIT 1')).rows[0]?.bytes
-    ).toBe(nested);
+      (
+        await db.query(
+          "SELECT length(bytes) AS size, replace(bytes, char(92), '') AS other FROM blobs ORDER BY rowid DESC LIMIT 1"
+        )
+      ).rows
+    ).toEqual([{ size: nested.length, other: '' }]);
   } finally {
     await db.close();
     await rm(root, { recursive: true, force: true });

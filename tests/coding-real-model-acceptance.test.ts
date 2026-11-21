@@ -527,5 +527,7 @@ it.each([
       await rm(evidence, { recursive: true, force: true });
     }
   },
-  60000
+  // The mixed-session verifier has its own 60s Goal deadline, after host
+  // startup and ordinary turns. Leave time for those phases and cleanup.
+  120_000
 );

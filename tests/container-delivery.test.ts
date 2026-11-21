@@ -12,6 +12,7 @@ import {
   checkWorkspaceManifestCoverage,
   evaluateContextWalk,
   isContextDenied,
+  parseDockerfile,
   runStaticChecks
 } from '../scripts/check-container.mjs';
 
@@ -32,6 +33,7 @@ function makeContextFixture(): string {
   write('package.json', '{"name":"fixture","workspaces":["apps/*","packages/*","src/client"]}\n');
   write('package-lock.json', JSON.stringify({ packages: {} }));
   write('.npmrc');
+  write('.prettierrc.json', '{"singleQuote":true}\n');
   write('tsconfig.json');
   write('tsconfig.base.json');
   write('apps/api/package.json');
@@ -45,6 +47,7 @@ function makeContextFixture(): string {
   write('migrations/0001_init.sql');
   write('deploy/container.yaml');
   write('public/logo.svg');
+  write('scripts/build-plugin-bundles.mjs');
   // Markers that must never enter the context:
   write('.env'); // root env
   write('config/custom.yaml'); // custom-named operator configuration
@@ -76,6 +79,7 @@ describe('build context whitelist (.dockerignore)', () => {
       expect(included.sort()).toEqual(
         [
           '.npmrc',
+          '.prettierrc.json',
           'apps/api/package.json',
           'apps/api/src/index.ts',
           'deploy/container.yaml',
@@ -86,6 +90,7 @@ describe('build context whitelist (.dockerignore)', () => {
           'packages/contracts/src/index.ts',
           'packages/future-workspace/package.json',
           'public/logo.svg',
+          'scripts/build-plugin-bundles.mjs',
           'src/client/package.json',
           'src/client/src/main.ts',
           'tsconfig.base.json',
@@ -129,6 +134,27 @@ describe('build context whitelist (.dockerignore)', () => {
   it('denies operator and local paths under the real repository rules', async () => {
     const { violations } = await checkContextRules(repoRoot);
     expect(violations).toEqual([]);
+  });
+
+  it('copies the plugin bundle builder and its formatting policy before the application build', () => {
+    const stages = parseDockerfile(dockerfile());
+    const build = stages.find((stage) => stage.name === 'build');
+    expect(build?.copies).toContainEqual({
+      flags: {},
+      sources: expect.arrayContaining(['scripts/build-plugin-bundles.mjs']),
+      dest: 'scripts/'
+    });
+    expect(build?.copies).toContainEqual({
+      flags: {},
+      sources: ['.prettierrc.json'],
+      dest: '.prettierrc.json'
+    });
+    expect(dockerfile().indexOf('COPY scripts/build-plugin-bundles.mjs')).toBeLessThan(
+      dockerfile().indexOf('npm run build')
+    );
+    expect(dockerfile().indexOf('COPY .prettierrc.json')).toBeLessThan(
+      dockerfile().indexOf('npm run build')
+    );
   });
 
   it('prunes excluded directories: a file under them is never re-included', () => {

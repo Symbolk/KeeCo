@@ -109,6 +109,16 @@ export class LocalPeerRelay implements PeerAlternateTransport {
       this.refreshWork = undefined;
     }));
   }
+  /** Live TURN entries from connected v4 relay clients; memory only. */
+  iceServers(): import('@keeco/connections').PeerRelayIceServer[] {
+    const servers: import('@keeco/connections').PeerRelayIceServer[] = [];
+    for (const entry of this.clients.values())
+      for (const ice of entry.client.iceServers) {
+        if (servers.some((existing) => existing.urls === ice.urls)) continue;
+        servers.push(ice);
+      }
+    return servers;
+  }
   private async refreshOnce() {
     const facts = await this.facts();
     const windows = await this.deps.peer.trust.remoteWindows();
@@ -425,6 +435,8 @@ export class LocalPeerRelay implements PeerAlternateTransport {
         const stun = server
           ? ([...(await resolvePeerStun(server))] as [string, number])
           : undefined;
+        // TURN credentials are never persisted with the offer; the live policy
+        // resolves them again from the relay control channel via iceServers().
         policy = { mode: request.mode, interfaceName, ...(stun ? { stun } : {}) };
       }
       await this.deps.peer.trust.configureNetworkOffer(token, request.pairingId, offer, policy);

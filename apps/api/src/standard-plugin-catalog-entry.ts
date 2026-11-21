@@ -1,24 +1,22 @@
-import { documentAssetLocalization, localizedAssetField } from '@keeco/contracts';
+import {
+  pluginCatalogTags,
+  pluginReleaseIcons,
+  pluginComponentPresentation,
+  documentAssetLocalization,
+  localizedAssetField,
+  pluginDeclarationDisplay
+} from '@keeco/contracts';
 import { z } from 'zod';
 import { parseAgentSkill } from '@keeco/imports';
 import type { StandardPackageSupply, StandardRevision } from '@keeco/plugin-platform';
-import {
-  officeManagement,
-  officeSkillDefinitions,
-  OPERATIONS
-} from '@keeco/plugins/builtin/office';
-import { meetingSkillDefinitions } from '@keeco/plugins/builtin/meeting';
-import { sessionCommandDefinitions } from '@keeco/plugins/builtin/session-commands';
+import { officeManagement, officeSkillDefinitions, OPERATIONS } from '@keeco/plugins/documents';
+import { meetingSkillDefinitions } from '@keeco/plugins/meeting';
 import type { HostBundle } from './builtin-bundles.js';
 import { bundledPluginDocumentation } from './bundled-plugin-documentation.js';
 import { bundledPluginMetadata } from './bundled-plugin-metadata.js';
 import { bundledPluginEnglish } from './bundled-plugin-translations.js';
-import { sessionCommandSupply } from './session-command-plugins.js';
-
-const commands = sessionCommandDefinitions.map((definition) => ({
-  definition,
-  supply: sessionCommandSupply(definition)
-}));
+import { previousLinkeeMemDigest } from './linkeemem-offer.js';
+import { shippedSessionCommand } from './session-command-plugins.js';
 
 function skillPresentation(
   skill: (typeof officeSkillDefinitions)[number] | (typeof meetingSkillDefinitions)[number]
@@ -33,6 +31,7 @@ function skillPresentation(
     slug: skill.slug,
     name: field('name'),
     summary: field('description'),
+    ...pluginCatalogTags(skill),
     instruction: skill.instruction
   };
 }
@@ -47,24 +46,36 @@ const meetingContents = {
   templateLibrary: undefined
 };
 
-function bundledContents(files: StandardPackageSupply['files'], hostKey?: string) {
-  if (hostKey === 'documents') return officeContents;
-  if (hostKey === 'meeting') return meetingContents;
+function bundledContents(
+  files: StandardPackageSupply['files'],
+  components: StandardPackageSupply['components'],
+  icons: Record<string, string>,
+  hostKey?: string,
+  declaredSkills?: string[]
+) {
+  const preset =
+    hostKey === 'documents' ? officeContents : hostKey === 'meeting' ? meetingContents : undefined;
+  if (preset && !declaredSkills) return preset;
+  const descriptors = new Map(
+    components.filter((c) => c.kind === 'agent-skill').map((c) => [c.name, c.descriptor])
+  );
   const skills = files.flatMap((file) => {
     const key = /^skills\/([^/]+)\/SKILL\.md$/.exec(file.path)?.[1];
-    if (!key) return [];
+    if (!key || (declaredSkills && !declaredSkills.includes(key))) return [];
     try {
       const parsed = parseAgentSkill(file.content, key);
-      const skill = documentAssetLocalization(parsed.metadata);
-      const field = (name: string) =>
-        Object.fromEntries(
-          ['zh-CN', 'en'].map((lang) => [lang, localizedAssetField(skill, name, lang)])
-        );
+      const descriptor = descriptors.get(key);
+      const { displayName, ...presentation } = pluginComponentPresentation(key, {
+        display: descriptor?.display ?? parsed.metadata,
+        metadata: parsed.metadata
+      });
       return [
         {
-          key,
-          name: field('name'),
-          summary: field('description'),
+          key: declaredSkills ? 'skill:' + key : key,
+          ...(declaredSkills ? { slug: key } : {}),
+          name: displayName,
+          ...(icons['skill:' + key] ? { icon: icons['skill:' + key]! } : {}),
+          ...presentation,
           instruction: parsed.body,
           linkComponent: 'skill:' + key
         }
@@ -74,6 +85,7 @@ function bundledContents(files: StandardPackageSupply['files'], hostKey?: string
       return [];
     }
   });
+  if (preset) return { ...preset, skills };
   return skills.length ? { skills, tools: [], templateLibrary: undefined } : undefined;
 }
 
@@ -110,22 +122,31 @@ export function standardPluginCatalogEntry(
     StandardPackageSupply,
     'packageKey' | 'digest' | 'originalManifest' | 'components'
   > &
-    Partial<Pick<StandardRevision, 'assets'>>,
+    Partial<Pick<StandardRevision, 'assets' | 'packageId'>>,
   bundles: readonly HostBundle[],
   shippedPackage?: StandardPackageSupply
 ) {
   const matches = (supply: StandardPackageSupply) =>
     supply.packageKey === revision.packageKey && supply.digest === revision.digest;
   const host = bundles.find((bundle) => matches(bundle.supply));
-  const command = commands.find((row) => matches(row.supply))?.definition;
-  const hostKey = host?.supply.packageKey.replace(/^@keeco\/bundle-/, '');
+  const command = shippedSessionCommand(revision.packageKey, revision.digest);
+  const hostKey = host?.supply.packageKey.replace(/^@keeco\/plugins\//, '');
   const files =
     host?.supply.files ??
     (shippedPackage && matches(shippedPackage) ? shippedPackage.files : undefined);
-  const contents = files && bundledContents(files, hostKey);
   const manifest = revision.originalManifest;
+  const declaration = revision.components.some((part) => part.kind === 'bundle-host')
+    ? pluginDeclarationDisplay(revision)
+    : undefined;
+  const icons = pluginReleaseIcons(revision, files);
+  const contents =
+    files &&
+    bundledContents(files, revision.components, icons, hostKey, declaration?.declaredSkills);
   const localized = documentAssetLocalization(manifest);
-  const tags = pluginPackageTags(manifest);
+  // Keep pinned package contents and component identifiers intact when presenting older receipts.
+  const displayText = (text: string) =>
+    revision.digest === previousLinkeeMemDigest ? text.replace(/Lin[kK]eeMem/g, 'LinkeeMem') : text;
+  const tags = pluginPackageTags(manifest).map(displayText);
   const metadata = manifest['keeco'];
   const generatedBy =
     metadata &&
@@ -172,7 +193,7 @@ export function standardPluginCatalogEntry(
     Object.fromEntries(
       ['zh-CN', 'en'].map((lang) => [
         lang,
-        localizedAssetField(command ?? localized, name, lang, fallback)
+        displayText(localizedAssetField(command ?? localized, name, lang, fallback))
       ])
     );
   const packageLabel = hostKey === 'data' ? features[0]?.name['zh-CN'] : undefined;
@@ -193,27 +214,26 @@ export function standardPluginCatalogEntry(
     (customConnector ||
       (declared.length <= 12 && revision.components.some((c) => c.kind === 'bundle-host')));
   return {
+    ...(icons.root ? { icon: icons.root } : {}),
     ...(tags.length ? { tags } : {}),
+    ...pluginCatalogTags(localized),
     ...(generatedBy ? { generatedBy } : {}),
     ...(contents ? { contents } : {}),
     ...(hostKey === 'feishu' ? { documentationFiles: bundledPluginDocumentation('feishu') } : {}),
-    ...(hostKey === 'appweave' || hostKey === 'klein'
+    ...(hostKey === 'klein'
       ? {
           documentationFiles: host!.supply.files
-            .filter(
-              (file) =>
-                file.path ===
-                (hostKey === 'klein' ? 'skills/klein-compile/SKILL.md' : 'skills/appweave/SKILL.md')
-            )
+            .filter((file) => file.path === 'skills/klein-compile/SKILL.md')
             .map((file) => ({
               path: file.path,
-              title: hostKey === 'klein' ? '编译和安装网站插件' : '织语使用指南',
+              title: '编译和安装网站插件',
               content: new TextDecoder().decode(file.content),
               digest: file.digest
             }))
         }
       : {}),
     ...(hostKey ? { hostKey } : {}),
+    ...(host?.hostRequirement ? { hostRequirement: host.hostRequirement } : {}),
     ...(command ? { command: command.command } : {}),
     ...(publisher ? { publisher } : {}),
     name:
@@ -226,10 +246,12 @@ export function standardPluginCatalogEntry(
             : importedName,
     summary: bundledFeatures[0]?.summary ?? (labelOnly ? '' : field('description')),
     features,
+    ...declaration,
+    ...(!(declaration && 'developer' in declaration && declaration.developer) && publisher
+      ? { developer: publisher }
+      : {}),
     components: revision.components.map(({ id, name, kind, descriptor, assetPaths }) => {
       if (kind !== 'agent-skill' && kind !== 'mcp-server') return { id, name, kind };
-      const metadata = documentAssetLocalization(descriptor.metadata);
-      const display = documentAssetLocalization(descriptor.display);
       const path = `skills/${name}/SKILL.md`;
       const asset =
         kind === 'agent-skill' &&
@@ -239,20 +261,8 @@ export function standardPluginCatalogEntry(
         id,
         kind,
         name,
-        displayName: Object.fromEntries(
-          ['zh-CN', 'en'].map((language) => [
-            language,
-            localizedAssetField(display, 'name', language) ||
-              localizedAssetField(metadata, 'name', language, name)
-          ])
-        ),
-        summary: Object.fromEntries(
-          ['zh-CN', 'en'].map((language) => [
-            language,
-            localizedAssetField(display, 'description', language) ||
-              localizedAssetField(metadata, 'description', language)
-          ])
-        ),
+        ...pluginComponentPresentation(name, descriptor, displayText),
+        ...(icons[id] ? { icon: icons[id] } : {}),
         ...(asset ? { documentArtifactId: asset.artifactId } : {})
       };
     })

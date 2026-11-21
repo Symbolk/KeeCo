@@ -318,6 +318,17 @@ describe('interaction routes — deep paths over the app.ts composition', () => 
     expect(idle.json()).toMatchObject({ error: { code: 'not_controller' } });
 
     await server.inject({ method: 'POST', url: `/api/v1/interactions/${resource.id}/takeover` });
+    const current = await server.inject({
+      method: 'GET',
+      url: `/api/v1/interactions/${resource.id}/state`
+    });
+    const stale = await server.inject({
+      method: 'POST',
+      url: `/api/v1/interactions/${resource.id}/resume`,
+      payload: { expectedFence: current.json().fence + 1 }
+    });
+    expect(stale.statusCode).toBe(409);
+    expect(stale.json()).toMatchObject({ error: { code: 'not_controller' } });
     const resumed = await server.inject({
       method: 'POST',
       url: `/api/v1/interactions/${resource.id}/resume`
@@ -444,7 +455,7 @@ describe('interaction routes — deep paths over the app.ts composition', () => 
         frameAvailable: () => true,
         openAttachment: async (input: { attachmentId: string }) =>
           input.attachmentId === 'att-live'
-            ? { bytes: new Uint8Array([1, 2, 3]), mimeType: 'image/jpeg' }
+            ? { bytes: new Uint8Array([99, 1, 2, 3, 99]).subarray(1, 4), mimeType: 'image/jpeg' }
             : { refused: 'not-found' as const }
       }
     });

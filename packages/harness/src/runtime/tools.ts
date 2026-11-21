@@ -1,7 +1,9 @@
+import { PluginCapabilityMismatch, pluginContractOf } from '@keeco/contracts';
 import { hasIntrinsicConstructor } from './values.js';
+import { declaredTool } from './plugin-capabilities.js';
 import { Validator, type Schema as InputJsonSchema } from '@cfworker/json-schema';
 import { migrateToolDisplay } from '@keeco/contracts';
-import type { AssetLocalization } from '@keeco/contracts';
+import type { AssetLocalization, PluginCapabilityPermission } from '@keeco/contracts';
 /**
  * Tool registry and execution pipeline (C07 native capability surface).
  *
@@ -24,7 +26,7 @@ import type { AssetLocalization } from '@keeco/contracts';
  * PTC runtime (fail-closed, never fail-open).
  */
 
-import { Context, Service } from '@keeco/cordis';
+import { Context, Service, type Fiber } from '@keeco/cordis';
 import z from '@keeco/schemastery';
 import {
   AnonymousEntries,
@@ -1420,6 +1422,8 @@ export interface ToolDefinition extends ToolSchema {
   readonly executionPin?: { readonly capability: string; readonly operation?: string };
   /** Business dispatch retry semantics. Omission is conservatively external-unknown. */
   readonly sideEffect?: 'none' | 'idempotent' | 'external-unknown';
+  /** Declared resource requirements. The host and resource owner still authorize each call. */
+  readonly permissions?: readonly PluginCapabilityPermission[];
   /** Owner attests that both preparation and the body are non-interactive reads. */
   readonly taskReadScope?: 'session-folder' | 'pinned-instructions';
   readonly streamingRead?: true;
@@ -1602,6 +1606,8 @@ export interface ToolDispatchExecution extends Omit<ToolExecution, 'signal'> {
  * `tool/result`.
  */
 export interface ToolRunContext extends ToolExecution {
+  /** Perform only the operation and target approved for this permission index. */
+  readonly requestResource?: (permissionIndex: number) => Promise<unknown>;
   /**
    * Defer one context — typically a nested-dispatch context ferried by a
    * composite tool, or a fresh plugin-sourced instruction — until this tool's
@@ -2093,6 +2099,8 @@ export class ToolRuntime extends Service {
    * {@link executePinned} freezes the definition the caller's lease captured.
    */
   private readonly pinnedDefinitions = new WeakMap<ToolExecutionToken, ToolDefinition>();
+  private readonly governedTools = new WeakSet<ToolDefinition>();
+  private readonly publicOwners = new Map<string, Fiber>();
   private readonly inputValidators = new WeakMap<
     ToolDefinition,
     {
@@ -2181,6 +2189,27 @@ export class ToolRuntime extends Service {
     };
   }
 
+  /** Bind a handler to the calling Bundle's sealed contract through the normal tool registry. */
+  bind(id: string, handler: (args: unknown, exec: ToolRunContext) => unknown): () => void {
+    const tool = declaredTool(this.ctx.fiber, id);
+    if (typeof handler !== 'function') throw new TypeError('A tool binding requires a handler');
+    assertSupportedJsonSchema(tool.output);
+    return this.register({
+      name: tool.id,
+      description: tool.description,
+      parameters: tool.input,
+      sideEffect: tool.effect,
+      permissions: tool.permissions,
+      output: {
+        schema: tool.output,
+        render: (_args, value) => [
+          { type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value) }
+        ]
+      },
+      execute: async (args, exec) => handler(args, exec)
+    });
+  }
+
   /**
    * Register globally or in the calling agent scope. Scoped tools shadow
    * globals; duplicates within one layer fail.
@@ -2223,9 +2252,48 @@ export class ToolRuntime extends Service {
     const timeoutMs = definition.timeoutMs;
     if (timeoutMs !== undefined && (!Number.isFinite(timeoutMs) || timeoutMs <= 0))
       throw new TypeError(`tool "${name}" timeoutMs must be a positive finite number`);
-    return this.layers.effect(this.ctx, (layer) => layer.tools.insert(name, definition), {
-      label: 'tools.register()'
-    });
+    const owner = this.ctx.fiber;
+    const origin = pluginContractOf(owner);
+    if (origin?.specVersion === '1.1') {
+      const capability = origin.capabilities.find((c) => c.id === name && c.kind === 'tool');
+      if (!capability || (capability.entry && capability.entry !== owner.entry?.options.id))
+        throw new PluginCapabilityMismatch('Undeclared Bundle tool: ' + name);
+      if (capability.permissions.length) this.governedTools.add(definition);
+    }
+    return this.layers.effect(
+      this.ctx,
+      (layer) => {
+        const remove = layer.tools.insert(name, definition);
+        if (layer !== this.layers.global) return remove;
+        this.publicOwners.set(name, owner);
+        return () => {
+          remove();
+          if (!layer.tools.has(name)) this.publicOwners.delete(name);
+        };
+      },
+      {
+        label: 'tools.register()'
+      }
+    );
+  }
+
+  /** Read wire contracts from the public dispatch registry, restricted to the owning Loader roots. */
+  pluginToolContracts(roots: ReadonlySet<Fiber>) {
+    const contracts = [];
+    for (const [name, definition] of this.layers.global.tools.entries()) {
+      let owner = this.publicOwners.get(name);
+      while (owner?.runtime && !roots.has(owner)) owner = owner.parent.fiber;
+      if (!owner || !roots.has(owner)) continue;
+      contracts.push({
+        id: name,
+        entry: owner.entry?.options.id,
+        input: this.inputValidators.get(definition)!.schema,
+        output: definition.output.schema,
+        effect: definition.sideEffect ?? 'external-unknown',
+        permissions: definition.permissions ?? []
+      });
+    }
+    return contracts;
   }
 
   /**
@@ -2824,6 +2892,14 @@ export class ToolRuntime extends Service {
     try {
       const tool = this.resolveFor(exec);
       if (!tool) throw new ToolNotFoundError(exec.name);
+      if (this.governedTools.has(tool)) {
+        const gate = this.ctx.get('approval')?.authorizeDeclared;
+        if (!gate) throw new Error('plugin_permission_authority_unavailable');
+        const access = await gate(exec);
+        signal.throwIfAborted();
+        if (access)
+          Object.defineProperty(exec, 'requestResource', { value: access, configurable: true });
+      }
       state.bodyInvoked = true;
       const returned = await tool.execute(exec.arguments, exec);
       const result = this.createSuccessResult(exec, tool, returned);
@@ -3311,6 +3387,9 @@ type Projector = (
  * shape; a deployment without one degrades `ask` decisions to denial.
  */
 export interface ApprovalService {
+  authorizeDeclared?(
+    execution: Readonly<ToolExecution>
+  ): Promise<ToolRunContext['requestResource']>;
   /** Host-owned run policy, evaluated for every tool before dispatch. Older
    * request-only adapters serve explicit asks; bridged runs require check. */
   check?(
@@ -3531,6 +3610,7 @@ export type InferArgs<S> = InferProperties<S, []>;
 /** Options for {@link defineTool}. */
 export interface DefineToolOptions<S extends ParameterSchemaSpec, O extends ValueSchemaSpec> {
   readonly sideEffect?: ToolDefinition['sideEffect'];
+  readonly permissions?: ToolDefinition['permissions'];
   /** Tool name (must be unique). */
   readonly name: string;
   /** Human-readable description sent to the model. */
@@ -3659,6 +3739,7 @@ export function defineTool<const S extends ParameterSchemaSpec, const O extends 
         : {})
     },
     ...(options.sideEffect !== undefined ? { sideEffect: options.sideEffect } : {}),
+    ...(options.permissions !== undefined ? { permissions: options.permissions } : {}),
     ...(options.deferLoading === true ? { deferLoading: options.deferLoading } : {}),
     ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
     async execute(args: unknown, exec: ToolRunContext): Promise<unknown> {

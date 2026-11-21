@@ -9,6 +9,9 @@ import { newEntityId } from '@keeco/ids';
 import { loopbackPeer } from './fixtures/mcp-installed/helpers.js';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 
+// Each development and holdout trial runs through the installed MCP package.
+const optimizationWallTimeMs = 20 * 60_000;
+
 it.runIf(process.platform === 'darwin')(
   'creates, tests, publishes and optimizes a sandbox Agent with a real installed MCP package on an isolated SQLite host',
   async () => {
@@ -504,7 +507,7 @@ it.runIf(process.platform === 'darwin')(
             expectedVersion: opt!.version,
             targetId: skillId,
             suiteId: suite.id,
-            budget: { maxIterations: 1, maxModelCalls: 80, maxWallTimeMs: 600000 }
+            budget: { maxIterations: 1, maxModelCalls: 80, maxWallTimeMs: optimizationWallTimeMs }
           }
         )
       ).optimization;
@@ -520,7 +523,7 @@ it.runIf(process.platform === 'darwin')(
       let settled:
         | { state: string; usage: { calls: number }; review?: { id: string; digest: string } }
         | undefined;
-      const optimizationDeadline = Date.now() + 660000;
+      const optimizationDeadline = Date.now() + optimizationWallTimeMs + 60_000;
       while (Date.now() < optimizationDeadline) {
         settled = (await call('GET', `/api/v1/sessions/${optTurn.sessionId}/optimizations`))
           .optimizations[0];
@@ -601,5 +604,5 @@ it.runIf(process.platform === 'darwin')(
       await rm(root, { recursive: true, force: true });
     }
   },
-  720_000
+  optimizationWallTimeMs + 180_000
 );

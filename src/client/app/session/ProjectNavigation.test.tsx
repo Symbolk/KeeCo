@@ -5,7 +5,7 @@ import { ProjectNavigation } from './ProjectNavigation';
 
 const projectApiMock = vi.hoisted(() => ({ listProjects: vi.fn() }));
 const readPageMock = vi.hoisted(() => ({ readProjectSessionPage: vi.fn() }));
-vi.mock('@keeco/plugins/builtin/projects/client/projectApi', () => ({
+vi.mock('@keeco/plugins/projects/client/projectApi', () => ({
   listProjects: projectApiMock.listProjects,
   projectHref: (id: string) => `/session?project=${id}`
 }));

@@ -249,11 +249,11 @@ describe('host-selected discovery lifecycle', () => {
     const driver = pendingDriver();
     try {
       await composition.mount({
-        name: '@keeco/plugins/builtin/connections/host-network',
+        name: '@keeco/plugins/connections/host-network',
         plugin: createHostNetworkPlugin(network)
       });
       const fiber = await composition.mount({
-        name: '@keeco/plugins/builtin/connections/device-discovery',
+        name: '@keeco/plugins/connections/device-discovery',
         plugin: createDeviceDiscoveryPlugin(driver)
       });
       expect(driver.scan).not.toHaveBeenCalled();

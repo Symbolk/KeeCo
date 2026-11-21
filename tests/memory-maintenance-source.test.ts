@@ -7,9 +7,9 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase } from '@keeco/storage';
 import { SqliteProjects } from '@keeco/session';
-import { SqliteSessionStore } from '@keeco/plugins/builtin/sessions';
+import { SqliteSessionStore } from '@keeco/plugins/sessions';
 import { unavailableSessionRunPorts } from '@keeco/plugins/composition';
-import { SqliteCoreMemory } from '@keeco/plugins/builtin/memory';
+import { SqliteCoreMemory } from '@keeco/plugins/memory';
 import { openLocalMemoryOwner } from '@keeco/execution-plane/memory-portable';
 import {
   CapabilityPermissions,

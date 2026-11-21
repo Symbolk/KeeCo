@@ -21,7 +21,7 @@ import {
   encodeGraphValue
 } from '@keeco/agent-runtime/graph';
 import type { RunRecord } from '@keeco/agent-runtime';
-import { workflowAuthoringTools } from '@keeco/plugins/builtin/workflows';
+import { workflowAuthoringTools } from '@keeco/plugins/workflows';
 
 const actor = newEntityId(),
   tenantId = newEntityId();

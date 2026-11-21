@@ -3,12 +3,17 @@ import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { type ExecutionPluginCatalogItemView } from '@keeco/shared/api';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { PluginProductDetail, executionItemToDisplay } from '../plugins/catalog';
-import { ArrowLeft, Check, Plug } from 'lucide-react';
+import { ArrowLeft, Check, ExternalLink, Plug } from 'lucide-react';
 import { type ComponentProps, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { authoringIdentity } from '@keeco/shared/assets/logos/capabilities/authoring';
+import { authoringIdentity } from '../plugins/catalog/authoringIdentity';
 import './CollaborationPluginModal.css';
-import { pluginAvailabilityLabel } from './pluginConfigurationPresentation';
+import {
+  pluginAvailabilityLabel,
+  pluginConfigurationLabel,
+  pluginConfigurationNeedsAttention,
+  pluginSupportsConfiguration
+} from './pluginConfigurationPresentation';
 
 export function PluginDetailDrawer({
   plugin,
@@ -52,6 +57,7 @@ export function PluginDetailPanel({
     plugin.selectable &&
     plugin.availability === 'ready' &&
     Boolean(authoringIdentity(document.product));
+  const hasConfiguration = pluginSupportsConfiguration(plugin);
   const Detail = canTryAuthoring ? SessionAuthoringDetail : PluginProductDetail;
 
   return (
@@ -71,7 +77,7 @@ export function PluginDetailPanel({
         </ControlButton>
       </div>
       <Detail document={document} documentationFiles={plugin.documentationFiles}>
-        {(!canTryAuthoring || plugin.configurationRequired) && (
+        {(!canTryAuthoring || hasConfiguration) && (
           <div className="plugin-detail-settings">
             {!executionRecord && pluginAvailabilityLabel(plugin) ? (
               <Alert
@@ -86,8 +92,23 @@ export function PluginDetailPanel({
                 <h3>{interfaceCopy('本轮装载的能力')}</h3>
                 <Button onClick={onClose}>{interfaceCopy('返回本轮记录')}</Button>
               </div>
-            ) : plugin.configurationRequired ? (
-              <Alert type="warning" title={interfaceCopy('此插件的配置入口尚未接通')} />
+            ) : hasConfiguration ? (
+              <Alert
+                showIcon
+                type={pluginConfigurationNeedsAttention(plugin) ? 'warning' : 'info'}
+                title={interfaceCopy('配置状态')}
+                description={interfaceCopy(pluginConfigurationLabel(plugin) ?? '已配置')}
+                action={
+                  <Button
+                    href="/market/plugins?view=installed"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    icon={<ExternalLink size={14} />}
+                  >
+                    {interfaceCopy('已安装插件')}
+                  </Button>
+                }
+              />
             ) : (
               <div className="plugin-detail-ready">
                 <span>

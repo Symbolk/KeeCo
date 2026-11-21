@@ -41,6 +41,10 @@ const {
   viewport: { width: 375 }
 }));
 
+vi.mock('./ModelDetailPage', () => ({
+  default: ({ modelId }: { modelId: string }) => <span>详情记录 {modelId}</span>
+}));
+
 vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ user: { tenantId: 'Tenant123456' } })
 }));
@@ -538,20 +542,12 @@ describe('ModelsPage layout', () => {
     expect(getButton('更多')).toBeTruthy();
   });
 
-  it('opens model detail in a new tab when a row is clicked', () => {
-    const open = vi.fn();
-    vi.stubGlobal('open', open);
+  it('opens the selected model in the detail drawer when a row is clicked', async () => {
     catalogRows.push(catalogFixture());
     renderModelsPage();
-
-    const row = screen.getByText('GLM-5').closest('tr');
-    expect(row).toBeTruthy();
-    fireEvent.click(row!);
-    expect(open).toHaveBeenCalledWith(
-      '/tenant/models?tid=Tenant123456&id=Catalog1234',
-      '_blank',
-      'noopener,noreferrer'
-    );
+    fireEvent.click(screen.getByText('GLM-5').closest('tr')!);
+    expect(await screen.findByText('详情记录 Catalog1234')).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: '模型详情' })).toBeTruthy();
   });
 
   it('preserves mixed currencies, unconfigured rates and media pricing in the list editor', async () => {

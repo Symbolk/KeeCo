@@ -370,7 +370,6 @@ try {
   assert.equal(homeEvents.find((e) => e.id === reviewId)?.methods[0]?.guidance, method);
   await page.goto(origin + '/kee');
   const main = page.locator('main.kee-home');
-  assert.equal(await main.getByText('主体与连续性', { exact: true }).count(), 0);
   await main.getByRole('link', { name: '记住的事', exact: true }).click();
   const steps = main.getByRole('list', { name: '事情经过' });
   await steps.getByRole('button', { name: /你定下的做法/ }).click();
@@ -391,19 +390,15 @@ try {
   );
   await page.goBack();
   await steps.getByRole('button', { name: /下次遇到时/, expanded: true }).waitFor();
-  await main.getByRole('link', { name: '工作方式', exact: true }).click();
-  await main.locator('.kee-panorama img').waitFor();
-  const design = main.getByRole('navigation', { name: '设计图目录' });
-  for (let i = 1; i <= 5; i++) {
-    await design.locator('a[href="/kee?system=' + i + '"]').click();
-    await page.waitForURL((url) => url.searchParams.get('system') === String(i));
-    await main
-      .locator('.kee-module-id')
-      .filter({ hasText: i + '.1' })
-      .first()
-      .waitFor();
-    assert.equal(await main.locator('.kee-system-view section').count(), 4);
-    assert.equal(await main.locator('.kee-duty').count(), 12);
+  for (const oldView of ['?view=panorama', '?system=1']) {
+    await page.goto(origin + '/kee' + oldView);
+    await main.getByRole('heading', { name: '正在跟进', exact: true }).waitFor();
+    assert.equal(
+      await main.getByRole('link', { name: '近况' }).getAttribute('aria-current'),
+      'page'
+    );
+    assert.equal(await main.getByRole('link', { name: '工作方式' }).count(), 0);
+    assert.equal(await main.getByRole('navigation', { name: '设计图目录' }).count(), 0);
   }
   assert.equal((await fetch(origin + '/api/v1/kee/home')).status, 401);
   await api('/api/v1/highlights/' + decision.id + '/dismiss', {});

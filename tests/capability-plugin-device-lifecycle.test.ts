@@ -5,8 +5,8 @@ import { tmpdir } from 'node:os';
 import { InMemoryInteractionStore } from '@keeco/interaction-runtime';
 import { ProviderRegistry as BrowserRegistry } from '@keeco/browser-use';
 import { ProviderRegistry as ComputerRegistry } from '@keeco/computer-use';
-import { defineBrowserUsePlugin } from '@keeco/plugins/builtin/browser';
-import { defineComputerUsePlugin } from '@keeco/plugins/builtin/computer';
+import { defineBrowserUsePlugin } from '@keeco/plugins/browser';
+import { defineComputerUsePlugin } from '@keeco/plugins/computer-use';
 import { HarnessBootstrap, defineNativeToolDefinitions } from '@keeco/execution-plane';
 import { fixtureResolver } from './fixtures/dsh-run-path/helpers.js';
 

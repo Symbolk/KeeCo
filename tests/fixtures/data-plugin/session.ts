@@ -3,8 +3,8 @@ import { AgentRunBridge, HarnessBootstrap, sessionPluginComposition } from '@kee
 import { type ExecutionBinding, type RunRecord } from '@keeco/agent-runtime';
 import type { ToolRuntime } from '@keeco/harness/runtime/tools';
 import type { TrustedServiceOwner, TrustedServicePin } from '@keeco/plugin-platform';
-import { createDataQueryTarget } from '../../../packages/plugins/src/builtin/data/target.js';
-import { dataSessionRegistration } from '../../../packages/plugins/src/builtin/data/session.js';
+import { createDataQueryTarget } from '../../../packages/plugins/src/modules/data/target.js';
+import { dataSessionRegistration } from '../../../packages/plugins/src/modules/data/session.js';
 import {
   FixtureSessionTable,
   MemoryRunLedger,

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { SqliteRunToolApprovalPort } from '@keeco/plugin-platform';
 import type { RunRecord, RunStore, SqliteStoreDatabase } from '@keeco/agent-runtime';
-import type { ExternalFileApproval } from '@keeco/plugins/builtin/external-agents';
+import type { ExternalFileApproval } from '@keeco/plugins/external-agents';
 
 /** Same durable approvals and decision API as native tools; no second UI/authority.
  * The external call is the live holder. Its ID is a fence reference, not a new

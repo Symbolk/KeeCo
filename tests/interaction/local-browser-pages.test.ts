@@ -76,16 +76,46 @@ it('binds restart to the original run and coalesces two windows restoring its en
     );
     await pages.restore(runId, open);
     expect(open).toHaveBeenCalledTimes(1);
-    const launch = vi.fn(async () => ({ resourceId: (await create()).id }));
+    expect(await pages.presentation(live!.id)).toMatchObject({ url, recovery: 'available' });
+    const launch = vi.fn(async (_url: string) => ({ resourceId: (await create()).id }));
+    const cached = 'https://example.test/stale';
     await expect(
-      pages.manual(live!.id, newEntityId(), sessionId, url, launch)
+      pages.manual(live!.id, newEntityId(), sessionId, cached, launch, true)
     ).rejects.toMatchObject({ code: 'resource_not_found' });
     const [a, b] = await Promise.all([
-      pages.manual(live!.id, owner, sessionId, url, launch),
-      pages.manual(live!.id, owner, sessionId, url, launch)
+      pages.manual(live!.id, owner, sessionId, cached, launch, true),
+      pages.manual(live!.id, owner, sessionId, cached, launch, true)
     ]);
-    expect(launch).toHaveBeenCalledTimes(1);
+    expect(launch).toHaveBeenCalledExactlyOnceWith(url);
     expect(a.resourceId).toBe(b.resourceId);
+    const current = (await store.getResource(a.resourceId))!;
+    await expect(
+      pages.manual(current.id, owner, sessionId, cached, launch, true)
+    ).rejects.toMatchObject({ code: 'view_not_negotiable' });
+    await store.transitionResource(
+      current.id,
+      current.version,
+      { status: 'unavailable', statusReason: 'local_host_restarted' },
+      new Date()
+    );
+    const previous = await pages.manual(live!.id, owner, sessionId, cached, launch, true);
+    expect(previous).toMatchObject({ resourceId: current.id, url });
+    expect(launch).toHaveBeenCalledTimes(1);
+    const leaf = await pages.manual(current.id, owner, sessionId, cached, launch, true);
+    expect(leaf.resourceId).not.toBe(current.id);
+    expect(launch).toHaveBeenLastCalledWith(url);
+    const closed = await create();
+    await store.transitionResource(
+      closed.id,
+      closed.version,
+      { status: 'closed', statusReason: 'user_stop' },
+      new Date()
+    );
+    expect(await pages.presentation(closed.id)).not.toHaveProperty('recovery');
+    await expect(
+      pages.manual(closed.id, owner, sessionId, cached, launch, true)
+    ).rejects.toMatchObject({ code: 'view_not_negotiable' });
+    expect(launch).toHaveBeenCalledTimes(2);
 
     run.status = 'running';
     const interrupted = await create();

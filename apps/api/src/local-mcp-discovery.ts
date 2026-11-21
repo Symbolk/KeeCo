@@ -176,7 +176,7 @@ export async function localListeningUrls(): Promise<ListeningEndpoint[]> {
 
 // The upstream HTTP transport protects initialize itself. Check its public HTTP
 // contract before offering an address for authorization. No credentials are read by discovery.
-async function isProtectedLinKeeMem(url: URL, signal: AbortSignal) {
+async function isProtectedLinkeeMem(url: URL, signal: AbortSignal) {
   const options = { redirect: 'error', credentials: 'omit', signal } as const;
   const handshake = await fetch(url, {
     ...options,
@@ -260,9 +260,9 @@ async function probe(url: string): Promise<(DiscoveredMcpService & ListeningEndp
   } catch {
     if (
       bearerChallenge &&
-      (await isProtectedLinKeeMem(endpoint, AbortSignal.timeout(1500)).catch(() => false))
+      (await isProtectedLinkeeMem(endpoint, AbortSignal.timeout(1500)).catch(() => false))
     )
-      return { name: 'LinKeeMem', url, requiresAuthorization: true };
+      return { name: 'LinkeeMem', url, requiresAuthorization: true };
     return undefined;
   } finally {
     await client.terminateSession().catch(() => {});

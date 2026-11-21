@@ -1,0 +1,521 @@
+import { z } from 'zod';
+import { entityIdSchema } from '@keeco/contracts/interaction/identity';
+import type { SessionItemView } from '@keeco/contracts';
+import {
+  record,
+  decodeCallValue as decode,
+  clip,
+  textOf,
+  type RecordValue
+} from '@keeco/shared/pluginUI/callValues';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { officeActions } from './officeActions';
+/** Normalize the two first-party Office transports without changing durable facts. */
+export function officeCallReceipt(
+  value: unknown
+): { operation: string | undefined; parameters: RecordValue; output: unknown } | undefined {
+  const payload = record(value);
+  const tool = String(payload?.tool);
+  const nativeOperation = /^office\.([a-z]+)$/.exec(tool)?.[1];
+  if (
+    !['session.office', 'plugin.keeco-office'].includes(tool) &&
+    !(nativeOperation && Object.hasOwn(officeActions, nativeOperation))
+  )
+    return;
+  const receipt = record(decode(payload?.receipt ?? payload?.detail));
+  const rawParameters = record(decode(receipt?.parameters));
+  const operation =
+    nativeOperation ??
+    (typeof rawParameters?.operation === 'string' ? rawParameters.operation : undefined);
+  const decodedOutput = decode(receipt?.output);
+  const rawOutput = record(decodedOutput);
+  const output =
+    rawOutput?.isError === true
+      ? undefined
+      : rawOutput && typeof rawOutput.isError === 'boolean' && Object.hasOwn(rawOutput, 'value')
+        ? record(rawOutput.value)
+        : decodedOutput;
+  return {
+    operation,
+    parameters: { ...rawParameters, ...(operation ? { operation } : {}) },
+    output
+  };
+}
+
+/** Index page narration by its producing model call, only after a confirmed page save. */
+export function savedPageMessages(items: readonly SessionItemView[]): Map<string, string> {
+  const pages = new Map<string, string>();
+  for (const item of items) {
+    const payload = record(item.payload);
+    if (item.kind !== 'call' || !payload?.sourceModelCallId || payload.status !== 'succeeded')
+      continue;
+    if (
+      payload.tool !== 'office.generatepage' &&
+      payload.tool !== 'session.office' &&
+      payload.tool !== 'plugin.keeco-office'
+    )
+      continue;
+    const receipt = officeCallReceipt(payload);
+    if (receipt?.operation !== 'generatepage') continue;
+    const metadata = record(record(receipt.output)?.metadata);
+    const pageIndex = metadata?.generatedPage;
+    const outline = record(metadata?.generation)?.pages;
+    if (
+      typeof pageIndex !== 'number' ||
+      !Number.isSafeInteger(pageIndex) ||
+      !Array.isArray(outline)
+    )
+      continue;
+    const page = record(outline[pageIndex - 1]);
+    if (page?.status !== 'completed' || typeof page.title !== 'string') continue;
+    pages.set(
+      JSON.stringify([payload.runId, payload.sourceModelCallId]),
+      interfaceCopy('第 {{v0}} 页 · {{v1}}', { v0: pageIndex, v1: page.title })
+    );
+  }
+  return pages;
+}
+
+/** Match only a committed mutation receipt, never a requested document id or prose. */
+export function officeArtifactReceipt(
+  item: SessionItemView
+): { resourceId: string; versionRef: string; digest: string } | undefined {
+  const payload = record(item.payload);
+  if (
+    item.kind !== 'call' ||
+    !officeCallReceipt(payload) ||
+    !['succeeded', 'completed', 'ok'].includes(String(payload?.status).toLowerCase())
+  )
+    return;
+  const office = officeCallReceipt(payload)!;
+  const parameters = office.parameters;
+  if (
+    ![
+      'create',
+      'transact',
+      'compose',
+      'confirm',
+      'undo',
+      'startgeneration',
+      'generatepage',
+      'updateoutline'
+    ].includes(String(parameters?.operation))
+  )
+    return;
+  const output = record(office.output);
+  if (
+    output?.changed === false ||
+    typeof output?.documentId !== 'string' ||
+    !Number.isSafeInteger(output.version) ||
+    Number(output.version) < 1 ||
+    typeof output.digest !== 'string'
+  )
+    return;
+  const digest = output.digest.replace(/^sha256:/, '');
+  if (!/^[a-f0-9]{64}$/.test(digest)) return;
+  return {
+    resourceId: `document:${output.documentId}`,
+    versionRef: `v${output.version}`,
+    digest: `sha256:${digest}`
+  };
+}
+/** Resolve a pending edit's target only from confirmed Office receipts in this
+ * session. Document locators remain internal; requested titles are not evidence
+ * of an existing file's name. */
+export function officeTargetName(
+  item: SessionItemView,
+  items: readonly SessionItemView[]
+): string | undefined {
+  const payload = record(item.payload);
+  const office = officeCallReceipt(payload);
+  if (!office) return;
+  const parameters = office.parameters;
+  const documentId = (record(decode(parameters.arguments)) ?? parameters).documentId;
+  if (typeof documentId !== 'string') return;
+  return officeDocumentName(documentId, item.sessionId, items);
+}
+export function officeFileName(output: RecordValue | undefined): string | undefined {
+  if (typeof output?.sourceName === 'string' && output.sourceName) return output.sourceName;
+  if (typeof output?.documentId === 'string' && typeof output.name === 'string') return output.name;
+}
+
+/** File name of an Office document from its confirmed receipts in this session. */
+export function officeDocumentName(
+  documentId: string,
+  sessionId: string,
+  items: readonly SessionItemView[]
+): string | undefined {
+  for (let index = items.length - 1; index >= 0; index--) {
+    const candidate = items[index];
+    if (!candidate || candidate.sessionId !== sessionId || candidate.kind !== 'call') continue;
+    const facts = record(candidate.payload);
+    if (
+      !officeCallReceipt(facts) ||
+      !['succeeded', 'completed', 'ok'].includes(String(facts?.status).toLowerCase())
+    )
+      continue;
+    const output = record(officeCallReceipt(facts)?.output);
+    const name = officeFileName(output);
+    if (output?.documentId === documentId && name) return name;
+  }
+}
+// These are Office addressing fields, not document content. Preserve prose
+// verbatim, including text that happens to discuss an ID or a checksum.
+const officeAddressFields = new Set([
+  'id',
+  'documentId',
+  'resourceId',
+  'digest',
+  'baseDigest',
+  'proposalDigest',
+  'contentDigest',
+  'sha256',
+  'versionRef',
+  'sourceFileId',
+  'fileId',
+  'attachmentId',
+  'blockId',
+  'blockIds',
+  'afterBlockId',
+  'slideId',
+  'sheetId',
+  'elementId',
+  'paragraphId',
+  'afterSlideId',
+  'sourceSlideId',
+  'titleElementId',
+  'bodyElementId',
+  'clientRef',
+  'proposalId',
+  'reviewScopes',
+  'reviewAnnotations',
+  'tenantId',
+  'cordisScope'
+]);
+function officeContent(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(officeContent);
+  const fields = record(value);
+  if (!fields) return value;
+  return Object.fromEntries(
+    Object.entries(fields)
+      .filter(([key]) => !officeAddressFields.has(key))
+      .map(([key, entry]) => [key, officeContent(entry)])
+  );
+}
+function officeCommands(value: unknown, language: string): unknown {
+  const commands = decode(value);
+  if (!Array.isArray(commands)) return value;
+  const actions: Record<string, string> = {
+    insertParagraph: interfaceCopy('插入段落', {}, language),
+    insertTable: interfaceCopy('插入表格', {}, language),
+    replaceAllText: interfaceCopy('替换文字', {}, language),
+    setTextBody: interfaceCopy('设置正文', {}, language),
+    patchSourceRange: interfaceCopy('修改选定文本', {}, language),
+    replaceSourceText: interfaceCopy('替换源文本', {}, language),
+    replaceText: interfaceCopy('替换文字', {}, language),
+    replaceTextRange: interfaceCopy('替换选中文字', {}, language),
+    setNotes: interfaceCopy('设置幻灯片备注', {}, language),
+    insertSlide: interfaceCopy('新增幻灯片', {}, language),
+    duplicateSlide: interfaceCopy('复制幻灯片', {}, language),
+    moveSlide: interfaceCopy('移动幻灯片', {}, language),
+    deleteSlide: interfaceCopy('删除幻灯片', {}, language),
+    addSheet: interfaceCopy('新增工作表', {}, language),
+    renameSheet: interfaceCopy('重命名工作表', {}, language),
+    deleteSheet: interfaceCopy('删除工作表', {}, language),
+    setTableCell: interfaceCopy('写入单元格', {}, language),
+    setCellFormula: interfaceCopy('设置单元格公式', {}, language),
+    setRangeValues: interfaceCopy('写入单元格区域', {}, language),
+    setColumnWidth: interfaceCopy('设置列宽', {}, language),
+    setRowHeight: interfaceCopy('设置行高', {}, language),
+    mergeCells: interfaceCopy('合并单元格', {}, language),
+    unmergeCells: interfaceCopy('取消合并单元格', {}, language),
+    setAutoFilter: interfaceCopy('设置筛选', {}, language),
+    freezePanes: interfaceCopy('冻结行列', {}, language)
+  };
+  const fields: Record<string, string> = {
+    type: '操作',
+    text: '正文',
+    find: '查找文字',
+    replacement: '替换为',
+    expectedMatches: '预期匹配数量',
+    expectedText: '原文',
+    startCharacter: '起始字符位置',
+    endCharacter: '结束字符位置',
+    rows: '行数',
+    columns: '列数',
+    style: '样式',
+    name: '名称',
+    title: '标题',
+    paragraphs: '段落',
+    runs: '文字片段',
+    bullets: '要点',
+    stylePolicy: '样式处理',
+    cell: '单元格',
+    range: '单元格区域',
+    value: '内容',
+    values: '内容',
+    number: '数值',
+    formula: '公式',
+    parseFormulas: '识别公式',
+    column: '列',
+    row: '行',
+    width: '宽度',
+    height: '高度',
+    enabled: '启用',
+    frozenRows: '冻结行数',
+    frozenColumns: '冻结列数'
+  };
+  return commands.map((command) => {
+    const visible = record(officeContent(command));
+    return visible
+      ? Object.fromEntries(
+          Object.entries(visible).map(([key, entry]) => [
+            fields[key] ?? key,
+            key === 'type' && typeof entry === 'string' ? (actions[entry] ?? entry) : entry
+          ])
+        )
+      : command;
+  });
+}
+const officeRenderPreview = z.object({
+  attachmentId: entityIdSchema,
+  mediaType: z.enum(['image/svg+xml', 'image/png', 'image/jpeg', 'application/pdf']),
+  sizeBytes: z.number().int().positive(),
+  digest: z.string().regex(/^[a-f0-9]{64}$/)
+});
+
+export function officeInputPresentation(input: unknown, language: string): unknown {
+  const fields = record(input);
+  if (!fields) return input;
+  return Object.fromEntries(
+    Object.entries(fields).map(([key, value]) => [
+      interfaceCopy(key, {}, language),
+      key === '修改内容' && Array.isArray(value)
+        ? value.map((command) => {
+            const fields = record(command);
+            return fields
+              ? Object.fromEntries(
+                  Object.entries(fields).map(([label, content]) => [
+                    interfaceCopy(label, {}, language),
+                    content
+                  ])
+                )
+              : command;
+          })
+        : value
+    ])
+  );
+}
+
+export function officeProviderName(name?: string) {
+  if (
+    name === 'keeco-office' ||
+    name === 'plugin.keeco-office' ||
+    name === 'KeeCo-Office' ||
+    name === 'KeeCo Office'
+  )
+    return 'KeeCo-Office';
+}
+export function officeRequestFailure(error: unknown, language: string) {
+  return error === 'invalid_request'
+    ? interfaceCopy('文档调用参数不符合工具要求。', {}, language)
+    : undefined;
+}
+
+export function officeOperationLabel(operation: string | undefined, language: string) {
+  return interfaceCopy(officeActions[operation ?? ''] ?? '处理文档', {}, language);
+}
+
+export function presentOfficeCall(
+  input: unknown,
+  output: unknown,
+  operation: string | undefined,
+  status: string,
+  language: string
+) {
+  let documentFacts: Record<string, string | number> | undefined;
+  let documentText: string | undefined;
+  input = officeContent(input);
+  const fields = record(input);
+  const labels: Record<string, string> = {
+    title: '文档名称',
+    format: '格式',
+    baseVersion: '基于版本',
+    textSearch: '查找文字',
+    commands: '修改内容'
+  };
+  if (fields)
+    input = Object.fromEntries(
+      Object.entries(fields).map(([key, value]) => [
+        labels[key] ?? key,
+        key === 'commands' ? officeCommands(value, language) : value
+      ])
+    );
+  const renderResult = operation === 'render' ? record(record(output)?.result) : undefined;
+  const renderPreview =
+    operation === 'render' && status === 'succeeded'
+      ? officeRenderPreview.safeParse(record(output)?.preview ?? renderResult?.preview).data
+      : undefined;
+  if (record(output)) {
+    const file = record(output)!;
+    const details: Record<string, string | number> = {};
+    const filename = officeFileName(file);
+    if (filename) details['文件名'] = filename;
+    if (typeof file.format === 'string') details['格式'] = file.format.toUpperCase();
+    if (typeof file.version === 'number') details['版本'] = file.version;
+    const metadata = record(file.metadata);
+    let hasSlideText = false;
+    if (typeof metadata?.text === 'string') documentText = metadata.text;
+    else if (Array.isArray(metadata?.blocks)) {
+      documentText = metadata.blocks
+        .map((block) => record(block)?.text)
+        .filter((text): text is string => typeof text === 'string')
+        .join('\n');
+    } else if (Array.isArray(metadata?.slides)) {
+      const slides = metadata.slides
+        .map((slide) => {
+          const elements = record(slide)?.elements;
+          return Array.isArray(elements)
+            ? elements
+                .map((element) => record(element)?.text)
+                .filter((text): text is string => typeof text === 'string' && text.length > 0)
+                .join('\n\n')
+            : '';
+        })
+        .filter(Boolean);
+      if (slides.length) {
+        documentText = slides.join('\n\n────\n\n');
+        hasSlideText = true;
+      }
+    }
+    const statistics = record(metadata?.statistics);
+    for (const [key, name] of Object.entries({
+      tables: interfaceCopy('表格数', {}, language),
+      characters: interfaceCopy('字符数', {}, language),
+      paragraphs: interfaceCopy('段落数', {}, language)
+    })) {
+      if (typeof statistics?.[key] === 'number') details[name] = statistics[key];
+    }
+    // File facts and substantive contents are independent: a filename must
+    // never suppress the body returned by inspect or another operation.
+    if (Object.keys(details).length) {
+      documentFacts = details;
+    }
+    // A published render occupies DSH's media seat. The retained SVG or byte
+    // payload represents the same media and has no text-result presentation.
+    const visible = renderPreview
+      ? {}
+      : Object.fromEntries(
+          Object.entries(record(officeContent(file)) ?? {}).filter(
+            ([key]) =>
+              !['sourceName', 'format', 'version'].includes(key) &&
+              !(key === 'name' && file.name === filename)
+          )
+        );
+    if (record(visible.metadata)) {
+      // Preserve separately returned body content alongside prose. The
+      // remaining Office layout/style/editability metadata is diagnostic,
+      // not another user-facing result card.
+      const remaining = Object.fromEntries(
+        Object.entries(record(visible.metadata) ?? {}).filter(
+          ([key]) =>
+            ['content', 'tables', 'sheets', 'worksheets', 'slides'].includes(key) &&
+            !(key === 'slides' && hasSlideText)
+        )
+      );
+      if (Object.keys(remaining).length) visible.metadata = remaining;
+      else delete visible.metadata;
+    }
+    output = Object.keys(visible).length ? visible : undefined;
+  }
+  const rowDisplay = {
+    category: operation ? (operation === 'export' ? 'export' : 'document') : undefined,
+    structured: Boolean(operation),
+    facts: documentFacts && {
+      title: interfaceCopy('文档信息', {}, language),
+      items: Object.entries(documentFacts).map(([key, value]) => ({
+        key,
+        text: key === '文件名' ? value : [interfaceCopy(key, {}, language), value].join(' ')
+      }))
+    },
+    body: documentText && { title: interfaceCopy('文档内容', {}, language), text: documentText }
+  };
+  return { input, output, documentFacts, documentText, renderPreview, rowDisplay };
+}
+
+const CONTENT_FIELDS = [
+  '正文',
+  '内容',
+  '标题',
+  '名称',
+  '要点',
+  '段落',
+  '公式',
+  '单元格',
+  '单元格区域'
+];
+
+/** One readable line per Office command, from the labels presentCall already translated. */
+function officeChanges(input: unknown, formatInTitle = false): string[] {
+  const fields = record(input);
+  if (!fields) return [];
+  const commands = fields['修改内容'];
+  if (Array.isArray(commands))
+    return commands.map((command) => {
+      const entry = record(command);
+      if (!entry) return interfaceCopy('修改内容');
+      const action = typeof entry['操作'] === 'string' ? entry['操作'] : interfaceCopy('修改内容');
+      const find = entry['查找文字'] ?? entry['原文'];
+      const replacement = entry['替换为'];
+      if (typeof find === 'string' && typeof replacement === 'string')
+        return `${action}：“${clip(find, 28)}” → “${clip(replacement, 28)}”`;
+      const content = CONTENT_FIELDS.map((key) => textOf(entry[key])).find(Boolean);
+      return content ? `${action}：${clip(content, 60)}` : action;
+    });
+  const lines: string[] = [];
+  if (typeof fields['文档名称'] === 'string')
+    lines.push(interfaceCopy('文档名称：{{v0}}', { v0: fields['文档名称'] }));
+  if (!formatInTitle && typeof fields['格式'] === 'string')
+    lines.push(interfaceCopy('格式：{{v0}}', { v0: fields['格式'].toUpperCase() }));
+  if (typeof fields['查找文字'] === 'string')
+    lines.push(interfaceCopy('查找文字：{{v0}}', { v0: clip(fields['查找文字'], 60) }));
+  return lines;
+}
+
+export function officeApproval(
+  item: SessionItemView,
+  items: readonly SessionItemView[],
+  view: { input: unknown; subject?: string; identity: string }
+) {
+  const officeReceipt = officeCallReceipt(item.payload);
+  if (!officeReceipt) return;
+  const newDocumentName = record(view.input)?.['文档名称'];
+  const targetName =
+    view.subject ??
+    officeTargetName(item, items) ??
+    (typeof newDocumentName === 'string' && newDocumentName.trim() ? newDocumentName : undefined);
+  const format = record(view.input)?.['格式'];
+  const extensions: Record<string, string> = {
+    docx: '.docx',
+    xlsx: '.xlsx',
+    pptx: '.pptx',
+    markdown: '.md',
+    text: '.txt'
+  };
+  const formatKey = typeof format === 'string' ? format.toLowerCase() : '';
+  const extension = Object.hasOwn(extensions, formatKey) ? extensions[formatKey] : undefined;
+  const formatInTitle = officeReceipt?.operation === 'create' && !!targetName && !!extension;
+  const target =
+    formatInTitle && !targetName!.toLowerCase().endsWith(extension!)
+      ? `${targetName}${extension}`
+      : targetName;
+  const changes = officeChanges(view.input, formatInTitle).filter(
+    (line) => !targetName || !line.endsWith(`：${targetName}`)
+  );
+  const document = target ? `「${target}」` : interfaceCopy('这份文档');
+  const effect =
+    view.identity === 'confirm'
+      ? interfaceCopy('确认后，修改提案会写入{{v0}}', { v0: document })
+      : '';
+  return { changes, target, effect };
+}

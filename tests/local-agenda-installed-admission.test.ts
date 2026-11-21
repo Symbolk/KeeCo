@@ -8,10 +8,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
-import {
-  createSqliteAgendaStore,
-  type AgendaInvocation
-} from '@keeco/plugins/builtin/meeting-agenda';
+import { createSqliteAgendaStore, type AgendaInvocation } from '@keeco/plugins/agenda';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import { localAgendaAuthority } from '../apps/api/src/local-agenda-authority.js';
 
@@ -220,4 +217,4 @@ it('admits only an explicitly bound installed sync and retains policy, invocatio
     await host.close();
     await rm(root, { recursive: true, force: true });
   }
-}, 30_000);
+});

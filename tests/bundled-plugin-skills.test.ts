@@ -18,7 +18,7 @@ it('offers one parent plugin with its actual shipped skill documents on both pro
       for (const skill of skills) {
         expect(skill.content).toBe(
           await readFile(
-            new URL(`../packages/plugins/src/builtin/${key}/${skill.path}`, import.meta.url),
+            new URL(`../packages/plugins/src/modules/${key}/${skill.path}`, import.meta.url),
             'utf8'
           )
         );

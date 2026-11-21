@@ -28,7 +28,7 @@ const historyData = vi.hoisted(() => ({
 vi.mock('./useRemoteSessionGroups', () => ({
   useRemoteSessionGroups: () => ({ enabled: true, data: { groups: [] } })
 }));
-vi.mock('@keeco/plugins/builtin/projects/client/projectApi', () => ({
+vi.mock('@keeco/plugins/projects/client/projectApi', () => ({
   listProjects: async () => ({ available: false, projects: [] })
 }));
 vi.mock('../../shared/hooks/useCompactViewport', () => ({

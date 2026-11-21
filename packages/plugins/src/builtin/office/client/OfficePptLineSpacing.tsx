@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Button, Radio } from '@keeco/components/basic';
-import { AlignVerticalSpaceAround, ChevronDown } from 'lucide-react';
+import { AlignVerticalSpaceAround } from 'lucide-react';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { OfficeToolbarPopover } from './OfficeToolbarPopover';
 
@@ -48,7 +48,6 @@ export function OfficePptLineSpacing({
           onMouseDown={(event) => event.preventDefault()}
         >
           <AlignVerticalSpaceAround size={14} />
-          <ChevronDown size={10} />
         </Button>
       )}
     >

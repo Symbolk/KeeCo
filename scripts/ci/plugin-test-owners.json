@@ -27,6 +27,7 @@
     "tests/workbuddy-http.test.ts"
   ],
   "meeting": [
+    "src/client/app/session/MeetingControls.test.tsx",
     "src/client/app/session/meetingAudioJournal.test.ts",
     "src/client/app/session/meetingPlugin.test.tsx",
     "tests/meeting-action-changes.test.ts",
@@ -37,11 +38,13 @@
     "src/client/app/session/AgendaSourceStatus.test.tsx",
     "src/client/app/session/MeetingAgendaFocus.test.tsx",
     "src/client/app/session/MeetingAgendaHandoff.test.tsx",
+    "src/client/app/session/MeetingAgendaInvitation.test.tsx",
     "src/client/app/session/MeetingAgendaOpen.test.tsx",
     "src/client/app/session/MeetingAgendaPlugin.test.tsx",
     "src/client/app/session/MeetingAgendaText.test.tsx",
     "src/client/app/session/MeetingCaldavCalendar.test.tsx",
     "src/client/app/session/MeetingFeishuCalendar.test.tsx",
+    "src/client/app/session/MeetingSystemCalendar.test.tsx",
     "src/client/app/session/MeetingTencentCli.test.tsx",
     "src/client/app/session/SchedulePage.test.tsx",
     "src/client/app/session/agendaRecordingRequest.test.ts",
@@ -52,6 +55,7 @@
   ],
   "memory": [
     "src/client/app/pages/memory/CompactMemoryPanel.test.tsx",
+    "src/client/app/pages/memory/MemoryLibraryBrowser.test.tsx",
     "src/client/app/pages/memory/MemoryReview.test.tsx",
     "src/client/app/session/MemoryCallRecords.test.tsx",
     "tests/core-memory-batch.pg.test.ts",

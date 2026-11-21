@@ -10,12 +10,21 @@ export const productTestPaths = Object.values(pluginTestOwners).flat();
 const exactTests = new Set(productTestPaths.filter((path) => !path.includes('*')));
 const testGlobs = productTestPaths.filter((path) => path.includes('*'));
 
+// These implementations are also called directly by the API, desktop or mobile host.
+const sharedHostRoots = [
+  'permissions/',
+  'sessions/service/',
+  'agents/platform/',
+  'credentials/service/',
+  'enterprise-link/flow/'
+];
 export function isPluginPath(path) {
   if (exactTests.has(path) || testGlobs.some((glob) => matchesGlob(path, glob))) return true;
   if (!path.startsWith('packages/plugins/')) return false;
   // Shared build inputs and the permissions used by the host still require system CI.
   if (/(?:^|\/)(?:package(?:-lock)?\.json|tsconfig(?:\.[^/]+)?\.json)$/.test(path)) return false;
-  if (/^packages\/plugins\/src\/(?:builtin|modules)\/permissions\//.test(path)) return false;
+  const modulePath = /^packages\/plugins\/src\/(?:builtin|modules)\/(.+)$/.exec(path)?.[1];
+  if (modulePath && sharedHostRoots.some((prefix) => modulePath.startsWith(prefix))) return false;
   return /^packages\/plugins\/(?:src\/(?:builtin|modules)\/[^/]+\/|bundles\/[^/]+\/|applications\/[^/]+\/|documentation\/)/.test(
     path
   );

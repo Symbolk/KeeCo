@@ -204,4 +204,17 @@ describe('App Store catalog authority / isolated SQLite', () => {
     expect(replay.id).toBe(version.id);
     expect(replay.revokedAt).not.toBeNull();
   });
+
+  it('keeps a published version published and undeletable in storage, matching PostgreSQL', async () => {
+    const item = await catalog.createItem(owner, input);
+    const version = await catalog.appendVersion(owner, item.id, release);
+    await catalog.publish(owner, item.id, version.id, 0);
+    await expect(
+      db.query('UPDATE plugin_resource_versions SET published_at=NULL WHERE id=?', [version.id])
+    ).rejects.toThrow('app_store_version_immutable');
+    await expect(
+      db.query('DELETE FROM plugin_resource_versions WHERE id=?', [version.id])
+    ).rejects.toThrow('app_store_history_immutable');
+    expect((await catalog.getVersion(owner, item.id, version.id))?.publishedAt).not.toBeNull();
+  });
 });

@@ -6,6 +6,7 @@ const api = vi.hoisted(() => ({
   assign: vi.fn(),
   detail: vi.fn(),
   rename: vi.fn(),
+  remove: vi.fn(),
   create: vi.fn(),
   changed: vi.fn()
 }));
@@ -15,7 +16,11 @@ vi.mock('@keeco/plugins/builtin/projects/client/projectApi', () => ({
   createProject: api.create,
   announceProjectsChanged: api.changed
 }));
-vi.mock('./sessionApi', () => ({ getSessionDetail: api.detail, renameSession: api.rename }));
+vi.mock('./sessionApi', () => ({
+  getSessionDetail: api.detail,
+  renameSession: api.rename,
+  deleteSession: api.remove
+}));
 vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ user: { id: 'owner', tenantId: 'personal' } })
 }));
@@ -220,4 +225,69 @@ it('keeps resident history pinnable and renamable without offering forbidden pro
     'resident'
   ]);
   expect(api.assign).not.toHaveBeenCalled();
+});
+
+it('deletes a session through the more menu after confirmation and refreshes lists', async () => {
+  api.remove.mockResolvedValue({ lifecycle: 'tombstoned', revision: 8 });
+  show();
+  fireEvent.click(screen.getByRole('button', { name: '整理方案 的更多操作' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '删除会话' }));
+  await screen.findByText(/删除后会话将从列表中消失/);
+  fireEvent.click(screen.getByRole('button', { name: /^删\s*除$/ }));
+  await waitFor(() => expect(api.remove).toHaveBeenCalledWith('session', 7));
+  await waitFor(() => expect(api.changed).toHaveBeenCalledOnce());
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(api.assign).not.toHaveBeenCalled();
+});
+
+it('keeps the dialog open with the failure and retries with a fresh revision', async () => {
+  api.remove
+    .mockRejectedValueOnce(new Error('会话已更新，请重试'))
+    .mockResolvedValueOnce({ lifecycle: 'tombstoned', revision: 9 });
+  api.detail
+    .mockResolvedValueOnce({ session: { id: 'session', revision: 7 } })
+    .mockResolvedValueOnce({ session: { id: 'session', revision: 8 } });
+  show();
+  fireEvent.click(screen.getByRole('button', { name: '整理方案 的更多操作' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '删除会话' }));
+  fireEvent.click(await screen.findByRole('button', { name: /^删\s*除$/ }));
+  await screen.findByText('会话已更新，请重试');
+  expect(api.remove).toHaveBeenCalledWith('session', 7);
+  // jsdom never finishes the antd loading-icon motion, so the retried OK
+  // button keeps a stale role="img" aria-label="loading" in its accessible
+  // name; locate it by its own text node instead.
+  const footer = document.querySelector('.ant-modal-footer')!;
+  const retry = [...footer.querySelectorAll('button')].find((button) =>
+    button.textContent!.includes('删除')
+  )!;
+  fireEvent.click(retry);
+  await waitFor(() => expect(api.remove).toHaveBeenLastCalledWith('session', 8));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+});
+
+it('unpins a deleted session so the pinned section drops it immediately', async () => {
+  api.remove.mockResolvedValue({ lifecycle: 'tombstoned', revision: 8 });
+  show();
+  fireEvent.click(screen.getByRole('button', { name: '整理方案 的更多操作' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '置顶会话' }));
+  expect(JSON.parse(localStorage.getItem('keeco.session.pins.personal:owner')!)).toEqual([
+    'session'
+  ]);
+  fireEvent.click(screen.getByRole('button', { name: '整理方案 的更多操作' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '删除会话' }));
+  fireEvent.click(await screen.findByRole('button', { name: /^删\s*除$/ }));
+  await waitFor(() => expect(api.remove).toHaveBeenCalledWith('session', 7));
+  expect(JSON.parse(localStorage.getItem('keeco.session.pins.personal:owner')!)).toEqual([]);
+});
+
+it('offers no delete entry for resident companion sessions', async () => {
+  render(
+    <SessionProjectMenu session={{ id: 'resident', title: '考拉', personalCompanion: true }}>
+      <a href="/session/resident">KeeCo</a>
+    </SessionProjectMenu>
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'KeeCo 的更多操作' }));
+  await screen.findByRole('menuitem', { name: '重命名会话' });
+  expect(screen.queryByRole('menuitem', { name: '删除会话' })).toBeNull();
+  expect(api.remove).not.toHaveBeenCalled();
 });

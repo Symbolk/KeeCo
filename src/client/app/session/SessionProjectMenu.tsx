@@ -6,11 +6,11 @@ import { TextInput } from '@keeco/components/basic/TextFields';
 import type { ProjectView } from '@keeco/contracts';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { Dropdown, Modal } from '@keeco/components/basic';
-import { FolderInput, FolderMinus, MoreHorizontal, Plus, Search } from 'lucide-react';
+import { FolderInput, FolderMinus, MoreHorizontal, Plus, Search, Trash2 } from 'lucide-react';
 import { ProjectMark } from './ProjectAppearance';
 import { useRef, useState, type ReactNode } from 'react';
 import { CreateProjectDialog, projectMessage, useProjectsCatalog } from './ProjectControls';
-import { getSessionDetail, renameSession } from './sessionApi';
+import { deleteSession, getSessionDetail, renameSession } from './sessionApi';
 import {
   announceSessionMetadataChanged,
   moveSessionToProject,
@@ -35,7 +35,7 @@ export function SessionProjectMenu({
 }) {
   useInterfaceLanguage();
   const [menuOpen, setMenuOpen] = useState<'context' | 'button' | false>(false);
-  const [action, setAction] = useState<'choose' | 'remove' | 'rename'>();
+  const [action, setAction] = useState<'choose' | 'remove' | 'rename' | 'delete'>();
   const [error, setError] = useState('');
   const pins = useSessionPins();
   const drag = useSidebarDragSource({ kind: 'session', id: session.id, identity: pins.identity });
@@ -66,7 +66,14 @@ export function SessionProjectMenu({
                     icon: <FolderMinus size={14} aria-hidden />
                   }
                 ]
-              : [])
+              : []),
+            { type: 'divider' as const },
+            {
+              key: 'delete',
+              label: interfaceCopy('删除会话'),
+              icon: <Trash2 size={14} aria-hidden />,
+              danger: true
+            }
           ]
         : [])
     ],
@@ -79,7 +86,16 @@ export function SessionProjectMenu({
         } catch (cause) {
           setError(projectMessage(cause));
         }
-      } else setAction(key === 'rename' ? 'rename' : key === 'remove' ? 'remove' : 'choose');
+      } else
+        setAction(
+          key === 'rename'
+            ? 'rename'
+            : key === 'remove'
+              ? 'remove'
+              : key === 'delete'
+                ? 'delete'
+                : 'choose'
+        );
     }
   };
   return (
@@ -145,6 +161,8 @@ export function SessionProjectMenu({
       ) : null}
       {action === 'rename' ? (
         <RenameSessionDialog session={session} onClose={() => setAction(undefined)} />
+      ) : action === 'delete' ? (
+        <DeleteSessionDialog session={session} onClose={() => setAction(undefined)} />
       ) : action ? (
         <SessionProjectDialog
           session={session}
@@ -343,6 +361,70 @@ export function SessionProjectDialog({
         }}
       />
     </>
+  );
+}
+
+function DeleteSessionDialog({
+  session,
+  onClose
+}: {
+  session: {
+    id: string;
+    title: string;
+    personalCompanion?: boolean;
+    scheduledTask?: boolean;
+    projectId?: string | null;
+  };
+  onClose: () => void;
+}) {
+  useInterfaceLanguage();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const working = useRef(false);
+  const pins = useSessionPins();
+  async function confirmDelete() {
+    if (working.current) return;
+    working.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      const detail = await getSessionDetail(session.id);
+      await deleteSession(session.id, detail.session.revision);
+      // Tombstoned sessions stay pinned in localStorage otherwise and render
+      // as an unavailable row until the user unpins them manually.
+      if (pins.ids.includes(session.id)) pins.toggle(session.id);
+      announceSessionMetadataChanged(session.id);
+      onClose();
+    } catch (cause) {
+      setError(projectMessage(cause));
+    } finally {
+      working.current = false;
+      setBusy(false);
+    }
+  }
+  return (
+    <Modal
+      open
+      title={interfaceCopy('删除会话')}
+      onCancel={() => {
+        if (!busy) onClose();
+      }}
+      onOk={() => void confirmDelete()}
+      okText={interfaceCopy('删除')}
+      cancelText={interfaceCopy('取消')}
+      confirmLoading={busy}
+      okButtonProps={{ danger: true }}
+    >
+      <p className="sess-muted">{sessionTitle(session)}</p>
+      <p>
+        {session.scheduledTask
+          ? interfaceCopy('删除后该运行记录将从列表中消失，历史消息将无法再访问。此操作不可撤销。')
+          : interfaceCopy(
+              '删除后会话将从列表中消失，历史消息、草稿和附件将无法再访问。此操作不可撤销。'
+            )}
+      </p>
+      {error ? <p role="alert">{error}</p> : null}
+    </Modal>
   );
 }
 

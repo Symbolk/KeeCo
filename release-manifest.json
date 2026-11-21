@@ -1,10 +1,10 @@
 {
-  "release": "keeco-d501dadb71f6",
-  "sourceDigest": "d501dadb71f67bef06f49a53fe904b5f72473e085c9ea321057b2b40218071e7",
+  "release": "keeco-b1a2180318b9",
+  "sourceDigest": "b1a2180318b9773e37d7977bf3c206751b097aa00c7d06924775b81186d8c72b",
   "sourceFiles": [
     {
       "file": ".dockerignore",
-      "sha256": "7cbc7c5454639198bd9304c3d222f7bb10b1f1fb6f9ac118f261857a9f91f8d2"
+      "sha256": "f0b9e4c1e680b302827ad37d9b29f33a7ce054e13de654fe8caa1e5e8378a8b1"
     },
     {
       "file": ".npmrc",
@@ -19165,6 +19165,10 @@
     {
       "file": "public/logo.svg",
       "sha256": "a1d589219737c6e5edd0063463a41962aab02ed981c6a4a1b73654a96a745759"
+    },
+    {
+      "file": "scripts/build-plugin-bundles.mjs",
+      "sha256": "58ea3e9efbaf7c67261b8276c48ebe115cf10e64d55ad8cd488e4563541315cf"
     },
     {
       "file": "scripts/check-container.mjs",

@@ -179,6 +179,37 @@ a.plugin-connect-account {
   border-radius: 0;
   color: var(--keeco-color-text-body);
 }
+.plugin-connection-disclosure:has(.plugin-connection-service) .plugin-account-identity {
+  flex: 0 1 auto;
+  max-width: 42%;
+}
+.plugin-connection-service {
+  display: flex;
+  align-items: baseline;
+  gap: var(--keeco-space-2);
+  flex: 1 1 160px;
+  min-width: 0;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+}
+.plugin-connection-service-label {
+  flex: none;
+  color: var(--keeco-color-text-body);
+  font-weight: var(--keeco-weight-medium);
+}
+.plugin-connection-service-url {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.plugin-connection-links {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--keeco-space-2);
+}
 .plugin-account-box
   > .plugin-connection-disclosure.keeco-disclosure
   > .keeco-disclosure-summary::after {

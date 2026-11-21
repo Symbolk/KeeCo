@@ -344,11 +344,11 @@ it('groups plugins by declared section and keeps product sources, logos and inst
     if (path.endsWith('/installations'))
       return [
         {
-          installation: { id: id(35), observedState: 'installed_disabled' },
+          installation: { id: id(35), observedState: 'installed_disabled', controlVersion: 1 },
           revision: packages[2]
         },
         {
-          installation: { id: id(36), observedState: 'releasing' },
+          installation: { id: id(36), observedState: 'releasing', controlVersion: 2 },
           revision: { ...packages[4], digest: 'prior-release' },
           managedRevisionDigest: 'digest'
         },
@@ -394,8 +394,9 @@ it('groups plugins by declared section and keeps product sources, logos and inst
     }
   }
   expect(within(library).getByRole('link', { name: /HTTP 请求/ })).toBeTruthy();
-  expect(within(lingji).getByText('已停用')).toBeTruthy();
-  expect(within(lingji).getByText('释放中')).toBeTruthy();
+  expect(within(lingji).getByRole('switch', { name: '启用 Klein', checked: false })).toBeTruthy();
+  const releasing = within(lingji).getByRole('switch', { name: '启用 织语', checked: false });
+  expect(releasing.hasAttribute('disabled')).toBe(true);
   expect(within(library).queryByText('已安装其他版本')).toBeNull();
   fireEvent.click(memoryPlugin);
   expect(await screen.findByRole('heading', { name: 'LinkeeMem' })).toBeTruthy();
@@ -1972,9 +1973,11 @@ it.each(['agent', 'skill'] as const)(
     });
     fireEvent.click(card);
     await screen.findByRole('button', { name: '管理' });
-    expect(screen.queryByRole('button', { name: '停用' })).toBeNull();
+    const enabledSwitch = { name: '启用 ' + title, checked: true };
+    expect(screen.getByRole('switch', enabledSwitch)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '管理' }));
-    await screen.findByRole('button', { name: '停用' });
+    await screen.findByRole('button', { name: '查看详情' });
+    expect(screen.getByRole('switch', enabledSwitch)).toBeTruthy();
     expect(screen.getByLabelText('location').textContent).toContain(
       '/settings/capabilities/' + category
     );

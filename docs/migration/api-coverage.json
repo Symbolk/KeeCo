@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-11-21T09:04:19.161Z",
+  "updatedAt": "2026-11-21T09:14:35.662Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -10103,7 +10103,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/ProfileUnifiedConnection.tsx",
-          "line": 298,
+          "line": 336,
           "group": "ProfileUnifiedConnection",
           "anchor": "/api/v1/account/"
         }
@@ -10515,7 +10515,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/ProfileUnifiedConnection.tsx",
-          "line": 298,
+          "line": 336,
           "group": "ProfileUnifiedConnection",
           "anchor": "/api/v1/account/"
         }
@@ -11231,7 +11231,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/ConnectedEnterpriseCards.tsx",
-          "line": 71,
+          "line": 74,
           "group": "catalog",
           "anchor": "/api/v1/account/resources/catalog"
         }

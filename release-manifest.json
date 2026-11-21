@@ -1,6 +1,6 @@
 {
-  "release": "keeco-89ed997c8be7",
-  "sourceDigest": "89ed997c8be7c4a216a232f722f10c5e118cd9f8b6c4e32c5565b8515a5d6a05",
+  "release": "keeco-8840eff503ff",
+  "sourceDigest": "8840eff503ffac568afa72cd74bdd32134360c500ae8defd03b09dabbd0553ec",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -22156,7 +22156,7 @@
     },
     {
       "file": "src/client/app/pages/CapabilitiesPage.test.tsx",
-      "sha256": "f9c11e341321e66ee46bdf072919c90f43b9517d727b35e38b5fbb8f3d8eb949"
+      "sha256": "5aad90e8fadcc8ee1b069ed304d8d9256496c8dd82c89eb539f360d396a0e34d"
     },
     {
       "file": "src/client/app/pages/CapabilitiesPage.tsx",
@@ -22408,7 +22408,7 @@
     },
     {
       "file": "src/client/app/pages/ConnectedEnterpriseCards.tsx",
-      "sha256": "905ed9107c5a65b12c0b176496748adf603ce469f9dea219df786395422d74fd"
+      "sha256": "b97319a34a8bd233b86e75328bf72a3413ae5c2a0040cfdaca060be98b07a3e1"
     },
     {
       "file": "src/client/app/pages/ConnectedResourceCatalog.test.tsx",
@@ -22844,7 +22844,7 @@
     },
     {
       "file": "src/client/app/pages/ProfileUnifiedConnection.tsx",
-      "sha256": "34db969317ef074247529ae423c85899b0e9f54cae0fcfe8a68d40e82d465e82"
+      "sha256": "a2b3458c6bf73d22c735f11c3650ea0e792b3191b12d550644cc6ab19e3c0f6a"
     },
     {
       "file": "src/client/app/pages/PublishedPluginResourceRecord.tsx",
@@ -26784,7 +26784,7 @@
     },
     {
       "file": "src/client/components/advanced/market/PluginConnectionSection.css",
-      "sha256": "4cc9eefe296f7134a218fbe338c7eb3dc53258841702c8bc754b587ecef524aa"
+      "sha256": "ebed7ced46fcea0371177c245637320d8e4a181d0281d8973f502a5d41950554"
     },
     {
       "file": "src/client/components/advanced/market/PluginDetailLayout.css",

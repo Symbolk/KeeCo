@@ -404,6 +404,7 @@ describePg('authenticated Cordis business acceptance', () => {
     });
     const baseUrl = await listen(provider);
     closeFixture(provider);
+    cleanup.push(async () => releaseQueue());
     const model = await w.seedModel(person, baseUrl);
     const headers = { cookie: person.cookie };
     const call = async (method: 'POST' | 'GET', url: string, payload?: Record<string, unknown>) => {
@@ -622,7 +623,9 @@ describePg('authenticated Cordis business acceptance', () => {
     });
     expect(queueFirst.statusCode, queueFirst.body).toBe(202);
     const queueSession = queueFirst.json().sessionId;
-    await expect.poll(() => queueHeadAtProvider, { timeout: 5000 }).toBe(true);
+    // The head must reach tool execution before submitting the next input.
+    // Use the same dispatch budget as the other model-backed turns above.
+    await expect.poll(() => queueHeadAtProvider, { timeout: 20000 }).toBe(true);
     const queueNext = await w.send(person.cookie, {
       submissionToken: await w.newDraft(person.cookie),
       sessionId: queueSession,

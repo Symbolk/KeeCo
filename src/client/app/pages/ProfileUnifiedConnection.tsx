@@ -10,7 +10,7 @@ import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Modal } from '@keeco/components/basic';
 import { apiRequest } from '@keeco/shared/api/client';
-import { Building2, Cloud } from 'lucide-react';
+import { Building2, Cloud, ExternalLink, LineChart, ReceiptText } from 'lucide-react';
 import './ProfileConnectionsSection.css';
 import { LocalDeviceAuthorization } from '@keeco/plugins/connections/client/LocalDeviceAuthorization';
 import { ConnectedEnterpriseCards } from './ConnectedEnterpriseCards';
@@ -147,7 +147,7 @@ export function ProfileUnifiedConnection({ summary = false }: { summary?: boolea
           </div>
         )}
         {!cloud && expanded === connection.id && (
-          <ConnectedEnterpriseCards connection={connection} />
+          <ConnectedEnterpriseCards connection={connection} headerChrome={summary} />
         )}
         {expanded === connection.id && (
           <div className="account-connection-footer">
@@ -218,6 +218,8 @@ export function ProfileUnifiedConnection({ summary = false }: { summary?: boolea
         >
           <Disclosure.Summary
             onClick={(event) => {
+              const target = event.target;
+              if (target instanceof Element && target.closest('a, button')) return;
               event.preventDefault();
               setExpanded((current) => (current === connection.id ? null : connection.id));
             }}
@@ -227,6 +229,42 @@ export function ProfileUnifiedConnection({ summary = false }: { summary?: boolea
               status={status}
               icon={cloud ? <Cloud size={18} /> : <Building2 size={18} />}
             />
+            {!cloud && (
+              <span className="plugin-connection-service">
+                <span className="plugin-connection-service-label">{interfaceCopy('企业服务')}</span>
+                <span className="plugin-connection-service-url">{connection.baseUrl}</span>
+              </span>
+            )}
+            {!cloud &&
+              connection.state === 'connected' &&
+              connection.availability === 'available' && (
+                <span className="plugin-connection-links">
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    href={`${connection.baseUrl.replace(/\/+$/, '')}/profile/token`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    icon={<LineChart size={15} />}
+                    aria-label={interfaceCopy('在企业服务查看{{v0}}的 Token 用量', { v0: name })}
+                  >
+                    {interfaceCopy('Token 用量')}
+                    <ExternalLink size={12} aria-hidden />
+                  </Button>
+                  <Button
+                    size="small"
+                    variant="outlined"
+                    href={`${connection.baseUrl.replace(/\/+$/, '')}/profile/billing`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    icon={<ReceiptText size={15} />}
+                    aria-label={interfaceCopy('在企业服务查看{{v0}}的费用账单', { v0: name })}
+                  >
+                    {interfaceCopy('费用账单')}
+                    <ExternalLink size={12} aria-hidden />
+                  </Button>
+                </span>
+              )}
           </Disclosure.Summary>
           <div className="plugin-connection-details">{details}</div>
         </Disclosure>

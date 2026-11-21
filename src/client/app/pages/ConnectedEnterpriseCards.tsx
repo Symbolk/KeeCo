@@ -55,9 +55,12 @@ function resourceGroups(resources: Catalog | undefined, enterpriseId?: string) {
 
 /** Enterprise resources are a read-only projection of this service's grants. */
 export function ConnectedEnterpriseCards({
-  connection
+  connection,
+  headerChrome = true
 }: {
   connection: AccountConnectionView['connections'][number];
+  /** The connection header already shows the service address and billing links. */
+  headerChrome?: boolean;
 }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
@@ -92,17 +95,19 @@ export function ConnectedEnterpriseCards({
   const serviceUrl = connection.baseUrl.replace(/\/+$/, '');
   return (
     <div className="connected-enterprise-directory cap-page">
-      <div className="enterprise-service-address">
-        <span className="enterprise-service-kicker">{interfaceCopy('企业服务')}</span>
-        <span className="enterprise-service-url">{connection.baseUrl}</span>
-        <CapabilityStatus tone={connected ? 'success' : 'warning'}>
-          {connected
-            ? interfaceCopy('已连接')
-            : connection.state === 'revoked'
-              ? interfaceCopy('已撤销')
-              : interfaceCopy('暂不可用')}
-        </CapabilityStatus>
-      </div>
+      {headerChrome && (
+        <div className="enterprise-service-address">
+          <span className="enterprise-service-kicker">{interfaceCopy('企业服务')}</span>
+          <span className="enterprise-service-url">{connection.baseUrl}</span>
+          <CapabilityStatus tone={connected ? 'success' : 'warning'}>
+            {connected
+              ? interfaceCopy('已连接')
+              : connection.state === 'revoked'
+                ? interfaceCopy('已撤销')
+                : interfaceCopy('暂不可用')}
+          </CapabilityStatus>
+        </div>
+      )}
       {!enterprise ? (
         <CapabilityEmpty title={interfaceCopy('暂无连接的企业')}>
           {connected
@@ -169,7 +174,7 @@ export function ConnectedEnterpriseCards({
                 />
               </div>
               <div className="enterprise-service-actions">
-                {connected && (
+                {headerChrome && connected && (
                   <>
                     <Button
                       size="small"

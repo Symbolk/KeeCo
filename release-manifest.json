@@ -1,6 +1,6 @@
 {
-  "release": "keeco-cbea8d72a540",
-  "sourceDigest": "cbea8d72a540fee0226e41d14cf122e9b1f974e0be35b026e2140e69ec0be1b3",
+  "release": "keeco-d28c7f699c3c",
+  "sourceDigest": "d28c7f699c3c35ccd989eea4a12bee4205172f3edfcb8676d797e26d8586ca4f",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -23492,7 +23492,7 @@
     },
     {
       "file": "src/client/app/session/SessionProjectMenu.test.tsx",
-      "sha256": "b40a8698794b5269949dea6614b6e9c6bde22c7047e5e6c6a6f110559d5d7c16"
+      "sha256": "4fa71636c2190e55d4514039a931b7157ebc78b9d59187cb3803f40f45ea67c0"
     },
     {
       "file": "src/client/app/session/SessionProjectMenu.tsx",

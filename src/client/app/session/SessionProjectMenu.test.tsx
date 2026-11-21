@@ -273,13 +273,12 @@ it('keeps the dialog open with the failure and retries with a fresh revision', a
   fireEvent.click(await screen.findByRole('button', { name: /^删\s*除$/ }));
   await screen.findByText('会话已更新，请重试');
   expect(api.remove).toHaveBeenCalledWith('session', 7);
-  // jsdom never finishes the antd loading-icon motion, so the retried OK
-  // button keeps a stale role="img" aria-label="loading" in its accessible
-  // name; locate it by its own text node instead.
-  const footer = document.querySelector('.ant-modal-footer')!;
-  const retry = [...footer.querySelectorAll('button')].find((button) =>
-    button.textContent!.includes('删除')
-  )!;
+  expect(api.changed).not.toHaveBeenCalled();
+  const retry = screen.getByRole('button', { name: /删\s*除/ }) as HTMLButtonElement;
+  await waitFor(() => {
+    expect(retry.disabled).toBe(false);
+    expect(retry.classList.contains('ant-btn-loading')).toBe(false);
+  });
   fireEvent.click(retry);
   await waitFor(() => expect(api.remove).toHaveBeenLastCalledWith('session', 8));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());

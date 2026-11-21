@@ -827,4 +827,6 @@ it('binds coding skills, enforces task modes and offloads recoverable output dur
     await new Promise<void>((done) => wire.close(() => done()));
     await rm(root, { recursive: true, force: true });
   }
-}, 90000);
+  // Eight bounded sessions plus startup, approvals, durable recovery and cleanup.
+  // Keep each session polling deadline unchanged; budget their combined runtime.
+}, 240000);

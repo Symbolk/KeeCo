@@ -17,8 +17,10 @@ describe('withdrawn native AppWeave', () => {
   it('offers MCP and keeps a previously generated business plugin runnable across restart', async () => {
     const root = await mkdtemp(join(tmpdir(), 'weave-install-'));
     const key = randomBytes(32);
+    let generatedReads = 0;
     const site = createServer((req, res) => {
       if (req.url === '/info') {
+        generatedReads++;
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ site: 'isolated' }));
       } else {
@@ -138,6 +140,17 @@ describe('withdrawn native AppWeave', () => {
           { operation: 'appweave.run.query', arguments: { resourceId, input: {} } }
         );
       }
+      async function assertInvocation(client: Awaited<ReturnType<typeof api>>) {
+        if (process.platform === 'darwin') {
+          expect(await invokeSample(client)).toMatchObject({
+            complete: true,
+            data: { site: 'isolated' }
+          });
+        } else {
+          await expect(invokeSample(client)).rejects.toThrow('native_plugin_execution_failed');
+          expect(generatedReads).toBe(0);
+        }
+      }
       await expect(invokeSample({ headers, request })).rejects.toThrow(/需要授权/);
       const installationPath = '/api/v1/standard-plugins/installations/' + generated.installationId;
       const revision = (await request(installationPath)).json().revision;
@@ -148,10 +161,7 @@ describe('withdrawn native AppWeave', () => {
         allowed: true
       });
       expect(grant.statusCode, grant.body).toBe(200);
-      expect(await invokeSample({ headers, request })).toMatchObject({
-        complete: true,
-        data: { site: 'isolated' }
-      });
+      await assertInvocation({ headers, request });
       await host.close();
       host = await startPersonalLocal(config, options);
       const restarted = await api();
@@ -180,10 +190,7 @@ describe('withdrawn native AppWeave', () => {
       }
       expect(first.json().resourceId).not.toBe(resourceId);
       resourceId = first.json().resourceId;
-      expect(await invokeSample(restarted)).toMatchObject({
-        complete: true,
-        data: { site: 'isolated' }
-      });
+      await assertInvocation(restarted);
     } finally {
       await host?.close();
       await new Promise<void>((resolve) => site.close(() => resolve()));

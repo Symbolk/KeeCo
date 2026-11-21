@@ -1,3 +1,4 @@
+import { isBindingIntact, type ExecutionBinding } from '@keeco/agent-runtime';
 import type { SessionAdmissionStore, SessionInputRecord } from '@keeco/plugins/sessions';
 import type { RunFacts } from './session-advance.js';
 
@@ -38,6 +39,13 @@ export interface SessionCapabilityGateOptions {
     scope: { tenantId: string },
     sessionId: string
   ) => Promise<RunFacts | null>;
+  /** An accepted first input already has a sealed face; it does not need the
+   * deployment's broader default face. Authorization still runs at admission. */
+  readonly firstTurnBinding?: (
+    scope: { tenantId: string },
+    sessionId: string,
+    claimedInput?: SessionInputRecord
+  ) => Promise<ExecutionBinding | null>;
   /**
    * The deployment's intended first-turn tool face — capabilities some process
    * in this deployment composes into a session's FIRST mainline binding.
@@ -62,7 +70,13 @@ export interface SessionCapabilityGateOptions {
 export function createCapabilityGatedAdmission(
   options: SessionCapabilityGateOptions
 ): SessionAdmissionStore {
-  const { admission, mainlineFacts, firstTurnCapabilities, canServeCapabilities } = options;
+  const {
+    admission,
+    mainlineFacts,
+    firstTurnBinding,
+    firstTurnCapabilities,
+    canServeCapabilities
+  } = options;
   const canServe = async (
     scope: { tenantId: string },
     sessionId: string,
@@ -70,6 +84,16 @@ export function createCapabilityGatedAdmission(
   ) => {
     const facts = await mainlineFacts(scope, sessionId);
     if (facts) return canServeCapabilities((facts.tools ?? []).map((tool) => tool.capability));
+    const binding = await firstTurnBinding?.(scope, sessionId, input);
+    if (binding) {
+      try {
+        if (!isBindingIntact(binding) || binding.principal.tenantId !== scope.tenantId)
+          return false;
+        return canServeCapabilities(binding.tools.map((tool) => tool.capability));
+      } catch {
+        return false;
+      }
+    }
     const intended = firstTurnCapabilities ? await firstTurnCapabilities() : [];
     if (!intended.length || canServeCapabilities(intended)) return true;
     if (!options.firstInputCapabilities) return false;
@@ -80,7 +104,7 @@ export function createCapabilityGatedAdmission(
   };
   return new Proxy(admission, {
     get(target, property, _receiver) {
-      if (property === 'claimNextQueued' && options.firstInputCapabilities) {
+      if (property === 'claimNextQueued' && (firstTurnBinding || options.firstInputCapabilities)) {
         return async (...args: Parameters<SessionAdmissionStore['claimNextQueued']>) => {
           const claimed = await target.claimNextQueued(...args);
           if (!claimed) return null;

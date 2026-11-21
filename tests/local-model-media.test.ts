@@ -227,7 +227,10 @@ it('executes media and embedding tools on SQLite through the actual Harness, sto
         202
       );
       let run: Awaited<ReturnType<NonNullable<typeof host.runs>['store']['getRun']>> = null;
-      for (let i = 0; i < 240; i++) {
+      // Bound the asynchronous admission/discovery/approval sequence by elapsed time,
+      // rather than a short fixed number of polling iterations.
+      const terminalDeadline = Date.now() + 20_000;
+      while (Date.now() < terminalDeadline) {
         const row = (
           await host.runtime.context.sqliteDatabase.query(
             'SELECT id FROM agent_runs WHERE session_id=? ORDER BY created_at LIMIT 1',

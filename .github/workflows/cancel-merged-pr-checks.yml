@@ -15,6 +15,6 @@ concurrency:
 jobs:
   merged:
     if: github.event.pull_request.merged
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, linux, x64, keeco-prod, isolated-docker]
     steps:
       - run: echo 'The push to dev triggers the integration checks.'

@@ -671,6 +671,26 @@ export async function workerCommand(
       // inputs recorded here still converge on a capable process.
       const capabilityGatedAdmission = createCapabilityGatedAdmission({
         admission,
+        firstTurnBinding: async (scope, sessionId, claimedInput) => {
+          const input =
+            claimedInput ??
+            (
+              await admission.listInputs(scope, sessionId, {
+                pendingOnly: true,
+                limit: 1
+              })
+            )[0];
+          if (input?.kind !== 'queue') return null;
+          return (
+            (
+              input.authorityCeiling as
+                | {
+                    executionBinding?: import('@keeco/agent-runtime').ExecutionBinding;
+                  }
+                | undefined
+            )?.executionBinding ?? null
+          );
+        },
         firstInputCapabilities: (input) =>
           input.actorType === 'service' &&
           input.actorId === 'meeting-research' &&

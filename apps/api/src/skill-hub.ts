@@ -205,10 +205,7 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
       if (!actor) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
       const client = clientFor(actor.tenantId);
       const sources = client?.listSources() ?? [];
-      // An explicit `skillHub.sources: []` builds a client with no sources.
-      // The route module answers 404 honestly when nothing is configured,
-      // rather than 200 with an empty list (app.ts skill-hub registration).
-      if (!client || sources.length === 0)
+      if (sources.length === 0)
         return fail(reply, 'hub_source_not_configured', 'No hub source is configured.', 404);
       return reply.send({
         data: sources.map((source) => ({

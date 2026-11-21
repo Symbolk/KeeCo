@@ -1,10 +1,10 @@
 import { expect, test } from 'vitest';
-import { createPresentation } from '../../packages/plugins/src/builtin/office/kernel/src/create.js';
+import { createPresentation } from '../../packages/plugins/src/modules/office/kernel/src/create.js';
 import {
   applyCommands,
   inspectDocument,
   openDocument
-} from '../../packages/plugins/src/builtin/office/kernel/src/document.js';
+} from '../../packages/plugins/src/modules/office/kernel/src/document.js';
 import { testHost } from './host.js';
 
 function titleOf(opened: ReturnType<typeof openDocument>) {
@@ -22,7 +22,14 @@ test('PPT paragraph line spacing survives apply, save and reopen', () => {
   // multiple as a:spcPct, so the postcondition must read spcPct, not spcPts.
   const spaced = applyCommands(
     opened,
-    [{ type: 'setParagraphProps', elementId: element.elementId, paragraphId, lineSpacingPercent: 150 }],
+    [
+      {
+        type: 'setParagraphProps',
+        elementId: element.elementId,
+        paragraphId,
+        lineSpacingPercent: 150
+      }
+    ],
     testHost
   );
   expect(spaced.certificate.f2).toBe('pass');
@@ -38,13 +45,27 @@ test('PPT paragraph line spacing survives apply, save and reopen', () => {
   // multiple rewrites the stored value.
   const again = applyCommands(
     reopened,
-    [{ type: 'setParagraphProps', elementId: element.elementId, paragraphId, lineSpacingPercent: 150 }],
+    [
+      {
+        type: 'setParagraphProps',
+        elementId: element.elementId,
+        paragraphId,
+        lineSpacingPercent: 150
+      }
+    ],
     testHost
   );
   expect(again.certificate.f2).toBe('pass');
   const doubled = applyCommands(
     reopened,
-    [{ type: 'setParagraphProps', elementId: element.elementId, paragraphId, lineSpacingPercent: 200 }],
+    [
+      {
+        type: 'setParagraphProps',
+        elementId: element.elementId,
+        paragraphId,
+        lineSpacingPercent: 200
+      }
+    ],
     testHost
   );
   expect(doubled.certificate.f2).toBe('pass');
@@ -80,10 +101,7 @@ test('text-overflow guard counts the enlarged line spacing', () => {
       testHost
     );
   };
-  const setText = (
-    opened: ReturnType<typeof openDocument>,
-    lines: string[]
-  ) => {
+  const setText = (opened: ReturnType<typeof openDocument>, lines: string[]) => {
     const element = titleOf(opened);
     const current = inspectDocument(opened).slides[0]!.elements.find(
       (item) => item.elementId === element.elementId

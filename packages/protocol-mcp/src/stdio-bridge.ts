@@ -132,3 +132,6 @@ export async function serveMcpStdioTools(options: {
   };
   await server.connect(new StdioServerTransport());
 }
+
+export type StdioCallParams = CallToolRequest['params'];
+export type StdioToolResult = CallToolResult;

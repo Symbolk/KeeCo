@@ -229,4 +229,6 @@ it('routes meeting analysis through the selected enterprise connection and recov
     await host?.close();
     await rm(root, { recursive: true, force: true });
   }
+  // Include host startup in the shared full-host serial budget; the individual
+  // analysis transitions above keep their own 10 second assertion deadlines.
 });

@@ -17,7 +17,7 @@ export function developmentAssetChange(
     function visit(file: string, relative: string) {
       hash.update(JSON.stringify(relative));
       try {
-        const stat = lstatSync(file);
+        const stat = lstatSync(file, { bigint: true });
         if (stat.isDirectory()) {
           hash.update('directory');
           for (const name of readdirSync(file).sort()) {
@@ -27,12 +27,13 @@ export function developmentAssetChange(
         } else if (stat.isSymbolicLink()) {
           hash.update(`link:${readlinkSync(file)}`);
         } else if (stat.isFile()) {
-          // Exclude atime and avoid rereading on access-only notifications: the read
-          // itself can generate another notification on macOS.
-          const stamp = `${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
+          // macOS can notify on our own reads. Only reuse metadata there; Linux
+          // can give consecutive same-size writes identical timestamps, including
+          // nanoseconds, so every notification must compare the actual contents.
+          const stamp = `${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}`;
           const cached = files.get(file);
           const entry =
-            cached?.stamp === stamp
+            process.platform === 'darwin' && cached?.stamp === stamp
               ? cached
               : {
                   stamp,

@@ -3,7 +3,7 @@ import {
   OrgSyncError,
   pgOwnsPersonalPluginPartition,
   pgPluginOwner,
-  type OrgSyncSourceReader,
+  type PluginOwnerReader,
   type OrgSyncSourceAuthority
 } from '@keeco/identity';
 import { PluginUnavailableError } from './plugin-errors.js';
@@ -20,18 +20,18 @@ export function webAccountPluginInstallation(
   packageKey: string,
   label: string
 ) {
-  return async (tenantId: string, userId?: string) => {
-    const read = async () => {
+  return async (tenantId: string, userId?: string, reader?: PluginOwnerReader) => {
+    const read = async (reader: PluginOwnerReader = pool) => {
       if (!available()) throw new PluginUnavailableError(label);
-      const owner = await pgPluginOwner(pool, tenantId);
+      const owner = await pgPluginOwner(reader, tenantId);
       const personal = owner.kind === 'account';
       if (
         personal &&
-        (!userId || !(await pgOwnsPersonalPluginPartition(pool, { tenantId, userId })))
+        (!userId || !(await pgOwnsPersonalPluginPartition(reader, { tenantId, userId })))
       )
         throw new PluginUnavailableError(label);
       return readPin(
-        pool,
+        reader,
         digest,
         tenantId,
         owner,
@@ -40,10 +40,10 @@ export function webAccountPluginInstallation(
         label
       );
     };
-    const pin = await read();
+    const pin = await read(reader);
     return Object.assign(
-      async () => {
-        const current = await read();
+      async (reader?: PluginOwnerReader) => {
+        const current = await read(reader);
         if (
           current.id !== pin.id ||
           current.revision !== pin.revision ||
@@ -59,7 +59,7 @@ export function webAccountPluginInstallation(
 type Pin = { id: string; revision: number; resource: string };
 const pinKey = (pin: Pin) => [pin.id, pin.revision, pin.resource].join(':');
 async function readPin(
-  reader: OrgSyncSourceReader,
+  reader: PluginOwnerReader,
   digest: string,
   tenantId: string,
   owner: { kind: string; id: string },
@@ -67,7 +67,7 @@ async function readPin(
   packageKey = '@keeco/plugins/feishu',
   label = '飞书'
 ) {
-  const result = await reader.query<{ id: string; revision: number; resource: string }>(
+  const result = await reader.query(
     `SELECT i.id, i.control_version AS revision, a->>'resourceId' AS resource
          FROM plugin_installations i
          JOIN plugin_packages p ON p.id=i.package_id AND p.tenant_id=i.tenant_id
@@ -90,7 +90,7 @@ async function readPin(
     [tenantId, userId ? 'user' : 'tenant', userId ?? null, digest, owner.kind, owner.id, packageKey]
   );
   if (result.rows.length !== 1) throw new PluginUnavailableError(label);
-  return result.rows[0]!;
+  return result.rows[0]! as Pin;
 }
 
 /** The directory preview is persisted. Bind it to the same installation when

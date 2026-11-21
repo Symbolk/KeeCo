@@ -118,8 +118,8 @@ function ExperienceSteps({ steps }: { steps: Step[] }) {
           <Button
             type="text"
             className="kee-story-step"
-            variant={current === s ? 'filled' : 'text'}
             color={current === s ? 'primary' : 'default'}
+            variant={current === s ? 'filled' : 'text'}
             aria-expanded={current === s}
             onClick={() => select(stepKey(s))}
           >

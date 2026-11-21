@@ -61,9 +61,9 @@ describe.runIf(process.env.KEECO_TEST_PROJECT_RUNTIME === '1')(
       ).stdout.trim();
     beforeEach(async () => {
       root = await realpath(mkDockerMountableDir('keeco-project-execution-policy'));
-      // Only the private execution snapshots need Docker sharing. A user-selected
-      // repository must stay outside hidden runtime directories such as .local.
-      repository = await realpath(await mkdtemp(join(tmpdir(), 'keeco-execution-source-')));
+      // The authority rejects hidden paths, including .local. Only execution
+      // snapshots need Docker-shared storage; the selected source is separate.
+      repository = await realpath(await mkdtemp(join(tmpdir(), 'keeco-project-repository-')));
       await writeFile(join(repository, 'original.txt'), 'original source');
       const key = randomBytes(32);
       stop = new AbortController();
@@ -74,6 +74,7 @@ describe.runIf(process.env.KEECO_TEST_PROJECT_RUNTIME === '1')(
             localOrigin: 'http://127.0.0.1',
             cookieName: 'isolated_project_execution'
           },
+          // This contract inspects Docker containers; do not select the native provider.
           personal: { dataRoot: join(root, 'data'), codingSandbox: 'docker' },
           artifacts: { directory: join(root, 'attachments') },
           logging: { level: 'silent' }
@@ -91,6 +92,7 @@ describe.runIf(process.env.KEECO_TEST_PROJECT_RUNTIME === '1')(
           }
         }
       );
+      expect(host.runtime.context.codingSandbox.backend).toBe('docker');
       const boot = await host.owners.bootstrap({
         ip: '127.0.0.1',
         userAgent: 'isolated-project-execution'

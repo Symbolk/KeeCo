@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-11-21T09:14:35.662Z",
+  "updatedAt": "2026-11-21T18:30:57.638Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -10878,7 +10878,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/app.ts:12284",
+        "locator": "apps/api/src/app.ts:12285",
         "route": "GET /api/v1/account/devices/presence"
       },
       "evidence": [
@@ -11331,7 +11331,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/session/SessionMedia.tsx",
-          "line": 21,
+          "line": 33,
           "group": "literal:comparison"
         }
       ],
@@ -31997,13 +31997,13 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/meeting/client/surfaces.tsx",
-          "line": 552,
+          "line": 553,
           "group": "MeetingRecordContent",
           "anchor": "/api/v1/sessions/"
         },
         {
           "file": "packages/plugins/src/modules/meeting/client/surfaces.tsx",
-          "line": 783,
+          "line": 789,
           "group": "download",
           "anchor": "/api/v1/sessions/"
         },
@@ -33795,7 +33795,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:271",
+        "locator": "apps/api/src/skill-hub.ts:272",
         "route": "GET /api/v1/skills/hub/:sourceKey/items/:remoteAssetId"
       },
       "evidence": [
@@ -33830,7 +33830,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:325",
+        "locator": "apps/api/src/skill-hub.ts:326",
         "route": "GET /api/v1/skills/hub/:sourceKey/items/:remoteAssetId/file"
       },
       "evidence": [],
@@ -33860,7 +33860,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:291",
+        "locator": "apps/api/src/skill-hub.ts:292",
         "route": "GET /api/v1/skills/hub/:sourceKey/items/:remoteAssetId/filesystem"
       },
       "evidence": [
@@ -33901,7 +33901,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:685",
+        "locator": "apps/api/src/skill-hub.ts:686",
         "route": "POST /api/v1/skills/hub/acquisitions"
       },
       "evidence": [
@@ -33936,7 +33936,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:721",
+        "locator": "apps/api/src/skill-hub.ts:722",
         "route": "GET /api/v1/skills/hub/acquisitions/:id"
       },
       "evidence": [
@@ -33975,7 +33975,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:640",
+        "locator": "apps/api/src/skill-hub.ts:641",
         "route": "POST /api/v1/skills/hub/acquisitions/preview"
       },
       "evidence": [
@@ -34014,7 +34014,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:348",
+        "locator": "apps/api/src/skill-hub.ts:349",
         "route": "POST /api/v1/skills/hub/contributions"
       },
       "evidence": [],
@@ -34044,7 +34044,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:734",
+        "locator": "apps/api/src/skill-hub.ts:735",
         "route": "GET /api/v1/skills/hub/installed"
       },
       "evidence": [
@@ -34087,7 +34087,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:617",
+        "locator": "apps/api/src/skill-hub.ts:618",
         "route": "POST /api/v1/skills/hub/public/preview"
       },
       "evidence": [],
@@ -34117,7 +34117,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:595",
+        "locator": "apps/api/src/skill-hub.ts:596",
         "route": "POST /api/v1/skills/hub/public/search"
       },
       "evidence": [],
@@ -34147,7 +34147,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:224",
+        "locator": "apps/api/src/skill-hub.ts:225",
         "route": "POST /api/v1/skills/hub/search"
       },
       "evidence": [
@@ -34196,6 +34196,10 @@
         },
         {
           "kind": "test-locator",
+          "ref": "tests/api-skill-hub-sources-404.test.ts"
+        },
+        {
+          "kind": "test-locator",
           "ref": "tests/api-skill-hub.test.ts"
         }
       ],
@@ -34225,7 +34229,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:570",
+        "locator": "apps/api/src/skill-hub.ts:571",
         "route": "POST /api/v1/skills/hub/updates/check"
       },
       "evidence": [],
@@ -34255,7 +34259,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:819",
+        "locator": "apps/api/src/skill-hub.ts:820",
         "route": "GET /api/v1/skills/hub/use-facts"
       },
       "evidence": [
@@ -34298,7 +34302,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/skill-hub.ts:862",
+        "locator": "apps/api/src/skill-hub.ts:863",
         "route": "POST /api/v1/skills/hub/use-facts"
       },
       "evidence": [
@@ -45681,37 +45685,37 @@
       "method": "GET",
       "path": "/api/v1/a2a-peers",
       "matchPath": "/api/v1/a2a-peers",
-      "locator": "apps/api/src/a2a-peers.ts:133"
+      "locator": "apps/api/src/a2a-peers.ts:147"
     },
     {
       "method": "POST",
       "path": "/api/v1/a2a-peers/approve",
       "matchPath": "/api/v1/a2a-peers/approve",
-      "locator": "apps/api/src/a2a-peers.ts:140"
+      "locator": "apps/api/src/a2a-peers.ts:154"
     },
     {
       "method": "POST",
       "path": "/api/v1/a2a-peers/update",
       "matchPath": "/api/v1/a2a-peers/update",
-      "locator": "apps/api/src/a2a-peers.ts:176"
+      "locator": "apps/api/src/a2a-peers.ts:190"
     },
     {
       "method": "POST",
       "path": "/api/v1/a2a-peers/revoke",
       "matchPath": "/api/v1/a2a-peers/revoke",
-      "locator": "apps/api/src/a2a-peers.ts:219"
+      "locator": "apps/api/src/a2a-peers.ts:233"
     },
     {
       "method": "POST",
       "path": "/api/v1/a2a-peers/credentials",
       "matchPath": "/api/v1/a2a-peers/credentials",
-      "locator": "apps/api/src/a2a-peers.ts:236"
+      "locator": "apps/api/src/a2a-peers.ts:250"
     },
     {
       "method": "POST",
       "path": "/api/v1/a2a-peers/credentials/delete",
       "matchPath": "/api/v1/a2a-peers/credentials/delete",
-      "locator": "apps/api/src/a2a-peers.ts:286"
+      "locator": "apps/api/src/a2a-peers.ts:300"
     },
     {
       "method": "POST",
@@ -45861,19 +45865,19 @@
       "method": "GET",
       "path": "/api/v1/system",
       "matchPath": "/api/v1/system",
-      "locator": "apps/api/src/app.ts:7231"
+      "locator": "apps/api/src/app.ts:7232"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/events",
       "matchPath": "/api/v1/monitor/events",
-      "locator": "apps/api/src/app.ts:7242"
+      "locator": "apps/api/src/app.ts:7243"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/stream",
       "matchPath": "/api/v1/monitor/stream",
-      "locator": "apps/api/src/app.ts:12673"
+      "locator": "apps/api/src/app.ts:12674"
     },
     {
       "method": "POST",
@@ -47379,25 +47383,25 @@
       "method": "POST",
       "path": "/api/v1/skills/hub/installed/:skillId/uninstall",
       "matchPath": "/api/v1/skills/hub/installed/{}/uninstall",
-      "locator": "apps/api/src/skill-hub.ts:581"
+      "locator": "apps/api/src/skill-hub.ts:582"
     },
     {
       "method": "PUT",
       "path": "/api/v1/skills/hub/credentials",
       "matchPath": "/api/v1/skills/hub/credentials",
-      "locator": "apps/api/src/skill-hub.ts:759"
+      "locator": "apps/api/src/skill-hub.ts:760"
     },
     {
       "method": "DELETE",
       "path": "/api/v1/skills/hub/credentials",
       "matchPath": "/api/v1/skills/hub/credentials",
-      "locator": "apps/api/src/skill-hub.ts:781"
+      "locator": "apps/api/src/skill-hub.ts:782"
     },
     {
       "method": "GET",
       "path": "/api/v1/skills/hub/credentials",
       "matchPath": "/api/v1/skills/hub/credentials",
-      "locator": "apps/api/src/skill-hub.ts:799"
+      "locator": "apps/api/src/skill-hub.ts:800"
     },
     {
       "method": "POST",

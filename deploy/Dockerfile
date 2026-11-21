@@ -33,13 +33,14 @@ COPY migrations-sqlite migrations-sqlite
 COPY deploy/container.yaml deploy/container.yaml
 COPY deploy/Dockerfile deploy/Dockerfile
 COPY deploy/project-runtime.Dockerfile deploy/project-runtime.Dockerfile
-COPY .dockerignore .dockerignore
-COPY .prettierrc.json .prettierrc.json
-COPY scripts/build-plugin-bundles.mjs scripts/release-manifest.mjs scripts/check-container.mjs scripts/
+COPY .dockerignore .prettierrc.json ./
+COPY scripts/release-manifest.mjs scripts/check-container.mjs scripts/build-plugin-bundles.mjs scripts/
 COPY release-manifest.json release-manifest.json
 RUN node scripts/release-manifest.mjs --verify-source
-# Client type-checking needs a larger heap. Pruning preserves the lockfile.
-RUN NODE_OPTIONS=--max-old-space-size=4096 npm run build
+# CI typechecks the system in its required source-checks job. Both modes build
+# the complete shipped bundle. Standalone images also run the full client typecheck.
+ARG KEECO_IMAGE_BUILD=build
+RUN NODE_OPTIONS=--max-old-space-size=4096 npm run "${KEECO_IMAGE_BUILD}"
 RUN npm prune --omit=dev --no-save
 RUN node scripts/check-container.mjs --prune-links
 

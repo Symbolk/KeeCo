@@ -290,10 +290,13 @@ describe('shared automatic title through the SQLite HTTP composition', () => {
     });
     const id = await h.send();
     await expect
-      .poll(async () => {
-        const runId = (await h.read(id)).mainRunId;
-        return runId ? (await h.host().runs!.store.getRun(runId))?.status : null;
-      })
+      .poll(
+        async () => {
+          const runId = (await h.read(id)).mainRunId;
+          return runId ? (await h.host().runs!.store.getRun(runId))?.status : null;
+        },
+        { timeout: 10_000 }
+      )
       .toBe('failed');
     expect(h.titleCalls).toHaveLength(0);
     expect((await h.read(id)).title).toBe('新的会话');

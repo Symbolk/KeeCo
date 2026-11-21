@@ -957,7 +957,7 @@
   font-size: 12px;
 }
 .office-format-section-heading > span {
-  color: var(--app-muted, #7b8492);
+  color: var(--keeco-color-text-secondary);
   font-size: 11px;
 }
 .office-word-format-section > .office-edit-toolbar-group {

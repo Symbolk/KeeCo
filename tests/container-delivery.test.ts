@@ -137,24 +137,37 @@ describe('build context whitelist (.dockerignore)', () => {
   });
 
   it('copies the plugin bundle builder and its formatting policy before the application build', () => {
-    const stages = parseDockerfile(dockerfile());
-    const build = stages.find((stage) => stage.name === 'build');
-    expect(build?.copies).toContainEqual({
-      flags: {},
-      sources: expect.arrayContaining(['scripts/build-plugin-bundles.mjs']),
-      dest: 'scripts/'
-    });
-    expect(build?.copies).toContainEqual({
-      flags: {},
-      sources: ['.prettierrc.json'],
-      dest: '.prettierrc.json'
-    });
-    expect(dockerfile().indexOf('COPY scripts/build-plugin-bundles.mjs')).toBeLessThan(
-      dockerfile().indexOf('npm run build')
+    const text = dockerfile();
+    const build = parseDockerfile(text).find((stage) => stage.name === 'build');
+    const instructions = (
+      text.split(/(?=^FROM\s)/m).find((stage) => /^FROM\s+\S+\s+AS\s+build$/im.test(stage)) ?? ''
+    )
+      .split('\n')
+      .map((line) => line.trim());
+    const buildIndex = instructions.findIndex(
+      (line) => /^RUN\s/.test(line) && line.includes('npm run "${KEECO_IMAGE_BUILD}"')
     );
-    expect(dockerfile().indexOf('COPY .prettierrc.json')).toBeLessThan(
-      dockerfile().indexOf('npm run build')
-    );
+    const defaultBuild = instructions.indexOf('ARG KEECO_IMAGE_BUILD=build');
+    expect(defaultBuild).toBeGreaterThanOrEqual(0);
+    expect(defaultBuild).toBeLessThan(buildIndex);
+    expect(buildIndex).toBeGreaterThanOrEqual(0);
+    for (const [source, dest] of [
+      ['scripts/build-plugin-bundles.mjs', 'scripts/'],
+      ['.prettierrc.json', './']
+    ] as const) {
+      // Multiple inputs may share a COPY; they must still land at the required
+      // build-stage destination before npm starts building the application.
+      expect(build?.copies).toContainEqual({
+        flags: {},
+        sources: expect.arrayContaining([source]),
+        dest
+      });
+      const copyIndex = instructions.findIndex(
+        (line) => /^COPY\s/.test(line) && line.split(/\s+/).slice(1, -1).includes(source)
+      );
+      expect(copyIndex, source).toBeGreaterThanOrEqual(0);
+      expect(copyIndex, source).toBeLessThan(buildIndex);
+    }
   });
 
   it('prunes excluded directories: a file under them is never re-included', () => {

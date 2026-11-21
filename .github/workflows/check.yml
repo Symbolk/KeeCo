@@ -3,17 +3,24 @@ on:
   push:
     branches: [dev, release, master]
   pull_request:
+  merge_group:
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || (github.ref == 'refs/heads/dev' && github.ref) || github.run_id }}
   cancel-in-progress: true
 permissions:
   contents: read
 jobs:
-  local-sqlite:
+  prepare:
     runs-on: [self-hosted, linux, x64, keeco-linux]
+    outputs:
+      node-version: ${{ steps.node.outputs.node-version }}
+      build-id: ${{ steps.build-upload.outputs.artifact-id }}
+      manifest-digest: ${{ steps.build-pack.outputs.manifest-digest }}
+      plan-id: ${{ steps.plan-upload.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - id: node
+        uses: actions/setup-node@v4
         with:
           node-version: 24
       - &install-linux-dependencies
@@ -21,36 +28,90 @@ jobs:
         run: |
           node_dir=$(dirname "$(dirname "$(node -p process.execPath)")")
           npm_package_config_node_gyp_nodedir="$node_dir" npm ci --prefer-offline
-      - run: npm run build:server
-      - name: Verify local storage and host contracts without a PostgreSQL service
-        run: >-
-          npm exec -- vitest run
-          tests/setup-contract.test.ts
-          tests/sqlite-driver-conformance.test.ts
-          tests/personal-local-device-trust.test.ts
-          tests/personal-local-operation-surface.test.ts
-          tests/app-store-skill-root.local.test.ts
-          tests/session-admission-sqlite.test.ts
-          tests/capability-grant-authority.sqlite.test.ts
-          tests/model-catalog-sqlite.test.ts
-          tests/artifact-guarded-import.sqlite.test.ts
-          tests/sqlite-automation.test.ts
-  source-checks:
+      - run: npm run test:ci
+      - run: npm run setup -- --config-only
+      - run: npm run bundles:check
+      - run: npm run build:test
+      - id: build-pack
+        run: node scripts/ci/build-artifact.mjs pack
+      - id: build-upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-build-${{ github.run_attempt }}
+          path: .local/ci/build/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+      - name: Discover every test suite and check shard coverage
+        env:
+          ENABLE_MACOS_SCANNER: ${{ vars.ENABLE_MACOS_SCANNER }}
+        run: node scripts/ci/test-plan.mjs
+      - id: plan-upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-plan-${{ github.run_attempt }}
+          path: .local/ci/plan/plan.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+  local-sqlite:
+    needs: prepare
     runs-on: [self-hosted, linux, x64, keeco-linux]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: ${{ needs.prepare.outputs.node-version }}
       - *install-linux-dependencies
+      - &download-build
+        uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.prepare.outputs.build-id }}
+          path: .local/ci/build
+          merge-multiple: true
+      - &restore-build
+        name: Verify and restore this run's build
+        env:
+          CI_BUILD_MANIFEST_DIGEST: ${{ needs.prepare.outputs.manifest-digest }}
+        run: node scripts/ci/build-artifact.mjs restore
+      - &download-plan
+        uses: actions/download-artifact@v4
+        with:
+          artifact-ids: ${{ needs.prepare.outputs.plan-id }}
+          path: .local/ci/plan
+          merge-multiple: true
+      - name: Verify local storage and host contracts without a PostgreSQL service
+        run: node scripts/ci/run-tests.mjs sqlite
+      - &upload-reports
+        name: Save test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-report-${{ github.job }}-${{ strategy.job-index || '0' }}-${{ github.run_attempt }}
+          path: .local/ci/reports/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
+  source-checks:
+    needs: prepare
+    runs-on: [self-hosted, linux, x64, keeco-linux]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ needs.prepare.outputs.node-version }}
+      - *install-linux-dependencies
+      - *download-build
+      - *restore-build
       - name: Verify patched packages against pinned upstream releases
         run: python3 scripts/dependency-patches/rebuild.py --check
       - run: npm run setup -- --config-only
-      - run: npm run bundles:check
       - run: npm run lint
-      - run: npm run typecheck
+      - run: npm run typecheck:prepared
       - run: npm run format:check
   client-tests:
+    needs: prepare
     name: Client tests (${{ matrix.shard }})
     runs-on: [self-hosted, linux, x64, keeco-linux]
     strategy:
@@ -61,15 +122,19 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: ${{ needs.prepare.outputs.node-version }}
       - *install-linux-dependencies
+      - *download-build
+      - *restore-build
+      - *download-plan
       - run: npm run setup -- --config-only
-      - run: npm run build:server
       - name: Run client test shard
         env:
           TEST_SHARD: ${{ matrix.shard }}
-        run: npm run test --workspace @keeco/client -- --shard="$TEST_SHARD"
+        run: node scripts/ci/run-tests.mjs "client-${TEST_SHARD%/*}"
+      - *upload-reports
   client-builds:
+    needs: prepare
     name: Build ${{ matrix.target }}
     runs-on: [self-hosted, linux, x64, keeco-linux]
     strategy:
@@ -80,15 +145,17 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: ${{ needs.prepare.outputs.node-version }}
       - *install-linux-dependencies
+      - *download-build
+      - *restore-build
       - run: npm run setup -- --config-only
-      - run: npm run build:server
       - name: Build client or documentation
         env:
           BUILD_TARGET: ${{ matrix.target }}
         run: npm run "build:$BUILD_TARGET"
   backend-tests:
+    needs: prepare
     name: Backend ${{ matrix.project }} (${{ matrix.shard }})
     runs-on: [self-hosted, linux, x64, keeco-linux, isolated-docker]
     strategy:
@@ -124,8 +191,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: ${{ needs.prepare.outputs.node-version }}
       - *install-linux-dependencies
+      - *download-build
+      - *restore-build
+      - *download-plan
       - name: Prepare Chromium for browser integration tests
         run: |
           browsers=/opt/keeco/pw-browsers
@@ -147,6 +217,7 @@ jobs:
           KEECO_A2A_PG_TEST_URL: postgresql://keeco:test_only@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/keeco_test
           KEECO_INCIDENT_TEST_URL: postgresql://keeco:test_only@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/keeco_test
           KEECO_TEST_DATABASE_CONFIG: .local/test-database.yaml
+          KEECO_TEST_PROJECT_RUNTIME: '1'
           P25D_CODEX_PG: '1'
           DOCUMENT_IMPORT_PG: '1'
           M01B_CODEX_PG: '1'
@@ -159,7 +230,8 @@ jobs:
             connectionString: $KEECO_A2A_PG_TEST_URL
             maxConnections: 3
           YAML
-          npm test -- --project="$TEST_PROJECT" --shard="$TEST_SHARD"
+          node scripts/ci/run-tests.mjs "backend-$TEST_PROJECT-${TEST_SHARD%/*}"
+      - *upload-reports
   deployment-image:
     runs-on: [self-hosted, linux, x64, keeco-linux, isolated-docker]
     env:
@@ -183,7 +255,9 @@ jobs:
           fi
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     needs:
+      - prepare
       - local-sqlite
       - source-checks
       - client-tests
@@ -192,31 +266,25 @@ jobs:
       - deployment-image
       - external-content-scanner
       - external-content-scanner-macos
-    if: ${{ !cancelled() }}
+    # Required checks can accept "skipped". A cancelled prerequisite must fail this gate.
+    if: ${{ always() }}
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - *download-plan
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ci-report-*
+          path: .local/ci/reports
       - name: Require every verification job to pass
         env:
-          LOCAL_SQLITE: ${{ needs.local-sqlite.result }}
-          SOURCE_CHECKS: ${{ needs.source-checks.result }}
-          CLIENT_TESTS: ${{ needs.client-tests.result }}
-          CLIENT_BUILDS: ${{ needs.client-builds.result }}
-          BACKEND_TESTS: ${{ needs.backend-tests.result }}
-          DEPLOYMENT_IMAGE: ${{ needs.deployment-image.result }}
-          EXTERNAL_CONTENT_SCANNER: ${{ needs.external-content-scanner.result }}
-          MACOS_SCANNER: ${{ needs.external-content-scanner-macos.result }}
-          MACOS_SCANNER_ENABLED: ${{ vars.ENABLE_MACOS_SCANNER }}
-        run: |
-          printf 'local-sqlite: %s\nsource-checks: %s\nclient-tests: %s\nclient-builds: %s\nbackend-tests: %s\ndeployment-image: %s\nexternal-content-scanner: %s\nexternal-content-scanner-macos: %s\n' \
-            "$LOCAL_SQLITE" "$SOURCE_CHECKS" "$CLIENT_TESTS" "$CLIENT_BUILDS" "$BACKEND_TESTS" "$DEPLOYMENT_IMAGE" "$EXTERNAL_CONTENT_SCANNER" "$MACOS_SCANNER"
-          test "$LOCAL_SQLITE" = success &&
-            test "$SOURCE_CHECKS" = success &&
-            test "$CLIENT_TESTS" = success &&
-            test "$CLIENT_BUILDS" = success &&
-            test "$BACKEND_TESTS" = success &&
-            test "$DEPLOYMENT_IMAGE" = success &&
-            test "$EXTERNAL_CONTENT_SCANNER" = success &&
-            { test "$MACOS_SCANNER" = success || { test "$MACOS_SCANNER_ENABLED" != true && test "$MACOS_SCANNER" = skipped; }; }
+          CI_JOB_RESULTS: ${{ toJSON(needs) }}
+          ENABLE_MACOS_SCANNER: ${{ vars.ENABLE_MACOS_SCANNER }}
+        run: node scripts/ci/verify.mjs
   external-content-scanner:
+    needs: prepare
     runs-on: [self-hosted, linux, x64, keeco-linux, isolated-docker]
     services:
       postgres:
@@ -236,8 +304,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: ${{ needs.prepare.outputs.node-version }}
       - *install-linux-dependencies
+      - *download-build
+      - *restore-build
+      - *download-plan
       - run: npm run setup -- --config-only
       - name: Restore pinned scanner engines and libraries
         id: scanner-cache
@@ -265,18 +336,22 @@ jobs:
       - name: Exercise real scanner and external package publication
         env:
           KEECO_TEST_EXTERNAL_SCANNER: '1'
-        run: npm test -- --maxWorkers=2 tests/app-store-external-*.test.ts tests/skill-external-*.test.ts
+        run: node scripts/ci/run-tests.mjs scanner-linux
+      - *upload-reports
   external-content-scanner-macos:
+    needs: prepare
     if: vars.ENABLE_MACOS_SCANNER == 'true'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: ${{ needs.prepare.outputs.node-version }}
           cache: npm
       - run: npm ci
+      - *download-plan
       - run: npm run setup -- --config-only
+      - run: npm run build:test
       - run: npm run test:scanner:install
       - name: Start an isolated PostgreSQL 17 instance
         run: |
@@ -296,7 +371,8 @@ jobs:
             maxConnections: 3
           YAML
       - name: Exercise real scanner and external package publication
-        run: npm test -- tests/app-store-external-*.test.ts tests/skill-external-*.test.ts
+        run: node scripts/ci/run-tests.mjs scanner-macos
+      - *upload-reports
       - name: Stop the test database
         if: always()
         run: |

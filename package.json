@@ -80,14 +80,14 @@
     "start": "node apps/api/dist/index.js",
     "api:stage-publication": "node apps/api/dist/stage-publication-cli.js",
     "cli": "node apps/cli/dist/index.js",
-    "typecheck": "npm run build:test && node --max-old-space-size=8192 node_modules/typescript/bin/tsc -p tsconfig.tools.json --noEmit && npm run typecheck -w @keeco/client",
+    "typecheck": "npm run build:test && npm run typecheck:prepared",
     "test": "npm run build:test && vitest run",
     "test:client": "npm run test -w @keeco/client",
     "check:documentation": "node scripts/check-documentation-boundaries.mjs",
     "lint": "npm run check:public-source && npm run check:documentation && eslint . && node scripts/check-boundaries.mjs && node scripts/check-style-tokens.mjs && npm run lint -w @keeco/client && npm run test:node -w @keeco/client",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "check": "npm run bundles:check && npm run lint && npm run typecheck && npm test && npm run test:client && npm run build && npm run format:check",
+    "check": "npm run test:ci && npm run bundles:check && npm run lint && npm run typecheck && npm test && npm run test:client && npm run build && npm run format:check",
     "db:migrate": "npm run cli -- db migrate",
     "infra:up": "docker compose -f deploy/compose.yaml up -d postgres",
     "infra:down": "docker compose -f deploy/compose.yaml down",
@@ -97,7 +97,9 @@
     "test:scanner:install": "tsx scripts/install-test-scanner.mjs",
     "frontend:check": "npm run test -w @keeco/client -- shared/api/client.test.ts shared/api/errors.test.ts shared/api/tenantScope.test.ts shared/api/credentialAudience.test.ts ../../packages/plugins/src/builtin/sessions/client/api/collaborationChannel.test.ts apiProxyTarget.test.ts",
     "bundles:build": "tsc -b packages/cordis-plugin-loader && tsc -b packages/imports packages/harness && node scripts/build-plugin-bundles.mjs",
-    "bundles:check": "tsc -b packages/cordis-plugin-loader && tsc -b packages/imports packages/harness && node scripts/build-plugin-bundles.mjs --check"
+    "bundles:check": "tsc -b packages/cordis-plugin-loader && tsc -b packages/imports packages/harness && node scripts/build-plugin-bundles.mjs --check",
+    "typecheck:prepared": "node --max-old-space-size=8192 node_modules/typescript/bin/tsc -p tsconfig.tools.json --noEmit && npm run typecheck -w @keeco/client",
+    "test:ci": "node --test scripts/ci/*.test.mjs"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

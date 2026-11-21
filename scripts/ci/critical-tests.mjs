@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict';
+
+// These contracts must execute in the full Linux CI, even when local tests opt out.
+export const criticalBackendFiles = [
+  'tests/api-auth.test.ts',
+  'tests/api-authz.test.ts',
+  'tests/tenant-isolation-regression.test.ts',
+  'tests/identity-migration.test.ts',
+  'tests/uuid-v7-numeric-migration.pg.test.ts',
+  'tests/migration/migration-ledger.test.ts',
+  'tests/storage.integration.test.ts',
+  'tests/project-workspace.pg.test.ts',
+  'tests/project-repositories.pg.test.ts',
+  'tests/published-api.pg.test.ts',
+  'tests/published-worker-cli.pg.test.ts',
+  'tests/local-snapshot-sandbox.test.ts',
+  'tests/project-npm-sandbox.test.ts',
+  'tests/interaction/browser-provider.test.ts'
+];
+
+export const criticalClientFiles = [
+  'src/client/shared/auth/rbac.test.ts',
+  'src/client/shared/api/tenantScope.test.ts',
+  'src/client/shared/api/credentialAudience.test.ts'
+];
+
+// Exact exceptions for scenarios outside the full Linux CI's supplied resources.
+// All other assertions in these files must execute, including offline npm and Chromium.
+const permittedSkips = {
+  'tests/interaction/browser-provider.test.ts': [
+    'WP05 Playwright provider (real browser) uses the pinned full headless browser on macOS so background password fields do not claim system keyboard input'
+  ],
+  'tests/project-npm-sandbox.test.ts': [
+    'compiles a real TypeScript project from a verified public archive in a networkless container'
+  ]
+};
+
+export function criticalFiles(suite) {
+  if (suite.group === 'sqlite' || suite.group?.startsWith('scanner-')) return suite.files;
+  const required = suite.group === 'client' ? criticalClientFiles : criticalBackendFiles;
+  return suite.files.filter((file) => required.includes(file));
+}
+
+export function validateCriticalPlan(plan) {
+  for (const [files, matches] of [
+    [criticalBackendFiles, (suite) => suite.group?.startsWith('backend-')],
+    [criticalClientFiles, (suite) => suite.group === 'client']
+  ]) {
+    const assigned = Object.values(plan.suites)
+      .filter(matches)
+      .flatMap((suite) => suite.files);
+    for (const file of files)
+      assert.equal(
+        assigned.filter((path) => path === file).length,
+        1,
+        `Critical test missing or duplicated: ${file}`
+      );
+  }
+}
+
+export function validateCriticalResult(report, suite) {
+  for (const path of criticalFiles(suite)) {
+    const file = report.result.files.find((entry) => entry.path === path);
+    assert(file?.passed > 0, `Critical test did not execute: ${path}`);
+    assert(Array.isArray(file.skipped), `Missing skipped assertions: ${path}`);
+    const allowed = permittedSkips[path] || [];
+    const used = new Set();
+    for (const name of file.skipped) {
+      const exception = allowed.find((suffix) => name === suffix || name.endsWith(` ${suffix}`));
+      assert(exception && !used.has(exception), `Critical assertion skipped: ${path}: ${name}`);
+      used.add(exception);
+    }
+  }
+}

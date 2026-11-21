@@ -1,6 +1,6 @@
 {
-  "release": "keeco-78bcbe98353f",
-  "sourceDigest": "78bcbe98353fd167d297e857886177c9f6ebaa39635a75b602e5b3d2d5a3790e",
+  "release": "keeco-aabf246d95c1",
+  "sourceDigest": "aabf246d95c13bb61d3929bbc7065cbf1953914109b8c4b8a951ec7991fc4df9",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -2904,7 +2904,7 @@
     },
     {
       "file": "deploy/Dockerfile",
-      "sha256": "cf85c387cb84b7c1cbf110f3bab1d5063cc851029a369f3733ab0a7fadb6ae0e"
+      "sha256": "09db43854eecf44c01c84fb917569dbaf81f1daaf15861268c162fe0caaa87c6"
     },
     {
       "file": "deploy/container.yaml",
@@ -15528,7 +15528,7 @@
     },
     {
       "file": "packages/plugins/src/builtin/office/kernel/src/document.ts",
-      "sha256": "4cf174e8966f4cea02e63548801a2978cb950f2e6452876fc1334a30d6bad2fa"
+      "sha256": "d1cdc8ec61d3786bc934c00903b19acfb6b522149fb41a4bc85e46ecb32a824e"
     },
     {
       "file": "packages/plugins/src/builtin/office/kernel/src/drawing.ts",

@@ -184,7 +184,6 @@ export default defineConfig({
         test: {
           name: 'serial',
           // Keep each host worker bounded; split large matrices into fresh processes.
-          env: { NODE_OPTIONS: '--max-old-space-size=4096' },
           include: SERIAL_FILES,
           exclude: ['tests/e2e/**', ...systemExclusions],
           setupFiles: ['tests/helpers/office-node-platform.ts'],

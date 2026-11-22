@@ -259,15 +259,6 @@
 .sess-gallery-nav > :last-child {
   margin-inline-start: auto;
 }
-.sess-inline-citation {
-  cursor: pointer;
-  color: var(--keeco-color-primary);
-  font: inherit;
-  padding: 0 3px;
-  border: 0;
-  border-radius: var(--keeco-radius-sm);
-  background: var(--keeco-color-primary-soft);
-}
 .sess-citation-details {
   display: grid;
   gap: var(--keeco-space-2);

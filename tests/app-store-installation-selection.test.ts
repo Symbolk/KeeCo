@@ -372,6 +372,14 @@ for (const engine of ['sqlite', 'pg'] as const) {
       await f.finish();
       const query = async (sql: string) =>
         f.sqlite ? (await f.sqlite.query(sql)).rows : (await f.pg!.query(sql)).rows;
+      // SQLite keeps triggers when their table is renamed. The two guards
+      // installed after the cutover did not exist in the original database.
+      if (f.sqlite) {
+        await f.sqlite.transaction([
+          { sql: 'DROP TRIGGER plugin_resource_version_published_immutable' },
+          { sql: 'DROP TRIGGER plugin_resource_version_retained' }
+        ]);
+      }
       // Recreate the pre-cutover names around a real prepared installation.
       const names = (
         await query(
@@ -467,7 +475,17 @@ for (const engine of ['sqlite', 'pg'] as const) {
           )
         )
       ).toEqual(before);
-      if (f.sqlite) expect(await query('PRAGMA foreign_key_check')).toEqual([]);
+      if (f.sqlite) {
+        expect(await query('PRAGMA foreign_key_check')).toEqual([]);
+        await expect(
+          query(
+            'UPDATE plugin_resource_versions SET published_at=NULL WHERE published_at IS NOT NULL'
+          )
+        ).rejects.toThrow('app_store_version_immutable');
+        await expect(query('DELETE FROM plugin_resource_versions')).rejects.toThrow(
+          'app_store_history_immutable'
+        );
+      }
       await expect(
         query('UPDATE plugin_resource_install_plans SET record_json=record_json')
       ).rejects.toThrow();

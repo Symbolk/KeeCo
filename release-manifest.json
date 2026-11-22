@@ -1,6 +1,6 @@
 {
-  "release": "keeco-0368b2202460",
-  "sourceDigest": "0368b2202460ec8e1d5bf6532f1b00965cef358b2dcbe7f61fef8e103f86d93f",
+  "release": "keeco-5573682ef9aa",
+  "sourceDigest": "5573682ef9aab4b9d6a58bbd64fa539804d089f3ccf62e6d3a8f1e40378731c3",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -928,7 +928,7 @@
     },
     {
       "file": "apps/api/src/local-files-authority.ts",
-      "sha256": "7d59e58aaf775417de66f4dd9c03b14743a0bc1bcce2111813f68fa7015fcbd2"
+      "sha256": "d5a03934fc5c491c8ea5e06da8e8c93f7f4065c19c6db28cb69909b00bfbd28c"
     },
     {
       "file": "apps/api/src/local-folder-write-recovery.ts",

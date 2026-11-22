@@ -32,15 +32,9 @@ export function localFilesAuthority(options: {
     action: () => Promise<T>
   ): Promise<T>;
 } {
-  const currentOwner = () =>
-    options.owner().catch((reason: unknown) => {
-      if (reason instanceof Error && reason.message === 'local_owner_inactive')
-        throw failure(403, '本机所有者已停用，无法访问文件。');
-      throw reason;
-    });
   return {
     async input(scope, validate, action) {
-      const owner = await currentOwner();
+      const owner = await options.owner();
       if (!owner || owner.tenantId !== scope.tenantId || owner.userId !== scope.userId)
         throw failure(403, '文件输入不属于当前本机所有者。');
       await validate();
@@ -80,7 +74,7 @@ export function localFilesAuthority(options: {
     },
     async admission(invocation, scope, capability, args, action) {
       try {
-        const owner = await currentOwner(),
+        const owner = await options.owner(),
           principal = invocation.principal;
         if (
           !owner ||

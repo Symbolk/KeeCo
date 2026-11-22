@@ -818,10 +818,7 @@ it.each([
             invocation: f.invocation,
             beforeDispatch: original
           })
-        ).rejects.toMatchObject({
-          statusCode: 403,
-          applicationPublicMessage: '本机所有者已停用，无法访问文件。'
-        });
+        ).rejects.toThrow('local_owner_inactive');
       }
       expect(original).toHaveBeenCalled();
       expect(connected.calls.filter((call) => call.action === 'conversation')).toHaveLength(

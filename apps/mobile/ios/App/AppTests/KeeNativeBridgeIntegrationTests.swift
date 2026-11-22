@@ -439,6 +439,11 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
       box.tearDownOwnedWindow()
     }
     if attachVisibleWindow {
+      let idleTimerWasDisabled = UIApplication.shared.isIdleTimerDisabled
+      UIApplication.shared.isIdleTimerDisabled = true
+      addTeardownBlock {
+        UIApplication.shared.isIdleTimerDisabled = idleTimerWasDisabled
+      }
       try attachOwnedVisibleWindow(to: box, file: file, line: line)
     }
     let view = try XCTUnwrap(
@@ -3322,8 +3327,9 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     let keychain = makeAcceptanceKeychain(root: root)
     let owned = adoptRuntime(container: container, root: root, keychain: keychain, nativeVault: KeeCredentialVault(keychainStore: keychain))
     try startAndWait(owned)
-    let box = try makeLoadedController(runtime: owned, attachVisibleWindow: true)
+    let box = try makeLoadedController(runtime: owned, makeController: { AcceptanceRouteObserver() }, attachVisibleWindow: true)
     let web = try XCTUnwrap(box.webView)
+    defer { web.configuration.userContentController.removeScriptMessageHandler(forName: "acceptanceFailure") }
     func control(_ path: String) throws -> [String: Any] {
       var request = URLRequest(url: URL(string: origin + path)!)
       request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
@@ -3331,7 +3337,8 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
       defer { session.invalidateAndCancel() }
       let done = XCTestExpectation(description: "isolated control response")
       var value: [String: Any]?
-      session.dataTask(with: request) { data, response, _ in
+      session.dataTask(with: request) { data, response, error in
+        print("PEER_CONTROL_STATUS", path.components(separatedBy: "?")[0], (response as? HTTPURLResponse)?.statusCode ?? 0, (error as NSError?)?.code ?? 0)
         if (response as? HTTPURLResponse)?.statusCode == 200, let data {
           value = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
         }
@@ -3353,15 +3360,51 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     func facts() -> [String: Any] {
       evaluateJSONObject(web, "JSON.stringify({ready:!!document.querySelector('.sess-timeline-frame'), chars:Array.from(document.querySelectorAll('.sess-message[data-role=agent] .sess-message-bubble')).map(e=>e.textContent).join('').length})") ?? [:]
     }
+    func ui(_ script: String) -> Bool {
+      evaluateJSONObject(web, "JSON.stringify({ok:Boolean(\(script))})")?["ok"] as? Bool == true
+    }
+    func waitForUI(_ predicate: String) throws {
+      guard spinMainLoop(until: { ui(predicate) }, timeout: 40) else {
+        print("PEER_UI_FAILURE", evaluateJSONObject(web, "JSON.stringify({path:location.pathname,text:document.body.innerText.slice(0,2500)})") ?? [:])
+        XCTFail("Phone flow did not reach: \(predicate)")
+        throw PreparationError.observationTimedOut
+      }
+    }
+    let throughHome = !execution && !attachments
     let addresses = try command("interfaces")["addresses"] as? [[String: Any]] ?? []
     print("PHYSICAL_PEER_NETWORK_INTERFACES=\(addresses)")
     let network = try XCTUnwrap(addresses.first { $0["interfaceName"] as? String == "en0" && $0["family"] as? String == "IPv4" })
-    _ = try command("configure", ["label":"iPhone 页面验收", "interfaceName":network["interfaceName"]!, "address":network["address"]!, "port":0, "enabled":true])
     let invite = try control("/invitation")
-    let pair = try command("join", ["code":invite["code"]!])
-    let pairingId = try XCTUnwrap(pair["pairingId"] as? String)
+    let pairingId: String
+    if throughHome {
+      try waitForUI("document.querySelector('.mobile-device-trigger')")
+      try waitForUI("document.querySelector('.personal-welcome')")
+      _ = ui("document.querySelector('.personal-welcome').closest('[role=dialog]').querySelector('.ant-modal-close').click()")
+      try waitForUI("!document.querySelector('.personal-welcome')")
+      _ = ui("document.querySelector('.mobile-device-trigger').click()")
+      try waitForUI("document.querySelector('.mobile-device-picker a[href=\"/profile/devices?connect=1\"]')")
+      _ = ui("document.querySelector('.mobile-device-picker a[href=\"/profile/devices?connect=1\"]').click()")
+      try waitForUI("document.querySelector('.local-peer-connect-form textarea')")
+      let code = try XCTUnwrap(invite["code"] as? String)
+      _ = ui("(() => {const input=document.querySelector('.local-peer-connect-form textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,\(jsLiteral(code))); input.dispatchEvent(new Event('input',{bubbles:true})); return true;})()")
+      try waitForUI("Array.from(document.querySelectorAll('.local-peer-connect-form button')).some(b => ['继续','连接这台设备'].includes(b.textContent.trim()) && !b.disabled)")
+      _ = ui("(Array.from(document.querySelectorAll('.local-peer-connect-form button')).find(b => b.textContent.trim() === '继续')?.click(),true)")
+      try waitForUI("Array.from(document.querySelectorAll('.local-peer-connect-form button')).some(b => b.textContent.trim() === '连接这台设备' && !b.disabled)")
+      _ = ui("Array.from(document.querySelectorAll('.local-peer-connect-form button')).find(b => b.textContent.trim() === '连接这台设备').click()")
+      var requestedPair: String?
+      guard spinMainLoop(until: {
+        let pairs = (try? command("status")["pairs"]) as? [[String: Any]] ?? []
+        requestedPair = pairs.first { $0["direction"] as? String == "outgoing" }?["id"] as? String
+        return requestedPair != nil
+      }, timeout: 30) else { throw PreparationError.observationTimedOut }
+      pairingId = try XCTUnwrap(requestedPair)
+    } else {
+      _ = try command("configure", ["label":"iPhone 页面验收", "interfaceName":network["interfaceName"]!, "address":network["address"]!, "port":0, "enabled":true])
+      let pair = try command("join", ["code":invite["code"]!])
+      pairingId = try XCTUnwrap(pair["pairingId"] as? String)
+    }
     let granted = try control("/grant?pairingId=\(pairingId)")
-    _ = try command("sync", ["pairingId":pairingId])
+    if !throughHome { _ = try command("sync", ["pairingId":pairingId]) }
     let sessionId = try XCTUnwrap(granted["sessionId"] as? String)
     let grantId = try XCTUnwrap(granted["grantId"] as? String)
     let deviceId = try XCTUnwrap(granted["deviceId"] as? String)
@@ -3373,8 +3416,56 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
       return try XCTUnwrap(response["body"] as? [String: Any])
     }
     let route = "/session/\(sessionId)?device=\(deviceId)&pairing=\(pairingId)&grant=\(grantId)"
-    _ = evaluateJSONObject(web, "history.pushState({},'',\(jsLiteral(route))); window.dispatchEvent(new PopStateEvent('popstate')); document.querySelector('.ant-modal-close')?.click(); JSON.stringify({ok:true})")
+    if throughHome {
+      try waitForUI("Array.from(document.querySelectorAll('.local-peer-connect-form button')).some(b => b.textContent.trim() === '完成')")
+      _ = ui("Array.from(document.querySelectorAll('.local-peer-connect-form button')).find(b => b.textContent.trim() === '完成').click()")
+      _ = ui("(history.back(),true)")
+      try waitForUI("document.querySelector('.mobile-device-trigger')")
+      if environment["KEECO_PEER_MULTI_DEVICE"] == "1" {
+        let secondInvite = try control("/second-invitation")
+        let secondPair = try command("join", ["code": secondInvite["code"]!])
+        let secondPairId = try XCTUnwrap(secondPair["pairingId"] as? String)
+        let second = try control("/second-grant?pairingId=\(secondPairId)")
+        _ = try command("sync", ["pairingId": secondPairId])
+        let secondId = try XCTUnwrap(second["sessionId"] as? String)
+        _ = ui("document.querySelector('.mobile-device-trigger').click()")
+        try waitForUI("Array.from(document.querySelectorAll('.mobile-device-picker button')).some(b => b.textContent.includes('tablet') && b.textContent.includes('可连接'))")
+        _ = ui("Array.from(document.querySelectorAll('.mobile-device-picker button')).find(b => b.textContent.includes('tablet')).click()")
+        let secondLink = ".mobile-device-sessions a[href^='/session/\(secondId)?']"
+        try waitForUI("document.querySelector(\(jsLiteral(secondLink)))?.textContent.includes('只读')")
+        _ = ui("document.querySelector(\(jsLiteral(secondLink))).click()")
+        try waitForUI("document.querySelector('.sess-conversation-name small')?.textContent.includes('tablet · 只读')")
+        XCTAssertTrue(ui("location.search.includes(\(jsLiteral(secondPairId)))"), "Same-title conversations must retain the selected device's authority")
+        _ = ui("document.querySelector('.sess-conversation-actions [aria-label=展开导航]').click()")
+        try waitForUI("document.querySelector('.workspace-mobile-sidebar[aria-hidden=false] a[aria-label=返回首页]')")
+        XCTAssertTrue(ui("!document.querySelector('.workspace-mobile-sidebar[aria-hidden=false]').textContent.includes('远端设备')"))
+        XCTAssertTrue(ui("document.querySelector('.workspace-mobile-sidebar[aria-hidden=false] .session-device-trigger')?.textContent.includes('tablet')"))
+        _ = ui("document.querySelector('.workspace-mobile-sidebar a[aria-label=返回首页]').click()")
+        try waitForUI("document.querySelector(\(jsLiteral(secondLink)))")
+        _ = try control("/second-offline")
+        try waitForUI("document.querySelector('.mobile-device-sessions')?.textContent.includes('暂时无法连接此设备')")
+        _ = ui("document.querySelector('.mobile-device-trigger').click()")
+        try waitForUI("Array.from(document.querySelectorAll('.mobile-device-picker button')).some(b => b.textContent.includes('desktop') && b.textContent.includes('可连接'))")
+        let shot = XCTestExpectation(description: "independent device states")
+        web.takeSnapshot(with: nil) { image, _ in
+          if let image { let attachment = XCTAttachment(image: image); attachment.name = "physical-multi-device-picker"; attachment.lifetime = .keepAlways; self.add(attachment) }
+          shot.fulfill()
+        }
+        _ = XCTWaiter.wait(for: [shot], timeout: 5)
+        _ = ui("document.querySelector('.ant-drawer-open .ant-drawer-close').click()")
+        print("PHYSICAL_MULTI_DEVICE_READ_ONLY_SWITCH_AND_OFFLINE_ISOLATION_PASSED")
+      }
+      _ = ui("document.querySelector('.mobile-device-trigger').click()")
+      try waitForUI("Array.from(document.querySelectorAll('.mobile-device-picker button')).some(b => b.textContent.includes('desktop'))")
+      _ = ui("Array.from(document.querySelectorAll('.mobile-device-picker button')).find(b => b.textContent.includes('desktop')).click()")
+      let link = ".mobile-device-sessions a[href^='/session/\(sessionId)?']"
+      try waitForUI("document.querySelector(\(jsLiteral(link)))")
+      _ = ui("document.querySelector(\(jsLiteral(link))).click()")
+    } else {
+      _ = evaluateJSONObject(web, "history.pushState({},'',\(jsLiteral(route))); window.dispatchEvent(new PopStateEvent('popstate')); document.querySelector('.ant-modal-close')?.click(); JSON.stringify({ok:true})")
+    }
     guard spinMainLoop(until: { facts()["ready"] as? Bool == true }, timeout: 30) else { XCTFail("Remote page did not load"); throw PreparationError.observationTimedOut }
+    try waitForUI("document.querySelector('.sess-conversation-name small')?.textContent.includes('desktop · 可发消息')")
     let task = attachments ? try control("/attachment-fixture") : execution ? try control("/execution-state") : [:]
     let prompt = execution ? try XCTUnwrap(task["taskText"] as? String) : "请写一篇约 800 字的中文短文，解释海洋潮汐的成因和影响，不要调用工具。"
     if attachments {
@@ -3413,6 +3504,16 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
       XCTAssertEqual(filled["ok"] as? Bool, true)
       try waitFor("Array.from(document.querySelectorAll('[role=region][aria-label=消息输入区] button')).some(b=>b.getAttribute('aria-label')==='发送' && !b.disabled)")
       _ = evaluate("document.querySelector('[role=region][aria-label=消息输入区] [aria-label=发送]').click(); return JSON.stringify({ok:true});")
+    } else if throughHome {
+      let visibleComposer = "Array.from(document.querySelectorAll('.sess-composer')).find(e=>e.getClientRects().length>0 && !e.closest('[hidden],[aria-hidden=true]'))"
+      try waitForUI("(\(visibleComposer))?.querySelector('textarea:not(:disabled)')")
+      _ = ui("((\(visibleComposer)).querySelector('textarea').focus(),true)")
+      try waitForUI("(\(visibleComposer))?.querySelector('textarea') === document.activeElement")
+      _ = ui("(() => {const input=(\(visibleComposer)).querySelector('textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,\(jsLiteral(prompt))); input.dispatchEvent(new Event('input',{bubbles:true})); return true;})()")
+      try waitForUI("(\(visibleComposer))?.querySelector('textarea')?.value === \(jsLiteral(prompt))")
+      try waitForUI("(\(visibleComposer))?.querySelector('button[aria-label=发送]:not(:disabled)')")
+      XCTAssertTrue(ui("(() => {const area=(\(visibleComposer)); const input=area.querySelector('textarea').getBoundingClientRect(); const send=area.querySelector('button[aria-label=发送]').getBoundingClientRect(); return Math.abs(input.y+input.height/2-send.y-send.height/2)<8;})()"), "Remote input and send stay on the same row while editing")
+      _ = ui("(\(visibleComposer)).querySelector('button[aria-label=发送]').click()")
     } else {
       let draft = try request("/api/v1/session-drafts", [:])
       _ = try request("/api/v1/session-inputs", ["submissionToken":draft["submissionToken"]!, "sessionId":sessionId, "kind":"advance", "text":prompt, "attachmentVersionIds":[]])
@@ -3476,6 +3577,21 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
       XCTAssertTrue(paintedBeforeFinal, "The native page must show text before the final answer exists")
       XCTAssertGreaterThan(lengths.count, 1, "Native UI text must grow during actual generation")
     }
+    if throughHome {
+      try waitForUI("Array.from(document.querySelectorAll('.sess-message[data-role=agent] .sess-message-bubble')).some(e => e.textContent.length > 30)")
+      let reply = try XCTUnwrap(evaluateJSONObject(web, "JSON.stringify({text:Array.from(document.querySelectorAll('.sess-message[data-role=agent] .sess-message-bubble')).map(e=>e.textContent).join('').slice(0,160)})")?["text"] as? String)
+      _ = ui("document.querySelector('.sess-conversation-actions [aria-label=展开导航]').click()")
+      try waitForUI("document.querySelector('.workspace-mobile-sidebar[aria-hidden=false] a[aria-label=返回首页]')")
+      _ = ui("document.querySelector('.workspace-mobile-sidebar a[aria-label=返回首页]').click()")
+      let link = ".mobile-device-sessions a[href^='/session/\(sessionId)?']"
+      try waitForUI("document.querySelector(\(jsLiteral(link)))")
+      _ = ui("document.querySelector(\(jsLiteral(link))).click()")
+      let visibleMessages = "Array.from(document.querySelectorAll('.sess-message')).filter(e=>e.getClientRects().length>0 && !e.closest('[hidden],[aria-hidden=true]'))"
+      try waitForUI("location.pathname === '/session/\(sessionId)' && (\(visibleMessages)).filter(e=>e.dataset.role==='agent').map(e=>e.querySelector('.sess-message-bubble')?.textContent??'').join('').includes(\(jsLiteral(reply)))")
+      try waitForUI("(\(visibleMessages)).filter(e=>e.dataset.role==='user').length === 1")
+      XCTAssertTrue(ui("(\(visibleMessages)).filter(e=>e.dataset.role==='user').length === 1"), "Reopening the remote conversation must not duplicate the submitted message")
+    }
+    XCTAssertEqual(evaluateJSONObject(web, "JSON.stringify({paths:window.unsupportedTestRoutes})")?["paths"] as? [String], [])
     let screenshot = XCTestExpectation(description: "native final page")
     web.takeSnapshot(with: nil) { image, _ in
       if let image { let attachment = XCTAttachment(image: image); attachment.name = "physical-remote-stream"; attachment.lifetime = .keepAlways; self.add(attachment) }
@@ -3662,6 +3778,130 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     XCTAssertTrue(sessions.contains { $0["sessionId"] as? String == sessionId })
     secondBox.revokeAndStop(self)
     try shutdownAndWait(reopened)
+  }
+
+  func testPhoneDeviceConnectionLayoutAndScanEntry() throws {
+    let (container, root) = try makeContainer(label: "device-layout")
+    let keychain = makeAcceptanceKeychain(root: root)
+    let runtime = adoptRuntime(container: container, root: root, keychain: keychain,
+      nativeVault: KeeCredentialVault(keychainStore: keychain))
+    try startAndWait(runtime)
+    final class RouteObserver: KeeCoBridgeViewController {
+      override func capacitorDidLoad() {
+        super.capacitorDidLoad()
+        let source = """
+          window.unsupportedTestRoutes = [];
+          window.Response = new Proxy(window.Response, { construct(target, args) {
+            const response = Reflect.construct(target, args);
+            if (response.status === 503 && typeof args[0] === 'string') {
+              try {
+                const error = JSON.parse(args[0]).error;
+                if (error?.code === 'mobile_native_unavailable')
+                  window.unsupportedTestRoutes.push(error.path.split('?')[0]);
+              } catch {}
+            }
+            return response;
+          }});
+          """
+        webView?.configuration.userContentController.addUserScript(WKUserScript(
+          source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+      }
+    }
+    let box = try makeLoadedController(runtime: runtime, makeController: { RouteObserver() }, attachVisibleWindow: true)
+    let web = try XCTUnwrap(box.webView)
+    func evaluate(_ script: String) -> Bool {
+      self.evaluateJSONObject(web, "JSON.stringify({ok:Boolean(\(script))})")?["ok"] as? Bool == true
+    }
+    func waitFor(_ predicate: String) throws {
+      guard spinMainLoop(until: { evaluate(predicate) }, timeout: 30) else {
+        XCTFail("Missing phone layout element: \(predicate)")
+        throw PreparationError.observationTimedOut
+      }
+    }
+    func capture(_ name: String) throws {
+      let settled = Date().addingTimeInterval(0.45)
+      _ = spinMainLoop(until: { Date() >= settled }, timeout: 2)
+      let done = expectation(description: name)
+      web.takeSnapshot(with: nil) { image, error in
+        XCTAssertNil(error)
+        if let image {
+          let attachment = XCTAttachment(image: image)
+          attachment.name = "phone-layout-" + name
+          attachment.lifetime = .keepAlways
+          self.add(attachment)
+        } else { XCTFail("Missing rendered image") }
+        done.fulfill()
+      }
+      wait(for: [done], timeout: 8)
+      XCTAssertTrue(evaluate("document.documentElement.scrollWidth <= innerWidth + 1"))
+    }
+    try waitFor("document.querySelector('.mobile-session-home textarea')")
+    try waitFor("document.querySelector('.personal-welcome')")
+    _ = evaluate("document.querySelector('.personal-welcome').closest('[role=dialog]')?.querySelector('.ant-modal-close')?.click()")
+    try waitFor("!document.querySelector('.personal-welcome')")
+    let compactRowPredicate = """
+      (() => {
+        const composer = document.querySelector('.agent-input-composer');
+        const surface = composer.querySelector('.agent-home-composer').getBoundingClientRect();
+        const input = composer.querySelector('textarea').getBoundingClientRect();
+        const buttons = [...composer.querySelectorAll('.agent-home-composer-actions button')];
+        return !composer.hasAttribute('data-mobile-expanded') && surface.height <= 58
+          && buttons.length >= 2 && buttons.every(button => {
+            const rect = button.getBoundingClientRect();
+            return rect.height >= 44 && Math.abs(rect.y + rect.height / 2 - input.y - input.height / 2) < 1;
+          }) && !composer.querySelector('.agent-home-mobile-options');
+      })()
+      """
+    try waitFor(compactRowPredicate)
+    try capture("home")
+    _ = evaluate("""
+      (() => {
+        const input = document.querySelector('.mobile-session-home textarea');
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(input, '第一行\\n第二行\\n第三行，这是一段用于检查长文本不会撑高移动端输入框的草稿。');
+        input.dispatchEvent(new Event('input', {bubbles:true}));
+        return true;
+      })()
+      """)
+    try waitFor("document.querySelector('.mobile-session-home textarea').value.includes('第三行')")
+    let singleRowPredicate = """
+      (() => {
+        const input = document.querySelector('.mobile-session-home textarea');
+        const style = getComputedStyle(input);
+        const rowHeight = parseFloat(style.lineHeight) + parseFloat(style.paddingTop) + parseFloat(style.paddingBottom)
+          + parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth);
+        return Math.abs(input.getBoundingClientRect().height - rowHeight) < 1
+          && input.scrollHeight > input.clientHeight && style.overflowY === 'auto';
+      })()
+      """
+    try waitFor(singleRowPredicate)
+    try waitFor(compactRowPredicate)
+    try capture("single-line-draft")
+    let viewport = try XCTUnwrap(box.ownedWindow?.rootViewController as? KeeCoViewportController)
+    let restingHeight = web.bounds.height
+    _ = evaluate("document.querySelector('.mobile-session-home textarea').focus()")
+    try waitFor("document.querySelector('[data-mobile-expanded] .agent-home-mobile-options .agent-home-permission') && document.querySelector('[data-mobile-expanded] .agent-home-mobile-options .agent-home-model-config')")
+    XCTAssertTrue(spinMainLoop(until: { viewport.dockedKeyboardVisible == true && web.bounds.height < restingHeight - 100 }, timeout: 12))
+    try waitFor(singleRowPredicate)
+    try capture("keyboard")
+    XCTAssertTrue(evaluate("document.querySelector('.agent-home-composer').getBoundingClientRect().bottom <= visualViewport.height + 1"))
+    web.endEditing(true)
+    _ = evaluate("document.activeElement?.blur()")
+    XCTAssertTrue(spinMainLoop(until: { viewport.dockedKeyboardVisible == false && abs(web.bounds.height - restingHeight) < 2 }, timeout: 12))
+    try waitFor(compactRowPredicate)
+    try capture("draft-after-editing")
+    XCTAssertTrue(evaluate("document.querySelector('.mobile-session-home textarea').value === '第一行\\n第二行\\n第三行，这是一段用于检查长文本不会撑高移动端输入框的草稿。'"))
+    _ = evaluate("(history.pushState({}, '', '/profile/devices'), dispatchEvent(new PopStateEvent('popstate')), true)")
+    try waitFor("Array.from(document.querySelectorAll('.local-peer button')).some(b => b.textContent.trim() === '连接设备')")
+    try capture("devices")
+    _ = evaluate("Array.from(document.querySelectorAll('.local-peer button')).find(b => b.textContent.trim() === '连接设备').click()")
+    try waitFor("document.querySelector('.local-peer-connect-form')")
+    try capture("connect")
+    XCTAssertTrue(evaluate("document.querySelector('.local-peer-scan')?.getBoundingClientRect().height >= 44"))
+    XCTAssertTrue(evaluate("!Array.from(document.querySelectorAll('.local-peer-connect-form button')).some(b => b.textContent.trim() === '继续')"))
+    let unexpected = evaluateJSONObject(web, "JSON.stringify({paths:window.unsupportedTestRoutes})")
+    XCTAssertEqual(unexpected?["paths"] as? [String], [])
+    box.revokeAndStop(self)
+    try shutdownAndWait(runtime)
   }
 
   func testMobileNavigationAndKeyboardInIsolatedWindow() throws {

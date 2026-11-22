@@ -62,6 +62,20 @@ class KeecoNativeBridgeTest {
     }
 
     @Test
+    fun pairingSetupAndReachabilityAreAdmittedToTheTrustedHost() {
+        for ((action, input) in listOf(
+            "prepare" to emptyMap<String, String>(),
+            "discovery-scan" to emptyMap<String, String>(),
+            "nearby-verify" to emptyMap<String, String>(),
+            "renew-certificate" to emptyMap<String, String>(),
+            "check-connection" to mapOf("pairingId" to "019a0245-3b42-7000-8000-000000000001")
+        )) {
+            val request = envelope("nb-0123abcd", "peer.command", mapOf("action" to action, "input" to input))
+            assertEquals("mobile_bridge_operation_unavailable", failureCode(exchange(request)), action)
+        }
+    }
+
+    @Test
     fun pluginLifecycleUsesStrictOwnerIssuedReferences() {
         val id = "019a0245-3b42-7000-8000-000000000001"
         val command = mapOf("id" to id, "action" to "disable", "expectedControlVersion" to 3L)

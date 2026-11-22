@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type {
@@ -130,6 +131,22 @@ export function PeerNearbyDevices({
       setIdentifying(false);
     }
   };
+  const alternatives = (
+    <div className="local-peer-actions">
+      <Button type="text" disabled={busy} onClick={onInvite}>
+        {interfaceCopy('让对方扫描此码')}
+      </Button>
+      <Button type="text" disabled={busy} onClick={onJoin}>
+        {interfaceCopy('我有对方的连接码')}
+      </Button>
+    </div>
+  );
+  if (interfaces.isPending)
+    return (
+      <StatusNotice as="p" tone="loading" role="status">
+        {interfaceCopy('正在读取网络…')}
+      </StatusNotice>
+    );
   if (interfaces.isError)
     return (
       <Alert
@@ -147,23 +164,32 @@ export function PeerNearbyDevices({
       />
     );
   if (!available.length)
-    return <p role="status">{interfaceCopy('附近设备发现不可用，请检查网络')}</p>;
+    return (
+      <>
+        <StatusNotice as="p" tone="warning" role="status">
+          {interfaceCopy('当前网络无法搜索设备')}
+        </StatusNotice>
+        {alternatives}
+      </>
+    );
   const candidates = result?.candidates ?? [];
   return (
     <div className="peer-nearby-devices">
-      <label>
-        {interfaceCopy('发现接口')}
-        <Select
-          aria-label={interfaceCopy('发现接口')}
-          value={interfaceAddress}
-          disabled={busy || scanning}
-          onChange={setInterfaceAddress}
-          options={available.map((address) => ({
-            value: address.address,
-            label: `${address.interfaceName} · ${address.address}`
-          }))}
-        />
-      </label>
+      {available.length > 1 && (
+        <label>
+          {interfaceCopy('连接网络')}
+          <Select
+            aria-label={interfaceCopy('连接网络')}
+            value={interfaceAddress}
+            disabled={busy || scanning}
+            onChange={setInterfaceAddress}
+            options={available.map((address) => ({
+              value: address.address,
+              label: `${address.interfaceName} · ${address.address}`
+            }))}
+          />
+        </label>
+      )}
       <Button
         type="primary"
         loading={scanning}
@@ -173,10 +199,20 @@ export function PeerNearbyDevices({
         {interfaceCopy(result ? '重新扫描' : '扫描附近设备')}
       </Button>
       {error && <Alert type="error" title={error} />}
-      {notice && <p role="status">{notice}</p>}
-      {scanning && <p role="status">{interfaceCopy('正在扫描附近设备…')}</p>}
+      {notice && (
+        <StatusNotice as="p" tone="info" role="status">
+          {notice}
+        </StatusNotice>
+      )}
+      {scanning && (
+        <StatusNotice as="p" tone="loading" role="status">
+          {interfaceCopy('正在扫描附近设备…')}
+        </StatusNotice>
+      )}
       {result && !scanning && !candidates.length && (
-        <p role="status">{interfaceCopy('未发现附近的 KeeCo 设备')}</p>
+        <StatusNotice as="p" tone="info" role="status">
+          {interfaceCopy('未发现附近的 KeeCo 设备')}
+        </StatusNotice>
       )}
       {candidates.length > 0 && (
         <ul className="plugin-action-list">
@@ -209,7 +245,11 @@ export function PeerNearbyDevices({
                       )}
                     </p>
                   ) : (
-                    identifying && <p role="status">{interfaceCopy('正在核对已配对设备…')}</p>
+                    identifying && (
+                      <StatusNotice as="p" tone="loading" role="status">
+                        {interfaceCopy('正在核对已配对设备…')}
+                      </StatusNotice>
+                    )
                   )}
                 </div>
               </li>
@@ -220,14 +260,7 @@ export function PeerNearbyDevices({
       <p className="plugin-action-requirement">
         {interfaceCopy('此列表仅显示同一网络中的设备，设备身份以连接码确认为准')}
       </p>
-      <div className="local-peer-actions">
-        <Button type="text" disabled={busy} onClick={onInvite}>
-          {interfaceCopy('让对方扫描此码')}
-        </Button>
-        <Button type="text" disabled={busy} onClick={onJoin}>
-          {interfaceCopy('我有对方的连接码')}
-        </Button>
-      </div>
+      {alternatives}
     </div>
   );
 }

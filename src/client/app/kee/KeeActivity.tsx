@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Disclosure, Select } from '@keeco/components/basic';
 import {
   ConversationActivity,
@@ -25,6 +26,7 @@ import type {
   KeeObservationMode
 } from '@keeco/contracts';
 import { useRemoteSessionGroups } from '../session/useRemoteSessionGroups';
+import { peerSessionStatus } from '@keeco/plugins/connections/client/peerSessionPresentation';
 import { nativeLinkSettings } from '../pages/ProfileDeviceConnections';
 import { ReadError } from './KeeSessionFeed';
 
@@ -50,7 +52,9 @@ export function EnterpriseKeeHome({ scope, sessionId }: { scope: string; session
       {data.isError ? (
         <ReadError retry={() => void data.refetch()} />
       ) : data.isPending ? (
-        <p role="status">正在读取…</p>
+        <StatusNotice as="p" tone="loading" role="status">
+          正在读取…
+        </StatusNotice>
       ) : (
         <>
           {data.data.subjectId && (
@@ -128,7 +132,7 @@ export function KeeConnections({
   });
   const choices = useMemo(
     () =>
-      (groups.isSuccess ? groups.data.groups : []).flatMap((g) =>
+      (groups.isSuccess ? (groups.data?.groups ?? []) : []).flatMap((g) =>
         g.state === 'available'
           ? g.sessions
               .filter(
@@ -326,19 +330,42 @@ export function KeeConnections({
               </Button>
             </>
           )}
-          {pinned && !choice && <p role="status">来源设备或原授权当前不可用。</p>}
-          {changeSource.isError && <p role="alert">{changeSource.error.message}</p>}
+          {pinned && !choice && !groups.isFetching && (
+            <StatusNotice as="p" tone="warning" role="status">
+              来源设备或原授权当前不可用。
+            </StatusNotice>
+          )}
+          {changeSource.isError && (
+            <StatusNotice as="p" tone="error" role="alert">
+              {changeSource.error.message}
+            </StatusNotice>
+          )}
           {groups.isError ? (
             <ReadError retry={() => void groups.refetch()} />
-          ) : groups.isFetching && !groups.data ? (
-            <p role="status">正在读取已授权会话…</p>
-          ) : !choices.length ? (
+          ) : groups.isFetching && !choices.length ? (
+            <StatusNotice as="p" tone="loading" role="status">
+              正在读取已授权会话…
+            </StatusNotice>
+          ) : !choices.length &&
+            !groups.data?.groups.some(
+              (g) =>
+                peerSessionStatus(g) &&
+                g.sessionsState !== 'not-shared' &&
+                g.sessionsState !== 'empty'
+            ) ? (
             <p>当前没有授权共享 Kee 记录的会话。</p>
           ) : null}
           {groups.data?.groups
-            .filter((g) => g.state !== 'available')
+            .filter(
+              (g) =>
+                g.state !== 'available' ||
+                g.sessionsState === 'partial' ||
+                g.sessionsState === 'unavailable'
+            )
             .map((g) => (
-              <p key={g.deviceId}>{g.label} · 连接暂不可用</p>
+              <StatusNotice as="p" tone="info" key={g.deviceId} role="status">
+                {g.label} · {peerSessionStatus(g)}
+              </StatusNotice>
             ))}
           <div className="kee-connection-links">
             <Link to={nativeLinkSettings('device-link')}>设备连接</Link>
@@ -472,7 +499,9 @@ export function KeeConnections({
                 </>
               )
             ) : (
-              <p role="status">正在读取共享记录…</p>
+              <StatusNotice as="p" tone="loading" role="status">
+                正在读取共享记录…
+              </StatusNotice>
             ))}
           {choice?.actions.includes('kee.contribute') && !native && !pinned && (
             <>
@@ -518,10 +547,16 @@ export function KeeConnections({
               >
                 分享到此会话
               </Button>
-              {action.isError && <p role="alert">{action.error.message}</p>}
+              {action.isError && (
+                <StatusNotice as="p" tone="error" role="alert">
+                  {action.error.message}
+                </StatusNotice>
+              )}
               {action.isSuccess && (
                 <>
-                  <p role="status">已收到协作回执。</p>
+                  <StatusNotice as="p" tone="info" role="status">
+                    已收到协作回执。
+                  </StatusNotice>
                   {action.data.records.length > 0 && (
                     <CollaborationRecords rows={action.data.records} />
                   )}
@@ -556,7 +591,11 @@ export function KeeConnections({
                 </Button>
               </p>
             ))}
-          {retry.isError && <p role="alert">{retry.error.message}</p>}
+          {retry.isError && (
+            <StatusNotice as="p" tone="error" role="alert">
+              {retry.error.message}
+            </StatusNotice>
+          )}
         </section>
       )}
     </div>

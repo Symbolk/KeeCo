@@ -1,13 +1,16 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { MobileHomeDevices } from './MobileHomeDevices';
 import { MobileDeviceSessions } from './MobileDeviceSessions';
 const state = vi.hoisted(() => ({
+  compact: true,
   enabled: true,
   isLoading: false,
   isError: false,
   refetch: vi.fn(),
+  refreshDevice: vi.fn(),
+  refreshingDevices: new Set<string>(),
   data: {
     groups: [] as Array<{
       deviceId: string;
@@ -18,50 +21,81 @@ const state = vi.hoisted(() => ({
     }>
   }
 }));
+vi.mock('../../shared/hooks/useCompactViewport', () => ({
+  useCompactViewport: () => state.compact
+}));
 vi.mock('../session/useRemoteSessionGroups', () => ({ useRemoteSessionGroups: () => state }));
 vi.mock('../session/SessionLayout', () => ({ useSharedSessionLayout: () => undefined }));
 afterEach(() => {
   cleanup();
+  state.compact = true;
   state.data.groups = [];
   state.isError = false;
   vi.clearAllMocks();
 });
-const show = (selected = '') => {
+const show = (selected = '', variant: 'home' | 'sidebar' = 'home') => {
   const select = vi.fn();
   render(
     <MemoryRouter>
-      <MobileHomeDevices selected={selected} onSelect={select} />
+      <MobileHomeDevices selected={selected} variant={variant} onSelect={select} />
     </MemoryRouter>
   );
   return select;
 };
-it('offers a real connection entry before any device is paired', () => {
-  show();
-  expect(screen.getByRole('link', { name: '连接设备' }).getAttribute('href')).toBe(
-    '/profile/devices'
+it.each(['home', 'sidebar'] as const)('opens a bottom drawer from the compact %s', (variant) => {
+  show('', variant);
+  fireEvent.click(screen.getByRole('button', { name: '本机' }));
+  const dialog = screen.getByRole('dialog', { name: '设备' });
+  expect(dialog.closest('.ant-drawer-bottom')).toBeTruthy();
+  expect(within(dialog).getByRole('link', { name: '连接设备' }).getAttribute('href')).toBe(
+    '/profile/devices?connect=1'
   );
 });
-it('selects a device in place and keeps unavailable state distinct', () => {
-  state.data.groups = [
-    {
-      deviceId: 'computer',
-      pairingId: 'pair',
-      label: '工作电脑',
-      state: 'unavailable',
-      sessions: []
-    }
-  ];
-  const select = show('computer');
-  expect(
-    screen.getByRole('button', { name: /工作电脑\s*不可达/ }).getAttribute('aria-pressed')
-  ).toBe('true');
-  fireEvent.click(screen.getByRole('button', { name: '本机' }));
-  expect(select).toHaveBeenCalledWith('');
+it('opens a non-modal picker from the wide sidebar and returns focus on Escape', () => {
+  state.compact = false;
+  const select = show('', 'sidebar');
+  const trigger = screen.getByRole('button', { name: '本机' });
+  fireEvent.click(trigger);
+  const dialog = screen.getByRole('dialog', { name: '设备' });
+  expect(dialog.getAttribute('aria-modal')).toBe('false');
+  expect(within(dialog).getByRole('link', { name: '连接设备' }).getAttribute('href')).toBe(
+    '/profile/devices?connect=1'
+  );
+  fireEvent.keyDown(within(dialog).getByRole('button', { name: '本机' }), { key: 'Escape' });
+  expect(trigger.getAttribute('aria-expanded')).toBe('false');
+  expect(document.activeElement).toBe(trigger);
+  expect(select).not.toHaveBeenCalled();
 });
+it.each([true, false])(
+  'switches from an unavailable device back to local (compact=%s)',
+  (compact) => {
+    state.compact = compact;
+    state.data.groups = [
+      {
+        deviceId: 'computer',
+        pairingId: 'pair',
+        label: '工作电脑',
+        state: 'unavailable',
+        sessions: []
+      }
+    ];
+    const select = show('computer', 'sidebar');
+    const trigger = screen.getByRole('button', { name: /工作电脑\s*暂时无法连接/ });
+    fireEvent.click(trigger);
+    const picker = within(screen.getByRole('dialog'));
+    expect(
+      picker.getByRole('button', { name: /工作电脑\s*暂时无法连接/ }).getAttribute('aria-pressed')
+    ).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: '本机' }));
+    expect(select).toHaveBeenCalledWith('');
+    expect(trigger.getAttribute('aria-expanded')).toBe('false');
+  }
+);
 it('retries a directory failure without disguising it as an empty list', () => {
   state.isError = true;
   show();
-  fireEvent.click(screen.getByRole('button', { name: '设备读取失败，重试' }));
+  expect(screen.getByRole('alert').querySelector('svg')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '重试' }));
   expect(state.refetch).toHaveBeenCalledOnce();
 });
 it('opens the authoritative remote session and keeps the selected device in the return address', () => {
@@ -89,6 +123,8 @@ it('does not fall back to local conversations when a selected device disappears'
       <MobileDeviceSessions deviceId="missing" searchOpen={false} onCloseSearch={vi.fn()} />
     </MemoryRouter>
   );
-  expect(screen.getByRole('status').textContent).toContain('连接已失效');
-  expect(screen.queryByRole('link')).toBeNull();
+  expect(screen.getByRole('alert').textContent).toContain('此设备已不在连接列表中');
+  expect(screen.getByRole('link', { name: '检查设备' }).getAttribute('href')).toBe(
+    '/profile/devices'
+  );
 });

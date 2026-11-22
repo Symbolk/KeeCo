@@ -462,6 +462,16 @@
       "browser": "./src/modules/connections/client/peerConnectionFlow.ts",
       "import": "./src/modules/connections/client/peerConnectionFlow.ts"
     },
+    "./connections/client/usePeerSessionDirectory": {
+      "types": "./src/modules/connections/client/usePeerSessionDirectory.ts",
+      "browser": "./src/modules/connections/client/usePeerSessionDirectory.ts",
+      "import": "./src/modules/connections/client/usePeerSessionDirectory.ts"
+    },
+    "./connections/client/peerSessionPresentation": {
+      "types": "./src/modules/connections/client/peerSessionPresentation.ts",
+      "browser": "./src/modules/connections/client/peerSessionPresentation.ts",
+      "import": "./src/modules/connections/client/peerSessionPresentation.ts"
+    },
     "./connections/client/LocalDeviceAuthorization": {
       "types": "./src/modules/connections/client/LocalDeviceAuthorization.tsx",
       "browser": "./src/modules/connections/client/LocalDeviceAuthorization.tsx",

@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -10,7 +11,14 @@ import { apiRequest } from '@keeco/shared/api/client';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { AccountConnectionView } from '@keeco/shared/hooks/useAccountConnection';
 import { LocalDeviceAuthorization } from './LocalDeviceAuthorization';
-import { connectedService, preparePeerConnection, peerCommand as peer } from './peerConnectionFlow';
+import {
+  connectedService,
+  pairingComplete,
+  needsPairSync,
+  syncPeerPair,
+  preparePeerConnection,
+  peerCommand as peer
+} from './peerConnectionFlow';
 import { ConnectionBrowserButton } from './ConnectionBrowserButton';
 import './ConnectionScanDialog.css';
 import { ConnectionVerification } from './ConnectionVerification';
@@ -46,6 +54,7 @@ export function ConnectionConfirmation({
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState('');
   const [waiting, setWaiting] = useState<string>();
+  const [repairAddress, setRepairAddress] = useState(false);
   const [needsService, setNeedsService] = useState(false);
   const [withService, setWithService] = useState(true);
   const [authorize, setAuthorize] = useState<{ origin: string; enterpriseCode?: string } | null>(
@@ -60,7 +69,8 @@ export function ConnectionConfirmation({
         'account-connection',
         'local-peer-connections',
         'connections-view',
-        'peer-session-navigation'
+        'peer-session-navigation',
+        'kee-remote-sessions'
       ].map((key) => client.invalidateQueries({ queryKey: [key] }))
     );
     await client.invalidateQueries({
@@ -81,6 +91,7 @@ export function ConnectionConfirmation({
       : undefined;
   const inspect = async () => {
     setPreview(null);
+    setRepairAddress(false);
     setResult('');
     if (parsed.kind === 'service' || parsed.kind === 'enterprise') {
       const linked = connectedService(await accounts(), parsed.origin);
@@ -118,11 +129,7 @@ export function ConnectionConfirmation({
       setAuthorize({ origin: parsed.serviceOrigin });
       return;
     }
-    if (existing?.state === 'paired') {
-      setResult('设备已配对');
-      return;
-    }
-    if (existing?.state === 'pending') {
+    if (existing && !pairingComplete(existing)) {
       setWaiting(existing.id);
       return;
     }
@@ -133,13 +140,23 @@ export function ConnectionConfirmation({
       return;
     }
     const resolvedPair = existingPair(status);
-    if (resolvedPair?.state === 'paired') {
+    if (resolvedPair && pairingComplete(resolvedPair)) {
+      if (value.fingerprint && resolvedPair.fingerprint !== value.fingerprint)
+        throw new Error(interfaceCopy('设备证书已更改，请检查原配对记录。'));
+      if (value.endpoint && resolvedPair.endpoint !== value.endpoint) {
+        setRepairAddress(true);
+        setPreview(value);
+        setNeedsService(
+          Boolean(parsed.serviceOrigin && !connectedService(await accounts(), parsed.serviceOrigin))
+        );
+        return;
+      }
       if (parsed.serviceOrigin && !connectedService(await accounts(), parsed.serviceOrigin))
         setAuthorize({ origin: parsed.serviceOrigin });
       else setResult('设备已配对');
       return;
     }
-    if (resolvedPair?.state === 'pending') {
+    if (resolvedPair) {
       setWaiting(resolvedPair.id);
       return;
     }
@@ -167,7 +184,16 @@ export function ConnectionConfirmation({
     if (parsed.kind !== 'device') return;
     const status = await peer<PeerConnectionsStatus>('status');
     const existing = existingPair(status);
-    if (existing?.state === 'paired') {
+    if (repairAddress && existing && pairingComplete(existing)) {
+      await preparePeerConnection(parsed.code);
+      const repaired = await peer<{ pairingId: string }>('join', { code: parsed.code });
+      if (repaired.pairingId !== existing.id) throw new Error(interfaceCopy('连接状态读取失败'));
+      setResult('设备连接已恢复');
+      setPreview(null);
+      await refresh();
+      return;
+    }
+    if (pairingComplete(existing)) {
       setResult('设备已配对');
       return;
     }
@@ -181,16 +207,21 @@ export function ConnectionConfirmation({
     queryKey: ['scan-pair-progress', waiting],
     enabled: open && !!waiting,
     queryFn: async () => {
-      await peer('sync', { pairingId: waiting });
-      const status = await peer<PeerConnectionsStatus>('status');
-      const pair = status.pairs.find((item) => item.id === waiting);
+      let status = await peer<PeerConnectionsStatus>('status');
+      let pair = status.pairs.find((item) => item.id === waiting);
+      if (pair && needsPairSync(pair)) {
+        await syncPeerPair(client, pair.id);
+        status = await peer<PeerConnectionsStatus>('status');
+        pair = status.pairs.find((item) => item.id === waiting);
+      }
       if (!pair) throw new Error('配对记录暂不可用，请重试。');
       return pair;
     },
     retry: false,
     refetchInterval: (query) =>
       query.state.error ||
-      ['paired', 'rejected', 'revoked', 'expired'].includes(query.state.data?.state ?? '')
+      pairingComplete(query.state.data) ||
+      ['rejected', 'revoked', 'expired'].includes(query.state.data?.state ?? '')
         ? false
         : 2000
   });
@@ -198,8 +229,8 @@ export function ConnectionConfirmation({
     if (open) void run(inspect);
   }, [open]);
   useEffect(() => {
-    if (progress.data?.state === 'paired') void refresh();
-  }, [progress.data?.state]);
+    if (pairingComplete(progress.data)) void refresh();
+  }, [progress.data?.state, progress.data?.acknowledged]);
   if (authorize)
     return (
       <LocalDeviceAuthorization
@@ -224,7 +255,7 @@ export function ConnectionConfirmation({
       />
     );
   const pairState = progress.data?.state;
-  const done = !!result || pairState === 'paired';
+  const done = !!result || pairingComplete(progress.data);
   const failed = pairState && ['rejected', 'revoked', 'expired'].includes(pairState);
   return (
     <Modal
@@ -248,7 +279,9 @@ export function ConnectionConfirmation({
         {error && <Alert type="error" title={error} />}
         {done ? (
           <>
-            <p role="status">{interfaceCopy(result || '设备已连接')}</p>
+            <StatusNotice as="p" tone="info" role="status">
+              {interfaceCopy(result || '设备已配对')}
+            </StatusNotice>
             <Button type="primary" onClick={onClose}>
               {interfaceCopy('完成')}
             </Button>
@@ -260,7 +293,21 @@ export function ConnectionConfirmation({
                 ? (parsed.label ?? verifiedDevice.current?.label ?? progress.data?.label)
                 : ''}
             </p>
-            <p role="status">
+            <StatusNotice
+              as="p"
+              tone={
+                pairState === 'rejected'
+                  ? 'info'
+                  : pairState === 'revoked'
+                    ? 'warning'
+                    : pairState === 'expired'
+                      ? 'warning'
+                      : pairState === 'paired'
+                        ? 'loading'
+                        : 'info'
+              }
+              role="status"
+            >
               {interfaceCopy(
                 pairState === 'rejected'
                   ? '对方未同意连接'
@@ -268,9 +315,11 @@ export function ConnectionConfirmation({
                     ? '配对已撤销'
                     : pairState === 'expired'
                       ? '配对已过期'
-                      : '配对申请已发送，请在对方设备确认。'
+                      : pairState === 'paired'
+                        ? '等待另一台设备确认完成…'
+                        : '配对申请已发送，请在对方设备确认。'
               )}
-            </p>
+            </StatusNotice>
             {pairState === 'pending' && (
               <ConnectionVerification code={progress.data?.verificationCode} />
             )}
@@ -328,7 +377,9 @@ export function ConnectionConfirmation({
                   {interfaceCopy(
                     parsed.kind === 'account'
                       ? '连接你自己的账号，个人资料不会自动上传。'
-                      : '请在对方设备确认，文件和会话需另行授权。'
+                      : repairAddress
+                        ? '此设备的网络地址已变化，确认后将核验原配对。'
+                        : '请在对方设备确认，文件和会话需另行授权。'
                   )}
                 </p>
                 <p>
@@ -358,13 +409,15 @@ export function ConnectionConfirmation({
                     })
                   }
                 >
-                  {interfaceCopy('确认连接')}
+                  {interfaceCopy(repairAddress ? '更新连接地址' : '确认连接')}
                 </Button>
               </>
             )}
             {!preview &&
               (busy ? (
-                <p role="status">{interfaceCopy('正在核验…')}</p>
+                <StatusNotice as="p" tone="loading" role="status">
+                  {interfaceCopy('正在核验…')}
+                </StatusNotice>
               ) : (
                 <Button type="text" onClick={() => void run(inspect)}>
                   {interfaceCopy('重试')}

@@ -1,6 +1,6 @@
 {
-  "release": "keeco-846e53c2c067",
-  "sourceDigest": "846e53c2c067514d8e43111c34d57c062a431f583dd96bb8146ea23a4b61d9a0",
+  "release": "keeco-61a3c654c5be",
+  "sourceDigest": "61a3c654c5be897eb623371129997508e76c67d70b023f559d1767f49c412916",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -1332,7 +1332,7 @@
     },
     {
       "file": "apps/api/src/peer-connections.ts",
-      "sha256": "6731cabc0dc712575030d8e9bac4e34116b36305008ea1b7f65ac11aa8542330"
+      "sha256": "cad27a6a37ec6d5f52a535566915b37c3ad8119e3855d800e2db8c6143379d09"
     },
     {
       "file": "apps/api/src/peer-relay.ts",
@@ -2528,7 +2528,7 @@
     },
     {
       "file": "apps/mobile/host/peer-platform.ts",
-      "sha256": "f72d9d732ec8233825867d20456f1631d89f14a8e1c17b18ddb08241596a15b8"
+      "sha256": "904b7c55ef47133039ee131a148e411a885b283d239baae0d541f7ca669b4392"
     },
     {
       "file": "apps/mobile/host/pending-queue-sqlite.ts",
@@ -2652,7 +2652,7 @@
     },
     {
       "file": "apps/mobile/host/trusted-peer-entries.ts",
-      "sha256": "27788df893767dc305fa08d96b0d3b5591a9c584eaac2bf0cf506bd81b510901"
+      "sha256": "417f7c422b1c927735ff8faf4437ab45510ed240728e0e3771ad7e5499831a31"
     },
     {
       "file": "apps/mobile/host/trusted-personal-entries.ts",
@@ -5776,7 +5776,7 @@
     },
     {
       "file": "packages/contracts/src/mobile-peer.ts",
-      "sha256": "007c9f7da0f75d9ca7b9256029f1d658232f20d3cc7b9c6ecc1b803fc8ccdf78"
+      "sha256": "0ea528bf44767678265485eb3904a9c7c08eafb515594f69ab3b5c29e7c3b7f5"
     },
     {
       "file": "packages/contracts/src/mobile-personal-applications.ts",
@@ -5840,7 +5840,7 @@
     },
     {
       "file": "packages/contracts/src/peer-connections.ts",
-      "sha256": "45a680607bdafc2a652bcbd3d9584855e1896b73de044b1c98debb8b79ae8045"
+      "sha256": "8de53e5f8a66eb9a417cf388a71809393a08b62c0169d693795c992b8181c131"
     },
     {
       "file": "packages/contracts/src/peer-files.ts",
@@ -8008,7 +8008,7 @@
     },
     {
       "file": "packages/identity/src/peer-trust-sqlite.ts",
-      "sha256": "e5f8d1c68e2055072444d6d9338eee8dc644fcf6b51ab7451dd360aa8b441b8a"
+      "sha256": "bd3cbfa59cef4b06697b8340f0721f424f8ef288de4a4ac8c5c0797f593e2ab9"
     },
     {
       "file": "packages/identity/src/peer-trust.ts",
@@ -10476,7 +10476,7 @@
     },
     {
       "file": "packages/plugins/package.json",
-      "sha256": "1a2c886eb9501106bf78cd54b11f40b61e77a8059d44a7ffdcdf5c42ad90b140"
+      "sha256": "7496384664e6a7f05e83a043439d918daefb72f4dbb8bb27b415129252de163b"
     },
     {
       "file": "packages/plugins/src/compatibility/dsh/client-target.ts",
@@ -12596,11 +12596,11 @@
     },
     {
       "file": "packages/plugins/src/modules/connections/client/ConnectionConfirmation.test.tsx",
-      "sha256": "c6b5af1b63b938fe1a0249b1ba0dae1c362730911ad0737e32b5f3cac3b7c9a2"
+      "sha256": "a0a1bab930964b6619fb313eb10d1cdbd0c2c3a56778b9695c6db70398e6dae3"
     },
     {
       "file": "packages/plugins/src/modules/connections/client/ConnectionConfirmation.tsx",
-      "sha256": "fc0d64c99ccc34883c01d0e883f5f30353502e7479abbd84e4b47f081bdf29fc"
+      "sha256": "dd5954af4c25ec913f7cfaae83f2ae807b8af157bf3f3953448e420d412dcb72"
     },
     {
       "file": "packages/plugins/src/modules/connections/client/ConnectionQRCode.tsx",
@@ -12696,19 +12696,23 @@
     },
     {
       "file": "packages/plugins/src/modules/connections/client/LocalPeerConnections.css",
-      "sha256": "a28de809e47cf1ce27b96484b45c597e4b72c0d7170348f80d1f28325d8ade27"
+      "sha256": "6c408b9a137bd47e5636addbb745064500e97119685c89b4fee9a790015b2d59"
+    },
+    {
+      "file": "packages/plugins/src/modules/connections/client/LocalPeerConnections.test.tsx",
+      "sha256": "bfdab5ae3dcbe3c7fb13f1daf2a87f42f13fc72bbf493924e7f1feea555ba015"
     },
     {
       "file": "packages/plugins/src/modules/connections/client/LocalPeerConnections.tsx",
-      "sha256": "781d32ec8de63351d44d4461f292489d8ec5915471f83cd6f63a8c838e22d61e"
+      "sha256": "ea223a03f2d69ed1d73f1fa3218a1c1215e99515aae76c43add3e30c5e4c5c85"
     },
     {
       "file": "packages/plugins/src/modules/connections/client/PeerConnectDialog.test.tsx",
-      "sha256": "ea7fb2979535cd77794a70fc242c3a9803236fc35e87a2d107b4b1eb76833ae4"
+      "sha256": "df7dc10cc8898e2ac88c8c4524c5c58d32f58186524d73008a4e85561c865869"
     },
     {
       "file": "packages/plugins/src/modules/connections/client/PeerConnectDialog.tsx",
-      "sha256": "62e4214bfb93d8a997806498bbb3ff7b5e9a2dd6361dcefbbf036e388b8b260d"
+      "sha256": "a73a54b298654f51beb7ef1a7f7abead1d5b2bb5fa41755c4cfffef423056e3b"
     },
     {
       "file": "packages/plugins/src/modules/connections/client/PeerConnectionStatus.test.tsx",
@@ -12716,11 +12720,11 @@
     },
     {
       "file": "packages/plugins/src/modules/connections/client/PeerContentGrant.tsx",
-      "sha256": "0cf80232be1c2cdfeb61699d7788d756973a46051f3bdb547ce0a0dcd4e4f2a0"
+      "sha256": "aef6b89245f1f7a68f5106dbed3946b6208e632d59994c9ec190875f823fabc9"
     },
     {
       "file": "packages/plugins/src/modules/connections/client/PeerNearbyDevices.tsx",
-      "sha256": "cbecd48eed58fb9edb7731361d3b343eabaf9404d0b94e19efdb63d580b9ee42"
+      "sha256": "8b98a1a1a44dd9d9f370de7bce1f3781a0214b0bd2f2bf5b4eac09b3a874a48f"
     },
     {
       "file": "packages/plugins/src/modules/connections/client/PeerNetworkDialog.tsx",
@@ -12728,7 +12732,7 @@
     },
     {
       "file": "packages/plugins/src/modules/connections/client/PeerPairingStatus.tsx",
-      "sha256": "7c55626357f1b39e1fa714a9ecab31cb168098ab552b2109b084a23e8251d683"
+      "sha256": "5dd15fa62aa100a7c8dc2510d6d480e01848bfab6ae9c103777f8f3cd3b9b5a8"
     },
     {
       "file": "packages/plugins/src/modules/connections/client/PluginAccountGrant.tsx",
@@ -12788,11 +12792,11 @@
     },
     {
       "file": "packages/plugins/src/modules/connections/client/SystemScanDialog.test.tsx",
-      "sha256": "110d95066429f1fa94e61a166c71e1efa9521fbd9b862266f0df2369d8495c85"
+      "sha256": "0b8c7860365088c123a4ad3322bf49cdc87e49cb6bdd80cd45412b1fe8795036"
     },
     {
       "file": "packages/plugins/src/modules/connections/client/SystemScanDialog.tsx",
-      "sha256": "859ee8b2e8546ef9aa6957113bc6615421028bbdc051c3eb1bb795791d03797b"
+      "sha256": "773437f73c44e047ca97462a31ed545a69b81a1a8639c908addbdadd9e112a8d"
     },
     {
       "file": "packages/plugins/src/modules/connections/client/catalogDetail.tsx",
@@ -12844,7 +12848,15 @@
     },
     {
       "file": "packages/plugins/src/modules/connections/client/peerConnectionFlow.ts",
-      "sha256": "06f54f8957f0b0832dfd8e2e54e41a8aa74c1e63fca4e2518ad76f3a3508ce0d"
+      "sha256": "a119d098597f55e9c501466560a811cb4a71609defbeaa965a7672d457de87a1"
+    },
+    {
+      "file": "packages/plugins/src/modules/connections/client/peerSessionPresentation.ts",
+      "sha256": "9602ba41bfe92aed7d54d14f270ea34b4ce599164e4a22c65267207ec0dc56ad"
+    },
+    {
+      "file": "packages/plugins/src/modules/connections/client/usePeerSessionDirectory.ts",
+      "sha256": "0aa920c94edf00c20efbeb3557ebdc50ab96e6062daadcf6a0ab0716fe998b66"
     },
     {
       "file": "packages/plugins/src/modules/connections/devices/index.ts",
@@ -12916,7 +12928,7 @@
     },
     {
       "file": "packages/plugins/src/modules/connections/service/src/connected-peer-sessions.ts",
-      "sha256": "d24edb6b586f447829416667c292400734a1ba9bee0ac97ba21ba5a973a6e965"
+      "sha256": "2a26a7cf9e5b502b77e832c9c92e1e45951d5bc3eb81902c9f8c492b7411c8b3"
     },
     {
       "file": "packages/plugins/src/modules/connections/service/src/connection-core-store.ts",
@@ -12988,7 +13000,7 @@
     },
     {
       "file": "packages/plugins/src/modules/connections/service/src/peer-connections-core.ts",
-      "sha256": "98af5a2bbcc7ff016d2ee4bd36cadaa9fd9227f895c2aa915eece798ced8f7ca"
+      "sha256": "98e626ab046f08a90388ef91e01a61caf36043060981da5c0a0f96e1095b5578"
     },
     {
       "file": "packages/plugins/src/modules/connections/service/src/peer-connections.ts",
@@ -13016,7 +13028,7 @@
     },
     {
       "file": "packages/plugins/src/modules/connections/service/src/peer-sessions.ts",
-      "sha256": "f459914873184b90931cdc1bd11a0ef0cc59906b55c1cd7638eb4973e1e387b9"
+      "sha256": "48ce0a1a8c827d37523fb1d436681ecf1467bbb4abc7743af3c655fffb53fac9"
     },
     {
       "file": "packages/plugins/src/modules/connections/service/src/peer-tls.ts",
@@ -13097,6 +13109,10 @@
     {
       "file": "packages/plugins/src/modules/connections/service/src/sandbox-proxy.ts",
       "sha256": "86e14569ab372aa32e4f74400cb7aee03804375eb58bc762f3272d3bfbaa2e2d"
+    },
+    {
+      "file": "packages/plugins/src/modules/connections/service/src/session-directory.ts",
+      "sha256": "070c25825dc0dccbbc27c510b39c814c54a04585f3d47f83154281dd7cbfcf67"
     },
     {
       "file": "packages/plugins/src/modules/connections/service/src/test-connector.ts",
@@ -22068,7 +22084,7 @@
     },
     {
       "file": "src/client/app/desktop/MobileDeviceSessions.tsx",
-      "sha256": "c6a7f5acf2fac5d5c5586c13ee3953ceef8254f9794cab26e477ad1aa789a24e"
+      "sha256": "e8303cc2201438d4470aae216896fee908307152ba1ad6288cd8f02ff2860a64"
     },
     {
       "file": "src/client/app/desktop/MobileHomeActions.tsx",
@@ -22076,11 +22092,11 @@
     },
     {
       "file": "src/client/app/desktop/MobileHomeDevices.test.tsx",
-      "sha256": "0c3e25072247980bfaae085be8abf0749b39ca6a18b1fb1297c813c06ec65353"
+      "sha256": "d240b62a783547608cedefacd2c2639f260c272a01afc964257eb752e473c4a0"
     },
     {
       "file": "src/client/app/desktop/MobileHomeDevices.tsx",
-      "sha256": "53f12a7e82d86a477dd77477ba9cd8cb39d71a6b46a90e26210931932f791f8e"
+      "sha256": "dd1b9bf2609e28c1adceca0bc200f42b7d45b44c14a3dda24fe37a7fbf68c892"
     },
     {
       "file": "src/client/app/desktop/SystemOverview.css",
@@ -22300,7 +22316,7 @@
     },
     {
       "file": "src/client/app/kee/KeeActivity.tsx",
-      "sha256": "50b3bb455044b6325401bfd5b95e9b7f81f96e114df48531dc7f3efdeffc5bf8"
+      "sha256": "598d2357603a0df689e2f0d1194ce5ed9edcaba20ab09502dce224dfb912b30f"
     },
     {
       "file": "src/client/app/kee/KeeActivityRecords.tsx",
@@ -23200,15 +23216,15 @@
     },
     {
       "file": "src/client/app/pages/ProfileConnectionsSection.css",
-      "sha256": "a512f2a10f25b25de8e3e7cfd39e8d2e1730c3dd9baff981b4ee1cc4a44abb0b"
+      "sha256": "b673675cbc7d31ec6192d146b2b84544e7b49d36fa7fbeda8878e78ae26ac048"
     },
     {
       "file": "src/client/app/pages/ProfileDeviceConnections.test.tsx",
-      "sha256": "afb8f453b230dc2810df7716399f836bf7800a35d77e300a91edf67e7045c1c5"
+      "sha256": "59938d5d372293805267ccb724a4dbc1dbbd6f2da9ca86d86f0dce91e5dc4999"
     },
     {
       "file": "src/client/app/pages/ProfileDeviceConnections.tsx",
-      "sha256": "6dca4b904465b93731d6682e07d694e1056f26fca17c5d32f3ce52bf9f8f628a"
+      "sha256": "838b448acfc4a7db337913a9a25bff1ab5e921cf8d0b154d3c9cc5f8ef825b82"
     },
     {
       "file": "src/client/app/pages/ProfileDevicesSection.css",
@@ -24684,15 +24700,15 @@
     },
     {
       "file": "src/client/app/session/RemoteSessionNavigation.css",
-      "sha256": "feaddb8699c66d7fa47fb066f42ff013601a9eac168ce9fb51b0bcd54fe392c3"
+      "sha256": "6174828191f196e2e49f26fa8565998b5db5e883d0e61d529663336a4d7d8059"
     },
     {
       "file": "src/client/app/session/RemoteSessionNavigation.test.tsx",
-      "sha256": "f9e5bd177e01009001147820bc2d278e8d874bc3db6b0a2559d6f41aa0ad1fa3"
+      "sha256": "b2568c81eb77d19863e637a17658f8f7d9580b26bab5d890b7f8fa7731f5f73d"
     },
     {
       "file": "src/client/app/session/RemoteSessionNavigation.tsx",
-      "sha256": "9b9988c8d4125720259292a3cc57e71d2f7dfac9cdfe198bd68f07d7bc05a419"
+      "sha256": "e26b0c3573c013bed26974bf90e12e63312ed034d11557d924af664f7ef34ff1"
     },
     {
       "file": "src/client/app/session/ReplyFeedback.css",
@@ -24784,15 +24800,15 @@
     },
     {
       "file": "src/client/app/session/SessionComposerAdapter.tsx",
-      "sha256": "f9bd8a9911b802f47abf34cf208f295de77a3d9047dddb4272caf28820fb204b"
+      "sha256": "c909ba433d55cced5ea9ddc97b81a32e3c0229f4f0c5e40e0be36b0b2ec303c5"
     },
     {
       "file": "src/client/app/session/SessionComposerInput.test.tsx",
-      "sha256": "57e0960b24af45c33e9617df625d0a5fbabbaba2457f7e3ead7bb11b52493007"
+      "sha256": "83c04093150b6fcf3d0daaf2deb953f5c3096374b4d100eb1987652dae6dcb00"
     },
     {
       "file": "src/client/app/session/SessionComposerInput.tsx",
-      "sha256": "57943ca100764d5440ce04abd8e8a297adc4255d316c188b178546c4936f97db"
+      "sha256": "0dc78d2bfb7f958a603c1de9e340a56c569b98be52442739ec3e9a32b458030e"
     },
     {
       "file": "src/client/app/session/SessionDocumentPane.test.tsx",
@@ -24836,7 +24852,7 @@
     },
     {
       "file": "src/client/app/session/SessionLayout.tsx",
-      "sha256": "75447ffd340152cee82ac5ad7458caa5af76a05cc7e75236074c90f7c74c533d"
+      "sha256": "8c70c495b9b59cc6628db379403d9de7bca35d2319392f089595a88c40888f3e"
     },
     {
       "file": "src/client/app/session/SessionMedia.tsx",
@@ -25396,11 +25412,11 @@
     },
     {
       "file": "src/client/app/session/useRemoteSessionGroups.test.tsx",
-      "sha256": "2c2cdf9af773a852c9ef8bcb8d48ee29151c4485c53288bf92f5524017632272"
+      "sha256": "d84e52a2a734ce71557383e83d5719c449ac3075fc05fd618594381cbdaae170"
     },
     {
       "file": "src/client/app/session/useRemoteSessionGroups.ts",
-      "sha256": "c8ca989f11a0efb9ccccdc674d30cd89395aff984f2d343e4da215a74084422a"
+      "sha256": "9976c57815ee5f0624d2e735b0a69263fccc9f2942d5e36f981c45e54b11a799"
     },
     {
       "file": "src/client/app/session/useSessionAttachments.test.ts",
@@ -25844,7 +25860,7 @@
     },
     {
       "file": "src/client/app/workspace/MobileNavigation.css",
-      "sha256": "3f59ee7abcac14bcde805fb9788c9527c069e230ded3ae321ea2c3e3133bf81b"
+      "sha256": "58479fa94235eab742a435e60f21fd25297f10565bbec39bfd0d99df69685cc6"
     },
     {
       "file": "src/client/app/workspace/OpenDocumentDialog.css",
@@ -27840,7 +27856,7 @@
     },
     {
       "file": "src/client/components/basic/Overlays.css",
-      "sha256": "79b678b3632225ab17b9adb78b2f16bb3ecde3bf9d7aebba38bc6aee59d1d609"
+      "sha256": "8840583630fb72e35546c3e9627ae45eb0076dd0dfae88ab618fc019c44cee99"
     },
     {
       "file": "src/client/components/basic/Overlays.test.tsx",
@@ -27848,7 +27864,7 @@
     },
     {
       "file": "src/client/components/basic/Overlays.tsx",
-      "sha256": "b409d1f2743b870134b0dd65d1331d194fd348303e507a6d1b3e3c2632e9878d"
+      "sha256": "8cd1871825528d5983c01050e94e8bf0f32c56cb265c39adfc7b49f6649a2dc3"
     },
     {
       "file": "src/client/components/basic/PageErrorBoundary.test.tsx",
@@ -28308,7 +28324,7 @@
     },
     {
       "file": "src/client/shared/api/mobileNativeTransport.test.ts",
-      "sha256": "6189deeb5ca86da5100b6ecd1984857e4652a15d809a3c83afa7a0781b5b938d"
+      "sha256": "604414b0e3ba4c3bde17ee2dff5ac0a9e663b2abb5375fb2756fd2a5123b069f"
     },
     {
       "file": "src/client/shared/api/mobileNativeTransport.ts",
@@ -29852,11 +29868,11 @@
     },
     {
       "file": "src/client/shared/locales/interface-en-US.json",
-      "sha256": "5eb5a88b9d4fffa7c477e53666be2e081b089989ab567f42bdc1ff7b4de9f4ec"
+      "sha256": "42480b5a5b9ac63b2a3d6302fe034d079265f89949e93b4fc767e29f8ac1012c"
     },
     {
       "file": "src/client/shared/locales/interface-zh-CN.json",
-      "sha256": "b614dcff4f7b12aabef45f6256f1215650bf307ab6f76a462154c4c729c600f3"
+      "sha256": "fcb57a40c71227d54bb24328516cb781afe2fef968acd8e8b4048d15283a406f"
     },
     {
       "file": "src/client/shared/locales/ja-JP.json",

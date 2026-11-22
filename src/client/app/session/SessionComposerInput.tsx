@@ -40,7 +40,7 @@ export default function SessionComposerInput(
         modelsError: undefined,
         compact: undefined,
         taskMode: undefined,
-        placeholder: interfaceCopy('输入消息…')
+        placeholder: props.inputDisabled ? props.placeholder : interfaceCopy('输入消息…')
       }
     : {};
   return (

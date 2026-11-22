@@ -1,7 +1,9 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Button } from '@keeco/components/basic';
 import { sessionTitle } from './sessionTitle';
 import { SessionHistoryLabel } from './SessionHistoryLabel';
 import { RemoteSessionNavigation } from './RemoteSessionNavigation';
+import { MobileHomeDevices } from '../desktop/MobileHomeDevices';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
   SidebarLink,
@@ -131,6 +133,10 @@ function SessionLayoutHost({
   const activeId = location.pathname.startsWith('/session/')
     ? location.pathname.split('/')[2]
     : null;
+  const routeDevice =
+    new URLSearchParams(location.search).get(activeId ? 'device' : 'homeDevice') ?? '';
+  const [historyDevice, setHistoryDevice] = useState(routeDevice);
+  useEffect(() => setHistoryDevice(routeDevice), [routeDevice]);
   const [sessions, setSessions] = useState<SessionSummary[]>([]);
   const [activeSession, reportActiveSession] = useState<ActiveSessionActivity | null>(null);
   const [historyOpen, setHistoryOpen] = useState(() => !mobile);
@@ -470,12 +476,12 @@ function SessionLayoutHost({
   const historyList = (
     <>
       {loading && !sessions.length ? (
-        <p className="sess-muted" role="status">
+        <StatusNotice as="p" tone="loading" className="sess-muted" role="status">
           {interfaceCopy('读取中…')}
-        </p>
+        </StatusNotice>
       ) : null}
       {error ? (
-        <p className="sess-muted" role="alert">
+        <StatusNotice as="p" tone="error" className="sess-muted" role="alert">
           {error}
           <ControlButton
             htmlType="button"
@@ -484,7 +490,7 @@ function SessionLayoutHost({
           >
             {interfaceCopy('重试')}
           </ControlButton>
-        </p>
+        </StatusNotice>
       ) : null}
       {scheduled.length > 0 && (
         <>
@@ -536,11 +542,11 @@ function SessionLayoutHost({
           </section>
         ))}
         {!navigation && !loading && !error && !visible.length ? (
-          <p className="sess-muted">
+          <StatusNotice as="p" tone="neutral" className="sess-muted">
             {displayMode === 'recent'
               ? interfaceCopy('暂无会话')
               : interfaceCopy('暂无未归入项目的会话')}
-          </p>
+          </StatusNotice>
         ) : null}
       </div>
       {cursor ? (
@@ -555,83 +561,96 @@ function SessionLayoutHost({
       ) : null}
     </>
   );
-  const historyContent = (
+  const historyContent = (devicePicker = true) => (
     <div className="sess-history-content">
-      <div className="sess-history-tools">
-        <SidebarLink
-          kind="create"
-          to={navigation ? '/' : '/session'}
-          state={navigation ? { newConversation: true } : undefined}
-          className="sess-new-session"
-          onClick={() => {
-            if (mobile) closeHistory();
-          }}
-        >
-          <Plus size={15} />
-          {interfaceCopy('新会话')}
-        </SidebarLink>
-        {(!navigation || mobile) && (
-          <SidebarIconButton
-            htmlType="button"
-            className="sess-icon-button"
-            aria-label={interfaceCopy('搜索会话')}
-            aria-haspopup="dialog"
-            aria-expanded={searchOpen}
-            onClick={() => setSearchOpen(true)}
-          >
-            <Search size={16} aria-hidden />
-          </SidebarIconButton>
-        )}
-        <SidebarIconButton
-          htmlType="button"
-          className="sess-icon-button"
-          aria-label={interfaceCopy('收起会话历史')}
-          onClick={() => closeHistory()}
-        >
-          <PanelLeft size={16} />
-        </SidebarIconButton>
-      </div>
+      {devicePicker && status === 'authenticated' && (
+        <MobileHomeDevices variant="sidebar" selected={historyDevice} onSelect={setHistoryDevice} />
+      )}
+      {devicePicker && (!mobile || !navigation || !historyDevice) && (
+        <div className="sess-history-tools">
+          {!historyDevice && (
+            <SidebarLink
+              kind="create"
+              to={navigation ? '/' : '/session'}
+              state={navigation ? { newConversation: true } : undefined}
+              className="sess-new-session"
+              onClick={() => {
+                if (mobile) closeHistory();
+              }}
+            >
+              <Plus size={15} />
+              {interfaceCopy('新会话')}
+            </SidebarLink>
+          )}
+          {!historyDevice && (!navigation || mobile) && (
+            <SidebarIconButton
+              htmlType="button"
+              className="sess-icon-button"
+              aria-label={interfaceCopy('搜索会话')}
+              aria-haspopup="dialog"
+              aria-expanded={searchOpen}
+              onClick={() => setSearchOpen(true)}
+            >
+              <Search size={16} aria-hidden />
+            </SidebarIconButton>
+          )}
+          {(!mobile || !navigation) && (
+            <SidebarIconButton
+              htmlType="button"
+              className="sess-icon-button"
+              aria-label={interfaceCopy('收起会话历史')}
+              style={historyDevice ? { marginInlineStart: 'auto' } : undefined}
+              onClick={() => closeHistory()}
+            >
+              <PanelLeft size={16} />
+            </SidebarIconButton>
+          )}
+        </div>
+      )}
       <div className="sess-history-scroll">
-        {status === 'authenticated' ? (
-          <PinnedSessions
-            heading={mobile ? interfaceCopy('置顶') : undefined}
-            key={`pins:${identity}`}
-            activeId={activeId}
-            reload={reload}
-            search=""
-            onOpen={() => {
-              if (mobile) closeHistory();
-            }}
-          />
-        ) : null}
-        {status === 'authenticated' && displayMode === 'recent' ? historyList : null}
-        {status === 'authenticated' ? (
-          <ProjectNavigation
-            key={identity}
-            compactEmpty={Boolean(navigation)}
-            onSearch={navigation && !mobile ? () => setSearchOpen(true) : undefined}
-            activeId={activeId}
-            activeProjectId={
-              activeSession?.id === activeId
-                ? activeSession.projectId
-                : sessions.find((session) => session.id === activeId)?.projectId
-            }
-            knownSessions={sessions}
-            reload={reload}
-            onModeChange={setDisplayMode}
-            beforeNavigate={() => navigationGuard.current?.() ?? true}
-            onOpen={() => {
-              if (mobile) closeHistory();
-            }}
-          />
-        ) : null}
-        {status !== 'authenticated' || displayMode !== 'recent' ? historyList : null}
-        {status === 'authenticated' && (
+        {devicePicker && historyDevice ? (
           <RemoteSessionNavigation
-            identity={identity}
+            deviceId={historyDevice}
             refresh={reload}
             beforeNavigate={() => navigationGuard.current?.() ?? true}
           />
+        ) : (
+          <>
+            {status === 'authenticated' ? (
+              <PinnedSessions
+                heading={mobile ? interfaceCopy('置顶') : undefined}
+                key={`pins:${identity}`}
+                activeId={activeId}
+                reload={reload}
+                search=""
+                onOpen={() => {
+                  if (mobile) closeHistory();
+                }}
+              />
+            ) : null}
+            {status === 'authenticated' && displayMode === 'recent' ? historyList : null}
+            {status === 'authenticated' ? (
+              <ProjectNavigation
+                key={identity}
+                compactEmpty={Boolean(navigation)}
+                onSearch={navigation && !mobile ? () => setSearchOpen(true) : undefined}
+                activeId={activeId}
+                activeProjectId={
+                  activeSession?.id === activeId
+                    ? activeSession.projectId
+                    : sessions.find((session) => session.id === activeId)?.projectId
+                }
+                knownSessions={sessions}
+                reload={reload}
+                onModeChange={setDisplayMode}
+                beforeNavigate={() => navigationGuard.current?.() ?? true}
+                onOpen={() => {
+                  if (mobile) closeHistory();
+                }}
+              />
+            ) : null}
+            {status !== 'authenticated' || displayMode !== 'recent' ? historyList : null}
+          </>
         )}
       </div>
     </div>
@@ -641,13 +660,13 @@ function SessionLayoutHost({
     <SharedSessionLayout.Provider
       value={{
         ...context,
-        mobileHistory: mobileHome ? historyContent : undefined,
+        mobileHistory: mobileHome ? historyContent(false) : undefined,
         recentHistory: {
           sessions: loadedIdentity === identity ? sessions : [],
           loading: loading || (status === 'authenticated' && loadedIdentity !== identity && !error),
           error
         },
-        mobileSidebarHistory: mobile && historyAvailable ? historyContent : undefined
+        mobileSidebarHistory: mobile && historyAvailable ? historyContent() : undefined
       }}
     >
       <SessionActivityProvider
@@ -687,7 +706,7 @@ function SessionLayoutHost({
                   className="sess-history sess-history-sheet"
                   aria-label={interfaceCopy('会话历史')}
                 >
-                  {historyContent}
+                  {historyContent()}
                 </nav>
               )}
             </aside>
@@ -697,7 +716,7 @@ function SessionLayoutHost({
               aria-label={interfaceCopy('会话历史')}
               hidden={!historyVisible}
             >
-              {historyContent}
+              {historyContent()}
             </nav>
           )}
           <WorkspaceSearch

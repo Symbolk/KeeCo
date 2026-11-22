@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { expect, it, vi } from 'vitest';
 import { ConnectionConfirmation } from './ConnectionConfirmation';
@@ -54,7 +54,7 @@ it.each(['local', 'remote'])(
         ? {
             available: true,
             device: { deviceId: 'local' },
-            pairs: [{ id: 'pair', peerDeviceId: 'remote', state: 'paired' }]
+            pairs: [{ id: 'pair', peerDeviceId: 'remote', state: 'paired', acknowledged: true }]
           }
         : path.endsWith('/preview')
           ? { deviceId, label: '电脑', expiresAt: '2030-01-01T00:00:00Z' }
@@ -79,3 +79,87 @@ it.each(['local', 'remote'])(
     expect(request.mock.calls.some(([path]) => path.endsWith('/join'))).toBe(false);
   }
 );
+
+it('resumes a paired request until the other device acknowledges it', async () => {
+  request.mockImplementation(async (path: string) =>
+    path.endsWith('/status')
+      ? {
+          available: true,
+          device: { deviceId: 'local' },
+          pairs: [
+            {
+              id: 'p',
+              peerDeviceId: 'remote',
+              direction: 'incoming',
+              state: 'paired',
+              acknowledged: false
+            }
+          ]
+        }
+      : {}
+  );
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ConnectionConfirmation
+        open
+        onClose={() => {}}
+        onRescan={() => {}}
+        connection={{
+          kind: 'device',
+          code: 'invitation',
+          deviceId: 'remote',
+          expiresAt: '2030-01-01T00:00:00Z'
+        }}
+      />
+    </QueryClientProvider>
+  );
+  expect(await screen.findByText('等待另一台设备确认完成…')).toBeTruthy();
+  expect(screen.queryByText('设备已配对')).toBeNull();
+  expect(request.mock.calls.some(([path]) => path.endsWith('/join'))).toBe(false);
+});
+
+it('confirms an address change and reuses the original pairing before reporting recovery', async () => {
+  request.mockReset();
+  const existing = {
+    id: 'same-pair',
+    peerDeviceId: 'remote',
+    fingerprint: 'same-cert',
+    endpoint: 'https://192.168.1.9:1111',
+    state: 'paired',
+    acknowledged: true
+  };
+  request.mockImplementation(async (path: string) => {
+    if (path.endsWith('/status'))
+      return { available: true, device: { deviceId: 'local' }, pairs: [existing] };
+    if (path.endsWith('/preview'))
+      return {
+        deviceId: 'remote',
+        fingerprint: 'same-cert',
+        label: '电脑',
+        endpoint: 'https://192.168.1.9:2222',
+        expiresAt: '2030-01-01T00:00:00Z'
+      };
+    if (path.endsWith('/join')) return { pairingId: 'same-pair' };
+    return {};
+  });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <ConnectionConfirmation
+        open
+        onClose={() => {}}
+        onRescan={() => {}}
+        connection={{
+          kind: 'device',
+          code: 'fresh-code',
+          deviceId: 'remote',
+          expiresAt: '2030-01-01T00:00:00Z'
+        }}
+      />
+    </QueryClientProvider>
+  );
+  const update = await screen.findByRole('button', { name: '更新连接地址' });
+  expect(request.mock.calls.some(([path]) => path.endsWith('/join'))).toBe(false);
+  fireEvent.click(update);
+  expect(await screen.findByText('设备连接已恢复')).toBeTruthy();
+  expect(request.mock.calls.filter(([path]) => path.endsWith('/join'))).toHaveLength(1);
+});

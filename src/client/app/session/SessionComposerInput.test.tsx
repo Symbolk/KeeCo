@@ -5,6 +5,27 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import SessionComposerInput from './SessionComposerInput';
 import type { AgentInputComposerCommand } from '@keeco/components/advanced/AgentInputComposer';
 afterEach(cleanup);
+it('preserves the reason a remote composer is locked instead of inviting a message', () => {
+  const submit = vi.fn();
+  const props = { remote: true, value: '保留草稿', onValueChange: vi.fn(), onSubmit: submit };
+  const view = render(
+    <AntdApp>
+      <SessionComposerInput {...props} inputDisabled placeholder="此会话为只读" />
+    </AntdApp>
+  );
+  const input = screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement;
+  expect(input.disabled).toBe(true);
+  expect(input.placeholder).toBe('此会话为只读');
+  fireEvent.keyDown(input, { key: 'Enter' });
+  expect(submit).not.toHaveBeenCalled();
+  view.rerender(
+    <AntdApp>
+      <SessionComposerInput {...props} inputDisabled={false} />
+    </AntdApp>
+  );
+  expect(input.value).toBe('保留草稿');
+  expect(input.placeholder).toBe('输入消息…');
+});
 const commands: AgentInputComposerCommand[] = [
   ['agent-creator', '创建智能体', 'Agent Creator'],
   ['skill-creator', '创建技能', 'Skill Creator'],

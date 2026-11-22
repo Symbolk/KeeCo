@@ -5,7 +5,9 @@ import {
   PeerCredentialSchema,
   PeerGrantViewSchema,
   PeerSessionRequestSchema,
-  PeerSessionResponseSchema
+  PeerSessionResponseSchema,
+  PeerSessionDirectoryInputSchema,
+  type PeerSessionDirectoryGroup
 } from '@keeco/contracts';
 import {
   PeerTrustError,
@@ -15,6 +17,11 @@ import {
 } from '@keeco/identity/portable';
 import type { PeerConnectionsCore, PeerSessionPort } from './peer-connections-core.js';
 import type { ConnectedPeerSessions } from './connected-peer-sessions.js';
+import {
+  directoryFailure,
+  mapDirectoryDevices,
+  mergeDirectoryGroups
+} from './session-directory.js';
 
 export type PeerSessionRequest = z.infer<typeof PeerSessionRequestSchema>;
 export type PeerSessionBinding = {
@@ -42,6 +49,11 @@ export function peerSessionOperation(
 ): NonNullable<PeerGrant['session']>['actions'][number] {
   const base = `/api/v1/sessions/${request.sessionId}`;
   const { method, path, query, body } = request;
+  if (
+    query.conversation !== undefined &&
+    (method !== 'GET' || path !== `${base}/items` || query.conversation !== '1')
+  )
+    throw new PeerTrustError('peer_request_invalid', 400);
   if (
     method === 'GET' &&
     path === base + '/kee' &&
@@ -86,6 +98,7 @@ export function peerSessionOperation(
           'before',
           'afterInputSeq',
           'pendingOnly',
+          'conversation',
           'from',
           'previewSeq'
         ].includes(key)
@@ -121,7 +134,12 @@ export function peerSessionOperation(
   if (method === 'GET' && /^\/api\/v1\/session-submissions\/[A-Za-z0-9_-]{8,200}$/.test(path))
     return 'input.submit';
   if (method === 'POST' && path === '/api/v1/session-drafts') {
-    if (body && (typeof body !== 'object' || Object.keys(body).length))
+    // The shared composer scopes its submission credential to the conversation
+    // it is continuing. Keep that target bound to the authorized peer session.
+    if (
+      !z.strictObject({ sessionId: z.literal(request.sessionId).optional() }).safeParse(body ?? {})
+        .success
+    )
       throw new PeerTrustError('peer_request_invalid', 400);
     return 'input.submit';
   }
@@ -438,110 +456,117 @@ export class PeerSessions implements PeerSessionPort {
   async local(token: string, action: string, input: unknown) {
     const { ownerId } = await this.peer.trust.session(token);
     if (action === 'sessions-list') {
-      const selection = z.strictObject({ kee: z.literal(true).optional() }).safeParse(input);
+      const selection = PeerSessionDirectoryInputSchema.safeParse(input);
       if (!selection.success) throw new PeerTrustError('peer_request_invalid', 400);
-      const pairs = (await this.peer.trust.pairs(token)).filter((pair) => pair.state === 'paired');
-      const groups = [];
-      // Bounded sequential discovery avoids saturating every transport when opening navigation.
-      for (const pair of pairs.slice(0, 100)) {
-        const group: {
-          deviceId: string;
-          pairingId: string;
-          label: string;
-          state: string;
-          sessions: unknown[];
-        } = {
-          deviceId: pair.peerDeviceId,
-          pairingId: pair.id,
-          label: pair.label,
-          state: 'available',
-          sessions: []
-        };
-        try {
-          const grants = z
-            .array(PeerGrantViewSchema)
-            .max(100)
-            .parse(
-              await this.peer.call(pair, '/v1/grants', {
-                version: 1,
-                pairingId: pair.id,
-                action: 'session.access'
-              })
-            );
-          const seen = new Set<string>();
-          // Use one real grant, never synthesize a union of independent permissions.
-          grants.sort(
-            (a, b) =>
-              Number(b.session?.actions.includes('input.submit')) -
-                Number(a.session?.actions.includes('input.submit')) ||
-              (b.session?.actions.length ?? 0) - (a.session?.actions.length ?? 0)
-          );
-          for (const grant of grants) {
-            if (
-              !grant.session ||
-              (selection.data.kee &&
-                !grant.session.actions.includes('kee.read') &&
-                !grant.session.actions.includes('kee.contribute') &&
-                !grant.session.actions.includes('kee.sync')) ||
-              (!selection.data.kee && grant.session.sessionIds.every((id) => seen.has(id)))
-            )
-              continue;
-            try {
-              const directory = z
-                .object({
-                  sessions: z
-                    .array(
-                      z.object({
-                        id: z.uuidv7(),
-                        title: z.string(),
-                        lifecycle: z.string(),
-                        updatedAt: z.string(),
-                        grantId: z.uuidv7(),
-                        actions: z.array(z.string())
-                      })
-                    )
-                    .max(3200)
+      const pairs = (await this.peer.trust.pairs(token)).filter(
+        (pair) =>
+          pair.state === 'paired' &&
+          pair.acknowledged &&
+          !pair.revocationPending &&
+          (!selection.data.deviceId || pair.peerDeviceId === selection.data.deviceId)
+      );
+      const [groups, cloudGroups] = await Promise.all([
+        mapDirectoryDevices(pairs.slice(0, 100), async (pair) => {
+          const group: PeerSessionDirectoryGroup = {
+            deviceId: pair.peerDeviceId,
+            pairingId: pair.id,
+            label: pair.label,
+            state: selection.data.devicesOnly ? 'checking' : 'available',
+            sessions: []
+          };
+          if (selection.data.devicesOnly) return group;
+          let failed = false,
+            requested = false;
+          try {
+            const grants = z
+              .array(PeerGrantViewSchema)
+              .max(100)
+              .parse(
+                await this.peer.call(pair, '/v1/grants', {
+                  version: 1,
+                  pairingId: pair.id,
+                  action: 'session.access'
                 })
-                .parse(
-                  await this.requestWithCredential(pair, grant.id, '/v1/sessions/directory', {
-                    version: 1,
-                    pairingId: pair.id,
-                    grantId: grant.id,
-                    targetDeviceId: pair.peerDeviceId
+              );
+            const seen = new Set<string>();
+            // Use one real grant, never synthesize a union of independent permissions.
+            grants.sort(
+              (a, b) =>
+                Number(b.session?.actions.includes('input.submit')) -
+                  Number(a.session?.actions.includes('input.submit')) ||
+                (b.session?.actions.length ?? 0) - (a.session?.actions.length ?? 0)
+            );
+            for (const grant of grants) {
+              if (
+                !grant.session ||
+                (selection.data.kee &&
+                  !grant.session.actions.includes('kee.read') &&
+                  !grant.session.actions.includes('kee.contribute') &&
+                  !grant.session.actions.includes('kee.sync')) ||
+                (!selection.data.kee && grant.session.sessionIds.every((id) => seen.has(id)))
+              )
+                continue;
+              requested = true;
+              try {
+                const directory = z
+                  .object({
+                    sessions: z
+                      .array(
+                        z.object({
+                          id: z.uuidv7(),
+                          title: z.string(),
+                          lifecycle: z.string(),
+                          updatedAt: z.string(),
+                          grantId: z.uuidv7(),
+                          actions: z.array(z.string())
+                        })
+                      )
+                      .max(3200)
                   })
-                );
-              for (const session of directory.sessions) {
-                if (
-                  !grant.session.sessionIds.includes(session.id) ||
-                  session.grantId !== grant.id ||
-                  (!selection.data.kee && seen.has(session.id))
-                )
-                  continue;
-                seen.add(session.id);
-                group.sessions.push({ ...session, actions: grant.session.actions });
+                  .parse(
+                    await this.requestWithCredential(pair, grant.id, '/v1/sessions/directory', {
+                      version: 1,
+                      pairingId: pair.id,
+                      grantId: grant.id,
+                      targetDeviceId: pair.peerDeviceId
+                    })
+                  );
+                for (const session of directory.sessions) {
+                  if (
+                    !grant.session.sessionIds.includes(session.id) ||
+                    session.grantId !== grant.id ||
+                    (!selection.data.kee && seen.has(session.id))
+                  )
+                    continue;
+                  seen.add(session.id);
+                  group.sessions.push({
+                    ...session,
+                    pairingId: pair.id,
+                    actions: grant.session.actions
+                  });
+                }
+              } catch {
+                failed = true;
               }
-            } catch {
-              if (!group.sessions.length) group.state = 'unavailable';
             }
+            group.sessionsState = failed
+              ? group.sessions.length
+                ? 'partial'
+                : 'unavailable'
+              : group.sessions.length
+                ? 'ready'
+                : requested
+                  ? 'empty'
+                  : 'not-shared';
+          } catch (error) {
+            group.state = directoryFailure(error);
+            group.sessionsState = 'unavailable';
           }
-        } catch {
-          if (!group.sessions.length) group.state = 'unavailable';
-        }
-        if (group.sessions.length) group.state = 'available';
-        groups.push(group);
-      }
-      for (const cloud of (await this.clouds?.list(ownerId, selection.data.kee)) ?? []) {
-        const same = groups.find((group) => group.deviceId === cloud.deviceId);
-        if (!same) groups.push(cloud);
-        else if (cloud.state === 'available') {
-          const ids = new Set(same.sessions.map((session) => (session as { id: string }).id));
-          same.sessions.push(
-            ...cloud.sessions.filter((session) => selection.data.kee || !ids.has(session.id))
-          );
-          same.state = 'available';
-        }
-      }
-      return { groups };
+          return group;
+        }),
+        this.clouds?.list(ownerId, selection.data.kee, selection.data) ?? []
+      ]);
+      return { groups: mergeDirectoryGroups([...groups, ...cloudGroups], selection.data.kee) };
     }
     const parsed = PeerSessionRequestSchema.safeParse(input);
     if (!parsed.success) throw new PeerTrustError('peer_request_invalid', 400);

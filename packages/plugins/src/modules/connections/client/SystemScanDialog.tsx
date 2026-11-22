@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useEffect, useRef, useState } from 'react';
 import { ScanLine } from 'lucide-react';
 import { Alert, Button, Input, Modal } from '@keeco/components/basic';
@@ -111,7 +112,9 @@ export function SystemScanDialog({
       <PeerConnectDialog
         initialCode={remoteCode}
         remoteAvailable={Boolean(host.data?.remoteAvailable)}
-        name={host.data?.device?.label ?? '我的电脑'}
+        name={
+          host.data?.device?.label ?? host.data?.defaultDeviceLabel ?? interfaceCopy('本机设备')
+        }
         onClose={onClose}
         onChanged={() => {
           void client.invalidateQueries({ queryKey: ['local-peer-connections'] });
@@ -141,7 +144,9 @@ export function SystemScanDialog({
       <div className="connection-scan-form">
         {error && <Alert type="error" title={interfaceCopy(error)} />}
         {scanning ? (
-          <p role="status">{interfaceCopy('正在打开相机…')}</p>
+          <StatusNotice as="p" tone="loading" role="status">
+            {interfaceCopy('正在打开相机…')}
+          </StatusNotice>
         ) : (
           <>
             {nativeCodeScanner() && (

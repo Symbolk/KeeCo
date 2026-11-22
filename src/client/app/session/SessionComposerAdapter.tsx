@@ -2912,7 +2912,13 @@ export default function SessionComposerAdapter({
                 : draftAdvice
                   ? interfaceCopy('输入草稿修改要求…')
                   : locked
-                    ? interfaceCopy('当前会话不可发送')
+                    ? interfaceCopy(
+                        remoteSession &&
+                          session.state.session?.remoteAccess &&
+                          !session.state.session.remoteAccess.actions.includes('input.submit')
+                          ? '此会话为只读'
+                          : '当前会话不可发送'
+                      )
                     : sendMode === 'steer'
                       ? interfaceCopy('补充当前任务…')
                       : interfaceCopy('输入消息或任务…')

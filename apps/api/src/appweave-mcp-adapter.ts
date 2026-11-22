@@ -14,9 +14,10 @@ import { resolveClickTarget } from './appweave-mcp-browser.js';
 
 // This executable is selected by the trusted host, never by a model argument.
 const entry = process.argv[2];
-const root = process.env.APPWEAVE_REPO;
-if (!entry || !isAbsolute(entry) || !root || !isAbsolute(root))
+const configuredRoot = process.env.APPWEAVE_REPO;
+if (!entry || !isAbsolute(entry) || !configuredRoot || !isAbsolute(configuredRoot))
   throw new Error('appweave_host_paths_required');
+const root = configuredRoot;
 await mkdir(root, { recursive: true });
 const workspace = new AppWeaveWorkspace(resolve(root));
 const guide = await readFile(

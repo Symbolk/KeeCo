@@ -1,4 +1,3 @@
-import { appweaveProcessEnvironment } from './appweave-toolchain-path.js';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createWriteStream, type WriteStream } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';

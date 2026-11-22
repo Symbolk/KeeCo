@@ -1,6 +1,6 @@
 {
-  "release": "keeco-5cad9211e722",
-  "sourceDigest": "5cad9211e7223d7247f013a4954cf7b1572252351cd36023a7be023bf00006fe",
+  "release": "keeco-d9099dd30885",
+  "sourceDigest": "d9099dd30885cec10e63da798a719856e8b9aa7f0064421e981470fb7b25887d",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -12180,11 +12180,11 @@
     },
     {
       "file": "packages/plugins/src/modules/automation/client/AutomationPage.css",
-      "sha256": "586b9f06c51a71dcbe0a15fae4003684025be4eb422ee4972aed53e32d0e1556"
+      "sha256": "87aa68c3f6f9e0b8d72d98d6f4d809619fce06d439f83e877eee25a0dab4b6f7"
     },
     {
       "file": "packages/plugins/src/modules/automation/client/AutomationPage.tsx",
-      "sha256": "e849fd40bab49af68e9a4c56539edc4f03555c47cd89925d745672c69c5c10d6"
+      "sha256": "011213230e5016c5f2bdd5bd8a5a1b9a7fd9583ccddc5efa139fcb699a5a283e"
     },
     {
       "file": "packages/plugins/src/modules/automation/client/AutomationResult.css",
@@ -12200,7 +12200,7 @@
     },
     {
       "file": "packages/plugins/src/modules/automation/client/AutomationTaskDetail.tsx",
-      "sha256": "3789f3c591a3c72f3d946571c5c65ba4589101e5f2d028544bdc4cc646d3198a"
+      "sha256": "67ba25fe7413164d413b0fbdf501c373fce9d42572de2900a12e1243b63d47f8"
     },
     {
       "file": "packages/plugins/src/modules/automation/client/CompactAutomationPanel.tsx",
@@ -22196,7 +22196,7 @@
     },
     {
       "file": "src/client/app/pages/AutomationPage.interactions.test.tsx",
-      "sha256": "d3ca56b11010c59567865c07a02e17c71b4d2776859e7cd7f3a0cc89aa4f6a9f"
+      "sha256": "928ec8f1a72d995d0e47107c96262c71c5969df7c422f6991ca4963efef03a80"
     },
     {
       "file": "src/client/app/pages/AutomationPage.tsx",

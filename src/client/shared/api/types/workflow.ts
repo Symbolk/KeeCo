@@ -63,6 +63,7 @@ export interface Workflow extends Omit<AssetDisplayMetadata, 'name' | 'descripti
 }
 
 export interface WorkflowDraft {
+  modelCatalogIdsByRevision?: Record<string, string>;
   id: string;
   workflowId: string;
   spec: WorkflowSpec;

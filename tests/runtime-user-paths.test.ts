@@ -10,7 +10,10 @@ import { SqliteCoreMemory, memoryOrganizationPlugin } from '@keeco/plugins/memor
 import { modelSelectionPlugin, sealModelDispatchInput } from '@keeco/harness';
 import { createModelRoutingPlugin, type ModelSelectionRequest } from '@keeco/execution-plane';
 import { SqliteAutomationStore, createAutomationPlugin } from '@keeco/automation';
-import { modelRoutingStore } from '../apps/api/src/model-routing.js';
+import Fastify from 'fastify';
+import { openComposition, personalLocalProfile } from '@keeco/plugins/composition';
+import type { ModelView } from '@keeco/model-gateway';
+import { mountModelRouting, modelRoutingStore } from '../apps/api/src/model-routing.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -69,6 +72,113 @@ it('reviews organization without writing; CAS protects drafts and history surviv
   expect((await core.history({}, scope)).map((r) => r.revision)).toEqual([2, 1]);
   authorized = false;
   await expect(core.history({}, scope)).rejects.toMatchObject({ code: 'memory_denied' });
+});
+
+it('routes authorized enterprise models by scoped identity, saved order and advertised limits', async () => {
+  const db = await fixture();
+  const { ownerId } = await ensureTestLocalOwner(db);
+  const actor = { ownerId, admin: false, tenantId: newEntityId(), userId: newEntityId() };
+  const ctx = new Context();
+  const composition = openComposition(
+    ctx,
+    personalLocalProfile.filter((entry) => entry.id === 'keeco-model-routing')
+  );
+  cleanup.push(() => composition.dispose());
+  const app = Fastify();
+  cleanup.push(() => app.close());
+  const remote = (connection: string, capacity: number | null): ModelView => ({
+    id: 'shared-remote-id',
+    modelId: 'connected/' + connection + '/device/tenant/shared-remote-id',
+    modelOrigin: 'cloud-enterprise',
+    modelSource: 'enterprise',
+    status: 'enabled',
+    modelVendor: null,
+    legacyModelIds: [],
+    tenantId: 'tenant',
+    providerId: 'provider',
+    providerName: 'Enterprise',
+    ownerUserId: null,
+    name: 'Chat',
+    upstreamModelId: 'chat',
+    upstreamModelName: null,
+    baseModelName: null,
+    modelTypes: ['text'],
+    modelFeatures: ['tools'],
+    protocolCapabilities: {},
+    webSearchEnabled: false,
+    contextLength: capacity,
+    maxOutputTokens: capacity === null ? null : 1024,
+    pricing: null,
+    createdAt: '',
+    updatedAt: ''
+  });
+  const baseline = {
+      ...remote('baseline', 16000),
+      protocolCapabilities: { parameterProfile: 'baseline' }
+    },
+    partial = remote('partial', null),
+    tooSmall = remote('small', 64);
+  let rows = [baseline, partial, tooSmall];
+  const router = await mountModelRouting({
+    app,
+    context: ctx,
+    composition,
+    store: await modelRoutingStore({ sqlite: db }),
+    actor: async () => actor,
+    executionActor: async () => actor,
+    models: async () => rows,
+    defaultModel: async () => ({ effectiveModelId: baseline.modelId })
+  });
+  const url = '/api/self/v1/models/routing';
+  const view = (await app.inject({ url })).json();
+  expect(view.defaultKey).toBe(baseline.modelId);
+  expect(view.models.map((m: { value: string }) => m.value)).toEqual(rows.map((m) => m.modelId));
+  const candidates = [tooSmall.modelId, partial.modelId, baseline.modelId];
+  const save = (revision: number, mode: string, choices = candidates) =>
+    app.inject({
+      method: 'POST',
+      url,
+      payload: { revision, mode, strategy: 'priority', candidates: choices }
+    });
+  expect((await save(0, 'auto', ['shared-remote-id'])).statusCode).toBe(409);
+  expect((await save(0, 'observe')).statusCode).toBe(200);
+  const decide = (
+    idempotencyKey: string,
+    explicitKey = 'auto',
+    requireMatchingParameterProfile = false
+  ) =>
+    router.select(
+      {
+        role: 'main',
+        prompt: 'x'.repeat(100),
+        explicitKey,
+        requireMatchingParameterProfile,
+        idempotencyKey,
+        principal: {
+          tenantId: actor.tenantId,
+          workspaceId: 'test',
+          subject: { kind: 'user', id: actor.userId },
+          source: 'http-session',
+          delegatedBy: null
+        }
+      },
+      AbortSignal.timeout(2000)
+    );
+  expect((await decide('observe'))?.key).toBe(baseline.modelId);
+  expect((await app.inject({ url })).json().recent[0].selected.key).toBe(partial.modelId);
+  expect((await save(1, 'auto')).statusCode).toBe(200);
+  expect(await decide('auto')).toMatchObject({ key: partial.modelId, reason: 'priority' });
+  rows = [baseline, { ...partial, contextLength: 2048, maxOutputTokens: 128 }, tooSmall];
+  expect((await decide('short-output'))?.key).toBe(partial.modelId);
+  expect(await decide('explicit', baseline.modelId)).toBeNull();
+  expect((await decide('with-controls', 'auto', true))?.key).toBe(baseline.modelId);
+  rows = [baseline, tooSmall];
+  await expect(decide('auto')).rejects.toThrow();
+  expect((await decide('after-revocation'))?.key).toBe(baseline.modelId);
+  expect((await save(2, 'auto', [baseline.modelId, partial.modelId])).statusCode).toBe(200);
+  expect((await decide('saved-with-retired-candidate'))?.key).toBe(baseline.modelId);
+  expect((await save(3, 'auto', ['unrelated-revoked-key'])).statusCode).toBe(409);
+  expect((await save(3, 'off', [partial.modelId])).statusCode).toBe(200);
 });
 
 it('persists model routing, honors observation/explicit modes, deduplicates and rechecks revocation', async () => {

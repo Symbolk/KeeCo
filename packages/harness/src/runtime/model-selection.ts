@@ -11,8 +11,8 @@ export type ModelTaskRole = 'main' | 'worker' | 'summary' | 'classification' | '
 export interface ModelSelectionCandidate {
   readonly key: string;
   readonly capabilities: readonly string[];
-  readonly contextWindowTokens: number;
-  readonly maxOutputTokens: number;
+  readonly contextWindowTokens: number | null;
+  readonly maxOutputTokens: number | null;
   /** Micro-currency units per million tokens; null/omitted means unknown. Same currency within a request. */
   readonly price?: { readonly input: number; readonly output: number; readonly cacheRead?: number };
 }
@@ -29,11 +29,16 @@ export interface ModelSelectionInput {
   readonly preferredKey?: string;
   readonly previous?: { readonly key: string; readonly cachedInputTokens: number };
   readonly minimumSavingsRatio?: number;
+  /** User-defined precedence, evaluated only with the priority strategy. */
+  readonly orderedKeys?: readonly string[];
+  /** A catalog may omit limits. The original dispatch still checks known bounds. */
+  readonly allowUnknownDefaultCapacity?: boolean;
 }
 export interface ModelSelectionResult {
   readonly key: string;
   readonly reason:
     | 'explicit'
+    | 'priority'
     | 'role'
     | 'default'
     | 'cost'
@@ -48,6 +53,21 @@ export const DEFAULT_MODEL_SELECTION: StrategyPin = Object.freeze({
   id: 'model.role-cost',
   version: '1'
 });
+
+export const PRIORITY_MODEL_SELECTION: StrategyPin = Object.freeze({
+  id: 'model.priority',
+  version: '1'
+});
+const priorityModelStrategy: RuntimeStrategy<ModelSelectionInput, string> = {
+  ...PRIORITY_MODEL_SELECTION,
+  evaluate(input) {
+    return (
+      input.explicitKey ??
+      input.orderedKeys?.find((key) => input.candidates.some((c) => c.key === key)) ??
+      input.defaultKey
+    );
+  }
+};
 
 export function estimateModelSelectionCost(
   candidate: ModelSelectionCandidate,
@@ -115,7 +135,7 @@ export class ModelSelectionService extends Service {
       !validCount(stable.outputTokens) ||
       !Number.isFinite(stable.minimumSavingsRatio ?? 0) ||
       (stable.minimumSavingsRatio ?? 0) < 0 ||
-      (stable.minimumSavingsRatio ?? 0) >= 1 ||
+      (stable.minimumSavingsRatio ?? 0) > 1 ||
       (stable.previous &&
         (!validCount(stable.previous.cachedInputTokens) ||
           stable.previous.cachedInputTokens > stable.inputTokens))
@@ -126,18 +146,24 @@ export class ModelSelectionService extends Service {
       stable.candidates.some(
         (c) =>
           !c.key ||
-          !validCount(c.contextWindowTokens) ||
-          !validCount(c.maxOutputTokens) ||
+          (c.contextWindowTokens !== null && !validCount(c.contextWindowTokens)) ||
+          (c.maxOutputTokens !== null && !validCount(c.maxOutputTokens)) ||
           (c.price && Object.values(c.price).some((n) => !Number.isFinite(n) || n < 0))
       )
     )
       throw new Error('model_selection_invalid_candidates');
-    const candidates = stable.candidates.filter(
-      (c) =>
-        c.contextWindowTokens >= stable.inputTokens + stable.outputTokens &&
-        c.maxOutputTokens >= stable.outputTokens &&
+    const candidates = stable.candidates.filter((c) => {
+      const allowUnknown =
+        pin.id === PRIORITY_MODEL_SELECTION.id ||
+        (stable.allowUnknownDefaultCapacity === true && c.key === stable.defaultKey);
+      return (
+        (c.contextWindowTokens === null
+          ? allowUnknown
+          : c.contextWindowTokens >= stable.inputTokens + stable.outputTokens) &&
+        (c.maxOutputTokens === null ? allowUnknown : c.maxOutputTokens >= stable.outputTokens) &&
         stable.requiredCapabilities.every((capability) => c.capabilities.includes(capability))
-    );
+      );
+    });
     for (const key of [stable.explicitKey, stable.preferredKey])
       if (key !== undefined && !candidates.some((c) => c.key === key))
         throw new Error('model_selection_required_candidate_unavailable');
@@ -145,6 +171,10 @@ export class ModelSelectionService extends Service {
     if (
       !candidates.some(
         (c) => c.key === (stable.explicitKey ?? stable.preferredKey ?? stable.defaultKey)
+      ) &&
+      !(
+        pin.id === PRIORITY_MODEL_SELECTION.id &&
+        candidates.some((c) => stable.orderedKeys?.includes(c.key))
       )
     )
       throw new Error('model_selection_default_unavailable');
@@ -169,19 +199,23 @@ export class ModelSelectionService extends Service {
       estimatedCostMicros,
       reason: stable.explicitKey
         ? 'explicit'
-        : pin.id !== DEFAULT_MODEL_SELECTION.id || pin.version !== DEFAULT_MODEL_SELECTION.version
-          ? 'policy'
-          : stable.preferredKey === key
-            ? 'role'
-            : estimatedCostMicros === null
-              ? 'cost-unknown'
-              : request.previous?.key === key
-                ? request.previous.cachedInputTokens > 0
-                  ? 'cache-retained'
-                  : 'retained'
-                : key === stable.defaultKey
-                  ? 'default'
-                  : 'cost'
+        : pin.id === PRIORITY_MODEL_SELECTION.id
+          ? stable.orderedKeys?.includes(key)
+            ? 'priority'
+            : 'default'
+          : pin.id !== DEFAULT_MODEL_SELECTION.id || pin.version !== DEFAULT_MODEL_SELECTION.version
+            ? 'policy'
+            : stable.preferredKey === key
+              ? 'role'
+              : estimatedCostMicros === null
+                ? 'cost-unknown'
+                : request.previous?.key === key
+                  ? request.previous.cachedInputTokens > 0
+                    ? 'cache-retained'
+                    : 'retained'
+                  : key === stable.defaultKey
+                    ? 'default'
+                    : 'cost'
     });
   }
 }
@@ -189,7 +223,9 @@ export class ModelSelectionService extends Service {
 export const modelSelectionPlugin: Plugin.Object = {
   name: 'model-selection',
   apply(ctx) {
-    new ModelSelectionService(ctx).register(roleCostModelStrategy);
+    const service = new ModelSelectionService(ctx);
+    service.register(roleCostModelStrategy);
+    service.register(priorityModelStrategy);
   }
 };
 export function createModelSelectionPlugin(

@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import {
   migrateLocalOwnerTables,
   personalDataOwnerId,
@@ -107,6 +108,42 @@ export async function modelRoutingStore(
   };
 }
 
+// A device resource ID belongs to its remote catalog. Only the scoped locator
+// pins this connection, device generation and resource at personal-local dispatch.
+function routingKey(model: ModelView) {
+  return model.modelId.startsWith('connected/') &&
+    (model.modelOrigin === 'cloud-enterprise' || model.modelOrigin === 'cloud-personal')
+    ? model.modelId
+    : model.id;
+}
+function resolveDefault(rows: ModelView[], identifier: string | null) {
+  const exact = rows.find((row) => routingKey(row) === identifier);
+  if (exact) return exact;
+  const matches = rows.filter((row) => row.modelId === identifier);
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+function comparablePrice(r: ModelView, baseCurrency: unknown) {
+  const p = r.pricing;
+  if (
+    !p ||
+    typeof baseCurrency !== 'string' ||
+    p['currency'] !== baseCurrency ||
+    p['priceTiers'] ||
+    p['inferencePricing'] ||
+    (p['inputCurrency'] && p['inputCurrency'] !== baseCurrency) ||
+    (p['outputCurrency'] && p['outputCurrency'] !== baseCurrency)
+  )
+    return undefined;
+  const value = (v: unknown) =>
+    (typeof v === 'number' || typeof v === 'string') && /^\d+(?:\.\d+)?$/.test(String(v))
+      ? Number(v) * 1_000_000_000
+      : NaN;
+  const input = value(p['inputPer1k']),
+    output = value(p['outputPer1k']);
+  return Number.isFinite(input) && Number.isFinite(output) ? { input, output } : undefined;
+}
+
 export async function mountModelRouting(options: {
   controls?: RuntimePluginControls;
   composition: Pick<Composition, 'mount'>;
@@ -129,54 +166,41 @@ export async function mountModelRouting(options: {
         options.models(actor),
         options.defaultModel(actor)
       ]);
-      const identifier = request.explicitKey ?? baseline.effectiveModelId;
-      const primary = rows.find((r) => r.id === identifier || r.modelId === identifier);
-      if (!primary?.contextLength || !primary.maxOutputTokens)
-        throw new Error('model_routing_capacity_unknown');
-      const price = (r: ModelView) => {
-        const p = r.pricing;
-        const baseCurrency = primary.pricing?.['currency'];
-        if (
-          !p ||
-          typeof baseCurrency !== 'string' ||
-          p['currency'] !== baseCurrency ||
-          p['priceTiers'] ||
-          p['inferencePricing'] ||
-          (p['inputCurrency'] && p['inputCurrency'] !== baseCurrency) ||
-          (p['outputCurrency'] && p['outputCurrency'] !== baseCurrency)
-        )
-          return undefined;
-        const value = (v: unknown) =>
-          (typeof v === 'number' || typeof v === 'string') && /^\d+(?:\.\d+)?$/.test(String(v))
-            ? Number(v) * 1_000_000_000
-            : NaN;
-        const input = value(p['inputPer1k']),
-          output = value(p['outputPer1k']);
-        return Number.isFinite(input) && Number.isFinite(output) ? { input, output } : undefined;
-      };
+      const identifier =
+        request.explicitKey && request.explicitKey !== 'auto'
+          ? request.explicitKey
+          : baseline.effectiveModelId;
+      const primary = resolveDefault(rows, identifier);
+      if (!primary) throw new Error('model_routing_default_unavailable');
       return {
         role: request.role,
-        defaultKey: primary.id,
+        defaultKey: routingKey(primary),
+        allowUnknownDefaultCapacity: true,
         inputTokens: Math.max(1, Buffer.byteLength(request.prompt, 'utf8')),
-        outputTokens: Math.min(4096, primary.maxOutputTokens),
+        // Cost compares a common estimated response. Ordered selection only needs
+        // room to start the response; dispatch enforces actual generation limits.
+        outputTokens:
+          settings.strategy === 'priority' ? 1 : Math.min(4096, primary.maxOutputTokens ?? 4096),
         requiredCapabilities: primary.modelFeatures,
         minimumSavingsRatio: settings.minimumSavingsRatio,
         candidates: rows
           .filter(
-            (r) =>
-              (r.id === primary.id || settings.candidates.includes(r.id)) &&
-              JSON.stringify(r.protocolCapabilities) ===
-                JSON.stringify(primary.protocolCapabilities) &&
-              (r.contextLength ?? 0) >= primary.contextLength! &&
-              (r.maxOutputTokens ?? 0) >= primary.maxOutputTokens!
+            (row) =>
+              row === primary ||
+              (settings.candidates.includes(routingKey(row)) &&
+                (!request.requireMatchingParameterProfile ||
+                  isDeepStrictEqual(row.protocolCapabilities, primary.protocolCapabilities)))
           )
-          .map((r) => ({
-            key: r.id,
-            capabilities: r.modelFeatures,
-            contextWindowTokens: r.contextLength!,
-            maxOutputTokens: r.maxOutputTokens!,
-            ...(price(r) ? { price: price(r)! } : {})
-          }))
+          .map((row) => {
+            const pricing = comparablePrice(row, primary.pricing?.['currency']);
+            return {
+              key: routingKey(row),
+              capabilities: row.modelFeatures,
+              contextWindowTokens: row.contextLength,
+              maxOutputTokens: row.maxOutputTokens,
+              ...(pricing ? { price: pricing } : {})
+            };
+          })
       };
     }
   });
@@ -205,36 +229,59 @@ export async function mountModelRouting(options: {
           .send({ error: { code, message: '模型路由设置或授权已变化，请刷新后重试。' } });
       }
     };
-  const view = async (actor: CatalogActor & PersonalDataOwner) => ({
-    settings: await store.read(personalDataOwnerId(actor)),
-    recent: await store.recent(personalDataOwnerId(actor)),
-    models: (await options.models(actor)).map((m) => ({
-      value: m.id,
-      label: m.name || m.modelId,
-      disabled: !m.contextLength || !m.maxOutputTokens
-    }))
-  });
+  const view = async (actor: CatalogActor & PersonalDataOwner) => {
+    const [settings, recent, models, baseline] = await Promise.all([
+      store.read(personalDataOwnerId(actor)),
+      store.recent(personalDataOwnerId(actor)),
+      options.models(actor),
+      options.defaultModel(actor)
+    ]);
+    const primary = resolveDefault(models, baseline.effectiveModelId);
+    return {
+      settings,
+      recent,
+      defaultKey: primary ? routingKey(primary) : null,
+      models: models.map((model) => ({
+        value: routingKey(model),
+        label: model.name || model.upstreamModelId || model.modelId,
+        provider: model.providerName,
+        modelOrigin: model.modelOrigin,
+        capacityKnown: Boolean(model.contextLength && model.maxOutputTokens),
+        comparablePrice: Boolean(
+          primary &&
+          comparablePrice(primary, primary.pricing?.['currency']) &&
+          comparablePrice(model, primary.pricing?.['currency'])
+        ),
+        missingFeatures:
+          primary?.modelFeatures.filter((feature) => !model.modelFeatures.includes(feature)) ?? []
+      }))
+    };
+  };
   app.get('/api/self/v1/models/routing', handle(view));
   app.post(
     '/api/self/v1/models/routing',
     handle(async (actor, request) => {
       const input = modelRoutingSettingsSchema.parse(request.body);
-      const models = await options.models(actor);
-      if (input.candidates.some((key) => !models.some((m) => m.id === key)))
+      const owner = personalDataOwnerId(actor);
+      const [models, stored] = await Promise.all([options.models(actor), store.read(owner)]);
+      // A retired candidate is inert at dispatch. Preserve an existing entry
+      // when saving preferences without accepting new unauthorized identifiers.
+      if (
+        input.candidates.some(
+          (key) => !stored.candidates.includes(key) && !models.some((m) => routingKey(m) === key)
+        )
+      )
         throw new Error('model_not_authorized');
       if (input.mode !== 'off' && !input.candidates.length)
         throw new Error('model_routing_candidates_required');
       if (input.mode !== 'off') {
         const baseline = await options.defaultModel(actor);
-        const model = models.find(
-          (m) => m.id === baseline.effectiveModelId || m.modelId === baseline.effectiveModelId
-        );
-        if (!model?.contextLength || !model.maxOutputTokens)
-          throw new Error('model_routing_capacity_unknown');
+        if (!resolveDefault(models, baseline.effectiveModelId))
+          throw new Error('model_routing_default_unavailable');
       }
       if (!options.context.get('modelRouting')?.available)
         throw new Error('model_routing_unavailable');
-      await store.save(personalDataOwnerId(actor), input);
+      await store.save(owner, input);
       return view(actor);
     })
   );

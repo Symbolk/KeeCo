@@ -204,6 +204,7 @@ export async function openLocalAgents(options: {
     }
   });
   registerLocalWorkflowRoutes(options.app, {
+    modelPins: modelStore,
     db: options.db,
     store,
     service: workflows,
@@ -213,6 +214,7 @@ export async function openLocalAgents(options: {
     ...(options.workflowExecutions ? { executions: options.workflowExecutions } : {})
   });
   registerAgentPlatformRoutes(options.app, {
+    modelPins: modelStore,
     service: authoring,
     resolveActor,
     creationPrincipalOf: (request) =>

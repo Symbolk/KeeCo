@@ -43,6 +43,10 @@ export async function registerKeeSync(
           sql: 'ALTER TABLE kee_sync_subscriptions ADD COLUMN control_revision INTEGER NOT NULL DEFAULT 0'
         }
       ]
+    },
+    {
+      version: 3,
+      statements: [{ sql: 'ALTER TABLE kee_sync_subscriptions ADD COLUMN token TEXT' }]
     }
   ]);
   await db.migrate('kee-sync-history', 1, [

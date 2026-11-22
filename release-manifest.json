@@ -1,6 +1,6 @@
 {
-  "release": "keeco-4c06f0cd9087",
-  "sourceDigest": "4c06f0cd90879eaa81fde86430671e72e94628e6dc5182b9cc0e8280f6286b56",
+  "release": "keeco-16448735c909",
+  "sourceDigest": "16448735c9090597aeff4c295e1aca63f268a3d4c910d422ef0a13a6cf624af8",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -696,7 +696,7 @@
     },
     {
       "file": "apps/api/src/kee/conversation-activity.ts",
-      "sha256": "094a756c7ed2fc6d1ca0c54437959229b85c1d47a57c2a9edf8deffc04f0bdf6"
+      "sha256": "2c61431ccf17e8fa959a5b9da0d1b7af4fa62891b1634695b3adbbab3d9daebc"
     },
     {
       "file": "apps/api/src/kee/enterprise-sync.ts",
@@ -728,7 +728,7 @@
     },
     {
       "file": "apps/api/src/kee/sync.ts",
-      "sha256": "96b3bfa7598bb52301ee0b0fa777ee7731a25c36714d789871938d23fe7bff79"
+      "sha256": "a5ea9a9eb515a1ae83148c1c532330e994df396900b5d18cca07d8fd0a565ffa"
     },
     {
       "file": "apps/api/src/knowledge-subscription-routes.ts",

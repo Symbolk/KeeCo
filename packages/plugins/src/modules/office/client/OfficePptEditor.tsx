@@ -16,6 +16,7 @@ import {
   AlignRight,
   Bold,
   ChartColumn,
+  Eraser,
   ImagePlus,
   Highlighter,
   IndentDecrease,
@@ -130,6 +131,7 @@ type PptTextStylePatch = {
   highlightColor?: string;
   textColor?: string;
   fontSizePt?: number;
+  characterSpacingPt?: number;
   bold?: boolean;
   italic?: boolean;
   underline?: boolean;
@@ -1338,6 +1340,34 @@ export function OfficePptEditor({
     alignmentKinds.size > 1
       ? 'mixed'
       : alignmentTargets.length > 0 && alignmentTargets[0] === align;
+  // Clear formatting resets every explicit run style to the theme default,
+  // matching Word's 清除格式: the text stays, its local formatting does not.
+  const clearFormatAction =
+    textStyleEnabled && element ? (
+      <TextButton
+        autoInsertSpace={false}
+        htmlType="button"
+        aria-label={interfaceCopy('清除格式')}
+        disabled={styleDisabled}
+        onClick={() =>
+          style({
+            bold: false,
+            italic: false,
+            underline: false,
+            strike: false,
+            fontSizePt: 18,
+            textColor: `#${themePalette.ink}`,
+            highlightColor: 'transparent',
+            characterSpacingPt: 0,
+            fontLatin: '',
+            fontEa: ''
+          })
+        }
+        type="text"
+      >
+        <Eraser size={14} />
+      </TextButton>
+    ) : undefined;
   const fontTools = (
     <OfficePptFontTools
       fontName={element?.fontEa ?? element?.fontLatin}
@@ -1875,6 +1905,7 @@ export function OfficePptEditor({
         chartAction={chartAction}
         themeAction={themeAction}
         shapeAction={shapeAction}
+        clearFormatAction={clearFormatAction}
         insertActions={
           <>
             {textBoxAction}

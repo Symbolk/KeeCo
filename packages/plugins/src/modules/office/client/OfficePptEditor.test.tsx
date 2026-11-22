@@ -997,6 +997,31 @@ it('sets two-end paragraph alignment through the paragraph command, not the shap
   );
 });
 
+it('clears explicit text formatting from the 开始 tab instead of a placeholder', async () => {
+  render(workspace());
+  fireEvent.click(object('标题'));
+  const clear = screen.getByRole('button', { name: '清除格式' });
+  expect((clear as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(clear);
+  expect(session.apply).toHaveBeenLastCalledWith(
+    'style:shape-0',
+    [
+      expect.objectContaining({
+        type: 'setElementStyle',
+        elementId: 'shape-0',
+        bold: false,
+        italic: false,
+        underline: false,
+        strike: false,
+        highlightColor: 'transparent',
+        fontLatin: '',
+        fontEa: ''
+      })
+    ],
+    undefined
+  );
+});
+
 it('applies a deck theme from the 美化 palette instead of a dead swatch', async () => {
   render(workspace());
   fireEvent.click(screen.getByRole('tab', { name: '美化' }));

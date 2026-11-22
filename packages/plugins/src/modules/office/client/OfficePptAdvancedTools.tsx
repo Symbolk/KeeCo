@@ -141,6 +141,7 @@ export function OfficePptAdvancedTools({
   chartAction,
   themeAction,
   shapeAction,
+  clearFormatAction,
   fontTools,
   paragraphActions,
   alignmentActions,
@@ -163,6 +164,7 @@ export function OfficePptAdvancedTools({
   chartAction?: ReactNode;
   themeAction?: ReactNode;
   shapeAction?: ReactNode;
+  clearFormatAction?: ReactNode;
   fontTools?: ReactNode;
   paragraphActions?: ReactNode;
   alignmentActions?: ReactNode;
@@ -208,6 +210,7 @@ export function OfficePptAdvancedTools({
             leadingActions={leadingActions}
             insertContent={insertContent}
             shapeAction={shapeAction}
+            clearFormatAction={clearFormatAction}
             fontTools={fontTools}
             paragraphActions={paragraphActions}
             alignmentActions={alignmentActions}
@@ -236,7 +239,9 @@ export function OfficePptAdvancedTools({
                     icon={PaintRoller}
                     compact
                   />
-                  <OfficePendingCommand label={interfaceCopy('清除格式')} icon={Eraser} compact />
+                  {clearFormatAction ?? (
+                    <OfficePendingCommand label={interfaceCopy('清除格式')} icon={Eraser} compact />
+                  )}
                 </div>
                 <Popover trigger="click" placement="bottomLeft" content={insertContent}>
                   <TextButton

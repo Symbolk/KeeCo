@@ -1,6 +1,6 @@
 {
-  "release": "keeco-6cdf16d34118",
-  "sourceDigest": "6cdf16d34118d5400c7d9e756ce963d8ef25cf6dbf707603e17531c02fccee75",
+  "release": "keeco-d72d095adfd4",
+  "sourceDigest": "d72d095adfd4821de2804ec46b02646b1a26fa546bbb6423c3f9d39bf45de1e1",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -15932,7 +15932,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficePptAdvancedTools.tsx",
-      "sha256": "fb02c2c581ae257c7399845b3d48005191a44b8908b073f47b6f21c5517c8e67"
+      "sha256": "b45eef7a7fd8a6cc81bac67655aeb7172bdaee5c0585c997ff727c5ccc8ff80a"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficePptCharacterSpacing.tsx",
@@ -15944,11 +15944,11 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficePptEditor.test.tsx",
-      "sha256": "70b066170a2631425f449330c1b0f3f48d68107e628228a54da914b8681bd852"
+      "sha256": "9b7ee13e619a7e5e19fb8fe044207cc0b7e4ade74a515faf1732bf9a565c31df"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficePptEditor.tsx",
-      "sha256": "49c914659c21be0976f9230f6cac56e6abefef8c3f75a7ebf57eeb9253ee4552"
+      "sha256": "17898d4f8e8a928b60ddebb7c4b69eef19211bc90c46f9306b37b656dc7ede28"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficePptFindReplace.test.tsx",
@@ -15996,7 +15996,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficePptToolbarMode.tsx",
-      "sha256": "fde78c1b5bcddb60b39957870817c873a9a8ed07a5dd04724b621cbc6e067e7e"
+      "sha256": "c864dd56096cfdfc1981292adfa7960cf118474f202823b79766ad2061ea811c"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficePreview.css",

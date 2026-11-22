@@ -44,6 +44,7 @@ import { ClientPortError } from '@keeco/interaction-view';
 import {
   ModelDescriptorRevisionService,
   SqliteVideoJobStore,
+  configuredProxyForUrl,
   createModelProviderFetch,
   modelCheckRequest,
   startVideoGatewayPump
@@ -2192,6 +2193,12 @@ export async function startPersonalLocal(
   });
   const commandPlugins = new SessionCommandPlugins(runtime.context);
   const database = runtime.context.sqliteDatabase;
+  // Desktop hosts delegate public HTTPS routing to the OS proxy through the
+  // private control channel. A headless/CLI/container personal host has no such
+  // channel, so fall back to the operator's configured outbound proxy instead of
+  // failing every public model call with a direct connection. The proxy comes
+  // from validated YAML (personal.proxy), never ambient environment variables.
+  const personalProxy = config.personal?.proxy;
   const localProviderFetch = createModelProviderFetch({
     allowPrivate: true,
     ...(options.hostKey?.resolveSystemProxy
@@ -2199,7 +2206,15 @@ export async function startPersonalLocal(
           systemProxy: async (url: string) =>
             (await options.hostKey!.resolveSystemProxy!(url)).proxyUrl
         }
-      : {})
+      : personalProxy
+        ? {
+            fallbackProxy: (url: string) =>
+              configuredProxyForUrl(url, {
+                proxyUrl: personalProxy.url,
+                noProxy: personalProxy.noProxy
+              })
+          }
+        : {})
   });
   configureLocalModelTransport(database, localProviderFetch);
   const ownerSettings = await SqliteCapabilityPermissionStorage.openOwnerSettings(database);

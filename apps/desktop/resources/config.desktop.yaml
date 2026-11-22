@@ -22,6 +22,12 @@ personal:
   # prettier-ignore
   dataRoot: {{dataRoot}}
   admissionRuns: true
+  # Outbound proxy for public model-provider calls on a headless personal host
+  # (CLI/container) with no desktop proxy channel. The desktop host delegates
+  # routing to the OS and ignores this. Omit for direct routing.
+  # proxy:
+  #   url: http://proxy.example.com:3128
+  #   noProxy: '127.0.0.1,localhost'
 # The local entry ignores the PostgreSQL `database` section; it stays null so a
 # desktop config can never point at a remote database by accident.
 database: null

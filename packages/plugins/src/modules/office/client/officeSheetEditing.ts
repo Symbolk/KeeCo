@@ -96,3 +96,72 @@ export function sheetPaste(
     range
   };
 }
+
+type SortableCell = { value?: string; rawValue?: string; formula?: string };
+
+/**
+ * Sorting is a client-side reordering: the selection's cells are read, sorted by
+ * the first column (numbers before text, like Excel), and written back with one
+ * setRangeValues command. The header row stays in place when `header` is set.
+ */
+export function sheetSortValues(
+  cells: Map<string, SortableCell>,
+  sheetId: string,
+  range: string,
+  descending: boolean,
+  header: boolean
+): { command: OfficeCommand; values: Record<string, string> } | undefined {
+  const area = sheetRange(range);
+  if (!area) return;
+  const first = header ? area.top + 1 : area.top;
+  if (first >= area.bottom) return;
+  const textOf = (row: number, column: number) => {
+    const cell = cells.get(`${sheetColumnName(column)}${row}`);
+    if (!cell) return '';
+    return cell.formula ? `=${cell.formula}` : (cell.value ?? cell.rawValue ?? '');
+  };
+  const rows: string[][] = [];
+  for (let row = first; row <= area.bottom; row += 1) {
+    const values: string[] = [];
+    for (let column = area.left; column <= area.right; column += 1) values.push(textOf(row, column));
+    rows.push(values);
+  }
+  const numeric = (value: string) => {
+    const number = Number(value);
+    return value.trim() !== '' && Number.isFinite(number) ? number : undefined;
+  };
+  rows.sort((left, right) => {
+    const a = numeric(left[0] ?? ''),
+      b = numeric(right[0] ?? '');
+    // Excel sorts numbers before text and blanks last within their own kind.
+    const order =
+      a !== undefined && b !== undefined
+        ? a - b
+        : a !== undefined
+          ? -1
+          : b !== undefined
+            ? 1
+            : (left[0] ?? '').localeCompare(right[0] ?? '');
+    return descending ? -order : order;
+  });
+  const values: Record<string, string> = {};
+  const data = rows.map((row, rowIndex) =>
+    row.map((value, columnIndex) => {
+      const address = `${sheetColumnName(area.left + columnIndex)}${first + rowIndex}`;
+      values[`cell:${sheetId}:${address}`] = value;
+      const number = numeric(value);
+      // Preserve identifiers and leading zeros by only converting plain numbers.
+      return number !== undefined && value.replace(/[-.]/g, '').length <= 15 ? number : value;
+    })
+  );
+  return {
+    command: {
+      type: 'setRangeValues',
+      sheetId,
+      range: `${sheetColumnName(area.left)}${first}:${sheetColumnName(area.right)}${area.bottom}`,
+      values: data,
+      parseFormulas: true
+    },
+    values
+  };
+}

@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import { OfficePendingCommand } from './OfficeToolbarChrome';
 import type { OfficeCommand, XlsxSheet } from '@keeco/shared/api/types/office';
-import { sheetColumnName, sheetRange } from './officeSheetEditing';
+import { sheetColumnName, sheetRange, sheetSortValues } from './officeSheetEditing';
 import type { OfficeSession } from './useOfficeSession';
 import { OfficeSuiteToolbar } from './OfficeSuiteToolbar';
 import { OfficeToolbarPopover } from './OfficeToolbarPopover';
@@ -93,6 +93,7 @@ export function OfficeSheetTools({
   }, [active, toolbarHidden]);
   const showExtended = toolbarWidth >= 1180;
   const selected = sheetRange(range);
+  const cells = new Map((sheet.cells ?? []).map((cell) => [cell.cell, cell]));
   const commands =
     session.capabilities?.formatCapabilities?.find((item) => item.format === 'xlsx')?.commands ??
     [];
@@ -192,6 +193,12 @@ export function OfficeSheetTools({
       ]
     });
   };
+  const sort = (descending: boolean) => {
+    if (!selected || locked || !multiple || !commands.includes('setRangeValues')) return;
+    const sorted = sheetSortValues(cells, sheet.sheetId, selected.address, descending, true);
+    if (!sorted) return;
+    void session.run('transact', { commands: [sorted.command] });
+  };
   const actions = [
     {
       command: 'mergeCells',
@@ -206,16 +213,18 @@ export function OfficeSheetTools({
       run: () => execute({ type: 'unmergeCells' }, unmergeRanges)
     },
     {
-      command: 'sortRange',
+      command: 'setRangeValues',
+      sort: true as const,
       label: interfaceCopy('按选区首列升序排序'),
       icon: ArrowDownAZ,
-      run: () => execute({ type: 'sortRange', sortColumn: 1, header: true, descending: false })
+      run: () => sort(false)
     },
     {
-      command: 'sortRange',
+      command: 'setRangeValues',
+      sort: true as const,
       label: interfaceCopy('按选区首列降序排序'),
       icon: ArrowUpAZ,
-      run: () => execute({ type: 'sortRange', sortColumn: 1, header: true, descending: true })
+      run: () => sort(true)
     },
     {
       command: 'setCellFormula',
@@ -232,6 +241,7 @@ export function OfficeSheetTools({
       }
     }
   ];
+  const sortActions = actions.filter((action) => 'sort' in action && action.sort);
   const commandButton = ({ command, label, icon: Icon, run }: (typeof actions)[number]) => (
     <TextButton
       key={label}
@@ -343,14 +353,12 @@ export function OfficeSheetTools({
                   {
                     key: 'sort',
                     label: interfaceCopy('排序'),
-                    children: actions
-                      .filter((action) => action.command === 'sortRange')
-                      .map((action) => ({
-                        key: action.label,
-                        label: action.label,
-                        disabled: locked || !multiple || !commands.includes(action.command),
-                        onClick: action.run
-                      }))
+                    children: sortActions.map((action) => ({
+                      key: action.label,
+                      label: action.label,
+                      disabled: locked || !multiple || !commands.includes(action.command),
+                      onClick: action.run
+                    }))
                   },
                   ...[
                     interfaceCopy('条件格式'),
@@ -451,15 +459,13 @@ export function OfficeSheetTools({
                   label={interfaceCopy('排序')}
                   icon={ArrowDownAZ}
                   items={[
-                    ...actions
-                      .filter((action) => action.command === 'sortRange')
-                      .map((action, index) => ({
-                        key: action.label,
-                        label: index === 0 ? interfaceCopy('升序') : interfaceCopy('降序'),
-                        title: interfaceCopy('{{v0}}，以首行为表头', { v0: action.label }),
-                        disabled: locked || !multiple || !commands.includes(action.command),
-                        onClick: action.run
-                      })),
+                    ...sortActions.map((action, index) => ({
+                      key: action.label,
+                      label: index === 0 ? interfaceCopy('升序') : interfaceCopy('降序'),
+                      title: interfaceCopy('{{v0}}，以首行为表头', { v0: action.label }),
+                      disabled: locked || !multiple || !commands.includes(action.command),
+                      onClick: action.run
+                    })),
                     {
                       key: 'custom-sort',
                       label: interfaceCopy('自定义排序'),

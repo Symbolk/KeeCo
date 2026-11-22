@@ -18,17 +18,15 @@ import {
 } from '@keeco/components/basic';
 import { FileJson, UploadCloud } from 'lucide-react';
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import type { ImportWorkflowResult, WorkflowImportSource } from '@keeco/shared/api/types/workflow';
 import type { WorkflowSpec } from '@keeco/plugins/agents/client/lifecycle';
 import { useImportWorkflow } from '@keeco/plugins/authoring/client/hooks/agentLifecycle';
-import { workflowEditorPath } from './agentRoutes';
 import {
   buildWorkflowKey,
   validAuthoringKey
 } from '@keeco/plugins/authoring/client/agentWorkflow/authoringIdentity';
 import { createInitialWorkflowSpec } from '@keeco/plugins/authoring/client/agentWorkflow/model/agentDraftFactory';
-import './createAgentPage.css';
+import './workflowImport.css';
 
 const { Paragraph, Text } = Typography;
 const { Dragger } = Upload;
@@ -82,8 +80,11 @@ export function buildExternalWorkflowImportSource(
     : { kind: 'bisheng', version: 'bisheng.flow/v1', bisheng: payload };
 }
 
-export function ExternalWorkflowImportForm({ tenantId }: { tenantId: string }) {
-  const navigate = useNavigate();
+export function ExternalWorkflowImportForm({
+  onImported
+}: {
+  onImported(workflowId: string): void;
+}) {
   const { message } = App.useApp();
   const [form] = Form.useForm<ImportWorkflowValues>();
   const importWorkflow = useImportWorkflow();
@@ -151,9 +152,9 @@ export function ExternalWorkflowImportForm({ tenantId }: { tenantId: string }) {
       });
       setResult(imported);
       if (imported.status === 'imported' && imported.workflow) {
+        const workflowId = imported.workflow.id;
         void message.success('工作流导入完成');
-        const path = workflowEditorPath(tenantId, imported.workflow.id);
-        pageDraft.saved(() => navigate(path, { replace: true }));
+        pageDraft.saved(() => onImported(workflowId));
         return;
       }
       void message.warning('导出内容中有无法自动转换的部分');

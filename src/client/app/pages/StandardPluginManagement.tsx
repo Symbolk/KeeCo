@@ -2,27 +2,16 @@ import {
   ConnectAccountRow,
   PluginConnectionSection
 } from '@keeco/components/advanced/market/PluginAccountRow';
-import {
-  refreshPluginInstallations,
-  removablePlugin,
-  revokePluginInstallation
-} from './pluginInstallationActions';
 import { SettingsSection } from '@keeco/components/advanced/PageSkeletons';
-import {
-  MemoryConnectionPanel,
-  MemoryLibraryTools
-} from '@keeco/plugins/memory/client/connectionSettings';
-import { isLinkeeMemRegistration } from '@keeco/plugins/memory/public';
-import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
-import { RevokeMcpApproval } from './RevokeMcpApproval';
 import { Button, Input, PrimaryActionButton, Select, Switch } from '@keeco/components/basic';
+import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import { ChoiceInput } from '@keeco/components/basic/SpecialFields';
-import type { McpConnectionInfo } from '@keeco/contracts';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { pluginStatusLabels } from '@keeco/shared/pluginUI/pluginStatusLabels';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useContext, useId, useState } from 'react';
 import { Download, RotateCw, Trash2 } from 'lucide-react';
+import { useContext, useId, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { apiCommand, apiGet } from '../../shared/api/client';
 import { useAuth } from '../../shared/auth';
@@ -30,64 +19,27 @@ import {
   standardPluginActionFailure,
   standardPluginFailure
 } from '../plugins/catalog/standardFailure';
-import { pluginStatusLabels } from '@keeco/shared/pluginUI/pluginStatusLabels';
 import { ClientPluginFailuresContext } from '../plugins/clientStatus';
+import {
+  refreshPluginInstallations,
+  removablePlugin,
+  revokePluginInstallation
+} from './pluginInstallationActions';
+import { RevokeMcpApproval } from './RevokeMcpApproval';
 import './StandardPluginManagement.css';
 
-type Component = {
-  id: string;
-  name: string;
-  kind: string;
-  descriptor: {
-    config?: {
-      type?: string;
-      url?: string;
-      command?: string;
-      args?: string[];
-      cwd?: string;
-      executableId?: string;
-    };
-  };
-};
-type Snapshot = {
-  memoryEndpoint?: string;
-  managedRevisionDigest?: string;
-  codeApproved?: boolean;
-  installation: {
-    id: string;
-    packageId: string;
-    controlVersion: number;
-    observedState: string;
-    lastError?: string | null;
-  };
-  revision: {
-    packageId: string;
-    packageKey: string;
-    digest: string;
-    originalVersion: string | null;
-    components: Component[];
-  };
-  control: { phase: string; acquisitions: { componentId: string; failure?: string }[] };
-};
-type Approval = {
-  componentId: string;
-  installationId: string;
-  packageDigest: string;
-  revision: number;
-  status: string;
-  addresses: string[];
-  allowPrivateNetwork: boolean;
-  tools: string[];
-  connectionInfo?: McpConnectionInfo;
-  credentialMethod?: 'none' | 'bearer' | 'headers' | 'environment';
-  updatedAt?: string;
-};
-
+import type {
+  ManagedMcpApproval as Approval,
+  CatalogConnectionPresentation,
+  ManagedMcpComponent as Component,
+  ManagedPluginSnapshot as Snapshot
+} from '@keeco/shared/pluginUI/catalogManagement';
+import { catalogMcpPresentation } from '../plugins/catalog/managementContributions';
 export type {
-  Snapshot as ManagedPluginSnapshot,
-  Approval as ManagedMcpApproval,
-  Component as ManagedMcpComponent
-};
+  ManagedMcpApproval,
+  ManagedMcpComponent,
+  ManagedPluginSnapshot
+} from '@keeco/shared/pluginUI/catalogManagement';
 
 export function useManagedInstallation(
   packageKey: string,
@@ -138,7 +90,7 @@ export function StandardPluginManagement({
   digest,
   connectionOnly: singleConnection = false,
   registrySettings,
-  memoryConnection = false,
+  connectionPresentation,
   enablePrompt,
   unavailableDigest,
   headerActions,
@@ -153,7 +105,7 @@ export function StandardPluginManagement({
   digest?: string;
   connectionOnly?: boolean;
   registrySettings?: { publisher?: string | undefined };
-  memoryConnection?: boolean;
+  connectionPresentation?: CatalogConnectionPresentation | undefined;
   enablePrompt?: { title: string; label: string; description: string } | undefined;
   unavailableDigest?: string;
   headerActions?: HTMLElement | null;
@@ -170,14 +122,14 @@ export function StandardPluginManagement({
   const key = ['standard-plugin-management', authSubjectId(user), user?.tenantId, packageKey];
   const state = useManagedInstallation(packageKey, installationId, digest);
   const approvals = useQuery({
-    queryKey: [...key, 'approvals', memoryConnection],
+    queryKey: [...key, 'approvals', connectionPresentation?.key],
     queryFn: ({ signal }) =>
       apiGet<{ data: Approval[] }>('/api/v1/mcp/approvals', {
         signal,
-        ...(memoryConnection ? { query: { scope: 'own' } } : {})
+        ...(connectionPresentation?.ownApprovals ? { query: { scope: 'own' } } : {})
       }),
     enabled: Boolean(
-      (showConnectionEditors || singleConnection || memoryConnection || registrySettings) &&
+      (showConnectionEditors || singleConnection || connectionPresentation || registrySettings) &&
       state.data?.installations.some((row) =>
         row.revision.components.some((component) => component.kind === 'mcp-server')
       )
@@ -186,7 +138,8 @@ export function StandardPluginManagement({
   });
   const [error, setError] = useState<{ id: string; message: string } | null>(null);
   const [busy, setBusy] = useState(false);
-  const refresh = () => refreshPluginInstallations(client, key, memoryConnection);
+  const refresh = () =>
+    refreshPluginInstallations(client, key, connectionPresentation?.refreshKeys);
   const action = async (
     row: Snapshot,
     kind: 'enable' | 'disable' | 'recover' | 'upgrade' | 'revoke'
@@ -253,15 +206,19 @@ export function StandardPluginManagement({
       className={inHeader ? 'plugin-install-feedback' : 'standard-plugin-management'}
       aria-label={inHeader ? undefined : interfaceCopy('插件安装管理')}
     >
-      {!inHeader && !enablePrompt && !memoryConnection && !connectionOnly && !registrySettings && (
-        <h2>
-          {state.data.installations.some((row) =>
-            row.revision.components.some((c) => c.kind === 'mcp-server')
-          )
-            ? interfaceCopy('安装与连接')
-            : interfaceCopy('安装与启停')}
-        </h2>
-      )}
+      {!inHeader &&
+        !enablePrompt &&
+        !connectionPresentation &&
+        !connectionOnly &&
+        !registrySettings && (
+          <h2>
+            {state.data.installations.some((row) =>
+              row.revision.components.some((c) => c.kind === 'mcp-server')
+            )
+              ? interfaceCopy('安装与连接')
+              : interfaceCopy('安装与启停')}
+          </h2>
+        )}
       {state.isError && (
         <p role="alert">
           {interfaceCopy('无法确认最新安装状态。已有内容已保留，请刷新后继续。')}{' '}
@@ -338,58 +295,26 @@ export function StandardPluginManagement({
               />
             );
           };
-          if (memoryConnection) {
-            const declared = row.revision.components.find(
-              (c) =>
-                c.kind === 'mcp-server' &&
-                (!componentId || c.id === componentId) &&
-                isLinkeeMemRegistration(row.revision.packageKey, c.id)
-            );
-            const component =
-              declared && row.memoryEndpoint
-                ? {
-                    ...declared,
-                    descriptor: {
-                      ...declared.descriptor,
-                      config: { ...declared.descriptor.config, url: row.memoryEndpoint }
-                    }
-                  }
-                : declared;
-            if (component?.descriptor.config?.url) {
-              if (!approvals.isSuccess) return editor(component, true);
-              const approval = currentApproval(component);
-              const serviceIssue = componentFailures.find(
-                (item) => item.componentId === component.id
-              )?.failure;
-              const issue = serviceIssue ?? row.installation.lastError;
-              return (
-                <MemoryConnectionPanel
-                  key={row.installation.id + ':' + (approval?.revision ?? 0)}
-                  status={row.installation.observedState}
-                  phase={row.control.phase}
-                  version={row.revision.originalVersion}
-                  endpoint={component.descriptor.config.url}
-                  approval={approval}
-                  serviceIssue={serviceIssue}
-                  diagnosis={issue ? standardPluginFailure(issue) : undefined}
-                  revoke={
-                    approval && (
-                      <RevokeMcpApproval
-                        grant={approval}
-                        name={component.name}
-                        disabled={busy || state.isError}
-                      />
-                    )
-                  }
-                  actionError={error?.id === row.installation.id ? error.message : undefined}
-                  busy={busy || state.isError}
-                  act={(kind) => action(row, kind)}
-                >
-                  {editor(component, true)}
-                </MemoryConnectionPanel>
-              );
-            }
-          }
+          const connectionView = connectionPresentation?.render({
+            snapshot: row,
+            componentId,
+            approvalReady: approvals.isSuccess,
+            currentApproval,
+            editor,
+            failures: componentFailures,
+            describeFailure: standardPluginFailure,
+            revoke: (component, approval) => (
+              <RevokeMcpApproval
+                grant={approval}
+                name={component.name}
+                disabled={busy || state.isError}
+              />
+            ),
+            busy: busy || state.isError,
+            actionError: error?.id === row.installation.id ? error.message : undefined,
+            act: (kind) => action(row, kind)
+          });
+          if (connectionView) return connectionView;
           const removeLabel = interfaceCopy(
             connectionOnly ? '移除 MCP 服务' : inHeader ? '卸载' : '移除安装'
           );
@@ -618,11 +543,13 @@ function McpApprovalForm({
     }
     return '';
   });
-  const library = isLinkeeMemRegistration(snapshot.revision.packageKey, component.id);
+  const presentation = catalogMcpPresentation(snapshot.revision.packageKey, component.id);
   const [privateNetwork, setPrivateNetwork] = useState(approval?.allowPrivateNetwork ?? false);
   const [credential, setCredential] = useState('');
   const [method, setMethod] = useState(
-    library && !stdio && approval?.status !== 'approved' ? 'bearer' : 'preserve'
+    !stdio && approval?.status !== 'approved'
+      ? (presentation?.defaultCredentialMethod ?? 'preserve')
+      : 'preserve'
   );
   const [headerName, setHeaderName] = useState('X-API-Key');
   const methodLabels = {
@@ -720,13 +647,8 @@ function McpApprovalForm({
       {!compact && (
         <>
           {!connectionOnly && <h2>{component.name}</h2>}
-          {library && active && approval?.status === 'approved' && !!approval.tools.length && (
-            <>
-              <p>{interfaceCopy('在会话的插件列表中选择这个记忆库，即可使用已连接的工具。')}</p>
-              <MemoryLibraryTools tools={approval.tools} />
-            </>
-          )}
-          {!library && !!approval?.tools.length && (
+          {presentation?.tools?.({ active, approval })}
+          {!presentation?.tools && !!approval?.tools.length && (
             <ul aria-label={interfaceCopy('服务提供的工具')}>
               {approval.tools.map((name) => (
                 <li key={name}>{name}</li>

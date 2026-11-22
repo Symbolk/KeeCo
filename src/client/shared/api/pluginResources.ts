@@ -1,30 +1,25 @@
 import type {
+  AppStoreApplication,
+  AppStoreCategory,
   AppStoreConfigurationGraphInput,
+  AppStoreControlInput,
   AppStoreInstallation,
+  appStoreInstallationDetailSchema,
+  AppStoreItem,
   AppStorePlan,
   AppStorePlanInput,
-  AppStoreControlInput,
-  AppStoreCategory,
-  AppStoreItem,
-  AppStoreVersion,
-  SystemCalendarRequest,
-  AppStoreApplication,
-  appStoreInstallationDetailSchema
+  AppStoreVersion
 } from '@keeco/contracts';
-import type { z } from 'zod';
 import {
   appStoreConfigurationGraphSchema,
-  appStoreSessionSelectionSchema,
-  appStoreSessionSelectionInputSchema,
   appStoreCredentialOptionsSchema,
   appStoreCredentialReferenceSchema,
-  appStoreUsageSchema,
+  appStoreSessionSelectionInputSchema,
+  appStoreSessionSelectionSchema,
   appStoreUninstallImpactSchema,
-  appStoreFeishuCalendarsSchema,
-  appStoreFeishuAuthorizationSchema,
-  appStoreFeishuPlatformSchema,
-  systemCalendarReply
+  appStoreUsageSchema
 } from '@keeco/contracts';
+import type { z } from 'zod';
 import { apiCommand, apiGet } from './client';
 
 export interface PluginResourceDetail {
@@ -41,42 +36,9 @@ export interface PluginResourceDetail {
 export type PluginResourceInstallationDetail = z.infer<typeof appStoreInstallationDetailSchema>;
 export type PluginResourceSessionCapacity = z.infer<typeof appStoreSessionSelectionInputSchema>;
 
-function resourceClient(root: string) {
+export function createPluginResourceClient(root: string) {
   return {
-    feishuPlatform: async (id: string, signal?: AbortSignal) =>
-      appStoreFeishuPlatformSchema.parse(
-        await apiGet<unknown>(`${root}/installations/${encodeURIComponent(id)}/feishu-platform`, {
-          signal,
-          inheritTenantScope: false
-        })
-      ),
-    feishuAuthorization: async (
-      id: string,
-      signal?: AbortSignal,
-      operation?: 'read' | 'update' | 'delete'
-    ) =>
-      appStoreFeishuAuthorizationSchema.parse(
-        await apiGet<unknown>(
-          `${root}/installations/${encodeURIComponent(id)}/feishu-authorization`,
-          { signal, inheritTenantScope: false, ...(operation ? { query: { operation } } : {}) }
-        )
-      ),
-    feishuCalendars: async (id: string, signal?: AbortSignal) =>
-      appStoreFeishuCalendarsSchema.parse(
-        await apiCommand<unknown>(
-          `${root}/installations/${encodeURIComponent(id)}/feishu-calendars`,
-          { operation: 'list-calendars' },
-          { signal, inheritTenantScope: false }
-        )
-      ),
-    systemCalendar: async (id: string, request: SystemCalendarRequest, signal?: AbortSignal) =>
-      systemCalendarReply.parse(
-        await apiCommand<unknown>(
-          `/api/v1/plugins/installations/${encodeURIComponent(id)}/system-calendar`,
-          request,
-          { signal, inheritTenantScope: false }
-        )
-      ),
+    root,
     updates: (signal?: AbortSignal) =>
       apiGet<{ itemIds: string[] }>(`${root}/updates`, {
         signal,
@@ -212,8 +174,4 @@ function resourceClient(root: string) {
       })
   };
 }
-export const pluginResourcesApi = resourceClient('/api/v1/plugin-resources');
-export const feishuCalendarClient = (pluginInstallationId: string) =>
-  resourceClient(
-    `/api/v1/plugins/installations/${encodeURIComponent(pluginInstallationId)}/feishu-calendar`
-  );
+export const pluginResourcesApi = createPluginResourceClient('/api/v1/plugin-resources');

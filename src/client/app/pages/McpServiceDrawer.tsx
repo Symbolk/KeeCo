@@ -1,13 +1,14 @@
 import { CapabilityRecordHeader } from '@keeco/components/advanced/market/PluginDetailLayout';
-import { useState } from 'react';
-import type { McpRegistryEntry } from '@keeco/contracts';
 import { Drawer, InlineTabs, Tag } from '@keeco/components/basic';
+import type { McpRegistryEntry } from '@keeco/contracts';
 import { CapabilityCatalogMark } from '@keeco/shared/icons/CapabilityCatalogMark';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { pluginStatusLabels } from '@keeco/shared/pluginUI/pluginStatusLabels';
+import { useState } from 'react';
+import { catalogConnectionPresentation } from '../plugins/catalog/managementContributions';
+import { localText } from './pluginLibraryPresentation';
 import { PluginMcpSharing } from './PluginMcpSharing';
 import { PluginMemberTags } from './PluginMemberTags';
-import { localText } from './pluginLibraryPresentation';
 import { StandardPluginManagement, useManagedInstallation } from './StandardPluginManagement';
 
 export type ManagedService = Exclude<McpRegistryEntry, { kind: 'discovered' }>;
@@ -95,7 +96,11 @@ export function McpServiceDrawer({
           packageKey={packageKey}
           installationId={installationId}
           registrySettings={{ publisher: entry.packageSource?.publisher }}
-          memoryConnection={entry.kind === 'connection' && !!entry.memoryLibrary}
+          connectionPresentation={
+            entry.kind === 'connection'
+              ? catalogConnectionPresentation(packageKey, entry.componentId)
+              : undefined
+          }
           connectionOnly={
             entry.kind === 'connection' && /^custom-mcp-[a-f0-9]{40}$/.test(packageKey)
           }

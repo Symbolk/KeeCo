@@ -1,23 +1,24 @@
-import { CalendarDays } from 'lucide-react';
 import { PluginConnectionRow } from '@keeco/components/advanced/market/PluginConnectionRow';
-import { useAuth } from '@keeco/shared/auth';
-import { authSubjectId } from '@keeco/shared/auth/subject';
-import { useMemo } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@keeco/components/basic';
+import type { AppStoreInstallation } from '@keeco/contracts';
+import { FeishuSourceAccount } from '@keeco/plugins/connections/client/CredentialReferenceField';
 import {
   PluginResourceContext,
   usePluginResourceClient
 } from '@keeco/shared/api/pluginResourceContext';
-import { feishuCalendarClient } from '@keeco/shared/api/pluginResources';
-import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
-import { FeishuSourceAccount } from '@keeco/plugins/connections/client/CredentialReferenceField';
 import type {
   PluginResourceDetail,
   PluginResourceInstallationDetail
 } from '@keeco/shared/api/pluginResources';
+import { useAuth } from '@keeco/shared/auth';
+import { authSubjectId } from '@keeco/shared/auth/subject';
+import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
+import { installationStatus } from '@keeco/shared/pluginUI/installationStatus';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { CalendarDays } from 'lucide-react';
 import type { ComponentType } from 'react';
-import type { AppStoreInstallation } from '@keeco/contracts';
+import { useMemo } from 'react';
+import { feishuCalendarClient } from './resourceApi';
 
 interface ResourceControls {
   Actions: ComponentType<{
@@ -29,7 +30,6 @@ interface ResourceControls {
   }>;
   Settings: ComponentType<{ installation: PluginResourceInstallationDetail; queryScope: string[] }>;
 }
-import { installationStatus } from '@keeco/shared/pluginUI/installationStatus';
 
 /** Data-source records retain their original credentials, grants and encrypted containers. */
 export function FeishuCalendarSources({

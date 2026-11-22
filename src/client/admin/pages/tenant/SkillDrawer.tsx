@@ -1,4 +1,3 @@
-import { SkillProfileEditor } from '@keeco/plugins/skills/client/SkillProfileEditor';
 import {
   Alert,
   App,
@@ -11,6 +10,12 @@ import {
 } from '@keeco/components/basic';
 import { tenantSkillsApi } from '@keeco/plugins/skills/client/api/endpoints';
 import {
+  useRevokeTenantSkillRevision,
+  useTenantSkillRevision
+} from '@keeco/plugins/skills/client/hooks/skills';
+import { SkillProfileEditor } from '@keeco/plugins/skills/client/SkillProfileEditor';
+import SkillRevisionEditorModal from '@keeco/plugins/skills/client/SkillRevisionEditorModal';
+import {
   type ApiError,
   type SkillManifestView,
   type TenantSkillRevisionView,
@@ -19,16 +24,11 @@ import {
 import { useAssetDisplay } from '@keeco/shared/assetLocalization';
 import { formatActivityDateTime, formatFullDateTime } from '@keeco/shared/format';
 import { queryKeys } from '@keeco/shared/hooks';
-import {
-  useRevokeTenantSkillRevision,
-  useTenantSkillRevision
-} from '@keeco/plugins/skills/client/hooks/skills';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import remarkGfm from 'remark-gfm';
-import SkillRevisionEditorModal from './SkillRevisionEditorModal';
 import { skillFiles, skillOrigins, skillSourceOwner, skillStates } from './skillCatalog';
 
 export default function SkillDetail({ skillId, onBack }: { skillId: string; onBack: () => void }) {

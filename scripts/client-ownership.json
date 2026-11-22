@@ -237,6 +237,10 @@
     "src/client/components/advanced/genui/BaiduSearchCard.tsx": "packages/plugins/src/modules/interactions/client/SearchCard.tsx",
     "src/client/components/advanced/genui/SearchCard.css": "packages/plugins/src/modules/interactions/client/SearchCard.css",
     "src/client/app/pages/FeishuCalendarSources.tsx": "packages/plugins/src/modules/feishu/src/client/FeishuCalendarSources.tsx",
-    "src/client/shared/domain/officeActions.ts": "packages/plugins/src/modules/office/client/officeActions.ts"
+    "src/client/shared/domain/officeActions.ts": "packages/plugins/src/modules/office/client/officeActions.ts",
+    "src/client/admin/pages/tenant/SkillRevisionEditorModal.tsx": "packages/plugins/src/modules/skills/client/SkillRevisionEditorModal.tsx",
+    "src/client/admin/pages/tenant/skillRevisionDraft.ts": "packages/plugins/src/modules/skills/client/skillRevisionDraft.ts",
+    "src/client/admin/pages/tenant/agents/workflowImport.tsx": "packages/plugins/src/modules/authoring/client/workflowImport.tsx",
+    "src/client/admin/pages/tenant/agents/createAgentPage.css": "packages/plugins/src/modules/authoring/client/workflowImport.css"
   }
 }

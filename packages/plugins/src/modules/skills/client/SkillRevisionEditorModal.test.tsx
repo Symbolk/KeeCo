@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { App } from 'antd';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { TenantSkillView } from '@keeco/shared/api';
-import SkillRevisionEditorModal from './SkillRevisionEditorModal';
+import SkillRevisionEditorModal from '@keeco/plugins/skills/client/SkillRevisionEditorModal';
 
 const mocks = vi.hoisted(() => ({
   read: vi.fn(),

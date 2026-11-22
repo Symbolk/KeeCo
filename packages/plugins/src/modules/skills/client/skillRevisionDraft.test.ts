@@ -6,7 +6,7 @@ import {
   skillRevisionUploadPlan,
   validateSkillRevisionDraft,
   type SkillRevisionDraftValues
-} from './skillRevisionDraft';
+} from '@keeco/plugins/skills/client/skillRevisionDraft';
 
 function draft(overrides: Partial<SkillRevisionDraftValues> = {}): SkillRevisionDraftValues {
   return {

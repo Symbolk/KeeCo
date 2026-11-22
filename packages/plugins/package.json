@@ -2650,6 +2650,31 @@
       "types": "./dist/modules/connections/channels/telegram.d.ts",
       "import": "./dist/modules/connections/channels/telegram.js"
     },
+    "./skills/client/SkillRevisionEditorModal": {
+      "types": "./src/modules/skills/client/SkillRevisionEditorModal.tsx",
+      "browser": "./src/modules/skills/client/SkillRevisionEditorModal.tsx",
+      "import": "./src/modules/skills/client/SkillRevisionEditorModal.tsx"
+    },
+    "./skills/client/skillRevisionDraft": {
+      "types": "./src/modules/skills/client/skillRevisionDraft.ts",
+      "browser": "./src/modules/skills/client/skillRevisionDraft.ts",
+      "import": "./src/modules/skills/client/skillRevisionDraft.ts"
+    },
+    "./feishu/client/resourceApi": {
+      "types": "./src/modules/feishu/src/client/resourceApi.ts",
+      "browser": "./src/modules/feishu/src/client/resourceApi.ts",
+      "import": "./src/modules/feishu/src/client/resourceApi.ts"
+    },
+    "./feishu/client/useFeishuResourceClient": {
+      "types": "./src/modules/feishu/src/client/useFeishuResourceClient.ts",
+      "browser": "./src/modules/feishu/src/client/useFeishuResourceClient.ts",
+      "import": "./src/modules/feishu/src/client/useFeishuResourceClient.ts"
+    },
+    "./authoring/client/workflowImport": {
+      "types": "./src/modules/authoring/client/workflowImport.tsx",
+      "browser": "./src/modules/authoring/client/workflowImport.tsx",
+      "import": "./src/modules/authoring/client/workflowImport.tsx"
+    },
     "./klein/host/workflow": {
       "types": "./dist/modules/klein/host/workflow.d.ts",
       "import": "./dist/modules/klein/host/workflow.js"
@@ -2697,6 +2722,10 @@
     "./composition/generated-installation-contracts": {
       "types": "./dist/composition/generated-installation-contracts.d.ts",
       "import": "./dist/composition/generated-installation-contracts.js"
+    },
+    "./authoring/client/workflowImport.css": {
+      "browser": "./src/modules/authoring/client/workflowImport.css",
+      "import": "./src/modules/authoring/client/workflowImport.css"
     },
     "./data/host/archives": {
       "types": "./dist/modules/data/host/archives.d.ts",
@@ -2785,6 +2814,16 @@
     "./memory/host/registry": {
       "types": "./dist/modules/memory/host/registry.d.ts",
       "import": "./dist/modules/memory/host/registry.js"
+    },
+    "./memory/client/catalogManagement": {
+      "types": "./src/modules/memory/client/catalogManagement.tsx",
+      "browser": "./src/modules/memory/client/catalogManagement.tsx",
+      "import": "./src/modules/memory/client/catalogManagement.tsx"
+    },
+    "./memory/client/catalogFailure": {
+      "types": "./src/modules/memory/client/catalogFailure.ts",
+      "browser": "./src/modules/memory/client/catalogFailure.ts",
+      "import": "./src/modules/memory/client/catalogFailure.ts"
     },
     "./memory/host/server": {
       "types": "./dist/modules/memory/host/server.d.ts",

@@ -1,6 +1,6 @@
 {
-  "release": "keeco-c8545b68318e",
-  "sourceDigest": "c8545b68318eb6dd6f9493c5fe1a06752e24f2d82c9addcd2aefa56f59f43a27",
+  "release": "keeco-dabfdf9d0714",
+  "sourceDigest": "dabfdf9d0714d3f44708d4779a46348fc07dae41b6040520928588ea098ee876",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -16216,7 +16216,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeWordPageSettings.tsx",
-      "sha256": "a8482b3f939fc5f85826700b68f58be556d75a9b8ac74c72fa65b1157931e9d7"
+      "sha256": "811e0a1b187cf80a8ebb9d27c9da5d7739a1fe4443ba1fd81a2d56538dd36db9"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeWordPictureTools.test.tsx",

@@ -83,6 +83,11 @@ export function OfficeWordPageSettings({
             size="small"
             aria-label={label}
             min={key === 'width' || key === 'height' ? 0.1 : 0}
+            max={
+              key === 'top' || key === 'bottom' || key === 'left' || key === 'right'
+                ? 288 * centimeters[unit]
+                : undefined
+            }
             step={0.1}
             precision={2}
             value={values[key] / centimeters[unit]}

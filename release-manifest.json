@@ -1,6 +1,6 @@
 {
-  "release": "keeco-4ff9e670795a",
-  "sourceDigest": "4ff9e670795af78924c85bd01733704256482cd8d7bf683fa589613f03fcb256",
+  "release": "keeco-5f0226691246",
+  "sourceDigest": "5f0226691246640e77f3bb48359e1bdcb3a599a49c8d1472c650193a623b09e1",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -6632,7 +6632,7 @@
     },
     {
       "file": "packages/evaluation/src/skill-runner.ts",
-      "sha256": "b0addb2874a7e248b4f9b8283ae1723df35a8d68f438a6272cdcb6a4e0aba2e4"
+      "sha256": "f4f6044b98828a0bd9dea2b11ec0ad69c783c9fc488b815270ca578150656b60"
     },
     {
       "file": "packages/evaluation/src/store.ts",

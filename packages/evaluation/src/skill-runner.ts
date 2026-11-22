@@ -30,7 +30,27 @@ export const runSkillBenchmark: SkillBenchmarkRunner = async (input) => {
     modelFingerprint = answer.modelFingerprint;
     totalTokens += answer.totalTokens;
     input.onTrace({ step, answer });
-    const action = actionSchema.parse(JSON.parse(answer.content));
+    let decoded: unknown;
+    try {
+      decoded = JSON.parse(answer.content);
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+    }
+    const parsed = actionSchema.safeParse(decoded);
+    if (!parsed.success) {
+      // A malformed response still consumes this step, its tokens and the parent
+      // reservation. Give the model protocol feedback within the SAME budget;
+      // never extract or execute a command from surrounding prose.
+      const feedback = {
+        invalidAction: answer.content.slice(0, 16000),
+        error:
+          'invalid_action: Return exactly one JSON object with no surrounding text: {"command":"bash command"} or {"done":true}.'
+      };
+      input.onTrace({ step, feedback });
+      transcript.push(feedback);
+      continue;
+    }
+    const action = parsed.data;
     if ('done' in action)
       return {
         totalTokens,

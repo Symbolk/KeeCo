@@ -2073,7 +2073,8 @@ export function useSelfExecutionModels(
       enabled ? requestedProviders.filter((_, index) => personalQueries[index]?.isSuccess) : []
     );
     for (const model of directory.data ?? []) {
-      if (loadedProviders.has(model.providerId)) continue;
+      if (!model.modelId.startsWith('connected/') && loadedProviders.has(model.providerId))
+        continue;
       // Connected resources use the scoped execution reference. Local rows carry
       // a catalog entity ID which is also the stored default and restored selection.
       const catalogId =
@@ -2164,8 +2165,32 @@ export function useSelfExecutionModels(
     void qc.invalidateQueries({ queryKey: providerQueryKey(providerId), exact: true });
   }
 
+  const selected = data.find(
+    (model) => (model.modelCatalogId || model.modelId) === selectedModelId
+  );
+  const personalProviderId = selectedModelId?.startsWith('personal/')
+    ? selectedModelId.split('/')[1]
+    : undefined;
+  const provider = personalProviders.find((p) => p.id === personalProviderId);
+  const complete =
+    directory.isSuccess &&
+    !directory.isFetching &&
+    (!enabled ||
+      selectedModelId?.startsWith('connected/') ||
+      (providers.isSuccess &&
+        !providers.isFetching &&
+        (personalProviderId
+          ? !provider ||
+            (provider.modelsLoaded && !provider.loading && !provider.error && !provider.warning)
+          : selectedCatalog.isSuccess && !selectedCatalog.isFetching)));
   return {
     ...directory,
+    selectedModelUnavailable: Boolean(
+      selectedModelId &&
+      selectedModelId !== 'auto' &&
+      complete &&
+      (!selected || selected.unavailableReason)
+    ),
     data: directory.data || enabled ? data.map(displayAsset) : undefined,
     providers: personalProviders,
     providersError: enabled && providers.isError ? '个人供应商加载失败' : undefined,

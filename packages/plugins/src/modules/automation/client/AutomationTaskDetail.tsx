@@ -1,9 +1,8 @@
 import { timezoneLabel } from './automationTimezones';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { Button, Modal, Typography } from '@keeco/components/basic';
-import { QueryState } from '@keeco/components/basic';
+import { Button, Modal, QueryState, SystemCard, Typography } from '@keeco/components/basic';
 import type { ApiError } from '@keeco/shared/api/errors';
-import { Pause, Play, History, ChevronRight, Trash2 } from 'lucide-react';
+import { Pause, Play, ChevronRight, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -28,7 +27,7 @@ export interface AutomationTaskDetailProps {
   onToggleEnabled: (task: AutomationTask, enabled: boolean) => void;
   /** Performs the delete directly; the detail view owns the confirmation copy. */
   onRemove: (task: AutomationTask) => void;
-  onAllRuns: (task: AutomationTask) => void;
+  allRunsPath: string;
   onEnablementNotice: (text: string) => void;
 }
 
@@ -48,7 +47,7 @@ export function AutomationTaskDetail({
   onEdit,
   onToggleEnabled,
   onRemove,
-  onAllRuns,
+  allRunsPath,
   onEnablementNotice
 }: AutomationTaskDetailProps) {
   useInterfaceLanguage();
@@ -108,8 +107,8 @@ export function AutomationTaskDetail({
   }
 
   return (
-    <article className="automation-detail" aria-label={interfaceCopy('自动化任务详情')}>
-      <header className="automation-detail-header">
+    <article className="automation-task-detail" aria-label={interfaceCopy('自动化任务详情')}>
+      <header className="automation-task-heading">
         <Title level={2}>{task.name}</Title>
         <div className="automation-detail-meta">
           <TaskStatus enabled={task.enabled} />
@@ -118,8 +117,48 @@ export function AutomationTaskDetail({
         </div>
       </header>
 
-      <section className="automation-detail-section" aria-label={interfaceCopy('任务内容')}>
-        <Title level={3}>{interfaceCopy('任务内容')}</Title>
+      <SystemCard
+        title={interfaceCopy('任务内容')}
+        footer={
+          <div className="automation-detail-actions">
+            {task.enabled ? (
+              <Button
+                type="text"
+                icon={<Pause size={15} />}
+                loading={changing}
+                onClick={() => setConfirmation({ kind: 'pause', task })}
+              >
+                {interfaceCopy('暂停任务')}
+              </Button>
+            ) : (
+              <Button
+                type="text"
+                icon={<Play size={15} />}
+                loading={changing}
+                onClick={() => {
+                  if (!task.agentId?.trim() && !task.resources?.length) {
+                    onEnablementNotice(interfaceCopy('启用前请选择执行智能体'));
+                    onEdit(task);
+                    return;
+                  }
+                  setConfirmation({ kind: 'restore', task });
+                }}
+              >
+                {interfaceCopy('恢复任务')}
+              </Button>
+            )}
+            <Button
+              color="danger"
+              variant="text"
+              disabled={changing}
+              icon={<Trash2 size={15} />}
+              onClick={() => setConfirmation({ kind: 'delete', task })}
+            >
+              {interfaceCopy('删除任务')}
+            </Button>
+          </div>
+        }
+      >
         <p className="automation-detail-prompt">{task.prompt}</p>
         <dl className="automation-detail-fields">
           <div>
@@ -155,21 +194,23 @@ export function AutomationTaskDetail({
             <dd>{interfaceCopy(task.notifyOnCompletion ? '已开启' : '已关闭')}</dd>
           </div>
         </dl>
-      </section>
-      <section className="automation-detail-section" aria-label={interfaceCopy('最近运行')}>
-        <div className="automation-section-heading">
-          <Title level={3}>{interfaceCopy('最近运行')}</Title>
-          <Button variant="outlined" icon={<History size={15} />} onClick={() => onAllRuns(task)}>
+      </SystemCard>
+      <SystemCard
+        title={interfaceCopy('最近运行')}
+        action={
+          <Link className="automation-history-link" to={allRunsPath}>
             {interfaceCopy('运行记录')}
-          </Button>
-        </div>
+            <ChevronRight size={16} aria-hidden />
+          </Link>
+        }
+      >
         <QueryState
           isLoading={runsLoading}
           error={runsError}
           data={recentRuns}
           isEmpty={(data) => !data.length}
           onRetry={runsRetry}
-          empty={<p className="automation-muted">{interfaceCopy('暂无运行记录')}</p>}
+          empty={<p className="automation-runs-empty">{interfaceCopy('暂无运行记录')}</p>}
         >
           {(data) =>
             data.map((run) => (
@@ -181,42 +222,7 @@ export function AutomationTaskDetail({
             ))
           }
         </QueryState>
-      </section>
-      <div className="automation-detail-actions">
-        {task.enabled ? (
-          <Button
-            variant="outlined"
-            icon={<Pause size={15} />}
-            loading={changing}
-            onClick={() => setConfirmation({ kind: 'pause', task })}
-          >
-            {interfaceCopy('暂停任务')}
-          </Button>
-        ) : (
-          <Button
-            variant="outlined"
-            icon={<Play size={15} />}
-            loading={changing}
-            onClick={() => {
-              if (!task.agentId?.trim() && !task.resources?.length) {
-                onEnablementNotice(interfaceCopy('启用前请选择执行智能体'));
-                onEdit(task);
-                return;
-              }
-              setConfirmation({ kind: 'restore', task });
-            }}
-          >
-            {interfaceCopy('恢复任务')}
-          </Button>
-        )}
-        <Button
-          type="text"
-          icon={<Trash2 size={15} />}
-          onClick={() => setConfirmation({ kind: 'delete', task })}
-        >
-          {interfaceCopy('删除任务')}
-        </Button>
-      </div>
+      </SystemCard>
       {confirmation && confirmCopy ? (
         <Modal
           open

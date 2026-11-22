@@ -1,5 +1,5 @@
 import { ModelUsageHistory } from './ModelUsageHistory';
-import { Button, ContentState, Modal, UnifiedSearchInput } from '@keeco/components/basic';
+import { Button, Modal, UnifiedSearchInput } from '@keeco/components/basic';
 import { useEffect, useRef, useState } from 'react';
 import { SlidersHorizontal } from 'lucide-react';
 import {
@@ -17,7 +17,6 @@ import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContex
 import { useSettingsLayout } from '@keeco/components/advanced/SettingsLayout';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
-import { useSelfExecutionModels } from '@keeco/shared/hooks';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { PersonalModelSettings } from '../pages/PersonalModelSettings';
 import { ModelRoutingSettings } from '../shells/ModelRoutingSettings';
@@ -133,7 +132,7 @@ export default function ModelSettingsPage() {
           {
             key: 'routing',
             label: interfaceCopy('自动路由'),
-            children: <RoutingPanel />
+            children: <ModelRoutingSettings subjectId={subjectId} />
           }
         ]}
       />
@@ -243,39 +242,6 @@ function ProviderSettingsConnection({
           />
         </Modal>
       )}
-    </div>
-  );
-}
-
-function RoutingPanel() {
-  const { user, status } = useAuth();
-  const subjectId = authSubjectId(user);
-  const models = useSelfExecutionModels({
-    enabled: status === 'authenticated',
-    includePersonalProviders: true,
-    scopeKey: subjectId
-  });
-  if (models.isLoading) return <ContentState busy title={interfaceCopy('正在加载模型')} />;
-  if (models.isError)
-    return (
-      <ContentState
-        tone="error"
-        title={interfaceCopy('模型加载失败')}
-        actions={<Button onClick={() => void models.refetch()}>{interfaceCopy('重试')}</Button>}
-      />
-    );
-  return (
-    <div className="keeco-appearance">
-      <ModelRoutingSettings
-        subjectId={subjectId}
-        models={(models.data ?? []).map((model) => ({
-          value: model.modelCatalogId || model.modelId,
-          label: model.displayName || model.modelId,
-          disabled: Boolean(model.unavailableReason),
-          modelOrigin: model.modelOrigin,
-          enterpriseProvided: model.enterpriseProvided
-        }))}
-      />
     </div>
   );
 }

@@ -12,6 +12,8 @@ export interface ModelSelectionRequest {
   readonly sessionId?: string;
   readonly role: ModelSelectionInput['role'];
   readonly explicitKey?: string;
+  /** Explicit generation controls must retain their protocol semantics across models. */
+  readonly requireMatchingParameterProfile?: boolean;
   readonly idempotencyKey: string;
 }
 export interface SessionModelSelectionPort {
@@ -82,6 +84,8 @@ export function createSessionModelSelectionPort(options: {
       if (
         !candidate ||
         (stable.explicitKey && result.key !== stable.explicitKey) ||
+        candidate.contextWindowTokens === null ||
+        candidate.maxOutputTokens === null ||
         candidate.contextWindowTokens < input.inputTokens + input.outputTokens ||
         candidate.maxOutputTokens < input.outputTokens ||
         input.requiredCapabilities.some(

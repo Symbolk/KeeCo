@@ -1,4 +1,5 @@
 import type { Context, Plugin } from '@keeco/cordis';
+import { HarnessError } from '@keeco/harness/runtime/types';
 import type { SqliteDatabase } from '@keeco/storage/local';
 import { executionValueDigest } from '@keeco/agent-runtime';
 import { newEntityId } from '@keeco/ids';
@@ -255,7 +256,10 @@ export function createProjectShellPlugin(
                 (request.fileRootId ?? request.projectId) !== scope.projectId ||
                 request.folderRevision !== scope.folderRevision
               )
-                throw Error('项目或绑定目录已变化，请读取当前项目上下文后重新确认命令。');
+                throw new HarnessError(
+                  '项目或绑定目录已变化，命令尚未执行。请读取当前项目上下文后重新确认命令。',
+                  'DISPATCH_REFUSED'
+                );
               return shell.run(scope, request, signal);
             }
             case 'project.shell.wait': {

@@ -1,3 +1,4 @@
+import { draftModelCatalogIds, type DraftModelCatalog } from './draft-model-catalog.js';
 import {} from '@keeco/contracts';
 import { assetLocalization } from '@keeco/contracts';
 import type { Principal } from '@keeco/contracts';
@@ -26,6 +27,7 @@ export interface AgentPlatformActor {
 }
 
 export interface AgentPlatformRouteOptions {
+  modelPins?: DraftModelCatalog;
   service: AgentAuthoringService;
   resolveActor: (request: FastifyRequest) => AgentPlatformActor | Promise<AgentPlatformActor>;
   /** Host-resolved identity; never read a principal or ownership claim from the body. */
@@ -218,7 +220,15 @@ export function registerAgentPlatformRoutes(
   app.get('/api/v1/agents/draft', async (request, reply) => {
     const who = await resolveActor(request);
     try {
-      return toDraftView(await service.getDraft(who.tenantId, agentIdOf(request)));
+      const draft = await service.getDraft(who.tenantId, agentIdOf(request));
+      return {
+        ...toDraftView(draft),
+        ...(await draftModelCatalogIds(
+          options.modelPins,
+          who.tenantId,
+          draft.spec.dependencyRequirements
+        ))
+      };
     } catch (error) {
       if (sendError(error, request, reply)) return reply;
       throw error;

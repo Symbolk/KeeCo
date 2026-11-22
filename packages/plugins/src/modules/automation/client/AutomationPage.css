@@ -254,7 +254,6 @@
 .automation-detail-fields dd {
   margin: 0;
 }
-.automation-section-heading,
 .automation-recent-run,
 .automation-switch-setting {
   display: flex;
@@ -273,10 +272,70 @@
   color: var(--keeco-color-text-body);
   text-decoration: none;
 }
-.automation-detail-actions {
+.automation-task-shell {
+  background: var(--keeco-color-bg-layout);
+}
+.automation-task-detail {
+  display: grid;
+  gap: var(--keeco-space-4);
+  max-width: var(--keeco-width-reading);
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+}
+.automation-task-heading {
+  display: grid;
+  gap: var(--keeco-space-1);
+  padding-bottom: var(--keeco-space-1);
+}
+.automation-task-heading h2 {
+  margin: 0;
+  font-size: var(--keeco-font-title);
+  font-weight: var(--keeco-weight-strong);
+  line-height: var(--keeco-leading-title);
+}
+.automation-task-detail .automation-detail-prompt {
+  margin: 0 0 var(--keeco-space-4);
+}
+.automation-task-detail .automation-detail-fields {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--keeco-space-6);
+  row-gap: var(--keeco-space-3);
+  padding-top: var(--keeco-space-4);
+  border-top: 1px solid var(--automation-line);
+}
+.automation-task-detail .automation-detail-fields > div {
+  grid-template-columns: minmax(0, 6em) minmax(0, 1fr);
+}
+.automation-detail-actions,
+.automation-history-link {
   display: flex;
+  align-items: center;
+  gap: var(--keeco-space-1);
+}
+.automation-detail-actions {
+  justify-content: space-between;
   flex-wrap: wrap;
-  gap: var(--keeco-space-3);
+}
+.automation-history-link {
+  color: var(--keeco-color-primary);
+  text-decoration: none;
+  min-height: var(--keeco-space-8);
+}
+.automation-history-link:hover {
+  text-decoration: underline;
+}
+.automation-runs-empty {
+  margin: 0;
+  padding-block: var(--keeco-space-3);
+  color: var(--automation-muted);
+}
+.automation-recent-run + .automation-recent-run {
+  border-top: 1px solid var(--automation-line);
+}
+@container (max-width: 650px) {
+  .automation-task-detail .automation-detail-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .automation-detail-section > .automation-result {
   width: 100%;

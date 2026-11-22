@@ -3,6 +3,41 @@ import { z } from 'zod';
 import { Context } from '@keeco/cordis';
 import { SystemPrompt } from '@keeco/harness/runtime/context';
 import { ToolRuntime } from '@keeco/harness/runtime/tools';
+import { connectMcpInMemory } from '@keeco/protocol-mcp/sdk';
+import { projectShellTools } from '../packages/plugins/src/modules/project-files/shell-tools.js';
+import { createBuiltinMcpServer } from '../packages/execution-plane/src/builtin-mcp.js';
+import { NativeAgentTools } from '@keeco/execution-plane';
+
+it('publishes the shell root choice through native discovery and MCP', async () => {
+  const contributions = projectShellTools({
+    invoke: async () => {
+      throw new Error('not executed');
+    }
+  });
+  const target = new NativeAgentTools({ store: {} as never, coreToolIds: [], contributions });
+  const server = createBuiltinMcpServer(contributions, async () => {
+    throw new Error('not executed');
+  });
+  const client = await connectMcpInMemory(server, { name: 'schema-test', version: '1.0.0' });
+  try {
+    const schemas = [
+      target.describeCapability('project.shell.run')?.inputSchema,
+      target.toolSpecs().find((tool) => tool.id === 'project.shell.run')?.schema,
+      (await client.listTools()).tools.find((tool) => tool.name === 'project.shell.run')
+        ?.inputSchema
+    ];
+    for (const schema of schemas)
+      expect(schema).toMatchObject({
+        type: 'object',
+        required: ['folderRevision', 'script'],
+        oneOf: [{ required: ['projectId'] }, { required: ['fileRootId'] }]
+      });
+  } finally {
+    await client.close();
+    await server.close();
+    await target.close();
+  }
+});
 
 // No model is mounted or called: exercise the real pre-approval tool pipeline.
 it('validates full native JSON Schema constraints before authorization and preserves coercion', async () => {

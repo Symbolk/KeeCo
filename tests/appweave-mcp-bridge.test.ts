@@ -41,7 +41,7 @@ it('keeps browser drivers, profiles and implicit ports with their originating co
         command: process.execPath,
         cwd: root,
         args: [
-          resolve('apps/api/dist/appweave-mcp-adapter.js'),
+          resolve('packages/plugins/dist/modules/appweave-mcp/host/adapter.js'),
           resolve('tests/fixtures/appweave-engines/browser-peer.mjs')
         ],
         env: { APPWEAVE_REPO: root }
@@ -75,7 +75,10 @@ it.skipIf(!dist)(
       await client.connect(
         new StdioClientTransport({
           command: process.execPath,
-          args: [resolve('apps/api/dist/appweave-mcp-adapter.js'), resolve(dist!)],
+          args: [
+            resolve('packages/plugins/dist/modules/appweave-mcp/host/adapter.js'),
+            resolve(dist!)
+          ],
           cwd: root,
           env: { ...process.env, APPWEAVE_REPO: root } as Record<string, string>,
           stderr: 'pipe'

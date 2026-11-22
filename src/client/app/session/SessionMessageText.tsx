@@ -1,5 +1,5 @@
 import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown';
-import { PickerPopover } from '@keeco/components/basic';
+import { Button, PickerPopover } from '@keeco/components/basic';
 import { SessionImageGallery } from './SessionImageGallery';
 import {
   articleLink,
@@ -127,9 +127,9 @@ export default function SessionMessageText({
                 </div>
               }
             >
-              <button className="sess-inline-citation" type="button">
+              <Button type="link" inline>
                 {children}
-              </button>
+              </Button>
             </PickerPopover>
           );
         const id = attachmentLinkId(href);

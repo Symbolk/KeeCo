@@ -215,7 +215,7 @@ describe('App Store catalog authority / isolated SQLite', () => {
     await expect(
       db.query('DELETE FROM plugin_resource_versions WHERE id=?', [version.id])
     ).rejects.toThrow('app_store_history_immutable');
-    expect((await catalog.getVersion(owner, item.id, version.id))?.publishedAt).not.toBeNull();
+    expect(await catalog.isVersionPublished(owner, item.id, version.id)).toBe(true);
   });
 
   it('upgrades an existing database built before the published-version guards', async () => {

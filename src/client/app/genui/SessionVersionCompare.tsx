@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
-import { Button } from '@keeco/components/basic';
+import { Button, Disclosure } from '@keeco/components/basic';
 import { interfaceCopy as copy } from '../../shared/interfaceCopy';
 import { artifactKind } from '../../shared/domain/artifactPayload';
 import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
@@ -109,9 +109,9 @@ export function SessionVersionCompare({
     (head?.versionRef ?? headVersionRef);
   if (!base || !head) return <p className="sess-surface-compare">{label}</p>;
   return (
-    <details className="sess-surface-compare" onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary>{label}</summary>
+    <Disclosure className="sess-surface-compare" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <Disclosure.Summary>{label}</Disclosure.Summary>
       {open && <VersionText sessionId={sessionId} base={base} head={head} />}
-    </details>
+    </Disclosure>
   );
 }

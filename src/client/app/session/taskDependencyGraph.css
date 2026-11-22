@@ -29,14 +29,14 @@
   border: 1px solid var(--keeco-color-border);
   border-radius: var(--keeco-radius-md);
 }
-.sess-graph-task > strong {
+.sess-graph-task strong {
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
   overflow-wrap: anywhere;
 }
-.sess-graph-task > span {
+.sess-graph-task span {
   display: flex;
   gap: 5px;
   align-items: center;
@@ -50,7 +50,7 @@
   color: var(--keeco-color-warning);
 }
 .sess-graph-task:hover,
-.sess-graph-task[aria-pressed='true'] {
+.sess-graph-task[data-current='true'] {
   border-color: var(--keeco-color-primary);
 }
 .sess-graph-task:focus-visible {

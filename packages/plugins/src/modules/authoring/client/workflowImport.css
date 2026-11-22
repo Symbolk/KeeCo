@@ -1,7 +1,7 @@
 .agent-create-import-result {
   display: grid;
   gap: 12px;
-  margin-bottom: var(--ant-margin-lg);
+  margin-block-end: var(--keeco-space-6);
 }
 
 .agent-create-diagnostic {
@@ -16,7 +16,7 @@
 
 .agent-create-diagnostic-item {
   padding: 10px 0;
-  border-block-end: 1px solid var(--admin-color-split);
+  border-block-end: 1px solid var(--keeco-color-split);
 }
 
 .agent-create-diagnostic-item:last-child {
@@ -27,5 +27,5 @@
   display: flex;
   justify-content: flex-end;
   padding-top: 16px;
-  border-top: 1px solid var(--ant-color-border-secondary);
+  border-top: 1px solid var(--keeco-color-split);
 }

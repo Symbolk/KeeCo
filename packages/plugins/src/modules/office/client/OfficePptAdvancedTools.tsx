@@ -140,6 +140,7 @@ export function OfficePptAdvancedTools({
   tableAction,
   chartAction,
   themeAction,
+  shapeAction,
   fontTools,
   paragraphActions,
   alignmentActions,
@@ -161,6 +162,7 @@ export function OfficePptAdvancedTools({
   tableAction?: ReactNode;
   chartAction?: ReactNode;
   themeAction?: ReactNode;
+  shapeAction?: ReactNode;
   fontTools?: ReactNode;
   paragraphActions?: ReactNode;
   alignmentActions?: ReactNode;
@@ -182,7 +184,7 @@ export function OfficePptAdvancedTools({
   const insertContent = (
     <div className="office-ppt-insert-menu">
       {textBoxAction ?? insertActions}
-      <OfficeShapeGallery inline />
+      {shapeAction ?? <OfficeShapeGallery inline />}
       {imageAction}
       <OfficePendingCommand label={interfaceCopy('音频')} icon={Music} />
       <OfficePendingCommand label={interfaceCopy('视频')} icon={Video} />
@@ -205,6 +207,7 @@ export function OfficePptAdvancedTools({
           <OfficePptCompactTools
             leadingActions={leadingActions}
             insertContent={insertContent}
+            shapeAction={shapeAction}
             fontTools={fontTools}
             paragraphActions={paragraphActions}
             alignmentActions={alignmentActions}
@@ -248,7 +251,7 @@ export function OfficePptAdvancedTools({
                 </Popover>
                 <OfficePptStandaloneInsert>
                   {textBoxAction}
-                  <OfficeShapeGallery />
+                  {shapeAction ?? <OfficeShapeGallery />}
                 </OfficePptStandaloneInsert>
                 {!toolbarHidden ? (fontTools ?? <OfficePptFontTools />) : null}
                 {!toolbarHidden ? (
@@ -272,6 +275,7 @@ export function OfficePptAdvancedTools({
                 tableAction={tableAction}
                 chartAction={chartAction}
                 themeAction={themeAction}
+                shapeAction={shapeAction}
                 backgroundAction={backgroundAction}
                 presentDisabled={locked || Boolean(session.dirty) || !onPresent}
                 onPresent={onPresent}

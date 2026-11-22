@@ -113,6 +113,7 @@ export function OfficePptToolbarRestore({ onRestore }: { onRestore: () => void }
 export function OfficePptCompactTools({
   leadingActions,
   insertContent,
+  shapeAction,
   fontTools,
   paragraphActions,
   alignmentActions,
@@ -123,6 +124,7 @@ export function OfficePptCompactTools({
 }: {
   leadingActions?: ReactNode;
   insertContent: ReactNode;
+  shapeAction?: ReactNode;
   fontTools?: ReactNode;
   paragraphActions?: ReactNode;
   alignmentActions?: ReactNode;
@@ -198,9 +200,7 @@ export function OfficePptCompactTools({
           <ChevronDown size={10} />
         </Button>
       </Popover>
-      <span className="office-ppt-compact-shape">
-        <OfficeShapeGallery />
-      </span>
+      <span className="office-ppt-compact-shape">{shapeAction ?? <OfficeShapeGallery />}</span>
       {fontTools ?? <OfficePptFontTools />}
       {showParagraphs ? (
         <OfficePptCompactParagraphTools

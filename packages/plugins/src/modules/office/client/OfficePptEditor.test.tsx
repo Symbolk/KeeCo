@@ -1047,6 +1047,25 @@ it('allows keyboard browsing of shapes without editing and closes nested catalog
   await waitFor(() => expect(screen.queryByRole('region', { name: '形状库' })).toBeNull());
 });
 
+it('inserts a supported preset shape and leaves unsupported presets disabled', async () => {
+  render(workspace());
+  fireEvent.click(screen.getByRole('tab', { name: '插入' }));
+  fireEvent.click(await screen.findByRole('button', { name: '形状' }));
+  const catalog = await screen.findByRole('region', { name: '形状库' });
+  // A line has no insertDrawing mapping, so it stays a visible roadmap entry.
+  expect(within(catalog).getByLabelText('直线 · 此功能暂未接入')).toBeTruthy();
+  const rect = within(catalog).getByRole('button', { name: '矩形' });
+  expect((rect as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(rect);
+  expect(session.apply).toHaveBeenCalledWith(expect.any(String), [
+    expect.objectContaining({
+      type: 'insertDrawing',
+      slideId: 'slide-1',
+      layers: [expect.objectContaining({ kind: 'rect', name: '矩形' })]
+    })
+  ]);
+});
+
 it('reuses horizontal text insertion from the split menu and inserts a table from the size grid', async () => {
   render(workspace());
   fireEvent.click(screen.getByRole('button', { name: '文本框更多选项' }));

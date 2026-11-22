@@ -105,6 +105,7 @@ export function OfficePptRibbonPanels({
   imageAction,
   tableAction,
   chartAction,
+  shapeAction,
   backgroundAction,
   themeAction,
   presentDisabled,
@@ -117,6 +118,7 @@ export function OfficePptRibbonPanels({
   imageAction?: ReactNode;
   tableAction?: ReactNode;
   chartAction?: ReactNode;
+  shapeAction?: ReactNode;
   backgroundAction?: ReactNode;
   themeAction?: ReactNode;
   presentDisabled: boolean;
@@ -137,7 +139,7 @@ export function OfficePptRibbonPanels({
           <OfficePendingCommand label={interfaceCopy('模板页面')} icon={LayoutTemplate} />
           <i className="office-toolbar-divider" aria-hidden />
           {textBoxAction}
-          <OfficeShapeGallery />
+          {shapeAction ?? <OfficeShapeGallery />}
           {imageAction}
           <OfficePendingCommand label={interfaceCopy('音频')} icon={Music} />
           <OfficePendingCommand label={interfaceCopy('视频')} icon={Video} />

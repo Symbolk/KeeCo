@@ -69,6 +69,7 @@ import {
   OfficePptChartMenu,
   OfficePptThemeGallery
 } from './OfficePptInsertMenus';
+import { OfficeShapeGallery } from './OfficeShapeGallery';
 import { OfficePptFontTools } from './OfficePptFontTools';
 import { OfficePptCharacterSpacing } from './OfficePptCharacterSpacing';
 import { OfficePptLineSpacing } from './OfficePptLineSpacing';
@@ -1631,6 +1632,30 @@ export function OfficePptEditor({
   );
   // Each palette is a full deck theme: applyTheme re-skins colors, fonts and
   // effects deck-wide while keeping content and geometry (protocol.ts).
+  const shapeAction = (
+    <OfficeShapeGallery
+      disabled={locked}
+      onInsert={(preset, label) =>
+        add({
+          type: 'insertDrawing',
+          slideId: slide.slideId,
+          layers: [
+            {
+              kind: preset,
+              name: label,
+              x: 30,
+              y: 30,
+              w: 40,
+              h: 30,
+              fill: 'accent1',
+              stroke: 'accent1',
+              strokeWidth: 1.5
+            }
+          ]
+        })
+      }
+    />
+  );
   const themeAction =
     locked || !session.document ? undefined : (
       <OfficePptThemeGallery
@@ -1849,6 +1874,7 @@ export function OfficePptEditor({
         tableAction={tableAction}
         chartAction={chartAction}
         themeAction={themeAction}
+        shapeAction={shapeAction}
         insertActions={
           <>
             {textBoxAction}

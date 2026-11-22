@@ -9,7 +9,7 @@ it('keeps contributions with the same local keys distinct and only projects curr
     actions: [{ key: 'open', label: key, onExecute: i ? second : first }],
     timelineEntries: [{ key: 'record', at: '2026-10-29T00:00:00Z', node: key }],
     backgroundRunIds: ['shared-run', key],
-    composer: { key, voiceDisabledReason: key },
+    composer: { key, slotDisabledReason: key },
     workspace: [{ pluginKey: key, view: 'record', render: () => key }],
     overlay: <p>{key}</p>
   }));

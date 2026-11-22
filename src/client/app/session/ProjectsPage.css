@@ -1,0 +1,201 @@
+.project-management {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow-y: auto;
+  padding: var(--keeco-space-6);
+  color: var(--keeco-color-text-body);
+  background: var(--keeco-color-bg-container);
+}
+.project-management-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.project-management-list > li {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-6);
+  border-bottom: 1px solid var(--keeco-color-split);
+  padding: var(--keeco-space-4) 0;
+}
+.project-management-project {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  gap: var(--keeco-space-3);
+  min-height: 44px;
+  color: inherit;
+  text-decoration: none;
+}
+.project-management-copy {
+  display: flex;
+  flex-direction: column;
+  gap: var(--keeco-space-1);
+  min-width: 0;
+}
+.project-management-copy strong {
+  font-weight: var(--keeco-weight-medium);
+  overflow-wrap: anywhere;
+}
+.project-management-copy > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-label);
+}
+.project-management-row-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-4);
+  flex-shrink: 0;
+}
+.project-management-row-actions a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  min-height: 44px;
+  color: var(--keeco-color-text-body);
+  text-decoration: none;
+}
+.project-management-row-actions span,
+.project-management-row-actions small {
+  font-size: var(--keeco-font-label);
+  color: var(--keeco-color-text-secondary);
+}
+.project-management a:hover {
+  color: var(--keeco-color-primary);
+}
+.project-management a:focus-visible {
+  outline: 2px solid var(--keeco-color-primary);
+  outline-offset: 2px;
+  border-radius: var(--keeco-radius-sm);
+}
+.project-management .sess-project-overview {
+  display: flex;
+  flex: 1 0 auto;
+  min-height: 0;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+}
+.project-management .project-detail-name .sess-project-title {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  margin: 0;
+  font-size: var(--keeco-font-display);
+  line-height: var(--keeco-leading-title);
+}
+.project-management .sess-project-panel-content {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--keeco-space-3);
+  min-height: 280px;
+  min-width: 0;
+  margin-top: var(--keeco-space-4);
+}
+/* The files tab fills the viewport below the tab bar instead of a fixed card. */
+.project-management .project-files-mount {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+.project-management .sess-project-overview > .project-detail-heading {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  min-width: 0;
+  padding-block: var(--keeco-space-2) var(--keeco-space-4);
+  margin-bottom: var(--keeco-space-4);
+  border-bottom: 1px solid var(--keeco-color-split);
+}
+.project-detail-name {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  gap: var(--keeco-space-1);
+}
+.project-detail-heading > button,
+.project-detail-name .sess-project-title > :first-child {
+  flex: none;
+}
+.project-detail-toolbar .keeco-list-filters {
+  gap: var(--keeco-space-3);
+}
+.project-detail-search {
+  flex: 1 1 12em;
+  max-width: 17em;
+}
+.project-detail-panel {
+  min-width: 0;
+}
+.project-detail-module {
+  display: grid;
+  gap: var(--keeco-space-4);
+  min-width: 0;
+}
+.project-detail-module > h2,
+.project-detail-module > h3 {
+  margin: 0;
+  font-size: var(--keeco-font-section);
+  font-weight: var(--keeco-weight-strong);
+  line-height: var(--keeco-leading-section);
+}
+.project-detail-module > p {
+  margin: 0;
+}
+.project-management .sess-project-sessions > .sess-history-row {
+  min-height: var(--keeco-space-12);
+  border-bottom: 1px solid var(--keeco-color-split);
+}
+.project-detail-settings-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  flex-wrap: wrap;
+}
+@media (max-width: 767px) {
+  .project-management {
+    padding: var(--keeco-space-4);
+  }
+  .project-management .keeco-list-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .project-management .keeco-list-toolbar > .keeco-page-actions > * {
+    width: 100%;
+  }
+  .project-management .project-detail-toolbar {
+    flex-direction: row;
+    align-items: center;
+  }
+  .project-detail-toolbar .keeco-list-filters {
+    display: contents;
+  }
+  .project-detail-toolbar [role='tablist'] {
+    flex-basis: 100%;
+  }
+  .project-detail-search {
+    flex: 1 1 8em;
+    max-width: none;
+  }
+  .project-management-list > li {
+    align-items: stretch;
+    flex-direction: column;
+    gap: var(--keeco-space-1);
+  }
+  .project-management-row-actions {
+    flex-wrap: wrap;
+    padding-left: calc(24px + var(--keeco-space-3));
+  }
+}

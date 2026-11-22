@@ -18,15 +18,9 @@ import {
   artifactKind,
   artifactTypeLabel,
   formatByteSize,
-  isOlderArtifactVersion,
-  type ArtifactKind
+  isOlderArtifactVersion
 } from '../../shared/domain/artifactPayload';
-import {
-  ArtifactIcon,
-  ArtifactPreview,
-  artifactHasSource,
-  useResourceDescription
-} from './ArtifactPreview';
+import { ArtifactPreview, artifactHasSource, useResourceDescription } from './ArtifactPreview';
 import type { SessionItemView } from './types';
 import type { SessionResourceDescription } from './sessionApi';
 import { FileTabActions } from '@keeco/plugins/documents/client/FileTabActions';
@@ -53,7 +47,6 @@ interface ArtifactPaneProps {
 }
 
 /** These open in the document workspace from the preview itself. */
-const OFFICE_KINDS: ArtifactKind[] = ['pdf', 'word', 'sheet', 'slides'];
 
 interface ArtifactRow {
   item: SessionItemView;
@@ -93,7 +86,7 @@ function ArtifactDetail({
   const heading = description ?? (failed ? undefined : known);
   const kind = artifactKind(heading?.name, heading?.mediaType);
   const name = heading?.name || '文件';
-  const pinnedOffice = Boolean(description?.documentVersion && OFFICE_KINDS.includes(kind));
+  const pinnedOffice = Boolean(description?.documentId && description.documentVersion);
   useEffect(() => {
     if (heading?.name)
       onTitle?.(
@@ -144,7 +137,9 @@ function ArtifactDetail({
           <MessageSquarePlus size={16} />
         </ControlButton>
       ) : null}
-      {description?.documentId && officeWorkspaceAvailable && !OFFICE_KINDS.includes(kind) ? (
+      {description?.documentId &&
+      officeWorkspaceAvailable &&
+      !['pdf', 'word', 'sheet', 'slides'].includes(kind) ? (
         <ControlButton
           htmlType="button"
           className="sess-icon-button"
@@ -394,12 +389,13 @@ function ArtifactFileList({
             id,
             name: description?.name || '文件',
             row,
-            icon: <ArtifactIcon kind={kind} />,
+            mediaType: description?.mediaType,
             type: artifactTypeLabel(kind),
             size: description ? formatByteSize(description.contentLength) : undefined
           };
         })}
         onOpen={(item) => onOpen(item.id)}
+        onPreview={(item) => onOpen(item.id)}
         onRefresh={() => setRevision((value) => value + 1)}
         onDownload={(item) => {
           const { resourceId, versionRef } = item.row.payload;

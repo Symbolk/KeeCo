@@ -2,10 +2,10 @@ import Fastify from 'fastify';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDatabase, SqliteOwnerError } from '@keeco/storage';
-import { SqliteProjects, SqliteSessionStore } from '@keeco/plugins/sessions';
+import { SqliteProjects, SqliteSessionStore, SqliteProjectFiles } from '@keeco/plugins/sessions';
 import { unavailableSessionRunPorts } from '@keeco/plugins/composition';
 import { registerProjectRoutes } from '../apps/api/src/projects.js';
 import {
@@ -21,6 +21,7 @@ async function world(afterSource?: (denied: Set<string>) => void) {
   const sessions = new SqliteSessionStore(db, unavailableSessionRunPorts().binding);
   await sessions.initialize();
   const projects = await SqliteProjects.open(db);
+  const files = await SqliteProjectFiles.open(db);
   const actor = { tenantId: owner.tenantId, userId: owner.userId };
   const denied = new Set<string>();
   const app = Fastify();
@@ -52,6 +53,7 @@ async function world(afterSource?: (denied: Set<string>) => void) {
   // Boundary adapter controls revocation timing; all project persistence is real SQLite.
   registerProjectRoutes(app, {
     projects,
+    files,
     projectApplication,
     sessionApplication: projectApplication,
     nativeSources: {
@@ -66,6 +68,7 @@ async function world(afterSource?: (denied: Set<string>) => void) {
     app,
     db,
     projects,
+    files,
     sessions,
     actor,
     denied,
@@ -76,6 +79,44 @@ async function world(afterSource?: (denied: Set<string>) => void) {
     }
   };
 }
+
+it('serves only the authorized project revision and rechecks access before returning bytes', async () => {
+  const w = await world();
+  try {
+    const project = await w.projects.create(w.actor, {
+      commandKey: newEntityId(),
+      name: 'Preview',
+      description: ''
+    });
+    const file = await w.files.write(w.actor, project.id, {
+      path: 'note.md',
+      content: '# original',
+      expectedVersion: 0
+    });
+    const url = `/api/v1/projects/${project.id}/files/content?path=note.md&expectedVersion=${file.version}`;
+    const response = await w.app.inject(url);
+    expect(response.statusCode, response.body).toBe(200);
+    expect(response.body).toBe('# original');
+    expect(response.headers['cache-control']).toContain('no-store');
+    expect(
+      (await w.app.inject(url.replace(/expectedVersion=.*/, 'expectedVersion=99'))).statusCode
+    ).toBe(409);
+    w.denied.add('projects.files.read');
+    expect((await w.app.inject(url)).statusCode).toBe(403);
+    w.denied.clear();
+    const read = w.files.readBytes.bind(w.files);
+    vi.spyOn(w.files, 'readBytes').mockImplementationOnce(async (...args) => {
+      const result = await read(...args);
+      w.denied.add('projects.files.read');
+      return result;
+    });
+    const revoked = await w.app.inject(url);
+    expect(revoked.statusCode, revoked.body).toBe(403);
+    expect(revoked.body).not.toContain('# original');
+  } finally {
+    await w.close();
+  }
+});
 
 it('refuses project creation before persistence and recovers after explicit restoration', async () => {
   const w = await world();

@@ -22,7 +22,7 @@ import {
   useOfficePreview
 } from '@keeco/plugins/documents/client/OfficePreview';
 import { readOpenOfficeDocument } from '@keeco/plugins/documents/client/openOfficeDocument';
-import { useMeetingComposerContribution } from '@keeco/plugins/meeting/client';
+import { useSessionExtensions } from '@keeco/shared/pluginUI/sessionExtensions';
 import SessionComposerAdapter, {
   type SessionComposerSurface
 } from '../session/SessionComposerAdapter';
@@ -73,7 +73,6 @@ export default function DesktopHome(props: DesktopHomeProps) {
 }
 
 function HomeSession(props: DesktopHomeProps) {
-  const meetingContribution = useMeetingComposerContribution();
   useInterfaceLanguage();
   const { user } = useAuth();
   const location = useLocation();
@@ -120,18 +119,22 @@ function HomeSession(props: DesktopHomeProps) {
     void office.openOfficePreview(file);
   }, [location.pathname, location.search, location.state, navigate, office.openOfficePreview]);
   const [generation, setGeneration] = useState(0);
+  const contributions = useSessionExtensions({
+    scopeKey: `home:${authSubjectId(user) ?? 'guest'}:${generation}`
+  });
   const [agent, setAgent] = useState<AgentInputComposerAgent | undefined>(() =>
     loadSessionDraftAgent(user?.id, 'new')
   );
   return (
     <>
+      {contributions.surface}
       <SessionComposerAdapter
         promptForModelSetup={
           !props.background &&
           !props.composerHidden &&
           !new URLSearchParams(location.search).has('homeDevice')
         }
-        contributions={[meetingContribution]}
+        contributions={contributions.composer}
         key={generation}
         scope="new"
         freshStartKey={props.unified && location.state?.newConversation ? location.key : undefined}
@@ -148,7 +151,7 @@ function HomeSession(props: DesktopHomeProps) {
         projectContext={{
           projectId: null,
           onChange: (id) => {
-            if (id) navigate('/session?project=' + encodeURIComponent(id));
+            if (id) navigate('/session?project=' + encodeURIComponent(id) + '&compose=1');
           },
           onRestore: () => {
             setDrawingPrefill(undefined);

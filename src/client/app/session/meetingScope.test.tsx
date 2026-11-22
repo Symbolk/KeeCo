@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   start: vi.fn(),
   release: vi.fn(),
   lock: vi.fn(),
+  leases: [] as Array<(beforeDeactivate?: boolean) => Promise<void>>,
   speechModels: vi.fn(),
   captures: [] as Array<{
     handlers: MeetingTranscriptionHandlers;
@@ -21,7 +22,9 @@ const mocks = vi.hoisted(() => ({
     dispose: ReturnType<typeof vi.fn>;
   }>
 }));
-vi.mock('@keeco/components/advanced', () => ({ acquireMeetingAudio: mocks.acquire }));
+vi.mock('@keeco/plugins/speech/client/audio-source', () => ({
+  acquireMeetingAudio: mocks.acquire
+}));
 vi.mock('@keeco/shared/api', () => ({
   apiCommand: mocks.command,
   apiQuery: mocks.query,
@@ -31,11 +34,14 @@ vi.mock('@keeco/plugins/speech/client/api/asrStream', () => ({
   fetchAsrPreference: async () => ({ mode: 'stream', configured: true }),
   fetchSpeechModels: mocks.speechModels
 }));
-vi.mock('../../../../packages/plugins/src/modules/meeting/client/useSpeechConfiguration', () => ({
-  useSpeechConfiguration: () => 'configured'
-}));
 vi.mock('../../../../packages/plugins/src/modules/meeting/client/runtime', () => {
-  const binding = { assertActive() {}, acquire: () => () => {} };
+  const binding = {
+    assertActive() {},
+    acquire: (close: (beforeDeactivate?: boolean) => Promise<void>) => {
+      mocks.leases.push(close);
+      return () => {};
+    }
+  };
   return { useMeetingUIBinding: () => binding };
 });
 vi.mock('../../../../packages/plugins/src/modules/meeting/client/audioJournal', () => ({
@@ -74,7 +80,7 @@ vi.mock('../../../../packages/plugins/src/modules/meeting/client/transcription',
   }
 }));
 import { useUnifiedMeeting } from '../../../../packages/plugins/src/modules/meeting/client/useUnifiedMeeting';
-import { MeetingRuntimeProvider, useResidentMeeting } from './MeetingRuntime';
+import { MeetingRuntimeProvider, useResidentMeeting } from '@keeco/plugins/meeting/client';
 vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ user: { accountId: 'owner', tenantId: 'tenant', id: 'member' } })
 }));
@@ -101,7 +107,9 @@ function record(sessionId: string): SessionMeeting {
 beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
+  localStorage.setItem(speechModelPreferenceKey('owner'), 'test-speech-model');
   mocks.captures = [];
+  mocks.leases = [];
   mocks.audioBlob = null;
   mocks.stopped = false;
   mocks.upload.mockReset().mockResolvedValue({ id: 'original-attachment' });
@@ -200,6 +208,7 @@ it('does not dispose the new account capture when an old microphone start reject
     oldStart = result.current.start();
   });
   await waitFor(() => expect(rejectOld).toBeTypeOf('function'));
+  localStorage.setItem(speechModelPreferenceKey('another-owner'), 'other-owner-model');
   rerender({ session: 'B', account: 'another-owner' });
   await waitFor(() => expect(result.current.record?.sessionId).toBe('B'));
   await act(() => result.current.start());
@@ -616,7 +625,7 @@ it.each(['system-and-microphone', 'microphone'] as const)(
   }
 );
 
-it('remembers new-meeting defaults after remount and preserves session and account boundaries', async () => {
+it('uses the plugin default in new and existing meetings while preserving account boundaries', async () => {
   desktopAudio();
   localStorage.setItem('keeco.meeting.audio-source.owner.B', 'system-and-microphone');
   localStorage.setItem('keeco.meeting.speech.owner.B', 'existing-model');
@@ -642,14 +651,15 @@ it('remembers new-meeting defaults after remount and preserves session and accou
   await act(() => second.result.current.stop('paused'));
   second.rerender({ session: 'B', account: 'owner' });
   await waitFor(() => expect(second.result.current.audioSource).toBe('system-and-microphone'));
-  expect(second.result.current.transcriptionModel).toBe('existing-model');
+  expect(second.result.current.transcriptionModel).toBe('preferred-model');
+  expect(localStorage.getItem('keeco.meeting.speech.owner.B')).toBe('existing-model');
   second.rerender({ session: 'A', account: 'another-owner' });
   expect(second.result.current.audioSource).toBe('system-and-microphone');
   expect(second.result.current.transcriptionModel).toBe('');
   second.unmount();
 });
 
-it('keeps a failed preference choice usable, reports failure and saves on retry', async () => {
+it('retains a failed preference choice and prevents recording with the old model until retry', async () => {
   localStorage.setItem('keeco.meeting.audio-default.owner', 'system-and-microphone');
   const { result, unmount } = hook();
   await waitFor(() => expect(result.current.record?.sessionId).toBe('A'));
@@ -659,12 +669,20 @@ it('keeps a failed preference choice usable, reports failure and saves on retry'
   act(() => result.current.setTranscriptionModel('preferred-model'));
   expect(result.current.transcriptionModel).toBe('preferred-model');
   expect(result.current.settingsError).toContain('未能完整保存');
+  await act(() => result.current.start());
+  expect(result.current.startError).toBe('语音模型选择尚未保存，请先重试保存设置。');
+  expect(mocks.acquire).not.toHaveBeenCalled();
+  expect(mocks.captures).toHaveLength(0);
   write.mockRestore();
   act(() => result.current.retrySettings());
   expect(result.current.settingsError).toBe('');
   expect(localStorage.getItem('keeco.meeting.speech-default.owner')).toBe('preferred-model');
   expect(localStorage.getItem('keeco.meeting.audio-default.owner')).toBe('system-and-microphone');
-  // Choosing the personal speech configuration (empty value) is also persistent.
+  await act(() => result.current.start());
+  expect(result.current.startError).toBe('');
+  expect(mocks.captures[0]?.modelId).toBe('preferred-model');
+  await act(() => result.current.stop('paused'));
+  // Clearing the default remains explicit and prevents capture.
   act(() => result.current.setTranscriptionModel(''));
   expect(localStorage.getItem('keeco.meeting.speech.owner.A')).toBeNull();
   expect(localStorage.getItem('keeco.meeting.speech-default.owner')).toBe('');
@@ -730,4 +748,166 @@ it('shares changes from voice settings and retains the active recording’s boun
   act(() => result.current.setTranscriptionModel('from-meeting'));
   expect(localStorage.getItem(key)).toBe('from-meeting');
   unmount();
+});
+
+it('requires a selected model before requesting audio or creating a meeting capture', async () => {
+  localStorage.removeItem(speechModelPreferenceKey('owner'));
+  const { result } = hook();
+  await waitFor(() => expect(result.current.record?.sessionId).toBe('A'));
+  await act(() => result.current.start());
+  expect(result.current.startError).toBe('请先选择默认语音模型。');
+  expect(mocks.acquire).not.toHaveBeenCalled();
+  expect(mocks.start).not.toHaveBeenCalled();
+  expect(mocks.command).not.toHaveBeenCalled();
+});
+
+it('pins the plugin default for both session and tab controls and uses the next default after pause', async () => {
+  localStorage.setItem('keeco.meeting.speech.owner.A', 'obsolete-session-model');
+  saveSpeechModel(speechModelPreferenceKey('owner'), 'plugin-model-one');
+  const { result, unmount } = renderHook(
+    () => ({
+      session: useResidentMeeting('A', 'owner', true),
+      tab: useResidentMeeting('A', 'owner', true)
+    }),
+    { wrapper: ({ children }) => <MeetingRuntimeProvider>{children}</MeetingRuntimeProvider> }
+  );
+  await waitFor(() => expect(result.current.session.record?.sessionId).toBe('A'));
+  expect(result.current.tab.transcriptionModel).toBe('plugin-model-one');
+  await act(() => result.current.session.start());
+  expect(mocks.captures).toHaveLength(1);
+  expect(mocks.captures[0]?.modelId).toBe('plugin-model-one');
+  expect(result.current.tab.recording).toBe(true);
+  act(() => saveSpeechModel(speechModelPreferenceKey('owner'), 'plugin-model-two'));
+  expect(result.current.tab.transcriptionModel).toBe('plugin-model-one');
+  await act(() => result.current.tab.stop('paused'));
+  expect(result.current.session.transcriptionModel).toBe('plugin-model-two');
+  await act(() => result.current.tab.start());
+  expect(mocks.captures.at(-1)?.modelId).toBe('plugin-model-two');
+  expect(result.current.session.recording).toBe(true);
+  await act(() => result.current.session.stop('paused'));
+  unmount();
+});
+it('reads the saved plugin choice at capture start even if the visible state has not refreshed', async () => {
+  const { result } = hook();
+  await waitFor(() => expect(result.current.record?.sessionId).toBe('A'));
+  localStorage.setItem(speechModelPreferenceKey('owner'), 'latest-plugin-model');
+  await act(() => result.current.start());
+  expect(mocks.captures.at(-1)?.modelId).toBe('latest-plugin-model');
+});
+
+it('keeps one capture and its selected model while the same session opens, closes and restores the recording view', async () => {
+  let current = record('A');
+  mocks.query.mockImplementation(async () => ({ meeting: current }));
+  mocks.command.mockImplementation(async (_path, body) => {
+    current = {
+      ...current,
+      ...(body.action === 'start' ? { status: 'recording' as const } : {}),
+      ...(body.action === 'state' ? { status: body.status } : {})
+    };
+    return { meeting: current };
+  });
+  const { result, rerender } = renderHook(
+    ({ open }) => useResidentMeeting('A', 'owner', false, { open, setOpen: () => {} }),
+    {
+      initialProps: { open: false },
+      wrapper: ({ children }) => <MeetingRuntimeProvider>{children}</MeetingRuntimeProvider>
+    }
+  );
+  await waitFor(() => expect(result.current.record?.sessionId).toBe('A'));
+  await act(() => result.current.start());
+  const capture = mocks.captures[0]!;
+  const modelId = capture.modelId;
+  const finishes = () =>
+    mocks.command.mock.calls.filter(
+      ([, data]) => data.action === 'state' && data.status !== 'recording'
+    );
+  const before = finishes().length;
+  for (const open of [true, false, true, false]) {
+    rerender({ open });
+    await waitFor(() => expect(result.current.open).toBe(open));
+    expect(result.current.recording).toBe(true);
+    expect(result.current.transcriptionModel).toBe(modelId);
+    expect(mocks.captures).toHaveLength(1);
+    expect(capture.dispose).not.toHaveBeenCalled();
+    expect(finishes()).toHaveLength(before);
+  }
+  await act(async () => capture.handlers.onStable?.('切换之后继续收到原文', 9000));
+  expect(mocks.command).toHaveBeenCalledWith(
+    '/api/v1/sessions/A/meeting',
+    expect.objectContaining({ text: '切换之后继续收到原文' }),
+    expect.any(Object)
+  );
+  await act(() => result.current.stop('paused'));
+  expect(result.current.recording).toBe(false);
+  rerender({ open: true });
+  expect(result.current.record?.status).toBe('paused');
+  await act(() => result.current.start());
+  expect(mocks.captures).toHaveLength(2);
+  expect(mocks.captures[1]!.modelId).toBe(modelId);
+  await act(() => result.current.stop('ended'));
+  rerender({ open: false });
+  expect(result.current.recording).toBe(false);
+  expect(result.current.record?.status).toBe('ended');
+});
+
+it('drains the last audio and persists the interrupted state when its plugin runtime unmounts', async () => {
+  const view = hook();
+  await waitFor(() => expect(view.result.current.record?.sessionId).toBe('A'));
+  await act(() => view.result.current.start());
+  const owner = mocks.captures[0]!;
+  let finish!: (result: {
+    audioBlob: Blob;
+    elapsedMs: number;
+    remainingText: string;
+    audioLimitExceeded: boolean;
+    charCount: number;
+  }) => void;
+  const stop = vi
+    .spyOn(owner as unknown as { stop(): Promise<unknown> }, 'stop')
+    .mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        })
+    );
+  view.unmount();
+  expect(stop).toHaveBeenCalledOnce();
+  expect(owner.dispose).not.toHaveBeenCalled();
+  await act(async () =>
+    finish({
+      audioBlob: new Blob(['last audio']),
+      elapsedMs: 1500,
+      remainingText: '',
+      audioLimitExceeded: false,
+      charCount: 0
+    })
+  );
+  await waitFor(() =>
+    expect(mocks.command).toHaveBeenCalledWith(
+      '/api/v1/sessions/A/meeting',
+      expect.objectContaining({ action: 'state', status: 'interrupted', durationMs: 1500 }),
+      expect.any(Object)
+    )
+  );
+  expect(mocks.upload).toHaveBeenCalledOnce();
+  await waitFor(() => expect(owner.dispose).toHaveBeenCalledOnce());
+  expect(mocks.release).toHaveBeenCalledOnce();
+});
+it('keeps server access for a failed pre-disable save but releases devices on forced revocation', async () => {
+  const view = hook();
+  await waitFor(() => expect(view.result.current.record?.sessionId).toBe('A'));
+  await act(() => view.result.current.start());
+  mocks.command.mockRejectedValue(new Error('save unavailable'));
+  const close = mocks.leases[0]!;
+  await act(async () => {
+    await expect(close(true)).rejects.toThrow('恢复保存');
+  });
+  expect(mocks.captures[0]!.dispose).toHaveBeenCalled();
+  expect(view.result.current.recording).toBe(false);
+  expect(view.result.current.pendingState).toBe(true);
+  expect(localStorage.getItem('keeco.meeting.pending.owner.A.finish')).toBeTruthy();
+  await act(async () => {
+    await expect(close()).resolves.toBeUndefined();
+  });
+  view.unmount();
 });

@@ -17,6 +17,8 @@ export interface DesktopLocalFolderChoice extends DesktopLocalFolder {
 export interface DesktopLocalEntry {
   name: string;
   kind: 'directory' | 'document' | 'file' | 'link';
+  sizeBytes?: number;
+  modifiedAt?: string;
 }
 
 export interface DesktopLocalFilePage {
@@ -25,6 +27,13 @@ export interface DesktopLocalFilePage {
 }
 
 export interface DesktopLocalFiles {
+  /** Bounded read from the live chooser handle, never an absolute path or a new document. */
+  read?(
+    token: string,
+    segments: string[]
+  ): Promise<{ bytes: Uint8Array; sizeBytes: number; modifiedAt: string }>;
+  createFolder?(token: string, parts: string[], name: string): Promise<boolean>;
+  revealFolder?(token: string, parts: string[]): Promise<void>;
   readonly supportsDocumentOpen?: boolean;
   listPage?(
     token: string,

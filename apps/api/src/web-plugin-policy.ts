@@ -4,7 +4,7 @@ import { TodoError } from '@keeco/plugins/todos';
 import type { FastifyInstance } from 'fastify';
 import type { Pool, PoolClient } from 'pg';
 import { readResourceIdentity, type ResourceAuthentication } from '@keeco/identity';
-import { CapabilityPermissions } from '@keeco/execution-plane';
+import { applicationDomains, CapabilityPermissions } from '@keeco/execution-plane';
 import { pgExecutor, pgTransaction } from '@keeco/storage';
 import { withSessionCommitPolicy } from '@keeco/session';
 import { sameOrigin } from './management-credentials.js';
@@ -27,11 +27,13 @@ export function webPluginPolicy(pool: Pool, plugins: WebPluginAdmission) {
         statusCode: 403,
         applicationPublicMessage: '当前凭据无权访问此应用。'
       });
-    if (!required.every((id) => definitions[domain]?.some((p) => p.id === id)))
+    const declared =
+      domain === 'files' ? applicationDomains.files : definitions[domain]?.map((p) => p.id);
+    if (!required.every((id) => (declared as readonly string[] | undefined)?.includes(id)))
       throw Object.assign(new Error('undeclared_application_permission'), { statusCode: 403 });
-    const use = await plugins.resolve(proof, domain);
+    const use = domain === 'files' ? null : await plugins.resolve(proof, domain);
     return async (db: Pool | PoolClient, lock: boolean) => {
-      await plugins.check(db, use, lock);
+      if (use) await plugins.check(db, use, lock);
       const identity = await readResourceIdentity(
         db,
         { account: proof, ...(user ? { user } : {}) },

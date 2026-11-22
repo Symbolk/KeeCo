@@ -1,7 +1,8 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useState } from 'react';
 import { Link, useLocation, type Location } from 'react-router-dom';
-import { PanelLeft, Search } from 'lucide-react';
+import { PanelLeft } from 'lucide-react';
+import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 // (Entry definitions live in ./workspaceNavEntries, shared with the phone bar.)
 import { SidebarLink, SidebarRailButton } from '@keeco/components/advanced/SidebarNavigation';
 import { useAuth } from '@keeco/shared/auth';
@@ -147,7 +148,7 @@ export function WorkspaceNavigation({
             aria-label={interfaceCopy('搜索全部内容')}
             onClick={() => setSearchOpen(true)}
           >
-            <Search size={24} aria-hidden />
+            <spectrumIcons.search size={24} aria-hidden />
             <span>{interfaceCopy('搜索')}</span>
           </SidebarRailButton>
           <WorkspaceAccountMenu rail />

@@ -34,7 +34,6 @@ export const apiProfile = [
   { id: 'keeco-meeting-agenda', name: '@keeco/plugins/agenda' },
   { id: 'keeco-personal-todos', name: '@keeco/plugins/todos' },
   { id: 'keeco-notifications', name: '@keeco/plugins/notifications' },
-  { id: 'keeco-personal-files', name: '@keeco/plugins/files' },
   { id: 'keeco-benchmark-registry', name: '@keeco/evaluation/registry' },
   { id: 'keeco-evaluation', name: '@keeco/evaluation' },
   { id: 'keeco-bench-skillsbench', name: '@keeco/bench-skillsbench' },
@@ -227,7 +226,6 @@ export const personalLocalProfile = [
   { id: 'keeco-meeting-agenda', name: '@keeco/plugins/agenda', disabled: true },
   { id: 'keeco-personal-todos', name: '@keeco/plugins/todos', disabled: true },
   { id: 'keeco-notifications', name: '@keeco/plugins/notifications', disabled: true },
-  { id: 'keeco-personal-files', name: '@keeco/plugins/files', disabled: true },
   {
     id: 'keeco-connector-tencent-meeting',
     name: '@keeco/plugins/tencent-meeting'
@@ -304,7 +302,6 @@ export const mobileProfile = [
         'keeco-meeting-agenda',
         'keeco-notifications',
         'keeco-system-calendar',
-        'keeco-personal-files',
         'keeco-sessions',
         'keeco-projects'
       ].includes(entry.id)

@@ -1,4 +1,5 @@
 import { apiCommand, apiGet } from '@keeco/shared/api/client';
+import { withPluginDeactivation } from '@keeco/shared/pluginUI/deactivation';
 
 /** The installation fields required to show and change the enable switch. */
 export type PluginInstallControl = {
@@ -63,11 +64,21 @@ export async function setPluginEnabled(row: PluginInstallControl, enabled: boole
   const digest = /^sha256:[a-f0-9]{64}$/.test(row.revision.digest)
     ? row.revision.digest
     : undefined;
-  await apiCommand(
-    `/api/v1/standard-plugins/installations/${row.installation.id}/${enabled ? 'enable' : 'disable'}`,
-    {
-      expectedControlVersion: row.installation.controlVersion,
-      ...(approveCode && digest ? { approvedDigest: digest } : {})
-    }
-  );
+  const change = () =>
+    apiCommand(
+      `/api/v1/standard-plugins/installations/${row.installation.id}/${enabled ? 'enable' : 'disable'}`,
+      {
+        expectedControlVersion: row.installation.controlVersion,
+        ...(approveCode && digest ? { approvedDigest: digest } : {})
+      }
+    );
+  if (enabled) await change();
+  else
+    await withPluginDeactivation(
+      {
+        installationId: row.installation.id,
+        packageKey: row.revision.packageKey
+      },
+      change
+    );
 }

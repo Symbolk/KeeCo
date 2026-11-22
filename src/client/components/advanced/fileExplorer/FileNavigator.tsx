@@ -6,21 +6,25 @@ import {
   useMemo,
   useRef,
   useState,
-  type ComponentRef,
   type DragEvent,
   type Key,
   type ReactNode
 } from 'react';
-import {
-  ConfigProvider,
-  Dropdown,
-  Tree,
-  type MenuProps,
-  type TreeDataNode
-} from '@keeco/components/basic';
+import { Dropdown, type MenuProps } from '@keeco/components/basic';
 import { IconButton } from '@keeco/components/basic/Controls';
-import { ChevronsDownUp, Ellipsis, LocateFixed, RefreshCw } from 'lucide-react';
+import {
+  ChevronsDownUp,
+  Ellipsis,
+  Eye,
+  FolderOpen,
+  FolderTree,
+  LocateFixed,
+  RefreshCw
+} from 'lucide-react';
+import type { ListRef } from '@rc-component/virtual-list';
+import { ExplorerTree, type ExplorerTreeNode } from './molecule/ExplorerTree';
 import { FileTypeIcon } from './FileTypeIcon';
+import { FileTreeFind, fileTreePath } from './FileTreeFind';
 import { FileNavigationDismiss } from './FileNavigationRail';
 import './FileNavigator.css';
 import { readFileExpansion, writeFileExpansion } from './fileNavigationStorage';
@@ -32,6 +36,8 @@ export interface ExplorerEntry {
   /** Human-readable location for truncated names; never an entity key. */
   pathLabel?: string;
   folder: boolean;
+  sizeBytes?: number | null;
+  mediaType?: string;
   badge?: string;
   badgeLabel?: string;
   /** Reference entries cannot participate in filesystem mutations or transfers. */
@@ -46,6 +52,15 @@ export interface FileNavigatorProps<T extends ExplorerEntry> {
   load: (parent: T | null, signal: AbortSignal) => Promise<ExplorerDirectory<T>>;
   onOpen: (entry: T, preview: boolean) => void;
   onFolder?: (entry: T) => void;
+  /** Some inspection views, such as Git changes, follow selection immediately. */
+  previewOnSelect?: boolean;
+  /** In a file workspace the row navigates; the disclosure arrow only expands. */
+  browseOnClick?: boolean;
+  rootLabel?: string;
+  onEntrySelect?: (entry: T, parent: T | null) => void;
+  onRoot?: () => void;
+  onFolderPath?: (ancestors: T[]) => void;
+  dismissOnFolder?: boolean;
   selectedKey?: string;
   /** Authoritative ancestor entries, root to parent, for revealing an active file. */
   reveal?: T[];
@@ -54,7 +69,7 @@ export interface FileNavigatorProps<T extends ExplorerEntry> {
   /** Account/workspace/resource-scoped UI key. Never used to load a resource directly. */
   expansionScope?: string;
   revision?: number;
-  toolbar?: ReactNode;
+  toolbar?: ReactNode | ((entry: T | null, parent: T | null) => ReactNode);
   emptyState?: ReactNode;
   rowActions?: (entry: T) => ReactNode;
   notice?: ReactNode;
@@ -78,6 +93,13 @@ export function FileNavigator<T extends ExplorerEntry>({
   load,
   onOpen,
   onFolder,
+  previewOnSelect = false,
+  browseOnClick = false,
+  rootLabel,
+  onRoot,
+  onEntrySelect,
+  onFolderPath,
+  dismissOnFolder,
   selectedKey,
   reveal,
   defaultExpanded,
@@ -119,9 +141,11 @@ export function FileNavigator<T extends ExplorerEntry>({
   const [rootDropActive, setRootDropActive] = useState(false);
   const dragSource = useRef<{ entry: T; parent: T | null; signal: AbortSignal } | null>(null);
   const moving = useRef(false);
+  const [foldersOnly, setFoldersOnly] = useState(false);
+  const [focusRequest, setFocusRequest] = useState(0);
   const [height, setHeight] = useState(600);
   const viewport = useRef<HTMLDivElement>(null);
-  const tree = useRef<ComponentRef<typeof Tree.DirectoryTree>>(null);
+  const tree = useRef<ListRef>(null);
   const life = useRef(new AbortController());
   const pending = useRef(new Map<string, Promise<void>>());
   const refreshSequence = useRef(0);
@@ -291,7 +315,7 @@ export function FileNavigator<T extends ExplorerEntry>({
     }
     tree.current?.scrollTo({ key: key! });
     pendingReveal.current = null;
-  }, [nodes, expanded, selectedKey, revealRequest]);
+  }, [nodes, expanded, selectedKey, revealRequest, foldersOnly]);
   useEffect(() => {
     if (!viewport.current || typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(([entry]) => {
@@ -301,78 +325,93 @@ export function FileNavigator<T extends ExplorerEntry>({
     return () => observer.disconnect();
   }, []);
   const treeData = useMemo(() => {
-    const build = (parent: T | null): TreeDataNode[] | undefined =>
+    const build = (parent: T | null): ExplorerTreeNode[] | undefined =>
       directories[parent?.key ?? ROOT]?.entries
-        .slice()
+        .filter((entry) => !foldersOnly || entry.folder)
         .sort((a, b) => Number(b.folder) - Number(a.folder) || collator.compare(a.name, b.name))
         .map((entry) => {
-          const items = menu?.(entry, parent) ?? [];
           return {
-            key: entry.key,
-            'aria-label': entry.ariaLabel ?? entry.name,
-            'data-file-key': entry.key,
-            'data-file-folder': entry.folder ? 'true' : 'false',
-            'data-file-cut': isCut?.(entry) ? 'true' : undefined,
-            'data-file-drop': dropKey === entry.key ? 'true' : undefined,
-            isLeaf: !entry.folder,
-            title: (
-              <span className="file-navigator-title" title={entry.pathLabel ?? entry.name}>
-                <span>{entry.name}</span>
-                {entry.badge && (
-                  <span
-                    className="file-navigator-badge"
-                    data-status={entry.badge}
-                    aria-label={entry.badgeLabel}
-                    title={entry.badgeLabel}
-                  >
-                    {entry.badge}
-                  </span>
-                )}
-                {(rowActions || items.length > 0) && (
-                  <span
-                    className="file-navigator-row-actions"
-                    onClick={(event) => event.stopPropagation()}
-                    onDoubleClick={(event) => event.stopPropagation()}
-                  >
-                    {rowActions?.(entry)}
-                    {items.length > 0 && (
-                      <Dropdown
-                        autoFocus
-                        trigger={['click']}
-                        menu={{ items }}
-                        onOpenChange={(open) => {
-                          if (open) {
-                            setSelected([entry.key]);
-                            setActiveKey(entry.key);
-                          }
-                        }}
-                      >
-                        <IconButton
-                          label={interfaceCopy('文件操作：{{v0}}', { v0: entry.name })}
-                          icon={<Ellipsis size={15} />}
-                        />
-                      </Dropdown>
-                    )}
-                  </span>
-                )}
-              </span>
-            ),
+            id: entry.key,
+            name: entry.name,
+            label: entry.ariaLabel ?? entry.name,
+            folder: entry.folder,
+            cut: isCut?.(entry),
+            drop: dropKey === entry.key,
+            movable: Boolean(onMove && !entry.readOnly),
+            title: () => {
+              const items = menu?.(entry, parent) ?? [];
+              return (
+                <span className="file-navigator-title" title={entry.pathLabel ?? entry.name}>
+                  <span>{entry.name}</span>
+                  {entry.badge && (
+                    <span
+                      className="file-navigator-badge"
+                      data-status={entry.badge}
+                      aria-label={entry.badgeLabel}
+                      title={entry.badgeLabel}
+                    >
+                      {entry.badge}
+                    </span>
+                  )}
+                  {(rowActions || items.length > 0) && (
+                    <span
+                      className="file-navigator-row-actions"
+                      onClick={(event) => event.stopPropagation()}
+                      onDoubleClick={(event) => event.stopPropagation()}
+                    >
+                      {rowActions?.(entry)}
+                      {items.length > 0 && (
+                        <Dropdown
+                          autoFocus
+                          trigger={['click']}
+                          menu={{ items }}
+                          onOpenChange={(open) => {
+                            if (open) {
+                              setSelected([entry.key]);
+                              setActiveKey(entry.key);
+                            }
+                          }}
+                        >
+                          <IconButton
+                            label={interfaceCopy('文件操作：{{v0}}', { v0: entry.name })}
+                            icon={<Ellipsis size={15} />}
+                          />
+                        </Dropdown>
+                      )}
+                    </span>
+                  )}
+                </span>
+              );
+            },
             icon: (
               <FileTypeIcon
                 name={entry.name}
+                mediaType={entry.mediaType}
                 folder={entry.folder}
                 expanded={expanded.includes(entry.key)}
               />
             ),
-            ...(entry.folder && directories[entry.key] ? { children: build(entry) } : {})
+            ...(entry.folder && expanded.includes(entry.key) && directories[entry.key]
+              ? { children: build(entry) }
+              : {})
           };
         });
     return build(null) ?? [];
-  }, [directories, expanded, rowActions, menu, isCut, dropKey, interfaceLanguage]);
+  }, [
+    directories,
+    expanded,
+    rowActions,
+    menu,
+    isCut,
+    onMove,
+    dropKey,
+    interfaceLanguage,
+    foldersOnly
+  ]);
   const contextEntry = contextKey ? nodes.get(contextKey) : undefined;
   const isVisible = (key: string) => {
     let node = nodes.get(key);
-    if (!node) return false;
+    if (!node || (foldersOnly && !node.entry.folder)) return false;
     while (node.parent) {
       if (!expanded.includes(node.parent.key)) return false;
       node = nodes.get(node.parent.key);
@@ -417,14 +456,28 @@ export function FileNavigator<T extends ExplorerEntry>({
       setSelected([visibleEntry.key]);
     }
   };
-  const toggleFolder = (entry: T) => {
-    if (!isVisible(entry.key)) return;
-    const opening = !expanded.includes(entry.key);
-    changeExpanded(
-      opening ? [...new Set([...expanded, entry.key])] : expanded.filter((key) => key !== entry.key)
-    );
+  const visitFolder = (entry: T) => {
     onFolder?.(entry);
-    if (opening) void read(entry).catch((reason) => setError(String(reason)));
+    if (onFolderPath) onFolderPath(fileTreePath(nodes, entry));
+    if (dismissOnFolder) dismissNavigation?.();
+  };
+  const toggleFolder = (entry: T, open = !expanded.includes(entry.key)) => {
+    if (!isVisible(entry.key)) return;
+    if (open === expanded.includes(entry.key)) return;
+    changeExpanded(
+      open ? [...new Set([...expanded, entry.key])] : expanded.filter((key) => key !== entry.key)
+    );
+    if (open) void read(entry).catch((reason) => setError(String(reason)));
+  };
+  const selectEntry = (entry: T) => {
+    setSelected([entry.key]);
+    setActiveKey(entry.key);
+    onEntrySelect?.(entry, nodes.get(entry.key)?.parent ?? null);
+  };
+  const enterFolder = (entry: T) => {
+    toggleFolder(entry, true);
+    selectEntry(entry);
+    visitFolder(entry);
   };
   const canMove = (sourceKey: Key, targetKey: Key | null) => {
     if (!onMove || busy || moving.current) return false;
@@ -539,6 +592,79 @@ export function FileNavigator<T extends ExplorerEntry>({
     }
   };
   const canDropAtRoot = dragKey !== null && canMove(dragKey, null);
+  const currentNode = nodes.get(String(activeKey ?? selected[0]));
+  const location =
+    browseOnClick || previewOnSelect
+      ? []
+      : fileTreePath(nodes, currentNode?.entry).map((entry) => entry.name);
+  const listForSearch = useCallback(
+    (parent: T | null, signal: AbortSignal) => {
+      const cached = cache.current[parent?.key ?? ROOT];
+      return cached ? Promise.resolve(cached) : load(parent, signal);
+    },
+    [load]
+  );
+  async function locateEntry(entry: T, parents: T[]) {
+    const owner = life.current.signal;
+    const sequence = ++navigationSequence.current;
+    try {
+      for (const parent of parents) {
+        await read(parent);
+        if (owner.aborted || sequence !== navigationSequence.current) return;
+      }
+      if (
+        !cache.current[parents.at(-1)?.key ?? ROOT]?.entries.some(
+          (candidate) => candidate.key === entry.key
+        )
+      ) {
+        setError(interfaceCopy('文件不存在或不可访问'));
+        return;
+      }
+      if (!entry.folder) setFoldersOnly(false);
+      const branch = browseOnClick && entry.folder ? [...parents, entry] : parents;
+      changeExpanded([...new Set([...expanded, ...branch.map((parent) => parent.key)])]);
+      pendingReveal.current = entry.key;
+      viewport.current?.querySelector<HTMLElement>('[role="tree"]')?.focus({ preventScroll: true });
+      setSelected([entry.key]);
+      setActiveKey(entry.key);
+      onEntrySelect?.(entry, parents.at(-1) ?? null);
+      if (browseOnClick && entry.folder) {
+        onFolder?.(entry);
+        onFolderPath?.([...parents, entry]);
+        if (dismissOnFolder) dismissNavigation?.();
+      } else if (browseOnClick) openEntry(entry, true);
+    } catch (reason) {
+      if (!owner.aborted) setError(String(reason));
+    }
+  }
+  const directoryActions = [
+    ...(selectedKey
+      ? [
+          {
+            key: 'locate',
+            label: interfaceCopy('定位当前文件'),
+            icon: <LocateFixed size={15} />,
+            onClick: () => {
+              setFoldersOnly(false);
+              setRevealRequest((value) => value + 1);
+            }
+          }
+        ]
+      : []),
+    {
+      key: 'collapse',
+      label: interfaceCopy('折叠全部文件夹'),
+      icon: <ChevronsDownUp size={15} />,
+      onClick: () => changeExpanded([])
+    },
+    {
+      key: 'refresh',
+      label: interfaceCopy('刷新{{v0}}', { v0: label }),
+      icon: <RefreshCw size={15} />,
+      disabled: busy,
+      onClick: () => (onRefresh ? onRefresh() : void refresh())
+    }
+  ];
   return (
     <section className="file-navigator" aria-label={label} aria-busy={busy}>
       <header className="file-navigator-header">
@@ -554,30 +680,78 @@ export function FileNavigator<T extends ExplorerEntry>({
           onDragLeave={() => setRootDropActive(false)}
           onDrop={rootDrop}
         >
-          {label}
+          {browseOnClick ? interfaceCopy(foldersOnly ? '仅文件夹' : '文件目录') : label}
         </span>
         <div>
-          {toolbar}
-          {selectedKey && (
-            <IconButton
-              label={interfaceCopy('定位当前文件')}
-              icon={<LocateFixed size={15} />}
-              onClick={() => setRevealRequest((value) => value + 1)}
-            />
+          {typeof toolbar === 'function'
+            ? toolbar(currentNode?.entry ?? null, currentNode?.parent ?? null)
+            : toolbar}
+          {browseOnClick ? (
+            <>
+              <Dropdown
+                trigger={['click']}
+                menu={{
+                  items: [
+                    {
+                      key: 'folders',
+                      label: interfaceCopy(foldersOnly ? '显示文件和文件夹' : '仅显示文件夹'),
+                      icon: <FolderTree size={15} />,
+                      onClick: () => {
+                        if (!foldersOnly && currentNode && !currentNode.entry.folder) {
+                          const parent = currentNode.parent;
+                          setActiveKey(parent?.key ?? null);
+                          setSelected(parent ? [parent.key] : []);
+                        }
+                        setFoldersOnly(!foldersOnly);
+                      }
+                    },
+                    ...directoryActions
+                  ]
+                }}
+              >
+                <IconButton label={interfaceCopy('目录操作')} icon={<Ellipsis size={16} />} />
+              </Dropdown>
+            </>
+          ) : (
+            directoryActions.map((action) => (
+              <IconButton
+                key={action.key}
+                label={action.label}
+                icon={action.icon}
+                disabled={action.disabled}
+                onClick={action.onClick}
+              />
+            ))
           )}
-          <IconButton
-            label={interfaceCopy('折叠全部文件夹')}
-            onClick={() => changeExpanded([])}
-            icon={<ChevronsDownUp size={15} />}
-          />
-          <IconButton
-            label={interfaceCopy('刷新{{v0}}', { v0: label })}
-            disabled={busy}
-            onClick={() => (onRefresh ? onRefresh() : void refresh())}
-            icon={<RefreshCw size={15} />}
-          />
         </div>
       </header>
+      {!previewOnSelect && (
+        <FileTreeFind
+          key={expansionScope}
+          focusRequest={focusRequest}
+          list={listForSearch}
+          nodes={nodes}
+          locate={locateEntry}
+        />
+      )}
+      {browseOnClick && onRoot && rootLabel && (
+        <button
+          type="button"
+          className="file-navigator-root"
+          title={rootLabel}
+          aria-label={interfaceCopy('返回{{v0}}根目录', { v0: rootLabel })}
+          aria-current={!selectedKey ? 'location' : undefined}
+          onClick={() => {
+            setSelected([]);
+            setActiveKey(null);
+            onRoot();
+            dismissNavigation?.();
+          }}
+        >
+          <FolderOpen size={16} aria-hidden />
+          <span>{rootLabel}</span>
+        </button>
+      )}
       {notice}
       <Dropdown
         autoFocus
@@ -643,6 +817,17 @@ export function FileNavigator<T extends ExplorerEntry>({
               event.stopPropagation();
               return;
             }
+            if (
+              !previewOnSelect &&
+              event.key === '/' &&
+              !event.ctrlKey &&
+              !event.metaKey &&
+              !event.nativeEvent.isComposing
+            ) {
+              event.preventDefault();
+              setFocusRequest((n) => n + 1);
+              return;
+            }
             const activeEntry = nodes.get(String(activeKey ?? selected[0]))?.entry;
             const entry = activeEntry && isVisible(activeEntry.key) ? activeEntry : undefined;
             if (event.key === 'Escape' && onCancelClipboard && !contextOpen) {
@@ -700,10 +885,17 @@ export function FileNavigator<T extends ExplorerEntry>({
               event.stopPropagation();
               onDelete(entry);
             }
+            if (event.nativeEvent.isComposing) return;
+            if (event.key === ' ' && entry && !entry.folder) {
+              event.preventDefault();
+              event.stopPropagation();
+              if (!event.repeat) openEntry(entry, true);
+              return;
+            }
             if (event.key === 'Enter' && entry) {
               event.preventDefault();
               event.stopPropagation();
-              if (entry.folder) toggleFolder(entry);
+              if (entry.folder) enterFolder(entry);
               else openEntry(entry, false);
             }
             if (event.key === 'F2' && !entry?.readOnly && onRename) {
@@ -714,99 +906,94 @@ export function FileNavigator<T extends ExplorerEntry>({
             }
           }}
         >
-          <ConfigProvider
-            theme={{
-              components: {
-                Tree: {
-                  titleHeight: 28,
-                  indentSize: 16,
-                  borderRadius: 0,
-                  directoryNodeSelectedBg: 'var(--file-tree-selection)',
-                  directoryNodeSelectedColor: 'var(--app-text, #243047)',
-                  nodeHoverBg: 'var(--file-tree-hover)',
-                  nodeSelectedBg: 'var(--file-tree-selection)'
-                }
-              }
+          <ExplorerTree
+            listRef={tree}
+            label={label}
+            data={treeData}
+            height={height}
+            expandedKeys={expanded}
+            selectedKey={selected[0]}
+            activeKey={activeKey}
+            onActive={setActiveKey}
+            onExpand={(key, open) => {
+              const entry = nodes.get(key)?.entry;
+              if (entry) toggleFolder(entry, open);
             }}
-          >
-            <Tree.DirectoryTree
-              ref={tree}
-              aria-label={label}
-              blockNode
-              showIcon
-              virtual
-              // Navigation and reveal must use actual rows, not animation placeholders.
-              motion={false}
-              height={height}
-              treeData={treeData}
-              expandedKeys={expanded}
-              selectedKeys={selected}
-              activeKey={activeKey !== null && isVisible(String(activeKey)) ? activeKey : null}
-              onActiveChange={setActiveKey}
-              loadedKeys={Object.keys(directories).filter(Boolean)}
-              // Expand through the current entries, including after external file changes.
-              expandAction={false}
-              onExpand={changeExpanded}
-              loadData={(node) => {
-                const entry = nodes.get(String(node.key))?.entry;
-                return entry
-                  ? read(entry).catch((reason) => {
-                      setError(String(reason));
-                      throw reason;
-                    })
-                  : Promise.resolve();
-              }}
-              onSelect={(keys, info) => {
-                const entry = nodes.get(String(info.node.key))?.entry;
-                if (!entry || !isVisible(entry.key)) return;
-                setSelected(keys);
-                setActiveKey(entry.key);
-                if (entry.folder) {
-                  if (!(
-                    info.nativeEvent.shiftKey ||
-                    info.nativeEvent.metaKey ||
-                    info.nativeEvent.ctrlKey
-                  ))
-                    toggleFolder(entry);
-                  else onFolder?.(entry);
-                } else
-                  openEntry(
-                    entry,
-                    typeof info.nativeEvent.detail === 'number' && info.nativeEvent.detail > 0
-                  );
-              }}
-              onDoubleClick={(_, node) => {
-                const entry = nodes.get(String(node.key))?.entry;
-                if (entry && !entry.folder) openEntry(entry, false);
-              }}
-              draggable={
-                onMove
-                  ? {
-                      icon: false,
-                      nodeDraggable: (node) => !nodes.get(String(node.key))?.entry.readOnly
-                    }
-                  : false
-              }
-              onDragStart={({ node, event }) => {
-                const source = nodes.get(String(node.key));
-                if (!source || source.entry.readOnly || busy || moving.current) {
-                  event.preventDefault();
-                  return;
+            onSelect={(key, event) => {
+              const entry = nodes.get(key)?.entry;
+              if (!entry || !isVisible(entry.key)) return;
+              if (event.detail > 1) return;
+              selectEntry(entry);
+              const direct =
+                browseOnClick ||
+                previewOnSelect ||
+                Boolean(dismissNavigation) ||
+                ('pointerType' in event.nativeEvent && event.nativeEvent.pointerType === 'touch');
+              if (entry.folder) {
+                if (browseOnClick && !dismissNavigation && (onFolder || onFolderPath)) {
+                  toggleFolder(entry, true);
+                  visitFolder(entry);
+                } else {
+                  toggleFolder(entry);
+                  if (previewOnSelect) visitFolder(entry);
                 }
-                dragSource.current = { ...source, signal: life.current.signal };
-                setDragKey(source.entry.key);
-                event.dataTransfer.effectAllowed = 'move';
-              }}
-              onDragEnd={endDrag}
-              allowDrop={() => false}
-            />
-          </ConfigProvider>
+              } else if (direct) openEntry(entry, true);
+            }}
+            onOpen={(key) => {
+              const entry = nodes.get(key)?.entry;
+              if (!entry || !isVisible(entry.key)) return;
+              if (entry.folder) {
+                if (!browseOnClick || dismissNavigation) enterFolder(entry);
+              } else openEntry(entry, false);
+            }}
+            onDragStart={(key, event) => {
+              const source = nodes.get(key);
+              if (!source || source.entry.readOnly || busy || moving.current) {
+                event.preventDefault();
+                return;
+              }
+              dragSource.current = { ...source, signal: life.current.signal };
+              setDragKey(source.entry.key);
+              event.dataTransfer.effectAllowed = 'move';
+            }}
+            onDragEnd={endDrag}
+          />
           {!busy &&
             !error &&
-            directories[ROOT]?.entries.length === 0 &&
-            (emptyState ?? <p className="file-navigator-empty">{interfaceCopy('此文件夹为空')}</p>)}
+            directories[ROOT] &&
+            treeData.length === 0 &&
+            ((foldersOnly && directories[ROOT].entries.length ? (
+              <p className="file-navigator-empty">{interfaceCopy('此目录没有子文件夹')}</p>
+            ) : (
+              emptyState
+            )) ?? <p className="file-navigator-empty">{interfaceCopy('此文件夹为空')}</p>)}
         </div>
       </Dropdown>
+      {!previewOnSelect && !browseOnClick && currentNode && (
+        <div className="file-navigator-location">
+          <div title={location.join(' / ')} aria-label={interfaceCopy('当前位置')}>
+            <FolderTree size={14} aria-hidden />
+            <span dir="auto">/ {location.join(' / ')}</span>
+          </div>
+          {(!currentNode.entry.folder || onFolder || onFolderPath) && (
+            <button
+              type="button"
+              aria-label={
+                currentNode.entry.folder
+                  ? interfaceCopy('进入{{v0}}', { v0: currentNode.entry.name })
+                  : interfaceCopy('预览')
+              }
+              onClick={() => {
+                if (currentNode.entry.folder) enterFolder(currentNode.entry);
+                else openEntry(currentNode.entry, true);
+              }}
+            >
+              {currentNode.entry.folder ? <FolderOpen size={14} /> : <Eye size={14} />}
+              {interfaceCopy(currentNode.entry.folder ? '打开文件夹' : '预览')}
+            </button>
+          )}
+        </div>
+      )}
       {busy && !directories[ROOT] && <p role="status">{interfaceCopy('正在读取文件…')}</p>}
       {error && (
         <div className="file-navigator-error" role="alert">

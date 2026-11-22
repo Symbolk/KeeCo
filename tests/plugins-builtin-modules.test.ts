@@ -133,18 +133,14 @@ describe('builtin module catalogue', () => {
     expect(new Set(builtinModules.map((entry) => entry.entrypoint)).size).toBe(
       builtinModules.length
     );
-    expect(
-      builtinModules.every(
-        (entry) =>
-          entry.entrypoint ===
-          '@keeco/plugins/' +
-            (entry.module === 'office'
-              ? 'documents'
-              : entry.module === 'computer'
-                ? 'computer-use'
-                : entry.module)
-      )
-    ).toBe(true);
+    for (const entry of builtinModules) {
+      const packageNames: Record<string, string> = {
+        files: '@keeco/files',
+        office: '@keeco/plugins/documents',
+        computer: '@keeco/plugins/computer-use'
+      };
+      expect(entry.entrypoint).toBe(packageNames[entry.module] ?? `@keeco/plugins/${entry.module}`);
+    }
   });
 
   it('binds the added operation ids to executable owner contributions and schemas', async () => {
@@ -266,8 +262,8 @@ describe('builtin module catalogue', () => {
     ]);
     for (const entry of migrated) {
       expect(entry.owner).toBe(
-        entry.module === 'automation'
-          ? 'packages/automation'
+        ['automation', 'files'].includes(entry.module)
+          ? `packages/${entry.module}`
           : `packages/plugins/src/modules/${entry.module}`
       );
       expect(entry.capabilities?.length).toBe(entry.operationCount);

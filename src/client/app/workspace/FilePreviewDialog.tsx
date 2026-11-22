@@ -5,6 +5,7 @@ import { Button } from '@keeco/components/basic/Controls';
 import { FilePreviewContent, filePreviewPresentation } from './FilePreviewContent';
 import type { FileEntry } from './FileEntries';
 import { FileDownloadButton } from '@keeco/plugins/documents/client/FileDownloadButton';
+import { FilePreviewFailure } from './FilePreviewTab';
 
 export function FilePreviewDialog({
   entry,
@@ -33,10 +34,10 @@ export function FilePreviewDialog({
   return (
     <Modal
       open
-      title={failed ? interfaceCopy('无法渲染') : entry.name}
-      overlaySize={failed ? 'compact' : 'full'}
+      title={entry.name}
+      overlaySize="full"
       className="file-preview-dialog"
-      footer={failed ? undefined : null}
+      footer={null}
       onCancel={onClose}
       onOk={onClose}
       okText={interfaceCopy('知道了')}
@@ -48,10 +49,7 @@ export function FilePreviewDialog({
         <FileDownloadButton entry={entry} download={source?.download} />
       ) : null}
       {failed ? (
-        <div>
-          <p role="alert">
-            {entry.name}：{failed}
-          </p>
+        <FilePreviewFailure message={failed}>
           {!unsupported && (
             <Button
               onClick={() => {
@@ -62,7 +60,7 @@ export function FilePreviewDialog({
               {interfaceCopy('重试文件预览')}
             </Button>
           )}
-        </div>
+        </FilePreviewFailure>
       ) : (
         <div className="file-preview-stage">
           <FilePreviewContent

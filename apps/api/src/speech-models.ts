@@ -1,4 +1,6 @@
 import type { EnterpriseSpeechBinding } from './enterprise-speech-binding.js';
+import { SpeechUsage } from './speech-usage.js';
+import type { UsageMeter } from '@keeco/usage';
 import type { AssetText } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import { guardSpeechStream } from '@keeco/asr/portable';
@@ -16,6 +18,8 @@ import {
 
 export const REALTIME_ASR_PROTOCOL = 'dashscope.asr.realtime';
 export interface SpeechModelView {
+  modelTypes?: readonly string[];
+  modelFeatures?: readonly string[];
   enterpriseBinding?: string;
   modelOrigin?: import('@keeco/contracts').ModelOrigin | undefined;
   i18n?: import('@keeco/contracts').AssetI18n | undefined;
@@ -45,7 +49,7 @@ export class CatalogSpeechModels implements SpeechModelResources {
       dial?: typeof dialAliyunDashScopeAt;
       quotaGuard?: Pick<QuotaGuard, 'enforceRequest'>;
       traceSink?: TraceSink;
-      assertUsageAllowed?: (tenantId: string) => Promise<void>;
+      usageMeter?: UsageMeter | null;
     }
   ) {}
   async list(actor: ModelPrincipal): Promise<SpeechModelView[]> {
@@ -74,6 +78,8 @@ export class CatalogSpeechModels implements SpeechModelResources {
             modelOrigin: enterpriseProvided
               ? 'cloud-enterprise'
               : this.deps.policy.personalModelOrigin,
+            modelTypes: [...new Set([...model.modelTypes, 'audio'])],
+            modelFeatures: [...new Set([...model.modelFeatures, 'realtime-transcription'])],
             modelId: model.id,
             name: model.name ?? model.modelId,
             i18n: model.i18n,
@@ -147,7 +153,6 @@ export class CatalogSpeechModels implements SpeechModelResources {
           'asr_invalid',
           '此转写资源启用了内容检查，实时音频暂不支持该检查，已停止向模型发送。'
         );
-      await this.deps.assertUsageAllowed?.(binding.model.tenantId);
       const [model, route, provider] = await Promise.all([
         store.getModel(binding.model.tenantId, binding.model.id),
         store.getRoute(binding.model.tenantId, binding.route.id),
@@ -176,9 +181,30 @@ export class CatalogSpeechModels implements SpeechModelResources {
     const requestId = newEntityId();
     const startedAt = new Date();
     let bytes = 0;
+    let attemptedBytes = 0;
+    let providerSeconds: number | undefined;
     let complete = false;
     let failed = false;
-    let upstreamUnavailable = false;
+    let failureCode: string | null = null;
+    const providerDirect = binding.provider.ownerUserId !== null;
+    const usage = new SpeechUsage({
+      meter: this.deps.usageMeter ?? null,
+      event: {
+        id: newEntityId(),
+        requestId,
+        tenantId: binding.model.tenantId,
+        subjectUserId: binding.resourcePrincipal?.userId ?? actor.userId,
+        modelCatalogId: binding.model.id,
+        modelId: binding.model.modelId,
+        routeId: binding.route.id,
+        providerId: binding.provider.id,
+        protocol: REALTIME_ASR_PROTOCOL
+      },
+      pricing: binding.model.pricing ?? null,
+      providerTenantId: binding.provider.tenantId,
+      upstreamModel: binding.route.upstreamModelId,
+      providerDirect
+    });
     const trace: GatewayTraceRecord = {
       requestId,
       traceId: requestId,
@@ -213,35 +239,79 @@ export class CatalogSpeechModels implements SpeechModelResources {
     await this.deps.traceSink?.write(trace);
     let settled: Promise<void> | undefined;
     const settle = () =>
-      (settled ??=
-        this.deps.traceSink?.write({
+      (settled ??= (async () => {
+        const receipt = await usage.settle({
+          complete,
+          failed,
+          attemptedBytes,
+          ...(providerSeconds !== undefined ? { providerSeconds } : {})
+        });
+        await this.deps.traceSink?.write({
           ...trace,
           status: failed ? 'failed' : complete ? 'succeeded' : 'cancelled',
-          errorReason: upstreamUnavailable ? 'asr_upstream_unavailable' : 'audio_cost_unavailable',
-          responseSummary: { audioBytes: bytes, audioSeconds: bytes / 32000, costAvailable: false },
+          errorReason:
+            failureCode ??
+            (attemptedBytes > 0 && (!complete || providerSeconds === undefined)
+              ? 'usage_unavailable'
+              : !providerDirect && receipt?.costMicros == null
+                ? 'audio_cost_unavailable'
+                : null),
+          responseSummary: {
+            audioBytes: bytes,
+            audioSeconds: bytes / 32000,
+            billedAudioSeconds: complete ? (providerSeconds ?? null) : null,
+            providerDirect,
+            costAvailable: receipt?.costMicros != null,
+            costMicros: receipt?.costMicros ?? null,
+            currency: receipt?.currency ?? null
+          },
           latencyMs: Date.now() - startedAt.getTime(),
           completedAt: new Date()
-        }) ?? Promise.resolve());
+        });
+      })());
     try {
       return await guardSpeechStream(
         async () => {
+          await usage.prepare();
           const client = await (this.deps.dial ?? dialAliyunDashScopeAt)(
             { apiKey: credentials.resolve(binding.provider), model: binding.route.upstreamModelId },
             endpoint.href
           ).catch(() => {
-            upstreamUnavailable = true;
             throw new AsrError('asr_upstream_unavailable', '语音识别上游连接失败。');
           });
+          try {
+            await usage.observeResponse(client.upstreamRequestId);
+          } catch (cause) {
+            await client.close();
+            throw cause;
+          }
           return {
             async sendAudio(pcm) {
+              if (pcm.byteLength % 2 !== 0) throw new AsrError('asr_invalid', '录音数据格式无效。');
+              await usage.beforeSend(attemptedBytes + pcm.byteLength);
+              attemptedBytes += pcm.byteLength;
               await client.sendAudio(pcm);
               bytes += pcm.byteLength;
             },
             finish: () => client.finish(),
             async *events() {
               for await (const event of client.events()) {
+                if (event.kind === 'usage') {
+                  if (
+                    event.audioSeconds !== undefined &&
+                    Number.isSafeInteger(event.audioSeconds) &&
+                    event.audioSeconds >= 0 &&
+                    event.audioSeconds <= Math.ceil(attemptedBytes / 32000)
+                  )
+                    providerSeconds = Math.max(providerSeconds ?? 0, event.audioSeconds);
+                  continue;
+                }
                 if (event.kind === 'ended') complete = true;
-                if (event.kind === 'error') failed = true;
+                if (event.kind === 'error') {
+                  failed = true;
+                  failureCode =
+                    event.cause instanceof AsrError ? event.cause.code : 'asr_upstream_unavailable';
+                }
                 yield event;
               }
             },
@@ -257,14 +327,17 @@ export class CatalogSpeechModels implements SpeechModelResources {
         async () => {
           try {
             await validate();
+            await usage.validate();
           } catch (error) {
             failed = true;
+            failureCode = error instanceof AsrError ? error.code : 'asr_unavailable';
             throw error;
           }
         }
       );
     } catch (error) {
       failed = true;
+      failureCode = error instanceof AsrError ? error.code : 'asr_unavailable';
       await settle();
       throw error;
     }

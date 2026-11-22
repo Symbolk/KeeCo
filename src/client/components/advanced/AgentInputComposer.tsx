@@ -1,3 +1,4 @@
+import { SlotOutlet } from './PluginSurface';
 import type { AgentInputComposerModelSource } from '@keeco/shared/pluginUI/composer';
 import { SpectrumIcon, spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { CapabilityCatalogMark } from '@keeco/shared/icons/CapabilityCatalogMark';
@@ -10,9 +11,6 @@ import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { EnterpriseResourceMark } from '../basic/EnterpriseResourceMark';
 import { useComposerCommandCatalog, useReservedComposerCommands } from './ComposerCommandCatalog';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
-import { useHostFeature } from '../../shared/host/useHostFeature';
-import { readHostBridge } from '../../shared/host/hostBridge';
-import { streamingSpeechCaptureUnsupportedMessage } from './streamingSpeechCapture';
 import { useDesktopWindow } from './DesktopWindowContext';
 import { Button, ConfirmActionButton, Modal, Popover } from '@keeco/components/basic';
 import type { LucideIcon } from 'lucide-react';
@@ -42,7 +40,6 @@ import {
   ListPlus,
   ListTodo,
   LoaderCircle,
-  Mic,
   Monitor,
   Paperclip,
   Pause,
@@ -64,6 +61,7 @@ import {
 } from 'lucide-react';
 import {
   useCallback,
+  useId,
   useEffect,
   useMemo,
   useRef,
@@ -72,7 +70,6 @@ import {
   type DragEvent,
   type KeyboardEvent,
   type ReactNode,
-  type PointerEvent as ReactPointerEvent,
   type RefObject
 } from 'react';
 import { createPortal } from 'react-dom';
@@ -82,8 +79,6 @@ import type {
   ModelParameterValue
 } from '../../shared/api';
 import type { CollaborationRuntimeStatus } from '@keeco/shared/api/types/collaborationRuntime';
-import { useSpeechServices } from '@keeco/shared/pluginUI/speech';
-import { type AsrPreferenceMode } from '@keeco/shared/api/types/asrStream';
 import { BrandLogoAvatar } from '@keeco/components/basic/BrandLogoAvatar';
 import { resolveModelProviderLogo } from '@keeco/shared/brandLogos';
 import { composerModelCapabilities } from '../../shared/composerModelCapabilities';
@@ -114,9 +109,6 @@ import {
   insertComposerToken,
   removeComposerToken
 } from './composerTags';
-import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
-import { useSpeechInput } from './useSpeechInput';
-import { useStreamingSpeechInput } from './useStreamingSpeechInput';
 
 type ModelMenuView = 'root' | 'model' | 'parameter';
 
@@ -217,7 +209,7 @@ export interface AgentInputComposerFeatures {
   quickCommands: boolean;
   permission: boolean;
   model: boolean;
-  voice: boolean;
+  pluginActions: boolean;
   submit: boolean;
 }
 
@@ -230,7 +222,7 @@ const defaultFeatures: AgentInputComposerFeatures = {
   quickCommands: true,
   permission: true,
   model: true,
-  voice: true,
+  pluginActions: true,
   submit: true
 };
 
@@ -398,7 +390,7 @@ export interface AgentInputComposerCommand {
   placement?: 'leading';
 }
 
-export interface AgentInputComposerVoiceAction {
+export interface AgentInputComposerSlotAction {
   id: string;
   label: string;
   icon?: LucideIcon;
@@ -525,12 +517,12 @@ export interface AgentInputComposerProps {
     reference: AgentInputComposerContentReference,
     itemId: string
   ) => void;
-  /** Trusted capture actions supplied by session plugins. */
-  voiceActions?: readonly AgentInputComposerVoiceAction[];
-  voiceMenuLabel?: string;
-  onVoiceSettings?: () => void;
-  /** Another capture owns the microphone; keep the entry visible with a reason. */
-  voiceDisabledReason?: string;
+  /** Trusted actions rendered by registered composer slots. */
+  slotActions?: readonly AgentInputComposerSlotAction[];
+  slotActionsLabel?: string;
+  onConfigureActions?: () => void;
+  /** A plugin-supplied reason for disabling its composer actions. */
+  slotDisabledReason?: string;
   collaborationMode?: AgentInputComposerCollaborationMode;
   runtimeModes?: RuntimeModeControl;
   taskMode?: TaskModeSelection;
@@ -645,10 +637,10 @@ export function AgentInputComposer({
   onSelectPhotos,
   attachmentPickerBusy = false,
   onMessageReferenceRemove,
-  voiceActions = [],
-  voiceMenuLabel,
-  onVoiceSettings,
-  voiceDisabledReason,
+  slotActions = [],
+  slotActionsLabel,
+  onConfigureActions,
+  slotDisabledReason,
   onCollaborationModeChange = () => undefined,
   onModelChange = () => undefined,
   onOpenPermissionDocs,
@@ -778,7 +770,6 @@ export function AgentInputComposer({
       setModelMenuOpen(false);
       setPluginMenuOpen(false);
       setPermissionOpen(false);
-      setVoiceMenuOpen(false);
       setMobileEditing(false);
     };
     if (foreground === false) closeMenus();
@@ -794,74 +785,8 @@ export function AgentInputComposer({
   const [draftQueue, setDraftQueue] = useState<AgentInputComposerDraftItem[]>([]);
   const [dispatchingDraftId, setDispatchingDraftId] = useState<string>();
   const [openDraftActionId, setOpenDraftActionId] = useState<string>();
-  const voiceBaseValueRef = useRef('');
-  const [voiceHelpOpen, setVoiceHelpOpen] = useState(false);
   const [agentHelpOpen, setAgentHelpOpen] = useState(false);
-  const handleVoiceTranscript = useCallback(
-    (committed: string, interim: string) => {
-      const suffix = `${committed}${interim}`.trim();
-      const nextValue = suffix
-        ? `${voiceBaseValueRef.current}${suffix}`
-        : voiceBaseValueRef.current;
-      onValueChange(nextValue);
-    },
-    [onValueChange]
-  );
-  const browserVoice = useSpeechInput({ onTranscriptChange: handleVoiceTranscript });
-  const streamVoice = useStreamingSpeechInput({ onTranscriptChange: handleVoiceTranscript });
-  const [voiceMode, setVoiceMode] = useState<AsrPreferenceMode>(() =>
-    hasMobileNativeCarrier() ? 'stream' : 'browser'
-  );
-  const asrAvailable = useHostFeature('asr');
-  const desktopHost = Boolean(readHostBridge());
-  const [voiceHoldActive, setVoiceHoldActive] = useState(false);
-  const [voiceHoldLocked, setVoiceHoldLocked] = useState(false);
-  const [voiceMenuOpen, setVoiceMenuOpen] = useState(false);
-  const voice = voiceMode === 'stream' ? streamVoice : browserVoice;
-  const voiceUnsupportedReason =
-    desktopHost && !asrAvailable
-      ? 'local'
-      : desktopHost && voiceMode === 'browser'
-        ? 'desktop'
-        : !voice.supported
-          ? typeof window !== 'undefined' && !window.isSecureContext
-            ? 'insecure'
-            : 'browser'
-          : undefined;
-  const speechServices = useSpeechServices();
-  const configureStreamVoice =
-    voiceMode === 'browser' && streamVoice.supported && asrAvailable ? onVoiceSettings : undefined;
-  useEffect(() => {
-    if (!enabled.voice || !asrAvailable || !speechServices) return;
-    let cancelled = false;
-    const refresh = () => {
-      void speechServices
-        .fetchPreference()
-        .then((preference) => {
-          if (!cancelled) setVoiceMode(hasMobileNativeCarrier() ? 'stream' : preference.mode);
-        })
-        .catch(() => undefined);
-    };
-    refresh();
-    const unsubscribe = speechServices.subscribePreference(refresh);
-    return () => {
-      cancelled = true;
-      unsubscribe();
-    };
-  }, [enabled.voice, asrAvailable, speechServices]);
-
-  const missingVoiceService = voice.error === '流式语音识别未配置';
-  const [voiceErrorOpen, setVoiceErrorOpen] = useState(false);
-  const voiceErrorShownRef = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    if (!voice.error) {
-      voiceErrorShownRef.current = undefined;
-      return;
-    }
-    if (voiceErrorShownRef.current === voice.error) return;
-    voiceErrorShownRef.current = voice.error;
-    setVoiceErrorOpen(true);
-  }, [voice.error]);
+  const slotScope = useId();
   useEffect(() => {
     if (
       expandedContentReferenceId &&
@@ -875,134 +800,6 @@ export function AgentInputComposer({
     setDispatchingDraftId(undefined);
     setOpenDraftActionId(undefined);
   }, [execution?.append?.queueKey]);
-
-  // —— 长按说话 / 长按上滑免提 ——
-  const voiceHoldRef = useRef<{
-    pointerId: number;
-    startY: number;
-    startedAt: number;
-    locked: boolean;
-  } | null>(null);
-  const suppressVoiceClickRef = useRef(false);
-  const voiceCancelValueRef = useRef('');
-
-  const beginVoiceHold = () => {
-    if (voiceUnsupportedReason) {
-      setVoiceHelpOpen(true);
-      return;
-    }
-    voiceCancelValueRef.current = value;
-    const base = value.trimEnd();
-    voiceBaseValueRef.current = base ? `${base} ` : '';
-    voice.clearError();
-    voice.startListening();
-  };
-
-  const finishVoiceHold = useCallback(() => {
-    voice.stopListening();
-    setVoiceHoldLocked(false);
-  }, [voice.stopListening]);
-
-  const cancelVoiceHold = useCallback(() => {
-    voice.stopListening();
-    onValueChange(voiceCancelValueRef.current);
-    setVoiceHoldLocked(false);
-  }, [onValueChange, voice.stopListening]);
-
-  const enterVoiceAction = useCallback(
-    (action: AgentInputComposerVoiceAction) => {
-      if (inputDisabled || action.disabledReason) return;
-      voice.stopListening();
-      setVoiceHoldActive(false);
-      setVoiceHoldLocked(false);
-      action.onExecute();
-    },
-    [inputDisabled, voice.stopListening]
-  );
-
-  const handleVoicePointerDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    if (inputDisabled || !event.isPrimary) return;
-    // Pointer capture or a rerender can suppress the previous native click.
-    // Its one-gesture suppression must not swallow this gesture's stop action.
-    suppressVoiceClickRef.current = false;
-    if (voiceUnsupportedReason) {
-      setVoiceHelpOpen(true);
-      return;
-    }
-    if (voiceHoldLocked) return;
-    if (voice.status === 'listening') return;
-    event.currentTarget.setPointerCapture?.(event.pointerId);
-    voiceHoldRef.current = {
-      pointerId: event.pointerId,
-      startY: event.clientY,
-      startedAt: Date.now(),
-      locked: false
-    };
-    setVoiceHoldActive(true);
-    beginVoiceHold();
-  };
-
-  const handleVoicePointerMove = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    const hold = voiceHoldRef.current;
-    if (!hold || hold.locked) return;
-    if (hold.startY - event.clientY > 56) {
-      hold.locked = true;
-      setVoiceHoldLocked(true);
-      setVoiceHoldActive(false);
-    }
-  };
-
-  const releaseVoiceHold = (event: ReactPointerEvent<HTMLButtonElement>) => {
-    const hold = voiceHoldRef.current;
-    if (!hold || event.pointerId !== hold.pointerId) return;
-    voiceHoldRef.current = null;
-    setVoiceHoldActive(false);
-    if (hold.locked) {
-      // 免提模式：松开不结束，由面板按钮收尾
-      suppressVoiceClickRef.current = true;
-      return;
-    }
-    suppressVoiceClickRef.current = true;
-    if (Date.now() - hold.startedAt < 300) {
-      // A tap keeps the capture started by pointerdown. Stopping and then
-      // immediately restarting here races the asynchronous stream handshake.
-      return;
-    }
-    // 长按松开：结束识别并提交文本
-    voice.stopListening();
-  };
-
-  const toggleVoiceInput = useCallback(() => {
-    if (voiceHoldLocked) {
-      finishVoiceHold();
-      return;
-    }
-    if (suppressVoiceClickRef.current) {
-      suppressVoiceClickRef.current = false;
-      return;
-    }
-    if (voiceUnsupportedReason) {
-      setVoiceHelpOpen(true);
-      return;
-    }
-    if (voice.status === 'listening') {
-      voice.stopListening();
-      return;
-    }
-    const base = value.trimEnd();
-    voiceBaseValueRef.current = base ? `${base} ` : '';
-    voice.clearError();
-    voice.toggleListening();
-  }, [
-    voiceUnsupportedReason,
-    finishVoiceHold,
-    value,
-    voice.clearError,
-    voice.status,
-    voice.stopListening,
-    voice.toggleListening,
-    voiceHoldLocked
-  ]);
 
   const modelOptions = useMemo<AgentInputComposerModelOption[]>(
     () => [
@@ -2757,140 +2554,21 @@ export function AgentInputComposer({
       ) : null}
     </>
   );
-  const canChooseVoiceMode =
-    Boolean(voiceActions.length || onVoiceSettings) &&
-    voice.status !== 'listening' &&
-    voice.status !== 'transcribing' &&
-    !voiceHoldLocked;
-  const composerVoiceControl = (
-    <>
-      {enabled.voice ? (
-        <Popover
-          open={canChooseVoiceMode && voiceMenuOpen}
-          onOpenChange={(open) => setVoiceMenuOpen(canChooseVoiceMode && open)}
-          trigger="click"
-          placement="topRight"
-          arrow={false}
-          content={
-            <div
-              className="agent-home-voice-menu"
-              role="menu"
-              aria-label={voiceMenuLabel ?? interfaceCopy('语音输入')}
-            >
-              <Button
-                htmlType="button"
-                role="menuitem"
-                disabled={inputDisabled || Boolean(voiceDisabledReason)}
-                title={voiceDisabledReason}
-                onClick={() => {
-                  setVoiceMenuOpen(false);
-                  toggleVoiceInput();
-                }}
-              >
-                <Mic size={18} aria-hidden />
-                {interfaceCopy('语音输入')}
-              </Button>
-              {voiceActions.map((action) => (
-                <Button
-                  key={action.id}
-                  htmlType="button"
-                  role="menuitem"
-                  disabled={Boolean(action.disabledReason) || inputDisabled}
-                  title={action.disabledReason}
-                  onClick={() => {
-                    setVoiceMenuOpen(false);
-                    enterVoiceAction(action);
-                  }}
-                >
-                  {action.icon ? <action.icon size={18} aria-hidden /> : null}
-                  {action.label}
-                </Button>
-              ))}
-              {[
-                ...new Set(
-                  [
-                    voiceDisabledReason,
-                    ...voiceActions.map((action) => action.disabledReason)
-                  ].filter(Boolean)
-                )
-              ].map((reason) => (
-                <p key={reason} role="status">
-                  {reason}
-                </p>
-              ))}
-              {onVoiceSettings && (
-                <Button
-                  htmlType="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setVoiceMenuOpen(false);
-                    onVoiceSettings();
-                  }}
-                >
-                  {interfaceCopy('语音设置')}
-                </Button>
-              )}
-            </div>
-          }
-        >
-          <button
-            className={`agent-home-circle-action agent-home-voice${
-              voice.status === 'listening' ? ' active' : ''
-            }`}
-            type="button"
-            aria-label={
-              canChooseVoiceMode || voiceDisabledReason
-                ? (voiceMenuLabel ?? interfaceCopy('语音输入'))
-                : voice.status === 'transcribing'
-                  ? interfaceCopy('正在完成语音转写')
-                  : voiceUnsupportedReason
-                    ? interfaceCopy('语音输入不可用，查看原因')
-                    : voice.status === 'listening'
-                      ? interfaceCopy('停止语音输入')
-                      : interfaceCopy('开始语音输入')
-            }
-            title={
-              voiceDisabledReason ||
-              (canChooseVoiceMode
-                ? (voiceMenuLabel ?? interfaceCopy('语音输入'))
-                : (voice.error ??
-                  (voiceUnsupportedReason
-                    ? interfaceCopy('语音输入不可用，点击查看原因')
-                    : voice.status === 'listening'
-                      ? voiceActions.length
-                        ? interfaceCopy('点击停止语音输入')
-                        : interfaceCopy('松开结束，上滑录音')
-                      : interfaceCopy('长按说话'))))
-            }
-            disabled={
-              !canChooseVoiceMode &&
-              (inputDisabled || Boolean(voiceDisabledReason) || voice.status === 'transcribing')
-            }
-            onContextMenu={(event) => event.preventDefault()}
-            onPointerDown={
-              canChooseVoiceMode || voiceDisabledReason ? undefined : handleVoicePointerDown
-            }
-            onPointerMove={handleVoicePointerMove}
-            onPointerUp={releaseVoiceHold}
-            onPointerCancel={releaseVoiceHold}
-            aria-haspopup={canChooseVoiceMode ? 'menu' : undefined}
-            aria-expanded={canChooseVoiceMode ? voiceMenuOpen : undefined}
-            onClick={canChooseVoiceMode || voiceDisabledReason ? undefined : toggleVoiceInput}
-          >
-            {voice.status === 'listening' ? (
-              <span className="agent-home-voice-bars" aria-hidden>
-                <i />
-                <i />
-                <i />
-              </span>
-            ) : (
-              <Mic size={20} aria-hidden />
-            )}
-          </button>
-        </Popover>
-      ) : null}
-    </>
-  );
+  const composerPluginActions = enabled.pluginActions ? (
+    <SlotOutlet
+      name="composer.actions"
+      owner={{
+        scopeKey: slotScope,
+        value,
+        onValueChange,
+        disabled: inputDisabled,
+        disabledReason: slotDisabledReason,
+        actions: slotActions,
+        menuLabel: slotActionsLabel,
+        onConfigure: onConfigureActions
+      }}
+    />
+  ) : null;
 
   const queueControl = (
     <>
@@ -4050,67 +3728,13 @@ export function AgentInputComposer({
                   {(mobile && actionLayout !== 'single') || settingsPlacement === 'start'
                     ? null
                     : composerSettingsControls}
-                  {composerVoiceControl}
+                  {composerPluginActions}
                   {mobile && actionLayout !== 'single'
                     ? mobileSubmitControl
                     : composerSubmitControls}
                 </>
               }
             />
-            {voiceHoldActive && !voiceHoldLocked ? (
-              <div className="agent-home-voice-hold is-pressing" role="status">
-                <span className="agent-home-voice-bars" aria-hidden>
-                  <i />
-                  <i />
-                  <i />
-                </span>
-                <span>{interfaceCopy('松开结束，上滑录音')}</span>
-              </div>
-            ) : null}
-            {voiceHoldLocked ? (
-              <div
-                className="agent-home-voice-hold"
-                role="dialog"
-                aria-label={interfaceCopy('语音录入中')}
-              >
-                <span className="agent-home-voice-bars" aria-hidden>
-                  <i />
-                  <i />
-                  <i />
-                </span>
-                <span className="agent-home-voice-hold-copy">
-                  <strong>{interfaceCopy('正在聆听')}</strong>
-                  <small>{interfaceCopy('识别文字会实时填入输入框')}</small>
-                </span>
-                {voiceActions.map((action) => (
-                  <button
-                    key={action.id}
-                    type="button"
-                    className="agent-home-voice-hold-action"
-                    disabled={inputDisabled || Boolean(action.disabledReason)}
-                    title={action.disabledReason}
-                    onClick={() => enterVoiceAction(action)}
-                  >
-                    {action.icon ? <action.icon size={15} aria-hidden /> : null}
-                    {action.label}
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  className="agent-home-voice-hold-cancel"
-                  onClick={cancelVoiceHold}
-                >
-                  {interfaceCopy('取消')}
-                </button>
-                <button
-                  type="button"
-                  className="agent-home-voice-hold-done"
-                  onClick={finishVoiceHold}
-                >
-                  {interfaceCopy('完成')}
-                </button>
-              </div>
-            ) : null}
             {enabled.files && onFilesSelected ? (
               <>
                 {mobile ? (
@@ -4167,120 +3791,6 @@ export function AgentInputComposer({
           onConfirm={enableFullAccess}
         />
       ) : null}
-      <Modal
-        open={voiceHelpOpen}
-        title={interfaceCopy('语音输入不可用')}
-        overlaySize="compact"
-        okText={interfaceCopy(configureStreamVoice ? '语音设置' : '知道了')}
-        cancelButtonProps={{ style: { display: 'none' } }}
-        onOk={() => {
-          setVoiceHelpOpen(false);
-          configureStreamVoice?.();
-        }}
-        onCancel={() => setVoiceHelpOpen(false)}
-        destroyOnHidden
-      >
-        <div className="agent-home-voice-help">
-          <div className="agent-home-voice-help-icon">
-            <Mic size={20} aria-hidden />
-          </div>
-          {voiceUnsupportedReason === 'local' ? (
-            <p>
-              {interfaceCopy(
-                '当前设备的语音服务不可用，请确认桌面宿主与系统密钥库正常运行后重试。'
-              )}
-            </p>
-          ) : voiceUnsupportedReason === 'desktop' ? (
-            <p>
-              {interfaceCopy(
-                '桌面应用不支持浏览器语音识别，请在设置的「语音输入」中选择流式识别并配置语音服务。'
-              )}
-            </p>
-          ) : voiceUnsupportedReason === 'insecure' ? (
-            <div>
-              <p>{interfaceCopy('语音识别只在 HTTPS 环境下可用，当前是不安全的 HTTP 连接。')}</p>
-              <ul>
-                <li>{interfaceCopy('本机开发：用 http://localhost 访问')}</li>
-                <li>{interfaceCopy('真机调试或部署：为站点启用 HTTPS')}</li>
-              </ul>
-            </div>
-          ) : voiceMode === 'stream' ? (
-            <p>{streamingSpeechCaptureUnsupportedMessage()}</p>
-          ) : (
-            <p>
-              {interfaceCopy(
-                configureStreamVoice
-                  ? '当前浏览器没有可用的语音识别服务，可在语音设置中选择流式识别。'
-                  : '当前浏览器不支持语音识别，请改用较新版本的 Chrome、Edge 或 Safari。'
-              )}
-            </p>
-          )}
-        </div>
-      </Modal>
-      <Modal
-        open={voiceErrorOpen}
-        title={interfaceCopy('语音输入失败')}
-        overlaySize="compact"
-        okText={interfaceCopy(missingVoiceService && onVoiceSettings ? '语音设置' : '知道了')}
-        cancelButtonProps={{ style: { display: 'none' } }}
-        onOk={() => {
-          setVoiceErrorOpen(false);
-          voice.clearError();
-          if (missingVoiceService) onVoiceSettings?.();
-        }}
-        onCancel={() => {
-          setVoiceErrorOpen(false);
-          voice.clearError();
-        }}
-        destroyOnHidden
-      >
-        <div className="agent-home-voice-help">
-          <div className="agent-home-voice-help-icon is-error">
-            <ShieldAlert size={20} aria-hidden />
-          </div>
-          <div>
-            <p>{voice.error}</p>
-            <ul>
-              {missingVoiceService ? (
-                <li>
-                  {hasMobileNativeCarrier()
-                    ? interfaceCopy('请在语音设置中选择已授权的转写模型，或配置个人语音服务。')
-                    : interfaceCopy('请在语音设置中配置流式语音服务。')}
-                </li>
-              ) : desktopHost || hasMobileNativeCarrier() ? (
-                <>
-                  <li>
-                    {interfaceCopy('在系统设置的隐私权限中允许 KeeCo 使用麦克风，修改后重启插件')}
-                  </li>
-                  <li>{interfaceCopy('检查语音输入设置中的服务配置及网络连接')}</li>
-                </>
-              ) : (
-                <>
-                  {voiceMode === 'browser' ? (
-                    <li>{interfaceCopy('浏览器语音服务可能不可达，可检查网络或切换流式识别')}</li>
-                  ) : (
-                    <li>{interfaceCopy('检查语音输入设置中的服务配置及网络连接')}</li>
-                  )}
-                  <li>{interfaceCopy('权限被拒时，在浏览器设置中允许使用麦克风')}</li>
-                  <li>{interfaceCopy('确认通过 HTTPS 或 localhost 访问')}</li>
-                </>
-              )}
-            </ul>
-            {onVoiceSettings && !missingVoiceService && (
-              <Button
-                type="text"
-                onClick={() => {
-                  setVoiceErrorOpen(false);
-                  voice.clearError();
-                  onVoiceSettings();
-                }}
-              >
-                {interfaceCopy('语音设置')}
-              </Button>
-            )}
-          </div>
-        </div>
-      </Modal>
     </div>
   );
 }

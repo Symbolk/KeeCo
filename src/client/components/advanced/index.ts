@@ -175,15 +175,7 @@ export {
   type ProviderConfigFieldsProps,
   type ProviderFormValues
 } from './ProviderConfigFields';
-export {
-  StreamingSpeechCapture,
-  streamingSpeechCaptureErrorMessage,
-  streamingSpeechCaptureSupported,
-  streamingSpeechCaptureUnsupportedMessage,
-  type StreamingSpeechCaptureHandlers,
-  type StreamingSpeechCaptureOptions,
-  type StreamingSpeechCaptureResult
-} from './streamingSpeechCapture';
+
 export {
   USAGE_CALL_VOLUME_OPTIONS,
   USAGE_CALL_VOLUME_PERIOD_OPTIONS,
@@ -295,7 +287,6 @@ export {
 
 export { SocialAuthButton, VerificationCodeButton } from './AuthControls';
 
-export { acquireMeetingAudio, type SpeechAudioSource } from './meetingAudioSource';
 export { PageHeader, ListToolbar, ListRow, SettingsSection, SettingsRow } from './PageSkeletons';
 
 export * from './ShellSettings';

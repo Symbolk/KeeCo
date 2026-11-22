@@ -41,7 +41,7 @@ it.each([{ local: true }, { native: true }, { native: true, local: true }])(
     expect(destinations).not.toContain('/profile/api-keys');
     expect(destinations).not.toContain('/profile/token');
     expect(destinations).not.toContain('/profile/billing');
-    expect(destinations).toContain('/profile/devices');
+    expect(destinations).not.toContain('/profile/devices');
     expect(destinations).not.toContain('/profile/connections');
   }
 );

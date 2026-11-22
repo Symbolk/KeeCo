@@ -107,6 +107,7 @@ import artwork103 from './file-script-16.svg';
 import artwork104 from './folder-16.svg';
 import artwork105 from './file-notebook-16.svg';
 import artwork106 from './file-font-16.svg';
+import artwork107 from './menu-24.svg';
 
 export interface SpectrumArtwork {
   src: string;
@@ -254,6 +255,7 @@ export const spectrumArtwork = {
   meeting: [{ src: artwork31, size: 24, x: 1.9992, y: 4.5, width: 20.0, height: 15.0 }],
   'meeting-notes': [{ src: artwork42, size: 24, x: 3.4992, y: 1.9992, width: 17.5, height: 19.5 }],
   memory: [{ src: artwork11, size: 24, x: 3.1776, y: 3.6096, width: 17.6469, height: 17.8911 }],
+  menu: [{ src: artwork107, size: 24, x: 3.0, y: 3.0, width: 18.0, height: 18.0 }],
   mobile: [{ src: artwork17, size: 24, x: 6.0, y: 1.5, width: 12.5, height: 21.0 }],
   model: [{ src: artwork7, size: 24, x: 3.0, y: 2.5008, width: 18.0, height: 20.0 }],
   notification: [{ src: artwork23, size: 24, x: 2.5008, y: 2.5008, width: 19.75, height: 20.75 }],

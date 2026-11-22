@@ -1,4 +1,5 @@
 import { ChevronLeft } from 'lucide-react';
+import { FileTypeIcon } from '../fileExplorer/FileTypeIcon';
 import { ListItemButton } from '@keeco/components/basic/ListItemButton';
 import { Button, ContentState, IconButton } from '@keeco/components/basic';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
@@ -37,16 +38,22 @@ export function MaterialDetailHeader({
   actions
 }: {
   title: string;
-  backLabel: string;
-  onBack: () => void;
+  backLabel?: string;
+  onBack?: (() => void) | undefined;
   icon?: ReactNode;
   meta?: ReactNode;
   actions?: ReactNode;
 }) {
   return (
     <header className="materials-detail-header">
-      <IconButton label={backLabel} icon={<ChevronLeft size={20} />} onClick={onBack} />
-      {icon}
+      {onBack && (
+        <IconButton
+          label={backLabel ?? interfaceCopy('返回文件列表')}
+          icon={<ChevronLeft size={18} />}
+          onClick={onBack}
+        />
+      )}
+      {icon ?? <FileTypeIcon name={title} size={24} />}
       <div className="materials-detail-heading">
         <h2>{title}</h2>
         {meta && <div className="materials-detail-meta">{meta}</div>}

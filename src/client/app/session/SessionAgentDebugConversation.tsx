@@ -446,7 +446,7 @@ export default function SessionAgentDebugConversation({
                   runtimeModes: false,
                   permission: false,
                   suggestions: false,
-                  voice: false
+                  pluginActions: false
                 }}
                 execution={{
                   busy,

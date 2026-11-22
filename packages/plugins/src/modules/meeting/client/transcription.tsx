@@ -1,10 +1,10 @@
 import { speechServices } from '@keeco/plugins/speech/client/services';
 import {
   StreamingSpeechCapture,
-  type SpeechAudioSource,
   streamingSpeechCaptureSupported,
   streamingSpeechCaptureUnsupportedMessage
-} from '@keeco/components/advanced';
+} from '../../speech/client/streamingSpeechCapture';
+import type { SpeechAudioSource } from '../../speech/client/meetingAudioSource';
 import type { CaptureInterruptionReason } from '@keeco/contracts';
 
 /**

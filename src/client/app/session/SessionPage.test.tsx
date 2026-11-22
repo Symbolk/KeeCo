@@ -840,9 +840,11 @@ it('keeps new-tab controls in one place, replaces the chooser and restores the l
   localStorage.clear();
   open();
   expect(screen.queryByRole('button', { name: '新建标签页' })).toBeNull();
-  // A fresh session has no pre-attached Kee tab, so the opener reads 打开工作区
-  // and opens the tab home chooser instead of resuming an existing tab (#156).
   fireEvent.click(screen.getByRole('button', { name: '打开工作区' }));
+  expect(screen.getByRole('tab', { name: '新标签页' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '新建标签页' })).toBeNull();
+  expect(screen.getByRole('button', { name: '打开标签页菜单' })).toBeTruthy(); // Resource and close commands remain available with one tab.
+  expect(screen.queryByRole('button', { name: '文件' })).toBeNull();
   expect(screen.getByRole('region', { name: '标签页首页' })).toBeTruthy();
   // The start tab occupies the workspace, so the standalone 新建标签页 button is
   // replaced by the tab-home chooser; the menu keeps resource/close commands.
@@ -881,8 +883,7 @@ it('uses compact workspace navigation on phones and keeps the conversation mount
   // The conversation stays mounted (stacked, hidden) so composer and scroll
   // state survive the round trip through the workspace tab.
   fireEvent.click(workspace);
-  // A fresh session opens the tab home chooser directly instead of a
-  // pre-attached Kee tab (#156).
+  expect(screen.getByRole('tab', { name: '新标签页' })).toBeTruthy();
   expect(screen.getByRole('region', { name: '标签页首页' })).toBeTruthy();
   expect(screen.getByText('既有正文')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: '对话' }));
@@ -1055,10 +1056,7 @@ it('keeps the next Office document open when closing the current document', asyn
     expect(screen.getByRole('tab', { name: 'second.docx' }).getAttribute('aria-selected')).toBe(
       'true'
     );
-    // No Kee tab is pre-attached any more (#156): closing the first document
-    // leaves exactly the next document, not a document plus a Kee tab.
-    expect(screen.queryByRole('tab', { name: 'Kee' })).toBeNull();
-    expect(screen.getAllByRole('tab')).toHaveLength(1);
+    expect(screen.getAllByRole('tab')).toEqual([screen.getByRole('tab', { name: 'second.docx' })]);
   } finally {
     cleanup();
     proposals.mockRestore();

@@ -26,6 +26,7 @@ interface DashScopeMessage {
     error_message?: string;
   };
   payload?: {
+    usage?: { duration?: unknown } | null;
     output?: {
       sentence?: { text?: string; sentence_end?: boolean; heartbeat?: boolean };
     };
@@ -54,8 +55,13 @@ export function parseDashScopeMessage(data: string): AsrEvent[] {
       return [{ kind: 'ended' }];
     case 'result-generated': {
       const sentence = message.payload?.output?.sentence;
-      if (!sentence || sentence.heartbeat || !sentence.text) return [];
-      return [{ kind: sentence.sentence_end ? 'final' : 'partial', text: sentence.text }];
+      const events: AsrEvent[] = [];
+      const duration = message.payload?.usage?.duration;
+      if (typeof duration === 'number' && Number.isSafeInteger(duration) && duration >= 0)
+        events.push({ kind: 'usage', audioSeconds: duration });
+      if (sentence && !sentence.heartbeat && sentence.text)
+        events.push({ kind: sentence.sentence_end ? 'final' : 'partial', text: sentence.text });
+      return events;
     }
     case 'task-failed':
       return [{ kind: 'error', cause: dashScopeFailure(message) }];
@@ -68,6 +74,9 @@ class DashScopeClient implements AsrStreamClient {
   private readonly queue = new AsrEventQueue();
   private closed = false;
   private idleTimer: NodeJS.Timeout | null = null;
+  get upstreamRequestId() {
+    return this.taskId;
+  }
 
   constructor(
     private readonly socket: WebSocket,

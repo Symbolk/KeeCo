@@ -20,9 +20,13 @@ const formatLabels: Record<string, string> = {
 };
 export function NewDocumentButton({
   onOpen,
+  placeInFolder,
+  folderLabel,
   subtle = false
 }: {
   subtle?: boolean;
+  folderLabel?: string;
+  placeInFolder?: (entry: FileEntry) => Promise<FileEntry>;
   onOpen(entry: FileEntry): boolean | Promise<boolean>;
 }) {
   const location = useLocation();
@@ -39,6 +43,7 @@ export function NewDocumentButton({
         input: { title: string; format: string };
         key: string;
         entry?: FileEntry;
+        place?: (entry: FileEntry) => Promise<FileEntry>;
         uncertain?: boolean;
       }
     | undefined
@@ -76,6 +81,7 @@ export function NewDocumentButton({
       if (!pending.current)
         pending.current = {
           input: { title: title.trim(), format },
+          place: placeInFolder,
           key: createClientCorrelationToken()
         };
       const request = pending.current;
@@ -91,6 +97,16 @@ export function NewDocumentButton({
           mediaType: formats.find((item) => item.format === result.format)?.mediaType ?? ''
         };
         window.dispatchEvent(new Event(FILE_CATALOG_CHANGED));
+      }
+      if (request.place) {
+        try {
+          request.entry = await request.place(request.entry);
+          delete request.place;
+        } catch (cause) {
+          throw new Error(interfaceCopy('文档已保存至根目录。移入目标文件夹失败，请重试。'), {
+            cause
+          });
+        }
       }
       if (!(await onOpen(request.entry)))
         throw new Error(interfaceCopy('文档已保存，打开失败，请重试。'));
@@ -130,7 +146,13 @@ export function NewDocumentButton({
         title={interfaceCopy('新建文档')}
         overlaySize="standard"
         okText={interfaceCopy(
-          pending.current?.entry ? '打开文档' : pending.current ? '重试创建' : '创建'
+          pending.current?.place && pending.current.entry
+            ? '重试移动'
+            : pending.current?.entry
+              ? '打开文档'
+              : pending.current
+                ? '重试创建'
+                : '创建'
         )}
         cancelText={interfaceCopy('取消')}
         confirmLoading={busy}
@@ -174,7 +196,7 @@ export function NewDocumentButton({
           </Form.Item>
         </Form>
         <p>
-          {interfaceCopy('位置')}：{interfaceCopy('会话产物')}
+          {interfaceCopy('位置')}：{folderLabel || interfaceCopy('会话产物')}
         </p>
         {loading && <p role="status">{interfaceCopy('正在加载文档格式…')}</p>}
         {error && (

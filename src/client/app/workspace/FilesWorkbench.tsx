@@ -1,3 +1,4 @@
+import { FileCatalogClipboardProvider } from './FileCatalogClipboard';
 import { personalFileHref, useMaterialHistory } from './MaterialsNavigation';
 import { useNativeOverlayBackClaim } from '../../shared/hooks/useNativeBackIntent';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -202,122 +203,135 @@ export function FilesWorkbench({
   }
   return (
     <FileEditingProvider draftScope={user ? `${user.tenantId}:${user.id}:files` : undefined}>
-      <FileOpenProvider openFile={openFile}>
-        <FileBrowserNavigation.Provider
-          value={{
-            showDirectory: tabs.hide,
-            activeFile: activeTab?.kind === 'file' ? activeTab.entry : undefined,
-            beforeMutation: async (entry) =>
-              entry?.kind === 'folder'
-                ? guards.canLeave()
-                : entry
-                  ? guards.canClose(fileEntryKey(entry))
-                  : true,
-            afterMutation: async () => {
-              await Promise.all(
-                tabs.tabs.map(async (tab) => {
-                  if (tab.kind !== 'file' || tab.entry.kind === 'folder') return;
-                  try {
-                    const entry = await apiQuery<FileEntry>('/api/v1/files/entry', {
-                      query: { kind: tab.entry.kind, id: tab.entry.id }
-                    });
-                    if (tabs.isCurrent()) tabs.updateFileEntry(entry);
-                  } catch (reason) {
-                    // Only an authoritative disappearance closes a tab; network errors retain it.
-                    if (
-                      tabs.isCurrent() &&
-                      reason &&
-                      typeof reason === 'object' &&
-                      'status' in reason &&
-                      reason.status === 404
-                    )
-                      tabs.closeMany([tab.key]);
-                  }
-                })
-              );
-            }
-          }}
-        >
-          <DocumentNavigationGuard active={tabs.tabs.length > 0} canLeave={guards.canLeave} />
-          <div
-            className={`files-workbench${navigation ? ' files-workbench-with-navigation' : ''}`}
-            onKeyDown={(event) => {
-              if (
-                (event.ctrlKey || event.metaKey) &&
-                event.shiftKey &&
-                event.key.toLowerCase() === 't' &&
-                tabs.lastClosed
-              ) {
-                event.preventDefault();
-                reopen();
+      <FileCatalogClipboardProvider key={JSON.stringify([user?.tenantId, user?.id])}>
+        <FileOpenProvider openFile={openFile}>
+          <FileBrowserNavigation.Provider
+            value={{
+              showDirectory: tabs.hide,
+              activeFile: activeTab?.kind === 'file' ? activeTab.entry : undefined,
+              beforeMutation: async (entry) =>
+                entry?.kind === 'folder'
+                  ? guards.canLeave()
+                  : entry
+                    ? guards.canClose(fileEntryKey(entry))
+                    : true,
+              afterMutation: async () => {
+                await Promise.all(
+                  tabs.tabs.map(async (tab) => {
+                    if (tab.kind !== 'file' || tab.entry.kind === 'folder') return;
+                    try {
+                      const entry = await apiQuery<FileEntry>('/api/v1/files/entry', {
+                        query: { kind: tab.entry.kind, id: tab.entry.id }
+                      });
+                      if (tabs.isCurrent()) tabs.updateFileEntry(entry);
+                    } catch (reason) {
+                      // Only an authoritative disappearance closes a tab; network errors retain it.
+                      if (
+                        tabs.isCurrent() &&
+                        reason &&
+                        typeof reason === 'object' &&
+                        'status' in reason &&
+                        reason.status === 404
+                      )
+                        tabs.closeMany([tab.key]);
+                    }
+                  })
+                );
               }
             }}
           >
-            {navigation && (
-              <FileNavigationRail key={`navigation:${user?.tenantId}:${user?.id}`}>
-                {navigation}
-              </FileNavigationRail>
-            )}
-            <div className="files-workbench-content" key={`content:${user?.tenantId}:${user?.id}`}>
-              <EditorTabMenu
-                trigger={['contextMenu']}
-                menu={{
-                  items: tabs.lastClosed
-                    ? [
-                        {
-                          key: 'reopen',
-                          label: interfaceCopy('重新打开已关闭的标签页'),
-                          onClick: reopen
-                        }
-                      ]
-                    : []
-                }}
-              >
-                <div
-                  ref={browser}
-                  className="files-workbench-browser"
-                  hidden={Boolean(tabs.active)}
-                >
-                  <DesktopWindowContext.Provider
-                    value={desktop && tabs.active ? { ...desktop, titlebarElement: null } : desktop}
-                  >
-                    {children}
-                  </DesktopWindowContext.Provider>
-                </div>
-              </EditorTabMenu>
-              {readOnlyPhone ? (
-                activeTab && (
-                  <section className="material-phone-reader" aria-label={interfaceCopy('只读预览')}>
-                    <header>
-                      <ControlButton aria-label={interfaceCopy('返回文件列表')} onClick={tabs.hide}>
-                        <ChevronLeft size={18} />
-                        {interfaceCopy('返回')}
-                      </ControlButton>
-                      <strong>{activeTab.title}</strong>
-                      <div className="material-phone-actions" ref={setPhoneActions} />
-                    </header>
-                    {renderFile(activeTab, phoneActions)}
-                  </section>
-                )
-              ) : (
-                <WorkspaceTabs
-                  {...tabs}
-                  onSelect={tabs.select}
-                  onReorder={tabs.reorder}
-                  onReopen={tabs.lastClosed ? reopen : undefined}
-                  onClose={closeFile}
-                  onCloseMany={closeFiles}
-                  onOpen={tabs.hide}
-                  onHide={tabs.hide}
-                  hideLabel={interfaceCopy('返回文件列表')}
-                  documentPane={null}
-                  renderTab={renderFile}
-                />
+            <DocumentNavigationGuard active={tabs.tabs.length > 0} canLeave={guards.canLeave} />
+            <div
+              className={`files-workbench${navigation ? ' files-workbench-with-navigation' : ''}`}
+              onKeyDown={(event) => {
+                if (
+                  (event.ctrlKey || event.metaKey) &&
+                  event.shiftKey &&
+                  event.key.toLowerCase() === 't' &&
+                  tabs.lastClosed
+                ) {
+                  event.preventDefault();
+                  reopen();
+                }
+              }}
+            >
+              {navigation && (
+                <FileNavigationRail key={`navigation:${user?.tenantId}:${user?.id}`}>
+                  {navigation}
+                </FileNavigationRail>
               )}
+              <div
+                className="files-workbench-content"
+                key={`content:${user?.tenantId}:${user?.id}`}
+              >
+                <EditorTabMenu
+                  trigger={['contextMenu']}
+                  menu={{
+                    items: tabs.lastClosed
+                      ? [
+                          {
+                            key: 'reopen',
+                            label: interfaceCopy('重新打开已关闭的标签页'),
+                            onClick: reopen
+                          }
+                        ]
+                      : []
+                  }}
+                >
+                  <div
+                    ref={browser}
+                    className="files-workbench-browser"
+                    hidden={Boolean(tabs.active)}
+                  >
+                    <DesktopWindowContext.Provider
+                      value={
+                        desktop && tabs.active ? { ...desktop, titlebarElement: null } : desktop
+                      }
+                    >
+                      {children}
+                    </DesktopWindowContext.Provider>
+                  </div>
+                </EditorTabMenu>
+                {readOnlyPhone ? (
+                  activeTab && (
+                    <section
+                      className="material-phone-reader"
+                      aria-label={interfaceCopy('只读预览')}
+                    >
+                      <header>
+                        <ControlButton
+                          aria-label={interfaceCopy('返回文件列表')}
+                          onClick={tabs.hide}
+                        >
+                          <ChevronLeft size={18} />
+                          {interfaceCopy('返回')}
+                        </ControlButton>
+                        <strong>{activeTab.title}</strong>
+                        <div className="material-phone-actions" ref={setPhoneActions} />
+                      </header>
+                      {renderFile(activeTab, phoneActions)}
+                    </section>
+                  )
+                ) : (
+                  <WorkspaceTabs
+                    {...tabs}
+                    onSelect={tabs.select}
+                    onReorder={tabs.reorder}
+                    onReopen={tabs.lastClosed ? reopen : undefined}
+                    onClose={closeFile}
+                    onCloseMany={closeFiles}
+                    onOpen={tabs.hide}
+                    onHide={tabs.hide}
+                    hideLabel={interfaceCopy('返回文件列表')}
+                    documentPane={null}
+                    renderTab={renderFile}
+                  />
+                )}
+              </div>
             </div>
-          </div>
-        </FileBrowserNavigation.Provider>
-      </FileOpenProvider>
+          </FileBrowserNavigation.Provider>
+        </FileOpenProvider>
+      </FileCatalogClipboardProvider>
     </FileEditingProvider>
   );
 }

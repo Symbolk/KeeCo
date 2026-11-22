@@ -125,7 +125,7 @@ it('keeps agenda plugin availability out of a session with no agenda or meeting'
   expect(screen.queryByRole('button', { name: '重试' })).toBeNull();
 });
 
-it('reports agenda plugin availability when this session already carries a meeting', async () => {
+it('does not put an unrelated agenda failure above an ordinary recording', async () => {
   mocks.get.mockRejectedValueOnce(new Error('日程插件暂不可用。'));
   render(
     <AgendaHandoff
@@ -135,7 +135,11 @@ it('reports agenda plugin availability when this session already carries a meeti
       assertActive={() => {}}
     />
   );
-  expect((await screen.findByRole('alert')).textContent).toContain('日程插件暂不可用。');
+  await waitFor(() => expect(mocks.get).toHaveBeenCalledOnce());
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(screen.queryByRole('alert')).toBeNull();
 });
 
 it('reports agenda plugin availability when this session is already an agenda handoff', async () => {

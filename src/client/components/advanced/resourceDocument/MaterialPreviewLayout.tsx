@@ -1,4 +1,5 @@
 import './MaterialPreviewLayout.css';
+import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { useNativeOverlayBackClaim } from '../../../shared/hooks/useNativeBackIntent';
 import { useCompactViewport } from '../../../shared/hooks/useCompactViewport';
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
@@ -7,10 +8,14 @@ import { useLayoutEffect, useRef, type ReactNode } from 'react';
 export function MaterialPreviewLayout({
   children,
   preview,
+  previewKey,
+  replaceList = false,
   onReturn
 }: {
   children: ReactNode;
   preview?: ReactNode;
+  previewKey?: string | undefined;
+  replaceList?: boolean;
   onReturn?: () => void;
 }) {
   const compact = useCompactViewport();
@@ -19,36 +24,67 @@ export function MaterialPreviewLayout({
   const open = Boolean(preview);
   useNativeOverlayBackClaim(open && compact && Boolean(onReturn), onReturn);
   useLayoutEffect(() => {
-    if (open) pane.current?.focus({ preventScroll: true });
-    else if (position.current) {
+    if (open) {
+      const trigger = document.activeElement;
+      if (trigger instanceof HTMLElement && trigger.closest('.file-navigator')) {
+        position.current = { row: trigger, area: null, top: 0 };
+      }
+      pane.current?.focus({ preventScroll: true });
+    } else if (position.current) {
       const { row, area, top } = position.current;
       if (area) area.scrollTop = top;
       if (row.isConnected) row.focus({ preventScroll: true });
       position.current = null;
     }
   }, [open]);
+  useLayoutEffect(() => {
+    if (open && pane.current) pane.current.scrollTop = 0;
+  }, [open, previewKey]);
+  function rememberOrigin(target: EventTarget | null) {
+    if (!(target instanceof HTMLElement)) return;
+    const row = target.closest<HTMLElement>(
+      '.file-system-entry button,.knowledge-entry-open,.materials-catalog-row,[data-material-entry]'
+    );
+    if (!row) return;
+    const area = row.closest<HTMLElement>('.file-system-content,.material-list');
+    position.current = {
+      row,
+      area,
+      top: open && position.current ? position.current.top : (area?.scrollTop ?? 0)
+    };
+  }
   return (
-    <div className="material-preview-layout" data-open={open}>
+    <div className="material-preview-layout" data-open={open} data-replace={replaceList}>
       <div
         className="material-list"
-        onClickCapture={(event) => {
-          const row = (event.target as HTMLElement).closest<HTMLElement>(
-            '.file-system-entry button,.knowledge-entry-open,.materials-catalog-row,[data-material-entry]'
-          );
-          if (row) {
-            const area = row.closest<HTMLElement>('.file-system-content,.material-list');
-            position.current = {
-              row,
-              area,
-              top: open && position.current ? position.current.top : (area?.scrollTop ?? 0)
-            };
-          }
-        }}
+        onFocusCapture={(event) => rememberOrigin(event.target)}
+        onClickCapture={(event) => rememberOrigin(event.target)}
       >
         {children}
       </div>
       {open && (
-        <section aria-label="预览" className="material-preview" tabIndex={-1} ref={pane}>
+        <section
+          aria-label={interfaceCopy('预览')}
+          className="material-preview"
+          tabIndex={-1}
+          ref={pane}
+          onKeyDown={(event) => {
+            if (
+              !replaceList ||
+              !onReturn ||
+              event.key !== 'Escape' ||
+              event.defaultPrevented ||
+              event.nativeEvent.isComposing ||
+              !(event.target instanceof HTMLElement) ||
+              !event.currentTarget.contains(event.target) ||
+              event.target.closest('input,textarea,[contenteditable="true"],[role="dialog"]')
+            )
+              return;
+            event.preventDefault();
+            event.stopPropagation();
+            onReturn();
+          }}
+        >
           {preview}
         </section>
       )}

@@ -790,7 +790,7 @@ export function DebugDrawer({
         quickCommands: false,
         permission: false,
         model: false,
-        voice: false
+        pluginActions: false
       }}
       submitPending={busy}
       submitDisabled={!conversationInput.trim() || busy || !conversationAvailable}

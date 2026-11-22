@@ -10,17 +10,23 @@ export function registerLocalFiles(
   language: () => DesktopLanguage
 ) {
   let busy = false;
+  let confirmCaller: (() => boolean) | undefined;
   function handle<Args extends unknown[], Result>(
     channel: string,
     action: (files: LocalFiles, ...args: Args) => Promise<Result> | Result
   ) {
     const exclusive =
-      channel === HOST_IPC.chooseLocalFolder || channel === HOST_IPC.trustLocalFolder;
+      channel === HOST_IPC.chooseLocalFolder ||
+      channel === HOST_IPC.trustLocalFolder ||
+      channel === HOST_IPC.createLocalFolder;
     ipcMain.handle(channel, async (event, ...args: Args) => {
       const files = service();
       if (!guard(event) || !files) throw new Error('host_ipc_denied');
       if (exclusive && busy) throw new Error('local_files_busy');
-      if (exclusive) busy = true;
+      if (exclusive) {
+        busy = true;
+        confirmCaller = () => guard(event) && service() === files;
+      }
       try {
         const result = await action(files, ...args);
         if (!guard(event)) {
@@ -37,15 +43,25 @@ export function registerLocalFiles(
         }
         return result;
       } catch (error) {
+        if (
+          channel === HOST_IPC.createLocalFolder &&
+          (error as NodeJS.ErrnoException)?.code === 'EEXIST'
+        )
+          throw new Error('local_name_exists');
         // OS errors include absolute host paths.
         if (
           error instanceof Error &&
-          /^local_(folder_changed|path_link|open_failed)$/.test(error.message)
+          /^local_(folder_changed|path_link|open_failed|file_too_large|file_changed)$/.test(
+            error.message
+          )
         )
           throw error;
         throw new Error('local_files_unavailable', { cause: error });
       } finally {
-        if (exclusive) busy = false;
+        if (exclusive) {
+          busy = false;
+          confirmCaller = undefined;
+        }
       }
     });
   }
@@ -78,6 +94,27 @@ export function registerLocalFiles(
   });
   handle(HOST_IPC.openLocalFile, (files, token: string, parts: string[]) =>
     files.open(token, parts)
+  );
+  handle(HOST_IPC.revealLocalFolder, (files, token: string, parts: string[]) =>
+    files.revealFolder(token, parts)
+  );
+  handle(HOST_IPC.createLocalFolder, (files, token: string, parts: string[], name: string) =>
+    files.createFolder(token, parts, name, async (path) => {
+      const parent = window();
+      if (!parent) return false;
+      const result = await dialog.showMessageBox(parent, {
+        type: 'question',
+        message: desktopText('在此位置新建文件夹？', language()),
+        detail: path,
+        buttons: [desktopText('取消', language()), desktopText('新建文件夹', language())],
+        defaultId: 1,
+        cancelId: 0
+      });
+      return result.response === 1 && window() === parent && confirmCaller?.() === true;
+    })
+  );
+  handle(HOST_IPC.readLocalFile, (files, token: string, parts: string[]) =>
+    files.read(token, parts)
   );
   // Releasing a handle must also work during an outstanding list or dialog.
   ipcMain.handle(HOST_IPC.closeLocalFolder, (event, token: unknown) => {

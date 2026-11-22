@@ -24,7 +24,7 @@ beforeEach(() => {
   vi.mocked(describeSessionResource).mockResolvedValue(description);
 });
 afterEach(cleanup);
-it.each(['报告.docx', '预算.xlsx', '汇报.pptx', '资料.pdf'])(
+it.each(['报告.docx', '预算.xlsx', '汇报.pptx', '资料.pdf', '笔记.md', '脚本.ts', '无扩展名'])(
   'opens the authoritative current document for %s, even from an older card',
   async (name) => {
     vi.mocked(describeSessionResource).mockResolvedValue({ ...description, name });

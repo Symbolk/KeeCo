@@ -3,8 +3,6 @@ import {
   pluginMemberViewKey,
   type PluginMemberView
 } from '@keeco/shared/pluginUI/members';
-import { SpeechServicesContext } from '@keeco/shared/pluginUI/speech';
-import { speechServices } from '@keeco/plugins/speech/client/services';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { Context, type Fiber, type Plugin } from '@keeco/cordis';
 import * as React from 'react';
@@ -29,11 +27,7 @@ import * as clientUI from '@keeco/client-ui';
 import { createMemoryUIPlugin } from '@keeco/plugins/memory/client';
 import { createAutomationUIPlugin } from '@keeco/plugins/automation/client';
 import { createModelRoutingUIPlugin } from '@keeco/plugins/model-routing/client';
-import {
-  MeetingUIContext,
-  MeetingUIRegistry,
-  bundledMeetingUIPlugin
-} from '@keeco/plugins/meeting/client';
+import { bundledMeetingUIPlugin } from '@keeco/plugins/meeting/client';
 import { createOfficeUIPlugin, OFFICE_UI_VERSIONS } from '@keeco/plugins/documents/client/plugin';
 import { createConnectionsUIPlugin } from '@keeco/plugins/connections/client';
 import { ResourceExplorer } from '../workspace/ResourceExplorer';
@@ -64,8 +58,7 @@ export function createApplicationUI(
   } = {}
 ) {
   const root = new Context(),
-    registry = new UISurfaceRegistry(root),
-    meetings = new MeetingUIRegistry(root);
+    registry = new UISurfaceRegistry(root);
   const factories = new Map<string, { versions: readonly string[]; create: () => Plugin.Object }>([
     ['keeco.connections', { versions: ['0.1.0'], create: createConnectionsUIPlugin }],
     [
@@ -251,7 +244,6 @@ export function createApplicationUI(
               const context = local ? new Context() : root;
               if (local) {
                 new UISurfaceRegistry(context);
-                new MeetingUIRegistry(context);
               }
               prepared = context.uiSurfaces.prepare(context, {
                 ...(account ? { account } : {}),
@@ -324,7 +316,6 @@ export function createApplicationUI(
   const ready = reconcile(initial ?? { bindings: [] });
   return {
     registry,
-    meetings,
     ready,
     reconcile,
     memberViews: (snapshot?: UIPluginSnapshot) => {
@@ -487,13 +478,9 @@ export function ApplicationUIProvider({
   const existing = useContext(RegistryContext);
   if (existing && !synchronize) return <>{children}</>;
   return (
-    <SpeechServicesContext.Provider value={speechServices}>
-      <UISurfaceProvider value={current().registry}>
-        <MeetingUIContext.Provider value={current().meetings}>
-          {synchronize ? <SynchronizedUI>{children}</SynchronizedUI> : children}
-        </MeetingUIContext.Provider>
-      </UISurfaceProvider>
-    </SpeechServicesContext.Provider>
+    <UISurfaceProvider value={current().registry}>
+      {synchronize ? <SynchronizedUI>{children}</SynchronizedUI> : children}
+    </UISurfaceProvider>
   );
 }
 export function ApplicationSurface(props: SurfaceProps & { slot: string; id?: string }) {

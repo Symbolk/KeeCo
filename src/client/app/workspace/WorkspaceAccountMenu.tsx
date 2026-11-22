@@ -1,7 +1,7 @@
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { LogOut, Menu } from 'lucide-react';
+import { LogOut } from 'lucide-react';
 import { App, Button, NameAvatar, Popover } from '@keeco/components/basic';
 import {
   SidebarLink,
@@ -220,7 +220,7 @@ export function WorkspaceAccountMenu({
         }}
       >
         {localOwner ? (
-          <Menu size={24} aria-hidden />
+          <spectrumIcons.menu size={24} aria-hidden />
         ) : (
           <NameAvatar fullText={user?.name} fallbackText="K" size={rail ? 24 : 32} />
         )}

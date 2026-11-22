@@ -25,10 +25,14 @@ import {
   registerDocumentCollaborationRoutes,
   SqliteDocumentCollaboration
 } from './document-collaboration.js';
-import { SqliteFileCatalog, PersonalFilesService, type FileAdmission } from '@keeco/plugins/files';
-import { createPersonalFilesPlugin } from '@keeco/plugins/files';
+import {
+  SqliteFileCatalog,
+  PersonalFilesService,
+  type FileAdmission
+} from '@keeco/files';
+import { createCoreFileService } from '@keeco/files';
 import type { ResourceEvaluator } from '@keeco/identity';
-import type { ApplicationInvocation } from '@keeco/plugins/files';
+import type { ApplicationInvocation } from '@keeco/files';
 import type { createSessionOfficeTarget } from '@keeco/execution-plane';
 
 /** User document import/create and project-picker discovery use the existing
@@ -140,12 +144,9 @@ export async function mountLocalDocumentFiles(input: {
     input.fileCanManage,
     input.documentsAuthority.input
   );
-  await input.composition.mountAll([
-    {
-      name: '@keeco/plugins/files',
-      plugin: createPersonalFilesPlugin(files, input.fileAuthority.evaluator, 'host')
-    }
-  ]);
+  // The host owns the catalog for its full lifetime, independent of installable packages.
+  const fileService = context.plugin(createCoreFileService(files, input.fileAuthority.evaluator));
+  await fileService;
   const fileInvocation = (request: import('fastify').FastifyRequest) => {
     const principal = (request as { keecoPrincipal?: import('@keeco/contracts').Principal | null })
       .keecoPrincipal;
@@ -251,9 +252,8 @@ export async function mountLocalDocumentFiles(input: {
     withCachedFileText,
     understandAttachment,
     close: async () => {
-      await input.composition.setEnabled('keeco-personal-files', false);
+      await fileService.dispose();
       await input.composition.setEnabled('keeco-office', false);
-      files.dispose();
       releaseDocumentsEvaluator();
     }
   };

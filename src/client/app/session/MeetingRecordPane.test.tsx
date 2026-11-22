@@ -5,7 +5,7 @@ import {
   MeetingRecordPane,
   MeetingControls
 } from '../../../../packages/plugins/src/modules/meeting/client/surfaces';
-import type { UnifiedMeeting } from './useUnifiedMeeting';
+import type { UnifiedMeeting } from '@keeco/plugins/meeting/client';
 import { meetingMarkdown } from '../../../../packages/plugins/src/modules/meeting/client/markdown';
 import { nearbyMeetingAudio } from '../../../../packages/plugins/src/modules/meeting/client/audioEvidence';
 import * as api from '@keeco/shared/api';
@@ -96,7 +96,7 @@ it('keeps capture limitations visible and in exports even after all saved transc
   expect(markdown).toContain('5s：语音收尾超时');
 });
 
-it('locates saved nearby audio without claiming sentence alignment or starting playback', async () => {
+it('plays nearby audio directly and retains the selected transcript without claiming exact alignment', async () => {
   Element.prototype.scrollIntoView = vi.fn();
   const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
   const m = meeting();
@@ -114,21 +114,18 @@ it('locates saved nearby audio without claiming sentence alignment or starting p
   ];
   render(<MeetingRecordPane meeting={m} embedded />);
   fireEvent.click(await screen.findByRole('tab', { name: '原始转写' }));
-  fireEvent.click(screen.getByRole('button', { name: '定位转写 2 附近录音' }));
+  fireEvent.click(screen.getByRole('button', { name: '回听转写 2 附近录音' }));
   const player = screen.getByLabelText<HTMLAudioElement>('会议录音回放 1');
   Object.defineProperty(player, 'readyState', { configurable: true, value: 1 });
   Object.defineProperty(player, 'duration', { configurable: true, value: 17 });
   fireEvent.loadedMetadata(player);
   expect(player.currentTime).toBe(9);
-  await waitFor(() =>
-    expect(document.activeElement).toBe(
-      screen.getByRole('button', { name: '播放音频：会议录音回放 1' })
-    )
-  );
+  expect(screen.getByText(m.record!.sources[1]!.text).closest('li')?.dataset.selected).toBe('true');
+  expect(player.closest('[role=tabpanel]')).toBeNull();
   expect(player.closest('.sess-meeting-audio')?.getAttribute('data-selected')).toBe('true');
-  expect(screen.getByText('附近录音 · 按转写接收时间定位，请播放核对')).toBeTruthy();
+  expect(screen.getByText('已定位附近录音 · 转写时间与发言时间可能有偏差')).toBeTruthy();
   expect(screen.getByText(/中断恢复，末尾可能缺失/)).toBeTruthy();
-  expect(play).not.toHaveBeenCalled();
+  expect(play).toHaveBeenCalledOnce();
   play.mockRestore();
 });
 
@@ -481,7 +478,10 @@ it('keeps full transcript opt-in while the recording strip updates its short cap
       <MeetingControls meeting={m} />
     </>
   );
-  expect(screen.getByLabelText('当前转写').textContent).toContain(m.record!.sources.at(-1)!.text);
+  expect(screen.getByLabelText('当前转写').textContent).toContain('正在听，请说话…');
+  expect(screen.getByLabelText('当前转写').textContent).not.toContain(
+    m.record!.sources.at(-1)!.text
+  );
   expect(within(transcript).getByText(m.record!.sources[0].text)).toBeTruthy();
 });
 
@@ -654,4 +654,31 @@ it('recovers backlink reads and drops an old confirmation after the authoritativ
   fireEvent.focus(window);
   await waitFor(() => expect(screen.queryByRole('link', { name: '查看待办 ' + title })).toBeNull());
   create.mockRestore();
+});
+
+it('shows saved segment duration before metadata and pauses playback during capture', async () => {
+  const m = meeting();
+  m.record!.audioIds = ['audio'];
+  m.record!.audioSegments = [
+    {
+      attachmentId: 'audio',
+      captureId: 'capture',
+      sequence: 0,
+      startMs: 0,
+      endMs: 17000,
+      complete: true
+    }
+  ];
+  const view = render(<MeetingRecordPane meeting={m} embedded />);
+  expect(
+    (await screen.findByRole('slider', { name: '播放进度' })).getAttribute('aria-valuetext')
+  ).toBe('0:00 / 0:17');
+  const pause = vi.spyOn(screen.getByLabelText('会议录音回放 1') as HTMLAudioElement, 'pause');
+  view.rerender(<MeetingRecordPane meeting={{ ...m, recording: true }} embedded />);
+  expect(pause).toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('tab', { name: '原始转写' }));
+  expect(
+    (screen.getByRole('button', { name: '回听转写 2 附近录音' }) as HTMLButtonElement).disabled
+  ).toBe(true);
+  expect(screen.getByText('暂停录音后可回听，避免回放声音被再次录入。')).toBeTruthy();
 });

@@ -419,6 +419,98 @@ export class MonthlyBudgetEngine<Tx> {
     });
   }
 
+  /** Increase a live stream's total hold before sending more input. The original
+   * price, exchange rate, funding source and billing period remain pinned. */
+  async extend(input: {
+    tenantId: string;
+    requestId: string;
+    modelCatalogId: string | null;
+    currency: string;
+    estimatedTokens: bigint;
+    estimatedCost: string;
+  }): Promise<void> {
+    const amount = decimalToPicos(input.estimatedCost);
+    if (amount < 0n || input.estimatedTokens < 0n)
+      throw new MonthlyBudgetError('invalid_billing_estimate', 400);
+    await this.transaction(input.tenantId, async (client) => {
+      const row = (
+        await this.storage.execute(client, 'reservationForRequest', [
+          input.tenantId,
+          input.requestId
+        ])
+      ).rows[0];
+      if (!row || row.state !== 'reserved')
+        throw new MonthlyBudgetError('billing_reservation_not_extendable', 409);
+      if (row.model_catalog_id !== input.modelCatalogId || row.currency !== input.currency)
+        throw new MonthlyBudgetError('billing_receipt_identity_conflict', 409);
+      const attribution = await this.storage.attribution(client, input.tenantId, row.user_id);
+      if (
+        attribution.accountId !== row.account_id ||
+        attribution.fundingSource.kind !== row.funding_kind ||
+        attribution.fundingSource.ownerId !== row.funding_owner_id
+      )
+        throw new MonthlyBudgetError('billing_account_attribution_conflict', 409);
+      const cost = convert(amount, decimalToPicos(row.exchange_rate));
+      const previousCost = decimalToPicos(row.estimated_cost);
+      const previousTokens = BigInt(row.estimated_tokens);
+      const nextCost = cost > previousCost ? cost : previousCost;
+      const nextTokens =
+        input.estimatedTokens > previousTokens ? input.estimatedTokens : previousTokens;
+      const addedCost = nextCost - previousCost,
+        addedTokens = nextTokens - previousTokens;
+      const periods = (await this.storage.execute(client, 'reservationPeriods', [row.id])).rows;
+      if (!periods.length) throw new MonthlyBudgetError('billing_period_unavailable', 503);
+      for (const period of periods) {
+        const policy =
+          period.subject_type === 'account'
+            ? await this.storage.accountPolicy(client, input.tenantId, period.subject_id)
+            : (
+                await this.storage.execute(client, 'subjectPolicy', [
+                  input.tenantId,
+                  period.subject_type,
+                  period.subject_id
+                ])
+              ).rows[0];
+        const totals =
+          period.subject_type === 'account'
+            ? accountBudgetTotals(
+                await this.storage.accountRows(
+                  client,
+                  input.tenantId,
+                  period.subject_id,
+                  period.month
+                )
+              )
+            : {
+                usedTokens: BigInt(period.used_tokens),
+                reservedTokens: BigInt(period.reserved_tokens),
+                usedCost: decimalToPicos(period.used_cost),
+                reservedCost: decimalToPicos(period.reserved_cost)
+              };
+        if (
+          !(policy?.status === 'active' && policy.overage_policy === 'notify') &&
+          ((BigInt(period.token_limit) > 0n &&
+            totals.usedTokens + totals.reservedTokens + addedTokens > BigInt(period.token_limit)) ||
+            (decimalToPicos(period.cost_limit) > 0n &&
+              totals.usedCost + totals.reservedCost + addedCost >
+                decimalToPicos(period.cost_limit)))
+        )
+          throw new MonthlyBudgetError('monthly_quota_exceeded');
+        if (addedCost || addedTokens)
+          await this.storage.execute(client, 'reservePeriod', [
+            period.id,
+            addedTokens.toString(),
+            formatPicos(addedCost)
+          ]);
+      }
+      await this.storage.execute(client, 'extendReservation', [
+        row.id,
+        nextTokens.toString(),
+        formatPicos(nextCost)
+      ]);
+    });
+  }
+
   /** null means consumption is unknown, not free. A later durable receipt can
    * settle the held reservation after a process restart. Repeats are no-ops.
    */

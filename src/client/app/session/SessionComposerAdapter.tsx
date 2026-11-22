@@ -25,7 +25,6 @@ import { ExternalAgentAccessDialog } from '../permissions/ExternalAgentAccessDia
 import { loadNativeAgentCatalog } from '../permissions/nativeAgentCatalog';
 import { DefaultModelSetup } from '../onboarding/DefaultModelSetup';
 import { useModelSetupPrompt } from '../onboarding/useModelSetupPrompt';
-import { VoiceInputSettings } from '@keeco/plugins/speech/client/VoiceInputSettings';
 import { useExternalAgents } from '@keeco/plugins/external-agents/client/hooks/useExternalAgents';
 import type { RunApprovalModeView } from './sessionApi';
 import { useUserDefaultModel } from '../../shared/hooks/useUserDefaultModel';
@@ -511,7 +510,6 @@ export default function SessionComposerAdapter({
   const [stopPending, setStopPending] = useState(false);
   const [pickingFolder, setPickingFolder] = useState(false);
   const [contributionCreating, setContributionCreating] = useState(false);
-  const [voiceSettingsOpen, setVoiceSettingsOpen] = useState(false);
   const contributionCreation = useRef<
     | {
         scope: string;
@@ -564,7 +562,7 @@ export default function SessionComposerAdapter({
     }
   };
   async function openContribution(contribution: SessionComposerContribution) {
-    const action = contribution.voiceAction;
+    const action = contribution.action;
     if (!action || action.disabledReason || preparingFresh || locked) return;
     if (!signedIn || !userId) {
       requestLogin();
@@ -602,7 +600,7 @@ export default function SessionComposerAdapter({
       if (currentContributionScope.current !== creation.owner) return;
       if (
         !currentContributions.current.some(
-          (entry) => entry.key === creation.contributionKey && entry.voiceAction
+          (entry) => entry.key === creation.contributionKey && entry.action
         )
       )
         return;
@@ -2246,16 +2244,6 @@ export default function SessionComposerAdapter({
             }}
           />
         )}
-      <Modal
-        open={voiceSettingsOpen}
-        title={interfaceCopy('语音设置')}
-        overlaySize="standard"
-        footer={null}
-        onCancel={() => setVoiceSettingsOpen(false)}
-        destroyOnHidden
-      >
-        <VoiceInputSettings showIntro={false} />
-      </Modal>
       {goalSettingsOpen && !preparingFresh ? (
         <SessionGoalSettings
           key={operationScope}
@@ -2691,16 +2679,16 @@ export default function SessionComposerAdapter({
               runtimeModes: false,
               ...(hasMobileNativeCarrier() ? { agents: false } : {})
             }}
-            voiceDisabledReason={
-              contributions.find((entry) => entry.voiceDisabledReason)?.voiceDisabledReason
+            slotDisabledReason={
+              contributions.find((entry) => entry.slotDisabledReason)?.slotDisabledReason
             }
-            voiceActions={contributions.flatMap((entry) =>
-              entry.voiceAction
+            slotActions={contributions.flatMap((entry) =>
+              entry.action
                 ? [
                     {
                       id: entry.key,
-                      label: entry.voiceAction.label,
-                      icon: entry.voiceAction.icon,
+                      label: entry.action.label,
+                      icon: entry.action.icon,
                       disabledReason:
                         preparingFresh || contributionCreating
                           ? interfaceCopy('正在准备新会话…')
@@ -2710,16 +2698,15 @@ export default function SessionComposerAdapter({
                                 !scope.startsWith('session:') &&
                                 projectSwitchBlocked
                               ? projectSwitchReason
-                              : entry.voiceAction.disabledReason,
+                              : entry.action.disabledReason,
                       onExecute: () => void openContribution(entry)
                     }
                   ]
                 : []
             )}
-            voiceMenuLabel={
-              contributions.length === 1 ? contributions[0].voiceAction?.menuLabel : undefined
+            slotActionsLabel={
+              contributions.length === 1 ? contributions[0].action?.menuLabel : undefined
             }
-            onVoiceSettings={() => setVoiceSettingsOpen(true)}
             contextControls={
               attachedTop ? undefined : localFolder.folder ? (
                 <>

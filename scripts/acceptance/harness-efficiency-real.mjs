@@ -132,7 +132,7 @@ try {
   const directory = '/api/v1/standard-plugins/installations';
   for (const item of await api(directory)) {
     if (
-      ['@keeco/plugins/sessions', '@keeco/plugins/files'].includes(item.revision.packageKey) &&
+      item.revision.packageKey === '@keeco/plugins/sessions' &&
       item.installation.desiredState !== 'enabled'
     )
       await api(directory + '/' + item.installation.id + '/enable', {

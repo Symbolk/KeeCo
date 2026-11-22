@@ -26,7 +26,7 @@ import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import { useAuth } from '@keeco/shared/auth';
 import { ApiError } from '@keeco/shared/api';
 import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
-import { projectHref } from '@keeco/plugins/projects/client/projectApi';
+import { projectHref, projectManagementHref } from '@keeco/plugins/projects/client/projectApi';
 import { readProjectSessionPage, ProjectSessionReadError } from './projectSessionQueries';
 import type { ProjectSessionEntry, ProjectSessionQuery } from '@keeco/contracts';
 import { CreateProjectDialog, projectMessage, useProjectsCatalog } from './ProjectControls';
@@ -273,7 +273,7 @@ export function ProjectNavigation({
                   <div className="sess-project-tree-row">
                     <SidebarLink
                       kind="project"
-                      to={projectHref(project.id)}
+                      to={projectManagementHref(project.id)}
                       className="sess-project-tree-name"
                       onClick={onOpen}
                     >
@@ -512,7 +512,7 @@ export function ProjectNavigation({
           onCreated={(project) => {
             setCreating(false);
             if (!beforeNavigate()) return;
-            navigate(projectHref(project.id));
+            navigate(projectManagementHref(project.id));
             onOpen();
           }}
         />
@@ -791,7 +791,7 @@ function ProjectTreeRow({
               kind="project"
               draggable={false}
               className="sess-project-tree-name"
-              to={projectHref(project.id)}
+              to={projectManagementHref(project.id)}
               aria-expanded={mobile ? expanded : undefined}
               onClick={(event) => {
                 if (mobile) {

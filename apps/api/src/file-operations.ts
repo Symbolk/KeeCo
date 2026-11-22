@@ -7,7 +7,7 @@ import {
   fileOperation,
   runFileOperationWithStore,
   type FileOperationStore
-} from '@keeco/plugins/files';
+} from '@keeco/files';
 import { FileError, PgFileCatalog } from './files.js';
 export { fileOperation };
 /** PostgreSQL persistence adapter for the shared directory operation flow. */

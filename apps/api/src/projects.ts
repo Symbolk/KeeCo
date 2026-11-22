@@ -591,6 +591,28 @@ export function registerProjectRoutes(
   // Project file workspace: read-side listings/pages plus the same conditional
   // writes the session tools use — one authority, no separate surface.
   app.get(
+    '/api/v1/projects/:projectId/files/content',
+    use(['projects.files.read'], async (actor, request, reply) => {
+      const query = z
+        .strictObject({
+          path: projectFilePathSchema,
+          expectedVersion: z.coerce.number().int().positive()
+        })
+        .parse(request.query);
+      const files = requireFiles();
+      if (!files.readBytes)
+        throw new ProjectError('project_unavailable', '此文件来源暂不支持内容预览。');
+      const result = await files.readBytes(actor, idOf(request), query.path, query.expectedVersion);
+      if (result.file.version !== query.expectedVersion)
+        throw new ProjectError('project_file_version_conflict', '文件已变化，请重新读取。');
+      if (result.bytes.byteLength > 30 * 1024 * 1024)
+        throw new ProjectError('project_file_too_large', '文件超过当前预览大小限制。');
+      reply.header('X-Content-Type-Options', 'nosniff');
+      // Return only after the enclosing guards have revalidated access.
+      return Buffer.from(result.bytes);
+    })
+  );
+  app.get(
     '/api/v1/projects/:projectId/files',
     use(['projects.files.read'], async (actor, request) => {
       const query = request.query as Record<string, string | undefined>;

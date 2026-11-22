@@ -1,0 +1,130 @@
+import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter, useLocation } from 'react-router-dom';
+import { beforeEach, expect, it, vi } from 'vitest';
+import type { ProjectView } from '@keeco/contracts';
+import { renderWithApplicationUI } from '../test/applicationUI';
+import ProjectsPage from './ProjectsPage';
+
+const render = renderWithApplicationUI(['keeco.memory']);
+const api = vi.hoisted(() => ({ list: vi.fn(), get: vi.fn(), sessions: vi.fn(), memory: vi.fn() }));
+vi.mock('@keeco/shared/auth/useSignedIn', () => ({ useSignedIn: () => true }));
+vi.mock('@keeco/shared/auth', () => ({
+  useAuth: () => ({ status: 'authenticated', user: { id: 'owner', tenantId: 'local' } })
+}));
+vi.mock('@keeco/plugins/agenda/client', () => ({ useMeetingAgendaProject: () => undefined }));
+vi.mock('@keeco/plugins/projects/client/projectApi', async (original) => ({
+  ...(await original<typeof import('@keeco/plugins/projects/client/projectApi')>()),
+  listProjects: api.list,
+  getProject: api.get,
+  listProjectSessions: api.sessions
+}));
+vi.mock('@keeco/plugins/projects/client/api/projectMemory', () => ({
+  projectMemoryApi: { read: api.memory }
+}));
+
+const projects: ProjectView[] = Array.from({ length: 12 }, (_, index) => ({
+  id: `project-${index}`,
+  name: `项目 ${index}`,
+  description: '',
+  lifecycle: index === 11 ? 'archived' : 'active',
+  revision: 1,
+  sessionCount: index,
+  createdAt: '2026-11-01',
+  updatedAt: `2026-11-${index + 10}`
+}));
+beforeEach(() => {
+  vi.clearAllMocks();
+  api.list.mockResolvedValue({ available: true, projects });
+  api.get.mockImplementation(async (id) => ({
+    project: projects.find((project) => project.id === id)
+  }));
+  api.sessions.mockResolvedValue({
+    sessions: [
+      {
+        id: 'session-a',
+        title: '项目讨论',
+        lifecycle: 'open',
+        revision: 1,
+        updatedAt: '2026-11-22'
+      }
+    ]
+  });
+  api.memory.mockResolvedValue({
+    memory: { text: '# 项目约定' },
+    enabled: true,
+    revision: 1,
+    updatedAt: null
+  });
+});
+function Location() {
+  const location = useLocation();
+  return <output aria-label="地址">{location.pathname + location.search}</output>;
+}
+function mount(entry = '/projects') {
+  return render(
+    <MemoryRouter initialEntries={[entry]}>
+      <ProjectsPage />
+      <Location />
+    </MemoryRouter>
+  );
+}
+
+it('lists every project including archived projects and uses its authoritative scope for memory', async () => {
+  mount();
+  await screen.findByRole('link', { name: '项目 11 的记忆' });
+  expect(screen.getAllByRole('listitem')).toHaveLength(12);
+  expect(api.sessions).not.toHaveBeenCalled();
+  expect(api.memory).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('link', { name: '项目 11 的记忆' }));
+  await screen.findByRole('heading', { name: '项目约定' });
+  expect(api.memory).toHaveBeenCalledWith('project-11', { signal: expect.any(AbortSignal) });
+  expect(screen.queryByRole('button', { name: '编辑记忆' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '新建会话' })).toBeNull();
+  fireEvent.click(screen.getByRole('tab', { name: '会话' }));
+  expect((screen.getByRole('button', { name: '新建会话' }) as HTMLButtonElement).disabled).toBe(
+    true
+  );
+});
+
+it('keeps search and status when visiting conversations and returning to the project list', async () => {
+  mount();
+  await screen.findByRole('link', { name: '项目 0 的会话' });
+  fireEvent.click(screen.getByRole('button', { name: '进行中' }));
+  fireEvent.change(screen.getByRole('textbox', { name: '搜索项目' }), {
+    target: { value: '项目 0' }
+  });
+  expect(screen.getAllByRole('listitem')).toHaveLength(1);
+  fireEvent.click(screen.getByRole('link', { name: '项目 0 的会话' }));
+  expect((await screen.findByRole('link', { name: /项目讨论/ })).getAttribute('href')).toBe(
+    '/session/session-a'
+  );
+  expect(api.sessions).toHaveBeenCalledWith('project-0');
+  expect(api.memory).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '全部项目' }));
+  expect((screen.getByRole('textbox', { name: '搜索项目' }) as HTMLInputElement).value).toBe(
+    '项目 0'
+  );
+  expect(screen.getByRole('button', { name: '进行中' }).getAttribute('aria-pressed')).toBe('true');
+});
+
+it('returns to the filtered project list without retaining detail module parameters', async () => {
+  mount(
+    '/projects?q=项目+0&status=active&project=project-0&tab=memory&id=template-a&templateSearch=报告&templateFormat=docx'
+  );
+  await screen.findByRole('heading', { name: '项目约定' });
+  fireEvent.click(screen.getByRole('button', { name: '全部项目' }));
+  expect(screen.getByRole('status', { name: '地址' }).textContent).toBe(
+    '/projects?q=%E9%A1%B9%E7%9B%AE+0&status=active'
+  );
+  expect(screen.getAllByRole('listitem')).toHaveLength(1);
+});
+
+it('offers retry after a catalog failure without showing a false empty state', async () => {
+  api.list.mockRejectedValueOnce(new Error('项目读取失败'));
+  mount();
+  await screen.findByRole('alert');
+  expect(screen.queryByText('暂无项目')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '重试' }));
+  await screen.findByRole('link', { name: '项目 0 的会话' });
+  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+});

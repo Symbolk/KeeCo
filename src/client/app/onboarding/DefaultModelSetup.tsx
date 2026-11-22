@@ -71,7 +71,10 @@ export function DefaultModelSetup({
   const rows = (models.data ?? []).map((model) => ({
     id: model.modelCatalogId || model.modelId,
     name: model.displayName || model.modelId,
-    capabilities: composerModelCapabilities(model),
+    // The shared placeholder marks unknown capabilities; in a settings list it only repeats noise.
+    capabilities: composerModelCapabilities(model).filter(
+      (label) => label !== interfaceCopy('能力未标注')
+    ),
     source: modelSource(model),
     model
   }));
@@ -143,17 +146,28 @@ export function DefaultModelSetup({
   }
   const blocked = Boolean(checking) || formBusy;
   const content = (
-    <div className="default-model-picker">
-      {inline && rows.length > 0 && (
-        <Button
-          className="default-model-connect"
-          type="primary"
-          icon={<Plus size={16} />}
-          disabled={blocked}
-          onClick={onConfigure}
-        >
-          {interfaceCopy('连接模型服务')}
-        </Button>
+    <div className={inline ? 'default-model-picker default-model-inline' : 'default-model-picker'}>
+      {((inline && rows.length > 0) || rows.length > 6 || search) && (
+        <div className="default-model-toolbar">
+          {(rows.length > 6 || search) && (
+            <UnifiedSearchInput
+              value={search}
+              onChange={setSearch}
+              placeholder={interfaceCopy('搜索模型或供应商')}
+            />
+          )}
+          {inline && rows.length > 0 && (
+            <Button
+              className="default-model-connect"
+              type="primary"
+              icon={<Plus size={16} />}
+              disabled={blocked}
+              onClick={onConfigure}
+            >
+              {interfaceCopy('连接模型服务')}
+            </Button>
+          )}
+        </div>
       )}
       {readError && (
         <div className="default-model-read-error" role="alert">
@@ -225,13 +239,6 @@ export function DefaultModelSetup({
               )}
             {rows.length > 0 && (
               <>
-                {(rows.length > 6 || search) && (
-                  <UnifiedSearchInput
-                    value={search}
-                    onChange={setSearch}
-                    placeholder={interfaceCopy('搜索模型或供应商')}
-                  />
-                )}
                 {!inline && (
                   <p className="default-model-note" id={usageNoteId}>
                     {usageNote}
@@ -245,6 +252,7 @@ export function DefaultModelSetup({
                         key={id}
                         className="default-model-row"
                         data-current={current || undefined}
+                        data-checking={checking === id || undefined}
                       >
                         <BrandLogoAvatar
                           label={name}
@@ -279,6 +287,7 @@ export function DefaultModelSetup({
                               trigger={['hover', 'focus']}
                             >
                               <Button
+                                className="default-model-apply"
                                 variant={current ? 'text' : 'filled'}
                                 color="purple"
                                 aria-label={

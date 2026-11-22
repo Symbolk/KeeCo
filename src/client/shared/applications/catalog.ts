@@ -133,6 +133,16 @@ export const applicationCatalog = {
     icon: spectrumIcons.chat,
     href: '/session'
   },
+  projects: {
+    get name() {
+      return interfaceCopy('项目');
+    },
+    get description() {
+      return interfaceCopy('管理项目、会话与记忆');
+    },
+    icon: spectrumIcons.project,
+    href: '/projects'
+  },
   automation: {
     get name() {
       return interfaceCopy('自动化任务');

@@ -81,7 +81,7 @@ export default function SessionComposerInput(
               quickCommands: false,
               permission: false,
               model: false,
-              voice: false,
+              pluginActions: false,
               submit: true
             }
           : { ...props.features, quickCommands: false }

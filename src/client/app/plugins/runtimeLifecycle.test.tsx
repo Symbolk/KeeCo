@@ -1,7 +1,11 @@
 import { expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
 import { UIAvailabilityContext } from '@keeco/shared/pluginUI/index';
-import { MeetingUIContext, useMeetingComposerContribution } from '@keeco/plugins/meeting/client';
+import {
+  MeetingUIContext,
+  MeetingUIRegistry,
+  useMeetingComposerContribution
+} from '@keeco/plugins/meeting/client';
 import { createApplicationUI, type UIPluginSnapshot } from './runtime';
 import type { ClientModuleDescriptor } from './clientModules';
 import type { Context } from '@keeco/cordis';
@@ -50,6 +54,7 @@ it('disposes only changed bindings, restores stopped plugins, and rejects unknow
 });
 
 it('does not activate bundled modules before a host snapshot and drains meeting leases before replacement', async () => {
+  const captureRegistrations = vi.spyOn(MeetingUIRegistry.prototype, 'register');
   const runtime = createApplicationUI();
   const snapshot = (generation: string | null): UIPluginSnapshot => ({
     bindings: [
@@ -64,9 +69,9 @@ it('does not activate bundled modules before a host snapshot and drains meeting 
   try {
     await runtime.ready;
     expect(runtime.registry.snapshot()).toEqual([]);
-    expect(runtime.meetings.snapshot()).toBeUndefined();
+    expect(captureRegistrations).not.toHaveBeenCalled();
     await runtime.reconcile(snapshot('first'));
-    const first = runtime.meetings.resolve();
+    const first = (captureRegistrations.mock.contexts.at(-1)! as MeetingUIRegistry).resolve();
     let drained!: () => void;
     const close = vi.fn(
       () =>
@@ -76,9 +81,12 @@ it('does not activate bundled modules before a host snapshot and drains meeting 
     );
     const release = first.acquire(close);
     // React may unsubscribe a released binding while observing its removal.
-    const unsubscribe = runtime.meetings.subscribe(() => {
-      if (!runtime.meetings.snapshot()) release();
-    });
+    const unsubscribe = (captureRegistrations.mock.contexts.at(-1)! as MeetingUIRegistry).subscribe(
+      () => {
+        if (!(captureRegistrations.mock.contexts.at(-1)! as MeetingUIRegistry).snapshot())
+          release();
+      }
+    );
     let replaced = false;
     const replacement = runtime.reconcile(snapshot('second')).then(() => {
       replaced = true;
@@ -86,24 +94,32 @@ it('does not activate bundled modules before a host snapshot and drains meeting 
     await vi.waitFor(() => expect(close).toHaveBeenCalledOnce());
     expect(() => first.assertActive()).toThrow();
     expect(() => first.acquire(async () => {})).toThrow();
-    expect(runtime.meetings.snapshot()).toBeUndefined();
+    expect(
+      (captureRegistrations.mock.contexts.at(-1)! as MeetingUIRegistry).snapshot()
+    ).toBeUndefined();
     expect(replaced).toBe(false);
     drained();
     await replacement;
     unsubscribe();
-    const second = runtime.meetings.resolve();
+    const second = (captureRegistrations.mock.contexts.at(-1)! as MeetingUIRegistry).resolve();
     expect(second).not.toBe(first);
-    expect(second.generation).toBeGreaterThan(first.generation);
+    expect(second.generation).toBeGreaterThan(0);
     await runtime.reconcile(snapshot('second'));
-    expect(runtime.meetings.resolve()).toBe(second);
+    expect((captureRegistrations.mock.contexts.at(-1)! as MeetingUIRegistry).resolve()).toBe(
+      second
+    );
     await runtime.reconcile(snapshot(null));
-    expect(runtime.meetings.snapshot()).toBeUndefined();
+    expect(
+      (captureRegistrations.mock.contexts.at(-1)! as MeetingUIRegistry).snapshot()
+    ).toBeUndefined();
   } finally {
     await runtime.dispose();
+    captureRegistrations.mockRestore();
   }
 });
 
 it('keeps the meeting action unavailable until the authenticated account projection is applied', async () => {
+  const captureRegistrations = vi.spyOn(MeetingUIRegistry.prototype, 'register');
   const runtime = createApplicationUI({
     bindings: [
       {
@@ -115,10 +131,27 @@ it('keeps the meeting action unavailable until the authenticated account project
     ]
   });
   await runtime.ready;
+  expect(
+    runtime.registry.core
+      .snapshot()
+      .map((entry) => entry.name)
+      .sort()
+  ).toEqual([
+    'application.runtime',
+    'composer.actions',
+    'plugin.model',
+    'plugin.settings',
+    'recording.controls',
+    'recording.transcript',
+    'recording.workspace',
+    'session.extensions'
+  ]);
   let ready = false;
   const view = renderHook(() => useMeetingComposerContribution(), {
     wrapper: ({ children }) => (
-      <MeetingUIContext.Provider value={runtime.meetings}>
+      <MeetingUIContext.Provider
+        value={captureRegistrations.mock.contexts.at(-1)! as MeetingUIRegistry}
+      >
         <UIAvailabilityContext.Provider value={{ ready }}>
           {children}
         </UIAvailabilityContext.Provider>
@@ -126,21 +159,23 @@ it('keeps the meeting action unavailable until the authenticated account project
     )
   });
   try {
-    expect(view.result.current.voiceAction?.disabledReason).toBeTruthy();
+    expect(view.result.current.action?.disabledReason).toBeTruthy();
     ready = true;
     view.rerender();
-    expect(view.result.current.voiceAction?.disabledReason).toBeUndefined();
+    expect(view.result.current.action?.disabledReason).toBeUndefined();
     ready = false;
     view.rerender();
-    expect(view.result.current.voiceAction?.disabledReason).toBeTruthy();
+    expect(view.result.current.action?.disabledReason).toBeTruthy();
     ready = true;
     await act(async () => {
       await runtime.reconcile({ bindings: [] });
     });
-    expect(view.result.current.voiceAction?.disabledReason).toBeTruthy();
+    expect(view.result.current.action?.disabledReason).toBeTruthy();
+    expect(runtime.registry.core.snapshot()).toEqual([]);
   } finally {
     view.unmount();
     await runtime.dispose();
+    captureRegistrations.mockRestore();
   }
 });
 

@@ -5,7 +5,7 @@ import { SessionConversationTitle } from './SessionProjectTitle';
 
 vi.mock('@keeco/plugins/projects/client/projectApi', () => ({
   getProject: async () => ({ project: { name: '产品发布' } }),
-  projectHref: (id: string) => '/session?project=' + id
+  projectManagementHref: (id: string) => '/projects?project=' + id
 }));
 afterEach(cleanup);
 it('shows the owning project link and the current session when viewing a conversation', async () => {
@@ -15,7 +15,7 @@ it('shows the owning project link and the current session when viewing a convers
     </MemoryRouter>
   );
   expect((await screen.findByRole('link', { name: '产品发布' })).getAttribute('href')).toBe(
-    '/session?project=project'
+    '/projects?project=project'
   );
   expect(screen.getByRole('heading', { name: '发布检查' })).toBeTruthy();
   view.rerender(

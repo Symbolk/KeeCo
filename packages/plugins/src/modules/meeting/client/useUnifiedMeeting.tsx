@@ -3,7 +3,10 @@ import {
   subscribeSpeechModel,
   saveSpeechModel
 } from '@keeco/shared/api/speechModelPreference';
-import { acquireMeetingAudio, type SpeechAudioSource } from '@keeco/components/advanced';
+import {
+  acquireMeetingAudio,
+  type SpeechAudioSource
+} from '../../speech/client/meetingAudioSource';
 import { readHostBridge, type HostStatusSnapshot } from '@keeco/shared/host/hostBridge';
 import { useMeetingUIBinding } from './runtime';
 import type { MeetingUIBinding } from './registry';
@@ -15,7 +18,6 @@ import { fetchSpeechModels } from '@keeco/plugins/speech/client/api/asrStream';
 import { type SpeechModelChoice } from '@keeco/shared/api/types/asrStream';
 import { MeetingTranscriptionController, type MeetingRecordingResult } from './transcription';
 import { MeetingAudioJournal, openMeetingAudioStore, lockMeetingAudio } from './audioJournal';
-import { useSpeechConfiguration } from './useSpeechConfiguration';
 
 function meetingAudioName(blob: Blob): string {
   const extension = blob.type.startsWith('audio/mp4')
@@ -34,13 +36,13 @@ export function useUnifiedMeeting(
 ) {
   const currentBinding = useMeetingUIBinding();
   const pluginBinding = useRef<MeetingUIBinding | undefined>(undefined);
-  const releaseCapture = useRef<() => Promise<void>>(async () => {});
+  const releaseCapture = useRef<(beforeDeactivate?: boolean) => Promise<void>>(async () => {});
   useEffect(() => {
     pluginBinding.current = currentBinding;
     if (!currentBinding || !sessionId || !subjectId) return;
     try {
-      const release = currentBinding.acquire(() =>
-        current() ? releaseCapture.current() : Promise.resolve()
+      const release = currentBinding.acquire((beforeDeactivate) =>
+        current() ? releaseCapture.current(beforeDeactivate) : Promise.resolve()
       );
       return () => {
         if (pluginBinding.current === currentBinding) pluginBinding.current = undefined;
@@ -55,7 +57,6 @@ export function useUnifiedMeeting(
   const [localOpen, setOpenState] = useState(initiallyOpen);
   const open = pane?.open ?? localOpen;
   const needsSpeechModels = open || !!record;
-  const speechConfiguration = useSpeechConfiguration(subjectId, needsSpeechModels);
   const paneRef = useRef(pane);
   paneRef.current = pane;
   const savedPaneScope = useRef<string | undefined>(undefined);
@@ -82,13 +83,11 @@ export function useUnifiedMeeting(
   const [awaitingAudioPermission, setAwaitingAudioPermission] = useState(false);
   const [recording, setRecording] = useState(false);
   useEffect(() => {
-    if (recording || !speechDefaultKey) return;
+    if (recording || starting || !speechDefaultKey) return;
     const refresh = () => {
       if (unsavedSettings.current.has(speechDefaultKey)) return;
       try {
-        setTranscriptionModelState(
-          localStorage.getItem(speechKey) ?? localStorage.getItem(speechDefaultKey) ?? ''
-        );
+        setTranscriptionModelState(localStorage.getItem(speechDefaultKey) ?? '');
       } catch {
         setTranscriptionModelState('');
         setSettingsError('无法读取已保存的会议设置，请重新选择。');
@@ -96,7 +95,7 @@ export function useUnifiedMeeting(
     };
     refresh();
     return subscribeSpeechModel(speechDefaultKey, refresh);
-  }, [speechKey, speechDefaultKey, recording]);
+  }, [speechKey, speechDefaultKey, recording, starting]);
   const [systemAudioAvailable, setSystemAudioAvailable] = useState(false);
   const [audioSource, setAudioSourceState] = useState<'microphone' | 'system-and-microphone'>(
     'microphone'
@@ -149,7 +148,7 @@ export function useUnifiedMeeting(
       unsavedSettings.current.clear();
       setSettingsError('');
     } catch {
-      setSettingsError('设置未能完整保存，本次选择仍生效。');
+      setSettingsError('设置未能完整保存，请重试保存。');
     }
   };
   const saveAudioSource = (value: 'microphone' | 'system-and-microphone') => {
@@ -176,12 +175,14 @@ export function useUnifiedMeeting(
       setSpeechModelsError('');
       return models;
     } catch {
-      if (current()) setSpeechModelsError('暂时无法读取转写模型，可继续使用已保存的个人配置。');
+      if (current()) setSpeechModelsError('无法读取语音模型，请刷新重试或前往模型服务检查。');
       return [];
     }
   };
   useEffect(() => {
     let stopped = false;
+    setSpeechModels([]);
+    setSpeechModelsError('');
     if (subjectId && needsSpeechModels)
       void fetchSpeechModels()
         .then((models) => {
@@ -191,7 +192,7 @@ export function useUnifiedMeeting(
           }
         })
         .catch(() => {
-          if (!stopped) setSpeechModelsError('暂时无法读取转写模型，可继续使用已保存的个人配置。');
+          if (!stopped) setSpeechModelsError('无法读取语音模型，请刷新重试或前往模型服务检查。');
         });
     return () => {
       stopped = true;
@@ -244,6 +245,13 @@ export function useUnifiedMeeting(
   const live = useRef(false);
   // Object identity distinguishes A -> B -> A and is a UI lifetime, not an entity ID.
   const operation = useMemo(() => ({}), [subjectId, sessionId]);
+  const settling = useMemo(
+    () => ({
+      finish: undefined as Promise<void> | undefined,
+      shutdown: undefined as Promise<void> | undefined
+    }),
+    [operation]
+  );
   const epoch = useRef<object | null>(operation);
   epoch.current = operation;
   const path = `/api/v1/sessions/${sessionId}/meeting`;
@@ -578,15 +586,29 @@ export function useUnifiedMeeting(
     window.addEventListener('focus', onFocus);
     return () => {
       stopped = true;
-      if (current()) epoch.current = null;
       clearInterval(poll);
       window.removeEventListener('focus', onFocus);
       if (preparingAudio.current?.owner === operation) preparingAudio.current.abort.abort();
       const owner = capture.current;
       const lease = audioLease.current?.owner === operation ? audioLease.current : null;
-      if (lease) audioLease.current = null;
-      void Promise.resolve(owner?.dispose()).finally(() => lease?.release());
-      live.current = false;
+      if (current() && owner) {
+        // A revoked slot can unmount while its capture lease is still draining.
+        // Keep this scope valid until its final transcript, audio and state are saved.
+        void releaseCapture
+          .current()
+          .catch(() => {
+            // Forced revocation still releases devices; durable recovery remains in the plugin.
+          })
+          .finally(() => {
+            if (current()) epoch.current = null;
+            releaseAudio();
+          });
+      } else {
+        if (current()) epoch.current = null;
+        if (lease) audioLease.current = null;
+        void Promise.resolve(owner?.dispose()).finally(() => lease?.release());
+        live.current = false;
+      }
     };
   }, [sessionId, subjectId]);
   useEffect(() => {
@@ -634,7 +656,13 @@ export function useUnifiedMeeting(
     pendingAudioCapture.current = undefined;
     localStorage.removeItem(cacheKey + '.audioCapture');
   }
-  async function finish(
+  function finish(result: MeetingRecordingResult, status: 'paused' | 'ended' | 'interrupted') {
+    settling.finish ??= persistFinish(result, status).finally(() => {
+      settling.finish = undefined;
+    });
+    return settling.finish;
+  }
+  async function persistFinish(
     result: MeetingRecordingResult,
     status: 'paused' | 'ended' | 'interrupted'
   ) {
@@ -728,9 +756,22 @@ export function useUnifiedMeeting(
       setError('上一段录音尚未保存完成，请先重试保存。');
       return;
     }
+    let selectedTranscriptionModel: string;
+    try {
+      if (unsavedSettings.current.has(speechDefaultKey))
+        throw new Error('语音模型选择尚未保存，请先重试保存设置。');
+      selectedTranscriptionModel = localStorage.getItem(speechDefaultKey) || '';
+      if (!selectedTranscriptionModel) throw new Error('请先选择默认语音模型。');
+    } catch (cause) {
+      options?.preparedAudio?.dispose();
+      setStartError(cause instanceof Error ? cause.message : '无法读取默认语音模型，请重新选择。');
+      return;
+    }
+    setTranscriptionModelState(selectedTranscriptionModel);
     working.current = true;
     setBusy(true);
     setStarting(true);
+    settling.shutdown = undefined;
     setError('');
     let ownedCapture: string | undefined;
     let owner: MeetingTranscriptionController | undefined;
@@ -854,7 +895,7 @@ export function useUnifiedMeeting(
             void finish(result, 'interrupted');
           }
         },
-        transcriptionModel || undefined,
+        selectedTranscriptionModel,
         preparedAudio
       );
       preparedAudio = undefined;
@@ -926,14 +967,36 @@ export function useUnifiedMeeting(
       }
     }
   }
-  releaseCapture.current = async () => {
+  releaseCapture.current = (beforeDeactivate) => {
+    if (settling.shutdown) return settling.shutdown;
     if (preparingAudio.current?.owner === operation) preparingAudio.current.abort.abort();
     const owner = capture.current;
-    if (current() && live.current && owner) {
-      await finish(await owner.stop(), 'interrupted');
-      await owner.dispose();
-      if (current()) setError('会议插件已停用，本次录音已结束，请检查保存状态。');
-    }
+    if (!owner) return Promise.resolve();
+    settling.shutdown = (async () => {
+      try {
+        if (current() && live.current && owner) {
+          await finish(await owner.stop(), 'interrupted');
+          if (current()) setError('会议插件已停用，本次录音已结束，请检查保存状态。');
+        } else await settling.finish;
+        const audio = await (await journal.current)?.status();
+        if (
+          beforeDeactivate &&
+          current() &&
+          (pendingFinish.current ||
+            pending.current.length ||
+            pendingAudioCapture.current ||
+            audio?.count)
+        )
+          throw new Error('录音尚未保存完成，请恢复保存后再停用插件。');
+      } finally {
+        await owner?.dispose();
+        releaseAudio();
+      }
+    })().catch((error) => {
+      settling.shutdown = undefined;
+      throw error;
+    });
+    return settling.shutdown;
   };
   return {
     unsavedTranscript,
@@ -975,6 +1038,7 @@ export function useUnifiedMeeting(
       setUnsavedTranscript([]);
     },
     background: false,
+    sessionId,
     awaitingAudioPermission,
     cancelAudioRequest: () => preparingAudio.current?.abort.abort(),
     speechStatus,
@@ -988,7 +1052,6 @@ export function useUnifiedMeeting(
     open,
     setOpen,
     speechModels,
-    speechConfiguration,
     startError,
     transcriptionModel,
     setTranscriptionModel,

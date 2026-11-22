@@ -92,6 +92,41 @@ run('monthly ledger in disposable schemas', () => {
     estimatedCost = '0.000000123456'
   ) => ({ tenantId, userId, requestId, estimatedTokens, estimatedCost, currency: 'CNY' });
 
+  it('grows a streaming hold atomically without double reservation and keeps its identity', async () => {
+    const budget = new MonthlyBudgetService(pool, now);
+    const requestId = newEntityId();
+    const held = await budget.reserve(input(tenant, user, requestId, 0n, '1'));
+    const growth = {
+      tenantId: tenant,
+      requestId,
+      modelCatalogId: null,
+      currency: 'CNY',
+      estimatedTokens: 0n,
+      estimatedCost: '6'
+    };
+    await Promise.all([budget.extend(growth), new MonthlyBudgetService(pool, now).extend(growth)]);
+    expect(await budget.userView(tenant, user)).toMatchObject({
+      reservedCost: '6.000000000000',
+      reservedTokens: '0'
+    });
+    await expect(budget.extend({ ...growth, estimatedCost: '11' })).rejects.toMatchObject({
+      code: 'monthly_quota_exceeded'
+    });
+    await expect(budget.extend({ ...growth, modelCatalogId: newEntityId() })).rejects.toMatchObject(
+      { code: 'billing_receipt_identity_conflict' }
+    );
+    expect(await budget.userView(tenant, user)).toMatchObject({ reservedCost: '6.000000000000' });
+    await budget.settle(tenant, held.id, { tokens: 0n, cost: '2.5' });
+    await expect(budget.extend(growth)).rejects.toMatchObject({
+      code: 'billing_reservation_not_extendable'
+    });
+    expect(await budget.userView(tenant, user)).toMatchObject({
+      reservedCost: '0.000000000000',
+      usedCost: '2.500000000000',
+      usedTokens: 0
+    });
+  });
+
   const recoverable = async () => {
     const store = new PgUsageStore(pool);
     const monthly = new MonthlyBudgetService(pool, now);

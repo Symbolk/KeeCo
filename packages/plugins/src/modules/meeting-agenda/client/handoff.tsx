@@ -17,17 +17,6 @@ function agendaPluginUnavailable(cause: unknown) {
   return message.startsWith('日程插件暂不可用');
 }
 
-/** Agenda handoff or a meeting already on this session. Plugin mount is not either of those. */
-function sessionCarriesAgendaOrMeeting(
-  subjectId: string,
-  sessionId: string,
-  meeting: { open?: boolean; recording: boolean; record?: unknown }
-) {
-  return Boolean(
-    peekAgendaRecording(subjectId, sessionId) || meeting.open || meeting.recording || meeting.record
-  );
-}
-
 export interface AgendaHandoffProps {
   subjectId: string;
   sessionId: string;
@@ -56,7 +45,8 @@ export default function AgendaHandoff({
   active.current = scope;
   const current = () => active.current === scope;
   const pending = useRef(false);
-  const carriesAgendaOrMeeting = sessionCarriesAgendaOrMeeting(subjectId, sessionId, meeting);
+  const pendingAgenda = Boolean(peekAgendaRecording(subjectId, sessionId));
+  const linkedAgenda = useRef<object | null>(null);
   useEffect(() => {
     let stopped = false;
     active.current = scope;
@@ -70,23 +60,26 @@ export default function AgendaHandoff({
       `/api/v1/meeting-agenda/sessions/${encodeURIComponent(sessionId)}`
     )
       .then((value) => {
-        if (!stopped && current())
+        if (!stopped && current()) {
+          linkedAgenda.current = value.event ? scope : null;
           setHandoff(
             value.event ? { event: value.event, nativeLaunch: value.nativeLaunch } : undefined
           );
+        }
       })
       .catch((cause) => {
         if (stopped || !current()) return;
-        // Plugin mount belongs to the plugin center. Only a session that already
-        // carries an agenda handoff or a meeting keeps that failure here.
-        if (agendaPluginUnavailable(cause) && !carriesAgendaOrMeeting) return;
+        // An ordinary recording does not depend on the agenda plugin. Keep failures
+        // visible only for an explicit or previously resolved agenda handoff.
+        if (agendaPluginUnavailable(cause) && !pendingAgenda && linkedAgenda.current !== scope)
+          return;
         setLoadError(cause instanceof Error ? cause.message : '日程关联读取失败');
       });
     return () => {
       stopped = true;
       if (current()) active.current = null;
     };
-  }, [scope, attempt, carriesAgendaOrMeeting]);
+  }, [scope, attempt, pendingAgenda]);
   useEffect(() => {
     if (!handoff || meeting.busy || meeting.recording || pending.current) return;
     const request = takeAgendaRecording(subjectId, sessionId);

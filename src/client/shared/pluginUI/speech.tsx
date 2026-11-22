@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import type { ASRStreamEvent, AsrPreference } from '../api/types/asrStream';
+import type { ASRStreamEvent } from '../api/types/asrStream';
 
 /** Speech transports are supplied by the hosting application, not by reusable controls. */
 export interface SpeechStream {
@@ -14,8 +14,6 @@ export type CreateSpeechStream = (
 ) => SpeechStream;
 export interface SpeechServices {
   createStream: CreateSpeechStream;
-  fetchPreference(): Promise<AsrPreference>;
-  subscribePreference(listener: () => void): () => void;
 }
 export const SpeechServicesContext = createContext<SpeechServices | null>(null);
 export const useSpeechServices = () => useContext(SpeechServicesContext);

@@ -31,6 +31,7 @@ vi.mock('@keeco/plugins/projects/client/projectApi', () => ({
   listProjectSessions: api.sessions,
   assignSessionProject: api.assign,
   announceProjectsChanged: api.changed,
+  projectManagementHref: (id: string) => '/projects?project=' + id,
   projectHref: (id: string) => '/session?project=' + id
 }));
 vi.mock('./projectSessionQueries', async (original) => ({

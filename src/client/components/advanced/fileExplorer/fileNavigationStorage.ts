@@ -1,3 +1,10 @@
+import type { AuthUser } from '@keeco/shared/auth/AuthContext';
+import { authSubjectId } from '@keeco/shared/auth/subject';
+
+export function fileNavigationOwner(user: AuthUser | null | undefined) {
+  return user ? JSON.stringify([authSubjectId(user), user.tenantId, user.id]) : undefined;
+}
+
 /** Navigation hints only; directory contents and permissions always come from the file owner. */
 const prefix = 'keeco:file-navigation:v1:';
 const maxEntries = 500;

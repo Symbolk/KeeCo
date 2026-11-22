@@ -48,7 +48,6 @@ describe('personal-local composition', () => {
       'keeco-meeting-agenda',
       'keeco-personal-todos',
       'keeco-notifications',
-      'keeco-personal-files',
       'keeco-connector-tencent-meeting',
       'keeco-credentials',
       'keeco-connections',

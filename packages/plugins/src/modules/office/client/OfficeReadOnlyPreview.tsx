@@ -277,9 +277,15 @@ function Reader({ name, documentId, attachmentId, onLoadFailure, allowDelivery =
   );
 }
 
-function WordReader({ document, blocks }: { document: OfficeDocument; blocks: DocxBlock[] }) {
+export function WordReader({
+  document,
+  blocks
+}: {
+  document?: OfficeDocument;
+  blocks: DocxBlock[];
+}) {
   const [position, setPosition] = useOfficeViewState(
-    document.documentId,
+    document?.documentId,
     'reader-word',
     { page: 0, scroll: emptyOfficeScroll },
     z.object({ page: z.number().int().nonnegative(), scroll: officeScrollSchema })
@@ -290,7 +296,7 @@ function WordReader({ document, blocks }: { document: OfficeDocument; blocks: Do
   const restored = useOfficeScrollRestore(
     content,
     position.scroll,
-    [document.documentId, document.version, page].join(':')
+    [document?.documentId, document?.version, page].join(':')
   );
   const children = new Set(
     blocks.flatMap(
@@ -329,9 +335,13 @@ function WordReader({ document, blocks }: { document: OfficeDocument; blocks: Do
       <p key={block.blockId}>
         <OfficeWordContent
           block={block}
-          renderImage={(image) => (
-            <OfficeWordImage document={document} blockId={block.blockId} image={image} />
-          )}
+          renderImage={
+            document
+              ? (image) => (
+                  <OfficeWordImage document={document} blockId={block.blockId} image={image} />
+                )
+              : undefined
+          }
         />
         {block.truncated ? <span role="status">{interfaceCopy('内容未完整载入')}</span> : null}
       </p>
@@ -463,7 +473,7 @@ function SheetWindowReader({ document, sheet }: { document: OfficeDocument; shee
   );
 }
 
-function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
+export function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
   if (!sheet) return null;
   const cells = sheet.cells.flatMap((cell) => {
     const match = /^([A-Z]+)([1-9]\d*)$/i.exec(cell.cell);

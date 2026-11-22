@@ -1,4 +1,4 @@
-import type { SpeechAudioSource } from '@keeco/components/advanced/meetingAudioSource';
+import type { SpeechAudioSource } from '@keeco/plugins/speech/client/audio-source';
 
 export interface AgendaRecordingRequest {
   eventId: string;

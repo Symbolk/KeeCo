@@ -25,7 +25,7 @@
   align-items: center;
   min-height: 100%;
   padding: 16px;
-  background: var(--app-surface-soft, #f5f7fb);
+  background: var(--keeco-color-bg-layout);
 }
 .file-visual-canvas img {
   max-width: 100%;
@@ -34,8 +34,8 @@
 }
 .file-visual-markdown {
   max-width: 880px;
-  margin: auto;
-  padding: 24px;
+  margin: 0 auto;
+  padding: var(--keeco-space-6);
   line-height: 1.7;
   overflow-wrap: anywhere;
 }
@@ -63,14 +63,158 @@
 .file-visual-table td,
 .file-visual-table th {
   padding: 8px 12px;
-  border: 1px solid var(--app-border-soft, #e5e9f0);
+  border: 1px solid var(--keeco-color-split);
   text-align: left;
   white-space: pre-wrap;
   max-width: 400px;
   overflow-wrap: anywhere;
 }
 .file-visual-table th {
-  background: var(--app-surface-soft, #f5f7fb);
+  background: var(--keeco-color-bg-layout);
   position: sticky;
   top: 0;
+}
+
+.file-visual-preview {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 100%;
+}
+.file-visual-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--keeco-space-1);
+  padding: var(--keeco-space-2) var(--keeco-space-3);
+  border-bottom: 1px solid var(--keeco-color-split);
+  background: var(--keeco-color-bg-container);
+}
+.file-visual-toolbar [aria-pressed='true'] {
+  background: var(--keeco-color-primary-soft);
+  color: var(--keeco-color-primary);
+}
+.file-image-preview {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.file-image-dimensions {
+  margin-inline-start: auto;
+  font-size: var(--keeco-font-caption);
+  color: var(--keeco-color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.file-visual-canvas {
+  display: block;
+  flex: 1;
+  min-height: 240px;
+  overflow: auto;
+  max-height: 72vh;
+}
+.file-visual-canvas img {
+  display: block;
+  margin: auto;
+}
+.file-visual-canvas[data-fit='false'] img {
+  max-width: none;
+  max-height: none;
+}
+.file-visual-state {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: var(--keeco-space-3);
+  min-height: 240px;
+  padding: var(--keeco-space-6);
+  text-align: center;
+  color: var(--keeco-color-text-secondary);
+}
+.file-visual-state p {
+  max-width: 65ch;
+  overflow-wrap: anywhere;
+}
+.file-visual-markdown {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.file-preview-failure {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--keeco-space-2);
+  min-height: 0;
+  padding: var(--keeco-space-8) var(--keeco-space-6);
+  text-align: center;
+}
+.file-preview-failure > svg {
+  color: var(--keeco-color-text-tertiary);
+}
+.file-preview-failure h2 {
+  margin: 0;
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-section);
+  font-weight: var(--keeco-weight-strong);
+  line-height: var(--keeco-leading-section);
+}
+.file-preview-failure p {
+  max-width: var(--keeco-width-side);
+  margin: 0;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-body);
+}
+.file-preview-failure-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--keeco-space-2);
+  margin-top: var(--keeco-space-2);
+}
+
+.file-source-preview .codeBlockContainer,
+.file-source-preview .codeBlock {
+  border-radius: 0;
+  margin: 0;
+  box-shadow: none;
+}
+.file-source-preview .codeBlock {
+  padding: var(--keeco-space-4);
+  background: var(--keeco-color-bg-container);
+  font:
+    13px/1.65 ui-monospace,
+    monospace;
+}
+.file-reader-access {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+}
+
+/* Use the app theme's foregrounds on the reader canvas, including syntax punctuation. */
+.resource-document.file-source-preview {
+  --prism-color: var(--keeco-color-text-body);
+  --prism-background-color: var(--keeco-color-bg-container);
+}
+.file-source-preview.resource-document .token {
+  color: var(--keeco-color-text-body);
+}
+.file-source-preview.resource-document
+  :is(.token.tag, .token.keyword, .token.function, .token.selector, .token.prolog) {
+  color: var(--keeco-color-primary);
+}
+.file-source-preview.resource-document
+  :is(.token.attr-name, .token.property, .token.constant, .token.boolean) {
+  color: color-mix(in srgb, var(--keeco-color-text-heading) 50%, var(--keeco-color-warning));
+}
+.file-source-preview.resource-document :is(.token.string, .token.attr-value, .token.number) {
+  color: color-mix(in srgb, var(--keeco-color-text-heading) 45%, var(--keeco-color-success));
+}
+.file-source-preview.resource-document .token.comment {
+  color: var(--keeco-color-text-secondary);
+}
+.file-source-preview .codeBlockLines {
+  padding: 0;
 }

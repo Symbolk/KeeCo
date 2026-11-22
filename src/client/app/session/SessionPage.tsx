@@ -41,13 +41,10 @@ import {
   WhiteboardSurface,
   useWhiteboardCommands
 } from '@keeco/plugins/whiteboard/client';
+import { PersonalFileTree } from '../workspace/PersonalFileTree';
 import { FileNavigationRail } from '@keeco/components/advanced/fileExplorer/FileNavigationRail';
-import { useUnifiedMeeting } from './useUnifiedMeeting';
-import { meetingWorkspacePane, useMeetingSessionContribution } from '@keeco/plugins/meeting/client';
-import { composeSessionUI } from '@keeco/shared/pluginUI/session';
+import { useSessionExtensions } from '@keeco/shared/pluginUI/sessionExtensions';
 import { PluginWorkspaceSurface } from '@keeco/shared/pluginUI/workspace';
-import { MeetingAgendaHandoff, useMeetingAgendaProject } from '@keeco/plugins/agenda/client';
-import { VoiceInputSettings } from '@keeco/plugins/speech/client/VoiceInputSettings';
 import McpInputRequests from '../genui/McpInputRequests';
 import {
   sessionLaunchContext,
@@ -146,7 +143,7 @@ import { useSessionView } from './useSessionView';
 import { useSessionCreators } from '@keeco/plugins/authoring/client/session/useSessionCreators';
 import { useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@keeco/shared/hooks/queryKeys';
-import { ProjectOverview } from './ProjectViews';
+import { ProjectConversationStart } from './ProjectConversationStart';
 import { SessionConversationTitle } from './SessionProjectTitle';
 import { liveSessionActivity } from './SessionActivityIndicator';
 import {
@@ -226,7 +223,6 @@ function SessionPageContent() {
   const automationAuthoring = returnToTask && location.state?.purpose === 'automation';
   const office = useOfficePreview();
   const projectId = !sessionId ? new URLSearchParams(location.search).get('project') : null;
-  const agendaProject = useMeetingAgendaProject(projectId, authSubjectId(user));
   const draftScope: SessionDraftScope = sessionId
     ? `session:${remoteSession ? remoteSessionKey(remoteSession) : sessionId}`
     : projectId
@@ -356,26 +352,12 @@ function SessionPageContent() {
     setDrawing(undefined);
     setDrawingPrefill((previous) => (previous?.scope === workspaceScope ? previous : undefined));
   }, [workspaceScope]);
-  const meeting = useUnifiedMeeting(
-    remoteSession ? undefined : sessionId,
-    remoteSession ? undefined : authSubjectId(user),
-    new URLSearchParams(location.search).get('meeting') === '1',
-    meetingWorkspacePane(tabs)
-  );
-  const meetingContribution = useMeetingSessionContribution(meeting, {
-    scope: workspaceScope,
-    compact: mobile,
-    beforeControls:
-      sessionId && authSubjectId(user) ? (
-        <MeetingAgendaHandoff
-          sessionId={sessionId}
-          subjectId={authSubjectId(user)!}
-          meeting={meeting}
-        />
-      ) : undefined,
-    renderSpeechSettings: () => <VoiceInputSettings purpose="meeting" />
+  const contributionUI = useSessionExtensions({
+    scopeKey: workspaceScope,
+    sessionId: sessionId ?? undefined,
+    workspace: tabs,
+    enabled: !remoteSession && session.state.connection !== 'revoked'
   });
-  const contributionUI = composeSessionUI(remoteSession ? [] : [meetingContribution]);
   useInteractionTabs({
     sessionId: sessionId ?? undefined,
     enabled: !remoteSession && session.state.connection !== 'revoked',
@@ -577,6 +559,18 @@ function SessionPageContent() {
       activeWorkspaceTab.kind === 'project-environment')
       ? activeWorkspaceTab
       : undefined;
+  const catalogParents = useMemo(() => new Map<string, string | null>(), [workspaceScope]);
+  const officeTreeFile =
+    activeWorkspaceTab?.kind === 'document' ? activeWorkspaceTab.file : undefined;
+  const officeEntry = officeTreeFile?.attachmentId
+    ? { id: officeTreeFile.attachmentId, kind: 'attachment' as const }
+    : officeTreeFile?.documentId
+      ? { id: officeTreeFile.documentId, kind: 'document' as const }
+      : undefined;
+  const readingFile =
+    activeWorkspaceTab?.kind === 'file'
+      ? activeWorkspaceTab.entry
+      : officeEntry && { ...officeEntry, parentId: catalogParents.get(fileEntryKey(officeEntry)) };
   const changesOpen = tabs.active === 'changes';
   const setChangesOpen = useCallback(
     (open: boolean) => {
@@ -646,6 +640,7 @@ function SessionPageContent() {
       )
         return false;
       if (filePreviewPresentation(entry).office) {
+        catalogParents.set(fileEntryKey(entry), entry.parentId ?? null);
         const file = {
           name: entry.name,
           documentId: entry.kind === 'document' ? entry.id : undefined,
@@ -661,7 +656,13 @@ function SessionPageContent() {
       openTab({ key: fileEntryKey(entry), kind: 'file', title: entry.name, entry }, options);
       return true;
     },
-    [office.openOfficePreview, openTab, session.state.connection, tabs.isTargetCurrent]
+    [
+      catalogParents,
+      office.openOfficePreview,
+      openTab,
+      session.state.connection,
+      tabs.isTargetCurrent
+    ]
   );
   const consumedDocumentLink = useRef<string | undefined>(undefined);
   useEffect(() => {
@@ -1546,6 +1547,7 @@ function SessionPageContent() {
         <FilePreviewTab
           actionsContainer={actionsContainer}
           entry={tab.entry}
+          registerGuard={workspaceGuards.register}
           onClose={() => closeSelectedTab(tab.key)}
         />
       );
@@ -1790,10 +1792,9 @@ function SessionPageContent() {
                         </ControlButton>
                       </div>
                     ) : projectId ? (
-                      <ProjectOverview
+                      <ProjectConversationStart
                         key={projectId}
                         projectId={projectId}
-                        contribution={agendaProject}
                         onAvailability={projectAvailable}
                       />
                     ) : showStart ? null : (
@@ -2067,7 +2068,9 @@ function SessionPageContent() {
                               projectId,
                               onChange: (next) =>
                                 navigate(
-                                  next ? '/session?project=' + encodeURIComponent(next) : '/session'
+                                  next
+                                    ? '/session?project=' + encodeURIComponent(next) + '&compose=1'
+                                    : '/session'
                                 ),
                               onRestore: () => {
                                 setAgentSelection(undefined);
@@ -2206,6 +2209,10 @@ function SessionPageContent() {
                           }
                         />
                       </FileNavigationRail>
+                    ) : readingFile && !remoteSession && state.connection !== 'revoked' ? (
+                      <FileNavigationRail>
+                        <PersonalFileTree readingFile={readingFile} />
+                      </FileNavigationRail>
                     ) : undefined
                   }
                   renderTab={renderTab}
@@ -2253,6 +2260,7 @@ function SessionPageContent() {
               onClose={() => setOpenDocument(undefined)}
             />
           ) : null}
+          {contributionUI.surface}
           {contributionUI.overlays.map((entry) => (
             <Fragment key={entry.key}>{entry.node}</Fragment>
           ))}

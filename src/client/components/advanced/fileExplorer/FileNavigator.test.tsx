@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, expect, it, vi } from 'vitest';
 import { FileNavigator, type ExplorerEntry, type ExplorerDirectory } from './FileNavigator';
 import { ConfigProvider } from '@keeco/components/basic';
+import { FileNavigationDismiss } from './FileNavigationRail';
 
 afterEach(cleanup);
 const folder = { key: 'source', name: 'source', folder: true };
@@ -571,7 +572,9 @@ it('collapses an active nested folder and ignores clicks on its exiting rows', a
   fireEvent.click(screen.getByText('source'));
   await screen.findByText('index.ts');
   fireEvent.click(screen.getByText('index.ts'), { detail: 1 });
-  expect(onOpen).toHaveBeenCalledWith(leaf, true);
+  expect(onOpen).not.toHaveBeenCalled();
+  fireEvent.keyDown(screen.getByRole('tree'), { key: ' ' });
+  expect(onOpen).toHaveBeenCalledExactlyOnceWith(leaf, true);
 });
 
 it('opens row actions without opening the file and keeps portal keys out of tree commands', async () => {
@@ -806,4 +809,72 @@ it('dismisses the controlled context menu after an action without opening the fi
   expect(action).toHaveBeenCalledOnce();
   await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
   expect(onOpen).not.toHaveBeenCalled();
+});
+
+it('locates a file from a collapsed branch without opening it or replacing the current directory', async () => {
+  const load = vi.fn(async (parent: ExplorerEntry | null) => ({
+    entries: parent ? [file] : [folder]
+  }));
+  const onFolder = vi.fn();
+  const onOpen = vi.fn();
+  render(<FileNavigator label="文件" load={load} onOpen={onOpen} onFolder={onFolder} />);
+  const label = await screen.findByText(folder.name);
+  fireEvent.click(label);
+  await screen.findByText(file.name);
+  fireEvent.click(label);
+  expect(onFolder).not.toHaveBeenCalled();
+  expect(screen.queryByRole('treeitem', { name: file.name })).toBeNull();
+  const search = screen.getByRole('combobox', { name: '搜索文件和文件夹' });
+  fireEvent.focus(search);
+  fireEvent.change(search, { target: { value: 'SOURCE/readme' } });
+  expect(screen.getByRole('option').textContent).toContain('source/readme.md');
+  fireEvent.keyDown(search, { key: 'Enter' });
+  expect(
+    (await screen.findByRole('treeitem', { name: file.name })).getAttribute('aria-selected')
+  ).toBe('true');
+  expect(onOpen).not.toHaveBeenCalled();
+  expect(onFolder).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '预览' }));
+  expect(onOpen).toHaveBeenCalledExactlyOnceWith(file, true);
+});
+
+it('lets a drawer user drill into a folder before tapping a file once to preview it', async () => {
+  const dismiss = vi.fn(),
+    onFolder = vi.fn(),
+    onOpen = vi.fn();
+  const load = async (parent: ExplorerEntry | null) => ({ entries: parent ? [file] : [folder] });
+  render(
+    <FileNavigationDismiss.Provider value={dismiss}>
+      <FileNavigator label="文件" load={load} onOpen={onOpen} onFolder={onFolder} dismissOnFolder />
+    </FileNavigationDismiss.Provider>
+  );
+  fireEvent.click(await screen.findByText(folder.name));
+  const child = await screen.findByText(file.name);
+  expect(dismiss).not.toHaveBeenCalled();
+  expect(onFolder).not.toHaveBeenCalled();
+  fireEvent.click(child);
+  expect(dismiss).toHaveBeenCalledOnce();
+  expect(onOpen).toHaveBeenCalledExactlyOnceWith(file, true);
+});
+
+it('searches unopened subfolders and opens the matching authoritative entry in a browsing workspace', async () => {
+  const nested = { key: 'nested', name: 'src', folder: true };
+  const document = { key: 'manual', name: '使用手册.md', folder: false };
+  const load = vi.fn(async (parent: ExplorerEntry | null) => ({
+    entries: !parent ? [folder] : parent.key === folder.key ? [nested] : [document]
+  }));
+  const onOpen = vi.fn();
+  render(<FileNavigator label="项目文件" load={load} onOpen={onOpen} browseOnClick />);
+  await screen.findByRole('treeitem', { name: folder.name });
+  expect(load).toHaveBeenCalledTimes(1);
+  const search = screen.getByRole('combobox', { name: '搜索文件和文件夹' });
+  fireEvent.focus(search);
+  fireEvent.change(search, { target: { value: '使用手册' } });
+  const match = await screen.findByRole('option');
+  expect(match.textContent).toContain('source/src/使用手册.md');
+  fireEvent.click(match);
+  await waitFor(() => expect(onOpen).toHaveBeenCalledExactlyOnceWith(document, true));
+  expect(screen.getByRole('treeitem', { name: '使用手册.md' }).getAttribute('aria-level')).toBe(
+    '3'
+  );
 });

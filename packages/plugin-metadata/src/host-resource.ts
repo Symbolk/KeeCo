@@ -8,7 +8,6 @@ declare module '@keeco/cordis' {
   interface Context {
     sessionsPluginHost: ResourceExposure;
     projectsPluginHost: ResourceExposure;
-    filesPluginHost: ResourceExposure;
     notificationsPluginHost: ResourceExposure;
     calendarPluginHost: ResourceExposure;
   }
@@ -19,13 +18,11 @@ export function createHostResourcePlugin(options: {
   name:
     | 'keeco-sessions'
     | 'keeco-projects'
-    | 'keeco-personal-files'
     | 'keeco-notifications'
     | 'keeco-system-calendar';
   provide:
     | 'sessionsPluginHost'
     | 'projectsPluginHost'
-    | 'filesPluginHost'
     | 'notificationsPluginHost'
     | 'calendarPluginHost';
   service: object;

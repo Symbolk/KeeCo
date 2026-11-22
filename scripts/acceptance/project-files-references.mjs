@@ -144,7 +144,7 @@ try {
   report.checks.push(
     'legacy materials URL opens unified Files; project navigation remains; files and labeled references share a tree'
   );
-  await tree.getByText('项目需求.md', { exact: true }).click();
+  await tree.getByText('项目需求.md', { exact: true }).dblclick();
   const preview = page.getByRole('region', { name: '项目参考固定版本' });
   await preview.getByText('# 固定版本内容', { exact: true }).waitFor();
   assert.equal(await preview.getByText('最新未引用内容', { exact: false }).count(), 0);
@@ -152,11 +152,11 @@ try {
   await page.screenshot({ path: join(evidence, 'reference.png'), fullPage: true });
   report.checks.push('reference preview reads pinned v2 after source advances to v3');
   await tree.getByRole('button', { name: '快速打开文件（Ctrl / ⌘ P）' }).click();
-  await page.getByRole('combobox').fill('项目需求');
+  await page.getByRole('dialog').getByRole('combobox').fill('项目需求');
   await page.getByRole('option').getByText('项目参考 · 固定 v2').waitFor();
-  await page.getByRole('combobox').press('Enter');
+  await page.getByRole('dialog').getByRole('combobox').press('Enter');
   report.checks.push('unified quick open finds references by name with version labels');
-  await tree.getByText('README.md', { exact: true }).click();
+  await tree.getByText('README.md', { exact: true }).dblclick();
   await page.getByRole('button', { name: '管理项目参考' }).click();
   await page.getByRole('button', { name: '移除引用', exact: true }).click();
   await page.getByText('仅移除本项目对文档的引用，原文档与历史版本保留。').waitFor();

@@ -146,14 +146,17 @@ try {
   });
   const tree = page.getByRole('tree', { name: '项目文件' });
   await tree.getByRole('treeitem', { name: 'hello.txt' }).click();
+  await tree.press('Space');
   await page.locator('.workspace-file-editor:visible .monaco-editor').waitFor();
   await page.locator('[data-preview="true"] [role="tab"]').waitFor();
   await tree.getByRole('treeitem', { name: 'new-code.ts' }).click();
+  await tree.press('Space');
   await page.getByRole('tab', { name: 'new-code.ts', exact: true }).waitFor();
   assert.equal(await page.getByRole('tab', { name: 'hello.txt', exact: true }).count(), 0);
   await page.getByRole('tab', { name: 'new-code.ts', exact: true }).dblclick();
   assert.equal(await page.locator('[data-preview="true"] [role="tab"]').count(), 0);
   await tree.getByRole('treeitem', { name: 'hello.txt' }).click();
+  await tree.press('Space');
   await page.getByRole('tab', { name: 'hello.txt', exact: true }).waitFor();
   assert.equal(await page.getByRole('tab', { name: 'new-code.ts', exact: true }).count(), 1);
   await page.waitForFunction(() =>

@@ -102,3 +102,15 @@ it('checks authorization again before sending audio and rejects revoked access',
   expect(socket.send).not.toHaveBeenCalled();
   await client.close();
 });
+
+it('retains the trusted relay public error instead of misreporting every failure as revoked access', async () => {
+  const { socket, push } = transport();
+  const opening = dialSpeechRelay(
+    async () => socket,
+    new URL('wss://authorized.invalid'),
+    'host-only'
+  );
+  push({ type: 'error', message: '当前转写输入为 16kHz，请选择兼容的实时模型。' });
+  await expect(opening).rejects.toThrow('当前转写输入为 16kHz，请选择兼容的实时模型。');
+  expect(socket.close).toHaveBeenCalledOnce();
+});

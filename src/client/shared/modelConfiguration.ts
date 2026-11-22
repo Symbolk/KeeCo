@@ -49,7 +49,11 @@ export function catalogCapabilityLabels(model: AgentInputComposerModelSource, in
   const features = model.modelFeatures ?? [];
   const known = [
     ...types,
-    ...features.filter((feature) => feature !== 'tools' && feature !== 'reasoning'),
+    ...features
+      .filter((feature) => feature !== 'tools' && feature !== 'reasoning')
+      .map((feature) =>
+        feature === 'realtime-transcription' ? interfaceCopy('实时转写') : interfaceCopy(feature)
+      ),
     ...catalogOperations
       .filter(({ protocol }) => model.nativeProtocols?.includes(protocol))
       .map(({ label }) => interfaceCopy(label)),

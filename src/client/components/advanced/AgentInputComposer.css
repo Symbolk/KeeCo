@@ -1208,89 +1208,6 @@
   background: color-mix(in srgb, var(--app-danger, #dc2626) 8%, transparent);
 }
 
-.agent-home-voice-help {
-  display: flex;
-  gap: 12px;
-  align-items: flex-start;
-}
-
-.agent-home-voice-help-icon {
-  display: grid;
-  flex: 0 0 auto;
-  width: 38px;
-  height: 38px;
-  place-items: center;
-  border-radius: 50%;
-  color: var(--agent-home-violet);
-  background: color-mix(in srgb, var(--agent-home-violet) 12%, transparent);
-}
-
-.agent-home-voice-help-icon.is-error {
-  color: var(--app-danger, #dc2626);
-  background: color-mix(in srgb, var(--app-danger, #dc2626) 10%, transparent);
-}
-
-.agent-home-voice-help p {
-  margin: 0 0 6px;
-}
-
-.agent-home-voice-help ul {
-  margin: 0;
-  padding-left: 18px;
-  color: var(--app-text-secondary, #64748b);
-}
-
-.agent-home-voice.active {
-  --agent-home-violet: var(--agent-home-action-fill);
-  color: var(--app-on-primary, #ffffff);
-  background: var(--agent-home-violet);
-  border-color: var(--agent-home-violet);
-  animation: agent-home-voice-pulse 1.8s ease-in-out infinite;
-}
-
-.agent-home-voice-bars {
-  display: inline-flex;
-  align-items: flex-end;
-  gap: 2px;
-  height: 16px;
-}
-
-.agent-home-voice-bars i {
-  width: 3px;
-  height: 6px;
-  border-radius: 2px;
-  background: currentColor;
-  animation: agent-home-voice-bar 1s ease-in-out infinite;
-}
-
-.agent-home-voice-bars i:nth-child(2) {
-  animation-delay: 0.18s;
-}
-
-.agent-home-voice-bars i:nth-child(3) {
-  animation-delay: 0.36s;
-}
-
-@keyframes agent-home-voice-pulse {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--agent-home-violet) 45%, transparent);
-  }
-  50% {
-    box-shadow: 0 0 0 6px color-mix(in srgb, var(--agent-home-violet) 0%, transparent);
-  }
-}
-
-@keyframes agent-home-voice-bar {
-  0%,
-  100% {
-    height: 6px;
-  }
-  50% {
-    height: 15px;
-  }
-}
-
 .agent-home-send {
   width: 34px;
   height: 34px;
@@ -2286,9 +2203,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .agent-home-spin,
-  .agent-home-ws-status,
-  .agent-home-voice.active,
-  .agent-home-voice-bars i {
+  .agent-home-ws-status {
     transition: none;
     animation: none;
   }
@@ -2298,98 +2213,6 @@
   to {
     transform: rotate(360deg);
   }
-}
-
-/* 长按说话：按住时的提示气泡与上滑后的免提录音面板 */
-.agent-home-voice {
-  touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-touch-callout: none;
-}
-
-.agent-home-voice-menu {
-  display: grid;
-  gap: 4px;
-}
-.agent-home-voice-menu button {
-  justify-content: flex-start;
-  gap: 8px;
-  min-height: 40px;
-}
-.agent-home-voice-hold {
-  position: absolute;
-  right: 12px;
-  bottom: calc(100% + 10px);
-  z-index: 40;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  color: var(--app-text, #334155);
-  font-size: var(--keeco-font-body);
-  background: var(--app-surface, #ffffff);
-  border: 1px solid var(--app-border-soft, #e2e8f0);
-  border-radius: 14px;
-  box-shadow: var(--app-float-shadow, 0 16px 40px rgba(15, 23, 42, 0.12));
-}
-
-.agent-home-voice-hold.is-pressing {
-  pointer-events: none;
-  color: var(--app-muted, #64748b);
-}
-
-.agent-home-voice-hold-copy {
-  display: grid;
-  gap: 2px;
-}
-
-.agent-home-voice-hold-copy strong {
-  font-weight: var(--keeco-weight-regular);
-  color: var(--agent-home-violet);
-  font-size: var(--keeco-font-body);
-}
-
-.agent-home-voice-hold-copy small {
-  color: var(--app-muted, #64748b);
-  font-size: var(--keeco-font-caption);
-}
-
-.agent-home-voice-hold button {
-  min-height: 36px;
-  padding: 0 14px;
-  font: inherit;
-  font-size: var(--keeco-font-body);
-  cursor: pointer;
-  border-radius: 999px;
-  border: 1px solid var(--app-border-soft, #e2e8f0);
-  background: transparent;
-  color: var(--app-text, #334155);
-}
-
-.agent-home-voice-hold button:hover {
-  color: var(--agent-home-violet);
-  background: color-mix(in srgb, var(--agent-home-violet) 8%, transparent);
-}
-
-.agent-home-voice-hold .agent-home-voice-hold-done {
-  color: var(--app-on-primary, #ffffff);
-  background: var(--agent-home-violet);
-  border-color: var(--agent-home-violet);
-}
-
-.agent-home-voice-hold .agent-home-voice-hold-done:hover {
-  color: var(--app-on-primary, #ffffff);
-  background: var(--agent-home-violet);
-  opacity: 0.92;
-}
-
-.agent-home-voice-hold .agent-home-voice-hold-action {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--agent-home-violet);
-  border-color: color-mix(in srgb, var(--agent-home-violet) 45%, transparent);
 }
 
 /* Portalled mobile preferences stay inside the viewport. Desktop cascading

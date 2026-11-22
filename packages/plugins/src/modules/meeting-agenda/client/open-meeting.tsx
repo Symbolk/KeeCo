@@ -5,7 +5,7 @@ import { meetingJoinUrl, type AgendaEvent, type MeetingLaunchReceipt } from '@ke
 import {
   acquireMeetingAudio,
   type SpeechAudioSource
-} from '@keeco/components/advanced/meetingAudioSource';
+} from '@keeco/plugins/speech/client/audio-source';
 import { readHostBridge } from '@keeco/shared/host/hostBridge';
 import type { AgendaRecordingRequest } from './recording-request';
 import { Button, Modal } from '@keeco/components/basic';

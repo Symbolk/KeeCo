@@ -360,3 +360,42 @@ it('shows the capacity field for a fixed Anthropic preset and clears it when swi
   chooseProvider('智谱 Coding Plan（中国）');
   expect(((await screen.findByLabelText('最大输出 Token 数')) as HTMLInputElement).value).toBe('');
 });
+
+it('registers a realtime speech model with the capability tag while keeping the conversation default', async () => {
+  vi.mocked(selfMaasCatalogApi.create).mockResolvedValue({
+    id: 'speech-model'
+  } as SelfMaasCatalogView);
+  const saved = vi.fn();
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })}
+    >
+      <MemoryRouter>
+        <ModelSetupWizard
+          manage
+          embedded
+          initialProvider={provider}
+          storageKey="speech-setup"
+          onClose={() => {}}
+          onConnected={saved}
+        />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: '配置用途' }));
+  fireEvent.click(await screen.findByText('实时语音识别（Paraformer）'));
+  fireEvent.change(screen.getByLabelText('上游模型 ID'), { target: { value: 'fun-asr-realtime' } });
+  fireEvent.click(screen.getByRole('button', { name: '添加模型' }));
+  await waitFor(() =>
+    expect(selfMaasCatalogApi.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        providerId: provider.id,
+        upstreamModelId: 'fun-asr-realtime',
+        protocol: 'dashscope.asr.realtime',
+        modelTypes: ['audio'],
+        modelFeatures: ['realtime-transcription']
+      })
+    )
+  );
+  expect(saved).toHaveBeenCalledWith(false);
+});

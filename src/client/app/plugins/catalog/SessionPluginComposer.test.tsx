@@ -40,7 +40,7 @@ function Entry({
       onValueChange={setValue}
       onSubmit={() => onSubmit(plugins.current)}
       actionLayout={home ? 'single' : undefined}
-      features={{ voice: false }}
+      features={{ pluginActions: false }}
       pluginControl={plugins.control}
     />
   );

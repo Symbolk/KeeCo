@@ -21,8 +21,6 @@ import { knowledgeApi } from '@keeco/plugins/knowledge/client/api/knowledge';
 import { type KnowledgeScope } from '@keeco/shared/api/types/knowledge';
 import { listPersonalHighlights } from '../../shared/api/highlights';
 import { scopedMemoryApi } from '@keeco/plugins/memory/client/api/scopedMemory';
-import { ArtifactIcon } from '../session/ArtifactPreview';
-import { artifactKind } from '../../shared/domain/artifactPayload';
 import { highlightSourcePath } from '../session/HighlightsList';
 import { FileEntryArtwork, type FileList } from './FileEntries';
 import { FileSystemExplorer, type FileSystemItem } from './FileSystemExplorer';
@@ -273,7 +271,7 @@ export function MaterialsLibrary() {
     for (const result of results.data?.pages.flatMap((p) => p.results) ?? [])
       rows.push({
         ...resultListing(result),
-        icon: <ArtifactIcon kind={artifactKind(result.name, result.description?.mediaType)} />,
+        mediaType: result.description?.mediaType,
         open: () => setSelected({ kind: 'result', result })
       });
   const entries = groupMaterialFiles(rows)
@@ -304,6 +302,7 @@ export function MaterialsLibrary() {
   return (
     <div className="materials-library materials-library-all">
       <MaterialPreviewLayout
+        replaceList
         onReturn={closePreview}
         preview={
           selected?.kind === 'memory' || selected?.kind === 'knowledge' ? (

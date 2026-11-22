@@ -1,4 +1,4 @@
-import { authSubjectId } from '@keeco/shared/auth/subject';
+import { fileNavigationOwner } from '@keeco/components/advanced/fileExplorer/fileNavigationStorage';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { AuthContext } from '@keeco/shared/auth/AuthContext';
@@ -37,6 +37,7 @@ import {
   FileNavigator,
   type ExplorerEntry
 } from '@keeco/components/advanced/fileExplorer/FileNavigator';
+import { FileDirectoryNavigator } from '@keeco/components/advanced/fileExplorer/FileDirectoryNavigator';
 import {
   getProjectWorkspace,
   listProjectFiles,
@@ -58,8 +59,12 @@ import { projectReferenceKey } from './useProjectReferences';
 import { useFileReadOnlyPresentation } from '@keeco/shared/hooks/useFileReadOnlyPresentation';
 
 interface ProjectFileTreeProps {
+  presentation?: 'tree' | 'directory';
   projectId: string;
   selectedPath?: string;
+  archived?: boolean;
+  previewContent?: ReactNode;
+  onReturn?: () => void;
   references?: ProjectMaterialView[];
   toolbar?: ReactNode;
   notice?: ReactNode;
@@ -70,14 +75,19 @@ export function ProjectFileTree(props: ProjectFileTreeProps) {
   return <ProjectFiles key={props.projectId} {...props} />;
 }
 function ProjectFiles({
+  presentation = 'tree',
   projectId,
   selectedPath,
+  archived = false,
+  previewContent,
+  onReturn,
   references = noReferences,
   toolbar,
   notice
 }: ProjectFileTreeProps) {
+  const Navigator = presentation === 'directory' ? FileDirectoryNavigator : FileNavigator;
   useInterfaceLanguage();
-  const readOnly = useFileReadOnlyPresentation();
+  const readOnly = useFileReadOnlyPresentation() || archived;
   const referenceFor = (entry: ExplorerEntry) =>
     references.find((item) => projectReferenceKey(item.id) === entry.key);
   const open = useProjectOpen();
@@ -96,11 +106,8 @@ function ProjectFiles({
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const auth = useContext(AuthContext);
-  const clipboardScope = auth
-    ? auth.user
-      ? JSON.stringify([authSubjectId(auth.user), auth.user.tenantId, auth.user.id])
-      : null
-    : store.scope;
+  const ownerScope = auth ? fileNavigationOwner(auth.user) : store.scope;
+  const clipboardScope = ownerScope ?? null;
   const [transfer, setTransfer] = useProjectFileClipboard(clipboardScope);
   const [transferLoading, setTransferLoading] = useState<'cut' | 'copy' | false>(false);
   const transferSequence = useRef(0);
@@ -146,14 +153,14 @@ function ProjectFiles({
     return () => window.removeEventListener('keydown', keydown);
   }, []);
   useEffect(() => {
-    if (selectedPath !== undefined) {
+    if (presentation === 'tree' && selectedPath !== undefined) {
       setDirectory(
         !selectedPath.startsWith('/reference/') && selectedPath.includes('/')
           ? selectedPath.slice(0, selectedPath.lastIndexOf('/'))
           : ''
       );
     }
-  }, [selectedPath]);
+  }, [presentation, selectedPath]);
   const newPath =
     dialog && dialog.action !== 'delete'
       ? dialog.parent
@@ -242,7 +249,14 @@ function ProjectFiles({
       drafts.rollback();
       throw reason;
     }
-    if (mounted.current) open.fileMoved(projectId, path, destination);
+    if (mounted.current) {
+      setDirectory((current) =>
+        current === path || current.startsWith(path + '/')
+          ? destination + current.slice(path.length)
+          : current
+      );
+      open.fileMoved(projectId, path, destination);
+    }
     drafts.commit();
     return true;
   }
@@ -405,7 +419,15 @@ function ProjectFiles({
           return;
         if (dialog.folder) await removeProjectFileNode(projectId, dialog.path, dialog.revision!);
         else await removeProjectFile(projectId, dialog.path, dialog.version!);
-        if (mounted.current) open?.fileRemoved?.(projectId, dialog.path);
+        if (mounted.current) {
+          const path = dialog.path;
+          setDirectory((current) =>
+            current === path || current.startsWith(path + '/')
+              ? path.split('/').slice(0, -1).join('/')
+              : current
+          );
+          open?.fileRemoved?.(projectId, path);
+        }
       }
       changed();
       if (mounted.current) setDialog(undefined);
@@ -467,6 +489,7 @@ function ProjectFiles({
               key: path,
               name: entry.name,
               pathLabel: path,
+              sizeBytes: entry.sizeBytes,
               folder: entry.kind === 'directory',
               badge: change?.conflicted
                 ? '!'
@@ -514,6 +537,14 @@ function ProjectFiles({
     },
     [projectId, references]
   );
+  const directoryPath = useMemo(() => {
+    const parts = directory ? directory.split('/') : [];
+    return parts.map((name, index) => ({
+      name,
+      key: parts.slice(0, index + 1).join('/'),
+      folder: true
+    }));
+  }, [directory]);
   const reveal = useMemo(() => {
     const parts = selectedPath?.startsWith('/reference/') ? [] : (selectedPath?.split('/') ?? []);
     return parts
@@ -529,11 +560,13 @@ function ProjectFiles({
         selectedPath={selectedPath}
         references={references}
       />
-      <FileNavigator
+      <Navigator
+        browseOnClick
+        directoryPath={directoryPath}
+        preview={previewContent}
+        onReturn={onReturn}
         label={interfaceCopy('项目文件')}
-        expansionScope={
-          store.scope ? JSON.stringify([store.scope, 'project', projectId]) : undefined
-        }
+        expansionScope={ownerScope ? JSON.stringify([ownerScope, 'project', projectId]) : undefined}
         notice={
           <>
             {!readOnly && <ProjectRecoveryPanel projectId={projectId} revision={revision} />}
@@ -579,17 +612,24 @@ function ProjectFiles({
         onRefresh={() => setRevision((value) => value + 1)}
         selectedKey={selectedPath}
         reveal={reveal}
-        onFolder={(entry) => setDirectory(entry.key)}
+        onEntrySelect={
+          presentation === 'tree'
+            ? (entry, parent) => setDirectory(entry.folder ? entry.key : (parent?.key ?? ''))
+            : undefined
+        }
+        onFolder={presentation === 'directory' ? (entry) => setDirectory(entry.key) : undefined}
+        onRoot={() => setDirectory('')}
         onOpen={(entry, preview) => {
           const reference = referenceFor(entry);
           if (reference) {
-            setDirectory('');
+            if (presentation === 'tree') setDirectory('');
             open?.openProjectReference?.(projectId, reference.id, reference.title);
             return;
           }
-          setDirectory(
-            entry.key.includes('/') ? entry.key.slice(0, entry.key.lastIndexOf('/')) : ''
-          );
+          if (presentation === 'tree')
+            setDirectory(
+              entry.key.includes('/') ? entry.key.slice(0, entry.key.lastIndexOf('/')) : ''
+            );
           open?.openProjectFile(projectId, entry.key, { preview });
         }}
         onRename={
@@ -625,14 +665,14 @@ function ProjectFiles({
         emptyState={
           <ContentState
             layout="fill"
-            title={interfaceCopy('还没有项目文件')}
+            title={interfaceCopy(directory ? '此文件夹为空' : '还没有项目文件')}
             actions={
               !readOnly && (
                 <>
-                  <Button disabled={busy} onClick={() => create('')}>
+                  <Button disabled={busy} onClick={() => create(directory)}>
                     {interfaceCopy('新建文件')}
                   </Button>
-                  <Button disabled={busy} onClick={() => create('', true)}>
+                  <Button disabled={busy} onClick={() => create(directory, true)}>
                     {interfaceCopy('新建文件夹')}
                   </Button>
                 </>

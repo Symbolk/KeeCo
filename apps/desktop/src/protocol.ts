@@ -48,6 +48,9 @@ export const HOST_IPC = {
   listLocalFolderPage: 'keeco-host:list-local-folder-page',
   trustLocalFolder: 'keeco-host:trust-local-folder',
   openLocalFile: 'keeco-host:open-local-file',
+  createLocalFolder: 'keeco-host:create-local-folder',
+  revealLocalFolder: 'keeco-host:reveal-local-folder',
+  readLocalFile: 'keeco-host:read-local-file',
   closeLocalFolder: 'keeco-host:close-local-folder',
   pickFiles: 'keeco-host:pick-files'
 } as const;

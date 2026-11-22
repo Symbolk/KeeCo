@@ -108,11 +108,15 @@ export function translatedSettingsGroups(options?: {
           ? [{ id: 'management', label: '管理后台', href: '/admin', Icon: PanelsTopLeft }]
           : [])
       ]
-        .filter((item) => !(local && ['account', 'api-keys', 'token', 'billing'].includes(item.id)))
+        // Device connections live in the owning plugins; client hosts keep no devices page.
+        .filter(
+          (item) =>
+            !(local && ['account', 'devices', 'api-keys', 'token', 'billing'].includes(item.id))
+        )
         .filter(
           (item) =>
             !options?.native ||
-            ['general', 'models', 'devices', 'about'].includes(item.id) ||
+            ['general', 'models', 'about'].includes(item.id) ||
             item.id.startsWith('capability-')
         )
         .map((item) => ({ ...item, label: interfaceCopy(item.label) }))

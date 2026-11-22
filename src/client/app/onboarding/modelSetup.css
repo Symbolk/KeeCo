@@ -76,8 +76,18 @@
   justify-self: start;
   font-size: var(--keeco-font-label);
 }
-.default-model-connect {
-  justify-self: end;
+.default-model-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-2);
+}
+.default-model-toolbar > .tm-search-input {
+  flex: 1;
+  min-width: 12rem;
+}
+.default-model-toolbar > .default-model-connect {
+  margin-inline-start: auto;
 }
 .default-model-read-error {
   display: flex;
@@ -87,62 +97,78 @@
 }
 .default-model-list {
   display: grid;
-  gap: var(--keeco-space-2);
   list-style: none;
   margin: 0;
   padding: 0;
+  border: 1px solid var(--keeco-color-border);
+  border-radius: var(--keeco-radius-lg);
+  background: var(--ant-color-bg-container);
   max-height: min(55dvh, 26rem);
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+/* Inline settings scroll with the page; the capped height is for dialog contexts. */
+.default-model-inline .default-model-list {
+  max-height: none;
+  overflow-y: visible;
+  overscroll-behavior: auto;
+}
 .default-model-row {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: start;
+  align-items: center;
   gap: var(--keeco-space-3);
-  padding: var(--keeco-space-4);
-  border: 1px solid var(--keeco-color-border);
-  border-radius: var(--keeco-radius-lg);
+  min-height: 56px;
+  padding: var(--keeco-space-3) var(--keeco-space-4);
+  transition: background 0.16s ease;
 }
-@media (min-width: 481px) {
-  .default-model-row {
-    min-height: 100px;
-  }
+.default-model-row + .default-model-row {
+  border-top: 1px solid var(--keeco-color-split);
 }
 .default-model-row[data-current] {
-  border-color: var(--keeco-color-model-border);
-  background: var(--keeco-color-model-soft);
+  position: relative;
+  background: color-mix(
+    in srgb,
+    var(--model-picker-accent, var(--ant-purple-6)) 6%,
+    var(--ant-color-bg-container)
+  );
+}
+/* 3px 属描边级取值：选中行的左侧强调条，容器圆角负责两端裁切。 */
+.default-model-row[data-current]::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: 3px;
+  background: var(--model-picker-accent, var(--ant-purple-6));
+}
+.default-model-row:not([data-current]):is(:hover, :focus-within) {
+  background: var(--ant-color-fill-quaternary);
 }
 .default-model-logo {
   display: grid;
   place-items: center;
-  align-self: center;
-  width: 42px;
-  height: 42px;
-  border-radius: var(--keeco-radius-md);
-  color: var(--keeco-color-model-on-soft);
-  font-size: var(--keeco-font-title);
-  background: color-mix(
-    in srgb,
-    var(--brand-logo-color, var(--keeco-color-model)) 12%,
-    var(--ant-color-bg-container)
-  );
+  width: 36px;
+  height: 36px;
+  color: var(--model-picker-accent, var(--ant-purple-6));
+  font-size: var(--keeco-font-label);
+  font-weight: var(--keeco-weight-strong);
 }
 .default-model-logo img {
-  width: 27px;
-  height: 27px;
+  width: 24px;
+  height: 24px;
   object-fit: contain;
 }
 .default-model-row-copy {
   display: grid;
   min-width: 0;
   gap: var(--keeco-space-1);
-  align-self: center;
   overflow-wrap: anywhere;
 }
 .default-model-row-copy strong {
-  font-size: var(--keeco-font-content);
+  font-size: var(--keeco-font-body);
   line-height: var(--keeco-leading-control);
+  font-weight: var(--keeco-weight-medium);
 }
 .default-model-source,
 .default-model-current,
@@ -155,7 +181,9 @@
 }
 .default-model-metadata {
   flex-wrap: wrap;
+  align-items: center;
   column-gap: var(--keeco-space-2);
+  row-gap: var(--keeco-space-1);
 }
 .default-model-source,
 .default-model-note {
@@ -183,14 +211,22 @@
 }
 .default-model-row-action {
   align-self: center;
-  align-items: end;
-  flex-direction: column;
+  align-items: center;
+  flex-direction: row;
+  gap: var(--keeco-space-2);
   white-space: nowrap;
 }
 .default-model-current {
+  padding: var(--keeco-space-1) var(--keeco-space-2);
+  border-radius: var(--keeco-radius-pill);
+  color: var(--model-picker-accent, var(--ant-purple-6));
+  background: color-mix(
+    in srgb,
+    var(--model-picker-accent, var(--ant-purple-6)) 14%,
+    var(--ant-color-bg-container)
+  );
   font-size: var(--keeco-font-caption);
-  font-weight: var(--keeco-weight-strong);
-  color: var(--keeco-color-model-on-soft);
+  font-weight: var(--keeco-weight-medium);
 }
 .default-model-read-error {
   display: flex;
@@ -209,21 +245,22 @@
     height: 32px;
   }
   .default-model-logo img {
-    width: 23px;
-    height: 23px;
+    width: 22px;
+    height: 22px;
   }
   .default-model-row-action {
     grid-column: 2;
     justify-self: end;
-    flex-direction: row;
-    align-items: center;
   }
 }
-.default-model-logo[data-brand] {
-  background: color-mix(in srgb, var(--brand-logo-color) 12%, var(--ant-color-white));
+/* The apply action stays in the tab order; it is revealed by pointer or keyboard focus. */
+@media (hover: hover) {
+  .default-model-row:not(:hover):not(:focus-within):not([data-checking]) .default-model-apply {
+    opacity: 0;
+  }
 }
-.default-model-logo[data-brand='kimi'] {
-  background: var(--brand-logo-color);
+.default-model-apply {
+  transition: opacity 0.16s ease;
 }
 .default-model-empty {
   display: grid;

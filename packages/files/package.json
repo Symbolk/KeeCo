@@ -1,0 +1,25 @@
+{
+  "name": "@keeco/files",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "keeco-source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@keeco/contracts": "0.1.0",
+    "@keeco/cordis": "0.1.0",
+    "@keeco/document": "0.1.0",
+    "@keeco/identity": "0.1.0",
+    "@keeco/ids": "0.1.0",
+    "@keeco/storage": "0.1.0",
+    "zod": "4.6.6"
+  }
+}

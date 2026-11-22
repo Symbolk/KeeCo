@@ -289,7 +289,9 @@ it('preserves single-action send/interrupt and composition guards on mobile', ()
 });
 
 it('has no empty options trigger when all optional features are disabled', () => {
-  render(view({ features: { extensions: false, permission: false, model: false, voice: false } }));
+  render(
+    view({ features: { extensions: false, permission: false, model: false, pluginActions: false } })
+  );
   expect(screen.queryByRole('button', { name: '输入选项' })).toBeNull();
   expect(screen.getByRole('button', { name: '发送消息' })).toBeTruthy();
 });
@@ -297,7 +299,7 @@ it('has no empty options trigger when all optional features are disabled', () =>
 it('does not add empty options for stop-only workflow debugging', () => {
   render(
     view({
-      features: { extensions: false, permission: false, model: false, voice: false },
+      features: { extensions: false, permission: false, model: false, pluginActions: false },
       execution: { busy: true, stop: { onAction: vi.fn() } }
     })
   );

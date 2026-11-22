@@ -3,20 +3,14 @@ import { SidebarIconButton } from '@keeco/components/advanced/SidebarNavigation'
 import { TextInput } from '@keeco/components/basic/TextFields';
 import { useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { Dropdown, Modal } from '@keeco/components/basic';
-import {
-  Brain,
-  FolderOpen,
-  LayoutDashboard,
-  MessagesSquare,
-  MoreHorizontal,
-  Plus
-} from 'lucide-react';
+import { Brain, FolderOpen, MessagesSquare, MoreHorizontal, Plus } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import type { ProjectView } from '@keeco/contracts';
 import {
   announceProjectsChanged,
   getProject,
   projectHref,
+  projectManagementHref,
   updateProject
 } from '@keeco/plugins/projects/client/projectApi';
 import { projectMessage } from './ProjectControls';
@@ -111,11 +105,6 @@ export function ProjectActionsMenu({
               disabled: project.lifecycle !== 'active'
             },
             {
-              key: 'overview',
-              label: interfaceCopy('项目概览'),
-              icon: <LayoutDashboard size={14} aria-hidden />
-            },
-            {
               key: 'files',
               label: interfaceCopy('浏览文件'),
               icon: <FolderOpen size={14} aria-hidden />
@@ -160,7 +149,7 @@ export function ProjectActionsMenu({
             setOpen(false);
             setError('');
             if (key.startsWith('project:') && beforeNavigate()) {
-              navigate(projectHref(key.slice('project:'.length)));
+              navigate(projectManagementHref(key.slice('project:'.length)));
               onOpen();
               return;
             }
@@ -169,13 +158,11 @@ export function ProjectActionsMenu({
               onOpen();
               return;
             }
-            if (
-              ['compose', 'overview', 'sessions', 'files', 'memory'].includes(key) &&
-              beforeNavigate()
-            ) {
+            if (['compose', 'sessions', 'files', 'memory'].includes(key) && beforeNavigate()) {
               navigate(
-                projectHref(project.id) +
-                  (key === 'overview' ? '' : key === 'compose' ? '&compose=1' : '&tab=' + key)
+                key === 'compose'
+                  ? projectHref(project.id) + '&compose=1'
+                  : projectManagementHref(project.id) + '&tab=' + key
               );
               onOpen();
             }
@@ -187,7 +174,7 @@ export function ProjectActionsMenu({
               setRenaming(true);
             }
             if (key === 'settings' && beforeNavigate()) {
-              navigate(projectHref(project.id) + '&tab=settings');
+              navigate(projectManagementHref(project.id) + '&tab=settings');
               onOpen();
             }
             if (key === 'archive') {

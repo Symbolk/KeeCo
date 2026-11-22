@@ -243,6 +243,7 @@ function Recovery({ projectId, revision }: { projectId: string; revision: number
         )}
         <div className="project-recovery-layout">
           <FileNavigator
+            previewOnSelect
             label={interfaceCopy('未同步结果')}
             load={load}
             revision={reload + revision + (review?.entries.length ?? 0)}

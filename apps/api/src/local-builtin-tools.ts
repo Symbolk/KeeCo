@@ -206,6 +206,8 @@ export async function mountLocalBuiltinTools(input: {
   const source = async (actor: { tenantId: string; userId: string }, id: string) =>
     localFolders && (await localFolders.has(actor, id)) ? workspaceFiles() : files;
   const routedFiles: ProjectFileStore = {
+    readBytes: async (actor, id, path, version) =>
+      (await source(actor, id)).readBytes(actor, id, path, version),
     observeNode: async (actor, id, path) => (await source(actor, id)).observeNode(actor, id, path),
     createDirectory: async (actor, id, input) =>
       (await source(actor, id)).createDirectory(actor, id, input),

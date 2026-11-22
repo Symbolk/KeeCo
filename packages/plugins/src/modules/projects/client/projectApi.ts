@@ -28,7 +28,7 @@ import type {
   ProjectGitIndexReview,
   ProjectGitIndexUpdate
 } from '@keeco/contracts';
-import { apiGet, apiCommand } from '@keeco/shared/api';
+import { apiGet, apiCommand, apiResponse, apiErrorFromResponse } from '@keeco/shared/api';
 export const getProjectEnvironment = (id: string, root: string, signal: AbortSignal) =>
   apiGet<import('@keeco/contracts').ProjectEnvironmentReview>(
     `/api/v1/projects/${encodeURIComponent(id)}/workspace/environment`,
@@ -149,6 +149,7 @@ export const assignSessionProject = (
     expectedRevision
   });
 export const projectHref = (id: string) => '/session?project=' + encodeURIComponent(id);
+export const projectManagementHref = (id: string) => '/projects?project=' + encodeURIComponent(id);
 export const announceProjectsChanged = () =>
   window.dispatchEvent(new Event('keeco-projects-changed'));
 /** Project file workspace (Phase 3): one-level listings and paginated reads. */
@@ -165,6 +166,19 @@ export const readProjectFile = (id: string, path: string, offset = 0, expectedVe
   apiGet<ProjectFileRead>('/api/v1/projects/' + encodeURIComponent(id) + '/files/entry', {
     query: { path, offset, expectedVersion: expectedVersion }
   });
+export async function readProjectFileBlob(
+  id: string,
+  path: string,
+  expectedVersion: number,
+  signal: AbortSignal
+) {
+  const response = await apiResponse(`/api/v1/projects/${encodeURIComponent(id)}/files/content`, {
+    query: { path, expectedVersion },
+    signal
+  });
+  if (!response.ok) throw await apiErrorFromResponse(response);
+  return response.blob();
+}
 export const writeProjectFile = (
   id: string,
   path: string,

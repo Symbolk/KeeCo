@@ -130,9 +130,11 @@ export function SlotOutlet<N extends SlotName>({
   }
   if (!bindings.length) return fallback;
   const occurrence = JSON.stringify(
-    'project' in owner
-      ? [owner.project.id]
-      : [owner.sessionId, owner.resourceId, owner.versionRef, owner.description.digest]
+    'scopeKey' in owner
+      ? [owner.scopeKey]
+      : 'project' in owner
+        ? [owner.project.id]
+        : [owner.sessionId, owner.resourceId, owner.versionRef, owner.description.digest]
   );
   return (
     <>

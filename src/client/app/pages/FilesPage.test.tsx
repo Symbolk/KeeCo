@@ -3,6 +3,7 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import FilesPage from './FilesPage';
+import { ApiError } from '@keeco/shared/api/errors';
 
 vi.mock('@keeco/plugins/documents/client/OfficePreview', () => ({
   OfficePreviewSurface: ({
@@ -353,4 +354,29 @@ it('keeps the original files workspace while requesting the document filter', as
   // Issue #93: create moved to the materials navigation; the explorer's own
   // type filter still marks the original files workspace.
   expect(screen.getAllByRole('combobox').length).toBeGreaterThan(0);
+});
+
+it('keeps the core file tree visible and recovers the directory after retry', async () => {
+  let enabled = false;
+  request.mockImplementation(async () => {
+    if (!enabled) throw new ApiError(503, '文件目录正在恢复', { code: 'file_operation_failed' });
+    return {
+      data: [entry('drafts', 'folder', '草稿')],
+      ancestors: [],
+      hasMore: false,
+      directoriesReady: true
+    };
+  });
+  render(
+    <MemoryRouter initialEntries={['/files?section=self']}>
+      <BrowserHarness />
+    </MemoryRouter>
+  );
+  // Conversation deliveries have their own authenticated source and stay visible.
+  expect((await screen.findAllByText('文件目录正在恢复')).length).toBeGreaterThan(0);
+  expect(screen.getByRole('tree', { name: '会话产物' })).toBeTruthy();
+  enabled = true;
+  fireEvent.click(screen.getByRole('button', { name: '刷新文件列表' }));
+  await screen.findByRole('button', { name: '草稿' });
+  expect(await screen.findByRole('complementary', { name: '文件资源管理器' })).toBeTruthy();
 });

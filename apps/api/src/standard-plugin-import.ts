@@ -327,7 +327,7 @@ export function registerStandardPluginRoutes(
   app.get(
     '/api/v1/standard-plugins/packages',
     handler(async (actor) => {
-      const revisions = await options.service.listRevisions(actor);
+      const revisions = (await options.service.listRevisions(actor)).filter((revision) => revision.packageKey !== '@keeco/plugins/files');
       const previousMemory =
         coreOffer && (await installedPreviousLinkeeMem(options.service, actor, revisions));
       // An imported head keeps its own manifest and installation/upgrade path.
@@ -589,7 +589,7 @@ export function registerStandardPluginRoutes(
   app.get(
     '/api/v1/standard-plugins/installations',
     handler(async (actor, request) => {
-      const rows = await options.service.listInstallations(actor);
+      const rows = (await options.service.listInstallations(actor)).filter((row) => row.revision.packageKey !== '@keeco/plugins/files');
       const inventory = (request.query as { inventory?: string }).inventory;
       const memory =
         coreOffer && rows.some((row) => isShippedLinkeeMemDigest(row.revision.digest))

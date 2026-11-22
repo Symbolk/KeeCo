@@ -184,7 +184,7 @@ export function maskAsrConfig(
 }
 
 /** Legacy EventKind. */
-export type AsrEventKind = 'partial' | 'final' | 'error' | 'ended';
+export type AsrEventKind = 'partial' | 'final' | 'error' | 'ended' | 'usage';
 
 /**
  * Legacy Event: one normalized upstream ASR event. `cause` carries the
@@ -194,6 +194,8 @@ export interface AsrEvent {
   readonly kind: AsrEventKind;
   readonly text?: string;
   readonly cause?: unknown;
+  /** Provider-reported cumulative billable audio seconds, never a client estimate. */
+  readonly audioSeconds?: number;
 }
 
 /**
@@ -203,6 +205,7 @@ export interface AsrEvent {
  * ended/error or close).
  */
 export interface AsrStreamClient {
+  readonly upstreamRequestId?: string;
   sendAudio(pcm: Uint8Array): Promise<void>;
   finish(): Promise<void>;
   events(): AsyncIterable<AsrEvent>;

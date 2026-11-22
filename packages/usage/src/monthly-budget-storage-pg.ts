@@ -32,6 +32,10 @@ const statements: Record<BudgetOperation, string> = {
     "UPDATE monthly_quota_reservations SET dispatch_state='prepared',reconciliation_context=$2 WHERE id=$1",
   reservationForRequest:
     'SELECT * FROM monthly_quota_reservations WHERE tenant_id=$1 AND request_id=$2 FOR UPDATE',
+  reservationPeriods:
+    'SELECT q.* FROM monthly_quotas q JOIN monthly_quota_reservation_subjects s ON s.quota_id=q.id WHERE s.reservation_id=$1 ORDER BY q.id FOR UPDATE OF q',
+  extendReservation:
+    "UPDATE monthly_quota_reservations SET estimated_tokens=$2,estimated_cost=$3,updated_at=now(),reconciliation_next_at=now()+interval '15 minutes' WHERE id=$1",
   receiptForRequest: 'SELECT * FROM usage_events WHERE tenant_id=$1 AND request_id=$2',
   dispatchState:
     'SELECT dispatch_state,state FROM monthly_quota_reservations WHERE tenant_id=$1 AND id=$2 FOR UPDATE',

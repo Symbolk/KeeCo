@@ -29,3 +29,24 @@
     border-right: 1px solid var(--app-border-soft, #e5e9f0);
   }
 }
+
+.file-navigation-rail[data-compact='true'] {
+  display: none;
+}
+.file-navigation-mobile[data-compact='true'] {
+  display: flex;
+  align-items: flex-start;
+}
+.file-navigation-visibility {
+  position: absolute;
+  inset-inline-end: 2px;
+  top: 5px;
+  z-index: 1;
+}
+.file-navigation-contents .file-navigator-header {
+  padding-inline-end: 34px;
+}
+.file-navigation-contents {
+  flex: 1;
+  min-height: 0;
+}

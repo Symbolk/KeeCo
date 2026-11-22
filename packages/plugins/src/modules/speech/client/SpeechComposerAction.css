@@ -1,0 +1,47 @@
+.speech-composer-actions {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: var(--keeco-space-1);
+}
+.speech-composer-actions .speech-composer-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--keeco-space-1);
+  min-height: 36px;
+  padding-inline: var(--keeco-space-2);
+  white-space: nowrap;
+}
+.speech-composer-action[aria-pressed='true'] {
+  color: var(--keeco-color-error);
+  background: var(--keeco-color-bg-fill);
+}
+.speech-input-notice {
+  max-width: min(320px, calc(100vw - 48px));
+  color: var(--keeco-color-text-body);
+  font-size: var(--keeco-font-body);
+}
+.speech-input-notice p {
+  margin: 0 0 var(--keeco-space-2);
+}
+.speech-input-notice > div {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+}
+.speech-input-notice-anchor {
+  position: absolute;
+  right: 48px;
+  bottom: 40px;
+}
+@container agent-composer (max-width: 560px) {
+  .speech-composer-action-label {
+    display: none;
+  }
+  .speech-composer-actions .speech-composer-action {
+    min-width: 40px;
+    min-height: 40px;
+    padding-inline: var(--keeco-space-1);
+  }
+}

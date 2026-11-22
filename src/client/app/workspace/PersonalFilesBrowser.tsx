@@ -1,4 +1,7 @@
 import { Select } from '@keeco/components/basic';
+import { useCatalogClipboard } from './FileCatalogClipboard';
+import { FilePreviewContent } from './FilePreviewContent';
+import { MaterialDetailHeader } from './MaterialsCatalog';
 import { NewDocumentButton } from '@keeco/plugins/documents/client/NewDocumentButton';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
@@ -36,8 +39,12 @@ export function PersonalFilesBrowser({
   compact = false,
   onLocationChange,
   compactView,
-  onCompactViewChange
+  onCompactViewChange,
+  treePreview,
+  onDismissTreePreview
 }: {
+  treePreview?: { entry: FileEntry; path: string } | undefined;
+  onDismissTreePreview?: () => void;
   compact?: boolean;
   onLocationChange?: (href: string) => void;
   compactView?: PersonalFilesView;
@@ -49,6 +56,7 @@ export function PersonalFilesBrowser({
   const location = useLocation();
   const openInWorkspace = useFileOpen();
   const catalogOperation = useFileCatalogOperation();
+  const [clipboard, setClipboard] = useCatalogClipboard();
   const [routeParams, setRouteParams] = useSearchParams();
   const [localParams, setLocalParams] = useState(new URLSearchParams());
   const params = useMemo(() => {
@@ -104,6 +112,7 @@ export function PersonalFilesBrowser({
     return () => window.removeEventListener(FILE_CATALOG_CHANGED, changed);
   }, []);
   const [opened, setOpened] = useState<FileEntry>();
+  const [quickPreview, setQuickPreview] = useState<FileEntry>();
   const guard = useRef<(() => boolean | Promise<boolean>) | undefined>(undefined);
   const registerCloseGuard = useCallback(
     (value: (() => boolean | Promise<boolean>) | undefined) => {
@@ -132,10 +141,9 @@ export function PersonalFilesBrowser({
           );
       })
       .catch((reason: unknown) => {
-        if (!controller.signal.aborted)
-          setError(
-            reason instanceof Error ? reason.message : interfaceCopy('文件列表暂时无法加载')
-          );
+        if (controller.signal.aborted) return;
+        setDirectory(undefined);
+        setError(reason instanceof Error ? reason.message : interfaceCopy('文件列表暂时无法加载'));
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
@@ -174,9 +182,11 @@ export function PersonalFilesBrowser({
   async function navigate(id: string) {
     if (!(await canLeave())) return;
     setDeliveryId(undefined);
+    setQuickPreview(undefined);
     const next = new URLSearchParams(params);
     next.delete('fileId');
     next.delete('fileKind');
+    next.delete('q');
     if (!compact) next.set('section', 'self');
     if (id) next.set('folderId', id);
     else next.delete('folderId');
@@ -188,6 +198,8 @@ export function PersonalFilesBrowser({
     }
   }
   async function open(item: Item) {
+    onDismissTreePreview?.();
+    setQuickPreview(undefined);
     if (item.delivery) {
       if (await canLeave()) setDeliveryId(item.id);
       return;
@@ -200,7 +212,11 @@ export function PersonalFilesBrowser({
     }
     if (!(await canLeave())) return;
     if (openInWorkspace) {
-      openInWorkspace(item.entry);
+      openInWorkspace(
+        folderId && item.entry.parentId === undefined
+          ? { ...item.entry, parentId: folderId }
+          : item.entry
+      );
       return;
     }
     const next = new URLSearchParams(params);
@@ -214,14 +230,14 @@ export function PersonalFilesBrowser({
     setRevision((value) => value + 1);
   }
   async function operate(operation: FileSystemOperation<Item>) {
-    await catalogOperation(
+    return catalogOperation(
       operation.action,
       operation.item?.entry,
       folderId || null,
       operation.name
     );
   }
-  const catalogRows: Item[] = (directory?.data ?? []).map((entry) => ({
+  const catalogRow = (entry: FileEntry): Item => ({
     id: catalogFileKey(entry),
     access: 'current',
     versionRef: entry.version ? 'v' + entry.version : undefined,
@@ -241,7 +257,8 @@ export function PersonalFilesBrowser({
       entry.kind === 'folder' || entry.sizeBytes === undefined
         ? '—'
         : formatFileSize(entry.sizeBytes)
-  }));
+  });
+  const catalogRows = (directory?.data ?? []).map(catalogRow);
   const term = keyword.trim().toLocaleLowerCase();
   const deliveredRows: Item[] = [];
   if (deliveries.isEnabled && !deliveries.isError) {
@@ -279,10 +296,20 @@ export function PersonalFilesBrowser({
       if (sort === 'size') return (b.bytes ?? 0) - (a.bytes ?? 0);
       return (b.date ?? '').localeCompare(a.date ?? '');
     });
+  const previewEntry =
+    treePreview?.entry ??
+    items.find(
+      (item) =>
+        item.entry && quickPreview && catalogFileKey(item.entry) === catalogFileKey(quickPreview)
+    )?.entry;
+  const closePreview = () => {
+    onDismissTreePreview?.();
+    setDeliveryId(undefined);
+    setQuickPreview(undefined);
+  };
   const activeDelivery = items.find((item) => item.id === deliveryId)?.delivery;
   const title = interfaceCopy(type === 'document' ? '文档' : '会话产物');
-  const canCreate =
-    type === 'document' || (!compact && type === 'all' && !folderId && directory?.access?.manage);
+  const canCreate = Boolean(directory?.access?.manage) && type !== 'attachment';
   const typeFilter = (
     <Select
       className={compact ? undefined : 'materials-files-type'}
@@ -319,6 +346,19 @@ export function PersonalFilesBrowser({
   );
   const create = canCreate ? (
     <NewDocumentButton
+      folderLabel={[
+        interfaceCopy('会话产物'),
+        ...(directory?.ancestors ?? []).map((folder) => folder.name)
+      ].join(' / ')}
+      placeInFolder={
+        folderId
+          ? async (entry) => {
+              if (!(await catalogOperation('move', entry, folderId)))
+                throw new Error(interfaceCopy('移动失败'));
+              return { ...entry, parentId: folderId };
+            }
+          : undefined
+      }
       onOpen={async (entry) => {
         if (!(await canLeave())) return false;
         refresh();
@@ -335,7 +375,6 @@ export function PersonalFilesBrowser({
     next.delete('type');
     setParams(next);
   }
-  const nested = (directory?.ancestors.length ?? 0) > 0;
   const explorer = (
     <FileSystemExplorer
       label={title}
@@ -353,7 +392,6 @@ export function PersonalFilesBrowser({
           create
         )
       }
-      leading={!compact && !nested ? <></> : undefined}
       toolbar={
         compact ? (
           <>
@@ -364,14 +402,39 @@ export function PersonalFilesBrowser({
           <>
             {typeFilter}
             {sortFilter}
+            {create}
           </>
         )
       }
       compact={compact}
       items={items}
+      clipboardState={[
+        clipboard && { cut: clipboard.cut, items: clipboard.items.map(catalogRow) },
+        (update) =>
+          setClipboard((previous) => {
+            const next =
+              typeof update === 'function'
+                ? update(previous && { cut: previous.cut, items: previous.items.map(catalogRow) })
+                : update;
+            return (
+              next && {
+                cut: next.cut,
+                items: next.items.flatMap((item) => (item.entry ? [item.entry] : []))
+              }
+            );
+          })
+      ]}
       path={directory?.ancestors ?? []}
       onNavigate={(id) => navigate(id.startsWith('file:') ? folderId : id)}
       onOpen={open}
+      onPreview={(item) => {
+        onDismissTreePreview?.();
+        if (item.delivery) void open(item);
+        else if (item.entry && item.entry.kind !== 'folder') {
+          setDeliveryId(undefined);
+          setQuickPreview(item.entry);
+        }
+      }}
       onRefresh={refresh}
       onOperation={
         directory?.directoriesReady && directory.access?.manage !== false ? operate : undefined
@@ -409,6 +472,17 @@ export function PersonalFilesBrowser({
       }}
       loading={loading || (deliveries.isEnabled && deliveries.isLoading)}
       error={error}
+      directorySearch={{
+        value: keyword,
+        change: (value) => {
+          const next = new URLSearchParams(params);
+          if (value) next.set('q', value);
+          else next.delete('q');
+          setOffset(0);
+          if (compact) setParams(next);
+          else setRouteParams(next, { replace: true });
+        }
+      }}
       footer={
         <>
           {deliveries.isEnabled &&
@@ -441,14 +515,38 @@ export function PersonalFilesBrowser({
       <DocumentNavigationGuard active={Boolean(opened)} canLeave={canLeave} />
       <div className={compact ? 'compact-files-content' : 'materials-library'}>
         <MaterialPreviewLayout
-          onReturn={() => setDeliveryId(undefined)}
+          replaceList
+          previewKey={previewEntry ? catalogFileKey(previewEntry) : activeDelivery?.id}
+          onReturn={closePreview}
           preview={
-            activeDelivery && (
-              <ResultPreview
-                key={activeDelivery.id}
-                row={activeDelivery}
-                onBack={() => setDeliveryId(undefined)}
-              />
+            previewEntry ? (
+              <>
+                <MaterialDetailHeader
+                  title={previewEntry.name}
+                  backLabel={interfaceCopy('返回文件列表')}
+                  onBack={closePreview}
+                  meta={
+                    treePreview?.path ??
+                    [title, ...(directory?.ancestors ?? []).map((part) => part.name)].join(' / ')
+                  }
+                  actions={
+                    <ControlButton onClick={() => void open(catalogRow(previewEntry))}>
+                      {interfaceCopy('打开')}
+                    </ControlButton>
+                  }
+                />
+                <FilePreviewContent
+                  key={catalogFileKey(previewEntry)}
+                  entry={previewEntry}
+                  purpose="input"
+                  onClose={closePreview}
+                  onFailure={ignorePreviewFailure}
+                />
+              </>
+            ) : (
+              activeDelivery && (
+                <ResultPreview key={activeDelivery.id} row={activeDelivery} onBack={closePreview} />
+              )
             )
           }
         >
@@ -471,6 +569,8 @@ export function PersonalFilesBrowser({
     </>
   );
 }
+// The embedded reader renders its own load and retry state.
+const ignorePreviewFailure = () => {};
 function formatFileSize(bytes: number) {
   return bytes < 1024
     ? `${bytes} B`

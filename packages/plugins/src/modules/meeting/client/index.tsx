@@ -1,19 +1,12 @@
-import {
-  Component,
-  Suspense,
-  lazy,
-  useEffect,
-  useState,
-  type ComponentType,
-  type ReactNode
-} from 'react';
-import { Button, Modal } from '@keeco/components/basic';
+export { recordingCatalogDetail } from './catalogDetail';
+import { useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { SlotOutlet } from '@keeco/components/advanced/PluginSurface';
 import { AudioLines, NotebookPen } from 'lucide-react';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { SessionComposerContribution } from '@keeco/shared/pluginUI/composer';
 import type { SessionUIContribution } from '@keeco/shared/pluginUI/session';
 import { useMeetingUIBinding } from './runtime';
-import type { MeetingUIModule, MeetingUIBinding } from './registry';
 import type { UnifiedMeeting } from './useUnifiedMeeting';
 import type {
   PluginWorkspaceHost,
@@ -22,60 +15,52 @@ import type {
 } from '@keeco/shared/pluginUI/workspace';
 export { useUnifiedMeeting, type UnifiedMeeting } from './useUnifiedMeeting';
 export { MeetingUIContext, bundledMeetingUIPlugin } from './runtime';
+export { MeetingRuntimeProvider, useResidentMeeting } from './resident';
+export {
+  publishCompanionMeetings,
+  useCompanionMeetings,
+  companionMeetingLabel,
+  type CompanionMeetingActivity
+} from './activity';
 export { createMeetingUIPlugin, MeetingUIRegistry } from './registry';
 export type { MeetingUIContribution, MeetingUIBinding } from './registry';
-// Layout rules must be present before an optional lazy surface resolves.
 import './UnifiedMeeting.css';
 
-class MeetingSurfaceBoundary extends Component<
-  { children: ReactNode; retry: () => void },
-  { failed: boolean }
-> {
-  state = { failed: false };
-  static getDerivedStateFromError() {
-    return { failed: true };
-  }
-  render() {
-    if (!this.state.failed) return this.props.children;
-    return (
-      <div role="alert">
-        会议视图暂不可用。<Button onClick={this.props.retry}>重试</Button>
-      </div>
-    );
+export interface RecordingSurfaceOwner {
+  scopeKey: string;
+  sessionId?: string;
+  meeting: UnifiedMeeting;
+  embedded?: boolean;
+  compact?: boolean;
+  mediaContainer?: HTMLElement | null;
+  controls?: ReactNode;
+}
+declare module '@keeco/client-ui' {
+  interface SlotMap {
+    'recording.controls': { kind: 'keyed'; scope: 'session-maybe'; owner: RecordingSurfaceOwner };
+    'recording.transcript': { kind: 'keyed'; scope: 'session-maybe'; owner: RecordingSurfaceOwner };
+    'recording.workspace': { kind: 'keyed'; scope: 'session-maybe'; owner: RecordingSurfaceOwner };
   }
 }
-function surface<Props extends object>(select: (module: MeetingUIModule) => ComponentType<Props>) {
-  function Binding({ binding, props }: { binding: MeetingUIBinding; props: Props }) {
-    const [View] = useState<ComponentType<Props>>(() =>
-      lazy(async () => {
-        const module = await binding.load();
-        binding.assertActive();
-        return { default: select(module) };
-      })
-    );
+function recordingSurface(
+  name: 'recording.controls' | 'recording.transcript' | 'recording.workspace'
+) {
+  return function RecordingSurface(props: Omit<RecordingSurfaceOwner, 'scopeKey'>) {
+    const sessionId = props.sessionId ?? props.meeting.sessionId ?? props.meeting.record?.sessionId;
     return (
-      <Suspense fallback={null}>
-        <View {...props} />
-      </Suspense>
-    );
-  }
-  return function MeetingPluginSurface(props: Props) {
-    const binding = useMeetingUIBinding();
-    const [attempt, setAttempt] = useState(0);
-    if (!binding) return <div role="status">{interfaceCopy('会议插件暂不可用')}</div>;
-    return (
-      <MeetingSurfaceBoundary
-        key={`${binding.generation}:${attempt}`}
-        retry={() => setAttempt((value) => value + 1)}
-      >
-        <Binding binding={binding} props={props} />
-      </MeetingSurfaceBoundary>
+      <SlotOutlet
+        name={name}
+        entryKey="meeting"
+        bundledPluginKey="keeco.meeting"
+        owner={{ ...props, sessionId, scopeKey: sessionId ?? 'meeting-draft' }}
+        fallback={<p role="status">{interfaceCopy('语音与录制插件暂不可用')}</p>}
+      />
     );
   };
 }
-export const MeetingControls = surface((module) => module.MeetingControls);
-export const MeetingTranscript = surface((module) => module.MeetingTranscript);
-export const MeetingRecordPane = surface((module) => module.MeetingRecordPane);
+export const MeetingControls = recordingSurface('recording.controls');
+export const MeetingTranscript = recordingSurface('recording.transcript');
+export const MeetingRecordPane = recordingSurface('recording.workspace');
 
 const meetingWorkspaceTab: PluginWorkspaceTab = {
   key: 'meeting',
@@ -110,15 +95,15 @@ export function meetingWorkspaceContribution(
 
 export function useMeetingComposerContribution(
   meeting?: UnifiedMeeting,
-  options?: { beforeControls?: ReactNode; onConfigureSpeech?: () => void }
+  options?: { beforeControls?: ReactNode }
 ): SessionComposerContribution {
   const binding = useMeetingUIBinding();
   return {
     key: 'keeco.meeting',
-    voiceAction: {
-      label: interfaceCopy('会议模式'),
+    action: {
+      label: interfaceCopy('录音'),
       disabledReason: binding ? undefined : interfaceCopy('会议插件暂不可用'),
-      menuLabel: interfaceCopy('语音与会议'),
+      menuLabel: interfaceCopy('语音与录制'),
       icon: AudioLines,
       newSession: { title: interfaceCopy('会议记录'), query: { meeting: '1' } },
       onOpen: meeting ? () => meeting.setOpen(true) : undefined
@@ -126,15 +111,9 @@ export function useMeetingComposerContribution(
     controls: meeting ? (
       <>
         {options?.beforeControls}
-        {meeting.open || meeting.record ? (
-          <MeetingControls meeting={meeting} onConfigureSpeech={options?.onConfigureSpeech} />
-        ) : null}
+        {meeting.open || meeting.record ? <MeetingControls meeting={meeting} /> : null}
       </>
     ) : undefined,
-    voiceDisabledReason:
-      meeting?.recording || meeting?.busy
-        ? interfaceCopy('会议正在使用麦克风，暂停录音后可使用语音输入')
-        : undefined,
     navigationDisabledReason:
       meeting?.blocked && !meeting.background
         ? interfaceCopy('请先停止会议录音并等待附件保存完成。')
@@ -144,26 +123,58 @@ export function useMeetingComposerContribution(
   };
 }
 
-/** The resident host owns capture; this hook only owns session presentation and its settings dialog. */
+/** One mounted plugin surface moves between outlets; capture remains in the resident host. */
+function RecordingPresentation({
+  meeting,
+  target,
+  beforeControls
+}: {
+  meeting: UnifiedMeeting;
+  target: HTMLElement | null;
+  beforeControls?: ReactNode;
+}) {
+  const container = useMemo(() => document.createElement('div'), []);
+  const [mediaContainer, setMediaContainer] = useState<HTMLDivElement | null>(null);
+  useLayoutEffect(() => {
+    // Only the visual container moves. The audio element stays at the session root,
+    // so removing a tab or changing the layout cannot reset or pause media playback.
+    target?.appendChild(container);
+    return () => container.remove();
+  }, [target, container]);
+  container.className = 'sess-recording-presentation';
+  return (
+    <>
+      <div hidden ref={setMediaContainer} />
+      {createPortal(
+        <>
+          {beforeControls}
+          {meeting.open || meeting.record ? (
+            <MeetingRecordPane
+              meeting={meeting}
+              embedded
+              compact={!meeting.open}
+              mediaContainer={mediaContainer}
+              controls={<MeetingControls meeting={meeting} />}
+            />
+          ) : null}
+        </>,
+        container
+      )}
+    </>
+  );
+}
+
 export function useMeetingSessionContribution(
   meeting: UnifiedMeeting,
   options: {
     scope: string;
-    compact?: boolean;
     beforeControls?: ReactNode;
-    renderSpeechSettings: () => ReactNode;
   }
 ): SessionUIContribution {
-  const [settingsScope, setSettingsScope] = useState<string>();
-  useEffect(() => {
-    setSettingsScope(undefined);
-    return () => setSettingsScope(undefined);
-  }, [options.scope]);
-  const composer = useMeetingComposerContribution(meeting, {
-    beforeControls: options.beforeControls,
-    onConfigureSpeech: () => setSettingsScope(options.scope)
-  });
-  const workspaceControls = options.compact && meeting.open;
+  const [composerTarget, setComposerTarget] = useState<HTMLDivElement | null>(null);
+  const [workspaceTarget, setWorkspaceTarget] = useState<HTMLDivElement | null>(null);
+  const composer = useMeetingComposerContribution(meeting);
+  const target = meeting.open ? workspaceTarget : composerTarget;
   return {
     key: 'keeco.meeting',
     actions:
@@ -188,21 +199,33 @@ export function useMeetingSessionContribution(
         ]
       : [],
     backgroundRunIds: meeting.record?.task?.runId ? [meeting.record.task.runId] : [],
-    composer: workspaceControls ? { ...composer, controls: undefined } : composer,
-    workspace: [
-      meetingWorkspaceContribution(meeting, workspaceControls ? composer.controls : undefined)
-    ],
-    overlay:
-      settingsScope === options.scope ? (
-        <Modal
-          title={interfaceCopy('会议语音设置')}
-          open
-          overlaySize="standard"
-          footer={null}
-          onCancel={() => setSettingsScope(undefined)}
-        >
-          {options.renderSpeechSettings()}
-        </Modal>
+    composer: {
+      ...composer,
+      controls: !meeting.open ? (
+        <div key={options.scope} data-recording-scope={options.scope} ref={setComposerTarget} />
       ) : undefined
+    },
+    workspace: [
+      {
+        pluginKey: meetingWorkspaceTab.pluginKey,
+        view: meetingWorkspaceTab.view,
+        render: () => (
+          <div
+            key={options.scope}
+            className="sess-recording-workspace-mount"
+            data-recording-scope={options.scope}
+            ref={setWorkspaceTarget}
+          />
+        )
+      }
+    ],
+    overlay: (
+      <RecordingPresentation
+        key={options.scope}
+        meeting={meeting}
+        target={target?.dataset.recordingScope === options.scope ? target : null}
+        beforeControls={options.beforeControls}
+      />
+    )
   };
 }

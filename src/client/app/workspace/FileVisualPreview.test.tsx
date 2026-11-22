@@ -31,6 +31,26 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
+it('hides old content immediately and ignores a late read when the resource changes', async () => {
+  let finishOld!: (blob: Blob) => void;
+  const oldRead = vi.fn(
+    () =>
+      new Promise<Blob>((resolve) => {
+        finishOld = resolve;
+      })
+  );
+  const newRead = vi.fn(async () => new NodeBlob(['current']) as Blob);
+  const { rerender } = render(
+    <FileVisualPreview sourceKey="old" name="same.txt" mediaType="text/plain" loadBlob={oldRead} />
+  );
+  rerender(
+    <FileVisualPreview sourceKey="new" name="same.txt" mediaType="text/plain" loadBlob={newRead} />
+  );
+  await screen.findByText('current');
+  finishOld(new NodeBlob(['stale']) as Blob);
+  await waitFor(() => expect(screen.queryByText('stale')).toBeNull());
+  expect(screen.getByText('current')).toBeTruthy();
+});
 it.each(['docx', 'xlsx', 'pptx', 'pdf'])(
   'uses the existing Office editor and host actions for %s attachments',
   (extension) => {
@@ -168,7 +188,7 @@ it('renders HTML in an isolated frame and Markdown without raw HTML execution', 
   expect(await screen.findByRole('heading', { name: 'Notes' })).toBeTruthy();
   expect(document.querySelector('.file-visual-markdown script')).toBeNull();
 });
-it('keeps unknown formats in a small failure dialog without reading bytes or showing a download landing page', () => {
+it('keeps file identity and shared failure actions visible for unsupported formats without reading bytes', () => {
   render(
     <FilePreviewDialog
       entry={{
@@ -184,7 +204,8 @@ it('keeps unknown formats in a small failure dialog without reading bytes or sho
       registerCloseGuard={vi.fn()}
     />
   );
-  expect(screen.getByRole('dialog', { name: '无法渲染' })).toBeTruthy();
+  expect(screen.getByRole('dialog', { name: 'archive.zip' })).toBeTruthy();
+  expect(screen.getByRole('alert').textContent).toContain('暂时无法预览');
   expect(screen.queryByText('此格式暂不支持在线预览，可下载后打开。')).toBeNull();
   expect(readBlob).not.toHaveBeenCalled();
 });

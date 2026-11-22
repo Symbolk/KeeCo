@@ -149,7 +149,7 @@ export function PlatformAgentRuntime({
             quickCommands: false,
             permission: false,
             model: false,
-            voice: false
+            pluginActions: false
           }}
         />
       }

@@ -225,7 +225,7 @@ export default function ProfilePage() {
         sectionContent={
           <>
             <ProfileDeviceConnections />
-            {!localOwner && <ProfileDevicesSection collapsible />}
+            <ProfileDevicesSection collapsible />
           </>
         }
       />

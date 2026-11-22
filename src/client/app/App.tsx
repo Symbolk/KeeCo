@@ -4,7 +4,7 @@ import {
   customThemePreferenceChanged,
   writeCustomThemeColor
 } from '@keeco/shared/theme';
-import { MeetingRuntimeProvider } from './session/MeetingRuntime';
+import { SlotOutlet } from '@keeco/components/advanced/PluginSurface';
 import { enUS, zhCN } from '@keeco/components/basic/locales';
 import { ProConfigProvider } from '@keeco/components/advanced/ProControls';
 import { AuthChallengeProvider } from '@keeco/components/advanced/auth/AuthChallenge';
@@ -307,11 +307,10 @@ export default function AppRoot() {
             <div className={shellClassName} style={rootStyle}>
               <AuthChallengeProvider appearance={resolvedThemeMode}>
                 <Suspense fallback={<BrandLoading />}>
-                  <MeetingRuntimeProvider>
-                    <SessionCommandCatalog>
-                      <Outlet />
-                    </SessionCommandCatalog>
-                  </MeetingRuntimeProvider>
+                  <SlotOutlet name="application.runtime" owner={{ scopeKey: 'application' }} />
+                  <SessionCommandCatalog>
+                    <Outlet />
+                  </SessionCommandCatalog>
                   {!companionWidget && <ModelSetupGuide />}
                 </Suspense>
               </AuthChallengeProvider>

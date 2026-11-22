@@ -7,7 +7,6 @@ import { createMobilePlugin as deviceLink } from '@keeco/plugins/device-link/mob
 import { createMobilePlugin as directory } from '@keeco/plugins/directory/mobile';
 import { createMobilePlugin as documents } from '@keeco/plugins/documents/mobile';
 import { createMobilePlugin as enterpriseLink } from '@keeco/plugins/enterprise-link/mobile';
-import { createMobilePlugin as files } from '@keeco/plugins/files/mobile';
 import { createMobilePlugin as meeting } from '@keeco/plugins/meeting/mobile';
 import { createMobilePlugin as notifications } from '@keeco/plugins/notifications/mobile';
 import { createMobilePlugin as photos } from '@keeco/plugins/photos/mobile';
@@ -65,7 +64,6 @@ const mobileEntries = {
   directory,
   documents,
   'enterprise-link': enterpriseLink,
-  files,
   meeting,
   notifications,
   photos,
@@ -82,7 +80,6 @@ type Domain =
   | 'contacts'
   | 'calendar'
   | 'sms'
-  | 'files'
   | 'device-actions'
   | 'meeting'
   | 'documents'
@@ -127,7 +124,6 @@ export async function openTrustedPluginRegistry(input: {
     'contacts',
     'calendar',
     'sms',
-    'files',
     'device-actions',
     'meeting',
     'documents',

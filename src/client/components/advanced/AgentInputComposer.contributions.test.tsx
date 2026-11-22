@@ -1,6 +1,14 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { AgentInputComposer } from './AgentInputComposer';
+import { AgentInputComposer as Composer, type AgentInputComposerProps } from './AgentInputComposer';
+import { RecordingTestHost } from '../../../../packages/plugins/src/modules/speech/client/RecordingTestHost';
+function AgentInputComposer(props: AgentInputComposerProps) {
+  return (
+    <RecordingTestHost>
+      <Composer {...props} />
+    </RecordingTestHost>
+  );
+}
 import { Activity } from 'react';
 
 afterEach(cleanup);
@@ -37,15 +45,14 @@ it('renders multiple plugin voice actions and preserves the unsent message', asy
       value="保留我的草稿"
       onValueChange={change}
       onSubmit={() => undefined}
-      voiceActions={[
+      slotActions={[
         { id: 'notes', label: '录制笔记', onExecute: first },
         { id: 'translation', label: '实时翻译', onExecute: second }
       ]}
-      voiceMenuLabel="语音操作"
+      slotActionsLabel="语音操作"
     />
   );
-  fireEvent.click(screen.getByRole('button', { name: '语音操作' }));
-  fireEvent.click(await screen.findByRole('menuitem', { name: '实时翻译' }));
+  fireEvent.click(await screen.findByRole('button', { name: '实时翻译' }));
   expect(second).toHaveBeenCalledOnce();
   expect(first).not.toHaveBeenCalled();
   expect(change).not.toHaveBeenCalled();
@@ -54,7 +61,7 @@ it('renders multiple plugin voice actions and preserves the unsent message', asy
   );
 });
 
-it('keeps settings and other actions available when a contribution is unavailable', async () => {
+it('shows unavailable direct actions without a settings menu', async () => {
   const blocked = vi.fn();
   const settings = vi.fn();
   render(
@@ -62,22 +69,21 @@ it('keeps settings and other actions available when a contribution is unavailabl
       value="草稿"
       onValueChange={() => undefined}
       onSubmit={() => undefined}
-      voiceActions={[
+      slotActions={[
         { id: 'notes', label: '录制笔记', disabledReason: '尚未连接', onExecute: blocked }
       ]}
-      voiceDisabledReason="麦克风正在使用"
-      voiceMenuLabel="语音操作"
-      onVoiceSettings={settings}
+      slotDisabledReason="麦克风正在使用"
+      slotActionsLabel="语音操作"
+      onConfigureActions={settings}
     />
   );
-  fireEvent.click(screen.getByRole('button', { name: '语音操作' }));
-  const action = await screen.findByRole('menuitem', { name: '录制笔记' });
+  const action = await screen.findByRole('button', { name: '录制笔记' });
   expect((action as HTMLButtonElement).disabled).toBe(true);
   fireEvent.click(action);
   expect(blocked).not.toHaveBeenCalled();
-  expect((screen.getByRole('menuitem', { name: '语音输入' }) as HTMLButtonElement).disabled).toBe(
+  expect((screen.getByRole('button', { name: '语音输入' }) as HTMLButtonElement).disabled).toBe(
     true
   );
-  fireEvent.click(screen.getByRole('menuitem', { name: '语音设置' }));
-  expect(settings).toHaveBeenCalledOnce();
+  expect(screen.queryByText('语音与录制设置')).toBeNull();
+  expect(settings).not.toHaveBeenCalled();
 });

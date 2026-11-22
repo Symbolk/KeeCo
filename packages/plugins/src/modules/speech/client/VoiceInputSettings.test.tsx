@@ -1,204 +1,82 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  fetchAsrPreference,
-  updateAsrPreference
-} from '@keeco/plugins/speech/client/api/asrStream';
+import { RecordingTestHost } from './RecordingTestHost';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { AuthContext, type AuthContextValue } from '@keeco/shared/auth/AuthContext';
-import { fetchSpeechModels } from '@keeco/plugins/speech/client/api/asrStream';
+import { fetchAsrPreference, updateAsrPreference, fetchSpeechModels } from './api/asrStream';
 import { VoiceInputSettings } from './VoiceInputSettings';
 
-vi.mock('@keeco/plugins/speech/client/api/asrStream', async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import('@keeco/plugins/speech/client/api/asrStream')>();
-  return {
-    ...actual,
-    fetchAsrPreference: vi.fn(),
-    updateAsrPreference: vi.fn(),
-    fetchSpeechModels: vi.fn()
-  };
-});
-
-const configured = {
-  mode: 'stream' as const,
-  provider: 'xfyun_rtasr',
-  configured: true,
-  providerConfig: { appId: 'saved-app', apiKey: { configured: true, last4: '1234' } }
-};
-
+vi.mock('./api/asrStream', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./api/asrStream')>()),
+  fetchAsrPreference: vi.fn(),
+  updateAsrPreference: vi.fn(),
+  fetchSpeechModels: vi.fn()
+}));
+const key = 'keeco.meeting.speech-default.owner-for-voice-test';
+const model = { modelId: 'authorized-asr', name: '会议转写', source: '测试连接' };
+const view = (
+  <AuthContext.Provider
+    value={{ user: { kind: 'local-owner', ownerId: 'owner-for-voice-test' } } as AuthContextValue}
+  >
+    <VoiceInputSettings purpose="meeting" />
+  </AuthContext.Provider>
+);
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(fetchAsrPreference).mockResolvedValue(configured);
-  vi.mocked(updateAsrPreference).mockResolvedValue(configured);
-});
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
+  localStorage.clear();
+  vi.mocked(fetchSpeechModels).mockResolvedValue([model]);
 });
 
-async function openSettings() {
-  render(<VoiceInputSettings />);
-  await screen.findByRole('form', { name: '个人语音服务' });
-}
-
-describe('VoiceInputSettings', () => {
-  it('configures meeting streaming without navigating or silently changing the saved dictation mode', async () => {
-    vi.mocked(fetchAsrPreference).mockResolvedValue({ ...configured, mode: 'browser' });
-    render(<VoiceInputSettings purpose="meeting" />);
-    await screen.findByRole('form', { name: '个人语音服务' });
-    expect(screen.queryByRole('radiogroup')).toBeNull();
-    expect(updateAsrPreference).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: '保存语音服务' }));
-    await waitFor(() =>
-      expect(updateAsrPreference).toHaveBeenCalledWith({
-        mode: 'stream',
-        provider: 'xfyun_rtasr',
-        providerConfig: { appId: 'saved-app' }
-      })
-    );
-    await screen.findByText('个人语音服务已保存');
-  });
-  it('prevents choosing browser recognition inside the desktop app', async () => {
-    vi.stubGlobal('keecoHost', { version: 1, getStatus: vi.fn(), onStatus: vi.fn() });
-    await openSettings();
-    fireEvent.mouseDown(screen.getByRole('combobox', { name: '识别方式' }));
-    const browser = await screen.findByText('浏览器识别');
-    expect(browser.closest('.ant-select-item-option-disabled')).toBeTruthy();
-    fireEvent.click(browser);
-    expect(updateAsrPreference).not.toHaveBeenCalled();
-  });
-  it('only offers providers and modes implemented by the trusted host', async () => {
-    vi.mocked(fetchAsrPreference).mockResolvedValue({
-      mode: 'stream',
-      configured: false,
-      availableProviders: ['openai_compatible'],
-      availableModes: ['stream']
-    });
-    await openSettings();
-    expect(screen.queryByLabelText('AppID')).toBeNull();
-    fireEvent.mouseDown(screen.getByRole('combobox', { name: '服务提供方' }));
-    expect(screen.queryByText('阿里云百炼 Paraformer')).toBeNull();
-    fireEvent.mouseDown(screen.getByRole('combobox', { name: '识别方式' }));
-    expect(
-      (await screen.findByText('浏览器识别')).closest('.ant-select-item-option-disabled')
-    ).toBeTruthy();
-    expect(updateAsrPreference).not.toHaveBeenCalled();
-  });
-  it('preserves nonsecret fields when replacing a key and never renders a saved secret', async () => {
-    await openSettings();
-    const key = screen.getByLabelText('API Key', { selector: 'input' });
-    expect((key as HTMLInputElement).value).toBe('');
-    expect(screen.getByRole('button', { name: '保存语音服务' }).hasAttribute('disabled')).toBe(
-      true
-    );
-    fireEvent.change(key, { target: { value: 'replacement-test-key' } });
-    fireEvent.click(screen.getByRole('button', { name: '保存语音服务' }));
-    await waitFor(() =>
-      expect(updateAsrPreference).toHaveBeenCalledWith({
-        mode: 'stream',
-        provider: 'xfyun_rtasr',
-        providerConfig: { appId: 'saved-app', apiKey: 'replacement-test-key' }
-      })
-    );
-    await screen.findByText('个人语音服务已保存');
-    expect((key as HTMLInputElement).value).toBe('');
-  });
-
-  it('requires new provider credentials instead of reusing the previous provider mask', async () => {
-    await openSettings();
-    fireEvent.mouseDown(screen.getByRole('combobox', { name: '服务提供方' }));
-    fireEvent.click(await screen.findByText('阿里云百炼 Paraformer'));
-    expect(screen.queryByLabelText('AppID')).toBeNull();
-    expect(screen.queryByText('必填 · 已保存')).toBeNull();
-    const save = screen.getByRole('button', { name: '保存语音服务' });
-    expect(save.hasAttribute('disabled')).toBe(true);
-    fireEvent.change(screen.getByLabelText('API Key', { selector: 'input' }), {
-      target: { value: 'new-provider-key' }
-    });
-    fireEvent.click(save);
-    await waitFor(() =>
-      expect(updateAsrPreference).toHaveBeenCalledWith({
-        mode: 'stream',
-        provider: 'aliyun_dashscope',
-        providerConfig: { apiKey: 'new-provider-key' }
-      })
-    );
-  });
-
-  it('keeps the saved mode selected when an update fails', async () => {
-    vi.mocked(updateAsrPreference).mockRejectedValueOnce(new Error('offline'));
-    await openSettings();
-    fireEvent.mouseDown(screen.getByRole('combobox', { name: '识别方式' }));
-    fireEvent.click(await screen.findByText('浏览器识别'));
-    await screen.findByRole('alert');
-    expect(
-      screen.getByRole('combobox', { name: '识别方式' }).closest('.ant-select')?.textContent
-    ).toContain('流式识别');
-    expect(screen.queryByRole('radio')).toBeNull();
-  });
-
-  it('retries failed reads without allowing an uninitialized preference to overwrite the server', async () => {
-    vi.mocked(fetchAsrPreference).mockRejectedValueOnce(new Error('offline'));
-    render(<VoiceInputSettings />);
-    await screen.findByRole('alert');
-    expect(screen.queryByRole('radio')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '重新加载' }));
-    await screen.findByRole('form', { name: '个人语音服务' });
-    expect(updateAsrPreference).not.toHaveBeenCalled();
-  });
-
-  it('allows clearing optional text while retaining the masked key and required fields', async () => {
-    vi.mocked(fetchAsrPreference).mockResolvedValue({
-      ...configured,
-      provider: 'openai_compatible',
-      providerConfig: {
-        baseUrl: 'wss://example.test/asr',
-        model: 'old-model',
-        apiKey: { configured: true }
-      }
-    });
-    await openSettings();
-    fireEvent.change(screen.getByLabelText('模型', { selector: 'input' }), {
-      target: { value: '' }
-    });
-    fireEvent.click(screen.getByRole('button', { name: '保存语音服务' }));
-    await waitFor(() =>
-      expect(updateAsrPreference).toHaveBeenCalledWith({
-        mode: 'stream',
-        provider: 'openai_compatible',
-        providerConfig: { baseUrl: 'wss://example.test/asr' }
-      })
-    );
-  });
+it('only selects a default from model services without fetching provider settings or selecting implicitly', async () => {
+  render(view, { wrapper: RecordingTestHost });
+  const select = await screen.findByRole('combobox', { name: '默认语音模型' });
+  await waitFor(() => expect(select.hasAttribute('disabled')).toBe(false));
+  expect(localStorage.getItem(key)).toBeNull();
+  expect(screen.queryByLabelText('服务提供方')).toBeNull();
+  expect(screen.queryByLabelText('AppID')).toBeNull();
+  expect(screen.queryByLabelText('API Key')).toBeNull();
+  expect(screen.queryByLabelText('识别方式')).toBeNull();
+  fireEvent.mouseDown(select);
+  expect(screen.queryByText('个人语音服务')).toBeNull();
+  fireEvent.click(await screen.findByText('会议转写 · 测试连接'));
+  expect(localStorage.getItem(key)).toBe('authorized-asr');
+  expect(fetchAsrPreference).not.toHaveBeenCalled();
+  expect(updateAsrPreference).not.toHaveBeenCalled();
 });
-
-it('saves a mobile owner’s explicit dictation model and restores it when settings reopen', async () => {
-  vi.stubGlobal('__keecoNativeBridge', { request: vi.fn() });
-  vi.mocked(fetchSpeechModels).mockResolvedValue([
-    { modelId: 'authorized-asr', name: '会议转写', source: '测试连接' }
-  ]);
-  const key = 'keeco.meeting.speech-default.owner-for-voice-test';
-  const view = (
-    <AuthContext.Provider
-      value={{ user: { kind: 'local-owner', ownerId: 'owner-for-voice-test' } } as AuthContextValue}
-    >
-      <VoiceInputSettings />
-    </AuthContext.Provider>
+it('restores the shared default when reopened', async () => {
+  localStorage.setItem(key, 'authorized-asr');
+  render(view, { wrapper: RecordingTestHost });
+  await screen.findByText('会议转写 · 测试连接');
+  expect(screen.queryByText('所选模型暂不可用')).toBeNull();
+});
+it('keeps an unavailable saved model without replacing it with another model', async () => {
+  localStorage.setItem(key, 'removed-model');
+  render(view, { wrapper: RecordingTestHost });
+  await screen.findByText('所选模型暂不可用');
+  await waitFor(() => expect(fetchSpeechModels).toHaveBeenCalled());
+  expect(localStorage.getItem(key)).toBe('removed-model');
+});
+it('directs empty catalogs to model services and can refresh after a model is added', async () => {
+  vi.mocked(fetchSpeechModels).mockResolvedValueOnce([]);
+  render(view, { wrapper: RecordingTestHost });
+  await screen.findByText('暂无可用的实时转写模型，请先在模型服务中添加或启用。');
+  expect(screen.getByRole('link', { name: '管理模型服务' }).getAttribute('href')).toBe(
+    '/settings/models?tab=services'
   );
-  try {
-    const mounted = render(view);
-    const select = await screen.findByRole('combobox', { name: '转写模型' });
-    await waitFor(() => expect(select.hasAttribute('disabled')).toBe(false));
-    fireEvent.mouseDown(select);
-    fireEvent.click(await screen.findByText('会议转写 · 测试连接'));
-    expect(localStorage.getItem(key)).toBe('authorized-asr');
-    expect(screen.queryByRole('form', { name: '个人语音服务' })).toBeNull();
-    mounted.unmount();
-    render(view);
-    await screen.findByText('会议转写 · 测试连接');
-    expect(screen.queryByRole('form', { name: '个人语音服务' })).toBeNull();
-    expect(updateAsrPreference).not.toHaveBeenCalled();
-  } finally {
-    localStorage.removeItem(key);
-  }
+  fireEvent.click(screen.getByRole('button', { name: '刷新转写模型' }));
+  await waitFor(() => expect(fetchSpeechModels).toHaveBeenCalledTimes(2));
+  const select = screen.getByRole('combobox', { name: '默认语音模型' });
+  await waitFor(() => expect(select.hasAttribute('disabled')).toBe(false));
+  fireEvent.mouseDown(select);
+  await screen.findByText('会议转写 · 测试连接');
+  expect(localStorage.getItem(key)).toBeNull();
+});
+it('retries a failed catalog request while preserving the saved default', async () => {
+  localStorage.setItem(key, model.modelId);
+  vi.mocked(fetchSpeechModels).mockRejectedValueOnce(new Error('offline'));
+  render(view, { wrapper: RecordingTestHost });
+  await screen.findByRole('alert');
+  fireEvent.click(screen.getByRole('button', { name: '刷新转写模型' }));
+  await screen.findByText('会议转写 · 测试连接');
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(localStorage.getItem(key)).toBe(model.modelId);
 });

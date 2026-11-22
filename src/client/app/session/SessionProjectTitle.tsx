@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { ProjectView } from '@keeco/contracts';
 import { ProjectMark } from './ProjectAppearance';
-import { getProject, projectHref } from '@keeco/plugins/projects/client/projectApi';
+import { getProject, projectManagementHref } from '@keeco/plugins/projects/client/projectApi';
 
 export function SessionConversationTitle({
   projectId,
@@ -45,7 +45,7 @@ function SessionProjectTitle({ projectId }: { projectId: string }) {
     };
   }, [projectId, revision]);
   return (
-    <Link className="sess-project-title" to={projectHref(projectId)} title={name}>
+    <Link className="sess-project-title" to={projectManagementHref(projectId)} title={name}>
       <ProjectMark appearance={project?.appearance} size={16} />
       <span>{name}</span>
     </Link>

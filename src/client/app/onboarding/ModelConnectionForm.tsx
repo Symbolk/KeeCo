@@ -186,7 +186,9 @@ export function ModelSetupWizard({
             upstreamModelId: name,
             name,
             protocol: selected.protocol,
-            modelTypes: [selected.type]
+            modelTypes: [selected.type],
+            modelFeatures:
+              selected.protocol === 'dashscope.asr.realtime' ? ['realtime-transcription'] : []
           });
         }
       } else

@@ -5,7 +5,7 @@ import {
   type ArtifactMetaStore,
   type ArtifactRecord
 } from '@keeco/artifacts';
-import type { FileAdmission, ApplicationInvocation } from '@keeco/plugins/files';
+import type { FileAdmission, ApplicationInvocation } from '@keeco/files';
 /** The raw user transport retains original byte owners; internal publications are not a personal listing. */
 export function localFileArtifacts(
   service: ArtifactService,

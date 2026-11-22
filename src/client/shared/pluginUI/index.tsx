@@ -5,7 +5,14 @@ export {
   useSlotSignal as useSurfaceSignal
 } from '@keeco/client-ui';
 import type { SessionConnectionRequiredCardProps } from '@keeco/shared/pluginUI/connections';
-import type { Slots, SlotName, SlotOwner, SlotRegistration, SlotSource } from '@keeco/client-ui';
+import type {
+  Slots,
+  SlotName,
+  SlotMap,
+  SlotOwner,
+  SlotRegistration,
+  SlotSource
+} from '@keeco/client-ui';
 import { SlotCore, type SlotHandle, type SlotEntry } from './slotCore';
 
 const activation = Symbol('client-ui-activation');
@@ -71,6 +78,28 @@ export class UISurfaceRegistry extends Service {
   constructor(ctx: Context) {
     super(ctx, 'uiSurfaces');
     this.hostSlots = {
+      'application.runtime': this.core.declare({
+        name: 'application.runtime',
+        kind: 'list',
+        scope: 'root'
+      }).handle,
+      'session.extensions': this.core.declare({
+        name: 'session.extensions',
+        kind: 'list',
+        scope: 'session-maybe'
+      }).handle,
+      'composer.actions': this.core.declare({
+        name: 'composer.actions',
+        kind: 'list',
+        scope: 'session-maybe'
+      }).handle,
+      'plugin.settings': this.core.declare({
+        name: 'plugin.settings',
+        kind: 'keyed',
+        scope: 'root'
+      }).handle,
+      'plugin.model': this.core.declare({ name: 'plugin.model', kind: 'keyed', scope: 'root' })
+        .handle,
       'project.panel': this.core.declare({ name: 'project.panel', kind: 'list', scope: 'root' })
         .handle,
       'resource.viewer': this.core.declare({
@@ -266,6 +295,21 @@ class SlotService extends Service<SlotSource> implements Slots {
   ) {
     const source = this[Service.resolveConfig]();
     return this.registry.registerSlot(this.ctx, source, options, load);
+  }
+  declare<N extends SlotName>(definition: {
+    name: N;
+    kind: SlotMap[N]['kind'];
+    scope: SlotMap[N]['scope'];
+  }) {
+    return this.ctx.effect(() => {
+      const declaration = this.registry.core.declare(definition);
+      this.registry.hostSlots[definition.name] = declaration.handle;
+      return () => {
+        if (this.registry.hostSlots[definition.name] === declaration.handle)
+          delete this.registry.hostSlots[definition.name];
+        declaration.dispose();
+      };
+    });
   }
   inject<N extends SlotName>(name: N, effect: () => void | (() => void)) {
     return this.ctx.effect(() => this.registry.core.inject(name, effect));

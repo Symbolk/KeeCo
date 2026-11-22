@@ -37,8 +37,10 @@ import {
   officeSheetViewItems,
   officeSheetFreezeItems,
   officeSheetQuickDataItems,
-  officeSheetCommonFunctionItems
+  officeSheetCommonFunctionItems,
+  type SheetResizeKind
 } from './officeSheetMenus';
+import { OfficeSheetSizeDialog } from './OfficeSheetSizeDialog';
 
 /** Keep command positions stable; selection and engine capabilities control availability. */
 export function OfficeSheetTools({
@@ -73,6 +75,7 @@ export function OfficeSheetTools({
 }) {
   useInterfaceLanguage();
   const [toolbarHidden, setToolbarHidden] = useState(false);
+  const [resize, setResize] = useState<SheetResizeKind>();
   const active = useContext(OfficeViewActive);
   const toolbarRef = useRef<HTMLDivElement>(null);
   const [toolbarWidth, setToolbarWidth] = useState(0);
@@ -325,7 +328,9 @@ export function OfficeSheetTools({
                   freeze,
                   freezeDisabled,
                   setSelectedRowHeight,
-                  rowHeightDisabled
+                  rowHeightDisabled,
+                  selected ? (kind) => setResize(kind) : undefined,
+                  !selected
                 )
               }
             ]
@@ -432,6 +437,15 @@ export function OfficeSheetTools({
           <ChevronDown size={14} />
         </TextButton>
       </div>
+      {resize && selected ? (
+        <OfficeSheetSizeDialog
+          kind={resize}
+          sheetId={sheet.sheetId}
+          range={selected}
+          session={session}
+          onClose={() => setResize(undefined)}
+        />
+      ) : null}
     </div>
   );
 }

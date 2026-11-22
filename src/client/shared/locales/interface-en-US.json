@@ -10636,5 +10636,9 @@
   "尚未共享会话": "No shared conversations yet",
   "管理设备": "Manage devices",
   "设备列表读取失败": "Could not load devices",
-  "千位分隔": "Thousands separator"
+  "千位分隔": "Thousands separator",
+  "作用范围 · {{v0}}": "Applies to · {{v0}}",
+  "将所选列恢复为默认列宽。": "Reset the selected columns to the default width.",
+  "行高": "Row height",
+  "列宽": "Column width"
 }

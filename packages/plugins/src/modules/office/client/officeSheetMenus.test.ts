@@ -46,3 +46,27 @@ it('threads the freeze runner through the view submenu', () => {
   freezeGroup.children![0]!.onClick!();
   expect(freeze).toHaveBeenLastCalledWith(1, 0);
 });
+
+it('runs real setRowHeight / setColumnWidth commands when a resize runner is supplied', () => {
+  const resize = vi.fn();
+  const view = officeSheetViewItems('B2', vi.fn(), false, undefined, true, resize, false) as Array<{
+    key?: string;
+    children?: Item[];
+  }>;
+  const sizeGroup = view.find((item) => item.key === 'view-size')!;
+  // children[0] is the row-height preset submenu injected by the view menu.
+  const row = sizeGroup.children![1]!;
+  expect(row.disabled).toBe(false);
+  row.onClick!();
+  expect(resize).toHaveBeenLastCalledWith('row');
+  const column = sizeGroup.children![3]!;
+  column.onClick!();
+  expect(resize).toHaveBeenLastCalledWith('column');
+  const restore = sizeGroup.children![4]!;
+  restore.onClick!();
+  expect(resize).toHaveBeenLastCalledWith('defaultWidth');
+  // The automatic fits still need layout measurement, so they stay pending.
+  expect(sizeGroup.children![2]!.disabled).toBe(true);
+  expect(sizeGroup.children![5]!.disabled).toBe(true);
+  expect(sizeGroup.children![6]!.disabled).toBe(true);
+});

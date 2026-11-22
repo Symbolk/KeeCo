@@ -175,12 +175,46 @@ export function officeSheetQuickDataItems(range: string): Items {
   ]);
 }
 
+export type SheetResizeKind = 'row' | 'column' | 'defaultWidth';
+
+/** Row heights and column widths are real write commands; the automatic fits still need layout measurement. */
+export function officeSheetSizeItems(
+  resize?: (kind: SheetResizeKind) => void,
+  disabled = false
+): Items {
+  const pendingAuto = (key: string, label: string) => pending(key, label);
+  const real = (key: string, label: string, kind: SheetResizeKind) =>
+    resize
+      ? {
+          key,
+          label,
+          disabled,
+          get title() {
+            return disabled
+              ? interfaceCopy('{{v0}} · 请先打开可编辑表格', { v0: interfaceCopy(label) })
+              : label;
+          },
+          onClick: () => resize(kind)
+        }
+      : pending(key, label);
+  return [
+    real('view-size:row', interfaceCopy('行高（自定义）'), 'row'),
+    pendingAuto('view-size:auto-row', interfaceCopy('自动设置行高')),
+    real('view-size:column', interfaceCopy('列宽设为…'), 'column'),
+    real('view-size:default-width', interfaceCopy('恢复默认列宽'), 'defaultWidth'),
+    pendingAuto('view-size:auto-column', interfaceCopy('自动设置列宽')),
+    pendingAuto('view-size:auto-both', interfaceCopy('自动调整行高与列宽'))
+  ];
+}
+
 export function officeSheetViewItems(
   activeCell: string,
   freeze?: (frozenRows: number, frozenColumns: number) => void,
   freezeDisabled = false,
   setSelectedRowHeight?: (height: number) => void,
-  rowHeightDisabled = true
+  rowHeightDisabled = true,
+  resize?: (kind: SheetResizeKind) => void,
+  resizeDisabled = false
 ): Items {
   return [
     {
@@ -203,13 +237,7 @@ export function officeSheetViewItems(
             onClick: () => setSelectedRowHeight?.(height)
           }))
         },
-        ...pendingItems('view-size', [
-          interfaceCopy('自动设置行高'),
-          interfaceCopy('列宽设为…'),
-          interfaceCopy('恢复默认列宽'),
-          interfaceCopy('自动设置列宽'),
-          interfaceCopy('自动调整行高与列宽')
-        ])
+        ...officeSheetSizeItems(resize, resizeDisabled)
       ]
     },
     {

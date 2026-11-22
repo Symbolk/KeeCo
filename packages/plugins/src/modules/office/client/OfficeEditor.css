@@ -22,12 +22,15 @@
   min-height: 0;
   margin: 20px;
   display: flex;
-  align-items: center;
-  justify-content: center;
+  /* Zooming past the fit scale makes the page larger than the frame; keep it
+     scrollable. `margin: auto` on the page centres it while it fits and keeps
+     the top-left reachable once it overflows. */
+  overflow: auto;
 }
 .office-pdf-page {
   position: relative;
   flex: none;
+  margin: auto;
   background: white;
   box-shadow: 0 1px 5px #14253a14;
 }

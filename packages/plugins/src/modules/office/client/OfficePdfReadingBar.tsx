@@ -13,16 +13,26 @@ import {
 } from 'lucide-react';
 import { OfficePendingCommand } from './OfficeToolbarChrome';
 
+const ZOOM_MIN = 0.5;
+const ZOOM_MAX = 4;
+const ZOOM_STEP = 1.2;
+const clampZoom = (value: number) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, value));
+
 /** Reading controls belong below the page; changing pages never edits the PDF. */
 export function OfficePdfReadingBar({
   page,
   count,
   scale,
+  zoom,
+  onZoom,
   onPageChange
 }: {
   page: number;
   count: number;
   scale?: number;
+  /** Multiplier over the page-fit scale; 1 is fit-to-window. */
+  zoom?: number;
+  onZoom?: (zoom: number) => void;
   onPageChange: (page: number) => void;
 }) {
   const interfaceLanguage = useInterfaceLanguage();
@@ -107,13 +117,33 @@ export function OfficePdfReadingBar({
         role="group"
         aria-label={interfaceCopy('PDF 显示比例')}
       >
-        <OfficePendingCommand label={interfaceCopy('PDF 缩小')} icon={Minus} compact />
+        <Button
+          type="text"
+          size="small"
+          aria-label={interfaceCopy('PDF 缩小')}
+          title={interfaceCopy('缩小')}
+          disabled={!onZoom || (zoom ?? 1) <= ZOOM_MIN}
+          onClick={() => onZoom?.(clampZoom((zoom ?? 1) / ZOOM_STEP))}
+        >
+          <Minus size={14} />
+        </Button>
         <span className="office-pdf-zoom-value" title={interfaceCopy('适应页面')}>
-          {scale && Number.isFinite(scale)
-            ? `${Math.round(scale * 100)}%`
-            : interfaceCopy('适应页面')}
+          {zoom !== undefined && zoom !== 1
+            ? `${Math.round(zoom * 100)}%`
+            : scale && Number.isFinite(scale)
+              ? `${Math.round(scale * 100)}%`
+              : interfaceCopy('适应页面')}
         </span>
-        <OfficePendingCommand label={interfaceCopy('PDF 放大')} icon={Plus} compact />
+        <Button
+          type="text"
+          size="small"
+          aria-label={interfaceCopy('PDF 放大')}
+          title={interfaceCopy('放大')}
+          disabled={!onZoom || (zoom ?? 1) >= ZOOM_MAX}
+          onClick={() => onZoom?.(clampZoom((zoom ?? 1) * ZOOM_STEP))}
+        >
+          <Plus size={14} />
+        </Button>
       </div>
     </footer>
   );

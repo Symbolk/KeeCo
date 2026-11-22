@@ -1,4 +1,4 @@
-/* global document, innerWidth */
+/* global document, innerWidth, window */
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
@@ -48,7 +48,7 @@ const modelWire = createServer(async (req, res) => {
   if (JSON.stringify(body.messages).includes('隔离等待记录')) await heldModel;
   res.setHeader('content-type', 'text/event-stream');
   if (seen.filter((r) => r.stream).length === 1) {
-    const read = body.tools?.find((t) => /agent.*capabilities/.test(t.function?.name ?? ''));
+    const read = body.tools?.find((t) => t.function?.name === 'catalog_search');
     if (read) {
       res.end(
         `data: ${JSON.stringify({ choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: 'isolated-discovery', type: 'function', function: { name: read.function.name, arguments: '{}' } }] }, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] })}\n\ndata: [DONE]\n\n`
@@ -79,10 +79,10 @@ const config = configSchema.parse({
     localOrigin: origin,
     cookieName: `runtime_paths_${randomBytes(6).toString('hex')}`
   },
-  dev: { ui: { upstream: 'http://127.0.0.1:5173' } },
   logging: { level: 'error' }
 });
 const options = {
+  staticRoot: resolve('dist/client'),
   admissionRuns: true,
   hostKey: {
     id: 'runtime-paths',
@@ -92,7 +92,8 @@ const options = {
     close: async () => {}
   }
 };
-try {
+async function runAcceptance() {
+  const routingOnly = process.argv.includes('--routing-only');
   host = await startPersonalLocal(config, options);
   browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
@@ -117,7 +118,8 @@ try {
     assert.equal(response.status(), status, `${path}: ${await response.text()}`);
     return response.json();
   };
-  const me = await api('/api/v1/me');
+  const localProfile = await api('/api/v1/me');
+  const me = { tenantId: localProfile.scope.tenantId, id: localProfile.scope.userId };
   const scopes = (await api('/api/v1/memory/scopes')).scopes;
   const scope = { kind: 'personal', id: scopes.find((s) => s.kind === 'personal').id };
   const original = '请用简洁的中文回答。\n\n请用简洁的中文回答。\n\n保留测试项目约定。';
@@ -138,61 +140,67 @@ try {
   page.on('requestfailed', (request) =>
     console.error('[request]', request.url(), request.failure()?.errorText)
   );
-  await page.goto(origin + '/memory/personal');
-  const skip = page.getByRole('button', { name: '先看看工作台', exact: true });
-  await skip.waitFor();
-  await skip.click();
-  await skip.waitFor({ state: 'hidden' });
-  await page.getByRole('link', { name: '个人记忆', exact: true }).click();
-  await page.getByRole('button', { name: '整理记忆', exact: true }).click();
-  await page.getByRole('heading', { name: '整理后', exact: true }).waitFor();
-  await page.screenshot({ path: join(evidence, 'memory-proposal.png') });
-  await page.getByRole('button', { name: '审阅并保存', exact: true }).click();
   const editor = page.getByRole('dialog', { name: '编辑个人记忆', exact: true });
-  await editor.getByRole('button', { name: '保存', exact: true }).click();
-  await editor.waitFor({ state: 'hidden' });
-  let doc = await api(`/api/v1/memory/document?kind=personal&id=${scope.id}`);
-  assert.equal(doc.revision, 2);
-  assert.equal(doc.memory.text.split('请用简洁的中文回答。').length, 2);
-  await page.getByRole('button', { name: '版本历史', exact: true }).click();
-  await page.getByRole('combobox', { name: '版本', exact: true }).waitFor();
-  await page
-    .getByRole('dialog', { name: '版本历史', exact: true })
-    .getByRole('button', { name: /关闭|Close/ })
-    .click();
-  await page.getByRole('button', { name: '编辑记忆', exact: true }).click();
-  await editor.getByRole('textbox').fill('未保存草稿');
-  await api('/api/v1/memory/document', {
-    scope,
-    commandId: 'concurrent',
-    expectedRevision: 2,
-    memory: { text: '其他写入的最新内容' },
-    enabled: true,
-    private: true
-  });
-  await editor.getByRole('button', { name: '保存', exact: true }).click();
-  await editor.getByRole('alert').waitFor();
-  assert.equal(await editor.getByRole('textbox').inputValue(), '未保存草稿');
-  await editor.getByRole('button', { name: '对照最新版本', exact: true }).click();
-  await editor.getByText('其他写入的最新内容', { exact: true }).waitFor();
-  await editor.getByRole('button', { name: '基于最新版本继续编辑', exact: true }).click();
-  assert.equal(await editor.getByRole('textbox').inputValue(), '未保存草稿');
-  await editor.getByRole('textbox').fill('其他写入的最新内容\n\n未保存草稿');
-  await editor.getByRole('button', { name: '保存', exact: true }).click();
-  await editor.waitFor({ state: 'hidden' });
-  doc = await api(`/api/v1/memory/document?kind=personal&id=${scope.id}`);
-  assert.equal(doc.revision, 4);
-  assert.equal(doc.memory.text, '其他写入的最新内容\n\n未保存草稿');
-  await page.reload();
-  await page.getByText('其他写入的最新内容', { exact: true }).waitFor();
-  await page.getByRole('button', { name: '召回预览', exact: true }).click();
-  const preview = page.getByRole('dialog', { name: '召回预览', exact: true });
-  await preview.getByRole('textbox', { name: '预览问题' }).fill('我的偏好');
-  await preview.getByRole('button', { name: '预览', exact: true }).click();
-  await preview.getByText('已选入 · 私密', { exact: true }).waitFor();
-  await page.screenshot({ path: join(evidence, 'memory-recall.png') });
-  await preview.getByRole('button', { name: /关闭|Close/ }).click();
-  report.checks.push('记忆整理审阅、CAS 冲突保留草稿并对照最新版本合并保存、历史与召回预览');
+  let doc;
+  if (!routingOnly) {
+    await page.goto(origin + '/memory/personal');
+    const skip = page.getByRole('button', { name: '先看看工作台', exact: true });
+    const personalMemory = page.getByText('个人记忆', { exact: true });
+    await Promise.race([skip.waitFor(), personalMemory.waitFor()]);
+    if (await skip.isVisible()) {
+      await skip.click();
+      await page.goto(origin + '/memory/personal');
+    }
+    await personalMemory.click();
+    await page.getByRole('button', { name: '整理记忆', exact: true }).click();
+    await page.getByRole('heading', { name: '整理后', exact: true }).waitFor();
+    await page.screenshot({ path: join(evidence, 'memory-proposal.png') });
+    await page.getByRole('button', { name: '继续编辑', exact: true }).click();
+    await editor.getByRole('button', { name: '保存', exact: true }).click();
+    await editor.waitFor({ state: 'hidden' });
+    doc = await api(`/api/v1/memory/document?kind=personal&id=${scope.id}`);
+    assert.equal(doc.revision, 2);
+    assert.equal(doc.memory.text.split('请用简洁的中文回答。').length, 2);
+    await page.getByRole('button', { name: '版本历史', exact: true }).click();
+    await page.getByRole('combobox', { name: '版本', exact: true }).waitFor();
+    await page
+      .getByRole('dialog', { name: '版本历史', exact: true })
+      .getByRole('button', { name: /关闭|Close/ })
+      .click();
+    await page.getByRole('button', { name: '编辑记忆', exact: true }).click();
+    await editor.getByRole('textbox').fill('未保存草稿');
+    await api('/api/v1/memory/document', {
+      scope,
+      commandId: 'concurrent',
+      expectedRevision: 2,
+      memory: { text: '其他写入的最新内容' },
+      enabled: true,
+      private: true
+    });
+    await editor.getByRole('button', { name: '保存', exact: true }).click();
+    await editor.getByRole('alert').waitFor();
+    assert.equal(await editor.getByRole('textbox').inputValue(), '未保存草稿');
+    await editor.getByRole('button', { name: '对照最新版本', exact: true }).click();
+    await editor.getByText('其他写入的最新内容', { exact: true }).waitFor();
+    await editor.getByRole('button', { name: '基于最新版本继续编辑', exact: true }).click();
+    assert.equal(await editor.getByRole('textbox').inputValue(), '未保存草稿');
+    await editor.getByRole('textbox').fill('其他写入的最新内容\n\n未保存草稿');
+    await editor.getByRole('button', { name: '保存', exact: true }).click();
+    await editor.waitFor({ state: 'hidden' });
+    doc = await api(`/api/v1/memory/document?kind=personal&id=${scope.id}`);
+    assert.equal(doc.revision, 4);
+    assert.equal(doc.memory.text, '其他写入的最新内容\n\n未保存草稿');
+    await page.reload();
+    await page.getByText('其他写入的最新内容', { exact: true }).waitFor();
+    await page.getByRole('button', { name: '使用预览', exact: true }).click();
+    const preview = page.getByRole('dialog', { name: '记忆使用预览', exact: true });
+    await preview.getByRole('textbox', { name: '预览问题' }).fill('我的偏好');
+    await preview.getByRole('button', { name: '预览', exact: true }).click();
+    await preview.getByText('会使用 · 私密', { exact: true }).waitFor();
+    await page.screenshot({ path: join(evidence, 'memory-recall.png') });
+    await preview.getByRole('button', { name: /关闭|Close/ }).click();
+    report.checks.push('记忆整理审阅、CAS 冲突保留草稿并对照最新版本合并保存、历史与召回预览');
+  }
   const provider = await api(
     '/api/v1/model-providers?scope=own',
     {
@@ -222,9 +230,20 @@ try {
       )
     ).data;
   const large = await createModel('route-large', 0.01);
-  await createModel('route-small', 0.001);
+  const small = await createModel('route-small', 0.001);
   await api('/api/self/v1/models/default', { defaultModelId: large.id });
-  await page.goto(origin + '/settings?section=preferences');
+  await page.goto(origin + '/settings/models?tab=routing');
+  const welcome = page.getByRole('button', { name: '先看看工作台', exact: true });
+  if (routingOnly) {
+    await Promise.race([
+      welcome.waitFor(),
+      page.getByRole('radio', { name: '仅观察', exact: true }).waitFor()
+    ]);
+    if (await welcome.isVisible()) {
+      await welcome.click();
+      await page.goto(origin + '/settings/models?tab=routing');
+    }
+  }
   const choose = async (name, text) => {
     const control = page.getByRole('combobox', { name, exact: true });
     await control.click();
@@ -233,14 +252,16 @@ try {
       .filter({ hasText: new RegExp(`^${text}$`) })
       .click();
   };
-  await choose('自动路由', '仅观察');
-  const candidates = page.getByRole('combobox', { name: '候选模型', exact: true });
-  await candidates.click();
-  await page
-    .locator('.ant-select-dropdown:visible .ant-select-item-option-content')
-    .filter({ hasText: /route-small/ })
-    .click();
-  await candidates.press('Escape');
+  await page.getByRole('radio', { name: '仅观察', exact: true }).check();
+  await page.getByRole('radio', { name: '按预计费用', exact: true }).check();
+  const addCandidate = async (name) => {
+    await page.getByRole('combobox', { name: '候选模型', exact: true }).click();
+    await page
+      .locator('.ant-select-dropdown:visible .ant-select-item-option-content')
+      .filter({ hasText: name })
+      .click();
+  };
+  await addCandidate('route-small');
   await page
     .getByRole('region', { name: '模型路由', exact: true })
     .getByRole('button', { name: '保存', exact: true })
@@ -278,7 +299,15 @@ try {
   };
   const tracedRun = await submit();
   assert.equal(seen.find((r) => r.stream)?.model, 'route-large');
-  await choose('自动路由', '自动');
+  await page.getByRole('radio', { name: '自动', exact: true }).check();
+  await page.getByRole('radio', { name: '按我的顺序', exact: true }).check();
+  await addCandidate('route-large');
+  const rows = page.locator('[data-routing-key]');
+  await rows.first().getByRole('button', { name: '下移' }).click();
+  assert.equal(await rows.first().getAttribute('data-routing-key'), large.id);
+  await rows.nth(1).getByRole('button', { name: '拖动调整顺序' }).dragTo(rows.first());
+  assert.equal(await rows.first().getAttribute('data-routing-key'), small.id);
+
   await page
     .getByRole('region', { name: '模型路由', exact: true })
     .getByRole('button', { name: '保存', exact: true })
@@ -291,6 +320,103 @@ try {
   await submit(large.id);
   assert.ok(seen.slice(explicit).some((r) => r.stream && r.model === 'route-large'));
   report.checks.push('设置保存刷新、观察不切换、自动路由实际模型、显式选择优先');
+  async function verifyRetiredModel() {
+    // A provider can retire a model between visits. Its saved references keep
+    // their identity, and an automatic run can still use the next candidate.
+    const retained = (await api('/api/self/v1/models/routing')).settings;
+    const originalPin = await api(`/api/v1/models/${small.id}/publication-revisions`, {}, 201);
+    const pinnedAgent = await api(
+      '/api/v1/agents',
+      {
+        name: 'Pinned model',
+        spec: {
+          apiVersion: 'agent.tlaic.io/v1alpha1',
+          kind: 'Agent',
+          metadata: { key: 'pin-check', name: 'Pinned model' },
+          instructions: { system: 'Use the pinned model.' },
+          executionRequirements: {
+            deploymentTarget: 'platform',
+            networkPolicy: 'isolated',
+            sandboxProvider: ''
+          },
+          dependencyRequirements: [
+            { kind: 'model', id: 'language', revisionDigest: originalPin.revisionDigest }
+          ]
+        }
+      },
+      201
+    );
+    const pinnedFlow = await api('/api/v1/workflows', { name: 'Pinned workflow' }, 201);
+    const flowPath = '/api/v1/workflows/draft?workflowId=' + pinnedFlow.id;
+    const flow = await api(flowPath);
+    await api('/api/v1/workflows/draft/save?workflowId=' + pinnedFlow.id, {
+      expectedVersion: flow.version,
+      spec: {
+        ...flow.spec,
+        dependencyRequirements: [
+          ...flow.spec.dependencyRequirements,
+          { kind: 'model', id: 'language', revisionDigest: originalPin.revisionDigest }
+        ]
+      }
+    });
+    const agentPath = '/api/v1/agents/draft?agentId=' + pinnedAgent.id;
+    const savedDrafts = await Promise.all([api(agentPath), api(flowPath)]);
+    await api('/api/v1/models/update?scope=own&id=' + small.id, { status: 'disabled' });
+    await page.goto(origin + '/settings/models?tab=routing');
+    const retired = page.locator('[data-routing-key]').filter({ hasText: '模型已失效' });
+    await retired.getByText('路由会自动跳过此候选。').waitFor();
+    assert.equal(await page.getByRole('dialog').count(), 0);
+    assert.deepEqual((await api('/api/self/v1/models/routing')).settings, retained);
+    const afterRetirement = seen.length;
+    const fallbackRun = await submit();
+    assert.ok(seen.slice(afterRetirement).some((r) => r.stream && r.model === 'route-large'));
+    for (const [index, path] of [agentPath, flowPath].entries()) {
+      const read = await api(path);
+      assert.equal(read.modelCatalogIdsByRevision[originalPin.revisionDigest], small.id);
+      assert.deepEqual(read, savedDrafts[index]);
+    }
+    await page.setViewportSize({ width: 390, height: 1000 });
+    await page
+      .locator('.model-routing')
+      .screenshot({ path: join(evidence, 'routing-retired-390.png') });
+    const fallbackSession = fallbackRun.input.sessionContext.sessionId;
+    const currentUser = await api('/api/v1/me');
+    const draftKey =
+      'keeco.session.capabilities.' +
+      (currentUser.scope?.userId ?? currentUser.id) +
+      '.session:' +
+      fallbackSession;
+    await page.evaluate(
+      ({ key, id }) =>
+        window.localStorage.setItem(
+          key,
+          JSON.stringify({
+            modelId: id,
+            knowledgeBaseIds: [],
+            plugins: [],
+            executionOptions: {},
+            runtimeMode: null
+          })
+        ),
+      { key: draftKey, id: small.id }
+    );
+    await page.goto(origin + '/session/' + fallbackSession);
+    await page.getByText('模型已失效', { exact: true }).first().waitFor();
+    assert.equal(await page.getByRole('dialog').count(), 0);
+    assert.equal(
+      await page.evaluate((key) => JSON.parse(window.localStorage.getItem(key)).modelId, draftKey),
+      small.id
+    );
+    report.checks.push(
+      '供应商停用后原位提示失效，自动跳过并完成调用，智能体和工作流原固定版本保留'
+    );
+  }
+  if (routingOnly) {
+    await verifyRetiredModel();
+    assert.deepEqual(report.pageErrors, []);
+    report.passed = true;
+    return;
+  }
   const tracedSession = tracedRun.input.sessionContext.sessionId;
   let tracedItems, tracedCall;
   for (let i = 0; i < 50; i++) {
@@ -344,9 +470,6 @@ try {
     2,
     'Only entered nonempty memory calls create events'
   );
-  const processToggle = page.locator('.sess-process-toggle').first();
-  await processToggle.waitFor();
-  if ((await processToggle.getAttribute('aria-expanded')) === 'false') await processToggle.click();
   const memoryEvents = page.locator('.sess-memory-event');
   await memoryEvents.first().waitFor();
   assert.equal(await page.getByRole('button', { name: '使用的记忆', exact: true }).count(), 0);
@@ -355,15 +478,13 @@ try {
     await page.setViewportSize({ width, height: 1000 });
     for (let index = 0; index < 2; index++) {
       const event = memoryEvents.nth(index);
-      await event.locator('summary').focus();
-      await page.keyboard.press('Enter');
+      await event.locator('summary').press('Enter');
       await event.getByText('其他写入的最新内容\n\n未保存草稿', { exact: true }).waitFor();
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
       await page.screenshot({
         path: join(evidence, 'memory-event-' + width + '-' + index + '.png')
       });
-      await event.locator('summary').focus();
-      await page.keyboard.press('Enter');
+      await event.locator('summary').press('Enter');
       await event
         .getByText('其他写入的最新内容\n\n未保存草稿', { exact: true })
         .waitFor({ state: 'hidden' });
@@ -437,7 +558,7 @@ try {
   );
   await page.goto(origin + '/automations/new');
   await page.getByRole('textbox', { name: '任务名称', exact: true }).fill('记忆变更任务');
-  await page.getByRole('textbox', { name: '任务描述', exact: true }).fill('报告记忆已变化。');
+  await page.getByRole('textbox', { name: '任务内容', exact: true }).fill('报告记忆已变化。');
   await page.getByText('记忆变化时', { exact: true }).click();
   await choose('关注的记忆', '个人记忆');
   const taskResponse = page.waitForResponse(
@@ -459,8 +580,9 @@ try {
     ).length,
     0
   );
-  await page.getByRole('switch', { name: '暂停 记忆变更任务', exact: true }).click();
-  await page.getByRole('switch', { name: '开启 记忆变更任务', exact: true }).waitFor();
+  await page.getByRole('button', { name: '暂停任务', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '暂停任务', exact: true }).click();
+  await page.getByRole('button', { name: '恢复任务', exact: true }).waitFor();
   doc = await api(`/api/v1/memory/document?kind=personal&id=${scope.id}`);
   await api('/api/v1/memory/document', {
     scope,
@@ -480,8 +602,9 @@ try {
     ).length,
     0
   );
-  await page.getByRole('switch', { name: '开启 记忆变更任务', exact: true }).click();
-  await page.getByRole('switch', { name: '暂停 记忆变更任务', exact: true }).waitFor();
+  await page.getByRole('button', { name: '恢复任务', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '恢复任务', exact: true }).click();
+  await page.getByRole('button', { name: '暂停任务', exact: true }).waitFor();
   for (let i = 0; i < 150; i++) {
     await host.runtime.context.automation.runOnce();
     const runs = await host.runtime.context.automation.listRuns(
@@ -512,7 +635,7 @@ try {
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 1000 });
     await page.goto(origin + '/memory/personal');
-    await page.getByRole('link', { name: '个人记忆', exact: true }).click();
+    await page.getByText('个人记忆', { exact: true }).click();
     await page.getByRole('button', { name: '编辑记忆', exact: true }).waitFor();
     const editButton = page.getByRole('button', { name: '编辑记忆', exact: true });
     const bounds = await editButton.boundingBox();
@@ -528,8 +651,8 @@ try {
       )
     );
     await page.screenshot({ path: join(evidence, `memory-${width}.png`) });
-    await page.goto(origin + '/settings?section=preferences');
-    await page.getByRole('combobox', { name: '自动路由', exact: true }).waitFor();
+    await page.goto(origin + '/settings/models?tab=routing');
+    await page.getByRole('radio', { name: '自动', exact: true }).waitFor();
     assert.ok(
       await page.evaluate(
         () => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth + 1
@@ -595,16 +718,16 @@ try {
     '统一管理入口停用记忆后，读写/整理/调用记录拒绝且新调用不注入；从不可用页面可进入管理并恢复原数据'
   );
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.goto(origin + '/settings?section=preferences');
-  await page.getByRole('combobox', { name: '自动路由', exact: true }).waitFor();
+  await page.goto(origin + '/settings/models?tab=routing');
+  await page.getByRole('radio', { name: '自动', exact: true }).waitFor();
   const beforeState = await api('/api/v1/ui-plugins');
   assert.deepEqual(await api('/api/v1/ui-plugins'), beforeState);
   const enableRouting = await disablePlugin('model-routing');
   await api('/api/self/v1/models/routing', undefined, 503);
   await page.getByText('插件已停用或暂不可用').first().waitFor();
-  assert.equal(await page.getByRole('combobox', { name: '自动路由', exact: true }).count(), 0);
+  assert.equal(await page.getByRole('radio', { name: '自动', exact: true }).count(), 0);
   await enableRouting();
-  await page.getByRole('combobox', { name: '自动路由', exact: true }).waitFor();
+  await page.getByRole('radio', { name: '自动', exact: true }).waitFor();
   const afterState = await api('/api/v1/ui-plugins');
   assert.notEqual(
     beforeState.bindings.find((b) => b.pluginKey === 'keeco.model-routing').generation,
@@ -770,9 +893,13 @@ try {
   const revoked = await api(traceUrl, undefined, 403);
   assert.ok(!JSON.stringify(revoked).includes('其他写入的最新内容'));
   report.checks.push('重启后历史记录仍可读、会话成员撤销后接口拒绝且无记忆正文泄漏');
+  await verifyRetiredModel();
   assert.deepEqual(report.pageErrors, []);
   report.checks.push('1440/390 像素布局、编辑按钮完整可见、键盘打开与关闭编辑器');
   report.passed = true;
+}
+try {
+  await runAcceptance();
 } catch (error) {
   report.error = String(error.stack ?? error);
   await page?.screenshot({ path: join(evidence, 'failure.png') }).catch(() => {});

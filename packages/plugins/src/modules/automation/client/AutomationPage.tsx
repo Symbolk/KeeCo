@@ -202,6 +202,12 @@ export default function AutomationPage() {
     next.set('runId', id);
     return location.pathname + '?' + next.toString();
   };
+  const allRunsPath = (id: string) => {
+    const next = new URLSearchParams(searchParams);
+    next.set('tab', 'runs');
+    next.set('taskId', id);
+    return '/automations?' + next.toString();
+  };
   const activeTask = detailQuery.data
     ? fromAutomationTaskWire(
         detailQuery.data,
@@ -389,13 +395,17 @@ export default function AutomationPage() {
             </PrimaryActionButton>
           )}
           {detailView && !runId && activeTask && (
-            <Button variant="outlined" onClick={() => openEditor(activeTask)}>
+            <PrimaryActionButton onClick={() => openEditor(activeTask)}>
               {interfaceCopy('编辑')}
-            </Button>
+            </PrimaryActionButton>
           )}
         </div>
       </WindowToolbar>
-      <div className="automation-shell">
+      <div
+        className={
+          detailView && !runId ? 'automation-shell automation-task-shell' : 'automation-shell'
+        }
+      >
         {directory && (
           <ViewTabs
             id={tabsId}
@@ -443,12 +453,7 @@ export default function AutomationPage() {
                 runPath={runPath}
                 onToggleEnabled={(task, enabled) => toggleEnabled(task, enabled)}
                 onRemove={(task) => removeTaskDirect(task)}
-                onAllRuns={(task) => {
-                  const next = new URLSearchParams(searchParams);
-                  next.set('tab', 'runs');
-                  next.set('taskId', task.id);
-                  navigate('/automations?' + next.toString());
-                }}
+                allRunsPath={allRunsPath(activeTask.id)}
                 onEnablementNotice={(text) => void message.info(text)}
               />
             ) : detailQuery.isLoading ? (

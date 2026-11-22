@@ -689,6 +689,8 @@ export default function SessionComposerAdapter({
   const externalProvider = agentId?.startsWith('external:')
     ? externalAgentSelectionSchema.safeParse(agentId.slice('external:'.length)).data
     : undefined;
+  const fixedModelExpired =
+    !remoteSession && !agentId && modelId !== 'auto' && models.selectedModelUnavailable;
   const nativeHistory = session.state.session?.externalAgent;
   const pendingAuthorizedSend = useRef<
     { scope: string; value: string; provider: string } | undefined
@@ -1801,12 +1803,13 @@ export default function SessionComposerAdapter({
           (model.modelCatalogId || model.modelId) ===
           (modelId === 'auto' ? defaultModel.data?.effectiveModelId : modelId)
       );
-      const controls = new Set(
-        resolveModelParameterProfile(
-          selectedModel?.protocolCapabilities,
-          selectedModel?.nativeProtocols
-        )?.controls.map((control) => control.id) ?? []
+      const profile = resolveModelParameterProfile(
+        selectedModel?.protocolCapabilities,
+        selectedModel?.nativeProtocols
       );
+      const controls = new Map(profile?.controls.map((control) => [control.id, control]));
+      const supportsOption = (id: string, value: string | undefined) =>
+        controls.get(id)?.options?.some((option) => option.value === value);
       // Display defaults are not portable provider parameters. Submit only
       // controls advertised by the currently selected model, including after
       // restoring a draft or switching away from another provider.
@@ -1821,14 +1824,26 @@ export default function SessionComposerAdapter({
             ? { taskMode: executionOptions.taskMode }
             : {}),
         approvalMode: executionOptions.approvalMode,
-        ...(controls.has('reasoning.effort')
+        ...(supportsOption(
+          'reasoning.effort',
+          executionOptions.thinkingEffort === 'standard'
+            ? 'medium'
+            : executionOptions.thinkingEffort
+        )
           ? { thinkingEffort: executionOptions.thinkingEffort }
           : {}),
-        ...(controls.has('execution.speed')
+        ...(supportsOption('execution.speed', executionOptions.speedPreference)
           ? { speedPreference: executionOptions.speedPreference }
           : {}),
         modelParameters: Object.fromEntries(
-          Object.entries(executionOptions.modelParameters ?? {}).filter(([id]) => controls.has(id))
+          Object.entries(executionOptions.modelParameters ?? {}).filter(([id, value]) => {
+            const control = controls.get(id);
+            return (
+              control &&
+              (control.widget !== 'select' ||
+                control.options?.some((option) => option.value === value))
+            );
+          })
         )
       };
       if (!reviewedPlan && documentReferences.length) {
@@ -2948,6 +2963,7 @@ export default function SessionComposerAdapter({
             submitDisabled={
               pickingFolder ||
               draftModelUnavailable ||
+              (sendMode === 'advance' && fixedModelExpired) ||
               skillLaunchBlocked ||
               (sendMode === 'advance' && skillCompositionChanged) ||
               compaction.pending ||
@@ -2958,6 +2974,7 @@ export default function SessionComposerAdapter({
             models={models.data ?? []}
             modelsLoading={models.isFetching}
             modelsError={models.error ? interfaceCopy('模型目录读取失败，请重试。') : undefined}
+            modelExpired={fixedModelExpired}
             modelUnavailableReason={
               !externalProvider && modelId === 'auto' ? defaultModel.errorMessage : undefined
             }

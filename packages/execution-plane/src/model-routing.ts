@@ -1,6 +1,7 @@
 import { Service, type Context, type Plugin } from '@keeco/cordis';
 import { modelRoutingSettingsSchema, type ModelRoutingSettings } from '@keeco/contracts';
 import {
+  PRIORITY_MODEL_SELECTION,
   sealModelDispatchInput,
   type ModelSelectionInput,
   type ModelSelectionResult
@@ -78,20 +79,34 @@ export class ModelRoutingService extends Service implements SessionModelSelectio
     const input = await this.options.candidates(
       previous ? { ...request, explicitKey: previous.applied.key } : request,
       previous
-        ? { ...settings, candidates: [...new Set([...settings.candidates, previous.applied.key])] }
+        ? {
+            ...settings,
+            strategy:
+              previous.applied.receipt.id === PRIORITY_MODEL_SELECTION.id ? 'priority' : 'cost',
+            candidates: [...new Set([...settings.candidates, previous.applied.key])]
+          }
         : settings
     );
     active.throwIfAborted();
     const selection = this.ctx.get('modelSelection');
     if (!selection) throw new Error('model_selection_unavailable');
+    const pin = settings.strategy === 'priority' ? PRIORITY_MODEL_SELECTION : undefined;
     if (previous) {
-      await selection.select({ ...input, explicitKey: previous.applied.key }, active);
+      await selection.select(
+        { ...input, explicitKey: previous.applied.key },
+        active,
+        previous.applied.receipt
+      );
       return previous.applied;
     }
-    const selected = await selection.select(input, active);
+    const selected = await selection.select(
+      { ...input, orderedKeys: settings.candidates },
+      active,
+      pin
+    );
     const applied =
       settings.mode === 'observe'
-        ? await selection.select({ ...input, explicitKey: input.defaultKey }, active)
+        ? await selection.select({ ...input, explicitKey: input.defaultKey }, active, pin)
         : selected;
     active.throwIfAborted();
     const retained = await this.options.store.retain(account, request.idempotencyKey, {
@@ -103,7 +118,11 @@ export class ModelRoutingService extends Service implements SessionModelSelectio
     });
     if (retained.digest !== digest) throw new Error('model_routing_idempotency_conflict');
     active.throwIfAborted();
-    await selection.select({ ...input, explicitKey: retained.applied.key }, active);
+    await selection.select(
+      { ...input, explicitKey: retained.applied.key },
+      active,
+      retained.applied.receipt
+    );
     return retained.applied;
   }
 }

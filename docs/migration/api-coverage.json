@@ -1,6 +1,6 @@
 {
   "ledgerVersion": 1,
-  "updatedAt": "2026-11-21T18:30:57.638Z",
+  "updatedAt": "2026-11-22T02:34:23.024Z",
   "source": {
     "frontendScan": [
       "src/client/shared",
@@ -8675,16 +8675,21 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/model-routing/client/ModelRoutingSettings.tsx",
-          "line": 46,
+          "line": 61,
           "group": "query",
           "anchor": "/api/self/v1/models/routing"
         }
       ],
       "node": {
-        "locator": "apps/api/src/model-routing.ts:217",
+        "locator": "apps/api/src/model-routing.ts:260",
         "route": "GET /api/self/v1/models/routing"
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/runtime-user-paths.test.ts"
+        }
+      ],
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": ["no-test-locator-found"],
@@ -8705,16 +8710,21 @@
       "frontendCallers": [
         {
           "file": "packages/plugins/src/modules/model-routing/client/ModelRoutingSettings.tsx",
-          "line": 52,
+          "line": 68,
           "group": "save",
           "anchor": "/api/self/v1/models/routing"
         }
       ],
       "node": {
-        "locator": "apps/api/src/model-routing.ts:218",
+        "locator": "apps/api/src/model-routing.ts:261",
         "route": "POST /api/self/v1/models/routing"
       },
-      "evidence": [],
+      "evidence": [
+        {
+          "kind": "test-locator",
+          "ref": "tests/runtime-user-paths.test.ts"
+        }
+      ],
       "status": "implemented-unverified",
       "statusReason": null,
       "gaps": ["no-test-locator-found"],
@@ -10103,7 +10113,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/ProfileUnifiedConnection.tsx",
-          "line": 336,
+          "line": 366,
           "group": "ProfileUnifiedConnection",
           "anchor": "/api/v1/account/"
         }
@@ -10515,7 +10525,7 @@
       "frontendCallers": [
         {
           "file": "src/client/app/pages/ProfileUnifiedConnection.tsx",
-          "line": 336,
+          "line": 366,
           "group": "ProfileUnifiedConnection",
           "anchor": "/api/v1/account/"
         }
@@ -10878,7 +10888,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/app.ts:12285",
+        "locator": "apps/api/src/app.ts:12284",
         "route": "GET /api/v1/account/devices/presence"
       },
       "evidence": [
@@ -11783,7 +11793,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-platform.ts:132",
+        "locator": "apps/api/src/agent-platform.ts:134",
         "route": "GET /api/v1/agents"
       },
       "evidence": [
@@ -11840,7 +11850,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-platform.ts:162",
+        "locator": "apps/api/src/agent-platform.ts:164",
         "route": "POST /api/v1/agents"
       },
       "evidence": [
@@ -11932,7 +11942,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:641",
+        "locator": "apps/api/src/workflows.ts:651",
         "route": "POST /api/v1/agents/bound-workflow/delete"
       },
       "evidence": [
@@ -11973,7 +11983,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:622",
+        "locator": "apps/api/src/workflows.ts:632",
         "route": "POST /api/v1/agents/bound-workflow/upsert"
       },
       "evidence": [
@@ -12485,7 +12495,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-platform.ts:205",
+        "locator": "apps/api/src/agent-platform.ts:207",
         "route": "GET /api/v1/agents/detail"
       },
       "evidence": [
@@ -12530,7 +12540,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-platform.ts:218",
+        "locator": "apps/api/src/agent-platform.ts:220",
         "route": "GET /api/v1/agents/draft"
       },
       "evidence": [
@@ -12644,7 +12654,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-platform.ts:258",
+        "locator": "apps/api/src/agent-platform.ts:268",
         "route": "GET /api/v1/agents/draft/editor-document"
       },
       "evidence": [
@@ -12685,7 +12695,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-platform.ts:268",
+        "locator": "apps/api/src/agent-platform.ts:278",
         "route": "POST /api/v1/agents/draft/editor-document/update"
       },
       "evidence": [
@@ -12722,7 +12732,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-platform.ts:228",
+        "locator": "apps/api/src/agent-platform.ts:238",
         "route": "POST /api/v1/agents/draft/update"
       },
       "evidence": [
@@ -13016,7 +13026,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-platform.ts:299",
+        "locator": "apps/api/src/agent-platform.ts:309",
         "route": "GET /api/v1/agents/revisions"
       },
       "evidence": [
@@ -13057,7 +13067,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/agent-platform.ts:312",
+        "locator": "apps/api/src/agent-platform.ts:322",
         "route": "GET /api/v1/agents/revisions/detail"
       },
       "evidence": [
@@ -17176,7 +17186,7 @@
         },
         {
           "file": "src/client/app/session/SessionComposerAdapter.tsx",
-          "line": 710,
+          "line": 711,
           "group": "SessionComposerAdapter",
           "anchor": "/api/v1/external-agents/"
         }
@@ -34388,7 +34398,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:500",
+        "locator": "apps/api/src/standard-plugin-import.ts:486",
         "route": "POST /api/v1/standard-plugins/builtins/:key/install"
       },
       "evidence": [
@@ -34443,7 +34453,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:490",
+        "locator": "apps/api/src/standard-plugin-import.ts:476",
         "route": "GET /api/v1/standard-plugins/builtins/{key}/server"
       },
       "evidence": [
@@ -34492,7 +34502,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:464",
+        "locator": "apps/api/src/standard-plugin-import.ts:450",
         "route": "GET /api/v1/standard-plugins/builtins/memory/server"
       },
       "evidence": [
@@ -34537,7 +34547,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:320",
+        "locator": "apps/api/src/standard-plugin-import.ts:306",
         "route": "GET /api/v1/standard-plugins/capabilities"
       },
       "evidence": [
@@ -34584,7 +34594,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:332",
+        "locator": "apps/api/src/standard-plugin-import.ts:318",
         "route": "GET /api/v1/standard-plugins/cordis"
       },
       "evidence": [],
@@ -34899,7 +34909,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:847",
+        "locator": "apps/api/src/standard-plugin-import.ts:833",
         "route": "POST /api/v1/standard-plugins/imports"
       },
       "evidence": [
@@ -34972,7 +34982,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:602",
+        "locator": "apps/api/src/standard-plugin-import.ts:588",
         "route": "GET /api/v1/standard-plugins/installations"
       },
       "evidence": [
@@ -35027,7 +35037,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:935",
+        "locator": "apps/api/src/standard-plugin-import.ts:921",
         "route": "POST /api/v1/standard-plugins/installations"
       },
       "evidence": [
@@ -35082,7 +35092,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:1098",
+        "locator": "apps/api/src/standard-plugin-import.ts:1084",
         "route": "POST /api/v1/standard-plugins/installations/:id/{action}"
       },
       "evidence": [
@@ -35401,7 +35411,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:739",
+        "locator": "apps/api/src/standard-plugin-import.ts:725",
         "route": "GET /api/v1/standard-plugins/mcp-registrations"
       },
       "evidence": [
@@ -35452,7 +35462,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:824",
+        "locator": "apps/api/src/standard-plugin-import.ts:810",
         "route": "POST /api/v1/standard-plugins/mcp-registrations"
       },
       "evidence": [
@@ -35563,7 +35573,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:658",
+        "locator": "apps/api/src/standard-plugin-import.ts:644",
         "route": "GET /api/v1/standard-plugins/mcp-registry"
       },
       "evidence": [
@@ -35610,7 +35620,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:688",
+        "locator": "apps/api/src/standard-plugin-import.ts:674",
         "route": "GET /api/v1/standard-plugins/mcp-registry/client-installations"
       },
       "evidence": [],
@@ -35646,7 +35656,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:703",
+        "locator": "apps/api/src/standard-plugin-import.ts:689",
         "route": "POST /api/v1/standard-plugins/mcp-registry/framework"
       },
       "evidence": [
@@ -35697,7 +35707,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:340",
+        "locator": "apps/api/src/standard-plugin-import.ts:326",
         "route": "GET /api/v1/standard-plugins/packages"
       },
       "evidence": [
@@ -35752,7 +35762,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:449",
+        "locator": "apps/api/src/standard-plugin-import.ts:435",
         "route": "GET /api/v1/standard-plugins/packages/:id/skill-document"
       },
       "evidence": [
@@ -35787,7 +35797,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/standard-plugin-import.ts:593",
+        "locator": "apps/api/src/standard-plugin-import.ts:579",
         "route": "GET /api/v1/standard-plugins/updates"
       },
       "evidence": [
@@ -35861,7 +35871,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/local-entry.ts:3093",
+        "locator": "apps/api/src/local-entry.ts:3095",
         "route": "GET /api/v1/system/local-performance"
       },
       "evidence": [
@@ -38070,7 +38080,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:399",
+        "locator": "apps/api/src/workflows.ts:401",
         "route": "GET /api/v1/workflows"
       },
       "evidence": [
@@ -38127,7 +38137,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:413",
+        "locator": "apps/api/src/workflows.ts:415",
         "route": "POST /api/v1/workflows"
       },
       "evidence": [
@@ -38184,7 +38194,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:334",
+        "locator": "apps/api/src/workflows.ts:336",
         "route": "GET /api/v1/workflows/approvers"
       },
       "evidence": [
@@ -38223,7 +38233,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:374",
+        "locator": "apps/api/src/workflows.ts:376",
         "route": "GET /api/v1/workflows/authorization-mode"
       },
       "evidence": [
@@ -38264,7 +38274,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:379",
+        "locator": "apps/api/src/workflows.ts:381",
         "route": "POST /api/v1/workflows/authorization-mode"
       },
       "evidence": [
@@ -38305,7 +38315,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:658",
+        "locator": "apps/api/src/workflows.ts:668",
         "route": "POST /api/v1/workflows/candidates"
       },
       "evidence": [
@@ -38350,7 +38360,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:712",
+        "locator": "apps/api/src/workflows.ts:722",
         "route": "POST /api/v1/workflows/candidates/admission-decisions"
       },
       "evidence": [
@@ -38395,7 +38405,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:734",
+        "locator": "apps/api/src/workflows.ts:744",
         "route": "POST /api/v1/workflows/candidates/admission-decisions/revocations"
       },
       "evidence": [
@@ -38471,7 +38481,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:677",
+        "locator": "apps/api/src/workflows.ts:687",
         "route": "POST /api/v1/workflows/candidates/validations"
       },
       "evidence": [
@@ -38516,7 +38526,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:929",
+        "locator": "apps/api/src/workflows.ts:939",
         "route": "POST /api/v1/workflows/debug-runtime-revisions/executions"
       },
       "evidence": [
@@ -38573,7 +38583,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:874",
+        "locator": "apps/api/src/workflows.ts:884",
         "route": "POST /api/v1/workflows/debug-snapshots"
       },
       "evidence": [
@@ -38622,7 +38632,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:889",
+        "locator": "apps/api/src/workflows.ts:899",
         "route": "POST /api/v1/workflows/debug-snapshots/runtime-revisions"
       },
       "evidence": [
@@ -38671,7 +38681,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:472",
+        "locator": "apps/api/src/workflows.ts:474",
         "route": "GET /api/v1/workflows/detail"
       },
       "evidence": [
@@ -38712,7 +38722,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:506",
+        "locator": "apps/api/src/workflows.ts:508",
         "route": "GET /api/v1/workflows/draft"
       },
       "evidence": [
@@ -38761,7 +38771,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:516",
+        "locator": "apps/api/src/workflows.ts:526",
         "route": "POST /api/v1/workflows/draft/save"
       },
       "evidence": [
@@ -38810,7 +38820,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:536",
+        "locator": "apps/api/src/workflows.ts:546",
         "route": "GET /api/v1/workflows/editor-document"
       },
       "evidence": [
@@ -38851,7 +38861,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:546",
+        "locator": "apps/api/src/workflows.ts:556",
         "route": "POST /api/v1/workflows/editor-document/save"
       },
       "evidence": [
@@ -38892,7 +38902,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:438",
+        "locator": "apps/api/src/workflows.ts:440",
         "route": "POST /api/v1/workflows/imports"
       },
       "evidence": [
@@ -38929,7 +38939,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:807",
+        "locator": "apps/api/src/workflows.ts:817",
         "route": "GET /api/v1/workflows/releases"
       },
       "evidence": [
@@ -38974,7 +38984,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:761",
+        "locator": "apps/api/src/workflows.ts:771",
         "route": "POST /api/v1/workflows/releases"
       },
       "evidence": [
@@ -39019,7 +39029,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:829",
+        "locator": "apps/api/src/workflows.ts:839",
         "route": "POST /api/v1/workflows/releases/revocations"
       },
       "evidence": [
@@ -39060,7 +39070,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:485",
+        "locator": "apps/api/src/workflows.ts:487",
         "route": "POST /api/v1/workflows/rename"
       },
       "evidence": [
@@ -39101,7 +39111,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:577",
+        "locator": "apps/api/src/workflows.ts:587",
         "route": "GET /api/v1/workflows/revisions"
       },
       "evidence": [
@@ -39138,7 +39148,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:590",
+        "locator": "apps/api/src/workflows.ts:600",
         "route": "GET /api/v1/workflows/revisions/detail"
       },
       "evidence": [
@@ -39181,7 +39191,7 @@
         }
       ],
       "node": {
-        "locator": "apps/api/src/workflows.ts:855",
+        "locator": "apps/api/src/workflows.ts:865",
         "route": "GET /api/v1/workflows/runtime-revisions/detail"
       },
       "evidence": [
@@ -45847,13 +45857,13 @@
       "method": "GET",
       "path": "/api/v1/agents/draft/validation",
       "matchPath": "/api/v1/agents/draft/validation",
-      "locator": "apps/api/src/agent-platform.ts:288"
+      "locator": "apps/api/src/agent-platform.ts:298"
     },
     {
       "method": "POST",
       "path": "/api/v1/agents/revisions/pin",
       "matchPath": "/api/v1/agents/revisions/pin",
-      "locator": "apps/api/src/agent-platform.ts:326"
+      "locator": "apps/api/src/agent-platform.ts:336"
     },
     {
       "method": "GET",
@@ -45865,19 +45875,19 @@
       "method": "GET",
       "path": "/api/v1/system",
       "matchPath": "/api/v1/system",
-      "locator": "apps/api/src/app.ts:7232"
+      "locator": "apps/api/src/app.ts:7229"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/events",
       "matchPath": "/api/v1/monitor/events",
-      "locator": "apps/api/src/app.ts:7243"
+      "locator": "apps/api/src/app.ts:7240"
     },
     {
       "method": "GET",
       "path": "/api/v1/monitor/stream",
       "matchPath": "/api/v1/monitor/stream",
-      "locator": "apps/api/src/app.ts:12674"
+      "locator": "apps/api/src/app.ts:12673"
     },
     {
       "method": "POST",
@@ -47437,31 +47447,31 @@
       "method": "GET",
       "path": "/api/v1/standard-plugins/packages/:id/icons/:artifactId",
       "matchPath": "/api/v1/standard-plugins/packages/{}/icons/{}",
-      "locator": "apps/api/src/standard-plugin-import.ts:432"
+      "locator": "apps/api/src/standard-plugin-import.ts:418"
     },
     {
       "method": "POST",
       "path": "/api/v1/standard-plugins/packages/:id/code-approval",
       "matchPath": "/api/v1/standard-plugins/packages/{}/code-approval",
-      "locator": "apps/api/src/standard-plugin-import.ts:924"
+      "locator": "apps/api/src/standard-plugin-import.ts:910"
     },
     {
       "method": "GET",
       "path": "/api/v1/standard-plugins/installations/:id/providers",
       "matchPath": "/api/v1/standard-plugins/installations/{}/providers",
-      "locator": "apps/api/src/standard-plugin-import.ts:972"
+      "locator": "apps/api/src/standard-plugin-import.ts:958"
     },
     {
       "method": "GET",
       "path": "/api/v1/standard-plugins/installations/:id/access",
       "matchPath": "/api/v1/standard-plugins/installations/{}/access",
-      "locator": "apps/api/src/standard-plugin-import.ts:1001"
+      "locator": "apps/api/src/standard-plugin-import.ts:987"
     },
     {
       "method": "GET",
       "path": "/api/v1/standard-plugins/installations/:id",
       "matchPath": "/api/v1/standard-plugins/installations/{}",
-      "locator": "apps/api/src/standard-plugin-import.ts:1091"
+      "locator": "apps/api/src/standard-plugin-import.ts:1077"
     },
     {
       "method": "POST",
@@ -47767,13 +47777,13 @@
       "method": "GET",
       "path": "/api/v1/workflows/draft/validation",
       "matchPath": "/api/v1/workflows/draft/validation",
-      "locator": "apps/api/src/workflows.ts:566"
+      "locator": "apps/api/src/workflows.ts:576"
     },
     {
       "method": "POST",
       "path": "/api/v1/workflows/revisions/pin",
       "matchPath": "/api/v1/workflows/revisions/pin",
-      "locator": "apps/api/src/workflows.ts:604"
+      "locator": "apps/api/src/workflows.ts:614"
     }
   ],
   "review": {

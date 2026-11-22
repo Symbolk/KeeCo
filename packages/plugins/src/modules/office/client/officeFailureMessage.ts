@@ -24,9 +24,7 @@ export function officeFailureMessage(reason: unknown, fallback = '文档操作�
         ? String((body as { message: unknown }).message ?? '')
         : '';
     const message = bodyMessage || (reason instanceof Error ? reason.message : '');
-    return /[㐀-鿿]/u.test(message)
-      ? message
-      : '修改内容无法提交，请检查所选内容后重试';
+    return /[㐀-鿿]/u.test(message) ? message : '修改内容无法提交，请检查所选内容后重试';
   }
   if (code === 'permission_denied' || code === 'forbidden') return '当前没有操作这份文件的权限';
   return reason instanceof Error ? reason.message : fallback;

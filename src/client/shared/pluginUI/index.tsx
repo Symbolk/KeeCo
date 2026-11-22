@@ -5,7 +5,10 @@ import type { SessionConnectionRequiredCardProps } from '@keeco/shared/pluginUI/
 /** Host facts only; surface presence never conveys resource authority. */
 export interface SurfaceProps {
   connection?: SessionConnectionRequiredCardProps;
-  settings?: { subjectId?: string; models: { value: string; label: string; disabled?: boolean }[] };
+  settings?: {
+    subjectId?: string;
+    models?: { value: string; label: string; disabled?: boolean }[];
+  };
   turn?: { calls: readonly { itemId: string; sessionId: string; kind?: string }[] };
   event?: { kind: 'memory'; sessionId: string; callItemId: string };
   project?: { id: string; active: boolean; onBrowse?: () => void };

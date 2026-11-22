@@ -9,7 +9,7 @@ import { ArtifactService, FsBlobStore, SqliteArtifactMetaStore } from '@keeco/ar
 import { DocumentHostAttachments } from '@keeco/execution-plane';
 import type { DataInvocation, VersionRef } from '@keeco/plugins/data';
 import { SqliteFileCatalog } from '../packages/plugins/src/modules/files/sqlite.js';
-import { localDataResources } from '../apps/api/src/local-data-resources.js';
+import { localDataResources } from '@keeco/plugins/data/host/resources';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];

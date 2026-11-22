@@ -1,33 +1,33 @@
-import { declaredBundleAccess, type BundleAccessHost } from './declared-bundle-access.js';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { KeyObject } from 'node:crypto';
-import type { SqliteDatabase } from '@keeco/storage';
-import type { ArtifactService, ArtifactReferenceRetainer } from '@keeco/artifacts';
+import type { ArtifactReferenceRetainer, ArtifactService } from '@keeco/artifacts';
+import { PackageStore, type RuntimeHostPeer } from '@keeco/harness';
 import {
+  BundleHostOwner,
+  sqlitePluginArtifactRetainer,
   SqliteStandardPluginStore,
   StandardPluginService,
-  TrustedServiceOwner,
-  BundleHostOwner,
-  type BundleHost,
   trustedServiceArtifactRetainer,
-  sqlitePluginArtifactRetainer,
+  TrustedServiceOwner,
+  type BundleHost,
   type StandardActor,
   type StandardAuthority,
   type TrustedServicePin
 } from '@keeco/plugin-platform';
+import type { Composition } from '@keeco/plugins/composition';
+import { linkeeMemOffer } from '@keeco/plugins/memory/host/offer';
+import type { SqliteDatabase } from '@keeco/storage';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { KeyObject } from 'node:crypto';
+import { join } from 'node:path';
+import { HostBundleOwner, selectBundleOwner, type HostBundle } from './builtin-bundles.js';
+import { nativeHostServices } from './cordis-native-services.js';
+import { declaredBundleAccess, type BundleAccessHost } from './declared-bundle-access.js';
+import { localPluginOwner } from './local-plugin-owner.js';
+import { PluginClientAssets } from './plugin-client-assets.js';
+import { registerPluginMarketRoutes } from './plugin-market.js';
 import {
   registerStandardPluginRoutes,
   type StandardPluginRoutesOptions
 } from './standard-plugin-import.js';
-import { PluginClientAssets } from './plugin-client-assets.js';
-import { PackageStore, type RuntimeHostPeer } from '@keeco/harness';
-import { join } from 'node:path';
-import { localPluginOwner } from './local-plugin-owner.js';
-import { registerPluginMarketRoutes } from './plugin-market.js';
-import { nativeHostServices } from './cordis-native-services.js';
-import { HostBundleOwner, selectBundleOwner, type HostBundle } from './builtin-bundles.js';
-import { linkeeMemOffer } from './linkeemem-offer.js';
-import type { Composition } from '@keeco/plugins/composition';
 
 /** Explicit composition root. First-party keys and verified accounts come from the host, never package inputs.
  * Can be mounted in an isolated personal-local host without changing Harness or daily user data. */

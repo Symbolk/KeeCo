@@ -1,123 +1,107 @@
-import { assetLocalization } from '@keeco/contracts';
-import { isDeepStrictEqual } from 'node:util';
-import { AsyncLocalStorage } from 'node:async_hooks';
-import { z } from 'zod';
-import { newEntityId } from '@keeco/ids';
-import type { FastifyInstance, FastifyReply } from 'fastify';
-import { StandardPluginError } from '@keeco/plugin-platform';
-import type { SqliteDatabase } from '@keeco/storage';
-import { PersonalSkillOwner, type SkillService } from '@keeco/skills';
-import type { ArtifactService, ArtifactReferenceRetainer } from '@keeco/artifacts';
-import type { DocumentStore, DocumentAttachments } from '@keeco/document';
-import type { AttachmentTextExtraction } from '@keeco/plugins/documents';
-import type { DataProjectFilesPort } from './local-data-project-files.js';
-import { localDataResources } from './local-data-resources.js';
-import { createDataDirectoryCallCompletion } from './local-data-directory-call.js';
-import { dataArchiveSource } from './local-data-archives.js';
-import {
-  createDataSourceEvidence,
-  validateDataDirectoryEvidence,
-  type DataSourceEvidence
-} from './local-data-source-evidence.js';
-import {
-  createLocalDataModelSourceValidator,
-  type DataModelSourcePorts
-} from './local-data-model-sources.js';
-import {
-  createDataHistorySourceAuthorizer,
-  createDataMaintenanceSourceAuthorizer,
-  dataHistorySourceAuthority,
-  type DataMaintenanceSourceContext,
-  type DataHistorySourceContext
-} from './local-data-history-source.js';
-import { validateDataMethodResult } from './local-data-method-sources.js';
+import { createDataToolStorage } from '@keeco/plugins/data/host/storage';
 import {
   executorSealFacts,
   isBindingIntact,
-  type ExecutionTarget,
-  type RunStore,
-  type ExecutionPrincipal,
   type BoundSessionPlugin,
-  type RunRecord
+  type ExecutionPrincipal,
+  type ExecutionTarget,
+  type RunRecord,
+  type RunStore
 } from '@keeco/agent-runtime';
+import type { ArtifactReferenceRetainer, ArtifactService } from '@keeco/artifacts';
 import type { SessionPluginSelection } from '@keeco/contracts';
-import type {
-  StandardActor,
-  StandardResourceContext,
-  TrustedServicePin
-} from '@keeco/plugin-platform';
-import { trustedServiceArtifactRetainer } from '@keeco/plugin-platform';
-import {
-  UnifiedDataStore,
-  DataAnswerLedger,
-  SqliteDataModelBudget,
-  createDataModels,
-  analyzeData,
-  exploreData,
-  queryDataSql,
-  dataGraphSchemas,
-  mutateDataGraph,
-  type DataGraphTool,
-  type DataExplorationTool,
-  DataPublications,
-  dataMethods,
-  dataMethodSchemas,
-  type DataMethodTool,
-  syncDataDirectory,
-  consumeDataDirectoryCompletion,
-  initializeDataDirectory,
-  initializeDataCollections,
-  dataCollections,
-  dataCollectionSchemas,
-  resolveDataCollection,
-  withDataCollectionScope,
-  withDataRead,
-  type DataCollectionTool,
-  dataPublicationSchemas,
-  type DataPublicationTool,
-  DataSettingsStore,
-  dataSettingsSchema,
-  DataSemanticIndex,
-  dataSemanticSchemas,
-  textDigest,
-  parseTable,
-  dataChatCapabilities,
-  dataChatSchemas,
-  dataChatRegistration,
-  isDataSelection,
-  type DataInvocation,
-  type DataChatTool
-} from '@keeco/plugins/data';
-import {
-  PersonalLocalModelAccessPolicy,
-  type ModelCatalogStore,
-  type ProviderCredentialResolver
-} from '@keeco/model-gateway';
-import type { CordisPluginDocument } from './cordis-plugin-catalog.js';
-import { localDataGateway, dataGenerationBody } from './local-data-models.js';
-import {
-  dataApplicationAccess,
-  dataSessionOperations,
-  withDataApplicationPolicy
-} from './data-application-policy.js';
-import {
-  DataSourceConsumption,
-  recordedDataSourceRetention,
-  validateRecordedDataSource
-} from './local-data-source-consumption.js';
-import {
-  dataPluginEntry,
-  validateDataPluginBinding,
-  dataPluginContextOf,
-  validateDataPluginModule,
-  type DataPluginBinding,
-  type DataPluginPort
-} from './local-data-plugin-binding.js';
+import { assetLocalization } from '@keeco/contracts';
+import type { DocumentAttachments, DocumentStore } from '@keeco/document';
 import {
   assertSessionEvidenceSourceScope,
   assertSessionMaintenanceEvidenceScope,
   type CapabilityPermissions
 } from '@keeco/execution-plane';
+import { newEntityId } from '@keeco/ids';
+import {
+  PersonalLocalModelAccessPolicy,
+  type ModelCatalogStore,
+  type ProviderCredentialResolver
+} from '@keeco/model-gateway';
+import type {
+  StandardActor,
+  StandardResourceContext,
+  TrustedServicePin
+} from '@keeco/plugin-platform';
+import { StandardPluginError, trustedServiceArtifactRetainer } from '@keeco/plugin-platform';
+import {
+  DataAnswerLedger,
+  DataPublications,
+  DataSemanticIndex,
+  DataSettingsStore,
+  SqliteDataModelBudget,
+  UnifiedDataStore,
+  consumeDataDirectoryCompletion,
+  createDataModels,
+  dataChatCapabilities,
+  dataChatRegistration,
+  dataChatSchemas,
+  dataMethodSchemas,
+  dataSemanticSchemas,
+  dataSettingsSchema,
+  initializeDataCollections,
+  initializeDataDirectory,
+  isDataSelection,
+  resolveDataCollection,
+  textDigest,
+  withDataCollectionScope,
+  type DataChatTool,
+  type DataInvocation,
+  type DataMethodTool
+} from '@keeco/plugins/data';
+import { executeDataTool } from '@keeco/plugins/data/host/execute';
+import { validateDataMethodResult } from '@keeco/plugins/data/host/method-sources';
+import {
+  dataPluginContextOf,
+  dataPluginEntry,
+  validateDataPluginBinding,
+  validateDataPluginModule,
+  type DataPluginBinding,
+  type DataPluginPort
+} from '@keeco/plugins/data/host/plugin-binding';
+import type { DataProjectFilesPort } from '@keeco/plugins/data/host/project-files';
+import { localDataResources } from '@keeco/plugins/data/host/resources';
+import {
+  DataSourceConsumption,
+  recordedDataSourceRetention,
+  validateRecordedDataSource
+} from '@keeco/plugins/data/host/source-consumption';
+import {
+  createDataSourceEvidence,
+  validateDataDirectoryEvidence,
+  type DataSourceEvidence
+} from '@keeco/plugins/data/host/source-evidence';
+import type { AttachmentTextExtraction } from '@keeco/plugins/documents';
+import { PersonalSkillOwner, type SkillService } from '@keeco/skills';
+import type { SqliteDatabase } from '@keeco/storage';
+import type { FastifyInstance, FastifyReply } from 'fastify';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { isDeepStrictEqual } from 'node:util';
+import { z } from 'zod';
+import type { CordisPluginDocument } from './cordis-plugin-catalog.js';
+import {
+  dataApplicationAccess,
+  dataSessionOperations,
+  withDataApplicationPolicy
+} from './data-application-policy.js';
+import { createDataDirectoryCallCompletion } from './local-data-directory-call.js';
+import {
+  createDataHistorySourceAuthorizer,
+  createDataMaintenanceSourceAuthorizer,
+  dataHistorySourceAuthority,
+  type DataHistorySourceContext,
+  type DataMaintenanceSourceContext
+} from './local-data-history-source.js';
+import {
+  createLocalDataModelSourceValidator,
+  type DataModelSourcePorts
+} from './local-data-model-sources.js';
+import { dataGenerationBody, localDataGateway } from './local-data-models.js';
 const DATA_PACKAGE_NAME = 'keeco-data';
 
 const actorOf = (principal: ExecutionPrincipal): StandardActor => ({
@@ -649,327 +633,34 @@ export async function mountLocalDataChat(options: {
         createDataSourceEvidence(input.tool, inv, sourceConsumption.snapshot(), result);
     }
     let executed = false;
-    const execute = async () => {
-      if (Object.hasOwn(dataMethodSchemas, input.tool)) {
-        if (!options.skills) throw new Error('data_skill_owner_unavailable');
-        const owner = new PersonalSkillOwner<DataInvocation>(options.skills, async () => {
-          await validate();
-          const current = await validActor(pin.actor);
-          return current && current.ownerId === inv.subjectId
-            ? { subjectId: current.ownerId, tenantId: current.tenantId }
-            : null;
-        });
-        const result = await dataMethods(owner, inv, input.tool as DataMethodTool, args);
-        if (!activeCall || activeCall.runId !== pin.runId)
-          throw new Error('data_call_authority_missing');
-        // The source is the original personal skill owner, not an invented data generation.
-        const original: unknown = JSON.parse(JSON.stringify(result));
-        activeCall.validateResult = async () => {
-          await validateModelInput();
-          await validateDataMethodResult(owner, inv, input.tool as DataMethodTool, args, original);
-          await validateModelInput();
-        };
-        return result;
-      }
-      if (Object.hasOwn(dataCollectionSchemas, input.tool))
-        return dataCollections(dataDb, data.authority, inv, input.tool as DataCollectionTool, args);
-      if (input.tool === 'data.directory.sync') {
-        if (!projectFiles) throw new Error('data_project_files_unavailable');
-        const result = await syncDataDirectory(
-          dataDb,
-          data,
-          projectFiles,
-          publicationInvocation,
-          args
-        );
-        // The owner has completed its operation even if a later writer check is canceled.
-        executed = true;
-        if (!activeCall?.directory) throw new Error('data_call_authority_missing');
-        activeCall.directory.complete(result);
-        activeCall.sourceEvidence = (body) => {
-          if (!isDeepStrictEqual(body, result)) throw new Error('data_directory_evidence_invalid');
-          return createDataSourceEvidence(input.tool, inv, sourceConsumption.snapshot(), result);
-        };
-        return result;
-      }
-      if (input.tool === 'data.status') {
-        return withDataRead(data.authority, inv, async () => {
-          const rows = await data.catalog(inv);
-          // Reauthorize original resources before revealing their metadata.
-          const sources = [];
-          for (const row of rows) {
-            await data.resources.read(inv, row.source);
-            const resource = row.source.resource;
-            const name =
-              resource.kind === 'keeco' && resource.owner === 'project-file'
-                ? (await projectFiles!.fromSource(row.source)).name
-                : resource.kind === 'keeco' && resource.owner === 'artifact'
-                  ? (await options.attachments.read(await resolveActor(), resource.entityId)).name
-                  : resource.kind === 'keeco' && resource.owner === 'document'
-                    ? (
-                        await guardedDocuments.readDocument(
-                          await resolveActor(),
-                          resource.entityId,
-                          Number(row.source.revision)
-                        )
-                      ).sourceName
-                    : undefined;
-            sources.push({ name, surface: row.kind, generationId: row.id, source: row.source });
-          }
-          return {
-            installationId: pin.context.installationId,
-            releaseDigest: pin.context.revisionDigest,
-            sources
-          };
-        });
-      }
-      if (input.tool === 'data.addText' || input.tool === 'data.import.records') {
-        const value = dataChatSchemas[input.tool].parse(args);
-        const structured = input.tool === 'data.import.records';
-        const name = value.name.replace(/[\\/]/g, '_') + (structured ? '.json' : '.md');
-        const text = 'text' in value ? value.text : JSON.stringify(value.records);
-        const sourceActor = await resolveActor();
-        const file = await withSourceAccess(() =>
-          options.attachments.publish(sourceActor, {
-            id: newEntityId(),
-            importKey: textDigest(
-              JSON.stringify([
-                'data-source',
-                inv.subjectId,
-                inv.operationId,
-                callAuthority.getStore()?.callId,
-                input.tool,
-                textDigest(text)
-              ])
-            ),
-            name,
-            mediaType: structured ? 'application/json' : 'text/markdown',
-            content: Buffer.from(text)
-          })
-        );
-        const original = await attachments.read(file.artifactId ?? file.id);
-        const current = await data.originalForResource(inv, original.source);
-        if (current && isDeepStrictEqual(current.source, original.source))
-          return { generationId: current.id, source: original.source, replayed: true };
-        const saved = structured
-          ? await data.storeStructured(inv, original.source, original.name, null)
-          : await data.store(inv, original.source, 'document', null, original.name);
-        return { ...saved, replayed: false, attachmentId: file.id };
-      }
-      if (input.tool === 'data.ingest') {
-        const value = dataChatSchemas['data.ingest'].parse(args);
-        if ([value.projectPath, value.filename, value.documentId].filter(Boolean).length > 1)
-          throw new Error('data_source_ambiguous');
-        if (value.projectPath) {
-          if (!projectFiles) throw new Error('data_project_files_unavailable');
-          const file = await projectFiles.read(value.projectPath);
-          const header = /\.csv$/i.test(file.name) ? parseTable(file.text).columns : [];
-          const surface =
-            value.surface ??
-            (/\.csv$/i.test(file.name)
-              ? ['subject', 'relation', 'object'].every((c) => header.includes(c))
-                ? 'graph'
-                : 'table'
-              : 'document');
-          const current = await data.originalForResource(inv, file.source);
-          const replayed =
-            !!current && current.kind === surface && isDeepStrictEqual(current.source, file.source);
-          const stored = replayed
-            ? { generationId: current.id, source: current.source }
-            : /\.(json|jsonl|ndjson|xlsx)$/i.test(file.name) && !value.surface
-              ? await data.storeStructured(
-                  inv,
-                  file.source,
-                  file.name,
-                  value.expectedGeneration === undefined
-                    ? (current?.id ?? null)
-                    : value.expectedGeneration
-                )
-              : await data.store(
-                  inv,
-                  file.source,
-                  surface,
-                  value.expectedGeneration === undefined
-                    ? (current?.id ?? null)
-                    : value.expectedGeneration,
-                  file.name
-                );
-          return { status: 'ready', files: [{ name: file.name, surface, ...stored, replayed }] };
+    const execute = () =>
+      executeDataTool({
+        input,
+        args,
+        options,
+        pin,
+        inv,
+        publicationInvocation,
+        storage: createDataToolStorage(dataDb, data, projectFiles),
+        data,
+        sourceConsumption,
+        activeCall,
+        projectFiles,
+        attachments,
+        guardedDocuments,
+        actor,
+        projectSessionId,
+        callId: callAuthority.getStore()?.callId,
+        validate,
+        validateModelInput,
+        validActor,
+        resolveActor,
+        runFor,
+        withSourceAccess,
+        onExecuted: () => {
+          executed = true;
         }
-        if (!value.documentId) {
-          const run = await runFor(pin.actor, pin.runId);
-          // Only host-prepared attachment source metadata conveys authority. Never parse IDs
-          // from prose, model arguments, filenames or arbitrary tool output.
-          const groups = new Map<string, Map<string, string>>();
-          for (const section of run.input.sessionContext?.sections ?? []) {
-            if (section.role !== 'input' || !section.inputId) continue;
-            for (const part of section.contentParts ?? []) {
-              if (!('source' in part) || part.source?.kind !== 'attachment') continue;
-              if (!part.source.digest) throw new Error('data_attachment_version_missing');
-              const group = groups.get(section.inputId) ?? new Map<string, string>();
-              group.set(part.source.attachmentId, part.source.digest);
-              groups.set(section.inputId, group);
-            }
-          }
-          const refs = value.filename
-            ? new Map([...groups.values()].flatMap((g) => [...g]))
-            : [...groups.values()].at(-1);
-          if (!refs?.size) {
-            const hasProject =
-              (await options.projectFiles?.hasProject?.(actor, projectSessionId)) ?? false;
-            return {
-              status: 'needs_input',
-              message: hasProject
-                ? '当前聊天没有上传附件。若文件属于当前项目，请先调用 project.files.list 查找，再用 projectPath 接入本地文件夹中的文件；这不表示项目没有文件。'
-                : '当前聊天没有上传附件，也没有可用的关联项目。不要调用项目文件工具。若任务不依赖已有资料，请直接继续；需要特定资料时再请用户提供。'
-            };
-          }
-          const selected = [];
-          for (const [id, digest] of refs) {
-            const file = await options.attachments.read(await resolveActor(), id);
-            if (value.filename && file.name !== value.filename) continue;
-            selected.push({ id, digest });
-          }
-          if (value.filename && selected.length !== 1)
-            return {
-              status: 'needs_input',
-              message: selected.length
-                ? '有多个同名文件，请重新上传需要处理的文件。'
-                : '当前聊天中没有这个文件，请上传需要处理的文件。'
-            };
-          const results = [];
-          for (const { id, digest } of selected) {
-            const file = await attachments.read(id);
-            if (file.source.digest !== digest) throw new Error('data_source_changed');
-            const header = /\.csv$/i.test(file.name) ? parseTable(file.text).columns : [];
-            const surface =
-              value.surface ??
-              (/\.csv$/i.test(file.name)
-                ? ['subject', 'relation', 'object'].every((c) => header.includes(c))
-                  ? 'graph'
-                  : 'table'
-                : 'document');
-            const current = await data.originalForResource(inv, file.source);
-            const replayed =
-              !!current &&
-              current.kind === surface &&
-              isDeepStrictEqual(current.source, file.source);
-            const stored = replayed
-              ? { generationId: current.id, source: current.source }
-              : /\.(json|jsonl|ndjson|xlsx)$/i.test(file.name) && !value.surface
-                ? await data.storeStructured(inv, file.source, file.name, current?.id ?? null)
-                : await data.store(inv, file.source, surface, current?.id ?? null, file.name);
-            results.push({ name: file.name, surface, ...stored, replayed });
-          }
-          return { status: 'ready', files: results };
-        }
-        const doc = await guardedDocuments.readDocument(actor, value.documentId, 0);
-        if (doc.format !== 'text') throw new Error('data_source_format_unsupported');
-        const source = {
-          resource: { kind: 'keeco' as const, owner: 'document', entityId: doc.id },
-          revision: String(doc.version),
-          digest: `sha256:${doc.digest.replace(/^sha256:/, '')}`,
-          readMode: 'conditional' as const
-        };
-        const current = await data.originalForResource(inv, source);
-        const surface = value.surface ?? 'document';
-        if (current && current.kind === surface && isDeepStrictEqual(current.source, source))
-          return { generationId: current.id, source, replayed: true };
-        return {
-          ...(await data.store(
-            inv,
-            source,
-            surface,
-            value.expectedGeneration === undefined
-              ? (current?.id ?? null)
-              : value.expectedGeneration,
-            doc.sourceName
-          )),
-          replayed: false
-        };
-      }
-      if (input.tool === 'data.remove')
-        return data.forgetSource(inv, dataChatSchemas['data.remove'].parse(args).generationId);
-      if (Object.hasOwn(dataGraphSchemas, input.tool))
-        return mutateDataGraph(data, inv, input.tool as DataGraphTool, args);
-      if (['data.index', 'data.index.status', 'data.index.remove'].includes(input.tool))
-        return (await DataSemanticIndex.open(dataDb)).call(
-          data,
-          data.models,
-          inv,
-          input.tool as 'data.index' | 'data.index.status' | 'data.index.remove',
-          args
-        );
-      if (Object.hasOwn(dataPublicationSchemas, input.tool)) {
-        const publications = await DataPublications.open(dataDb, data, {
-          put: async (content, name, idempotencyKey) => {
-            await validate();
-            const saved = await withSourceAccess(() =>
-              options.artifacts.put({
-                tenantId: actor.tenantId,
-                createdBy: actor.userId,
-                name,
-                mediaType: 'application/json',
-                idempotencyKey,
-                recoveryPolicy: 'retire-on-interruption',
-                content: (async function* () {
-                  yield Buffer.from(content);
-                })(),
-                expectedDigest: textDigest(content)
-              })
-            );
-            return { artifactId: saved.record.id, digest: saved.record.digest! };
-          },
-          read: (artifactId, expectedDigest) =>
-            sourceConsumption.resources.read(
-              publicationInvocation,
-              dataArchiveSource(artifactId, expectedDigest)
-            )
-        });
-        return publications.call(publicationInvocation, input.tool as DataPublicationTool, args);
-      }
-      if ('readId' in args && typeof args.readId === 'string') {
-        const publications = await DataPublications.open(dataDb, data);
-        const reader = await publications.reader(publicationInvocation, args.readId);
-        return {
-          readId: args.readId,
-          revisionId: reader.revisionId,
-          result:
-            input.tool === 'data.query'
-              ? await analyzeData(
-                  { ...reader.view, models: data.models },
-                  publicationInvocation,
-                  args
-                )
-              : input.tool === 'data.search.semantic'
-                ? await (
-                    await DataSemanticIndex.open(dataDb)
-                  ).call(reader.view, data.models, publicationInvocation, input.tool, args)
-                : input.tool === 'data.sql'
-                  ? await queryDataSql(reader.view, publicationInvocation, args)
-                  : await exploreData(
-                      reader.view,
-                      publicationInvocation,
-                      input.tool as DataExplorationTool,
-                      args
-                    )
-        };
-      }
-      await (
-        await DataPublications.open(dataDb, data)
-      ).assertLiveReadAllowed(publicationInvocation);
-      if (input.tool === 'data.query') return analyzeData(data, inv, args);
-      if (input.tool === 'data.sql') return queryDataSql(data, inv, args);
-      if (input.tool === 'data.search.semantic')
-        return (await DataSemanticIndex.open(dataDb)).call(
-          data,
-          data.models,
-          inv,
-          input.tool,
-          args
-        );
-      return exploreData(data, inv, input.tool as DataExplorationTool, args);
-    };
+      });
     const executeOnce = async () => {
       const result = await execute();
       executed = true;

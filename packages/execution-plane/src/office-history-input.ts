@@ -1,12 +1,12 @@
-import { isDeepStrictEqual } from 'node:util';
 import type { AgentInputGuard } from '@keeco/agent-context';
-import { sessionToolEvidence, type RunStore, type RunRecord } from '@keeco/agent-runtime';
+import { sessionToolEvidence, type RunRecord, type RunStore } from '@keeco/agent-runtime';
+import { isOfficeHistoryTool } from '@keeco/plugins/office/host/history-tools';
+import { isDeepStrictEqual } from 'node:util';
 import {
   authorizeSessionEvidenceCopy,
   type SessionEvidenceLineagePorts
 } from './memory-evidence-lineage.js';
 import type { SessionEvidenceReader } from './session-evidence.js';
-import { isOfficeHistoryTool } from './office-history-tools.js';
 
 const record = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === 'object' && !Array.isArray(value);

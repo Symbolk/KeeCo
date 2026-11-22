@@ -4,7 +4,7 @@ import { expect, it } from 'vitest';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { newEntityId } from '@keeco/ids';
 import { bounds, objectBody } from '@keeco/plugins/whiteboard';
-import { renderWhiteboardPng } from '../apps/api/src/whiteboard-render.js';
+import { renderWhiteboardPng } from '@keeco/plugins/whiteboard/host/render';
 import { parseWhiteboardPublication } from '../apps/api/src/local-whiteboard-material.js';
 
 it('renders the original whitelisted shapes and rejects external images and excessive dimensions', async () => {
@@ -209,7 +209,7 @@ it('renders representative Chinese glyphs as content rather than the missing-gly
 });
 
 it('refuses CJK publication when the actual native font inventory is empty and retains ordinary shapes', async () => {
-  const renderer = new URL('../apps/api/dist/whiteboard-render.js', import.meta.url).href;
+  const renderer = import.meta.resolve('@keeco/plugins/whiteboard/host/render');
   const script = `import { GlobalFonts } from '@napi-rs/canvas';
     import { renderWhiteboardPng } from ${JSON.stringify(renderer)};
     import { objectBody } from '@keeco/plugins/whiteboard';

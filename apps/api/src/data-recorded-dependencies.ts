@@ -1,14 +1,17 @@
 import type { RunToolEvidence } from '@keeco/agent-runtime';
 import { permissionDigest } from '@keeco/execution-plane';
-import type { SqliteDatabase } from '@keeco/storage';
 import {
   DataPublications,
   dataChatSchemas,
   type DataChatTool,
   type DataInvocation
 } from '@keeco/plugins/data';
-import { dataSourceEvidenceSchema, dataSourceScope } from './local-data-source-evidence.js';
-import { recordedDataSourceRetention } from './local-data-source-consumption.js';
+import { recordedDataSourceRetention } from '@keeco/plugins/data/host/source-consumption';
+import {
+  dataSourceEvidenceSchema,
+  dataSourceScope
+} from '@keeco/plugins/data/host/source-evidence';
+import type { SqliteDatabase } from '@keeco/storage';
 
 export const hasRecordedDataSourceSelection = (tool: string) =>
   ['data.workspace.prepare', 'data.read.begin', 'data.workspace.history'].includes(tool);

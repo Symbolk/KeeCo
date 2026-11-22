@@ -1,15 +1,15 @@
-import { createHash } from 'node:crypto';
-import { isEntityId } from '@keeco/ids';
-import type { SqliteDatabase, SqliteStatement } from '@keeco/storage';
 import type { ArtifactMetaStore, ArtifactService } from '@keeco/artifacts';
+import { isEntityId } from '@keeco/ids';
 import {
   boardSvg,
-  type WhiteboardService,
-  type WhiteboardApplicationGuard
+  type WhiteboardApplicationGuard,
+  type WhiteboardService
 } from '@keeco/plugins/whiteboard';
+import { renderWhiteboardPng } from '@keeco/plugins/whiteboard/host/render';
+import type { SqliteDatabase, SqliteStatement } from '@keeco/storage';
+import { createHash } from 'node:crypto';
 import { DocumentHostAttachments } from './document-attachments.js';
 import { meetingSessionGuards } from './local-meeting-audio.js';
-import { renderWhiteboardPng } from './whiteboard-render.js';
 
 type Actor = { ownerId: string; tenantId: string; userId: string };
 const deny = () => Object.assign(new Error('白板来源或读取权限已变化。'), { statusCode: 403 });

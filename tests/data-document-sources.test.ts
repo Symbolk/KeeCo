@@ -23,8 +23,8 @@ import {
   validateRecordedDataSource,
   recordedDataSourceRetention,
   DataSourceConsumption
-} from '../apps/api/src/local-data-source-consumption.js';
-import { localDataArchives, dataArchiveSource } from '../apps/api/src/local-data-archives.js';
+} from '@keeco/plugins/data/host/source-consumption';
+import { localDataArchives, dataArchiveSource } from '@keeco/plugins/data/host/archives';
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();

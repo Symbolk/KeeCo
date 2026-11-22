@@ -1,12 +1,12 @@
 import type { BoundTool } from '@keeco/agent-runtime';
 import { StandardPluginError, type StandardActor } from '@keeco/plugin-platform';
 import { dataChatCapabilities, type DataChatTool } from '@keeco/plugins/data';
-import { LocalPluginAuthority } from './local-plugin-authority.js';
 import {
   dataPluginBindingSchema,
   type DataPluginBinding,
   type DataPluginPort
-} from './local-data-plugin-binding.js';
+} from '@keeco/plugins/data/host/plugin-binding';
+import { LocalPluginAuthority } from './local-plugin-authority.js';
 
 export class LocalDataPluginAuthority extends LocalPluginAuthority implements DataPluginPort {
   constructor(options: Omit<ConstructorParameters<typeof LocalPluginAuthority>[0], 'packageKey'>) {

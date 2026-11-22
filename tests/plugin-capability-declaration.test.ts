@@ -36,7 +36,7 @@ import {
 } from '@keeco/plugin-platform';
 import { HostBundleOwner, openComposition, selectBundleOwner } from '@keeco/plugins/composition';
 import { standardPluginCatalogEntry } from '../apps/api/src/standard-plugin-catalog-entry.js';
-import { linkeeMemInstallRevision, linkeeMemOffer } from '../apps/api/src/linkeemem-offer.js';
+import { linkeeMemInstallRevision, linkeeMemOffer } from '@keeco/plugins/memory/host/offer';
 
 const key = '@test/text-kit';
 const input = { type: 'object', properties: { text: { type: 'string' } } };

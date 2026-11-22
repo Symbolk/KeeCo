@@ -1,71 +1,3 @@
-import { pgDelegationCommand } from '@keeco/plugins/sessions';
-import { createSessionsResourcePlugin } from '@keeco/plugins/sessions';
-import { createProjectsResourcePlugin } from '@keeco/plugins/projects';
-import { createFilesResourcePlugin } from '@keeco/plugins/files';
-import { hostBundleRestoreFilter } from './builtin-bundles.js';
-import { createNotificationsResourcePlugin } from '@keeco/plugins/notifications';
-import { declaredBundleAccess } from './declared-bundle-access.js';
-import { publicSkillSource } from './public-skill-network.js';
-import { DNSAddressResolver, SafeWebTransport } from '@keeco/websearch';
-import { workspaceSkillProvider } from './workspace-skill-provider.js';
-import { SessionAgentProviders } from '@keeco/plugins/agents';
-import { SessionSkillProviders } from '@keeco/plugins/skills';
-import { installedSessionSkillProvider } from './session-skill-providers.js';
-import { installedSkillCatalog, type InstalledCatalogOptions } from './installed-skill-catalog.js';
-import {
-  createSessionCatalog,
-  readySessionSelections,
-  registeredSessionDelegates,
-  sessionRuntimeSummaries,
-  catalogActor,
-  type SessionCatalogActor,
-  type SessionCatalogStore
-} from './session-catalog.js';
-import {
-  CommunityError,
-  communitySkillSource,
-  defaultCommunity
-} from '@keeco/plugins/lingji-community';
-import { createLingjiCommunityPlugin } from '@keeco/plugins/lingji-community';
-import { recentRegistryCalls } from './mcp-registry-calls.js';
-import { feishuPermissionDirectory } from './feishu-permission-directory.js';
-import { registerFeishuPermissionRoutes } from './feishu-plugin-permissions.js';
-import {
-  feishuDirectoryAuthority,
-  webAccountPluginInstallation,
-  webFeishuInstallation
-} from './web-feishu-installation.js';
-import { createFeishuPlugin } from '@keeco/plugins/feishu';
-import { PgVideoJobStore, startVideoGatewayPump } from '@keeco/model-gateway';
-import { createGovernedVideoGateway } from '@keeco/execution-plane';
-import { assertGatewayKeyAddress, assertGatewayKeyScope } from './gateway-key-policy.js';
-import { BundleHostOwner } from '@keeco/plugin-platform';
-import { PackageStore } from '@keeco/harness';
-import { BundleSession } from './bundle-session.js';
-import { PluginUnavailableError } from './plugin-errors.js';
-import {
-  pgAccountPluginContext,
-  pgOwnsPersonalPluginPartition,
-  pgPluginOwner
-} from '@keeco/identity';
-import {
-  createPgSkillHubCredentialWriter,
-  createPgSkillHubCredentialReader
-} from './storage/skill-hub-credentials-pg.js';
-import {
-  createPgChannelBindingUserReader,
-  createPgChannelBindingAuditWriter
-} from './storage/channel-binding-pg.js';
-import { apiOrigin, selectApplicationStorage } from '@keeco/config';
-import { desktopDownloadRoot, downloadPublisherPath } from '@keeco/contracts/download-publisher';
-import { InternalTodos } from '@keeco/plugins/todos';
-import { webTodoRuntime } from '@keeco/execution-plane';
-import { registerAccountTodoDeviceRoute } from './todo-account-device.js';
-import { deliverTodoReminders, startTodoReminderPump } from '@keeco/plugins/todos';
-import { configurationDeprecations } from '@keeco/config';
-import { webCompositionPatches } from './web-composition-patches.js';
-import { officeHistoryInputGuard } from './local-office-history-input.js';
-import { withOfficeHistoryEvidence } from './local-office-history-evidence.js';
 import { workingSetStrategy } from '@keeco/agent-context';
 import { createAgentCreatorPlugin } from '@keeco/agent-creator';
 import { createAgentOptimizerPlugin } from '@keeco/agent-optimizer';
@@ -75,7 +7,6 @@ import {
   executionCapacity
 } from '@keeco/agent-runtime';
 import { adoptedGraphSteerInputIds, hasGraphDriverState } from '@keeco/agent-runtime/graph';
-import { ExternalContentScanner } from '@keeco/plugin-platform/resources';
 import type { AutomationHost } from '@keeco/automation';
 import { createAutomationSkillsPlugin } from '@keeco/automation/skills';
 import {
@@ -88,9 +19,11 @@ import {
   type ChannelProvider
 } from '@keeco/channels';
 import { verifyDriverInstallation } from '@keeco/computer-use-cua';
+import { apiOrigin, configurationDeprecations, selectApplicationStorage } from '@keeco/config';
 import { PEER_RELAY_PROTOCOL, PgEgressAuditStore, RepositorySubmissions } from '@keeco/connections';
 import type { Principal } from '@keeco/contracts';
 import { assetLocalization, localizedAsset } from '@keeco/contracts';
+import { desktopDownloadRoot, downloadPublisherPath } from '@keeco/contracts/download-publisher';
 import { CreatorRegistry, createCreatorRegistryPlugin } from '@keeco/creator-runtime';
 import { createDocumentContentStore } from '@keeco/document';
 import {
@@ -124,6 +57,7 @@ import {
   createExecutionScopedTarget,
   createGoalCompletionPreflight,
   createGoalModelBudgetResolver,
+  createGovernedVideoGateway,
   createLedgerNativeRunResolver,
   createNativeAgentToolsPlugin,
   createNativeRunCompaction,
@@ -149,6 +83,7 @@ import {
   retainBuiltinOptimizationCode,
   scopedMemoryLineageGuard,
   sessionPluginComposition,
+  webTodoRuntime,
   websearchTenantAuthorization,
   withCoreMemoryEvidence,
   workflowBindingAuthority,
@@ -159,12 +94,16 @@ import {
   type WorkflowSubtaskPort
 } from '@keeco/execution-plane';
 import { CompanionSettingsService, createCompanionWebPush, createH2hPlugin } from '@keeco/h2h';
+import { PackageStore } from '@keeco/harness';
 import {
-  createPgManagementSessions,
   PgAuthorizationAuditStore,
+  createPgManagementSessions,
   enterpriseContextsOfAccount,
-  readResourceIdentity,
+  pgAccountPluginContext,
+  pgOwnsPersonalPluginPartition,
+  pgPluginOwner,
   readResourceAuthenticatedAccount,
+  readResourceIdentity,
   readResourceUserAccount
 } from '@keeco/identity';
 import { createIntentRouterPlugin } from '@keeco/intent-router';
@@ -189,15 +128,20 @@ import {
 } from '@keeco/interaction-runtime';
 import { ClientPortService, ControlChannel, FrameHub, ViewGateway } from '@keeco/interaction-view';
 import {
-  modelCheckRequest,
   ModelDescriptorRevisionService,
-  createEmbeddingClient
+  PgVideoJobStore,
+  createEmbeddingClient,
+  modelCheckRequest,
+  startVideoGatewayPump
 } from '@keeco/model-gateway';
 import { builtinTemplateManifest } from '@keeco/office';
 import {
   OptimizationRegistry,
   createOptimizationRegistryPlugin
 } from '@keeco/optimization-runtime';
+import { BundleHostOwner } from '@keeco/plugin-platform';
+import { ExternalContentScanner } from '@keeco/plugin-platform/resources';
+import { SessionAgentProviders } from '@keeco/plugins/agents';
 import { creatorSessionOwnedTools, optimizationSessionOwnedTools } from '@keeco/plugins/authoring';
 import {
   BrowserFrameSource,
@@ -211,23 +155,24 @@ import {
 } from '@keeco/plugins/browser';
 import { createCodingPlugin } from '@keeco/plugins/coding';
 import {
+  AgentPublicationSource,
+  ModelPublicationSource,
+  SkillPublicationSource,
+  authMethodRegistration,
+  createBusinessToolContributions,
+  mountBusinessCapabilities,
+  pluginKeyEnabled,
+  pluginResourceRegistration,
+  runtimeManagementEntries
+} from '@keeco/plugins/composition';
+import {
   ProviderRegistry as ComputerProviderRegistry,
   createComputerUseCordisPlugin,
   defineComputerUsePlugin
 } from '@keeco/plugins/computer-use';
-import { createFeishuAppAuthMethod } from '@keeco/plugins/feishu';
-import { createGiteeProviderPlugin } from '@keeco/plugins/gitee';
-import { createGithubProviderPlugin } from '@keeco/plugins/github';
-import {
-  PgGenuiStore,
-  createGenuiActionHandlers,
-  createGenuiPlugin,
-  type GenuiSurfacePort
-} from '@keeco/plugins/interactions';
-import { createMeetingPlugin } from '@keeco/plugins/meeting';
-import { createPgMeetingStore, meetingProjection } from '@keeco/plugins/meeting';
 import {
   artifactTemplateBlobs,
+  createDocumentOfficePlugin,
   membershipVisibleTenants,
   officeManagement,
   officeProjection,
@@ -236,40 +181,60 @@ import {
   type OfficeHost,
   type OfficePluginOptions
 } from '@keeco/plugins/documents';
-import { createDocumentOfficePlugin } from '@keeco/plugins/documents';
-import { createPersonalTodosPlugin } from '@keeco/plugins/todos';
+import { createFeishuAppAuthMethod, createFeishuPlugin } from '@keeco/plugins/feishu';
+import { createFilesResourcePlugin } from '@keeco/plugins/files';
+import { createGiteeProviderPlugin } from '@keeco/plugins/gitee';
+import { createGithubProviderPlugin } from '@keeco/plugins/github';
 import {
-  PgProjects,
+  PgGenuiStore,
+  createGenuiActionHandlers,
+  createGenuiPlugin,
+  type GenuiSurfacePort
+} from '@keeco/plugins/interactions';
+import {
+  CommunityError,
+  communitySkillSource,
+  createLingjiCommunityPlugin,
+  defaultCommunity
+} from '@keeco/plugins/lingji-community';
+import {
+  createMeetingPlugin,
+  createPgMeetingStore,
+  meetingProjection
+} from '@keeco/plugins/meeting';
+import { createNotificationsResourcePlugin } from '@keeco/plugins/notifications';
+import { createProjectsResourcePlugin } from '@keeco/plugins/projects';
+import {
   PgProjectFiles,
   PgProjectMaterials,
+  PgProjects,
+  createSessionsResourcePlugin,
+  pgDelegationCommand,
   readProjectWorkspaceState
 } from '@keeco/plugins/sessions';
-import { AkoError, PgAkoStore, SkillsAdmin, type SkillsHost } from '@keeco/plugins/skills';
 import {
-  AgentPublicationSource,
-  ModelPublicationSource,
-  SkillPublicationSource,
-  pluginResourceRegistration,
-  authMethodRegistration,
-  createBusinessToolContributions,
-  mountBusinessCapabilities,
-  pluginKeyEnabled,
-  runtimeManagementEntries
-} from '@keeco/plugins/composition';
+  AkoError,
+  PgAkoStore,
+  SessionSkillProviders,
+  SkillsAdmin,
+  type SkillsHost
+} from '@keeco/plugins/skills';
+import {
+  InternalTodos,
+  createPersonalTodosPlugin,
+  deliverTodoReminders,
+  startTodoReminderPump
+} from '@keeco/plugins/todos';
 import { createPgRateWindows } from '@keeco/quota';
 import { PgSessionHandoff, readingPositionOf } from '@keeco/session';
 import { createSkillCreatorPlugin } from '@keeco/skill-creator';
 import { createSkillOptimizerPlugin } from '@keeco/skill-optimizer';
+import { DNSAddressResolver, SafeWebTransport } from '@keeco/websearch';
 import { registerAgentSessionDebugRoutes } from './agent-session-debug.js';
 import { pgAgentStoreAuthority } from './agent-store-authority.js';
 import { agentAuthoringPrincipal, agentStorePublisher } from './agent-store-publication.js';
-import { resourceEnterpriseAuthorization } from './plugin-resource-enterprise.js';
-import {
-  captureExternalPublicationAuthority,
-  externalArtifactCipher,
-  webExternalPublicationAuthority
-} from './plugin-resource-external.js';
-import { registerPluginResourceRoutes } from './plugin-resources.js';
+import { hostBundleRestoreFilter } from './builtin-bundles.js';
+import { BundleSession } from './bundle-session.js';
 import { registerCapabilityPermissionRoutes } from './capability-permissions.js';
 import { CLOUD_PEER_SESSION_PATHS, registerCloudPeerSessions } from './cloud-peer-sessions.js';
 import { CommunityModelHub, registerCommunityModelHubRoutes } from './community-model-hub.js';
@@ -297,20 +262,27 @@ import {
   resolveSealedSessionModule,
   resolveSessionPluginComposition
 } from './cordis-session-binding.js';
+import { declaredBundleAccess } from './declared-bundle-access.js';
 import {
   PgDocumentCollaboration,
   registerDocumentCollaborationRoutes
 } from './document-collaboration.js';
+import { feishuPermissionDirectory } from './feishu-permission-directory.js';
+import { registerFeishuPermissionRoutes } from './feishu-plugin-permissions.js';
+import { assertGatewayKeyAddress, assertGatewayKeyScope } from './gateway-key-policy.js';
 import { registerGenuiRoutes } from './genui.js';
 import { unavailableHostFeatures } from './host-feature-availability.js';
 import { registerHtmlRenderer } from './html-renderer.js';
+import { installedSkillCatalog, type InstalledCatalogOptions } from './installed-skill-catalog.js';
 import { registerIntentRouterRoutes } from './intent-router.js';
+import type { KeeCoComputerGrant } from './interaction-availability.js';
 import {
   ActiveBrowserResources,
   BrowserToolTarget,
   ComputerToolTarget,
   browserCapabilityIds,
   browserNativeToolSpecs,
+  canResumeInteractionRun,
   computerCapabilityIds,
   computerNativeToolSpecs,
   createArtifactOwnedAttachmentPort,
@@ -318,14 +290,12 @@ import {
   createComputerToolInvoker,
   createInteractionPermissionBoundary,
   createLedgerAuthoritySource,
-  canResumeInteractionRun,
   createLedgerPreRunFacts,
   createSessionResourceRehydrator,
   type InteractionIdentityDirectory
 } from './interaction-compose.js';
 import { startComputerFrames } from './interaction-computer-frames.js';
 import { registerInteractionComputerUseStatusRoute } from './interaction-computer-use.js';
-import type { KeeCoComputerGrant } from './interaction-availability.js';
 import { registerInteractionEnterpriseDeviceRoutes } from './interaction-enterprise-devices.js';
 import {
   createEnterpriseAttachResolver,
@@ -355,6 +325,8 @@ import { INTERACTION_VIEW_PROTOCOL, registerInteractionViewRoute } from './inter
 import { LocalArtifactHandoff } from './local-artifact-handoff.js';
 import { LocalDocumentHandoff } from './local-document-handoff.js';
 import { LocalMemoryHandoff } from './local-memory-handoff.js';
+import { withOfficeHistoryEvidence } from './local-office-history-evidence.js';
+import { officeHistoryInputGuard } from './local-office-history-input.js';
 import { sessionContentReferences } from './local-peer-sync-content.js';
 import type { HandoffKind, LocalResourceHandoff } from './local-resource-handoff.js';
 import { LocalSessionHandoff } from './local-session-handoff.js';
@@ -365,13 +337,24 @@ import {
   managementCookieName,
   managementRequestContext
 } from './management-credentials.js';
+import { recentRegistryCalls } from './mcp-registry-calls.js';
 import { mountPgMeetingAgenda } from './meeting-agenda-pg.js';
 import { createMeetingTaskPort } from './meeting-task.js';
 import { pgModelStoreAuthority } from './model-store-authority.js';
 import { registerModelStorePublication } from './model-store-publication.js';
 import { assertOfficeControlEnabled, followOfficeHost } from './office-host-follow.js';
 import { isPeerRelayPath, registerPeerRelayRoutes } from './peer-relay.js';
+import { PluginClientAssets } from './plugin-client-assets.js';
+import { PluginUnavailableError } from './plugin-errors.js';
+import { resourceEnterpriseAuthorization } from './plugin-resource-enterprise.js';
+import {
+  captureExternalPublicationAuthority,
+  externalArtifactCipher,
+  webExternalPublicationAuthority
+} from './plugin-resource-external.js';
+import { registerPluginResourceRoutes } from './plugin-resources.js';
 import { registerProjectRoutes } from './projects.js';
+import { publicSkillSource } from './public-skill-network.js';
 import { registerRepositoryCloneRoutes } from './repository-clones.js';
 import { resolveRequestResourceActor } from './resource-actor.js';
 import { RunningAgents, registerRunningAgentRoutes } from './running-agents.js';
@@ -380,21 +363,46 @@ import {
   registerRuntimePluginManagement
 } from './runtime-plugin-management.js';
 import { sessionActivityIsSettled } from './session-activity-read.js';
+import {
+  catalogActor,
+  createSessionCatalog,
+  readySessionSelections,
+  registeredSessionDelegates,
+  sessionRuntimeSummaries,
+  type SessionCatalogActor,
+  type SessionCatalogStore
+} from './session-catalog.js';
 import { SessionCommandPlugins } from './session-command-plugins.js';
 import { createRequestedSessionCompaction } from './session-context-compaction.js';
 import { registerSessionCreatorRoutes } from './session-creators.js';
 import { createSessionDocumentChangePort } from './session-document-changes.js';
 import { mountSessionMeetings } from './session-meetings.js';
 import { registerSessionOptimizationRoutes } from './session-optimizations.js';
+import { installedSessionSkillProvider } from './session-skill-providers.js';
 import { SharedSessionPreviewHub } from './shared-session-preview.js';
 import { pgSkillStoreAuthority } from './skill-store-authority.js';
 import { registerSkillStorePublication } from './skill-store-publication.js';
 import { CatalogSpeechModels } from './speech-models.js';
 import { ApiStartupCleanup } from './startup-cleanup.js';
+import {
+  createPgChannelBindingAuditWriter,
+  createPgChannelBindingUserReader
+} from './storage/channel-binding-pg.js';
+import {
+  createPgSkillHubCredentialReader,
+  createPgSkillHubCredentialWriter
+} from './storage/skill-hub-credentials-pg.js';
+import { registerAccountTodoDeviceRoute } from './todo-account-device.js';
 import { registerUIPluginState } from './ui-plugin-state.js';
-import { PluginClientAssets } from './plugin-client-assets.js';
-import { registerWorkspaceSearchRoutes } from './workspace-search.js';
+import { webCompositionPatches } from './web-composition-patches.js';
+import {
+  feishuDirectoryAuthority,
+  webAccountPluginInstallation,
+  webFeishuInstallation
+} from './web-feishu-installation.js';
 import { searchStandardPlugins } from './workspace-search-plugins.js';
+import { registerWorkspaceSearchRoutes } from './workspace-search.js';
+import { workspaceSkillProvider } from './workspace-skill-provider.js';
 // EC-06b/R24: the SAME quota ledger the initiator reserved against, wired as
 // the target-side budget verifier (structural DelegationBudgetLedgerPort).
 import helmet from '@fastify/helmet';
@@ -408,11 +416,11 @@ import {
   OpenAIChatModelAdapter,
   PgExecutionPublicationStore,
   PgRunStore,
-  routeBeforeHarness,
   PgWorkingCheckpointStore,
   createRunHistoryReader,
   invocationOf,
   isDriverState,
+  routeBeforeHarness,
   runMatchesComposition,
   type ModelClient,
   type RunSessionContext,
@@ -474,9 +482,9 @@ import {
   assembleExecutionTargets,
   assembleModelClient,
   bindTrustedInvocation,
+  boundCatalogRouteRegistration,
   boundRunModelOptions,
   catalogInvocationResolver,
-  boundCatalogRouteRegistration,
   createGovernedAdHocModelCall,
   createGovernedDispatchModelClient,
   createGovernedNativeModelCall,
@@ -484,12 +492,12 @@ import {
   createPgOfficeWorkingResourceContributor,
   createPgTaskContinuationContributor,
   createProjectFileToolsAccess,
-  pgProjectFileToolStorage,
   createProjectGitToolsAccess,
   createProjectProcessToolsAccess,
   createProjectToolsAccess,
   createSessionAttachmentReader,
   createSessionMediaOperations,
+  createSessionModelReceiptProjector,
   currentLocationContributor,
   defineExecutorToolDefinitions,
   defineNativeTargetToolDefinitions,
@@ -506,11 +514,11 @@ import {
   officeHistoryStrategy,
   officeRunEvidenceAuthorizer,
   pgProjectContextSource,
+  pgProjectFileToolStorage,
   pgProjectWorkspaceFactsSource,
   projectContextContributor,
   projectWorkspaceContributor,
   recordSessionDecisions,
-  createSessionModelReceiptProjector,
   recordSessionSkillAdoption,
   scanBridgeRecoverableRuns,
   sessionModelDeltaToPreviewFrame,
@@ -584,7 +592,6 @@ import {
   type ModelCatalogStore,
   type ModelPrincipal
 } from '@keeco/model-gateway';
-import { NotificationService, PgNotificationStore } from '@keeco/plugins/notifications';
 import {
   PgHumanDecisions,
   PgPluginOwnerStore,
@@ -594,10 +601,10 @@ import {
   PluginPlatformError,
   PluginPlatformService,
   StandardPluginService,
-  type StandardActor,
   archiveFromEntries,
   createPgSessionPersistencePlugin,
   type BridgeRunSettlement,
+  type StandardActor,
   type StandardAuthority
 } from '@keeco/plugin-platform';
 import {
@@ -614,9 +621,15 @@ import {
   createOAuthPkceAuthMethod,
   createSecretInputAuthMethod
 } from '@keeco/plugins/connections';
-import { createWebDeviceLinkPlugin } from '@keeco/plugins/device-link';
-import { createHttpRequestProviderPlugin } from '@keeco/plugins/http-request';
+import { createDingtalkChannelAdapter } from '@keeco/plugins/connections/channels/dingtalk';
+import { createTelegramChannelAdapter } from '@keeco/plugins/connections/channels/telegram';
+import { createWechatChannelAdapter } from '@keeco/plugins/connections/channels/wechat';
+import { createWecomChannelAdapter } from '@keeco/plugins/connections/channels/wecom';
 import { PgCredentialStore, createCredentialsPlugin } from '@keeco/plugins/credentials';
+import { createWebDeviceLinkPlugin } from '@keeco/plugins/device-link';
+import { createFeishuChannelAdapter } from '@keeco/plugins/feishu/channels';
+import { createHttpRequestProviderPlugin } from '@keeco/plugins/http-request';
+import { NotificationService, PgNotificationStore } from '@keeco/plugins/notifications';
 import {
   PgSkillHubStore,
   PgSkillPublicationStore,
@@ -663,31 +676,26 @@ import type { IncomingMessage } from 'node:http';
 import { createServer } from 'node:http';
 import { join, resolve } from 'node:path';
 import type { Duplex } from 'node:stream';
-import { EnterpriseSpeechBinding } from './enterprise-speech-binding.js';
 import { ASR_STREAM_PROTOCOL, registerAsrRoutes, registerAsrStreamRoute } from './asr.js';
 import { RedisChannelBindingCodeStore } from './channel-binding-redis.js';
 import { SessionChannelConversationStarter } from './channel-conversations.js';
 import { registerChannelHostRoutes, type ChannelHostBinder } from './channel-host.js';
 import { SessionChannelRunLauncher } from './channel-launcher.js';
-import { createDingtalkChannelAdapter } from './channels-dingtalk.js';
-import { createFeishuChannelAdapter } from './channels-feishu.js';
-import { createTelegramChannelAdapter } from './channels-telegram.js';
-import { createWechatChannelAdapter } from './channels-wechat.js';
-import { createWecomChannelAdapter } from './channels-wecom.js';
 import { registerChannelRoutes } from './channels.js';
 import { CompanionNotifications } from './companion-notifications.js';
 import { registerCoreMemoryRoutes } from './core-memory.js';
 import { DebugSnapshotSweep } from './debug-snapshot-sweep.js';
 import { DocumentHostAttachments } from './document-attachments.js';
 import { registerDocumentHostRoutes } from './document-host.js';
+import { EnterpriseSpeechBinding } from './enterprise-speech-binding.js';
 import { createHarnessTextToolInvoker } from './harness-text-invoker.js';
 import { createSessionHighlightsAnalyzer } from './highlights-analyzer.js';
 import { registerHighlightsRoutes } from './highlights.js';
 import { memoryChangeSourcePlugin } from './memory-changes.js';
 import { modelRoutingStore, mountModelRouting } from './model-routing.js';
 import { registerNotificationRoutes, type NotificationRouteOptions } from './notifications.js';
-import { orgSnapshotLoader } from './org-sync-source.js';
 import { orgSyncSourceAuthority } from './org-sync-source-authority.js';
+import { orgSnapshotLoader } from './org-sync-source.js';
 import { registerPersonalCompanionRoutes } from './personal-companion.js';
 import { PersonalSpaceCleanup } from './personal-space-cleanup.js';
 import { registerPersonalTodoRoutes } from './personal-todos.js';
@@ -696,10 +704,10 @@ import { PluginToolFailure, registerPluginToolRoutes } from './plugin-tools.js';
 import { registerSessionRecommendationRoutes } from './session-recommendations.js';
 
 import {
+  PgAutomationStore,
   automationRunNotifier,
   createAutomationAccess,
   createAutomationCreatorPlugin,
-  PgAutomationStore,
   createSessionAutomationTools
 } from '@keeco/automation';
 
@@ -770,11 +778,14 @@ import {
   createA2AHttpHandler
 } from '@keeco/protocol-a2a';
 
+import { pgPluginArtifactRetainer } from '@keeco/plugin-platform';
+import { linkeeMemOffer } from '@keeco/plugins/memory/host/offer';
+import { FirstPartyOfficeCatalog } from '@keeco/plugins/office/host/catalog';
 import { archiveDueTraceTenants, createGatewayTraceSink } from '@keeco/traces';
 import type { FastifyRequest } from 'fastify';
 import { platform as skillHubHostPlatform } from 'node:os';
-import { registerA2APeersRoutes } from './a2a-peers.js';
 import { registerPublicAgentCards } from './a2a-cards.js';
+import { registerA2APeersRoutes } from './a2a-peers.js';
 import { SessionA2AProjection } from './a2a-session.js';
 import { defineA2AProductionPlugin, defineSecretsBoxPeerCredentials } from './a2a.js';
 import { registerAccountContextRoutes } from './account-contexts.js';
@@ -782,7 +793,6 @@ import { registerAccountQuotaRoutes } from './account-quotas.js';
 import { registerAgentAttachmentRoutes } from './agent-attachments.js';
 import { registerAgentCandidateConfigurationRoutes } from './agent-candidate-configuration.js';
 import { registerAgentCandidateEvidenceRoutes } from './agent-candidate-evidence.js';
-import { mayUseAgentCardRelease, readAgentGrants } from './agent-release-grants.js';
 import { registerAgentCenterRoutes } from './agent-center.js';
 import { registerAgentConstructionRoutes } from './agent-construction.js';
 import { registerAgentConvRoutes } from './agent-conversations.js';
@@ -792,6 +802,7 @@ import { registerAgentNativeBuildRoutes } from './agent-native-build.js';
 import { registerAgentPlatformRoutes } from './agent-platform.js';
 import { registerAgentPluginResolutionRoutes } from './agent-plugin-resolutions.js';
 import { registerAgentPluginRoutes } from './agent-plugins.js';
+import { mayUseAgentCardRelease, readAgentGrants } from './agent-release-grants.js';
 import {
   AgentRuntimeSessionStore,
   AgentRuntimeTrigger,
@@ -800,10 +811,11 @@ import {
 import { registerArtifactRoutes } from './artifacts.js';
 import { registerAuthRoutes } from './auth.js';
 import { automationProjectGuard, registerAutomationRoutes } from './automations.js';
-import { cordisInventory } from './cordis-inventory.js';
+import { HostBundleOwner, readHostBundle, selectBundleOwner } from './builtin-bundles.js';
 import { bundledPluginCatalog } from './bundled-plugin-catalog.js';
 import { unavailableBundledChannels } from './bundled-plugin-readiness.js';
 import { registerConversionRoutes } from './conversion.js';
+import { cordisInventory } from './cordis-inventory.js';
 import {
   CordisNativeCatalog,
   cordisPluginAuthority,
@@ -830,7 +842,6 @@ import {
 } from './execution-binding.js';
 import { readFeishuLoginConfig, registerFeishuOAuthRoutes } from './feishu-oauth.js';
 import { PgFileCatalog, registerFileRoutes } from './files.js';
-import { FirstPartyOfficeCatalog } from './first-party-office-catalog.js';
 import { registerGatewayAdminRoutes } from './gateway-admin.js';
 import { registerGatewayRoutes } from './gateway.js';
 import { registerHumanDecisionRoutes } from './human-decisions.js';
@@ -840,10 +851,17 @@ import {
 } from './identity-authorization.js';
 import { registerImportRoutes } from './imports.js';
 import { registerKnowledgeRoutes } from './knowledge.js';
+import { registerManagementApplication } from './management-application.js';
 import { registerMatterHistoryRoutes } from './matter-history.js';
 import { createMcpPluginExecutor, createMcpPluginExecutorResolver } from './mcp-invoker.js';
+import {
+  browsableMemoryLibraries,
+  registerMemoryLibraryContent
+} from './memory-library-content.js';
+import { openExperienceIds } from './memory-library-experience-ids.js';
 import { registerModelCatalogRoutes } from './model-catalog.js';
 import { SessionNativeExecutionProjection } from './native-execution-session.js';
+import { nativePluginHostPeers } from './native-plugin-runtime.js';
 import { registerOAuthAuthRoutes } from './oauth-auth.js';
 import {
   OFFICE_DEPLOYMENT_INSTALLATION,
@@ -862,8 +880,8 @@ import {
   trustedPluginExecutorRegistry,
   type PluginOperationExecutor
 } from './plugin-execution.js';
-import { registerRuntimePluginGovernance } from './runtime-plugin-governance.js';
 import { registerHarnessLifecycleStatusRoutes } from './plugin-harness-status.js';
+import { registerPluginMarketRoutes } from './plugin-market.js';
 import { registerPluginOnlineConfiguration } from './plugin-online-configuration.js';
 import { registerPluginPlatformRoutes } from './plugin-platform.js';
 import { createMachineCredentialAuthority } from './protocol-authentication.js';
@@ -877,37 +895,27 @@ import { registerRunRoutes } from './runs.js';
 import { registerRuntimeExecRoutes } from './runtime-executions.js';
 import { registerManagedAuthMode } from './runtime-identity.js';
 import { nativeRuntimeModeReadiness, registerRuntimeModeRoutes } from './runtime-modes.js';
+import { registerRuntimePluginGovernance } from './runtime-plugin-governance.js';
 import { CORDIS_VERSION, createPlatformRuntime } from './runtime.js';
 import { registerSandboxRoutes } from './sandboxes.js';
 import { registerSelfGatewayRoutes } from './self-gateway.js';
 import { registerServiceAccountRoutes } from './service-accounts.js';
-import { webPluginPolicy } from './web-plugin-policy.js';
-import { WebPluginAdmission } from './web-plugin-admission.js';
-import { HostBundleOwner, readHostBundle, selectBundleOwner } from './builtin-bundles.js';
-import { linkeeMemOffer } from './linkeemem-offer.js';
 import { createSessionGuard, readSessionToken } from './session-auth.js';
 import { registerSessionMemoryRoutes } from './session-memory.js';
 import { registerSessionPluginRoutes } from './session-plugins.js';
 import { registerSkillHubRoutes } from './skill-hub.js';
 import { registerSkillRoutes } from './skill.js';
 import { StandardMcpSession } from './standard-mcp-session.js';
-import {
-  browsableMemoryLibraries,
-  registerMemoryLibraryContent
-} from './memory-library-content.js';
-import { openExperienceIds } from './memory-library-experience-ids.js';
 import { registerStandardPluginRoutes } from './standard-plugin-import.js';
-import { registerPluginMarketRoutes } from './plugin-market.js';
-import { nativePluginHostPeers } from './native-plugin-runtime.js';
-import { pgPluginArtifactRetainer } from '@keeco/plugin-platform';
 import { StandardSkillOwner } from './standard-skill-owner.js';
+import { managementStorage } from './storage/management-storage.js';
 import { registerTeamSpaceRoutes } from './team-spaces.js';
 import { registerTelemetryRoutes } from './telemetry.js';
-import { registerManagementApplication } from './management-application.js';
-import { managementStorage } from './storage/management-storage.js';
 import { registerTraceRoutes } from './traces.js';
 import { trustedApiCodesFor } from './trusted-api-code.js';
 import { acceptsHtml, isServicePath } from './ui.js';
+import { WebPluginAdmission } from './web-plugin-admission.js';
+import { webPluginPolicy } from './web-plugin-policy.js';
 import { registerWebSearchAudit } from './websearch-audit.js';
 import { registerWebSearchRoutes } from './websearch.js';
 import { pgWorkflowHost } from './workflow-host-pg.js';
@@ -994,12 +1002,12 @@ import { registerConnectionTransportRoutes } from './connection-transport.js';
 import { registerDelegationTransportRoutes } from './delegation-transport.js';
 import { DEVICE_RESOURCE_PATHS, registerDeviceResources } from './device-resources.js';
 import { createIdentityClaimView } from './identity-claim-view.js';
+import { registerManagementSessionMonitor } from './management-session-monitor.js';
 import { McpInputDecisionRegistry, registerMcpAdminRoutes } from './mcp-admin.js';
 import {
   SecretsBoxOutboundSealer,
   registerOutboundEnrollmentRoutes
 } from './outbound-enrollment.js';
-import { registerManagementSessionMonitor } from './management-session-monitor.js';
 import { registerSessionEventRoutes, sessionRunPreviewVisibility } from './session-events.js';
 import { registerSessionFeedbackRoutes } from './session-feedback.js';
 import { registerSessionGoalRoutes } from './session-goals.js';
@@ -12862,6 +12870,6 @@ async function buildAppCore(
   }
 }
 
+import { PgProtocolRouteGraphReader } from '@keeco/model-gateway';
 import { loadRepositoryOAuthFile, repositoryDnsOptions } from './repository-authorization.js';
 import { registerWebDeviceAuthorization } from './web-device-authorization.js';
-import { PgProtocolRouteGraphReader } from '@keeco/model-gateway';

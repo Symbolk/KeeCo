@@ -4,22 +4,25 @@ import {
   permissionSource,
   type ApplicationDependencyResolution,
   type CapabilityPermissions,
-  type SessionMaintenanceSourceRequest,
-  type SessionMaintenanceEvidenceScope
+  type SessionMaintenanceEvidenceScope,
+  type SessionMaintenanceSourceRequest
 } from '@keeco/execution-plane';
 import type { SqliteLocalOwnerStore } from '@keeco/identity';
-import type { SqliteDatabase } from '@keeco/storage';
 import {
-  selectDataDirectoryObservation,
   selectDataDirectoryCompletion,
+  selectDataDirectoryObservation,
   type DataDirectoryCompletion,
   type DataDirectoryPort,
   type DataInvocation
 } from '@keeco/plugins/data';
-import type { DataPluginBinding, DataPluginPort } from './local-data-plugin-binding.js';
-import { localDataProjectFiles, type DataProjectFilesPort } from './local-data-project-files.js';
+import type { DataPluginBinding, DataPluginPort } from '@keeco/plugins/data/host/plugin-binding';
+import {
+  localDataProjectFiles,
+  type DataProjectFilesPort
+} from '@keeco/plugins/data/host/project-files';
+import { dataSourceScope } from '@keeco/plugins/data/host/source-evidence';
+import type { SqliteDatabase } from '@keeco/storage';
 import { withDataApplicationPolicy } from './data-application-policy.js';
-import { dataSourceScope } from './local-data-source-evidence.js';
 
 /** Initial declarations enumerate without reading bytes. Retained completion facts
  * come only from the authenticated original call or successful ledger receipt. */

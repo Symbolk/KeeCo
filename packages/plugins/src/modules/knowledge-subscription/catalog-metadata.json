@@ -1,0 +1,11 @@
+{
+  "knowledge-subscription": {
+    "name": "知识订阅",
+    "summary": "知识订阅助手按你选择的新闻来源和关注点生成简报，并附上原文链接。",
+    "tags": ["新闻", "技能"],
+    "english": [
+      "Knowledge subscriptions",
+      "Create a news brief from selected sources and topics, with links to the original articles."
+    ]
+  }
+}

@@ -1,9 +1,9 @@
-import { accountWorld } from './helpers/account-world.js';
-import { afterEach, describe, expect, it } from 'vitest';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { accountWorld } from './helpers/account-world.js';
 
-import { wecomEncrypt, wecomSignature } from '../apps/api/src/channels-wecom.js';
+import { wecomEncrypt, wecomSignature } from '@keeco/plugins/connections/channels/wecom';
 
 /**
  * P19 batch 36: the wecom adapter is a fidelity port of the legacy Go

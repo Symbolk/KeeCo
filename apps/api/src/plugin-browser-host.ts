@@ -1,5 +1,3 @@
-import type { KleinWorkflowHost } from './klein-workflow.js';
-import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Plugin } from '@keeco/cordis';
 import type {
   BundleHost,
@@ -7,11 +5,13 @@ import type {
   StandardPluginService,
   StandardResourceContext
 } from '@keeco/plugin-platform';
+import type { KleinWorkflowHost } from '@keeco/plugins/klein/host/workflow';
 import type { SqliteDatabase } from '@keeco/storage';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Page } from 'playwright';
 import { z } from 'zod';
-import type { PluginEngineCall } from './plugin-engine-host.js';
 import { nativeInvocation, WebsiteAdmissionError } from './cordis-native-services.js';
+import type { PluginEngineCall } from './plugin-engine-host.js';
 
 type BorrowBrowser = <T>(
   call: PluginEngineCall,

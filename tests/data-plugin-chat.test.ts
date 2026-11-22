@@ -17,7 +17,7 @@ import {
   encodeDataArchive,
   type DataApplicationPermission
 } from '@keeco/plugins/data';
-import type { DataPluginBinding } from '../apps/api/src/local-data-plugin-binding.js';
+import type { DataPluginBinding } from '@keeco/plugins/data/host/plugin-binding';
 
 // Deterministic provider transport below tests authorization, receipts and persistence only.
 // It is not evidence of real model reasoning or real-model acceptance.

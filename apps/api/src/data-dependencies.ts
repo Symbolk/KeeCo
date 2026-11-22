@@ -1,39 +1,42 @@
-import {
-  appStoreDataHistoricalDependencies,
-  appStoreDataMaintenanceDependencies
-} from './data-historical-dependencies.js';
 import { isBindingIntact, type RunStore, type RunToolEvidence } from '@keeco/agent-runtime';
+import type { ArtifactService } from '@keeco/artifacts';
 import {
   permissionDigest,
   permissionSource,
   type ApplicationDependencyResolver,
   type CapabilityPermissions
 } from '@keeco/execution-plane';
-import type { ArtifactService } from '@keeco/artifacts';
-import { localDataArchives } from './local-data-archives.js';
-import { selectAppStoreDataDirectoryDependencies } from './data-directory-dependencies.js';
-import { withDataApplicationPolicy } from './data-application-policy.js';
-import type { SqliteDatabase, SqliteStatement } from '@keeco/storage';
 import type { SqliteLocalOwnerStore } from '@keeco/identity';
 import {
-  SqliteDataRepository,
   DataPublications,
+  SqliteDataRepository,
   dataChatSchemas,
   isDataSelection,
   resolveDataCollection,
   type DataDirectoryCompletion,
   type DataInvocation
 } from '@keeco/plugins/data';
-import { validateDataPluginBinding, type DataPluginPort } from './local-data-plugin-binding.js';
-import type { DataProjectFilesPort } from './local-data-project-files.js';
+import { localDataArchives } from '@keeco/plugins/data/host/archives';
+import {
+  validateDataPluginBinding,
+  type DataPluginPort
+} from '@keeco/plugins/data/host/plugin-binding';
+import type { DataProjectFilesPort } from '@keeco/plugins/data/host/project-files';
+import {
+  dataSourceEvidenceSchema,
+  validateDataDirectoryEvidence
+} from '@keeco/plugins/data/host/source-evidence';
+import type { SqliteDatabase, SqliteStatement } from '@keeco/storage';
+import { withDataApplicationPolicy } from './data-application-policy.js';
+import { selectAppStoreDataDirectoryDependencies } from './data-directory-dependencies.js';
+import {
+  appStoreDataHistoricalDependencies,
+  appStoreDataMaintenanceDependencies
+} from './data-historical-dependencies.js';
 import {
   hasRecordedDataSourceSelection,
   selectRecordedDataSources
 } from './data-recorded-dependencies.js';
-import {
-  dataSourceEvidenceSchema,
-  validateDataDirectoryEvidence
-} from './local-data-source-evidence.js';
 
 type ExecutingDependencyOrigin = Parameters<
   NonNullable<ApplicationDependencyResolver['executing']>

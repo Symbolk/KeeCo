@@ -1,18 +1,11 @@
-import { lstat, readlink, realpath, symlink, unlink } from 'node:fs/promises';
-import { basename, dirname, join, sep } from 'node:path';
-import { artifactsSkillAccess } from '@keeco/execution-plane';
-import { parseAgentSkill } from '@keeco/imports';
-import { isLocalSkillPackage } from '@keeco/contracts';
-import { newEntityId } from '@keeco/ids';
 import type { ArtifactService } from '@keeco/artifacts';
+import { isLocalSkillPackage } from '@keeco/contracts';
+import { artifactsSkillAccess } from '@keeco/execution-plane';
+import { newEntityId } from '@keeco/ids';
+import { parseAgentSkill } from '@keeco/imports';
 import type { StandardActor, StandardPluginService } from '@keeco/plugin-platform';
-import type { LocalActor } from './app-core.js';
+import type { FrameworkSkill, SkillFramework } from '@keeco/plugins/external-agents';
 import type { SkillService } from '@keeco/plugins/skills';
-import { authoredSkillSource, builtinSkillSource } from './framework-authored-skill.js';
-import { createHash } from 'node:crypto';
-import { skillPluginSupply } from './skill-plugin-supply.js';
-import type { SqliteDatabase } from '@keeco/storage';
-import type { SkillFramework, FrameworkSkill } from '@keeco/plugins/external-agents';
 import {
   fingerprint,
   IntegrationFailure,
@@ -21,7 +14,14 @@ import {
   missing,
   realDirectory,
   skillSnapshot
-} from './framework-skill-files.js';
+} from '@keeco/plugins/skills/host/snapshots';
+import type { SqliteDatabase } from '@keeco/storage';
+import { createHash } from 'node:crypto';
+import { lstat, readlink, realpath, symlink, unlink } from 'node:fs/promises';
+import { basename, dirname, join, sep } from 'node:path';
+import type { LocalActor } from './app-core.js';
+import { authoredSkillSource, builtinSkillSource } from './framework-authored-skill.js';
+import { skillPluginSupply } from './skill-plugin-supply.js';
 
 function pluginActor(owner: LocalActor): StandardActor {
   return { tenantId: owner.tenantId, subjectId: owner.userId, subjectKind: 'user' };

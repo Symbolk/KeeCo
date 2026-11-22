@@ -168,12 +168,19 @@ for (const path of paths.sort()) {
 }
 // Older incremental builds leave the withdrawn native AppWeave release in the distribution.
 if (!checkOnly && !Object.hasOwn(records, 'appweave')) {
-  for (const path of [
-    'packages/plugins/dist/releases/appweave',
-    'dist/plugins/appweave',
-    'packages/plugins/dist/modules/appweave'
-  ])
+  for (const path of ['packages/plugins/dist/releases/appweave', 'dist/plugins/appweave'])
     await rm(resolve(root, path), { recursive: true, force: true });
+  // The retired runtime and the current catalog share a directory. Preserve
+  // catalog data: an incremental TypeScript build will not emit it again.
+  const retired = resolve(root, 'packages/plugins/dist/modules/appweave');
+  const entries = await readdir(retired).catch((error) => {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  });
+  for (const entry of entries) {
+    if (entry !== 'catalog-metadata.json')
+      await rm(resolve(retired, entry), { recursive: true, force: true });
+  }
 }
 const target = resolve(root, 'packages/plugins/src/composition/host-bundles.generated.ts');
 const output = await format(

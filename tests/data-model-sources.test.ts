@@ -123,8 +123,7 @@ it('rejects a supported original result whose historical provenance is unavailab
 });
 
 it('consumes typed source snapshots recorded by the real data receipt producer', async () => {
-  const { createDataSourceEvidence } =
-    await import('../apps/api/src/local-data-source-evidence.js');
+  const { createDataSourceEvidence } = await import('@keeco/plugins/data/host/source-evidence');
   const original = source();
   const invocation = {
     subjectId: newEntityId(),
@@ -156,8 +155,7 @@ it('consumes typed source snapshots recorded by the real data receipt producer',
   expect(w.consume.mock.calls[0]?.at(-1)).toBe(w.evidence);
 });
 it('permits an explicit empty metadata result but rejects an empty content-source claim', async () => {
-  const { createDataSourceEvidence } =
-    await import('../apps/api/src/local-data-source-evidence.js');
+  const { createDataSourceEvidence } = await import('@keeco/plugins/data/host/source-evidence');
   const invocation = {
     subjectId: newEntityId(),
     operationId: newEntityId(),
@@ -191,8 +189,7 @@ it('permits an explicit empty metadata result but rejects an empty content-sourc
 it.each(['data.directory.sync'] as const)(
   'does not claim complete coverage for %s bypassing original-source tracking',
   async (tool) => {
-    const { createDataSourceEvidence } =
-      await import('../apps/api/src/local-data-source-evidence.js');
+    const { createDataSourceEvidence } = await import('@keeco/plugins/data/host/source-evidence');
     const invocation = {
       subjectId: newEntityId(),
       operationId: newEntityId(),
@@ -239,8 +236,7 @@ it('rejects a sealed successful tool message whose call identity was lost', asyn
 it.each(['data.methods.read', 'data.methods.search'] as const)(
   'requires original-owner result evidence for %s',
   async (tool) => {
-    const { createDataSourceEvidence } =
-      await import('../apps/api/src/local-data-source-evidence.js');
+    const { createDataSourceEvidence } = await import('@keeco/plugins/data/host/source-evidence');
     const invocation = {
       subjectId: newEntityId(),
       operationId: newEntityId(),
@@ -277,8 +273,7 @@ it.each(['data.methods.read', 'data.methods.search'] as const)(
 );
 
 it('covers restore with its actual original archive, including an empty archive', async () => {
-  const { createDataSourceEvidence } =
-    await import('../apps/api/src/local-data-source-evidence.js');
+  const { createDataSourceEvidence } = await import('@keeco/plugins/data/host/source-evidence');
   const invocation = {
     subjectId: newEntityId(),
     operationId: newEntityId(),
@@ -330,8 +325,7 @@ it('covers restore with its actual original archive, including an empty archive'
 });
 
 it('refuses restore provenance that omits the archive or uses a legacy sources-only claim', async () => {
-  const { createDataSourceEvidence } =
-    await import('../apps/api/src/local-data-source-evidence.js');
+  const { createDataSourceEvidence } = await import('@keeco/plugins/data/host/source-evidence');
   const invocation = {
     subjectId: newEntityId(),
     operationId: newEntityId(),

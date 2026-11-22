@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { textDigest, type DataInvocation } from '@keeco/plugins/data';
-import { localDataAttachments } from '../apps/api/src/local-data-attachments.js';
+import { localDataAttachments } from '@keeco/plugins/data/host/attachments';
 
 const inv: DataInvocation = {
   subjectId: newEntityId(),

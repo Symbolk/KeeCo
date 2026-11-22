@@ -1,8 +1,9 @@
-import { z } from 'zod';
+import type { ModelGenerateRequest, ModelResponse } from '@keeco/agent-protocol';
 import type { PluginDeliveryAttachment } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
-import type { ModelGenerateRequest, ModelResponse } from '@keeco/agent-protocol';
-import { SafeWebTransport } from '@keeco/websearch';
+import { pluginNetworkReader } from '@keeco/plugins/composition/network-reader';
+import type { SafeWebTransport } from '@keeco/websearch';
+import { z } from 'zod';
 import type { PluginEngineCall, PluginEngineRegistration } from './plugin-engine-host.js';
 
 /** Diagnostics retain a code, never provider bodies, credentials or source HTML. */
@@ -103,61 +104,7 @@ export function pluginModelRequest(value: unknown): ModelGenerateRequest {
   };
 }
 
-export function pluginNetworkReader(
-  network: SafeWebTransport,
-  hosts: string[],
-  tenantId: string,
-  signal: AbortSignal,
-  assertCurrent: () => Promise<void>
-) {
-  let networkCalls = 0,
-    totalBytes = 0;
-  const validateUrl = (value: string) => {
-    const url = new URL(value);
-    if (
-      url.protocol !== 'https:' ||
-      url.username ||
-      url.password ||
-      (url.port && url.port !== '443') ||
-      !hosts.includes(url.hostname)
-    )
-      throw new Error('app_host_network_scope_denied');
-  };
-  return async (value: unknown) => {
-    await assertCurrent();
-    const request = z
-      .strictObject({
-        url: z.string().max(8192),
-        limit: z.number().int().min(1).max(4000000)
-      })
-      .parse(value);
-    if (++networkCalls > 80) throw new Error('app_host_network_budget_exhausted');
-    validateUrl(request.url);
-    const result = await network.request({
-      ...request,
-      tenantId: tenantId,
-      signal: AbortSignal.any([signal, AbortSignal.timeout(15000)]),
-      authorizeUrl: validateUrl,
-      purpose: 'fetch',
-      allowTruncation: false,
-      manualRedirects: true,
-      policy: async () => {
-        await assertCurrent();
-        return { internetBlacklist: [], internalWhitelist: [] };
-      }
-    });
-    await result.revalidate();
-    totalBytes += result.body.length;
-    if (totalBytes > 24000000) throw new Error('app_host_network_budget_exhausted');
-    return {
-      url: result.finalUrl,
-      status: result.statusCode,
-      contentType: result.contentType,
-      location: result.location ?? null,
-      body: result.body.toString('base64')
-    };
-  };
-}
+export { pluginNetworkReader } from '@keeco/plugins/composition/network-reader';
 
 export type KnowledgeSettingsOperation =
   | 'knowledge.plans.list'

@@ -10,7 +10,7 @@ import {
   dataPluginEntry,
   validateDataPluginBinding,
   validateDataPluginModule
-} from '../apps/api/src/local-data-plugin-binding.js';
+} from '@keeco/plugins/data/host/plugin-binding';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 
 it('runs Data from an owned Bundle with current permissions, restart recovery and commit fences', async () => {

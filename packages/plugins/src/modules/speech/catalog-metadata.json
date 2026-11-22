@@ -1,0 +1,11 @@
+{
+  "speech": {
+    "name": "语音转写",
+    "summary": "使用已配置的语音服务将音频转为文字，并管理转写连接。",
+    "tags": ["语音", "转写"],
+    "english": [
+      "Speech transcription",
+      "Transcribe audio using configured speech services and manage transcription connections."
+    ]
+  }
+}

@@ -6,7 +6,7 @@ import {
   dataPluginEntry,
   validateDataPluginBinding,
   validateDataPluginModule
-} from '../apps/api/src/local-data-plugin-binding.js';
+} from '@keeco/plugins/data/host/plugin-binding';
 
 const binding = () => ({
   installationId: newEntityId(),

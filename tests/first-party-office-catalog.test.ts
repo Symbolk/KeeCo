@@ -8,7 +8,7 @@ import {
 } from '@keeco/agent-platform';
 import { OPERATIONS } from '@keeco/office';
 import { InMemoryPluginPlatformStore, PluginPlatformService } from '@keeco/plugin-platform';
-import { FirstPartyOfficeCatalog } from '../apps/api/src/first-party-office-catalog.js';
+import { FirstPartyOfficeCatalog } from '@keeco/plugins/office/host/catalog';
 import { bundledPluginCatalog } from '../apps/api/src/bundled-plugin-catalog.js';
 import { cordisAgentItems } from '../apps/api/src/cordis-plugin-views.js';
 import {
@@ -16,7 +16,7 @@ import {
   OFFICE_PACKAGE_KEY,
   OFFICE_PACKAGE_NAMESPACE,
   OFFICE_PACKAGE_VERSION
-} from '../apps/api/src/first-party-office-package.js';
+} from '@keeco/plugins/office/package-identity';
 
 const executor = {
   pluginKey: OFFICE_PACKAGE_KEY,

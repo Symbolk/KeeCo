@@ -1,0 +1,11 @@
+{
+  "enterprise-link": {
+    "name": "企业连接",
+    "summary": "连接企业服务并管理已授权的企业连接。",
+    "tags": ["连接", "授权"],
+    "english": [
+      "Enterprise connections",
+      "Connect to enterprise services and manage authorized connections."
+    ]
+  }
+}

@@ -1,11 +1,11 @@
-import { bundledPluginMetadata } from './bundled-plugin-metadata.js';
-import { bundledContentDisplay } from './bundled-content-display.js';
-import { shippedBundleIcon } from '@keeco/plugins/composition';
-import { assetLocalization } from '@keeco/contracts';
-import { bundledPluginEnglish, bundledPluginTagEnglish } from './bundled-plugin-translations.js';
 import type { AssetLocalization } from '@keeco/contracts';
-import { bundledPluginDocumentation } from './bundled-plugin-documentation.js';
+import { assetLocalization } from '@keeco/contracts';
 import type { LockedProfile } from '@keeco/plugins';
+import { shippedBundleIcon } from '@keeco/plugins/composition';
+import { bundledContentDisplay } from '@keeco/plugins/composition/content-display';
+import { bundledPluginDocumentation } from './bundled-plugin-documentation.js';
+import { bundledPluginMetadata } from './bundled-plugin-metadata.js';
+import { bundledPluginEnglish, bundledPluginTagEnglish } from './bundled-plugin-translations.js';
 
 /** Process-owned Cordis capabilities visible in the market. These entries are
  * informational: installation and rollback remain owned by application

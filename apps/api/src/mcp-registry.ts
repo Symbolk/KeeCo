@@ -1,23 +1,16 @@
-import { isStandaloneMcpInstallation, type CustomMcpRegistration } from './custom-mcp-connector.js';
 import type {
-  McpRegistryEntry,
   DiscoveredMcpService,
   LocalMcpInventory,
-  McpFramework,
+  McpClientInstallations,
   McpConfiguredPeer,
-  McpClientInstallations
+  McpFramework,
+  McpRegistryEntry
 } from '@keeco/contracts';
 import type { StandardActor, StandardPluginService } from '@keeco/plugin-platform';
-import { standardPluginCatalogEntry } from './standard-plugin-catalog-entry.js';
+import type { McpRegistryProjection } from '@keeco/plugins/composition/mcp-registry';
 import type { HostBundle } from './builtin-bundles.js';
-import { isShippedLinkeeMemDigest } from './linkeemem-offer.js';
-import {
-  memoryManagement,
-  type MemoryServerStatus,
-  linkeeMemConnection
-} from '@keeco/plugins/memory/public';
-import { isLocalLinkeeMem, preferredLocalLinkeeMem } from './local-linkeemem.js';
-import { ownedMemoryLibraryComponent } from './memory-library-tools.js';
+import { isStandaloneMcpInstallation, type CustomMcpRegistration } from './custom-mcp-connector.js';
+import { standardPluginCatalogEntry } from './standard-plugin-catalog-entry.js';
 
 export interface McpRegistrySources {
   listeners?: readonly DiscoveredMcpService[];
@@ -60,7 +53,7 @@ export async function mcpRegistry(
   actor: StandardActor,
   options: {
     service: StandardPluginService;
-    memoryServer?: { status(actor: StandardActor): Promise<MemoryServerStatus> };
+    registryProjections?: readonly McpRegistryProjection[];
     mcpRegistry?: McpRegistrySources;
     sharedMcpPackages?: readonly string[] | undefined;
     hostBundles?: readonly HostBundle[] | undefined;
@@ -77,12 +70,6 @@ export async function mcpRegistry(
     : [];
   const entries: McpRegistryEntry[] = [];
   const installedUrls = new Set<string>();
-  let memory: Extract<McpRegistryEntry, { kind: 'embedded' }> | undefined;
-  const coreInstalled = installations.some(({ revision }) =>
-    isShippedLinkeeMemDigest(revision.digest)
-  );
-  const memoryState = coreInstalled ? await options.memoryServer?.status(actor) : undefined;
-  const clientOnly = !!memoryState?.endpoint && !!memoryState.installationId;
   const embedded = options.mcpRegistry?.embedded?.() ?? [];
   for (const row of installations) {
     const { installation, revision } = row;
@@ -114,7 +101,6 @@ export async function mcpRegistry(
     };
     if (shares) entries.push({ ...reference, kind: 'publication', role: 'server', name });
     const connected = connectedComponentIds(row, ready);
-    const library = ownedMemoryLibraryComponent(actor, row);
     for (const component of components) {
       const config = component.descriptor.config;
       let serverOrigin: string | undefined;
@@ -135,57 +121,22 @@ export async function mcpRegistry(
           (listener) => listener.url === endpoint.href
         )?.url;
       }
-      const shipped =
-        isShippedLinkeeMemDigest(revision.digest) &&
-        component.id === 'mcp:' + linkeeMemConnection.serverName;
-      const core =
-        clientOnly &&
-        installation.id === memoryState.installationId &&
-        component.id === library?.id;
       const item = display.components.find((c) => c.id === component.id);
       const icon = (item && 'icon' in item && item.icon) || display.icon;
-      if (shipped) {
-        if (!library) continue;
-        if (!clientOnly) {
-          memory = {
-            ...(embedded.find((entry) => entry.serviceKey === memoryManagement.key) ?? {
-              kind: 'embedded',
-              role: 'server-and-client',
-              serviceKey: memoryManagement.key,
-              name: 'LinkeeMem',
-              tools: [],
-              managementPath: '/market/plugins?plugin=linkeemem'
-            }),
-            ...(icon ? { icon } : {})
-          };
-        }
-        if (!core) continue;
-      }
-      if (core && memoryState.endpoint) {
-        installedUrls.add(memoryState.endpoint);
-        serverOrigin = new URL(memoryState.endpoint).origin;
-        detectedUrl = options.mcpRegistry?.listeners?.find(
-          (s) => s.url === memoryState.endpoint
-        )?.url;
-      }
       entries.push({
         ...reference,
         ...(icon ? { icon } : {}),
         kind: 'connection',
         role: 'client',
         componentId: component.id,
-        ...(isStandaloneMcpInstallation(revision.packageKey, installation.idempotencyKey) && !core
+        ...(isStandaloneMcpInstallation(revision.packageKey, installation.idempotencyKey)
           ? { standaloneMcp: true as const }
           : {}),
-        ...(core ? { coreMemoryClient: true as const } : {}),
-        ...(component.id === library?.id ? { memoryLibrary: true as const } : {}),
-        name: core
-          ? 'LinkeeMem'
-          : /^custom-mcp-[a-f0-9]{40}$/.test(revision.packageKey)
-            ? name
-            : item && 'displayName' in item
-              ? item.displayName
-              : component.name,
+        name: /^custom-mcp-[a-f0-9]{40}$/.test(revision.packageKey)
+          ? name
+          : item && 'displayName' in item
+            ? item.displayName
+            : component.name,
         ...(item && 'displayName' in item
           ? {
               ...(Object.values(item.summary).some(Boolean) && { summary: item.summary }),
@@ -198,28 +149,21 @@ export async function mcpRegistry(
       });
     }
   }
-  const localMemory = (options.mcpRegistry?.listeners ?? []).filter(isLocalLinkeeMem);
-  const detectedMemory = !coreInstalled ? preferredLocalLinkeeMem(localMemory) : undefined;
+  const registeredUrls = new Set(installedUrls);
   for (const source of options.mcpRegistry?.discovery ?? []) {
-    if (localMemory.some((item) => item.url === source.url)) continue;
     if (installedUrls.has(new URL(source.url).href)) continue;
     installedUrls.add(new URL(source.url).href);
     entries.push({ kind: 'discovered', role: 'client', name: source.name, url: source.url });
   }
-  if (detectedMemory && !installedUrls.has(detectedMemory.url))
-    entries.push({
-      ...detectedMemory,
-      name: 'LinkeeMem',
-      kind: 'discovered',
-      role: 'client',
-      managedByMemory: true
+  entries.push(...embedded);
+  let projected = entries;
+  for (const project of options.registryProjections ?? [])
+    projected = await project({
+      actor,
+      installations,
+      listeners: options.mcpRegistry?.listeners ?? [],
+      installedUrls: registeredUrls,
+      entries: projected
     });
-  entries.push(
-    ...embedded.filter(
-      (entry) =>
-        entry.serviceKey !== memoryManagement.key || (!memory && !clientOnly && !detectedMemory)
-    )
-  );
-  if (memory) entries.push(memory);
-  return entries;
+  return projected;
 }

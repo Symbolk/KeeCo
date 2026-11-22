@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { readHostBundle } from '@keeco/plugins/composition';
-import { checkWorkflowBundle, workflowTrust } from '../apps/api/src/klein-workflow.js';
+import { checkWorkflowBundle, workflowTrust } from '@keeco/plugins/klein/host/workflow';
 
 it('ships the unified workflow inventory and rejects a retired or incomplete candidate offline', async () => {
   const producer = await readHostBundle('klein');

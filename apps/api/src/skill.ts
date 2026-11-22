@@ -1,26 +1,26 @@
-import { resolvePluginResourcePrincipal } from './plugin-resources.js';
-import { installedSkillCatalog, type InstalledCatalogOptions } from './installed-skill-catalog.js';
 import type { ArtifactService } from '@keeco/artifacts';
-import { readSkillAssetContent, storeSkillAsset } from './skill-assets.js';
 import type { Principal } from '@keeco/contracts';
 import { assetLocalization, assetLocalizationSchema } from '@keeco/contracts';
-import { refreshOfficeSkillCatalog } from './office-scenario-skills.js';
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { standardInstallationInScope, StandardPluginError } from '@keeco/plugin-platform';
+import { refreshOfficeSkillCatalog } from '@keeco/plugins/office/scenario-skills';
+import type { SkillPublicationService, SkillService } from '@keeco/plugins/skills';
 import {
+  MAX_SKILL_ASSET_BYTES,
+  sha256Digest,
   SkillError,
   validateNativeSkill,
   validSkillMediaType,
-  MAX_SKILL_ASSET_BYTES,
-  sha256Digest,
-  type SkillManifest,
   type SkillAssetMetaRecord,
   type SkillDraftRecord,
+  type SkillManifest,
   type SkillRecord,
   type SkillRevisionRecord,
   type SkillRevocationRecord
 } from '@keeco/plugins/skills';
-import type { SkillPublicationService, SkillService } from '@keeco/plugins/skills';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { installedSkillCatalog, type InstalledCatalogOptions } from './installed-skill-catalog.js';
+import { resolvePluginResourcePrincipal } from './plugin-resources.js';
+import { readSkillAssetContent, storeSkillAsset } from './skill-assets.js';
 
 /**
  * Skill REST surface — the unified /api/v1 API convention: one path per

@@ -1,0 +1,8 @@
+{
+  "a2a": {
+    "name": "A2A 协议",
+    "summary": "为已发布智能体提供授权的 A2A 入口。",
+    "tags": ["协议", "智能体"],
+    "english": ["A2A protocol", "Provide authorized A2A access to published agents."]
+  }
+}

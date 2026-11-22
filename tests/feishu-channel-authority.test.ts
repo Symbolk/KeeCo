@@ -7,7 +7,7 @@ import {
 import {
   createFeishuChannelAdapter,
   createInstalledFeishuChannelAdapter
-} from '../apps/api/src/channels-feishu.js';
+} from '@keeco/plugins/feishu/channels';
 
 const delivery: OutboundDelivery = {
   tenantId: 'tenant-a',

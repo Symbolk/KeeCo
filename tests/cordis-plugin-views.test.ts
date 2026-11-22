@@ -1,16 +1,13 @@
+import type { AgentPluginView } from '@keeco/agent-platform';
+import { OFFICE_PACKAGE_KEY, OFFICE_PACKAGE_VERSION } from '@keeco/plugins/office/package-identity';
 import { describe, expect, it } from 'vitest';
 import { bundledPluginCatalog } from '../apps/api/src/bundled-plugin-catalog.js';
 import {
-  cordisSessionItems,
   cordisAgentItems,
+  cordisInstalledPackage,
   cordisSealedItems,
-  cordisInstalledPackage
+  cordisSessionItems
 } from '../apps/api/src/cordis-plugin-views.js';
-import type { AgentPluginView } from '@keeco/agent-platform';
-import {
-  OFFICE_PACKAGE_KEY,
-  OFFICE_PACKAGE_VERSION
-} from '../apps/api/src/first-party-office-package.js';
 const documents = bundledPluginCatalog([
   { id: 'keeco-account-identity', name: '@keeco/identity', active: true },
   { id: 'keeco-office', name: '@keeco/plugins/documents', active: true }

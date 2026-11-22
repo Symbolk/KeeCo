@@ -1,9 +1,9 @@
-import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { StandardPluginError } from '@keeco/plugin-platform';
+import { IntegrationFailure } from '@keeco/plugins/skills/host/snapshots';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { LocalActor } from './app-core.js';
 import type { FrameworkSkills } from './framework-skills.js';
-import { IntegrationFailure } from './framework-skill-files.js';
 
 export function registerFrameworkSkillRoutes(
   app: FastifyInstance,

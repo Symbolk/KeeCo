@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { decodePluginFiles } from '../../apps/api/src/plugin-upload.js';
+import { decodePluginFiles } from '@keeco/plugins/composition/plugin-upload';
 
 // The migration starts from an already collected skill on disk. No upstream generator or model is mocked.
 export async function archivedSkillFiles(evidenceDirectory: string, origin: string) {

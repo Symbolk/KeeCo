@@ -1,0 +1,8 @@
+{
+  "conversion": {
+    "name": "技能提炼",
+    "summary": "把任务执行经验整理为待审核的技能候选。",
+    "tags": ["任务", "技能"],
+    "english": ["Skill conversion", "Turn task experience into skill candidates for review."]
+  }
+}

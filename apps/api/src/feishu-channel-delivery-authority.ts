@@ -3,14 +3,14 @@ import {
   splitChannelText,
   type OutboundDelivery
 } from '@keeco/channels';
+import { deliveryText } from '@keeco/channels/delivery';
 import { EgressError, type EgressBindInput, type EgressService } from '@keeco/connections';
 import {
   renderFeishuCard,
   type FeishuChannelRequest,
   type FeishuDeliveryAuthority,
   type FeishuPlatformCredentialBinding
-} from './channels-feishu.js';
-import { deliveryText } from './channel-delivery.js';
+} from '@keeco/plugins/feishu/channels';
 
 /** Provider protocol names only; publication and domain permission mapping are
  * owned by the application composition root. These are not new permissions. */

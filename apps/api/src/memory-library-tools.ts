@@ -1,13 +1,10 @@
-import { z } from 'zod';
 import { newEntityId } from '@keeco/ids';
-import {
-  StandardPluginError,
-  type StandardActor,
-  type StandardPluginService
-} from '@keeco/plugin-platform';
-import { isLinkeeMemRegistration } from '@keeco/plugins/memory/public';
+import { StandardPluginError, type StandardActor } from '@keeco/plugin-platform';
+import { ownedMemoryLibraryComponent } from '@keeco/plugins/memory/host/library-registration';
 import { McpBoundaryError } from '@keeco/protocol-mcp';
+import { z } from 'zod';
 import type { StandardMcpSession } from './standard-mcp-session.js';
+export { ownedMemoryLibraryComponent } from '@keeco/plugins/memory/host/library-registration';
 
 // The pinned master reports index incompatibility as a text-only MCP tool error.
 const indexRebuildError = z.object({
@@ -24,24 +21,6 @@ export type LibraryCall = (
   name: string,
   args: Record<string, unknown>
 ) => Promise<Record<string, unknown>>;
-
-export function ownedMemoryLibraryComponent(
-  actor: StandardActor,
-  {
-    installation,
-    revision
-  }: Pick<Awaited<ReturnType<StandardPluginService['inspect']>>, 'installation' | 'revision'>
-) {
-  if (
-    actor.subjectKind === 'user' &&
-    installation.scopeKind === 'user' &&
-    installation.scopeId === actor.subjectId &&
-    installation.observedState !== 'tombstoned'
-  )
-    return revision.components.find(
-      (c) => c.kind === 'mcp-server' && isLinkeeMemRegistration(revision.packageKey, c.id)
-    );
-}
 
 export async function authorizeLibraryTools(
   session: StandardMcpSession,

@@ -10,8 +10,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
-import { runBoundaryCheck } from '../scripts/check-boundaries.mjs';
 import type { BoundaryResult } from '../scripts/check-boundaries.mjs';
+import { runBoundaryCheck } from '../scripts/check-boundaries.mjs';
 import { extractModuleReferences, parseSource } from '../scripts/lib/ast-imports.mjs';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -30,6 +30,26 @@ async function fixture(name: string, files: Record<string, string>): Promise<str
 
 const manifest = (name: string, deps: Record<string, string> = {}) =>
   `${JSON.stringify({ name, dependencies: deps }, null, 2)}\n`;
+
+it('allows the neutral client UI SDK without allowing it to import product code', async () => {
+  const root = await fixture('client-ui-sdk', {
+    'package.json': JSON.stringify({ workspaces: ['packages/*'] }),
+    'packages/client-ui/package.json': JSON.stringify({
+      name: '@keeco/client-ui',
+      exports: { '.': { browser: './src/index.ts' } }
+    }),
+    'packages/client-ui/src/index.ts':
+      "import { createContext } from 'react'; export const context = createContext(null);",
+    'src/client/components/Slot.ts': "export { context } from '@keeco/client-ui';",
+    'packages/plugins/package.json': manifest('@keeco/plugins', { '@keeco/client-ui': '0.1.0' })
+  });
+  expect(await rendered(root)).toEqual([]);
+  await writeFile(
+    join(root, 'packages/client-ui/src/index.ts'),
+    "export { x } from '../../plugins/src/product';"
+  );
+  expect((await rendered(root)).some((line) => line.includes('client-ui-boundary'))).toBe(true);
+});
 
 async function rendered(root: string): Promise<string[]> {
   const result: BoundaryResult = await runBoundaryCheck(root, { checkKnownViolations: false });
@@ -135,6 +155,43 @@ describe('official ACP and A2A SDK ownership', () => {
 });
 
 describe('shared browser exports and host configuration', () => {
+  it('keeps migrated backend implementations in their owner and rejects a missing owner', async () => {
+    const root = await fixture('plugin-owner', {
+      'scripts/plugin-ownership.json': JSON.stringify({
+        retiredPaths: {
+          'apps/api/src/product.ts': 'packages/plugins/src/modules/product/host/service.ts'
+        }
+      }),
+      'apps/api/src/product.ts': "export * from '@keeco/plugins/product';"
+    });
+    const hits = await rendered(root);
+    expect(hits.some((line) => line.includes('plugin-owner-location'))).toBe(true);
+    expect(hits.some((line) => line.includes('plugin-owner-target'))).toBe(true);
+  });
+  it.each([
+    "import type { Host } from '@keeco/execution-plane';",
+    "export { Host } from '../../../../execution-plane/src/index.js';",
+    "const host = import('@keeco/execution-plane');"
+  ])('requires explicit ports instead of importing the execution host: %s', async (source) => {
+    const root = await fixture('plugin-host-port', {
+      'packages/plugins/src/modules/product/service.ts': source,
+      'packages/execution-plane/src/index.ts': 'export class Host {}'
+    });
+    expect((await rendered(root)).some((line) => line.includes('plugin-host-dependency'))).toBe(
+      true
+    );
+  });
+  it('guards product identity in generic installation controls', async () => {
+    const root = await fixture('plugin-management-owner', {
+      'src/client/app/pages/StandardPluginManagement.tsx':
+        "const special = row.packageKey === 'example';",
+      'src/client/app/plugins/catalog/managementContributions.ts':
+        "export { special } from '@keeco/plugins/example/client';"
+    });
+    expect(
+      (await rendered(root)).filter((line) => line.includes('plugin-detail-owner'))
+    ).toHaveLength(1);
+  });
   it.each([
     "import { Control } from '../components/Control';",
     "export { Control } from '../components/Control';",

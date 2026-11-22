@@ -3,8 +3,8 @@ import { parse } from 'yaml';
 import { expect, it } from 'vitest';
 import { localizedAsset, localizedAssetTags } from '@keeco/contracts';
 import { InMemorySkillStore, SkillService } from '@keeco/skills';
-import { ensureExtendedSkillLibrary } from '../apps/api/src/skill-library-content.js';
-import { ensureRecommendedSkills } from '../apps/api/src/office-scenario-skills.js';
+import { ensureExtendedSkillLibrary } from '@keeco/plugins/skills/library-content';
+import { ensureRecommendedSkills } from '@keeco/plugins/office/scenario-skills';
 import { codingSkillDefinitions } from '../packages/plugins/src/modules/coding/index.js';
 import { meetingSkillDefinitions } from '../packages/plugins/src/modules/meeting/skills.js';
 

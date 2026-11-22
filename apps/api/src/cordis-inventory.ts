@@ -1,18 +1,18 @@
 import {
-  pluginReleaseIcons,
   pluginDeclarationDisplay,
+  pluginReleaseIcons,
   type CordisInventoryEntry
 } from '@keeco/contracts';
-import { createCordisInventory } from '@keeco/plugins/composition/portable';
 import type { StandardActor } from '@keeco/plugin-platform';
-import type { PlatformRuntime } from './runtime.js';
+import { bundledContentDisplay } from '@keeco/plugins/composition/content-display';
+import { createCordisInventory } from '@keeco/plugins/composition/portable';
 import type { HostBundle } from './builtin-bundles.js';
-import { bundledContentDisplay } from './bundled-content-display.js';
+import type { BundleSession } from './bundle-session.js';
 import { bundledProductKey } from './bundled-plugin-catalog.js';
 import { bundledPluginMetadata } from './bundled-plugin-metadata.js';
 import { bundledPluginEnglish } from './bundled-plugin-translations.js';
-import type { BundleSession } from './bundle-session.js';
 import type { CordisPluginDocument } from './cordis-plugin-catalog.js';
+import type { PlatformRuntime } from './runtime.js';
 
 type Product = CordisInventoryEntry['package'];
 type Generation = NonNullable<PlatformRuntime['harness']['activeGeneration']>;

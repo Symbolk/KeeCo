@@ -1,0 +1,11 @@
+{
+  "workflow-runs": {
+    "name": "工作流运行",
+    "summary": "执行工作流步骤，保存运行状态并处理等待与恢复。",
+    "tags": ["工作流", "运行"],
+    "english": [
+      "Workflow runtime",
+      "Execute workflow steps, persist runtime state and handle waiting and recovery."
+    ]
+  }
+}

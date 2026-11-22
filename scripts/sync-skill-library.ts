@@ -10,10 +10,10 @@
  * workspace packages under node_modules resolve to their dist builds.)
  */
 import { configPath, loadConfig } from '@keeco/config';
-import { createPool } from '@keeco/storage';
+import { ensureRecommendedSkills } from '@keeco/plugins/office/scenario-skills';
+import { ensureExtendedSkillLibrary } from '@keeco/plugins/skills/library-content';
 import { PgSkillStore, SkillService, type SkillRecord } from '@keeco/skills';
-import { ensureRecommendedSkills } from '../apps/api/src/office-scenario-skills.js';
-import { ensureExtendedSkillLibrary } from '../apps/api/src/skill-library-content.js';
+import { createPool } from '@keeco/storage';
 
 const args = process.argv.slice(2);
 const flag = (name: string): string | undefined => {

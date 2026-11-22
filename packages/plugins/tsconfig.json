@@ -5,7 +5,7 @@
     "rootDir": "src",
     "outDir": "dist"
   },
-  "include": ["src/**/*.ts"],
+  "include": ["src/**/*.ts", "src/modules/*/catalog-metadata.json"],
   "references": [
     {
       "path": "./src/modules/skills/service"
@@ -138,6 +138,12 @@
     },
     {
       "path": "../protocol-mcp"
+    },
+    {
+      "path": "../channels"
+    },
+    {
+      "path": "../evaluation"
     }
   ],
   "exclude": [
@@ -165,6 +171,7 @@
     "src/modules/authoring/skill-creator/**",
     "src/modules/credentials/service/**",
     "src/modules/connections/service/**",
-    "src/modules/**/client"
+    "src/modules/**/client",
+    "src/modules/*/tests/**"
   ]
 }

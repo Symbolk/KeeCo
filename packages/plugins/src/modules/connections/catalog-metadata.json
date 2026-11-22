@@ -1,0 +1,161 @@
+{
+  "connections": {
+    "name": "连接管理",
+    "summary": "管理外部服务连接、账号授权与凭据更新，按授权范围调用服务。",
+    "tags": ["连接", "授权"],
+    "english": [
+      "Connection management",
+      "Manage external service connections, account grants and credential updates, and invoke authorized operations."
+    ]
+  },
+  "connector-devices": {
+    "name": "设备连接",
+    "summary": "在连接目录中查询已配对设备及其连接状态。",
+    "tags": ["设备", "连接"],
+    "english": [
+      "Device connections",
+      "List paired devices and their connection status in the connection catalog."
+    ]
+  },
+  "host-network": {
+    "name": "本机网络",
+    "summary": "读取本机网络地址，为设备发现与连接提供网络信息。",
+    "tags": ["网络", "设备"],
+    "english": [
+      "Host network",
+      "Read local network addresses for device discovery and connections."
+    ]
+  },
+  "device-discovery": {
+    "name": "局域网设备发现",
+    "summary": "发现局域网中的 KeeCo 设备，供用户选择配对。",
+    "tags": ["设备", "发现"],
+    "english": [
+      "LAN device discovery",
+      "Discover KeeCo devices on the local network for the user to select and pair."
+    ]
+  },
+  "peer-connections": {
+    "name": "设备互联",
+    "summary": "管理设备配对、加密连接和资源访问授权。",
+    "tags": ["设备", "授权"],
+    "english": [
+      "Device pairing",
+      "Manage device pairing, encrypted connections and resource access grants."
+    ]
+  },
+  "channel-registry": {
+    "name": "渠道注册",
+    "summary": "管理渠道适配器的注册、替换与撤销。",
+    "tags": ["渠道", "连接"],
+    "english": ["Channel registry", "Register, replace and revoke channel adapters."]
+  },
+  "wecom-channel": {
+    "name": "企业微信渠道",
+    "summary": "接收并发送已授权的企业微信消息。",
+    "tags": ["渠道", "企业微信"],
+    "english": ["WeCom channel", "Receive and send authorized WeCom messages."]
+  },
+  "wechat-channel": {
+    "name": "微信渠道",
+    "summary": "提供已配置微信公众号的消息适配。",
+    "tags": ["渠道", "微信"],
+    "english": ["WeChat channel", "Adapt messages for configured WeChat official accounts."]
+  },
+  "dingtalk-channel": {
+    "name": "钉钉渠道",
+    "summary": "发送已授权的钉钉消息。",
+    "tags": ["渠道", "钉钉"],
+    "english": ["DingTalk channel", "Send authorized DingTalk messages."]
+  },
+  "telegram-channel": {
+    "name": "Telegram 渠道",
+    "summary": "提供已配置的 Telegram 消息适配。",
+    "tags": ["渠道", "Telegram"],
+    "english": ["Telegram channel", "Adapt messages for configured Telegram connections."]
+  },
+  "channels": {
+    "name": "渠道运行",
+    "summary": "承载渠道入口、发送与持久恢复扫描。",
+    "tags": ["渠道", "运行"],
+    "english": ["Channel runtime", "Handle channel input, delivery and durable recovery."]
+  },
+  "connector-run-authority": {
+    "name": "外部应用运行授权",
+    "summary": "校验运行调用外部应用时的主体与权限。",
+    "tags": ["授权"],
+    "english": [
+      "External application authorization",
+      "Verify run identity and permission for external application calls."
+    ]
+  },
+  "connections-egress": {
+    "name": "外部应用出站访问",
+    "summary": "检查外部请求的目标与出站条件。",
+    "tags": ["网络"],
+    "english": [
+      "External request policy",
+      "Check external destinations and outbound request conditions."
+    ]
+  },
+  "connections-host-facts": {
+    "name": "宿主能力",
+    "summary": "提供当前宿主支持的平台能力。",
+    "tags": ["设备"],
+    "english": ["Host capabilities", "Report platform capabilities supplied by this host."]
+  },
+  "connections-tools": {
+    "name": "外部应用工具",
+    "summary": "提供已注册外部应用的工具入口。",
+    "tags": ["工具"],
+    "english": [
+      "External application tools",
+      "Expose tool operations registered by external applications."
+    ]
+  },
+  "connections-auth-device-code": {
+    "name": "设备码授权",
+    "summary": "使用提供方的设备码流程取得授权。",
+    "tags": ["授权"],
+    "english": ["Device code authorization", "Use the provider’s device code authorization flow."]
+  },
+  "connections-auth-oauth-pkce": {
+    "name": "网页授权",
+    "summary": "使用带 PKCE 校验的 OAuth 流程完成授权。",
+    "tags": ["授权"],
+    "english": ["OAuth with PKCE", "Authorize through the provider using a PKCE challenge."]
+  },
+  "connections-auth-client-credentials": {
+    "name": "应用凭据授权",
+    "summary": "使用服务端应用凭据取得访问令牌。",
+    "tags": ["凭据"],
+    "english": [
+      "Client credentials",
+      "Obtain access tokens using server-side application credentials."
+    ]
+  },
+  "connections-auth-secret-input": {
+    "name": "秘密凭据录入",
+    "summary": "接收外部应用所需的秘密凭据。",
+    "tags": ["凭据"],
+    "english": [
+      "Secret credentials",
+      "Accept secret credentials required by an external application."
+    ]
+  },
+  "connections-auth-mcp": {
+    "name": "MCP 服务授权",
+    "summary": "处理 MCP 服务访问所需的授权。",
+    "tags": ["授权"],
+    "english": ["MCP authorization", "Handle authorization for MCP service access."]
+  },
+  "connections-auth-cli": {
+    "name": "命令行授权",
+    "summary": "在宿主支持的命令行流程中完成授权。",
+    "tags": ["授权"],
+    "english": [
+      "Command-line authorization",
+      "Authorize through host-supported command-line flows."
+    ]
+  }
+}

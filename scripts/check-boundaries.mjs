@@ -121,6 +121,9 @@ const REMOVED_RUNTIME_PACKAGE = '@keeco/cordis-runtime';
 // Browser-safe public contracts: legal for the frontend to consume; the
 // contracts-browser closure check is what makes this allowance safe.
 const CLIENT_ALLOWED_WORKSPACE = new Set(['@keeco/contracts']);
+// Public slot types and React bindings are neutral UI infrastructure, not a product view.
+// Their source imports are independently restricted below.
+const CLIENT_UI_SOURCE = 'packages/client-ui/src/';
 // A2UI 0.12 needs Zod 3 beside the main Zod 4 contract dependency. This exact
 // npm alias resolves to zod@3.25.76 (package-lock.json); its root ESM export
 // is index.js -> v3/external.js, with only relative JS imports, no runtime
@@ -207,6 +210,30 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
     if (error.code !== 'ENOENT') throw error;
   }
   const existingPaths = new Set(allFiles.map((file) => relPath(rootDir, file)));
+  let retiredPluginPaths = {};
+  try {
+    retiredPluginPaths =
+      JSON.parse(await readFile(resolve(rootDir, 'scripts/plugin-ownership.json'), 'utf8'))
+        .retiredPaths ?? {};
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  for (const [retired, target] of Object.entries(retiredPluginPaths)) {
+    if (existingPaths.has(retired))
+      push(
+        retired,
+        0,
+        'plugin-owner-location',
+        `Implementation belongs to ${target}; retired paths must not contain implementations or forwarding modules.`
+      );
+    if (!existingPaths.has(target))
+      push(
+        'scripts/plugin-ownership.json',
+        0,
+        'plugin-owner-target',
+        `Canonical implementation is missing: ${target}`
+      );
+  }
   for (const target of new Set(Object.values(retiredClientPaths))) {
     if (!existingPaths.has(target))
       push(
@@ -468,6 +495,10 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
   for (const file of graphFiles) {
     const rel = relOf.get(file);
     const catalogRenderer =
+      rel === 'src/client/app/pages/StandardPluginManagement.tsx' ||
+      rel === 'src/client/app/pages/PluginMemberManagement.tsx' ||
+      rel === 'src/client/app/pages/PluginLibraryPage.tsx' ||
+      rel === 'src/client/app/pages/McpRegistry.tsx' ||
       rel === 'src/client/app/pages/PluginLibraryRecord.tsx' ||
       rel === 'src/client/app/pages/ManagedPluginServicePanel.tsx' ||
       rel === 'src/client/app/plugins/catalog/PluginProductDetail.tsx' ||
@@ -554,6 +585,19 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
     for (const { ref, resolved } of edgesByFile.get(file) ?? []) {
       const spec = ref.specifier;
       if (
+        rel.startsWith('packages/plugins/src/') &&
+        (spec === '@keeco/execution-plane' ||
+          spec?.startsWith('@keeco/execution-plane/') ||
+          (resolved?.type === 'file' &&
+            relPath(rootDir, resolved.target).startsWith('packages/execution-plane/')))
+      )
+        push(
+          rel,
+          ref.line,
+          'plugin-host-dependency',
+          'Plugin implementations consume explicit host ports; they must not import the execution host.'
+        );
+      if (
         catalogRenderer &&
         (spec?.startsWith('@keeco/plugins/') ||
           (resolved?.type === 'file' &&
@@ -590,14 +634,32 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
         !CLIENT_TEST_NOISE.test(rel) &&
         (((resolved?.type === 'file' || resolved?.type === 'unresolved-relative') &&
           (/^src\/client\/(?:app|admin|features)\//.test(relPath(rootDir, resolved.target)) ||
-            browserOwned(resolved.target))) ||
-          (resolved?.type === 'workspace' && resolved.browserTarget))
+            (browserOwned(resolved.target) &&
+              !relPath(rootDir, resolved.target).startsWith(CLIENT_UI_SOURCE)))) ||
+          (resolved?.type === 'workspace' &&
+            resolved.browserTarget &&
+            resolved.name !== '@keeco/client-ui'))
       )
         push(
           rel,
           ref.line,
           'component-business-dependency',
           'Reusable components cannot depend on application features or plugin browser implementations; inject business views or share neutral primitives.'
+        );
+      if (
+        rel.startsWith(CLIENT_UI_SOURCE) &&
+        !CLIENT_TEST_NOISE.test(rel) &&
+        !(
+          (resolved?.type === 'external' && resolved.name === 'react') ||
+          ((resolved?.type === 'file' || resolved?.type === 'unresolved-relative') &&
+            relPath(rootDir, resolved.target).startsWith(CLIENT_UI_SOURCE))
+        )
+      )
+        push(
+          rel,
+          ref.line,
+          'client-ui-boundary',
+          'The public client UI SDK may depend only on React and its own browser contracts.'
         );
       if (
         browserOwned(file) &&
@@ -952,7 +1014,7 @@ export async function runBoundaryCheck(rootDir, { checkKnownViolations = true } 
     }
     if (!meta.directory.startsWith('packages/')) continue;
     for (const dep of reachable(name, () => true))
-      if (/^@keeco\/(?:api|cli|os-|device-|cloud-)/.test(dep))
+      if (/^@keeco\/(?:(?:api|cli|client)(?:$|\/)|os-|device-|cloud-)/.test(dep))
         push(
           `${meta.directory}/package.json`,
           0,

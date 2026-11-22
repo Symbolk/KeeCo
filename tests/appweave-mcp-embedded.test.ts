@@ -1,19 +1,18 @@
-import { expect, it, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
-import Fastify from 'fastify';
-import { rm } from 'node:fs/promises';
-import { join } from 'node:path';
-import { tmpdir } from 'node:os';
-import { mkdtemp } from 'node:fs/promises';
-import { newEntityId } from '@keeco/ids';
-import { SqliteDatabase } from '@keeco/storage';
 import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
-import { StandardPluginService, SqliteStandardPluginStore } from '@keeco/plugin-platform';
-import { linkeeMemOffer } from '../apps/api/src/linkeemem-offer.js';
-import { appweaveMcpOffer } from '../packages/plugins/src/modules/appweave-mcp/host/offer.js';
+import { newEntityId } from '@keeco/ids';
 import { parseAgentPluginPackage, toStandardPackageSupply } from '@keeco/imports';
-import { registerStandardPluginRoutes } from '../apps/api/src/standard-plugin-import.js';
+import { SqliteStandardPluginStore, StandardPluginService } from '@keeco/plugin-platform';
 import type { AppweaveServerStatus } from '@keeco/plugins/appweave-mcp/management';
+import { linkeeMemOffer } from '@keeco/plugins/memory/host/offer';
+import { SqliteDatabase } from '@keeco/storage';
+import Fastify from 'fastify';
+import { readFileSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect, it, vi } from 'vitest';
+import { registerStandardPluginRoutes } from '../apps/api/src/standard-plugin-import.js';
+import { appweaveMcpOffer } from '../packages/plugins/src/modules/appweave-mcp/host/offer.js';
 
 // Route-level lifecycle for the embedded AppWeave MCP offer: catalog presence,
 // one-click install (start + failure taxonomy), the status endpoint, and the

@@ -1,0 +1,8 @@
+{
+  "whiteboard": {
+    "name": "白板",
+    "summary": "创建和编辑白板，绘制图形、连接线与文字。",
+    "tags": ["白板", "绘图"],
+    "english": ["Whiteboard", "Create and edit whiteboards with shapes, connectors and text."]
+  }
+}

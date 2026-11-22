@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isEntityId, newEntityId } from '@keeco/ids';
-import { knowledgeBriefArguments } from '../apps/api/src/knowledge-subscription.js';
+import { knowledgeBriefArguments } from '@keeco/plugins/knowledge-subscription/host/service';
 import { configSchema } from '@keeco/config';
 import { expect, it, vi } from 'vitest';
 import { SafeWebTransport } from '@keeco/websearch';

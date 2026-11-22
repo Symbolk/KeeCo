@@ -51,6 +51,8 @@ export interface ConversationalConfigPanelProps {
   onDraftWorkflowChange?: (workflowId?: string) => void;
   models: AuthorizedModelAuthoringView[];
   modelsLoading?: boolean;
+  modelsFailed?: boolean;
+  fixedModelCatalogIds?: Record<string, string>;
   plugins: AgentPluginView[];
   skills: TenantSkillView[];
   pluginsLoading?: boolean;
@@ -174,6 +176,8 @@ export function ConversationalConfigPanel({
   onDraftWorkflowChange,
   models,
   modelsLoading,
+  modelsFailed,
+  fixedModelCatalogIds,
   plugins,
   skills,
   pluginsLoading,
@@ -187,7 +191,7 @@ export function ConversationalConfigPanel({
   publishDisabled = false,
   workflowEditorHref,
   headerExtra,
-  modelDependencyId,
+  modelDependencyId: suppliedModelId,
   studioStorageKey = 'create-draft',
   onPluginCatalogRequest,
   onAvatarChange,
@@ -218,6 +222,17 @@ export function ConversationalConfigPanel({
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const { message } = App.useApp();
+  const dependencyId = suppliedModelId ?? readModelDependencyId(spec);
+  const modelDependencyId = dependencyId && (fixedModelCatalogIds?.[dependencyId] ?? dependencyId);
+  const modelExpired =
+    !modelsLoading &&
+    !modelsFailed &&
+    !isUnresolvedStudioModelDependency(modelDependencyId) &&
+    !models.some(
+      (m) =>
+        m.modelCatalogId === modelDependencyId ||
+        m.modelCatalogId?.toLowerCase() === modelDependencyId
+    );
   const [form] = Form.useForm<ConfigFormValues>();
   const [modelChanging, setModelChanging] = useState(false);
   const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
@@ -790,7 +805,12 @@ export function ConversationalConfigPanel({
                       disabled={disabled || modelChanging}
                       showSearch={{ optionFilterProp: 'searchLabel' }}
                       loading={modelsLoading || modelChanging}
-                      placeholder={interfaceCopy('选择用于调试和运行的模型')}
+                      status={modelExpired ? 'warning' : undefined}
+                      placeholder={
+                        modelExpired
+                          ? interfaceCopy('模型已失效')
+                          : interfaceCopy('选择用于调试和运行的模型')
+                      }
                       options={models.map((model) => ({
                         value: model.modelCatalogId,
                         label: (

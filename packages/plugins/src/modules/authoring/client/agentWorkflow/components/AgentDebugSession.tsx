@@ -25,6 +25,7 @@ export interface AgentDebugSessionProps {
   draftVersion?: number;
   modelListLoading?: boolean;
   modelListFailed?: boolean;
+  fixedModelCatalogIds?: Record<string, string>;
   onReloadModels?: () => void;
   inputState?: SessionAgentDebugConversationProps['inputState'];
   onModelChange?: (modelCatalogId?: string) => Promise<void> | void;
@@ -44,6 +45,7 @@ export function AgentDebugSession({
   models,
   modelListLoading,
   modelListFailed,
+  fixedModelCatalogIds,
   onReloadModels,
   inputState,
   draftVersion,
@@ -55,7 +57,8 @@ export function AgentDebugSession({
   modelRequestsHref
 }: AgentDebugSessionProps) {
   const SessionAgentDebugConversation = useContext(AgentDebugConversationContext);
-  const modelDependencyId = readModelDependencyId(spec);
+  const dependencyId = readModelDependencyId(spec);
+  const modelDependencyId = dependencyId && (fixedModelCatalogIds?.[dependencyId] ?? dependencyId);
   const defaultModel = useMemo(() => {
     if (isUnresolvedStudioModelDependency(modelDependencyId)) return undefined;
     return models.find(
@@ -69,6 +72,8 @@ export function AgentDebugSession({
   if (!agentId) unavailableReason = '请先保存智能体，再开始调试';
   else if (modelListFailed) unavailableReason = '已授权模型读取失败';
   else if (!defaultModel && modelListLoading) unavailableReason = '正在读取已授权模型…';
+  else if (!defaultModel && !isUnresolvedStudioModelDependency(modelDependencyId))
+    unavailableReason = '模型已失效';
   else if (!models.length) unavailableReason = '当前没有可用于调试的已授权模型';
   else if (!defaultModel) unavailableReason = '请先选择默认模型，再开始调试';
 

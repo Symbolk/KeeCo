@@ -683,7 +683,11 @@ describe('AutomationPage interactions', () => {
     expect(screen.getByText('整理今日工作重点与风险。')).toBeTruthy();
     // 最近运行 shows the run and its session link.
     expect(screen.getByText('下次执行').nextElementSibling?.textContent).toContain('08:00');
-    fireEvent.click(within(screen.getByRole('region', { name: '最近运行' })).getByRole('link'));
+    const recent = within(screen.getByRole('region', { name: '最近运行' }));
+    expect(recent.getByRole('link', { name: '运行记录' }).getAttribute('href')).toBe(
+      '/automations?tab=runs&taskId=automation-daily'
+    );
+    fireEvent.click(recent.getByRole('link', { name: /已完成/ }));
     expect(screen.getByRole('button', { name: '打开会话' })).toBeTruthy();
   });
 
@@ -948,7 +952,7 @@ it.each(['/automations/automation-daily', '/automations?tab=runs'])(
     ];
     await renderAutomation(origin);
     expect(await screen.findByText('待你处理')).toBeTruthy();
-    fireEvent.click(screen.getByRole('link'));
+    fireEvent.click(screen.getByRole('link', { name: /待你处理|每日简报/ }));
     expect(screen.getByRole('heading', { name: '运行详情' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '前往处理' }));
     expect((await screen.findByTestId('location')).textContent).toBe(

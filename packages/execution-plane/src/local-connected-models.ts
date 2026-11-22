@@ -59,6 +59,7 @@ export const connectedResourceSchema = z.object({
   reasoningReplayProtocol: z.string().optional(),
   displayReasoningSummary: z.boolean().optional(),
   outputContinuationProtocol: z.string().optional(),
+  pricing: z.record(z.string(), z.unknown()).nullable().optional(),
   modelTypes: z.array(z.string()).optional(),
   modelFeatures: z.array(z.string()).optional(),
   protocolCapabilities: z.unknown().optional()
@@ -557,15 +558,15 @@ export class LocalConnectedModels {
       modelVendor: null,
       providerName: localizedText(model.providerName ?? undefined) || model.source.name,
       modelTypes: model.modelTypes ?? ['text'],
-      modelFeatures: [],
+      modelFeatures: (model.modelFeatures ?? []).filter((feature) => feature === 'tools'),
       // This transport currently carries text/tool turns; provider generation
       // controls are not advertised until their sealed protocol is supported.
       protocolCapabilities: {},
       webSearchEnabled: false,
       contextLength: model.contextLength ?? null,
-      maxOutputTokens: null,
+      maxOutputTokens: model.maxOutputTokens ?? null,
       modelSource: 'enterprise',
-      pricing: null,
+      pricing: model.pricing ?? null,
       status: 'enabled',
       createdAt: '',
       updatedAt: ''

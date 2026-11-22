@@ -1690,13 +1690,10 @@ async function buildAppCore(
     catalogStore && modelPolicy
       ? createAssemblyModelCapacity({ store: catalogStore, policy: modelPolicy })
       : undefined;
+  const modelPins = pool ? new PgModelPublicationRevisionStore(pool) : undefined;
   const modelPublicationRevisions =
-    pool && catalogStore && modelPolicy
-      ? new ModelPublicationRevisionService(
-          catalogStore,
-          modelPolicy,
-          new PgModelPublicationRevisionStore(pool)
-        )
+    modelPins && catalogStore && modelPolicy
+      ? new ModelPublicationRevisionService(catalogStore, modelPolicy, modelPins)
       : null;
   // B04: the governed client the hot-update trigger hands to refreshed
   // routes; assigned once the model client is assembled below.
@@ -12000,6 +11997,7 @@ async function buildAppCore(
     // principal authors within their own tenant.
     if (agentPlatform) {
       registerAgentPlatformRoutes(app, {
+        ...(modelPins ? { modelPins } : {}),
         service: agentPlatform,
         creationPrincipalOf: agentAuthoringPrincipal,
         resolveActor: (request) => {
@@ -12176,6 +12174,7 @@ async function buildAppCore(
     // workflow exists in the same tenant.
     if (workflowAuthoring && workflowLifecycle && workflowDebug && pool) {
       registerWorkflowRoutes(app, {
+        ...(modelPins ? { modelPins } : {}),
         authorize: async (actor, permission) =>
           hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission),
         service: workflowAuthoring,

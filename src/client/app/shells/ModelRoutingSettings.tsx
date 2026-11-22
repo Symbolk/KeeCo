@@ -1,14 +1,5 @@
 import { ApplicationSurface } from '../plugins/runtime';
-export function ModelRoutingSettings(props: {
-  subjectId?: string;
-  models: {
-    value: string;
-    label: string;
-    disabled?: boolean;
-    modelOrigin?: import('@keeco/contracts').ModelOrigin;
-    enterpriseProvided?: boolean;
-  }[];
-}) {
+export function ModelRoutingSettings(props: { subjectId?: string }) {
   return (
     <ApplicationSurface
       slot="settings.task-defaults"

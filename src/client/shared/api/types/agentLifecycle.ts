@@ -46,6 +46,7 @@ export interface Agent extends Omit<AssetDisplayMetadata, 'name' | 'description'
 }
 
 export interface AgentDraft {
+  modelCatalogIdsByRevision?: Record<string, string>;
   id: string;
   agentId: string;
   spec: AgentSpec;

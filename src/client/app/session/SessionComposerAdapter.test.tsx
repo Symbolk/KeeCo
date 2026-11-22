@@ -2041,7 +2041,10 @@ describe('unified session composer', () => {
           'openai.chat': {
             parameterProfile: {
               revision: 'r1',
-              controls: [{ id: 'reasoning.effort' }]
+              controls: [
+                { id: 'reasoning.effort', widget: 'select', options: [{ value: 'low' }] },
+                { id: 'execution.speed', widget: 'select', options: [{ value: 'stable' }] }
+              ]
             }
           }
         }
@@ -2058,7 +2061,11 @@ describe('unified session composer', () => {
           approvalMode: 'on_demand',
           thinkingEffort: 'high',
           speedPreference: 'fast',
-          modelParameters: { 'reasoning.effort': 'low', 'execution.speed': 'fast' }
+          modelParameters: {
+            'reasoning.effort': 'low',
+            'execution.speed': 'fast',
+            'retired.option': 'old'
+          }
         }
       })
     );
@@ -2070,7 +2077,6 @@ describe('unified session composer', () => {
     await waitFor(() => expect(submit).toHaveBeenCalledOnce());
     expect(submit.mock.calls[0]![0].executionOptions).toEqual({
       approvalMode: 'on_demand',
-      thinkingEffort: 'high',
       modelParameters: { 'reasoning.effort': 'low' }
     });
   });
@@ -3225,7 +3231,18 @@ it('loads saved task defaults, updates inherited controls and sends supported pa
         'openai.chat': {
           parameterProfile: {
             revision: 'r1',
-            controls: [{ id: 'reasoning.effort' }, { id: 'execution.speed' }]
+            controls: [
+              {
+                id: 'reasoning.effort',
+                widget: 'select',
+                options: [{ value: 'low' }, { value: 'high' }]
+              },
+              {
+                id: 'execution.speed',
+                widget: 'select',
+                options: [{ value: 'fast' }, { value: 'stable' }]
+              }
+            ]
           }
         }
       }

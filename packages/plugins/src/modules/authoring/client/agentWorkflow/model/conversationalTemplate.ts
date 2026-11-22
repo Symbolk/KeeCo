@@ -22,7 +22,12 @@ export const STUDIO_PENDING_MODEL_CATALOG_ID = 'pending-catalog';
 
 export function isUnresolvedStudioModelDependency(id?: string | null): boolean {
   const value = id?.trim().toLowerCase() ?? '';
-  return !value || value === STUDIO_PENDING_MODEL_CATALOG_ID || value === STUDIO_PENDING_MODEL_ID;
+  return (
+    !value ||
+    value === 'model-unresolved' ||
+    value === STUDIO_PENDING_MODEL_CATALOG_ID ||
+    value === STUDIO_PENDING_MODEL_ID
+  );
 }
 
 export interface ConversationalTemplateMatch {

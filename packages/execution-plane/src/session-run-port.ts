@@ -1145,6 +1145,9 @@ export function createAgentRunSessionExecutionPort(options: {
             idempotencyKey: input.idempotencyKey,
             role: input.parentRunId ? 'worker' : 'main',
             ...(input.sessionId ? { sessionId: input.sessionId } : {}),
+            ...(runOptions.modelParameters && Object.keys(runOptions.modelParameters).length
+              ? { requireMatchingParameterProfile: true }
+              : {}),
             ...(selectedModel ? { explicitKey: selectedModel } : {})
           },
           AbortSignal.timeout(5000)

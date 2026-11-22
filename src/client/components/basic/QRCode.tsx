@@ -1,3 +1,4 @@
+import { StatusNotice } from './StatusNotice';
 import { QRCode as AntQRCode, type QRCodeProps as AntQRCodeProps } from 'antd';
 import { useState } from 'react';
 import logoMarkUrl from '../../shared/assets/logo-mark.png';
@@ -19,7 +20,9 @@ export function QRCode({ value, size = 256, className, ...props }: QRCodeProps) 
   if (bytes > 2331) {
     return (
       <div className="keeco-qr-fallback">
-        <p role="status">{interfaceCopy('内容过长，无法生成二维码，请复制后粘贴。')}</p>
+        <StatusNotice as="p" tone="warning" role="status">
+          {interfaceCopy('内容过长，无法生成二维码，请复制后粘贴。')}
+        </StatusNotice>
         <Button
           type="text"
           onClick={async () =>
@@ -28,7 +31,11 @@ export function QRCode({ value, size = 256, className, ...props }: QRCodeProps) 
         >
           {interfaceCopy('复制')}
         </Button>
-        {copyNotice && <p role="status">{interfaceCopy(copyNotice)}</p>}
+        {copyNotice && (
+          <StatusNotice as="p" tone="info" role="status">
+            {interfaceCopy(copyNotice)}
+          </StatusNotice>
+        )}
       </div>
     );
   }

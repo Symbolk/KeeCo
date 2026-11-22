@@ -1,6 +1,6 @@
 {
-  "release": "keeco-4c06f0cd9087",
-  "sourceDigest": "4c06f0cd90879eaa81fde86430671e72e94628e6dc5182b9cc0e8280f6286b56",
+  "release": "keeco-846e53c2c067",
+  "sourceDigest": "846e53c2c067514d8e43111c34d57c062a431f583dd96bb8146ea23a4b61d9a0",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -27580,7 +27580,7 @@
     },
     {
       "file": "src/client/components/basic/ActionComponents.tsx",
-      "sha256": "8f2df1b080e96ff5e9175dc9e2142dd5dd8296d08276b56329cb6e2426c35fd6"
+      "sha256": "ce7d06a2bafde933dd0388a076c148a3fa109fd32b5eb2bb712be3ba3eda313f"
     },
     {
       "file": "src/client/components/basic/ActionSurface.css",
@@ -27593,6 +27593,10 @@
     {
       "file": "src/client/components/basic/ActionSurface.tsx",
       "sha256": "5044c1cc811c608f19a233efc5923ffe62b5a0176daa968addeabf4a21a5aef8"
+    },
+    {
+      "file": "src/client/components/basic/Alert.tsx",
+      "sha256": "b837b273a74735d494c48e4af0b92be9410cccbfe2616fd63d39fff55ab485b8"
     },
     {
       "file": "src/client/components/basic/AnchoredPanel.css",
@@ -27680,7 +27684,7 @@
     },
     {
       "file": "src/client/components/basic/ConfirmActionButton.tsx",
-      "sha256": "7d353e40348ba5d4c9a3947617834fbff8edb0d35291b81ce91776f25dd80353"
+      "sha256": "ac878005999bd7a866b49dc6be4a09b2d38ba436e91fbd8db4d088960da7ebd6"
     },
     {
       "file": "src/client/components/basic/ConnectionDialogTitle.css",
@@ -27692,11 +27696,11 @@
     },
     {
       "file": "src/client/components/basic/ContentState.css",
-      "sha256": "0cc36baebbeeecef61b3695d2881d01c7bbac443e240eb71598f0743335c5a90"
+      "sha256": "13cb0ae571d34cdfebbb8161c6adbaaa808c95b37017b55020022026683d63c4"
     },
     {
       "file": "src/client/components/basic/ContentState.tsx",
-      "sha256": "2206ace108d67d19c2feb17151aa0ca96b265954261757ca38e96fa246d47191"
+      "sha256": "39f5b1c195dac85b14d177f20f745774edab76dd844a85e4bd901098f5f4a62d"
     },
     {
       "file": "src/client/components/basic/Controls.css",
@@ -27724,7 +27728,7 @@
     },
     {
       "file": "src/client/components/basic/DateTimePicker.tsx",
-      "sha256": "4c266eb09cbd1bccec4f627903964085ee613c8337a09a7abb66ea9eab2ac16c"
+      "sha256": "94bc13c69827f761ba2e483e2c5961d38370525118230414975fbbd0b86b7b38"
     },
     {
       "file": "src/client/components/basic/Disclosure.css",
@@ -27872,7 +27876,7 @@
     },
     {
       "file": "src/client/components/basic/Popconfirm.tsx",
-      "sha256": "4e8ce217098e3ad00a0dc00eecf08e609189a8163b220a5fba22db675150755b"
+      "sha256": "144f7f825c51d1bc7c8e1fbd7896edc2509fe9df48258231c8a2f308deaaf201"
     },
     {
       "file": "src/client/components/basic/ProductStatus.test.tsx",
@@ -27880,7 +27884,7 @@
     },
     {
       "file": "src/client/components/basic/ProductStatus.tsx",
-      "sha256": "599cd06fa24acb4f75f7ec7828ee52b2870372bac0c155734a8e4dbfdf161887"
+      "sha256": "ac69a284a8e732c7c0cc2bd2d1736282bb5834c01fcd9475590571189e0ad7fb"
     },
     {
       "file": "src/client/components/basic/ProductTags.css",
@@ -27904,7 +27908,7 @@
     },
     {
       "file": "src/client/components/basic/QRCode.tsx",
-      "sha256": "223ad86f8919480d4b3f273313f5ed8f900ad195c76430734c665bb40cbf62ab"
+      "sha256": "de8e6c1e48462a4a3b155110133d2e1cce0d1c72527c8971dbf7e9a122582bed"
     },
     {
       "file": "src/client/components/basic/QueryState.render.test.tsx",
@@ -27932,7 +27936,7 @@
     },
     {
       "file": "src/client/components/basic/ReviewContent.tsx",
-      "sha256": "b76656597552045c3b9e87c742959e2f562a85196f607ee2f69df812134372bb"
+      "sha256": "d89edae38e3a322d82b90136cc3fe59eef8aefe05e42942339c71fcd5e1473fd"
     },
     {
       "file": "src/client/components/basic/RoleTag.tsx",
@@ -27965,6 +27969,18 @@
     {
       "file": "src/client/components/basic/SplitHandle.tsx",
       "sha256": "8403378427738a99982e993794c2e8d71acbe863b72427cf80f5889252ec1c55"
+    },
+    {
+      "file": "src/client/components/basic/StatusNotice.css",
+      "sha256": "af672c6d2723f0b328747317af3984fbc8da5c87f0a4a834aee381fa9edfed17"
+    },
+    {
+      "file": "src/client/components/basic/StatusNotice.test.tsx",
+      "sha256": "259c11e66098b0a2efe43cdc667a972b88ceabfb01e21e0de70827470e6e16fd"
+    },
+    {
+      "file": "src/client/components/basic/StatusNotice.tsx",
+      "sha256": "ab45767c788329ec4b2da4a9155241d85b1906d87b9ab13eace4ea03619eb536"
     },
     {
       "file": "src/client/components/basic/StatusSteps.tsx",
@@ -28044,11 +28060,11 @@
     },
     {
       "file": "src/client/components/basic/foundations.css",
-      "sha256": "9b592aae4142c685fd8de890d782fd05e3224094cc91c1b4179b50dc31149bfa"
+      "sha256": "1c9f9acb0baad9e9f0a05f636e9ebc3eff0a9d3594e9a7db784725564fc1ab98"
     },
     {
       "file": "src/client/components/basic/index.ts",
-      "sha256": "ddafabe147ae19b91448cf88b25219cf27615af802bbd8452269661e3af115c1"
+      "sha256": "0c2ba97e0859a89f39adbb1b85cc7e1fe4f189ee0cf409a5f2d3e292b369e69d"
     },
     {
       "file": "src/client/components/basic/locales.ts",

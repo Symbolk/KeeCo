@@ -1,0 +1,103 @@
+.state-icon {
+  flex: none;
+  color: var(--keeco-color-text-secondary);
+}
+.product-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--keeco-space-1);
+  flex-wrap: wrap;
+}
+.state-icon--error {
+  color: var(--keeco-color-error);
+}
+.state-icon--warning {
+  color: var(--keeco-color-warning);
+}
+.state-icon--info,
+.state-icon--loading {
+  color: var(--keeco-color-primary);
+}
+.state-icon--success {
+  color: var(--keeco-color-success);
+}
+.state-icon--loading {
+  animation: state-icon-turn 1s linear infinite;
+}
+@keyframes state-icon-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .state-icon--loading {
+    animation: none;
+  }
+}
+.status-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--keeco-space-2);
+  min-width: 0;
+  max-width: 100%;
+  margin-block: var(--keeco-space-2);
+  padding: var(--keeco-space-3);
+  border-radius: var(--keeco-radius-md);
+  background: var(--keeco-color-bg-fill);
+  color: var(--keeco-color-text-body);
+  font-size: var(--keeco-font-body);
+  line-height: var(--keeco-leading-body);
+  overflow-wrap: anywhere;
+}
+.status-notice > .state-icon {
+  margin-top: 2px;
+}
+.status-notice--error {
+  background: color-mix(in srgb, var(--keeco-color-error) 6%, var(--keeco-color-bg-container));
+}
+.status-notice--warning {
+  background: color-mix(in srgb, var(--keeco-color-warning) 7%, var(--keeco-color-bg-container));
+}
+.status-notice--neutral,
+.status-notice--loading {
+  background: transparent;
+}
+.status-notice-content {
+  flex: 1;
+  min-width: 0;
+}
+.status-notice-content > :first-child {
+  margin-top: 0;
+}
+.status-notice-content > :last-child {
+  margin-bottom: 0;
+}
+.status-notice-content > :is(button, a) {
+  margin-inline-start: var(--keeco-space-2);
+}
+.status-notice-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-2);
+}
+.status-notice--inline {
+  display: inline-flex;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  vertical-align: baseline;
+}
+.status-notice--empty {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+@media (max-width: 480px) {
+  .status-notice:has(> .status-notice-actions) {
+    flex-wrap: wrap;
+  }
+  .status-notice-actions {
+    margin-inline-start: calc(18px + var(--keeco-space-2));
+  }
+}

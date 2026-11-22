@@ -3194,6 +3194,39 @@ export function OfficeSheetEditor({
         range={selectedRange}
         onRange={setSelectedRange}
         onFormula={(cell, formula) => change(cell, formula)}
+        clearFormatAction={
+          <TextButton
+            type="text"
+            size="small"
+            aria-label={interfaceCopy('清除格式')}
+            title={interfaceCopy('清除单元格格式 · 保留内容')}
+            disabled={cellLocked || styleLocked}
+            onClick={() =>
+              setFormat({
+                bold: false,
+                italic: false,
+                underline: false,
+                strike: false,
+                wrapText: false,
+                fontSizePt: 11,
+                // Excel's Clear Formats drops the number format as well, so a
+                // cell that was 0% or yyyy-mm-dd returns to General; the font
+                // colour resets to Automatic (#000000) rather than a
+                // hand-picked dark grey; and the typeface returns to the
+                // workbook's base font instead of staying custom.
+                textColor: '#000000',
+                fontName: '',
+                fillColor: 'transparent',
+                align: 'general',
+                vertical: 'bottom',
+                border: '',
+                numberFormat: ''
+              })
+            }
+          >
+            <Eraser size={14} />
+          </TextButton>
+        }
         formatActions={
           <>
             <div className="office-sheet-font-actions">

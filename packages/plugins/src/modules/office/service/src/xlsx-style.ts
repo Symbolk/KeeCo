@@ -70,7 +70,8 @@ export function parseXlsxStylePatch(raw: unknown): XlsxStylePatch {
     ),
     fontSizePt: (item) =>
       typeof item === 'number' && Number.isFinite(item) && item >= 1 && item <= 409,
-    fontName: (item) => validText(item, 128),
+    // Empty clears the explicit typeface (Clear Formats reverts to the base font).
+    fontName: (item) => validText(item, 128, true),
     textColor: (item) => typeof item === 'string' && /^#[\da-f]{6}$/i.test(item),
     fillColor: (item) =>
       item === 'transparent' || (typeof item === 'string' && /^#[\da-f]{6}$/i.test(item)),
@@ -353,7 +354,12 @@ export class XlsxStyleRegistry {
         });
     if (patch.fontSizePt !== undefined)
       fontChanges['sz'] = leaf(font.node.prefix, 'sz', { val: String(patch.fontSizePt) });
-    if (patch.fontName !== undefined) {
+    if (patch.fontName === '') {
+      // Clear Formats reverts to the workbook's base font: drop the explicit
+      // name and scheme instead of pinning yet another typeface.
+      fontChanges['name'] = '';
+      fontChanges['scheme'] = '';
+    } else if (patch.fontName !== undefined) {
       fontChanges['name'] = leaf(font.node.prefix, 'name', { val: patch.fontName });
       fontChanges['scheme'] = ''; // Explicit names must not be overridden by a theme font scheme.
     }

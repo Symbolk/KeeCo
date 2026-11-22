@@ -117,17 +117,45 @@ export const officeSheetFormulaItems: Items = [
   ...pendingItems('formula-tools', ['名称管理', '快速创建', '计算选项'])
 ];
 
-export function officeSheetFreezeItems(activeCell: string): Items {
+export function officeSheetFreezeItems(
+  activeCell: string,
+  freeze?: (frozenRows: number, frozenColumns: number) => void,
+  disabled = false
+): Items {
   const cell = sheetRange(activeCell);
   const atCell = cell
     ? interfaceCopy('冻结至第{{v0}}行{{v1}}列', { v0: cell.top, v1: sheetColumnName(cell.left) })
     : interfaceCopy('冻结至当前单元格');
-  return pendingItems('view-freeze', [
-    interfaceCopy('冻结首行'),
-    interfaceCopy('冻结首列'),
-    atCell,
-    interfaceCopy('取消冻结')
-  ]);
+  const current = cell ?? { top: 1, left: 1 };
+  const options: { label: string; rows: number; columns: number }[] = [
+    { label: interfaceCopy('冻结首行'), rows: 1, columns: 0 },
+    { label: interfaceCopy('冻结首列'), rows: 0, columns: 1 },
+    // Excel/WPS freeze the rows above and the columns left of the active cell;
+    // the cell itself becomes the first scrollable one (patchFrozenPanes derives
+    // topLeftCell from rows+1/columns+1), so pass one less than the cell address.
+    {
+      label: atCell,
+      rows: Math.max(0, current.top - 1),
+      columns: Math.max(0, current.left - 1)
+    },
+    { label: interfaceCopy('取消冻结'), rows: 0, columns: 0 }
+  ];
+  if (!freeze)
+    return pendingItems(
+      'view-freeze',
+      options.map((item) => item.label)
+    );
+  return options.map((item, index) => ({
+    key: `view-freeze:${index}`,
+    label: item.label,
+    disabled,
+    get title() {
+      return disabled
+        ? interfaceCopy('{{v0}} · 请先打开可编辑表格', { v0: item.label })
+        : item.label;
+    },
+    onClick: () => freeze(item.rows, item.columns)
+  }));
 }
 
 export function officeSheetQuickDataItems(range: string): Items {
@@ -147,12 +175,16 @@ export function officeSheetQuickDataItems(range: string): Items {
   ]);
 }
 
-export function officeSheetViewItems(activeCell: string): Items {
+export function officeSheetViewItems(
+  activeCell: string,
+  freeze?: (frozenRows: number, frozenColumns: number) => void,
+  freezeDisabled = false
+): Items {
   return [
     {
       key: 'view-freeze',
       label: interfaceCopy('冻结窗格'),
-      children: officeSheetFreezeItems(activeCell)
+      children: officeSheetFreezeItems(activeCell, freeze, freezeDisabled)
     },
     {
       key: 'view-size',

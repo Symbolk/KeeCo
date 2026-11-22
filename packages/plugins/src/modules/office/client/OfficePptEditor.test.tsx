@@ -997,6 +997,46 @@ it('sets two-end paragraph alignment through the paragraph command, not the shap
   );
 });
 
+it('clears explicit text formatting from the 开始 tab instead of a placeholder', async () => {
+  render(workspace());
+  fireEvent.click(object('标题'));
+  const clear = screen.getByRole('button', { name: '清除格式' });
+  expect((clear as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(clear);
+  expect(session.apply).toHaveBeenLastCalledWith(
+    'style:shape-0',
+    [
+      expect.objectContaining({
+        type: 'setElementStyle',
+        elementId: 'shape-0',
+        bold: false,
+        italic: false,
+        underline: false,
+        strike: false,
+        highlightColor: 'transparent',
+        fontLatin: '',
+        fontEa: ''
+      })
+    ],
+    undefined
+  );
+});
+
+it('applies a deck theme from the 美化 palette instead of a dead swatch', async () => {
+  render(workspace());
+  fireEvent.click(screen.getByRole('tab', { name: '美化' }));
+  const panel = await screen.findByRole('toolbar', { name: '美化工具' });
+  const swatch = within(panel).getByRole('button', { name: '应用配色 简约商务' });
+  expect((swatch as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(swatch);
+  // Theme changes are deck-level: applyTheme, never an element style command.
+  expect(session.apply).toHaveBeenLastCalledWith(
+    'theme:business',
+    [{ type: 'applyTheme', theme: 'business' }],
+    undefined
+  );
+});
+
 it('sets the deck master background from the 美化 tab instead of a placeholder', async () => {
   render(workspace());
   fireEvent.click(screen.getByRole('tab', { name: '美化' }));
@@ -1032,7 +1072,26 @@ it('allows keyboard browsing of shapes without editing and closes nested catalog
   await waitFor(() => expect(screen.queryByRole('region', { name: '形状库' })).toBeNull());
 });
 
-it('reuses horizontal text insertion from the split menu and keeps table browsing read-only', async () => {
+it('inserts a supported preset shape and leaves unsupported presets disabled', async () => {
+  render(workspace());
+  fireEvent.click(screen.getByRole('tab', { name: '插入' }));
+  fireEvent.click(await screen.findByRole('button', { name: '形状' }));
+  const catalog = await screen.findByRole('region', { name: '形状库' });
+  // A line has no insertDrawing mapping, so it stays a visible roadmap entry.
+  expect(within(catalog).getByLabelText('直线 · 此功能暂未接入')).toBeTruthy();
+  const rect = within(catalog).getByRole('button', { name: '矩形' });
+  expect((rect as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(rect);
+  expect(session.apply).toHaveBeenCalledWith(expect.any(String), [
+    expect.objectContaining({
+      type: 'insertDrawing',
+      slideId: 'slide-1',
+      layers: [expect.objectContaining({ kind: 'rect', name: '矩形' })]
+    })
+  ]);
+});
+
+it('reuses horizontal text insertion from the split menu and inserts a table from the size grid', async () => {
   render(workspace());
   fireEvent.click(screen.getByRole('button', { name: '文本框更多选项' }));
   const directions = await screen.findByRole('group', { name: '文本框方向' });
@@ -1050,16 +1109,80 @@ it('reuses horizontal text insertion from the split menu and keeps table browsin
   fireEvent.click(screen.getByRole('tab', { name: '插入' }));
   fireEvent.click(screen.getByRole('button', { name: '表格' }));
   const grid = await screen.findByRole('group', { name: '表格大小预览' });
-  const first = within(grid).getByLabelText('1 列 1 行 · 此功能暂未接入');
+  const first = within(grid).getByLabelText('1 列 1 行');
   fireEvent.focus(first);
   fireEvent.keyDown(first, { key: 'ArrowDown' });
-  expect(document.activeElement).toBe(within(grid).getByLabelText('1 列 2 行 · 此功能暂未接入'));
+  expect(document.activeElement).toBe(within(grid).getByLabelText('1 列 2 行'));
   expect(session.apply).not.toHaveBeenCalled();
-  fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+  fireEvent.click(within(grid).getByRole('button', { name: '插入 3 列 2 行表格' }));
+  expect(session.apply).toHaveBeenCalledWith(expect.any(String), [
+    expect.objectContaining({
+      type: 'insertTable',
+      slideId: 'slide-1',
+      rows: 2,
+      columns: 3
+    })
+  ]);
   await waitFor(() =>
     expect(screen.getByRole('button', { name: '表格' }).getAttribute('aria-expanded')).toBe('false')
   );
-  expect(document.activeElement).toBe(screen.getByRole('button', { name: '表格' }));
+});
+
+it('inserts a table with custom rows and columns', async () => {
+  render(workspace());
+  fireEvent.click(screen.getByRole('tab', { name: '插入' }));
+  fireEvent.click(screen.getByRole('button', { name: '表格' }));
+  await screen.findByRole('group', { name: '表格大小预览' });
+  fireEvent.click(screen.getByRole('button', { name: '自定义行列数' }));
+  fireEvent.change(screen.getByRole('spinbutton', { name: '表格行数' }), {
+    target: { value: '6' }
+  });
+  fireEvent.change(screen.getByRole('spinbutton', { name: '表格列数' }), {
+    target: { value: '4' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: '插入自定义表格' }));
+  expect(session.apply).toHaveBeenCalledWith(expect.any(String), [
+    expect.objectContaining({
+      type: 'insertTable',
+      slideId: 'slide-1',
+      rows: 6,
+      columns: 4
+    })
+  ]);
+});
+
+it('inserts a native chart through the composer from the chart menu', async () => {
+  render(workspace());
+  fireEvent.click(screen.getByRole('tab', { name: '插入' }));
+  fireEvent.click(screen.getByRole('button', { name: '图表' }));
+  const composer = await screen.findByRole('region', { name: '插入图表' });
+  await selectOption(within(composer).getByLabelText('图表类型'), '饼图');
+  fireEvent.change(within(composer).getByLabelText('图表分类'), {
+    target: { value: 'A，B，C' }
+  });
+  fireEvent.change(within(composer).getByLabelText('系列 1 名称'), {
+    target: { value: '销量' }
+  });
+  fireEvent.change(within(composer).getByLabelText('系列 1 数值'), {
+    target: { value: '10，20，30' }
+  });
+  fireEvent.change(within(composer).getByLabelText('系列 2 名称'), { target: { value: '库存' } });
+  fireEvent.change(within(composer).getByLabelText('系列 2 数值'), {
+    target: { value: '4，5，6' }
+  });
+  fireEvent.click(within(composer).getByRole('button', { name: '插入图表' }));
+  expect(session.apply).toHaveBeenCalledWith(expect.any(String), [
+    expect.objectContaining({
+      type: 'insertChart',
+      slideId: 'slide-1',
+      chartType: 'pie',
+      categories: ['A', 'B', 'C'],
+      series: [
+        { name: '销量', values: [10, 20, 30] },
+        { name: '库存', values: [4, 5, 6] }
+      ]
+    })
+  ]);
 });
 
 it('shows new comments in the object toolbar only after selection and hides them while editing text', async () => {
@@ -1898,4 +2021,26 @@ it('does not submit an empty movement for an inherited placeholder', () => {
   fireEvent.keyDown(object(), { key: 'ArrowRight' });
   expect(session.apply).not.toHaveBeenCalled();
   expect(screen.queryByRole('slider', { name: '调整 标题 se 尺寸' })).toBeNull();
+});
+
+it('renders the table, chart and theme controls in English without leaking source Chinese', async () => {
+  const { i18n } = await import('@keeco/shared/i18n');
+  await act(() => i18n.changeLanguage('en-US'));
+  try {
+    render(workspace());
+    fireEvent.click(screen.getByRole('tab', { name: 'Insert' }));
+    // These labels live only in the new controls; before the dictionary keys
+    // existed they fell back to their Chinese source strings in en-US.
+    const table = await screen.findByRole('button', { name: 'Table' });
+    expect(screen.getByRole('button', { name: 'Chart' })).toBeTruthy();
+    fireEvent.click(table);
+    expect(await screen.findByRole('button', { name: 'Custom rows and columns' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Insert a 1 × 1 table' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: 'Design' }));
+    expect(
+      await screen.findByRole('button', { name: 'Apply color scheme Minimal business' })
+    ).toBeTruthy();
+  } finally {
+    await act(() => i18n.changeLanguage('zh-CN'));
+  }
 });

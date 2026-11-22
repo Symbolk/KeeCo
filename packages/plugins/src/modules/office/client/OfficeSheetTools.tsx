@@ -48,11 +48,13 @@ export function OfficeSheetTools({
   range,
   onFormula,
   formatActions,
+  clearFormatAction,
   alignmentAction,
   wrapAction,
   numberFormatAction
 }: {
   formatActions?: ReactNode;
+  clearFormatAction?: ReactNode;
   alignmentAction?: ReactNode;
   wrapAction?: ReactNode;
   numberFormatAction?: ReactNode;
@@ -98,6 +100,13 @@ export function OfficeSheetTools({
     if (!selected || locked || !multiple) return;
     void session.run('transact', {
       commands: [{ ...command, sheetId: sheet.sheetId, range: selected.address }]
+    });
+  };
+  const freezeDisabled = locked || !commands.includes('freezePanes');
+  const freeze = (frozenRows: number, frozenColumns: number) => {
+    if (freezeDisabled) return;
+    void session.run('transact', {
+      commands: [{ type: 'freezePanes', sheetId: sheet.sheetId, frozenRows, frozenColumns }]
     });
   };
   const actions = [
@@ -285,7 +294,7 @@ export function OfficeSheetTools({
               {
                 key: 'view',
                 label: interfaceCopy('视图'),
-                children: officeSheetViewItems(activeCell)
+                children: officeSheetViewItems(activeCell, freeze, freezeDisabled)
               }
             ]
           }}
@@ -303,7 +312,9 @@ export function OfficeSheetTools({
         </Dropdown>
         <OfficeSuiteToolbar section="history" session={session} zoom={100} onZoom={() => {}} />
         <OfficePendingCommand label={interfaceCopy('格式刷')} icon={PaintRoller} compact />
-        <OfficePendingCommand label={interfaceCopy('清除格式')} icon={Eraser} compact />
+        {clearFormatAction ?? (
+          <OfficePendingCommand label={interfaceCopy('清除格式')} icon={Eraser} compact />
+        )}
         <OfficeSheetInsertMenu range={range} />
         {formatActions}
         {showExtended ? extended : null}
@@ -335,7 +346,7 @@ export function OfficeSheetTools({
                 <OfficeSheetMenuButton
                   label={interfaceCopy('冻结')}
                   icon={Snowflake}
-                  items={officeSheetFreezeItems(activeCell)}
+                  items={officeSheetFreezeItems(activeCell, freeze, freezeDisabled)}
                 />
                 <OfficeSheetMenuButton
                   label={interfaceCopy('排序')}

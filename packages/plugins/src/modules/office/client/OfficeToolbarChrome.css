@@ -569,8 +569,10 @@
   .office-ppt-effect-gallery > .office-pending-command:nth-child(3) {
     display: none;
   }
-  .office-ppt-palette-gallery > span:nth-child(n + 3) {
-    display: none;
+  /* The live theme gallery has 12 palettes with no other entry point; on a
+     narrow ribbon let it wrap instead of overflowing its row. */
+  .office-ppt-palette-gallery {
+    flex-wrap: wrap;
   }
 }
 
@@ -722,9 +724,25 @@
 .office-ppt-table-size-grid > span:focus-visible {
   outline: 2px solid var(--app-primary, #7138df);
 }
-.office-ppt-table-menu > .office-pending-command {
+.office-ppt-table-size-grid > span.is-previewed {
+  outline: 2px solid var(--app-primary-soft, rgba(113, 56, 223, 0.4));
+}
+.office-ppt-table-custom-row {
   padding-top: 6px;
   border-top: 1px solid var(--keeco-color-split);
+}
+.office-ppt-table-custom {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.office-ppt-table-custom label {
+  display: grid;
+  gap: 2px;
+  font-size: 12px;
+}
+.office-ppt-table-custom input {
+  width: 56px;
 }
 .office-ppt-start-toolbar .office-ppt-textbox-split > .office-ppt-split-arrow,
 .office-ppt-tool-row .office-ppt-textbox-split > .office-ppt-split-arrow {

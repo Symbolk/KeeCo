@@ -137,6 +137,11 @@ export function OfficePptAdvancedTools({
   insertActions,
   imageAction,
   textBoxAction,
+  tableAction,
+  chartAction,
+  themeAction,
+  shapeAction,
+  clearFormatAction,
   fontTools,
   paragraphActions,
   alignmentActions,
@@ -155,6 +160,11 @@ export function OfficePptAdvancedTools({
   insertActions?: ReactNode;
   imageAction?: ReactNode;
   textBoxAction?: ReactNode;
+  tableAction?: (inline?: boolean) => ReactNode;
+  chartAction?: (inline?: boolean) => ReactNode;
+  themeAction?: ReactNode;
+  shapeAction?: (inline?: boolean) => ReactNode;
+  clearFormatAction?: ReactNode;
   fontTools?: ReactNode;
   paragraphActions?: ReactNode;
   alignmentActions?: ReactNode;
@@ -176,14 +186,14 @@ export function OfficePptAdvancedTools({
   const insertContent = (
     <div className="office-ppt-insert-menu">
       {textBoxAction ?? insertActions}
-      <OfficeShapeGallery inline />
+      {shapeAction?.(true) ?? <OfficeShapeGallery inline />}
       {imageAction}
       <OfficePendingCommand label={interfaceCopy('音频')} icon={Music} />
       <OfficePendingCommand label={interfaceCopy('视频')} icon={Video} />
-      <OfficePptTableMenu inline />
+      {tableAction?.(true) ?? <OfficePptTableMenu inline />}
       <OfficePendingCommand label={interfaceCopy('链接')} icon={Link} />
       <OfficePendingCommand label={interfaceCopy('页脚')} icon={PanelBottom} />
-      <OfficePptChartMenu inline />
+      {chartAction?.(true) ?? <OfficePptChartMenu inline />}
     </div>
   );
   return (
@@ -199,6 +209,8 @@ export function OfficePptAdvancedTools({
           <OfficePptCompactTools
             leadingActions={leadingActions}
             insertContent={insertContent}
+            shapeAction={shapeAction?.()}
+            clearFormatAction={clearFormatAction}
             fontTools={fontTools}
             paragraphActions={paragraphActions}
             alignmentActions={alignmentActions}
@@ -227,7 +239,9 @@ export function OfficePptAdvancedTools({
                     icon={PaintRoller}
                     compact
                   />
-                  <OfficePendingCommand label={interfaceCopy('清除格式')} icon={Eraser} compact />
+                  {clearFormatAction ?? (
+                    <OfficePendingCommand label={interfaceCopy('清除格式')} icon={Eraser} compact />
+                  )}
                 </div>
                 <Popover trigger="click" placement="bottomLeft" content={insertContent}>
                   <TextButton
@@ -242,7 +256,7 @@ export function OfficePptAdvancedTools({
                 </Popover>
                 <OfficePptStandaloneInsert>
                   {textBoxAction}
-                  <OfficeShapeGallery />
+                  {shapeAction?.() ?? <OfficeShapeGallery />}
                 </OfficePptStandaloneInsert>
                 {!toolbarHidden ? (fontTools ?? <OfficePptFontTools />) : null}
                 {!toolbarHidden ? (
@@ -263,6 +277,10 @@ export function OfficePptAdvancedTools({
                 active={activeTab}
                 textBoxAction={textBoxAction}
                 imageAction={imageAction}
+                tableAction={tableAction}
+                chartAction={chartAction}
+                themeAction={themeAction}
+                shapeAction={shapeAction}
                 backgroundAction={backgroundAction}
                 presentDisabled={locked || Boolean(session.dirty) || !onPresent}
                 onPresent={onPresent}

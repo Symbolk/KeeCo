@@ -168,6 +168,7 @@ export interface XlsxCellFormat {
   bold?: boolean;
   italic?: boolean;
   underline?: boolean;
+  strike?: boolean;
   fontSizePt?: number;
   fontName?: string;
   textColor?: string;

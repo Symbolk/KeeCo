@@ -47,7 +47,8 @@ export function OfficeChartComposer({
   element?: OfficeElement;
   disabled?: boolean;
   onSubmit: (draft: OfficeChartDraft) => void;
-  children: ReactNode;
+  /** Receives the popover's open state so the trigger can expose aria-expanded. */
+  children: ReactNode | ((open: boolean) => ReactNode);
 }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
@@ -230,7 +231,7 @@ export function OfficeChartComposer({
         </section>
       }
     >
-      {children}
+      {typeof children === 'function' ? children(open) : children}
     </Popover>
   );
 }

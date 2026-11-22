@@ -16,6 +16,7 @@ import {
   AlignRight,
   Bold,
   ChartColumn,
+  Eraser,
   ImagePlus,
   Highlighter,
   IndentDecrease,
@@ -63,7 +64,13 @@ import {
 import { OfficePptScene } from './OfficePptScene';
 import { replaceSvgDraftText } from './officePptTextLayout';
 import { OfficeChartComposer } from './OfficeChartComposer';
-import { OfficePptTextBoxTools } from './OfficePptInsertMenus';
+import {
+  OfficePptTextBoxTools,
+  OfficePptTableMenu,
+  OfficePptChartMenu,
+  OfficePptThemeGallery
+} from './OfficePptInsertMenus';
+import { OfficeShapeGallery } from './OfficeShapeGallery';
 import { OfficePptFontTools } from './OfficePptFontTools';
 import { OfficePptCharacterSpacing } from './OfficePptCharacterSpacing';
 import { OfficePptLineSpacing } from './OfficePptLineSpacing';
@@ -124,6 +131,9 @@ type PptTextStylePatch = {
   highlightColor?: string;
   textColor?: string;
   fontSizePt?: number;
+  characterSpacingPt?: number;
+  /** OOXML baseline shift in 1/1000 percent; 30000 superscript, -25000 subscript, 0 baseline. */
+  baseline?: number;
   bold?: boolean;
   italic?: boolean;
   underline?: boolean;
@@ -827,6 +837,10 @@ export function OfficePptEditor({
           ...(patch.highlightColor !== undefined ? { highlightColor: patch.highlightColor } : {}),
           ...(patch.textColor !== undefined ? { textColor: patch.textColor } : {}),
           ...(patch.fontSizePt !== undefined ? { fontSizePt: patch.fontSizePt } : {}),
+          ...(patch.characterSpacingPt !== undefined
+            ? { characterSpacingPt: patch.characterSpacingPt }
+            : {}),
+          ...(patch.baseline !== undefined ? { baseline: patch.baseline } : {}),
           ...(patch.bold !== undefined ? { bold: patch.bold } : {}),
           ...(patch.italic !== undefined ? { italic: patch.italic } : {}),
           ...(patch.underline !== undefined ? { underline: patch.underline } : {}),
@@ -1081,6 +1095,46 @@ export function OfficePptEditor({
       }
     />
   );
+  const tableAction = (inline?: boolean) => (
+    <OfficePptTableMenu
+      inline={inline}
+      disabled={locked}
+      onInsert={(rows, columns) =>
+        add({
+          type: 'insertTable',
+          slideId: slide.slideId,
+          clientRef: createClientCorrelationToken(),
+          rows,
+          columns,
+          xEmu: Math.round(pageWidth * 0.15),
+          yEmu: Math.round(pageHeight * 0.25),
+          cxEmu: Math.round(pageWidth * 0.7),
+          cyEmu: Math.round(pageHeight * 0.5)
+        })
+      }
+    />
+  );
+  const chartAction = (inline?: boolean) => (
+    <OfficePptChartMenu
+      inline={inline}
+      disabled={locked}
+      onInsert={(draft) =>
+        add({
+          type: 'insertChart',
+          slideId: slide.slideId,
+          clientRef: createClientCorrelationToken(),
+          chartType: draft.chartType,
+          ...(draft.title ? { title: draft.title } : {}),
+          categories: draft.categories,
+          series: draft.series,
+          xEmu: Math.round(pageWidth * 0.15),
+          yEmu: Math.round(pageHeight * 0.2),
+          cxEmu: Math.round(pageWidth * 0.7),
+          cyEmu: Math.round(pageHeight * 0.6)
+        })
+      }
+    />
+  );
   const imageAction = (
     <>
       <FilePicker
@@ -1294,6 +1348,43 @@ export function OfficePptEditor({
     alignmentKinds.size > 1
       ? 'mixed'
       : alignmentTargets.length > 0 && alignmentTargets[0] === align;
+  // Clear formatting resets every explicit run style to the theme default,
+  // matching Word's 清除格式: the text stays, its local formatting does not.
+  const clearFormatAction =
+    textStyleEnabled && element ? (
+      <TextButton
+        autoInsertSpace={false}
+        htmlType="button"
+        aria-label={interfaceCopy('清除格式')}
+        // A range with no exact target cannot be styled, and the patch always
+        // carries highlightColor, so the highlight gate is the right guard.
+        disabled={highlightDisabled}
+        onClick={() =>
+          style({
+            bold: false,
+            italic: false,
+            underline: false,
+            strike: false,
+            // Reset to the shape's own inherited size, not a fixed 18pt: a
+            // 32–40pt title placeholder must stay a title. When no size is
+            // known, fall back to PowerPoint's 18pt body default.
+            fontSizePt: element.fontSizePt ?? 18,
+            // An empty colour removes the explicit fill so the text inherits
+            // the placeholder/master colour again — pinning the theme ink
+            // would break inherited white text on dark cover layouts.
+            textColor: '',
+            highlightColor: 'transparent',
+            characterSpacingPt: 0,
+            baseline: 0,
+            fontLatin: '',
+            fontEa: ''
+          })
+        }
+        type="text"
+      >
+        <Eraser size={14} />
+      </TextButton>
+    ) : undefined;
   const fontTools = (
     <OfficePptFontTools
       fontName={element?.fontEa ?? element?.fontLatin}
@@ -1586,6 +1677,57 @@ export function OfficePptEditor({
       }
     />
   );
+  // Each palette is a full deck theme: applyTheme re-skins colors, fonts and
+  // effects deck-wide while keeping content and geometry (protocol.ts).
+  const shapeAction = (inline?: boolean) => (
+    <OfficeShapeGallery
+      inline={inline}
+      disabled={locked}
+      onInsert={(preset, label) =>
+        add({
+          type: 'insertDrawing',
+          slideId: slide.slideId,
+          layers: [
+            {
+              kind: preset,
+              name: label,
+              x: 30,
+              y: 30,
+              w: 40,
+              h: 30,
+              fill: 'accent1',
+              stroke: 'accent1',
+              strokeWidth: 1.5
+            }
+          ]
+        })
+      }
+    />
+  );
+  // Compare the deck's active theme by id, not by its translated label: the
+  // gallery labels come from the UI locale while inspect reports the kernel's
+  // source label, so label equality would never match outside zh-CN. Colours
+  // are stable across locales, so they identify the active entry.
+  const activeThemeId = inspect?.theme
+    ? Object.entries(themes).find(
+        ([, info]) =>
+          info.ink === inspect.theme?.ink && info.accent === inspect.theme?.accent
+      )?.[0]
+    : undefined;
+  // Keep the gallery mounted while locked so an in-flight command disables the
+  // swatches instead of swapping the whole palette for the dead placeholder.
+  const themeAction = !session.document ? undefined : (
+    <OfficePptThemeGallery
+      disabled={locked}
+      activeTheme={activeThemeId}
+      themes={Object.entries(themes).map(([id, info]) => ({
+        id,
+        label: info.label,
+        colors: [info.ink, info.accent, info.soft, info.paper]
+      }))}
+      onApply={(id) => apply(`theme:${id}`, [{ type: 'applyTheme', theme: id }])}
+    />
+  );
   // The master background is a deck-level property: it belongs to no element,
   // so it never goes through style(). setMasterBackground already backs the
   // theme authoring panel; this exposes the same command from the 美化 tab.
@@ -1788,6 +1930,11 @@ export function OfficePptEditor({
         }
         imageAction={imageAction}
         textBoxAction={textBoxAction}
+        tableAction={tableAction}
+        chartAction={chartAction}
+        themeAction={themeAction}
+        shapeAction={shapeAction}
+        clearFormatAction={clearFormatAction}
         insertActions={
           <>
             {textBoxAction}

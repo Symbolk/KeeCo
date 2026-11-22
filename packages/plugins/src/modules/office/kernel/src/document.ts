@@ -1603,7 +1603,10 @@ function assertF2(
       if (element.paragraphs.some((paragraph) => paragraph.runs.length)) {
         if (
           command.textColor !== undefined &&
-          element.textColor?.toUpperCase() !== command.textColor.toUpperCase()
+          (command.textColor === ''
+            ? // Empty clears the explicit fill: no run colour may remain.
+              element.textColor !== undefined
+            : element.textColor?.toUpperCase() !== command.textColor.toUpperCase())
         )
           return 'fail';
         if (
@@ -1651,7 +1654,11 @@ function assertF2(
             return 'fail';
           if (
             command.textColor !== undefined &&
-            (run.color ?? element.textColor)?.toUpperCase() !== command.textColor.toUpperCase()
+            (command.textColor === ''
+              ? // Empty clears the explicit fill: the run must inherit again.
+                (run.color ?? element.textColor) !== undefined
+              : (run.color ?? element.textColor)?.toUpperCase() !==
+                command.textColor.toUpperCase())
           )
             return 'fail';
           if (

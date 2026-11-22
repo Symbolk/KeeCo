@@ -1,12 +1,30 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { DRAWING_KINDS } from '@keeco/office-kernel';
 import { useRef, useState } from 'react';
 import { Button, Popover, Tooltip } from '@keeco/components/basic';
 import { ChevronDown, Shapes } from 'lucide-react';
 import { officeShapeCatalog } from './officeShapeCatalog';
 import { OfficeShapePreview } from './OfficeShapePreview';
 
-/** Opens the catalog only. Shape insertion is deliberately not wired yet. */
-export function OfficeShapeGallery({ inline = false }: { inline?: boolean }) {
+/** The kernel's DRAWING_KINDS are the presets insertDrawing accepts. Derive the
+ * insertable set from that single source so a new kernel kind does not need a
+ * matching hand-edited list here; 'path' and 'text' are authored shapes, not
+ * catalog presets. */
+// The catalog carries the full OOXML preset list; membership is checked by
+// string so the wide catalog union stays assignable to the kernel's set.
+const INSERTABLE_PRESETS = new Set<string>(
+  DRAWING_KINDS.filter((kind) => kind !== 'path' && kind !== 'text')
+);
+
+export function OfficeShapeGallery({
+  inline = false,
+  disabled = false,
+  onInsert
+}: {
+  inline?: boolean;
+  disabled?: boolean;
+  onInsert?: (preset: string, label: string) => void;
+}) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const [open, setOpen] = useState(false);
@@ -37,46 +55,68 @@ export function OfficeShapeGallery({ inline = false }: { inline?: boolean }) {
             <section key={category.label} aria-label={interfaceCopy(category.label)}>
               <h3>{interfaceCopy(category.label)}</h3>
               <div className="office-shape-grid">
-                {category.items.map(({ preset, label }, index) => (
-                  <Tooltip
-                    key={preset}
-                    title={interfaceCopy('{{v0}} · 此功能暂未接入', { v0: label })}
-                  >
-                    <span
-                      tabIndex={(focused[category.label] ?? 0) === index ? 0 : -1}
-                      aria-label={interfaceCopy('{{v0}} · 此功能暂未接入', { v0: label })}
-                      onKeyDown={(event) => {
-                        const count = category.items.length;
-                        const next =
-                          event.key === 'ArrowRight'
-                            ? Math.min(index + 1, count - 1)
-                            : event.key === 'ArrowLeft'
-                              ? Math.max(index - 1, 0)
-                              : event.key === 'ArrowDown'
-                                ? Math.min(index + 9, count - 1)
-                                : event.key === 'ArrowUp'
-                                  ? Math.max(index - 9, 0)
-                                  : event.key === 'Home'
-                                    ? 0
-                                    : event.key === 'End'
-                                      ? count - 1
-                                      : undefined;
-                        if (next === undefined) return;
-                        event.preventDefault();
-                        setFocused((value) => ({ ...value, [category.label]: next }));
-                        (
-                          event.currentTarget.parentElement?.children.item(
-                            next
-                          ) as HTMLElement | null
-                        )?.focus();
-                      }}
+                {category.items.map(({ preset, label }, index) => {
+                  const insertable =
+                    !disabled && Boolean(onInsert) && INSERTABLE_PRESETS.has(preset);
+                  return (
+                    <Tooltip
+                      key={preset}
+                      title={
+                        insertable
+                          ? interfaceCopy(label)
+                          : interfaceCopy('{{v0}} · 此功能暂未接入', { v0: label })
+                      }
                     >
-                      <Button type="text" size="small" disabled aria-label={interfaceCopy(label)}>
-                        <OfficeShapePreview preset={preset} />
-                      </Button>
-                    </span>
-                  </Tooltip>
-                ))}
+                      <span
+                        tabIndex={(focused[category.label] ?? 0) === index ? 0 : -1}
+                        aria-label={
+                          insertable
+                            ? interfaceCopy('插入 {{v0}}', { v0: label })
+                            : interfaceCopy('{{v0}} · 此功能暂未接入', { v0: label })
+                        }
+                        onKeyDown={(event) => {
+                          const count = category.items.length;
+                          const next =
+                            event.key === 'ArrowRight'
+                              ? Math.min(index + 1, count - 1)
+                              : event.key === 'ArrowLeft'
+                                ? Math.max(index - 1, 0)
+                                : event.key === 'ArrowDown'
+                                  ? Math.min(index + 9, count - 1)
+                                  : event.key === 'ArrowUp'
+                                    ? Math.max(index - 9, 0)
+                                    : event.key === 'Home'
+                                      ? 0
+                                      : event.key === 'End'
+                                        ? count - 1
+                                        : undefined;
+                          if (next === undefined) return;
+                          event.preventDefault();
+                          setFocused((value) => ({ ...value, [category.label]: next }));
+                          (
+                            event.currentTarget.parentElement?.children.item(
+                              next
+                            ) as HTMLElement | null
+                          )?.focus();
+                        }}
+                      >
+                        <Button
+                          type="text"
+                          size="small"
+                          disabled={!insertable}
+                          aria-label={interfaceCopy(label)}
+                          onClick={() => {
+                            if (!insertable) return;
+                            onInsert?.(preset, label);
+                            setOpen(false);
+                          }}
+                        >
+                          <OfficeShapePreview preset={preset} />
+                        </Button>
+                      </span>
+                    </Tooltip>
+                  );
+                })}
               </div>
             </section>
           ))}
@@ -89,6 +129,7 @@ export function OfficeShapeGallery({ inline = false }: { inline?: boolean }) {
         className={inline ? 'office-shape-inline' : 'office-ppt-command'}
         aria-label={interfaceCopy('形状')}
         aria-expanded={open}
+        disabled={disabled || !onInsert}
         onMouseDown={(event) => event.preventDefault()}
       >
         <Shapes size={inline ? 15 : 18} aria-hidden />

@@ -1,6 +1,6 @@
 {
-  "release": "keeco-7ce9ff2048fa",
-  "sourceDigest": "7ce9ff2048fa255f1799f26ff79a242d36a2bd586596072b68ad4879e70b8c92",
+  "release": "keeco-768bc81d4625",
+  "sourceDigest": "768bc81d4625dcb49c63af5654183ecef2a7408d9d005ad8810a5fc1c93f5eb7",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -22020,7 +22020,7 @@
     },
     {
       "file": "src/client/app/onboarding/DefaultModelSetup.tsx",
-      "sha256": "af844c4323a1be331059e9d8ea4f1352d0183921f525b9a1417ea44e297870b5"
+      "sha256": "caff45e7a65978813f197080936b769e985827cf5378c9327714b64eec6712c1"
     },
     {
       "file": "src/client/app/onboarding/ModelConnectionForm.test.tsx",
@@ -22056,7 +22056,7 @@
     },
     {
       "file": "src/client/app/onboarding/modelSetup.css",
-      "sha256": "e08ea450b18eaae25cd4ebd237a6b37d058e2cb414f73dc5f7682bd65f61091e"
+      "sha256": "c281250f7e732782c511193cdcc26e6ac71159fb9bed35edb94232ac16ce3fc7"
     },
     {
       "file": "src/client/app/onboarding/modelSetup.ts",
@@ -22420,7 +22420,7 @@
     },
     {
       "file": "src/client/app/pages/ConnectedEnterpriseCards.css",
-      "sha256": "151dce3790c07d57137fa8512013138bd04955e20994010a8eae39843d6e3b38"
+      "sha256": "b894fef46e80198dadc7b81e8619dc65d6ddc7c4de9c90c4b685732e95792b1f"
     },
     {
       "file": "src/client/app/pages/ConnectedEnterpriseCards.test.tsx",
@@ -22428,7 +22428,7 @@
     },
     {
       "file": "src/client/app/pages/ConnectedEnterpriseCards.tsx",
-      "sha256": "b97319a34a8bd233b86e75328bf72a3413ae5c2a0040cfdaca060be98b07a3e1"
+      "sha256": "13a391de24db8836e8bcb4b416c89ee725a6a2812dbbd28a5a2f6a858afbcdbc"
     },
     {
       "file": "src/client/app/pages/ConnectedResourceCatalog.test.tsx",
@@ -22860,11 +22860,11 @@
     },
     {
       "file": "src/client/app/pages/ProfileUnifiedConnection.test.tsx",
-      "sha256": "da1b546e3039ba1b9994ca3516eede450380070738d0d1181bffa3673b7ce0e2"
+      "sha256": "8346d1974628f257a6f623f1e77db283c29759d0bf948dac849101d20e20447a"
     },
     {
       "file": "src/client/app/pages/ProfileUnifiedConnection.tsx",
-      "sha256": "a2b3458c6bf73d22c735f11c3650ea0e792b3191b12d550644cc6ab19e3c0f6a"
+      "sha256": "d887b8873a902b522fc338bcc86a0ac3dc6ec5ba1f531dad2ce86f16158cab0d"
     },
     {
       "file": "src/client/app/pages/PublishedPluginResourceRecord.tsx",
@@ -24384,7 +24384,7 @@
     },
     {
       "file": "src/client/app/session/SessionComposerAdapter.test.tsx",
-      "sha256": "094494dfc288d663b443d321a860a56c6a05de29299a90c8536e0a58e083a1db"
+      "sha256": "782d9e81d246256b1bcd08a1f207bc167f80f841e2385813c964fb3f76372fec"
     },
     {
       "file": "src/client/app/session/SessionComposerAdapter.tsx",
@@ -26824,7 +26824,7 @@
     },
     {
       "file": "src/client/components/advanced/market/PluginConnectionSection.css",
-      "sha256": "ebed7ced46fcea0371177c245637320d8e4a181d0281d8973f502a5d41950554"
+      "sha256": "337d4c3736730b00724f8e0aee9d98f1e9cc554b207a3bac237fbd63534adbe2"
     },
     {
       "file": "src/client/components/advanced/market/PluginDetailLayout.css",

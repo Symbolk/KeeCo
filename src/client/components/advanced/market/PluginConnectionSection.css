@@ -33,6 +33,13 @@
   font-size: var(--keeco-font-caption);
   color: var(--keeco-color-text-secondary);
 }
+.plugin-account-identity a {
+  color: var(--keeco-color-primary-on-soft);
+  overflow-wrap: anywhere;
+}
+.plugin-account-identity a:hover {
+  text-decoration: underline;
+}
 .plugin-account-empty {
   display: grid;
   place-items: center;
@@ -169,8 +176,11 @@ a.plugin-connect-account {
 
 .plugin-account-box > .plugin-connection-disclosure.keeco-disclosure > .keeco-disclosure-summary {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--keeco-space-3);
+  box-sizing: border-box;
+  width: calc(100% + 2 * var(--keeco-space-4));
   min-height: 48px;
   margin-inline: calc(-1 * var(--keeco-space-4));
   padding-block: 0;
@@ -179,34 +189,17 @@ a.plugin-connect-account {
   border-radius: 0;
   color: var(--keeco-color-text-body);
 }
-.plugin-connection-disclosure:has(.plugin-connection-service) .plugin-account-identity {
-  flex: 0 1 auto;
-  max-width: 42%;
-}
-.plugin-connection-service {
-  display: flex;
-  align-items: baseline;
-  gap: var(--keeco-space-2);
-  flex: 1 1 160px;
-  min-width: 0;
-  color: var(--keeco-color-text-secondary);
-  font-size: var(--keeco-font-caption);
-  line-height: var(--keeco-leading-caption);
-}
-.plugin-connection-service-label {
-  flex: none;
-  color: var(--keeco-color-text-body);
-  font-weight: var(--keeco-weight-medium);
-}
-.plugin-connection-service-url {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.plugin-account-box
+  > .plugin-connection-disclosure.keeco-disclosure
+  > .keeco-disclosure-summary
+  > .plugin-account-identity {
+  flex: 1 1 12rem;
 }
 .plugin-connection-links {
   display: flex;
-  flex: none;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  max-width: 100%;
   align-items: center;
   gap: var(--keeco-space-2);
 }

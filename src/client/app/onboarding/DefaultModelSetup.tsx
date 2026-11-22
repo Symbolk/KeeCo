@@ -147,7 +147,7 @@ export function DefaultModelSetup({
       {inline && rows.length > 0 && (
         <Button
           className="default-model-connect"
-          type="text"
+          type="primary"
           icon={<Plus size={16} />}
           disabled={blocked}
           onClick={onConfigure}

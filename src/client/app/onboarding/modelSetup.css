@@ -93,6 +93,7 @@
   padding: 0;
   max-height: min(55dvh, 26rem);
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 .default-model-row {
   display: grid;

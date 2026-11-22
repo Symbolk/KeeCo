@@ -51,10 +51,7 @@
 }
 
 .enterprise-resource-board {
-  overflow: hidden;
-  border: 1px solid var(--cap-line);
-  border-radius: var(--keeco-radius-lg);
-  background: var(--cap-surface);
+  min-width: 0;
 }
 
 .enterprise-multi-switch {
@@ -68,7 +65,7 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
-  padding: var(--keeco-space-4) var(--keeco-space-4) var(--keeco-space-2);
+  padding: var(--keeco-space-3) 0 var(--keeco-space-2);
 }
 
 .enterprise-service-actions {
@@ -83,20 +80,15 @@
   display: flex;
   align-items: center;
   gap: var(--keeco-space-2);
-  margin: 0 0 var(--keeco-space-1);
-  padding: var(--keeco-space-1);
-  border: 0;
-  border-radius: var(--keeco-radius-md);
-  background: var(--cap-soft);
+  margin: 0 0 var(--keeco-space-2);
 }
 
 .enterprise-resource-kinds {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 2px;
+  gap: var(--keeco-space-2);
   min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: thin;
 }
 
 .enterprise-resource-kinds > button {
@@ -177,7 +169,7 @@
 
 @container capability-page (max-width: 680px) {
   .enterprise-resource-stage {
-    padding: var(--keeco-space-3);
+    padding-block: var(--keeco-space-3) var(--keeco-space-2);
   }
 
   .enterprise-resource-toolbar {

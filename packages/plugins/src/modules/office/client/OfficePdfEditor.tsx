@@ -65,7 +65,7 @@ export default function OfficePdfEditor({
   void interfaceLanguage;
   const active = useContext(OfficeViewActive);
   const document = session.document;
-  const { store: readingStore } = useEditorDraft<{ page: number }>();
+  const { store: readingStore } = useEditorDraft<{ page: number; zoom?: number }>();
   const readingKey = `pdf-view:${document?.documentId ?? ''}`;
   const readPage = () => {
     try {
@@ -75,12 +75,30 @@ export default function OfficePdfEditor({
       return 1;
     }
   };
+  const readZoom = () => {
+    try {
+      const saved = document && readingStore.read(readingKey)?.zoom;
+      return typeof saved === 'number' && Number.isFinite(saved) && saved > 0 ? saved : 1;
+    } catch {
+      return 1;
+    }
+  };
   const [pdf, setPdf] = useState<PDFDocumentProxy>();
   const [page, setPageValue] = useState(readPage);
-  useEffect(() => setPageValue(readPage()), [readingKey, readingStore]);
+  const [zoom, setZoomValue] = useState(readZoom);
+  useEffect(() => {
+    setPageValue(readPage());
+    setZoomValue(readZoom());
+  }, [readingKey, readingStore]);
   const setPage = (next: number) => {
     setPageValue(next);
-    if (document) readingStore.write(readingKey, { page: next });
+    if (document) readingStore.write(readingKey, { page: next, zoom });
+  };
+  // Zoom is a view preference like the current page: it persists per document
+  // and never touches the PDF bytes.
+  const setZoom = (next: number) => {
+    setZoomValue(next);
+    if (document) readingStore.write(readingKey, { page, zoom: next });
   };
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
@@ -105,7 +123,7 @@ export default function OfficePdfEditor({
   const count = inspect?.pageCount ?? 1;
   const currentPage = Math.min(page, count);
   const { viewport, rendering, renderError, textError, frame, canvas, textLayer, textIndex } =
-    usePdfPage(pdf, currentPage);
+    usePdfPage(pdf, currentPage, zoom);
   const pageData = inspect?.pages?.find((item) => item.page === currentPage);
   const locked = Boolean(
     session.busy ||
@@ -1045,6 +1063,8 @@ export default function OfficePdfEditor({
         page={currentPage}
         count={count}
         scale={viewport?.scale}
+        zoom={zoom}
+        onZoom={setZoom}
         onPageChange={setPage}
       />
     </div>

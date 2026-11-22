@@ -20,8 +20,9 @@ export async function loadPdf(bytes: Uint8Array) {
   });
 }
 
-/** Shared canvas renderer. File owners supply bytes; this module never creates or saves files. */
-export function usePdfPage(pdf: PDFDocumentProxy | undefined, currentPage: number) {
+/** Shared canvas renderer. File owners supply bytes; this module never creates or saves files.
+ * `zoom` multiplies the page-fit scale; the frame is expected to scroll past the viewport. */
+export function usePdfPage(pdf: PDFDocumentProxy | undefined, currentPage: number, zoom = 1) {
   const [viewport, setViewport] = useState<ReturnType<PDFPageProxy['getViewport']>>();
   const [rendering, setRendering] = useState(true);
   const [renderError, setRenderError] = useState('');
@@ -71,8 +72,8 @@ export function usePdfPage(pdf: PDFDocumentProxy | undefined, currentPage: numbe
       const pdfPage = await pdf.getPage(currentPage);
       if (!active || !canvas.current) return;
       const original = pdfPage.getViewport({ scale: 1 });
-      const scale = Math.min(bounds.width / original.width, bounds.height / original.height);
-      const next = pdfPage.getViewport({ scale: Math.max(0.05, scale) });
+      const fit = Math.min(bounds.width / original.width, bounds.height / original.height);
+      const next = pdfPage.getViewport({ scale: Math.max(0.05, fit * zoom) });
       const ratio = Math.min(
         window.devicePixelRatio || 1,
         2,
@@ -130,7 +131,7 @@ export function usePdfPage(pdf: PDFDocumentProxy | undefined, currentPage: numbe
       cancelText?.();
       textContainer?.replaceChildren();
     };
-  }, [pdf, currentPage, bounds]);
+  }, [pdf, currentPage, bounds, zoom]);
 
   return {
     viewport,

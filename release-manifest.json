@@ -1,6 +1,6 @@
 {
-  "release": "keeco-dabfdf9d0714",
-  "sourceDigest": "dabfdf9d0714d3f44708d4779a46348fc07dae41b6040520928588ea098ee876",
+  "release": "keeco-4c06f0cd9087",
+  "sourceDigest": "4c06f0cd90879eaa81fde86430671e72e94628e6dc5182b9cc0e8280f6286b56",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -11924,7 +11924,7 @@
     },
     {
       "file": "packages/plugins/src/modules/authoring/client/workflowImport.css",
-      "sha256": "ebde2f8e627711dd83b8f364332e177d9ee2ac1067deededa695af3fab1508b9"
+      "sha256": "80574eb0360c7e129c6f585191cc72b4dadeef1d5e4765af7557da05a099d79a"
     },
     {
       "file": "packages/plugins/src/modules/authoring/client/workflowImport.tsx",
@@ -15884,7 +15884,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeEditor.css",
-      "sha256": "3248394ba3a19c1c981c6ed08da43209ea857a61c1f5b4d1b1f884cecf1f35fe"
+      "sha256": "5a0f9b19e5d79d6d22feab8f91ba98dab0b224c0c15bd237310f6cb977870b90"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeGenerationActivity.test.tsx",
@@ -15920,15 +15920,15 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficePdfEditor.test.tsx",
-      "sha256": "8e39bba0bff4348d88f33fad40795398b2cfafaf2b57563afacae0d4cf63825f"
+      "sha256": "b32b87d4c54acb64e5969e9c1d6d1b3ba6a04f31bfe757d18c1f66fdaf5a443d"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficePdfEditor.tsx",
-      "sha256": "2bbfa5173f32178f808706ebcf9faf4a5a273ef233a06ffde2b8af7efb3c9b5b"
+      "sha256": "f364e3ada917d341979b33c539483a935a0d8086d42b5b07cee26ab6b5e02fa9"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficePdfReadingBar.tsx",
-      "sha256": "7ad4b277bcd20f1289292953de42da80b574af27701300f18c43a043100fa025"
+      "sha256": "359ce4575bf2131629bab3c128f0e6384b3c9e2b0fabc6a626b79dab7b3c4c2d"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficePptAdvancedTools.tsx",
@@ -16112,7 +16112,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeStructuredEditors.tsx",
-      "sha256": "2948e03baad5a682fd8bf50c1587d4c73f825c109fbeedb1767feaf9c3293d9f"
+      "sha256": "2a054751e6a8deb4d25325bb9d825be9e6e14c6949f5e05e1c5c745c2f9ff604"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeStylePickers.test.tsx",
@@ -16140,7 +16140,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeToolbarChrome.css",
-      "sha256": "1826babc7d53a84d3a4eba41431a6b9f28cb934ecb9125c3bb7d6445cbaafb9f"
+      "sha256": "b397cec2347b99e92dd9819cd398292ec06cab888045804e1083e6b0dcda3909"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeToolbarChrome.tsx",
@@ -27368,7 +27368,7 @@
     },
     {
       "file": "src/client/components/advanced/resourceDocument/pdf/pdfRendering.ts",
-      "sha256": "a3176c714db8de3eecd666196234255c77349c5cd38a0a5b1268f37bf139fbf4"
+      "sha256": "46252d021382b46b9791492ea0c30e51df0c18eed2bc319586454384104c2eba"
     },
     {
       "file": "src/client/components/advanced/resourceDocument/pdf/pdfTextSelection.test.ts",

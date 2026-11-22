@@ -247,9 +247,28 @@ it('keeps PDF page controls below the page and validates page navigation without
   expect(
     within(footer).getByRole('button', { name: '缩略图／目录' }).hasAttribute('disabled')
   ).toBe(true);
+  // Zoom is a live view control, not a placeholder: it renders enabled and
+  // changes only the reading scale, never the file.
   expect(within(footer).getByRole('button', { name: 'PDF 放大' }).hasAttribute('disabled')).toBe(
-    true
+    false
   );
+  expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
+    false
+  );
+});
+
+it('zooms the PDF reading view without modifying the file', async () => {
+  await openPDF();
+  const footer = screen.getByRole('toolbar', { name: 'PDF 阅读导航' });
+  const zoomIn = within(footer).getByRole('button', { name: 'PDF 放大' });
+  const zoomOut = within(footer).getByRole('button', { name: 'PDF 缩小' });
+  expect((zoomIn as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(zoomIn);
+  // 1.2x of the fit scale, shown as a percentage.
+  expect(within(footer).getByText('120%')).toBeTruthy();
+  fireEvent.click(zoomOut);
+  expect(within(footer).getByText(/^(适应页面|100%)$/)).toBeTruthy();
+  // Zoom never issues an edit.
   expect(vi.mocked(invokeOffice).mock.calls.some(([operation]) => operation === 'transact')).toBe(
     false
   );

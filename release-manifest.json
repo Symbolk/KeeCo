@@ -1,6 +1,6 @@
 {
-  "release": "keeco-22d0a8ae4683",
-  "sourceDigest": "22d0a8ae468389e4f226cf9251ba17dc72d34a0f490520a4154237744268fd5a",
+  "release": "keeco-7ce9ff2048fa",
+  "sourceDigest": "7ce9ff2048fa255f1799f26ff79a242d36a2bd586596072b68ad4879e70b8c92",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -148,7 +148,7 @@
     },
     {
       "file": "apps/api/src/appweave-mcp-adapter.ts",
-      "sha256": "470772caa5cf1d17a7e8393ed5ffdfa72969bac296942ee438321fe219eded01"
+      "sha256": "96c45aac43ff9a3d07c75444746b2175f1ba512a896412458959e18154d52657"
     },
     {
       "file": "apps/api/src/appweave-mcp-browser.ts",
@@ -156,7 +156,7 @@
     },
     {
       "file": "apps/api/src/appweave-mcp-engines.ts",
-      "sha256": "77d2c2ba7cc36412015fc7fcb40f86b2fb2142f8f7269d8ddb73da2b0937a97f"
+      "sha256": "7bff501bafffcde060d759b2ecb6d74bf20bf5071ad9ec1702d931f9512a67d7"
     },
     {
       "file": "apps/api/src/appweave-mcp-offer.ts",

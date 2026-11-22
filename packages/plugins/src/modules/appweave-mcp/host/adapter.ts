@@ -5,12 +5,12 @@ import {
   type StdioCallParams,
   type StdioToolResult
 } from '@keeco/protocol-mcp/stdio-bridge';
-import { appweaveProcessEnvironment } from './appweave-toolchain-path.js';
+import { appweaveProcessEnvironment } from './process-environment.js';
 import { mkdir, readFile } from 'node:fs/promises';
 import { isAbsolute, join, resolve } from 'node:path';
 import { z } from 'zod';
-import { AppWeaveWorkspace } from './appweave-mcp-workspace.js';
-import { resolveClickTarget } from './appweave-mcp-browser.js';
+import { AppWeaveWorkspace } from './workspace.js';
+import { resolveClickTarget } from './browser.js';
 
 // This executable is selected by the trusted host, never by a model argument.
 const entry = process.argv[2];

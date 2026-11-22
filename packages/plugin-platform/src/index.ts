@@ -100,3 +100,5 @@ export {
   pgAccountPluginComponentIsCurrent,
   type PgAccountPluginUse
 } from './component-guard-pg.js';
+
+export type { ManagedPluginService, ManagedPluginOffer } from './managed-service.js';

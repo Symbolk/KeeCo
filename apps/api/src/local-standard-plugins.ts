@@ -1,3 +1,7 @@
+import {
+  resolvePluginStdioContributions,
+  type PluginStdioContribution
+} from '@keeco/plugins/composition';
 import { createPluginTarget } from '@keeco/agent-runtime';
 import type { ArtifactService } from '@keeco/artifacts';
 import type { AppConfig } from '@keeco/config';
@@ -20,7 +24,6 @@ import type { SecretsBox } from '@keeco/secrets';
 import type { SqliteDatabase } from '@keeco/storage';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { registerAgentPluginRoutes } from './agent-plugins.js';
 import type { CordisCatalogReader } from './cordis-plugin-views.js';
 import { McpInputDecisionRegistry, registerMcpAdminRoutes } from './mcp-admin.js';
@@ -34,6 +37,7 @@ import { localPluginOwner } from './local-plugin-owner.js';
 /** SQLite supplies durability and trusted identity; the lifecycle, MCP owner,
  * API routes, execution target and tool bridge are the shared implementations. */
 export async function openLocalStandardPlugins(options: {
+  stdioContributions?: readonly PluginStdioContribution[];
   app: FastifyInstance;
   database: SqliteDatabase;
   artifacts: ArtifactService;
@@ -64,38 +68,23 @@ export async function openLocalStandardPlugins(options: {
     return service;
   };
   let sync: ReturnType<typeof startMcpDshToolSync> | undefined;
-  // The appweave-mcp stdio facade is always registrable: the embedded toolchain
-  // materializes it under the data root, and config.appweaveMcp.repoRoot is the
-  // operator-vouched override. A manual mcp.executables entry with the same id
-  // is an ambiguity the operator must resolve, never a silent override.
-  if (config.appweaveMcp && (config.mcp?.executables ?? []).some((e) => e.id === 'appweave-mcp'))
-    throw new Error('appweave-mcp is registered by both mcp.executables and appweaveMcp');
-  const appweaveRepoRoot = config.appweaveMcp?.repoRoot;
-  const appweaveMcpEntry = join(
-    appweaveRepoRoot ?? join(config.personal.dataRoot, 'appweave-mcp', 'engine-stack'),
-    'appweave-mcp',
-    'dist',
-    'mcp.js'
+  const pluginStdio = resolvePluginStdioContributions(
+    options.stdioContributions ?? [],
+    config.mcp?.executables ?? []
   );
   const processHost = createStandardStdioHost({
     root: join(config.personal.dataRoot, 'plugin-runtime'),
     artifacts: options.artifacts,
     executables: {
       node: { entry: process.execPath },
-      'appweave-mcp': {
-        entry: process.execPath,
-        args: [
-          fileURLToPath(new URL('../dist/appweave-mcp-adapter.js', import.meta.url)),
-          appweaveMcpEntry
-        ]
-      },
+      ...pluginStdio.executables,
       ...Object.fromEntries(
         (config.mcp?.executables ?? []).map((e) => [e.id, { entry: e.entry, args: e.args }])
       )
     }
   });
   const owner = new InstalledMcpOwner({
-    holdSession: (packageKey) => packageKey === 'appweave-mcp',
+    holdSession: pluginStdio.holdSession,
     store,
     intents,
     artifacts: options.artifacts,
@@ -244,8 +233,8 @@ export async function openLocalStandardPlugins(options: {
       if (current.observedState === 'installed_disabled')
         await standard.enable(actor, id, current.controlVersion);
     },
-    // Expose operator-registered names only. The embedded appweave-mcp facade
-    // is deliberately absent: its only entry point is the builtin offer.
+    // Expose operator-registered names only. Plugin-owned executables are
+    // reached through their declared offers and installation grants.
     // Paths, default arguments and the internal Node host for bundled package
     // scripts stay in this process.
     customMcpPrograms: [

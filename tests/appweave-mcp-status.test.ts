@@ -2,12 +2,12 @@ import Fastify from 'fastify';
 import { resolve } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { configSchema } from '@keeco/config';
-import { createAppweaveMcpService } from '../apps/api/src/appweave-mcp-service.js';
+import { createAppweaveMcpService } from '../packages/plugins/src/modules/appweave-mcp/host/service.js';
 
 it('reports the current package approval after an installed package upgrade', async () => {
   const app = Fastify();
   const options = {
-    app,
+    logger: app.log,
     config: configSchema.parse({
       personal: { dataRoot: resolve('.local/isolated-appweave-status') }
     }),

@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
-import { APPWEAVE_ENGINE_HOST } from './appweave-mcp-engines.js';
+import { APPWEAVE_ENGINE_HOST } from './engines.js';
 
 // The upstream entry binds all interfaces. Mount its routes and matching Fastify
 // dependencies in the same worker, with the loopback address used by KeeCo.

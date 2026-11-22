@@ -1,3 +1,4 @@
+import type { ManagedPluginService } from '@keeco/plugin-platform';
 import { resolvePluginProvider } from './declared-bundle-access.js';
 import type { ArtifactService } from '@keeco/artifacts';
 import { newEntityId } from '@keeco/ids';
@@ -68,9 +69,6 @@ export interface StandardPluginRoutesOptions {
     status(actor: StandardActor): Promise<MemoryServerStatus>;
     start?(actor: StandardActor, installationId: string, endpoint?: string): Promise<void>;
   };
-  /** Embedded AppWeave MCP edition lifecycle (supervised engine stack + stdio
-   *  facade). start acquires/starts engines and connects the MCP component;
-   *  status reports the engine states and the live connection. */
   /** Explicitly composed persistent service. No memory/default-authority fallback. */
   service: StandardPluginService;
   hostBundles?: readonly HostBundle[] | undefined;
@@ -111,19 +109,7 @@ export interface StandardPluginRoutesOptions {
   resolveActor(request: FastifyRequest): Promise<StandardActor | null> | StandardActor | null;
 }
 
-export interface ManagedPluginService {
-  catalog: {
-    servicePanel: import('@keeco/contracts').PluginServicePanel;
-    section: import('@keeco/contracts').PluginCatalogSection;
-    purpose: import('@keeco/contracts').PluginDeclaration['purpose'];
-  };
-  previousDigests: ReadonlySet<string>;
-  status(actor: StandardActor): Promise<{ view: import('@keeco/contracts').PluginServiceView }>;
-  start(
-    actor: StandardActor,
-    installation: Awaited<ReturnType<StandardPluginService['install']>>
-  ): Promise<{ server: object } | { code: string; status: number }>;
-}
+export type { ManagedPluginService } from '@keeco/plugin-platform';
 
 const bodySchema = z.strictObject({
   format: z.enum(['agent-plugins', 'bundle', 'skill', 'keeco-manifest']).optional(),

@@ -5,8 +5,10 @@ import { createHash } from 'node:crypto';
 import type { Plugin } from '@keeco/cordis';
 import type { StandardResourceContext } from '@keeco/plugin-platform';
 import { z } from 'zod';
-import type { PluginBrowserHost } from './plugin-browser-host.js';
-import type { PluginEngine } from './plugin-engine-host.js';
+import type {
+  GeneratedPluginBrowser,
+  GeneratedPluginEngine
+} from '../../../composition/generated-plugin-contracts.js';
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 type BundleFile = { path: string; bytes: Uint8Array };
 const manifestSchema = z
@@ -33,13 +35,13 @@ export class AppWeaveHost {
     createPluginEngine(input: {
       configuration: { skillRoot: string };
       evidenceDirectory: string;
-    }): Promise<PluginEngine>;
+    }): Promise<GeneratedPluginEngine>;
   };
   constructor(
     private readonly options: {
       directory: string;
       evidenceDirectory: string;
-      browser: PluginBrowserHost;
+      browser: GeneratedPluginBrowser;
     }
   ) {}
 

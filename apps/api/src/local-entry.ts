@@ -34,7 +34,6 @@ import { registerNativeMediaRoutes } from './gateway-native.js';
 import { PluginUnavailableError } from './plugin-errors.js';
 import { z } from 'zod';
 import { ClientPortError } from '@keeco/interaction-view';
-import { AppWeaveHost } from './appweave-host.js';
 import { createKnowledgeSubscriptionPlugin } from '@keeco/plugins/knowledge-subscription';
 import { isKnowledgeSubscription } from '@keeco/contracts';
 import {
@@ -285,8 +284,11 @@ import { projectContextContributor } from '@keeco/execution-plane';
 import { localProjectContextSource } from './local-project-context.js';
 import { connectedAuthoringModels } from './local-authoring-models.js';
 import { openLocalStandardPlugins } from './local-standard-plugins.js';
-import { appweaveMcpOffer } from './appweave-mcp-offer.js';
-import { createAppweaveMcpService, type AppweaveMcpService } from './appweave-mcp-service.js';
+import {
+  createLocalPluginContributions,
+  createGeneratedPluginServices,
+  type LocalPluginContribution
+} from '@keeco/plugins/composition';
 import {
   configureLocalModelTransport,
   localModelGovernance,
@@ -1894,7 +1896,7 @@ export async function startPersonalLocal(
     domainPlugins[applicationDomain(capability) ?? ''];
   let localPluginModelClient: import('@keeco/agent-runtime').ModelClient | null = null;
   let localDataDependencies: ReturnType<typeof dataSourceDependencies> | undefined;
-  let appweaveService: AppweaveMcpService | undefined;
+  let pluginContributions: LocalPluginContribution[] = [];
   let localMcp: Awaited<ReturnType<typeof openLocalStandardPlugins>> | undefined;
   let localSkills: Awaited<ReturnType<typeof openLocalSkills>> | undefined;
   let localGraphCompositions: GraphSessionCompositions | undefined;
@@ -3440,7 +3442,7 @@ export async function startPersonalLocal(
   );
   if (options.hostProfile !== 'mobile') await pluginBrowser.initialize();
   let kleinPlugins: KleinPluginHost | undefined;
-  let appweave: AppWeaveHost | undefined;
+  let generatedPluginServices: ReturnType<typeof createGeneratedPluginServices> | undefined;
   const producerContributions: Awaited<ReturnType<typeof kleinTools>> = [];
 
   let pluginProjectSource:
@@ -3914,9 +3916,9 @@ export async function startPersonalLocal(
         'skills/klein-compile/SKILL.md'
       );
     }
-    appweave = new AppWeaveHost({
+    generatedPluginServices = createGeneratedPluginServices({
       browser: pluginBrowser,
-      directory: join(layout.root, 'appweave'),
+      root: layout.root,
       evidenceDirectory: join(layout.root, 'application-engine-evidence')
     });
   }
@@ -5421,7 +5423,7 @@ export async function startPersonalLocal(
             }
           }
         : {}),
-      managedOffers: [appweaveMcpOffer(appweaveService?.server)],
+      managedOffers: pluginContributions.map((contribution) => contribution.offer),
       community: resolveCommunity,
       cordisInventory: (actor) =>
         cordisInventory({
@@ -5483,8 +5485,8 @@ export async function startPersonalLocal(
               ? await kleinWorkflows.mount(files ?? [])
               : undefined
           ),
-          ...(appweave && files
-            ? await appweave.services(context, request.publicationId, files)
+          ...(generatedPluginServices && files
+            ? await generatedPluginServices.services(context, request.publicationId, files)
             : [])
         ],
         modelClient: () => localPluginModelClient,
@@ -6603,29 +6605,33 @@ export async function startPersonalLocal(
     sessionDocuments = localBuiltins.documents;
     attachmentParsing = localDocuments;
     let releaseDataCatalog: (() => void) | undefined;
-    // Embedded AppWeave MCP edition: supervised engines + the builtin install
-    // surface (acquisition, auto-approval, status). Engines start non-blocking
-    // — failures surface as diagnostics and the facade's status tool reports
-    // which services are down.
-    appweaveService = createAppweaveMcpService({
+    pluginContributions = createLocalPluginContributions({
       config,
-      app,
+      logger: app.log,
       localMcp: () => localMcp,
       service: () => {
         if (!pluginPlatform) throw new Error('plugin_platform_unavailable');
         return pluginPlatform.service;
       }
     });
-    if (config.appweaveMcp)
-      void appweaveService.startEngines().then(
-        () => app.log.info('AppWeave engines ready'),
-        (error: unknown) => app.log.warn({ err: error }, 'AppWeave engine startup failed')
-      );
+    for (const contribution of pluginContributions)
+      void contribution
+        .start()
+        .catch((error: unknown) =>
+          app.log.warn({ err: error, plugin: contribution.id }, 'Plugin startup failed')
+        );
     app.addHook('onClose', async () => {
-      await appweaveService?.stop();
+      for (const contribution of [...pluginContributions].reverse()) {
+        try {
+          await contribution.stop();
+        } catch (error) {
+          app.log.warn({ err: error, plugin: contribution.id }, 'Plugin shutdown failed');
+        }
+      }
     });
     if (secrets)
       localMcp = await openLocalStandardPlugins({
+        stdioContributions: pluginContributions.map((contribution) => contribution.stdio),
         writeMedia: documentModelOutputWriter(sessionAttachments),
         ...(memoryTarget ? { resolveHttpEndpoint: memoryTarget.resolve } : {}),
         commandReady: (id) => commandPlugins.isOwnedReady(id),
@@ -6838,23 +6844,12 @@ export async function startPersonalLocal(
       subjectId: applicationOwner.userId,
       subjectKind: 'user' as const
     };
-    // Embedded AppWeave boot restore: an enabled installation means the owner
-    // already consented — bring the engine stack up with the host.
-    if (!config.appweaveMcp && appweaveService) {
-      try {
-        const installed = (
-          await pluginPlatform.service.listInstallations(bundleActor, 'mcp-server')
-        ).find((row) => row.revision.packageKey === 'appweave-mcp');
-        if (installed && installed.installation.desiredState === 'enabled')
-          void appweaveService
-            .startEngines()
-            .catch((error: unknown) =>
-              app.log.warn({ err: error }, 'AppWeave engine restore failed')
-            );
-      } catch (error) {
-        app.log.warn({ err: error }, 'AppWeave engine restore check failed');
-      }
-    }
+    for (const contribution of pluginContributions)
+      void contribution
+        .restore(bundleActor)
+        .catch((error: unknown) =>
+          app.log.warn({ err: error, plugin: contribution.id }, 'Plugin restore failed')
+        );
     await initializeLocalBundles(pluginPlatform.service, bundleActor);
     registerApplicationSettingsRoutes(
       app,

@@ -10,7 +10,7 @@ import { SqliteDatabase } from '@keeco/storage';
 import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
 import { StandardPluginService, SqliteStandardPluginStore } from '@keeco/plugin-platform';
 import { linkeeMemOffer } from '../apps/api/src/linkeemem-offer.js';
-import { appweaveMcpOffer } from '../apps/api/src/appweave-mcp-offer.js';
+import { appweaveMcpOffer } from '../packages/plugins/src/modules/appweave-mcp/host/offer.js';
 import { parseAgentPluginPackage, toStandardPackageSupply } from '@keeco/imports';
 import { registerStandardPluginRoutes } from '../apps/api/src/standard-plugin-import.js';
 import type { AppweaveServerStatus } from '@keeco/plugins/appweave-mcp/management';

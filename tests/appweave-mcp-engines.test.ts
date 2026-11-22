@@ -13,7 +13,7 @@ import {
   probeAppWeaveService,
   appWeaveServiceEnv,
   type AppWeaveEngineService
-} from '../apps/api/src/appweave-mcp-engines.js';
+} from '../packages/plugins/src/modules/appweave-mcp/host/engines.js';
 
 // The supervisor owns long-running engine children for the AppWeave MCP
 // edition. These tests use a deterministic fixture service (never the real

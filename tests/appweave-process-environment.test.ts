@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { appweaveProcessEnvironment } from '../apps/api/src/appweave-toolchain-path.js';
+import { appweaveProcessEnvironment } from '../packages/plugins/src/modules/appweave-mcp/host/process-environment.js';
 import { hasServiceEnvironmentAccess } from '../scripts/lib/environment-boundary.mjs';
 import ts from 'typescript';
 
@@ -21,7 +21,7 @@ it('passes host process inputs without forwarding ambient service credentials', 
 it('limits AppWeave environment inputs to the trusted stdio executable', () => {
   const parse = (text: string) =>
     ts.createSourceFile('fixture.ts', text, ts.ScriptTarget.Latest, true);
-  const adapter = 'apps/api/src/appweave-mcp-adapter.ts';
+  const adapter = 'packages/plugins/src/modules/appweave-mcp/host/adapter.ts';
   expect(hasServiceEnvironmentAccess(parse('process.env.APPWEAVE_REPO'), adapter)).toBe(false);
   expect(
     hasServiceEnvironmentAccess(parse('process.env.APPWEAVE_REPO'), 'apps/api/src/service.ts')

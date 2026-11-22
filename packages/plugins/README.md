@@ -71,3 +71,18 @@ src/composition/
 应用平台的插件目录、安装管理、宿主装配位于 `src/client/app/plugins`。具体服务的授权与操作属于具体模块，不因为在应用商店显示就放进平台页面。`shared` 不再转出领域 Hooks 或插件实现；公共组件只消费属性、事件与中立契约。
 
 完整职责、合理的宿主适配例子与自动检查见 [客户端目录职责](../../src/client/README.md)。
+
+## 本地宿主贡献与 AppWeave
+
+AppWeave MCP 的工具链准备、进程监管、stdio 入口、工作区操作和安装服务由
+`src/modules/appweave-mcp/host` 拥有；历史生成插件的校验与恢复由
+`src/modules/appweave-mcp/host/generated-plugins.ts` 拥有。通用 MCP 传输继续使用 `@keeco/protocol-mcp`。
+这些模块通过 `composition/local-host-contracts.ts` 声明宿主所需的入口、服务展示和
+启动、恢复、停止方法；交付 Profile 在 `composition/local-host.ts` 选择贡献。
+API 宿主只装配这些贡献，并保留身份、安装、授权、隔离执行和浏览器准入检查。
+
+AppWeave 的安装引导必须在 MCP 激活前准备引擎，因此使用受信任的宿主贡献入口；
+这是预激活引导的例外，不是活动业务视图或执行逻辑驻留宿主的理由。普通插件声明
+不能自行提升为宿主贡献，也不能覆盖其他插件或操作者已注册的可执行程序。
+引导仍须经过现有安装操作与 MCP 授权；代码迁移保留原命令标识、安装摘要、历史
+产物协议以及个人数据目录，不重新授权或迁移用户数据。

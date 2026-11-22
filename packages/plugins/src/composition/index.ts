@@ -1,4 +1,15 @@
 export { authMethodRegistration } from './connection-auth.js';
+export { resolvePluginStdioContributions } from './stdio-contributions.js';
+export {
+  createLocalPluginContributions,
+  createGeneratedPluginServices,
+  sessionPluginSelectionPolicy
+} from './local-host.js';
+export type {
+  LocalPluginContribution,
+  LocalPluginHostPorts,
+  PluginStdioContribution
+} from './local-host-contracts.js';
 export { createBusinessToolContributions } from './business-tools.js';
 export {
   runtimeManagementEntries,

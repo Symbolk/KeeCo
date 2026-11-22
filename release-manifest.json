@@ -1,6 +1,6 @@
 {
-  "release": "keeco-f5a65b8499eb",
-  "sourceDigest": "f5a65b8499eb1367ccafb0f63f071e5a2dc360b6168e81e16a719d6ff3ddc462",
+  "release": "keeco-aee20fc109fd",
+  "sourceDigest": "aee20fc109fdb882b7dcd48e538e5804e7c3b68f00ae1417c180087593949b86",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -137,46 +137,6 @@
     {
       "file": "apps/api/src/application-permissions.ts",
       "sha256": "97c3e29e6a6fa77a239cf86d6fb7e705aeec70a1f43529beee5756d589af3e54"
-    },
-    {
-      "file": "apps/api/src/appweave-context-listener.ts",
-      "sha256": "ff71a8295be458fad822233430e8818653f0c85c9b9526507ca0bb4ffba308f6"
-    },
-    {
-      "file": "apps/api/src/appweave-host.ts",
-      "sha256": "b274ec6c3e9dac03d770dc6bfbdd8638c367a99163849c11a3b17962f7b9ab26"
-    },
-    {
-      "file": "apps/api/src/appweave-mcp-adapter.ts",
-      "sha256": "96c45aac43ff9a3d07c75444746b2175f1ba512a896412458959e18154d52657"
-    },
-    {
-      "file": "apps/api/src/appweave-mcp-browser.ts",
-      "sha256": "42f3cd6fb22907d5b5eebc807f1ed2d70067044596a96c9d872a1fe331215839"
-    },
-    {
-      "file": "apps/api/src/appweave-mcp-engines.ts",
-      "sha256": "7bff501bafffcde060d759b2ecb6d74bf20bf5071ad9ec1702d931f9512a67d7"
-    },
-    {
-      "file": "apps/api/src/appweave-mcp-offer.ts",
-      "sha256": "b1410ef8424829a3d93a4d38c65cbce9634af40a68af0e78533d6cfba6841adf"
-    },
-    {
-      "file": "apps/api/src/appweave-mcp-service.ts",
-      "sha256": "4fc92417cea329fa21a0ee54e2bfef54948e6e181041354d9818f513bcc607db"
-    },
-    {
-      "file": "apps/api/src/appweave-mcp-toolchain.ts",
-      "sha256": "a3363dfa71576af831a9a94ab3b477849091d618f4e09698203b18be76ec2950"
-    },
-    {
-      "file": "apps/api/src/appweave-mcp-workspace.ts",
-      "sha256": "46a52639461af54b75fc69a434fc7a00d7633a9c9596acc3a67b0f540d398ce0"
-    },
-    {
-      "file": "apps/api/src/appweave-toolchain-path.ts",
-      "sha256": "5d45ba42c30796b56af4ee900fdc4b307688fdad7e083d86cb9e0e805918d9c3"
     },
     {
       "file": "apps/api/src/artifacts.ts",
@@ -1016,7 +976,7 @@
     },
     {
       "file": "apps/api/src/local-entry.ts",
-      "sha256": "b1a5c13745474e5ea2c4cef19e7813f3295255df65bae788d17cf93dc04ef0be"
+      "sha256": "8ab81ebbb3d959694c10857a00a672a27c895df4add8627a108c8529454c30ef"
     },
     {
       "file": "apps/api/src/local-feishu-agenda.ts",
@@ -1248,7 +1208,7 @@
     },
     {
       "file": "apps/api/src/local-standard-plugins.ts",
-      "sha256": "74c811d16cab07d0cbc0faa839128cb8569bf299f6784eeab59d2e85b38f6dfd"
+      "sha256": "7f5fde291037dd84259eea9e51cfdf68943aeed63cc275c1af2d7b72492eab5c"
     },
     {
       "file": "apps/api/src/local-todos-authority.ts",
@@ -1760,7 +1720,7 @@
     },
     {
       "file": "apps/api/src/session-catalog.ts",
-      "sha256": "515b392afcb689e772ef36377302f6f690483a977b1f50af5585f8452fedca75"
+      "sha256": "a9ee9e45839a4a9f6e1e8c6ca1f51374cbbbcc5c5631539409a67307193b25de"
     },
     {
       "file": "apps/api/src/session-command-plugins.ts",
@@ -1912,7 +1872,7 @@
     },
     {
       "file": "apps/api/src/standard-plugin-import.ts",
-      "sha256": "dbe7b0114f3b5f4da5c47adcc7d99fea8a811add826be041e7a9f717d1866186"
+      "sha256": "c2dded0116a08e97c0ea65c3afdb8bc12f734997e5fd788460bf443fba23b688"
     },
     {
       "file": "apps/api/src/standard-skill-owner-store.ts",
@@ -9580,7 +9540,11 @@
     },
     {
       "file": "packages/plugin-platform/src/index.ts",
-      "sha256": "e79be66037c306cca35643d0bbb65e3bc2d1d5acbba86dd8cb5a7e073714bd2f"
+      "sha256": "2bf694e44690384fb028582bd4ef32ce3690dd1f1f673315a43dac9f22422e63"
+    },
+    {
+      "file": "packages/plugin-platform/src/managed-service.ts",
+      "sha256": "6dfe5837c8435d8440ab8dd65f20e5cd21329ba8d632bd137a4c5a9667b974c7"
     },
     {
       "file": "packages/plugin-platform/src/memory.ts",
@@ -9856,7 +9820,7 @@
     },
     {
       "file": "packages/plugins/README.md",
-      "sha256": "a89298f757fa90ba28aa7ec29837d1d8091eeb59252741693c0961e6598a3d26"
+      "sha256": "42d8c07c1348fb99ab4471acb008384a52a0b85de6763fa3dd9525a867fba455"
     },
     {
       "file": "packages/plugins/documentation/a2a/README.md",
@@ -10608,7 +10572,7 @@
     },
     {
       "file": "packages/plugins/package.json",
-      "sha256": "6c2ac45dcbb46992b1b26b282432a22a3adbe4dfaaf562a96bf84b19ca94f108"
+      "sha256": "083d11a26b9080c0ba513f75c48521e2805002d30fe92db7f9b03129344abee6"
     },
     {
       "file": "packages/plugins/src/compatibility/dsh/client-target.ts",
@@ -10687,6 +10651,10 @@
       "sha256": "ebcd13e4ed7d55ead56ba65eeddf7c6b89c33432581decf792599470bb6415b5"
     },
     {
+      "file": "packages/plugins/src/composition/generated-plugin-contracts.ts",
+      "sha256": "89b5d1924d012791d49aa8bcd53142acf401693439f4ca4a7bdf61e43a366c1e"
+    },
+    {
       "file": "packages/plugins/src/composition/host-bundle-owner.ts",
       "sha256": "7957274fcb23eb2abf6e33ea9c563d7b55fa46626ff640be79f103d426176873"
     },
@@ -10700,7 +10668,15 @@
     },
     {
       "file": "packages/plugins/src/composition/index.ts",
-      "sha256": "ede7a1edea034ac5ce314c809e229d9ea21f85cbe1957feac5efa049a0c906f6"
+      "sha256": "d4ea880852469777bc6dd640c09a9d0b5775f059c9eeb79d7e4d8d1abd1a7738"
+    },
+    {
+      "file": "packages/plugins/src/composition/local-host-contracts.ts",
+      "sha256": "3c8e0982033af9b38135a4111c8da72657d7c5cef20999ae6e6c2cf05208dc12"
+    },
+    {
+      "file": "packages/plugins/src/composition/local-host.ts",
+      "sha256": "1feb3558a0d2272cf98583d62aab6d53a16ef611af5ac3f8fccc812e6e0631b9"
     },
     {
       "file": "packages/plugins/src/composition/mount.ts",
@@ -10765,6 +10741,10 @@
     {
       "file": "packages/plugins/src/composition/sqlite-owner.ts",
       "sha256": "50939b94a1d61509e9f4a0fca0380f7d08cccf7e524fa3157263e86ae59f2c99"
+    },
+    {
+      "file": "packages/plugins/src/composition/stdio-contributions.ts",
+      "sha256": "e47518a597e695ba0f1a1c818831a42b50b33d3ff0fe8f854ecb2b490ab43a2b"
     },
     {
       "file": "packages/plugins/src/composition/trusted-code.ts",
@@ -11099,8 +11079,56 @@
       "sha256": "792423a5f30a24346935b432adb5efb9c7372afb73d0c4b218a34963c4469b76"
     },
     {
+      "file": "packages/plugins/src/modules/appweave-mcp/host/adapter.ts",
+      "sha256": "258db07581cbf491834b2a7272934212eecf2558b50ce046bce2a62637dd159e"
+    },
+    {
+      "file": "packages/plugins/src/modules/appweave-mcp/host/browser.ts",
+      "sha256": "42f3cd6fb22907d5b5eebc807f1ed2d70067044596a96c9d872a1fe331215839"
+    },
+    {
+      "file": "packages/plugins/src/modules/appweave-mcp/host/context-listener.ts",
+      "sha256": "493f54c2f4213699dec29969b36ceed2512702750c11720665039dc7b948a446"
+    },
+    {
+      "file": "packages/plugins/src/modules/appweave-mcp/host/contribution.ts",
+      "sha256": "b9b70e31da497e041a0f58e9228ea95cdf3ba70279482dd9065c613c1a8ab636"
+    },
+    {
+      "file": "packages/plugins/src/modules/appweave-mcp/host/engines.ts",
+      "sha256": "ed37cd847362bb2f098510bac10bca7bd8b9927b68b64f4c5c07c858db3dd74b"
+    },
+    {
+      "file": "packages/plugins/src/modules/appweave-mcp/host/generated-plugins.ts",
+      "sha256": "09289c9908a05555c51244814b8bfaaaa927150a61a9e5b368d4469e2133a96f"
+    },
+    {
+      "file": "packages/plugins/src/modules/appweave-mcp/host/offer.ts",
+      "sha256": "82da3a779104bd6cc1cb71cc0e5abbd91e2da3d7df224c9461d0c1c016c48e52"
+    },
+    {
+      "file": "packages/plugins/src/modules/appweave-mcp/host/process-environment.ts",
+      "sha256": "5d45ba42c30796b56af4ee900fdc4b307688fdad7e083d86cb9e0e805918d9c3"
+    },
+    {
+      "file": "packages/plugins/src/modules/appweave-mcp/host/service.ts",
+      "sha256": "36bf7328f422230550766c55d86dded72ff30ec2b42d2327ee960223447e26ab"
+    },
+    {
+      "file": "packages/plugins/src/modules/appweave-mcp/host/toolchain.ts",
+      "sha256": "8bad2eaebad37c027ece14140151717d4335bc1ef5bd6565c69a04fc36ff2583"
+    },
+    {
+      "file": "packages/plugins/src/modules/appweave-mcp/host/workspace.ts",
+      "sha256": "46a52639461af54b75fc69a434fc7a00d7633a9c9596acc3a67b0f540d398ce0"
+    },
+    {
       "file": "packages/plugins/src/modules/appweave-mcp/management.ts",
       "sha256": "bd206c5740e4fcc03d63fe344e79d38d4f4a1c8429900ecf42e66042d0e0de1b"
+    },
+    {
+      "file": "packages/plugins/src/modules/appweave-mcp/session-policy.ts",
+      "sha256": "d7c4042cbb88452f747d22dc7acf372447db4e6d801eeece61439f9efcd8383f"
     },
     {
       "file": "packages/plugins/src/modules/appweave/THIRD_PARTY_LICENSES/AppWeave.txt",

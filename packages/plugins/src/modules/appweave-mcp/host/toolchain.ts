@@ -3,7 +3,7 @@ import { promisify } from 'node:util';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile, readdir, lstat, rename, rm } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
-import { appweaveProcessEnvironment } from './appweave-toolchain-path.js';
+import { appweaveProcessEnvironment } from './process-environment.js';
 
 /**
  * Pinned acquisition for the AppWeave MCP edition (织语 MCP 版) engine stack.

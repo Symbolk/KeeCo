@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest';
-import { clickTargetExpression } from '../apps/api/src/appweave-mcp-browser.js';
+import { clickTargetExpression } from '../packages/plugins/src/modules/appweave-mcp/host/browser.js';
 
 it('resolves the exact interactive label instead of its containing page and refuses duplicates', () => {
   document.body.innerHTML =

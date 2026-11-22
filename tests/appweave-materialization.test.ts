@@ -5,7 +5,7 @@ import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { toBundlePackageSupply } from '@keeco/imports';
 import type { StandardResourceContext } from '@keeco/plugin-platform';
-import { AppWeaveHost } from '../apps/api/src/appweave-host.js';
+import { AppWeaveHost } from '../packages/plugins/src/modules/appweave-mcp/host/generated-plugins.js';
 import type { PluginBrowserHost } from '../apps/api/src/plugin-browser-host.js';
 import { archivedSkillFiles } from './helpers/archived-appweave-skill.js';
 

@@ -1,6 +1,6 @@
 {
-  "release": "keeco-9c63f8da7501",
-  "sourceDigest": "9c63f8da7501ff0e156f922dbf38356be8542caea16a1fa4acc68f72f15eee9e",
+  "release": "keeco-880b9af9a318",
+  "sourceDigest": "880b9af9a3188d6610bd6b1c3b108747e25fa2e1cae6ec60253827b984a66455",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -10584,7 +10584,7 @@
     },
     {
       "file": "packages/plugins/src/composition/host-bundles.generated.ts",
-      "sha256": "e7aa46d6b06f622f7b07aaf017f110a86e0c4fa5f958bd6aef25889dc549b489"
+      "sha256": "6940ddb57df68e5814c695bee0ef4eb539d035c023f63997753be29b86bf4e62"
     },
     {
       "file": "packages/plugins/src/composition/index.ts",
@@ -18512,7 +18512,7 @@
     },
     {
       "file": "packages/plugins/src/modules/sessions/portable.ts",
-      "sha256": "e2ba196d4ae9c202a34a58317640a91f547d55ea26060863ee29f1e0c3a28a92"
+      "sha256": "45044843ee0d92d7a07333832c0037d45c357192bc3e6d2147495bd4af4873f5"
     },
     {
       "file": "packages/plugins/src/modules/sessions/presets.ts",
@@ -20076,7 +20076,7 @@
     },
     {
       "file": "packages/protocol-mcp/src/types.ts",
-      "sha256": "fb6cd511a0f0457630cd6c1bd4956b5a58596f046e4e76fe5942e5486d1ce031"
+      "sha256": "645c6f820cc5db536953c5c23e3d608619e2577f8ace5350eee9714d606e80c9"
     },
     {
       "file": "packages/protocol-mcp/tsconfig.json",

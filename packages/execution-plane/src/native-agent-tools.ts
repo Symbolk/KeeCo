@@ -705,7 +705,9 @@ export class NativeAgentTools implements ExecutionTarget {
     const parsed = tool.schema.safeParse(declared);
     // Validation happens before the tool body: this call cannot have an external effect.
     if (!parsed.success)
-      throw new HarnessError(parsed.error.message, 'DISPATCH_REFUSED', { cause: parsed.error });
+      throw new HarnessError(nativeToolFailure(parsed.error).message, 'DISPATCH_REFUSED', {
+        cause: parsed.error
+      });
     const arguments_ = parsed.data;
     // A call ID names the work; only the dispatch presented by its current
     // writer can read these resources or receive their asynchronous results.

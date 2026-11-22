@@ -1,11 +1,58 @@
 import { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Context } from '@keeco/cordis';
 import { SqliteDatabase } from '@keeco/storage/local';
-import { LocalProjectShell } from '@keeco/execution-plane';
+import { LocalProjectShell, createProjectShellPlugin } from '@keeco/execution-plane';
 import { newEntityId } from '@keeco/ids';
 import type { ProjectShellScope } from '@keeco/plugins/project-files';
+
+it.each(['projectId', 'folderRevision'] as const)(
+  'refuses stale shell %s before execution and permits a corrected dispatch',
+  async (field) => {
+    const directory = await mkdtemp(join(tmpdir(), 'keeco-shell-dispatch-'));
+    const db = await SqliteDatabase.open(join(directory, 'test.sqlite'));
+    const ctx = new Context();
+    const scope: ProjectShellScope = {
+      actor: { tenantId: newEntityId(), userId: newEntityId() },
+      projectId: newEntityId(),
+      sessionId: newEntityId(),
+      runId: newEntityId(),
+      callId: 'shell-dispatch',
+      root: directory,
+      folderRevision: 1,
+      validate: async () => {}
+    };
+    let args = { projectId: scope.projectId, folderRevision: 1, script: 'printf done' };
+    args = { ...args, [field]: field === 'projectId' ? newEntityId() : 0 };
+    const run = vi.spyOn(LocalProjectShell.prototype, 'run').mockResolvedValue({
+      executionId: newEntityId(),
+      status: 'completed',
+      exitCode: 0
+    } as never);
+    try {
+      await ctx.plugin(createProjectShellPlugin(db, {}, async () => ({ scope, args })));
+      await expect(ctx.shell.invoke('project.shell.run', {} as never)).rejects.toMatchObject({
+        code: 'DISPATCH_REFUSED',
+        message: expect.stringContaining('命令尚未执行')
+      });
+      expect(run).not.toHaveBeenCalled();
+      expect((await db.query('SELECT id FROM project_shell_executions')).rows).toEqual([]);
+      args = { ...args, projectId: scope.projectId, folderRevision: 1 };
+      await expect(ctx.shell.invoke('project.shell.run', {} as never)).resolves.toMatchObject({
+        status: 'completed',
+        exitCode: 0
+      });
+      expect(run).toHaveBeenCalledTimes(1);
+    } finally {
+      run.mockRestore();
+      await ctx.fiber.dispose();
+      await db.close();
+      await rm(directory, { recursive: true, force: true });
+    }
+  }
+);
 
 describe.skipIf(process.platform !== 'darwin')('personal project shell', () => {
   let directory: string,

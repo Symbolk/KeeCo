@@ -1,6 +1,9 @@
 import { migrateToolDisplay } from '@keeco/contracts';
 /** Prepared for unified verification: real ToolRuntime and bridge, no substitute dispatch loop. */
 import { describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
+import { newEntityId } from '@keeco/ids';
+import { shellRunSchema } from '../packages/plugins/src/modules/project-files/shell-tools.js';
 import {
   AgentRunBridge,
   HarnessBootstrap,
@@ -10,7 +13,7 @@ import {
 import { createUserMessage, ToolCallId, HarnessError } from '@keeco/harness/runtime/types';
 import { assembleContextFor } from '@keeco/harness/runtime/agent';
 import { NativeToolVisibility } from '../packages/execution-plane/src/harness/tool-visibility.js';
-import { buildExecutionBinding } from '@keeco/agent-runtime';
+import { buildExecutionBinding, type RunRecord } from '@keeco/agent-runtime';
 import type { SessionTaskMode } from '@keeco/contracts';
 import type { ToolDefinition, ToolRuntime } from '@keeco/harness/runtime/tools';
 import {
@@ -155,6 +158,141 @@ const controlParameters = {
 };
 
 describe('native tools use durable intent and receipt under the held writer', () => {
+  it.each(['exported-schema', 'runtime-refinement'] as const)(
+    'allows a corrected shell call and finalization after %s rejection',
+    async (validation) => {
+      const handler = vi.fn(async () => ({ status: 'completed', exitCode: 0 }));
+      const principal = {
+        tenantId: 'tenant',
+        workspaceId: 'workspace',
+        subject: { kind: 'user' as const, id: 'user' },
+        source: 'http-session' as const,
+        delegatedBy: null
+      };
+      const current = {
+        id: 'tool-run',
+        tenantId: 'tenant',
+        workspaceId: 'workspace',
+        status: 'running',
+        leaseGeneration: 1,
+        input: { principal },
+        binding: buildExecutionBinding({
+          principal,
+          agent: null,
+          model: null,
+          skills: [],
+          tools: ['project.shell.run', 'agent.finish'].map((capability) => ({
+            capability,
+            capabilityVersion: '1.0.0',
+            plugin: null,
+            operations: []
+          })),
+          budget: { maxCalls: 20, maxAttemptsPerCall: 2, runDeadlineMs: 60000 },
+          compilerVersion: 'shell-validation-test',
+          targetRequirements: { networkPolicy: null, deploymentTarget: null, sandboxProvider: null }
+        })
+      } as unknown as RunRecord;
+      const owner = new NativeAgentTools({
+        coreToolIds: ['agent.finish'],
+        store: { getRun: async () => current } as never,
+        contributions: [
+          {
+            id: 'project.shell.run',
+            description: 'Shell parameter validation fixture',
+            // Also cover refinements that JSON Schema cannot express: they must
+            // retain a known failed receipt, never an unknown external effect.
+            schema:
+              validation === 'exported-schema'
+                ? shellRunSchema
+                : z
+                    .strictObject({
+                      projectId: z.uuidv7().optional(),
+                      folderRevision: z.number(),
+                      script: z.string()
+                    })
+                    .refine((input) => !!input.projectId, 'Supply the project root.'),
+            sideEffect: 'external-unknown',
+            run: handler
+          }
+        ]
+      });
+      const h = await fixture();
+      for (const definition of defineNativeToolDefinitions({
+        specs: owner.toolSpecs(),
+        runFor: async () => current,
+        invoke: owner.invokeTool.bind(owner)
+      }))
+        h.tools.register(definition);
+      const ownership = (await h.ledger.resolveRunForSession('tool-session'))!;
+      let round = 0;
+      const invoke = async (id: string, name: string, args: Record<string, unknown>) => {
+        const callId = `model-${++round}`;
+        const record = {
+          runId: current.id,
+          callId,
+          attemptId: callId,
+          kind: 'model' as const,
+          providerOrTool: 'fixture',
+          writerFence: ownership.writerFence
+        };
+        await h.ledger.beginDispatch({ ...record, ownership });
+        await h.ledger.recordReceipt(record, {
+          outcome: 'succeeded',
+          result: { toolCalls: [{ id, name, arguments: JSON.stringify(args) }] }
+        });
+        return h.tools.execute({
+          callId: id as never,
+          name,
+          arguments: args,
+          agent: h.run.agent,
+          signal: new AbortController().signal
+        });
+      };
+      try {
+        const args = { folderRevision: 1, script: 'printf done' };
+        const failure = await invoke('invalid', 'project.shell.run', args);
+        expect(failure).toMatchObject({
+          isError: true,
+          error: {
+            info: { code: validation === 'exported-schema' ? 'INVALID_ARGS' : 'DISPATCH_REFUSED' }
+          }
+        });
+        expect(handler).not.toHaveBeenCalled();
+        expect(
+          h.ledger.correlationsOf(current.id).find((call) => call.callId === 'tool:invalid')
+        ).toMatchObject({ dispatchState: 'completed', receipt: { outcome: 'failed' } });
+        const corrected = await invoke('corrected', 'project.shell.run', {
+          ...args,
+          projectId: newEntityId()
+        });
+        expect(corrected, JSON.stringify(corrected)).toMatchObject({
+          isError: false,
+          value: { status: 'completed', exitCode: 0 }
+        });
+        expect(handler).toHaveBeenCalledTimes(1);
+        expect(
+          await invoke('finish', 'agent.finish', {
+            status: 'completed',
+            summary: 'Verified result'
+          })
+        ).toMatchObject({ isError: false, concludesTurn: true, value: { status: 'completed' } });
+        expect(
+          h.ledger
+            .correlationsOf(current.id)
+            .filter((call) => call.kind === 'tool')
+            .map((call) => [call.dispatchState, call.receipt?.outcome])
+        ).toEqual([
+          ['completed', 'failed'],
+          ['completed', 'succeeded'],
+          ['completed', 'succeeded']
+        ]);
+      } finally {
+        await h.close();
+        await owner.close();
+      }
+    }
+  );
+
   it.each([false, true])(
     'records unknown names without dispatch and permits correction through authorized discovery (approval=%s)',
     async (withApproval) => {

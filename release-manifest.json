@@ -1,6 +1,6 @@
 {
-  "release": "keeco-5f0226691246",
-  "sourceDigest": "5f0226691246640e77f3bb48359e1bdcb3a599a49c8d1472c650193a623b09e1",
+  "release": "keeco-58ff0b9f2ab8",
+  "sourceDigest": "58ff0b9f2ab819a3f45520d4c31ca52310cd57a19698c03a2483a326c3292799",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -7188,7 +7188,7 @@
     },
     {
       "file": "packages/execution-plane/src/native-agent-tools.ts",
-      "sha256": "07345f9d4f8edad8e44e09ada1705a82c9d1e65d080f70cb8679b363975838ce"
+      "sha256": "eb700b5661bbc21861f8c2d26431f7a2d3d3acf7ad387115fabdbf8fe533e00a"
     },
     {
       "file": "packages/execution-plane/src/native-code-sandbox.ts",
@@ -7336,7 +7336,7 @@
     },
     {
       "file": "packages/execution-plane/src/project-shell.ts",
-      "sha256": "f1faf548610f78082f55083befd052d6c91fef97391e43691e4a7e0c5e18e356"
+      "sha256": "787f35098922e87fbe192614bdc0013d188aacc4f07a96e867a31adea4e53e9a"
     },
     {
       "file": "packages/execution-plane/src/project-tools.ts",
@@ -17464,11 +17464,11 @@
     },
     {
       "file": "packages/plugins/src/modules/project-files/shell-tools.ts",
-      "sha256": "e0887c37561ecf31a33a497e404e70845fa492c21f82a34d21b26f563c5083bd"
+      "sha256": "aa5f2c8762bd4d50c436cfe2217c0b2d624da99f45da1c88145c9c3fcacf0aa4"
     },
     {
       "file": "packages/plugins/src/modules/project-files/tools.ts",
-      "sha256": "0b4a85acdd1c081b0b389eefe576c0116290693b0dedda0abcf88ee30453d9f2"
+      "sha256": "9eac5dacc7cea990c0d62349022e617ae7b49528558dc8146a1bbe176d9115ac"
     },
     {
       "file": "packages/plugins/src/modules/projects/application-policy.ts",

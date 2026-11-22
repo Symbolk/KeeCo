@@ -30,7 +30,8 @@ export const shellRunSchema = z
       .string()
       .min(1)
       .max(32_768)
-      .refine((s) => !!s.trim() && !s.includes('\0')),
+      .regex(/\S/, 'Supply a nonblank shell script.')
+      .regex(/^[^\0]*$/, 'Shell scripts cannot contain NUL characters.'),
     cwd: projectFilePathSchema.optional(),
     httpsHosts: z
       .array(host)
@@ -44,7 +45,10 @@ export const shellRunSchema = z
   .refine(
     (input) => Boolean(input.fileRootId) !== Boolean(input.projectId),
     'Supply exactly one of projectId (from keeco.project-context.v1) or fileRootId (from keeco.session-folder.v1); keep folderRevision from the same snapshot. The script was not executed.'
-  );
+  )
+  // Zod refinements are not exported to JSON Schema. Keep the same exclusive
+  // choice in discovery, MCP and the harness's pre-dispatch validator.
+  .meta({ oneOf: [{ required: ['projectId'] }, { required: ['fileRootId'] }] });
 const outputOffset = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const outputCursor = z.strictObject({ stdout: outputOffset, stderr: outputOffset });
 export type ShellOutputCursor = z.infer<typeof outputCursor>;

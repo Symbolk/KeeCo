@@ -961,6 +961,91 @@ describe('personal-local harness ledger (SQLite owner)', () => {
     expect(JSON.parse(String(saved.failure)).message).toBe(failure.failureMessage);
   });
 
+  it.each(['failed', 'external-unknown'] as const)(
+    'settles corrected work with an earlier %s shell receipt according to its effect certainty',
+    async (outcome) => {
+      const run = await seed();
+      const { ownership } = await claimRun(run.id);
+      for (const [id, tool, receipt] of [
+        [
+          'invalid',
+          'project.shell.run',
+          {
+            outcome,
+            result: {
+              isError: true,
+              error: {
+                info: { code: outcome === 'failed' ? 'DISPATCH_REFUSED' : 'EXTERNAL_UNKNOWN' }
+              }
+            }
+          }
+        ],
+        [
+          'corrected',
+          'project.shell.run',
+          {
+            outcome: 'succeeded',
+            result: { isError: false, value: { status: 'completed', exitCode: 0 } }
+          }
+        ],
+        [
+          'finish',
+          'agent.finish',
+          {
+            outcome: 'succeeded',
+            result: {
+              isError: false,
+              concludesTurn: true,
+              value: { status: 'completed', summary: 'Verified corrected work' }
+            }
+          }
+        ]
+      ] as const) {
+        const record = {
+          runId: run.id,
+          callId: `tool:${id}`,
+          attemptId: `${id}-attempt`,
+          kind: 'tool' as const,
+          providerOrTool: tool,
+          writerFence: ownership.writerFence
+        };
+        expect(
+          (
+            await ledger.beginDispatch({
+              ...record,
+              ownership,
+              intent: {
+                arguments: {},
+                schemaDigest: 'fixture-schema',
+                sideEffect: tool === 'agent.finish' ? 'none' : 'external-unknown',
+                executionPin: { capability: tool }
+              }
+            })
+          ).state
+        ).toBe('new');
+        await ledger.recordReceipt(record, receipt);
+      }
+      expect(
+        await ledger.settleBridgedRun(run.id, { output: null, writerFence: ownership.writerFence })
+      ).toEqual(
+        outcome === 'failed'
+          ? { settled: true, outcome: 'succeeded' }
+          : { settled: false, outcome: 'failed', blocked: 'external-unknown' }
+      );
+      expect(await store.getRun(run.id)).toMatchObject(
+        outcome === 'failed'
+          ? { status: 'succeeded', output: 'Verified corrected work' }
+          : { status: 'running' }
+      );
+      // A successful correction must not erase the original attempt or turn
+      // uncertain historical writes into known failures.
+      expect(
+        (await ledger.loadCorrelations(run.id)).find((call) => call.callId === 'tool:invalid')
+          ?.receipt?.outcome
+      ).toBe(outcome);
+    }
+  );
+
   it.each(['completed', 'blocked', 'forced'] as const)(
     'settles a durable %s finalization without another model reply',
     async (status) => {

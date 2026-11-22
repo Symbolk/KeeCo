@@ -2335,21 +2335,27 @@ describe('unified session composer', () => {
     attachmentsApi.upload.mockResolvedValue(attachment);
     get.mockResolvedValue({ items: [] });
     const submit = okSubmit();
-    renderComposer(hookWith(submit));
-    fireEvent.change(screen.getByLabelText('upload'), {
-      target: { files: [new File(['test'], 'pending.pdf', { type: 'application/pdf' })] }
-    });
-    await waitFor(() =>
+    // A page reload discards the old document's pending parse poll.
+    vi.useFakeTimers();
+    try {
+      renderComposer(hookWith(submit));
+      await act(async () => {
+        fireEvent.change(screen.getByLabelText('upload'), {
+          target: { files: [new File(['test'], 'pending.pdf', { type: 'application/pdf' })] }
+        });
+      });
       expect(
         JSON.parse(localStorage.getItem('keeco.session.attachments.user.new') ?? '[]')
       ).toEqual([
         { fileId: 'att_pending01', name: 'pending.pdf', mimeType: 'application/pdf', sizeBytes: 12 }
-      ])
-    );
-    fireEvent.change(screen.getByLabelText('message'), { target: { value: '等待解析' } });
-    fireEvent.click(screen.getByRole('button', { name: 'send' }));
-    expect(submit).not.toHaveBeenCalled();
-    cleanup();
+      ]);
+      fireEvent.change(screen.getByLabelText('message'), { target: { value: '等待解析' } });
+      fireEvent.click(screen.getByRole('button', { name: 'send' }));
+      expect(submit).not.toHaveBeenCalled();
+    } finally {
+      cleanup();
+      vi.useRealTimers();
+    }
     attachmentsApi.get.mockResolvedValue({ ...attachment, status: 'ready' });
     renderComposer(hookWith(submit));
     expect(await screen.findByText('pending.pdf:ready')).toBeTruthy();

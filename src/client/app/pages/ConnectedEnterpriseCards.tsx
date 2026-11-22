@@ -144,7 +144,7 @@ export function ConnectedEnterpriseCards({
             )}
             <div className="enterprise-resource-toolbar">
               <div
-                className="enterprise-resource-kinds tm-option-switch"
+                className="enterprise-resource-kinds tm-option-tags"
                 role="group"
                 aria-label={interfaceCopy('资源类型')}
               >
@@ -154,6 +154,7 @@ export function ConnectedEnterpriseCards({
                     <Button
                       htmlType="button"
                       key={group.key}
+                      variant="outlined"
                       aria-pressed={active?.key === group.key}
                       onClick={() => setKind(group.key)}
                     >

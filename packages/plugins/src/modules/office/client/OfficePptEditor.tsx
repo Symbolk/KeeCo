@@ -66,7 +66,8 @@ import { OfficeChartComposer } from './OfficeChartComposer';
 import {
   OfficePptTextBoxTools,
   OfficePptTableMenu,
-  OfficePptChartMenu
+  OfficePptChartMenu,
+  OfficePptThemeGallery
 } from './OfficePptInsertMenus';
 import { OfficePptFontTools } from './OfficePptFontTools';
 import { OfficePptCharacterSpacing } from './OfficePptCharacterSpacing';
@@ -1628,6 +1629,21 @@ export function OfficePptEditor({
       }
     />
   );
+  // Each palette is a full deck theme: applyTheme re-skins colors, fonts and
+  // effects deck-wide while keeping content and geometry (protocol.ts).
+  const themeAction =
+    locked || !session.document ? undefined : (
+      <OfficePptThemeGallery
+        disabled={locked}
+        activeTheme={inspect?.theme?.label}
+        themes={Object.entries(themes).map(([id, info]) => ({
+          id,
+          label: info.label,
+          colors: [info.ink, info.accent, info.soft, info.paper]
+        }))}
+        onApply={(id) => apply(`theme:${id}`, [{ type: 'applyTheme', theme: id }])}
+      />
+    );
   // The master background is a deck-level property: it belongs to no element,
   // so it never goes through style(). setMasterBackground already backs the
   // theme authoring panel; this exposes the same command from the 美化 tab.
@@ -1832,6 +1848,7 @@ export function OfficePptEditor({
         textBoxAction={textBoxAction}
         tableAction={tableAction}
         chartAction={chartAction}
+        themeAction={themeAction}
         insertActions={
           <>
             {textBoxAction}

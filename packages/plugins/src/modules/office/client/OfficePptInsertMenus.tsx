@@ -286,3 +286,47 @@ export function OfficePptTableMenu({
     </Popover>
   );
 }
+
+/** Deck theme swatches. Each palette is a full enterprise theme, so picking one
+ * applies applyTheme rather than only recoloring the current slide. */
+export function OfficePptThemeGallery({
+  disabled = false,
+  themes,
+  activeTheme,
+  onApply
+}: {
+  disabled?: boolean;
+  themes: { id: string; label: string; colors: string[] }[];
+  activeTheme?: string;
+  onApply?: (theme: string) => void;
+}) {
+  useInterfaceLanguage();
+  return (
+    <div className="office-ppt-palette-gallery" role="group" aria-label={interfaceCopy('配色预览')}>
+      {themes.map((theme) => (
+        <Tooltip
+          key={theme.id}
+          title={
+            disabled || !onApply
+              ? interfaceCopy('{{v0}} · 此功能暂未接入', { v0: theme.label })
+              : theme.label
+          }
+        >
+          <span tabIndex={0}>
+            <Button
+              type="text"
+              disabled={disabled || !onApply}
+              aria-label={interfaceCopy('应用配色 {{v0}}', { v0: theme.label })}
+              aria-pressed={theme.label === activeTheme}
+              onClick={() => onApply?.(theme.id)}
+            >
+              {theme.colors.map((color, index) => (
+                <i key={index} style={{ background: `#${color}` }} aria-hidden />
+              ))}
+            </Button>
+          </span>
+        </Tooltip>
+      ))}
+    </div>
+  );
+}

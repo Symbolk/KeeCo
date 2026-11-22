@@ -997,6 +997,21 @@ it('sets two-end paragraph alignment through the paragraph command, not the shap
   );
 });
 
+it('applies a deck theme from the 美化 palette instead of a dead swatch', async () => {
+  render(workspace());
+  fireEvent.click(screen.getByRole('tab', { name: '美化' }));
+  const panel = await screen.findByRole('toolbar', { name: '美化工具' });
+  const swatch = within(panel).getByRole('button', { name: '应用配色 简约商务' });
+  expect((swatch as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(swatch);
+  // Theme changes are deck-level: applyTheme, never an element style command.
+  expect(session.apply).toHaveBeenLastCalledWith(
+    'theme:business',
+    [{ type: 'applyTheme', theme: 'business' }],
+    undefined
+  );
+});
+
 it('sets the deck master background from the 美化 tab instead of a placeholder', async () => {
   render(workspace());
   fireEvent.click(screen.getByRole('tab', { name: '美化' }));

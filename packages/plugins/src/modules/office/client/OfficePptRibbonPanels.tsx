@@ -106,6 +106,7 @@ export function OfficePptRibbonPanels({
   tableAction,
   chartAction,
   backgroundAction,
+  themeAction,
   presentDisabled,
   onPresent,
   notesOpen,
@@ -117,6 +118,7 @@ export function OfficePptRibbonPanels({
   tableAction?: ReactNode;
   chartAction?: ReactNode;
   backgroundAction?: ReactNode;
+  themeAction?: ReactNode;
   presentDisabled: boolean;
   onPresent?: (fromStart: boolean) => void;
   notesOpen: boolean;
@@ -147,59 +149,61 @@ export function OfficePptRibbonPanels({
       ) : null}
       {active === '美化' ? (
         <>
-          <div
-            className="office-ppt-palette-gallery"
-            role="group"
-            aria-label={interfaceCopy('配色预览')}
-          >
-            {[
-              [
-                '#364152',
-                '#4485bd',
-                '#20a4be',
-                '#226f5b',
-                '#c54537',
-                '#ef9f2e',
-                '#ffd63e',
-                '#8b40b6'
-              ],
-              ['#444', '#aaa', '#4987c7', '#bd6851', '#78a0b9', '#f1d83e', '#90b45f', '#7e8a91'],
-              [
-                '#193c66',
-                '#4f76a0',
-                '#85acc6',
-                '#d0e6eb',
-                '#283a75',
-                '#4c64ab',
-                '#7c8dc0',
-                '#b1bbd1'
-              ],
-              [
-                '#886e47',
-                '#ccb797',
-                '#e3d8bf',
-                '#eee7d1',
-                '#a15c33',
-                '#dc9958',
-                '#d2b27b',
-                '#a7ac90'
-              ]
-            ].map((colors, index) => (
-              <Tooltip key={index} title={interfaceCopy('配色 · 此功能暂未接入')}>
-                <span tabIndex={0}>
-                  <Button
-                    type="text"
-                    disabled
-                    aria-label={interfaceCopy('配色预览 {{v0}}', { v0: index + 1 })}
-                  >
-                    {colors.map((color, i) => (
-                      <i key={i} style={{ background: color }} aria-hidden />
-                    ))}
-                  </Button>
-                </span>
-              </Tooltip>
-            ))}
-          </div>
+          {themeAction ?? (
+            <div
+              className="office-ppt-palette-gallery"
+              role="group"
+              aria-label={interfaceCopy('配色预览')}
+            >
+              {[
+                [
+                  '#364152',
+                  '#4485bd',
+                  '#20a4be',
+                  '#226f5b',
+                  '#c54537',
+                  '#ef9f2e',
+                  '#ffd63e',
+                  '#8b40b6'
+                ],
+                ['#444', '#aaa', '#4987c7', '#bd6851', '#78a0b9', '#f1d83e', '#90b45f', '#7e8a91'],
+                [
+                  '#193c66',
+                  '#4f76a0',
+                  '#85acc6',
+                  '#d0e6eb',
+                  '#283a75',
+                  '#4c64ab',
+                  '#7c8dc0',
+                  '#b1bbd1'
+                ],
+                [
+                  '#886e47',
+                  '#ccb797',
+                  '#e3d8bf',
+                  '#eee7d1',
+                  '#a15c33',
+                  '#dc9958',
+                  '#d2b27b',
+                  '#a7ac90'
+                ]
+              ].map((colors, index) => (
+                <Tooltip key={index} title={interfaceCopy('配色 · 此功能暂未接入')}>
+                  <span tabIndex={0}>
+                    <Button
+                      type="text"
+                      disabled
+                      aria-label={interfaceCopy('配色预览 {{v0}}', { v0: index + 1 })}
+                    >
+                      {colors.map((color, i) => (
+                        <i key={i} style={{ background: color }} aria-hidden />
+                      ))}
+                    </Button>
+                  </span>
+                </Tooltip>
+              ))}
+            </div>
+          )}
           <OfficePendingCommand label={interfaceCopy('更多配色')} icon={Palette} />
           <i className="office-toolbar-divider" aria-hidden />
           <OfficePendingCommand label={interfaceCopy('幻灯片比例')} icon={Monitor} />

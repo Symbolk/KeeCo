@@ -139,6 +139,7 @@ export function OfficePptAdvancedTools({
   textBoxAction,
   tableAction,
   chartAction,
+  themeAction,
   fontTools,
   paragraphActions,
   alignmentActions,
@@ -159,6 +160,7 @@ export function OfficePptAdvancedTools({
   textBoxAction?: ReactNode;
   tableAction?: ReactNode;
   chartAction?: ReactNode;
+  themeAction?: ReactNode;
   fontTools?: ReactNode;
   paragraphActions?: ReactNode;
   alignmentActions?: ReactNode;
@@ -269,6 +271,7 @@ export function OfficePptAdvancedTools({
                 imageAction={imageAction}
                 tableAction={tableAction}
                 chartAction={chartAction}
+                themeAction={themeAction}
                 backgroundAction={backgroundAction}
                 presentDisabled={locked || Boolean(session.dirty) || !onPresent}
                 onPresent={onPresent}

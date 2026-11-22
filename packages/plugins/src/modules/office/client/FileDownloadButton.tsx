@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useRef, useState } from 'react';
 import { Download, Share2 } from 'lucide-react';
@@ -128,8 +129,16 @@ export function FileDownloadButton({
           {interfaceCopy('转发')}
         </Button>
       ) : null}
-      {busy ? <span role="status">{interfaceCopy('处理中…')}</span> : null}
-      {error ? <span role="alert">{error}</span> : null}
+      {busy ? (
+        <StatusNotice as="span" tone="info" role="status">
+          {interfaceCopy('处理中…')}
+        </StatusNotice>
+      ) : null}
+      {error ? (
+        <StatusNotice as="span" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      ) : null}
     </>
   );
 }

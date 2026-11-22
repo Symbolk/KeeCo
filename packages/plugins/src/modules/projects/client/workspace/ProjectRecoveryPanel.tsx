@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEditorDraft } from '@keeco/plugins/documents/client/editorDraftStorage';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
@@ -204,13 +205,17 @@ function Recovery({ projectId, revision }: { projectId: string; revision: number
   return (
     <>
       <div className="project-recovery-notice">
-        <span role={checking ? 'status' : undefined}>
+        <StatusNotice
+          as="span"
+          tone={(error || reviewError) && !open ? 'error' : checking ? 'loading' : 'warning'}
+          role={checking ? 'status' : undefined}
+        >
           {(error || reviewError) && !open
             ? error || reviewError
             : checking
               ? interfaceCopy('正在核对同步状态…')
               : interfaceCopy('{{v0}} 项执行结果尚未同步', { v0: review?.entries.length ?? 0 })}
-        </span>
+        </StatusNotice>
         <Button
           disabled={checking && !review?.entries.length}
           onClick={() => {
@@ -233,13 +238,25 @@ function Recovery({ projectId, revision }: { projectId: string; revision: number
         <p>
           {interfaceCopy('比较项目当前内容与执行结果，再决定保留哪一份。处理完后可继续运行命令。')}
         </p>
-        {error && <p role="alert">{error}</p>}
-        {reviewError && <p role="alert">{reviewError}</p>}
-        {notice && <p role="status">{notice}</p>}
+        {error && (
+          <StatusNotice as="p" tone="error" role="alert">
+            {error}
+          </StatusNotice>
+        )}
+        {reviewError && (
+          <StatusNotice as="p" tone="error" role="alert">
+            {reviewError}
+          </StatusNotice>
+        )}
+        {notice && (
+          <StatusNotice as="p" tone="info" role="status">
+            {notice}
+          </StatusNotice>
+        )}
         {review?.truncated && (
-          <p role="status">
+          <StatusNotice as="p" tone="warning" role="status">
             {interfaceCopy('结果较多，当前目录未完整读取。请先逐项处理文件，不能直接放弃整目录。')}
-          </p>
+          </StatusNotice>
         )}
         <div className="project-recovery-layout">
           <FileNavigator
@@ -264,7 +281,9 @@ function Recovery({ projectId, revision }: { projectId: string; revision: number
               <p>{interfaceCopy('选择需要核对的文件或文件夹。')}</p>
             ) : !file ? (
               error ? null : (
-                <p role="status">{interfaceCopy('读取执行结果…')}</p>
+                <StatusNotice as="p" tone="info" role="status">
+                  {interfaceCopy('读取执行结果…')}
+                </StatusNotice>
               )
             ) : (
               <>
@@ -279,21 +298,27 @@ function Recovery({ projectId, revision }: { projectId: string; revision: number
                 ) : file.entry.kind === 'missing' ? (
                   <p>{interfaceCopy('执行结果中已没有此路径，项目中的内容仍保留。')}</p>
                 ) : file.entry.kind === 'unsupported' ? (
-                  <p>
+                  <StatusNotice as="p" tone="warning">
                     {interfaceCopy(
                       '此节点无法作为普通文件导入。保留项目版本只会移除执行环境中的节点，不会访问链接目标。'
                     )}
-                  </p>
+                  </StatusNotice>
                 ) : (
                   <>
                     {(file.execution.truncated || file.current?.truncated) && (
-                      <p role="status">
+                      <StatusNotice as="p" tone="info" role="status">
                         {interfaceCopy('以下仅显示内容开头，完整执行结果可下载后核对。')}
-                      </p>
+                      </StatusNotice>
                     )}
                     {file.execution.text !== null &&
                     (!file.current || file.current.text !== null) ? (
-                      <Suspense fallback={<p role="status">{interfaceCopy('加载差异…')}</p>}>
+                      <Suspense
+                        fallback={
+                          <StatusNotice as="p" tone="loading" role="status">
+                            {interfaceCopy('加载差异…')}
+                          </StatusNotice>
+                        }
+                      >
                         <Diff
                           path={selected}
                           current={file.current?.text ?? null}
@@ -301,7 +326,9 @@ function Recovery({ projectId, revision }: { projectId: string; revision: number
                         />
                       </Suspense>
                     ) : (
-                      <p>{interfaceCopy('此文件无法以文本比较，可先下载执行结果核对。')}</p>
+                      <StatusNotice as="p" tone="warning">
+                        {interfaceCopy('此文件无法以文本比较，可先下载执行结果核对。')}
+                      </StatusNotice>
                     )}
                   </>
                 )}

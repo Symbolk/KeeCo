@@ -8,9 +8,15 @@ import {
 } from '../../../../packages/plugins/src/modules/meeting-agenda/client/recording-request';
 
 const mocks = vi.hoisted(() => ({ get: vi.fn(), command: vi.fn() }));
-vi.mock('@keeco/shared/api/client', () => ({ apiGet: mocks.get, apiCommand: mocks.command }));
+vi.mock('@keeco/shared/api/client', () => ({
+  apiGet: (path: string) =>
+    path.endsWith('/capability') ? Promise.resolve({ meetingSession: true }) : mocks.get(path),
+  apiCommand: mocks.command
+}));
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.get.mockReset();
+  mocks.command.mockReset();
   mocks.get.mockResolvedValue({
     event: {
       id: 'event-id',
@@ -175,6 +181,7 @@ it('ignores a previous session lookup after switching sessions', async () => {
       assertActive={() => {}}
     />
   );
+  await waitFor(() => expect(mocks.get).toHaveBeenCalledOnce());
   mocks.get.mockResolvedValueOnce({ event: null, nativeLaunch: false });
   view.rerender(
     <AgendaHandoff

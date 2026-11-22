@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useState } from 'react';
@@ -49,16 +50,16 @@ export function RepositoryReviewWorkspace({ reference }: { reference: Repository
   };
   if (query.isError)
     return (
-      <section className="repository-review-message" role="alert">
+      <StatusNotice as="section" tone="error" className="repository-review-message" role="alert">
         {query.error.message}
         <Button onClick={reload}>{interfaceCopy('重新读取合并请求')}</Button>
-      </section>
+      </StatusNotice>
     );
   if (!query.data || query.isFetching)
     return (
-      <p role="status" className="repository-review-message">
+      <StatusNotice as="p" tone="loading" role="status" className="repository-review-message">
         {interfaceCopy('正在读取合并请求…')}
-      </p>
+      </StatusNotice>
     );
   const pull = query.data.pull;
   return (
@@ -101,9 +102,9 @@ export function RepositoryReviewWorkspace({ reference }: { reference: Repository
           reload={reload}
         />
       ) : (
-        <p className="repository-review-message" role="status">
+        <StatusNotice as="p" tone="warning" className="repository-review-message" role="status">
           {interfaceCopy('源或目标提交不可用，无法核对文件差异。请在仓库中检查分支状态。')}
-        </p>
+        </StatusNotice>
       )}
     </section>
   );
@@ -143,23 +144,23 @@ function ReviewFiles({
   const selected = files.find((file) => file.path === path) ?? files[0];
   if (query.isError)
     return (
-      <section className="repository-review-message" role="alert">
+      <StatusNotice as="section" tone="error" className="repository-review-message" role="alert">
         {query.error.message}
         <Button onClick={reload}>{interfaceCopy('重新读取详情和差异')}</Button>
-      </section>
+      </StatusNotice>
     );
   if (query.isFetching && page === 1)
     return (
-      <p className="repository-review-message" role="status">
+      <StatusNotice as="p" tone="loading" className="repository-review-message" role="status">
         {interfaceCopy('正在读取文件差异…')}
-      </p>
+      </StatusNotice>
     );
   return (
     <>
       {query.data?.incomplete && (
-        <p className="repository-review-message" role="status">
+        <StatusNotice as="p" tone="info" className="repository-review-message" role="status">
           {interfaceCopy('文件列表达到提供方上限，当前审阅范围不完整，请在仓库中核对剩余变更。')}
-        </p>
+        </StatusNotice>
       )}
       <div className="repository-review-files">
         <FileNavigationRail>
@@ -170,7 +171,9 @@ function ReviewFiles({
             onRefresh={reload}
             notice={
               query.isFetching ? (
-                <p role="status">{interfaceCopy('正在读取文件差异…')}</p>
+                <StatusNotice as="p" tone="loading" role="status">
+                  {interfaceCopy('正在读取文件差异…')}
+                </StatusNotice>
               ) : query.data?.hasMore ? (
                 <Button onClick={() => setPage(page + 1)}>{interfaceCopy('加载更多文件')}</Button>
               ) : undefined
@@ -197,19 +200,29 @@ function ReviewFiles({
               {selected.patch ? (
                 <ProjectDiffViewer patch={selected.patch} truncated={selected.patchIncomplete} />
               ) : (
-                <p role="status" className="repository-review-message">
+                <StatusNotice
+                  as="p"
+                  tone="info"
+                  role="status"
+                  className="repository-review-message"
+                >
                   {interfaceCopy(
                     '提供方未返回可显示的文本差异。文件可能为二进制、仅元数据变更或超出读取范围，请在仓库中查看。'
                   )}
-                </p>
+                </StatusNotice>
               )}
             </>
           ) : (
-            <p role="status" className="repository-review-message">
+            <StatusNotice
+              as="p"
+              tone={query.isPending ? 'loading' : 'info'}
+              role="status"
+              className="repository-review-message"
+            >
               {query.isPending
                 ? interfaceCopy('正在读取文件差异…')
                 : interfaceCopy('没有可显示的文件变更。')}
-            </p>
+            </StatusNotice>
           )}
         </div>
       </div>

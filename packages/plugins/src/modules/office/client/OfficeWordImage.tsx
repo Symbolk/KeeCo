@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useState } from 'react';
 import { Button as TextButton } from '@keeco/components/basic';
@@ -126,7 +127,7 @@ export function OfficeWordImage({
           />
         </span>
       ) : (
-        <span role="status">
+        <StatusNotice as="span" tone="error" role="status">
           {!image.previewable
             ? image.reason === 'external'
               ? interfaceCopy('外链图片未加载，原件已保留。')
@@ -137,7 +138,7 @@ export function OfficeWordImage({
               {interfaceCopy('重试图片')}
             </TextButton>
           ) : null}
-        </span>
+        </StatusNotice>
       )}
       {image.placement === 'floating' ? (
         <small>{interfaceCopy('浮动图片按正文顺序展示，原件布局保留。')}</small>

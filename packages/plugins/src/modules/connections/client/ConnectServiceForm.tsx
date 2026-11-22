@@ -1,9 +1,10 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import './ConnectServiceForm.css';
 import { RepositoryAuthorization } from '@keeco/plugins/projects/client/RepositoryAuthorization';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useId, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, Input, Select, Typography, PrimaryActionButton } from '@keeco/components/basic';
+import { Button, Input, Select, PrimaryActionButton } from '@keeco/components/basic';
 import { apiCommand, apiGet } from '@keeco/shared/api';
 import type { ManagedConnection, RepositoryProvider } from '@keeco/contracts';
 
@@ -197,9 +198,9 @@ export function ConnectServiceForm({
               status={audience.trim() && !serviceOrigin ? 'error' : undefined}
             />
             {audience.trim() && !serviceOrigin && (
-              <Typography.Text type="danger" role="alert">
+              <StatusNotice as="span" tone="error" role="alert">
                 {interfaceCopy('请输入 HTTPS 服务域名，不含路径、查询参数或账号密码。')}
-              </Typography.Text>
+              </StatusNotice>
             )}
             <label htmlFor={`${fieldId}-token`}>{interfaceCopy('访问令牌')}</label>
             <Input.Password
@@ -213,14 +214,16 @@ export function ConnectServiceForm({
               disabled={disabled || connecting}
             />
             {/\s/.test(accessToken) && (
-              <Typography.Text type="danger" role="alert">
+              <StatusNotice as="span" tone="warning" role="alert">
                 {interfaceCopy('访问令牌不能包含空白字符。')}
-              </Typography.Text>
+              </StatusNotice>
             )}
           </>
         )}
         {!connection && !catalog.isPending && !catalog.isError && !providers.length && (
-          <p role="status">{interfaceCopy('当前后端没有启用可连接的服务。')}</p>
+          <StatusNotice as="p" tone="info" role="status">
+            {interfaceCopy('当前后端没有启用可连接的服务。')}
+          </StatusNotice>
         )}
         {!connection &&
           selected &&
@@ -228,18 +231,20 @@ export function ConnectServiceForm({
           !catalog.isPending &&
           !catalog.isError &&
           !!providers.length && (
-            <p role="alert">{interfaceCopy('所选服务当前不可用，请选择其他服务。')}</p>
+            <StatusNotice as="p" tone="warning" role="alert">
+              {interfaceCopy('所选服务当前不可用，请选择其他服务。')}
+            </StatusNotice>
           )}
         {error && (
-          <Typography.Text type="danger" role="alert">
+          <StatusNotice as="span" tone="error" role="alert">
             {error}
-          </Typography.Text>
+          </StatusNotice>
         )}
         {!connection && catalog.isError && (
           <>
-            <Typography.Text type="danger" role="alert">
+            <StatusNotice as="span" tone="warning" role="alert">
               {interfaceCopy('无法读取可连接的服务。')}
-            </Typography.Text>
+            </StatusNotice>
             <Button type="text" loading={catalog.isFetching} onClick={() => void catalog.refetch()}>
               {interfaceCopy('重试')}
             </Button>

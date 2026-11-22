@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button, InlineTabs, Input } from '@keeco/components/basic';
 import { useMemo, useState, type ReactNode } from 'react';
@@ -189,23 +190,28 @@ export function WorkflowDebugPage({
             ]}
           />
           {error ? (
-            <p role="alert">
+            <StatusNotice as="p" tone="error" role="alert">
               {error}
               {onRetryError ? (
                 <Button type="link" onClick={onRetryError}>
                   {interfaceCopy('重试')}
                 </Button>
               ) : null}
-            </p>
+            </StatusNotice>
           ) : null}
           {pendingActions}
           {section === 'io' ? (
             <>
               {failed && reason ? (
-                <p className="workflow-console-debug-failure" role="status">
+                <StatusNotice
+                  as="p"
+                  tone="info"
+                  className="workflow-console-debug-failure"
+                  role="status"
+                >
                   {failed.label}：{workflowFailurePresentation(reason).title}。
                   {workflowFailurePresentation(reason).guidance}
-                </p>
+                </StatusNotice>
               ) : null}
               <div className="workflow-console-field">
                 <span>{interfaceCopy('本轮输入')}</span>
@@ -213,11 +219,11 @@ export function WorkflowDebugPage({
               </div>
               {selected ? (
                 <div className="workflow-console-field">
-                  <span>
+                  <StatusNotice as="span" tone={selected.failed ? 'error' : 'info'}>
                     {selected.failed
                       ? `${interfaceCopy('失败节点')} · ${selected.label}`
                       : `${interfaceCopy('节点输出')} · ${selected.label}`}
-                  </span>
+                  </StatusNotice>
                   <p>{presentEvidence(selectedRun, selectedIO, selectedOutput)}</p>
                 </div>
               ) : null}
@@ -271,9 +277,9 @@ export function WorkflowDebugPage({
           </div>
         </div>
       </div>
-      <p className="workflow-console-note">
+      <StatusNotice as="p" tone="error" className="workflow-console-note">
         {interfaceCopy('调试失败后，已发生的工具写入仍然保留。')}
-      </p>
+      </StatusNotice>
     </section>
   );
 }
@@ -292,7 +298,12 @@ function DebugHistory({
     (item) =>
       item.workflowId === workflowId && item.runtimeAuthority === 'debug' && item.depth === 0
   );
-  if (query.isLoading) return <p role="status">{interfaceCopy('正在读取调试历史')}</p>;
+  if (query.isLoading)
+    return (
+      <StatusNotice as="p" tone="loading" role="status">
+        {interfaceCopy('正在读取调试历史')}
+      </StatusNotice>
+    );
   return (
     <div className="workflow-console-debug-history" aria-label={interfaceCopy('调试历史')}>
       {items.map((item) => (
@@ -302,7 +313,7 @@ function DebugHistory({
         </Button>
       ))}
       {query.isError ? (
-        <p role="alert">
+        <StatusNotice as="p" tone="error" role="alert">
           {interfaceCopy('调试历史读取失败')}
           <Button
             type="link"
@@ -312,7 +323,7 @@ function DebugHistory({
           >
             {interfaceCopy('重试')}
           </Button>
-        </p>
+        </StatusNotice>
       ) : query.hasNextPage ? (
         <Button type="text" disabled={query.isFetching} onClick={() => void query.fetchNextPage()}>
           {interfaceCopy('加载更早的记录')}

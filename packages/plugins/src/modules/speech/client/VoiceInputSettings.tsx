@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { saveSpeechModel, subscribeSpeechModel } from '@keeco/shared/api/speechModelPreference';
 import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
 import { localizedAssetField } from '@keeco/contracts';
@@ -126,12 +127,12 @@ function SpeechModelSetting({
         />
       </AppearanceRow>
       {error && (
-        <div role="alert">
+        <StatusNotice as="div" tone="error" role="alert">
           {error}
           <Button type="text" onClick={() => setReload((n) => n + 1)}>
             {interfaceCopy('重试')}
           </Button>
-        </div>
+        </StatusNotice>
       )}
     </>
   );
@@ -272,7 +273,7 @@ export function VoiceInputSettings({
         </header>
       ) : null}
       {error ? (
-        <div className="voice-settings-error" role="alert">
+        <StatusNotice as="div" tone="error" className="voice-settings-error" role="alert">
           {error}
           {!saved ? (
             <Button
@@ -286,10 +287,12 @@ export function VoiceInputSettings({
               {interfaceCopy('重新加载')}
             </Button>
           ) : null}
-        </div>
+        </StatusNotice>
       ) : null}
       {loading ? (
-        <p role="status">{interfaceCopy('正在读取语音设置…')}</p>
+        <StatusNotice as="p" tone="loading" role="status">
+          {interfaceCopy('正在读取语音设置…')}
+        </StatusNotice>
       ) : saved ? (
         <>
           {modelKey && (saved.mode === 'stream' || purpose === 'meeting') && (
@@ -339,13 +342,17 @@ export function VoiceInputSettings({
             <section className="voice-settings-section" aria-labelledby={`${fieldId}-service`}>
               <div className="voice-settings-heading">
                 <strong id={`${fieldId}-service`}>{interfaceCopy('个人语音服务')}</strong>
-                <span className="voice-settings-status">
+                <StatusNotice
+                  as="span"
+                  tone={!savedProviderAvailable ? 'warning' : 'info'}
+                  className="voice-settings-status"
+                >
                   {!savedProviderAvailable
                     ? interfaceCopy('此设备不可用')
                     : saved.configured
                       ? interfaceCopy('已配置')
                       : interfaceCopy('未配置')}
-                </span>
+                </StatusNotice>
               </div>
               <p className="voice-settings-help">
                 {saved.configured && saved.provider
@@ -439,9 +446,9 @@ export function VoiceInputSettings({
           )}
         </>
       ) : null}
-      <p className="voice-settings-notice" role="status">
+      <StatusNotice as="p" tone="info" className="voice-settings-notice" role="status">
         {notice}
-      </p>
+      </StatusNotice>
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useEffect, useRef, useState } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
@@ -145,16 +146,24 @@ export function TemplateDraftDialog({
           </div>
         ) : null}
         <div className="office-draft-files">
-          {files.isPending && <p role="status">{copy('正在读取资料…')}</p>}
+          {files.isPending && (
+            <StatusNotice as="p" tone="loading" role="status">
+              {copy('正在读取资料…')}
+            </StatusNotice>
+          )}
           {files.isError && (
-            <p role="alert">
+            <StatusNotice as="p" tone="error" role="alert">
               {copy('资料读取失败')}{' '}
               <Button type="text" onClick={() => void files.refetch()}>
                 {copy('重试')}
               </Button>
-            </p>
+            </StatusNotice>
           )}
-          {files.isSuccess && !items.length && <p>{copy(query ? '没有匹配的资料' : '暂无资料')}</p>}
+          {files.isSuccess && !items.length && (
+            <StatusNotice as="p" tone="neutral">
+              {copy(query ? '没有匹配的资料' : '暂无资料')}
+            </StatusNotice>
+          )}
           {items.map((file) => {
             const checked = selected.some((item) => item.id === file.id && item.kind === file.kind);
             return (
@@ -178,7 +187,11 @@ export function TemplateDraftDialog({
             </Button>
           )}
         </div>
-        {error && <p role="alert">{error}</p>}
+        {error && (
+          <StatusNotice as="p" tone="error" role="alert">
+            {error}
+          </StatusNotice>
+        )}
       </div>
     </Modal>
   );

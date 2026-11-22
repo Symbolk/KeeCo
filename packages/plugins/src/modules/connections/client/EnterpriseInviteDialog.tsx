@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { ConnectionQRCode } from './ConnectionQRCode';
 import { useEffect, useRef, useState } from 'react';
 import { enterpriseInvitationUrl } from '@keeco/contracts';
@@ -81,7 +82,9 @@ export function EnterpriseInviteDialog({ open, onCancel }: { open: boolean; onCa
       <div className="connection-scan-form">
         {error && <Alert type="error" title={interfaceCopy(error)} />}
         {busy ? (
-          <p role="status">{interfaceCopy('正在生成邀请…')}</p>
+          <StatusNotice as="p" tone="loading" role="status">
+            {interfaceCopy('正在生成邀请…')}
+          </StatusNotice>
         ) : invitation && !expired ? (
           <>
             {link ? (
@@ -107,7 +110,9 @@ export function EnterpriseInviteDialog({ open, onCancel }: { open: boolean; onCa
           </>
         ) : (
           <>
-            <p role="status">{interfaceCopy(expired ? '邀请已过期' : '')}</p>
+            <StatusNotice as="p" tone={expired ? 'warning' : 'info'} role="status">
+              {interfaceCopy(expired ? '邀请已过期' : '')}
+            </StatusNotice>
             <Button type="text" onClick={() => void issue()}>
               {interfaceCopy('重新生成')}
             </Button>

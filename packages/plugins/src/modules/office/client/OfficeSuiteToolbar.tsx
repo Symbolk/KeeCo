@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Select as AntSelect, Button as TextButton } from '@keeco/components/basic';
 import { CircleAlert, CloudCheck, CloudOff, CloudUpload, Redo2, Undo2, ZoomIn } from 'lucide-react';
@@ -137,9 +138,15 @@ export function OfficeSuiteToolbar({
         </TextButton>
       ) : null}
       {section === 'all' || section === 'status' ? (
-        <span className="office-save-status" role="status" aria-live="polite">
+        <StatusNotice
+          as="span"
+          tone="info"
+          className="office-save-status"
+          role="status"
+          aria-live="polite"
+        >
           {saveStatus}
-        </span>
+        </StatusNotice>
       ) : null}
       {!compact ? children : null}
       {zoomable && !compact && (section === 'all' || section === 'view') ? (

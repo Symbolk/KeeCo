@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import type { reserveAuthorizationWindow } from '@keeco/shared/authorizationWindow';
 import { useEffect, useRef, useState } from 'react';
 import { ExternalLink } from 'lucide-react';
@@ -20,7 +21,9 @@ export function FeishuAuthorizationStatus({
 }) {
   return (
     <div className="plugin-registration-status">
-      <p role={onRetry ? 'alert' : 'status'}>{message}</p>
+      <StatusNotice as="p" tone={onRetry ? 'error' : 'info'} role={onRetry ? 'alert' : 'status'}>
+        {message}
+      </StatusNotice>
       <div className="plugin-registration-actions">
         {onRetry && <PrimaryActionButton onClick={onRetry}>{copy('重试')}</PrimaryActionButton>}
         {url && (

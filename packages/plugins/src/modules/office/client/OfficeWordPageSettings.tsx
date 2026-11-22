@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState } from 'react';
 import { Button, Checkbox, InputNumber, Modal, Segmented, Select } from '@keeco/components/basic';
@@ -339,7 +340,9 @@ export function OfficeWordPageSettings({
           {select(interfaceCopy('应用于'), scope, ['整篇文档', '插入点之后'], setScope)}
         </div>
         {!session && (
-          <p className="office-page-settings-notice">{interfaceCopy('仅预览设置，暂不应用到文档')}</p>
+          <StatusNotice as="p" tone="info" className="office-page-settings-notice">
+            {interfaceCopy('仅预览设置，暂不应用到文档')}
+          </StatusNotice>
         )}
       </div>
     </Modal>

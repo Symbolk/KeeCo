@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { FileEditingTab } from './FileEditingState';
 import { EditorDraftScope, EditorDraftContinuation } from './editorDraftStorage';
@@ -1225,9 +1226,14 @@ export function OfficeConversationReview() {
         aria-label={interfaceCopy('AI 修改核对')}
       >
         <Check size={15} aria-hidden />
-        <span role="status" aria-label={interfaceCopy('提案处理结果')}>
+        <StatusNotice
+          as="span"
+          tone="info"
+          role="status"
+          aria-label={interfaceCopy('提案处理结果')}
+        >
           {review.decision}
-        </span>
+        </StatusNotice>
       </section>
     );
   }
@@ -1349,13 +1355,15 @@ export function OfficeConversationReview() {
         </span>
       </div>
       {review.decision ? (
-        <span
+        <StatusNotice
+          as="span"
+          tone="info"
           className="office-conversation-review-decision"
           role="status"
           aria-label={interfaceCopy('提案处理结果')}
         >
           {review.decision}
-        </span>
+        </StatusNotice>
       ) : null}
     </section>
   );

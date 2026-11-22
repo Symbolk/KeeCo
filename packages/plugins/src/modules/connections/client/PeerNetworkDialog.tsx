@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { PeerConnectionView, PeerNetworkService } from '@keeco/contracts';
@@ -81,7 +82,11 @@ export function PeerNetworkDialog({
       >
         <div className="local-peer-form">
           {error && <Alert type="error" title={error} />}
-          {notice && <p role="status">{notice}</p>}
+          {notice && (
+            <StatusNotice as="p" tone="info" role="status">
+              {notice}
+            </StatusNotice>
+          )}
           {services.isError ? (
             <Alert
               type="error"
@@ -135,13 +140,13 @@ export function PeerNetworkDialog({
               ]}
             />
           </label>
-          <p>
+          <StatusNotice as="p" tone={mode === 'direct-preferred' ? 'warning' : 'info'}>
             {interfaceCopy(
               mode === 'direct-preferred'
                 ? '双方都需允许。对方和连接服务可看到你的网络地址；无法直连时通过服务连接，内容始终加密。'
                 : '双方都需允许。服务可看到设备的连接时间，传输内容保持加密。'
             )}
-          </p>
+          </StatusNotice>
           {pair.networkExpiresAt && (
             <p>
               {interfaceCopy('当前许可到期：')}

@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { PersonalTodoPage } from '@keeco/contracts';
@@ -29,9 +30,9 @@ export function AgendaTodoBacklinks({
   }, [eventId, retry]);
   if (error)
     return (
-      <p role="status">
+      <StatusNotice as="p" tone="warning" role="status">
         关联待办暂不可用<Button onClick={() => setRetry((n) => n + 1)}>重试</Button>
-      </p>
+      </StatusNotice>
     );
   const todos = result?.todos;
   if (!todos) return null;

@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, Button, Modal, QRCode, copyTextToClipboard } from '@keeco/components/basic';
@@ -31,7 +32,9 @@ export function ShareAgentCard({ agentId }: { agentId: string }) {
         overlaySize="compact"
       >
         {card.isFetching ? (
-          <p role="status">{interfaceCopy('正在读取名片…')}</p>
+          <StatusNotice as="p" tone="loading" role="status">
+            {interfaceCopy('正在读取名片…')}
+          </StatusNotice>
         ) : card.isError || !card.data ? (
           <>
             <Alert
@@ -59,7 +62,11 @@ export function ShareAgentCard({ agentId }: { agentId: string }) {
             >
               {interfaceCopy('复制链接')}
             </Button>
-            {notice && <p role="status">{interfaceCopy(notice)}</p>}
+            {notice && (
+              <StatusNotice as="p" tone="info" role="status">
+                {interfaceCopy(notice)}
+              </StatusNotice>
+            )}
           </>
         )}
       </Modal>

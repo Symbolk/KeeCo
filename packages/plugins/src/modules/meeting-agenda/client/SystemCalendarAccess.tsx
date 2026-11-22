@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Button, Modal } from '@keeco/components/basic';
 import { ApiError } from '@keeco/shared/api/errors';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
@@ -59,19 +60,25 @@ export function SystemCalendarAccess({
         onCancel={() => setOpen(false)}
       >
         {status.isPending ? (
-          <p role="status">{copy('正在读取授权状态…')}</p>
+          <StatusNotice as="p" tone="loading" role="status">
+            {copy('正在读取授权状态…')}
+          </StatusNotice>
         ) : (
           !status.error &&
-          status.data && <p role="status">{copy(statuses[status.data.permission])}</p>
+          status.data && (
+            <StatusNotice as="p" tone="info" role="status">
+              {copy(statuses[status.data.permission])}
+            </StatusNotice>
+          )
         )}
         {error && (
-          <p role="alert">
+          <StatusNotice as="p" tone="warning" role="alert">
             {copy(
               error instanceof ApiError && error.status === 403
                 ? '请先在日程的权限声明中允许读取日程。'
                 : '无法读取系统授权，请重试。'
             )}
-          </p>
+          </StatusNotice>
         )}
         {status.data?.permission === 'not-determined' && !status.error && (
           <Button

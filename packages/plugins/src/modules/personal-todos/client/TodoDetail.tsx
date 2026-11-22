@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { formatDateTime } from '@keeco/shared/dateTime';
 import { TodoSharingDialog } from './TodoSharing';
 import { useTodoApi } from './TodoApi';
@@ -282,9 +283,9 @@ export function TodoDetail({
               </section>
             )}
             {error && (
-              <p role="alert" className="keeco-todo-error">
+              <StatusNotice as="p" tone="error" role="alert" className="keeco-todo-error">
                 {error}
-              </p>
+              </StatusNotice>
             )}
             <footer className="keeco-todo-meta">
               {todo.sharing?.members.length
@@ -328,7 +329,11 @@ export function TodoDetail({
       >
         关联日程和资料会保留。
         {confirm === 'delete' ? '删除后无法从待办列表恢复。' : '可以重新编辑状态继续处理。'}
-        {error && <p role="alert">{error}</p>}
+        {error && (
+          <StatusNotice as="p" tone="error" role="alert">
+            {error}
+          </StatusNotice>
+        )}
       </Modal>
     </>
   );

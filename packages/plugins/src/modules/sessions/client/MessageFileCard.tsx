@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -432,7 +433,9 @@ export function MessageFileCard({
           {reader ? (
             <pre className="message-file-reader-content">{reader.chunks.join('')}</pre>
           ) : readerLoading ? (
-            <p className="message-file-reader-status">{interfaceCopy('读取中…')}</p>
+            <StatusNotice as="p" tone="loading" className="message-file-reader-status">
+              {interfaceCopy('读取中…')}
+            </StatusNotice>
           ) : null}
           {reader?.hasMore ? (
             <ControlButton
@@ -445,7 +448,7 @@ export function MessageFileCard({
             </ControlButton>
           ) : null}
           {versionStale ? (
-            <div className="message-file-reader-stale" role="alert">
+            <StatusNotice as="div" tone="error" className="message-file-reader-stale" role="alert">
               <span>
                 {versionStale === 'content'
                   ? interfaceCopy('文件内容已更新，原读取位置基于旧版本。')
@@ -458,22 +461,22 @@ export function MessageFileCard({
               >
                 {interfaceCopy('按当前版本重新读取')}
               </ControlButton>
-            </div>
+            </StatusNotice>
           ) : null}
           {readerError ? (
-            <div className="message-file-reader-error" role="alert">
+            <StatusNotice as="div" tone="error" className="message-file-reader-error" role="alert">
               <span>{readerError}</span>
               <ControlButton htmlType="button" disabled={readerLoading} onClick={retryReader}>
                 {interfaceCopy('重试')}
               </ControlButton>
-            </div>
+            </StatusNotice>
           ) : null}
         </div>
       ) : null}
       {error ? (
-        <span className="message-file-card-error" role="alert">
+        <StatusNotice as="span" tone="error" className="message-file-card-error" role="alert">
           {error}
-        </span>
+        </StatusNotice>
       ) : null}
     </section>
   );

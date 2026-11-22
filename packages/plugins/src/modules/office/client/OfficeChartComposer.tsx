@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import { TextInput } from '@keeco/components/basic/TextFields';
@@ -217,7 +218,9 @@ export function OfficeChartComposer({
               <Plus size={13} />
               {interfaceCopy('添加系列')}
             </TextButton>
-            <span>{error}</span>
+            <StatusNotice as="span" tone="error">
+              {error}
+            </StatusNotice>
             <TextButton
               autoInsertSpace={false}
               htmlType="button"

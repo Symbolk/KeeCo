@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import './MemoryDocument.css';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
@@ -230,11 +231,11 @@ export function MemoryDocument({
             </div>
           )}
           {!hasContent && (
-            <p className="memory-empty">
+            <StatusNotice as="p" tone="info" className="memory-empty">
               {active && scope
                 ? memoryWritingHint(scope.kind)
                 : interfaceCopy('还没有{{v0}}', { v0: label })}
-            </p>
+            </StatusNotice>
           )}
           {hasContent && (
             <div className={'memory-document-body' + (onBrowse ? ' is-preview' : '')}>
@@ -330,7 +331,11 @@ export function MemoryDocument({
               />
               <span>{interfaceCopy('用于会话')}</span>
             </div>
-            {saveError ? <p role="alert">{saveError}</p> : null}
+            {saveError ? (
+              <StatusNotice as="p" tone="error" role="alert">
+                {saveError}
+              </StatusNotice>
+            ) : null}
             {saveError ? (
               <ControlButton type="text" disabled={busy} onClick={() => void compareLatest()}>
                 {interfaceCopy('对照最新版本')}

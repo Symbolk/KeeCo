@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ContentState } from '@keeco/components/basic/ContentState';
@@ -539,7 +540,12 @@ function ProjectFiles({
             {!readOnly && <ProjectRecoveryPanel projectId={projectId} revision={revision} />}
             {notice}
             {(transfer || transferLoading) && (
-              <div className="file-navigator-transfer" role="status">
+              <StatusNotice
+                as="div"
+                tone="loading"
+                className="file-navigator-transfer"
+                role="status"
+              >
                 <span title={transfer?.entry.key}>
                   {transfer
                     ? transfer.action === 'cut'
@@ -565,12 +571,12 @@ function ProjectFiles({
                     ? interfaceCopy('取消剪切')
                     : interfaceCopy('取消复制')}
                 </Button>
-              </div>
+              </StatusNotice>
             )}
             {error && !dialog && (
-              <p role="alert" className="file-navigator-error">
+              <StatusNotice as="p" tone="error" role="alert" className="file-navigator-error">
                 {error}
-              </p>
+              </StatusNotice>
             )}
           </>
         }
@@ -907,7 +913,11 @@ function ProjectFiles({
             />
           </>
         )}
-        {error && <p role="alert">{error}</p>}
+        {error && (
+          <StatusNotice as="p" tone="error" role="alert">
+            {error}
+          </StatusNotice>
+        )}
       </Modal>
     </>
   );

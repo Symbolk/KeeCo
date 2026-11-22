@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ListItemButton } from '@keeco/components/basic/ListItemButton';
 import { PersonalEventDialog } from './personal-event';
@@ -347,9 +348,15 @@ export default function AgendaPage({
         </div>
       </header>
       <div className="keeco-agenda-body" ref={scroller}>
-        {(error || readError) && <p role="alert">{error || readError}</p>}
+        {(error || readError) && (
+          <StatusNotice as="p" tone="error" role="alert">
+            {error || readError}
+          </StatusNotice>
+        )}
         {!busy && !readError && requestedEvent && snapshot && !selectedEvent && (
-          <p role="alert">{interfaceCopy('日程已不可用。')}</p>
+          <StatusNotice as="p" tone="warning" role="alert">
+            {interfaceCopy('日程已不可用。')}
+          </StatusNotice>
         )}
         <InlineTabs
           activeKey={tab}
@@ -483,9 +490,15 @@ export default function AgendaPage({
                     </Button>
                   </div>
                   {!snapshot && !error && !readError && (
-                    <p role="status">{interfaceCopy('正在读取日程…')}</p>
+                    <StatusNotice as="p" tone="loading" role="status">
+                      {interfaceCopy('正在读取日程…')}
+                    </StatusNotice>
                   )}
-                  {snapshot && groups.length === 0 && <p>{interfaceCopy('暂无日程')}</p>}
+                  {snapshot && groups.length === 0 && (
+                    <StatusNotice as="p" tone="neutral">
+                      {interfaceCopy('暂无日程')}
+                    </StatusNotice>
+                  )}
                   {groups.map(([day, events]) => (
                     <section
                       key={day}
@@ -563,7 +576,9 @@ export default function AgendaPage({
               children: (
                 <div className="keeco-agenda-sources">
                   {!snapshot && !error && !readError && (
-                    <p role="status">{interfaceCopy('正在读取日历来源…')}</p>
+                    <StatusNotice as="p" tone="loading" role="status">
+                      {interfaceCopy('正在读取日历来源…')}
+                    </StatusNotice>
                   )}
                   {failed.length > 0 && (
                     <div className="keeco-agenda-warning" role="status">
@@ -755,7 +770,9 @@ export default function AgendaPage({
                                 ? interfaceCopy('飞书日历')
                                 : interfaceCopy('腾讯会议')}
                             </p>
-                            <p>{interfaceCopy('尚未连接')}</p>
+                            <StatusNotice as="p" tone="warning">
+                              {interfaceCopy('尚未连接')}
+                            </StatusNotice>
                           </div>
                           <Button
                             variant="outlined"
@@ -773,14 +790,19 @@ export default function AgendaPage({
                       )
                     )}
                   {capabilities?.externalSourcesAvailable === false && (
-                    <p className="keeco-agenda-sources-note">
+                    <StatusNotice as="p" tone="warning" className="keeco-agenda-sources-note">
                       {interfaceCopy('外部应用授权尚未接通')}
-                    </p>
+                    </StatusNotice>
                   )}
                   {capabilities?.nativeReminders === 'failed' && (
-                    <p role="status" className="keeco-agenda-sources-note">
+                    <StatusNotice
+                      as="p"
+                      tone="warning"
+                      role="status"
+                      className="keeco-agenda-sources-note"
+                    >
                       {interfaceCopy('系统提醒暂不可用，请检查客户端和通知权限。')}
-                    </p>
+                    </StatusNotice>
                   )}
                 </div>
               )

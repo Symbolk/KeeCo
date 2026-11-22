@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -71,10 +72,10 @@ export function ProjectRepositoryControls({
   return (
     <div className="repository-project-link">
       {current.isError && (
-        <p role="alert">
+        <StatusNotice as="p" tone="error" role="alert">
           {current.error.message}
           <Button onClick={() => void current.refetch()}>{interfaceCopy('重试')}</Button>
-        </p>
+        </StatusNotice>
       )}
       {current.data && (
         <>
@@ -141,7 +142,11 @@ export function ProjectRepositoryControls({
           )}
         </>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <StatusNotice as="p" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      )}
     </div>
   );
 }
@@ -189,7 +194,11 @@ export function ProjectRepositoryUnlink({
           {interfaceCopy('取消项目仓库关联')}
         </Button>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <StatusNotice as="p" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      )}
     </>
   );
 }

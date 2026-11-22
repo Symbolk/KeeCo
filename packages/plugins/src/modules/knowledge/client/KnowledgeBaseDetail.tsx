@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import './KnowledgeHubPage.css';
 import { MaterialDetailHeader } from '@keeco/components/advanced/resourceDocument/MaterialsCatalog';
@@ -16,7 +17,6 @@ import {
   Table,
   Tabs,
   Tag,
-  Typography,
   Upload
 } from '@keeco/components/basic';
 import { Inbox, Pencil, Search, Trash2 } from 'lucide-react';
@@ -194,12 +194,14 @@ function DocumentsTab({
               <Progress percent={record.parseProgress} size="small" />
             ) : null}
             {record.status === 'failed' && record.error ? (
-              <Typography.Text
-                type="danger"
+              <StatusNotice
+                as="span"
+                tone="error"
+
                 style={{ fontSize: 'calc(12px * var(--keeco-font-size-scale, 1))' }}
               >
                 {record.error}
-              </Typography.Text>
+              </StatusNotice>
             ) : null}
           </Space>
         )
@@ -575,11 +577,11 @@ function SettingsTab({
           <header className="knowledge-settings-card-head">
             <div>
               <h2>{interfaceCopy('删除知识库')}</h2>
-              <p>
+              <StatusNotice as="p" tone="warning">
                 {interfaceCopy('删除「')}
                 {base.name}
                 {interfaceCopy('」及其中的文档将被永久删除，相关工作流将无法再使用它。')}
-              </p>
+              </StatusNotice>
             </div>
             <Button type="text" danger icon={<Trash2 size={14} />} onClick={onDelete}>
               {interfaceCopy('删除知识库')}

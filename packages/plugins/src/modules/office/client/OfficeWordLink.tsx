@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useRef, useState } from 'react';
 import { Button, Modal } from '@keeco/components/basic';
@@ -174,7 +175,11 @@ export function OfficeWordLinkDialog({
             onChange={(event) => setUrl(event.target.value)}
           />
         </label>
-        {error ? <p role="alert">{error}</p> : null}
+        {error ? (
+          <StatusNotice as="p" tone="error" role="alert">
+            {error}
+          </StatusNotice>
+        ) : null}
         <div className="office-word-link-actions">
           {validOfficeWordLink(url.trim()) && !url.trim().startsWith('#') ? (
             <a href={url.trim()} target="_blank" rel="noopener noreferrer">

@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useRef, useState } from 'react';
@@ -97,9 +98,9 @@ export function MessageFileGroup({ files }: { files: GroupedFile[] }) {
         })}
       </ul>
       {error ? (
-        <p className="message-file-group-error" role="alert">
+        <StatusNotice as="p" tone="error" className="message-file-group-error" role="alert">
           {error}
-        </p>
+        </StatusNotice>
       ) : null}
     </section>
   );

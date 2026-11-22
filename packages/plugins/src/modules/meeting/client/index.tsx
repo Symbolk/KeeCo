@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
   Component,
   Suspense,
@@ -38,9 +39,9 @@ class MeetingSurfaceBoundary extends Component<
   render() {
     if (!this.state.failed) return this.props.children;
     return (
-      <div role="alert">
+      <StatusNotice as="div" tone="warning" role="alert">
         会议视图暂不可用。<Button onClick={this.props.retry}>重试</Button>
-      </div>
+      </StatusNotice>
     );
   }
 }
@@ -62,7 +63,12 @@ function surface<Props extends object>(select: (module: MeetingUIModule) => Comp
   return function MeetingPluginSurface(props: Props) {
     const binding = useMeetingUIBinding();
     const [attempt, setAttempt] = useState(0);
-    if (!binding) return <div role="status">{interfaceCopy('会议插件暂不可用')}</div>;
+    if (!binding)
+      return (
+        <StatusNotice as="div" tone="warning" role="status">
+          {interfaceCopy('会议插件暂不可用')}
+        </StatusNotice>
+      );
     return (
       <MeetingSurfaceBoundary
         key={`${binding.generation}:${attempt}`}

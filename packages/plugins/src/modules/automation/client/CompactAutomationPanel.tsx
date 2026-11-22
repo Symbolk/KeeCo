@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { CalendarClock } from 'lucide-react';
@@ -82,7 +83,7 @@ export function CompactAutomationPanel({
                   {tasks.data?.find((task) => task.id === run.taskId)?.name ||
                     interfaceCopy('自动化任务')}
                 </strong>
-                <p>
+                <StatusNotice as="p" tone="error">
                   {
                     {
                       pending: interfaceCopy('等待执行'),
@@ -93,7 +94,7 @@ export function CompactAutomationPanel({
                     }[run.status]
                   }{' '}
                   · {new Date(run.scheduledAt).toLocaleString(interfaceLocale())}
-                </p>
+                </StatusNotice>
                 {run.sessionId ? (
                   <Link to={'/session/' + encodeURIComponent(run.sessionId)}>
                     {interfaceCopy(run.pendingInteraction ? '前往处理' : '打开会话')}

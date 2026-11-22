@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useEffect, useRef, useState } from 'react';
 import {
   Alert,
@@ -170,7 +171,11 @@ export function ProviderAuthMethodSelection({
           </Radio.Group>
           {!current?.data?.methods.some(
             (method) => method.available && supportedMethod(method.id)
-          ) && <p role="status">{interfaceCopy('暂无可用授权方式。')}</p>}
+          ) && (
+            <StatusNotice as="p" tone="neutral" role="status">
+              {interfaceCopy('暂无可用授权方式。')}
+            </StatusNotice>
+          )}
           {selected && combinedScopes.length > 0 && (
             <section aria-label={interfaceCopy('授权范围')}>
               <span>{interfaceCopy('授权范围')}</span>
@@ -455,7 +460,9 @@ export function ProviderAppSelectionDialog({
               </Radio.Group>
             </div>
           ) : registerable ? null : (
-            <p className="provider-app-selection-hint">{interfaceCopy('暂无可用应用。')}</p>
+            <StatusNotice as="p" tone="neutral" className="provider-app-selection-hint">
+              {interfaceCopy('暂无可用应用。')}
+            </StatusNotice>
           )}
           {registerNow ? (
             <div className="provider-app-selection-fields">

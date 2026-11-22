@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ChoiceInput } from '@keeco/components/basic/SpecialFields';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -205,14 +206,14 @@ function ScopedWorkComponentView({
         </footer>
       ) : null}
       {receipt ? (
-        <p className="work-component-receipt" role="status">
+        <StatusNotice as="p" tone="info" className="work-component-receipt" role="status">
           {receipt.message}
-        </p>
+        </StatusNotice>
       ) : null}
       {error ? (
-        <p className="work-component-error" role="alert">
+        <StatusNotice as="p" tone="error" className="work-component-error" role="alert">
           {error}
-        </p>
+        </StatusNotice>
       ) : null}
     </section>
   );

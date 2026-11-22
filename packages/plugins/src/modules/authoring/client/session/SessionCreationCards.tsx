@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Select } from '@keeco/components/basic';
 import { localizedAssetField } from '@keeco/contracts';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
@@ -273,7 +274,17 @@ export function SessionCreationCards({
                             </>
                           ) : null}
                           {repair.detail ? (
-                            <p className="sess-creation-test-detail">
+                            <StatusNotice
+                              as="p"
+                              tone={
+                                repair.detail.includes('budget_unverifiable')
+                                  ? 'warning'
+                                  : repair.detail === 'optimizer_disabled'
+                                    ? 'warning'
+                                    : 'info'
+                              }
+                              className="sess-creation-test-detail"
+                            >
                               {repair.detail.includes('budget_unverifiable')
                                 ? interfaceCopy(
                                     '当前模型无法可靠校验自动优化预算，已停止并保留草稿。'
@@ -283,7 +294,7 @@ export function SessionCreationCards({
                                   : repair.detail === 'creator_optimization_no_change'
                                     ? interfaceCopy('未生成新的改进方案，已保留原指令。')
                                     : interfaceCopy('本次自动优化已停止，可在会话中继续修改草稿。')}
-                            </p>
+                            </StatusNotice>
                           ) : null}
                         </div>
                       ))}
@@ -432,9 +443,9 @@ export function SessionCreationCards({
             ))}
           </div>
           {creation.failure ? (
-            <p className="sess-creation-error" role="alert">
+            <StatusNotice as="p" tone="error" className="sess-creation-error" role="alert">
               {creation.failure}
-            </p>
+            </StatusNotice>
           ) : null}
           {creation.confirmation?.humanText ? (
             <p className="sess-creation-decision">
@@ -460,7 +471,7 @@ export function SessionCreationCards({
               </p>
             ) : null}
             {creation.state === 'tested' && onPrepare ? (
-              <p role="status">
+              <StatusNotice as="p" tone="info" role="status">
                 {creation.reviewChoice?.decision === 'continue_refining'
                   ? interfaceCopy(
                       '已保留当前版本。请在会话输入框说明想改进的目标或补充案例，将继续修改这份草稿。'
@@ -468,7 +479,7 @@ export function SessionCreationCards({
                   : creation.reviewChoice?.decision === 'keep_draft'
                     ? interfaceCopy('已保留草稿，等待你的下一步要求。')
                     : interfaceCopy('草稿和测试结果已保留，准备好后可继续确认发布。')}
-              </p>
+              </StatusNotice>
             ) : null}
             <div className="sess-creation-actions">
               {creation.confirmation &&
@@ -533,11 +544,16 @@ export function SessionCreationCards({
                 </ControlButton>
               ) : null}
               {['cancelling', 'cancelled'].includes(creation.state) ? (
-                <p className="sess-creation-decision" role="status">
+                <StatusNotice
+                  as="p"
+                  tone={creation.state === 'cancelling' ? 'loading' : 'info'}
+                  className="sess-creation-decision"
+                  role="status"
+                >
                   {creation.state === 'cancelling'
                     ? interfaceCopy('后续步骤已停止，正在等待当前步骤的结果。已发布内容不会撤回。')
                     : interfaceCopy('草稿与已发布内容已保留。')}
-                </p>
+                </StatusNotice>
               ) : onCancel && creation.state !== 'published' ? (
                 <ControlButton
                   className="sess-creation-stop"
@@ -571,9 +587,9 @@ export function SessionCreationCards({
         </article>
       ))}
       {error ? (
-        <p role="alert" className="sess-creation-error">
+        <StatusNotice as="p" tone="error" role="alert" className="sess-creation-error">
           {error}
-        </p>
+        </StatusNotice>
       ) : null}
     </section>
   );

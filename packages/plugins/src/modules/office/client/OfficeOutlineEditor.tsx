@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { officeThemeLayoutNames } from './officeThemeLayoutNames';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
@@ -342,7 +343,11 @@ export function OfficeOutlineEditor({
         {interfaceCopy('增加')}
         {generation.format === 'xlsx' ? interfaceCopy('工作表') : interfaceCopy('内容页')}
       </Button>
-      {error ? <p role="alert">{error}</p> : null}
+      {error ? (
+        <StatusNotice as="p" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      ) : null}
     </Modal>
   );
 }

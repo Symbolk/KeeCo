@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { useRef, useState } from 'react';
@@ -282,7 +283,11 @@ export function RepositoryPushControls({
       {!allowed && (
         <small>{interfaceCopy('审阅时将启用此连接的推送范围读取和本人推送记录查询。')}</small>
       )}
-      {repository.archived && <p role="alert">{interfaceCopy('仓库已归档，无法推送。')}</p>}
+      {repository.archived && (
+        <StatusNotice as="p" tone="warning" role="alert">
+          {interfaceCopy('仓库已归档，无法推送。')}
+        </StatusNotice>
+      )}
       {review && (
         <>
           <div className="repository-push-route">
@@ -299,9 +304,13 @@ export function RepositoryPushControls({
             </span>
           </div>
           {review.unavailableReason ? (
-            <p role="alert">{review.unavailableReason}</p>
+            <StatusNotice as="p" tone="warning" role="alert">
+              {review.unavailableReason}
+            </StatusNotice>
           ) : synchronized ? (
-            <p role="status">{interfaceCopy('此提交已与远端同步。')}</p>
+            <StatusNotice as="p" tone="info" role="status">
+              {interfaceCopy('此提交已与远端同步。')}
+            </StatusNotice>
           ) : (
             <>
               <ul className="repository-push-commits" aria-label={interfaceCopy('待推送提交')}>
@@ -345,7 +354,7 @@ export function RepositoryPushControls({
         </>
       )}
       {(submitted || unresolved) && (
-        <p role="status">
+        <StatusNotice as="p" tone="success" role="status">
           {observed?.verification
             ? interfaceCopy('原请求：{{v0}}', { v0: labels[observed.status] })
             : (observed?.message ??
@@ -357,7 +366,7 @@ export function RepositoryPushControls({
           !observed?.verification?.matches
             ? interfaceCopy('请查询原推送记录或检查远端分支；不会自动重发。')
             : ''}
-        </p>
+        </StatusNotice>
       )}
       {observed?.verification && <VerificationNotice submission={observed} />}
       {(submitted || unresolved) &&
@@ -389,7 +398,11 @@ export function RepositoryPushControls({
             {interfaceCopy('重新审阅')}
           </Button>
         )}
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <StatusNotice as="p" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      )}
       {allowed && (
         <div className="repository-submissions">
           <div className="repository-browser-actions">
@@ -401,9 +414,21 @@ export function RepositoryPushControls({
               {interfaceCopy('刷新推送记录')}
             </Button>
           </div>
-          {records.isPending && <p role="status">{interfaceCopy('正在读取推送记录…')}</p>}
-          {records.error && <p role="alert">{records.error.message}</p>}
-          {currentSubmission.error && <p role="alert">{currentSubmission.error.message}</p>}
+          {records.isPending && (
+            <StatusNotice as="p" tone="loading" role="status">
+              {interfaceCopy('正在读取推送记录…')}
+            </StatusNotice>
+          )}
+          {records.error && (
+            <StatusNotice as="p" tone="error" role="alert">
+              {records.error.message}
+            </StatusNotice>
+          )}
+          {currentSubmission.error && (
+            <StatusNotice as="p" tone="error" role="alert">
+              {currentSubmission.error.message}
+            </StatusNotice>
+          )}
           {records.data?.submissions.length === 0 && (
             <small>{interfaceCopy('当前项目尚无推送记录。')}</small>
           )}
@@ -447,7 +472,7 @@ function VerificationNotice({ submission }: { submission: RepositoryPushSubmissi
   void interfaceLanguage;
   const verification = submission.verification!;
   return (
-    <small className="repository-push-verification" role="status">
+    <StatusNotice as="small" tone="info" className="repository-push-verification" role="status">
       {verification.matches
         ? interfaceCopy('核验时远端已指向目标提交。')
         : interfaceCopy('核验时远端指向 {{v0}}，与目标提交不同；原请求结果仍未确认。', {
@@ -455,6 +480,6 @@ function VerificationNotice({ submission }: { submission: RepositoryPushSubmissi
           })}{' '}
       {interfaceCopy('上次核验：')}
       {new Date(verification.checkedAt).toLocaleString(interfaceLocale())}
-    </small>
+    </StatusNotice>
   );
 }

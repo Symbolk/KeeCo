@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useState } from 'react';
 import { Modal } from '@keeco/components/basic';
@@ -121,7 +122,7 @@ export function BenchmarkEvaluation({
     <section className="sess-benchmark" aria-label={interfaceCopy('评测过程与证据')}>
       {progress ? (
         <>
-          <p role="status">
+          <StatusNotice as="p" tone="loading" role="status">
             <strong>
               {proposing
                 ? interfaceCopy('正在改进技能')
@@ -129,7 +130,7 @@ export function BenchmarkEvaluation({
                   ? interfaceCopy('测试已中断')
                   : phases[progress.phase]}
             </strong>
-          </p>
+          </StatusNotice>
           <p className="sess-benchmark-muted">
             {progress.purpose === 'final'
               ? interfaceCopy('最后一轮测试')
@@ -166,7 +167,11 @@ export function BenchmarkEvaluation({
                 : interfaceCopy('本轮结果还未达到测试要求，可以查看结果后继续改进。')}
             </p>
           )}
-          {code && <p className="sess-benchmark-failure">{evaluationFailure(code)}</p>}
+          {code && (
+            <StatusNotice as="p" tone="error" className="sess-benchmark-failure">
+              {evaluationFailure(code)}
+            </StatusNotice>
+          )}
           {code && (
             <Disclosure>
               <Disclosure.Summary>{interfaceCopy('问题详情')}</Disclosure.Summary>
@@ -220,9 +225,13 @@ export function BenchmarkEvaluation({
         onCancel={() => setSelected(undefined)}
       >
         {error ? (
-          <p role="alert">{error}</p>
+          <StatusNotice as="p" tone="error" role="alert">
+            {error}
+          </StatusNotice>
         ) : !receipt || receipt.id !== selected?.id ? (
-          <p role="status">{interfaceCopy('正在读取测试结果…')}</p>
+          <StatusNotice as="p" tone="loading" role="status">
+            {interfaceCopy('正在读取测试结果…')}
+          </StatusNotice>
         ) : (
           <div className="sess-benchmark-receipt">
             <p className="sess-benchmark-muted">{resultLabel(selected?.label ?? '')}</p>

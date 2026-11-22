@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { RepositoryPullCreate } from './RepositoryPullCreate';
 import { useState } from 'react';
@@ -90,7 +91,11 @@ export function RepositoryPullList({
         <Button disabled={granting} onClick={() => void grant()}>
           {interfaceCopy('允许读取合并请求')}
         </Button>
-        {grantError && <p role="alert">{grantError}</p>}
+        {grantError && (
+          <StatusNotice as="p" tone="error" role="alert">
+            {grantError}
+          </StatusNotice>
+        )}
       </section>
     );
   return (
@@ -114,12 +119,16 @@ export function RepositoryPullList({
           {interfaceCopy('刷新合并请求')}
         </Button>
       </div>
-      {query.isPending && <p role="status">{interfaceCopy('正在读取合并请求…')}</p>}
+      {query.isPending && (
+        <StatusNotice as="p" tone="loading" role="status">
+          {interfaceCopy('正在读取合并请求…')}
+        </StatusNotice>
+      )}
       {query.isError && (
-        <p role="alert">
+        <StatusNotice as="p" tone="error" role="alert">
           {query.error.message}
           <Button onClick={() => void query.refetch()}>{interfaceCopy('重试')}</Button>
-        </p>
+        </StatusNotice>
       )}
       {!query.isError && (
         <div className="repository-browser-list">

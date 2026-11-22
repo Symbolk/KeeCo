@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import './FeishuPluginPermissions.css';
 import { browserAuthMethods } from '@keeco/plugins/connections/client/connectionRows';
 import { FeishuAuthorizationStatus, FeishuWebRegistration } from './FeishuWebRegistration';
@@ -460,7 +461,11 @@ function PersonalAccounts({ pkg, installationId, owner }: Props & { owner: strin
           </>
         )}
       </PluginConnectionSection>
-      {error && !modalOpen && <p role="alert">{error}</p>}
+      {error && !modalOpen && (
+        <StatusNotice as="p" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      )}
       {groups.length > 0 && (
         <section className="feishu-permission-section" aria-label={copy('访问权限')}>
           {accounts.length > 1 && (
@@ -606,13 +611,17 @@ function PersonalAccounts({ pkg, installationId, owner }: Props & { owner: strin
               }
             }}
           >
-            <p>
+            <StatusNotice as="p" tone="warning">
               {copy(
                 '停用后，KeeCo 和智能体将无法通过「{{account}}」使用此模块。飞书端保留原授权，其他模块的设置不受影响。',
                 { account: selected?.label ?? '' }
               )}
-            </p>
-            {error && <p role="alert">{error}</p>}
+            </StatusNotice>
+            {error && (
+              <StatusNotice as="p" tone="error" role="alert">
+                {error}
+              </StatusNotice>
+            )}
           </Modal>
         </section>
       )}

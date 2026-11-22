@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Check } from 'lucide-react';
 import './catalogCards.css';
@@ -32,10 +33,18 @@ export function CatalogCardGrid({
   selectedIds?: string[];
 }) {
   if (loading) {
-    return <p className="catalog-cards-empty">正在加载…</p>;
+    return (
+      <StatusNotice as="p" tone="loading" className="catalog-cards-empty">
+        正在加载…
+      </StatusNotice>
+    );
   }
   if (items.length === 0) {
-    return <p className="catalog-cards-empty">{emptyHint}</p>;
+    return (
+      <StatusNotice as="p" tone="neutral" className="catalog-cards-empty">
+        {emptyHint}
+      </StatusNotice>
+    );
   }
   const interactive = Boolean(onSelect);
   return (

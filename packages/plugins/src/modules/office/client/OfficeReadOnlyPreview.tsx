@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, Select } from '@keeco/components/basic';
@@ -231,8 +232,16 @@ function Reader({ name, documentId, attachmentId, onLoadFailure, allowDelivery =
           {interfaceCopy('刷新')}
         </Button>
       </div>
-      {error || previewError ? <p role="alert">{error || previewError}</p> : null}
-      {!document && !error ? <p role="status">{interfaceCopy('正在读取文件…')}</p> : null}
+      {error || previewError ? (
+        <StatusNotice as="p" tone="error" role="alert">
+          {error || previewError}
+        </StatusNotice>
+      ) : null}
+      {!document && !error ? (
+        <StatusNotice as="p" tone="loading" role="status">
+          {interfaceCopy('正在读取文件…')}
+        </StatusNotice>
+      ) : null}
       {document && source && typeof inspect?.text === 'string' ? (
         <>
           <FileTextPreview
@@ -272,7 +281,11 @@ function Reader({ name, documentId, attachmentId, onLoadFailure, allowDelivery =
       ) : document && !source && foreground ? (
         <RenderedPreview loadBlob={loadBlob} onFailure={failed} />
       ) : null}
-      {inspect?.partial && !source ? <p role="status">{interfaceCopy('部分内容未载入')}</p> : null}
+      {inspect?.partial && !source ? (
+        <StatusNotice as="p" tone="info" role="status">
+          {interfaceCopy('部分内容未载入')}
+        </StatusNotice>
+      ) : null}
     </section>
   );
 }
@@ -333,7 +346,11 @@ function WordReader({ document, blocks }: { document: OfficeDocument; blocks: Do
             <OfficeWordImage document={document} blockId={block.blockId} image={image} />
           )}
         />
-        {block.truncated ? <span role="status">{interfaceCopy('内容未完整载入')}</span> : null}
+        {block.truncated ? (
+          <StatusNotice as="span" tone="info" role="status">
+            {interfaceCopy('内容未完整载入')}
+          </StatusNotice>
+        ) : null}
       </p>
     );
   };
@@ -416,14 +433,18 @@ function SheetWindowReader({ document, sheet }: { document: OfficeDocument; shee
     : undefined;
   return (
     <>
-      {window.loading ? <p role="status">{interfaceCopy('正在读取文件…')}</p> : null}
+      {window.loading ? (
+        <StatusNotice as="p" tone="loading" role="status">
+          {interfaceCopy('正在读取文件…')}
+        </StatusNotice>
+      ) : null}
       {window.error ? (
-        <p role="alert">
+        <StatusNotice as="p" tone="error" role="alert">
           {window.error}
           <Button type="text" onClick={window.retry}>
             {interfaceCopy('重试')}
           </Button>
-        </p>
+        </StatusNotice>
       ) : null}
       <SheetReader sheet={shown} />
       <div className="office-readonly-actions">
@@ -499,7 +520,9 @@ function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
                   <td key={column}>
                     {cell?.displayValue ?? cell?.value ?? ''}
                     {cell?.truncated ? (
-                      <span role="status">{interfaceCopy('内容未完整载入')}</span>
+                      <StatusNotice as="span" tone="info" role="status">
+                        {interfaceCopy('内容未完整载入')}
+                      </StatusNotice>
                     ) : null}
                   </td>
                 );

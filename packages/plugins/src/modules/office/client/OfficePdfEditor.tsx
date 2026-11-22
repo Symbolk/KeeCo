@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { MultilineInput } from '@keeco/components/basic/TextFields';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
@@ -711,15 +712,15 @@ export default function OfficePdfEditor({
         ) : null}
       </div>
       {placing || selectingRegion ? (
-        <p className="office-editor-note" role="status">
+        <StatusNotice as="p" tone="info" className="office-editor-note" role="status">
           {placing
             ? interfaceCopy('点击页面定位原件批注 · Esc 取消')
             : interfaceCopy('在页面上拖拽框选来源区域 · Esc 取消')}
-        </p>
+        </StatusNotice>
       ) : null}
       {readOnlyReason ? <p className="office-editor-note">{readOnlyReason}</p> : null}
       {error || renderError ? (
-        <div role="alert" className="office-pdf-error">
+        <StatusNotice as="div" tone="error" role="alert" className="office-pdf-error">
           {error || renderError}
           <TextButton
             autoInsertSpace={false}
@@ -729,12 +730,12 @@ export default function OfficePdfEditor({
           >
             {interfaceCopy('重试 PDF 预览')}
           </TextButton>
-        </div>
+        </StatusNotice>
       ) : null}
       {textError ? (
-        <p role="status" className="office-editor-note">
+        <StatusNotice as="p" tone="error" role="status" className="office-editor-note">
           {textError}
-        </p>
+        </StatusNotice>
       ) : null}
       <div
         className="office-pdf-page-frame"
@@ -743,7 +744,11 @@ export default function OfficePdfEditor({
         tabIndex={-1}
         aria-label={interfaceCopy('PDF 第 {{v0}} 页阅读区', { v0: currentPage })}
       >
-        {!pdf && !error ? <p role="status">{interfaceCopy('正在载入 PDF 页面…')}</p> : null}
+        {!pdf && !error ? (
+          <StatusNotice as="p" tone="loading" role="status">
+            {interfaceCopy('正在载入 PDF 页面…')}
+          </StatusNotice>
+        ) : null}
         <div
           className={`office-pdf-page${placing ? ' is-placing' : ''}${
             selectingRegion ? ' is-selecting-region' : ''

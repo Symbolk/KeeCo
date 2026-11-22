@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import type { MeetingPoint, MeetingSource, SessionMeeting } from '@keeco/contracts';
 import { AudioLines, Play } from 'lucide-react';
@@ -20,7 +21,12 @@ export function MeetingEvidence({
   const sources = [...new Set(point.sources)]
     .map((position) => meeting.sources.find((source) => source.position === position))
     .filter((source): source is MeetingSource => !!source);
-  if (!sources.length) return <small>原文引用不可用</small>;
+  if (!sources.length)
+    return (
+      <StatusNotice as="small" tone="warning">
+        原文引用不可用
+      </StatusNotice>
+    );
   return (
     <Disclosure className="sess-meeting-evidence" data-meeting-point={JSON.stringify(point)}>
       <Disclosure.Summary>

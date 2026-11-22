@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useState } from 'react';
@@ -97,9 +98,14 @@ export function OfficeGenerationActivity({
             {reference.completedPages} / {reference.totalPages}
           </span>
         </header>
-        <p className="office-generation-status" role="status">
+        <StatusNotice
+          as="p"
+          tone={error ? 'warning' : 'loading'}
+          className="office-generation-status"
+          role="status"
+        >
           {error ? interfaceCopy('暂时无法读取文档大纲。') : interfaceCopy('正在读取文档大纲…')}
-        </p>
+        </StatusNotice>
         {error ? (
           <ControlButton
             className="office-generation-retry"

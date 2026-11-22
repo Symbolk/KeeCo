@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useFileReadOnlyPresentation } from '@keeco/shared/hooks/useFileReadOnlyPresentation';
 import { OfficeReadOnlyPreview } from './OfficeReadOnlyPreview';
@@ -315,7 +316,9 @@ function OfficePptProposalDecisionNotice({
 }) {
   useInterfaceLanguage();
   return (
-    <div
+    <StatusNotice
+      as="div"
+      tone="info"
       className={`office-ppt-proposal-decision${elevated ? ' is-elevated' : ''}`}
       role="status"
       aria-label={interfaceCopy('提案处理结果')}
@@ -323,7 +326,7 @@ function OfficePptProposalDecisionNotice({
     >
       <Check size={14} aria-hidden />
       <span>{message}</span>
-    </div>
+    </StatusNotice>
   );
 }
 
@@ -1448,9 +1451,9 @@ function EditableOfficeDocument({
         />
       ) : null}
       {session.recovered && dirty && !error ? (
-        <p role="status" className="office-upgrade-banner">
+        <StatusNotice as="p" tone="info" role="status" className="office-upgrade-banner">
           {interfaceCopy('已恢复未保存草稿')}
-        </p>
+        </StatusNotice>
       ) : null}
       {session.refreshError ? (
         <Alert
@@ -1502,12 +1505,12 @@ function EditableOfficeDocument({
         />
       ) : null}
       {inspect?.upgraded ? (
-        <p className="office-upgrade-banner" role="status">
+        <StatusNotice as="p" tone="info" className="office-upgrade-banner" role="status">
           {interfaceCopy('已从旧版 .')}
           {inspect.sourceFormat || 'office'} {interfaceCopy(' 升级为可编辑 ')}
           {format.toUpperCase()}
           {interfaceCopy('，版式可能简化。')}
-        </p>
+        </StatusNotice>
       ) : null}
       {staleFocusedSelection && document ? (
         <Alert
@@ -1659,23 +1662,23 @@ function EditableOfficeDocument({
                 <p>{interfaceCopy('正在打开文档…')}</p>
               </div>
             ) : !document ? (
-              <div className="office-preview-state">
+              <StatusNotice as="div" tone="warning" className="office-preview-state">
                 {interfaceCopy('无法打开这份文档，请重试。')}
-              </div>
+              </StatusNotice>
             ) : renderError ? (
-              <div className="office-preview-state" role="alert">
+              <StatusNotice as="div" tone="error" className="office-preview-state" role="alert">
                 <p>{renderError}</p>
                 <Button onClick={() => setRenderRetry((value) => value + 1)}>
                   {interfaceCopy('重试本页')}
                 </Button>
-              </div>
+              </StatusNotice>
             ) : format === 'pptx' && !slide && document.generation ? (
-              <div className="office-preview-state" role="status">
+              <StatusNotice as="div" tone="neutral" className="office-preview-state" role="status">
                 <p>{interfaceCopy('大纲已就绪，尚未生成页面。')}</p>
                 <Button onClick={() => setEditingOutline(true)}>
                   {interfaceCopy('查看模板与大纲')}
                 </Button>
-              </div>
+              </StatusNotice>
             ) : format === 'pptx' && !stageSvg ? (
               <div className="office-preview-state" role="status">
                 <Spin />

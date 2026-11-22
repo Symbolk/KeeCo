@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useRef, useState } from 'react';
 import { Button as TextButton, FilePicker } from '@keeco/components/basic';
@@ -91,7 +92,11 @@ export function OfficeWordInsertPicture({
         hidden
         onChange={(event) => void insert(event.target.files?.[0])}
       />
-      {notice ? <small role="status">{notice}</small> : null}
+      {notice ? (
+        <StatusNotice as="small" tone="info" role="status">
+          {notice}
+        </StatusNotice>
+      ) : null}
     </span>
   );
 }
@@ -266,7 +271,11 @@ export function OfficeWordPictureTools({
       <TextButton type="text" aria-label={interfaceCopy('结束图片编辑')} onClick={onClose}>
         <X size={14} aria-hidden />
       </TextButton>
-      {notice ? <small role="status">{notice}</small> : null}
+      {notice ? (
+        <StatusNotice as="small" tone="info" role="status">
+          {notice}
+        </StatusNotice>
+      ) : null}
     </div>
   );
 }

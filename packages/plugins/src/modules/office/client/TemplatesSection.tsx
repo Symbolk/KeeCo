@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { TemplateDocumentExcerpt } from './TemplateDocumentExcerpt';
 import { TemplateDetailHeader } from './TemplateDetailHeader';
 import { TemplatePageViewer } from './TemplatePageViewer';
@@ -575,14 +576,19 @@ export function OfficeTemplateLibraryPreview() {
   }, [attempt]);
   if (error)
     return (
-      <p role="alert">
+      <StatusNotice as="p" tone="error" role="alert">
         {error}{' '}
         <Button type="text" onClick={() => setAttempt(attempt + 1)}>
           {interfaceCopy('重试')}
         </Button>
-      </p>
+      </StatusNotice>
     );
-  if (!rows) return <p role="status">{interfaceCopy('正在读取')}</p>;
+  if (!rows)
+    return (
+      <StatusNotice as="p" tone="loading" role="status">
+        {interfaceCopy('正在读取')}
+      </StatusNotice>
+    );
   const examples = (['docx', 'xlsx', 'pptx'] as const).flatMap(
     (format) => rows.find((r) => r.format === format) ?? []
   );
@@ -1233,9 +1239,15 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
                 }}
               />
             </label>
-            {duplicateBrand && <p role="alert">{interfaceCopy('已有同名品牌，请使用其他名称')}</p>}
+            {duplicateBrand && (
+              <StatusNotice as="p" tone="error" role="alert">
+                {interfaceCopy('已有同名品牌，请使用其他名称')}
+              </StatusNotice>
+            )}
             {brandAccent.trim() && !accent ? (
-              <p role="alert">{interfaceCopy('强调色需为六位十六进制色值')}</p>
+              <StatusNotice as="p" tone="error" role="alert">
+                {interfaceCopy('强调色需为六位十六进制色值')}
+              </StatusNotice>
             ) : null}
             <div className="office-template-actions">
               <Button type="primary" htmlType="submit" loading={busy} disabled={busy || !canSave}>
@@ -1248,13 +1260,21 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
           </form>
         )}
         {brandError && (
-          <div role="alert">
+          <StatusNotice as="div" tone="error" role="alert">
             <p>{brandError}</p>
             <Button onClick={() => void openBrands()}>{interfaceCopy('重试')}</Button>
-          </div>
+          </StatusNotice>
         )}
-        {brands?.length === 0 && !brandFormOpen ? <p>{interfaceCopy('暂无品牌')}</p> : null}
-        {brands === null && !brandError ? <p role="status">{interfaceCopy('正在读取')}</p> : null}
+        {brands?.length === 0 && !brandFormOpen ? (
+          <StatusNotice as="p" tone="neutral">
+            {interfaceCopy('暂无品牌')}
+          </StatusNotice>
+        ) : null}
+        {brands === null && !brandError ? (
+          <StatusNotice as="p" tone="loading" role="status">
+            {interfaceCopy('正在读取')}
+          </StatusNotice>
+        ) : null}
         {brands && brands.length > 0 ? (
           <ul className="office-brand-list">
             {brands.map((row) => (
@@ -1265,7 +1285,9 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
                 {row.logo ? <span>{interfaceCopy('标志')}</span> : null}
                 {defaultBrandId === row.brandId ? (
                   <>
-                    <p role="status">{interfaceCopy('当前默认')}</p>
+                    <StatusNotice as="p" tone="info" role="status">
+                      {interfaceCopy('当前默认')}
+                    </StatusNotice>
                     <Button
                       type="text"
                       disabled={busy}
@@ -1287,7 +1309,11 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
             ))}
           </ul>
         ) : null}
-        {notice ? <p role="status">{notice}</p> : null}
+        {notice ? (
+          <StatusNotice as="p" tone="info" role="status">
+            {notice}
+          </StatusNotice>
+        ) : null}
       </div>
     );
   }
@@ -1299,7 +1325,9 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
           <Button type="text" onClick={() => selectTemplate(null)}>
             {interfaceCopy('返回')}
           </Button>
-          <p role="alert">{interfaceCopy('找不到这份模板')}</p>
+          <StatusNotice as="p" tone="error" role="alert">
+            {interfaceCopy('找不到这份模板')}
+          </StatusNotice>
         </div>
       );
     }
@@ -1409,8 +1437,16 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
         >
           <p>{interfaceCopy('撤销后不能再用此模板新建文档，已建文档不受影响。')}</p>
         </Modal>
-        {notice ? <p role="status">{notice}</p> : null}
-        {sameDefault ? <p role="status">{interfaceCopy('当前默认')}</p> : null}
+        {notice ? (
+          <StatusNotice as="p" tone="info" role="status">
+            {notice}
+          </StatusNotice>
+        ) : null}
+        {sameDefault ? (
+          <StatusNotice as="p" tone="info" role="status">
+            {interfaceCopy('当前默认')}
+          </StatusNotice>
+        ) : null}
         {selected.manifestStatus === 'pending' ? <p>{interfaceCopy('用途待确认')}</p> : null}
         {selected.variants.length > 1 ? (
           <section>
@@ -1443,17 +1479,19 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
           </section>
         ) : null}
         {(selected.format === 'pptx' || selected.kind === 'template') && currentPreview?.failed ? (
-          <div role="alert">
+          <StatusNotice as="div" tone="error" role="alert">
             <p>{interfaceCopy('此模板页暂不可预览')}</p>
             <Button onClick={() => setPreviewAttempt((value) => value + 1)}>
               {interfaceCopy('重试预览')}
             </Button>
-          </div>
+          </StatusNotice>
         ) : null}
         {(selected.format === 'pptx' || selected.kind === 'template') &&
         !printedSlides &&
         !currentPreview ? (
-          <p role="status">{interfaceCopy('正在读取预览')}</p>
+          <StatusNotice as="p" tone="loading" role="status">
+            {interfaceCopy('正在读取预览')}
+          </StatusNotice>
         ) : null}
         {selected.format === 'pptx' &&
           selected.manifestStatus !== 'pending' &&
@@ -1590,7 +1628,11 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
         description={
           <>
             {interfaceCopy('没有模板')}
-            {notice && <p role="status">{notice}</p>}
+            {notice && (
+              <StatusNotice as="p" tone="info" role="status">
+                {notice}
+              </StatusNotice>
+            )}
           </>
         }
         actions={catalogActions}
@@ -1648,12 +1690,20 @@ export function TemplatesSection({ project }: Pick<SurfaceProps, 'project'> = {}
           />
         )}
       </ListToolbar>
-      {notice && <p role="status">{notice}</p>}
+      {notice && (
+        <StatusNotice as="p" tone="info" role="status">
+          {notice}
+        </StatusNotice>
+      )}
       {!visible.length && (
         <ContentState
           layout={stateLayout}
           title={interfaceCopy('模板')}
-          description={<span role="status">{interfaceCopy('没有匹配的结果')}</span>}
+          description={
+            <StatusNotice as="span" tone="neutral" role="status">
+              {interfaceCopy('没有匹配的结果')}
+            </StatusNotice>
+          }
           actions={<Button onClick={() => setSearch('')}>{interfaceCopy('清除搜索')}</Button>}
         />
       )}

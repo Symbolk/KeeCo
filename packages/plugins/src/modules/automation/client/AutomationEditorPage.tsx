@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import type { AutomationResourceChoice, AutomationResourceRef } from '@keeco/automation/contracts';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
@@ -267,9 +268,9 @@ export function AutomationEditorPage({
   return (
     <form className="automation-editor-page" onSubmit={(event) => void save(event)} noValidate>
       {error || submitError ? (
-        <div className="automation-form-error" role="alert">
+        <StatusNotice as="div" tone="error" className="automation-form-error" role="alert">
           {interfaceCopy(error || submitError || '')}
-        </div>
+        </StatusNotice>
       ) : null}
 
       <Form
@@ -609,10 +610,10 @@ function FrequencyEditor({
           }
         />
         {scopes.isError && (
-          <div role="alert">
+          <StatusNotice as="div" tone="error" role="alert">
             {interfaceCopy('记忆范围读取失败')}{' '}
             <Button onClick={() => void scopes.refetch()}>{interfaceCopy('重试')}</Button>
-          </div>
+          </StatusNotice>
         )}
       </div>
     );

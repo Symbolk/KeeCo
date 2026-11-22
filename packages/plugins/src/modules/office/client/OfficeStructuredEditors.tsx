@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
   OfficeWordText,
@@ -2332,9 +2333,14 @@ export function OfficeTextEditor({
       }}
     >
       {selectionEditError ? (
-        <p role="status" className="office-annotation-feedback is-warning">
+        <StatusNotice
+          as="p"
+          tone="error"
+          role="status"
+          className="office-annotation-feedback is-warning"
+        >
           {selectionEditError}
-        </p>
+        </StatusNotice>
       ) : null}
       <OfficeWordSelectionActions
         root={wordRoot}
@@ -2450,7 +2456,12 @@ export function OfficeTextEditor({
         }
         toolbarNotice={
           formatPainter ? (
-            <span role="status" className="office-format-painter-notice">
+            <StatusNotice
+              as="span"
+              tone="info"
+              role="status"
+              className="office-format-painter-notice"
+            >
               {formatPainter.repeat ? interfaceCopy('连续格式刷') : interfaceCopy('格式刷')}
               {interfaceCopy('：选择目标文字应用 · Esc 取消')}
               <TextButton
@@ -2476,7 +2487,7 @@ export function OfficeTextEditor({
               >
                 {interfaceCopy('取消')}
               </TextButton>
-            </span>
+            </StatusNotice>
           ) : undefined
         }
         pictureTool={pictureTool}
@@ -2955,7 +2966,12 @@ export function OfficeSheetEditor({
     draggingCells.current = undefined;
     setEditingCell(undefined);
   }, [active, sheet?.sheetId]);
-  if (!sheet) return <p>{interfaceCopy('暂无工作表')}</p>;
+  if (!sheet)
+    return (
+      <StatusNotice as="p" tone="neutral">
+        {interfaceCopy('暂无工作表')}
+      </StatusNotice>
+    );
   const selectedCellCount = range
     ? (range.right - range.left + 1) * (range.bottom - range.top + 1)
     : 0;
@@ -3509,7 +3525,9 @@ export function OfficeSheetEditor({
         />
       </div>
       {clipboard.state.kind !== 'idle' ? (
-        <div
+        <StatusNotice
+          as="div"
+          tone={clipboard.state.kind === 'error' ? 'error' : 'info'}
           className="office-grid-status office-grid-copy-status"
           role={clipboard.state.kind === 'error' ? 'alert' : 'status'}
         >
@@ -3534,20 +3552,20 @@ export function OfficeSheetEditor({
           ) : (
             clipboard.state.message
           )}
-        </div>
+        </StatusNotice>
       ) : null}
       {addressError ? (
-        <p className="office-grid-status" role="alert">
+        <StatusNotice as="p" tone="error" className="office-grid-status" role="alert">
           {addressError}
-        </p>
+        </StatusNotice>
       ) : null}
       {sheetWindow.loading ? (
-        <p className="office-grid-status" role="status">
+        <StatusNotice as="p" tone="loading" className="office-grid-status" role="status">
           {interfaceCopy('正在加载此区域…')}
-        </p>
+        </StatusNotice>
       ) : null}
       {sheetWindow.error ? (
-        <div className="office-grid-status" role="alert">
+        <StatusNotice as="div" tone="error" className="office-grid-status" role="alert">
           {sheetWindow.error}
           <TextButton
             autoInsertSpace={false}
@@ -3557,7 +3575,7 @@ export function OfficeSheetEditor({
           >
             {interfaceCopy('重试加载此区域')}
           </TextButton>
-        </div>
+        </StatusNotice>
       ) : null}
       <div
         ref={gridScroll}

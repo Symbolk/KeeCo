@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import type { ReactNode } from 'react';
 import type { DocxBlock } from '@keeco/shared/api/types/office';
 import { wordTextStyle } from './OfficeWordStyle';
@@ -47,7 +48,9 @@ export function OfficeWordContent({
               .map(({ image, index }) => (
                 <span key={index} className="office-word-inline-image">
                   {renderImage?.(image, index) ?? (
-                    <span role="status">此处包含原件图片，请下载查看。</span>
+                    <StatusNotice as="span" tone="info" role="status">
+                      此处包含原件图片，请下载查看。
+                    </StatusNotice>
                   )}
                 </span>
               ))}

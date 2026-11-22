@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as TextButton, Popover } from '@keeco/components/basic';
 import { TextInput } from '@keeco/components/basic/TextFields';
@@ -170,16 +171,26 @@ export function OfficePptFindReplace({
           </ChoiceInput>
         </div>
         {notice ? (
-          <span className="office-ppt-find-notice" role="status">
+          <StatusNotice as="span" tone="info" className="office-ppt-find-notice" role="status">
             {notice}
-          </span>
+          </StatusNotice>
         ) : null}
       </div>
-      {tooLong ? <span role="status">{interfaceCopy('查找内容最多 256 个字符')}</span> : null}
-      {search.unsafe ? (
-        <span role="status">{interfaceCopy('命中包含不可安全替换的文字，请缩小范围')}</span>
+      {tooLong ? (
+        <StatusNotice as="span" tone="info" role="status">
+          {interfaceCopy('查找内容最多 256 个字符')}
+        </StatusNotice>
       ) : null}
-      {session.dirty ? <span role="status">{interfaceCopy('请先保存当前草稿')}</span> : null}
+      {search.unsafe ? (
+        <StatusNotice as="span" tone="info" role="status">
+          {interfaceCopy('命中包含不可安全替换的文字，请缩小范围')}
+        </StatusNotice>
+      ) : null}
+      {session.dirty ? (
+        <StatusNotice as="span" tone="info" role="status">
+          {interfaceCopy('请先保存当前草稿')}
+        </StatusNotice>
+      ) : null}
     </div>
   );
 

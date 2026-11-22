@@ -120,7 +120,7 @@ it.each(['新标签页', '收起标签页'])(
     fireEvent.input(editor);
     fireEvent.click(screen.getByRole('button', { name: '工具栏切换' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: '专业工具栏' }));
-    fireEvent.click(screen.getByRole('button', { name: '加粗' }));
+    fireEvent.click(screen.getByLabelText('加粗', { selector: 'button' }));
     const pages = mounted.container.querySelector<HTMLElement>('.office-word-pages')!;
     pages.scrollTop = 680;
     pages.scrollLeft = 12;
@@ -137,7 +137,9 @@ it.each(['新标签页', '收起标签页'])(
     expect(editor.textContent).toBe('前文草稿后文');
     expect(pages.scrollTop).toBe(680);
     expect(pages.scrollLeft).toBe(12);
-    expect(screen.getByRole('button', { name: '加粗' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByLabelText('加粗', { selector: 'button' }).getAttribute('aria-pressed')).toBe(
+      'true'
+    );
     expect(vi.mocked(invokeOffice).mock.calls.some(([op]) => op === 'transact')).toBe(false);
   },
   15_000

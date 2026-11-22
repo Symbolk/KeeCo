@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
   Select as AntSelect,
@@ -1710,8 +1711,7 @@ export function OfficePptEditor({
   // are stable across locales, so they identify the active entry.
   const activeThemeId = inspect?.theme
     ? Object.entries(themes).find(
-        ([, info]) =>
-          info.ink === inspect.theme?.ink && info.accent === inspect.theme?.accent
+        ([, info]) => info.ink === inspect.theme?.ink && info.accent === inspect.theme?.accent
       )?.[0]
     : undefined;
   // Keep the gallery mounted while locked so an in-flight command disables the
@@ -2616,7 +2616,9 @@ export function OfficePptEditor({
             );
           })}
           {handoffNotice ? (
-            <div
+            <StatusNotice
+              as="div"
+              tone="info"
               className="office-ppt-handoff-notice"
               role="status"
               aria-label={interfaceCopy('操作提示')}
@@ -2624,7 +2626,7 @@ export function OfficePptEditor({
             >
               <Sparkles size={13} aria-hidden />
               {handoffNotice}
-            </div>
+            </StatusNotice>
           ) : null}
           {reviewOverlay}
         </div>

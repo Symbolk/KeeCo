@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
   Select as AntSelect,
@@ -301,7 +302,11 @@ export function OfficePptAdvancedTools({
           </div>
         ) : null}
       </OfficePptToolbarFrame>
-      {session.layoutNotice ? <p role="status">{session.layoutNotice}</p> : null}
+      {session.layoutNotice ? (
+        <StatusNotice as="p" tone="info" role="status">
+          {session.layoutNotice}
+        </StatusNotice>
+      ) : null}
       {notesOpen ? (
         <label className="office-speaker-notes">
           <span>{interfaceCopy('本页演讲者备注')}</span>

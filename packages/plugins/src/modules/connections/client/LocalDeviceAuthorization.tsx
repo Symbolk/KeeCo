@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { CapabilityRecordHeader } from '@keeco/components/advanced/market/PluginDetailLayout';
 import { SpectrumIcon } from '@keeco/shared/icons/SpectrumIcon';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -281,7 +282,9 @@ export function LocalDeviceAuthorization({
                 }
               />
             ) : (
-              <p role="status">{interfaceCopy('等待授权确认…')}</p>
+              <StatusNotice as="p" tone="loading" role="status">
+                {interfaceCopy('等待授权确认…')}
+              </StatusNotice>
             )}
           </>
         )}

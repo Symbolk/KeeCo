@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { EditableText, NonEditableInline } from '@keeco/components/basic';
 import {
@@ -238,9 +239,9 @@ export function OfficeWordText(
       >
         <OfficeWordContent block={props.block} renderImage={props.renderImage} />
         {props.block.text ? (
-          <small className="office-word-object-notice">
+          <StatusNotice as="small" tone="info" className="office-word-object-notice">
             {interfaceCopy('含图片的段落暂为只读，原件内容已保留。')}
-          </small>
+          </StatusNotice>
         ) : null}
       </div>
     );

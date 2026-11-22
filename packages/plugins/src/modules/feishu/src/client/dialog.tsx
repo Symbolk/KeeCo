@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
   ConnectionDialogTitle,
   DisconnectAccountButton
@@ -200,9 +201,17 @@ export function FeishuConnectionDialog({
       mask={{ closable: !busy }}
       footer={null}
     >
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <StatusNotice as="p" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      )}
       {!status ? (
-        !error && <p role="status">正在读取…</p>
+        !error && (
+          <StatusNotice as="p" tone="loading" role="status">
+            正在读取…
+          </StatusNotice>
+        )
       ) : (
         <>
           {editingApp ? (
@@ -285,11 +294,11 @@ export function FeishuConnectionDialog({
               )}
               {awaiting && (
                 <div className="feishu-connection-actions">
-                  <span role="status">
+                  <StatusNotice as="span" tone="info" role="status">
                     {status.authorizationStage === 'application'
                       ? '等待飞书应用配置'
                       : '等待飞书授权'}
-                  </span>
+                  </StatusNotice>
                   {status.authorizationStage === 'consent' && (
                     <span>
                       {renewAccount?.requestedScopes?.length
@@ -317,7 +326,11 @@ export function FeishuConnectionDialog({
                   </Button>
                 </div>
               )}
-              {status.phase === 'failed' && <p role="status">授权未完成，请重试</p>}
+              {status.phase === 'failed' && (
+                <StatusNotice as="p" tone="info" role="status">
+                  授权未完成，请重试
+                </StatusNotice>
+              )}
               {!renewAccount &&
                 status.connections.map((connection) => (
                   <div key={connection.id} className="feishu-connection-row">
@@ -425,7 +438,11 @@ export function FeishuConnectionDialog({
           重试
         </Button>
       )}
-      {busy && <p role="status">正在处理…</p>}
+      {busy && (
+        <StatusNotice as="p" tone="loading" role="status">
+          正在处理…
+        </StatusNotice>
+      )}
     </Modal>
   );
 }

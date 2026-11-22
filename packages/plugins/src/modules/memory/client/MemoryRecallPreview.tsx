@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import './MemoryRecallPreview.css';
 import { Eye } from 'lucide-react';
 import { useSurfaceSignal } from '@keeco/shared/pluginUI/index';
@@ -120,7 +121,11 @@ export function MemoryRecallPreview({ scopes }: { scopes: MemoryScopeView[] }) {
             )}
           </p>
         </form>
-        {error ? <p role="alert">{error}</p> : null}
+        {error ? (
+          <StatusNotice as="p" tone="error" role="alert">
+            {error}
+          </StatusNotice>
+        ) : null}
         {preview?.records.map((r) => (
           <section className="memory-recall-result" key={`${r.scope.kind}:${r.scope.id}`}>
             <h2>{scopes.find((s) => s.kind === r.scope.kind && s.id === r.scope.id)?.label}</h2>

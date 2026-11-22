@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   peekAgendaRecording,
@@ -66,13 +67,17 @@ export default function AgendaHandoff({
     setError('');
     setLoadError('');
     setLaunchRequested(false);
-    void apiGet<{ event: AgendaEvent | null; nativeLaunch: boolean }>(
-      `/api/v1/meeting-agenda/sessions/${encodeURIComponent(sessionId)}`
-    )
+    void apiGet<{ meetingSession: boolean }>('/api/v1/meeting-agenda/capability')
+      .then((capability) => {
+        if (stopped || !current() || capability.meetingSession !== true) return null;
+        return apiGet<{ event: AgendaEvent | null; nativeLaunch: boolean }>(
+          `/api/v1/meeting-agenda/sessions/${encodeURIComponent(sessionId)}`
+        );
+      })
       .then((value) => {
         if (!stopped && current())
           setHandoff(
-            value.event ? { event: value.event, nativeLaunch: value.nativeLaunch } : undefined
+            value?.event ? { event: value.event, nativeLaunch: value.nativeLaunch } : undefined
           );
       })
       .catch((cause) => {
@@ -100,10 +105,10 @@ export default function AgendaHandoff({
   }, [handoff, meeting.busy, meeting.recording, subjectId, sessionId]);
   if (loadError)
     return (
-      <section className="meeting-agenda-handoff" role="alert">
+      <StatusNotice as="section" tone="error" className="meeting-agenda-handoff" role="alert">
         <span>{loadError}</span>
         <Button onClick={() => setAttempt((value) => value + 1)}>重试</Button>
-      </section>
+      </StatusNotice>
     );
   if (!handoff) return null;
   async function join(request?: AgendaRecordingRequest) {
@@ -153,12 +158,20 @@ export default function AgendaHandoff({
         </p>
       </div>
       {launchRequested && (
-        <p role="status">
+        <StatusNotice as="p" tone="loading" role="status">
           请在会议应用中确认加入 · {meeting.recording ? '正在录制' : '尚未开始录制'}。
-        </p>
+        </StatusNotice>
       )}
-      {error && <p role="alert">{error}</p>}
-      {meeting.startError && <p role="alert">会议录制未启动：{meeting.startError}</p>}
+      {error && (
+        <StatusNotice as="p" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      )}
+      {meeting.startError && (
+        <StatusNotice as="p" tone="error" role="alert">
+          会议录制未启动：{meeting.startError}
+        </StatusNotice>
+      )}
       {handoff.event.joinUrl ? (
         <Button
           type="primary"

@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { CommunityAuthorization } from './CommunityAuthorization';
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
@@ -46,15 +47,17 @@ export function CommunityAccount({
   return (
     <Space wrap>
       {status.reconnectRequired && (
-        <span role="status">{copy('社区授权已失效，请重新授权。')}</span>
+        <StatusNotice as="span" tone="warning" role="status">
+          {copy('社区授权已失效，请重新授权。')}
+        </StatusNotice>
       )}
       {remaining <= 7 * 86400000 && (
-        <span role="status">
+        <StatusNotice as="span" tone="info" role="status">
           {copy(
             remaining <= 0 ? '灵玑授权已到期，请重新授权。' : '灵玑授权即将到期，可在社区续期。'
           )}{' '}
           {expiry}
-        </span>
+        </StatusNotice>
       )}
       <Button onClick={() => setOpen(true)}>
         {status.account ? status.account.username : copy('关联社区账号')}
@@ -95,9 +98,9 @@ export function CommunityAccount({
         onClose={() => setPublisherId(undefined)}
       >
         {receipt ? (
-          <p role="status">
+          <StatusNotice as="p" tone="success" role="status">
             {copy('提交成功，等待社区审核')} · {receipt}
-          </p>
+          </StatusNotice>
         ) : (
           <Form
             form={form}
@@ -150,7 +153,11 @@ export function CommunityAccount({
             <Button type="primary" htmlType="submit" loading={publish.isPending}>
               {copy('提交社区审核')}
             </Button>
-            {publish.isError && <p role="alert">{publish.error.message}</p>}
+            {publish.isError && (
+              <StatusNotice as="p" tone="error" role="alert">
+                {publish.error.message}
+              </StatusNotice>
+            )}
           </Form>
         )}
       </Drawer>

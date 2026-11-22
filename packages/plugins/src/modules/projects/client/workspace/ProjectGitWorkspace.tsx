@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ProjectRecoveryPanel } from './ProjectRecoveryPanel';
 import { RepositoryBrowserDialog } from '@keeco/plugins/projects/client/RepositoryBrowserDialog';
@@ -409,9 +410,9 @@ function ProjectGitView({
       )}
       <div className="workspace-git-content">
         {(loadingStatus || loadingDiff) && patch !== undefined && (
-          <p className="workspace-git-refreshing" role="status">
+          <StatusNotice as="p" tone="loading" className="workspace-git-refreshing" role="status">
             {interfaceCopy('正在刷新…')}
-          </p>
+          </StatusNotice>
         )}
         <ProjectRecoveryPanel projectId={projectId} revision={reload} />
         {status && (
@@ -429,24 +430,35 @@ function ProjectGitView({
         {!!indexReview?.blockedPaths.some(
           (path) => !entries.some((entry) => entry.path === path && entry.conflicted)
         ) && (
-          <p className="workspace-file-notice">
+          <StatusNotice as="p" tone="warning" className="workspace-file-notice">
             {interfaceCopy('部分文件无法在此暂存，请检查文件访问权限或文件大小。')}
-          </p>
+          </StatusNotice>
         )}
         {(indexError || indexUnavailable) && (
-          <p role="alert" className="workspace-file-error">
+          <StatusNotice
+            as="p"
+            tone={indexError ? 'error' : 'warning'}
+            role="alert"
+            className="workspace-file-error"
+          >
             {indexError || indexUnavailable}
-          </p>
+          </StatusNotice>
         )}
         {indexBusy ? (
-          <p role="status">{interfaceCopy('正在更新暂存区…')}</p>
+          <StatusNotice as="p" tone="loading" role="status">
+            {interfaceCopy('正在更新暂存区…')}
+          </StatusNotice>
         ) : (
-          indexNotice && <p role="status">{indexNotice}</p>
+          indexNotice && (
+            <StatusNotice as="p" tone="info" role="status">
+              {indexNotice}
+            </StatusNotice>
+          )
         )}
         {error ? (
-          <p role="alert" className="workspace-file-error">
+          <StatusNotice as="p" tone="error" role="alert" className="workspace-file-error">
             {error}
-          </p>
+          </StatusNotice>
         ) : history ? (
           log ? (
             <ul className="workspace-git-log">
@@ -457,10 +469,18 @@ function ProjectGitView({
               )}
             </ul>
           ) : (
-            <p role="status">{interfaceCopy('读取历史…')}</p>
+            <StatusNotice as="p" tone="info" role="status">
+              {interfaceCopy('读取历史…')}
+            </StatusNotice>
           )
         ) : selectedConflict && !loadingStatus ? (
-          <Suspense fallback={<p role="status">{interfaceCopy('加载冲突视图…')}</p>}>
+          <Suspense
+            fallback={
+              <StatusNotice as="p" tone="loading" role="status">
+                {interfaceCopy('加载冲突视图…')}
+              </StatusNotice>
+            }
+          >
             <ProjectGitConflictView
               key={`${projectId}:${selectedConflict}:${revision}`}
               projectId={projectId}
@@ -476,7 +496,9 @@ function ProjectGitView({
             />
           </Suspense>
         ) : patch === undefined ? (
-          <p role="status">{interfaceCopy('读取差异…')}</p>
+          <StatusNotice as="p" tone="info" role="status">
+            {interfaceCopy('读取差异…')}
+          </StatusNotice>
         ) : patch ? (
           <>
             <ProjectDiffViewer
@@ -488,13 +510,13 @@ function ProjectGitView({
             />
           </>
         ) : (
-          <p className="workspace-file-notice">
+          <StatusNotice as="p" tone="info" className="workspace-file-notice">
             {!entries.length
               ? interfaceCopy('工作区干净')
               : selection.staged
                 ? interfaceCopy('没有已暂存的差异')
                 : interfaceCopy('没有已跟踪文件的未暂存差异')}
-          </p>
+          </StatusNotice>
         )}
       </div>
     </div>

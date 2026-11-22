@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useId, useState } from 'react';
 import { Button, ChoiceCard, Modal } from '@keeco/components/basic';
 import type { AgendaSeriesScope } from '@keeco/contracts';
@@ -52,7 +53,9 @@ export function SeriesScopeDialog({
       }
     >
       {impact ? (
-        <p role="alert">{impact}</p>
+        <StatusNotice as="p" tone="error" role="alert">
+          {impact}
+        </StatusNotice>
       ) : (
         <div
           className="keeco-agenda-series-options"
@@ -73,7 +76,11 @@ export function SeriesScopeDialog({
           ))}
         </div>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <StatusNotice as="p" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      )}
     </Modal>
   );
 }

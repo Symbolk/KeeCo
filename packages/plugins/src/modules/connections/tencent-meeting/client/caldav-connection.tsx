@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
   ConnectionDialogTitle,
   DisconnectAccountButton
@@ -120,17 +121,19 @@ export function CaldavConnectionDialog({
       }
     >
       {error && (
-        <div role="alert">
+        <StatusNotice as="div" tone="error" role="alert">
           <p>{error}</p>
           {retryLoad && (
             <Button type="text" disabled={busy} onClick={() => void run(async () => {}, 'reload')}>
               重试
             </Button>
           )}
-        </div>
+        </StatusNotice>
       )}
       {!connections && !error ? (
-        <p role="status">正在读取…</p>
+        <StatusNotice as="p" tone="loading" role="status">
+          正在读取…
+        </StatusNotice>
       ) : (
         <>
           <form
@@ -230,7 +233,11 @@ export function CaldavConnectionDialog({
               {selected && (
                 <section aria-label="选择日历">
                   <p>同步范围：过去 1 天至未来 30 天</p>
-                  {!calendars.length && <p>暂无可读取的日历</p>}
+                  {!calendars.length && (
+                    <StatusNotice as="p" tone="neutral">
+                      暂无可读取的日历
+                    </StatusNotice>
+                  )}
                   {calendars.map((calendar) => (
                     <div key={calendar.id} className="tencent-connection-row">
                       <span>{calendar.title}</span>

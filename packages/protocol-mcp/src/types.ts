@@ -132,19 +132,35 @@ export class McpBoundaryError extends Error {
     this.name = 'McpBoundaryError';
   }
 }
-export function canonical(value: unknown): string {
+function canonicalize(value: unknown, ancestors: Set<object>): string {
   if (typeof value === 'number' && !Number.isFinite(value))
     throw new McpBoundaryError('invalid_json');
+  // JSON.stringify throws a native TypeError for BigInt. Reject it here so
+  // every non-JSON value surfaces as the same typed boundary error.
+  if (typeof value === 'bigint') throw new McpBoundaryError('invalid_json');
   if (value === null || typeof value !== 'object') {
     const encoded = JSON.stringify(value);
     if (encoded === undefined) throw new McpBoundaryError('invalid_json');
     return encoded;
   }
-  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
-  return `{${Object.entries(value)
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`)
-    .join(',')}}`;
+  // A cycle used to recurse until the stack overflowed (RangeError). Tracking
+  // only the active ancestor chain rejects cycles while still allowing the
+  // same object to appear in sibling positions.
+  if (ancestors.has(value)) throw new McpBoundaryError('invalid_json');
+  ancestors.add(value);
+  try {
+    if (Array.isArray(value))
+      return `[${value.map((item) => canonicalize(item, ancestors)).join(',')}]`;
+    return `{${Object.entries(value)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([k, v]) => `${JSON.stringify(k)}:${canonicalize(v, ancestors)}`)
+      .join(',')}}`;
+  } finally {
+    ancestors.delete(value);
+  }
+}
+export function canonical(value: unknown): string {
+  return canonicalize(value, new Set());
 }
 export const digest = (value: unknown): string =>
   createHash('sha256').update(canonical(value)).digest('hex');

@@ -177,7 +177,10 @@ export async function mountModelRouting(options: {
         defaultKey: routingKey(primary),
         allowUnknownDefaultCapacity: true,
         inputTokens: Math.max(1, Buffer.byteLength(request.prompt, 'utf8')),
-        outputTokens: Math.min(4096, primary.maxOutputTokens ?? 4096),
+        // Cost compares a common estimated response. Ordered selection only needs
+        // room to start the response; dispatch enforces actual generation limits.
+        outputTokens:
+          settings.strategy === 'priority' ? 1 : Math.min(4096, primary.maxOutputTokens ?? 4096),
         requiredCapabilities: primary.modelFeatures,
         minimumSavingsRatio: settings.minimumSavingsRatio,
         candidates: rows

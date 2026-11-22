@@ -79,7 +79,12 @@ export class ModelRoutingService extends Service implements SessionModelSelectio
     const input = await this.options.candidates(
       previous ? { ...request, explicitKey: previous.applied.key } : request,
       previous
-        ? { ...settings, candidates: [...new Set([...settings.candidates, previous.applied.key])] }
+        ? {
+            ...settings,
+            strategy:
+              previous.applied.receipt.id === PRIORITY_MODEL_SELECTION.id ? 'priority' : 'cost',
+            candidates: [...new Set([...settings.candidates, previous.applied.key])]
+          }
         : settings
     );
     active.throwIfAborted();

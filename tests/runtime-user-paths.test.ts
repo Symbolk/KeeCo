@@ -150,7 +150,7 @@ it('routes authorized enterprise models by scoped identity, saved order and adve
     router.select(
       {
         role: 'main',
-        prompt: 'hello',
+        prompt: 'x'.repeat(100),
         explicitKey,
         requireMatchingParameterProfile,
         idempotencyKey,
@@ -168,6 +168,8 @@ it('routes authorized enterprise models by scoped identity, saved order and adve
   expect((await app.inject({ url })).json().recent[0].selected.key).toBe(partial.modelId);
   expect((await save(1, 'auto')).statusCode).toBe(200);
   expect(await decide('auto')).toMatchObject({ key: partial.modelId, reason: 'priority' });
+  rows = [baseline, { ...partial, contextLength: 2048, maxOutputTokens: 128 }, tooSmall];
+  expect((await decide('short-output'))?.key).toBe(partial.modelId);
   expect(await decide('explicit', baseline.modelId)).toBeNull();
   expect((await decide('with-controls', 'auto', true))?.key).toBe(baseline.modelId);
   rows = [baseline, tooSmall];

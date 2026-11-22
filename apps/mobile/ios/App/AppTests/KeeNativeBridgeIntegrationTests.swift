@@ -3304,6 +3304,156 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
    * bridge outcome + first-observed text) is ALWAYS attached — success
    * included. Still NOT a product-startup acceptance claim.
    */
+  private final class AcceptanceRouteObserver: KeeCoBridgeViewController, WKScriptMessageHandler {
+    override func capacitorDidLoad() {
+      super.capacitorDidLoad()
+      let content = webView!.configuration.userContentController
+      content.add(self, name: "acceptanceFailure")
+      content.addUserScript(WKUserScript(source: """
+        window.unsupportedTestRoutes=[];
+        const nativePromise=Capacitor.nativePromise;
+        Capacitor.nativePromise=function(plugin,method,args) {
+          return nativePromise.call(this,plugin,method,args).then(reply=>{
+            const request=args?.envelope?.payload;
+            const result=reply?.result?.result ?? reply?.result;
+            if(request?.action==='sessions-request' && (result?.ok===false || result?.status>=400))
+              window.webkit.messageHandlers.acceptanceFailure.postMessage({path:request.input?.path,query:request.input?.query,bodyKeys:Object.keys(request.input?.body??{}),code:result.code??result.body?.error?.code??'remote_refused'});
+            return reply;
+          });
+        };
+        window.Response = new Proxy(window.Response, { construct(target,args) {
+          const response=Reflect.construct(target,args);
+          if(response.status>=400 && typeof args[0]==='string') {
+            try {const error=JSON.parse(args[0]).error;
+              if(error?.code) {const diagnostic={code:error.code,path:error.path?.split('?')[0]};
+                window.webkit.messageHandlers.acceptanceFailure.postMessage(diagnostic);
+                if(error.code==='mobile_native_unavailable') window.unsupportedTestRoutes.push(diagnostic.path);
+              }
+            }catch{}
+          }
+          return response;
+        }});
+        """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    }
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+      print("PEER_UI_API_FAILURE", message.body)
+    }
+  }
+
+  func testPhoneCreatesConversationWithRealModel() throws {
+    let environment = ProcessInfo.processInfo.environment
+    guard let origin = environment["KEECO_PEER_FIXTURE_ORIGIN"],
+      let token = environment["KEECO_PEER_CONTROL_TOKEN"], token.count >= 32,
+      let url = URL(string: origin), url.scheme == "http", let host = url.host,
+      host == "127.0.0.1" || host.hasPrefix("192.168.") || host.hasPrefix("10.")
+    else { throw XCTSkip("isolated authorized real-model fixture required") }
+    var request = URLRequest(url: URL(string: origin + "/native-config")!)
+    request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+    let network = URLSession(configuration: .ephemeral)
+    defer { network.invalidateAndCancel() }
+    let loaded = expectation(description: "authorized model configuration")
+    var config: [String: Any]?
+    network.dataTask(with: request) { data, response, _ in
+      if (response as? HTTPURLResponse)?.statusCode == 200, let data {
+        config = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+      }
+      loaded.fulfill()
+    }.resume()
+    wait(for: [loaded], timeout: 20)
+    let model = try XCTUnwrap(config)
+    let (container, root) = try makeContainer(label: "phone-real-conversation")
+    let keychain = makeAcceptanceKeychain(root: root)
+    let transport = URLSessionConfiguration.ephemeral
+    transport.protocolClasses = [ChatProviderFixture.self]
+    let owned = registerOwnedRuntime(RuntimeFixture(runtime: KeeTrustedRuntime(container: container,
+      keychainStore: keychain, nativeVault: KeeCredentialVault(keychainStore: keychain), networkConfiguration: transport)), root: root)
+    try startAndWait(owned)
+    let box = try makeLoadedController(runtime: owned, makeController: { AcceptanceRouteObserver() }, attachVisibleWindow: true)
+    let web = try XCTUnwrap(box.webView)
+    defer { web.configuration.userContentController.removeScriptMessageHandler(forName: "acceptanceFailure") }
+    func call(_ operation: String, _ payload: [String: Any]? = nil) throws -> [String: Any] {
+      let reply = try bridgeRequest(web, envelope: envelope(operation: operation, payload: payload, minor: 13))
+      guard case .result(let value) = reply, let result = value["result"] as? [String: Any], result["ok"] as? Bool != false
+      else { XCTFail("Real conversation operation failed: \(operation)"); throw PreparationError.observationTimedOut }
+      return result
+    }
+    func evaluate(_ script: String) -> Bool {
+      evaluateJSONObject(web, "JSON.stringify({ok:Boolean(\(script))})")?["ok"] as? Bool == true
+    }
+    func waitFor(_ predicate: String, timeout: TimeInterval = 30) throws {
+      guard spinMainLoop(until: { evaluate(predicate) }, timeout: timeout) else {
+        print("PHONE_LOCAL_UI_FAILURE", evaluateJSONObject(web, "JSON.stringify({path:location.pathname,text:document.body.innerText.slice(0,1800)})") ?? [:])
+        XCTFail("Real conversation page did not reach: \(predicate)")
+        throw PreparationError.observationTimedOut
+      }
+    }
+    let provider = try call("model.provider.save", ["providerKey":"phone-real-model", "name":"验收模型", "baseUrl":"https://chat.isolated.invalid/real/v1", "apiKey":model["apiKey"]!])
+    _ = try call("model.model.save", ["providerId":(provider["provider"] as! [String: Any])["id"]!, "modelId":model["modelId"]!, "displayName":"验收模型"])
+    _ = try call("model.settings.save", ["defaultModelId":model["modelId"]!])
+    _ = evaluate("(window.beforeModelReload=true,true)")
+    web.reload()
+    try waitFor("!window.beforeModelReload && document.querySelector('.mobile-home-composer textarea')")
+    _ = evaluate("(document.querySelector('.personal-welcome')?.closest('[role=dialog]')?.querySelector('.ant-modal-close')?.click(),true)")
+    let input = "Array.from(document.querySelectorAll('.mobile-home-composer textarea')).find(e=>!e.disabled && e.getClientRects().length>0 && !e.closest('[hidden],[aria-hidden=true]'))"
+    try waitFor(input)
+    let prompt = "请用两段简短的中文说明海洋潮汐为什么每天发生，不要调用工具。"
+    _ = evaluate("(() => {const input=\(input); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,\(jsLiteral(prompt))); input.dispatchEvent(new Event('input',{bubbles:true})); return true;})()")
+    try waitFor("(\(input))?.value === \(jsLiteral(prompt))")
+    try waitFor("document.querySelector('.mobile-home-composer button[aria-label=发送]:not(:disabled)')")
+    _ = evaluate("(document.querySelector('.mobile-home-composer button[aria-label=发送]').click(),true)")
+    try waitFor("location.pathname.startsWith('/session/')")
+    try waitFor("Array.from(document.querySelectorAll('.sess-message[data-role=agent] .sess-message-bubble')).some(e=>e.textContent.length>30)", timeout: 150)
+    let sessionId = try XCTUnwrap(evaluateJSONObject(web, "JSON.stringify({id:location.pathname.split('/').pop()})")?["id"] as? String)
+    XCTAssertTrue(spinMainLoop(until: {
+      let events = (try? call("session.events", ["sessionId":sessionId])["events"]) as? [[String: Any]] ?? []
+      return events.contains { $0["type"] as? String == "run.settled" }
+    }, timeout: 90), "The real native model run must settle")
+    let reply = try XCTUnwrap(evaluateJSONObject(web, "JSON.stringify({text:Array.from(document.querySelectorAll('.sess-message[data-role=agent] .sess-message-bubble')).map(e=>e.textContent).join('').slice(0,100)})")?["text"] as? String)
+    _ = evaluate("(window.beforeReplyReload=true,true)")
+    web.reload()
+    try waitFor("!window.beforeReplyReload && Array.from(document.querySelectorAll('.sess-message[data-role=agent] .sess-message-bubble')).map(e=>e.textContent).join('').includes(\(jsLiteral(reply)))")
+    XCTAssertTrue(evaluate("document.querySelectorAll('.sess-message[data-role=user]').length===1"))
+    func capture(_ name: String) {
+      _ = evaluate("(window.captureFrameReady=false,requestAnimationFrame(()=>requestAnimationFrame(()=>{window.captureFrameReady=true})),true)")
+      XCTAssertTrue(spinMainLoop(until: { evaluate("window.captureFrameReady===true") }, timeout: 5))
+      XCTAssertTrue(spinMainLoop(until: { evaluate("document.getAnimations().every(a=>a.effect?.getComputedTiming().iterations===Infinity || a.playState!=='running')") }, timeout: 5))
+      let screenshot = expectation(description: name)
+      web.takeSnapshot(with: nil) { image, _ in
+        if let image { let attachment=XCTAttachment(image:image); attachment.name=name; attachment.lifetime = .keepAlways; self.add(attachment) }
+        screenshot.fulfill()
+      }
+      wait(for: [screenshot], timeout: 5)
+      XCTAssertTrue(evaluate("document.documentElement.scrollWidth <= innerWidth + 1"))
+    }
+    capture("phone-local-real-model-reply")
+    XCTAssertEqual(evaluateJSONObject(web, "JSON.stringify({paths:window.unsupportedTestRoutes})")?["paths"] as? [String], [])
+    XCTAssertFalse(evaluate("document.querySelector('.mobile-page-header')"), "The session owns one mobile header")
+    XCTAssertTrue(evaluate("document.querySelector('.sess-conversation-actions [aria-label=打开工作区]')?.textContent.includes('工具')"))
+    _ = evaluate("(document.querySelector('.sess-conversation-actions [aria-label=打开工作区]').click(),true)")
+    try waitFor("document.querySelector('.workspace-reader-sheet.ant-drawer-open .sess-tab-start')")
+    XCTAssertFalse(evaluate("Array.from(document.querySelectorAll('.workspace-reader-sheet button')).some(e=>e.textContent.trim()==='浏览器')"))
+    capture("phone-conversation-tools")
+    print("PHONE_TOOLS_BUTTON=\(evaluateJSONObject(web, "JSON.stringify((()=>{const e=document.querySelector('.workspace-reader-sheet.ant-drawer-open .workspace-reader-return');const r=e?.getBoundingClientRect();return {rect:r?.toJSON(),viewport:[innerWidth,innerHeight],top:r?document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)?.tagName:null}})())") ?? [:])")
+    XCTAssertTrue(evaluate("(()=>{const e=document.querySelector('.workspace-reader-sheet.ant-drawer-open .workspace-reader-return');if(!e)return false;const r=e.getBoundingClientRect();return r.width>=44&&r.height>=44&&r.top>=0&&r.bottom<=innerHeight&&e.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));})()"), "Return to conversation must be visibly reachable in the tools sheet")
+    _ = evaluate("(document.querySelector('.workspace-reader-sheet.ant-drawer-open .workspace-reader-return').click(),true)")
+    try waitFor("!document.querySelector('.workspace-reader-sheet.ant-drawer-open')")
+    XCTAssertFalse(evaluate("document.querySelector('.sess-conversation-actions [aria-label=返回首页]')"))
+    _ = evaluate("(document.querySelector('.sess-conversation-actions [aria-label=展开导航]').click(),true)")
+    try waitFor("document.querySelector('.workspace-mobile-sidebar[aria-hidden=false] a[href=\"/settings\"]')")
+    capture("phone-session-sidebar")
+    _ = evaluate("(document.querySelector('.workspace-mobile-sidebar a[href=\"/settings\"]').click(),true)")
+    try waitFor("document.querySelector('.mobile-settings-index') && !document.querySelector('.workspace-mobile-sidebar[aria-hidden=false]')")
+    capture("phone-settings-index")
+    XCTAssertTrue(evaluate("(()=>{const b=document.querySelector('.mobile-page-header .mobile-navigation-trigger');return b?.querySelector('svg')&&b.textContent.trim()==='';})()"), "The navigation trigger is a single icon")
+    _ = evaluate("(document.querySelector('.mobile-settings-index a[href=\"/settings?section=general\"]').click(),true)")
+    try waitFor("document.querySelector('.settings-layout .app-settings-page') && document.querySelector('button[aria-label=返回设置]')")
+    capture("phone-settings-general")
+    _ = evaluate("(document.querySelector('button[aria-label=关闭设置]').click(),true)")
+    try waitFor("location.pathname === '/session/\(sessionId)'")
+    XCTAssertEqual(evaluateJSONObject(web, "JSON.stringify({paths:window.unsupportedTestRoutes})")?["paths"] as? [String], [])
+    print("PHONE_LOCAL_REAL_MODEL_FINISHED_AND_REOPENED")
+  }
+
   func testRemoteSessionPaintsBeforeRealModelCompletes() throws {
     try runRemoteSessionPageAcceptance(execution: false)
   }
@@ -4032,8 +4182,10 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     XCTAssertEqual(inputFacts["visible"] as? Bool, true)
     XCTAssertEqual(inputFacts["width"] as? Bool, true)
     _ = evaluate("const input=document.querySelector('.mobile-home-composer textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(input,'第一行\\n第二行\\n第三行'); input.dispatchEvent(new Event('input',{bubbles:true})); return JSON.stringify({ok:true})")
-    try waitFor("document.querySelector('.mobile-home-composer textarea').getBoundingClientRect().height > 48")
-    capture("keyboard-multiline")
+    try waitFor("document.querySelector('.mobile-home-composer textarea').value.includes('第三行')")
+    let singleRow = evaluate("const input=document.querySelector('.mobile-home-composer textarea'); const style=getComputedStyle(input); return JSON.stringify({height:input.getBoundingClientRect().height,rowHeight:parseFloat(style.lineHeight)+parseFloat(style.paddingTop)+parseFloat(style.paddingBottom)+parseFloat(style.borderTopWidth)+parseFloat(style.borderBottomWidth)})")
+    XCTAssertEqual(try XCTUnwrap(singleRow["height"] as? Double), try XCTUnwrap(singleRow["rowHeight"] as? Double), accuracy: 1)
+    capture("keyboard-long-draft")
     XCTAssertEqual(evaluate("return JSON.stringify({visible:document.querySelector('.agent-home-composer').getBoundingClientRect().bottom<=visualViewport.height})")["visible"] as? Bool, true)
     web.endEditing(true)
     _ = evaluate("document.activeElement?.blur(); return JSON.stringify({ok:true})")

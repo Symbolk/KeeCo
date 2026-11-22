@@ -240,6 +240,17 @@ it('omits the desktop header history toggle when the sidebar is collapsed', () =
   expect(screen.getByRole('button', { name: /^(打开|恢复)工作区$/ })).toBeTruthy();
 });
 
+it('keeps one mobile navigation trigger beside the conversation title', () => {
+  mocks.compact = true;
+  mocks.historyOpen = false;
+  open();
+  const navigation = screen.getByRole('button', { name: '展开导航' });
+  expect(navigation.textContent?.trim()).toBe('');
+  expect(screen.getByRole('heading', { name: '原名称' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '返回首页' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '展开会话历史' })).toBeNull();
+});
+
 it('selects an earlier member attempt by keyboard in the restored conversation tab', async () => {
   const attempts = ['first', 'second'].map((id, index) => ({
     itemId: id,
@@ -876,18 +887,21 @@ it('uses compact workspace navigation on phones and keeps the conversation mount
   localStorage.clear();
   mocks.compact = true;
   open();
-  expect(screen.getByText('既有正文')).toBeTruthy();
-  const workspace = screen.getByRole('button', { name: '打开工作区' });
-  // The conversation stays mounted (stacked, hidden) so composer and scroll
-  // state survive the round trip through the workspace tab.
-  fireEvent.click(workspace);
-  // A fresh session opens the tab home chooser directly instead of a
-  // pre-attached Kee tab (#156).
-  expect(screen.getByRole('region', { name: '标签页首页' })).toBeTruthy();
-  expect(screen.getByText('既有正文')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: '对话' }));
-  expect(screen.queryByRole('region', { name: '标签页首页' })).toBeNull();
-  expect(screen.getByText('既有正文')).toBeTruthy();
+  const conversation = screen.getByText('既有正文');
+  fireEvent.click(screen.getByRole('button', { name: '打开工作区' }));
+  expect(screen.getByRole('navigation', { name: '工具快捷入口' })).toBeTruthy();
+  expect(screen.queryByRole('tablist')).toBeNull();
+  expect(screen.queryByRole('button', { name: '打开标签页菜单' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '更多工具' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '目标与续行' }));
+  expect(screen.getByRole('region', { name: '目标与续行' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '返回会话' }));
+  const opener = screen.getByRole('button', { name: '打开工作区' });
+  expect(document.activeElement).toBe(opener);
+  expect(screen.getByText('既有正文')).toBe(conversation);
+  fireEvent.click(opener);
+  fireEvent.click(screen.getByRole('button', { name: '目标与续行' }));
+  expect(screen.getByRole('region', { name: '目标与续行' })).toBeTruthy();
   localStorage.clear();
 });
 

@@ -1,6 +1,9 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState } from 'react';
-import { Modal } from '@keeco/components/basic';
+import { Drawer, Modal } from '@keeco/components/basic';
+import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
+import { useRetainedPortal } from '../../shared/hooks/useRetainedPortal';
 import { Button } from '@keeco/components/basic/Controls';
 import { FilePreviewContent, filePreviewPresentation } from './FilePreviewContent';
 import type { FileEntry } from './FileEntries';
@@ -23,6 +26,8 @@ export function FilePreviewDialog({
   registerCloseGuard: (guard: (() => boolean | Promise<boolean>) | undefined) => void;
 }) {
   useInterfaceLanguage();
+  const compact = useCompactViewport();
+  const retained = useRetainedPortal();
   const [failure, setFailure] = useState('');
   const [attempt, setAttempt] = useState(0);
   const presentation = filePreviewPresentation(entry);
@@ -30,28 +35,16 @@ export function FilePreviewDialog({
   const office = presentation.office && !source;
   const unsupported = !office && kind === 'other';
   const failed = failure || (unsupported ? interfaceCopy('此文件格式目前无法渲染。') : '');
-  return (
-    <Modal
-      open
-      title={failed ? interfaceCopy('无法渲染') : entry.name}
-      overlaySize={failed ? 'compact' : 'full'}
-      className="file-preview-dialog"
-      footer={failed ? undefined : null}
-      onCancel={onClose}
-      onOk={onClose}
-      okText={interfaceCopy('知道了')}
-      cancelButtonProps={{ style: { display: 'none' } }}
-      mask={{ closable: false }}
-      destroyOnHidden
-    >
+  const content = (
+    <>
       {!office && purpose === 'file' ? (
         <FileDownloadButton entry={entry} download={source?.download} />
       ) : null}
       {failed ? (
         <div>
-          <p role="alert">
+          <StatusNotice as="p" tone="error" role="alert">
             {entry.name}：{failed}
-          </p>
+          </StatusNotice>
           {!unsupported && (
             <Button
               onClick={() => {
@@ -76,6 +69,41 @@ export function FilePreviewDialog({
           />
         </div>
       )}
+    </>
+  );
+  const shell = compact ? (
+    <Drawer
+      open
+      placement="bottom"
+      title={entry.name}
+      rootClassName="file-preview-sheet"
+      onClose={onClose}
+      mask={{ closable: false }}
+      destroyOnHidden
+    >
+      <div ref={retained.mount} />
+    </Drawer>
+  ) : (
+    <Modal
+      open
+      title={failed ? interfaceCopy('无法渲染') : entry.name}
+      overlaySize={failed ? 'compact' : 'full'}
+      className="file-preview-dialog"
+      footer={failed ? undefined : null}
+      onCancel={onClose}
+      onOk={onClose}
+      okText={interfaceCopy('知道了')}
+      cancelButtonProps={{ style: { display: 'none' } }}
+      mask={{ closable: false }}
+      destroyOnHidden
+    >
+      <div ref={retained.mount} />
     </Modal>
+  );
+  return (
+    <>
+      {shell}
+      {retained.render(content)}
+    </>
   );
 }

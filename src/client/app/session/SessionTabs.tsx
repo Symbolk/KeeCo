@@ -1,3 +1,4 @@
+import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import { WorkspaceGuideButton as Button } from '@keeco/components/advanced/WorkspaceGuideButton';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Dropdown } from '@keeco/components/basic';
@@ -9,6 +10,7 @@ import './SessionTabs.css';
 export function SessionTabStart({
   hasSession,
   personalCompanion,
+  interactionResourcesAvailable = true,
   onOpen,
   onOpenFile,
   onOpenProjectFiles,
@@ -18,6 +20,7 @@ export function SessionTabStart({
 }: {
   hasSession: boolean;
   personalCompanion?: boolean;
+  interactionResourcesAvailable?: boolean;
   onOpen: (tool: SessionTool) => void;
   onOpenFile: () => void;
   onOpenProjectFiles?: () => void;
@@ -26,20 +29,29 @@ export function SessionTabStart({
   children?: import('react').ReactNode;
 }) {
   useInterfaceLanguage();
+  const compact = useCompactViewport();
   return (
-    <section className="sess-tab-start" aria-label={interfaceCopy('标签页首页')}>
+    <section
+      className="sess-tab-start"
+      data-compact={compact || undefined}
+      aria-label={interfaceCopy(compact ? '工具' : '标签页首页')}
+    >
       <nav className="sess-tab-start-content" aria-label={interfaceCopy('工具快捷入口')}>
-        <Compass className="sess-tab-start-compass" size={56} strokeWidth={1.5} aria-hidden />
+        {!compact && (
+          <Compass className="sess-tab-start-compass" size={56} strokeWidth={1.5} aria-hidden />
+        )}
         <div className="sess-tab-start-grid">
           <Button type="text" onClick={onOpenProjectFiles ?? onOpenFile}>
             <FolderOpen size={22} aria-hidden />
             <span>{interfaceCopy(onOpenProjectFiles ? '项目文件' : '打开文档')}</span>
           </Button>
           {children}
-          <Button type="text" onClick={() => onOpen('browser')}>
-            <Globe size={18} aria-hidden />
-            <span>{interfaceCopy('浏览器')}</span>
-          </Button>
+          {interactionResourcesAvailable && (
+            <Button type="text" onClick={() => onOpen('browser')}>
+              <Globe size={18} aria-hidden />
+              <span>{interfaceCopy('浏览器')}</span>
+            </Button>
+          )}
           <Button type="text" onClick={onOpenProjectChanges ?? (() => onOpen('changes'))}>
             <FileDiff size={18} aria-hidden />
             <span>{interfaceCopy('变更')}</span>
@@ -52,11 +64,15 @@ export function SessionTabStart({
               ...(onOpenProjectFiles
                 ? [{ key: 'document', label: interfaceCopy('打开文档'), onClick: onOpenFile }]
                 : []),
-              {
-                key: 'computer',
-                label: interfaceCopy('电脑操作'),
-                onClick: () => onOpen('computer')
-              },
+              ...(interactionResourcesAvailable
+                ? [
+                    {
+                      key: 'computer',
+                      label: interfaceCopy('电脑操作'),
+                      onClick: () => onOpen('computer')
+                    }
+                  ]
+                : []),
               ...(onWhiteboard
                 ? [
                     {

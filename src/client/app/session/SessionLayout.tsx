@@ -142,6 +142,9 @@ function SessionLayoutHost({
   const [historyOpen, setHistoryOpen] = useState(() => !mobile);
   const historyVisible = (mobile || historyAvailable) && historyOpen;
   const mobileHome = mobile && Boolean(navigation) && isDesktopHome(location);
+  const conversationHeader =
+    /^\/session(?:\/[^/]+)?\/?$/.test(location.pathname) &&
+    !/^\/session\/(agenda|companion)\/?$/.test(location.pathname);
   const settingsSurface = isSettingsManagedPath(location.pathname);
   const settingsDetail =
     settingsSurface &&
@@ -677,6 +680,7 @@ function SessionLayoutHost({
         <div
           className={`sess-root${navigation ? ' unified-workspace' : ''}`}
           data-history-open={historyVisible}
+          data-mobile-conversation={mobile && conversationHeader}
           onClickCapture={(event) => {
             const anchor = (event.target as Element).closest('a');
             if (
@@ -739,25 +743,26 @@ function SessionLayoutHost({
             className="sess-main"
             inert={mobile && historyVisible ? true : undefined}
           >
-            {mobile && navigation && !mobileHome && (
+            {mobile && navigation && !mobileHome && !conversationHeader && (
               <header className="mobile-page-header">
                 <Button
                   htmlType="button"
                   aria-label={interfaceCopy(settingsDetail ? '返回设置' : '展开导航')}
                   className={settingsDetail ? undefined : 'mobile-navigation-trigger'}
+                  icon={
+                    settingsDetail ? (
+                      <ChevronRight size={22} style={{ transform: 'rotate(180deg)' }} />
+                    ) : (
+                      <NavigationMenuIcon />
+                    )
+                  }
                   aria-expanded={settingsDetail ? undefined : historyVisible}
                   onClick={() => {
                     if (!settingsDetail) context.toggleHistory();
                     else if (context.beforeNavigate?.())
                       navigate('/settings', { state: location.state });
                   }}
-                >
-                  {settingsDetail ? (
-                    <ChevronRight size={22} style={{ transform: 'rotate(180deg)' }} />
-                  ) : (
-                    <NavigationMenuIcon />
-                  )}
-                </Button>
+                ></Button>
                 <h1>
                   {settingsSurface
                     ? settingsPageTitle(location.pathname, location.search, location.hash)

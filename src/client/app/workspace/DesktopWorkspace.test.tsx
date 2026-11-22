@@ -117,7 +117,14 @@ function Editor({ name }: { name: string }) {
         <input value={draft} onChange={(event) => setDraft(event.target.value)} />
       </label>
       <output aria-label={`${name}地址`}>{location.pathname + location.search}</output>
-      {name === '会话' && <button onClick={layout?.toggleHistory}>切换已有历史栏</button>}
+      {name === '会话' && (
+        <button
+          aria-label={state.appearance.compact ? '展开导航' : undefined}
+          onClick={layout?.toggleHistory}
+        >
+          切换已有历史栏
+        </button>
+      )}
       <Link to="/knowledge?id=next">另一知识库</Link>
     </div>
   );

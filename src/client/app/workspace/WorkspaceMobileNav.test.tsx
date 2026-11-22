@@ -29,11 +29,21 @@ vi.mock('../session/SessionLayout', () => ({
   useSharedSessionLayout: () => ({ toggleHistory: state.toggle, beforeNavigate: state.guard })
 }));
 function Location() {
-  return <output aria-label="地址">{useLocation().pathname}</output>;
+  const location = useLocation();
+  return <output aria-label="地址">{location.pathname + location.search}</output>;
 }
-function show() {
+function show(path = '/files', returnTo?: string) {
+  const location = new URL(path, 'https://keeco.invalid');
   return render(
-    <MemoryRouter initialEntries={['/files']}>
+    <MemoryRouter
+      initialEntries={[
+        {
+          pathname: location.pathname,
+          search: location.search,
+          state: { sessionReturnTo: returnTo }
+        }
+      ]}
+    >
       <WorkspaceMobileNav
         surfaces={[
           {
@@ -89,10 +99,9 @@ it('keeps native navigation aligned with the shared application groups', () => {
     expect(screen.queryByRole('link', { name })).toBeNull();
   }
 });
-it('offers concise navigation with settings and new conversation, without a drawer', () => {
+it('keeps settings in the footer and conversation actions in shared history', () => {
   show();
   expect(screen.getByRole('link', { name: '设置' })).toBeTruthy();
-  expect(screen.getByRole('link', { name: '新会话' }).getAttribute('href')).toBe('/');
   expect(document.querySelector('a[href="/session/companion"]')).toBeNull();
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(screen.queryByText('模型')).toBeNull();
@@ -103,6 +112,22 @@ it('restores the retained session through the existing host authority', () => {
   show();
   fireEvent.click(screen.getByRole('link', { name: '会话' }));
   expect(state.activate).toHaveBeenCalledWith('session', '/');
+});
+
+it.each([
+  ['/session/remote?device=computer', undefined],
+  ['/session/remote', '/?homeDevice=computer']
+])('returns from %s to the selected device through the sidebar brand', (path, returnTo) => {
+  show(path, returnTo);
+  fireEvent.click(screen.getByRole('link', { name: '返回首页' }));
+  expect(screen.getByLabelText('地址').textContent).toBe('/?homeDevice=computer');
+});
+
+it('preserves a guarded draft when the sidebar brand is used', () => {
+  state.guard.mockReturnValue(false);
+  show('/session/current');
+  fireEvent.click(screen.getByRole('link', { name: '返回首页' }));
+  expect(screen.getByLabelText('地址').textContent).toBe('/session/current');
 });
 it('honors a refused draft guard', () => {
   state.guard.mockReturnValue(false);
@@ -132,11 +157,4 @@ it('opens settings directly and gives guests the real login action', () => {
   show();
   fireEvent.click(screen.getByRole('button', { name: '登录' }));
   expect(state.login).toHaveBeenCalledWith('manual');
-});
-
-it('protects the current draft when starting a new conversation', () => {
-  state.guard.mockReturnValue(false);
-  show();
-  fireEvent.click(screen.getByRole('link', { name: '新会话' }));
-  expect(screen.getByLabelText('地址').textContent).toBe('/files');
 });

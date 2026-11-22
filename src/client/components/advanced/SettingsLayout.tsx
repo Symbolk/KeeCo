@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { createContext, useContext, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Select } from '../basic';
@@ -114,7 +115,11 @@ export function SettingsLayout({
                 ))}
               </section>
             ))}
-            {!navigationGroups.length && <p role="status">{emptyLabel}</p>}
+            {!navigationGroups.length && (
+              <StatusNotice as="p" tone="neutral" role="status">
+                {emptyLabel}
+              </StatusNotice>
+            )}
           </nav>
         </aside>
         <section className="settings-layout-panel" aria-label={active?.label ?? title}>

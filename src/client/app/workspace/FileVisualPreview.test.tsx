@@ -188,6 +188,35 @@ it('keeps unknown formats in a small failure dialog without reading bytes or sho
   expect(screen.queryByText('此格式暂不支持在线预览，可下载后打开。')).toBeNull();
   expect(readBlob).not.toHaveBeenCalled();
 });
+it('uses a dismissible bottom drawer for phone attachment previews', () => {
+  const match = window.matchMedia;
+  vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
+    ...match(query),
+    matches: query === '(max-width: 767px)'
+  }));
+  const close = vi.fn();
+  render(
+    <FilePreviewDialog
+      entry={{
+        id: 'file',
+        kind: 'attachment',
+        name: 'archive.zip',
+        mediaType: 'application/zip',
+        sizeBytes: 4,
+        updatedAt: '',
+        version: null
+      }}
+      onClose={close}
+      registerCloseGuard={vi.fn()}
+    />
+  );
+  const dialog = screen.getByRole('dialog', { name: 'archive.zip' });
+  expect(dialog.closest('.ant-drawer-bottom')).toBeTruthy();
+  expect(screen.getByRole('alert').textContent).toContain('此文件格式目前无法渲染');
+  fireEvent.keyDown(dialog, { key: 'Escape' });
+  expect(close).toHaveBeenCalledOnce();
+  expect(readBlob).not.toHaveBeenCalled();
+});
 it('reports large files before loading and handles quoted CSV cells and multiline values', async () => {
   const failure = vi.fn(),
     load = vi.fn();

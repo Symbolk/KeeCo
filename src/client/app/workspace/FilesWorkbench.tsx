@@ -1,5 +1,5 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { personalFileHref, useMaterialHistory } from './MaterialsNavigation';
-import { useNativeOverlayBackClaim } from '../../shared/hooks/useNativeBackIntent';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useAuth } from '@keeco/shared/auth';
 import { EditorTabMenu } from '@keeco/components/advanced';
@@ -25,8 +25,6 @@ import { FileNavigationRail } from '@keeco/components/advanced/fileExplorer/File
 import type { FileEntry } from './FileEntries';
 import { WorkspaceTabs } from './WorkspaceTabs';
 import { FilePreviewFailure, FilePreviewTab } from './FilePreviewTab';
-import { useFileReadOnlyPresentation } from '../../shared/hooks/useFileReadOnlyPresentation';
-import { ChevronLeft } from 'lucide-react';
 import { useWorkspaceTabs, type SessionTab } from './useWorkspaceTabs';
 import { useWorkspaceGuards } from './useWorkspaceGuards';
 import { DocumentNavigationGuard } from '@keeco/plugins/documents/client/DocumentNavigationGuard';
@@ -57,17 +55,10 @@ export function FilesWorkbench({
   const guards = useWorkspaceGuards();
   const desktop = useDesktopWindow();
   const compact = useCompactViewport();
-  const readOnlyPhone = useFileReadOnlyPresentation() && compact;
-  useNativeOverlayBackClaim(
-    Boolean(tabs.active) && compact && desktop?.foreground !== false,
-    tabs.hide
-  );
   const history = useMaterialHistory();
   const remember = history?.remember;
   const forget = history?.forget;
   const browser = useRef<HTMLDivElement>(null);
-  // The phone reader hosts the preview toolbar inline instead of the page titlebar.
-  const [phoneActions, setPhoneActions] = useState<HTMLDivElement | null>(null);
   const origin = useRef<{
     trigger: HTMLElement | null;
     area: HTMLElement | null;
@@ -185,7 +176,11 @@ export function FilesWorkbench({
             <ControlButton onClick={tabs.hide}>{interfaceCopy('返回列表')}</ControlButton>
           </FilePreviewFailure>
         )}
-        {active && !checked && <p role="status">{interfaceCopy('正在读取文件…')}</p>}
+        {active && !checked && (
+          <StatusNotice as="p" tone="loading" role="status">
+            {interfaceCopy('正在读取文件…')}
+          </StatusNotice>
+        )}
         {verified.has(tab.key) && (
           <div className="material-file-reader" hidden={active && (!checked || failed)}>
             <FilePreviewTab
@@ -243,6 +238,7 @@ export function FilesWorkbench({
             className={`files-workbench${navigation ? ' files-workbench-with-navigation' : ''}`}
             onKeyDown={(event) => {
               if (
+                !compact &&
                 (event.ctrlKey || event.metaKey) &&
                 event.shiftKey &&
                 event.key.toLowerCase() === 't' &&
@@ -260,6 +256,7 @@ export function FilesWorkbench({
             )}
             <div className="files-workbench-content" key={`content:${user?.tenantId}:${user?.id}`}>
               <EditorTabMenu
+                disabled={compact || !tabs.lastClosed}
                 trigger={['contextMenu']}
                 menu={{
                   items: tabs.lastClosed
@@ -276,7 +273,7 @@ export function FilesWorkbench({
                 <div
                   ref={browser}
                   className="files-workbench-browser"
-                  hidden={Boolean(tabs.active)}
+                  hidden={!compact && Boolean(tabs.active)}
                 >
                   <DesktopWindowContext.Provider
                     value={desktop && tabs.active ? { ...desktop, titlebarElement: null } : desktop}
@@ -285,35 +282,19 @@ export function FilesWorkbench({
                   </DesktopWindowContext.Provider>
                 </div>
               </EditorTabMenu>
-              {readOnlyPhone ? (
-                activeTab && (
-                  <section className="material-phone-reader" aria-label={interfaceCopy('只读预览')}>
-                    <header>
-                      <ControlButton aria-label={interfaceCopy('返回文件列表')} onClick={tabs.hide}>
-                        <ChevronLeft size={18} />
-                        {interfaceCopy('返回')}
-                      </ControlButton>
-                      <strong>{activeTab.title}</strong>
-                      <div className="material-phone-actions" ref={setPhoneActions} />
-                    </header>
-                    {renderFile(activeTab, phoneActions)}
-                  </section>
-                )
-              ) : (
-                <WorkspaceTabs
-                  {...tabs}
-                  onSelect={tabs.select}
-                  onReorder={tabs.reorder}
-                  onReopen={tabs.lastClosed ? reopen : undefined}
-                  onClose={closeFile}
-                  onCloseMany={closeFiles}
-                  onOpen={tabs.hide}
-                  onHide={tabs.hide}
-                  hideLabel={interfaceCopy('返回文件列表')}
-                  documentPane={null}
-                  renderTab={renderFile}
-                />
-              )}
+              <WorkspaceTabs
+                {...tabs}
+                onSelect={tabs.select}
+                onReorder={tabs.reorder}
+                onReopen={tabs.lastClosed ? reopen : undefined}
+                onClose={closeFile}
+                onCloseMany={closeFiles}
+                onOpen={tabs.hide}
+                onHide={tabs.hide}
+                hideLabel={interfaceCopy('返回文件列表')}
+                documentPane={null}
+                renderTab={renderFile}
+              />
             </div>
           </div>
         </FileBrowserNavigation.Provider>

@@ -380,6 +380,8 @@ describe('mapped trusted-owner paths', () => {
     expect(response?.status).toBe(200);
     const me = (await response?.json()) as Record<string, unknown>;
     expect(me['ownerId']).toBe(ownerView.ownerId);
+    expect(me['unavailableFeatures']).toContain('interactionResources');
+    expect(me['unavailableFeatures']).toContain('userTerminals');
     expect(me).not.toHaveProperty('accountId');
     expect(me).not.toHaveProperty('email');
     expect(me['scope']).toEqual({

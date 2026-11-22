@@ -80,8 +80,72 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.sess-conversation-name {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.sess-conversation-name > small {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--keeco-color-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .sess-conversation-header:empty {
   display: none;
+}
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+  .sess-conversation-header {
+    min-height: 54px;
+    box-sizing: border-box;
+    padding: 0 12px;
+    flex-shrink: 0;
+  }
+  .sess-root[data-mobile-conversation='true'] .sess-conversation-header {
+    min-height: calc(54px + env(safe-area-inset-top));
+    padding-top: env(safe-area-inset-top);
+  }
+  .sess-conversation-actions {
+    gap: 4px;
+    justify-content: flex-start;
+  }
+  .sess-conversation-title {
+    padding-inline: 4px;
+  }
+  .sess-conversation-title h1 {
+    font-size: 16px;
+    font-weight: 600;
+  }
+  .sess-conversation-header .sess-icon-button {
+    min-width: 44px;
+    min-height: 44px;
+    flex-shrink: 0;
+    gap: 6px;
+  }
+  .sess-mobile-action-label {
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .sess-turn-actions {
+    column-gap: 0;
+    row-gap: 2px;
+    margin-top: 2px;
+  }
+  .sess-turn-actions :is(.sess-live-model, .sess-live-tokens),
+  .sess-live-elapsed {
+    font-size: 12px;
+    line-height: 1.5;
+  }
+  .sess-turn-usage {
+    margin-left: 8px;
+  }
+  .sess-turn-usage > svg {
+    width: 14px;
+    height: 14px;
+  }
 }
 .sess-process-status {
   margin: 0;

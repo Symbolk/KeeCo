@@ -265,8 +265,12 @@ function meResponseFromOwner(view: NativeOwnerView, minor: number): Response {
       'communityModelHub',
       'homeOverview',
       'externalAgents',
+      'interactionResources',
+      'userTerminals',
       'localPerformance',
       'whiteboards',
+      'sessionAuthoring',
+      'sessionPluginCommands',
       'sessionRecommendations',
       'personalCompanion',
       'knowledge',
@@ -808,6 +812,9 @@ export async function handleMobileNativeApiRequest(
   const barePath = querySeparator >= 0 ? path.slice(0, querySeparator) : path;
   const query = new URLSearchParams(querySeparator >= 0 ? path.slice(querySeparator + 1) : '');
   const route = `${method} ${barePath}`;
+  // A project folder binds the desktop host's filesystem. The native document
+  // picker selects individual attachments and cannot supply that binding.
+  if (route === 'GET /api/v1/session-folders') return jsonResponse(200, { available: false });
   if (barePath.startsWith('/api/v1/standard-plugins/')) {
     try {
       if (route === 'GET /api/v1/standard-plugins/cordis')

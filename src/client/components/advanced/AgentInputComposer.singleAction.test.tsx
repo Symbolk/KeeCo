@@ -307,7 +307,7 @@ it('keeps selectors on the shared toolbar and omits the plugin control', () => {
   expect(screen.queryByRole('button', { name: /应用/ })).toBeNull();
 });
 
-it('keeps the narrow session composer on the same toolbar', () => {
+it('shows the narrow session controls while editing and restores the compact row on blur', () => {
   const listeners: Array<() => void> = [];
   const matchMedia = vi.spyOn(window, 'matchMedia').mockImplementation((query: string) => {
     const matches = query === '(max-width: 767px)';
@@ -327,10 +327,16 @@ it('keeps the narrow session composer on the same toolbar', () => {
   try {
     const { container } = render(composer({ pluginControl: { count: 2, onOpen: vi.fn() } }));
     expect(container.querySelector('[data-mobile][data-layout="single"]')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '配置模型与执行偏好' })).toBeNull();
+    expect(container.querySelector('.agent-home-mobile-options')).toBeNull();
+    const input = screen.getByRole('textbox', { name: '消息输入' });
+    act(() => input.focus());
     expect(screen.getByRole('button', { name: '配置模型与执行偏好' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '选择执行权限' })).toBeTruthy();
-    expect(container.querySelector('.agent-home-mobile-options')).toBeNull();
+    expect(container.querySelector('.agent-home-mobile-options')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /应用/ })).toBeNull();
+    act(() => input.blur());
+    expect(container.querySelector('.agent-home-mobile-options')).toBeNull();
   } finally {
     matchMedia.mockRestore();
   }

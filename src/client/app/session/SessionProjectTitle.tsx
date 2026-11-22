@@ -7,17 +7,24 @@ import { getProject, projectHref } from '@keeco/plugins/projects/client/projectA
 
 export function SessionConversationTitle({
   projectId,
-  title
+  title,
+  origin
 }: {
   projectId: string | null | undefined;
   title: string | undefined;
+  origin?: string | undefined;
 }) {
   if (!projectId && !title) return null;
   return (
     <div className="sess-conversation-title">
       {projectId && <SessionProjectTitle key={projectId} projectId={projectId} />}
       {projectId && title && <span aria-hidden="true">/</span>}
-      {title && <h1 title={title}>{title}</h1>}
+      {title && (
+        <div className="sess-conversation-name">
+          <h1 title={title}>{title}</h1>
+          {origin && <small>{origin}</small>}
+        </div>
+      )}
     </div>
   );
 }

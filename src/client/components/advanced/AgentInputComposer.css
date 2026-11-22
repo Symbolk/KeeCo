@@ -2560,11 +2560,15 @@
    level1 时 scale=12/14<1，calc 结果 13.7px 被 max 压回 16px，
    因此 16px 地板在各档都成立，iOS 聚焦不会放大；level4 时 20.57px。
    line-height 用字面 24px 由插件做同样的单次缩放；min-height 用同一
-   scale 变量对齐「一行缩放行高 + 内边距」，内联高度短暂滞后时也不裁字。 */
-.agent-input-composer[data-mobile] .agent-home-composer textarea.agent-composer__input {
+   scale 变量对齐「一行缩放行高 + 上下留白」，内联高度短暂滞后时也不裁字。 */
+.agent-input-composer[data-mobile]
+  .agent-home-composer
+  :is(textarea.agent-composer__input, .agent-composer__tag-mirror) {
   min-height: calc(24px * var(--keeco-font-size-scale, 1) + 12px);
   max-height: none;
-  padding: 6px 2px;
+  /* Borders keep adjacent lines out of the single-row viewport in WebKit. */
+  padding: 0 2px;
+  border-block: 6px solid transparent;
   font-size: max(16px, calc(16px * var(--keeco-font-size-scale, 1)));
   line-height: 24px;
 }
@@ -2697,8 +2701,21 @@
   outline-offset: 2px;
 }
 
-/* Single-action conversation dock, following DSH InputBar's draft and toolbar insets. */
-.agent-input-composer[data-layout='single'] .agent-home-composer {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+  .keeco-composer-alert > button {
+    min-width: 44px;
+    min-height: 44px;
+    font-size: var(--keeco-font-body);
+  }
+  .keeco-composer-alert svg {
+    flex: none;
+    width: 24px;
+    height: 24px;
+  }
+}
+
+/* Desktop conversation dock; phones share the compact and editing layouts above. */
+.agent-input-composer[data-layout='single']:not([data-mobile]) .agent-home-composer {
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -2716,12 +2733,12 @@
   box-shadow: var(--keeco-shadow-composer);
 }
 
-.agent-input-composer[data-layout='single'] .agent-home-composer-input-stack {
+.agent-input-composer[data-layout='single']:not([data-mobile]) .agent-home-composer-input-stack {
   min-height: 36px;
   padding: 0;
 }
 
-.agent-input-composer[data-layout='single']
+.agent-input-composer[data-layout='single']:not([data-mobile])
   .agent-home-composer
   :is(textarea.agent-composer__input, .agent-composer__tag-mirror) {
   min-height: 36px;
@@ -2729,7 +2746,7 @@
   line-height: calc(var(--keeco-font-content) + 10px);
 }
 
-.agent-input-composer[data-layout='single'] .agent-home-composer-actions {
+.agent-input-composer[data-layout='single']:not([data-mobile]) .agent-home-composer-actions {
   padding: 2px 8px 6px;
   gap: var(--keeco-space-2);
 }
@@ -2831,67 +2848,6 @@
 .agent-input-composer[data-layout='single'][data-stopping] .agent-home-voice,
 .agent-input-composer[data-layout='single'][data-stopping] .agent-home-send {
   opacity: 0.4;
-}
-
-.agent-input-composer[data-layout='single'][data-mobile]
-  .agent-home-composer.agent-composer__surface {
-  display: flex;
-  flex-direction: column;
-  grid-template-columns: none;
-  align-items: stretch;
-  gap: 12px;
-  min-height: 0;
-  padding: 8px 0 0;
-  border-radius: var(--keeco-radius-xl);
-}
-
-.agent-input-composer[data-layout='single'][data-mobile] .agent-home-composer > * {
-  grid-column: auto;
-  grid-row: auto;
-}
-
-.agent-input-composer[data-layout='single'][data-mobile] .agent-home-composer-input-stack,
-.agent-input-composer[data-layout='single'][data-mobile]
-  .agent-home-composer-actions.agent-composer__toolbar,
-.agent-input-composer[data-layout='single'][data-mobile] .agent-composer__text-surface {
-  display: flex;
-  grid-column: auto;
-  grid-row: auto;
-}
-
-.agent-input-composer[data-layout='single'][data-mobile]
-  .agent-home-composer-actions
-  > .agent-composer__actions {
-  grid-row: auto;
-  grid-column: auto;
-}
-
-.agent-input-composer[data-layout='single'][data-mobile]
-  :is(
-    .agent-home-circle-action,
-    .agent-home-send,
-    .agent-home-permission,
-    .agent-home-model-config
-  ) {
-  width: 44px;
-  height: 44px;
-  min-width: 44px;
-  min-height: 44px;
-  flex: 0 0 44px;
-  justify-content: center;
-  padding: var(--keeco-space-2);
-}
-
-.agent-input-composer[data-layout='single'][data-mobile] .agent-home-permission-label,
-.agent-input-composer[data-layout='single'][data-mobile] .agent-home-model-config-name,
-.agent-input-composer[data-layout='single'][data-mobile] .agent-home-model-config-thinking,
-.agent-input-composer[data-layout='single'][data-mobile]
-  .agent-home-permission
-  .lucide-chevron-down,
-.agent-input-composer[data-layout='single'][data-mobile]
-  .agent-home-model-config
-  .lucide-chevron-down {
-  display: none;
 }
 
 .agent-home-attachment.is-reference {

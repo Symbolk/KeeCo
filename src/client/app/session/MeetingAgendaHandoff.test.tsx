@@ -8,9 +8,15 @@ import {
 } from '../../../../packages/plugins/src/modules/meeting-agenda/client/recording-request';
 
 const mocks = vi.hoisted(() => ({ get: vi.fn(), command: vi.fn() }));
-vi.mock('@keeco/shared/api/client', () => ({ apiGet: mocks.get, apiCommand: mocks.command }));
+vi.mock('@keeco/shared/api/client', () => ({
+  apiGet: (path: string) =>
+    path.endsWith('/capability') ? Promise.resolve({ meetingSession: true }) : mocks.get(path),
+  apiCommand: mocks.command
+}));
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.get.mockReset();
+  mocks.command.mockReset();
   mocks.get.mockResolvedValue({
     event: {
       id: 'event-id',
@@ -125,7 +131,7 @@ it('keeps agenda plugin availability out of a session with no agenda or meeting'
   expect(screen.queryByRole('button', { name: '重试' })).toBeNull();
 });
 
-it('reports agenda plugin availability when this session already carries a meeting', async () => {
+it('does not put an unrelated agenda failure above an ordinary recording', async () => {
   mocks.get.mockRejectedValueOnce(new Error('日程插件暂不可用。'));
   render(
     <AgendaHandoff
@@ -135,7 +141,11 @@ it('reports agenda plugin availability when this session already carries a meeti
       assertActive={() => {}}
     />
   );
-  expect((await screen.findByRole('alert')).textContent).toContain('日程插件暂不可用。');
+  await waitFor(() => expect(mocks.get).toHaveBeenCalledOnce());
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(screen.queryByRole('alert')).toBeNull();
 });
 
 it('reports agenda plugin availability when this session is already an agenda handoff', async () => {
@@ -175,6 +185,7 @@ it('ignores a previous session lookup after switching sessions', async () => {
       assertActive={() => {}}
     />
   );
+  await waitFor(() => expect(mocks.get).toHaveBeenCalledOnce());
   mocks.get.mockResolvedValueOnce({ event: null, nativeLaunch: false });
   view.rerender(
     <AgendaHandoff

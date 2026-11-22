@@ -15,6 +15,7 @@ metadata:
       - Office documents
       - Document editing
 spec:
+  platforms: [windows, macos, linux, ios, android, web]
   permissions:
     documents.read:
       order: 1

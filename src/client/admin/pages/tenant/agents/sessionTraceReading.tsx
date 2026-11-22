@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Button } from '@keeco/components/basic';
 import { formatFullDateTime } from '@keeco/shared/domain';
 import { presentMonitorEvent, states, type MonitorEvent } from './sessionMonitorEvents';
@@ -310,7 +311,7 @@ export function SessionTraceReading({
   return (
     <div className="session-trace-reading">
       {refreshError && (
-        <div className="session-trace-refresh" role="alert">
+        <StatusNotice as="div" tone="error" className="session-trace-refresh" role="alert">
           <p>
             <span>最近成功更新</span>
             <span className="session-trace-value">
@@ -330,7 +331,7 @@ export function SessionTraceReading({
               重试读取
             </Button>
           )}
-        </div>
+        </StatusNotice>
       )}
       {trace.requests.length > 0 && (
         <div className="session-trace-toolbar">

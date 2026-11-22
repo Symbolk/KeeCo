@@ -2,12 +2,22 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, expect, it, vi } from 'vitest';
 import { App } from '@keeco/components/basic';
 import { ApiError } from '../../../shared/api/errors';
-const api = vi.hoisted(() => ({ query: vi.fn(), command: vi.fn() }));
+const api = vi.hoisted(() => ({ query: vi.fn(), command: vi.fn(), unavailable: [] as string[] }));
+vi.mock('@keeco/shared/auth', () => ({
+  useAuth: () => ({ user: { unavailableFeatures: api.unavailable } })
+}));
 vi.mock('../../../shared/api/client', () => ({ apiQuery: api.query, apiCommand: api.command }));
 import { TerminalLauncher } from './TerminalLauncher';
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
+  api.unavailable = [];
+});
+it('does not expose or query local terminals when the host has no terminal owner', () => {
+  api.unavailable = ['userTerminals'];
+  const view = render(<TerminalLauncher target={{}} onOpen={() => true} />);
+  expect(view.container.textContent).toBe('');
+  expect(api.query).not.toHaveBeenCalled();
 });
 it.each([true, false])(
   'preserves uncertain creation requests and retries confirmed refusal (%s)',

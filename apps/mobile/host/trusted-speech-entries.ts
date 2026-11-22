@@ -189,6 +189,7 @@ export async function openTrustedSpeech(options: {
           void (async () => {
             try {
               for await (const event of client.events()) {
+                if (event.kind === 'usage') continue;
                 if (stream.ended) return;
                 if (event.kind === 'error') {
                   await end(stream, '语音识别连接已中断，请重新开始录音。');

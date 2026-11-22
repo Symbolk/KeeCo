@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -48,7 +49,12 @@ export function AuthoringToolApprovals({
     }
   };
   if (!enabled) return null;
-  if (query.error) return <p role="alert">{interfaceCopy('工具授权读取失败，请刷新后重试。')}</p>;
+  if (query.error)
+    return (
+      <StatusNotice as="p" tone="error" role="alert">
+        {interfaceCopy('工具授权读取失败，请刷新后重试。')}
+      </StatusNotice>
+    );
   if (!query.data?.approvals.length) return null;
   return (
     <section aria-label={interfaceCopy('创建与优化的工具授权')}>
@@ -64,7 +70,11 @@ export function AuthoringToolApprovals({
           </Button>
         </div>
       ))}
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <StatusNotice as="p" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      )}
     </section>
   );
 }

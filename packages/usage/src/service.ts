@@ -64,10 +64,10 @@ export class UsageMeter implements UsageRecorder {
   constructor(
     private readonly store: UsageStore,
     private readonly pricing: UsagePricingResolver | null = null,
-    private readonly monthly: Pick<
-      MonthlyBudgetService,
-      'isManaged' | 'reserve' | 'pricingForReceipt'
-    > | null = null,
+    private readonly monthly:
+      | (Pick<MonthlyBudgetService, 'isManaged' | 'reserve' | 'pricingForReceipt'> &
+          Partial<Pick<MonthlyBudgetService, 'extend'>>)
+      | null = null,
     private readonly now: () => Date = () => new Date(),
     readonly reconciliation: MonthlyReconciliationStore | null = null
   ) {}
@@ -155,6 +155,36 @@ export class UsageMeter implements UsageRecorder {
 
   async saveRecoveryReceipt(input: RecoveryReceipt): Promise<void> {
     await this.reconciliation?.saveReceipt(input);
+  }
+
+  async isMonthlyManaged(tenantId: string): Promise<boolean> {
+    return this.monthly ? this.monthly.isManaged(tenantId) : false;
+  }
+
+  /** Grow an admitted media stream using its persisted price snapshot. */
+  async extendUnitReservation(input: {
+    tenantId: string;
+    requestId: string;
+    modelCatalogId: string;
+    protocol: string;
+    measurements: readonly import('@keeco/contracts/model-usage').ModelUnitUsage[];
+  }): Promise<void> {
+    if (!this.monthly?.extend) throw new MonthlyBudgetError('billing_reservation_unavailable', 503);
+    const pricing = await this.monthly.pricingForReceipt(
+      input.tenantId,
+      input.requestId,
+      input.modelCatalogId
+    );
+    const cost = computeUnitCostPicos(pricing, input.measurements, input.protocol);
+    if (!cost) throw new MonthlyBudgetError('billing_media_price_unavailable', 503);
+    await this.monthly.extend({
+      tenantId: input.tenantId,
+      requestId: input.requestId,
+      modelCatalogId: input.modelCatalogId,
+      currency: cost.currency,
+      estimatedTokens: 0n,
+      estimatedCost: formatPicos(cost.picos)
+    });
   }
 
   async record(

@@ -1,6 +1,7 @@
+import { StatusNotice } from './StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { ButtonProps, MenuProps } from 'antd';
-import { Dropdown, Space, Tooltip, Typography } from 'antd';
+import { Dropdown, Space, Tooltip } from 'antd';
 import { Button } from './Controls';
 import { MoreHorizontal } from 'lucide-react';
 import type { MouseEvent, ReactNode } from 'react';
@@ -273,7 +274,9 @@ export function TableActionGroup({
     label: action.disabledReason ? (
       <span className="tm-table-action-menu-label">
         <span>{action.label}</span>
-        <Typography.Text type="secondary">{action.disabledReason}</Typography.Text>
+        <StatusNotice as="span" tone="warning">
+          {action.disabledReason}
+        </StatusNotice>
       </span>
     ) : (
       action.label

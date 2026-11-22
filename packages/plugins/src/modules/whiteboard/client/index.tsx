@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Context, Service } from '@keeco/cordis';
 import {
   Component,
@@ -75,7 +76,9 @@ class WhiteboardBoundary extends Component<{ children: ReactNode }, { error?: st
   }
   render() {
     return this.state.error ? (
-      <p role="alert">白板加载失败：{this.state.error}。其他会话功能仍可使用。</p>
+      <StatusNotice as="p" tone="error" role="alert">
+        白板加载失败：{this.state.error}。其他会话功能仍可使用。
+      </StatusNotice>
     ) : (
       this.props.children
     );
@@ -85,7 +88,13 @@ export function WhiteboardSurface(props: WhiteboardEditorProps) {
   const libraryPosition = useRef<WhiteboardLibraryPosition>({ pages: 1, scrollTop: 0 });
   return (
     <WhiteboardBoundary key={props.boardId ?? 'library'}>
-      <Suspense fallback={<p role="status">正在加载白板…</p>}>
+      <Suspense
+        fallback={
+          <StatusNotice as="p" tone="loading" role="status">
+            正在加载白板…
+          </StatusNotice>
+        }
+      >
         <Editor
           key={props.boardId ?? 'library'}
           {...props}

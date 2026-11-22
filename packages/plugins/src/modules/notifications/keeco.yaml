@@ -17,6 +17,7 @@ metadata:
     en:
       - Notifications
 spec:
+  platforms: [windows, macos, linux, ios, android, web]
   permissions:
     notifications.read:
       order: 1

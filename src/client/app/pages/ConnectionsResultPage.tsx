@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useSearchParams, Link } from 'react-router-dom';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import './ConnectionsResultPage.css';
@@ -26,7 +27,9 @@ export default function ConnectionsResultPage() {
       ) : state === 'connected' ? (
         <p>{interfaceCopy('请返回插件查看已授权的账号。')}</p>
       ) : (
-        <p role="status">{interfaceCopy('请返回发起授权的插件查看进度。')}</p>
+        <StatusNotice as="p" tone="info" role="status">
+          {interfaceCopy('请返回发起授权的插件查看进度。')}
+        </StatusNotice>
       )}
       <Link to="/settings/capabilities/plugins">{interfaceCopy('打开插件管理')}</Link>
     </main>

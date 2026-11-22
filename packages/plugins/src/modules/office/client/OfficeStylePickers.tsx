@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ColorSwatch as ColorCell, ColorSwatchRow } from '@keeco/components/basic/SpecialFields';
 import { ColorInput } from '@keeco/components/basic/SpecialFields';
@@ -319,9 +320,9 @@ export function OfficeThemeAuthoring({
             </ControlButton>
           </div>
           {error ? (
-            <p className="office-theme-authoring-error" role="alert">
+            <StatusNotice as="p" tone="error" className="office-theme-authoring-error" role="alert">
               {error}
-            </p>
+            </StatusNotice>
           ) : null}
           {candidateSvg ? (
             <div className={`office-theme-preview-stage${sourceSvg ? ' is-comparing' : ''}`}>
@@ -344,7 +345,7 @@ export function OfficeThemeAuthoring({
             </div>
           ) : null}
           {preflight ? (
-            <div className="office-theme-preflight" role="status">
+            <StatusNotice as="div" tone="warning" className="office-theme-preflight" role="status">
               <strong>
                 {interfaceCopy('已检查全篇 ')}
                 {preflight.checkedSlides}/{preflight.totalSlides} {interfaceCopy(' 页')}
@@ -377,7 +378,7 @@ export function OfficeThemeAuthoring({
                   ))}
                 </ul>
               ) : null}
-            </div>
+            </StatusNotice>
           ) : null}
           <ControlButton
             htmlType="button"
@@ -653,9 +654,9 @@ export function OfficeThemeGallery({
                   </ControlButton>
                 ))}
                 {visibleThemes.length === 0 ? (
-                  <p className="office-theme-empty">
+                  <StatusNotice as="p" tone="neutral" className="office-theme-empty">
                     {interfaceCopy('没有匹配的视觉规范，请尝试其他名称。')}
-                  </p>
+                  </StatusNotice>
                 ) : null}
               </div>
             </div>
@@ -679,7 +680,11 @@ export function OfficeThemeGallery({
                   </small>
                 ) : null}
               </div>
-              {loading ? <p role="status">{interfaceCopy('正在生成页面样本并检查全篇…')}</p> : null}
+              {loading ? (
+                <StatusNotice as="p" tone="loading" role="status">
+                  {interfaceCopy('正在生成页面样本并检查全篇…')}
+                </StatusNotice>
+              ) : null}
               {activePreview ? (
                 <>
                   <div
@@ -729,9 +734,18 @@ export function OfficeThemeGallery({
               ) : !loading ? (
                 <p>{interfaceCopy('点击左侧方案，使用文稿中的真实页面预览。')}</p>
               ) : null}
-              {error ? <p role="alert">{error}</p> : null}
+              {error ? (
+                <StatusNotice as="p" tone="error" role="alert">
+                  {error}
+                </StatusNotice>
+              ) : null}
               {preflight ? (
-                <div className="office-theme-preflight" role="status">
+                <StatusNotice
+                  as="div"
+                  tone="warning"
+                  className="office-theme-preflight"
+                  role="status"
+                >
                   <strong>
                     {interfaceCopy('已检查全篇 ')}
                     {preflight.checkedSlides}/{preflight.totalSlides} {interfaceCopy(' 页')}
@@ -776,7 +790,7 @@ export function OfficeThemeGallery({
                       ))}
                     </ul>
                   ) : null}
-                </div>
+                </StatusNotice>
               ) : null}
               <small>
                 {interfaceCopy(

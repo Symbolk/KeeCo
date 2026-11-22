@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { RepositoryIntegrateDialog } from './RepositoryIntegrateDialog';
 import { useState } from 'react';
@@ -56,16 +57,16 @@ export function RepositoryComparisonWorkspace({
   };
   if (query.isError)
     return (
-      <section className="repository-review-message" role="alert">
+      <StatusNotice as="section" tone="error" className="repository-review-message" role="alert">
         {query.error.message}
         <Button onClick={reload}>{interfaceCopy('重新核验')}</Button>
-      </section>
+      </StatusNotice>
     );
   if (!comparison || query.isFetching)
     return (
-      <p className="repository-review-message" role="status">
+      <StatusNotice as="p" tone="loading" className="repository-review-message" role="status">
         {interfaceCopy('正在读取远端文件变更…')}
-      </p>
+      </StatusNotice>
     );
   return (
     <section className="repository-review" aria-label={interfaceCopy('远端文件差异审阅')}>
@@ -97,12 +98,14 @@ export function RepositoryComparisonWorkspace({
           <code>{comparison.remoteCommit.slice(0, 10)}</code>
         </p>
         {comparison.mode === 'unrelated' && (
-          <p role="status">
+          <StatusNotice as="p" tone="info" role="status">
             {interfaceCopy('两端没有共同历史，当前显示两棵文件树的直接差异，不代表可直接合并。')}
-          </p>
+          </StatusNotice>
         )}
         {comparison.truncated && (
-          <p role="status">{interfaceCopy('仅显示前 500 个变更文件，审阅范围不完整。')}</p>
+          <StatusNotice as="p" tone="info" role="status">
+            {interfaceCopy('仅显示前 500 个变更文件，审阅范围不完整。')}
+          </StatusNotice>
         )}
       </header>
       <div className="repository-review-files">
@@ -135,28 +138,43 @@ export function RepositoryComparisonWorkspace({
                 )}
               </div>
               {patch.isError ? (
-                <p className="repository-review-message" role="alert">
+                <StatusNotice
+                  as="p"
+                  tone="error"
+                  className="repository-review-message"
+                  role="alert"
+                >
                   {patch.error.message}
                   <Button onClick={() => void patch.refetch()}>
                     {interfaceCopy('重新读取差异')}
                   </Button>
-                </p>
+                </StatusNotice>
               ) : patch.isFetching || !patch.data ? (
-                <p className="repository-review-message" role="status">
+                <StatusNotice
+                  as="p"
+                  tone="loading"
+                  className="repository-review-message"
+                  role="status"
+                >
                   {interfaceCopy('正在读取文件差异…')}
-                </p>
+                </StatusNotice>
               ) : patch.data.patch ? (
                 <ProjectDiffViewer patch={patch.data.patch} />
               ) : (
-                <p className="repository-review-message" role="status">
+                <StatusNotice
+                  as="p"
+                  tone="warning"
+                  className="repository-review-message"
+                  role="status"
+                >
                   {patch.data.unavailableReason}
-                </p>
+                </StatusNotice>
               )}
             </>
           ) : (
-            <p className="repository-review-message" role="status">
+            <StatusNotice as="p" tone="info" className="repository-review-message" role="status">
               {interfaceCopy('没有远端文件变更。')}
-            </p>
+            </StatusNotice>
           )}
         </div>
       </div>

@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useEffect, useState } from 'react';
 import type { TodoDetails } from '@keeco/contracts';
 import { Button, UnifiedSearchInput, Modal, Tabs } from '@keeco/components/basic';
@@ -74,13 +75,21 @@ export function TodoResourcePicker({
           }}
         />
         {error && (
-          <p role="alert">
+          <StatusNotice as="p" tone="error" role="alert">
             {error}
             <Button onClick={() => setRetry((n) => n + 1)}>重试</Button>
-          </p>
+          </StatusNotice>
         )}
-        {busy && <p role="status">正在读取…</p>}
-        {!!result?.unavailable.length && <p role="status">部分资料不可访问。</p>}
+        {busy && (
+          <StatusNotice as="p" tone="loading" role="status">
+            正在读取…
+          </StatusNotice>
+        )}
+        {!!result?.unavailable.length && (
+          <StatusNotice as="p" tone="warning" role="status">
+            部分资料不可访问。
+          </StatusNotice>
+        )}
         {result?.items.map((item) => {
           const kind =
             category === 'sessions'

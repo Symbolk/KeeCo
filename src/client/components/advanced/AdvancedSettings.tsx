@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Button as TextButton } from '@keeco/components/basic/primitives';
 import { useEffect, useId, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -174,7 +175,9 @@ export function AdvancedSettings({
             {active.content}
           </>
         ) : (
-          <p className="keeco-advanced-settings-empty">{emptyLabel}</p>
+          <StatusNotice as="p" tone="neutral" className="keeco-advanced-settings-empty">
+            {emptyLabel}
+          </StatusNotice>
         )}
       </section>
     </div>

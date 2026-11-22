@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Button, ContentState, Pagination } from '@keeco/components/basic';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import type { AppStoreInstallation } from '@keeco/contracts';
@@ -61,11 +62,21 @@ export function FeishuPermissions({
         >
           {copy(facts.error ? '重试检查' : facts.data ? '重新检查' : '检查平台权限')}
         </Button>
-        {!ready && <p role="status">{copy('安装尚未就绪。')}</p>}
-        {facts.error && <p role="alert">{copy('无法核验飞书平台权限，请检查应用授权后重试。')}</p>}
+        {!ready && (
+          <StatusNotice as="p" tone="neutral" role="status">
+            {copy('安装尚未就绪。')}
+          </StatusNotice>
+        )}
+        {facts.error && (
+          <StatusNotice as="p" tone="warning" role="alert">
+            {copy('无法核验飞书平台权限，请检查应用授权后重试。')}
+          </StatusNotice>
+        )}
         {data?.status === 'application-authorization-required' && (
           <>
-            <p role="status">{copy('尚未绑定应用身份授权，平台权限未核验。')}</p>
+            <StatusNotice as="p" tone="warning" role="status">
+              {copy('尚未绑定应用身份授权，平台权限未核验。')}
+            </StatusNotice>
             <Button type="text" onClick={onConfigure}>
               {copy('安装设置')}
             </Button>

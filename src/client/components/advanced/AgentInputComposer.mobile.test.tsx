@@ -52,8 +52,8 @@ it('opens the native file selection from the shared menu without changing the dr
   expect(screen.queryByRole('listbox', { name: '添加内容' })).toBeNull();
 });
 
-it('expands on input focus and collapses only after leaving an empty composer', () => {
-  const { container } = render(view());
+it.each(['full', 'single'] as const)('expands %s controls only while editing', (actionLayout) => {
+  const { container } = render(view({ actionLayout }));
   const input = screen.getByRole('textbox', { name: '消息输入' });
   const composer = container.querySelector('.agent-input-composer')!;
   expect(composer.hasAttribute('data-mobile-expanded')).toBe(false);
@@ -74,21 +74,46 @@ it('expands on input focus and collapses only after leaving an empty composer', 
   expect(composer.hasAttribute('data-mobile-expanded')).toBe(false);
 });
 
-it('keeps the same input and caret through options and retains a draft after blur', () => {
-  const { container } = render(view({ value: '保留这份草稿' }));
+it('keeps a remote composer on one row when it has no editing options', () => {
+  const { container } = render(
+    view({
+      actionLayout: 'single',
+      submitLabel: '发送',
+      value: '远程会话草稿',
+      features: { permission: false, model: false, extensions: false, pluginActions: false }
+    })
+  );
   const input = screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement;
   act(() => input.focus());
-  input.setSelectionRange(2, 4);
-  const permission = screen.getByRole('button', { name: '选择执行权限' });
-  fireEvent.mouseDown(permission);
-  fireEvent.click(permission);
-  fireEvent.keyDown(permission, { key: 'Escape' });
-  expect(screen.getByRole('textbox', { name: '消息输入' })).toBe(input);
-  expect([input.selectionStart, input.selectionEnd]).toEqual([2, 4]);
+  expect(container.querySelector('[data-mobile-expanded]')).toBeNull();
+  expect(screen.getByRole('button', { name: '发送' })).toBeTruthy();
   act(() => input.blur());
-  expect(container.querySelector('[data-mobile-expanded]')).toBeTruthy();
-  expect(input.value).toBe('保留这份草稿');
+  expect(input.value).toBe('远程会话草稿');
 });
+
+it.each(['full', 'single'] as const)(
+  'keeps the %s draft and caret when returning to the compact row',
+  (actionLayout) => {
+    const { container } = render(view({ actionLayout, value: '保留这份草稿' }));
+    const input = screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement;
+    expect(container.querySelector('[data-mobile-expanded]')).toBeNull();
+    act(() => input.focus());
+    input.setSelectionRange(2, 4);
+    const permission = screen.getByRole('button', { name: '选择执行权限' });
+    fireEvent.mouseDown(permission);
+    fireEvent.click(permission);
+    fireEvent.keyDown(permission, { key: 'Escape' });
+    expect(screen.getByRole('textbox', { name: '消息输入' })).toBe(input);
+    expect([input.selectionStart, input.selectionEnd]).toEqual([2, 4]);
+    act(() => input.blur());
+    expect(container.querySelector('[data-mobile-expanded]')).toBeNull();
+    expect(screen.queryByRole('button', { name: '选择执行权限' })).toBeNull();
+    expect(input.value).toBe('保留这份草稿');
+    act(() => input.focus());
+    expect(screen.getByRole('button', { name: '选择执行权限' })).toBeTruthy();
+    expect([input.selectionStart, input.selectionEnd]).toEqual([2, 4]);
+  }
+);
 
 it('shows the active model capabilities in the expanded touch composer', () => {
   render(
@@ -214,31 +239,34 @@ it('uses task controls without a command catalog and exposes unavailable capabil
   );
 });
 
-it('bounds multiline mobile drafts to three readable rows without losing content', () => {
-  vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(400);
-  const computedStyle = window.getComputedStyle;
-  vi.spyOn(window, 'getComputedStyle').mockImplementation((element) => {
-    if (element.tagName !== 'TEXTAREA') return computedStyle(element);
-    const result = document.createElement('div').style;
-    result.cssText = 'display:block; line-height:24px; padding:6px 2px; border-width:0px;';
-    return result;
-  });
-  const value = '第一行\n第二行\n第三行';
-  render(view({ value }));
-  const input = screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement;
-  expect(input.value).toBe(value);
-  // maxRows=3: three scaled rows (3 × 24px) plus 12px padding cap the box at
-  // 84px; longer drafts scroll inside instead of being clipped to one line.
-  expect(parseFloat(input.style.height)).toBe(84);
-  expect(input.style.overflowY).toBe('auto');
-  expect(screen.queryByRole('button', { name: '输入选项' })).toBeNull();
-  expect(screen.getByRole('button', { name: '选择执行权限' })).toBeTruthy();
-  expect(screen.getByRole('button', { name: '配置模型与执行偏好' })).toBeTruthy();
-  fireEvent.keyDown(screen.getByRole('group', { name: '输入选项' }), { key: 'Escape' });
-  expect(screen.getByRole('group', { name: '输入选项' })).toBeTruthy();
-  expect(document.activeElement).toBe(input);
-  expect(input.value).toBe(value);
-});
+it.each(['full', 'single'] as const)(
+  'keeps %s mobile drafts at one row without losing content',
+  (actionLayout) => {
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(400);
+    const computedStyle = window.getComputedStyle;
+    vi.spyOn(window, 'getComputedStyle').mockImplementation((element) => {
+      if (element.tagName !== 'TEXTAREA') return computedStyle(element);
+      const result = document.createElement('div').style;
+      result.cssText = 'display:block; line-height:24px; padding:6px 2px; border-width:0px;';
+      return result;
+    });
+    const value = '第一行\n第二行\n第三行';
+    render(view({ value, actionLayout }));
+    const input = screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement;
+    expect(input.value).toBe(value);
+    // One 24px row plus 12px padding; the complete draft remains scrollable.
+    expect(parseFloat(input.style.height)).toBe(36);
+    expect(input.style.overflowY).toBe('auto');
+    expect(screen.queryByRole('button', { name: '输入选项' })).toBeNull();
+    act(() => input.focus());
+    expect(screen.getByRole('button', { name: '选择执行权限' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '配置模型与执行偏好' })).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole('group', { name: '输入选项' }), { key: 'Escape' });
+    expect(screen.getByRole('group', { name: '输入选项' })).toBeTruthy();
+    expect(document.activeElement).toBe(input);
+    expect(input.value).toBe(value);
+  }
+);
 
 it('keeps stop on the input row and pause/resume in expanded options during a full execution', () => {
   const pause = vi.fn(),
@@ -289,7 +317,9 @@ it('preserves single-action send/interrupt and composition guards on mobile', ()
 });
 
 it('has no empty options trigger when all optional features are disabled', () => {
-  render(view({ features: { extensions: false, permission: false, model: false, voice: false } }));
+  render(
+    view({ features: { extensions: false, permission: false, model: false, pluginActions: false } })
+  );
   expect(screen.queryByRole('button', { name: '输入选项' })).toBeNull();
   expect(screen.getByRole('button', { name: '发送消息' })).toBeTruthy();
 });
@@ -297,7 +327,7 @@ it('has no empty options trigger when all optional features are disabled', () =>
 it('does not add empty options for stop-only workflow debugging', () => {
   render(
     view({
-      features: { extensions: false, permission: false, model: false, voice: false },
+      features: { extensions: false, permission: false, model: false, pluginActions: false },
       execution: { busy: true, stop: { onAction: vi.fn() } }
     })
   );
@@ -308,6 +338,7 @@ it('does not add empty options for stop-only workflow debugging', () => {
 it('retains the permission chooser in the mobile input toolbar', async () => {
   const onPermissionChange = vi.fn();
   render(view({ onPermissionChange, value: '保留草稿' }));
+  act(() => screen.getByRole('textbox', { name: '消息输入' }).focus());
   fireEvent.click(screen.getByRole('button', { name: '选择执行权限' }));
   expect(await screen.findByRole('menu', { name: '执行权限' })).toBeTruthy();
   expect(onPermissionChange).not.toHaveBeenCalled();

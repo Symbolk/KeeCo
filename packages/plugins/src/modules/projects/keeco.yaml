@@ -19,6 +19,7 @@ metadata:
       - Project management
       - Workspaces
 spec:
+  platforms: [windows, macos, linux, ios, android, web]
   permissions:
     projects.read:
       order: 1

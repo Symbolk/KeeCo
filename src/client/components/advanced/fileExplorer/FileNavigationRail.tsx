@@ -1,9 +1,9 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { createContext, useRef, useState, type ReactNode } from 'react';
+import { createContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useCompactViewport } from '../../../shared/hooks/useCompactViewport';
 import { Drawer, SplitHandle } from '@keeco/components/basic';
 import { IconButton } from '@keeco/components/basic/Controls';
-import { FolderTree } from 'lucide-react';
+import { FolderTree, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
 import './FileNavigationRail.css';
 export const FileNavigationDismiss = createContext<(() => void) | null>(null);
 
@@ -13,56 +13,88 @@ export function FileNavigationRail({ children }: { children: ReactNode }) {
   const [width, setWidth] = useState(260);
   const [dragging, setDragging] = useState(false);
   const [open, setOpen] = useState(false);
-  const compact = useCompactViewport();
+  const smallScreen = useCompactViewport();
+  const rail = useRef<HTMLElement>(null);
+  const [narrow, setNarrow] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
+  const compact = smallScreen || narrow;
+  useLayoutEffect(() => {
+    const parent = rail.current?.parentElement;
+    if (!parent || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry && entry.contentRect.width > 0) setNarrow(entry.contentRect.width < 700);
+    });
+    observer.observe(parent);
+    return () => observer.disconnect();
+  }, []);
   const drag = useRef<{ x: number; width: number } | null>(null);
   const clamp = (value: number) => Math.min(460, Math.max(200, value));
   return (
     <>
       <aside
+        ref={rail}
         className="file-navigation-rail"
-        style={{ width }}
+        data-compact={compact}
+        data-collapsed={collapsed}
+        style={{ width: collapsed ? 40 : width }}
         aria-label={interfaceCopy('文件资源管理器')}
       >
-        {!compact && children}
-        <SplitHandle
-          edge="right"
-          active={dragging}
-          aria-label={interfaceCopy('调整文件树宽度')}
-          aria-valuenow={width}
-          aria-valuemin={200}
-          aria-valuemax={460}
-          onDoubleClick={() => setWidth(260)}
-          onKeyDown={(event) => {
-            if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-              event.preventDefault();
-              setWidth((value) => clamp(value + (event.key === 'ArrowRight' ? 16 : -16)));
-            } else if (event.key === 'Home') setWidth(200);
-            else if (event.key === 'End') setWidth(460);
-          }}
-          onPointerDown={(event) => {
-            if (event.button !== 0) return;
-            drag.current = { x: event.clientX, width };
-            setDragging(true);
-            event.currentTarget.setPointerCapture(event.pointerId);
-          }}
-          onPointerMove={(event) => {
-            if (drag.current) setWidth(clamp(drag.current.width + event.clientX - drag.current.x));
-          }}
-          onPointerUp={() => {
-            drag.current = null;
-            setDragging(false);
-          }}
-          onPointerCancel={() => {
-            drag.current = null;
-            setDragging(false);
-          }}
-          onLostPointerCapture={() => {
-            drag.current = null;
-            setDragging(false);
-          }}
-        />
+        {!compact && (
+          <div className="file-navigation-visibility">
+            <IconButton
+              label={interfaceCopy(collapsed ? '展开文件树' : '收起文件树')}
+              icon={collapsed ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}
+              onClick={() => setCollapsed(!collapsed)}
+            />
+          </div>
+        )}
+        {!compact && (
+          <div hidden={collapsed} className="file-navigation-contents">
+            {children}
+          </div>
+        )}
+        {!collapsed && (
+          <SplitHandle
+            edge="right"
+            active={dragging}
+            aria-label={interfaceCopy('调整文件树宽度')}
+            aria-valuenow={width}
+            aria-valuemin={200}
+            aria-valuemax={460}
+            onDoubleClick={() => setWidth(260)}
+            onKeyDown={(event) => {
+              if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+                event.preventDefault();
+                setWidth((value) => clamp(value + (event.key === 'ArrowRight' ? 16 : -16)));
+              } else if (event.key === 'Home') setWidth(200);
+              else if (event.key === 'End') setWidth(460);
+            }}
+            onPointerDown={(event) => {
+              if (event.button !== 0) return;
+              drag.current = { x: event.clientX, width };
+              setDragging(true);
+              event.currentTarget.setPointerCapture(event.pointerId);
+            }}
+            onPointerMove={(event) => {
+              if (drag.current)
+                setWidth(clamp(drag.current.width + event.clientX - drag.current.x));
+            }}
+            onPointerUp={() => {
+              drag.current = null;
+              setDragging(false);
+            }}
+            onPointerCancel={() => {
+              drag.current = null;
+              setDragging(false);
+            }}
+            onLostPointerCapture={() => {
+              drag.current = null;
+              setDragging(false);
+            }}
+          />
+        )}
       </aside>
-      <div className="file-navigation-mobile">
+      <div className="file-navigation-mobile" data-compact={compact}>
         <IconButton
           label={interfaceCopy('浏览文件')}
           icon={<FolderTree size={18} />}
@@ -76,7 +108,6 @@ export function FileNavigationRail({ children }: { children: ReactNode }) {
           title={interfaceCopy('文件')}
           overlaySize="compact"
           placement="left"
-          forceRender
         >
           <FileNavigationDismiss.Provider value={() => setOpen(false)}>
             <div className="file-navigation-drawer">{children}</div>

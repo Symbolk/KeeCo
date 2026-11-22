@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { FilePicker } from '@keeco/components/basic/SpecialFields';
@@ -480,7 +481,9 @@ function ResourceEditor({
         <div className="resource-revision-history">
           <strong>{interfaceCopy('修订记录')}</strong>
           {history.isError ? (
-            <p role="alert">{interfaceCopy('历史加载失败')}</p>
+            <StatusNotice as="p" tone="error" role="alert">
+              {interfaceCopy('历史加载失败')}
+            </StatusNotice>
           ) : (
             history.data?.data.map((r) => (
               <p key={r.revision}>

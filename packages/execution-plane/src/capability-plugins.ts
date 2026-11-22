@@ -20,7 +20,7 @@ export function builtinCapabilityProvider(
   const id = tool.name;
   if (/^device\.(files|material)\./.test(id))
     return builtin('@keeco/project-workspace', '项目文件与执行环境');
-  if (id.startsWith('files.')) return builtin('@keeco/plugins/files', '文件与目录');
+  if (id.startsWith('files.')) return builtin('@keeco/files', '文件与目录');
   if (id.startsWith('knowledge.')) return builtin('@keeco/knowledge', '知识库');
   if (id.startsWith('organization.')) return builtin('@keeco/identity-directory', '通讯录');
   if (/^project\.(files|process|shell)\./.test(id))

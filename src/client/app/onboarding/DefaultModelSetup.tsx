@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, ChevronRight, MessageSquareText, Plus } from 'lucide-react';
@@ -71,7 +72,10 @@ export function DefaultModelSetup({
   const rows = (models.data ?? []).map((model) => ({
     id: model.modelCatalogId || model.modelId,
     name: model.displayName || model.modelId,
-    capabilities: composerModelCapabilities(model),
+    // The shared placeholder marks unknown capabilities; in a settings list it only repeats noise.
+    capabilities: composerModelCapabilities(model).filter(
+      (label) => label !== interfaceCopy('能力未标注')
+    ),
     source: modelSource(model),
     model
   }));
@@ -143,20 +147,32 @@ export function DefaultModelSetup({
   }
   const blocked = Boolean(checking) || formBusy;
   const content = (
-    <div className="default-model-picker">
-      {inline && rows.length > 0 && (
-        <Button
-          className="default-model-connect"
-          type="primary"
-          icon={<Plus size={16} />}
-          disabled={blocked}
-          onClick={onConfigure}
-        >
-          {interfaceCopy('连接模型服务')}
-        </Button>
+    <div className={inline ? 'default-model-picker default-model-inline' : 'default-model-picker'}>
+      {((inline && rows.length > 0) || rows.length > 6 || search) && (
+        <div className="default-model-toolbar">
+          {(rows.length > 6 || search) && (
+            <UnifiedSearchInput
+              className="default-model-search"
+              value={search}
+              onChange={setSearch}
+              placeholder={interfaceCopy('搜索模型或供应商')}
+            />
+          )}
+          {inline && rows.length > 0 && (
+            <Button
+              className="default-model-connect"
+              type="primary"
+              icon={<Plus size={16} />}
+              disabled={blocked}
+              onClick={onConfigure}
+            >
+              {interfaceCopy('连接模型服务')}
+            </Button>
+          )}
+        </div>
       )}
       {readError && (
-        <div className="default-model-read-error" role="alert">
+        <StatusNotice as="div" tone="error" className="default-model-read-error" role="alert">
           <span>
             {models.isError
               ? interfaceCopy('模型目录读取失败，请刷新后重试。')
@@ -170,10 +186,10 @@ export function DefaultModelSetup({
           >
             {interfaceCopy('重试')}
           </Button>
-        </div>
+        </StatusNotice>
       )}
       {brokenDefault && !defaults.isError && (
-        <p role="status">
+        <StatusNotice as="p" tone="warning" role="status">
           {interfaceCopy('默认模型暂不可用')}
           {' · '}
           {prior.startsWith('connected/') ? (
@@ -185,7 +201,7 @@ export function DefaultModelSetup({
               {interfaceCopy('管理模型服务')}
             </Link>
           )}
-        </p>
+        </StatusNotice>
       )}
       {(connecting || step === 'choose') && (
         <div className="default-model-connection" hidden={!connecting}>
@@ -221,17 +237,12 @@ export function DefaultModelSetup({
             {initialModelId &&
               models.isSuccess &&
               !rows.some((row) => row.id === initialModelId) && (
-                <p role="status">{interfaceCopy('所选模型当前不可用，请重新选择。')}</p>
+                <StatusNotice as="p" tone="warning" role="status">
+                  {interfaceCopy('所选模型当前不可用，请重新选择。')}
+                </StatusNotice>
               )}
             {rows.length > 0 && (
               <>
-                {(rows.length > 6 || search) && (
-                  <UnifiedSearchInput
-                    value={search}
-                    onChange={setSearch}
-                    placeholder={interfaceCopy('搜索模型或供应商')}
-                  />
-                )}
                 {!inline && (
                   <p className="default-model-note" id={usageNoteId}>
                     {usageNote}
@@ -245,6 +256,7 @@ export function DefaultModelSetup({
                         key={id}
                         className="default-model-row"
                         data-current={current || undefined}
+                        data-checking={checking === id || undefined}
                       >
                         <BrandLogoAvatar
                           label={name}
@@ -279,6 +291,7 @@ export function DefaultModelSetup({
                               trigger={['hover', 'focus']}
                             >
                               <Button
+                                className="default-model-apply"
                                 variant={current ? 'text' : 'filled'}
                                 color="purple"
                                 aria-label={
@@ -302,10 +315,18 @@ export function DefaultModelSetup({
                     );
                   })}
                 </ul>
-                {!visible.length && <p role="status">{interfaceCopy('没有匹配的模型')}</p>}
+                {!visible.length && (
+                  <StatusNotice as="p" tone="info" role="status">
+                    {interfaceCopy('没有匹配的模型')}
+                  </StatusNotice>
+                )}
               </>
             )}
-            {actionError && <p role="alert">{actionError}</p>}
+            {actionError && (
+              <StatusNotice as="p" tone="error" role="alert">
+                {actionError}
+              </StatusNotice>
+            )}
             {inline && empty && (
               <div className="default-model-empty">
                 <MessageSquareText size={24} aria-hidden />

@@ -92,12 +92,6 @@
   color: var(--ant-purple-6);
 }
 .model-settings-dialog-title > .provider-connection-mark {
-  background: color-mix(
-    in srgb,
-    var(--brand-logo-color, var(--keeco-color-model)) 9%,
-    var(--ant-color-white)
-  );
-  border-radius: var(--keeco-radius-md);
   width: 40px;
   height: 40px;
   flex-basis: 40px;

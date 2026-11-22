@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { TextInput } from '@keeco/components/basic/TextFields';
@@ -288,11 +289,16 @@ export function CreateProjectDialog({
               data-filled={folder ? 'true' : undefined}
             >
               {folderCapability === 'loading' ? (
-                <p role="status" className="sess-muted">
+                <StatusNotice as="p" tone="loading" role="status" className="sess-muted">
                   {interfaceCopy('正在读取文件夹选项…')}
-                </p>
+                </StatusNotice>
               ) : folderCapability === 'error' ? (
-                <div role="alert" className="sess-project-folder-panel-status">
+                <StatusNotice
+                  as="div"
+                  tone="error"
+                  role="alert"
+                  className="sess-project-folder-panel-status"
+                >
                   <p>{interfaceCopy('文件夹选项读取失败')}</p>
                   <ControlButton
                     disabled={busy}
@@ -300,7 +306,7 @@ export function CreateProjectDialog({
                   >
                     {interfaceCopy('重试')}
                   </ControlButton>
-                </div>
+                </StatusNotice>
               ) : (
                 <>
                   {folder ? (
@@ -351,13 +357,21 @@ export function CreateProjectDialog({
                       </ControlButton>
                     </>
                   )}
-                  {folderError ? <p role="alert">{folderError}</p> : null}
+                  {folderError ? (
+                    <StatusNotice as="p" tone="error" role="alert">
+                      {folderError}
+                    </StatusNotice>
+                  ) : null}
                 </>
               )}
             </div>
           </div>
         ) : null}
-        {error ? <p role="alert">{error}</p> : null}
+        {error ? (
+          <StatusNotice as="p" tone="error" role="alert">
+            {error}
+          </StatusNotice>
+        ) : null}
       </div>
     </Modal>
   );
@@ -440,17 +454,17 @@ export function ProjectPicker({
               aria-label={interfaceCopy('可用项目')}
             >
               {catalog.loading ? (
-                <p role="status" className="sess-muted">
+                <StatusNotice as="p" tone="info" role="status" className="sess-muted">
                   {interfaceCopy('读取项目…')}
-                </p>
+                </StatusNotice>
               ) : null}
               {catalog.error ? (
-                <p role="alert">
+                <StatusNotice as="p" tone="error" role="alert">
                   {catalog.error}
                   <ControlButton className="sess-text-button" onClick={catalog.retry}>
                     {interfaceCopy('重试')}
                   </ControlButton>
-                </p>
+                </StatusNotice>
               ) : null}
               {candidates.map((project) => (
                 <ControlButton
@@ -466,9 +480,9 @@ export function ProjectPicker({
                 </ControlButton>
               ))}
               {!catalog.loading && !catalog.error && !catalog.available ? (
-                <p role="status" className="sess-muted">
+                <StatusNotice as="p" tone="warning" role="status" className="sess-muted">
                   {interfaceCopy('项目暂不可用，请稍后重试。')}
-                </p>
+                </StatusNotice>
               ) : !catalog.loading && !catalog.error && !candidates.length ? (
                 <p className="sess-muted">{interfaceCopy('没有找到项目')}</p>
               ) : null}

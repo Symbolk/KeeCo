@@ -8,7 +8,7 @@ import { SqliteDocumentStore } from '@keeco/document';
 import { ArtifactService, FsBlobStore, SqliteArtifactMetaStore } from '@keeco/artifacts';
 import { DocumentHostAttachments } from '@keeco/execution-plane';
 import type { DataInvocation, VersionRef } from '@keeco/plugins/data';
-import { SqliteFileCatalog } from '../packages/plugins/src/modules/files/sqlite.js';
+import { SqliteFileCatalog } from '../packages/files/src/sqlite.js';
 import { localDataResources } from '@keeco/plugins/data/host/resources';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 

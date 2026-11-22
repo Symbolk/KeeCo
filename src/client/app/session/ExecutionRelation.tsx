@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Users } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
@@ -45,17 +46,21 @@ export function BranchEvidence({
         <span>{interfaceCopy(status)}</span>
         {pendingApproval && <span>{interfaceCopy('待批准')}</span>}
         {failed.map((child) => (
-          <span className="sess-branch-failure" key={child.itemId}>
+          <StatusNotice as="span" tone="error" className="sess-branch-failure" key={child.itemId}>
             {presentCall(child.payload).label} · {interfaceCopy('失败')}
-          </span>
+          </StatusNotice>
         ))}
       </Disclosure.Summary>
       {state === 'failed' && failure && (
-        <p className="sess-relation-facts">
+        <StatusNotice
+          as="p"
+          tone={failure.code === 'result_schema_invalid' ? 'info' : 'error'}
+          className="sess-relation-facts"
+        >
           {failure.code === 'result_schema_invalid'
             ? interfaceCopy('结果校验未通过')
             : interfaceCopy('子任务执行失败')}
-        </p>
+        </StatusNotice>
       )}
       {typeof resultSummary === 'string' && state === 'settled' && p.resultValid !== false && (
         <p className="sess-relation-facts">{resultSummary.slice(0, 300)}</p>

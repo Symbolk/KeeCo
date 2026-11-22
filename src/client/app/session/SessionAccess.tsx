@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
 import { useLocation, useParams } from 'react-router-dom';
 import { z } from 'zod';
@@ -200,7 +201,12 @@ export function SessionAccessProvider({ children }: { children: ReactNode }) {
     if (!parsed.success) return null;
     return { target: parsed.data, api: createRemoteSessionApi(parsed.data) };
   }, [location.search, params.sessionId, params.id]);
-  if (!value) return <p role="alert">设备会话地址无效</p>;
+  if (!value)
+    return (
+      <StatusNotice as="p" tone="error" role="alert">
+        设备会话地址无效
+      </StatusNotice>
+    );
   return (
     <Context.Provider value={value}>
       <div

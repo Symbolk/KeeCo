@@ -438,6 +438,23 @@ export class SqliteBudgetStorage implements BudgetStorage<SqliteBudgetTransactio
         if (!row) throw Error('budget_reservation_missing');
         return result(saveReservation({ ...row, quota_ids: [...row.quota_ids, b] }));
       }
+      case 'reservationPeriods': {
+        const row = reservationById(a);
+        return result(...tx.list('period').filter((period) => row?.quota_ids.includes(period.id)));
+      }
+      case 'extendReservation': {
+        const row = reservationById(a);
+        if (!row) throw Error('budget_reservation_missing');
+        return result(
+          saveReservation({
+            ...row,
+            estimated_tokens: b,
+            estimated_cost: c,
+            updated_at: now,
+            reconciliation_next_at: new Date(Date.now() + 900_000).toISOString()
+          })
+        );
+      }
       case 'prepareReconciliation': {
         const row = reservationById(a);
         if (!row) throw Error('budget_reservation_missing');

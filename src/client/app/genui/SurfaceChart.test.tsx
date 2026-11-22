@@ -41,6 +41,6 @@ it('does not turn negative values into misleading pie slices', () => {
     />
   );
   expect(screen.getByRole('status').textContent).toContain('负值');
-  expect(container.querySelector('svg')).toBeNull();
+  expect(container.querySelector('svg[role="img"]')).toBeNull();
   expect(screen.getByText('-2')).toBeTruthy();
 });

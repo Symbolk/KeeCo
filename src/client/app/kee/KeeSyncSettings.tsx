@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Disclosure, Select } from '@keeco/components/basic';
 import { useState } from 'react';
 import { useMutation, useQuery, useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
@@ -141,7 +142,11 @@ export function SyncSettings({
           </div>
         ))
       )}
-      {change.isError && <p role="alert">{change.error.message}</p>}
+      {change.isError && (
+        <StatusNotice as="p" tone="error" role="alert">
+          {change.error.message}
+        </StatusNotice>
+      )}
     </section>
   );
 }

@@ -19,7 +19,7 @@ const render = (ui: ReactElement) =>
   });
 const command = vi.hoisted(() => vi.fn());
 const media = vi.hoisted(() => ({ acquire: vi.fn(), host: vi.fn() }));
-vi.mock('@keeco/components/advanced/meetingAudioSource', () => ({
+vi.mock('@keeco/plugins/speech/client/audio-source', () => ({
   acquireMeetingAudio: media.acquire
 }));
 vi.mock('@keeco/shared/host/hostBridge', () => ({ readHostBridge: media.host }));

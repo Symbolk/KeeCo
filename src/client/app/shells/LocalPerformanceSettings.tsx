@@ -1,11 +1,16 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { ContentState } from '@keeco/components/basic/ContentState';
+import { SettingsRow } from '@keeco/components/advanced/PageSkeletons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Button } from '@keeco/components/basic';
 import { apiGet } from '@keeco/shared/api';
 import { useAuth } from '@keeco/shared/auth';
+import { Activity, Eraser, HardDrive } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { readHostBridge } from '../../shared/host/hostBridge';
 import './LocalPerformanceSettings.css';
 
@@ -17,11 +22,92 @@ interface Measurements {
   storage?: { bytes: number | null; measuredAt: string; incomplete: boolean };
   disk: { freeBytes: number; totalBytes: number; warned: boolean } | null;
 }
-function bytes(value: number | null | undefined) {
-  if (value === null || value === undefined) return interfaceCopy('暂不可用');
+function formatBytes(value: number | null | undefined) {
+  if (value === null || value === undefined) return null;
   const unit = value >= 1024 ** 3 ? 'GB' : 'MB';
   return `${(value / (unit === 'GB' ? 1024 ** 3 : 1024 ** 2)).toLocaleString(undefined, { maximumFractionDigits: 1 })} ${unit}`;
 }
+function bytesText(value: number | null | undefined) {
+  return formatBytes(value) ?? interfaceCopy('暂不可用');
+}
+function clampPercent(fraction: number) {
+  return Math.min(100, Math.max(0, Math.round(fraction * 100)));
+}
+
+/** Every group shares one anatomy: icon tile, body/strong name, right-side action. */
+function PerformanceGroup({
+  icon: Icon,
+  title,
+  action,
+  children
+}: {
+  icon: LucideIcon;
+  title: string;
+  action?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <section className="local-performance-group" aria-label={title}>
+      <div className="local-performance-group-heading">
+        <span className="local-performance-group-icon" aria-hidden="true">
+          <Icon size={16} aria-hidden="true" />
+        </span>
+        <h3>{title}</h3>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+/**
+ * Usage bar shared by CPU cells and the disk meter. Decorative in tables
+ * (the value text carries the number); the disk instance is a progressbar.
+ */
+function UsageBar({ percent, warned = false }: { percent: number; warned?: boolean }) {
+  return (
+    <span className="local-performance-bar" aria-hidden="true">
+      <span
+        className={warned ? 'is-warned' : undefined}
+        style={{ width: `${clampPercent(percent / 100)}%` }}
+      />
+    </span>
+  );
+}
+
+/** One process row: name with meta, CPU with usage bar, memory. */
+function ProcessRow({
+  name,
+  meta,
+  cpu,
+  cpuPercent,
+  memory
+}: {
+  name: string;
+  meta?: ReactNode;
+  cpu: string;
+  cpuPercent: number | null;
+  memory: string;
+}) {
+  return (
+    <tr>
+      <th scope="row">
+        <span className="local-performance-process-name">{name}</span>
+        {meta && <span className="local-performance-process-meta">{meta}</span>}
+      </th>
+      <td>
+        <span className={`local-performance-value${cpuPercent === null ? ' is-status' : ''}`}>
+          {cpu}
+        </span>
+        {cpuPercent !== null && <UsageBar percent={cpuPercent} />}
+      </td>
+      <td>
+        <span className="local-performance-value">{memory}</span>
+      </td>
+    </tr>
+  );
+}
+
 export function LocalPerformanceSettings() {
   useInterfaceLanguage();
   const { user } = useAuth();
@@ -60,6 +146,15 @@ export function LocalPerformanceSettings() {
     refetchIntervalInBackground: false
   });
   const data = query.data;
+  const cache = caches.data;
+  const cacheTotal =
+    cache && cache.httpBytes != null && cache.codeBytes != null
+      ? cache.httpBytes + cache.codeBytes
+      : null;
+  const disk = data?.disk ?? null;
+  const diskUsed = disk ? disk.totalBytes - disk.freeBytes : null;
+  const diskPercent =
+    disk && disk.totalBytes > 0 && diskUsed !== null ? diskUsed / disk.totalBytes : null;
   return (
     <div className="local-performance">
       {desktop.isError && (
@@ -73,27 +168,6 @@ export function LocalPerformanceSettings() {
           }
         />
       )}
-      {desktop.data && (
-        <>
-          <div className="local-performance-heading">
-            <strong>{interfaceCopy('桌面界面')}</strong>
-            <span>
-              {desktop.data.processCount} {interfaceCopy(' 个进程')}
-            </span>
-          </div>
-          <dl className="local-performance-metrics">
-            <div>
-              <dt>CPU</dt>
-              <dd>{desktop.data.cpuPercent.toFixed(1)}%</dd>
-            </div>
-            <div>
-              <dt>{interfaceCopy('内存')}</dt>
-              <dd>{bytes(desktop.data.memoryBytes)}</dd>
-            </div>
-          </dl>
-          <p>{interfaceCopy('包含窗口、渲染和图形进程，内存可能包含进程间共享页。')}</p>
-        </>
-      )}
       {query.isPending && <ContentState busy title={interfaceCopy('正在读取本机用量…')} />}
       {query.isError && (
         <ContentState
@@ -106,61 +180,109 @@ export function LocalPerformanceSettings() {
           }
         />
       )}
+      {(desktop.data || data) && (
+        <PerformanceGroup icon={Activity} title={interfaceCopy('运行占用')}>
+          <table className="local-performance-processes">
+            <thead>
+              <tr>
+                <th scope="col" />
+                <th scope="col">CPU</th>
+                <th scope="col">{interfaceCopy('内存')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {desktop.data && (
+                <ProcessRow
+                  name={interfaceCopy('桌面界面')}
+                  meta={
+                    <>
+                      {desktop.data.processCount}
+                      {interfaceCopy(' 个进程')}
+                    </>
+                  }
+                  cpu={`${desktop.data.cpuPercent.toFixed(1)}%`}
+                  cpuPercent={desktop.data.cpuPercent}
+                  memory={bytesText(desktop.data.memoryBytes)}
+                />
+              )}
+              {data && (
+                <ProcessRow
+                  name={interfaceCopy('本地服务')}
+                  cpu={
+                    data.cpuPercent === null
+                      ? interfaceCopy('采样中…')
+                      : `${data.cpuPercent.toFixed(1)}%`
+                  }
+                  cpuPercent={data.cpuPercent}
+                  memory={bytesText(data.memoryBytes)}
+                />
+              )}
+            </tbody>
+          </table>
+        </PerformanceGroup>
+      )}
       {data && (
-        <>
-          <div className="local-performance-heading">
-            <strong>{interfaceCopy('本地服务')}</strong>
-            <span>{interfaceCopy('每 10 秒更新')}</span>
-          </div>
-          <dl className="local-performance-metrics">
-            <div>
-              <dt>CPU</dt>
-              <dd>
-                {data.cpuPercent === null
-                  ? interfaceCopy('采样中…')
-                  : `${data.cpuPercent.toFixed(1)}%`}
-              </dd>
-            </div>
-            <div>
-              <dt>{interfaceCopy('内存')}</dt>
-              <dd>{bytes(data.memoryBytes)}</dd>
-            </div>
-          </dl>
-          <p>{interfaceCopy('统计本地后端进程；CPU 单核满载为 100%。')}</p>
-          <div className="local-performance-heading">
-            <strong>{interfaceCopy('存储空间')}</strong>
-            {readHostBridge()?.revealDataRoot && (
+        <PerformanceGroup
+          icon={HardDrive}
+          title={interfaceCopy('磁盘与数据')}
+          action={
+            readHostBridge()?.revealDataRoot ? (
               <Button type="text" onClick={() => void readHostBridge()?.revealDataRoot?.()}>
                 {interfaceCopy('打开数据目录')}
               </Button>
-            )}
-          </div>
-          <dl className="local-performance-metrics">
-            <div>
-              <dt>{interfaceCopy('KeeCo 数据')}</dt>
-              <dd>{bytes(data.storage?.bytes)}</dd>
+            ) : undefined
+          }
+        >
+          {disk && diskPercent !== null && diskUsed !== null && (
+            <div className="local-performance-disk">
+              <div className="local-performance-disk-heading">
+                <span className="local-performance-disk-label">{interfaceCopy('本机磁盘')}</span>
+                <span className="local-performance-disk-percent">{clampPercent(diskPercent)}%</span>
+              </div>
+              <span
+                className="local-performance-bar"
+                role="progressbar"
+                aria-label={interfaceCopy('本机磁盘已用空间')}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={clampPercent(diskPercent)}
+                aria-valuetext={interfaceCopy('已用 {{v0}} · 剩余 {{v1}}', {
+                  v0: bytesText(diskUsed),
+                  v1: bytesText(disk.freeBytes)
+                })}
+              >
+                <span
+                  className={disk.warned ? 'is-warned' : undefined}
+                  style={{ width: `${clampPercent(diskPercent)}%` }}
+                />
+              </span>
+              <p className="local-performance-disk-stats">
+                {interfaceCopy('已用 {{v0}} · 剩余 {{v1}}', {
+                  v0: bytesText(diskUsed),
+                  v1: bytesText(disk.freeBytes)
+                })}
+              </p>
             </div>
-            <div>
-              <dt>{interfaceCopy('磁盘可用')}</dt>
-              <dd>{bytes(data.disk?.freeBytes)}</dd>
-            </div>
-          </dl>
-          {data.disk && (
-            <meter
-              aria-label={interfaceCopy('磁盘已用空间')}
-              min={0}
-              max={data.disk.totalBytes}
-              value={data.disk.totalBytes - data.disk.freeBytes}
-            />
           )}
-          <p>{interfaceCopy('数据包含会话、附件、缓存、日志和本机备份，每分钟采样一次。')}</p>
-        </>
+          <SettingsRow label={interfaceCopy('KeeCo 数据')}>
+            <span
+              className={`local-performance-value${data.storage?.bytes == null ? ' is-status' : ''}`}
+            >
+              {data.storage?.bytes != null
+                ? bytesText(data.storage.bytes)
+                : data.storage?.incomplete
+                  ? interfaceCopy('统计中…')
+                  : interfaceCopy('暂不可用')}
+            </span>
+          </SettingsRow>
+        </PerformanceGroup>
       )}
       {bridge?.getCacheStorage && (
-        <>
-          <div className="local-performance-heading">
-            <strong>{interfaceCopy('可清理缓存')}</strong>
-            {bridge.clearCaches && (
+        <PerformanceGroup
+          icon={Eraser}
+          title={interfaceCopy('可清理缓存')}
+          action={
+            bridge.clearCaches ? (
               <Button
                 type="text"
                 loading={clearCaches.isPending}
@@ -168,33 +290,43 @@ export function LocalPerformanceSettings() {
               >
                 {interfaceCopy('清理缓存')}
               </Button>
-            )}
+            ) : undefined
+          }
+        >
+          <div className="local-performance-cache">
+            <span className="local-performance-cache-label">{interfaceCopy('可释放空间')}</span>
+            <span
+              className={`local-performance-value is-hero${cacheTotal == null ? ' is-status' : ''}`}
+            >
+              {cacheTotal == null ? interfaceCopy('暂不可用') : bytesText(cacheTotal)}
+            </span>
           </div>
-          <dl className="local-performance-metrics">
-            <div>
-              <dt>{interfaceCopy('网页缓存')}</dt>
-              <dd>{bytes(caches.data?.httpBytes)}</dd>
-            </div>
-            <div>
-              <dt>{interfaceCopy('代码缓存')}</dt>
-              <dd>{bytes(caches.data?.codeBytes)}</dd>
-            </div>
-          </dl>
-          <p>{interfaceCopy('清理后首次打开内容可能稍慢；账号、草稿、会话和附件保留。')}</p>
+          <p className="local-performance-breakdown">
+            {interfaceCopy('网页缓存')} {bytesText(cache?.httpBytes)} · {interfaceCopy('代码缓存')}{' '}
+            {bytesText(cache?.codeBytes)}
+          </p>
+          <p className="local-performance-note">
+            {interfaceCopy('不影响账号、草稿、会话与附件。')}
+          </p>
           {caches.isError && (
-            <p role="status">
+            <p className="local-performance-status" role="status">
               {interfaceCopy('缓存用量读取失败。')}{' '}
               <Button type="text" onClick={() => void caches.refetch()}>
                 {interfaceCopy('重新读取')}
               </Button>
             </p>
           )}
-          {clearCaches.isError && <p role="alert">{interfaceCopy('缓存未完全清理，请重试。')}</p>}
-          {clearCaches.isSuccess && <p role="status">{interfaceCopy('缓存已清理。')}</p>}
-        </>
-      )}
-      {data?.storage?.incomplete && (
-        <p role="status">{interfaceCopy('数据目录较大或暂时无法完整读取，未显示估算值。')}</p>
+          {clearCaches.isError && (
+            <StatusNotice as="p" tone="error" className="local-performance-status" role="alert">
+              {interfaceCopy('缓存未完全清理，请重试。')}
+            </StatusNotice>
+          )}
+          {clearCaches.isSuccess && (
+            <p className="local-performance-status" role="status">
+              {interfaceCopy('缓存已清理。')}
+            </p>
+          )}
+        </PerformanceGroup>
       )}
       {data?.disk?.warned && (
         <Alert
@@ -204,10 +336,10 @@ export function LocalPerformanceSettings() {
         />
       )}
       {data && (
-        <small>
+        <p className="local-performance-updated">
           {interfaceCopy('最近更新 ')}
           {new Date(data.sampledAt).toLocaleTimeString(interfaceLocale())}
-        </small>
+        </p>
       )}
     </div>
   );

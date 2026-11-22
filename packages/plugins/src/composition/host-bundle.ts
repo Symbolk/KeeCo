@@ -14,6 +14,27 @@ export interface HostBundle {
   readonly platforms: readonly string[];
 }
 
+/** Runtime families select an entry; the manifest separately admits each OS.
+ * Older mobile hosts without an OS identity may use only declarations shared by both OSes. */
+export function supportsHostPlatform(bundle: HostBundle, platform: string): boolean {
+  const target = platform === 'darwin' ? 'macos' : platform === 'win32' ? 'windows' : platform;
+  const mobile = ['ios', 'android', 'mobile'].includes(target);
+  const family = mobile
+    ? 'mobile'
+    : ['windows', 'macos', 'linux'].includes(target)
+      ? 'desktop'
+      : target;
+  if (bundle.platforms.length && !bundle.platforms.includes(family)) return false;
+  const declaration = releasePluginDeclaration(bundle.supply);
+  const platforms = declaration?.specVersion === '1.1' ? declaration.platforms : undefined;
+  if (target === 'mobile')
+    return Boolean(platforms?.includes('ios') && platforms.includes('android'));
+  if (!platforms) return !mobile;
+  if (target === 'desktop')
+    return ['windows', 'macos', 'linux'].every((value) => platforms.some((item) => item === value));
+  return platforms.some((value) => value === target);
+}
+
 export type SerializedHostBundle = Omit<HostBundle, 'supply'> & {
   supply: Omit<StandardPackageSupply, 'files'> & {
     files: (Omit<StandardPackageSupply['files'][number], 'content'> & {

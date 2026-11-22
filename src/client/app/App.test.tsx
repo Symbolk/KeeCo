@@ -7,9 +7,7 @@ import { useAppSitePreferences } from './sitePreferences';
 
 // This suite isolates appearance preferences; onboarding has its own identity/router tests.
 vi.mock('./onboarding/ModelSetupGuide', () => ({ default: () => null }));
-vi.mock('./session/MeetingRuntime', () => ({
-  MeetingRuntimeProvider: ({ children }: { children: ReactNode }) => <>{children}</>
-}));
+
 vi.mock('./session/SessionCommandCatalog', () => ({
   default: ({ children }: { children: ReactNode }) => <>{children}</>
 }));

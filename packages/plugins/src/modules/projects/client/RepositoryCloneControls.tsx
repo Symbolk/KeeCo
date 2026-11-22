@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -161,13 +162,13 @@ export function RepositoryCloneControls({
             }}
           />
           {!validName && (
-            <p role="alert">
+            <StatusNotice as="p" tone="error" role="alert">
               {local
                 ? interfaceCopy(
                     '请输入有效的文件夹名称，以文字、数字、下划线或连字符开头，不包含路径分隔符或系统保留名称。'
                   )
                 : interfaceCopy('请输入 1–120 个字符的项目名称。')}
-            </p>
+            </StatusNotice>
           )}
           {requiresGrant && (
             <p>
@@ -185,7 +186,11 @@ export function RepositoryCloneControls({
                   '文件保存在当前服务的项目目录。支持最多 2000 个文件、合计 32 MiB、单文件 1 MiB；暂不导入链接和子模块，Git LFS 内容需另行获取。'
                 )}
           </p>
-          {error && <p role="alert">{error}</p>}
+          {error && (
+            <StatusNotice as="p" tone="error" role="alert">
+              {error}
+            </StatusNotice>
+          )}
           <div className="repository-browser-actions">
             <PrimaryActionButton
               loading={busy}
@@ -200,7 +205,11 @@ export function RepositoryCloneControls({
           </div>
         </>
       )}
-      {started && <p role="status">{interfaceCopy('克隆任务已创建，关闭窗口后会继续。')}</p>}
+      {started && (
+        <StatusNotice as="p" tone="info" role="status">
+          {interfaceCopy('克隆任务已创建，关闭窗口后会继续。')}
+        </StatusNotice>
+      )}
     </section>
   );
 }
@@ -246,16 +255,16 @@ export function RepositoryCloneJobs({ onOpenProject }: { onOpenProject?: () => v
     <section className="repository-clone-jobs">
       <h4>{interfaceCopy('克隆任务')}</h4>
       {(error || jobs.isError) && (
-        <p role="alert">
+        <StatusNotice as="p" tone="error" role="alert">
           {error || interfaceCopy('无法读取克隆任务。')}{' '}
           <Button onClick={() => void jobs.refetch()}>{interfaceCopy('刷新任务')}</Button>
-        </p>
+        </StatusNotice>
       )}
       {jobs.data?.clones.map((job) => (
         <article key={job.id}>
           <strong>{job.repository}</strong>
           <small className="repository-clone-path">{job.destination}</small>
-          <p role="status">
+          <StatusNotice as="p" tone="error" role="status">
             {job.status === 'canceling'
               ? interfaceCopy('正在停止…')
               : job.status === 'failed'
@@ -266,8 +275,12 @@ export function RepositoryCloneJobs({ onOpenProject }: { onOpenProject?: () => v
                     ? interfaceCopy('需要检查')
                     : phases[job.phase]}
             {job.status === 'running' && job.phasePercent !== null ? ` · ${job.phasePercent}%` : ''}
-          </p>
-          {job.error && <p>{job.error}</p>}
+          </StatusNotice>
+          {job.error && (
+            <StatusNotice as="p" tone="error">
+              {job.error}
+            </StatusNotice>
+          )}
           {['failed', 'canceled', 'interrupted'].includes(job.status) && (
             <RepositoryCloneRecovery
               key={`${job.id}:${job.updatedAt}`}

@@ -1246,7 +1246,7 @@ describe('AgentInputComposer', () => {
             quickCommands: false,
             permission: false,
             model: false,
-            voice: false
+            pluginActions: false
           }}
         />
       </AntdApp>
@@ -1773,7 +1773,7 @@ describe('AgentInputComposer', () => {
     expect(onOpen).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps plus, permission, plugin, model, voice and send visible in start and end clusters', () => {
+  it('keeps plus, permission, plugin, model and send visible without an installed voice plugin in start and end clusters', () => {
     render(
       <AntdApp>
         <AgentInputComposer
@@ -1798,7 +1798,7 @@ describe('AgentInputComposer', () => {
     const permission = within(composer).getByRole('button', { name: '选择执行权限' });
     const plugin = within(composer).getByRole('button', { name: '插件，当前 2 项' });
     const model = within(composer).getByRole('button', { name: '配置模型与执行偏好' });
-    const voice = within(composer).getByRole('button', { name: /语音输入/ });
+    expect(within(composer).queryByRole('button', { name: /语音/ })).toBeNull();
     const send = within(composer).getByRole('button', { name: '发送消息' });
     const start = plus.closest('.agent-composer__actions');
     const end = send.closest('.agent-composer__actions');
@@ -1811,7 +1811,6 @@ describe('AgentInputComposer', () => {
     expect(end?.contains(model)).toBe(true);
     expect(model.querySelector('.lucide-sparkles')).toBeTruthy();
     expect(model.querySelector('img')).toBeNull();
-    expect(end?.contains(voice)).toBe(true);
     expect(composer.querySelector('.agent-home-composer-actions')?.childElementCount).toBe(2);
   });
 

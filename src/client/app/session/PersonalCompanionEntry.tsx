@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { withHostFeature } from '@keeco/components/advanced/HostFeatureBoundary';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useState } from 'react';
@@ -39,7 +40,9 @@ function PersonalCompanionEntry() {
         </ControlButton>
       ) : error ? (
         <>
-          <p role="alert">{error}</p>
+          <StatusNotice as="p" tone="error" role="alert">
+            {error}
+          </StatusNotice>
           <ControlButton
             className="sess-text-button"
             onClick={() => setRetry((value) => value + 1)}
@@ -48,7 +51,9 @@ function PersonalCompanionEntry() {
           </ControlButton>
         </>
       ) : (
-        <p role="status">正在打开…</p>
+        <StatusNotice as="p" tone="loading" role="status">
+          正在打开…
+        </StatusNotice>
       )}
       <Link className="sess-text-button" to="/session">
         返回会话

@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { CapabilityRecordHeader } from '@keeco/components/advanced/market/PluginDetailLayout';
 import { Globe, Terminal } from 'lucide-react';
 import { capabilityMarks } from '@keeco/shared/assets/logos/capabilities';
@@ -267,7 +268,9 @@ export function McpRegistrationDialog({
                       />
                     </label>
                   ) : catalog.isSuccess ? (
-                    <p role="status">{interfaceCopy('此宿主尚无可用的已注册程序。')}</p>
+                    <StatusNotice as="p" tone="info" role="status">
+                      {interfaceCopy('此宿主尚无可用的已注册程序。')}
+                    </StatusNotice>
                   ) : null}
                   <label>
                     {interfaceCopy('程序参数（JSON 数组）')}

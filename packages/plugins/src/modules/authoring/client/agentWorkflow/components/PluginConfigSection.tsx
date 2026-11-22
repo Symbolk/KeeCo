@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { App, Button, Drawer, Empty, Space, Tag, Typography } from '@keeco/components/basic';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
@@ -817,7 +818,9 @@ export function PluginConfigSection({
             <span role="columnheader">配置</span>
           </div>
           {configuredCapabilities.length === 0 ? (
-            <p className="agent-console-empty">尚未配置能力</p>
+            <StatusNotice as="p" tone="neutral" className="agent-console-empty">
+              尚未配置能力
+            </StatusNotice>
           ) : (
             configuredCapabilities.map((row) => (
               <div

@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -216,9 +217,13 @@ export function CollaborationOverview({
           </ControlButton>
         </header>
         {mattersLoading || mattersError ? (
-          <p className="collaboration-overview-empty">
+          <StatusNotice
+            as="p"
+            tone={mattersError ? 'warning' : 'loading'}
+            className="collaboration-overview-empty"
+          >
             {mattersError ? interfaceCopy('事项暂时无法读取') : interfaceCopy('正在读取关联事项…')}
-          </p>
+          </StatusNotice>
         ) : matters.length ? (
           <ul className="collaboration-overview-files">
             {matters.slice(0, 2).map((matter) => (
@@ -249,9 +254,9 @@ export function CollaborationOverview({
             ))}
           </ul>
         ) : (
-          <p className="collaboration-overview-empty">
+          <StatusNotice as="p" tone="info" className="collaboration-overview-empty">
             {interfaceCopy('需要持续跟进时，将成果整理为事项。')}
-          </p>
+          </StatusNotice>
         )}
       </section>
       <section className="collaboration-overview-card">
@@ -284,7 +289,9 @@ export function CollaborationOverview({
               ))}
           </ul>
         ) : (
-          <p className="collaboration-overview-empty">{interfaceCopy('产物生成后会显示在这里')}</p>
+          <StatusNotice as="p" tone="info" className="collaboration-overview-empty">
+            {interfaceCopy('产物生成后会显示在这里')}
+          </StatusNotice>
         )}
         {sources.length ? (
           <ControlButton

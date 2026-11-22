@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useContext, useEffect, useMemo, useState } from 'react';
 import dayjs from 'dayjs';
 import { useAdminRouteQuery } from '../../routing';
@@ -108,7 +109,7 @@ export default function OverviewPage() {
         }}
       />
       {usageQuery.error && (
-        <div role="alert" className="keeco-home-feedback">
+        <StatusNotice as="div" tone="error" role="alert" className="keeco-home-feedback">
           <span>
             {usage
               ? `刷新失败，当前显示 ${dayjs(usageQuery.dataUpdatedAt).format('MM-DD HH:mm')} 的结果。`
@@ -117,7 +118,7 @@ export default function OverviewPage() {
           <Button type="link" loading={usageQuery.isFetching} onClick={retryUsage}>
             重试
           </Button>
-        </div>
+        </StatusNotice>
       )}
       <ConsoleHomeAnalysis
         range={displayedRange}

@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
   AgentDebugConversationContext,
   type SessionAgentDebugConversationProps
@@ -3759,7 +3760,9 @@ function AuthoringWorkbench({
                           ) : null}
 
                           {serialGraphConnectionPlan && !conflict ? (
-                            <div
+                            <StatusNotice
+                              as="div"
+                              tone="warning"
                               className="agent-workbench-serial-repair"
                               role="status"
                               aria-label={interfaceCopy('流程尚未串联')}
@@ -3781,7 +3784,7 @@ function AuthoringWorkbench({
                               >
                                 {interfaceCopy('一键串联')}
                               </Button>
-                            </div>
+                            </StatusNotice>
                           ) : null}
                         </>
                       }

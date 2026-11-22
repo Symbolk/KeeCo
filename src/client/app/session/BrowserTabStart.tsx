@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useEffect, useRef, useState } from 'react';
 import { BrowserToolbar } from '@keeco/components/advanced/BrowserToolbar';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
@@ -89,14 +90,14 @@ export function BrowserTabStart({
             />
           </form>
           {busy && (
-            <p className="ix-browser-start-hint" role="status">
+            <StatusNotice as="p" tone="loading" className="ix-browser-start-hint" role="status">
               {interfaceCopy('正在打开…')}
-            </p>
+            </StatusNotice>
           )}
           {error && (
-            <p className="sess-ix-error" role="alert">
+            <StatusNotice as="p" tone="error" className="sess-ix-error" role="alert">
               {error}
-            </p>
+            </StatusNotice>
           )}
         </div>
       </div>

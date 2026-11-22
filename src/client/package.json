@@ -38,6 +38,7 @@
     "@noble/hashes": "2.4.0",
     "@pierre/diffs": "1.5.2",
     "@pierre/theming": "1.0.1",
+    "@rc-component/virtual-list": "1.5.2",
     "@shikijs/themes": "4.5.0",
     "@shikijs/transformers": "4.5.0",
     "@tailwindcss/vite": "4.3.1",

@@ -12,6 +12,10 @@
       "types": "./dist/task-operations.d.ts",
       "import": "./dist/task-operations.js"
     },
+    "./reader": {
+      "types": "./dist/reader.d.ts",
+      "import": "./dist/reader.js"
+    },
     "./portable": {
       "types": "./dist/portable.d.ts",
       "import": "./dist/portable.js"

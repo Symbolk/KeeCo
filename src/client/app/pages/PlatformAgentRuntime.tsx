@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { AgentConversationLayout, AgentInputComposer } from '@keeco/components/advanced';
 import type { ResolvedExperienceSurface } from '@keeco/plugins/sessions/client';
@@ -149,7 +150,7 @@ export function PlatformAgentRuntime({
             quickCommands: false,
             permission: false,
             model: false,
-            voice: false
+            pluginActions: false
           }}
         />
       }
@@ -201,7 +202,9 @@ export function PlatformAgentRuntime({
         ) : null}
 
         {current ? (
-          <div
+          <StatusNotice
+            as="div"
+            tone="error"
             className="platform-agent-runtime__status"
             role="status"
             data-tone={terminalFailure ? 'error' : status === 'succeeded' ? 'success' : 'default'}
@@ -228,7 +231,7 @@ export function PlatformAgentRuntime({
                 {current.failureCode || interfaceCopy('本次执行失败，请稍后重试。')}
               </Text>
             ) : null}
-          </div>
+          </StatusNotice>
         ) : null}
 
         {result.error ? (

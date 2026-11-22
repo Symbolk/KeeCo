@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import '@keeco/components/advanced/ConsolePolicy.css';
 import { useManagementDraft } from '@keeco/shared/auth/managementDrafts';
 import { useEffect, useRef, useState } from 'react';
@@ -223,7 +224,11 @@ function PolicyWorkspace({ scope }: { scope: string | null }) {
                   <>
                     {!manage && <Alert type="info" title="只读：当前账号不能修改策略。" />}
                     {error && <Alert type="error" showIcon title={error} />}{' '}
-                    {notice && <div role="status">{notice}</div>}
+                    {notice && (
+                      <StatusNotice as="div" tone="info" role="status">
+                        {notice}
+                      </StatusNotice>
+                    )}
                     <Form
                       form={form}
                       layout="vertical"

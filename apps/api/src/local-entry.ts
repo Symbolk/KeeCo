@@ -1,3 +1,4 @@
+import { coreFilePermissions } from './core-file-permissions.js';
 import {
   executionValueDigest,
   isBindingIntact,
@@ -431,7 +432,7 @@ import {
   projectExternalActivity
 } from '@keeco/plugins/external-agents';
 import { createFeishuAppAuthMethod, createFeishuPlugin } from '@keeco/plugins/feishu';
-import { fileBuiltinTools } from '@keeco/plugins/files';
+import { fileBuiltinTools } from './core-file-tools.js';
 import { createGiteeProviderPlugin } from '@keeco/plugins/gitee';
 import { createGithubProviderPlugin } from '@keeco/plugins/github';
 import { createHttpRequestProviderPlugin } from '@keeco/plugins/http-request';
@@ -616,7 +617,7 @@ import { localDirectoryAuthority } from './local-directory-authority.js';
 import { mountLocalDocumentFiles } from './local-document-files.js';
 import { localDocumentsAuthority } from './local-documents-authority.js';
 import { localFileArtifacts } from './local-file-artifacts.js';
-import { localFilesAuthority } from './local-files-authority.js';
+import { coreFilesPermissionScope, localFilesAuthority } from './local-files-authority.js';
 import { LocalFolderRunLedger, originalFolderWrite } from './local-folder-write-recovery.js';
 import { createLocalGraphPort } from './local-graph.js';
 import { mountLocalInteraction } from './local-interaction.js';
@@ -1910,7 +1911,6 @@ export async function startPersonalLocal(
   const kleinPlugin = localHostPlugin('@keeco/plugins/klein');
   const todoPlugin = localHostPlugin('@keeco/plugins/todos');
   const notificationPlugin = localHostPlugin('@keeco/plugins/notifications');
-  const filesPlugin = localHostPlugin('@keeco/plugins/files');
   const documentsPlugin = localHostPlugin('@keeco/plugins/documents');
   const directoryPlugin = localHostPlugin('@keeco/plugins/directory');
   const whiteboardPlugin = localHostPlugin('@keeco/plugins/whiteboard');
@@ -1925,7 +1925,6 @@ export async function startPersonalLocal(
     klein: kleinPlugin,
     todos: todoPlugin,
     notifications: notificationPlugin,
-    files: filesPlugin,
     documents: documentsPlugin,
     directory: directoryPlugin,
     whiteboard: whiteboardPlugin,
@@ -2214,7 +2213,8 @@ export async function startPersonalLocal(
         source,
         {
           ownerId: owner.ownerId,
-          itemId: hostInstallationId(`@keeco/plugins/${domain}`)
+          itemId:
+            domain === 'files' ? owner.ownerId : hostInstallationId(`@keeco/plugins/${domain}`)
         },
         applicationPolicyCapability(capability),
         task
@@ -3843,18 +3843,13 @@ export async function startPersonalLocal(
                 },
                 publish: async (artifact) => {
                   if (!localPermissions) throw new Error('app_host_files_unavailable');
-                  const pluginActor = {
-                    tenantId: owner.tenantId,
-                    subjectId: owner.userId,
-                    subjectKind: 'user' as const
-                  };
-                  const admitted = await filesPlugin.resolve(pluginActor);
-                  if (!admitted) throw new Error('plugin_files_unavailable');
-                  return filesPlugin.withCommit(pluginActor, admitted, () =>
-                    localPermissions!.withApplicationPolicy(
-                      actor.userId,
-                      'files.import',
-                      async () => {
+                  const permissions = localPermissions;
+                  return ownerSettings.withApplicationPolicy(
+                    actor.userId,
+                    { ownerId: owner.ownerId, itemId: owner.ownerId },
+                    'files.import',
+                    () =>
+                      permissions.withApplicationPolicy(actor.userId, 'files.import', async () => {
                         await input.assertCurrent();
                         const result = await sessionAttachmentOwner.publish(actor, {
                           id: newEntityId(),
@@ -3864,8 +3859,7 @@ export async function startPersonalLocal(
                         });
                         await input.assertCurrent();
                         return { id: result.artifactId!, mime: result.mediaType };
-                      }
-                    )
+                      })
                   );
                 }
               })
@@ -5216,7 +5210,7 @@ export async function startPersonalLocal(
     | undefined;
   let externalSetup: DesktopExternalAgentSetup | undefined;
   let externalStore: Awaited<ReturnType<typeof openExternalAgentStore>> | undefined;
-  let localFileAdmission: import('@keeco/plugins/files').FileAdmission | undefined;
+  let localFileAdmission: import('@keeco/files').FileAdmission | undefined;
   let localFolderRunLedger: LocalFolderRunLedger | undefined;
   let localPermissionStorage: SqliteCapabilityPermissionStorage | undefined;
   let projectApplicationGuard:
@@ -5231,7 +5225,6 @@ export async function startPersonalLocal(
         'data',
         'todos',
         'notifications',
-        'files',
         'documents',
         'directory',
         'whiteboard',
@@ -5460,7 +5453,7 @@ export async function startPersonalLocal(
       hostBundles: {
         bundles: hostBundles,
         composition: runtime.composition,
-        platform: options.hostProfile ?? 'desktop'
+        platform: options.hostProfile === 'mobile' ? 'mobile' : process.platform
       },
       owners: { 'session-command': commandPlugins, ...resourceOwners },
       browsableMemoryLibraries: (actor) =>
@@ -5561,7 +5554,10 @@ export async function startPersonalLocal(
       },
       async (actor, id) => (await localFolders?.sessionFolder(actor, id))?.id ?? null
     );
-    const declaredPermissions = Object.values(shippedPermissionDefinitions('desktop')).flat();
+    const declaredPermissions = [
+      ...coreFilePermissions('desktop'),
+      ...Object.values(shippedPermissionDefinitions('desktop')).flat()
+    ];
     localPermissions = new CapabilityPermissions(
       localPermissionStorage,
       (id) => {
@@ -5625,13 +5621,7 @@ export async function startPersonalLocal(
         return dataPlugin;
       }
     });
-    const filesScope = pluginPermissionScope({
-      owner: () => owners.current(),
-      authority: () => filesPlugin,
-      destination: '本机个人文件与会话附件',
-      capabilities: applicationDomains.files,
-      permission: applicationPolicyCapability
-    });
+    const filesScope = coreFilesPermissionScope(() => owners.current());
     const documentsScope = pluginPermissionScope({
       owner: () => owners.current(),
       authority: () => documentsPlugin,
@@ -5756,7 +5746,9 @@ export async function startPersonalLocal(
       Object.keys(pluginScopes).map((domain) => ({
         ownerId: applicationOwner.ownerId,
         get itemId() {
-          return hostInstallationId(`@keeco/plugins/${domain}`);
+          return domain === 'files'
+            ? applicationOwner.ownerId
+            : hostInstallationId(`@keeco/plugins/${domain}`);
         },
         domain: domain as keyof typeof pluginScopes
       })),
@@ -6336,7 +6328,6 @@ export async function startPersonalLocal(
       });
     }
     const fileAuthority = localFilesAuthority({
-      plugin: () => filesPlugin,
       authorization: runtime.context.authorization,
       owner: () => owners.current(),
       hostProfile: options.hostProfile ?? 'desktop',
@@ -6350,7 +6341,13 @@ export async function startPersonalLocal(
             statusCode: 503,
             applicationPublicMessage: '文件权限服务暂不可用。'
           });
-        return localPermissions.withApplicationPolicy(actor.userId, capability, action);
+        const permissions = localPermissions;
+        return ownerSettings.withApplicationPolicy(
+          actor.userId,
+          { ownerId, itemId: ownerId },
+          applicationPolicyCapability(capability),
+          () => permissions.withApplicationPolicy(actor.userId, capability, action)
+        );
       }
     });
     localFileAdmission = fileAuthority.admission;

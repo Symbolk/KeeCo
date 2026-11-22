@@ -37,6 +37,8 @@ export interface UpdateAsrPreferenceRequest {
 }
 
 export interface SpeechModelChoice {
+  modelTypes?: readonly string[];
+  modelFeatures?: readonly string[];
   enterpriseBinding?: string;
   modelOrigin?: import('@keeco/contracts').ModelOrigin;
   modelId: string;

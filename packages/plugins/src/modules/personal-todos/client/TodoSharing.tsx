@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { PersonalTodo, TodoSharing as Sharing } from '@keeco/contracts';
@@ -103,10 +104,10 @@ export function TodoMemberPicker({
         </>
       )}
       {people.isError && (
-        <p role="alert">
+        <StatusNotice as="p" tone="error" role="alert">
           {people.error.message}
           <Button onClick={() => void people.refetch()}>重试</Button>
-        </p>
+        </StatusNotice>
       )}
       {value.length > 0 && (
         <p className="keeco-todo-meta">
@@ -182,7 +183,11 @@ export function TodoSharingDialog({
         disabled={busy || !!command}
         identity={todo.sharing?.ownerAccountId ?? todo.id}
       />
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <StatusNotice as="p" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      )}
       {conflict && (
         <Button
           disabled={busy}

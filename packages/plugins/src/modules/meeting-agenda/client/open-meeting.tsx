@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { AgendaTodoBacklinks } from './todo-backlinks';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight } from 'lucide-react';
@@ -5,7 +6,7 @@ import { meetingJoinUrl, type AgendaEvent, type MeetingLaunchReceipt } from '@ke
 import {
   acquireMeetingAudio,
   type SpeechAudioSource
-} from '@keeco/components/advanced/meetingAudioSource';
+} from '@keeco/plugins/speech/client/audio-source';
 import { readHostBridge } from '@keeco/shared/host/hostBridge';
 import type { AgendaRecordingRequest } from './recording-request';
 import { Button, Modal } from '@keeco/components/basic';
@@ -226,9 +227,21 @@ export function OpenMeetingButton({
             {systemAudio ? '记录系统声音和麦克风' : '仅记录麦克风，不含系统音频'}
           </p>
         )}
-        {!onRecord && <p role="status">会议记录暂不可用</p>}
-        {disabled && <p role="status">会议暂不可用，请刷新日程。</p>}
-        {error && <p role="alert">{error}</p>}
+        {!onRecord && (
+          <StatusNotice as="p" tone="warning" role="status">
+            会议记录暂不可用
+          </StatusNotice>
+        )}
+        {disabled && (
+          <StatusNotice as="p" tone="warning" role="status">
+            会议暂不可用，请刷新日程。
+          </StatusNotice>
+        )}
+        {error && (
+          <StatusNotice as="p" tone="error" role="alert">
+            {error}
+          </StatusNotice>
+        )}
         {fallback && !disabled && (
           <a
             href={fallback}

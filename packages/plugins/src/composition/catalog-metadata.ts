@@ -14,7 +14,6 @@ import directory from '../modules/directory/catalog-metadata.json' with { type: 
 import enterprise_link from '../modules/enterprise-link/catalog-metadata.json' with { type: 'json' };
 import external_agents from '../modules/external-agents/catalog-metadata.json' with { type: 'json' };
 import feishu from '../modules/feishu/catalog-metadata.json' with { type: 'json' };
-import files from '../modules/files/catalog-metadata.json' with { type: 'json' };
 import interactions from '../modules/interactions/catalog-metadata.json' with { type: 'json' };
 import klein from '../modules/klein/catalog-metadata.json' with { type: 'json' };
 import knowledge from '../modules/knowledge/catalog-metadata.json' with { type: 'json' };
@@ -60,7 +59,6 @@ export const pluginCatalogMetadata = new Map<
       enterprise_link,
       external_agents,
       feishu,
-      files,
       interactions,
       klein,
       knowledge,

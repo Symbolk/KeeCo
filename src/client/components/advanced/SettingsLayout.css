@@ -357,6 +357,30 @@
   .settings-layout[data-mobile-directory] .settings-layout-panel-inner {
     padding-top: var(--keeco-space-3);
   }
+  .settings-layout[data-mobile-directory]
+    .app-settings-page
+    .keeco-appearance-row-panel:not(.keeco-appearance-mode-panel)
+    > .keeco-settings-row {
+    grid-template-columns: minmax(88px, 0.8fr) minmax(0, 1.2fr);
+    align-items: center;
+    gap: 12px;
+  }
+  .settings-layout[data-mobile-directory] .keeco-appearance-theme-card {
+    min-height: 72px;
+    padding: 12px 8px;
+    gap: 8px;
+    border-radius: 12px;
+  }
+  .settings-layout[data-mobile-directory] .keeco-appearance-selected-check {
+    top: 4px;
+    right: 4px;
+    width: 16px;
+    height: 16px;
+  }
+  .settings-layout[data-mobile-directory] .keeco-settings-row-control > .ant-select {
+    width: 100%;
+    min-width: 0;
+  }
 }
 
 .settings-layout-heading .keeco-page-header-main {

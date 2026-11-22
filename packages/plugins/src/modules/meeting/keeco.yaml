@@ -19,6 +19,7 @@ metadata:
       - Recording
       - Meeting notes
 spec:
+  platforms: [windows, macos, linux, ios, android, web]
   permissions:
     meeting.read:
       order: 1

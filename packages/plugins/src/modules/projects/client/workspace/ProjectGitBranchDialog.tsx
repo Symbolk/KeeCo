@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useRef, useState } from 'react';
 import { Modal, UnifiedSearchInput } from '@keeco/components/basic';
@@ -123,16 +124,24 @@ export function ProjectGitBranchDialog({
         onChange={(event) => setQuery(event)}
       />
       {review && (
-        <p className="workspace-file-notice">
+        <StatusNotice as="p" tone="info" className="workspace-file-notice">
           {interfaceCopy('当前：')}
           {review.current ??
             interfaceCopy('游离 HEAD · {{v0}}', {
               v0: review.head?.slice(0, 8) ?? interfaceCopy('无提交')
             })}
-        </p>
+        </StatusNotice>
       )}
-      {loading && <p role="status">{interfaceCopy('正在读取分支…')}</p>}
-      {busy && <p role="status">{interfaceCopy('正在切换分支…')}</p>}
+      {loading && (
+        <StatusNotice as="p" tone="loading" role="status">
+          {interfaceCopy('正在读取分支…')}
+        </StatusNotice>
+      )}
+      {busy && (
+        <StatusNotice as="p" tone="loading" role="status">
+          {interfaceCopy('正在切换分支…')}
+        </StatusNotice>
+      )}
       <div
         className="workspace-git-branches"
         aria-label={interfaceCopy('本地分支')}
@@ -192,12 +201,20 @@ export function ProjectGitBranchDialog({
           ))}
       </div>
       {review?.truncated && (
-        <p className="workspace-file-notice">
+        <StatusNotice as="p" tone="info" className="workspace-file-notice">
           {interfaceCopy('仅显示最近更新的 500 个本地分支。')}
-        </p>
+        </StatusNotice>
       )}
-      {review?.unavailableReason && <p role="alert">{review.unavailableReason}</p>}
-      {error && <p role="alert">{error}</p>}
+      {review?.unavailableReason && (
+        <StatusNotice as="p" tone="warning" role="alert">
+          {review.unavailableReason}
+        </StatusNotice>
+      )}
+      {error && (
+        <StatusNotice as="p" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      )}
       <Button disabled={loading || busy} onClick={() => setReload((value) => value + 1)}>
         {interfaceCopy('刷新分支')}
       </Button>

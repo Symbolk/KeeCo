@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useState } from 'react';
 import { getAgentAttachment } from '../../shared/api/agentAttachments';
 import type { AgentAttachmentView } from '../../shared/api/types';
@@ -107,7 +108,11 @@ export function PluginDeliveryMessage({
           />
         )
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <StatusNotice as="p" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      )}
       {preview && (
         <SessionAttachmentPreview attachment={preview} onClose={() => setPreview(undefined)} />
       )}

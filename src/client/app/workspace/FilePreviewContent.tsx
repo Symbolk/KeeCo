@@ -72,6 +72,7 @@ export function FilePreviewContent({
     />
   ) : (
     <FileVisualPreview
+      sourceKey={`${entry.kind}:${entry.id}:${entry.version ?? ''}`}
       name={entry.name}
       mediaType={entry.mediaType}
       sizeBytes={entry.sizeBytes}

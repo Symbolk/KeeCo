@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { useEffect, useRef, useState } from 'react';
@@ -152,7 +153,7 @@ export function ProjectReferences({ projectId, active }: { projectId: string; ac
         />
       )}
       {error ? (
-        <p role="alert">
+        <StatusNotice as="p" tone="error" role="alert">
           {error}
           <TextButton
             autoInsertSpace={false}
@@ -169,12 +170,12 @@ export function ProjectReferences({ projectId, active }: { projectId: string; ac
           >
             {interfaceCopy('重试')}
           </TextButton>
-        </p>
+        </StatusNotice>
       ) : null}
       {!materials && !error ? (
-        <p className="sess-muted" role="status">
+        <StatusNotice as="p" tone="info" className="sess-muted" role="status">
           {interfaceCopy('读取项目参考…')}
-        </p>
+        </StatusNotice>
       ) : null}
       {materials && !error && !live.length ? (
         <ContentState
@@ -236,11 +237,15 @@ export function ProjectReferences({ projectId, active }: { projectId: string; ac
             disabled={busy}
             onChange={(value) => setSearch(value)}
           />
-          {pickerError ? <p role="alert">{pickerError}</p> : null}
+          {pickerError ? (
+            <StatusNotice as="p" tone="error" role="alert">
+              {pickerError}
+            </StatusNotice>
+          ) : null}
           {!candidates && !pickerError ? (
-            <p className="sess-muted" role="status">
+            <StatusNotice as="p" tone="info" className="sess-muted" role="status">
               {interfaceCopy('读取文档…')}
-            </p>
+            </StatusNotice>
           ) : null}
           {candidates && !candidates.length ? (
             <p className="sess-muted">

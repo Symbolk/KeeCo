@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -28,14 +29,16 @@ export function CollaborationReentry({
   void interfaceLanguage;
   if (loading) {
     return (
-      <p className="collaboration-reentry-empty">{interfaceCopy('正在整理你离开后的变化…')}</p>
+      <StatusNotice as="p" tone="loading" className="collaboration-reentry-empty">
+        {interfaceCopy('正在整理你离开后的变化…')}
+      </StatusNotice>
     );
   }
   if (error) {
     return (
-      <p className="collaboration-reentry-empty" role="status">
+      <StatusNotice as="p" tone="warning" className="collaboration-reentry-empty" role="status">
         {interfaceCopy('最近变化暂时无法读取。')}
-      </p>
+      </StatusNotice>
     );
   }
   // Current decisions and pending items are rendered once, by MatterFactsBoard.
@@ -77,7 +80,9 @@ export function CollaborationReentry({
             </Disclosure.Summary>
             <div className="collaboration-reentry-content">
               {changed && requiresReadRefresh ? (
-                <p>{interfaceCopy('此前的阅读进度无法完整还原。请核对这些变更后再标记已读。')}</p>
+                <StatusNotice as="p" tone="warning">
+                  {interfaceCopy('此前的阅读进度无法完整还原。请核对这些变更后再标记已读。')}
+                </StatusNotice>
               ) : null}
               <ul>
                 {entries.map((entry, index) => (

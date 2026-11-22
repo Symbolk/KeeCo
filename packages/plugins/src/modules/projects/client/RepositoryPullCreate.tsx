@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -192,7 +193,11 @@ export function RepositoryPullCreate({
                 )}
               </div>
             )}
-            {branches.error && <p role="alert">{branches.error.message}</p>}
+            {branches.error && (
+              <StatusNotice as="p" tone="error" role="alert">
+                {branches.error.message}
+              </StatusNotice>
+            )}
             <label>
               {interfaceCopy('标题')}
               <Input
@@ -223,7 +228,9 @@ export function RepositoryPullCreate({
               {interfaceCopy('先创建为草稿')}
             </Checkbox>
             {head && head === base && (
-              <p role="alert">{interfaceCopy('来源分支和目标分支不能相同。')}</p>
+              <StatusNotice as="p" tone="warning" role="alert">
+                {interfaceCopy('来源分支和目标分支不能相同。')}
+              </StatusNotice>
             )}
             {!result || ['pending', 'unknown'].includes(result.status) ? (
               <Button
@@ -255,21 +262,39 @@ export function RepositoryPullCreate({
               </Button>
             )}
             {result && (
-              <p role="status">
+              <StatusNotice
+                as="p"
+                tone={
+                  result.message != null
+                    ? 'info'
+                    : result.status === 'succeeded'
+                      ? 'info'
+                      : 'neutral'
+                }
+                role="status"
+              >
                 {result.message ??
                   (result.status === 'succeeded'
                     ? interfaceCopy('已创建 #{{v0}}', { v0: result.pull?.number })
                     : interfaceCopy(
                         '提交结果尚未确认，请稍后查询或查看远端合并请求列表；不会自动重发。'
                       ))}
-              </p>
+              </StatusNotice>
             )}
           </div>
         ))}
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <StatusNotice as="p" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      )}
       {allowed && (
         <div className="repository-submissions">
-          {records.error && <p role="alert">{records.error.message}</p>}
+          {records.error && (
+            <StatusNotice as="p" tone="error" role="alert">
+              {records.error.message}
+            </StatusNotice>
+          )}
           {!!records.data?.submissions.length && (
             <>
               <div className="repository-browser-actions">

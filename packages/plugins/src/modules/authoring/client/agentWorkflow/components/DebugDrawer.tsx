@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import { App, Button, Disclosure, Drawer, Typography } from '@keeco/components/basic';
@@ -790,7 +791,7 @@ export function DebugDrawer({
         quickCommands: false,
         permission: false,
         model: false,
-        voice: false
+        pluginActions: false
       }}
       submitPending={busy}
       submitDisabled={!conversationInput.trim() || busy || !conversationAvailable}
@@ -819,7 +820,7 @@ export function DebugDrawer({
       footer={footer}
     >
       {runtimeExecutionQuery.isError || restoredScopeMismatch ? (
-        <div role="alert">
+        <StatusNotice as="div" tone="warning" role="alert">
           <Text type="danger">
             {interfaceCopy(
               restoredScopeMismatch
@@ -837,7 +838,7 @@ export function DebugDrawer({
               {interfaceCopy('重新开始')}
             </Button>
           ) : null}
-        </div>
+        </StatusNotice>
       ) : null}
       {execution && executionObservation && hasPendingRuntimeActions ? (
         <div style={{ marginBottom: 12 }}>
@@ -856,12 +857,12 @@ export function DebugDrawer({
         </div>
       ) : null}
       {restoredScopeMatches && execution && executionObservationQuery.isError ? (
-        <div role="alert">
+        <StatusNotice as="div" tone="warning" role="alert">
           {interfaceCopy('无法读取本轮执行记录')}
           <Button type="link" onClick={() => void executionObservationQuery.refetch()}>
             {interfaceCopy('重试')}
           </Button>
-        </div>
+        </StatusNotice>
       ) : null}
       {execution &&
       executionObservation?.execution?.id === execution.executionId &&
@@ -953,7 +954,9 @@ function WorkflowDebugPlatformStatusRow({ status }: { status: DebugPlatformStatu
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   return (
-    <div
+    <StatusNotice
+      as="div"
+      tone="info"
       role="status"
       aria-label={interfaceCopy('平台调试状态')}
       style={{
@@ -968,7 +971,7 @@ function WorkflowDebugPlatformStatusRow({ status }: { status: DebugPlatformStatu
       {status.code ? <code> [{status.code}]</code> : null}
       {status.childFailureCode ? <code> {status.childFailureCode}</code> : null}
       {status.requestId ? <code> {status.requestId}</code> : null}
-    </div>
+    </StatusNotice>
   );
 }
 

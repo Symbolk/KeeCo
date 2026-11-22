@@ -419,6 +419,7 @@ export function registerAsrStreamRoute(app: FastifyInstance, options: AsrStreamR
         const pump = (async () => {
           for await (const event of client.events()) {
             const frame = frameFor(event);
+            if (!frame) continue;
             try {
               await writeFrame(frame);
             } catch {
@@ -496,7 +497,7 @@ export function registerAsrStreamRoute(app: FastifyInstance, options: AsrStreamR
   );
 }
 
-function frameFor(event: AsrEvent): DownstreamFrame {
+function frameFor(event: AsrEvent): DownstreamFrame | null {
   switch (event.kind) {
     case 'partial':
     case 'final':
@@ -509,5 +510,7 @@ function frameFor(event: AsrEvent): DownstreamFrame {
       };
     case 'ended':
       return { type: 'ended' };
+    case 'usage':
+      return null; // Accounting belongs to the trusted gateway, never the UI relay.
   }
 }

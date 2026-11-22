@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
@@ -55,10 +56,10 @@ export function HtmlArtifactFrame({
   return (
     <div className="sess-artifact-frame">
       {runtimeError ? (
-        <p role="alert" className="sess-artifact-frame-error">
+        <StatusNotice as="p" tone="error" role="alert" className="sess-artifact-frame-error">
           {interfaceCopy('网页运行出错：')}
           {runtimeError}
-        </p>
+        </StatusNotice>
       ) : null}
       <iframe
         key={source}

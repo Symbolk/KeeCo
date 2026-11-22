@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, Select } from '@keeco/components/basic';
@@ -231,8 +232,16 @@ function Reader({ name, documentId, attachmentId, onLoadFailure, allowDelivery =
           {interfaceCopy('刷新')}
         </Button>
       </div>
-      {error || previewError ? <p role="alert">{error || previewError}</p> : null}
-      {!document && !error ? <p role="status">{interfaceCopy('正在读取文件…')}</p> : null}
+      {error || previewError ? (
+        <StatusNotice as="p" tone="error" role="alert">
+          {error || previewError}
+        </StatusNotice>
+      ) : null}
+      {!document && !error ? (
+        <StatusNotice as="p" tone="loading" role="status">
+          {interfaceCopy('正在读取文件…')}
+        </StatusNotice>
+      ) : null}
       {document && source && typeof inspect?.text === 'string' ? (
         <>
           <FileTextPreview
@@ -272,14 +281,24 @@ function Reader({ name, documentId, attachmentId, onLoadFailure, allowDelivery =
       ) : document && !source && foreground ? (
         <RenderedPreview loadBlob={loadBlob} onFailure={failed} />
       ) : null}
-      {inspect?.partial && !source ? <p role="status">{interfaceCopy('部分内容未载入')}</p> : null}
+      {inspect?.partial && !source ? (
+        <StatusNotice as="p" tone="info" role="status">
+          {interfaceCopy('部分内容未载入')}
+        </StatusNotice>
+      ) : null}
     </section>
   );
 }
 
-function WordReader({ document, blocks }: { document: OfficeDocument; blocks: DocxBlock[] }) {
+export function WordReader({
+  document,
+  blocks
+}: {
+  document?: OfficeDocument;
+  blocks: DocxBlock[];
+}) {
   const [position, setPosition] = useOfficeViewState(
-    document.documentId,
+    document?.documentId,
     'reader-word',
     { page: 0, scroll: emptyOfficeScroll },
     z.object({ page: z.number().int().nonnegative(), scroll: officeScrollSchema })
@@ -290,7 +309,7 @@ function WordReader({ document, blocks }: { document: OfficeDocument; blocks: Do
   const restored = useOfficeScrollRestore(
     content,
     position.scroll,
-    [document.documentId, document.version, page].join(':')
+    [document?.documentId, document?.version, page].join(':')
   );
   const children = new Set(
     blocks.flatMap(
@@ -329,11 +348,19 @@ function WordReader({ document, blocks }: { document: OfficeDocument; blocks: Do
       <p key={block.blockId}>
         <OfficeWordContent
           block={block}
-          renderImage={(image) => (
-            <OfficeWordImage document={document} blockId={block.blockId} image={image} />
-          )}
+          renderImage={
+            document
+              ? (image) => (
+                  <OfficeWordImage document={document} blockId={block.blockId} image={image} />
+                )
+              : undefined
+          }
         />
-        {block.truncated ? <span role="status">{interfaceCopy('内容未完整载入')}</span> : null}
+        {block.truncated ? (
+          <StatusNotice as="span" tone="info" role="status">
+            {interfaceCopy('内容未完整载入')}
+          </StatusNotice>
+        ) : null}
       </p>
     );
   };
@@ -416,14 +443,18 @@ function SheetWindowReader({ document, sheet }: { document: OfficeDocument; shee
     : undefined;
   return (
     <>
-      {window.loading ? <p role="status">{interfaceCopy('正在读取文件…')}</p> : null}
+      {window.loading ? (
+        <StatusNotice as="p" tone="loading" role="status">
+          {interfaceCopy('正在读取文件…')}
+        </StatusNotice>
+      ) : null}
       {window.error ? (
-        <p role="alert">
+        <StatusNotice as="p" tone="error" role="alert">
           {window.error}
           <Button type="text" onClick={window.retry}>
             {interfaceCopy('重试')}
           </Button>
-        </p>
+        </StatusNotice>
       ) : null}
       <SheetReader sheet={shown} />
       <div className="office-readonly-actions">
@@ -463,7 +494,7 @@ function SheetWindowReader({ document, sheet }: { document: OfficeDocument; shee
   );
 }
 
-function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
+export function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
   if (!sheet) return null;
   const cells = sheet.cells.flatMap((cell) => {
     const match = /^([A-Z]+)([1-9]\d*)$/i.exec(cell.cell);
@@ -499,7 +530,9 @@ function SheetReader({ sheet }: { sheet?: XlsxSheet }) {
                   <td key={column}>
                     {cell?.displayValue ?? cell?.value ?? ''}
                     {cell?.truncated ? (
-                      <span role="status">{interfaceCopy('内容未完整载入')}</span>
+                      <StatusNotice as="span" tone="info" role="status">
+                        {interfaceCopy('内容未完整载入')}
+                      </StatusNotice>
                     ) : null}
                   </td>
                 );

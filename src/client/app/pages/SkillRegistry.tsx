@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { isLocalSkillPackage, localizedAssetField } from '@keeco/contracts';
 import { Button, ContentState } from '@keeco/components/basic';
@@ -368,7 +369,13 @@ export function SkillLinksList({
   return (
     <CapabilityList
       title={copy('已链接到外部智能体')}
-      notice={remove.isError && <p role="alert">{remove.error.message}</p>}
+      notice={
+        remove.isError && (
+          <StatusNotice as="p" tone="error" role="alert">
+            {remove.error.message}
+          </StatusNotice>
+        )
+      }
     >
       {rows.map((row) => (
         <CapabilityListItem

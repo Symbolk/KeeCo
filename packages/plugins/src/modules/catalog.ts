@@ -34,12 +34,12 @@ function lazy(importer: () => Promise<unknown>): () => Promise<unknown> {
 export const builtinModules: readonly BuiltinModuleEntry[] = [
   {
     module: 'files',
-    entrypoint: '@keeco/plugins/files',
+    entrypoint: '@keeco/files',
     operationCount: 3,
     status: 'migrated',
-    owner: 'packages/plugins/src/modules/files',
+    owner: 'packages/files',
     capabilities: ['files.list', 'files.read', 'files.manage'],
-    load: lazy(() => import('@keeco/plugins/files'))
+    load: lazy(() => import('@keeco/files'))
   },
   {
     module: 'knowledge',

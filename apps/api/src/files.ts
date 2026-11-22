@@ -1,6 +1,6 @@
 import { PluginUnavailableError } from './plugin-errors.js';
 import type { DocumentContentStore, DocumentContentReference } from '@keeco/document';
-import { FileError } from '@keeco/plugins/files';
+import { FileError } from '@keeco/files';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { pgCoordinatedTransaction, pgExecutor } from '@keeco/storage';
 import type { Pool, PoolClient } from 'pg';
@@ -72,7 +72,7 @@ const visibleSources = (trashReady: boolean) =>
         SELECT 1 FROM file_catalog_trash t WHERE t.tenant_id=$1 AND t.owner_user_id=$2
           AND t.source_kind=s.kind AND t.source_id=s.id))`
     : fileSources;
-export { FileError } from '@keeco/plugins/files';
+export { FileError } from '@keeco/files';
 
 export class PgFileCatalog {
   constructor(
@@ -356,10 +356,7 @@ export function registerFileRoutes(
     withManage?: <T>(request: FastifyRequest, actor: Actor, write: () => Promise<T>) => Promise<T>;
     commandsForRequest?: (
       request: FastifyRequest
-    ) => Pick<
-      import('@keeco/plugins/files').SqliteFileCatalog,
-      'version' | 'command' | 'lookupReceipt'
-    >;
+    ) => Pick<import('@keeco/files').SqliteFileCatalog, 'version' | 'command' | 'lookupReceipt'>;
     forRequest?: (
       request: FastifyRequest
     ) => Pick<PgFileCatalog, 'list' | 'get' | 'createFolder' | 'place' | 'operate'>;
@@ -416,9 +413,13 @@ export function registerFileRoutes(
                 ? '文件目录尚未初始化，请完成数据库升级'
                 : '文件操作失败';
       if (status === 500) request.log.error({ err: error }, 'file operation failed');
-      return reply
-        .code(status)
-        .send({ error: { code: 'file_operation_failed', message, requestId: request.id } });
+      return reply.code(status).send({
+        error: {
+          code: 'file_operation_failed',
+          message,
+          requestId: request.id
+        }
+      });
     });
     if (options.commandsForRequest) {
       routes.get('/api/v1/files/version', async (request) => {

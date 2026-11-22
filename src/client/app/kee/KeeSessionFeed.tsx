@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Select } from '@keeco/components/basic';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
@@ -115,12 +116,12 @@ function DecisionAttention({
   return (
     <div className="kee-attention">
       {active && (
-        <p>
+        <StatusNotice as="p" tone="warning">
           {attention.observationMode === 'self' && !attention.selfAvailable
             ? '关注已暂停，Kee 的成员身份无法读取这项决定'
             : '正在留意'}
           {attention.guidance ? ' · ' + attention.guidance : ''}
-        </p>
+        </StatusNotice>
       )}
       {active && (
         <small>
@@ -155,7 +156,11 @@ function DecisionAttention({
               邀请 Kee 作为查看者，从这项决定起阅读会话
             </Button>
           )}
-          {invite.error && <p role="alert">{invite.error.message}</p>}
+          {invite.error && (
+            <StatusNotice as="p" tone="error" role="alert">
+              {invite.error.message}
+            </StatusNotice>
+          )}
           <label htmlFor={field}>关注条件（可选）</label>
           <TextArea
             rows={2}
@@ -198,7 +203,11 @@ function DecisionAttention({
           )}
         </div>
       )}
-      {change.error && <p role="alert">{change.error.message}</p>}
+      {change.error && (
+        <StatusNotice as="p" tone="error" role="alert">
+          {change.error.message}
+        </StatusNotice>
+      )}
     </div>
   );
 }
@@ -237,7 +246,11 @@ function AdoptReviewMethod({ eventId, revision }: { eventId: string; revision: s
         <Button htmlType="submit" disabled={!guidance.trim() || change.isPending}>
           采用到下次核对
         </Button>
-        {change.error && <p role="alert">{change.error.message}</p>}
+        {change.error && (
+          <StatusNotice as="p" tone="error" role="alert">
+            {change.error.message}
+          </StatusNotice>
+        )}
       </form>
     </Disclosure>
   );
@@ -390,7 +403,11 @@ function SessionEvent({
           重新核对
         </Button>
       )}
-      {retry.error && <p role="alert">{retry.error.message}</p>}
+      {retry.error && (
+        <StatusNotice as="p" tone="error" role="alert">
+          {retry.error.message}
+        </StatusNotice>
+      )}
     </li>
   );
 }
@@ -410,7 +427,9 @@ export function KeeSessionFeed({
       {query.isError ? (
         <ReadError retry={() => void query.refetch()} />
       ) : !query.data ? (
-        <p role="status">正在读取…</p>
+        <StatusNotice as="p" tone="loading" role="status">
+          正在读取…
+        </StatusNotice>
       ) : !query.data.events.length ? (
         <div className="kee-empty">
           <img src={inbox} alt="" />

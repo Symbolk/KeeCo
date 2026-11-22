@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useRef, useState } from 'react';
 import {
   defaultProjectAppearance,
@@ -288,7 +289,11 @@ export function ProjectAppearancePicker({
               </Button>
             ))}
           </div>
-          {!options.length ? <p role="status">{interfaceCopy('没有匹配的图标或表情')}</p> : null}
+          {!options.length ? (
+            <StatusNotice as="p" tone="info" role="status">
+              {interfaceCopy('没有匹配的图标或表情')}
+            </StatusNotice>
+          ) : null}
           <Button
             disabled={disabled}
             onClick={() => {

@@ -246,7 +246,7 @@ try {
   const tree = page
     .locator('.sess-tabs .file-navigation-rail')
     .getByRole('tree', { name: '项目文件' });
-  await tree.getByText('hello.ts', { exact: true }).click();
+  await tree.getByText('hello.ts', { exact: true }).dblclick();
   await page.getByRole('tab', { name: 'hello.ts', exact: true }).waitFor();
   await tree.getByText('hello.ts', { exact: true }).click({ button: 'right' });
   await page.getByRole('menuitem', { name: '源代码管理', exact: true }).click();

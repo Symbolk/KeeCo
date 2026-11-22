@@ -265,8 +265,12 @@ function meResponseFromOwner(view: NativeOwnerView, minor: number): Response {
       'communityModelHub',
       'homeOverview',
       'externalAgents',
+      'interactionResources',
+      'userTerminals',
       'localPerformance',
       'whiteboards',
+      'sessionAuthoring',
+      'sessionPluginCommands',
       'sessionRecommendations',
       'personalCompanion',
       'knowledge',
@@ -764,6 +768,49 @@ export async function handleMobileNativeApiRequest(
   body?: unknown,
   headers?: HeadersInit
 ): Promise<Response | null> {
+  const response = await dispatchMobileNativeRequest(method, path, signal, body, headers);
+  if (
+    !response ||
+    response.status !== 503 ||
+    method !== 'POST' ||
+    !(
+      path.startsWith('/api/v1/connectors/devices/') ||
+      path === '/api/v1/session-inputs' ||
+      path === '/api/v1/session-drafts'
+    )
+  )
+    return response;
+  // Opening the camera or returning from a system dialog can suspend the local
+  // host. Retry only an explicit pre-dispatch readiness refusal. A lost receipt
+  // or a domain refusal must always go back to the original caller.
+  let current = response;
+  const until = Date.now() + 5000;
+  while (
+    current.status === 503 &&
+    Date.now() < until &&
+    (typeof document === 'undefined' || document.visibilityState !== 'hidden')
+  ) {
+    const problem = await current
+      .clone()
+      .json()
+      .catch(() => null);
+    if (problem?.error?.code !== 'mobile_native_runtime_not_ready') break;
+    await new Promise<void>((resolve) => setTimeout(resolve, REPROBE_INTERVAL_MS));
+    if (signal?.aborted) throw callerAborted();
+    const next = await dispatchMobileNativeRequest(method, path, signal, body, headers);
+    if (!next) return current;
+    current = next;
+  }
+  return current;
+}
+
+async function dispatchMobileNativeRequest(
+  method: string,
+  path: string,
+  signal?: AbortSignal,
+  body?: unknown,
+  headers?: HeadersInit
+): Promise<Response | null> {
   if (!path.startsWith('/api/')) return null;
   // Abort semantics match fetch: an already-aborted caller never reaches the
   // carrier at all (and a mid-flight abort is propagated from the handshake
@@ -808,6 +855,9 @@ export async function handleMobileNativeApiRequest(
   const barePath = querySeparator >= 0 ? path.slice(0, querySeparator) : path;
   const query = new URLSearchParams(querySeparator >= 0 ? path.slice(querySeparator + 1) : '');
   const route = `${method} ${barePath}`;
+  // A project folder binds the desktop host's filesystem. The native document
+  // picker selects individual attachments and cannot supply that binding.
+  if (route === 'GET /api/v1/session-folders') return jsonResponse(200, { available: false });
   if (barePath.startsWith('/api/v1/standard-plugins/')) {
     try {
       if (route === 'GET /api/v1/standard-plugins/cordis')

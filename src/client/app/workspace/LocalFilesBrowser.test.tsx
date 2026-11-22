@@ -29,6 +29,27 @@ function show(host: DesktopLocalFiles) {
   );
 }
 
+it('previews host-authorized bytes without launching an application or importing a document', async () => {
+  const host: DesktopLocalFiles = {
+    choose: vi.fn(async () => ({ token: 'preview-folder', name: 'Docs', trusted: false })),
+    list: vi.fn(async () => [{ name: 'notes.txt', kind: 'document' as const }]),
+    read: vi.fn(async () => ({
+      bytes: new TextEncoder().encode('local original'),
+      sizeBytes: 14,
+      modifiedAt: '2026-11-22T00:00:00Z'
+    })),
+    open: vi.fn(),
+    setTrust: vi.fn(),
+    close: vi.fn(async () => {})
+  };
+  show(host);
+  fireEvent.click(screen.getByRole('button', { name: '打开文件夹' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'notes.txt' }));
+  await screen.findByText('local original');
+  expect(host.read).toHaveBeenCalledWith('preview-folder', ['notes.txt']);
+  expect(host.open).not.toHaveBeenCalled();
+});
+
 it('keeps the current directory on picker cancellation and releases its handle when leaving', async () => {
   const root = { token: 'test-handle', name: 'Example', trusted: false };
   const host = {
@@ -133,4 +154,62 @@ it('loads the next native page on demand', async () => {
   expect(host.listPage).toHaveBeenLastCalledWith('folder', [], cursor);
   expect(host.list).not.toHaveBeenCalled();
   expect(screen.queryByRole('button', { name: '加载更多' })).toBeNull();
+});
+
+it('creates a folder from the tree in the chosen parent while the list stays at the root', async () => {
+  const host: DesktopLocalFiles = {
+    choose: async () => ({ token: 'chosen', name: 'Docs', trusted: true }),
+    list: async (_, parts) => (parts.length ? [] : [{ name: 'Notes', kind: 'directory' }]),
+    createFolder: vi.fn().mockResolvedValue(true),
+    revealFolder: vi.fn(),
+    open: vi.fn(),
+    setTrust: vi.fn(),
+    close: vi.fn().mockResolvedValue(undefined)
+  };
+  show(host);
+  fireEvent.click(screen.getByRole('button', { name: '打开文件夹' }));
+  const tree = await screen.findByRole('tree', { name: 'Docs' });
+  fireEvent.contextMenu(await within(tree).findByRole('treeitem', { name: 'Notes' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '新建文件夹' }));
+  const modal = await screen.findByRole('dialog');
+  expect(modal.textContent).toContain('Docs / Notes');
+  fireEvent.change(within(modal).getByRole('textbox'), { target: { value: 'Drafts' } });
+  fireEvent.click(within(modal).getByRole('button', { name: '创建' }));
+  await waitFor(() =>
+    expect(host.createFolder).toHaveBeenCalledExactlyOnceWith('chosen', ['Notes'], 'Drafts')
+  );
+});
+
+it('returns from a nested tree preview to the original listing with the file still selected', async () => {
+  const host: DesktopLocalFiles = {
+    choose: async () => ({ token: 'picked', name: 'Docs', trusted: false }),
+    list: async (_, parts) =>
+      parts.length
+        ? [{ name: 'draft.txt', kind: 'document' }]
+        : [
+            { name: 'Notes', kind: 'directory' },
+            { name: 'root.txt', kind: 'document' }
+          ],
+    read: vi.fn().mockResolvedValue({
+      bytes: new TextEncoder().encode('nested draft'),
+      sizeBytes: 12,
+      modifiedAt: ''
+    }),
+    revealFolder: vi.fn(),
+    open: vi.fn(),
+    setTrust: vi.fn(),
+    close: vi.fn().mockResolvedValue(undefined)
+  };
+  show(host);
+  fireEvent.click(screen.getByRole('button', { name: '打开文件夹' }));
+  const tree = await screen.findByRole('tree', { name: 'Docs' });
+  fireEvent.click(await within(tree).findByText('Notes'));
+  fireEvent.click(await within(tree).findByText('draft.txt'));
+  await screen.findByText('nested draft');
+  expect(host.read).toHaveBeenCalledWith('picked', ['Notes', 'draft.txt']);
+  fireEvent.keyDown(screen.getByRole('region', { name: '预览' }), { key: 'Escape' });
+  expect(await screen.findByRole('button', { name: 'draft.txt' })).toBeTruthy();
+  expect(
+    within(tree).getByRole('treeitem', { name: 'draft.txt' }).getAttribute('aria-selected')
+  ).toBe('true');
 });

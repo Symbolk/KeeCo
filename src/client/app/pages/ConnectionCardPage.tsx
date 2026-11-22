@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -91,7 +92,11 @@ export default function ConnectionCardPage() {
                     )}
                   </div>
                 </div>
-                {notice && <p role="status">{interfaceCopy(notice)}</p>}
+                {notice && (
+                  <StatusNotice as="p" tone="info" role="status">
+                    {interfaceCopy(notice)}
+                  </StatusNotice>
+                )}
                 <AccountLoginMethods />
               </div>
             </Disclosure>
@@ -147,7 +152,9 @@ export default function ConnectionCardPage() {
         </div>
         <aside className="profile-card-code" aria-label={interfaceCopy('名片二维码')}>
           {account.isPending ? (
-            <p role="status">{interfaceCopy('正在读取名片…')}</p>
+            <StatusNotice as="p" tone="loading" role="status">
+              {interfaceCopy('正在读取名片…')}
+            </StatusNotice>
           ) : account.isError ? (
             <>
               <Alert type="error" title={interfaceCopy('名片暂不可用')} />
@@ -272,7 +279,12 @@ function LocalConnectionCard({ account }: { account: AccountConnectionView }) {
       void issue();
     }
   }, [issued, busy, error, now, status.data?.pairs]);
-  if (status.isPending) return <p role="status">{interfaceCopy('正在准备设备名片…')}</p>;
+  if (status.isPending)
+    return (
+      <StatusNotice as="p" tone="loading" role="status">
+        {interfaceCopy('正在准备设备名片…')}
+      </StatusNotice>
+    );
   if (status.isError || !status.data)
     return (
       <>
@@ -283,7 +295,12 @@ function LocalConnectionCard({ account }: { account: AccountConnectionView }) {
       </>
     );
   const data = status.data;
-  if (!data.available) return <p role="status">{interfaceCopy('当前设备暂不支持安全配对。')}</p>;
+  if (!data.available)
+    return (
+      <StatusNotice as="p" tone="warning" role="status">
+        {interfaceCopy('当前设备暂不支持安全配对。')}
+      </StatusNotice>
+    );
   const requests = data.pairs.filter(
     (pair) => pair.direction === 'incoming' && pair.state === 'pending'
   );
@@ -297,7 +314,11 @@ function LocalConnectionCard({ account }: { account: AccountConnectionView }) {
   return (
     <>
       {error && <Alert type="error" title={error} />}
-      {notice && <p role="status">{notice}</p>}
+      {notice && (
+        <StatusNotice as="p" tone="info" role="status">
+          {notice}
+        </StatusNotice>
+      )}
       <div className="connection-card-body">
         <h2>{interfaceCopy('连接设备')}</h2>
         {!pairing && (
@@ -312,7 +333,7 @@ function LocalConnectionCard({ account }: { account: AccountConnectionView }) {
           </Button>
         )}
         {latestRequest && busy ? (
-          <p role="status">
+          <StatusNotice as="p" tone="info" role="status">
             {interfaceCopy(
               latestRequest.state === 'paired'
                 ? latestRequest.acknowledged
@@ -322,15 +343,19 @@ function LocalConnectionCard({ account }: { account: AccountConnectionView }) {
                   ? '有设备请求连接'
                   : '本次连接已结束'
             )}
-          </p>
+          </StatusNotice>
         ) : expires ? (
-          <p role="status">{interfaceCopy('二维码已过期')}</p>
+          <StatusNotice as="p" tone="warning" role="status">
+            {interfaceCopy('二维码已过期')}
+          </StatusNotice>
         ) : data.listener === 'listening' && value && value.length <= 2900 ? (
           <ConnectionQRCode value={value} size={280} />
         ) : data.listener === 'listening' && value ? (
           <p>{interfaceCopy('请复制连接码，在另一台设备中粘贴。')}</p>
         ) : busy ? (
-          <p role="status">{interfaceCopy('正在生成二维码…')}</p>
+          <StatusNotice as="p" tone="loading" role="status">
+            {interfaceCopy('正在生成二维码…')}
+          </StatusNotice>
         ) : null}
         {data.listener === 'listening' && !latestRequest && issued && !expires && (
           <>

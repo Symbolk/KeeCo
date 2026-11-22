@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { ReactNode } from 'react';
 import type { DocxBlock } from '@keeco/shared/api/types/office';
@@ -21,7 +22,11 @@ export function OfficeWordTable({
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   if (ancestors.length > 32 || ancestors.includes(table.blockId))
-    return <p role="status">{interfaceCopy('此处表格嵌套无法完整展示，请下载查看原件。')}</p>;
+    return (
+      <StatusNotice as="p" tone="warning" role="status">
+        {interfaceCopy('此处表格嵌套无法完整展示，请下载查看原件。')}
+      </StatusNotice>
+    );
   const paragraphs = blocks.filter(
     (block) => block.type === 'cell' && block.table === table.blockId
   );
@@ -71,9 +76,9 @@ export function OfficeWordTable({
   return (
     <>
       {table.layoutWarnings?.length ? (
-        <p role="status">
+        <StatusNotice as="p" tone="error" role="status">
           {interfaceCopy('表格包含异常合并标记，部分单元格按独立格展示；原件会保留。')}
-        </p>
+        </StatusNotice>
       ) : null}
       <table
         className="office-word-table"

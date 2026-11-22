@@ -1,5 +1,5 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { DRAWING_KINDS } from '@keeco/office-kernel';
+import { DRAWING_KINDS } from '@keeco/office-kernel/drawing-kinds';
 import { useRef, useState } from 'react';
 import { Button, Popover, Tooltip } from '@keeco/components/basic';
 import { ChevronDown, Shapes } from 'lucide-react';

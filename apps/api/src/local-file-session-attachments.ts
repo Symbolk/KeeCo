@@ -5,7 +5,7 @@ import {
 import type { DocumentAttachments } from '@keeco/document';
 import type { OfficeHost } from '@keeco/plugins/documents';
 import type { SessionRuntimeHost } from '@keeco/plugins/sessions';
-import type { FileAdmission } from '@keeco/plugins/files';
+import type { FileAdmission } from '@keeco/files';
 /** Actual Session native consumer; dispatch identity remains the original tool identity. */
 export function createLocalFileSessionAttachmentReader(options: {
   invocation(): SqliteApplicationInvocation | undefined;

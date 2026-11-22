@@ -1,4 +1,5 @@
 import { useRef, useState, type RefObject, type CSSProperties } from 'react';
+import { createPortal } from 'react-dom';
 import { Pause, Play, RotateCcw, Volume2, VolumeX } from 'lucide-react';
 import { Button, IconButton } from '../../basic/Controls';
 import { RangeInput } from '../../basic/SpecialFields';
@@ -76,10 +77,16 @@ export function FileAudioPlayer({
   autoPlay,
   onFailure,
   mediaRef,
-  onLoadedMetadata
+  onLoadedMetadata,
+  durationHint,
+  mediaContainer
 }: PlaybackProps & {
   mediaRef?: RefObject<HTMLAudioElement | null>;
+  /** Stable host for audio when its visible controls move between views. */
+  mediaContainer?: HTMLElement | null;
   onLoadedMetadata?: () => void;
+  /** Saved recording duration, for streamed containers without finite metadata. */
+  durationHint?: number | undefined;
 }) {
   useInterfaceLanguage();
   const localAudio = useRef<HTMLAudioElement>(null);
@@ -87,7 +94,12 @@ export function FileAudioPlayer({
   const [playing, setPlaying] = useState(false);
   const [ended, setEnded] = useState(false);
   const [time, setTime] = useState(0);
-  const [duration, setDuration] = useState(0);
+  const [metadataDuration, setDuration] = useState(0);
+  const duration =
+    metadataDuration ||
+    (typeof durationHint === 'number' && Number.isFinite(durationHint) && durationHint > 0
+      ? durationHint
+      : 0);
   const [rate, setRate] = useState(1);
   const [volume, setVolume] = useState(1);
   const [muted, setMuted] = useState(false);
@@ -98,40 +110,43 @@ export function FileAudioPlayer({
     : ended
       ? copy('重播音频：{{name}}', { name })
       : copy('播放音频：{{name}}', { name });
+  const media = (
+    <audio
+      ref={audio}
+      onLoadedMetadata={onLoadedMetadata}
+      aria-label={name}
+      preload="metadata"
+      autoPlay={autoPlay}
+      src={url}
+      onDurationChange={({ currentTarget }) =>
+        setDuration(Number.isFinite(currentTarget.duration) ? currentTarget.duration : 0)
+      }
+      onTimeUpdate={({ currentTarget }) => setTime(currentTarget.currentTime)}
+      onPlay={() => {
+        setPlaying(true);
+        setEnded(false);
+      }}
+      onPause={() => setPlaying(false)}
+      onEnded={() => {
+        setPlaying(false);
+        setEnded(true);
+      }}
+      onSeeked={({ currentTarget }) => setEnded(currentTarget.ended)}
+      onRateChange={({ currentTarget }) => setRate(currentTarget.playbackRate)}
+      onVolumeChange={({ currentTarget }) => {
+        setMuted(currentTarget.muted);
+        setVolume(currentTarget.volume);
+      }}
+      onError={() => onFailure(copy('音频编码暂不支持，无法播放。'))}
+    />
+  );
   return (
     <div
       className="file-audio-player"
       role="group"
       aria-label={copy('音频播放器：{{name}}', { name })}
     >
-      <audio
-        ref={audio}
-        onLoadedMetadata={onLoadedMetadata}
-        aria-label={name}
-        preload="metadata"
-        autoPlay={autoPlay}
-        src={url}
-        onDurationChange={({ currentTarget }) =>
-          setDuration(Number.isFinite(currentTarget.duration) ? currentTarget.duration : 0)
-        }
-        onTimeUpdate={({ currentTarget }) => setTime(currentTarget.currentTime)}
-        onPlay={() => {
-          setPlaying(true);
-          setEnded(false);
-        }}
-        onPause={() => setPlaying(false)}
-        onEnded={() => {
-          setPlaying(false);
-          setEnded(true);
-        }}
-        onSeeked={({ currentTarget }) => setEnded(currentTarget.ended)}
-        onRateChange={({ currentTarget }) => setRate(currentTarget.playbackRate)}
-        onVolumeChange={({ currentTarget }) => {
-          setMuted(currentTarget.muted);
-          setVolume(currentTarget.volume);
-        }}
-        onError={() => onFailure(copy('音频编码暂不支持，无法播放。'))}
-      />
+      {mediaContainer ? createPortal(media, mediaContainer) : media}
       <IconButton
         className="file-audio-start"
         label={playLabel}

@@ -47,6 +47,7 @@ it('uses an enterprise ASR model from a personal host through device authorizati
         return {
           sendAudio: async (pcm) => {
             row.bytes += pcm.byteLength;
+            row.queue.push({ kind: 'usage', audioSeconds: Math.ceil(row.bytes / 32000) });
             row.queue.push({ kind: 'final', text: '企业授权转写测试' });
           },
           finish: async () => {
@@ -250,6 +251,44 @@ it('uses an enterprise ASR model from a personal host through device authorizati
   const capped = await connect();
   await expect.poll(() => capped.socket.readyState, { timeout: 5000 }).toBe(WebSocket.CLOSED);
   expect(capped.frames.some((event) => event.type === 'ready')).toBe(false);
+  await catalog.updateModel(admin, model.id, {
+    pricing: {
+      currency: 'CNY',
+      inferencePricing: {
+        'dashscope.asr.realtime': { unit: 'audio_second', pricePerUnit: '0.00033' }
+      }
+    }
+  });
+  const billed = await connect();
+  await expect
+    .poll(() => billed.frames.some((event) => event.type === 'ready'), { timeout: 5000 })
+    .toBe(true);
+  billed.socket.send(Buffer.alloc(32000));
+  await expect
+    .poll(() => billed.frames.some((event) => event.type === 'final'), { timeout: 5000 })
+    .toBe(true);
+  billed.socket.send(JSON.stringify({ type: 'stop' }));
+  await expect.poll(() => billed.socket.readyState, { timeout: 5000 }).toBe(WebSocket.CLOSED);
+  await expect
+    .poll(
+      async () =>
+        (
+          await cloud.pool.query(
+            "SELECT cost_decimal::text FROM usage_events WHERE tenant_id=$1 AND model_catalog_id=$2 AND status='succeeded' AND cost_decimal IS NOT NULL",
+            [tenantId, model.id]
+          )
+        ).rows,
+      { timeout: 5000 }
+    )
+    .toEqual([{ cost_decimal: '0.000330000000' }]);
+  expect(
+    (
+      await cloud.pool.query(
+        "SELECT reserved_cost::text,used_cost::text FROM monthly_quotas WHERE tenant_id=$1 AND subject_type='tenant'",
+        [tenantId]
+      )
+    ).rows
+  ).toEqual([{ reserved_cost: '0.000000000000', used_cost: '0.000330000000' }]);
   await cloud.pool.query('DELETE FROM tenant_quotas WHERE tenant_id=$1', [tenantId]);
   const leaving = await connect();
   await expect
@@ -279,6 +318,7 @@ it('uses an enterprise ASR model from a personal host through device authorizati
       'membership_exit_revocation',
       'team_grant_and_exit',
       'monthly_budget_fail_closed',
+      'monthly_audio_seconds_settled',
       'personal_configuration_preserved'
     ],
     upstreamStreams: upstreams.length

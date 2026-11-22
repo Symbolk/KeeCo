@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { NotebookText } from 'lucide-react';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { useEffect, useState } from 'react';
@@ -65,21 +66,27 @@ export default function MemoryCallRecords({
       </Disclosure.Summary>
       {open ? (
         error ? (
-          <p role="alert">
+          <StatusNotice as="p" tone="error" role="alert">
             {interfaceCopy('记忆记录读取失败或已无访问权限。')}{' '}
             <Button type="text" onClick={() => setRetry((value) => value + 1)}>
               {interfaceCopy('重试')}
             </Button>
-          </p>
+          </StatusNotice>
         ) : !record ? (
-          <p role="status">{interfaceCopy('正在读取记忆')}</p>
+          <StatusNotice as="p" tone="loading" role="status">
+            {interfaceCopy('正在读取记忆')}
+          </StatusNotice>
         ) : (
           <>
             {record.state !== 'entered' ? (
-              <p role="status">{interfaceCopy('此调用未留存可核验的记忆记录')}</p>
+              <StatusNotice as="p" tone="info" role="status">
+                {interfaceCopy('此调用未留存可核验的记忆记录')}
+              </StatusNotice>
             ) : null}
             {record.restricted ? (
-              <p role="status">{interfaceCopy('部分记忆当前不可查看。')}</p>
+              <StatusNotice as="p" tone="info" role="status">
+                {interfaceCopy('部分记忆当前不可查看。')}
+              </StatusNotice>
             ) : null}
             {record.state === 'entered' && !record.restricted && !record.materials.length ? (
               <p>{interfaceCopy('本次没有载入记忆')}</p>

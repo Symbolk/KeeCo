@@ -1,6 +1,14 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { constants, type BigIntStats } from 'node:fs';
-import { lstat, open, readdir, realpath, stat as fsStat, type FileHandle } from 'node:fs/promises';
+import {
+  lstat,
+  mkdir,
+  open,
+  readdir,
+  realpath,
+  stat as fsStat,
+  type FileHandle
+} from 'node:fs/promises';
 import { basename, dirname, extname, join, parse, win32 } from 'node:path';
 import type {
   DesktopLocalEntry,
@@ -211,6 +219,35 @@ export class LocalFiles {
     });
   }
 
+  private async withDirectory<T>(
+    folder: OpenFolder,
+    segments: string[],
+    visit: (ref: string, info: BigIntStats) => Promise<T>
+  ): Promise<T> {
+    const handles: FileHandle[] = [];
+    try {
+      const flags = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
+      let directory = await open(folder.path, flags);
+      handles.push(directory);
+      let info = await directory.stat({ bigint: true });
+      if (folderIdentity(folder.path, info) !== folder.identity)
+        throw new Error('local_folder_changed');
+      for (const part of segments) {
+        const parent = await reference(directory, info);
+        if (!parent) throw new Error('local_files_unavailable');
+        directory = await open(join(parent, part), flags);
+        handles.push(directory);
+        info = await directory.stat({ bigint: true });
+      }
+      const ref = await reference(directory, info);
+      if (!ref || this.folders.get(folder.token) !== folder)
+        throw new Error('local_folder_changed');
+      return await visit(ref, info);
+    } finally {
+      await Promise.all(handles.map((handle) => handle.close()));
+    }
+  }
+
   async listPage(
     token: string,
     segments: string[],
@@ -242,10 +279,119 @@ export class LocalFiles {
     }
     const offset = cursor?.offset ?? 0;
     const end = offset + 200;
+    const page = listing.entries.slice(offset, end);
+    if (process.platform === 'darwin' || process.platform === 'linux') {
+      await this.withDirectory(folder, segments, async (ref) => {
+        for (let index = 0; index < page.length; index += 24) {
+          await Promise.all(
+            page.slice(index, index + 24).map(async (entry, i) => {
+              const info = await lstat(join(ref, entry.name)).catch(() => undefined);
+              if (!info || info.isSymbolicLink()) return;
+              page[index + i] = {
+                ...entry,
+                ...(info.isFile() ? { sizeBytes: info.size } : {}),
+                modifiedAt: info.mtime.toISOString()
+              };
+            })
+          );
+        }
+        await this.resolve(token, segments);
+      });
+    }
     return {
-      entries: listing.entries.slice(offset, end),
+      entries: page,
       next: end < listing.entries.length ? { snapshot: listing.id, offset: end } : null
     };
+  }
+
+  async revealFolder(token: string, segments: string[]) {
+    const { path } = await this.resolve(token, segments);
+    if (!(await lstat(path)).isDirectory()) throw new Error('local_folder_changed');
+    await this.resolve(token, segments);
+    this.host.reveal(path);
+  }
+
+  async createFolder(
+    token: string,
+    segments: string[],
+    name: string,
+    confirm: (path: string) => Promise<boolean>
+  ) {
+    if (
+      !validSegment(name) ||
+      !name.trim() ||
+      name.length > 255 ||
+      /[\\/]/u.test(name) ||
+      [...name].some((char) => char.charCodeAt(0) < 32)
+    )
+      throw new Error('local_path_invalid');
+    const { folder, path } = await this.resolve(token, segments);
+    if (!folder.trusted) throw new Error('local_folder_untrusted');
+    return this.withDirectory(folder, segments, async (ref, info) => {
+      if (!(await confirm(join(path, name)))) return false;
+      await this.resolve(token, segments);
+      const observed = await lstat(path, { bigint: true });
+      if (
+        observed.ino !== info.ino ||
+        observed.dev !== info.dev ||
+        this.folders.get(token) !== folder ||
+        !folder.trusted
+      )
+        throw new Error('local_folder_changed');
+      await mkdir(join(ref, name), { mode: 0o700 });
+      return true;
+    });
+  }
+
+  async read(token: string, segments: string[]) {
+    if (!segments.length) throw new Error('local_path_invalid');
+    const { folder } = await this.resolve(token, segments);
+    const handles: FileHandle[] = [];
+    try {
+      const flags = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+      let file = await open(folder.path, flags | constants.O_DIRECTORY);
+      handles.push(file);
+      let info = await file.stat({ bigint: true });
+      if (folderIdentity(folder.path, info) !== folder.identity)
+        throw new Error('local_folder_changed');
+      for (const [index, name] of segments.entries()) {
+        const ref = await reference(file, info);
+        if (!ref) throw new Error('local_files_unavailable');
+        file = await open(
+          join(ref, name),
+          flags | (index < segments.length - 1 ? constants.O_DIRECTORY : 0)
+        );
+        handles.push(file);
+        info = await file.stat({ bigint: true });
+      }
+      if (!info.isFile()) throw new Error('local_file_unavailable');
+      const max = 30 * 1024 * 1024;
+      if (info.size > BigInt(max)) throw new Error('local_file_too_large');
+      // One extra byte detects growth without an unbounded readFile allocation.
+      const bytes = Buffer.alloc(Number(info.size) + 1);
+      let length = 0;
+      while (length < bytes.length) {
+        const read = await file.read(bytes, length, bytes.length - length, length);
+        if (!read.bytesRead) break;
+        length += read.bytesRead;
+      }
+      const after = await file.stat({ bigint: true });
+      await this.resolve(token, segments);
+      if (
+        after.size !== info.size ||
+        after.mtimeNs !== info.mtimeNs ||
+        after.ctimeNs !== info.ctimeNs ||
+        length !== Number(info.size)
+      )
+        throw new Error('local_file_changed');
+      return {
+        bytes: new Uint8Array(bytes.subarray(0, length)),
+        sizeBytes: length,
+        modifiedAt: new Date(Number(info.mtimeMs)).toISOString()
+      };
+    } finally {
+      await Promise.all(handles.map((file) => file.close()));
+    }
   }
 
   async open(token: string, segments: string[]): Promise<'opened' | 'revealed'> {

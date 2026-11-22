@@ -818,10 +818,7 @@ it.each([
             invocation: f.invocation,
             beforeDispatch: original
           })
-        ).rejects.toMatchObject({
-          statusCode: 409,
-          applicationPublicMessage: '文件暂不可用，请在插件中心查看状态或重试。'
-        });
+        ).rejects.toThrow('local_owner_inactive');
       }
       expect(original).toHaveBeenCalled();
       expect(connected.calls.filter((call) => call.action === 'conversation')).toHaveLength(

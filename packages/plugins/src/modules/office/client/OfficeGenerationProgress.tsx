@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -92,9 +93,9 @@ export function OfficeGenerationProgress({
         />
       </div>
       {!pages.length ? (
-        <p className="office-generation-purpose">
+        <StatusNotice as="p" tone="neutral" className="office-generation-purpose">
           {interfaceCopy('大纲中暂无内容页，可编辑大纲后继续生成。')}
-        </p>
+        </StatusNotice>
       ) : null}
       {running ? (
         <p className="office-generation-purpose" role="status">
@@ -109,9 +110,9 @@ export function OfficeGenerationProgress({
         </p>
       ) : null}
       {failed ? (
-        <p className="office-generation-purpose" role="status">
+        <StatusNotice as="p" tone="success" className="office-generation-purpose" role="status">
           {interfaceCopy('本次生成未完成，已保存内容保留，可以重新生成。')}
-        </p>
+        </StatusNotice>
       ) : null}
       <ol className="office-generation-pages" hidden={compact && !expanded}>
         {pages.map(({ page, index }) => {
@@ -208,9 +209,14 @@ export function OfficeGenerationProgress({
                   </ol>
                 ) : null}
                 {interrupted ? (
-                  <p className="office-generation-page-error" role="status">
+                  <StatusNotice
+                    as="p"
+                    tone="neutral"
+                    className="office-generation-page-error"
+                    role="status"
+                  >
                     {interfaceCopy('本页尚未完成，已经保存的页面仍然保留；调整本页后可继续生成。')}
-                  </p>
+                  </StatusNotice>
                 ) : null}
                 {page.status === 'completed' && onOpenPage ? (
                   <ControlButton

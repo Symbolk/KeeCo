@@ -117,7 +117,14 @@ function Editor({ name }: { name: string }) {
         <input value={draft} onChange={(event) => setDraft(event.target.value)} />
       </label>
       <output aria-label={`${name}地址`}>{location.pathname + location.search}</output>
-      {name === '会话' && <button onClick={layout?.toggleHistory}>切换已有历史栏</button>}
+      {name === '会话' && (
+        <button
+          aria-label={state.appearance.compact ? '展开导航' : undefined}
+          onClick={layout?.toggleHistory}
+        >
+          切换已有历史栏
+        </button>
+      )}
       <Link to="/knowledge?id=next">另一知识库</Link>
     </div>
   );
@@ -155,6 +162,7 @@ function setup(initial = '/', settingsRoutes?: RouteObject[]) {
     { path: '/settings', element: <Editor name="设置" /> },
     { path: '/memory/personal', element: <Editor name="记忆" /> },
     { path: '/automations', element: <Editor name="自动化" /> },
+    { path: '/projects', element: <Editor name="项目" /> },
     { path: '/applications', element: <Editor name="应用" /> },
     { path: '/market/:tab', element: <Editor name="商店" /> }
   ];
@@ -183,6 +191,21 @@ afterEach(() => {
   };
   state.appearance = { style: 'web', compact: false };
   state.emptyHistory = false;
+});
+
+it('opens project management immediately below sessions as its own retained surface', async () => {
+  setup();
+  const rail = await screen.findByRole('navigation', { name: '主导航' });
+  const entries = workspaceNavEntries.map((entry) => entry.key);
+  expect(entries.indexOf('projects')).toBe(entries.indexOf('home') + 1);
+  fireEvent.click(within(rail).getByRole('link', { name: '项目' }));
+  await screen.findByLabelText('项目草稿');
+  expect(
+    applicationForLocation({ pathname: '/projects', search: '?project=a&tab=memory' }).id
+  ).toBe('projects');
+  expect(within(rail).getByRole('link', { name: '项目' }).getAttribute('aria-current')).toBe(
+    'page'
+  );
 });
 
 describe('unified application shell', () => {

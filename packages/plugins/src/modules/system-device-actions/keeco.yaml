@@ -17,7 +17,50 @@ metadata:
     en:
       - Device actions
 spec:
+  platforms: [ios, android]
   operations:
+    file.pick:
+      kind: application
+      entry: keeco-system-device-actions
+      version: 1.0.0
+      title: 设备 · file.pick
+      description: 设备 · file.pick
+      operation: file.pick
+      availability: host
+      input:
+        $ref: schemas/operations.json#/$defs/file.pick
+      permissions:
+        device:
+          resourceType: device
+          action: file.pick
+    file.export:
+      kind: application
+      entry: keeco-system-device-actions
+      version: 1.0.0
+      title: 设备 · file.export
+      description: 设备 · file.export
+      operation: file.export
+      availability: host
+      input:
+        $ref: schemas/operations.json#/$defs/file.export
+      permissions:
+        device:
+          resourceType: device
+          action: file.export
+    file.share:
+      kind: application
+      entry: keeco-system-device-actions
+      version: 1.0.0
+      title: 设备 · file.share
+      description: 设备 · file.share
+      operation: file.share
+      availability: host
+      input:
+        $ref: schemas/operations.json#/$defs/file.export
+      permissions:
+        device:
+          resourceType: device
+          action: file.share
     share.text:
       kind: application
       entry: keeco-system-device-actions

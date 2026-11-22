@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { isProviderEndpoint } from '@keeco/contracts/provider-endpoint';
 import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
 import { catalogOperations } from '@keeco/shared/modelConfiguration';
@@ -186,7 +187,9 @@ export function ModelSetupWizard({
             upstreamModelId: name,
             name,
             protocol: selected.protocol,
-            modelTypes: [selected.type]
+            modelTypes: [selected.type],
+            modelFeatures:
+              selected.protocol === 'dashscope.asr.realtime' ? ['realtime-transcription'] : []
           });
         }
       } else
@@ -223,7 +226,11 @@ export function ModelSetupWizard({
   };
   const content = complete ? (
     <div className="model-setup-done">
-      <p role="status">
+      <StatusNotice
+        as="p"
+        tone={catalogOnly ? (operation === 'connection' ? 'success' : 'info') : 'info'}
+        role="status"
+      >
         {interfaceCopy(
           catalogOnly
             ? operation === 'connection'
@@ -231,7 +238,7 @@ export function ModelSetupWizard({
               : '模型已添加'
             : '模型已验证，并设为你的默认模型。'
         )}
-      </p>
+      </StatusNotice>
       <Button type="text" onClick={onClose}>
         {interfaceCopy('开始使用')}
       </Button>
@@ -440,12 +447,14 @@ export function ModelSetupWizard({
                 <>
                   <span>{interfaceCopy('可直接输入模型名称。加载列表时会保存连接。')}</span>
                   {discoveryNotice && (
-                    <p
+                    <StatusNotice
+                      as="p"
+                      tone={discoveryFailed ? 'error' : 'info'}
                       className="model-setup-discovery-notice"
                       role={discoveryFailed ? 'alert' : 'status'}
                     >
                       {interfaceCopy(discoveryNotice)}
-                    </p>
+                    </StatusNotice>
                   )}
                 </>
               }

@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -150,7 +151,9 @@ export function OfficeInlineProposalReview({
             </span>
             <div>
               <strong>{label}</strong>
-              <small>{interfaceCopy('AI 修改待核对 · 提案尚未写入文档')}</small>
+              <StatusNotice as="small" tone="neutral">
+                {interfaceCopy('AI 修改待核对 · 提案尚未写入文档')}
+              </StatusNotice>
             </div>
           </header>
           <OfficeProposalChanges

@@ -1,7 +1,8 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ProjectFileTree } from './ProjectFileTree';
 import { useProjectReferences } from './useProjectReferences';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Modal, Button } from '@keeco/components/basic';
 import { IconButton } from '@keeco/components/basic/Controls';
 import { Link2 } from 'lucide-react';
@@ -10,10 +11,18 @@ import './ProjectReferences.css';
 
 export function ProjectFilesNavigation({
   projectId,
-  selectedPath
+  selectedPath,
+  archived = false,
+  previewContent,
+  onReturn,
+  presentation
 }: {
   projectId: string;
   selectedPath?: string;
+  archived?: boolean;
+  previewContent?: ReactNode;
+  onReturn?: () => void;
+  presentation?: 'tree' | 'directory';
 }) {
   useInterfaceLanguage();
   const references = useProjectReferences(projectId);
@@ -21,8 +30,14 @@ export function ProjectFilesNavigation({
   return (
     <>
       <ProjectFileTree
+        presentation={presentation}
         projectId={projectId}
         selectedPath={selectedPath}
+        archived={
+          archived || (Boolean(references.references) && !references.error && !references.active)
+        }
+        previewContent={previewContent}
+        onReturn={onReturn}
         references={references.references}
         toolbar={
           <IconButton
@@ -33,12 +48,14 @@ export function ProjectFilesNavigation({
         }
         notice={
           references.error ? (
-            <p role="alert">
+            <StatusNotice as="p" tone="error" role="alert">
               {interfaceCopy('项目参考加载失败：')}
               {references.error} <Button onClick={references.retry}>{interfaceCopy('重试')}</Button>
-            </p>
+            </StatusNotice>
           ) : !references.references ? (
-            <p role="status">{interfaceCopy('读取项目参考…')}</p>
+            <StatusNotice as="p" tone="info" role="status">
+              {interfaceCopy('读取项目参考…')}
+            </StatusNotice>
           ) : undefined
         }
       />
@@ -48,12 +65,16 @@ export function ProjectFilesNavigation({
         onCancel={() => setManaging(false)}
         footer={null}
       >
-        <ProjectReferences key={projectId} projectId={projectId} active={references.active} />
+        <ProjectReferences
+          key={projectId}
+          projectId={projectId}
+          active={!archived && references.active}
+        />
       </Modal>
     </>
   );
 }
 
 export function ProjectFilesHome({ projectId }: { projectId: string }) {
-  return <ProjectFilesNavigation projectId={projectId} />;
+  return <ProjectFilesNavigation projectId={projectId} presentation="directory" />;
 }

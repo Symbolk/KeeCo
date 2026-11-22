@@ -3,6 +3,8 @@ export function desktopLanguage(value: string | undefined): DesktopLanguage {
   return value?.toLowerCase().startsWith('en') ? 'en-US' : 'zh-CN';
 }
 const english: Readonly<Record<string, string>> = {
+  '在此位置新建文件夹？': 'Create a folder at this location?',
+  新建文件夹: 'New folder',
   无法写入数据目录: 'Cannot write to the data folder',
   '请检查所选目录的权限和磁盘空间后重新启动。现有数据不会被自动迁移或删除。':
     'Check folder permissions and disk space, then restart. Existing data will not be moved or deleted automatically.',

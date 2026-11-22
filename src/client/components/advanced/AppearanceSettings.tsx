@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { ColorInput, Input, Select, Switch } from '@keeco/components/basic';
 import { Check, Monitor, Moon, Sun } from 'lucide-react';
 import { useEffect, useState, useId, type ReactNode } from 'react';
@@ -241,7 +242,9 @@ export function AppearanceSettings({
                   onBlur={() => setCustomColorDraft(normalizeCustomThemeColor(customThemeColor))}
                 />
                 {customColorSaveFailed ? (
-                  <span role="status">{t('settings.appearance.customColorSaveFailed')}</span>
+                  <StatusNotice as="span" tone="info" role="status">
+                    {t('settings.appearance.customColorSaveFailed')}
+                  </StatusNotice>
                 ) : null}
               </div>
             ) : null}

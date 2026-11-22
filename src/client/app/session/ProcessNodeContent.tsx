@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Check, CircleAlert, CircleHelp, Clock3, Loader2, Pause } from 'lucide-react';
 import type { ConversationNode } from '@keeco/session/conversation';
 import type { SessionProcess } from '@keeco/contracts';
@@ -57,7 +58,9 @@ export function ProcessNodeContent({
       {p.outcome === 'restart-required' ? <p>{interfaceCopy('配置已保存，重启后生效。')}</p> : null}
       {p.nextStep ? <p>{p.nextStep}</p> : null}
       {node.projectionError ? (
-        <p className="sess-muted">{interfaceCopy('专用展示暂不可用，正在显示已记录的状态。')}</p>
+        <StatusNotice as="p" tone="warning" className="sess-muted">
+          {interfaceCopy('专用展示暂不可用，正在显示已记录的状态。')}
+        </StatusNotice>
       ) : null}
     </div>
   );

@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useManagementDraft } from '@keeco/shared/auth/managementDrafts';
 import { Alert, Button, Form, Select, Typography } from '@keeco/components/basic';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -98,7 +99,11 @@ export function EnterpriseSpeechModel({
               }
             />
           )}
-          {saved && <Typography.Text role="status">已保存</Typography.Text>}
+          {saved && (
+            <StatusNotice as="span" tone="success" role="status">
+              已保存
+            </StatusNotice>
+          )}
           <div>
             <Button
               loading={mutation.isPending}

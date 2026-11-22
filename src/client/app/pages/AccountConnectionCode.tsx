@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { ConnectionQRCode } from '@keeco/plugins/connections/client/ConnectionQRCode';
 import { useEffect, useRef, useState } from 'react';
@@ -131,18 +132,22 @@ export function AccountConnectionCode() {
               </Disclosure>
               <p>{interfaceCopy('仅供你自己的设备连接；扫码后可使用该账号已有的企业资源。')}</p>
               {retired ? (
-                <p role="status">
+                <StatusNotice as="p" tone={state === 'used' ? 'info' : 'warning'} role="status">
                   {interfaceCopy(
                     state === 'used' ? '连接码已使用，请在设备上查看连接结果。' : '连接码已撤销'
                   )}
-                </p>
+                </StatusNotice>
               ) : expired ? (
-                <p role="status">{interfaceCopy('连接码已过期')}</p>
+                <StatusNotice as="p" tone="warning" role="status">
+                  {interfaceCopy('连接码已过期')}
+                </StatusNotice>
               ) : (
                 <ConnectionQRCode value={issued.qrCode ?? issued.authorizationCode} />
               )}
               {statusError && (
-                <p role="status">{interfaceCopy('暂时无法核验连接码状态，正在重试。')}</p>
+                <StatusNotice as="p" tone="warning" role="status">
+                  {interfaceCopy('暂时无法核验连接码状态，正在重试。')}
+                </StatusNotice>
               )}
               <p>
                 {interfaceCopy('有效至')} {new Date(issued.expiresAt).toLocaleTimeString()}
@@ -164,7 +169,9 @@ export function AccountConnectionCode() {
               </Button>
             </>
           ) : busy ? (
-            <p role="status">{interfaceCopy('正在生成二维码…')}</p>
+            <StatusNotice as="p" tone="loading" role="status">
+              {interfaceCopy('正在生成二维码…')}
+            </StatusNotice>
           ) : null}
           {(!issued || expired || retired) && !busy && (
             <Button type="primary" loading={busy} onClick={() => void generate()}>

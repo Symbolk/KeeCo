@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useRef, useState } from 'react';
 import { Button, Drawer, Dropdown, Modal } from '@keeco/components/basic';
@@ -231,7 +232,11 @@ export function ScheduleDetail({
               </Button>
             )}
           </section>
-          {error && !confirm && <p role="alert">{error}</p>}
+          {error && !confirm && (
+            <StatusNotice as="p" tone="error" role="alert">
+              {error}
+            </StatusNotice>
+          )}
           {created && (
             <p className="keeco-agenda-created">
               {interfaceCopy('创建于')} {created}
@@ -261,7 +266,11 @@ export function ScheduleDetail({
           onOk={() => void remove()}
         >
           {interfaceCopy('已关联的待办会保留。')}
-          {error && <p role="alert">{error}</p>}
+          {error && (
+            <StatusNotice as="p" tone="error" role="alert">
+              {error}
+            </StatusNotice>
+          )}
         </Modal>
       )}
     </>

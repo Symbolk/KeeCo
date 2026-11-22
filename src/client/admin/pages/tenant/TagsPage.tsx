@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useManagementDraft, useManagementTabDraft } from '@keeco/shared/auth/managementDrafts';
 import { assetLocalization, localizedAssetField } from '@keeco/contracts';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
@@ -1193,7 +1194,9 @@ function TagEditView({
                 >
                   复制 ID
                 </Button>
-                <span role="status">{copyMessage}</span>
+                <StatusNotice as="span" tone="info" role="status">
+                  {copyMessage}
+                </StatusNotice>
               </>
             )}
           </div>
@@ -1203,9 +1206,9 @@ function TagEditView({
       {/* 底部操作栏 */}
       {!readOnly && (
         <div className="tag-edit-footer">
-          <p className="tag-edit-footer-status" role="status">
+          <StatusNotice as="p" tone="info" className="tag-edit-footer-status" role="status">
             {isDirty ? '有未保存修改' : '没有未保存的修改'}
-          </p>
+          </StatusNotice>
           <div className="tag-edit-footer-actions">
             <Button htmlType="button" onClick={requestClose} disabled={savePending}>
               取消

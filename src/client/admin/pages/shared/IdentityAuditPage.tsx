@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
@@ -178,9 +179,9 @@ function AuditFilters({
         ))}
       </div>
       {invalid && (
-        <p className="identity-audit-invalid" role="alert">
+        <StatusNotice as="p" tone="error" className="identity-audit-invalid" role="alert">
           查询条件无效
-        </p>
+        </StatusNotice>
       )}
     </form>
   );
@@ -352,23 +353,23 @@ function PlatformAuditPage() {
           <span>时间倒序 · {timezone}</span>
         </header>
         {pageFailed && (
-          <div className="identity-audit-page-error" role="alert">
+          <StatusNotice as="div" tone="error" className="identity-audit-page-error" role="alert">
             <p>
               第 {requestedPage} 页加载失败，仍显示第 {shownPage} 页记录。
             </p>
             <Button variant="outlined" loading={busy} onClick={() => void query.refetch()}>
               重试下一页
             </Button>
-          </div>
+          </StatusNotice>
         )}
         {refreshFailed && (
-          <div className="identity-audit-page-error" role="alert">
+          <StatusNotice as="div" tone="error" className="identity-audit-page-error" role="alert">
             <p>审计记录加载失败</p>
             <p>暂时无法获取记录，请稍后重试。</p>
             <Button variant="outlined" loading={busy} onClick={() => void query.refetch()}>
               重试
             </Button>
-          </div>
+          </StatusNotice>
         )}
         {failure === 'forbidden' ? (
           <ContentState

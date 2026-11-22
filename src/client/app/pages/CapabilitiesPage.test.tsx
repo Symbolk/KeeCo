@@ -908,6 +908,53 @@ it('shows the declared operation and permissions before a package is installed',
   expect(pluginApiCommand).not.toHaveBeenCalled();
 });
 
+it('lists declared permissions in the access panel without raw permission ids', async () => {
+  const pkg = {
+    packageId: id(90),
+    packageKey: '@example/meeting-notes',
+    originalVersion: '1.0.0',
+    digest: 'meeting-notes',
+    name: '会议',
+    purpose: 'tasks',
+    components: [],
+    declaredPermissions: [
+      {
+        id: 'meeting.read',
+        resourceType: 'meeting',
+        title: '读取会议',
+        description: '读取会议',
+        group: '会议',
+        effect: 'none'
+      },
+      {
+        id: 'meeting.capture',
+        resourceType: 'meeting',
+        title: '录音和保存转写',
+        description: '录音和保存转写',
+        group: '会议',
+        effect: 'idempotent',
+        hosts: ['desktop']
+      }
+    ]
+  };
+  const fallback = vi.mocked(pluginApiGet).getMockImplementation()!;
+  vi.mocked(pluginApiGet).mockImplementation(async (path, options) => {
+    if (path.endsWith('/packages')) return { packages: [pkg] } as never;
+    if (path.endsWith('/installations')) return [] as never;
+    return fallback(path, options);
+  });
+  mount('/market/plugins?plugin=' + encodeURIComponent(pkg.packageKey));
+  const panel = await screen.findByRole('button', { name: /操作授权/ });
+  expect(panel.textContent).toContain('查看权限');
+  expect(screen.queryByRole('heading', { name: '插件权限' })).toBeNull();
+  fireEvent.click(panel);
+  const dialog = await screen.findByRole('dialog');
+  expect(within(dialog).getByText('读取会议')).toBeTruthy();
+  expect(within(dialog).getByText('录音和保存转写')).toBeTruthy();
+  expect(within(dialog).queryByText(/meeting\./)).toBeNull();
+  expect(pluginApiCommand).not.toHaveBeenCalled();
+});
+
 it('counts and searches public actions across implementations, keeping internal interfaces out of the overview', async () => {
   const { DeclaredPluginCapabilities, DeclaredPluginContracts } =
     await import('./DeclaredPluginCapabilities');

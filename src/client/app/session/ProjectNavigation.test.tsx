@@ -7,6 +7,7 @@ const projectApiMock = vi.hoisted(() => ({ listProjects: vi.fn() }));
 const readPageMock = vi.hoisted(() => ({ readProjectSessionPage: vi.fn() }));
 vi.mock('@keeco/plugins/projects/client/projectApi', () => ({
   listProjects: projectApiMock.listProjects,
+  projectManagementHref: (id: string) => '/projects?project=' + id,
   projectHref: (id: string) => `/session?project=${id}`
 }));
 vi.mock('./projectSessionQueries', () => ({

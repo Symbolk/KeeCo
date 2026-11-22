@@ -1,3 +1,6 @@
+.workspace-tabs-slot {
+  display: contents;
+}
 .sess-collaboration {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -10,22 +13,24 @@
   grid-column: 1;
   grid-row: 1;
 }
-.sess-collaboration > .sess-tabs {
+.sess-collaboration > .workspace-tabs-slot .sess-tabs {
   grid-column: 2;
   grid-row: 1;
 }
 .sess-collaboration[data-full='true'] > .sess-workspace {
   display: none;
 }
-.sess-collaboration[data-full='true'] > .sess-tabs {
+.sess-collaboration[data-full='true'] > .workspace-tabs-slot .sess-tabs {
   grid-column: 1 / -1;
 }
-.sess-collaboration[data-document-layout='stacked'] > .sess-tabs {
+.sess-collaboration[data-document-layout='stacked'] > .workspace-tabs-slot .sess-tabs {
   grid-column: 1;
   grid-row: 1 / -1;
   z-index: 5;
 }
-.sess-collaboration[data-document-layout='stacked']:has(> .sess-tabs:not([hidden]))
+.sess-collaboration[data-document-layout='stacked']:has(
+    > .workspace-tabs-slot .sess-tabs:not([hidden])
+  )
   > .sess-workspace {
   visibility: hidden;
 }
@@ -137,6 +142,38 @@
   flex: 1 1 0;
   min-width: 0;
 }
+.workspace-mobile-open-items > div {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  border-bottom: 1px solid var(--keeco-color-split);
+}
+.workspace-mobile-open-items button {
+  min-height: 2.75rem;
+  min-width: 2.75rem;
+}
+.workspace-mobile-open-items {
+  padding: var(--keeco-space-4);
+}
+.workspace-mobile-open-items h2 {
+  margin: 0;
+  font-size: var(--keeco-font-section);
+}
+.workspace-mobile-open-items > div > :first-child {
+  justify-content: start;
+  flex: 1;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+.sess-tab-start[data-compact] {
+  min-height: auto;
+  padding: var(--keeco-space-4);
+}
+.sess-tab-start[data-compact]::after {
+  display: none;
+}
 
 .sess-tab-workspace {
   display: flex;
@@ -159,4 +196,22 @@
   box-sizing: border-box;
   color: var(--sess-muted);
   text-align: center;
+}
+
+.workspace-reader-sheet {
+  --sess-border: var(--keeco-color-split);
+  --sess-text: var(--keeco-color-text-body);
+  --sess-muted: var(--keeco-color-text-secondary);
+  --sess-surface: var(--keeco-color-bg-container);
+  --sess-accent: var(--keeco-color-primary);
+}
+.workspace-reader-sheet .sess-tabs {
+  height: 100%;
+  border: 0;
+}
+.workspace-reader-sheet .workspace-reader-return.keeco-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
 }

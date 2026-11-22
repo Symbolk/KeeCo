@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useEffect, useState } from 'react';
 import { Button, PrimaryActionButton, Radio } from '@keeco/components/basic';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -67,17 +68,24 @@ export function SessionConnectionRequiredCard({
         </Radio.Group>
       )}
       {fixed && (
-        <p role="status">
+        <StatusNotice as="p" tone={request.ready ? 'info' : 'warning'} role="status">
           {interfaceCopy(request.ready ? '已选择，等待继续' : '所选连接需要重新授权')}
-        </p>
+        </StatusNotice>
       )}
       {!actionable && !fixed && (
-        <p role="status">{interfaceCopy(expired ? '连接请求已过期' : '本次调用已取消')}</p>
+        <StatusNotice as="p" tone={expired ? 'warning' : 'info'} role="status">
+          {interfaceCopy(expired ? '连接请求已过期' : '本次调用已取消')}
+        </StatusNotice>
       )}
       {error && (
-        <p className="session-connection-required-error" role="alert">
+        <StatusNotice
+          as="p"
+          tone="error"
+          className="session-connection-required-error"
+          role="alert"
+        >
           {error}
-        </p>
+        </StatusNotice>
       )}
       {actionable && (
         <div className="session-connection-required-actions">

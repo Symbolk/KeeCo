@@ -242,7 +242,7 @@ vi.mock('@keeco/components/advanced', () => ({
     inputContext,
     attachedTop,
     contextControls,
-    voiceActions,
+    slotActions,
     extensionActions,
     commands,
     compact,
@@ -288,7 +288,7 @@ vi.mock('@keeco/components/advanced', () => ({
     inputContext?: import('react').ReactNode;
     attachedTop?: import('react').ReactNode;
     contextControls?: import('react').ReactNode;
-    voiceActions?: readonly import('@keeco/components/advanced/AgentInputComposer').AgentInputComposerVoiceAction[];
+    slotActions?: readonly import('@keeco/components/advanced/AgentInputComposer').AgentInputComposerSlotAction[];
     commands?: readonly import('@keeco/components/advanced/AgentInputComposer').AgentInputComposerCommand[];
     extensionActions?: readonly { id: string; label: string; onSelect: () => void }[];
     pluginControl?: { onOpen?: () => void; panel?: import('react').ReactNode; count: number };
@@ -315,7 +315,7 @@ vi.mock('@keeco/components/advanced', () => ({
     onSelectedParticipantsChange?: (agents: { id: string; name: string; kind: 'agent' }[]) => void;
   }) => (
     <>
-      {voiceActions?.map((action) => (
+      {slotActions?.map((action) => (
         <button
           key={action.id}
           disabled={Boolean(action.disabledReason)}
@@ -3213,9 +3213,9 @@ it.each([
         expect.any(AbortSignal)
       );
       await waitFor(() =>
-        expect(screen.getByText('上下文已压缩，原始消息仍保留。').getAttribute('role')).toBe(
-          'status'
-        )
+        expect(
+          screen.getByText('上下文已压缩，原始消息仍保留。').closest('[role]')?.getAttribute('role')
+        ).toBe('status')
       );
     }
     expect(submit).not.toHaveBeenCalled();
@@ -3643,7 +3643,7 @@ it('composer contribution carries the latest complete draft and goal without sub
   const contributions = [
     {
       key: 'notes',
-      voiceAction: {
+      action: {
         label: '打开笔记',
         newSession: { title: '笔记', query: { notes: '1' } }
       }
@@ -3687,7 +3687,7 @@ it('composer contribution ignores a late creation after leaving and returning to
   const contributions = [
     {
       key: 'notes',
-      voiceAction: {
+      action: {
         label: '打开笔记',
         newSession: { title: '笔记', query: { notes: '1' } }
       }

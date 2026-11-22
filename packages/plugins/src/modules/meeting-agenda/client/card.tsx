@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { agendaSourceName } from './schedule-format';
@@ -117,9 +118,13 @@ export function AgendaEventCard({
               .filter(Boolean)
               .join(' · ')}
           </p>
-          <p className="meeting-agenda-home-source">
+          <StatusNotice
+            as="p"
+            tone={source ? 'info' : 'warning'}
+            className="meeting-agenda-home-source"
+          >
             {source ? agendaSourceName(source) : interfaceCopy('来源不可用')}
-          </p>
+          </StatusNotice>
           {(Children.toArray(children).length > 0 || (isMeeting && !ended)) && (
             <div className="meeting-agenda-actions">
               {children}
@@ -204,10 +209,16 @@ export function AgendaEventCard({
       </div>
       <footer className="meeting-agenda-card-footer">
         {disconnected && source && (
-          <p className="meeting-agenda-status" role="status" data-tone="attention">
+          <StatusNotice
+            as="p"
+            tone="info"
+            className="meeting-agenda-status"
+            role="status"
+            data-tone="attention"
+          >
             {sourceName ? <>{sourceName} · </> : null}
             <AgendaSourceStatus source={source} />
-          </p>
+          </StatusNotice>
         )}
         {status && (
           <p

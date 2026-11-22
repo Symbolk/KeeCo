@@ -10,7 +10,8 @@ export interface MeetingUIContribution {
 export interface MeetingUIBinding extends MeetingUIContribution {
   generation: number;
   assertActive(): void;
-  acquire(close: () => Promise<void>): () => void;
+  acquire(close: (beforeDeactivate?: boolean) => Promise<void>): () => void;
+  prepareDeactivation(): Promise<() => void>;
 }
 declare module '@keeco/cordis' {
   interface Context {
@@ -18,7 +19,7 @@ declare module '@keeco/cordis' {
   }
 }
 
-/** Trusted browser contributions only. A release owns UI and recording leases. */
+/** Capture lease compatibility registry. Rendering is registered exclusively through ctx.slots. */
 export class MeetingUIRegistry extends Service {
   private entry?: MeetingUIBinding;
   private generation = 0;
@@ -49,15 +50,38 @@ export class MeetingUIRegistry extends Service {
     if (this.entry?.version === contribution.version)
       throw new Error('Meeting UI version already registered');
     let active = true;
-    const leases = new Set<() => Promise<void>>();
+    let suspensions = 0;
+    const leases = new Set<(beforeDeactivate?: boolean) => Promise<void>>();
     const assertActive = () => {
-      if (!active) throw new Error('会议插件暂不可用，请稍后重试。');
+      if (!active || suspensions) throw new Error('会议插件暂不可用，请稍后重试。');
     };
     const binding: MeetingUIBinding = Object.freeze({
       ...contribution,
       generation: ++this.generation,
       assertActive,
-      acquire(close: () => Promise<void>) {
+      prepareDeactivation: async () => {
+        suspensions++;
+        const pending = [...leases];
+        if (this.entry === binding) this.publish(undefined);
+        const restore = () => {
+          suspensions--;
+          if (active && !suspensions) this.publish(binding);
+        };
+        try {
+          const results = await Promise.allSettled(pending.map(async (close) => close(true)));
+          const errors = results.filter((result) => result.status === 'rejected');
+          if (errors.length)
+            throw new AggregateError(
+              errors.map((result) => result.reason),
+              'Recording cleanup failed'
+            );
+          return restore;
+        } catch (error) {
+          restore();
+          throw error;
+        }
+      },
+      acquire(close: (beforeDeactivate?: boolean) => Promise<void>) {
         assertActive();
         leases.add(close);
         return () => {

@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { localizedAssetField } from '@keeco/contracts';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { LocalizedTextInput } from '@keeco/components/advanced/LocalizedTextInput';
@@ -311,7 +312,9 @@ export function FlowgramNodeForm({ kind, title, icon: Icon }: FlowgramNodeFormPr
       {isAuthorizationGroup ? <AuthorizationGroupSummary readOnly={readOnly} /> : null}
 
       {!isAuthorizationGroup && runtime && runtimePresentation ? (
-        <div
+        <StatusNotice
+          as="div"
+          tone="info"
           className="agent-flow-node-runtime-status"
           role="status"
           aria-label={interfaceCopy('{{v0}}节点试运行结果', { v0: nodeTitle })}
@@ -354,7 +357,7 @@ export function FlowgramNodeForm({ kind, title, icon: Icon }: FlowgramNodeFormPr
               <ChevronRight size={12} className="agent-flow-node-runtime-more" aria-hidden />
             </ControlButton>
           </Popover>
-        </div>
+        </StatusNotice>
       ) : null}
 
       {!isAuthorizationGroup && expanded ? (
@@ -649,7 +652,7 @@ function NodeRuntimeDetails({
         ) : null}
       </div>
       {failure ? (
-        <div className="agent-flow-node-runtime-failure">
+        <StatusNotice tone="error" className="agent-flow-node-runtime-failure">
           <strong>{failure.title}</strong>
           <span>{failure.guidance}</span>
           <code>
@@ -668,7 +671,7 @@ function NodeRuntimeDetails({
               {compactRuntimeRef(runtime.childExecutionId)}
             </small>
           ) : null}
-        </div>
+        </StatusNotice>
       ) : null}
       {output !== undefined ? (
         <div className="agent-flow-node-runtime-output">
@@ -704,9 +707,9 @@ function NodeRuntimeDetails({
           </dl>
         </div>
       ) : output === undefined ? (
-        <small className="agent-flow-node-runtime-empty">
+        <StatusNotice as="small" tone="neutral" className="agent-flow-node-runtime-empty">
           {interfaceCopy('当前节点没有可展示的明文结果，可在执行详情中查看完整运行证据。')}
-        </small>
+        </StatusNotice>
       ) : null}
     </section>
   );

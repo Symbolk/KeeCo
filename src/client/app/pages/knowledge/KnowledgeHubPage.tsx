@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { ArrowLeft } from 'lucide-react';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { useState } from 'react';
@@ -172,7 +173,9 @@ export default function KnowledgeHubPage() {
               <Button type="text" icon={<ArrowLeft size={16} />} onClick={closeDetail}>
                 {interfaceCopy('返回知识库')}
               </Button>
-              <p role="alert">{interfaceCopy('知识库不存在或无权访问')}</p>
+              <StatusNotice as="p" tone="warning" role="alert">
+                {interfaceCopy('知识库不存在或无权访问')}
+              </StatusNotice>
             </>
           ) : undefined
         }
@@ -208,7 +211,7 @@ export default function KnowledgeHubPage() {
             )}
             footer={
               partialFailure || errorText ? (
-                <span role="status">
+                <StatusNotice as="span" tone="error" role="status">
                   {partialFailure && interfaceCopy('部分知识库暂时无法加载')}{' '}
                   <Button
                     onClick={() => {
@@ -218,7 +221,7 @@ export default function KnowledgeHubPage() {
                   >
                     {interfaceCopy('重试')}
                   </Button>
-                </span>
+                </StatusNotice>
               ) : undefined
             }
           />

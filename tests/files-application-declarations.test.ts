@@ -1,10 +1,4 @@
-import { pluginPermissionScope } from '../apps/api/src/plugin-permission-scope.js';
-import {
-  hostPluginAuthority,
-  hostPluginBinding,
-  setHostPluginEnabled
-} from './helpers/host-plugin.js';
-import { applicationPolicyCapability } from '@keeco/execution-plane';
+import { hostPluginBinding, setHostPluginEnabled } from './helpers/host-plugin.js';
 import { probeResourceProcess } from './helpers/probe-resource-process.js';
 import { zipFromParts } from '@keeco/office-kernel';
 import { ArtifactService, FsBlobStore, SqliteArtifactMetaStore } from '@keeco/artifacts';
@@ -12,8 +6,11 @@ import { resolvePersonalDataRoot } from '@keeco/storage';
 import { DocumentHostAttachments } from '@keeco/execution-plane';
 import { sessionRuntimeTools, type SessionRuntimeHost } from '@keeco/plugins/sessions';
 import { createLocalFileSessionAttachmentReader } from '../apps/api/src/local-file-session-attachments.js';
-import { localFilesAuthority } from '../apps/api/src/local-files-authority.js';
-import { fileBuiltinTools } from '@keeco/plugins/files';
+import {
+  coreFilesPermissionScope,
+  localFilesAuthority
+} from '../apps/api/src/local-files-authority.js';
+import { fileBuiltinTools } from '../apps/api/src/core-file-tools.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -109,13 +106,6 @@ it.each([
     try {
       const owner = (await host.owners.current())!;
       const db = host.runtime.context.sqliteDatabase;
-      const pluginActor = {
-        tenantId: owner.tenantId,
-        subjectId: owner.userId,
-        subjectKind: 'user' as const
-      };
-      const filesPlugin = hostPluginAuthority(host, 'files');
-      const ready = (await filesPlugin.resolve(pluginActor))!;
       const projectsReady = restart ? await hostPluginBinding(host, 'projects') : null;
       const sessionQueries = new PgMirroringSessionLedgerQueries(db);
       const store = await SqliteRunStore.open(db, { sessions: sessionQueries });
@@ -203,9 +193,7 @@ it.each([
           capability,
           capabilityVersion: '1.0.0',
           plugin: null,
-          ...(capability === 'memory.read'
-            ? {}
-            : { component: capability.startsWith('project.') ? projectsReady! : ready }),
+          ...(capability.startsWith('project.') ? { component: projectsReady! } : {}),
           operations: []
         })),
         targetRequirements: { networkPolicy: null, deploymentTarget: null, sandboxProvider: null },
@@ -293,13 +281,7 @@ it.each([
         generation: run.leaseGeneration,
         bindingDigest: binding.closureDigest
       };
-      const scope = pluginPermissionScope({
-        authority: () => filesPlugin,
-        owner: () => host.owners.current(),
-        destination: '本机个人文件与会话附件',
-        capabilities: ['files.read', 'files.list', 'files.manage', 'files.import'],
-        permission: applicationPolicyCapability
-      });
+      const scope = coreFilesPermissionScope(() => host.owners.current());
       const definition = host.runtime.harness.capabilityCatalog
         .list()
         .find((item) => item.id === capability)!;
@@ -308,7 +290,7 @@ it.each([
         db,
         store,
         async (_run, capability, retained) => scope.current(owner.ownerId, capability, retained),
-        { ownerId: owner.ownerId, itemId: ready.installationId, domain: 'files' }
+        { ownerId: owner.ownerId, itemId: owner.ownerId, domain: 'files' }
       );
       declarations.bindInstallationPredicates(scope.predicates);
       const args = { query: '', type: 'all' as const, offset: 0 };
@@ -502,7 +484,6 @@ it.each([
             });
           await dispatchAlias(missingNative);
           const authority = localFilesAuthority({
-            plugin: () => filesPlugin,
             authorization: host.runtime.context.authorization,
             owner: () => host.owners.current(),
             hostProfile: 'desktop',
@@ -797,8 +778,6 @@ it.each([
         // Restart preserves an active binding, while an explicit disable/enable
         // rotates the acquisition. Old calls cannot reuse a new installation generation.
         await checkDomains(original, false, true);
-        const afterPlugin = hostPluginAuthority(host, 'files');
-        await expect.poll(async () => !!(await afterPlugin.resolve(pluginActor))).toBe(true);
         const originalEvidence = JSON.parse(
           String(
             (
@@ -809,23 +788,8 @@ it.each([
             ).rows[0]?.record_json
           )
         );
-        const readyAfter = (await afterPlugin.resolve(pluginActor))!;
-        expect(readyAfter.installationId).toBe(originalEvidence.scope.installationId);
-        expect(readyAfter.packageId).toBe(originalEvidence.scope.versionId);
-        expect(readyAfter.resourceId).toBe(originalEvidence.scope.revisionId);
+        expect(await scope.current(owner.ownerId, 'files.read')).toEqual(originalEvidence.scope);
         await expect(invoke()).resolves.toMatchObject({ id: first.id });
-        const afterService = host.pluginPlatform!.service;
-        const stopped = await afterService.disable(
-          pluginActor,
-          readyAfter.installationId,
-          readyAfter.controlVersion
-        );
-        await expect(invoke()).rejects.toThrow();
-        await afterService.enable(pluginActor, readyAfter.installationId, stopped.controlVersion);
-        expect((await afterPlugin.resolve(pluginActor))?.packageId).toBe(
-          originalEvidence.scope.versionId
-        );
-        await expect(invoke()).rejects.toThrow('application_call_declaration_required');
         return;
       }
       const access = await invocation.invocation(run, 'files.manage', { operation }, create);
@@ -887,7 +851,8 @@ it.each([
             new Date(),
             true
           );
-        else await setHostPluginEnabled(host, ready.installationId, false);
+        else
+          await db.query("UPDATE identity_users SET status='disabled' WHERE id=?", [owner.userId]);
         resume();
         expect(await pending).toHaveProperty('error');
         expect((await db.query('SELECT document_id FROM local_document_states')).rows).toHaveLength(
@@ -900,7 +865,7 @@ it.each([
         resume();
         intercept.mockRestore();
       }
-      await setHostPluginEnabled(host, ready.installationId, false);
+      await db.query("UPDATE identity_users SET status='disabled' WHERE id=?", [owner.userId]);
       await assertOldAttachmentRefused?.();
       expect(await declarations.matches(run, capability, args, offer, reference.callId)).toBe(
         false

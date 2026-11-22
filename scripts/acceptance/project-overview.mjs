@@ -123,58 +123,36 @@ try {
   page = await context.newPage();
   const errors = report.pageErrors;
   page.on('pageerror', (error) => errors.push(String(error)));
+  const overview = page.getByRole('region', { name: '项目详情' });
+  async function openSection(name) {
+    await overview.getByRole('button', { name: '项目操作', exact: true }).click();
+    await page.getByRole('menuitem', { name, exact: true }).click();
+  }
   for (const project of [plain, linked]) {
     await page.goto(`${origin}/session?project=${project.id}`, { waitUntil: 'networkidle' });
-    if (project === plain) {
-      const skip = page.getByRole('button', { name: /先看看工作台/ });
-      await skip.click();
-      await skip.waitFor({ state: 'hidden' });
-    }
-    const overview = page.getByRole('region', { name: '项目概览' });
+    const skip = page.getByRole('button', { name: /先看看工作台/ });
+    if (await skip.isVisible()) await skip.click();
     await overview.getByRole('heading', { name: project.name, exact: true }).waitFor();
+    assert.equal(new URL(page.url()).pathname, '/projects');
+    assert.equal(await overview.getByRole('tab', { name: '会话', exact: true }).count(), 1);
+    assert.equal(await overview.getByRole('tab', { name: '记忆', exact: true }).count(), 1);
+    assert.equal(await page.getByRole('textbox', { name: '消息输入' }).isVisible(), false);
+    await openSection('项目设置');
     await overview
       .getByText(project.localFolder ? repository : '未关联文件夹', { exact: true })
       .waitFor();
-    assert.equal(await overview.getByRole('tablist').count(), 0);
-    await overview.getByRole('button', { name: '项目设置', exact: true }).waitFor();
-    for (const name of ['项目目标', '继续工作', '项目记忆', '最近资料']) {
-      assert.equal(await overview.getByRole('heading', { name, exact: true }).count(), 0);
-    }
-    const bar = page.locator('.sess-project-context:visible');
-    if (project.localFolder) {
-      await overview.getByText(repository, { exact: true }).waitFor();
-      await bar.getByText('当前设备', { exact: true }).waitFor();
-      const status = await context.request.get(`${origin}/api/v1/projects/${project.id}/workspace`);
-      report.gitStatus = { status: status.status(), body: await status.json() };
-      await bar.getByRole('button', { name: /当前分支：main/ }).waitFor();
-    } else {
-      await bar.getByText('当前设备', { exact: true }).waitFor();
-      assert.equal(await bar.locator('.sess-project-git-summary').count(), 0);
-    }
-    await page.screenshot({
-      path: join(evidence, project.localFolder ? 'linked.png' : 'unlinked.png')
-    });
     await page.reload({ waitUntil: 'networkidle' });
     await overview
       .getByText(project.localFolder ? repository : '未关联文件夹', { exact: true })
       .waitFor();
-    assert.equal(await overview.getByRole('tablist').count(), 0);
-    await overview.getByRole('button', { name: '项目设置', exact: true }).waitFor();
-    report.checks.push(`${project.name}: authoritative folder state and reload`);
+    report.checks.push(
+      `${project.name}: legacy route, project details and authoritative folder state`
+    );
   }
-  await page
-    .getByRole('region', { name: '项目概览' })
-    .getByRole('button', { name: '浏览文件', exact: true })
-    .click();
-  const tree = page.getByRole('tree', { name: '项目文件' });
-  await tree.getByRole('treeitem', { name: 'hello.txt' }).click();
-  await page.waitForFunction(() =>
-    [...globalThis.document.querySelectorAll('.workspace-file-editor .view-lines')].some(
-      (element) => element.textContent?.includes('after')
-    )
-  );
-  report.checks.push('browse files opens the real associated directory and reads its content');
-  await page.goto(`${origin}/session?project=${linked.id}`, { waitUntil: 'networkidle' });
+  await overview.getByRole('tab', { name: '文件', exact: true }).click();
+  await overview.getByRole('button', { name: /hello.txt/ }).click();
+  await overview.locator('pre').filter({ hasText: 'after' }).waitFor();
+  report.checks.push('project files read the actual associated directory');
   const firstFolder = join(root, 'first-folder');
   const secondFolder = join(root, 'second-folder');
   await mkdir(firstFolder);
@@ -182,7 +160,7 @@ try {
   await writeFile(join(firstFolder, 'marker.txt'), 'first directory');
   await writeFile(join(secondFolder, 'marker.txt'), 'second directory');
   await page.goto(`${origin}/session?project=${plain.id}`, { waitUntil: 'networkidle' });
-  const overview = page.getByRole('region', { name: '项目概览' });
+  await openSection('项目设置');
   for (const [folder, action, content] of [
     [firstFolder, '关联文件夹', 'first directory'],
     [secondFolder, '更换文件夹', 'second directory']
@@ -233,77 +211,48 @@ try {
       management: { commandKey: 'project-card-session-' + index, projectId: linked.id }
     });
   }
-  await page.goto(origin + '/session?project=' + linked.id, { waitUntil: 'networkidle' });
+  await page.goto(origin + '/projects', { waitUntil: 'networkidle' });
+  const rail = page.getByRole('navigation', { name: '主导航' });
+  const labels = await rail
+    .getByRole('link')
+    .evaluateAll((links) => links.map((link) => link.getAttribute('aria-label')));
+  assert.equal(labels.indexOf('项目'), labels.indexOf('会话') + 1);
+  await page.getByRole('link', { name: '关联文件夹的项目 的会话', exact: true }).click();
   await overview.getByRole('link', { name: /项目讨论 5/ }).waitFor();
-  assert.equal(await overview.getByRole('link').count(), 4);
-  await overview.getByRole('button', { name: '查看全部会话', exact: true }).click();
+  assert.equal(await overview.getByRole('link').count(), 6);
   const search = overview.getByRole('textbox', { name: '搜索项目会话' });
   await search.fill('项目讨论 2');
   assert.equal(await overview.getByRole('link').count(), 1);
-  await overview.getByRole('button', { name: '项目概览', exact: true }).click();
-  assert.equal(
-    await overview
-      .getByRole('button', { name: '查看全部会话', exact: true })
-      .evaluate((el) => el === document.activeElement),
-    true
-  );
-  await overview.getByRole('button', { name: '查看全部会话', exact: true }).click();
+  await overview.getByRole('tab', { name: '记忆', exact: true }).click();
+  await overview.getByRole('heading', { name: '项目记忆', exact: true }).waitFor();
+  await overview.getByRole('tab', { name: '会话', exact: true }).click();
   assert.equal(await search.inputValue(), '项目讨论 2');
   await overview.getByRole('link', { name: /项目讨论 2/ }).click();
   await page.waitForURL('**/session/' + sessionIds[2]);
   await page.goBack();
-  await overview.getByRole('button', { name: '项目概览', exact: true }).click();
+  await overview.getByRole('button', { name: '新建会话', exact: true }).click();
+  await page.waitForURL('**/session?project=' + linked.id + '&compose=1');
   const input = page.getByRole('textbox', { name: '消息输入' });
-  await input.fill('项目卡片验收草稿，不发送');
-  await overview.getByRole('button', { name: '项目设置', exact: true }).focus();
-  await page.keyboard.press('Enter');
-  await overview.getByRole('button', { name: '添加项目说明', exact: true }).waitFor();
-  await overview.getByRole('button', { name: '项目概览', exact: true }).click();
-  assert.equal(await input.inputValue(), '项目卡片验收草稿，不发送');
-  assert.equal(
-    await overview
-      .getByRole('button', { name: '项目设置', exact: true })
-      .evaluate((el) => el === document.activeElement),
-    true
-  );
+  await input.fill('项目管理验收草稿，不发送');
+  await page.goto(origin + '/projects', { waitUntil: 'networkidle' });
+  await page.getByRole('link', { name: '关联文件夹的项目 的会话', exact: true }).waitFor();
+  await page.screenshot({ path: join(evidence, 'projects-desktop.png') });
   report.checks.push(
-    'recent four sessions, full-list search, real session navigation, keyboard card entry, focus restoration and composer draft preservation'
+    'project management below sessions, full session list, memory scope, search preservation and new conversation'
   );
-  await page.screenshot({ path: join(evidence, 'cards-desktop.png') });
-  await page.goto(origin + '/settings', { waitUntil: 'networkidle' });
-  await page.getByRole('button', { name: '暗色', exact: true }).click();
-  await page.goto(origin + '/session?project=' + linked.id, { waitUntil: 'networkidle' });
-  await overview.getByRole('link', { name: /项目讨论 5/ }).waitFor();
-  await page.screenshot({ path: join(evidence, 'cards-dark.png') });
   await page.setViewportSize({ width: 390, height: 844 });
+  assert.ok(
+    await page.evaluate(() => document.documentElement.scrollWidth <= globalThis.innerWidth + 1)
+  );
+  await page.screenshot({ path: join(evidence, 'projects-narrow.png') });
+  await page.getByRole('link', { name: '关联文件夹的项目 的会话', exact: true }).click();
+  await openSection('项目设置');
   await overview.getByText(repository, { exact: true }).waitFor();
   assert.ok(
-    await page.evaluate(
-      () => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth + 1
-    )
+    await page.evaluate(() => document.documentElement.scrollWidth <= globalThis.innerWidth + 1)
   );
-  await page.screenshot({ path: join(evidence, 'narrow.png') });
-  report.checks.push('long folder path wraps without horizontal page overflow');
-  for (const name of ['记忆', '收藏夹', '项目设置']) {
-    const entry = overview.getByRole('button', { name, exact: true });
-    await entry.scrollIntoViewIfNeeded();
-    await entry.click();
-    if (name === '记忆') {
-      await overview.getByRole('heading', { name: '项目记忆', exact: true }).waitFor();
-      await overview.getByRole('button', { name: '编辑记忆', exact: true }).waitFor();
-    } else if (name === '收藏夹') {
-      await overview.getByRole('textbox', { name: '搜索收藏夹', exact: true }).waitFor();
-    } else {
-      await overview.getByRole('button', { name: '添加项目说明', exact: true }).waitFor();
-    }
-    await overview.getByRole('button', { name: '项目概览', exact: true }).click();
-    assert.equal(await entry.evaluate((el) => el === document.activeElement), true);
-    assert.equal(await input.inputValue(), '项目卡片验收草稿，不发送');
-  }
-  await page.screenshot({ path: join(evidence, 'narrow-shortcuts.png') });
-  report.checks.push(
-    'dark theme and 390px card entry to memory, highlights and settings; return focus and draft preserved'
-  );
+  await page.screenshot({ path: join(evidence, 'project-settings-narrow.png') });
+  report.checks.push('390px project list and details remain usable without horizontal overflow');
   assert.deepEqual(errors, []);
   report.passed = true;
 } catch (error) {

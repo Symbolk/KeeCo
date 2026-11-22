@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useRef, useState } from 'react';
 import { Button, Input, Modal } from '@keeco/components/basic';
 import { apiRequest } from '@keeco/shared/api/client';
@@ -73,12 +74,14 @@ export function TranscriptionCheck({
         {interfaceCopy('开始转写')}
       </Button>
       {error && (
-        <p role="alert">{interfaceCopy('转写失败，请检查模型、音频格式和服务额度后重试。')}</p>
+        <StatusNotice as="p" tone="error" role="alert">
+          {interfaceCopy('转写失败，请检查模型、音频格式和服务额度后重试。')}
+        </StatusNotice>
       )}
       {result && (
-        <p role="status" className="personal-model-transcript">
+        <StatusNotice as="p" tone="info" role="status" className="personal-model-transcript">
           {result}
-        </p>
+        </StatusNotice>
       )}
     </Modal>
   );

@@ -1,42 +1,237 @@
+/* Three groups answer three questions: what the app uses, what the disk holds,
+   what cleanup can free. One anatomy per group: icon tile, body/strong name,
+   right-side action. Values stay tabular; captions carry all metadata. */
 .local-performance {
-  max-width: 720px;
-}
-.local-performance-heading {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  margin-top: 24px;
-}
-.local-performance-heading strong {
-  font-size: 15px;
-  margin: 0;
-}
-.local-performance-heading span,
-.local-performance p,
-.local-performance > small {
-  font-size: 12px;
-  color: var(--app-muted, #64748b);
-  line-height: 1.7;
-}
-.local-performance-metrics {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 24px;
-  padding: 20px 0;
+  gap: var(--keeco-space-5);
+}
+
+.local-performance-group {
+  display: grid;
+  gap: var(--keeco-space-3);
+  padding-bottom: var(--keeco-space-5);
+  border-bottom: 1px solid var(--keeco-color-split);
+}
+
+.local-performance-group:last-of-type {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.local-performance-group-heading {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+}
+
+.local-performance-group-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--keeco-radius-sm);
+  background: var(--keeco-color-primary-soft);
+  color: var(--keeco-color-primary-on-soft);
+}
+
+.local-performance-group-heading h3 {
+  flex: 1;
+  min-width: 0;
   margin: 0;
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-body);
+  line-height: var(--keeco-leading-body);
+  font-weight: var(--keeco-weight-strong);
 }
-.local-performance-metrics dt {
-  color: var(--app-muted, #64748b);
-  font-size: 13px;
+
+/* 运行占用: one aligned table, one row per process group. */
+.local-performance-processes {
+  width: 100%;
+  border-collapse: collapse;
 }
-.local-performance-metrics dd {
-  margin: 8px 0 0;
-  font-size: 26px;
+
+.local-performance-processes th,
+.local-performance-processes td {
+  vertical-align: top;
+  text-align: start;
+  padding: 0;
+}
+
+.local-performance-processes thead th {
+  padding-bottom: var(--keeco-space-2);
+  color: var(--keeco-color-text-tertiary);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+  font-weight: var(--keeco-weight-regular);
+}
+
+.local-performance-processes thead th:nth-child(2),
+.local-performance-processes thead th:nth-child(3) {
+  width: 28%;
+}
+
+.local-performance-processes tbody tr {
+  border-top: 1px solid var(--keeco-color-split);
+}
+
+.local-performance-processes tbody th,
+.local-performance-processes tbody td {
+  padding-block: var(--keeco-space-3);
+  padding-right: var(--keeco-space-4);
+}
+
+.local-performance-processes tbody td:last-child {
+  padding-right: 0;
+}
+
+.local-performance-process-name {
+  display: block;
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-body);
+  line-height: var(--keeco-leading-body);
+  font-weight: var(--keeco-weight-medium);
+}
+
+.local-performance-process-meta {
+  display: block;
+  margin-top: var(--keeco-space-1);
+  color: var(--keeco-color-text-tertiary);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+}
+
+/* Inline values read at body weight; the cleanup total is the one hero figure. */
+.local-performance-value {
+  display: block;
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-body);
+  line-height: var(--keeco-leading-body);
+  font-weight: var(--keeco-weight-strong);
   font-variant-numeric: tabular-nums;
 }
-.local-performance meter {
+
+.local-performance-value.is-hero {
+  font-size: var(--keeco-font-title);
+  line-height: var(--keeco-leading-title);
+}
+
+/* Placeholder states share the slot but read as text, not measurements. */
+.local-performance-value.is-status {
+  color: var(--keeco-color-text-secondary);
+  font-weight: var(--keeco-weight-regular);
+}
+
+.local-performance-bar {
+  display: block;
   width: 100%;
-  height: 8px;
-  accent-color: var(--app-primary);
+  height: 4px;
+  margin-top: var(--keeco-space-1);
+  overflow: hidden;
+  border-radius: var(--keeco-radius-pill);
+  background: var(--keeco-color-bg-fill);
+}
+
+.local-performance-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--keeco-color-primary);
+  transition: width 400ms ease;
+}
+
+.local-performance-bar > span.is-warned {
+  background: var(--keeco-color-warning);
+}
+
+/* 磁盘与数据: the machine disk meter, then the KeeCo data row. */
+.local-performance-disk {
+  display: grid;
+  gap: var(--keeco-space-2);
+}
+
+.local-performance-disk-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--keeco-space-3);
+}
+
+.local-performance-disk-label {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+}
+
+/* The disk share is the group's visual anchor: title scale, tabular. */
+.local-performance-disk-percent {
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-title);
+  line-height: var(--keeco-leading-title);
+  font-weight: var(--keeco-weight-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.local-performance-disk .local-performance-bar {
+  margin-top: 0;
+}
+
+.local-performance-disk-stats {
+  margin: 0;
+  color: var(--keeco-color-text-tertiary);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The data row is the last element of its group: no trailing divider inside. */
+.local-performance-group > .keeco-settings-row {
+  margin-top: calc(-1 * var(--keeco-space-2));
+}
+
+.local-performance-group > .keeco-settings-row:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+/* 可清理缓存: the reclaimable total first, breakdown after. */
+.local-performance-cache {
+  display: grid;
+  gap: var(--keeco-space-1);
+}
+
+.local-performance-cache-label {
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+}
+
+.local-performance-breakdown,
+.local-performance-note,
+.local-performance-status,
+.local-performance-updated {
+  margin: 0;
+  color: var(--keeco-color-text-tertiary);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.local-performance-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--keeco-space-1);
+}
+
+.local-performance-updated {
+  padding-top: var(--keeco-space-4);
+  border-top: 1px solid var(--keeco-color-split);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .local-performance-bar > span {
+    transition: none;
+  }
 }

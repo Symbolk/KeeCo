@@ -170,21 +170,6 @@ export function PluginLibraryRecord({
         management={accountManagement}
       />
     ) : null);
-  if (pkg.declaredPermissions?.length)
-    sections.push({
-      key: 'declared-permissions',
-      label: copy('插件权限'),
-      children: (
-        <ul className="plugin-features">
-          {pkg.declaredPermissions.map((p) => (
-            <li key={p.id}>
-              <strong>{p.title}</strong> <code>{p.id}</code>
-              {p.description !== p.title && <p>{p.description}</p>}
-            </li>
-          ))}
-        </ul>
-      )
-    });
   const capabilities = pkg.declaredCapabilities ?? [];
   const hasPublicActions =
     pkg.publicActions?.length ?? capabilities.some((cap) => cap.kind === 'tool');
@@ -198,7 +183,16 @@ export function PluginLibraryRecord({
           (cap) => cap.permissions.length && !(hasOperationGrants && cap.kind === 'tool')
         )
       : [];
-  const connectionAndAccess = (accounts || hasOperationGrants || declaredAccess.length > 0) && (
+  // Declared permissions surface as titles only; raw ids stay with the capability
+  // policy views, and operation grants cover them once tools are manageable.
+  const declaredPermissionList =
+    !detail.handlesDeclaredAccess && !hasOperationGrants && declaredAccess.length === 0
+      ? (pkg.declaredPermissions ?? [])
+      : [];
+  const connectionAndAccess = (accounts ||
+    hasOperationGrants ||
+    declaredAccess.length > 0 ||
+    declaredPermissionList.length > 0) && (
     <div
       className="plugin-access-section"
       key={JSON.stringify([
@@ -209,12 +203,15 @@ export function PluginLibraryRecord({
       ])}
     >
       {accounts}
-      {(hasOperationGrants || declaredAccess.length > 0) && (
+      {(hasOperationGrants || declaredAccess.length > 0 || declaredPermissionList.length > 0) && (
         <PluginAccessPanel
           title={detail.accessTitle ?? copy('操作授权')}
           action={copy(hasOperationGrants ? '管理权限' : '查看权限')}
         >
           {declaredAccess.length > 0 && <PluginOperationList operations={declaredAccess} />}
+          {declaredPermissionList.length > 0 && (
+            <PluginOperationList operations={declaredPermissionList} />
+          )}
           {hasOperationGrants &&
             protectedTools.map((cap) => (
               <DeclaredOperationGrant

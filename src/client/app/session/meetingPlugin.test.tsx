@@ -1,3 +1,4 @@
+import { UISurfaceRegistry } from '@keeco/shared/pluginUI/index';
 import { Context } from '@keeco/cordis';
 import { expect, it, vi } from 'vitest';
 import {
@@ -59,6 +60,30 @@ it('retains bound versions and cannot remove a newer release during old cleanup'
   expect(() => pinned.assertActive()).toThrow();
   await next.dispose();
 });
+it('fences new captures while draining before deactivation and can restore after a rejected change', async () => {
+  const root = new Context();
+  const registry = new MeetingUIRegistry(root);
+  const plugin = root.plugin(createMeetingUIPlugin(definition()));
+  await plugin;
+  const binding = registry.resolve();
+  let finish!: () => void;
+  const release = binding.acquire(
+    () =>
+      new Promise<void>((resolve) => {
+        finish = resolve;
+      })
+  );
+  const stopping = binding.prepareDeactivation();
+  expect(() => binding.assertActive()).toThrow('不可用');
+  expect(registry.snapshot()).toBeUndefined();
+  finish();
+  const restore = await stopping;
+  expect(registry.snapshot()).toBeUndefined();
+  restore();
+  expect(registry.resolve()).toBe(binding);
+  release();
+  await plugin.dispose();
+});
 it('rejects invalid contracts and competing owners and mounts the bundled release lazily', async () => {
   const root = new Context();
   const registry = new MeetingUIRegistry(root);
@@ -72,9 +97,21 @@ it('rejects invalid contracts and competing owners and mounts the bundled releas
     'owner'
   );
   await remove();
-  const bundled = root.plugin(bundledMeetingUIPlugin());
+  const isolated = new Context();
+  const slots = new UISurfaceRegistry(isolated);
+  const registrations = vi.spyOn(MeetingUIRegistry.prototype, 'register');
+  const bundled = slots
+    .scope(isolated, {
+      bundledPluginKey: 'keeco.meeting',
+      moduleId: 'keeco.meeting',
+      version: '0.1.0',
+      generation: 'test'
+    })
+    .plugin(bundledMeetingUIPlugin());
   await bundled;
-  expect(registry.resolve().pluginKey).toBe('keeco.meeting');
+  const owned = registrations.mock.contexts.at(-1)! as MeetingUIRegistry;
+  expect(owned.resolve().pluginKey).toBe('keeco.meeting');
   await bundled.dispose();
-  expect(() => registry.resolve()).toThrow();
+  expect(() => owned.resolve()).toThrow();
+  registrations.mockRestore();
 });

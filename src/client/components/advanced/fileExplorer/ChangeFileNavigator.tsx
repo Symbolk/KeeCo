@@ -92,6 +92,7 @@ export function ChangeFileNavigator({
   }, [folders, selectedPath]);
   return (
     <FileNavigator<Entry>
+      previewOnSelect
       label={interfaceCopy('变更文件（{{v0}}）', { v0: files.length })}
       load={load}
       revision={snapshot.current.revision}

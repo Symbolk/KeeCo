@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useState } from 'react';
 import {
   ConnectAccountRow,
@@ -213,9 +214,13 @@ function MemoryServiceDiscovery({
       </Button>
       {open &&
         (scan.isFetching ? (
-          <span role="status">{copy('正在检测本机服务…')}</span>
+          <StatusNotice as="span" tone="loading" role="status">
+            {copy('正在检测本机服务…')}
+          </StatusNotice>
         ) : scan.isError ? (
-          <span role="alert">{copy('无法检测本机记忆服务')}</span>
+          <StatusNotice as="span" tone="warning" role="alert">
+            {copy('无法检测本机记忆服务')}
+          </StatusNotice>
         ) : target ? (
           <>
             <code>{target}</code>
@@ -224,9 +229,9 @@ function MemoryServiceDiscovery({
             </Button>
           </>
         ) : (
-          <span role="status">
+          <StatusNotice as="span" tone="info" role="status">
             {copy('未检测到独立 LinkeeMem 服务。请先在本机启动服务，再重新检测。')}
-          </span>
+          </StatusNotice>
         ))}
     </>
   );
@@ -257,12 +262,14 @@ function MemoryScopeLinks({
       <Disclosure.Summary>{copy('可访问的记忆范围')}</Disclosure.Summary>
       {open &&
         (scopes.isError ? (
-          <p role="alert">
+          <StatusNotice as="p" tone="warning" role="alert">
             {copy('无法读取记忆范围。')}{' '}
             <Button onClick={() => void scopes.refetch()}>{copy('重试')}</Button>
-          </p>
+          </StatusNotice>
         ) : scopes.isPending ? (
-          <p role="status">{copy('加载中')}</p>
+          <StatusNotice as="p" tone="loading" role="status">
+            {copy('加载中')}
+          </StatusNotice>
         ) : sections.length ? (
           <ul>
             {sections.map(({ value, label }) => (

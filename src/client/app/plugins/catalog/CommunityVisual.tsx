@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { CatalogItem, CatalogLayout } from '@keeco/components/advanced/CatalogItem';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { ProductTags, productTagLabel } from '@keeco/components/basic/ProductTags';
@@ -95,7 +96,7 @@ export function CommunityProductList({
     );
   if (error)
     return (
-      <div role="alert">
+      <StatusNotice as="div" tone="error" role="alert">
         <h3>{interfaceCopy('目录加载失败')}</h3>
         <p>{error}</p>
         {onRetry && (
@@ -103,7 +104,7 @@ export function CommunityProductList({
             {interfaceCopy('重新加载')}
           </ControlButton>
         )}
-      </div>
+      </StatusNotice>
     );
   const visible = documents.filter((document) => document?.product?.packageKey);
   if (!visible.length)

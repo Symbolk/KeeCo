@@ -182,7 +182,6 @@ import {
   type OfficePluginOptions
 } from '@keeco/plugins/documents';
 import { createFeishuAppAuthMethod, createFeishuPlugin } from '@keeco/plugins/feishu';
-import { createFilesResourcePlugin } from '@keeco/plugins/files';
 import { createGiteeProviderPlugin } from '@keeco/plugins/gitee';
 import { createGithubProviderPlugin } from '@keeco/plugins/github';
 import {
@@ -663,12 +662,7 @@ import {
   releaseIdentity,
   type ObjectStore
 } from '@keeco/storage';
-import {
-  MonthlyBudgetService,
-  PgUsageOutboxStore,
-  PgUsageStore,
-  type UsagePricingResolver
-} from '@keeco/usage';
+import { PgUsageOutboxStore, PgUsageStore, type UsagePricingResolver } from '@keeco/usage';
 import Fastify, { LogController } from 'fastify';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -2827,7 +2821,6 @@ async function buildAppCore(
         'projects',
         'todos',
         'notifications',
-        'files',
         'documents',
         'agenda',
         'meeting',
@@ -3213,17 +3206,9 @@ async function buildAppCore(
           policy: modelPolicy,
           credentials: catalogCredentials,
           quotaGuard: { enforceRequest: (input) => quotaGuard.enforceRequest(input) },
-          ...(pool
-            ? {
-                assertUsageAllowed: async (tenantId: string) => {
-                  if (await new MonthlyBudgetService(pool).isManaged(tenantId))
-                    throw new AsrError(
-                      'asr_invalid',
-                      '此资源启用了月度计费治理，实时语音时长结算尚未接入，暂不能使用。'
-                    );
-                }
-              }
-            : {}),
+          get usageMeter() {
+            return usageMeter;
+          },
           ...(traceSink ? { traceSink } : {})
         })
       : undefined;
@@ -4630,19 +4615,6 @@ async function buildAppCore(
           }
         })
       },
-      ...(documentAttachments
-        ? [
-            {
-              name: '@keeco/plugins/files',
-              plugin: createFilesResourcePlugin({
-                service: documentAttachments,
-                probe: async () => {
-                  await pool.query('SELECT id FROM artifacts LIMIT 0');
-                }
-              })
-            }
-          ]
-        : []),
       ...(notifications
         ? [
             {

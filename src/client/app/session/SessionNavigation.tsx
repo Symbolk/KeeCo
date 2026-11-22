@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { TimelineNavigationButton } from '@keeco/components/advanced/TimelineNavigationButton';
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
@@ -148,7 +149,9 @@ export default function SessionNavigation({
             aria-label={interfaceCopy('跳转到这轮对话')}
           >
             <strong>{selected.question}</strong>
-            <span>{selected.answer || interfaceCopy('暂无回复')}</span>
+            <StatusNotice as="span" tone={selected.answer ? 'info' : 'neutral'}>
+              {selected.answer || interfaceCopy('暂无回复')}
+            </StatusNotice>
           </TimelineNavigationButton>
         </div>
       ) : null}

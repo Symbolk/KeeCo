@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { ProPageContainer } from '@keeco/components/advanced';
@@ -90,7 +91,9 @@ export function SandboxGovernancePage({
             刷新
           </Button>
         </header>
-        <div
+        <StatusNotice
+          as="div"
+          tone="warning"
           className={caution ? 'keeco-policy-unavailable' : 'keeco-sandbox-governance-status'}
           role="status"
           aria-busy={loading}
@@ -115,7 +118,7 @@ export function SandboxGovernancePage({
               ))}
             </ul>
           )}
-        </div>
+        </StatusNotice>
         <Link className="keeco-sandbox-governance-action" to={home}>
           返回首页
         </Link>

@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { viewportPopupPlacements } from '@keeco/components/basic';
 import { ModelLabel } from '@keeco/components/basic/ModelLabel';
@@ -791,9 +792,9 @@ function PromptConfiguration() {
           )}
         />
         {promptRequired ? (
-          <span className="agent-flow-node-field-error" role="alert">
+          <StatusNotice as="span" tone="error" className="agent-flow-node-field-error" role="alert">
             {interfaceCopy('写下要交给后续步骤的内容。')}
-          </span>
+          </StatusNotice>
         ) : null}
       </div>
       {advanced ? <MoreSettings>{advanced}</MoreSettings> : null}
@@ -1488,9 +1489,14 @@ function ModelResourceControl({
         onRetry={resources.onRetryModels}
       />
       {error ? (
-        <span className="agent-flow-node-resource-error" role="alert">
+        <StatusNotice
+          as="span"
+          tone="error"
+          className="agent-flow-node-resource-error"
+          role="alert"
+        >
           {error}
-        </span>
+        </StatusNotice>
       ) : missing && !resources.modelsLoading && !validationActive ? (
         <span className="agent-flow-node-field-guidance">
           {interfaceCopy('先选择模型，这一步才能运行。')}
@@ -3799,9 +3805,14 @@ function ResourceSelectControl({
       />
       <ResourceLoadWarning message={loadError} retryLabel={retryLabel ?? label} onRetry={onRetry} />
       {error ? (
-        <span className="agent-flow-node-resource-error" role="alert">
+        <StatusNotice
+          as="span"
+          tone="error"
+          className="agent-flow-node-resource-error"
+          role="alert"
+        >
           {error}
-        </span>
+        </StatusNotice>
       ) : null}
       {action ? <span className="agent-flow-node-resource-action">{action}</span> : null}
     </FormControl>
@@ -3821,7 +3832,7 @@ function ResourceLoadWarning({
   void interfaceLanguage;
   if (!message) return null;
   return (
-    <span className="agent-flow-node-resource-warning" role="alert">
+    <StatusNotice as="span" tone="error" className="agent-flow-node-resource-warning" role="alert">
       <span>{message}</span>
       {onRetry ? (
         <Button
@@ -3833,7 +3844,7 @@ function ResourceLoadWarning({
           {interfaceCopy('重新加载')}
         </Button>
       ) : null}
-    </span>
+    </StatusNotice>
   );
 }
 
@@ -4080,9 +4091,9 @@ function FormControl({
       </span>
       {children}
       {error ? (
-        <span className="agent-flow-node-inline-error" role="alert">
+        <StatusNotice as="span" tone="error" className="agent-flow-node-inline-error" role="alert">
           {error}
-        </span>
+        </StatusNotice>
       ) : null}
     </div>
   );
@@ -4237,9 +4248,9 @@ function ExpressionControl({
         ) : null}
       </div>
       {validationError ? (
-        <span className="agent-flow-node-inline-error" role="alert">
+        <StatusNotice as="span" tone="error" className="agent-flow-node-inline-error" role="alert">
           {validationError}
-        </span>
+        </StatusNotice>
       ) : null}
       {mode === 'advanced' ? (
         <>
@@ -4612,9 +4623,9 @@ export function WorkflowPredicateControl({
         />
       ) : null}
       {predicateRequired ? (
-        <span className="agent-flow-node-inline-error" role="alert">
+        <StatusNotice as="span" tone="error" className="agent-flow-node-inline-error" role="alert">
           {interfaceCopy('请选择上游变量并设置判断关系和值。')}
-        </span>
+        </StatusNotice>
       ) : null}
     </div>
   );

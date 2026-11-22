@@ -259,7 +259,7 @@ describe('SessionTimeline', () => {
     ]);
     render(<SessionTimeline draft={false} onSurfaceApplied={vi.fn()} state={snapshot} />);
     const notice = screen.getByText('项目文件已更新，本轮将按最新版本继续。');
-    expect(notice.getAttribute('role')).toBe('status');
+    expect(notice.closest('[role]')?.getAttribute('role')).toBe('status');
     expect(notice.closest('[data-item-id]')?.getAttribute('data-item-id')).toBe('input:second');
   });
 

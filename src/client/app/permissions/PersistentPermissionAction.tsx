@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -96,21 +97,21 @@ export function PersistentPermissionAction({
   if (!result || result.requestKey !== requestKey)
     return (
       <>
-        <p className="sess-dock-scope" role="status">
+        <StatusNotice as="p" tone="loading" className="sess-dock-scope" role="status">
           {interfaceCopy('正在读取授权选项…')}
-        </p>
+        </StatusNotice>
         {decisions}
       </>
     );
   if (result.error)
     return (
       <>
-        <p className="sess-dock-scope" role="alert">
+        <StatusNotice as="p" tone="warning" className="sess-dock-scope" role="alert">
           {interfaceCopy('授权选项暂时无法读取。')}
           <Button type="text" disabled={busy} onClick={() => setRetry((value) => value + 1)}>
             {interfaceCopy('重试')}
           </Button>
-        </p>
+        </StatusNotice>
         {decisions}
       </>
     );

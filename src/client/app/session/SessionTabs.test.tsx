@@ -3,7 +3,14 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { SessionTabs, SessionTabStart } from './SessionTabs';
 import { useSessionTabs } from './useSessionTabs';
 import { BrowserToolbar } from '@keeco/components/advanced/BrowserToolbar';
-afterEach(cleanup);
+const viewport = vi.hoisted(() => ({ compact: false }));
+vi.mock('../../shared/hooks/useCompactViewport', () => ({
+  useCompactViewport: () => viewport.compact
+}));
+afterEach(() => {
+  cleanup();
+  viewport.compact = false;
+});
 
 it('focuses only the active browser address and restores the latest page after Escape', () => {
   const navigate = vi.fn();
@@ -433,6 +440,25 @@ it('opens shortcuts on demand without loading runtime artifacts on the home', as
   }
 });
 
+it('keeps document tools without exposing browser or computer controls on a host without interaction resources', async () => {
+  viewport.compact = true;
+  const onOpenFile = vi.fn();
+  render(
+    <SessionTabStart
+      hasSession
+      interactionResourcesAvailable={false}
+      onOpen={vi.fn()}
+      onOpenFile={onOpenFile}
+    />
+  );
+  expect(screen.queryByRole('button', { name: '浏览器' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '打开文档' }));
+  expect(onOpenFile).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByRole('button', { name: '更多工具' }));
+  expect(await screen.findByRole('menuitem', { name: '目标与续行' })).toBeTruthy();
+  expect(screen.queryByRole('menuitem', { name: '电脑操作' })).toBeNull();
+});
+
 it('hides unavailable shortcuts for drafts and companion participant controls', async () => {
   const props = { onOpen: vi.fn(), onOpenFile: vi.fn() };
   const view = render(<SessionTabStart {...props} hasSession={false} />);
@@ -736,4 +762,31 @@ it('opens project files and changes directly and keeps session artifacts separat
   fireEvent.click(screen.getByText('更多工具'));
   fireEvent.click(await screen.findByRole('menuitem', { name: '会话产物' }));
   expect(onOpen).toHaveBeenCalledWith('changes');
+});
+
+it('retains the same editor and draft when moving between desktop tabs and the phone drawer', () => {
+  const props = {
+    tabs: [{ key: 'goals', kind: 'goals' as const, title: '目标与续行' }],
+    active: 'goals',
+    full: false,
+    onSelect: vi.fn(),
+    onClose: vi.fn(),
+    onHide: vi.fn(),
+    documentPane: null,
+    renderTab: () => <input aria-label="草稿" defaultValue="" />
+  };
+  const view = render(<SessionTabs {...props} />);
+  const editor = screen.getByRole<HTMLInputElement>('textbox', { name: '草稿' });
+  fireEvent.change(editor, { target: { value: '尚未保存的内容' } });
+  viewport.compact = true;
+  view.rerender(<SessionTabs {...props} />);
+  expect(screen.getByRole('dialog')).toBeTruthy();
+  expect(screen.queryByRole('tablist')).toBeNull();
+  expect(screen.getByRole('textbox', { name: '草稿' })).toBe(editor);
+  expect(editor.value).toBe('尚未保存的内容');
+  viewport.compact = false;
+  view.rerender(<SessionTabs {...props} />);
+  expect(screen.getByRole('tablist')).toBeTruthy();
+  expect(screen.getByRole('textbox', { name: '草稿' })).toBe(editor);
+  expect(editor.value).toBe('尚未保存的内容');
 });

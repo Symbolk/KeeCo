@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ProjectFileTree } from './ProjectFileTree';
 import { FileOpenProvider } from '@keeco/shared/pluginUI/fileNavigation';
@@ -260,7 +260,12 @@ it('navigates directory hierarchy by keyboard and shows actual Git changes', asy
   expect(tree.getAttribute('aria-activedescendant')).toBe(file.id);
   fireEvent.keyDown(tree, { key: 'Enter' });
   expect(openProjectFile).toHaveBeenCalledWith('project', 'src/main.ts', { preview: false });
+  openProjectFile.mockClear();
   fireEvent.click(screen.getByText('main.ts'), { detail: 1 });
+  expect(openProjectFile).toHaveBeenCalledExactlyOnceWith('project', 'src/main.ts', {
+    preview: true
+  });
+  fireEvent.keyDown(tree, { key: ' ' });
   expect(openProjectFile).toHaveBeenLastCalledWith('project', 'src/main.ts', { preview: true });
   fireEvent.doubleClick(screen.getByText('main.ts'));
   expect(openProjectFile).toHaveBeenLastCalledWith('project', 'src/main.ts', { preview: false });
@@ -619,6 +624,8 @@ it('labels project references and keeps filesystem mutations away from them', as
   const title = await screen.findByText('固定需求.md');
   expect(screen.getByText('项目参考')).toBeTruthy();
   fireEvent.click(title);
+  expect(open).toHaveBeenCalledOnce();
+  fireEvent.doubleClick(title);
   expect(open).toHaveBeenCalledWith('project', 'reference', '固定需求.md');
   expect(fileOpen).not.toHaveBeenCalled();
   const tree = screen.getByRole('tree');
@@ -633,4 +640,37 @@ it('labels project references and keeps filesystem mutations away from them', as
   expect(readProjectFile).not.toHaveBeenCalled();
   expect(removeProjectFile).not.toHaveBeenCalled();
   expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('creates inside the empty directory reached from the project file list', async () => {
+  prepareFiles();
+  vi.mocked(listProjectFiles).mockImplementation(async (_id, prefix = '') => ({
+    prefix,
+    truncated: false,
+    entries: prefix ? [] : [{ name: 'drafts', kind: 'directory', version: null, sizeBytes: null }]
+  }));
+  vi.mocked(createProjectDirectory).mockResolvedValue({
+    path: 'drafts/ideas',
+    kind: 'directory',
+    revision: 'new'
+  });
+  render(
+    <FileOpenProvider
+      openFile={() => true}
+      project={{ openProjectFile: vi.fn(), openGit: vi.fn() }}
+    >
+      <ProjectFileTree projectId="project" presentation="directory" />
+    </FileOpenProvider>
+  );
+  fireEvent.click(
+    await within(screen.getByRole('list', { name: '文件列表' })).findByText('drafts')
+  );
+  const empty = (await screen.findByRole('heading', { name: '此文件夹为空' })).closest('section')!;
+  fireEvent.click(within(empty).getByRole('button', { name: '新建文件夹' }));
+  const input = await screen.findByRole('textbox', { name: '文件夹名称' });
+  fireEvent.change(input, { target: { value: 'ideas' } });
+  fireEvent.keyDown(input, { key: 'Enter', code: 'Enter', keyCode: 13 });
+  await waitFor(() =>
+    expect(createProjectDirectory).toHaveBeenCalledWith('project', 'drafts/ideas')
+  );
 });

@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { withHostFeature } from '@keeco/components/advanced/HostFeatureBoundary';
 import { useDeferredValue, useEffect, useRef, useState } from 'react';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
@@ -259,11 +260,11 @@ function PersonalContactsPage() {
             {confirmRemove ? (
               <div className="personal-contact-confirm">
                 <strong>{editor !== 'new' ? editor.name : draft.name}</strong>
-                <p>
+                <StatusNotice as="p" tone="warning">
                   {interfaceCopy(
                     '删除后，此联系人的电话、邮箱和备注将从个人通讯录移除，无法恢复。'
                   )}
-                </p>
+                </StatusNotice>
               </div>
             ) : (
               <>

@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Check, Download } from 'lucide-react';
 import { Button } from '@keeco/components/basic';
@@ -39,10 +40,10 @@ export function McpClientInstall({
   return (
     <div className="mcp-client-install">
       {added && (
-        <strong role="status">
+        <StatusNotice as="strong" tone="info" role="status">
           <Check size={15} aria-hidden />
           {copy('已添加到 {{name}}', { name })}
-        </strong>
+        </StatusNotice>
       )}
       <p className="mcp-help">
         {added
@@ -51,7 +52,11 @@ export function McpClientInstall({
             : copy('重新打开 {{name}} 后即可加载此连接。', { name })
           : copy('将服务地址和访问凭证写入本机 {{name}} 的用户配置。', { name })}
       </p>
-      {problem && <p role="alert">{problem}</p>}
+      {problem && (
+        <StatusNotice as="p" tone="error" role="alert">
+          {problem}
+        </StatusNotice>
+      )}
       <Button
         type={added ? 'text' : 'default'}
         icon={<Download size={15} />}

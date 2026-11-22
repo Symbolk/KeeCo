@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { usePluginResourceClient } from '@keeco/shared/api/pluginResourceContext';
 import {
   createContext,
@@ -193,12 +194,20 @@ function CredentialField(props: Props) {
           }}
         />
       )}
-      {feishu && selected && <p role="status">{selected.label || copy('已授权飞书账号')}</p>}
-      {state.isPending && <p role="status">{copy('读取授权状态')}</p>}
+      {feishu && selected && (
+        <StatusNotice as="p" tone="info" role="status">
+          {selected.label || copy('已授权飞书账号')}
+        </StatusNotice>
+      )}
+      {state.isPending && (
+        <StatusNotice as="p" tone="info" role="status">
+          {copy('读取授权状态')}
+        </StatusNotice>
+      )}
       {selected && !selected.available && (
-        <p role="status">
+        <StatusNotice as="p" tone="warning" role="status">
           {copy(feishu ? '飞书授权已失效，请重新授权。' : '已选授权不可用，请重新选择。')}
-        </p>
+        </StatusNotice>
       )}
       {!feishu &&
         !state.isPending &&
@@ -206,10 +215,26 @@ function CredentialField(props: Props) {
         !entries.some(
           (entry) =>
             entry.available && (!boundAccount || entry.externalAuthorizationId === boundAccount)
-        ) && <p role="status">{copy('暂无可用的外部授权。')}</p>}
-      {state.error && <p role="alert">{state.error.message}</p>}
-      {command.error && !confirmation && <p role="alert">{command.error.message}</p>}
-      {authorizationError && <p role="alert">{authorizationError}</p>}
+        ) && (
+          <StatusNotice as="p" tone="neutral" role="status">
+            {copy('暂无可用的外部授权。')}
+          </StatusNotice>
+        )}
+      {state.error && (
+        <StatusNotice as="p" tone="error" role="alert">
+          {state.error.message}
+        </StatusNotice>
+      )}
+      {command.error && !confirmation && (
+        <StatusNotice as="p" tone="error" role="alert">
+          {command.error.message}
+        </StatusNotice>
+      )}
+      {authorizationError && (
+        <StatusNotice as="p" tone="error" role="alert">
+          {authorizationError}
+        </StatusNotice>
+      )}
       {authorizing && (
         <ExternalAuthorization
           authMethod={state.data?.authorizationMethod}
@@ -305,8 +330,14 @@ function CredentialField(props: Props) {
           if (confirmation) launch('revoke', confirmation);
         }}
       >
-        <p>{copy('撤销后，使用此引用的安装将无法继续使用该授权。外部授权本身保留。')}</p>
-        {command.error && <p role="alert">{command.error.message}</p>}
+        <StatusNotice as="p" tone="warning">
+          {copy('撤销后，使用此引用的安装将无法继续使用该授权。外部授权本身保留。')}
+        </StatusNotice>
+        {command.error && (
+          <StatusNotice as="p" tone="error" role="alert">
+            {command.error.message}
+          </StatusNotice>
+        )}
       </Modal>
     </>
   );

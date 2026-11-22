@@ -49,14 +49,14 @@ export async function dialSpeechRelay(
     queue.end();
     await socket.close();
   };
-  const fail = () => {
+  const fail = (cause: AsrError = unavailable()) => {
     if (closed) return;
-    rejectReady(unavailable());
-    queue.push({ kind: 'error', cause: unavailable() });
+    rejectReady(cause);
+    queue.push({ kind: 'error', cause });
     void close().catch(() => undefined);
   };
   const abort = () => fail();
-  const timer = setTimeout(fail, 15_000);
+  const timer = setTimeout(() => fail(), 15_000);
   timer.unref?.();
   signal?.addEventListener('abort', abort, { once: true });
   if (signal?.aborted) fail();
@@ -65,7 +65,7 @@ export async function dialSpeechRelay(
       for await (const message of socket.messages) {
         if (closed) break;
         if (typeof message !== 'string') throw unavailable();
-        const event = JSON.parse(message) as { type?: string; text?: unknown };
+        const event = JSON.parse(message) as { type?: string; text?: unknown; message?: unknown };
         if (event.type === 'ready' && !ready) {
           ready = true;
           clearTimeout(timer);
@@ -77,11 +77,19 @@ export async function dialSpeechRelay(
           ended = true;
           queue.push({ kind: 'ended' });
           break;
-        } else if (event.type === 'error') throw unavailable();
+        } else if (event.type === 'error') {
+          // This is the authenticated KeeCo relay's public, normalized error frame,
+          // not a raw provider response. Preserve its actionable explanation.
+          throw typeof event.message === 'string' &&
+            event.message.trim() &&
+            event.message.length <= 1000
+            ? new AsrError('asr_unavailable', event.message)
+            : unavailable();
+        }
       }
       if (!ended && !closed) fail();
-    } catch {
-      fail();
+    } catch (cause) {
+      fail(cause instanceof AsrError ? cause : unavailable());
     } finally {
       await close().catch(() => undefined);
     }

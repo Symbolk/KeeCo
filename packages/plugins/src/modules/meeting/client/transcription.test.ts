@@ -12,7 +12,7 @@ const speech = vi.hoisted(() => ({
   }>
 }));
 
-vi.mock('@keeco/components/advanced', () => ({
+vi.mock('../../speech/client/streamingSpeechCapture', () => ({
   streamingSpeechCaptureSupported: () => true,
   StreamingSpeechCapture: class StreamingSpeechCaptureMock {
     startedAtPerformance: number | null = null;

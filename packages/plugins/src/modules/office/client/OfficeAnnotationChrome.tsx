@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { MultilineInput } from '@keeco/components/basic/TextFields';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
@@ -363,22 +364,37 @@ export function OfficeAnnotationChrome({
             </strong>
           </div>
           {changed ? (
-            <p className="office-annotation-feedback is-warning" role="status">
+            <StatusNotice
+              as="p"
+              tone="info"
+              className="office-annotation-feedback is-warning"
+              role="status"
+            >
               {interfaceCopy('文档版本或选中对象已变化。请关闭后重新打开批注，草稿会保留。')}
-            </p>
+            </StatusNotice>
           ) : locked ? (
-            <p className="office-annotation-feedback" role="status">
+            <StatusNotice
+              as="p"
+              tone={blockedReason != null ? 'info' : 'warning'}
+              className="office-annotation-feedback"
+              role="status"
+            >
               {blockedReason ?? interfaceCopy('文档暂时无法修改，批注草稿可以继续编辑。')}
-            </p>
+            </StatusNotice>
           ) : panel?.notice ? (
-            <p className="office-annotation-feedback" role="status">
+            <StatusNotice as="p" tone="info" className="office-annotation-feedback" role="status">
               {panel.notice}
-            </p>
+            </StatusNotice>
           ) : null}
           {error ? (
-            <p className="office-annotation-feedback is-error" role="alert">
+            <StatusNotice
+              as="p"
+              tone="error"
+              className="office-annotation-feedback is-error"
+              role="alert"
+            >
               {error}
-            </p>
+            </StatusNotice>
           ) : null}
           {mode === 'compose' ? (
             <div className="office-annotation-composer">

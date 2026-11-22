@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
   WorkspaceGuideButton,
   WorkspaceGuideSplit
@@ -207,14 +208,23 @@ export function TerminalLauncher({
           </Button>
         </Dropdown>
       </WorkspaceGuideSplit>
-      {checking ? <small role="status">{interfaceCopy('正在检查本机终端…')}</small> : null}
+      {checking ? (
+        <StatusNotice as="small" tone="loading" role="status">
+          {interfaceCopy('正在检查本机终端…')}
+        </StatusNotice>
+      ) : null}
       {failure ? (
-        <div role="status" className="workspace-terminal-unavailable">
+        <StatusNotice
+          as="div"
+          tone="error"
+          role="status"
+          className="workspace-terminal-unavailable"
+        >
           <span>{failure}</span>
           <Button type="text" size="small" onClick={() => setRefresh((value) => value + 1)}>
             {interfaceCopy('重新检查')}
           </Button>
-        </div>
+        </StatusNotice>
       ) : null}
     </div>
   );

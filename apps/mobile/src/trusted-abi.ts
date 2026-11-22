@@ -312,6 +312,8 @@ export interface TrustedSecretsFacility {
 }
 
 export interface TrustedFacilities {
+  /** OS identity set by the native owner, never by the WebView. */
+  platform?: 'ios' | 'android';
   /** Bounded OS scheduling; only the trusted reminder producer supplies content. */
   reminders?: {
     call(operation: 'status' | 'request' | 'replace' | 'poll' | 'take', payload: string): string;
@@ -460,6 +462,12 @@ export function validateTrustedInitializePayload(
   const facilities = raw['facilities'];
   if (!isPlainObject(facilities))
     return { ok: false, reason: 'initialize payload must carry a facilities object' };
+  if (
+    facilities['platform'] !== undefined &&
+    facilities['platform'] !== 'ios' &&
+    facilities['platform'] !== 'android'
+  )
+    return { ok: false, reason: 'native platform must be ios or android' };
   const crypto = facilities['crypto'];
   if (
     !isPlainObject(crypto) ||

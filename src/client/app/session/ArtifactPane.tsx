@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useSessionApi } from './SessionAccess';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -18,15 +19,9 @@ import {
   artifactKind,
   artifactTypeLabel,
   formatByteSize,
-  isOlderArtifactVersion,
-  type ArtifactKind
+  isOlderArtifactVersion
 } from '../../shared/domain/artifactPayload';
-import {
-  ArtifactIcon,
-  ArtifactPreview,
-  artifactHasSource,
-  useResourceDescription
-} from './ArtifactPreview';
+import { ArtifactPreview, artifactHasSource, useResourceDescription } from './ArtifactPreview';
 import type { SessionItemView } from './types';
 import type { SessionResourceDescription } from './sessionApi';
 import { FileTabActions } from '@keeco/plugins/documents/client/FileTabActions';
@@ -53,7 +48,6 @@ interface ArtifactPaneProps {
 }
 
 /** These open in the document workspace from the preview itself. */
-const OFFICE_KINDS: ArtifactKind[] = ['pdf', 'word', 'sheet', 'slides'];
 
 interface ArtifactRow {
   item: SessionItemView;
@@ -93,7 +87,7 @@ function ArtifactDetail({
   const heading = description ?? (failed ? undefined : known);
   const kind = artifactKind(heading?.name, heading?.mediaType);
   const name = heading?.name || '文件';
-  const pinnedOffice = Boolean(description?.documentVersion && OFFICE_KINDS.includes(kind));
+  const pinnedOffice = Boolean(description?.documentId && description.documentVersion);
   useEffect(() => {
     if (heading?.name)
       onTitle?.(
@@ -144,7 +138,9 @@ function ArtifactDetail({
           <MessageSquarePlus size={16} />
         </ControlButton>
       ) : null}
-      {description?.documentId && officeWorkspaceAvailable && !OFFICE_KINDS.includes(kind) ? (
+      {description?.documentId &&
+      officeWorkspaceAvailable &&
+      !['pdf', 'word', 'sheet', 'slides'].includes(kind) ? (
         <ControlButton
           htmlType="button"
           className="sess-icon-button"
@@ -205,19 +201,25 @@ function ArtifactDetail({
         </header>
       )}
       {error ? (
-        <p role="alert" className="sess-artifact-inline-error">
+        <StatusNotice as="p" tone="error" role="alert" className="sess-artifact-inline-error">
           {error}
-        </p>
+        </StatusNotice>
       ) : null}
       <div className="sess-artifact-stage">
         {failed ? (
-          <p role="alert" className="sess-artifact-placeholder" data-tone="error">
+          <StatusNotice
+            as="p"
+            tone="warning"
+            role="alert"
+            className="sess-artifact-placeholder"
+            data-tone="error"
+          >
             {interfaceCopy('无法读取这份文件，请检查资源权限后重试。')}
-          </p>
+          </StatusNotice>
         ) : !description || !resourceId || !versionRef ? (
-          <p role="status" className="sess-artifact-placeholder">
+          <StatusNotice as="p" tone="loading" role="status" className="sess-artifact-placeholder">
             {interfaceCopy('正在读取…')}
-          </p>
+          </StatusNotice>
         ) : (
           <ArtifactPreview
             key={`${resourceId}:${versionRef}`}
@@ -313,7 +315,9 @@ export default function ArtifactPane({
   if (active?.versionRef && !address)
     return (
       <section className="sess-artifacts" aria-label={interfaceCopy('文件')}>
-        <p role="alert">{interfaceCopy('所选文件当前不可读取，请重新加载会话。')}</p>
+        <StatusNotice as="p" tone="error" role="alert">
+          {interfaceCopy('所选文件当前不可读取，请重新加载会话。')}
+        </StatusNotice>
         {onClose ? <ArtifactCloseButton onClose={onClose} /> : null}
       </section>
     );
@@ -394,12 +398,13 @@ function ArtifactFileList({
             id,
             name: description?.name || '文件',
             row,
-            icon: <ArtifactIcon kind={kind} />,
+            mediaType: description?.mediaType,
             type: artifactTypeLabel(kind),
             size: description ? formatByteSize(description.contentLength) : undefined
           };
         })}
         onOpen={(item) => onOpen(item.id)}
+        onPreview={(item) => onOpen(item.id)}
         onRefresh={() => setRevision((value) => value + 1)}
         onDownload={(item) => {
           const { resourceId, versionRef } = item.row.payload;

@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { AccountQuota } from '@keeco/shared/api';
 import { Progress } from '@keeco/components/basic';
@@ -13,9 +14,24 @@ export default function AccountQuotaSummary({
 }) {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
-  if (hasError) return <p role="status">{interfaceCopy('额度读取失败，请稍后重试')}</p>;
-  if (!data) return <p role="status">{interfaceCopy('正在读取额度')}</p>;
-  if (!data.length) return <p>{interfaceCopy('暂无企业提供的额度；个人自配供应商不扣平台额度')}</p>;
+  if (hasError)
+    return (
+      <StatusNotice as="p" tone="error" role="status">
+        {interfaceCopy('额度读取失败，请稍后重试')}
+      </StatusNotice>
+    );
+  if (!data)
+    return (
+      <StatusNotice as="p" tone="loading" role="status">
+        {interfaceCopy('正在读取额度')}
+      </StatusNotice>
+    );
+  if (!data.length)
+    return (
+      <StatusNotice as="p" tone="neutral">
+        {interfaceCopy('暂无企业提供的额度；个人自配供应商不扣平台额度')}
+      </StatusNotice>
+    );
   return (
     <div aria-label={interfaceCopy('各费用来源额度')}>
       {data.map((entry) => (
@@ -30,13 +46,23 @@ export default function AccountQuotaSummary({
               : interfaceCopy('企业提供的额度')}
           </strong>
           {entry.status !== 'available' ? (
-            <p role="status">
+            <StatusNotice
+              as="p"
+              tone={
+                entry.status === 'authentication_required'
+                  ? 'info'
+                  : entry.status === 'not_configured'
+                    ? 'info'
+                    : 'warning'
+              }
+              role="status"
+            >
               {entry.status === 'authentication_required'
                 ? interfaceCopy('需完成企业认证后查看额度')
                 : entry.status === 'not_configured'
                   ? interfaceCopy('未设置企业额度')
                   : interfaceCopy('额度暂时无法读取')}
-            </p>
+            </StatusNotice>
           ) : (
             <>
               {entry.quota.billingPeriod && (

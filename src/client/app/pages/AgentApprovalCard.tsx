@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { PrimaryActionButton } from '@keeco/components/basic';
 import { ReviewContent } from '@keeco/components/basic/ReviewContent';
@@ -128,14 +129,14 @@ export function AgentApprovalCard({
         />
       ) : null}
       {reviewUnavailable ? (
-        <p className="agent-approval-card-error" role="alert">
+        <StatusNotice as="p" tone="warning" className="agent-approval-card-error" role="alert">
           {interfaceCopy('本次调用内容暂时无法读取，请刷新后核对再授权。')}
-        </p>
+        </StatusNotice>
       ) : null}
       {error ? (
-        <p className="agent-approval-card-error" role="alert">
+        <StatusNotice as="p" tone="error" className="agent-approval-card-error" role="alert">
           {error}
-        </p>
+        </StatusNotice>
       ) : null}
       <footer>
         <div className="agent-approval-card-actions">

@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { ASRStreamClient } from '@keeco/plugins/speech/client/api/asrStream';
+import { apiQuery } from '@keeco/shared/api/client';
+import { ASRStreamClient, fetchSpeechModels } from '@keeco/plugins/speech/client/api/asrStream';
 
 vi.mock('@keeco/shared/api/client', () => ({
   apiBaseUrl: () => '',
@@ -45,4 +46,29 @@ it('keeps model selection explicit on the stream and leaves legacy personal inpu
   }
   expect(new URL(urls[0]!).searchParams.get('modelId')).toBe('connected/a/b/c/d');
   expect(new URL(urls[1]!).searchParams.has('modelId')).toBe(false);
+});
+
+it('only offers models tagged by the model service for realtime transcription', async () => {
+  const realtime = {
+    modelId: 'asr',
+    name: 'ASR',
+    source: 'Models',
+    modelFeatures: ['realtime-transcription']
+  };
+  vi.mocked(apiQuery).mockResolvedValue({
+    models: [
+      realtime,
+      { modelId: 'chat', name: 'Chat', source: 'Models', modelFeatures: ['tools'] },
+      {
+        modelId: 'tts',
+        name: 'Voice',
+        source: 'Models',
+        modelTypes: ['audio'],
+        modelFeatures: ['speech-synthesis']
+      },
+      { modelId: 'untagged', name: 'Other', source: 'Models' }
+    ]
+  });
+  expect(await fetchSpeechModels()).toEqual([realtime]);
+  expect(apiQuery).toHaveBeenCalledWith('/api/self/v1/asr-models');
 });

@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -29,7 +30,12 @@ export function DecisionSettings() {
     onError: () => void query.refetch()
   });
   if (!user) return null;
-  if (query.isPending) return <p role="status">{interfaceCopy('正在读取决策设置…')}</p>;
+  if (query.isPending)
+    return (
+      <StatusNotice as="p" tone="loading" role="status">
+        {interfaceCopy('正在读取决策设置…')}
+      </StatusNotice>
+    );
   if (query.isError)
     return (
       <Alert
@@ -79,7 +85,9 @@ export function DecisionSettings() {
       ))}
 
       {(save.isPending || save.isSuccess) && (
-        <p role="status">{save.isPending ? interfaceCopy('正在保存…') : interfaceCopy('已保存')}</p>
+        <StatusNotice as="p" tone={save.isPending ? 'loading' : 'success'} role="status">
+          {save.isPending ? interfaceCopy('正在保存…') : interfaceCopy('已保存')}
+        </StatusNotice>
       )}
     </>
   );

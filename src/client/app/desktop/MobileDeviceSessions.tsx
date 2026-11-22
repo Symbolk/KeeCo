@@ -1,12 +1,26 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { X } from 'lucide-react';
-import { Button } from '@keeco/components/basic';
+import {
+  CircleAlert,
+  MessagesSquare,
+  MonitorX,
+  RefreshCw,
+  Search,
+  ShieldAlert,
+  WifiOff,
+  X
+} from 'lucide-react';
+import { Button, ContentState } from '@keeco/components/basic';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { useRemoteSessionGroups } from '../session/useRemoteSessionGroups';
 import { remoteSessionLink } from '../session/SessionAccess';
 import { useSharedSessionLayout } from '../session/SessionLayout';
+import {
+  peerSessionStatus,
+  peerSessionPermission
+} from '@keeco/plugins/connections/client/peerSessionPresentation';
 
 export function MobileDeviceSessions({
   deviceId,
@@ -22,6 +36,8 @@ export function MobileDeviceSessions({
   const layout = useSharedSessionLayout();
   const [search, setSearch] = useState('');
   const group = query.data?.groups.find((item) => item.deviceId === deviceId);
+  const message = group && peerSessionStatus(group);
+  const refreshing = query.refreshingDevices.has(deviceId);
   const sessions =
     group?.sessions.filter(
       (session) =>
@@ -49,52 +65,129 @@ export function MobileDeviceSessions({
           </Button>
         </div>
       )}
-      {query.isLoading ? (
-        <p role="status">{interfaceCopy('正在读取会话…')}</p>
+      {query.isLoading || group?.state === 'checking' ? (
+        <ContentState busy title={interfaceCopy('正在读取会话…')} />
       ) : query.isError ? (
-        <div role="alert">
-          <p>{interfaceCopy('设备会话读取失败')}</p>
-          <Button type="text" onClick={() => void query.refetch()}>
-            {interfaceCopy('重试')}
-          </Button>
-        </div>
+        <ContentState
+          tone="error"
+          title={interfaceCopy('设备会话读取失败')}
+          actions={
+            <Button
+              variant="outlined"
+              icon={<RefreshCw size={16} />}
+              loading={query.isFetching}
+              onClick={() => void query.refetch()}
+            >
+              {interfaceCopy('重试')}
+            </Button>
+          }
+        />
       ) : !group ? (
-        <p role="status">{interfaceCopy('设备连接已失效，请重新连接。')}</p>
-      ) : group.state !== 'available' ? (
-        <div role="status">
-          <p>{interfaceCopy('暂时无法连接此设备')}</p>
-          <Button type="text" onClick={() => void query.refetch()}>
-            {interfaceCopy('重新连接')}
-          </Button>
-        </div>
-      ) : !group.sessions.length ? (
-        <p role="status">{interfaceCopy('暂无获准会话，请在电脑上授权要访问的会话。')}</p>
-      ) : !sessions.length ? (
-        <p role="status">{interfaceCopy('没有匹配的会话')}</p>
-      ) : (
-        <ul>
-          {sessions.map((session) => (
-            <li key={`${session.id}:${session.grantId}`}>
-              <Link
-                to={remoteSessionLink({
-                  pairingId: session.pairingId ?? group.pairingId,
-                  grantId: session.grantId,
-                  deviceId: group.deviceId,
-                  sessionId: session.id
-                })}
-                state={{ sessionReturnTo: location.pathname + location.search }}
-                onClick={(event) => {
-                  if (layout?.beforeNavigate?.() === false) event.preventDefault();
-                }}
+        <ContentState
+          tone="warning"
+          icon={<MonitorX size={32} />}
+          title={interfaceCopy('此设备已不在连接列表中')}
+          actions={<Link to="/profile/devices">{interfaceCopy('检查设备')}</Link>}
+        />
+      ) : group.state !== 'available' || group.sessionsState === 'unavailable' ? (
+        <ContentState
+          tone={group.sessionsState === 'unavailable' ? 'error' : 'warning'}
+          icon={
+            group.state === 'blocked' ? (
+              <ShieldAlert size={32} />
+            ) : group.state === 'unavailable' ? (
+              <WifiOff size={32} />
+            ) : (
+              <CircleAlert size={32} />
+            )
+          }
+          title={interfaceCopy(message!)}
+          actions={
+            <>
+              <Button
+                variant="outlined"
+                icon={<RefreshCw size={16} />}
+                loading={refreshing}
+                onClick={() => void query.refreshDevice(deviceId)}
               >
-                <span>{session.title || interfaceCopy('新会话')}</span>
-                {!session.actions.includes('input.submit') && (
-                  <small>{interfaceCopy('只读')}</small>
-                )}
-              </Link>
-            </li>
-          ))}
-        </ul>
+                {interfaceCopy('重试')}
+              </Button>
+              <Link to="/profile/devices">{interfaceCopy('检查设备')}</Link>
+            </>
+          }
+        />
+      ) : !group.sessions.length ? (
+        <ContentState
+          icon={<MessagesSquare size={32} />}
+          title={interfaceCopy(
+            group.sessionsState === 'empty' ? '没有可访问的会话' : '尚未共享会话'
+          )}
+          description={
+            group.sessionsState !== 'empty'
+              ? interfaceCopy('请在「{{name}}」选择要共享的会话。', { name: group.label })
+              : undefined
+          }
+          actions={
+            <>
+              <Button
+                variant="outlined"
+                icon={<RefreshCw size={16} />}
+                loading={refreshing}
+                onClick={() => void query.refreshDevice(deviceId)}
+              >
+                {interfaceCopy('刷新会话')}
+              </Button>
+              <Link to="/profile/devices">{interfaceCopy('管理设备')}</Link>
+            </>
+          }
+        />
+      ) : !sessions.length ? (
+        <ContentState
+          icon={<Search size={32} />}
+          title={interfaceCopy('没有匹配的会话')}
+          actions={
+            <Button variant="outlined" onClick={() => setSearch('')}>
+              {interfaceCopy('清除搜索')}
+            </Button>
+          }
+        />
+      ) : (
+        <>
+          {group.sessionsState === 'partial' && (
+            <StatusNotice
+              tone="warning"
+              role="status"
+              actions={
+                <Button loading={refreshing} onClick={() => void query.refreshDevice(deviceId)}>
+                  {interfaceCopy('重试')}
+                </Button>
+              }
+            >
+              {interfaceCopy(message!)}
+            </StatusNotice>
+          )}
+          <ul>
+            {sessions.map((session) => (
+              <li key={`${session.id}:${session.grantId}`}>
+                <Link
+                  to={remoteSessionLink({
+                    pairingId: session.pairingId ?? group.pairingId,
+                    grantId: session.grantId,
+                    deviceId: group.deviceId,
+                    sessionId: session.id
+                  })}
+                  state={{ sessionReturnTo: location.pathname + location.search }}
+                  onClick={(event) => {
+                    if (layout?.beforeNavigate?.() === false) event.preventDefault();
+                  }}
+                >
+                  <span>{session.title || interfaceCopy('新会话')}</span>
+                  <small>{interfaceCopy(peerSessionPermission(session.actions))}</small>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
     </section>
   );

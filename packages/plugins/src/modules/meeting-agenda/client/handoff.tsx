@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   peekAgendaRecording,
@@ -15,17 +16,6 @@ function agendaPluginUnavailable(cause: unknown) {
   const message =
     cause instanceof ApiError ? cause.originalMessage : cause instanceof Error ? cause.message : '';
   return message.startsWith('日程插件暂不可用');
-}
-
-/** Agenda handoff or a meeting already on this session. Plugin mount is not either of those. */
-function sessionCarriesAgendaOrMeeting(
-  subjectId: string,
-  sessionId: string,
-  meeting: { open?: boolean; recording: boolean; record?: unknown }
-) {
-  return Boolean(
-    peekAgendaRecording(subjectId, sessionId) || meeting.open || meeting.recording || meeting.record
-  );
 }
 
 export interface AgendaHandoffProps {
@@ -56,7 +46,8 @@ export default function AgendaHandoff({
   active.current = scope;
   const current = () => active.current === scope;
   const pending = useRef(false);
-  const carriesAgendaOrMeeting = sessionCarriesAgendaOrMeeting(subjectId, sessionId, meeting);
+  const pendingAgenda = Boolean(peekAgendaRecording(subjectId, sessionId));
+  const linkedAgenda = useRef<object | null>(null);
   useEffect(() => {
     let stopped = false;
     active.current = scope;
@@ -66,27 +57,34 @@ export default function AgendaHandoff({
     setError('');
     setLoadError('');
     setLaunchRequested(false);
-    void apiGet<{ event: AgendaEvent | null; nativeLaunch: boolean }>(
-      `/api/v1/meeting-agenda/sessions/${encodeURIComponent(sessionId)}`
-    )
+    void apiGet<{ meetingSession: boolean }>('/api/v1/meeting-agenda/capability')
+      .then((capability) => {
+        if (stopped || !current() || capability.meetingSession !== true) return null;
+        return apiGet<{ event: AgendaEvent | null; nativeLaunch: boolean }>(
+          `/api/v1/meeting-agenda/sessions/${encodeURIComponent(sessionId)}`
+        );
+      })
       .then((value) => {
-        if (!stopped && current())
+        if (!stopped && current()) {
+          linkedAgenda.current = value?.event ? scope : null;
           setHandoff(
-            value.event ? { event: value.event, nativeLaunch: value.nativeLaunch } : undefined
+            value?.event ? { event: value.event, nativeLaunch: value.nativeLaunch } : undefined
           );
+        }
       })
       .catch((cause) => {
         if (stopped || !current()) return;
-        // Plugin mount belongs to the plugin center. Only a session that already
-        // carries an agenda handoff or a meeting keeps that failure here.
-        if (agendaPluginUnavailable(cause) && !carriesAgendaOrMeeting) return;
+        // An ordinary recording does not depend on the agenda plugin. Keep failures
+        // visible only for an explicit or previously resolved agenda handoff.
+        if (agendaPluginUnavailable(cause) && !pendingAgenda && linkedAgenda.current !== scope)
+          return;
         setLoadError(cause instanceof Error ? cause.message : '日程关联读取失败');
       });
     return () => {
       stopped = true;
       if (current()) active.current = null;
     };
-  }, [scope, attempt, carriesAgendaOrMeeting]);
+  }, [scope, attempt, pendingAgenda]);
   useEffect(() => {
     if (!handoff || meeting.busy || meeting.recording || pending.current) return;
     const request = takeAgendaRecording(subjectId, sessionId);
@@ -100,10 +98,10 @@ export default function AgendaHandoff({
   }, [handoff, meeting.busy, meeting.recording, subjectId, sessionId]);
   if (loadError)
     return (
-      <section className="meeting-agenda-handoff" role="alert">
+      <StatusNotice as="section" tone="error" className="meeting-agenda-handoff" role="alert">
         <span>{loadError}</span>
         <Button onClick={() => setAttempt((value) => value + 1)}>重试</Button>
-      </section>
+      </StatusNotice>
     );
   if (!handoff) return null;
   async function join(request?: AgendaRecordingRequest) {
@@ -153,12 +151,20 @@ export default function AgendaHandoff({
         </p>
       </div>
       {launchRequested && (
-        <p role="status">
+        <StatusNotice as="p" tone="loading" role="status">
           请在会议应用中确认加入 · {meeting.recording ? '正在录制' : '尚未开始录制'}。
-        </p>
+        </StatusNotice>
       )}
-      {error && <p role="alert">{error}</p>}
-      {meeting.startError && <p role="alert">会议录制未启动：{meeting.startError}</p>}
+      {error && (
+        <StatusNotice as="p" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      )}
+      {meeting.startError && (
+        <StatusNotice as="p" tone="error" role="alert">
+          会议录制未启动：{meeting.startError}
+        </StatusNotice>
+      )}
       {handoff.event.joinUrl ? (
         <Button
           type="primary"

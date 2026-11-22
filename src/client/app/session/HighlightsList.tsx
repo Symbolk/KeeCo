@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { ContentState } from '@keeco/components/basic/ContentState';
@@ -225,7 +226,20 @@ export function HighlightsList({
       </div>
       {sessionId && (
         <div className="sess-hl-discovery" aria-live="polite">
-          <span>
+          <StatusNotice
+            as="span"
+            tone={
+              !stream?.semantic
+                ? 'warning'
+                : stream.semantic?.status === 'failed'
+                  ? 'error'
+                  : stream.semantic?.status === 'disabled'
+                    ? 'info'
+                    : stream.semantic?.status === 'pending'
+                      ? 'loading'
+                      : 'success'
+            }
+          >
             {!stream?.semantic
               ? interfaceCopy('自动发现状态暂不可用')
               : stream.semantic?.status === 'failed'
@@ -235,7 +249,7 @@ export function HighlightsList({
                   : stream.semantic?.status === 'pending'
                     ? interfaceCopy('正在等待整理新内容')
                     : interfaceCopy('已整理本会话的新内容')}
-          </span>
+          </StatusNotice>
           {discovery.data?.canManage && stream?.semantic?.status === 'failed' && (
             <ControlButton
               className="sess-hl-link"
@@ -263,17 +277,17 @@ export function HighlightsList({
         </div>
       )}
       {list.isPending && (
-        <p className="sess-hl-empty" role="status">
+        <StatusNotice as="p" tone="loading" className="sess-hl-empty" role="status">
           {interfaceCopy('正在读取收藏夹…')}
-        </p>
+        </StatusNotice>
       )}
       {list.isError && (
-        <p role="alert">
+        <StatusNotice as="p" tone="error" role="alert">
           {interfaceCopy('收藏夹加载失败。')}
           <ControlButton className="sess-hl-link" onClick={() => void list.refetch()}>
             {interfaceCopy('重试')}
           </ControlButton>
-        </p>
+        </StatusNotice>
       )}
       {projectEmpty ? (
         <ContentState
@@ -299,13 +313,17 @@ export function HighlightsList({
         !list.isPending &&
         !list.isError &&
         !rows.length && (
-          <p className="sess-hl-empty">
+          <StatusNotice
+            as="p"
+            tone={visibility === 'visible' ? 'neutral' : 'info'}
+            className="sess-hl-empty"
+          >
             {visibility === 'visible'
               ? interfaceCopy('暂无匹配的收藏')
               : visibility === 'hidden'
                 ? interfaceCopy('没有被你隐藏的收藏。')
                 : interfaceCopy('没有已取消的收藏。')}
-          </p>
+          </StatusNotice>
         )
       )}
       {rows.map((view) => (
@@ -459,9 +477,9 @@ export function HighlightsList({
         </ControlButton>
       )}
       {error && (
-        <p role="alert" className="sess-hl-error">
+        <StatusNotice as="p" tone="error" role="alert" className="sess-hl-error">
           {error}
-        </p>
+        </StatusNotice>
       )}
       <Modal
         open={!!selected}
@@ -599,7 +617,11 @@ export function HighlightsList({
                     : interfaceCopy('打开来源')}
                 </ControlButton>
               )}
-              {!selected.source.available && <p>{interfaceCopy('来源已不可用。')}</p>}
+              {!selected.source.available && (
+                <StatusNotice as="p" tone="warning">
+                  {interfaceCopy('来源已不可用。')}
+                </StatusNotice>
+              )}
             </div>
           ))}
       </Modal>

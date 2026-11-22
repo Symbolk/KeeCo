@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { TextInput, MultilineInput } from '@keeco/components/basic/TextFields';
@@ -95,7 +96,9 @@ export default function IntentSuggestion({ suggestionId }: { suggestionId: strin
   if (!view)
     return (
       <section className="intent-suggestion" aria-label={interfaceCopy('去向建议')}>
-        <p role={error ? 'alert' : 'status'}>{error || interfaceCopy('正在读取建议…')}</p>
+        <StatusNotice as="p" tone={error ? 'error' : 'loading'} role={error ? 'alert' : 'status'}>
+          {error || interfaceCopy('正在读取建议…')}
+        </StatusNotice>
         {error && (
           <ControlButton onClick={() => setReload((v) => v + 1)}>
             {interfaceCopy('重新读取')}
@@ -178,7 +181,11 @@ export default function IntentSuggestion({ suggestionId }: { suggestionId: strin
         ))}
       </div>
       {expired && <p>{interfaceCopy('建议已过期，请在对话中重新生成。')}</p>}
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <StatusNotice as="p" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      )}
     </section>
   );
 }

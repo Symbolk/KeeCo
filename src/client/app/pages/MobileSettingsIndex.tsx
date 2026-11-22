@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useManagementScopes } from '../../shared/auth/useManagementScopes';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { ChevronRight, type LucideIcon } from 'lucide-react';
@@ -57,7 +58,9 @@ export function MobileSettingsIndex() {
               <strong>{user?.name || interfaceCopy('我的账号')}</strong>
             </Link>
           ) : status === 'loading' ? (
-            <p role="status">{interfaceCopy('正在读取…')}</p>
+            <StatusNotice as="p" tone="loading" role="status">
+              {interfaceCopy('正在读取…')}
+            </StatusNotice>
           ) : (
             <Button htmlType="button" onClick={() => requestLogin('manual')}>
               <NameAvatar fallbackText="K" size={72} />
@@ -87,7 +90,7 @@ function SettingsGroup({
       <div className="mobile-settings-card">
         {rows.map(({ href, label, Icon }) => (
           <Link key={href} to={href} state={location.state}>
-            <Icon size={24} aria-hidden />
+            <Icon size={20} aria-hidden />
             <span>{label}</span>
             <ChevronRight size={17} aria-hidden />
           </Link>

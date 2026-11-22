@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
   memoryKindLabel,
   memoryScopeHref,
@@ -21,8 +22,6 @@ import { knowledgeApi } from '@keeco/plugins/knowledge/client/api/knowledge';
 import { type KnowledgeScope } from '@keeco/shared/api/types/knowledge';
 import { listPersonalHighlights } from '../../shared/api/highlights';
 import { scopedMemoryApi } from '@keeco/plugins/memory/client/api/scopedMemory';
-import { ArtifactIcon } from '../session/ArtifactPreview';
-import { artifactKind } from '../../shared/domain/artifactPayload';
 import { highlightSourcePath } from '../session/HighlightsList';
 import { FileEntryArtwork, type FileList } from './FileEntries';
 import { FileSystemExplorer, type FileSystemItem } from './FileSystemExplorer';
@@ -93,12 +92,14 @@ function SourceReader({
         <Button onClick={onBack}>{interfaceCopy('返回列表')}</Button>
       )}
       {query.isFetching ? (
-        <p role="status">{interfaceCopy('正在读取资料…')}</p>
+        <StatusNotice as="p" tone="loading" role="status">
+          {interfaceCopy('正在读取资料…')}
+        </StatusNotice>
       ) : query.isError ? (
-        <p role="alert">
+        <StatusNotice as="p" tone="error" role="alert">
           {query.error.message}{' '}
           <Button onClick={() => void query.refetch()}>{interfaceCopy('重新检查')}</Button>
-        </p>
+        </StatusNotice>
       ) : query.data?.kind === 'knowledge' ? (
         <KnowledgeBaseDetail
           backLabel={interfaceCopy('返回列表')}
@@ -134,7 +135,9 @@ function SourceReader({
               text={query.data.document.memory.text}
             />
           ) : (
-            <p>{interfaceCopy('暂无记忆')}</p>
+            <StatusNotice as="p" tone="neutral">
+              {interfaceCopy('暂无记忆')}
+            </StatusNotice>
           )}
         </>
       ) : null}
@@ -273,7 +276,7 @@ export function MaterialsLibrary() {
     for (const result of results.data?.pages.flatMap((p) => p.results) ?? [])
       rows.push({
         ...resultListing(result),
-        icon: <ArtifactIcon kind={artifactKind(result.name, result.description?.mediaType)} />,
+        mediaType: result.description?.mediaType,
         open: () => setSelected({ kind: 'result', result })
       });
   const entries = groupMaterialFiles(rows)
@@ -304,6 +307,7 @@ export function MaterialsLibrary() {
   return (
     <div className="materials-library materials-library-all">
       <MaterialPreviewLayout
+        replaceList
         onReturn={closePreview}
         preview={
           selected?.kind === 'memory' || selected?.kind === 'knowledge' ? (
@@ -313,9 +317,13 @@ export function MaterialsLibrary() {
           ) : selected?.kind === 'favorite' && (favorites.isFetching || !star) ? (
             <>
               <Button onClick={closePreview}>{interfaceCopy('返回列表')}</Button>
-              <p role="status">
+              <StatusNotice
+                as="p"
+                tone={favorites.isFetching ? 'loading' : 'warning'}
+                role="status"
+              >
                 {interfaceCopy(favorites.isFetching ? '正在读取收藏…' : '收藏不存在或无法访问')}
-              </p>
+              </StatusNotice>
             </>
           ) : star ? (
             <>
@@ -334,7 +342,9 @@ export function MaterialsLibrary() {
                   )}
                 </>
               ) : (
-                <p role="status">{interfaceCopy('来源不可用')}</p>
+                <StatusNotice as="p" tone="warning" role="status">
+                  {interfaceCopy('来源不可用')}
+                </StatusNotice>
               )}
             </>
           ) : null
@@ -391,13 +401,13 @@ export function MaterialsLibrary() {
                 </span>
               )}
               {errors.length > 0 && (
-                <span role="status">
+                <StatusNotice as="span" tone="info" role="status">
                   {errors.map(([name]) => interfaceCopy(name)).join('、')}
                   {interfaceCopy('暂不可读')}{' '}
                   <Button onClick={() => void Promise.all(errors.map(([, q]) => q.refetch()))}>
                     {interfaceCopy('重试')}
                   </Button>
-                </span>
+                </StatusNotice>
               )}
               {[files, favorites, results].some((q) => q.isEnabled && q.hasNextPage) && (
                 <Button

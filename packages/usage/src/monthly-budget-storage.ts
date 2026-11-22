@@ -20,6 +20,8 @@ export type BudgetOperation =
   | 'linkReservation'
   | 'prepareReconciliation'
   | 'reservationForRequest'
+  | 'reservationPeriods'
+  | 'extendReservation'
   | 'receiptForRequest'
   | 'dispatchState'
   | 'markReleased'

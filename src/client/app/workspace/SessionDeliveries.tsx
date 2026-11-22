@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useState } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import type { SessionResourceLink } from '@keeco/contracts';
@@ -137,12 +138,14 @@ export function ResultPreview({ row, onBack }: { row: Result; onBack: () => void
         }
       />
       {result.isFetching ? (
-        <p role="status">{interfaceCopy('正在读取文件…')}</p>
+        <StatusNotice as="p" tone="loading" role="status">
+          {interfaceCopy('正在读取文件…')}
+        </StatusNotice>
       ) : failed ? (
-        <p role="alert">
+        <StatusNotice as="p" tone="error" role="alert">
           {result.error?.message || interfaceCopy('无法读取会话产物')}{' '}
           <Button onClick={() => void result.refetch()}>{interfaceCopy('重新检查')}</Button>
-        </p>
+        </StatusNotice>
       ) : (
         result.data && (
           <ArtifactPreview

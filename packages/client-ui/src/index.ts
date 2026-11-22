@@ -25,6 +25,42 @@ export interface ProjectPanelOwner {
   project: { id: string; active: boolean; onBrowse?: () => void };
 }
 
+/** Draft operations are scoped to this mounted composer, never an authorization grant. */
+export interface ComposerAction {
+  id: string;
+  label: string;
+  icon?: ComponentType<{ size?: number; 'aria-hidden'?: boolean }>;
+  disabledReason?: string;
+  onExecute(): void;
+}
+export interface ComposerActionsOwner {
+  scopeKey: string;
+  sessionId?: string;
+  value: string;
+  onValueChange(value: string): void;
+  disabled: boolean;
+  disabledReason?: string;
+  actions: readonly ComposerAction[];
+  menuLabel?: string;
+  onConfigure?: () => void;
+}
+
+export interface PluginSettingsOwner {
+  scopeKey: string;
+  purpose?: string;
+}
+
+export interface PluginModelOwner {
+  scopeKey: string;
+  capability: string;
+  value?: string;
+  onChange?: (value: string) => void;
+  disabledReason?: string;
+  options?: readonly { value: string; label: string; description?: string; disabled?: boolean }[];
+  error?: string;
+  onRefresh?: () => void;
+}
+
 export interface ResourceDescription {
   digest: string;
   contentLength: number;
@@ -48,6 +84,10 @@ export interface ResourceViewerOwner {
 
 /** Augment this module directly to describe additional extension points. */
 export interface SlotMap {
+  'application.runtime': { kind: 'list'; scope: 'root'; owner: { scopeKey: string } };
+  'composer.actions': { kind: 'list'; scope: 'session-maybe'; owner: ComposerActionsOwner };
+  'plugin.settings': { kind: 'keyed'; scope: 'root'; owner: PluginSettingsOwner };
+  'plugin.model': { kind: 'keyed'; scope: 'root'; owner: PluginModelOwner };
   'project.panel': { kind: 'list'; scope: 'root'; owner: ProjectPanelOwner };
   'resource.viewer': { kind: 'keyed'; scope: 'session'; owner: ResourceViewerOwner };
 }
@@ -67,6 +107,12 @@ export type SlotRegistration<N extends SlotName> = {
 
 /** Only registration capabilities; components receive owner props, never the context. */
 export interface Slots {
+  /** A plugin may own nested extension points; declarations disappear with its lifetime. */
+  declare<N extends SlotName>(definition: {
+    name: N;
+    kind: SlotMap[N]['kind'];
+    scope: SlotMap[N]['scope'];
+  }): Dispose;
   register<N extends SlotName>(
     options: SlotRegistration<N>,
     load: () => Promise<ComponentType<SlotOwner<N>>>

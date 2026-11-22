@@ -70,6 +70,7 @@ export const spectrumIcons = {
   workflow: glyph('workflow'),
   plugin: glyph('plugin'),
   memory: glyph('memory'),
+  menu: glyph('menu'),
   folder: glyph('folder'),
   document: glyph('document'),
   knowledge: glyph('knowledge'),

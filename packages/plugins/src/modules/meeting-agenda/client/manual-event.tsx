@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { i18n } from '@keeco/shared/i18n';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useRef, useState } from 'react';
@@ -175,7 +176,9 @@ export function ManualEventDialog({
           }}
         />
         {error && (
-          <p role="alert">{typeof error === 'string' ? error : interfaceCopy(error.copy)}</p>
+          <StatusNotice as="p" tone="error" role="alert">
+            {typeof error === 'string' ? error : interfaceCopy(error.copy)}
+          </StatusNotice>
         )}
         {conflict && (
           <Button

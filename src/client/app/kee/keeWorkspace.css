@@ -378,6 +378,29 @@
 .kee-home .kee-home-nav a:focus-visible {
   outline-offset: -4px;
 }
+.kee-home-links {
+  margin-top: var(--keeco-space-5);
+}
+.kee-home-links a,
+.kee-home-back {
+  display: flex;
+  align-items: center;
+  gap: var(--keeco-space-2);
+  min-height: 2.75rem;
+  text-decoration: none;
+}
+.kee-home .kee-home-links a {
+  border-top: 1px solid var(--kee-rule);
+  color: var(--keeco-color-text-body);
+}
+.kee-home-links a svg:last-child {
+  margin-inline-start: auto;
+  color: var(--keeco-color-text-secondary);
+}
+.kee-home-back {
+  width: fit-content;
+  margin-bottom: var(--keeco-space-2);
+}
 .kee-shell {
   margin-block-start: -1px;
   border: 1px solid var(--kee-rule);

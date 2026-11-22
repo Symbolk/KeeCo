@@ -86,6 +86,25 @@ it('remembers trust for the same folder across opens and can revoke it', async (
   expect(host.confirm).toHaveBeenCalledTimes(2);
 });
 
+it.skipIf(process.platform === 'win32')(
+  'previews bounded bytes without importing or launching the local file',
+  async () => {
+    const files = new LocalFiles(host);
+    const { token } = (await files.select(selected))!;
+    const result = await files.read(token, ['subfolder', 'note.txt']);
+    expect(Buffer.from(result.bytes).toString()).toBe('local document');
+    expect(result.sizeBytes).toBe(Buffer.byteLength('local document'));
+    expect(host.openDocument).not.toHaveBeenCalled();
+    await symlink(join(base, 'chosen', 'subfolder', 'note.txt'), join(selected, 'link.txt'));
+    await expect(files.read(token, ['link.txt'])).rejects.toThrow('local_path_link');
+    await expect(files.read(token, ['..', 'note.txt'])).rejects.toThrow('local_path_invalid');
+    files.close(token);
+    await expect(files.read(token, ['subfolder', 'note.txt'])).rejects.toThrow(
+      'local_folder_changed'
+    );
+  }
+);
+
 it('invalidates stale handles and does not inherit trust when the selected folder is replaced', async () => {
   host.confirm.mockResolvedValueOnce('trust');
   const files = new LocalFiles(host);
@@ -206,6 +225,12 @@ it('pages one sorted snapshot and retains it when a directory changes between pa
     )
   );
   const first = await files.listPage(token, []);
+  if (process.platform !== 'win32') {
+    expect(first.entries.find((entry) => entry.kind !== 'directory')).toMatchObject({
+      sizeBytes: expect.any(Number),
+      modifiedAt: expect.any(String)
+    });
+  }
   expect(first.entries).toHaveLength(200);
   expect(first.entries.slice(0, 3).map((x) => x.name)).toEqual([
     'subfolder',
@@ -245,3 +270,37 @@ it('reveals files when the platform cannot dispatch a stable reference', async (
   expect(await files.open(folder.token, ['subfolder', 'note.txt'])).toBe('revealed');
   expect(host.reveal).toHaveBeenCalledOnce();
 });
+
+it.skipIf(process.platform === 'win32')(
+  'creates only a new directory inside the confirmed live folder',
+  async () => {
+    const files = new LocalFiles(host);
+    const root = (await files.select(selected))!;
+    const confirm = vi.fn(async (_path: string) => true);
+    await expect(files.createFolder(root.token, [], 'Drafts', confirm)).rejects.toThrow(
+      'local_folder_untrusted'
+    );
+    expect(confirm).not.toHaveBeenCalled();
+    host.confirm.mockResolvedValue('trust');
+    await files.setTrust(root.token, true);
+    await files.createFolder(root.token, ['subfolder'], 'Drafts', confirm);
+    expect(confirm).toHaveBeenCalledWith(join(selected, 'subfolder', 'Drafts'));
+    await expect(files.list(root.token, ['subfolder', 'Drafts'])).resolves.toEqual([]);
+    await expect(
+      files.createFolder(root.token, ['subfolder'], 'note.txt', confirm)
+    ).rejects.toMatchObject({ code: 'EEXIST' });
+    await expect(files.createFolder(root.token, [], '../outside', confirm)).rejects.toThrow(
+      'local_path_invalid'
+    );
+    await expect(files.createFolder(root.token, [], 'Cancelled', async () => false)).resolves.toBe(
+      false
+    );
+    await expect(
+      files.createFolder(root.token, [], 'Stale', async () => {
+        files.close(root.token);
+        return true;
+      })
+    ).rejects.toThrow('local_folder_changed');
+    expect(await readFile(join(selected, 'subfolder', 'note.txt'), 'utf8')).toBe('local document');
+  }
+);

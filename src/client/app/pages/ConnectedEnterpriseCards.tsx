@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -231,7 +232,9 @@ export function ConnectedEnterpriseCards({
                 }
               />
             ) : !resources ? (
-              <p role="status">{interfaceCopy('正在读取授权资源…')}</p>
+              <StatusNotice as="p" tone="loading" role="status">
+                {interfaceCopy('正在读取授权资源…')}
+              </StatusNotice>
             ) : items.length ? (
               <ul className="enterprise-resource-list">
                 {items.map((item) => {

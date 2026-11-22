@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Button, Disclosure } from '@keeco/components/basic';
 import { interfaceCopy as copy } from '../../shared/interfaceCopy';
@@ -70,11 +71,15 @@ function VersionText({
   }, [api, base.resourceId, base.versionRef, head.resourceId, head.versionRef, sessionId, attempt]);
   if (error)
     return (
-      <div role="alert">
+      <StatusNotice as="div" tone="error" role="alert">
         {error} <Button onClick={() => retry((value) => value + 1)}>{copy('重试')}</Button>
-      </div>
+      </StatusNotice>
     );
-  const loading = <p role="status">{copy('正在读取附件…')}</p>;
+  const loading = (
+    <StatusNotice as="p" tone="loading" role="status">
+      {copy('正在读取附件…')}
+    </StatusNotice>
+  );
   return state ? (
     <Suspense fallback={loading}>
       <FileContentDiff

@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, Button, Modal, Select } from '@keeco/components/basic';
@@ -64,9 +65,15 @@ export function PeerContentGrant({
             }}
           />
         </label>
-        {projects.isError && <p role="alert">{interfaceCopy('项目读取失败')}</p>}
+        {projects.isError && (
+          <StatusNotice as="p" tone="error" role="alert">
+            {interfaceCopy('项目读取失败')}
+          </StatusNotice>
+        )}
         {projects.data?.projects.length === 0 && (
-          <p role="status">{interfaceCopy('暂无已绑定本地目录的项目')}</p>
+          <StatusNotice as="p" tone="neutral" role="status">
+            {interfaceCopy('暂无已绑定本地目录的项目')}
+          </StatusNotice>
         )}
         {!!projectId && (
           <>
@@ -80,7 +87,11 @@ export function PeerContentGrant({
                 {interfaceCopy('上一级')}
               </Button>
             </nav>
-            {listing.isError && <p role="alert">{interfaceCopy('目录读取失败')}</p>}
+            {listing.isError && (
+              <StatusNotice as="p" tone="error" role="alert">
+                {interfaceCopy('目录读取失败')}
+              </StatusNotice>
+            )}
             {listing.data?.entries
               .filter((e) => e.kind === 'directory')
               .map((e) => (
@@ -93,7 +104,11 @@ export function PeerContentGrant({
                   {e.name}/
                 </Button>
               ))}
-            {listing.data?.truncated && <p role="status">{interfaceCopy('仅显示前 2000 项')}</p>}
+            {listing.data?.truncated && (
+              <StatusNotice as="p" tone="info" role="status">
+                {interfaceCopy('仅显示前 2000 项')}
+              </StatusNotice>
+            )}
           </>
         )}
         <label>

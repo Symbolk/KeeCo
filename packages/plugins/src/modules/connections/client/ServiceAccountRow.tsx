@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useState, type ReactNode } from 'react';
 import type { ManagedConnection } from '@keeco/contracts';
 import { Badge, NameAvatar, Switch } from '@keeco/components/basic';
@@ -108,7 +109,11 @@ export function ServiceAccountRow({
         ) : (
           <span>{interfaceCopy('未授权')}</span>
         )}
-        {error && <p role="alert">{error}</p>}
+        {error && (
+          <StatusNotice as="p" tone="error" role="alert">
+            {error}
+          </StatusNotice>
+        )}
       </div>
     </li>
   );

@@ -7,7 +7,7 @@ import { SqliteDatabase } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { SqliteDocumentStore, documentDigest } from '@keeco/document';
 import { ArtifactService, FsBlobStore, SqliteArtifactMetaStore } from '@keeco/artifacts';
-import { SqliteFileCatalog } from '../packages/plugins/src/modules/files/sqlite.js';
+import { SqliteFileCatalog } from '../packages/files/src/sqlite.js';
 import { documentResources } from '../packages/plugins/src/modules/data/adapters/documents.js';
 import {
   DataPublications,

@@ -1,3 +1,4 @@
+import { StatusNotice } from './StatusNotice';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { DatePicker, type DatePickerProps } from 'antd';
 import dayjs from 'dayjs';
@@ -88,13 +89,19 @@ export function DateTimePicker({
         }}
       />
       {invalid && (
-        <span id={errorId} role="alert" className="keeco-date-time-error">
+        <StatusNotice
+          as="span"
+          tone="error"
+          id={errorId}
+          role="alert"
+          className="keeco-date-time-error"
+        >
           {interfaceCopy(
             dateOnly
               ? '请输入有效日期，格式为 YYYY-MM-DD。'
               : '请输入有效日期和时间，格式为 YYYY-MM-DD HH:mm 或 YYYY-MM-DD HH:mm:ss。'
           )}
-        </span>
+        </StatusNotice>
       )}
     </>
   );

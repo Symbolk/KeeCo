@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
   PluginAccountRow,
   PluginConnectionSection
@@ -87,9 +88,9 @@ export function MemoryConnectionPanel({
         />
       </PluginConnectionSection>
       {actionError && (
-        <p role="alert" className="memory-connection-error">
+        <StatusNotice as="p" tone="error" role="alert" className="memory-connection-error">
           {actionError}
-        </p>
+        </StatusNotice>
       )}
       {showEditor && children}
       {granted && active && !!approval.tools.length && (

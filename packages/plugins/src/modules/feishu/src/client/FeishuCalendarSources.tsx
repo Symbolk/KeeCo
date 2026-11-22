@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { PluginConnectionRow } from '@keeco/components/advanced/market/PluginConnectionRow';
 import { Button } from '@keeco/components/basic';
 import type { AppStoreInstallation } from '@keeco/contracts';
@@ -190,7 +191,11 @@ function SourceRow({
           {copy('重试')}
         </Button>
       )}
-      {control.error && <p role="alert">{control.error.message}</p>}
+      {control.error && (
+        <StatusNotice as="p" tone="error" role="alert">
+          {control.error.message}
+        </StatusNotice>
+      )}
       <Settings installation={record} queryScope={queryScope} />
       {children}
     </section>

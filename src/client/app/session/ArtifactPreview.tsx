@@ -9,17 +9,11 @@ import { useSessionApi } from './SessionAccess';
 import { useCallback, useEffect, useState, type JSX } from 'react';
 
 import {
-  FileMediaPreview,
-  FileTextPreview,
   FileVisualPreview,
   filePreviewKind
 } from '../../components/advanced/resourceDocument/FileVisualPreview';
 import { ResourceViewer } from './ResourceViewer';
-import {
-  artifactImageType,
-  artifactKind,
-  type ArtifactKind
-} from '../../shared/domain/artifactPayload';
+import { artifactImageType, type ArtifactKind } from '../../shared/domain/artifactPayload';
 import type { SessionResourceDescription } from './sessionApi';
 
 export function useResourceDescription(
@@ -54,30 +48,6 @@ export function useResourceDescription(
   return state?.key === key
     ? { description: state.description, failed: state.failed, retry }
     : { failed: false, retry };
-}
-
-function useResourceText(
-  sessionId: string,
-  resourceId: string,
-  versionRef: string
-): { text?: string; error?: string } {
-  const { readSessionResourceText } = useSessionApi();
-
-  const [state, setState] = useState<{ text?: string; error?: string }>({});
-  useEffect(() => {
-    const controller = new AbortController();
-    setState({});
-    void readSessionResourceText(sessionId, resourceId, versionRef, controller.signal)
-      .then((text) => {
-        if (!controller.signal.aborted) setState({ text });
-      })
-      .catch((reason) => {
-        if (!controller.signal.aborted)
-          setState({ error: reason instanceof Error ? reason.message : '文件读取失败' });
-      });
-    return () => controller.abort();
-  }, [sessionId, resourceId, versionRef]);
-  return state;
 }
 
 export function useResourceObjectUrl(
@@ -122,141 +92,6 @@ export function artifactHasSource(kind: ArtifactKind): boolean {
   return kind === 'html' || kind === 'svg' || kind === 'markdown';
 }
 
-function Loading() {
-  return (
-    <p role="status" className="sess-artifact-placeholder">
-      正在读取…
-    </p>
-  );
-}
-
-function Failure({ message }: { message: string }) {
-  return (
-    <p role="alert" className="sess-artifact-placeholder" data-tone="error">
-      {message}
-    </p>
-  );
-}
-
-function TextualPreview({
-  sessionId,
-  resourceId,
-  versionRef,
-  kind,
-  name,
-  mode
-}: {
-  sessionId: string;
-  resourceId: string;
-  versionRef: string;
-  kind: ArtifactKind;
-  name: string;
-  mode: 'preview' | 'source';
-}) {
-  const { text, error } = useResourceText(sessionId, resourceId, versionRef);
-  if (error) return <Failure message={error} />;
-  if (text === undefined) return <Loading />;
-  return (
-    <FileTextPreview
-      name={name}
-      kind={filePreviewKind(name) === 'table' ? 'table' : kind}
-      text={text}
-      mode={mode}
-    />
-  );
-}
-
-function ImagePreview({
-  sessionId,
-  resourceId,
-  versionRef,
-  name,
-  mediaType
-}: {
-  sessionId: string;
-  resourceId: string;
-  versionRef: string;
-  name: string;
-  mediaType: string;
-}) {
-  const { url, error } = useResourceObjectUrl(sessionId, resourceId, versionRef, mediaType);
-  if (error) return <Failure message={error} />;
-  if (!url) return <Loading />;
-  return <FileMediaPreview name={name} kind="image" url={url} />;
-}
-
-function PdfPreview({
-  sessionId,
-  resourceId,
-  versionRef,
-  name,
-  sizeBytes
-}: {
-  sessionId: string;
-  resourceId: string;
-  versionRef: string;
-  name: string;
-  sizeBytes: number;
-}) {
-  const { readSessionResourceBlob } = useSessionApi();
-
-  const [error, setError] = useState('');
-  const loadBlob = useCallback(
-    (signal: AbortSignal) =>
-      readSessionResourceBlob(sessionId, resourceId, versionRef, 'application/pdf', signal),
-    [sessionId, resourceId, versionRef]
-  );
-  return error ? (
-    <Failure message={error} />
-  ) : (
-    <FileVisualPreview
-      name={name}
-      mediaType="application/pdf"
-      sizeBytes={sizeBytes}
-      loadBlob={loadBlob}
-      onFailure={setError}
-    />
-  );
-}
-
-function MediaResourcePreview({
-  sessionId,
-  resourceId,
-  versionRef,
-  description
-}: {
-  sessionId: string;
-  resourceId: string;
-  versionRef: string;
-  description: SessionResourceDescription;
-}) {
-  const { readSessionResourceBlob } = useSessionApi();
-
-  const [error, setError] = useState('');
-  const loadBlob = useCallback(
-    (signal: AbortSignal) =>
-      readSessionResourceBlob(
-        sessionId,
-        resourceId,
-        versionRef,
-        description.mediaType || 'application/octet-stream',
-        signal
-      ),
-    [sessionId, resourceId, versionRef, description.mediaType]
-  );
-  return error ? (
-    <Failure message={error} />
-  ) : (
-    <FileVisualPreview
-      name={description.name || '文件'}
-      mediaType={description.mediaType || ''}
-      sizeBytes={description.contentLength}
-      loadBlob={loadBlob}
-      onFailure={setError}
-    />
-  );
-}
-
 function BasicArtifactPreview({
   sessionId,
   resourceId,
@@ -273,55 +108,42 @@ function BasicArtifactPreview({
   onOfficeOpen?: () => void;
   onClose: () => void;
 }): JSX.Element {
+  const { readSessionResourceBlob, readSessionResourceText } = useSessionApi();
   const name = description.name || '文件';
-  const kind = artifactKind(description.name, description.mediaType);
-  if (['audio', 'video'].includes(filePreviewKind(name, description.mediaType)))
-    return (
-      <MediaResourcePreview
-        sessionId={sessionId}
-        resourceId={resourceId}
-        versionRef={versionRef}
-        description={description}
-      />
-    );
-  if (kind === 'image' || (kind === 'svg' && mode === 'preview'))
-    return (
-      <ImagePreview
-        sessionId={sessionId}
-        resourceId={resourceId}
-        versionRef={versionRef}
-        name={name}
-        mediaType={artifactImageType(description.name, description.mediaType)}
-      />
-    );
-  if (['html', 'svg', 'markdown', 'text'].includes(kind))
-    return (
-      <TextualPreview
-        sessionId={sessionId}
-        resourceId={resourceId}
-        versionRef={versionRef}
-        kind={kind}
-        name={name}
-        mode={mode}
-      />
-    );
-  if (kind === 'pdf')
-    return (
-      <PdfPreview
-        sessionId={sessionId}
-        resourceId={resourceId}
-        versionRef={versionRef}
-        name={name}
-        sizeBytes={description.contentLength}
-      />
-    );
+  const mediaType = description.mediaType || '';
+  const kind = filePreviewKind(name, mediaType);
+  const loadBlob = useCallback(
+    async (signal: AbortSignal) => {
+      // Keep the resource owner's decoding and fixed-version read contract.
+      if (['html', 'markdown', 'text', 'table'].includes(kind)) {
+        const text = await readSessionResourceText(sessionId, resourceId, versionRef, signal);
+        return new Blob([text], { type: mediaType });
+      }
+      const type =
+        kind === 'image' || kind === 'svg' ? artifactImageType(name, mediaType) : mediaType;
+      return readSessionResourceBlob(sessionId, resourceId, versionRef, type, signal);
+    },
+    [
+      sessionId,
+      resourceId,
+      versionRef,
+      name,
+      mediaType,
+      kind,
+      readSessionResourceBlob,
+      readSessionResourceText
+    ]
+  );
   return (
-    <div className="sess-artifact-placeholder" data-tone="document">
-      <span className="sess-artifact-glyph">
-        <ArtifactIcon kind={kind} size={28} />
-      </span>
-      <span>这种文件暂时无法在页面中预览，可以下载后查看。</span>
-    </div>
+    <FileVisualPreview
+      sourceKey={JSON.stringify([sessionId, resourceId, versionRef, description.digest])}
+      name={name}
+      mediaType={mediaType}
+      sizeBytes={description.contentLength}
+      loadBlob={loadBlob}
+      mode={mode}
+      controls={false}
+    />
   );
 }
 

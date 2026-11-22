@@ -114,7 +114,7 @@ try {
       await generator.close();
       return result;
     },
-    `/@fs/${resolve('src/client/components/advanced/meetingAudioSource.ts')}`
+    `/@fs/${resolve('packages/plugins/src/modules/speech/client/meetingAudioSource.ts')}`
   );
   const value = report.evidence;
   assert.equal(value.displayCalls, 1);

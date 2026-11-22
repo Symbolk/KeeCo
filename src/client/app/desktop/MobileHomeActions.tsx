@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { Plus, ScanLine } from 'lucide-react';
-import { Dropdown, Button } from '@keeco/components/basic';
+import { Dropdown, IconButton } from '@keeco/components/basic';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { SystemScanDialog } from '@keeco/plugins/connections/client/SystemScanDialog';
 
@@ -37,16 +37,16 @@ export function MobileHomeActions() {
           }
         }}
       >
-        <Button
+        <IconButton
+          shape="circle"
+          icon={<Plus size={24} aria-hidden />}
           ref={trigger}
           htmlType="button"
           className="home-mobile-header-button"
-          aria-label={interfaceCopy('添加')}
+          label={interfaceCopy('添加')}
           aria-haspopup="menu"
           aria-expanded={menuOpen}
-        >
-          <Plus size={24} aria-hidden />
-        </Button>
+        />
       </Dropdown>
       {scanOpen && (
         <SystemScanDialog

@@ -58,7 +58,6 @@
 }
 .provider-directory-action .provider-custom-icon {
   color: var(--model-picker-accent, var(--keeco-color-model));
-  background: var(--keeco-color-model-soft);
 }
 @media (max-width: 600px) {
   .provider-directory-quick .provider-directory-choice {
@@ -128,16 +127,9 @@
   width: 40px;
   height: 40px;
   flex-basis: 40px;
-  border-radius: var(--keeco-radius-md);
-  background: color-mix(
-    in srgb,
-    var(--brand-logo-color, var(--keeco-color-model)) 10%,
-    var(--ant-color-bg-container)
-  );
 }
 .provider-custom-icon {
   color: var(--keeco-color-model-on-soft);
-  background: var(--keeco-color-model-soft);
 }
 .provider-connection-mark img {
   width: 100%;
@@ -190,9 +182,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.provider-directory-picker .provider-connection-mark[data-brand] {
-  background: color-mix(in srgb, var(--brand-logo-color) 10%, var(--ant-color-white));
 }
 .provider-directory-tools {
   display: flex;

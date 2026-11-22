@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useTranslation } from 'react-i18next';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
@@ -432,7 +433,16 @@ function AccountLoginDevices({ hideHeading = false }: { hideHeading?: boolean })
       >
         {mutation.isError && <Alert type="error" showIcon title={mutation.error.message} />}
         <p className="device-confirm-name">{pending?.device.name}</p>
-        <p>
+        <StatusNotice
+          as="p"
+          tone={
+            pending?.action === 'primary'
+              ? 'info'
+              : pending?.action === 'block'
+                ? 'warning'
+                : 'info'
+          }
+        >
           {pending?.action === 'primary'
             ? interfaceCopy('原主设备将自动变为普通设备，所有允许访问的设备仍可同时使用。')
             : pending?.action === 'block'
@@ -444,7 +454,7 @@ function AccountLoginDevices({ hideHeading = false }: { hideHeading?: boolean })
                     '这台设备将立即退出登录并断开实时连接，恢复访问前无法在此浏览器重新登录。'
                   )
               : interfaceCopy('恢复后，这台设备可以重新登录。此前的登录状态不会恢复。')}
-        </p>
+        </StatusNotice>
       </Modal>
     </section>
   );

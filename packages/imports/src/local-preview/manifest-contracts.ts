@@ -200,6 +200,7 @@ export function manifestContract(resource: ManifestResource, readJson: (path: st
     ...(spec.operationGroups
       ? { capabilityGroups: named(spec.operationGroups, 'operations', 'capabilities') }
       : {}),
+    ...(spec.platforms ? { platforms: spec.platforms } : {}),
     capabilities
   };
 }

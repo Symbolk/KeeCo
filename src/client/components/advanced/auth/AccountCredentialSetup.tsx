@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { SaveButton } from '@keeco/components/basic/Controls';
 import { useState } from 'react';
@@ -106,7 +107,11 @@ export function AccountCredentialSetup() {
               <Input.Password autoComplete="new-password" disabled={busy} maxLength={256} />
             </Form.Item>
           ) : null}
-          {error ? <p role="alert">{error}</p> : null}
+          {error ? (
+            <StatusNotice as="p" tone="error" role="alert">
+              {error}
+            </StatusNotice>
+          ) : null}
           <SaveButton variant="solid" htmlType="submit" loading={busy}>
             {existing ? interfaceCopy('验证') : interfaceCopy('保存密码')}
           </SaveButton>

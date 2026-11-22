@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useState, type ReactNode } from 'react';
 import { Alert, Button, Modal, Select } from '@keeco/components/basic';
 import { ApiError } from '@keeco/shared/api/errors';
@@ -52,7 +53,12 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 function Values({ value, inline = false }: { value: TextPluginFields | null; inline?: boolean }) {
-  if (!value) return <p>暂无可展示的配置值</p>;
+  if (!value)
+    return (
+      <StatusNotice as="p" tone="neutral">
+        暂无可展示的配置值
+      </StatusNotice>
+    );
   if (inline)
     return (
       <>
@@ -232,7 +238,9 @@ export function PluginGovernanceDetail({
                 ))}
               </dl>
             ) : (
-              <p>暂无可见操作记录</p>
+              <StatusNotice as="p" tone="neutral">
+                暂无可见操作记录
+              </StatusNotice>
             )}
           </section>
           <section>
@@ -282,7 +290,7 @@ export function PluginGovernanceDetail({
           <h2>当前生效值</h2>
           <Values value={configuration?.effective ?? null} />
           {draft.revision !== entry.controlVersion && (
-            <p role="alert">
+            <StatusNotice as="p" tone="error" role="alert">
               配置版本已变化。核对当前值后可按最新版本提交。{' '}
               <Button
                 type="link"
@@ -290,7 +298,7 @@ export function PluginGovernanceDetail({
               >
                 使用当前版本
               </Button>
-            </p>
+            </StatusNotice>
           )}
           <Button
             type="primary"
@@ -306,7 +314,7 @@ export function PluginGovernanceDetail({
         </form>
       ) : (
         <section>
-          <div className="keeco-plugin-notice" role="status">
+          <StatusNotice as="div" tone="warning" className="keeco-plugin-notice" role="status">
             <strong>
               {entry.status === '已停用'
                 ? '插件已停用'
@@ -329,7 +337,7 @@ export function PluginGovernanceDetail({
                     ? '当前服务正在使用已保存的配置。'
                     : entry.situation}
             </p>
-          </div>
+          </StatusNotice>
           <h2>配置对照</h2>
           <div className="keeco-plugin-compare">
             <section>
@@ -374,8 +382,14 @@ export function PluginGovernanceDetail({
         onCancel={() => !busy && setConfirm(undefined)}
         onOk={() => confirm !== undefined && void change({ action: 'disable' }, confirm)}
       >
-        <p>停用当前企业的此项安装后，新调用将无法使用此插件。配置与历史记录保留。</p>
-        {error && <p role="alert">{error}</p>}
+        <StatusNotice as="p" tone="warning">
+          停用当前企业的此项安装后，新调用将无法使用此插件。配置与历史记录保留。
+        </StatusNotice>
+        {error && (
+          <StatusNotice as="p" tone="error" role="alert">
+            {error}
+          </StatusNotice>
+        )}
       </Modal>
     </section>
   );

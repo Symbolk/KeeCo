@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import './McpRegistry.css';
 import { memorySharingPolicy } from '@keeco/plugins/memory/client/sharingPolicy';
 import { Cable, ListChecks, Plus, QrCode, ShieldOff, UserRound } from 'lucide-react';
@@ -174,10 +175,10 @@ export function PluginMcpSharing({
   if (readOnly) {
     if (access.isError)
       return (
-        <p role="alert">
+        <StatusNotice as="p" tone="warning" role="alert">
           {copy('无法读取连接配置')}{' '}
           <Button onClick={() => void access.refetch()}>{copy('重试')}</Button>
-        </p>
+        </StatusNotice>
       );
     if (!access.data) return null;
     return (
@@ -210,8 +211,14 @@ export function PluginMcpSharing({
             <ShieldOff size={22} aria-hidden />
             <h2>{copy('撤销 {{name}} 的授权？', { name: revokeTarget.client })}</h2>
           </div>
-          <p className="mcp-help">{copy('此客户端将无法继续调用已授权的 MCP 工具。')}</p>
-          {revoke.isError && <p role="alert">{revoke.error.message}</p>}
+          <StatusNotice as="p" tone="warning" className="mcp-help">
+            {copy('此客户端将无法继续调用已授权的 MCP 工具。')}
+          </StatusNotice>
+          {revoke.isError && (
+            <StatusNotice as="p" tone="error" role="alert">
+              {revoke.error.message}
+            </StatusNotice>
+          )}
         </div>
         <footer className="mcp-grant-footer mcp-revoke-actions">
           <Button
@@ -302,7 +309,11 @@ export function PluginMcpSharing({
         )}
         {access.data && (
           <div className="mcp-share-form">
-            {access.data.listenerError && <p role="alert">{access.data.listenerError}</p>}
+            {access.data.listenerError && (
+              <StatusNotice as="p" tone="error" role="alert">
+                {access.data.listenerError}
+              </StatusNotice>
+            )}
             {showForm && (
               <>
                 <div className="mcp-client-field" role="group" aria-labelledby={clientInput}>
@@ -464,16 +475,20 @@ export function PluginMcpSharing({
                   )}
                 </div>
               ))}
-            {copyFailed && <p role="alert">{copy('复制失败，请手动复制')}</p>}
+            {copyFailed && (
+              <StatusNotice as="p" tone="error" role="alert">
+                {copy('复制失败，请手动复制')}
+              </StatusNotice>
+            )}
           </div>
         )}
         {error && (
-          <p role="alert">
+          <StatusNotice as="p" tone="error" role="alert">
             {error.message}{' '}
             {access.isError && (
               <Button onClick={() => void access.refetch()}>{copy('重试')}</Button>
             )}
-          </p>
+          </StatusNotice>
         )}
       </div>
       {drawer && showForm && (

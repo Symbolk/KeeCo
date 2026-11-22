@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useEffect, useState, type JSX } from 'react';
 import { readAgentAttachmentBlob } from '../../../shared/api/agentAttachments';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
@@ -25,7 +26,11 @@ export function QuestionOptionPreview({ attachmentId }: { attachmentId: string }
     };
   }, [attachmentId]);
   if (failed)
-    return <span className="sess-dock-option-missing">{interfaceCopy('预览不可用')}</span>;
+    return (
+      <StatusNotice as="span" tone="warning" className="sess-dock-option-missing">
+        {interfaceCopy('预览不可用')}
+      </StatusNotice>
+    );
   if (!url)
     return <span className="sess-dock-option-missing">{interfaceCopy('正在加载预览')}</span>;
   return <img className="sess-dock-option-preview" src={url} alt="" />;

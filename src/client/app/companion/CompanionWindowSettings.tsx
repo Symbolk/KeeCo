@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Button, Switch } from '@keeco/components/basic';
 import { AppearanceRow } from '@keeco/components/advanced/AppearanceSettings';
 import { useCompanionWindow } from './useCompanionWindow';
@@ -16,12 +17,12 @@ export function CompanionWindowSettings() {
         />
       </AppearanceRow>
       {error && (
-        <p role="alert">
+        <StatusNotice as="p" tone="error" role="alert">
           {error}
           <Button type="text" onClick={() => void reload()}>
             重试
           </Button>
-        </p>
+        </StatusNotice>
       )}
     </>
   );

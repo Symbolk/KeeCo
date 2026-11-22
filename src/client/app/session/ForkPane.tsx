@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useSessionApi } from './SessionAccess';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
@@ -204,7 +205,11 @@ export default function ForkPane({
           ]}
         />
       </label>
-      {error ? <p role="alert">{error}</p> : null}
+      {error ? (
+        <StatusNotice as="p" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      ) : null}
       <TextButton
         autoInsertSpace={false}
         htmlType="button"
@@ -245,7 +250,9 @@ export default function ForkPane({
                   </span>
                 </div>
                 {adoptedId === branch.sessionId ? (
-                  <span className="sess-notice">{interfaceCopy('已采纳')}</span>
+                  <StatusNotice as="span" tone="info" className="sess-notice">
+                    {interfaceCopy('已采纳')}
+                  </StatusNotice>
                 ) : canAdopt ? (
                   <TextButton
                     autoInsertSpace={false}
@@ -266,7 +273,11 @@ export default function ForkPane({
           <p className="sess-muted">{interfaceCopy('采纳不会合并分支内容；原分支保留。')}</p>
         </div>
       ) : null}
-      {adoptError ? <p role="alert">{adoptError}</p> : null}
+      {adoptError ? (
+        <StatusNotice as="p" tone="error" role="alert">
+          {adoptError}
+        </StatusNotice>
+      ) : null}
     </section>
   );
 }

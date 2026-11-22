@@ -1,56 +1,135 @@
+/* Download cards keep their hover/keyboard reveal; visuals stay on the shared
+   scale: icon tiles, section-size names, caption metadata, token colors only. */
 .desktop-downloads {
-  padding: 24px;
-  color: var(--app-text);
   display: grid;
-  gap: 32px;
+  gap: var(--keeco-space-8);
+  padding: var(--keeco-space-6);
+  color: var(--keeco-color-text-body);
 }
+
 .desktop-downloads h1 {
   margin: 0;
-  font-size: 24px;
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-title);
+  line-height: var(--keeco-leading-title);
+  font-weight: var(--keeco-weight-strong);
 }
-.desktop-downloads p {
-  color: var(--app-muted, #64748b);
+
+.desktop-downloads-body {
+  display: grid;
+  justify-items: center;
+  gap: var(--keeco-space-4);
 }
+
+.desktop-downloads-latest {
+  margin: 0;
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+}
+
 .desktop-downloads-list {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
+  gap: var(--keeco-space-4);
   width: 100%;
   max-width: 640px;
-  margin: 16px auto 0;
 }
+
 .desktop-downloads-card {
   position: relative;
-  min-height: 160px;
-  border: 1px solid var(--app-border, #e2e8f0);
-  border-radius: 20px;
-  background: var(--app-surface, #fff);
-  transition:
-    border-color 160ms ease,
-    box-shadow 160ms ease;
+  border: 1px solid var(--keeco-color-border);
+  border-radius: var(--keeco-radius-lg);
+  background: var(--keeco-color-bg-container);
+  transition: border-color 160ms ease;
 }
+
+.desktop-downloads-card.is-current {
+  border-color: var(--keeco-color-primary-border);
+}
+
 .desktop-downloads-card.is-open {
-  border-color: var(--app-primary);
-  box-shadow: 0 8px 24px color-mix(in srgb, var(--app-primary) 8%, transparent);
+  border-color: var(--keeco-color-primary);
 }
+
 .desktop-downloads-face {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 16px;
+  gap: var(--keeco-space-2);
   width: 100%;
-  min-height: 160px;
+  min-height: 176px;
   cursor: pointer;
 }
-.desktop-downloads-icon {
-  font-size: 36px;
-  width: 36px;
-  height: 36px;
-}
+
 .desktop-downloads-card.is-open .desktop-downloads-face {
   pointer-events: none;
 }
+
+/* Same icon tile language as the performance groups: fill tile, secondary glyph. */
+.desktop-downloads-face-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--keeco-radius-md);
+  background: var(--keeco-color-bg-fill);
+  color: var(--keeco-color-text-secondary);
+}
+
+.desktop-downloads-icon {
+  font-size: 24px;
+  width: 24px;
+  height: 24px;
+}
+
+.desktop-downloads-face-title {
+  color: var(--keeco-color-text-heading);
+  font-weight: var(--keeco-weight-medium);
+}
+
+.desktop-downloads-face-chevron {
+  margin-top: var(--keeco-space-1);
+  color: var(--keeco-color-text-tertiary);
+  transition: rotate 160ms ease;
+}
+
+.desktop-downloads-card.is-open .desktop-downloads-face-chevron {
+  rotate: 180deg;
+}
+
+.desktop-downloads-face-version,
+.desktop-downloads-option-meta,
+.desktop-downloads-platform,
+.desktop-downloads-unavailable {
+  color: var(--keeco-color-text-tertiary);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+}
+
+.desktop-downloads-current {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--keeco-space-1);
+  padding-inline: var(--keeco-space-2);
+  border-radius: var(--keeco-radius-pill);
+  background: var(--keeco-color-primary-soft);
+  color: var(--keeco-color-primary-on-soft);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
+}
+
+.desktop-downloads-current::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: var(--keeco-radius-round);
+  background: currentColor;
+}
+
 .desktop-downloads-options:not([hidden]) {
   position: absolute;
   inset: 0;
@@ -58,62 +137,78 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 12px;
+  gap: var(--keeco-space-3);
+  padding: var(--keeco-space-4);
+  border-radius: inherit;
+  background: var(--keeco-color-bg-container);
 }
-.desktop-downloads-platform,
-.desktop-downloads-unavailable {
-  color: var(--app-muted, #64748b);
-  font-size: 13px;
-  line-height: 24px;
+
+.desktop-downloads-option {
+  display: grid;
+  justify-items: center;
+  gap: var(--keeco-space-1);
 }
+
 .desktop-downloads-link {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: var(--keeco-space-1);
   min-height: 40px;
-  color: var(--app-primary);
+  color: var(--keeco-color-primary);
 }
+
 .desktop-downloads-link:hover {
   text-decoration: underline;
 }
+
 .mobile-downloads-list {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+  gap: var(--keeco-space-4);
   width: 100%;
   max-width: 640px;
   margin: 0 auto;
 }
+
 .mobile-downloads-card {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
-  padding: 24px 12px;
-  border: 1px solid var(--app-border, #e2e8f0);
-  border-radius: 20px;
-  background: var(--app-surface, #fff);
+  gap: var(--keeco-space-2);
+  padding: var(--keeco-space-6) var(--keeco-space-4);
+  border: 1px solid var(--keeco-color-border);
+  border-radius: var(--keeco-radius-lg);
+  background: var(--keeco-color-bg-container);
 }
+
 .mobile-downloads-card h2 {
-  margin: 8px 0 0;
-  font-size: 16px;
-  font-weight: 500;
+  margin: 0;
+  color: var(--keeco-color-text-heading);
+  font-size: var(--keeco-font-section);
+  line-height: var(--keeco-leading-section);
+  font-weight: var(--keeco-weight-medium);
 }
+
 .mobile-downloads-card p {
   margin: 0;
-  font-size: 13px;
+  color: var(--keeco-color-text-tertiary);
+  font-size: var(--keeco-font-caption);
+  line-height: var(--keeco-leading-caption);
 }
+
 .mobile-downloads-link {
   display: inline-flex;
   align-items: center;
   min-height: 40px;
-  color: var(--app-primary);
+  color: var(--keeco-color-primary);
 }
+
 .mobile-downloads-card a:focus-visible {
-  outline: 2px solid var(--app-primary);
+  outline: 2px solid var(--keeco-color-primary);
   outline-offset: 3px;
 }
+
 @media (max-width: 560px) {
   .desktop-downloads-list,
   .mobile-downloads-list {
@@ -121,8 +216,10 @@
     max-width: 280px;
   }
 }
+
 @media (prefers-reduced-motion: reduce) {
-  .desktop-downloads-card {
+  .desktop-downloads-card,
+  .desktop-downloads-face-chevron {
     transition: none;
   }
 }

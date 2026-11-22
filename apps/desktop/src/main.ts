@@ -1670,12 +1670,14 @@ function fatalPageUrl(code: string, message: string, language: DesktopLanguage):
   body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #0f1115; color: #e6e8eb;
     font: 15px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif }
   main { max-width: 520px; padding: 32px }
+  .failure-symbol { width: 40px; height: 40px; margin-bottom: 20px; color: #f29b94 }
   h1 { font-size: 20px; margin: 0 0 12px }
   code { background: #1b1f27; padding: 2px 6px; border-radius: 4px; color: #8ad4c8 }
   p { color: #aab1bd }
 </style>
 </head>
-<body><main>
+<body><main role="alert">
+<svg class="failure-symbol" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 3v1"/></svg>
 <h1>${text('KeeCo 本地服务未能启动')}</h1>
 <p>${escapeHtml(message)}</p>
 <p>${text('错误代码：')}<code>${escapeHtml(code)}</code></p>

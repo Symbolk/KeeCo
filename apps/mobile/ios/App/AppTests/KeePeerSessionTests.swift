@@ -18,14 +18,7 @@ final class KeePeerSessionTests: XCTestCase {
   private func command(_ engine: KeeTrustedAbiEngine, _ action: String, _ input: [String: Any] = [:]) async throws -> [String: Any] {
     try await invoke(engine, "peer.command", ["action": action, "input": input])
   }
-  func testContinuesOriginalDesktopSession() async throws {
-    let environment = ProcessInfo.processInfo.environment
-    guard let origin = environment["KEECO_PEER_FIXTURE_ORIGIN"],
-      let controlToken = environment["KEECO_PEER_CONTROL_TOKEN"], controlToken.count >= 32,
-      let controlURL = URL(string: origin), controlURL.scheme == "http",
-      let controlHost = controlURL.host,
-      controlHost == "127.0.0.1" || controlHost.hasPrefix("192.168.") || controlHost.hasPrefix("10.")
-    else { throw XCTSkip("isolated real-model desktop host and control token required") }
+  private func makeOwner() async throws -> KeeTrustedAbiEngine {
     let directory = try keeTestDirectory("peer-session")
     let namespace = "test.keeco.peer.session.\(ProcessInfo.processInfo.globallyUniqueString)"
     let database = try KeeSqliteDatabase(path: directory.appendingPathComponent("identity.sqlite").path)
@@ -49,6 +42,83 @@ final class KeePeerSessionTests: XCTestCase {
       XCTFail("Trusted engine initialize failed: \(failure.code): \(failure.detail)")
       throw failure
     }
+    return engine
+  }
+
+  func testFreshOwnersPairUsingTheDisplayedQRCodeAndAutomaticWiFiSelection() async throws {
+    let first = try await makeOwner()
+    let second = try await makeOwner()
+    _ = try await invoke(first, "owner.bootstrap", ["userAgent": "isolated-first-ios-peer"])
+    _ = try await invoke(second, "owner.bootstrap", ["userAgent": "isolated-second-ios-peer"])
+    let network = try await command(first, "prepare", ["label": "iPhone A"])
+    XCTAssertEqual(network["listener"] as? String, "listening", String(describing: network["code"]))
+    let invitation = try await command(first, "invite")
+    let qr = try XCTUnwrap(invitation["qrCode"] as? String)
+    let preview = try await command(second, "preview", ["code": qr])
+    XCTAssertEqual(preview["label"] as? String, "iPhone A", String(describing: preview["code"]))
+    let prepared = try await command(second, "prepare", ["code": qr])
+    XCTAssertEqual(prepared["listener"] as? String, "listening")
+    let joined = try await command(second, "join", ["code": qr])
+    let id = try XCTUnwrap(joined["pairingId"] as? String, String(describing: joined["code"]))
+    _ = try await command(first, "decide", ["pairingId": id, "approve": true])
+    _ = try await command(second, "sync", ["pairingId": id])
+    for engine in [first, second] {
+      let status = try await command(engine, "status")
+      let pairs = try XCTUnwrap(status["pairs"] as? [[String: Any]])
+      let pair = try XCTUnwrap(pairs.first { $0["id"] as? String == id })
+      XCTAssertEqual(pair["state"] as? String, "paired")
+      XCTAssertEqual(pair["acknowledged"] as? Bool, true)
+      XCTAssertEqual((pair["grants"] as? [[String: Any]])?.count, 0)
+    }
+  }
+
+  /// The other two owners issue fresh invitations and confirm this phone
+  /// independently. The operator passes test-owned codes over the USB test plan.
+  func testPairsWithTwoIndependentLANDevices() async throws {
+    guard let wire = ProcessInfo.processInfo.environment["KEECO_LOCAL_QR_FIXTURES"] else {
+      throw XCTSkip("Requires independent desktop and phone test owners")
+    }
+    let codes = try JSONDecoder().decode([String].self, from: Data(wire.utf8))
+    XCTAssertEqual(codes.count, 2)
+    let engine = try await makeOwner()
+    _ = try await invoke(engine, "owner.bootstrap", ["userAgent": "isolated-ios-multiple-peers"])
+    var ids = Set<String>()
+    for code in codes {
+      let preview = try await command(engine, "preview", ["code": code])
+      _ = try XCTUnwrap(preview["deviceId"] as? String, String(describing: preview["code"]))
+      _ = try await command(engine, "prepare", ["code": code, "label": "KeeCo 三端联测"])
+      let joined = try await command(engine, "join", ["code": code])
+      let id = try XCTUnwrap(joined["pairingId"] as? String, String(describing: joined["code"]))
+      ids.insert(id)
+      var confirmed = false
+      for _ in 0..<24 {
+        _ = try await command(engine, "sync", ["pairingId": id])
+        let status = try await command(engine, "status")
+        let row = (status["pairs"] as? [[String: Any]])?.first { $0["id"] as? String == id }
+        if row?["state"] as? String == "paired" && row?["acknowledged"] as? Bool == true {
+          confirmed = true
+          break
+        }
+        try await Task.sleep(nanoseconds: 500_000_000)
+      }
+      XCTAssertTrue(confirmed, "Peer confirmation did not complete")
+    }
+    XCTAssertEqual(ids.count, 2)
+    let status = try await command(engine, "status")
+    XCTAssertEqual((status["pairs"] as? [[String: Any]])?.filter {
+      ids.contains($0["id"] as? String ?? "") && $0["state"] as? String == "paired"
+    }.count, 2)
+  }
+
+  func testContinuesOriginalDesktopSession() async throws {
+    let environment = ProcessInfo.processInfo.environment
+    guard let origin = environment["KEECO_PEER_FIXTURE_ORIGIN"],
+      let controlToken = environment["KEECO_PEER_CONTROL_TOKEN"], controlToken.count >= 32,
+      let controlURL = URL(string: origin), controlURL.scheme == "http",
+      let controlHost = controlURL.host,
+      controlHost == "127.0.0.1" || controlHost.hasPrefix("192.168.") || controlHost.hasPrefix("10.")
+    else { throw XCTSkip("isolated real-model desktop host and control token required") }
+    let engine = try await makeOwner()
     let account = try await invoke(engine, "owner.bootstrap", ["userAgent": "isolated-ios-peer"])
     func fixture(_ path: String) async throws -> [String: Any] {
       let configuration = URLSessionConfiguration.ephemeral

@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import {
   ActionCard,
@@ -211,7 +212,9 @@ export function PersonalWelcomeFlow({
           {interfaceCopy('登录并继续')}
         </Button>
       ) : modelState === 'loading' ? (
-        <p role="status">{interfaceCopy('正在检查默认模型…')}</p>
+        <StatusNotice as="p" tone="loading" role="status">
+          {interfaceCopy('正在检查默认模型…')}
+        </StatusNotice>
       ) : (
         <>
           {modelState === 'error' && (
@@ -343,9 +346,14 @@ export function PersonalWelcomeFlow({
                   }
                 />
                 {connectionError && (
-                  <p role="alert" className="personal-welcome-connection-error">
+                  <StatusNotice
+                    as="p"
+                    tone="error"
+                    role="alert"
+                    className="personal-welcome-connection-error"
+                  >
                     {interfaceCopy(connectionError)}
-                  </p>
+                  </StatusNotice>
                 )}
                 <PrimaryActionButton
                   size="large"

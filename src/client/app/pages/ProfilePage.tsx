@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { PersonalModelSettings } from './PersonalModelSettings';
 import { useSettingsLayout } from '@keeco/components/advanced/SettingsLayout';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -225,7 +226,7 @@ export default function ProfilePage() {
         sectionContent={
           <>
             <ProfileDeviceConnections />
-            {!localOwner && <ProfileDevicesSection collapsible />}
+            <ProfileDevicesSection collapsible />
           </>
         }
       />
@@ -268,9 +269,9 @@ export default function ProfilePage() {
                 title="API Keys"
                 description={interfaceCopy('本机通过设备授权使用企业资源，无需复制企业 API Key。')}
               />
-              <p>
+              <StatusNotice as="p" tone="neutral">
                 {interfaceCopy('当前客户端尚未提供供其他本地智能体框架连接的模型代理与访问密钥。')}
-              </p>
+              </StatusNotice>
               <Link className="profile-link" to="/profile">
                 {interfaceCopy('查看企业与资源 ')}
                 <ChevronRight size={14} aria-hidden />

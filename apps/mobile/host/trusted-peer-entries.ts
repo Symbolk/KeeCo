@@ -1,5 +1,5 @@
 import { mobilePeerCommandSchema } from '@keeco/contracts/mobile-peer';
-import { PeerSessionBindingSchema } from '@keeco/contracts';
+import { peerErrorMessage, PeerSessionBindingSchema } from '@keeco/contracts';
 import {
   ConnectedPeerSessions,
   PeerConnectionsCore,
@@ -379,13 +379,30 @@ export async function openTrustedPeers(deps: {
           nextCursor: page.nextCursor
         };
       }
+      if (parsed.data.action === 'status') {
+        const status = (await peer.command(
+          token,
+          'status',
+          {}
+        )) as import('@keeco/contracts').PeerConnectionsStatus;
+        return {
+          ...status,
+          // This transport can maintain existing relay channels. Its native
+          // owner currently only issues and accepts fresh invitations over LAN.
+          remoteAvailable: false,
+          grantActions: ['device.status.read', 'session.access'],
+          sessionGrantActions: ['read', 'input.submit', 'control.stop', 'approval.respond']
+        } satisfies import('@keeco/contracts').PeerConnectionsStatus;
+      }
       return await peer.command(token, parsed.data.action, parsed.data.input);
     } catch (error) {
       return {
         ok: false,
         status: error instanceof PeerTrustError ? error.statusCode : 503,
         code: error instanceof PeerTrustError ? error.code : 'peer_service_unavailable',
-        message: '设备连接不可用'
+        message: peerErrorMessage(
+          error instanceof PeerTrustError ? error.code : 'peer_service_unavailable'
+        )
       };
     }
   };

@@ -1,5 +1,5 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { Alert } from 'antd';
+import { Alert } from './Alert';
 import { Button } from './Controls';
 import { useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { Modal } from './Overlays';

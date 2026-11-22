@@ -25,6 +25,7 @@ export interface ManifestResource {
     tags?: ManifestTags;
   };
   spec: {
+    platforms?: ('ios' | 'android' | 'windows' | 'macos' | 'linux' | 'web')[];
     targets?: { dsh?: { path: string } };
     agentPlugins?: Fields;
     sourceName?: string;

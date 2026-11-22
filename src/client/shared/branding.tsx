@@ -17,6 +17,7 @@ import {
   apiUpdate
 } from './api/client';
 import { ApiError } from './api/errors';
+import { hasMobileNativeCarrier } from './api/mobileNativeTransport';
 import { withRequestDeadline } from './api/requestDeadline';
 import brandLogoUrl from './assets/keeco-logo.png';
 import brandLogoDarkUrl from './assets/keeco-logo-dark.png';
@@ -96,12 +97,14 @@ export const defaultBrandingProfile: BrandingProfile = {
 
 export const brandingApi = {
   publicProfile: () =>
-    apiQuery<BrandingProfile>('/api/public/v1/branding', {
-      unauthenticated: true,
-      // Revalidate the public ETag so “save and apply” is visible immediately
-      // without throwing away the browser's cached response body.
-      cache: 'no-cache'
-    }),
+    hasMobileNativeCarrier()
+      ? Promise.resolve(defaultBrandingProfile)
+      : apiQuery<BrandingProfile>('/api/public/v1/branding', {
+          unauthenticated: true,
+          // Revalidate the public ETag so “save and apply” is visible immediately
+          // without throwing away the browser's cached response body.
+          cache: 'no-cache'
+        }),
   manageProfile: (hostId?: string) =>
     apiQuery<BrandingProfile>('/api/center/v1/branding', {
       query: hostId ? { hostId } : undefined

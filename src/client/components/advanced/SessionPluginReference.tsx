@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Button, Modal, PickerPopover } from '@keeco/components/basic';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ArrowUpRight, Check, X } from 'lucide-react';
@@ -155,7 +156,9 @@ export function SessionPluginReference({
                 ))}
               </ul>
             ) : (
-              <p>{copy(history ? '发送时未记录具体能力。' : '暂无可展示的能力。')}</p>
+              <StatusNotice as="p" tone={history ? 'info' : 'neutral'}>
+                {copy(history ? '发送时未记录具体能力。' : '暂无可展示的能力。')}
+              </StatusNotice>
             )}
           </div>
         </Modal>

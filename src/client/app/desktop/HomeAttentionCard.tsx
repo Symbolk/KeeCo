@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useEffect, useRef, useState } from 'react';
 import { productMeasurements } from '@keeco/shared/telemetry/product';
 import { Link } from 'react-router-dom';
@@ -225,15 +226,17 @@ export function HomeAttentionCard({
           <ArrowUpRight size={13} aria-hidden />
         </Link>
         {todo.decision?.status === 'answered' && (
-          <p role="status">{interfaceCopy('你的选择已保存，正在恢复任务。')}</p>
+          <StatusNotice as="p" tone="loading" role="status">
+            {interfaceCopy('你的选择已保存，正在恢复任务。')}
+          </StatusNotice>
         )}
         {error && (
-          <p className="home-section-status" role="alert">
+          <StatusNotice as="p" tone="error" className="home-section-status" role="alert">
             {error}
             <Button disabled={busy} onClick={() => void onChanged()}>
               {interfaceCopy('刷新')}
             </Button>
-          </p>
+          </StatusNotice>
         )}
       </div>
       <div className="home-attention-actions">

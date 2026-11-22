@@ -111,6 +111,7 @@ export function mobilePeerPlatform(facility: TrustedPeerFacility) {
     return parts.reduce((n, part) => n * 256 + part, 0);
   };
   const platform: PeerPlatform = {
+    defaultDeviceLabel: '我的手机',
     sessionResponseBytes: 196608,
     generateCertificate: async (deviceId) => call('certificate-create', { deviceId }),
     readCertificate: (certificate, now = Date.now()) =>

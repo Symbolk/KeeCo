@@ -532,6 +532,34 @@ describe('isolated cloud-free peer pairing and authorization over real TLS', () 
     await expect(b.command('inspect', { pairingId })).rejects.toThrow('peer_tls_connection_failed');
   });
 
+  it('keeps both pairings and their original grants when a phone receives a fresh code after a port change', async () => {
+    const phone = await host('手机'),
+      pc = await host('电脑'),
+      second = await host('鸿蒙');
+    const first = await connected(pc, phone);
+    const other = await connected(second, phone);
+    const originalGrant = await grant(pc, first.pairingId);
+    const before = await pc.status();
+    await pc.command('configure', { ...before.settings, label: '电脑', port: 0, enabled: true });
+    const after = await pc.status();
+    expect(after.endpoint).not.toBe(before.endpoint);
+    const { qrCode } = await pc.command<{ qrCode: string }>('invite');
+    for (let i = 0; i < 2; i++) {
+      expect(await phone.command('join', { code: qrCode })).toEqual({ pairingId: first.pairingId });
+    }
+    expect((await phone.status()).pairs.map((p) => p.id).sort()).toEqual(
+      [first.pairingId, other.pairingId].sort()
+    );
+    expect((await phone.trust.pair(first.pairingId)).endpoint).toBe(after.endpoint);
+    expect((await pc.status()).pairs[0]?.grants.map((g) => g.id)).toEqual([originalGrant.id]);
+    await expect(phone.command('inspect', { pairingId: first.pairingId })).resolves.toMatchObject({
+      label: '电脑'
+    });
+    await expect(
+      phone.command('check-connection', { pairingId: other.pairingId })
+    ).resolves.toMatchObject({ label: '鸿蒙' });
+  });
+
   it('updates a changed peer endpoint only after the pinned certificate proves the original paired identity', async () => {
     const a = await host('A'),
       b = await host('B'),

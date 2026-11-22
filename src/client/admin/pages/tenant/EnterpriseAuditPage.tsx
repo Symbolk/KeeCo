@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
@@ -68,13 +69,15 @@ function Notice({
   description: string;
 }) {
   return (
-    <div
+    <StatusNotice
+      as="div"
+      tone={tone === 'info' ? 'info' : 'error'}
       className={`keeco-policy-notice${tone === 'warning' ? '' : ` keeco-policy-notice--${tone}`}`}
       role={tone === 'info' ? 'status' : 'alert'}
     >
       <strong>{title}</strong>
       <p>{description}</p>
-    </div>
+    </StatusNotice>
   );
 }
 
@@ -264,7 +267,9 @@ export default function EnterpriseAuditPage() {
               <Notice tone="info" title="没有这条记录" description="当前企业下没有这条审计记录。" />
             )
           ) : (
-            <p role="status">读取中</p>
+            <StatusNotice as="p" tone="loading" role="status">
+              读取中
+            </StatusNotice>
           )
         ) : list.isSuccess ? (
           rows.length === 0 ? (
@@ -354,7 +359,9 @@ export default function EnterpriseAuditPage() {
             </>
           )
         ) : (
-          <p role="status">读取中</p>
+          <StatusNotice as="p" tone="loading" role="status">
+            读取中
+          </StatusNotice>
         )}
       </section>
     </ProPageContainer>

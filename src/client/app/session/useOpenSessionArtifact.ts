@@ -1,7 +1,6 @@
 import { useSessionApi } from './SessionAccess';
 import { useCallback, useEffect, useRef } from 'react';
 import type { PreviewFile } from '@keeco/plugins/documents/client/OfficePreview';
-import { artifactKind } from '../../shared/domain/artifactPayload';
 
 export type OpenSessionArtifact = (
   resourceId: string,
@@ -47,12 +46,7 @@ export function useOpenSessionArtifact(options: {
     try {
       const description = await describeSessionResource(current.sessionId, resourceId, versionRef);
       if (!valid()) return;
-      if (
-        description.documentId &&
-        ['word', 'sheet', 'slides', 'pdf'].includes(
-          artifactKind(description.name, description.mediaType)
-        )
-      ) {
+      if (description.documentId) {
         // The editor separately authorizes access to the current document.
         // A rejected open must not silently substitute an old snapshot.
         await current.openDocument({

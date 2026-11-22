@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { localizedAssetField } from '@keeco/contracts';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -330,7 +331,9 @@ function WorkflowReleaseRunForViewer({
       {!intent && !trigger ? (
         <p>{interfaceCopy('此版本未配置手动启动入口。')}</p>
       ) : !intent && !schema ? (
-        <p>{interfaceCopy('无法读取此版本的输入要求。')}</p>
+        <StatusNotice as="p" tone="warning">
+          {interfaceCopy('无法读取此版本的输入要求。')}
+        </StatusNotice>
       ) : (
         <Space orientation="vertical" style={{ width: '100%' }}>
           {triggers.length > 1 ? (
@@ -378,7 +381,19 @@ function WorkflowReleaseRunForViewer({
           ))}
           {intent?.executionId ? (
             <>
-              <p role="status">
+              <StatusNotice
+                as="p"
+                tone={
+                  terminal.has(execution.data?.status ?? '')
+                    ? execution.data?.status === 'succeeded'
+                      ? 'neutral'
+                      : 'info'
+                    : execution.isError
+                      ? 'error'
+                      : 'loading'
+                }
+                role="status"
+              >
                 {terminal.has(execution.data?.status ?? '')
                   ? execution.data?.status === 'succeeded'
                     ? interfaceCopy('运行已结束，尚未读取到对应会话。')
@@ -386,7 +401,7 @@ function WorkflowReleaseRunForViewer({
                   : execution.isError
                     ? interfaceCopy('运行状态读取失败，请重试。')
                     : interfaceCopy('正在打开会话…')}
-              </p>
+              </StatusNotice>
               {execution.data && !terminal.has(execution.data.status) && (
                 <Button
                   disabled={busy || execution.data.status === 'cancelling'}

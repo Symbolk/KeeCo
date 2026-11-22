@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { PageHeader, ListRow } from '@keeco/components/advanced/PageSkeletons';
 import { Alert, Button, Input, Select, Spin } from '@keeco/components/basic';
 import { ApiError } from '@keeco/shared/api/errors';
@@ -244,7 +245,9 @@ function Governance({ tenantId, subject }: { tenantId: string; subject: string |
                 ))}
               </div>
             ) : (
-              <p role="status">{activeFilters ? '没有匹配的插件' : '当前服务暂无可见插件'}</p>
+              <StatusNotice as="p" tone="neutral" role="status">
+                {activeFilters ? '没有匹配的插件' : '当前服务暂无可见插件'}
+              </StatusNotice>
             )}
             <footer>
               当前服务 · {visible.length} 个插件{' '}

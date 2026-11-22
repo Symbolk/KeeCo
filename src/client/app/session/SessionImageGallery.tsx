@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useRef, useState, type KeyboardEvent } from 'react';
 import { ChevronLeft, ChevronRight, Image as ImageIcon } from 'lucide-react';
 import { IconButton, Modal } from '@keeco/components/basic';
@@ -29,11 +30,15 @@ function Photo({ photo, thumbnail = false }: { photo: GalleryPhoto; thumbnail?: 
     return thumbnail ? (
       <ImageIcon aria-hidden />
     ) : (
-      <p role="status">
+      <StatusNotice
+        as="p"
+        tone={tooLarge ? 'warning' : resolved.error != null ? 'error' : url ? 'warning' : 'loading'}
+        role="status"
+      >
         {tooLarge
           ? copy('文件超过当前预览大小限制，无法渲染。')
           : (resolved.error ?? (url ? copy('图片无法显示') : copy('正在读取附件…')))}
-      </p>
+      </StatusNotice>
     );
   return (
     <img

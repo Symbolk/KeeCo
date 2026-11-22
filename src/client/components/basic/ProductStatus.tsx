@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ContentState } from './ContentState';
+import { StateIcon } from './StatusNotice';
 
 type Status = { label: string; tone?: 'error' | 'warning'; busy?: boolean };
 const vocabulary = {
@@ -103,7 +104,10 @@ export function ProductStatus({
       />
     );
   return (
-    <span data-product-status={`${domain}:${value}`}>
+    <span className="product-status" data-product-status={`${domain}:${value}`}>
+      {(status.tone || status.busy) && (
+        <StateIcon tone={status.busy ? 'loading' : status.tone} size={14} />
+      )}
       <span>{status.label}</span>
       {description && (
         <>

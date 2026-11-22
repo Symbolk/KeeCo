@@ -1,3 +1,4 @@
+import { coreFilePermissions } from './core-file-permissions.js';
 import { shippedPermissionDefinitions } from '@keeco/plugins/composition';
 import type { WebPluginAdmission } from './web-plugin-admission.js';
 import { TodoError } from '@keeco/plugins/todos';
@@ -12,6 +13,7 @@ import { type SessionApplicationGuard } from './session-application-policy.js';
 import { registerApplicationSettingsRoutes } from './application-permissions.js';
 
 const definitions = shippedPermissionDefinitions('web');
+const webFileCapabilities = coreFilePermissions('web').map((permission) => permission.id);
 type Domain = string;
 type PolicyDomain = Domain;
 
@@ -27,11 +29,13 @@ export function webPluginPolicy(pool: Pool, plugins: WebPluginAdmission) {
         statusCode: 403,
         applicationPublicMessage: '当前凭据无权访问此应用。'
       });
-    if (!required.every((id) => definitions[domain]?.some((p) => p.id === id)))
+    const declared =
+      domain === 'files' ? webFileCapabilities : definitions[domain]?.map((p) => p.id);
+    if (!required.every((id) => (declared as readonly string[] | undefined)?.includes(id)))
       throw Object.assign(new Error('undeclared_application_permission'), { statusCode: 403 });
-    const use = await plugins.resolve(proof, domain);
+    const use = domain === 'files' ? null : await plugins.resolve(proof, domain);
     return async (db: Pool | PoolClient, lock: boolean) => {
-      await plugins.check(db, use, lock);
+      if (use) await plugins.check(db, use, lock);
       const identity = await readResourceIdentity(
         db,
         { account: proof, ...(user ? { user } : {}) },

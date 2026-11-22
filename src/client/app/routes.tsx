@@ -52,6 +52,7 @@ import { SettingsCenter } from './settings/SettingsCenter';
 import { isSettingsManagedPath } from './settings/settingsNavigation';
 import { ResourcesCenter } from './workspace/ResourcesCenter';
 import { profileRoutes } from './settings/profileRoutes';
+import { ProjectSessionEntry } from './session/ProjectSessionEntry';
 
 const CompanionWidget = lazy(() => import('./companion/CompanionWidget'));
 const AppLayout = appLayoutRoute.Component;
@@ -71,6 +72,7 @@ const LegacySessionRedirect = lazy(() => import('./session/LegacySessionRedirect
 const DesktopWorkspace = lazy(() => import('./workspace/DesktopWorkspace'));
 const DesktopHomePage = lazy(() => import('./desktop/DesktopHomePage'));
 const AutomationPage = lazy(() => import('./pages/AutomationPage'));
+const ProjectsPage = lazy(() => import('./session/ProjectsPage'));
 const CapabilitiesPage = lazy(() => import('./pages/CapabilitiesPage'));
 const MarketAuthoringPage = lazy(() => import('./pages/MarketAuthoringPage'));
 const AgentWorkspacePage = lazy(() => import('./pages/AgentWorkspacePage'));
@@ -136,7 +138,14 @@ const applicationPageRoutes: RouteObject[] = [
     path: '/session',
     element: <SessionLayout />,
     children: [
-      { index: true, element: <SessionPage /> },
+      {
+        index: true,
+        element: (
+          <ProjectSessionEntry>
+            <SessionPage />
+          </ProjectSessionEntry>
+        )
+      },
       { path: 'agenda', element: <MeetingAgendaPage /> },
       { path: 'companion', element: <PersonalCompanionEntry /> },
       { path: ':sessionId', loader: preloadSessionRoute, element: <SessionPage /> }
@@ -144,7 +153,7 @@ const applicationPageRoutes: RouteObject[] = [
   },
   { path: '/matters', element: <MattersPage /> },
   { path: '/contacts', element: <PersonalContactsPage /> },
-  { path: '/projects', element: <Navigate to="/session?navigation=projects" replace /> },
+  { path: '/projects', element: <ProjectsPage /> },
   { path: '/matter', element: <MatterPage /> },
   { path: '/automations', element: <AutomationPage /> },
   { path: '/automations/new', element: <AutomationPage /> },

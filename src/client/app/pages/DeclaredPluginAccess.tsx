@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
   PluginConnectionMessage,
   PluginConnectionSection,
@@ -311,7 +312,19 @@ function DeclaredPluginAccess(props: AccessProps & { onClose: () => void }) {
             onChange={(e) => setExpiry(e.target.value)}
           />
         </label>
-        <p role="status">
+        <StatusNotice
+          as="p"
+          tone={
+            draft || expiry !== null
+              ? 'info'
+              : access.data?.allowed
+                ? valid
+                  ? 'info'
+                  : 'warning'
+                : 'info'
+          }
+          role="status"
+        >
           {copy(
             draft || expiry !== null
               ? '更改待保存'
@@ -321,7 +334,7 @@ function DeclaredPluginAccess(props: AccessProps & { onClose: () => void }) {
                   : '需补充授权'
                 : '待授权'
           )}
-        </p>
+        </StatusNotice>
       </div>
       {connecting !== null && chosen && method && (
         <GenericConnectionDialog
@@ -433,9 +446,9 @@ export function DeclaredPluginConnections({
                 </strong>
                 {!failed &&
                   (pending || !visible.length ? (
-                    <small>
+                    <StatusNotice as="small" tone={pending ? 'loading' : 'warning'}>
                       {copy(pending ? '正在读取账号状态' : live ? '未连接' : '连接服务不可用')}
-                    </small>
+                    </StatusNotice>
                   ) : (
                     visible.map((row) => (
                       <small key={row.connectionId}>
@@ -537,10 +550,10 @@ export function DeclaredPluginConnections({
       })}
       {!management && !installationId && <p>{copy('启用插件后可连接账号。')}</p>}
       {!management && failed && installationId && (
-        <div role="alert" className="plugin-account-row">
+        <StatusNotice as="div" tone="warning" role="alert" className="plugin-account-row">
           <span>{copy('无法读取账号状态')}</span>
           {retry}
-        </div>
+        </StatusNotice>
       )}
       {chosen && (
         <GenericConnectionDialog

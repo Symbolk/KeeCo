@@ -10,6 +10,8 @@ const state = vi.hoisted(() => ({
   isPending: false,
   isFetching: false,
   refetch: vi.fn(),
+  refreshDevice: vi.fn(),
+  refreshingDevices: new Set<string>(),
   data: { groups: [] as RemoteSessionGroup[] }
 }));
 vi.mock('./useRemoteSessionGroups', () => ({ useRemoteSessionGroups: () => state }));
@@ -17,6 +19,8 @@ afterEach(cleanup);
 beforeEach(() => {
   Object.assign(state, { enabled: true, isError: false, isPending: false, isFetching: false });
   state.refetch.mockReset();
+  state.refreshDevice.mockReset();
+  state.refreshingDevices.clear();
   state.data.groups = [
     { deviceId: 'remote', pairingId: 'pair', label: '我的电脑', state: 'unavailable', sessions: [] }
   ];
@@ -28,33 +32,34 @@ function setup(beforeNavigate?: () => boolean) {
   return render(
     <MemoryRouter>
       <Location />
-      <RemoteSessionNavigation refresh={0} beforeNavigate={beforeNavigate} />
+      <RemoteSessionNavigation deviceId="remote" refresh={0} beforeNavigate={beforeNavigate} />
     </MemoryRouter>
   );
 }
 
 it('identifies remote scope, keeps recovery separate from collapse and disables duplicate refresh', () => {
   const view = setup();
-  const group = screen.getByRole('region', { name: '远端设备：我的电脑' });
-  expect(within(group).getByText('远端会话暂不可用')).toBeTruthy();
-  fireEvent.click(within(group).getByRole('button', { name: '远端设备：我的电脑' }));
+  const group = screen.getByRole('region', { name: '我的电脑的会话' });
+  expect(within(group).getByText('暂时无法连接此设备')).toBeTruthy();
   fireEvent.click(within(group).getByRole('button', { name: '刷新' }));
-  expect(state.refetch).toHaveBeenCalledTimes(1);
+  expect(state.refreshDevice).toHaveBeenCalledWith('remote');
   state.isFetching = true;
+  state.refreshingDevices.add('remote');
   view.rerender(
     <MemoryRouter>
-      <RemoteSessionNavigation refresh={0} />
+      <RemoteSessionNavigation deviceId="remote" refresh={0} />
     </MemoryRouter>
   );
   expect(screen.getByRole('button', { name: '正在刷新…' }).hasAttribute('disabled')).toBe(true);
   state.isFetching = false;
+  state.refreshingDevices.clear();
   state.data.groups[0]!.state = 'available';
   view.rerender(
     <MemoryRouter>
-      <RemoteSessionNavigation refresh={0} />
+      <RemoteSessionNavigation deviceId="remote" refresh={0} />
     </MemoryRouter>
   );
-  expect(screen.queryByText('远端会话暂不可用')).toBeNull();
+  expect(screen.queryByText('暂时无法连接此设备')).toBeNull();
 });
 
 it('retains the navigation guard when opening device management', () => {
@@ -72,8 +77,31 @@ it('announces directory failure without dropping already visible device groups',
   state.isError = true;
   setup();
   const warning = screen.getByRole('alert');
-  expect(within(warning).getByText('远端会话读取失败')).toBeTruthy();
+  expect(within(warning).getByText('设备会话读取失败')).toBeTruthy();
   fireEvent.click(within(warning).getByRole('button', { name: '重试' }));
   expect(state.refetch).toHaveBeenCalledOnce();
-  expect(screen.getByRole('region', { name: '远端设备：我的电脑' })).toBeTruthy();
+  expect(screen.getByRole('region', { name: '我的电脑的会话' })).toBeTruthy();
+});
+
+it('renders only the selected device and keeps its original grant in the session link', () => {
+  state.data.groups = ['remote', 'other'].map((deviceId) => ({
+    deviceId,
+    pairingId: deviceId + '-pair',
+    label: deviceId,
+    state: 'available' as const,
+    sessions: [
+      {
+        id: deviceId + '-session',
+        title: deviceId + ' conversation',
+        grantId: deviceId + '-grant',
+        actions: ['read']
+      }
+    ]
+  }));
+  setup();
+  expect(screen.getByRole('link', { name: /remote conversation/ }).getAttribute('href')).toBe(
+    '/session/remote-session?device=remote&pairing=remote-pair&grant=remote-grant'
+  );
+  expect(screen.queryByText('other conversation')).toBeNull();
+  expect(screen.queryByText(/远端设备/)).toBeNull();
 });

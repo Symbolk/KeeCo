@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SecretsBox } from '@keeco/secrets';
 import { AsrEventQueue, type AsrStreamClient } from '@keeco/asr';
+import { InMemoryUsageStore, UsageMeter } from '@keeco/usage';
 import type { QuotaGuard } from '@keeco/quota';
 import type { TraceSink } from '@keeco/model-gateway';
 import {
@@ -19,10 +20,15 @@ afterEach(async () => {
   await Promise.all(closes.splice(0).map((close) => close()));
   vi.useRealTimers();
 });
-async function world() {
+async function world(usageMeter?: UsageMeter, providerDirect = false) {
   const tenantId = newEntityId(),
     userId = newEntityId();
-  const actor = { tenantId, userId, admin: true, managementScope: 'platform' as const };
+  const actor = {
+    tenantId,
+    userId,
+    admin: true,
+    managementScope: providerDirect ? ('own' as const) : ('platform' as const)
+  };
   const store = new InMemoryModelCatalogStore();
   const credentials = new ProviderCredentialResolver(
     new SecretsBox({ masterKey: randomBytes(32).toString('base64') })
@@ -90,6 +96,7 @@ async function world() {
     retryAfterMs: 0
   }));
   const speech = new CatalogSpeechModels({
+    ...(usageMeter ? { usageMeter } : {}),
     store,
     policy,
     credentials,
@@ -110,6 +117,7 @@ async function world() {
     dial,
     trace,
     quota,
+    queue,
     revoke: () => {
       granted = false;
     },
@@ -124,6 +132,41 @@ async function world() {
   };
 }
 
+it('settles the selected ASR catalog model from cumulative provider duration and never relays billing frames', async () => {
+  const ledger = new InMemoryUsageStore();
+  const meter = new UsageMeter(ledger);
+  const w = await world(meter);
+  await w.catalog.updateModel(w.actor, w.model.id, {
+    pricing: {
+      currency: 'CNY',
+      inferencePricing: {
+        [REALTIME_ASR_PROTOCOL]: { unit: 'audio_second', pricePerUnit: '0.00033' }
+      }
+    }
+  });
+  const client = await w.open();
+  await client.sendAudio(Buffer.alloc(3 * 32000));
+  w.queue.push({ kind: 'usage', audioSeconds: 1 });
+  w.queue.push({ kind: 'usage', audioSeconds: 3 });
+  w.queue.push({ kind: 'usage', audioSeconds: 3 });
+  await client.finish();
+  const events = [];
+  for await (const event of client.events()) events.push(event);
+  await client.close();
+  expect(events.map((event) => event.kind)).toEqual(['final', 'ended']);
+  expect(await ledger.list(w.actor.tenantId)).toMatchObject([
+    {
+      modelCatalogId: w.model.id,
+      protocol: REALTIME_ASR_PROTOCOL,
+      measurements: [{ unit: 'audio-second', quantity: '3' }],
+      costDecimal: '0.000990000000'
+    }
+  ]);
+  expect(w.trace.mock.calls.at(-1)?.[0]).toMatchObject({
+    responseSummary: { billedAudioSeconds: 3, costAvailable: true }
+  });
+});
+
 it('refuses DLP-protected audio before opening an uninspectable upstream stream', async () => {
   const h = await world();
   vi.spyOn(h.store, 'getSecurityPolicy').mockResolvedValue(
@@ -135,10 +178,43 @@ it('refuses DLP-protected audio before opening an uninspectable upstream stream'
   await expect(h.speech.open(h.actor, h.model.id)).rejects.toMatchObject({ code: 'asr_invalid' });
   expect(h.dial).not.toHaveBeenCalled();
 });
+
+it.each([false, true])(
+  'keeps provider-direct billing distinct from upstream failure (%s)',
+  async (failed) => {
+    const ledger = new InMemoryUsageStore();
+    const w = await world(new UsageMeter(ledger), true);
+    const client = await w.open();
+    await client.sendAudio(Buffer.alloc(32000));
+    if (failed) {
+      w.queue.push({ kind: 'error', cause: new Error('provider rejected audio') });
+      w.queue.end();
+    } else {
+      w.queue.push({ kind: 'usage', audioSeconds: 1 });
+      await client.finish();
+    }
+    for await (const _event of client.events()) {
+      /* drain the real stream wrapper */
+    }
+    await client.close();
+    expect(await ledger.list(w.actor.tenantId)).toMatchObject([
+      { billingMode: 'provider-direct', costMicros: null, status: failed ? 'failed' : 'succeeded' }
+    ]);
+    expect(w.trace.mock.calls.at(-1)?.[0]).toMatchObject({
+      status: failed ? 'failed' : 'succeeded',
+      errorReason: failed ? 'asr_upstream_unavailable' : null,
+      responseSummary: { providerDirect: true, billedAudioSeconds: failed ? null : 1 }
+    });
+  }
+);
 it('uses the catalog capability and enterprise policy without polluting language selection or exposing secrets', async () => {
   const w = await world();
   expect((await w.speech.list(w.actor)).map((item) => item.modelId)).toEqual([w.model.id]);
   expect(JSON.stringify(await w.speech.list(w.actor))).not.toContain('isolated-secret');
+  expect((await w.speech.list(w.actor))[0]).toMatchObject({
+    modelTypes: ['audio'],
+    modelFeatures: ['realtime-transcription']
+  });
   expect((await w.catalog.listModelsForUser(w.actor, 'execution')).map((item) => item.id)).toEqual([
     w.text.id
   ]);

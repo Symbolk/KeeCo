@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { DocumentOperationSettings } from '@keeco/plugins/documents/client/OfficeReferenceSettings';
 import { useSettingsLayout } from '@keeco/components/advanced/SettingsLayout';
@@ -16,7 +17,8 @@ import { useAuthChallenge } from '@keeco/shared/auth/authChallengeContext';
 import { languageOptions, type LanguageCode } from '@keeco/shared/domain/i18n';
 import { AppearanceSettings } from '@keeco/components/advanced';
 import { Button, Select } from '@keeco/components/basic';
-import { Settings } from 'lucide-react';
+import { ArrowUpRight, BookOpen, History, Settings } from 'lucide-react';
+import logoMarkUrl from '../../shared/assets/logo-mark.png';
 import { SettingsSection } from '@keeco/components/advanced/PageSkeletons';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -33,7 +35,7 @@ import {
 } from '../pages/userTaskDefaults';
 import { useAppSitePreferences } from '../sitePreferences';
 import './UserTaskDefaultsSettings.css';
-import { VoiceInputSettings } from '@keeco/plugins/speech/client/VoiceInputSettings';
+import { SlotOutlet } from '@keeco/components/advanced/PluginSurface';
 import { DesktopUpdateButton } from '../components/DesktopUpdateButton';
 import { readHostBridge } from '../../shared/host/hostBridge';
 import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
@@ -219,7 +221,11 @@ export function UserTaskDefaultsSettingsPage({ section = 'all' }: { section?: st
               >
                 {(show('general') || section === 'appearance') && <HomeLayoutSettings />}
               </AppearanceSettings>
-              {languageError ? <p role="alert">{t('errors.language_save_failed')}</p> : null}
+              {languageError ? (
+                <StatusNotice as="p" tone="error" role="alert">
+                  {t('errors.language_save_failed')}
+                </StatusNotice>
+              ) : null}
             </SettingsSection>
           </>
         )}
@@ -299,9 +305,9 @@ export function UserTaskDefaultsSettingsPage({ section = 'all' }: { section?: st
                     />
                   </AppearanceRow>
                   {preferenceSaveError && (
-                    <p role="alert">
+                    <StatusNotice as="p" tone="error" role="alert">
                       {interfaceCopy('偏好尚未保存，当前仅临时生效。请检查本机存储后重新选择。')}
-                    </p>
+                    </StatusNotice>
                   )}
                 </>
               )}
@@ -333,7 +339,14 @@ export function UserTaskDefaultsSettingsPage({ section = 'all' }: { section?: st
                 {signedIn ? (
                   <>
                     <h2 className="app-settings-subheading">{interfaceCopy('语音输入')}</h2>
-                    <VoiceInputSettings key={user?.id} showIntro={false} />
+                    <SlotOutlet
+                      name="plugin.settings"
+                      entryKey="speech"
+                      owner={{ scopeKey: user?.id ?? 'voice-settings' }}
+                      fallback={
+                        <p role="status">{interfaceCopy('请在插件中启用语音与录制能力。')}</p>
+                      }
+                    />
                   </>
                 ) : (
                   <SignedOutSettingsHint label={interfaceCopy('语音输入')} />
@@ -341,24 +354,21 @@ export function UserTaskDefaultsSettingsPage({ section = 'all' }: { section?: st
               </section>
             )}
             {show('performance') && signedIn && localPerformanceAvailable && (
-              <section
-                id="settings-performance"
-                className="app-settings-section general-settings-card"
-                aria-label={interfaceCopy('性能与存储')}
+              <SettingsSection
+                title={interfaceCopy('性能与存储')}
+                className="general-settings-card"
               >
-                <h2 className="app-settings-subheading">{interfaceCopy('性能与存储')}</h2>
-                <LocalPerformanceSettings />
-              </section>
+                <div id="settings-performance">
+                  <LocalPerformanceSettings />
+                </div>
+              </SettingsSection>
             )}
           </>
         )}
         {show('about') && (
-          <section
-            className="app-settings-section keeco-appearance"
-            aria-label={interfaceCopy('应用信息')}
-          >
+          <SettingsSection title={interfaceCopy('版本与帮助')} className="general-settings-card">
             <AboutSettingsPanel />
-          </section>
+          </SettingsSection>
         )}
       </div>
       {confirmFullAccess ? (
@@ -379,45 +389,62 @@ function AboutSettingsPanel() {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const desktop = Boolean(readHostBridge());
+  const resources = [
+    {
+      icon: BookOpen,
+      title: interfaceCopy('产品文档'),
+      description: interfaceCopy('使用手册与功能说明'),
+      href: '/docs/app/'
+    },
+    {
+      icon: History,
+      title: interfaceCopy('更新记录'),
+      description: interfaceCopy('版本变更与改进'),
+      href: '/docs/app/changelog'
+    }
+  ];
   return (
-    <>
-      <AppearanceRow id="settings-about" title={interfaceCopy('关于 KeeCo')}>
-        <div className="general-settings-version">
-          {desktop ? (
-            <DesktopUpdateButton details />
-          ) : (
-            <>
-              <span>
-                {appVersion
-                  ? interfaceCopy('版本 {{v0}}', { v0: appVersion })
-                  : interfaceCopy('版本信息暂不可用')}
-              </span>
-              <Link to="/download">{interfaceCopy('下载应用')}</Link>
-            </>
-          )}
+    <div className="about-settings" id="settings-about">
+      <div className="about-settings-identity">
+        <img className="about-settings-logo" src={logoMarkUrl} alt="" />
+        <div className="about-settings-name">
+          <strong>KeeCo</strong>
+          <span>{interfaceCopy('桌面与网页端的个人智能体应用')}</span>
         </div>
-      </AppearanceRow>
-      <AppearanceRow title={interfaceCopy('产品文档')}>
-        <a
-          className="general-settings-link"
-          href="/docs/app/"
-          target="_blank"
-          rel="noreferrer"
-          aria-label={interfaceCopy('产品文档')}
-        >
-          {interfaceCopy('查看文档')}
-        </a>
-      </AppearanceRow>
-      <AppearanceRow title={interfaceCopy('更新记录')}>
-        <a
-          className="general-settings-link"
-          href="/docs/app/changelog"
-          aria-label={interfaceCopy('更新记录')}
-        >
-          {interfaceCopy('查看记录')}
-        </a>
-      </AppearanceRow>
-    </>
+      </div>
+      <section className="about-settings-update" aria-label={interfaceCopy('关于 KeeCo')}>
+        <span className="about-settings-update-label">{interfaceCopy('版本与更新')}</span>
+        {desktop ? (
+          <DesktopUpdateButton details />
+        ) : (
+          <span className="about-settings-update-value">
+            {appVersion ? (
+              <span>{interfaceCopy('版本 {{v0}}', { v0: appVersion })}</span>
+            ) : (
+              <span>{interfaceCopy('版本信息暂不可用')}</span>
+            )}
+            <Link to="/download">{interfaceCopy('下载应用')}</Link>
+          </span>
+        )}
+      </section>
+      <div className="about-settings-resources">
+        <h3>{interfaceCopy('帮助资源')}</h3>
+        <ul className="settings-resource-links">
+          {resources.map((resource) => (
+            <li key={resource.href}>
+              <a href={resource.href} target="_blank" rel="noreferrer" aria-label={resource.title}>
+                <resource.icon size={16} aria-hidden="true" />
+                <span>
+                  <strong>{resource.title}</strong>
+                  <small>{resource.description}</small>
+                </span>
+                <ArrowUpRight size={14} aria-hidden="true" className="about-settings-arrow" />
+              </a>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
   );
 }
 

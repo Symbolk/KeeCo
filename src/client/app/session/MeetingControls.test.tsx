@@ -1,7 +1,10 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { RecordingTestHost } from '../../../../packages/plugins/src/modules/speech/client/RecordingTestHost';
+import type { ReactNode } from 'react';
+const render = (node: ReactNode) => renderView(node, { wrapper: RecordingTestHost });
+import { fireEvent, render as renderView, screen, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { MeetingControls } from '../../../../packages/plugins/src/modules/meeting/client/surfaces';
-import type { UnifiedMeeting } from './useUnifiedMeeting';
+import type { UnifiedMeeting } from '@keeco/plugins/meeting/client';
 import { emptyMeetingDraft } from '@keeco/contracts';
 
 function meeting(overrides: Partial<UnifiedMeeting> = {}): UnifiedMeeting {
@@ -33,16 +36,14 @@ it('searches transcription models by source and selects with the keyboard', asyn
   const m = meeting();
   render(<MeetingControls meeting={m} />);
   fireEvent.click(await screen.findByRole('button', { name: '会议设置' }));
-  const input = await screen.findByRole('combobox', { name: '转写模型' });
+  const input = await screen.findByRole('combobox', { name: '默认语音模型' });
   fireEvent.mouseDown(input);
   fireEvent.change(input, { target: { value: '团队' } });
-  await screen.findByText('团队语音服务');
+  await screen.findByText('实时语音识别 · 团队语音服务');
   expect(screen.queryByText('快速转写')).toBeNull();
   fireEvent.keyDown(input, { key: 'ArrowDown', keyCode: 40 });
   fireEvent.keyDown(input, { key: 'Enter', keyCode: 13 });
-  await waitFor(() =>
-    expect(m.setTranscriptionModel).toHaveBeenCalledWith('speech-one', expect.anything())
-  );
+  await waitFor(() => expect(m.setTranscriptionModel).toHaveBeenCalledWith('speech-one'));
 });
 
 it('refreshes the catalog inside the picker and preserves an unavailable selection', async () => {
@@ -50,7 +51,7 @@ it('refreshes the catalog inside the picker and preserves an unavailable selecti
   render(<MeetingControls meeting={m} />);
   fireEvent.click(await screen.findByRole('button', { name: '会议设置' }));
   expect(await screen.findByText('所选模型暂不可用')).toBeTruthy();
-  fireEvent.mouseDown(screen.getByRole('combobox', { name: '转写模型' }));
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: '默认语音模型' }));
   fireEvent.click(await screen.findByRole('button', { name: '刷新转写模型' }));
   expect(m.refreshSpeechModels).toHaveBeenCalledOnce();
   expect(m.setTranscriptionModel).not.toHaveBeenCalled();
@@ -61,7 +62,7 @@ it('locks model changes while recording and keeps pause available', async () => 
   render(<MeetingControls meeting={m} />);
   fireEvent.click(await screen.findByRole('button', { name: '会议设置' }));
   expect(
-    ((await screen.findByRole('combobox', { name: '转写模型' })) as HTMLInputElement).disabled
+    ((await screen.findByRole('combobox', { name: '默认语音模型' })) as HTMLInputElement).disabled
   ).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: 'Close' }));
   fireEvent.click(screen.getByRole('button', { name: '暂停' }));
@@ -90,28 +91,29 @@ it('does not offer a misleading save retry after a speech failure when all captu
 });
 
 it('offers an in-session repair for missing speech configuration and a distinct start retry', async () => {
-  const configure = vi.fn();
-  const m = meeting({ speechConfiguration: 'browser', startError: '连接失败' });
-  render(<MeetingControls meeting={m} onConfigureSpeech={configure} />);
-  await screen.findByText('会议转写需要流式语音服务');
-  fireEvent.click(screen.getByRole('button', { name: '配置语音' }));
-  expect(configure).toHaveBeenCalledOnce();
+  const m = meeting({ startError: '连接失败' });
+  render(<MeetingControls meeting={m} />);
+  await screen.findByText('请先选择默认语音模型');
+  fireEvent.click(screen.getByRole('button', { name: '选择模型' }));
+  await screen.findByRole('combobox', { name: '默认语音模型' });
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
   fireEvent.click(screen.getByRole('button', { name: '重试录音' }));
   expect(m.start).toHaveBeenCalledOnce();
   expect(screen.queryByRole('button', { name: '重试保存' })).toBeNull();
 });
 
 it('keeps the configuration action disabled during capture and does not require personal credentials for a catalog model', async () => {
-  const configure = vi.fn();
   const m = meeting({
     recording: true,
-    speechConfiguration: 'missing',
     transcriptionModel: 'speech-one'
   });
-  render(<MeetingControls meeting={m} onConfigureSpeech={configure} />);
+  render(<MeetingControls meeting={m} />);
   fireEvent.click(await screen.findByRole('button', { name: '会议设置' }));
-  const button = await screen.findByRole('button', { name: '会议语音设置' });
-  expect((button as HTMLButtonElement).disabled).toBe(true);
+  expect(
+    ((await screen.findByRole('combobox', { name: '默认语音模型' })) as HTMLInputElement).disabled
+  ).toBe(true);
+  expect(screen.queryByRole('button', { name: '会议语音设置' })).toBeNull();
+  expect(screen.queryByText('默认语音模型设置')).toBeNull();
   expect(screen.queryByText('尚未配置个人语音服务')).toBeNull();
 });
 
@@ -173,4 +175,15 @@ it('lets the user cancel unanswered audio permission without starting or ending 
   expect(m.cancelAudioRequest).toHaveBeenCalledOnce();
   expect(m.start).not.toHaveBeenCalled();
   expect(m.stop).not.toHaveBeenCalled();
+});
+
+it('shows saving as progress and offers recovery only when pending audio remains afterward', async () => {
+  const m = meeting({ busy: true, audioPending: 1, retry: vi.fn() });
+  const view = render(<MeetingControls meeting={m} />);
+  expect(await screen.findByText('正在保存录音…')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '恢复保存' })).toBeNull();
+  view.rerender(<MeetingControls meeting={{ ...m, busy: false }} />);
+  expect(await screen.findByText('1 段录音待恢复保存')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '恢复保存' }));
+  expect(m.retry).toHaveBeenCalledOnce();
 });

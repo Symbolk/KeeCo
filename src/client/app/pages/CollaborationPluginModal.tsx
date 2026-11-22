@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { CatalogLayout } from '@keeco/components/advanced/CatalogItem';
@@ -457,7 +458,9 @@ export function CollaborationPluginPanel({
         (pinnedOrchestrators.length || selectedTools.length) &&
         !visiblePinnedOrchestrators.length &&
         !visibleSelectedTools.length ? (
-          <p className="collaboration-plugin-group__empty">{interfaceCopy('暂无匹配插件')}</p>
+          <StatusNotice as="p" tone="neutral" className="collaboration-plugin-group__empty">
+            {interfaceCopy('暂无匹配插件')}
+          </StatusNotice>
         ) : null}
 
         {plugins.data &&
@@ -468,11 +471,11 @@ export function CollaborationPluginPanel({
         !pinnedOrchestrators.length &&
         !currentCordisPlugins.length ? (
           <div className="collaboration-plugin-drawer__empty">
-            <span>
+            <StatusNotice as="span" tone="neutral">
               {readOnly
                 ? interfaceCopy('本轮没有记录到执行插件')
                 : interfaceCopy('暂无可调整的插件')}
-            </span>
+            </StatusNotice>
           </div>
         ) : null}
       </main>
@@ -652,9 +655,9 @@ function PluginGroup({
                   />
                 ))
               ) : (
-                <p className="collaboration-plugin-group__empty">
+                <StatusNotice as="p" tone="neutral" className="collaboration-plugin-group__empty">
                   {search ? interfaceCopy('暂无匹配插件') : interfaceCopy('暂无')}
-                </p>
+                </StatusNotice>
               )}
             </div>
           </CatalogLayout>
@@ -696,9 +699,9 @@ function PluginGroup({
                   />
                 ))
               ) : (
-                <p className="collaboration-plugin-group__empty">
+                <StatusNotice as="p" tone="neutral" className="collaboration-plugin-group__empty">
                   {search ? interfaceCopy('暂无匹配插件') : interfaceCopy('暂无')}
-                </p>
+                </StatusNotice>
               )}
             </div>
           </CatalogLayout>

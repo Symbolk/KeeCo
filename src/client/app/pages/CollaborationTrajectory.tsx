@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
@@ -222,9 +223,9 @@ export function CollaborationTrajectory({
           );
         })
       ) : (
-        <p className="collaboration-trajectory__empty">
+        <StatusNotice as="p" tone="neutral" className="collaboration-trajectory__empty">
           {interfaceCopy('当前会话还没有可展示的执行记录。')}
-        </p>
+        </StatusNotice>
       )}
     </section>
   );

@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { ProviderMark } from '@keeco/components/advanced/ProviderConnectionFields';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { ContentState } from '@keeco/components/basic/ContentState';
@@ -336,7 +337,7 @@ export default function ModelSpecsPage() {
           </span>
         </div>
         {requestedId && !view && !rows.some((row) => row.id === requestedId) && (
-          <div className="keeco-model-locate" role="status">
+          <StatusNotice as="div" tone="neutral" className="keeco-model-locate" role="status">
             <span>
               {catalogKnown ? `当前筛选没有 ${requestedId}` : `未找到标准资产 ${requestedId}`}
             </span>
@@ -349,7 +350,7 @@ export default function ModelSpecsPage() {
                 显示该资产
               </Button>
             )}
-          </div>
+          </StatusNotice>
         )}
         <Table<CommunityModelAsset>
           rowKey="id"
@@ -499,7 +500,9 @@ export default function ModelSpecsPage() {
               <AssetDetail asset={selected} view={view} onView={(next) => update({ view: next })} />
             ) : (
               <div className="keeco-resource-stack" data-asset-id={requestedId}>
-                <p className="keeco-model-muted">未找到标准资产</p>
+                <StatusNotice as="p" tone="info" className="keeco-model-muted">
+                  未找到标准资产
+                </StatusNotice>
                 <p className="keeco-model-asset-id">{requestedId}</p>
               </div>
             )}

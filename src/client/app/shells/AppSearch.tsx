@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import type { InputRef } from '@keeco/components/basic';
 import { Button, Modal } from '@keeco/components/basic';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -238,11 +239,13 @@ export function AppSearch({
           {!signedIn ? (
             <GuestAccessEmpty description={t('auth.searchAfterLogin')} />
           ) : searching && sections.length === 0 ? (
-            <p className="app-app-search-empty">{interfaceCopy('正在搜索…')}</p>
+            <StatusNotice as="p" tone="loading" className="app-app-search-empty">
+              {interfaceCopy('正在搜索…')}
+            </StatusNotice>
           ) : sections.length === 0 ? (
-            <p className="app-app-search-empty">
+            <StatusNotice as="p" tone="neutral" className="app-app-search-empty">
               {query ? interfaceCopy('没有匹配的会话或集市结果') : interfaceCopy('暂无最近会话')}
-            </p>
+            </StatusNotice>
           ) : (
             sections.map((section) => {
               const Icon = sectionIcons[section.kind];

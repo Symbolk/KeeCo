@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { useAuth } from '@keeco/shared/auth';
 import { useCompanionMeetings, companionMeetingLabel } from '../companion/meetingActivity';
@@ -62,7 +63,7 @@ export function PersonalCompanionPanel({ sessionId }: { sessionId: string }) {
         </Link>
       ))}
       {error && (
-        <p role="alert">
+        <StatusNotice as="p" tone="error" role="alert">
           {error}{' '}
           <ControlButton
             className="sess-text-button"
@@ -70,7 +71,7 @@ export function PersonalCompanionPanel({ sessionId }: { sessionId: string }) {
           >
             {interfaceCopy('重试')}
           </ControlButton>
-        </p>
+        </StatusNotice>
       )}
     </section>
   );

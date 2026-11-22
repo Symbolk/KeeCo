@@ -1,9 +1,12 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useCatalogClipboard } from './FileCatalogClipboard';
+import { apiQuery } from '@keeco/shared/api';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Input, Modal, type MenuProps } from '@keeco/components/basic';
 import { IconButton } from '@keeco/components/basic/Controls';
-import { FolderPlus, FilePlus } from 'lucide-react';
+import { FolderOpen, FolderPlus, FilePlus } from 'lucide-react';
 import {
   FileNavigator,
   type ExplorerEntry
@@ -18,20 +21,34 @@ import { FILE_CATALOG_CHANGED, useFileCatalogOperation } from './fileCatalogOper
 import { downloadFileEntry } from '@keeco/plugins/documents/client/FileDownloadButton';
 import type { FileSystemAction } from './FileSystemExplorer';
 import { useFileReadOnlyPresentation } from '../../shared/hooks/useFileReadOnlyPresentation';
-import { EditorDraftScope } from '@keeco/plugins/documents/client/editorDraftStorage';
+import { AuthContext } from '@keeco/shared/auth/AuthContext';
+import { fileNavigationOwner } from '@keeco/components/advanced/fileExplorer/fileNavigationStorage';
 
-type Entry = ExplorerEntry & { file: FileEntry };
+type Entry = ExplorerEntry & { file: FileEntry; parentPath?: string };
 const treeEntry = (file: FileEntry): Entry => ({
   key: fileEntryKey(file),
   name: file.name,
+  mediaType: file.mediaType,
   folder: file.kind === 'folder',
   file
 });
-export function PersonalFileTree() {
+type ReadingFile = Pick<FileEntry, 'kind' | 'id'> & { parentId?: string | null | undefined };
+export function PersonalFileTree({
+  readingFile,
+  previewEntry,
+  onPreview,
+  onDismissPreview
+}: {
+  readingFile?: ReadingFile;
+  previewEntry?: FileEntry | undefined;
+  onPreview?: (entry: FileEntry, parentPath: string) => void;
+  onDismissPreview?: () => void;
+} = {}) {
   useInterfaceLanguage();
   const readOnly = useFileReadOnlyPresentation();
-  const scope = useContext(EditorDraftScope);
+  const scope = fileNavigationOwner(useContext(AuthContext)?.user);
   const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
   const folderId = params.get('folderId') ?? '';
   const open = useFileOpen();
   const navigation = useFileBrowserNavigation();
@@ -39,7 +56,7 @@ export function PersonalFileTree() {
   const [revision, setRevision] = useState(0);
   const [reveal, setReveal] = useState<Entry[]>([]);
   const [ready, setReady] = useState(false);
-  const canEdit = ready && !readOnly;
+  const canEdit = ready && !readOnly && !readingFile;
   const [dialog, setDialog] = useState<{
     action: FileSystemAction;
     entry?: Entry;
@@ -48,7 +65,7 @@ export function PersonalFileTree() {
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [clipboard, setClipboard] = useState<{ entry: Entry; cut: boolean }>();
+  const [clipboard, setClipboard] = useCatalogClipboard();
   const working = useRef(false);
   useEffect(() => {
     const refresh = () => setRevision((value) => value + 1);
@@ -57,18 +74,66 @@ export function PersonalFileTree() {
   }, []);
   const load = useCallback(async (parent: Entry | null, signal: AbortSignal) => {
     const entries: Entry[] = [];
-    for (let offset = 0; ; offset += 100) {
-      const result = await readFileDirectory(parent?.file.id ?? '', offset, signal);
+    for (let offset = 0; ;) {
+      const result = await readFileDirectory(parent?.file.id ?? '', offset, signal).catch(
+        (reason) => {
+          if (!signal.aborted && !parent) setReady(false);
+          throw reason;
+        }
+      );
       if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
       if (!parent) setReady(result.directoriesReady && result.access?.manage !== false);
-      entries.push(...result.data.map(treeEntry));
+      const parentPath = parent?.pathLabel ?? interfaceCopy('会话产物');
+      entries.push(
+        ...result.data.map((file) => ({
+          ...treeEntry({ ...file, parentId: file.parentId ?? parent?.file.id ?? null }),
+          parentPath,
+          pathLabel: parentPath + ' / ' + file.name
+        }))
+      );
       if (!result.hasMore) break;
       if (!result.data.length || offset >= 100000)
         throw new Error(interfaceCopy('目录过大，无法完整读取'));
+      offset += result.data.length;
     }
     return { entries };
   }, []);
-  const currentParent = navigation?.activeFile?.parentId ?? folderId;
+  const activeFile = readingFile ?? navigation?.activeFile ?? previewEntry;
+  const activeId = activeFile?.id;
+  const activeKind = activeFile?.kind;
+  const parentId = activeFile?.parentId;
+  const [resolvedParent, setResolvedParent] = useState<{
+    id: string;
+    kind: string;
+    parent: string;
+  }>();
+  const resolveParent = !!readingFile && parentId === undefined;
+  useEffect(() => {
+    if (!resolveParent || !activeId || !activeKind) return;
+    const controller = new AbortController();
+    void apiQuery<FileEntry>('/api/v1/files/entry', {
+      query: { kind: activeKind, id: activeId },
+      signal: controller.signal
+    })
+      .then((entry) => {
+        if (!controller.signal.aborted && entry.id === activeId && entry.kind === activeKind)
+          setResolvedParent({ id: activeId, kind: activeKind, parent: entry.parentId ?? '' });
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setResolvedParent(undefined);
+      });
+    return () => controller.abort();
+  }, [resolveParent, activeId, activeKind, revision]);
+  const knownParent =
+    resolvedParent && resolvedParent.id === activeId && resolvedParent.kind === activeKind
+      ? resolvedParent.parent
+      : undefined;
+  const currentParent = activeFile ? (parentId ?? knownParent ?? '') : folderId;
+  function manageFolder(id: string) {
+    const params = new URLSearchParams({ section: 'self' });
+    if (id) params.set('folderId', id);
+    navigate('/files?' + params);
+  }
   useEffect(() => {
     const controller = new AbortController();
     void readFileDirectory(currentParent, 0, controller.signal)
@@ -128,9 +193,32 @@ export function PersonalFileTree() {
       setBusy(false);
     }
   }
+  async function paste(destination: string | null) {
+    if (!clipboard || working.current) return;
+    const source = clipboard;
+    for (const [index, file] of source.items.entries()) {
+      if (!(await run(source.cut ? 'move' : 'copy', treeEntry(file), destination))) {
+        if (index)
+          setClipboard((current) =>
+            current === source ? { ...source, items: source.items.slice(index) } : current
+          );
+        return;
+      }
+    }
+    if (source.cut) setClipboard((current) => (current === source ? undefined : current));
+  }
   function menu(entry: Entry | null, parent: Entry | null): MenuProps['items'] {
     const destination = entry?.folder ? entry.file.id : (parent?.file.id ?? null);
     return [
+      ...(readingFile && (!entry || entry.folder)
+        ? [
+            {
+              key: 'manage-folder',
+              label: interfaceCopy('在资料中管理'),
+              onClick: () => manageFolder(destination ?? '')
+            }
+          ]
+        : []),
       ...(entry && !entry.folder
         ? [
             {
@@ -166,12 +254,12 @@ export function PersonalFileTree() {
                   {
                     key: 'cut',
                     label: interfaceCopy('剪切'),
-                    onClick: () => setClipboard({ entry, cut: true })
+                    onClick: () => setClipboard({ items: [entry.file], cut: true })
                   },
                   {
                     key: 'copy',
                     label: interfaceCopy('复制'),
-                    onClick: () => setClipboard({ entry, cut: false })
+                    onClick: () => setClipboard({ items: [entry.file], cut: false })
                   }
                 ]
               : []),
@@ -179,14 +267,7 @@ export function PersonalFileTree() {
               key: 'paste',
               label: interfaceCopy('粘贴'),
               disabled: !clipboard,
-              onClick: async () => {
-                if (
-                  clipboard &&
-                  (await run(clipboard.cut ? 'move' : 'copy', clipboard.entry, destination))
-                ) {
-                  if (clipboard.cut) setClipboard(undefined);
-                }
-              }
+              onClick: () => void paste(destination)
             },
             ...(entry
               ? [
@@ -214,35 +295,52 @@ export function PersonalFileTree() {
     ];
   }
   const selectedKey = useMemo(
-    () =>
-      navigation?.activeFile
-        ? fileEntryKey(navigation.activeFile)
-        : folderId
-          ? `folder:${folderId}`
-          : undefined,
-    [navigation?.activeFile, folderId]
+    () => (activeFile ? fileEntryKey(activeFile) : folderId ? `folder:${folderId}` : undefined),
+    [activeFile, folderId]
   );
   return (
     <>
       <FileNavigator
+        browseOnClick
+        rootLabel={interfaceCopy('会话产物')}
+        onRoot={
+          readingFile
+            ? undefined
+            : () => {
+                onDismissPreview?.();
+                navigation?.showDirectory();
+                manageFolder('');
+              }
+        }
         label={interfaceCopy('会话产物')}
         expansionScope={scope ? JSON.stringify([scope, 'files']) : undefined}
         load={load}
         revision={revision}
         selectedKey={selectedKey}
         reveal={reveal}
-        onOpen={(entry) => {
-          void open?.(entry.file);
+        onOpen={(entry, preview) => {
+          if (preview && onPreview) {
+            navigation?.showDirectory();
+            onPreview(entry.file, entry.parentPath ?? interfaceCopy('会话产物'));
+          } else {
+            onDismissPreview?.();
+            void open?.(entry.file);
+          }
         }}
-        onFolder={(entry) => {
-          navigation?.showDirectory();
-          const next = new URLSearchParams(params);
-          next.delete('section');
-          next.delete('fileId');
-          next.delete('fileKind');
-          next.set('folderId', entry.file.id);
-          setParams(next);
-        }}
+        onFolder={
+          readingFile
+            ? undefined
+            : (entry) => {
+                onDismissPreview?.();
+                navigation?.showDirectory();
+                const next = new URLSearchParams(params);
+                next.set('section', 'self');
+                next.delete('fileId');
+                next.delete('fileKind');
+                next.set('folderId', entry.file.id);
+                setParams(next);
+              }
+        }
         menu={menu}
         onRename={canEdit ? (entry) => ask('rename', entry) : undefined}
         onDelete={canEdit ? (entry) => ask('delete', entry) : undefined}
@@ -250,18 +348,9 @@ export function PersonalFileTree() {
           canEdit
             ? (action, entry, parent) => {
                 if ((action === 'copy' || action === 'cut') && entry)
-                  setClipboard({ entry, cut: action === 'cut' });
-                if (action === 'paste' && clipboard) {
-                  const pending = clipboard;
-                  void run(
-                    pending.cut ? 'move' : 'copy',
-                    pending.entry,
-                    entry?.folder ? entry.file.id : (parent?.file.id ?? null)
-                  ).then((success) => {
-                    if (success && pending.cut)
-                      setClipboard((current) => (current === pending ? undefined : current));
-                  });
-                }
+                  setClipboard({ items: [entry.file], cut: action === 'cut' });
+                if (action === 'paste')
+                  void paste(entry?.folder ? entry.file.id : (parent?.file.id ?? null));
               }
             : undefined
         }
@@ -272,27 +361,40 @@ export function PersonalFileTree() {
               }
             : undefined
         }
-        toolbar={
-          canEdit && (
-            <>
-              <IconButton
-                label={interfaceCopy('新建文本文件')}
-                icon={<FilePlus size={15} />}
-                onClick={() => ask('create-file')}
-              />
-              <IconButton
-                label={interfaceCopy('新建文件夹')}
-                icon={<FolderPlus size={15} />}
-                onClick={() => ask('create-folder')}
-              />
-            </>
-          )
-        }
+        toolbar={(selected, parent) => {
+          const destination = selected
+            ? selected.folder
+              ? selected.file.id
+              : (parent?.file.id ?? null)
+            : currentParent || null;
+          return readingFile ? (
+            <IconButton
+              label={interfaceCopy('在资料中管理')}
+              icon={<FolderOpen size={16} />}
+              onClick={() => manageFolder(destination ?? '')}
+            />
+          ) : (
+            canEdit && (
+              <>
+                <IconButton
+                  label={interfaceCopy('新建文本文件')}
+                  icon={<FilePlus size={15} />}
+                  onClick={() => ask('create-file', undefined, destination)}
+                />
+                <IconButton
+                  label={interfaceCopy('新建文件夹')}
+                  icon={<FolderPlus size={15} />}
+                  onClick={() => ask('create-folder', undefined, destination)}
+                />
+              </>
+            )
+          );
+        }}
       />
       {error && !dialog && (
-        <p role="alert" className="file-navigator-error">
+        <StatusNotice as="p" tone="error" role="alert" className="file-navigator-error">
           {error}
-        </p>
+        </StatusNotice>
       )}
       <Modal
         open={canEdit && Boolean(dialog)}
@@ -332,7 +434,11 @@ export function PersonalFileTree() {
             onFocus={(event) => event.target.select()}
           />
         )}
-        {error && <p role="alert">{error}</p>}
+        {error && (
+          <StatusNotice as="p" tone="error" role="alert">
+            {error}
+          </StatusNotice>
+        )}
       </Modal>
     </>
   );

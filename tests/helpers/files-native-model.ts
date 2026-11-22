@@ -44,7 +44,10 @@ import { CapabilityPermissions, SqliteCapabilityPermissionStorage } from '@keeco
 import { SqliteApplicationPermissionDeclarations } from '../../packages/execution-plane/src/application-permission-declarations.js';
 import { createLocalFileModelInputValidator } from '../../apps/api/src/local-file-model-input.js';
 import { localFileMetadataBatch } from '../../apps/api/src/local-file-metadata-batch.js';
-import { localFilesAuthority } from '../../apps/api/src/local-files-authority.js';
+import {
+  coreFilesPermissionScope,
+  localFilesAuthority
+} from '../../apps/api/src/local-files-authority.js';
 import { startPersonalLocal } from '../../apps/api/src/local-entry.js';
 import { fixtureUserEvent } from '../fixtures/dsh-run-path/helpers.js';
 
@@ -544,29 +547,34 @@ export async function filesNativeModelFixture(
       subjectId: owner.userId,
       subjectKind: 'user' as const
     };
-    const filesPlugin = hostPluginAuthority(host, 'files');
-    const ready = (await filesPlugin.resolve(actor))!;
+    const scope = coreFilesPermissionScope(() => host.owners.current());
     const permissions = new CapabilityPermissions(
       await SqliteCapabilityPermissionStorage.open(db, store),
       () => host.runtime.harness.capabilityCatalog.list()
     );
-    permissions.attachApplications(
-      await SqliteApplicationPermissionDeclarations.open(db, store, async () => null, {
-        ownerId: owner.ownerId,
-        itemId: ready.installationId,
-        domain: 'files'
-      })
+    const declarations = await SqliteApplicationPermissionDeclarations.open(
+      db,
+      store,
+      async (_run, capability, retained) => scope.current(owner.ownerId, capability, retained),
+      { ownerId: owner.ownerId, itemId: owner.ownerId, domain: 'files' }
     );
+    declarations.bindInstallationPredicates(scope.predicates);
+    permissions.attachApplications(declarations);
+    const fileOwnerSettings = await SqliteCapabilityPermissionStorage.openOwnerSettings(db);
     const authority = localFilesAuthority({
-      plugin: () => filesPlugin,
       authorization: host.runtime.context.authorization,
       owner: () => host.owners.current(),
       hostProfile: 'desktop',
       fence: async () => {
         await db.query('SELECT 1');
       },
-      policy: (_id, capability, action) =>
-        permissions.withApplicationPolicy(owner.userId, capability, action)
+      policy: (ownerId, capability, action) =>
+        fileOwnerSettings.withApplicationPolicy(
+          owner.userId,
+          { ownerId, itemId: ownerId },
+          capability,
+          () => permissions.withApplicationPolicy(owner.userId, capability, action)
+        )
     });
     const documentsPlugin = hostPluginAuthority(host, 'documents');
     const documentsReady = (await documentsPlugin.resolve(actor))!;
@@ -753,8 +761,11 @@ export async function filesNativeModelFixture(
       documentInput: documentAuthority.input,
       validate,
       seen,
-      deny: () => setAvailable(ready.installationId, false),
-      restoreFiles: () => setAvailable(ready.installationId, true),
+      deny: async () => {
+        await db.query("UPDATE identity_users SET status='disabled' WHERE id=?", [owner.userId]);
+      },
+      restoreFiles: () =>
+        db.query("UPDATE identity_users SET status='active' WHERE id=?", [owner.userId]),
       whiteboardMode: (mode: 'allow' | 'deny') =>
         setAvailable(boardReady.installationId, mode === 'allow'),
       meetingMode: (mode: 'allow' | 'deny') =>
@@ -770,12 +781,7 @@ export async function filesNativeModelFixture(
           true
         ),
       revokeFiles: () =>
-        host.pluginPlatform!.service.revoke(
-          actor,
-          ready.installationId,
-          ready.controlVersion,
-          'Owner revoked access to files'
-        ),
+        db.query("UPDATE identity_tenants SET status='disabled' WHERE id=?", [owner.tenantId]),
       cleanup: async () => {
         await handle.close();
         await cleanup();

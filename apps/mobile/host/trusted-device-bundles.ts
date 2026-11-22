@@ -31,18 +31,9 @@ export async function registerDeviceBundles(
           ? 'calendar'
           : action.startsWith('sms.')
             ? 'sms'
-            : action.startsWith('file.')
-              ? 'files'
-              : 'device-actions';
+            : 'device-actions';
   const hosts = new Map<string, Awaited<ReturnType<TrustedPluginRegistry['register']>>>();
-  for (const domain of [
-    'photos',
-    'contacts',
-    'calendar',
-    'sms',
-    'files',
-    'device-actions'
-  ] as const) {
+  for (const domain of ['photos', 'contacts', 'calendar', 'sms', 'device-actions'] as const) {
     if (!describe().some((action) => domainOf(action) === domain)) continue;
     hosts.set(
       domain,

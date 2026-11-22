@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { ManagementShellButton as Button } from '@keeco/components/advanced/ManagementShellButton';
 import { useContext, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -116,7 +117,11 @@ export function ManagementScopeControl() {
           <ChevronDown size={14} aria-hidden />
         </Button>
       </Dropdown>
-      {toolbar.error && <span role="alert">{toolbar.error}</span>}
+      {toolbar.error && (
+        <StatusNotice as="span" tone="error" role="alert">
+          {toolbar.error}
+        </StatusNotice>
+      )}
     </div>
   );
 }

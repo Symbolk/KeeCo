@@ -88,3 +88,34 @@ it('does not offer content creation on the mobile presentation', () => {
   expect(screen.queryByRole('button')).toBeNull();
   expect(api.capabilities).not.toHaveBeenCalled();
 });
+
+it('places the saved document in the originally chosen folder on retry', async () => {
+  api.invoke.mockResolvedValue(saved);
+  const onOpen = vi.fn().mockResolvedValue(true);
+  const place = vi
+    .fn()
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockImplementationOnce(async (entry) => ({ ...entry, parentId: 'drafts' }));
+  render(
+    <MemoryRouter>
+      <NewDocumentButton placeInFolder={place} folderLabel="资料 / Drafts" onOpen={onOpen} />
+    </MemoryRouter>
+  );
+  fireEvent.click(screen.getByRole('button', { name: '新建' }));
+  fireEvent.change(await screen.findByRole('textbox', { name: '名称' }), {
+    target: { value: '原稿' }
+  });
+  const create = screen.getByRole('button', { name: /创.*建/ });
+  await waitFor(() => expect(create.hasAttribute('disabled')).toBe(false));
+  fireEvent.click(create);
+  await screen.findByRole('alert');
+  expect(onOpen).not.toHaveBeenCalled();
+  fireEvent.click(await screen.findByRole('button', { name: /重试移动/ }));
+  await waitFor(() =>
+    expect(onOpen).toHaveBeenCalledWith(
+      expect.objectContaining({ id: saved.documentId, parentId: 'drafts' })
+    )
+  );
+  expect(api.invoke).toHaveBeenCalledTimes(1);
+  expect(place).toHaveBeenCalledTimes(2);
+});

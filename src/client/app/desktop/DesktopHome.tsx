@@ -1,5 +1,6 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { TodoHomeSection } from './TodoHomeSection';
-import { Button } from '@keeco/components/basic';
+import { IconButton } from '@keeco/components/basic';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { resolveBrandingAsset, useBranding } from '@keeco/shared/branding';
@@ -22,7 +23,7 @@ import {
   useOfficePreview
 } from '@keeco/plugins/documents/client/OfficePreview';
 import { readOpenOfficeDocument } from '@keeco/plugins/documents/client/openOfficeDocument';
-import { useMeetingComposerContribution } from '@keeco/plugins/meeting/client';
+import { useSessionExtensions } from '../session/useSessionExtensions';
 import SessionComposerAdapter, {
   type SessionComposerSurface
 } from '../session/SessionComposerAdapter';
@@ -73,7 +74,6 @@ export default function DesktopHome(props: DesktopHomeProps) {
 }
 
 function HomeSession(props: DesktopHomeProps) {
-  const meetingContribution = useMeetingComposerContribution();
   useInterfaceLanguage();
   const { user } = useAuth();
   const location = useLocation();
@@ -120,24 +120,34 @@ function HomeSession(props: DesktopHomeProps) {
     void office.openOfficePreview(file);
   }, [location.pathname, location.search, location.state, navigate, office.openOfficePreview]);
   const [generation, setGeneration] = useState(0);
+  const contributions = useSessionExtensions({
+    scopeKey: `home:${authSubjectId(user) ?? 'guest'}:${generation}`
+  });
   const [agent, setAgent] = useState<AgentInputComposerAgent | undefined>(() =>
     loadSessionDraftAgent(user?.id, 'new')
   );
   return (
     <>
+      {contributions.surface}
       <SessionComposerAdapter
         promptForModelSetup={
           !props.background &&
           !props.composerHidden &&
           !new URLSearchParams(location.search).has('homeDevice')
         }
-        contributions={[meetingContribution]}
+        contributions={contributions.composer}
         key={generation}
         scope="new"
         freshStartKey={props.unified && location.state?.newConversation ? location.key : undefined}
         workspaceCommands={whiteboard.commands}
         prefill={drawingPrefill}
-        attachedTop={drawingError ? <p role="alert">{drawingError}</p> : undefined}
+        attachedTop={
+          drawingError ? (
+            <StatusNotice as="p" tone="error" role="alert">
+              {drawingError}
+            </StatusNotice>
+          ) : undefined
+        }
         session={session}
         agentId={agent?.id}
         agentName={agent?.name}
@@ -148,7 +158,7 @@ function HomeSession(props: DesktopHomeProps) {
         projectContext={{
           projectId: null,
           onChange: (id) => {
-            if (id) navigate('/session?project=' + encodeURIComponent(id));
+            if (id) navigate('/session?project=' + encodeURIComponent(id) + '&compose=1');
           },
           onRestore: () => {
             setDrawingPrefill(undefined);
@@ -380,18 +390,28 @@ function DesktopHomeShell({
   const homeMobileHeader = mobile && unified && (
     <header className="home-mobile-header">
       {sessionLayout && (
-        <Button
+        <IconButton
           htmlType="button"
+          shape="circle"
+          icon={<NavigationMenuIcon />}
           className="home-mobile-header-button mobile-navigation-trigger"
-          aria-label={interfaceCopy('展开导航')}
+          label={interfaceCopy('展开导航')}
           aria-expanded={sessionLayout.historyOpen}
           onClick={() => sessionLayout.toggleHistory()}
-        >
-          <NavigationMenuIcon />
-        </Button>
+        />
       )}
       <h1 className="home-mobile-header-title">KeeCo</h1>
       <div className="home-mobile-header-actions">
+        <IconButton
+          shape="circle"
+          icon={<Search size={22} aria-hidden />}
+          ref={searchButton}
+          htmlType="button"
+          className="home-mobile-header-button"
+          label={interfaceCopy('搜索会话')}
+          aria-expanded={searchOpen}
+          onClick={() => setSearchOpen(true)}
+        />
         <MobileHomeActions />
       </div>
     </header>
@@ -401,22 +421,6 @@ function DesktopHomeShell({
     return (
       <div className="mobile-session-home">
         {!searchOpen && !todoPage && homeMobileHeader}
-        {!searchOpen && !todoPage && (
-          <div className="mobile-home-search">
-            <Button
-              ref={searchButton}
-              htmlType="button"
-              aria-label={interfaceCopy('搜索会话')}
-              aria-expanded={searchOpen}
-              onClick={() => {
-                setSearchOpen(true);
-              }}
-            >
-              <Search size={19} aria-hidden />
-              <span>{interfaceCopy('搜索')}</span>
-            </Button>
-          </div>
-        )}
         {!todoPage && <MobileHomeDevices selected={selectedDevice} onSelect={selectDevice} />}
         <div className="mobile-home-list">
           {searchOpen && !selectedDevice && searchPanel}

@@ -43,6 +43,7 @@ async function fixture(readOnly = false) {
   );
   const composition = openComposition(new Context(), mobileProfile);
   const plugins = await openTrustedPluginRegistry({
+    platform: 'android',
     driver: db,
     runs,
     permissions,
@@ -231,6 +232,7 @@ async function fixture(readOnly = false) {
         catalog.list
       );
       const plugins = await openTrustedPluginRegistry({
+        platform: 'android',
         driver: db,
         runs,
         permissions,

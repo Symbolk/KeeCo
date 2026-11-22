@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { PrimaryActionButton } from '@keeco/components/basic/index';
 import { App, Button, Form, Input, Spin, type FormInstance } from '@keeco/components/basic/index';
@@ -169,7 +170,11 @@ export function LoginTransitionPage() {
 
       <main className="tm-transition-stage">
         <section className="tm-transition-card" aria-live="polite">
-          {error && <div className="tm-transition-error">{error}</div>}
+          {error && (
+            <StatusNotice as="div" tone="error" className="tm-transition-error">
+              {error}
+            </StatusNotice>
+          )}
           {renderPanel()}
         </section>
       </main>

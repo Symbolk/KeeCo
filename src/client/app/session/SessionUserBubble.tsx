@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import type { ReactNode } from 'react';
 import { UserMessageBubble } from '@keeco/components/advanced/conversation/dsh/UserMessageBubble';
 import '@keeco/components/advanced/conversation/dsh/host.css';
@@ -40,10 +41,10 @@ export function PendingFirstMessage({ text }: { text: string }) {
         <SessionUserMessage>
           <SessionUserBubble>{text}</SessionUserBubble>
         </SessionUserMessage>
-        <p className="sess-live" role="status">
+        <StatusNotice as="p" tone="info" className="sess-live" role="status">
           <span className="sess-live-dot" aria-hidden />
           {interfaceCopy('发送中')}
-        </p>
+        </StatusNotice>
       </div>
     </div>
   );

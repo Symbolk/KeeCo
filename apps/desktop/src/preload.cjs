@@ -50,6 +50,9 @@ const CHANNELS = Object.freeze({
   listLocalFolderPage: 'keeco-host:list-local-folder-page',
   trustLocalFolder: 'keeco-host:trust-local-folder',
   openLocalFile: 'keeco-host:open-local-file',
+  createLocalFolder: 'keeco-host:create-local-folder',
+  revealLocalFolder: 'keeco-host:reveal-local-folder',
+  readLocalFile: 'keeco-host:read-local-file',
   closeLocalFolder: 'keeco-host:close-local-folder',
   pickFiles: 'keeco-host:pick-files'
 });
@@ -67,6 +70,14 @@ function sanitizePickOptions(options) {
 }
 
 const localFiles = {
+  ...(process.platform === 'darwin'
+    ? {
+        read: (token, parts) => ipcRenderer.invoke(CHANNELS.readLocalFile, token, parts),
+        createFolder: (token, parts, name) =>
+          ipcRenderer.invoke(CHANNELS.createLocalFolder, token, parts, name)
+      }
+    : {}),
+  revealFolder: (token, parts) => ipcRenderer.invoke(CHANNELS.revealLocalFolder, token, parts),
   supportsDocumentOpen: process.platform === 'darwin',
   listPage: (token, parts, cursor) =>
     ipcRenderer.invoke(CHANNELS.listLocalFolderPage, token, parts, cursor),

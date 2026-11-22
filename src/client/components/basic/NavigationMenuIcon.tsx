@@ -1,4 +1,6 @@
-/** Three left-aligned strokes taper into a slanted triangular menu. */
+import { ChevronLeft, PanelLeft } from 'lucide-react';
+
+/** Familiar navigation symbols share the same size and stroke weight. */
 export function NavigationMenuIcon({
   size = 22,
   mirrored = false
@@ -6,22 +8,6 @@ export function NavigationMenuIcon({
   size?: number;
   mirrored?: boolean;
 }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <path
-        d="M4 6h16M4 12h10M4 18h4"
-        transform={mirrored ? 'translate(24 0) scale(-1 1)' : undefined}
-      />
-    </svg>
-  );
+  const Icon = mirrored ? ChevronLeft : PanelLeft;
+  return <Icon size={size} strokeWidth={1.8} aria-hidden="true" focusable="false" />;
 }

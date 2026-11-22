@@ -37,6 +37,7 @@
     "@keeco/h2h": "0.1.0",
     "@keeco/harness": "0.1.0",
     "@keeco/highlights": "0.1.0",
+    "@keeco/files": "0.1.0",
     "@keeco/identity": "0.1.0",
     "@keeco/ids": "0.1.0",
     "@keeco/imports": "0.1.0",

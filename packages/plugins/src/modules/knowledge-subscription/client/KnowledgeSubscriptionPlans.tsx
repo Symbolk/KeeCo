@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import './knowledgeSubscriptionPlans.css';
 import { KnowledgeSourceDialog } from './KnowledgeSourceDialog';
 import { Check, Clock3, MessageSquare, Pencil, Plus } from 'lucide-react';
@@ -62,7 +63,11 @@ export function KnowledgePlanPicker({
         ]}
       />
       {plans.isError ? <PlanLoadError retry={() => void plans.refetch()} /> : null}
-      {plans.data?.plans.length === 0 ? <small>{copy('尚未保存订阅方案')}</small> : null}
+      {plans.data?.plans.length === 0 ? (
+        <StatusNotice as="small" tone="neutral">
+          {copy('尚未保存订阅方案')}
+        </StatusNotice>
+      ) : null}
     </div>
   );
 }
@@ -198,7 +203,9 @@ export function KnowledgePlanManager() {
           )}
           {!available.length && <Alert type="warning" title={copy('暂无已授权的数据源')} />}
           {!plans.data.plans.length && (
-            <p className="knowledge-plans-empty">{copy('尚未保存订阅方案')}</p>
+            <StatusNotice as="p" tone="neutral" className="knowledge-plans-empty">
+              {copy('尚未保存订阅方案')}
+            </StatusNotice>
           )}
           {plans.data.plans.map((plan) => (
             <article className="knowledge-plan-card" key={plan.id} aria-label={plan.name}>

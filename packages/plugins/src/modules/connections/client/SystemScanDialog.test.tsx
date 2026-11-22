@@ -197,7 +197,15 @@ it('skips account authorization when the phone already has the service and waits
       return {
         ...readyPeer,
         pairs: joined
-          ? [{ id: 'pair', peerDeviceId: '019f5aa0-1234-7000-8000-123456789abd', state: 'paired' }]
+          ? [
+              {
+                id: 'pair',
+                peerDeviceId: '019f5aa0-1234-7000-8000-123456789abd',
+                ...devicePreview,
+                state: 'paired',
+                acknowledged: true
+              }
+            ]
           : []
       };
     if (path.endsWith('/preview')) return devicePreview;
@@ -212,7 +220,7 @@ it('skips account authorization when the phone already has the service and waits
   await screen.findByText('Work PC');
   expect(screen.queryByRole('checkbox')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '确认连接' }));
-  await screen.findByText('设备已连接');
+  await screen.findByText('设备已配对');
   expect(request.mock.calls.some(([path]) => path.endsWith('/start'))).toBe(false);
   expect(request.mock.calls.filter(([path]) => path.endsWith('/join'))).toHaveLength(1);
 });
@@ -256,16 +264,20 @@ it('does not duplicate an existing pair or a connected service', async () => {
   request.mockImplementation(async (path: string) =>
     path === '/api/v1/account/connection'
       ? { mode: 'local', connections: [existingConnection] }
-      : {
-          ...readyPeer,
-          pairs: [
-            {
-              id: 'existing-pair',
-              peerDeviceId: '019f5aa0-1234-7000-8000-123456789abd',
-              state: 'paired'
-            }
-          ]
-        }
+      : path.endsWith('/preview')
+        ? devicePreview
+        : {
+            ...readyPeer,
+            pairs: [
+              {
+                id: 'existing-pair',
+                peerDeviceId: '019f5aa0-1234-7000-8000-123456789abd',
+                ...devicePreview,
+                state: 'paired',
+                acknowledged: true
+              }
+            ]
+          }
   );
   const view = mount();
   paste(deviceConnectionCard(peerCode));
@@ -328,7 +340,9 @@ it('can add a service after the devices are already paired without repeating dev
           {
             id: 'existing-pair',
             peerDeviceId: '019f5aa0-1234-7000-8000-123456789abd',
-            state: 'paired'
+            ...devicePreview,
+            state: 'paired',
+            acknowledged: true
           }
         ]
       };

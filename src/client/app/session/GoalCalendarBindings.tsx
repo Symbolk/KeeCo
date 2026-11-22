@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { ChoiceInput } from '@keeco/components/basic/SpecialFields';
 import { useEffect, useState } from 'react';
 import { Button } from '@keeco/components/basic/Controls';
@@ -54,14 +55,19 @@ export function GoalCalendarBindings({
   }, [sessionId, attempt]);
   if (failed)
     return (
-      <p role="alert">
+      <StatusNotice as="p" tone="warning" role="alert">
         暂时无法读取会议待办。
         <Button htmlType="button" onClick={() => setAttempt((n) => n + 1)}>
           重试
         </Button>
-      </p>
+      </StatusNotice>
     );
-  if (!choices) return <p role="status">正在读取关联日程</p>;
+  if (!choices)
+    return (
+      <StatusNotice as="p" tone="loading" role="status">
+        正在读取关联日程
+      </StatusNotice>
+    );
   if (!choices.length) return <p>这次会议还没有已关联日程的待办。</p>;
   return (
     <fieldset disabled={disabled}>

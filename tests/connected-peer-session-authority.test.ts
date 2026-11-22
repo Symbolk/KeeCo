@@ -95,8 +95,8 @@ async function world() {
     setLinks: (value: AccountConnection[]) => {
       links = value;
     },
-    discoveryFails: () => {
-      directoryStatus = 503;
+    discoveryFails: (status = 503) => {
+      directoryStatus = status;
     },
     businessFails: () => {
       businessStatus = 503;
@@ -177,6 +177,50 @@ it('permits discovery fallback but never returns fallback after a dispatched bus
     await w.client.list(w.connection.ownerId); // Failed refresh invalidates its cache.
     expect(await w.client.request(w.connection.ownerId, w.request)).toBeNull();
     expect(w.requests.filter((path) => path.endsWith('/session-request'))).toHaveLength(1);
+  } finally {
+    await w.close();
+  }
+});
+
+it('enumerates local devices without network calls and targets only the selected device', async () => {
+  const w = await world();
+  try {
+    w.onVerify(() => {
+      throw new Error('metadata must not verify remote host');
+    });
+    expect(await w.client.list(w.connection.ownerId, false, { devicesOnly: true })).toEqual([
+      expect.objectContaining({
+        deviceId: w.connection.instanceId,
+        state: 'checking',
+        sessions: []
+      })
+    ]);
+    expect(await w.client.list(w.connection.ownerId, false, { deviceId: newEntityId() })).toEqual(
+      []
+    );
+    expect(w.requests).toEqual([]);
+    w.onVerify(() => {});
+    expect(
+      await w.client.list(w.connection.ownerId, false, { deviceId: w.connection.instanceId! })
+    ).toEqual([expect.objectContaining({ state: 'available', sessionsState: 'ready' })]);
+    expect(w.requests).toHaveLength(1);
+  } finally {
+    await w.close();
+  }
+});
+
+it('distinguishes network failure from changed authority and never exposes stale sessions', async () => {
+  const w = await world();
+  try {
+    await w.client.list(w.connection.ownerId);
+    w.discoveryFails();
+    expect(await w.client.list(w.connection.ownerId)).toEqual([
+      expect.objectContaining({ state: 'unavailable', sessions: [] })
+    ]);
+    w.discoveryFails(403);
+    expect(await w.client.list(w.connection.ownerId)).toEqual([
+      expect.objectContaining({ state: 'blocked', sessions: [] })
+    ]);
   } finally {
     await w.close();
   }

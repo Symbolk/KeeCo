@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@keeco/components/basic/Controls';
 import { listLinkedPersonalTodos } from '@keeco/plugins/todos/client/api/personalTodoLinks';
@@ -134,7 +135,11 @@ export function MeetingActionTodo({
       <Button type="text" disabled={busy} onClick={() => void create()}>
         {busy ? '正在创建' : '加入我的待办'}
       </Button>
-      {error && <span role="alert">{error}</span>}
+      {error && (
+        <StatusNotice as="span" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      )}
     </div>
   );
 }

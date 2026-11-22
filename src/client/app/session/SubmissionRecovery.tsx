@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useRef, useState } from 'react';
@@ -9,11 +10,13 @@ export default function SubmissionRecovery({
   submissionKey,
   busy,
   onAccepted,
+  onConfirmed,
   embedded = false
 }: {
   embedded?: boolean;
   submissionKey: string | null;
   busy: boolean;
+  onConfirmed?: () => void;
   onAccepted: (sessionId: string, originalText: string) => void;
 }) {
   useInterfaceLanguage();
@@ -34,6 +37,8 @@ export default function SubmissionRecovery({
   const active = useRef(submissionKey);
   active.current = submissionKey;
   const retryLock = useRef(false);
+  const confirmed = useRef(onConfirmed);
+  confirmed.current = onConfirmed;
 
   useEffect(() => {
     setRecovery(null);
@@ -45,7 +50,12 @@ export default function SubmissionRecovery({
     void recoverSessionSubmission(submissionKey)
       .then((status) => {
         if (cancelled) return;
-        setRecovery({ ...pending, ...(status?.sessionId ? { sessionId: status.sessionId } : {}) });
+        if (status?.status === 'accepted' && status.sessionId) {
+          confirmed.current?.();
+          setRecovery({ ...pending, sessionId: status.sessionId });
+        } else {
+          setRecovery(pending);
+        }
       })
       .catch(() => {
         if (!cancelled)
@@ -91,7 +101,13 @@ export default function SubmissionRecovery({
   };
 
   return (
-    <div className="sess-notice" role="status" aria-label={interfaceCopy('发送恢复')}>
+    <StatusNotice
+      as="div"
+      tone="error"
+      className="sess-notice"
+      role="status"
+      aria-label={interfaceCopy('发送恢复')}
+    >
       <span>
         {recovery.error ??
           (recovery.sessionId
@@ -107,6 +123,6 @@ export default function SubmissionRecovery({
           {retrying ? interfaceCopy('正在确认…') : interfaceCopy('重试原请求')}
         </ControlButton>
       )}
-    </div>
+    </StatusNotice>
   );
 }

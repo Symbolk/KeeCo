@@ -134,7 +134,9 @@
               "format": "uri",
               "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://[^/\\s\\\\]"
             },
-            { "pattern": "^\\s*<svg(?:\\s|/?>)" },
+            {
+              "pattern": "^\\s*<svg(?:\\s|/?>)"
+            },
             {
               "pattern": "^data:image/(?:svg\\+xml|png|jpeg|webp|gif|avif|x-icon);base64,[A-Za-z0-9+/]+={0,2}$"
             }
@@ -602,18 +604,39 @@
     "permissionDefinition": {
       "type": "object",
       "properties": {
-        "resourceType": { "type": "string", "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}$" },
-        "title": { "type": "string", "pattern": "\\S", "maxLength": 8192 },
-        "description": { "type": "string", "pattern": "\\S", "maxLength": 8192 },
-        "group": { "type": "string", "pattern": "\\S", "maxLength": 8192 },
-        "effect": { "enum": ["none", "idempotent", "external-unknown"] },
+        "resourceType": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}$"
+        },
+        "title": {
+          "type": "string",
+          "pattern": "\\S",
+          "maxLength": 8192
+        },
+        "description": {
+          "type": "string",
+          "pattern": "\\S",
+          "maxLength": 8192
+        },
+        "group": {
+          "type": "string",
+          "pattern": "\\S",
+          "maxLength": 8192
+        },
+        "effect": {
+          "enum": ["none", "idempotent", "external-unknown"]
+        },
         "hosts": {
           "type": "array",
-          "items": { "enum": ["desktop", "web", "mobile"] },
+          "items": {
+            "enum": ["desktop", "web", "mobile"]
+          },
           "minItems": 1,
           "uniqueItems": true
         },
-        "order": { "type": "integer" }
+        "order": {
+          "type": "integer"
+        }
       },
       "required": ["resourceType", "title", "description", "group", "effect"],
       "additionalProperties": false
@@ -740,7 +763,11 @@
           "properties": {
             "dsh": {
               "type": "object",
-              "properties": { "path": { "$ref": "#/$defs/path" } },
+              "properties": {
+                "path": {
+                  "$ref": "#/$defs/path"
+                }
+              },
               "required": ["path"],
               "additionalProperties": false
             }
@@ -750,7 +777,12 @@
         "agentPlugins": {
           "type": "object",
           "required": ["name"],
-          "properties": { "name": { "type": "string" }, "$schema": false },
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "$schema": false
+          },
           "description": "Agent Plugins publication metadata carried by the content target."
         },
         "uses": {
@@ -852,8 +884,20 @@
         "permissions": {
           "type": "object",
           "maxProperties": 4096,
-          "propertyNames": { "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}$" },
-          "additionalProperties": { "$ref": "#/$defs/permissionDefinition" }
+          "propertyNames": {
+            "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9._-]{0,127}$"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/permissionDefinition"
+          }
+        },
+        "platforms": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "enum": ["ios", "android", "windows", "macos", "linux", "web"]
+          }
         }
       },
       "additionalProperties": false

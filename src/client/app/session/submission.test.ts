@@ -127,6 +127,18 @@ describe('shared desktop / Session admission', () => {
     expect(api.submit.mock.calls.length).toBe(calls);
   });
 
+  it('resolves a bridge failure from the durable receipt without submitting twice', async () => {
+    api.draft.mockResolvedValueOnce({ submissionToken: 'server-token-mobile-receipt' });
+    api.submit.mockRejectedValueOnce(new ApiError(503, '手机服务未返回回执'));
+    api.status.mockResolvedValueOnce({ status: 'accepted', sessionId: 'durable-session' });
+    const count = api.submit.mock.calls.length;
+    await expect(
+      sendSessionInput('receipt-user:new', { kind: 'advance', text: '核对回执' })
+    ).rejects.toMatchObject({ sessionId: 'durable-session' });
+    expect(api.submit.mock.calls.length).toBe(count + 1);
+    acknowledgeRecoveredSubmission('receipt-user:new', 'durable-session');
+  });
+
   it('serializes double clicks before requesting a second draft', async () => {
     let release!: (value: { submissionToken: string }) => void;
     api.draft.mockImplementationOnce(

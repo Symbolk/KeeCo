@@ -574,9 +574,6 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.sess-project-environment {
-  margin: 20px 0;
-}
 @media (hover: none) {
   .sess-project-hover-actions {
     opacity: 1;
@@ -591,41 +588,6 @@
   }
 }
 
-.sess-project-home-section {
-  padding: 18px 0;
-  border-bottom: 1px solid var(--sess-border, var(--keeco-color-split));
-}
-.sess-project-home-section h3,
-.sess-project-section-heading h3 {
-  font-size: 13px;
-  font-weight: 500;
-  margin: 0;
-}
-.sess-project-section-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 0 6px;
-}
-.sess-project-home-material {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  text-align: left;
-}
-.sess-project-home-material-title {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.sess-project-home-material small {
-  color: var(--sess-muted);
-  flex-shrink: 0;
-}
 .sess-project-session-search {
   width: 100%;
   margin: 8px 0;
@@ -716,43 +678,7 @@
   font-size: 17px;
 }
 
-.sess-project-home-cards {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: stretch;
-  gap: 16px;
-}
-.sess-project-home-sessions {
-  display: flex;
-  flex-direction: column;
-}
-.sess-project-home-sessions > .keeco-system-card-body {
-  flex: 1;
-}
-.sess-project-home-shortcuts {
-  grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  gap: 16px;
-}
-.sess-project-home-entry.keeco-button {
-  display: flex;
-  width: 100%;
-  height: auto;
-  min-height: 80px;
-  gap: 12px;
-  justify-content: flex-start;
-  white-space: normal;
-  text-align: start;
-}
-.sess-project-home-entry > svg:last-child {
-  margin-inline-start: auto;
-  flex-shrink: 0;
-}
-.sess-project-home-entry > span {
-  overflow-wrap: anywhere;
-}
-.sess-project-home-sessions .sess-history-entry > span {
+.sess-project-sessions .sess-history-entry > span {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -761,7 +687,7 @@
 .sess-project-folder-compact {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--keeco-space-4);
 }
 .sess-project-folder-compact > p {
   margin: 0;
@@ -771,18 +697,29 @@
   padding: 0;
   width: 100%;
 }
-.sess-project-back {
-  margin-top: 12px;
+
+.project-management-files {
+  flex: 1 1 auto;
+  min-height: 380px;
+  min-width: 0;
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-md);
+  overflow: hidden;
 }
-@media (max-width: 720px) {
-  .sess-project-home-cards {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .sess-project-home-shortcuts {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
-  }
-  .sess-project-home-entry.keeco-button {
-    min-height: 60px;
-  }
+.project-management-files .workspace-file-editor {
+  height: auto;
+  min-height: 0;
+}
+
+.project-files-location {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--keeco-space-2);
+  margin: 0 0 var(--keeco-space-1);
+  color: var(--keeco-color-text-secondary);
+  font-size: var(--keeco-font-caption);
+}
+.project-files-location > span {
+  overflow-wrap: anywhere;
 }

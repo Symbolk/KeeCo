@@ -38,6 +38,7 @@ export const desktopApplications: DesktopApplication[] = (
     'matters',
     'market',
     'session',
+    'projects',
     'automation',
     'conversion',
     'notifications',
@@ -118,6 +119,7 @@ export function applicationForLocation(
   }
   let id = 'session';
   if (pathname === '/kee') id = 'kee';
+  else if (pathname === '/projects') id = 'projects';
   else if (pathname === '/settings') id = 'settings';
   else if (pathname === '/authorizations') id = 'settings';
   else if (pathname === '/whiteboards') id = 'whiteboard';

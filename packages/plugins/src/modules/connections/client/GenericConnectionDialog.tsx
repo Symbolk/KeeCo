@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import type { reserveAuthorizationWindow } from '@keeco/shared/authorizationWindow';
 import { ConnectionDialogTitle } from '@keeco/components/basic/ConnectionDialogTitle';
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from 'react';
@@ -533,9 +534,14 @@ export function GenericConnectionDialog({
         />
       ) : completedFacts ? (
         <div className="generic-connection-dialog">
-          <p className="generic-connection-result" role="status">
+          <StatusNotice
+            as="p"
+            tone={completionPending ? 'warning' : 'info'}
+            className="generic-connection-result"
+            role="status"
+          >
             {interfaceCopy(completionPending ? '授权已完成，暂时无法读取账号。' : '已连接')}
-          </p>
+          </StatusNotice>
           {completedFacts.expiresAt ? (
             <p className="generic-connection-meta">
               {interfaceCopy('有效期至')} {new Date(completedFacts.expiresAt).toLocaleString()}
@@ -575,7 +581,9 @@ export function GenericConnectionDialog({
         <div className="generic-connection-dialog">
           <Alert type="error" title={failureCopy[attempt.status] ?? interfaceCopy('连接未完成')} />
           {attempt.failureCode ? (
-            <p className="generic-connection-meta">{attempt.failureCode}</p>
+            <StatusNotice as="p" tone="info" className="generic-connection-meta">
+              {attempt.failureCode}
+            </StatusNotice>
           ) : null}
           <div className="generic-connection-dialog-actions">
             <Button type="text" onClick={onClose}>
@@ -602,7 +610,9 @@ export function GenericConnectionDialog({
         browserStatus
       ) : !step ? (
         <div className="generic-connection-dialog">
-          <p role="status">{busy ? interfaceCopy('正在发起授权…') : interfaceCopy('正在等待…')}</p>
+          <StatusNotice as="p" tone="loading" role="status">
+            {busy ? interfaceCopy('正在发起授权…') : interfaceCopy('正在等待…')}
+          </StatusNotice>
           {error ? <Alert type="error" title={error} /> : null}
           <div className="generic-connection-dialog-actions">
             <Button type="text" onClick={onClose}>
@@ -727,11 +737,11 @@ export function GenericConnectionDialog({
           <Typography.Text copyable={{ text: step.command }}>
             <code className="generic-connection-command">{step.command}</code>
           </Typography.Text>
-          <p role="status">
+          <StatusNotice as="p" tone="info" role="status">
             {step.status === 'running'
               ? interfaceCopy('命令运行中…')
               : interfaceCopy('等待命令执行')}
-          </p>
+          </StatusNotice>
           {error ? <Alert type="error" title={error} /> : null}
           <div className="generic-connection-dialog-actions">
             <Button type="text" onClick={onClose}>
@@ -749,7 +759,9 @@ export function GenericConnectionDialog({
         </div>
       ) : (
         <div className="generic-connection-dialog">
-          <p role="status">{interfaceCopy('正在等待提供方响应…')}</p>
+          <StatusNotice as="p" tone="loading" role="status">
+            {interfaceCopy('正在等待提供方响应…')}
+          </StatusNotice>
           {error ? <Alert type="error" title={error} /> : null}
           <div className="generic-connection-dialog-actions">
             <Button type="text" onClick={onClose}>

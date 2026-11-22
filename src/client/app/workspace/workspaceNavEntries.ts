@@ -45,6 +45,18 @@ export const workspaceNavEntries: readonly WorkspaceNavEntry[] = [
     matches: homeMatches
   },
   {
+    key: 'projects',
+    get label() {
+      return interfaceCopy('项目');
+    },
+    get title() {
+      return interfaceCopy('项目');
+    },
+    href: '/projects',
+    Icon: spectrumIcons.project,
+    matches: (path: string) => path === '/projects'
+  },
+  {
     key: 'resources',
     get label() {
       return interfaceCopy('资料');

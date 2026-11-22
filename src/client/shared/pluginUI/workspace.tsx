@@ -44,16 +44,18 @@ export function readPluginWorkspaceTab(input: unknown): PluginWorkspaceTab | und
 
 export function PluginWorkspaceSurface({
   tab,
-  contributions
+  contributions,
+  unavailable
 }: {
   tab: PluginWorkspaceTab;
   contributions: readonly SessionWorkspaceContribution[];
+  unavailable?: ReactNode;
 }) {
   const matches = contributions.filter(
     (entry) => entry.pluginKey === tab.pluginKey && entry.view === tab.view
   );
   // Ambiguous or missing bindings must never execute another plugin's view.
   if (tab.version !== 1 || matches.length !== 1)
-    return <div role="status">{interfaceCopy('视图暂不可用')}</div>;
+    return unavailable ?? <div role="status">{interfaceCopy('视图暂不可用')}</div>;
   return matches[0].render();
 }

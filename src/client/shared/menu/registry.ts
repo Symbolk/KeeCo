@@ -402,6 +402,7 @@ const personalApplications: DesktopMenuApplication[] = [
           return interfaceCopy('登录设备');
         },
         path: '/profile/devices',
+        accountOnly: true,
         aliases: ['设备管理', '主设备', '在线设备']
       },
       {

@@ -210,6 +210,7 @@ export function ProjectChangesTree({
   };
   return (
     <FileNavigator<ChangeEntry>
+      previewOnSelect
       label={interfaceCopy('Git 变更文件')}
       load={load}
       revision={revision}

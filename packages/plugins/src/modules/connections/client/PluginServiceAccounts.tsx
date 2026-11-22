@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { GithubOutlined } from '@ant-design/icons';
 import giteeLogo from '@keeco/shared/assets/logos/communications/gitee.svg';
 import {
@@ -364,7 +365,9 @@ export function PluginServiceAccounts({
         <header>
           {!embedded && <h2>{interfaceCopy('账号与授权')}</h2>}
           {tencent && !readOnly && service && accounts.isSuccess && !hasAccounts && (
-            <span className="tencent-connection-empty">{interfaceCopy('尚未连接账号')}</span>
+            <StatusNotice as="span" tone="warning" className="tencent-connection-empty">
+              {interfaceCopy('尚未连接账号')}
+            </StatusNotice>
           )}
           {!readOnly && !tencent && (
             <Button
@@ -403,7 +406,9 @@ export function PluginServiceAccounts({
         />
       )}
       {!compact && !catalog.isPending && !catalog.isError && !service && (
-        <p role="status">{interfaceCopy('当前后端没有启用此服务。')}</p>
+        <StatusNotice as="p" tone="info" role="status">
+          {interfaceCopy('当前后端没有启用此服务。')}
+        </StatusNotice>
       )}
       {summary && accounts.isSuccess && (
         <div className="plugin-account-row">
@@ -418,7 +423,9 @@ export function PluginServiceAccounts({
                 </small>
               ))
             ) : (
-              <small>{interfaceCopy('未连接')}</small>
+              <StatusNotice as="small" tone="warning">
+                {interfaceCopy('未连接')}
+              </StatusNotice>
             )}
           </div>
           {!readOnly && service && !summaryRows.length && (

@@ -5,7 +5,7 @@ import type { LucideIcon } from 'lucide-react';
 /** Trusted session-local UI contributions; presence never grants execution permission. */
 export interface SessionComposerContribution {
   key: string;
-  voiceAction?: {
+  action?: {
     label: string;
     menuLabel?: string;
     icon?: LucideIcon;
@@ -15,7 +15,7 @@ export interface SessionComposerContribution {
     onOpen?: () => void;
   };
   controls?: ReactNode;
-  voiceDisabledReason?: string;
+  slotDisabledReason?: string;
   navigationDisabledReason?: string;
   onModelChange?: (modelId: string | undefined) => void;
   /** Non-blocking persistence. The contribution owns failure display and recovery. */

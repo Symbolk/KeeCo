@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { sessionTitle } from './sessionTitle';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { SidebarIconButton, SidebarRow } from '@keeco/components/advanced/SidebarNavigation';
@@ -156,9 +157,9 @@ export function SessionProjectMenu({
         </SidebarRow>
       </Dropdown>
       {error ? (
-        <p role="alert" className="sess-muted sess-project-empty">
+        <StatusNotice as="p" tone="error" role="alert" className="sess-muted sess-project-empty">
           {error}
-        </p>
+        </StatusNotice>
       ) : null}
       {action === 'rename' ? (
         <RenameSessionDialog session={session} onClose={() => setAction(undefined)} />
@@ -293,21 +294,25 @@ export function SessionProjectDialog({
                 onChange={(value) => setSearch(value)}
               />
             </label>
-            {catalog.loading ? <p role="status">{interfaceCopy('读取项目…')}</p> : null}
+            {catalog.loading ? (
+              <StatusNotice as="p" tone="info" role="status">
+                {interfaceCopy('读取项目…')}
+              </StatusNotice>
+            ) : null}
             {catalog.error ? (
-              <p role="alert">
+              <StatusNotice as="p" tone="error" role="alert">
                 {catalog.error}
                 <ControlButton className="sess-text-button" onClick={catalog.retry}>
                   {interfaceCopy('重试')}
                 </ControlButton>
-              </p>
+              </StatusNotice>
             ) : null}
             {!catalog.loading && !catalog.error && !catalog.available ? (
-              <p role="status">
+              <StatusNotice as="p" tone="warning" role="status">
                 {catalog.unavailableReason === 'identity_unavailable'
                   ? interfaceCopy('暂时无法验证项目权限，请检查登录状态。')
                   : interfaceCopy('项目暂不可用，请稍后重试。')}
-              </p>
+              </StatusNotice>
             ) : null}
             <div className="sess-project-picker-list">
               {candidates.map((project) => (
@@ -327,11 +332,11 @@ export function SessionProjectDialog({
               ))}
             </div>
             {!catalog.loading && catalog.available && !candidates.length ? (
-              <p className="sess-muted">
+              <StatusNotice as="p" tone="neutral" className="sess-muted">
                 {search
                   ? interfaceCopy('没有匹配的项目')
                   : interfaceCopy('暂无其他可用项目，可以直接新建。')}
-              </p>
+              </StatusNotice>
             ) : null}
             <ControlButton
               htmlType="button"
@@ -349,8 +354,16 @@ export function SessionProjectDialog({
             </p>
           </div>
         )}
-        {busy ? <p role="status">{interfaceCopy('正在更新项目归属…')}</p> : null}
-        {error ? <p role="alert">{error}</p> : null}
+        {busy ? (
+          <StatusNotice as="p" tone="loading" role="status">
+            {interfaceCopy('正在更新项目归属…')}
+          </StatusNotice>
+        ) : null}
+        {error ? (
+          <StatusNotice as="p" tone="error" role="alert">
+            {error}
+          </StatusNotice>
+        ) : null}
       </Modal>
       <CreateProjectDialog
         open={creating}
@@ -423,14 +436,18 @@ function DeleteSessionDialog({
       okButtonProps={{ danger: true }}
     >
       <p className="sess-muted">{sessionTitle(session)}</p>
-      <p>
+      <StatusNotice as="p" tone="warning">
         {session.scheduledTask
           ? interfaceCopy('删除后该运行记录将从列表中消失，历史消息将无法再访问。此操作不可撤销。')
           : interfaceCopy(
               '删除后会话将从列表中消失，历史消息、草稿和附件将无法再访问。此操作不可撤销。'
             )}
-      </p>
-      {error ? <p role="alert">{error}</p> : null}
+      </StatusNotice>
+      {error ? (
+        <StatusNotice as="p" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      ) : null}
     </Modal>
   );
 }
@@ -497,7 +514,11 @@ function RenameSessionDialog({
             }}
           />
         </label>
-        {error ? <p role="alert">{error}</p> : null}
+        {error ? (
+          <StatusNotice as="p" tone="error" role="alert">
+            {error}
+          </StatusNotice>
+        ) : null}
       </div>
     </Modal>
   );

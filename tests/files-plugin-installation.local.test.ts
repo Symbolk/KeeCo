@@ -1,4 +1,3 @@
-import { setHostPluginEnabled } from './helpers/host-plugin.js';
 import type { InjectOptions } from 'fastify';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -9,7 +8,7 @@ import { configSchema } from '@keeco/config';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 
 it.each(['desktop', 'mobile'] as const)(
-  'prepares original files on %s with trusted operation availability and plugin policy',
+  'prepares original files on %s through the core catalog without a file plugin installation',
   async (hostProfile) => {
     const root = await mkdtemp(join(tmpdir(), 'keeco-files-plugin-'));
     const key = randomBytes(32);
@@ -55,15 +54,7 @@ it.each(['desktop', 'mobile'] as const)(
           (r: { revision: { packageKey: string } }) =>
             r.revision.packageKey === '@keeco/plugins/files'
         );
-      const permissionPath = `/api/v1/plugins/installations/${item.installation.id}/permissions`;
-      const permissions = await get(permissionPath);
-      expect(permissions.statusCode, permissions.body).toBe(200);
-      expect(
-        permissions
-          .json()
-          .capabilities.map((c: { id: string }) => c.id)
-          .sort()
-      ).toEqual(['files.import', 'files.list', 'files.manage', 'files.read']);
+      expect(item).toBeUndefined();
       await expect.poll(async () => (await get('/api/v1/files')).statusCode).toBe(200);
       expect((await get('/api/v1/files')).json().access.manage).toBe(hostProfile === 'desktop');
       const created = await post('/api/v1/files/operations', {
@@ -91,6 +82,27 @@ it.each(['desktop', 'mobile'] as const)(
             .statusCode
         ).toBe(409);
         expect((await get('/api/v1/files')).json().data).toHaveLength(2);
+        const operate = async (operation: Record<string, unknown>) => {
+          const response = await post('/api/v1/files/operations', operation);
+          expect(response.statusCode, response.body).toBe(200);
+          return response.json();
+        };
+        const parent = await operate({ action: 'create-folder', parentId: null, name: 'Research' });
+        const child = await operate({
+          action: 'create-folder',
+          parentId: parent.id,
+          name: 'Drafts'
+        });
+        const source = { kind: 'document', id };
+        await operate({ action: 'rename', source, name: 'outline.md' });
+        await operate({ action: 'move', source, parentId: child.id });
+        const copy = await operate({ action: 'copy', source, parentId: parent.id });
+        expect(copy.id).not.toBe(id);
+        const nested = (await get('/api/v1/files?parentId=' + child.id)).json();
+        expect(nested.data).toEqual([expect.objectContaining({ id, name: 'outline.md' })]);
+        expect((await get('/api/v1/files/entry?kind=document&id=' + copy.id)).json().preview).toBe(
+          '\n'
+        );
       }
       const imported = await host.app.inject({
         method: 'POST',
@@ -104,15 +116,9 @@ it.each(['desktop', 'mobile'] as const)(
       });
       expect(imported.statusCode, imported.body).toBe(201);
       const knownId = imported.json().artifactId;
-      const legacy = await post(`${permissionPath}/mode`, {
-        capability: 'files.read',
-        mode: 'deny'
-      });
-      expect(legacy.statusCode).toBe(410);
       const original = '/api/v1/artifacts/' + knownId + '/content';
       expect((await get(original)).body).toBe('known private bytes');
       if (hostProfile === 'desktop') {
-        await setHostPluginEnabled(host, item.installation.id, false);
         const owner = (await get('/api/v1/me')).json().ownerId;
         const scope = { kind: 'personal', id: owner };
         const preview = () =>
@@ -135,49 +141,21 @@ it.each(['desktop', 'mobile'] as const)(
         expect((await preview()).body).not.toContain('Private reading preference');
         await host.close();
         host = await start();
-        expect((await get(original)).statusCode).toBe(409);
+        expect((await get(original)).statusCode).toBe(200);
         const recalled = await preview();
         expect(recalled.statusCode, recalled.body).toBe(200);
         expect(recalled.body).not.toContain('Private reading preference');
-        await setHostPluginEnabled(host, item.installation.id, true);
         expect((await get(original)).body).toBe('known private bytes');
         await writeMemory(true, disabled);
         expect((await preview()).body).toContain('Private reading preference');
       }
-      const installationPath = `/api/v1/standard-plugins/installations/${item.installation.id}`;
-      const ready = (await get(installationPath)).json();
-      expect(ready.installation.observedState).toBe('active');
-      expect(ready.installation.owner).toEqual({ kind: 'local-owner', id: boot.owner.ownerId });
-      const resourceId = ready.control.acquisitions.find(
-        (row: { componentId: string }) => row.componentId === 'host'
-      ).resourceId;
-      const control = (action: string, expectedControlVersion: number) =>
-        host.app.inject({
-          method: 'POST',
-          url: `${installationPath}/${action}`,
-          headers,
-          payload: { expectedControlVersion }
-        });
-      const stopped = await control('disable', ready.installation.controlVersion);
-      expect(stopped.statusCode, stopped.body).toBe(200);
-      expect((await get('/api/v1/files')).statusCode).toBe(409);
       await host.close();
       host = await start();
-      expect((await get(installationPath)).json().installation.desiredState).toBe('disabled');
-      expect((await get('/api/v1/files')).statusCode).toBe(409);
-      expect((await control('enable', ready.installation.controlVersion)).statusCode).toBe(409);
-      const enabled = await control('enable', stopped.json().controlVersion);
-      expect(enabled.statusCode, enabled.body).toBe(200);
-      expect(enabled.json().observedState).toBe('active');
-      expect(
-        (await get(installationPath))
-          .json()
-          .control.acquisitions.find(
-            (row: { componentId: string; released: boolean }) =>
-              row.componentId === 'host' && !row.released
-          ).resourceId
-      ).not.toBe(resourceId);
       expect((await get('/api/v1/files')).statusCode).toBe(200);
+      expect((await get(original)).body).toBe('known private bytes');
+      expect(
+        (await host.app.inject({ url: '/api/v1/files', headers: { host: '127.0.0.1' } })).statusCode
+      ).toBe(401);
     } finally {
       await host.close();
       await rm(root, { recursive: true, force: true });

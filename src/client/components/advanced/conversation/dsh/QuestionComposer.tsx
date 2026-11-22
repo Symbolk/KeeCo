@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
   useEffect,
   useId,
@@ -842,9 +843,14 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
                   <IconChevronRightOutlineRegular />
                 </button>
               </div>
-              <div className={css.feedback} role="status">
+              <StatusNotice
+                as="div"
+                tone={error === null ? 'info' : 'error'}
+                className={css.feedback}
+                role="status"
+              >
                 {error === null ? null : 'key' in error ? t(error.key) : error.text}
-              </div>
+              </StatusNotice>
               {/* A review card has nothing to send: the pager alone walks the record. */}
               {review === undefined && (
                 <div className={css.footerActions}>

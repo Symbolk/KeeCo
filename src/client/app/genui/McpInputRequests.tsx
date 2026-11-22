@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState } from 'react';
@@ -52,12 +53,12 @@ export default function McpInputRequests({
   // read with no cached data. Only a successful response clears it.
   const readFailed = query.isError || query.errorUpdatedAt > query.dataUpdatedAt;
   const failure = readFailed ? (
-    <p role="alert" aria-busy={query.isFetching}>
+    <StatusNotice as="p" tone="warning" role="alert" aria-busy={query.isFetching}>
       {interfaceCopy('无法读取插件的补充输入请求。')}
       <Button type="text" disabled={query.isFetching} onClick={() => void query.refetch()}>
         {interfaceCopy('重试')}
       </Button>
-    </p>
+    </StatusNotice>
   ) : null;
   if (!items.length) return failure;
   return (
@@ -106,7 +107,11 @@ function RequestForm({ item, settled }: { item: Pending; settled(): Promise<unkn
           onValidityChange={setValid}
         />
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <StatusNotice as="p" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      )}
       <div className="human-decision-actions">
         <Button type="text" disabled={busy || !valid || !schema} onClick={() => void act('accept')}>
           {interfaceCopy('提交补充信息')}

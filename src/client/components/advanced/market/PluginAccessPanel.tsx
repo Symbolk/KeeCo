@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import './PluginConnectionSection.css';
 import { useRef, useState, type ReactNode } from 'react';
 import { ChevronRight } from 'lucide-react';
@@ -91,7 +92,9 @@ export function PluginOperationList({
           ))}
         </ul>
       ) : (
-        <p role="status">{copy(query ? '没有匹配的权限。' : '此服务未声明可授权的操作。')}</p>
+        <StatusNotice as="p" tone={query ? 'warning' : 'info'} role="status">
+          {copy(query ? '没有匹配的权限。' : '此服务未声明可授权的操作。')}
+        </StatusNotice>
       )}
     </>
   );

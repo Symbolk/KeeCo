@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { ReviewContent } from '@keeco/components/basic/ReviewContent';
 import { productMeasurements } from '@keeco/shared/telemetry/product';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -127,21 +128,29 @@ export default function HumanDecisionPanel({
     }
   };
   if (unavailable)
-    return decisionId ? <p role="status">{interfaceCopy('此决策请求已不可用。')}</p> : null;
+    return decisionId ? (
+      <StatusNotice as="p" tone="warning" role="status">
+        {interfaceCopy('此决策请求已不可用。')}
+      </StatusNotice>
+    ) : null;
   if (!snapshot && decisionId && !readError)
-    return <p role="status">{interfaceCopy('正在读取…')}</p>;
+    return (
+      <StatusNotice as="p" tone="loading" role="status">
+        {interfaceCopy('正在读取…')}
+      </StatusNotice>
+    );
   if (!error && !readError && !pending.length) return null;
   return (
     <section className="human-decision-panel" aria-label={interfaceCopy('任务决策')}>
       {(error || readError) && (
-        <p role="alert">
+        <StatusNotice as="p" tone="error" role="alert">
           {error || readError}
           {readError ? (
             <Button type="text" onClick={() => void act('refresh', () => refresh())}>
               {interfaceCopy('重试')}
             </Button>
           ) : null}
-        </p>
+        </StatusNotice>
       )}
       {pending.map((item) => (
         <article
@@ -158,7 +167,9 @@ export default function HumanDecisionPanel({
               : interfaceCopy('执行遇到问题，接下来怎么处理？')}
           </strong>
           {item.status === 'answered' ? (
-            <p role="status">{interfaceCopy('你的选择已保存，正在恢复任务。')}</p>
+            <StatusNotice as="p" tone="loading" role="status">
+              {interfaceCopy('你的选择已保存，正在恢复任务。')}
+            </StatusNotice>
           ) : null}
           {item.context && (
             <ReviewContent

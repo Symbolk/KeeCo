@@ -171,6 +171,7 @@ try {
   await tree.getByText('产品策划', { exact: true }).click();
   await tree.getByText('方案与预算', { exact: true }).click();
   await tree.getByText('产品方案.docx', { exact: true }).click();
+  await tree.press('Space');
   await page.getByRole('tab', { name: '产品方案.docx', exact: true }).waitFor();
   await page.locator('.office-word-pages:visible').waitFor();
   await page.locator('.office-word-pages:visible').getByText('产品方案', { exact: true }).waitFor();
@@ -184,6 +185,7 @@ try {
     'nested folders stay visible while a real Word document opens in the shared editor'
   );
   await tree.getByText('预算测算.xlsx', { exact: true }).click();
+  await tree.press('Space');
   await page.getByRole('tab', { name: '预算测算.xlsx', exact: true }).waitFor();
   await tree.focus();
   await tree.press('F2');
@@ -360,6 +362,7 @@ try {
   await projectTree.getByText('src', { exact: true }).click();
   await projectTree.getByText('components', { exact: true }).click();
   await projectTree.getByText('App.tsx', { exact: true }).click();
+  await projectTree.press('Space');
   await page.locator('.workspace-file-editor:visible .monaco-editor').waitFor();
   await page.getByRole('tab', { name: 'App.tsx', exact: true }).waitFor();
   const composerBox = await page.locator('.agent-input-composer:visible').boundingBox();
@@ -424,6 +427,7 @@ try {
   await rm(join(repository, 'navigation'), { recursive: true });
   await projectTree.getByRole('treeitem', { name: 'App.tsx', exact: true }).waitFor();
   await projectTree.getByText('App.tsx', { exact: true }).click();
+  await projectTree.press('Space');
   await page.getByRole('tab', { name: 'App.tsx', exact: true }).waitFor();
   report.checks.push(
     'virtual tree refresh preserves manual scroll; explicit reveal locates the editor; project expansions survive page reload through authorized directory reads'
@@ -457,6 +461,7 @@ try {
   await projectTree.getByText('src', { exact: true }).click();
   await projectTree.getByText('components', { exact: true }).click();
   await projectTree.getByText('App.tsx', { exact: true }).click();
+  await projectTree.press('Space');
   report.checks.push(
     'collapsing folders moves keyboard commands to the visible ancestor while preserving the open file and editor tab'
   );
@@ -511,10 +516,12 @@ try {
     'file actions use the selected row without opening extra tabs; the toolbar fits a 200px tree and the same tree renders in dark mode'
   );
   await projectTree.getByText('hello.txt', { exact: true }).click();
+  await projectTree.press('Space');
   await page.getByRole('tab', { name: 'hello.txt', exact: true }).waitFor();
   assert.equal(await page.getByRole('tab', { name: 'App.tsx', exact: true }).count(), 0);
   await page.getByRole('tab', { name: 'hello.txt', exact: true }).dblclick();
   await projectTree.getByText('App.tsx', { exact: true }).click();
+  await projectTree.press('Space');
   assert.equal(await page.getByRole('tab', { name: 'hello.txt', exact: true }).count(), 1);
   await page.locator('.workspace-file-editor:visible .monaco-editor').click();
   await page.keyboard.press('ControlOrMeta+A');
@@ -524,6 +531,7 @@ try {
     .filter({ has: page.getByRole('tab', { name: /^App\.tsx/ }) })
     .waitFor();
   await projectTree.getByText('new-code.ts', { exact: true }).click();
+  await projectTree.press('Space');
   assert.equal(await page.getByRole('tab', { name: /^App\.tsx/ }).count(), 1);
   report.checks.push('editing a preview retains its unsaved tab when another file is opened');
   const fileBrowser = page.locator('.sess-tabs .file-navigation-rail');

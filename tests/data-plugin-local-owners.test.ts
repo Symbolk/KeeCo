@@ -8,7 +8,7 @@ import { newEntityId } from '@keeco/ids';
 import { SqlitePersonalMemory, parseResourceMemoryMaterials } from '@keeco/memory';
 import { SqliteSkillStore, SkillService, PersonalSkillOwner } from '@keeco/skills';
 import { SqliteDocumentStore, documentDigest } from '@keeco/document';
-import { SqliteFileCatalog } from '../packages/plugins/src/modules/files/sqlite.js';
+import { SqliteFileCatalog } from '../packages/files/src/sqlite.js';
 import {
   UnifiedDataStore,
   DataOwners,

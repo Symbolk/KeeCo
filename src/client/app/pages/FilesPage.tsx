@@ -1,10 +1,14 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ContentState } from '@keeco/components/basic';
 import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
-import { useSearchParams } from 'react-router-dom';
+import { useState, useEffect } from 'react';
+import { FILE_CATALOG_CHANGED } from '../workspace/fileCatalogOperations';
+import { useLocation, useSearchParams } from 'react-router-dom';
 import { GuestAccessEmpty } from '@keeco/components/advanced/auth/GuestAccess';
 import { FilesScopeResources } from '../workspace/WorkspaceAppPanels';
+import type { FileEntry } from '../workspace/FileEntries';
 import { PersonalFilesBrowser } from '../workspace/PersonalFilesBrowser';
+import { PersonalFileTree } from '../workspace/PersonalFileTree';
 import { FilesWorkbench } from '../workspace/FilesWorkbench';
 import { MaterialsLibrary } from '../workspace/MaterialsLibrary';
 import { materialSection } from '../workspace/MaterialsNavigation';
@@ -16,7 +20,15 @@ import './FilesPage.css';
 export default function FilesPage() {
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
-  const { status } = useAuth();
+  const { status, user } = useAuth();
+  const location = useLocation();
+  const [preview, setPreview] = useState<{ entry: FileEntry; path: string; visit: string }>();
+  useEffect(() => {
+    const dismiss = () => setPreview(undefined);
+    window.addEventListener(FILE_CATALOG_CHANGED, dismiss);
+    return () => window.removeEventListener(FILE_CATALOG_CHANGED, dismiss);
+  }, []);
+  const visit = JSON.stringify([user?.tenantId, user?.id, location.key]);
   const signedIn = status === 'authenticated';
   const folders = useLocalFolders();
   const [params] = useSearchParams();
@@ -50,9 +62,26 @@ export default function FilesPage() {
           <FilesScopeResources key={section} section={section} expanded />
         </section>
       ) : (
-        <FilesWorkbench>
+        <FilesWorkbench
+          navigation={
+            section === 'self' ? (
+              <PersonalFileTree
+                previewEntry={preview?.visit === visit ? preview.entry : undefined}
+                onPreview={(entry, path) => setPreview({ entry, path, visit })}
+                onDismissPreview={() => setPreview(undefined)}
+              />
+            ) : undefined
+          }
+        >
           <section className="files-main files-directory-content">
-            {section === 'all' ? <MaterialsLibrary /> : <PersonalFilesBrowser />}
+            {section === 'all' ? (
+              <MaterialsLibrary />
+            ) : (
+              <PersonalFilesBrowser
+                treePreview={preview?.visit === visit ? preview : undefined}
+                onDismissTreePreview={() => setPreview(undefined)}
+              />
+            )}
           </section>
         </FilesWorkbench>
       )}

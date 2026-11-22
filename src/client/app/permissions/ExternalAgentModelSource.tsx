@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useState } from 'react';
 import { Button, Select } from '@keeco/components/basic';
@@ -117,9 +118,15 @@ export function ExternalAgentModelSource({
         )}
       </div>
       {mode === 'keeco' && !options.length && (
-        <p>{interfaceCopy('暂无兼容模型，请先在 KeeCo 模型设置中添加可用连接。')}</p>
+        <StatusNotice as="p" tone="neutral">
+          {interfaceCopy('暂无兼容模型，请先在 KeeCo 模型设置中添加可用连接。')}
+        </StatusNotice>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <StatusNotice as="p" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      )}
     </section>
   );
 }

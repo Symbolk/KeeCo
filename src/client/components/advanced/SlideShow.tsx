@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { createPortal } from 'react-dom';
@@ -125,18 +126,18 @@ export function SlideShow<S extends SlideShowSlide>({
             alt={`放映第 ${index + 1} 页`}
           />
         ) : error ? (
-          <div role="alert">
+          <StatusNotice as="div" tone="error" role="alert">
             {error}
             <ControlButton htmlType="button" onClick={() => setRetry((value) => value + 1)}>
               {interfaceCopy('重试本页')}
             </ControlButton>
-          </div>
+          </StatusNotice>
         ) : (
-          <p role="status">
+          <StatusNotice as="p" tone="loading" role="status">
             {interfaceCopy('正在加载第 ')}
             {index + 1}
             {interfaceCopy(' 页…')}
-          </p>
+          </StatusNotice>
         )}
       </main>
       {notes ? (

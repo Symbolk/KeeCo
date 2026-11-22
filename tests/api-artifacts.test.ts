@@ -167,23 +167,8 @@ describePg('artifact wiring (PostgreSQL + filesystem blobs)', () => {
         (entry: { revision: { packageKey: string } }) =>
           entry.revision.packageKey === '@keeco/plugins/files'
       );
-    expect(files).toBeDefined();
-    const installationPath = `/api/v1/standard-plugins/installations/${files.installation.id}`;
-    const setReadMode = async (mode: 'allow' | 'deny') => {
-      const headers = { cookie: session, host: 'localhost', origin: 'http://localhost' };
-      const current = (await server.inject({ url: installationPath, headers })).json().installation;
-      const changed = await server.inject({
-        method: 'POST',
-        url: `${installationPath}/${mode === 'allow' ? 'enable' : 'disable'}`,
-        headers,
-        payload: { expectedControlVersion: current.controlVersion }
-      });
-      expect(changed.statusCode, changed.body).toBe(200);
-    };
-    await setReadMode('deny');
-    for (const url of ['/api/v1/artifacts', `/api/v1/artifacts/${record.artifactId}/content`])
-      expect((await server.inject({ url, headers: { cookie: session } })).statusCode).toBe(503);
-    await setReadMode('allow');
+    expect(files).toBeUndefined();
+    expect((await server.inject({ url: '/api/v1/artifacts' })).statusCode).toBe(401);
     expect(
       (
         await server.inject({

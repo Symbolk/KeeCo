@@ -1208,89 +1208,6 @@
   background: color-mix(in srgb, var(--app-danger, #dc2626) 8%, transparent);
 }
 
-.agent-home-voice-help {
-  display: flex;
-  gap: 12px;
-  align-items: flex-start;
-}
-
-.agent-home-voice-help-icon {
-  display: grid;
-  flex: 0 0 auto;
-  width: 38px;
-  height: 38px;
-  place-items: center;
-  border-radius: 50%;
-  color: var(--agent-home-violet);
-  background: color-mix(in srgb, var(--agent-home-violet) 12%, transparent);
-}
-
-.agent-home-voice-help-icon.is-error {
-  color: var(--app-danger, #dc2626);
-  background: color-mix(in srgb, var(--app-danger, #dc2626) 10%, transparent);
-}
-
-.agent-home-voice-help p {
-  margin: 0 0 6px;
-}
-
-.agent-home-voice-help ul {
-  margin: 0;
-  padding-left: 18px;
-  color: var(--app-text-secondary, #64748b);
-}
-
-.agent-home-voice.active {
-  --agent-home-violet: var(--agent-home-action-fill);
-  color: var(--app-on-primary, #ffffff);
-  background: var(--agent-home-violet);
-  border-color: var(--agent-home-violet);
-  animation: agent-home-voice-pulse 1.8s ease-in-out infinite;
-}
-
-.agent-home-voice-bars {
-  display: inline-flex;
-  align-items: flex-end;
-  gap: 2px;
-  height: 16px;
-}
-
-.agent-home-voice-bars i {
-  width: 3px;
-  height: 6px;
-  border-radius: 2px;
-  background: currentColor;
-  animation: agent-home-voice-bar 1s ease-in-out infinite;
-}
-
-.agent-home-voice-bars i:nth-child(2) {
-  animation-delay: 0.18s;
-}
-
-.agent-home-voice-bars i:nth-child(3) {
-  animation-delay: 0.36s;
-}
-
-@keyframes agent-home-voice-pulse {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--agent-home-violet) 45%, transparent);
-  }
-  50% {
-    box-shadow: 0 0 0 6px color-mix(in srgb, var(--agent-home-violet) 0%, transparent);
-  }
-}
-
-@keyframes agent-home-voice-bar {
-  0%,
-  100% {
-    height: 6px;
-  }
-  50% {
-    height: 15px;
-  }
-}
-
 .agent-home-send {
   width: 34px;
   height: 34px;
@@ -2286,9 +2203,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .agent-home-spin,
-  .agent-home-ws-status,
-  .agent-home-voice.active,
-  .agent-home-voice-bars i {
+  .agent-home-ws-status {
     transition: none;
     animation: none;
   }
@@ -2298,98 +2213,6 @@
   to {
     transform: rotate(360deg);
   }
-}
-
-/* 长按说话：按住时的提示气泡与上滑后的免提录音面板 */
-.agent-home-voice {
-  touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-touch-callout: none;
-}
-
-.agent-home-voice-menu {
-  display: grid;
-  gap: 4px;
-}
-.agent-home-voice-menu button {
-  justify-content: flex-start;
-  gap: 8px;
-  min-height: 40px;
-}
-.agent-home-voice-hold {
-  position: absolute;
-  right: 12px;
-  bottom: calc(100% + 10px);
-  z-index: 40;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px 12px;
-  color: var(--app-text, #334155);
-  font-size: var(--keeco-font-body);
-  background: var(--app-surface, #ffffff);
-  border: 1px solid var(--app-border-soft, #e2e8f0);
-  border-radius: 14px;
-  box-shadow: var(--app-float-shadow, 0 16px 40px rgba(15, 23, 42, 0.12));
-}
-
-.agent-home-voice-hold.is-pressing {
-  pointer-events: none;
-  color: var(--app-muted, #64748b);
-}
-
-.agent-home-voice-hold-copy {
-  display: grid;
-  gap: 2px;
-}
-
-.agent-home-voice-hold-copy strong {
-  font-weight: var(--keeco-weight-regular);
-  color: var(--agent-home-violet);
-  font-size: var(--keeco-font-body);
-}
-
-.agent-home-voice-hold-copy small {
-  color: var(--app-muted, #64748b);
-  font-size: var(--keeco-font-caption);
-}
-
-.agent-home-voice-hold button {
-  min-height: 36px;
-  padding: 0 14px;
-  font: inherit;
-  font-size: var(--keeco-font-body);
-  cursor: pointer;
-  border-radius: 999px;
-  border: 1px solid var(--app-border-soft, #e2e8f0);
-  background: transparent;
-  color: var(--app-text, #334155);
-}
-
-.agent-home-voice-hold button:hover {
-  color: var(--agent-home-violet);
-  background: color-mix(in srgb, var(--agent-home-violet) 8%, transparent);
-}
-
-.agent-home-voice-hold .agent-home-voice-hold-done {
-  color: var(--app-on-primary, #ffffff);
-  background: var(--agent-home-violet);
-  border-color: var(--agent-home-violet);
-}
-
-.agent-home-voice-hold .agent-home-voice-hold-done:hover {
-  color: var(--app-on-primary, #ffffff);
-  background: var(--agent-home-violet);
-  opacity: 0.92;
-}
-
-.agent-home-voice-hold .agent-home-voice-hold-action {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--agent-home-violet);
-  border-color: color-mix(in srgb, var(--agent-home-violet) 45%, transparent);
 }
 
 /* Portalled mobile preferences stay inside the viewport. Desktop cascading
@@ -2560,11 +2383,15 @@
    level1 时 scale=12/14<1，calc 结果 13.7px 被 max 压回 16px，
    因此 16px 地板在各档都成立，iOS 聚焦不会放大；level4 时 20.57px。
    line-height 用字面 24px 由插件做同样的单次缩放；min-height 用同一
-   scale 变量对齐「一行缩放行高 + 内边距」，内联高度短暂滞后时也不裁字。 */
-.agent-input-composer[data-mobile] .agent-home-composer textarea.agent-composer__input {
+   scale 变量对齐「一行缩放行高 + 上下留白」，内联高度短暂滞后时也不裁字。 */
+.agent-input-composer[data-mobile]
+  .agent-home-composer
+  :is(textarea.agent-composer__input, .agent-composer__tag-mirror) {
   min-height: calc(24px * var(--keeco-font-size-scale, 1) + 12px);
   max-height: none;
-  padding: 6px 2px;
+  /* Borders keep adjacent lines out of the single-row viewport in WebKit. */
+  padding: 0 2px;
+  border-block: 6px solid transparent;
   font-size: max(16px, calc(16px * var(--keeco-font-size-scale, 1)));
   line-height: 24px;
 }
@@ -2697,8 +2524,21 @@
   outline-offset: 2px;
 }
 
-/* Single-action conversation dock, following DSH InputBar's draft and toolbar insets. */
-.agent-input-composer[data-layout='single'] .agent-home-composer {
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+  .keeco-composer-alert > button {
+    min-width: 44px;
+    min-height: 44px;
+    font-size: var(--keeco-font-body);
+  }
+  .keeco-composer-alert svg {
+    flex: none;
+    width: 24px;
+    height: 24px;
+  }
+}
+
+/* Desktop conversation dock; phones share the compact and editing layouts above. */
+.agent-input-composer[data-layout='single']:not([data-mobile]) .agent-home-composer {
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -2716,12 +2556,12 @@
   box-shadow: var(--keeco-shadow-composer);
 }
 
-.agent-input-composer[data-layout='single'] .agent-home-composer-input-stack {
+.agent-input-composer[data-layout='single']:not([data-mobile]) .agent-home-composer-input-stack {
   min-height: 36px;
   padding: 0;
 }
 
-.agent-input-composer[data-layout='single']
+.agent-input-composer[data-layout='single']:not([data-mobile])
   .agent-home-composer
   :is(textarea.agent-composer__input, .agent-composer__tag-mirror) {
   min-height: 36px;
@@ -2729,7 +2569,7 @@
   line-height: calc(var(--keeco-font-content) + 10px);
 }
 
-.agent-input-composer[data-layout='single'] .agent-home-composer-actions {
+.agent-input-composer[data-layout='single']:not([data-mobile]) .agent-home-composer-actions {
   padding: 2px 8px 6px;
   gap: var(--keeco-space-2);
 }
@@ -2831,67 +2671,6 @@
 .agent-input-composer[data-layout='single'][data-stopping] .agent-home-voice,
 .agent-input-composer[data-layout='single'][data-stopping] .agent-home-send {
   opacity: 0.4;
-}
-
-.agent-input-composer[data-layout='single'][data-mobile]
-  .agent-home-composer.agent-composer__surface {
-  display: flex;
-  flex-direction: column;
-  grid-template-columns: none;
-  align-items: stretch;
-  gap: 12px;
-  min-height: 0;
-  padding: 8px 0 0;
-  border-radius: var(--keeco-radius-xl);
-}
-
-.agent-input-composer[data-layout='single'][data-mobile] .agent-home-composer > * {
-  grid-column: auto;
-  grid-row: auto;
-}
-
-.agent-input-composer[data-layout='single'][data-mobile] .agent-home-composer-input-stack,
-.agent-input-composer[data-layout='single'][data-mobile]
-  .agent-home-composer-actions.agent-composer__toolbar,
-.agent-input-composer[data-layout='single'][data-mobile] .agent-composer__text-surface {
-  display: flex;
-  grid-column: auto;
-  grid-row: auto;
-}
-
-.agent-input-composer[data-layout='single'][data-mobile]
-  .agent-home-composer-actions
-  > .agent-composer__actions {
-  grid-row: auto;
-  grid-column: auto;
-}
-
-.agent-input-composer[data-layout='single'][data-mobile]
-  :is(
-    .agent-home-circle-action,
-    .agent-home-send,
-    .agent-home-permission,
-    .agent-home-model-config
-  ) {
-  width: 44px;
-  height: 44px;
-  min-width: 44px;
-  min-height: 44px;
-  flex: 0 0 44px;
-  justify-content: center;
-  padding: var(--keeco-space-2);
-}
-
-.agent-input-composer[data-layout='single'][data-mobile] .agent-home-permission-label,
-.agent-input-composer[data-layout='single'][data-mobile] .agent-home-model-config-name,
-.agent-input-composer[data-layout='single'][data-mobile] .agent-home-model-config-thinking,
-.agent-input-composer[data-layout='single'][data-mobile]
-  .agent-home-permission
-  .lucide-chevron-down,
-.agent-input-composer[data-layout='single'][data-mobile]
-  .agent-home-model-config
-  .lucide-chevron-down {
-  display: none;
 }
 
 .agent-home-attachment.is-reference {

@@ -206,6 +206,7 @@ export { createSystemCalendarSource } from '../modules/system-apps/calendar-sour
 
 export {
   readHostBundle,
+  supportsHostPlatform,
   shippedDeclaration,
   shippedBundleIcon,
   shippedPermissionDefinitions,

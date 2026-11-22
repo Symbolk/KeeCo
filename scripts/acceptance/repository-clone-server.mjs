@@ -234,7 +234,7 @@ try {
     .locator('.sess-tabs .file-navigation-rail')
     .getByRole('tree', { name: '项目文件' });
   await tree.getByText('src', { exact: true }).click();
-  await tree.getByText('main.ts', { exact: true }).click();
+  await tree.getByText('main.ts', { exact: true }).dblclick();
   await page.getByRole('tab', { name: 'main.ts', exact: true }).waitFor();
   await page.locator('.workspace-file-editor:visible .monaco-editor').waitFor();
   const history = page.getByRole('navigation', { name: '会话历史' });

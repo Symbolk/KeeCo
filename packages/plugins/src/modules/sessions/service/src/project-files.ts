@@ -156,6 +156,22 @@ export class PgProjectFiles implements ProjectFileStore, ProjectWorkspaceFileSto
     return this.treeOperation(actor, id, true, (tree) => tree.removeNode(input));
   }
 
+  async readBytes(actor: ProjectActor, projectId: string, path: string, expectedVersion: number) {
+    await this.requireFiles(pgExecutor(this.pool));
+    await this.requireProject(pgExecutor(this.pool), actor, projectId);
+    requirePath(path);
+    const result = await pgExecutor(this.pool).query<FileRow & { content: Buffer }>(
+      'SELECT path,version,content_digest,size_bytes,updated_at,deleted_at,content FROM project_files WHERE tenant_id=$1 AND project_id=$2 AND path=$3 AND deleted_at IS NULL LIMIT 1',
+      [actor.tenantId, projectId, path]
+    );
+    const row = result.rows[0];
+    if (!row) throw new ProjectError('project_file_not_found', '文件不存在。');
+    if (row.version !== expectedVersion)
+      throw new ProjectError('project_file_version_conflict', '文件已变化，请重新读取。');
+    await this.requireProject(pgExecutor(this.pool), actor, projectId);
+    return { file: fileView(row), bytes: row.content };
+  }
+
   async read(
     actor: ProjectActor,
     projectId: string,

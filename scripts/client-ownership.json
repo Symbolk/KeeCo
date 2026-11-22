@@ -243,6 +243,8 @@
     "src/client/admin/pages/tenant/agents/workflowImport.tsx": "packages/plugins/src/modules/authoring/client/workflowImport.tsx",
     "src/client/admin/pages/tenant/agents/createAgentPage.css": "packages/plugins/src/modules/authoring/client/workflowImport.css",
     "src/client/app/session/OfficeSnapshotPreview.tsx": "packages/plugins/src/modules/office/client/OfficeSnapshotPreview.tsx",
-    "src/client/app/session/ProjectMemory.tsx": "src/client/app/session/ProjectPanels.tsx"
+    "src/client/app/session/ProjectMemory.tsx": "src/client/app/session/ProjectPanels.tsx",
+    "src/client/components/advanced/useSpeechInput.ts": "packages/plugins/src/modules/speech/client/useSpeechInput.ts",
+    "src/client/components/advanced/useStreamingSpeechInput.ts": "packages/plugins/src/modules/speech/client/useStreamingSpeechInput.ts"
   }
 }

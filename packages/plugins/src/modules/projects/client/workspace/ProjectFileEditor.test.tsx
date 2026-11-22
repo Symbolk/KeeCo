@@ -3,14 +3,17 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ProjectFileEditor } from './ProjectFileEditor';
 import { readProjectFileContent } from './projectFileContent';
-import { writeProjectFile } from '@keeco/plugins/projects/client/projectApi';
+import { writeProjectFile, readProjectFileBlob } from '@keeco/plugins/projects/client/projectApi';
 import { ApiError } from '@keeco/shared/api/errors';
 const presentation = vi.hoisted(() => ({ readOnly: false }));
 vi.mock('@keeco/shared/hooks/useFileReadOnlyPresentation', () => ({
   useFileReadOnlyPresentation: () => presentation.readOnly
 }));
 vi.mock('./projectFileContent', () => ({ readProjectFileContent: vi.fn() }));
-vi.mock('@keeco/plugins/projects/client/projectApi', () => ({ writeProjectFile: vi.fn() }));
+vi.mock('@keeco/plugins/projects/client/projectApi', () => ({
+  writeProjectFile: vi.fn(),
+  readProjectFileBlob: vi.fn()
+}));
 vi.mock('@keeco/components/advanced/fileExplorer/FileContentDiff', () => ({
   default: ({ original, modified }: { original: string; modified: string }) => (
     <section aria-label="文件版本对照">
@@ -57,7 +60,43 @@ beforeEach(() => {
     nextOffset: null
   });
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+it.each([true, false])(
+  'previews binary files through the pinned owner read (readOnly=%s)',
+  async (readOnly) => {
+    presentation.readOnly = readOnly;
+    vi.stubGlobal('URL', {
+      createObjectURL: vi.fn(() => 'blob:project'),
+      revokeObjectURL: vi.fn()
+    });
+    vi.mocked(readProjectFileContent).mockResolvedValue({
+      file: { ...file, path: 'image.png' },
+      formatClass: 'binary',
+      contentLength: 5,
+      note: 'binary'
+    });
+    vi.mocked(readProjectFileBlob).mockResolvedValue(new Blob(['image']));
+    render(
+      <ProjectFileEditor
+        projectId="p"
+        path="image.png"
+        tabKey="p:image.png"
+        actionsContainer={null}
+        registerGuard={vi.fn()}
+      />
+    );
+    expect((await screen.findByRole('img', { name: 'image.png' })).getAttribute('src')).toBe(
+      'blob:project'
+    );
+    expect(readProjectFileBlob).toHaveBeenCalledWith('p', 'image.png', 4, expect.any(AbortSignal));
+    expect(screen.queryByRole('button', { name: '保存' })).toBeNull();
+    expect(writeProjectFile).not.toHaveBeenCalled();
+  }
+);
 
 it('reads on a phone without mounting an editor, restoring drafts or saving via keyboard', async () => {
   presentation.readOnly = true;

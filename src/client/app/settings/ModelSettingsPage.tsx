@@ -20,7 +20,7 @@ import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { PersonalModelSettings } from '../pages/PersonalModelSettings';
 import { ModelRoutingSettings } from '../shells/ModelRoutingSettings';
-import { VoiceInputSettings } from '@keeco/plugins/speech/client/VoiceInputSettings';
+import { SlotOutlet } from '@keeco/components/advanced/PluginSurface';
 import './ModelSettingsPage.css';
 
 export default function ModelSettingsPage() {
@@ -113,19 +113,12 @@ export default function ModelSettingsPage() {
             label: interfaceCopy('语音输入'),
             children: (
               <div className="keeco-appearance">
-                <VoiceInputSettings showIntro={false} />
-                <Button
-                  type="link"
-                  onClick={() =>
-                    setParams((current) => {
-                      const next = new URLSearchParams(current);
-                      next.set('tab', 'services');
-                      return next;
-                    })
-                  }
-                >
-                  {interfaceCopy('管理转写模型与供应商')}
-                </Button>
+                <SlotOutlet
+                  name="plugin.settings"
+                  entryKey="speech"
+                  owner={{ scopeKey: subjectId ?? 'voice-settings' }}
+                  fallback={<p role="status">{interfaceCopy('请在插件中启用语音与录制能力。')}</p>}
+                />
               </div>
             )
           },

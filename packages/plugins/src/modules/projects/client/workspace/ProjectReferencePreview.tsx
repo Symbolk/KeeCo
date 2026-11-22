@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@keeco/components/basic';
@@ -78,7 +79,7 @@ export function ProjectReferencePreview({
         )}
       </header>
       {error ? (
-        <p role="alert">
+        <StatusNotice as="p" tone="error" role="alert">
           {error}{' '}
           <Button
             onClick={() => {
@@ -88,9 +89,11 @@ export function ProjectReferencePreview({
           >
             {interfaceCopy('重试')}
           </Button>
-        </p>
+        </StatusNotice>
       ) : !ready ? (
-        <p role="status">{interfaceCopy('读取引用版本…')}</p>
+        <StatusNotice as="p" tone="info" role="status">
+          {interfaceCopy('读取引用版本…')}
+        </StatusNotice>
       ) : ['docx', 'pptx', 'xlsx'].includes(view.format ?? '') ? (
         <OfficeSnapshotContent view={view} read={read} />
       ) : view.result?.inspect?.text !== undefined ? (
@@ -111,7 +114,9 @@ export function ProjectReferencePreview({
           ))}
         </>
       ) : (
-        <p>{interfaceCopy('此格式暂不支持固定版本预览。')}</p>
+        <StatusNotice as="p" tone="warning">
+          {interfaceCopy('此格式暂不支持固定版本预览。')}
+        </StatusNotice>
       )}
     </section>
   );

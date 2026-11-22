@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Input, Modal } from '@keeco/components/basic';
@@ -32,7 +33,11 @@ export function EnterpriseProfileCard() {
   return (
     <section aria-label="企业资料">
       <h2>{profile.data?.name ?? '企业资料'}</h2>
-      {profile.isError && <p role="alert">企业资料暂时无法读取。</p>}
+      {profile.isError && (
+        <StatusNotice as="p" tone="warning" role="alert">
+          企业资料暂时无法读取。
+        </StatusNotice>
+      )}
       {canEdit && profile.data && (
         <Button
           type="text"
@@ -68,7 +73,11 @@ export function EnterpriseProfileCard() {
             onChange={(event) => setName(event.target.value)}
           />
         </label>
-        {error && <p role="alert">{error}</p>}
+        {error && (
+          <StatusNotice as="p" tone="error" role="alert">
+            {error}
+          </StatusNotice>
+        )}
       </Modal>
     </section>
   );

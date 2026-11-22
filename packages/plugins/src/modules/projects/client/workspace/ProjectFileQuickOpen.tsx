@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useId, useMemo, useState } from 'react';
 import fuzzysort from 'fuzzysort';
@@ -195,14 +196,20 @@ function FilePicker({
         ))}
       </div>
       {loading ? (
-        <p role="status">{interfaceCopy('正在读取项目文件…')}</p>
+        <StatusNotice as="p" tone="loading" role="status">
+          {interfaceCopy('正在读取项目文件…')}
+        </StatusNotice>
       ) : error ? (
-        <p role="alert">
+        <StatusNotice as="p" tone="error" role="alert">
           {error}{' '}
           <Button onClick={() => setRevision((value) => value + 1)}>{interfaceCopy('重试')}</Button>
-        </p>
+        </StatusNotice>
       ) : (
-        <p role="status">
+        <StatusNotice
+          as="p"
+          tone={results.length ? 'info' : query ? 'neutral' : 'info'}
+          role="status"
+        >
           {results.length
             ? interfaceCopy('{{v0}} 个匹配{{v1}}', {
                 v0: results.total,
@@ -214,12 +221,12 @@ function FilePicker({
             : query
               ? interfaceCopy('没有匹配的文件')
               : interfaceCopy('项目中没有可打开的文件')}
-        </p>
+        </StatusNotice>
       )}
       {truncated && !loading && !error && (
-        <p role="status">
+        <StatusNotice as="p" tone="info" role="status">
           {interfaceCopy('项目文件较多，或部分目录超出读取上限，当前结果不完整。')}
-        </p>
+        </StatusNotice>
       )}
       <small>{interfaceCopy('↑ ↓ 选择 · Enter 打开 · Esc 关闭')}</small>
     </section>

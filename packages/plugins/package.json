@@ -292,6 +292,11 @@
       "browser": "./src/modules/office/client/FileEditingState.tsx",
       "import": "./src/modules/office/client/FileEditingState.tsx"
     },
+    "./documents/client/OfficeBytesPreview": {
+      "types": "./src/modules/office/client/OfficeBytesPreview.tsx",
+      "browser": "./src/modules/office/client/OfficeBytesPreview.tsx",
+      "import": "./src/modules/office/client/OfficeBytesPreview.tsx"
+    },
     "./documents/client/OfficeReadOnlyPreview": {
       "types": "./src/modules/office/client/OfficeReadOnlyPreview.tsx",
       "browser": "./src/modules/office/client/OfficeReadOnlyPreview.tsx",
@@ -461,6 +466,16 @@
       "types": "./src/modules/connections/client/peerConnectionFlow.ts",
       "browser": "./src/modules/connections/client/peerConnectionFlow.ts",
       "import": "./src/modules/connections/client/peerConnectionFlow.ts"
+    },
+    "./connections/client/usePeerSessionDirectory": {
+      "types": "./src/modules/connections/client/usePeerSessionDirectory.ts",
+      "browser": "./src/modules/connections/client/usePeerSessionDirectory.ts",
+      "import": "./src/modules/connections/client/usePeerSessionDirectory.ts"
+    },
+    "./connections/client/peerSessionPresentation": {
+      "types": "./src/modules/connections/client/peerSessionPresentation.ts",
+      "browser": "./src/modules/connections/client/peerSessionPresentation.ts",
+      "import": "./src/modules/connections/client/peerSessionPresentation.ts"
     },
     "./connections/client/LocalDeviceAuthorization": {
       "types": "./src/modules/connections/client/LocalDeviceAuthorization.tsx",
@@ -1284,17 +1299,6 @@
       "import": "./dist/releases/calendar/dist/mobile.mjs"
     },
     "./calendar/package.json": "./dist/releases/calendar/package.json",
-    "./files": {
-      "keeco-source": "./src/modules/files/entry.ts",
-      "types": "./dist/modules/files/entry.d.ts",
-      "import": "./dist/releases/files/dist/plugin.mjs"
-    },
-    "./files/mobile": {
-      "keeco-source": "./src/modules/files/mobile.ts",
-      "types": "./dist/modules/files/mobile.d.ts",
-      "import": "./dist/releases/files/dist/mobile.mjs"
-    },
-    "./files/package.json": "./dist/releases/files/package.json",
     "./appweave-runtime/plugin.mjs": "./src/modules/appweave/runtime/plugin.mjs",
     "./knowledge-subscription": {
       "keeco-source": "./src/modules/knowledge-subscription/entry.ts",
@@ -2832,6 +2836,16 @@
     "./data/host/storage": {
       "types": "./dist/modules/data/host/storage.d.ts",
       "import": "./dist/modules/data/host/storage.js"
+    },
+    "./speech/client/capture": {
+      "types": "./src/modules/speech/client/streamingSpeechCapture.ts",
+      "browser": "./src/modules/speech/client/streamingSpeechCapture.ts",
+      "import": "./src/modules/speech/client/streamingSpeechCapture.ts"
+    },
+    "./speech/client/audio-source": {
+      "types": "./src/modules/speech/client/meetingAudioSource.ts",
+      "browser": "./src/modules/speech/client/meetingAudioSource.ts",
+      "import": "./src/modules/speech/client/meetingAudioSource.ts"
     }
   },
   "files": [
@@ -2919,6 +2933,7 @@
     "@keeco/document": "0.1.0",
     "@keeco/genui": "0.1.0",
     "@keeco/harness": "0.1.0",
+    "@keeco/files": "0.1.0",
     "@keeco/identity": "0.1.0",
     "@keeco/ids": "0.1.0",
     "@keeco/intent-router": "0.1.0",

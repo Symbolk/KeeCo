@@ -1,6 +1,6 @@
 {
-  "release": "keeco-5573682ef9aa",
-  "sourceDigest": "5573682ef9aab4b9d6a58bbd64fa539804d089f3ccf62e6d3a8f1e40378731c3",
+  "release": "keeco-8f09f02b4eeb",
+  "sourceDigest": "8f09f02b4eebdcda8373195d5ec0e66e5cf2998271fd8bcaf18b1329f6fe75b8",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -19412,7 +19412,7 @@
     },
     {
       "file": "packages/plugins/src/modules/speech/client/SpeechComposerAction.css",
-      "sha256": "7a880a0e6d5b07c06be74b06d20fdf302782a14c7453c392765a1c77c2b5e1fc"
+      "sha256": "33d8fcdccb6b6ac873b9c7873480a1848c0a870b57da68081425f82b681ce9e2"
     },
     {
       "file": "packages/plugins/src/modules/speech/client/SpeechComposerAction.test.tsx",
@@ -25648,7 +25648,7 @@
     },
     {
       "file": "src/client/app/settings/profileRoutes.tsx",
-      "sha256": "f3347ac1e17af0ec8dd4d31085fbb5fd94a86e3fc2d91b19a97da8ba7e0cdcc4"
+      "sha256": "5e92dbab8925557ddcc6e59aac68d74690ad2e9373fde5a617cadf92b338f6b0"
     },
     {
       "file": "src/client/app/settings/settingsNavigation.test.ts",

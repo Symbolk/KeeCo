@@ -1,6 +1,6 @@
 {
-  "release": "keeco-6fc93f3c65bc",
-  "sourceDigest": "6fc93f3c65bc4e3aee8439a056f6387cafcb5279aa434bbc8f1e323dc955b1cd",
+  "release": "keeco-6ba9e35fec11",
+  "sourceDigest": "6ba9e35fec11ae45d52a211d5416eaf923d424ce7edf2a72dd7eef63cc358ef3",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -15484,7 +15484,7 @@
     },
     {
       "file": "packages/plugins/src/modules/model-routing/client/modelRouting.css",
-      "sha256": "e4557b4a152e7c734cd80c80d6d4ed1c691355bf9988375d638b5b7ea2e77673"
+      "sha256": "3d48faa2feb2a23a3d03a384ec45ab08deb29ebb11031a52c3efcc0f5dfe6f4f"
     },
     {
       "file": "packages/plugins/src/modules/model-routing/index.ts",

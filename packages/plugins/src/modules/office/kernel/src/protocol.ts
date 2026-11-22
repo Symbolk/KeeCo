@@ -213,9 +213,12 @@ export interface SetElementStyleCommand {
   fillColor?: string;
   /** #rrggbb, or transparent to clear explicit and inherited text highlighting. */
   highlightColor?: string;
+  /** #rrggbb, or '' to remove the explicit fill and inherit the placeholder/master colour. */
   textColor?: string;
   /** Extra character advance in points; -20 to 100, rounded to 1/100 pt. Zero is standard. */
   characterSpacingPt?: number;
+  /** OOXML baseline shift in 1/1000 percent; 30000 is superscript, -25000 subscript, 0 baseline. */
+  baseline?: number;
   /** Points, not CSS pixels. */
   fontSizePt?: number | undefined;
   bold?: boolean;
@@ -238,6 +241,7 @@ export interface SetTextRangeStyleCommand {
   /** OOXML baseline shift in 1/1000 percent; 30000 is superscript, -25000 subscript, 0 baseline. */
   baseline?: number;
   fontSizePt?: number;
+  /** #rrggbb, or '' to remove the explicit fill and inherit the placeholder/master colour. */
   textColor?: string;
   /** #rrggbb, or transparent to clear highlighting only in this range. */
   highlightColor?: string;
@@ -468,12 +472,12 @@ export const COMMAND_REGISTRY: Record<
   setElementStyle: {
     edit: true,
     description:
-      'Change explicit shape fill and text style without replacing its text or geometry. Fields: fillColor, textColor, highlightColor (#rrggbb or transparent to reset), fontSizePt, bold, italic, underline, strike, characterSpacingPt (-20 to 100 pt; 0 standard), align, fontLatin, fontEa.'
+      'Change explicit shape fill and text style without replacing its text or geometry. Fields: fillColor, textColor (#rrggbb, or "" to remove the explicit fill and inherit), highlightColor (#rrggbb or transparent to reset), fontSizePt, bold, italic, underline, strike, characterSpacingPt (-20 to 100 pt; 0 standard), baseline (-100000..100000; 0 standard), align, fontLatin, fontEa.'
   },
   setTextRangeStyle: {
     edit: true,
     description:
-      'Set character formatting on an exact Unicode-scalar text range in one editable PPT shape. Fields: elementId, range:{startScalar,endScalar}, expectedText and one or more of baseline, fontSizePt, textColor, highlightColor (#rrggbb or transparent), bold, italic, underline, strike, fontLatin, fontEa. Offsets address the shape text with paragraphs joined by LF; expectedText must match that range.'
+      'Set character formatting on an exact Unicode-scalar text range in one editable PPT shape. Fields: elementId, range:{startScalar,endScalar}, expectedText and one or more of baseline, fontSizePt, textColor (#rrggbb, or "" to remove the explicit fill and inherit), highlightColor (#rrggbb or transparent), bold, italic, underline, strike, fontLatin, fontEa. Offsets address the shape text with paragraphs joined by LF; expectedText must match that range.'
   },
   setParagraphProps: {
     edit: true,

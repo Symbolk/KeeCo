@@ -119,8 +119,8 @@ export function OfficePptTableMenu({
   const [open, setOpen] = useState(false);
   const [preview, setPreview] = useState<number>();
   const [custom, setCustom] = useState(false);
-  const [customRows, setCustomRows] = useState(3);
-  const [customColumns, setCustomColumns] = useState(3);
+  const [customRows, setCustomRows] = useState('3');
+  const [customColumns, setCustomColumns] = useState('3');
   const trigger = useRef<HTMLButtonElement>(null);
   const row = preview === undefined ? 0 : Math.floor(preview / 10) + 1;
   const column = preview === undefined ? 0 : (preview % 10) + 1;
@@ -130,14 +130,16 @@ export function OfficePptTableMenu({
     setOpen(false);
     setPreview(undefined);
     setCustom(false);
+    // destroyOnHidden unmounts the focused grid button; without this the
+    // keyboard focus would fall back to <body> and lose the toolbar context.
+    trigger.current?.focus();
   };
+  // Keep the raw strings: coercing every keystroke with Number() would snap a
+  // cleared field to 0 and rewrite intermediate typing ("1" before "12") in place.
+  const countWithin = (value: string, max: number) =>
+    /^\d+$/u.test(value) && Number(value) >= 1 && Number(value) <= max;
   const customValid =
-    Number.isInteger(customRows) &&
-    customRows >= 1 &&
-    customRows <= TABLE_MAX_ROWS &&
-    Number.isInteger(customColumns) &&
-    customColumns >= 1 &&
-    customColumns <= TABLE_MAX_COLUMNS;
+    countWithin(customRows, TABLE_MAX_ROWS) && countWithin(customColumns, TABLE_MAX_COLUMNS);
   return (
     <Popover
       destroyOnHidden
@@ -237,7 +239,7 @@ export function OfficePptTableMenu({
                   min={1}
                   max={TABLE_MAX_ROWS}
                   value={customRows}
-                  onChange={(event) => setCustomRows(Number(event.target.value))}
+                  onChange={(event) => setCustomRows(event.target.value)}
                 />
               </label>
               <label>
@@ -248,14 +250,16 @@ export function OfficePptTableMenu({
                   min={1}
                   max={TABLE_MAX_COLUMNS}
                   value={customColumns}
-                  onChange={(event) => setCustomColumns(Number(event.target.value))}
+                  onChange={(event) => setCustomColumns(event.target.value)}
                 />
               </label>
               <Button
                 type="text"
                 aria-label={interfaceCopy('插入自定义表格')}
                 disabled={disabled || !onInsert || !customValid}
-                onClick={() => customValid && insert(customRows, customColumns)}
+                onClick={() =>
+                  customValid && insert(Number(customRows), Number(customColumns))
+                }
               >
                 {interfaceCopy('插入')}
               </Button>

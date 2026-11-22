@@ -243,6 +243,7 @@ export function applySetElementStyle(
   const values: Record<string, string> = {};
   if (command.characterSpacingPt !== undefined)
     values.spc = String(Math.round(command.characterSpacingPt * 100));
+  if (command.baseline !== undefined) values.baseline = String(command.baseline);
   if (command.fontSizePt !== undefined) values.sz = String(Math.round(command.fontSizePt * 100));
   if (command.bold !== undefined) values.b = command.bold ? '1' : '0';
   if (command.italic !== undefined) values.i = command.italic ? '1' : '0';
@@ -283,7 +284,9 @@ export function applySetElementStyle(
           bytes,
           rPr(),
           ['solidFill', 'noFill', 'gradFill', 'pattFill'],
-          fill(command.textColor!)
+          // Empty removes every explicit fill child so the run inherits the
+          // placeholder/master colour again (same convention as fontLatin '').
+          command.textColor === '' ? '' : fill(command.textColor!)
         )
       );
     if (wantsFonts) {
@@ -613,12 +616,19 @@ function patchRunProperties(
     );
   }
   if (command.textColor !== undefined) {
-    const color = command.textColor.slice(1).toUpperCase();
-    setChild(
-      'solidFill',
-      `<${prefix ? `${prefix}:` : ''}solidFill><${prefix ? `${prefix}:` : ''}srgbClr val="${color}"/></${prefix ? `${prefix}:` : ''}solidFill>`
-    );
-    setChild('noFill', undefined);
+    if (command.textColor === '') {
+      // Empty removes the explicit fill so the range inherits the
+      // placeholder/master colour again, instead of pinning another swatch.
+      setChild('solidFill', undefined);
+      setChild('noFill', undefined);
+    } else {
+      const color = command.textColor.slice(1).toUpperCase();
+      setChild(
+        'solidFill',
+        `<${prefix ? `${prefix}:` : ''}solidFill><${prefix ? `${prefix}:` : ''}srgbClr val="${color}"/></${prefix ? `${prefix}:` : ''}solidFill>`
+      );
+      setChild('noFill', undefined);
+    }
   }
   for (const [field, value] of [
     ['latin', command.fontLatin],

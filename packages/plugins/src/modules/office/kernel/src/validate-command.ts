@@ -90,6 +90,7 @@ const fields: Record<DocumentCommand['type'], string[]> = {
     'textColor',
     'fontSizePt',
     'characterSpacingPt',
+    'baseline',
     'bold',
     'italic',
     'underline',
@@ -136,6 +137,7 @@ const fields: Record<DocumentCommand['type'], string[]> = {
 const styleFields = [
   'highlightColor',
   'characterSpacingPt',
+  'baseline',
   'fillColor',
   'textColor',
   'fontSizePt',
@@ -412,11 +414,21 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
           command.characterSpacingPt > 100)
       )
         invalid();
+      if (
+        command.baseline !== undefined &&
+        (!Number.isInteger(command.baseline) ||
+          command.baseline < -100000 ||
+          command.baseline > 100000)
+      )
+        invalid();
       if (!styleFields.some((key) => command[key] !== undefined)) invalid();
       for (const key of ['fillColor', 'textColor']) {
         if (
           command[key] !== undefined &&
           !(key === 'fillColor' && command[key] === 'transparent') &&
+          // Empty textColor removes the explicit fill so the run inherits the
+          // placeholder/master colour again (mirrors fontLatin/fontEa "").
+          !(key === 'textColor' && command[key] === '') &&
           (typeof command[key] !== 'string' || !/^#[a-f0-9]{6}$/i.test(command[key]))
         )
           invalid();
@@ -658,7 +670,7 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
           (!Number.isFinite(command.characterSpacingPt) ||
             command.characterSpacingPt < -20 ||
             command.characterSpacingPt > 100)) ||
-        (command.textColor !== undefined && !hex(command.textColor)) ||
+        (command.textColor !== undefined && command.textColor !== '' && !hex(command.textColor)) ||
         (command.highlightColor !== undefined &&
           command.highlightColor !== 'transparent' &&
           !hex(command.highlightColor)) ||

@@ -23,7 +23,9 @@ it('runs real freezePanes commands when a runner is supplied', () => {
   items[1]!.onClick!();
   expect(freeze).toHaveBeenLastCalledWith(0, 1);
   items[2]!.onClick!();
-  expect(freeze).toHaveBeenLastCalledWith(4, 3);
+  // Excel freezes the rows above and the columns left of C4 (rows 1–3, A–B);
+  // C4 itself stays the first scrollable cell.
+  expect(freeze).toHaveBeenLastCalledWith(3, 2);
   items[3]!.onClick!();
   expect(freeze).toHaveBeenLastCalledWith(0, 0);
 });

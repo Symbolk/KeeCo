@@ -190,3 +190,82 @@ test('applies character spacing to only the selected range and rejects out-of-ra
     ).toMatchObject({ code: 'operationInvalid' });
   }
 });
+
+test('empty textColor and baseline 0 clear formatting back to inherited styling', () => {
+  const original = openDocument(createPresentation('AB'), testHost);
+  const elementId = original.model.slides[0]!.elements[0]!.elementId;
+  const style = (document: ReturnType<typeof openDocument>) => document.parts.get(
+    document.model.slides[0]!.partName
+  )!;
+  const styled = applyCommands(
+    original,
+    [
+      {
+        type: 'setTextRangeStyle',
+        elementId,
+        range: { startScalar: 0, endScalar: 2 },
+        expectedText: 'AB',
+        baseline: 30000,
+        textColor: '#FF0000'
+      }
+    ],
+    testHost
+  );
+  const source = openDocument(styled.output, testHost);
+  expect(characters(source).every((character) => character.baseline === 30000)).toBe(true);
+  expect(new TextDecoder().decode(style(source))).toContain('FF0000');
+
+  // Whole-shape clear: the empty colour must validate, remove the explicit
+  // fill (inherit the placeholder/master colour) and reset the script shift.
+  const elementCleared = applyCommands(
+    source,
+    [{ type: 'setElementStyle', elementId, textColor: '', baseline: 0 }],
+    testHost
+  );
+  const elementDocument = openDocument(elementCleared.output, testHost);
+  expect(characters(elementDocument).every((character) => character.baseline === 0)).toBe(true);
+  expect(new TextDecoder().decode(style(elementDocument))).not.toContain('FF0000');
+
+  // Range clear through setTextRangeStyle shares the same semantics.
+  const restyled = applyCommands(
+    elementDocument,
+    [
+      {
+        type: 'setTextRangeStyle',
+        elementId,
+        range: { startScalar: 0, endScalar: 2 },
+        expectedText: 'AB',
+        baseline: -25000,
+        textColor: '#00FF00'
+      }
+    ],
+    testHost
+  );
+  const rangeSource = openDocument(restyled.output, testHost);
+  const rangeCleared = applyCommands(
+    rangeSource,
+    [
+      {
+        type: 'setTextRangeStyle',
+        elementId,
+        range: { startScalar: 0, endScalar: 2 },
+        expectedText: 'AB',
+        baseline: 0,
+        textColor: ''
+      }
+    ],
+    testHost
+  );
+  const rangeDocument = openDocument(rangeCleared.output, testHost);
+  expect(characters(rangeDocument).every((character) => character.baseline === 0)).toBe(true);
+  expect(new TextDecoder().decode(style(rangeDocument))).not.toContain('00FF00');
+  const invalidBase = {
+    type: 'setTextRangeStyle',
+    elementId,
+    range: { startScalar: 0, endScalar: 1 },
+    expectedText: 'A'
+  };
+  expect(
+    capture(() => validateCommands([{ ...invalidBase, textColor: 'red' }] as DocumentCommand[]))
+  ).toMatchObject({ code: 'operationInvalid' });
+});

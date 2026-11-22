@@ -130,7 +130,14 @@ export function officeSheetFreezeItems(
   const options: { label: string; rows: number; columns: number }[] = [
     { label: interfaceCopy('冻结首行'), rows: 1, columns: 0 },
     { label: interfaceCopy('冻结首列'), rows: 0, columns: 1 },
-    { label: atCell, rows: current.top, columns: current.left },
+    // Excel/WPS freeze the rows above and the columns left of the active cell;
+    // the cell itself becomes the first scrollable one (patchFrozenPanes derives
+    // topLeftCell from rows+1/columns+1), so pass one less than the cell address.
+    {
+      label: atCell,
+      rows: Math.max(0, current.top - 1),
+      columns: Math.max(0, current.left - 1)
+    },
     { label: interfaceCopy('取消冻结'), rows: 0, columns: 0 }
   ];
   if (!freeze)

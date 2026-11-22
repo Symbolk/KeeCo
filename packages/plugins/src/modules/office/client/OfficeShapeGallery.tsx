@@ -10,7 +10,9 @@ import { OfficeShapePreview } from './OfficeShapePreview';
  * insertable set from that single source so a new kernel kind does not need a
  * matching hand-edited list here; 'path' and 'text' are authored shapes, not
  * catalog presets. */
-const INSERTABLE_PRESETS = new Set(
+// The catalog carries the full OOXML preset list; membership is checked by
+// string so the wide catalog union stays assignable to the kernel's set.
+const INSERTABLE_PRESETS = new Set<string>(
   DRAWING_KINDS.filter((kind) => kind !== 'path' && kind !== 'text')
 );
 

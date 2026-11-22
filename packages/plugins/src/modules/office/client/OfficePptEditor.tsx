@@ -132,6 +132,8 @@ type PptTextStylePatch = {
   textColor?: string;
   fontSizePt?: number;
   characterSpacingPt?: number;
+  /** OOXML baseline shift in 1/1000 percent; 30000 superscript, -25000 subscript, 0 baseline. */
+  baseline?: number;
   bold?: boolean;
   italic?: boolean;
   underline?: boolean;
@@ -838,6 +840,7 @@ export function OfficePptEditor({
           ...(patch.characterSpacingPt !== undefined
             ? { characterSpacingPt: patch.characterSpacingPt }
             : {}),
+          ...(patch.baseline !== undefined ? { baseline: patch.baseline } : {}),
           ...(patch.bold !== undefined ? { bold: patch.bold } : {}),
           ...(patch.italic !== undefined ? { italic: patch.italic } : {}),
           ...(patch.underline !== undefined ? { underline: patch.underline } : {}),
@@ -1366,9 +1369,13 @@ export function OfficePptEditor({
             // 32–40pt title placeholder must stay a title. When no size is
             // known, fall back to PowerPoint's 18pt body default.
             fontSizePt: element.fontSizePt ?? 18,
-            textColor: `#${themePalette.ink}`,
+            // An empty colour removes the explicit fill so the text inherits
+            // the placeholder/master colour again — pinning the theme ink
+            // would break inherited white text on dark cover layouts.
+            textColor: '',
             highlightColor: 'transparent',
             characterSpacingPt: 0,
+            baseline: 0,
             fontLatin: '',
             fontEa: ''
           })

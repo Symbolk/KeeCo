@@ -569,6 +569,11 @@
   .office-ppt-effect-gallery > .office-pending-command:nth-child(3) {
     display: none;
   }
+  /* The live theme gallery has 12 palettes with no other entry point; on a
+     narrow ribbon let it wrap instead of overflowing its row. */
+  .office-ppt-palette-gallery {
+    flex-wrap: wrap;
+  }
 }
 
 .office-ppt-paragraph-menu {

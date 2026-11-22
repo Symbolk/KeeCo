@@ -8,7 +8,7 @@ import {
   quarantineAppWeaveMcpStack,
   sealAppWeaveMcpStack,
   verifyAppWeaveMcpSeal
-} from '../apps/api/src/appweave-mcp-toolchain.js';
+} from '../packages/plugins/src/modules/appweave-mcp/host/toolchain.js';
 
 // The acquisition path (clone + install + build from the pinned internal
 // repository) is exercised by the opt-in bridge suite; here we pin the seal

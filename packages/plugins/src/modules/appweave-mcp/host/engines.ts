@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { get as httpGet } from 'node:http';
 import { delimiter, dirname, join } from 'node:path';
 import { execPath } from 'node:process';
-import { appweaveProcessEnvironment } from './appweave-toolchain-path.js';
+import { appweaveProcessEnvironment } from './process-environment.js';
 
 /**
  * Engine lifecycle host for the AppWeave MCP edition (织语 MCP 版). The MCP
@@ -306,7 +306,7 @@ export function createAppWeaveEngineSupervisor(options: AppWeaveEngineSupervisor
     const argv = [
       ...(def.useTsx ? ['--import', pathToFileURL(require.resolve('tsx')).href] : []),
       ...(def.localContextModel
-        ? [fileURLToPath(new URL('./appweave-context-listener.js', import.meta.url))]
+        ? [fileURLToPath(new URL('./context-listener.js', import.meta.url))]
         : []),
       join(engineRoot, def.entry),
       ...(def.localContextModel ? [String(def.port), dotenv['LOG_LEVEL'] ?? 'info'] : []),

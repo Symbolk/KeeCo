@@ -50,6 +50,7 @@
     "./knowledge": "./dist/modules/knowledge/index.js",
     "./memory": "./dist/modules/memory/index.js",
     "./appweave-mcp/management": "./dist/modules/appweave-mcp/management.js",
+    "./appweave-mcp/stdio": "./dist/modules/appweave-mcp/host/adapter.js",
     "./appweave-mcp/agent-plugin/plugin.json": "./src/modules/appweave-mcp/agent-plugin/plugin.json",
     "./appweave-mcp/agent-plugin/keeco.yaml": "./src/modules/appweave-mcp/agent-plugin/keeco.yaml",
     "./memory/agent-plugin/plugin.json": "./src/modules/memory/agent-plugin/plugin.json",

@@ -1,10 +1,6 @@
 import type { StandardActor } from '@keeco/plugin-platform';
-import {
-  appweaveCatalog,
-  appweaveServiceView,
-  type AppweaveServerStatus
-} from '@keeco/plugins/appweave-mcp/management';
-import type { ManagedPluginService } from './standard-plugin-import.js';
+import { appweaveCatalog, appweaveServiceView, type AppweaveServerStatus } from '../management.js';
+import type { ManagedPluginService } from '@keeco/plugin-platform';
 import { readFileSync } from 'node:fs';
 import { importManifestPackage } from '@keeco/imports';
 import { StandardPluginError } from '@keeco/plugin-platform';

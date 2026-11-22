@@ -98,7 +98,8 @@ export function hasServiceEnvironmentAccess(source, relativeFile) {
         (!HOST_PROCESS_KEYS.has(key) &&
           !desktopClientToken &&
           !(
-            relativeFile === 'apps/api/src/appweave-mcp-adapter.ts' && APPWEAVE_STDIO_KEYS.has(key)
+            relativeFile === 'packages/plugins/src/modules/appweave-mcp/host/adapter.ts' &&
+            APPWEAVE_STDIO_KEYS.has(key)
           )) ||
         writing
       )

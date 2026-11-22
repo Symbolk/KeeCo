@@ -1,19 +1,18 @@
-import type { FastifyInstance } from 'fastify';
 import { join } from 'node:path';
 import type { AppConfig } from '@keeco/config';
-import type { StandardActor, StandardPluginService } from '@keeco/plugin-platform';
-import type { AppweaveServerStatus } from '@keeco/plugins/appweave-mcp/management';
-import {
-  appweaveToolchainAcquiring,
-  ensureAppWeaveMcpToolchain
-} from './appweave-mcp-toolchain.js';
+import type { StandardActor } from '@keeco/plugin-platform';
+import type { AppweaveServerStatus } from '../management.js';
+import { appweaveToolchainAcquiring, ensureAppWeaveMcpToolchain } from './toolchain.js';
 import {
   appWeaveEngineServices,
   createAppWeaveEngineSupervisor,
   defaultAppWeaveEnginePorts,
   type AppWeaveEngineSupervisor
-} from './appweave-mcp-engines.js';
-import type { openLocalStandardPlugins } from './local-standard-plugins.js';
+} from './engines.js';
+import type {
+  LocalPluginHostPorts,
+  LocalMcpConnectionHost
+} from '../../../composition/local-host-contracts.js';
 
 /**
  * Embedded AppWeave MCP edition service (LinKeeMem posture, supervised-child
@@ -37,12 +36,7 @@ export function appweaveMcpLayout(config: AppConfig): {
   };
 }
 
-export function createAppweaveMcpService(options: {
-  readonly config: AppConfig;
-  readonly app: FastifyInstance;
-  readonly localMcp: () => Awaited<ReturnType<typeof openLocalStandardPlugins>> | undefined;
-  readonly service: () => StandardPluginService;
-}) {
+export function createAppweaveMcpService(options: LocalPluginHostPorts) {
   const { config } = options;
   const layout = appweaveMcpLayout(config);
   if (!layout.repoRoot) throw new Error('appweave_mcp_data_root_required');
@@ -61,10 +55,7 @@ export function createAppweaveMcpService(options: {
       ? { startTimeoutMs: config.appweaveMcp.startTimeoutMs }
       : {}),
     onDiagnostic: (event) =>
-      options.app.log.warn(
-        { name: event.name, detail: event.message },
-        'AppWeave engine supervisor'
-      )
+      options.logger.warn({ name: event.name, detail: event.message }, 'AppWeave engine supervisor')
   });
   const principalOf = (actor: StandardActor) => ({
     tenantId: actor.tenantId,
@@ -73,7 +64,7 @@ export function createAppweaveMcpService(options: {
     subjectKind: actor.subjectKind,
     source: 'trusted-local' as const
   });
-  const requireLocalMcp = (): Awaited<ReturnType<typeof openLocalStandardPlugins>> => {
+  const requireLocalMcp = (): LocalMcpConnectionHost => {
     const current = options.localMcp();
     if (!current) throw new Error('appweave_mcp_host_unavailable');
     return current;
@@ -137,7 +128,7 @@ export function createAppweaveMcpService(options: {
         await ensureAppWeaveMcpToolchain({
           root: layout.repoRoot,
           onDiagnostic: (event) =>
-            options.app.log.info({ name: event.name, detail: event.message }, 'AppWeave toolchain')
+            options.logger.info({ name: event.name, detail: event.message }, 'AppWeave toolchain')
         }).catch((cause: unknown) => {
           throw new Error(`appweave_mcp_toolchain_failed: ${String(cause)}`);
         });
@@ -226,13 +217,13 @@ export function createAppweaveMcpService(options: {
         await ensureAppWeaveMcpToolchain({
           root: layout.repoRoot,
           onDiagnostic: (event) =>
-            options.app.log.info({ name: event.name, detail: event.message }, 'AppWeave toolchain')
+            options.logger.info({ name: event.name, detail: event.message }, 'AppWeave toolchain')
         });
       await supervisor.start();
     },
     async stop(): Promise<void> {
       await supervisor.stop().catch((error: unknown) => {
-        options.app.log.warn({ err: error }, 'AppWeave engine shutdown failed');
+        options.logger.warn({ err: error }, 'AppWeave engine shutdown failed');
       });
     }
   };

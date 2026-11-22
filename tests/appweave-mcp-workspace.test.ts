@@ -4,7 +4,10 @@ import { probePlatformIsolation } from '@keeco/agent-runtime';
 import { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { AppWeaveWorkspace, redactMaterial } from '../apps/api/src/appweave-mcp-workspace.js';
+import {
+  AppWeaveWorkspace,
+  redactMaterial
+} from '../packages/plugins/src/modules/appweave-mcp/host/workspace.js';
 
 const seatbelt = probePlatformIsolation().osIsolation;
 const dockerHost =

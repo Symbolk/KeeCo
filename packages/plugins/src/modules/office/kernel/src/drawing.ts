@@ -2,19 +2,9 @@ import { OfficeError } from './protocol.js';
 import { THEME_COLOR_ROLES } from './theme-ids.js';
 import { wrapParagraph } from './render-tree.js';
 import { escapeXmlText, NS } from './xml.js';
+import { DRAWING_KINDS } from './drawing-kinds.js';
 
-export const DRAWING_KINDS = [
-  'rect',
-  'roundRect',
-  'ellipse',
-  'diamond',
-  'triangle',
-  'hexagon',
-  'chevron',
-  'rightArrow',
-  'path',
-  'text'
-] as const;
+export { DRAWING_KINDS } from './drawing-kinds.js';
 
 /** Coordinates are percentages of the actual slide. A path uses its own 0–100 coordinate space. */
 export interface CanvasFrame {

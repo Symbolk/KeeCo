@@ -9,6 +9,11 @@
       "types": "./dist/text.d.ts",
       "import": "./dist/text.js"
     },
+    "./drawing-kinds": {
+      "browser": "./src/drawing-kinds.ts",
+      "types": "./dist/drawing-kinds.d.ts",
+      "import": "./dist/drawing-kinds.js"
+    },
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"

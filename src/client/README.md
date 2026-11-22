@@ -53,7 +53,8 @@
 
 - `app/desktop/TodoHomeSection` 组合首页日历与待办，不实现待办编辑。
 - 知识库路由传入应用布局；领域列表与操作由知识库模块提供。
-- `app/session/OfficeSnapshotPreview` 负责 Session 版本校验与读取；Office 模块负责渲染。
+- `app/session/ResourceViewer` 负责 Session 固定版本校验与读取；Office 通过 `resource.viewer` 注册查看器。
+- `app/session/ProjectPanels` 按 `project.panel` 列表渲染，不指定具体产品贡献 ID。公开输入及取消信号来自 `@keeco/client-ui`。
 - 白板路由处理窗口关闭、页面离开保护、返回地址和 Session 交接；白板插件处理内容编辑。
 - 项目标签页、导航与关闭保护由应用装配；项目编辑和 Git 操作由项目插件实现。
 - 终端标签页适配器传入可见性、主题和打开回调；插件拥有终端协议及视图。

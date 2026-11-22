@@ -1,34 +1,33 @@
-import { PluginMemberTags } from './PluginMemberTags';
+import { PluginDetailLayout } from '@keeco/components/advanced/market/PluginDetailLayout';
+import { Button, ContentState } from '@keeco/components/basic';
 import { PageErrorBoundary } from '@keeco/components/basic/PageErrorBoundary';
-import { useContext, useState } from 'react';
-import { PluginMemberViewsContext, pluginMemberViewKey } from '@keeco/shared/pluginUI/members';
-import { describeInstall, pluginInstallActive, setPluginEnabled } from './pluginEnablement';
-import { PluginEnableSwitch } from './PluginEnableSwitch';
-import { standardPluginActionFailure } from '../plugins/catalog/standardFailure';
-import { useQueryClient } from '@tanstack/react-query';
 import {
   installedSkillCatalogKey,
   useInstalledSkillCatalog
 } from '@keeco/shared/api/installedSkillCatalog';
-import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { Button, ContentState } from '@keeco/components/basic';
-import { PluginDetailLayout } from '@keeco/components/advanced/market/PluginDetailLayout';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
-import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { isLinkeeMemRegistration, memoryManagement } from '@keeco/plugins/memory/public';
-import { installedSkillRow, SkillLinksList, useRegisteredSkillLinks } from './SkillRegistry';
-import { FrameworkSkills } from './FrameworkSkills';
 import { ResourceIconImage } from '@keeco/shared/icons/ResourceIconImage';
-import { PluginMark } from './PluginLibraryMark';
-import { PluginMemberContent, PluginMemberList } from './PluginMemberList';
-import { PluginMcpSharing } from './PluginMcpSharing';
-import { StandardPluginManagement } from './StandardPluginManagement';
+import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { pluginMemberViewKey, PluginMemberViewsContext } from '@keeco/shared/pluginUI/members';
+import { useQueryClient } from '@tanstack/react-query';
+import { useContext, useState } from 'react';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import {
+  catalogConnectionPresentation,
+  catalogMemberIdentity
+} from '../plugins/catalog/managementContributions';
+import { standardPluginActionFailure } from '../plugins/catalog/standardFailure';
 import {
   capabilityHref,
   pluginMemberHref,
   registeredMcpHref
 } from './capabilities/capabilityNavigation';
+import type { CatalogInstall } from './capabilityInventory';
+import { FrameworkSkills } from './FrameworkSkills';
+import { describeInstall, pluginInstallActive, setPluginEnabled } from './pluginEnablement';
+import { PluginEnableSwitch } from './PluginEnableSwitch';
+import { PluginMark } from './PluginLibraryMark';
 import {
   componentMembers,
   localText,
@@ -36,7 +35,11 @@ import {
   pluginName,
   type PluginPackage
 } from './pluginLibraryPresentation';
-import type { CatalogInstall } from './capabilityInventory';
+import { PluginMcpSharing } from './PluginMcpSharing';
+import { PluginMemberContent, PluginMemberList } from './PluginMemberList';
+import { PluginMemberTags } from './PluginMemberTags';
+import { installedSkillRow, SkillLinksList, useRegisteredSkillLinks } from './SkillRegistry';
+import { StandardPluginManagement } from './StandardPluginManagement';
 
 /** The catalog supplies presentation. An installed member always resolves against its own receipt. */
 export function PluginMemberManagement({
@@ -76,13 +79,16 @@ export function PluginMemberManagement({
     : matches.length === 1
       ? matches[0]
       : undefined;
-  const memoryAlias = !!install?.memoryEndpoint && pkg.packageKey !== 'linkeemem';
+  const identity = catalogMemberIdentity(pkg, install);
   const parent = capabilityHref(
     new URLSearchParams(),
-    { plugin: memoryAlias ? 'linkeemem' : pkg.packageKey, digest: memoryAlias ? null : pkg.digest },
+    {
+      plugin: identity.alias?.packageKey ?? pkg.packageKey,
+      digest: identity.alias ? null : pkg.digest
+    },
     '/market/plugins'
   );
-  const name = memoryAlias ? 'LinkeeMem' : pluginName(pkg, language);
+  const name = identity.alias?.name ?? pluginName(pkg, language);
   const skill =
     panel === 'skill' &&
     pluginMembers(pkg, 'skills').find((m) => m.key === memberKey || m.linkComponent === memberKey);
@@ -123,8 +129,8 @@ export function PluginMemberManagement({
       )
     );
   const mode = view && opened?.signal === view.signal ? opened.mode : undefined;
-  const core = pkg.builtin === 'memory';
-  const embedded = core && (panel === 'sharing' || (server && install && !install.memoryEndpoint));
+  const core = !!identity.embeddedService;
+  const embedded = core && (panel === 'sharing' || (server && install && identity.embedded));
   const sharing = panel === 'sharing' && (core || pkg.sharesMcpTools);
   const origin = location.state?.memberReturn;
   const back =
@@ -196,12 +202,12 @@ export function PluginMemberManagement({
   } else if (server && install?.standaloneMcp) {
     body = <Navigate replace to={registeredMcpHref(install.installation.id, server.key)} />;
   } else if (embedded || (sharing && install)) {
-    const target = embedded ? memoryManagement.key : install!.installation.id;
+    const target = embedded ? identity.embeddedService! : install!.installation.id;
     body =
       user?.kind === 'local-owner' ? (
         <PluginMcpSharing
           installationId={target}
-          packageKey={embedded ? memoryManagement.key : pkg.packageKey}
+          packageKey={embedded ? identity.embeddedService! : pkg.packageKey}
           ownerKey={JSON.stringify([authSubjectId(user), user.tenantId])}
           drawer
           onComplete={returnToPlugin}
@@ -325,7 +331,7 @@ export function PluginMemberManagement({
         digest={pkg.digest}
         hideRemove
         hideToggle
-        memoryConnection={isLinkeeMemRegistration(pkg.packageKey, server.key)}
+        connectionPresentation={catalogConnectionPresentation(pkg.packageKey, server.key)}
       />
     );
   }

@@ -1,6 +1,4 @@
-import { isDeepStrictEqual } from 'node:util';
-import type { RunToolEvidence, RunStore } from '@keeco/agent-runtime';
-import { legacyDataMessages } from './local-data-legacy-messages.js';
+import type { RunStore, RunToolEvidence } from '@keeco/agent-runtime';
 import {
   dataChatSchemas,
   versionRefSchema,
@@ -13,7 +11,9 @@ import {
   dataSourceEvidenceSchema,
   validateDataDirectoryEvidence,
   type DataSourceEvidence
-} from './local-data-source-evidence.js';
+} from '@keeco/plugins/data/host/source-evidence';
+import { isDeepStrictEqual } from 'node:util';
+import { legacyDataMessages } from './local-data-legacy-messages.js';
 
 export interface DataModelSourcePorts<Run extends { id: string }> {
   readToolEvidence(runId: string, callId: string): Promise<RunToolEvidence | null>;

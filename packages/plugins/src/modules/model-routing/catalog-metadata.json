@@ -1,0 +1,8 @@
+{
+  "model-routing": {
+    "name": "模型路由",
+    "summary": "按已保存的路由选择可用模型。",
+    "tags": ["模型"],
+    "english": ["Model routing", "Select available models using saved routing preferences."]
+  }
+}

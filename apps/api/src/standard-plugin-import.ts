@@ -1,57 +1,58 @@
-import type { ManagedPluginService } from '@keeco/plugin-platform';
-import { resolvePluginProvider } from './declared-bundle-access.js';
 import type { ArtifactService } from '@keeco/artifacts';
-import { newEntityId } from '@keeco/ids';
+import type { PluginOwner } from '@keeco/contracts';
 import {
-  storedBuiltinPackageName,
   documentAssetLocalization,
   localizedAssetField,
   mcpFrameworks,
-  releasePluginDeclaration,
   pluginAccessChangeSchema,
+  releasePluginDeclaration,
+  storedBuiltinPackageName,
   UnsupportedManifestPluginDeclaration
 } from '@keeco/contracts';
 import { sha256BytesHex } from '@keeco/contracts/sha256';
-import {
-  linkeeMemConnection,
-  type MemoryServerStatus,
-  type MemoryLibraryRegistration
-} from '@keeco/plugins/memory/public';
-import type { MemoryLibraryBinding } from './memory-library-content.js';
-import {
-  installedPreviousLinkeeMem,
-  isShippedLinkeeMemDigest,
-  linkeeMemInstallRevision
-} from './linkeemem-offer.js';
-import { ownedMemoryLibraryComponent } from './memory-library-tools.js';
-import type { PluginOwner } from '@keeco/contracts';
-import { skillPluginSupply } from './skill-plugin-supply.js';
-import { decodePluginFiles, pluginFilesSchema } from './plugin-upload.js';
-import { standardPluginCatalogEntry } from './standard-plugin-catalog-entry.js';
-import {
-  isHostBundleInstallation,
-  initializeHostBundle,
-  type HostBundle
-} from './builtin-bundles.js';
+import { newEntityId } from '@keeco/ids';
 import {
   importManifestPackage,
   parseAgentPluginPackage,
-  toStandardPackageSupply,
-  toBundlePackageSupply
+  toBundlePackageSupply,
+  toStandardPackageSupply
 } from '@keeco/imports';
+import type { ManagedPluginService } from '@keeco/plugin-platform';
 import {
   StandardPluginError,
   type StandardActor,
   type StandardPackageSupply,
   type StandardPluginService
 } from '@keeco/plugin-platform';
+import { decodePluginFiles, pluginFilesSchema } from '@keeco/plugins/composition/plugin-upload';
+import {
+  installedPreviousLinkeeMem,
+  isShippedLinkeeMemDigest,
+  linkeeMemInstallRevision
+} from '@keeco/plugins/memory/host/offer';
+import { memoryRegistryProjection } from '@keeco/plugins/memory/host/registry';
+import {
+  linkeeMemConnection,
+  type MemoryLibraryRegistration,
+  type MemoryServerStatus
+} from '@keeco/plugins/memory/public';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import {
+  initializeHostBundle,
+  isHostBundleInstallation,
+  type HostBundle
+} from './builtin-bundles.js';
 import {
   customMcpSchema,
   customMcpSupply,
   isStandaloneMcpInstallation
 } from './custom-mcp-connector.js';
+import { resolvePluginProvider } from './declared-bundle-access.js';
+import type { MemoryLibraryBinding } from './memory-library-content.js';
+import { ownedMemoryLibraryComponent } from './memory-library-tools.js';
+import { skillPluginSupply } from './skill-plugin-supply.js';
+import { standardPluginCatalogEntry } from './standard-plugin-catalog-entry.js';
 
 import { connectedComponentIds, mcpRegistry, type McpRegistrySources } from './mcp-registry.js';
 
@@ -650,18 +651,22 @@ export function registerStandardPluginRoutes(
         owner && owner.userId === actor.subjectId && owner.tenantId === actor.tenantId
           ? await options.mcpRegistry?.local?.(owner.ownerId)
           : undefined;
+      const registryOptions = {
+        ...options,
+        registryProjections: [memoryRegistryProjection(options.memoryServer)]
+      };
       const entries = await mcpRegistry(
         actor,
         inventory
           ? {
-              ...options,
+              ...registryOptions,
               mcpRegistry: {
                 ...options.mcpRegistry,
                 listeners: inventory.listeners,
                 discovery: [...(options.mcpRegistry?.discovery ?? []), ...inventory.listeners]
               }
             }
-          : options
+          : registryOptions
       );
       const outbound = await options.mcpRegistry?.outbound?.(actor);
       return {

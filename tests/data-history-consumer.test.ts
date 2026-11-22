@@ -38,10 +38,7 @@ import {
   type SessionEvidenceOptions
 } from '@keeco/execution-plane';
 import { mountLocalDataChat } from '../apps/api/src/local-data-chat.js';
-import {
-  dataPluginEntry,
-  type DataPluginBinding
-} from '../apps/api/src/local-data-plugin-binding.js';
+import { dataPluginEntry, type DataPluginBinding } from '@keeco/plugins/data/host/plugin-binding';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import { evidenceFixture } from './fixtures/session-evidence.js';
 import {

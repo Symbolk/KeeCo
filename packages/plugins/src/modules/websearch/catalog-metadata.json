@@ -1,0 +1,11 @@
+{
+  "websearch": {
+    "name": "联网检索",
+    "summary": "按资源授权与策略调用已配置的检索和网页读取服务。",
+    "tags": ["检索", "工具"],
+    "english": [
+      "Web search",
+      "Use configured search and page reading services under resource policies."
+    ]
+  }
+}

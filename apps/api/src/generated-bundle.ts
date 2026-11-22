@@ -1,38 +1,18 @@
-import type {
-  StandardActor,
-  StandardPackageSupply,
-  StandardPluginService
-} from '@keeco/plugin-platform';
+import type { StandardPluginService } from '@keeco/plugin-platform';
+import type { GeneratedBundleInput } from '@keeco/plugins/composition/generated-installation-contracts';
 import type { PluginBrowserHost } from './plugin-browser-host.js';
 
 export async function installGeneratedBundle(
   service: StandardPluginService,
   browser: PluginBrowserHost,
-  input: {
-    actor: StandardActor;
-    supply: StandardPackageSupply;
-    origin: string | null;
-    producer: 'klein' | 'appweave';
-    receipt: string;
-    assertCurrent(): Promise<void>;
-  }
+  input: GeneratedBundleInput
 ) {
   const { actor, supply } = input;
   await input.assertCurrent();
   const revisions = (await service.listRevisions(actor)).filter(
     (rev) => rev.packageKey === supply.packageKey
   );
-  if (
-    input.producer === 'klein' &&
-    revisions.some(
-      ({ originalManifest: { keeco } }) =>
-        !keeco ||
-        typeof keeco !== 'object' ||
-        !('generatedBy' in keeco) ||
-        keeco.generatedBy !== 'Klein'
-    )
-  )
-    throw Error('Generated plugin name is already in use; choose another packageKey');
+  input.validateExisting?.(revisions);
   const revision =
     revisions.find((row) => row.digest === supply.digest) ??
     (await service.importPackage(

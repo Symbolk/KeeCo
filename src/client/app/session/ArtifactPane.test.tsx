@@ -1,4 +1,6 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { renderWithApplicationUI } from '../test/applicationUI';
+const render = renderWithApplicationUI(['keeco.office']);
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ArtifactPane from './ArtifactPane';
 import {

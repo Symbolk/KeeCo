@@ -1,9 +1,9 @@
-import { linkeeMemConnection } from '@keeco/plugins/memory/public';
-import { createHash } from 'node:crypto';
 import { parseAgentPluginPackage, toStandardPackageSupply } from '@keeco/imports';
 import { StandardPluginError, type StandardActor } from '@keeco/plugin-platform';
+import { configureLinkeeMemPlugin } from '@keeco/plugins/memory/host/offer';
+import { linkeeMemConnection } from '@keeco/plugins/memory/public';
+import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { configureLinkeeMemPlugin } from './linkeemem-offer.js';
 
 const common = {
   name: z.string().trim().min(1).max(100),

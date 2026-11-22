@@ -3,7 +3,7 @@ import { Context } from '@keeco/cordis';
 import { newEntityId } from '@keeco/ids';
 import { EgressService, type EgressBindInput, type AuthorizedFetch } from '@keeco/connections';
 import { ConfirmedDeliveryRejection, type OutboundDelivery } from '@keeco/channels';
-import { createInstalledFeishuChannelAdapter } from '../apps/api/src/channels-feishu.js';
+import { createInstalledFeishuChannelAdapter } from '@keeco/plugins/feishu/channels';
 import {
   createFeishuChannelDeliveryAuthority,
   FEISHU_CHANNEL_SEND_OPERATION,

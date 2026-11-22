@@ -1,21 +1,21 @@
 import {
-  pluginCatalogTags,
-  pluginReleaseIcons,
-  pluginComponentPresentation,
   documentAssetLocalization,
   localizedAssetField,
-  pluginDeclarationDisplay
+  pluginCatalogTags,
+  pluginComponentPresentation,
+  pluginDeclarationDisplay,
+  pluginReleaseIcons
 } from '@keeco/contracts';
-import { z } from 'zod';
 import { parseAgentSkill } from '@keeco/imports';
 import type { StandardPackageSupply, StandardRevision } from '@keeco/plugin-platform';
 import { officeManagement, officeSkillDefinitions, OPERATIONS } from '@keeco/plugins/documents';
 import { meetingSkillDefinitions } from '@keeco/plugins/meeting';
+import { previousLinkeeMemDigest } from '@keeco/plugins/memory/host/offer';
+import { z } from 'zod';
 import type { HostBundle } from './builtin-bundles.js';
 import { bundledPluginDocumentation } from './bundled-plugin-documentation.js';
 import { bundledPluginMetadata } from './bundled-plugin-metadata.js';
 import { bundledPluginEnglish } from './bundled-plugin-translations.js';
-import { previousLinkeeMemDigest } from './linkeemem-offer.js';
 import { shippedSessionCommand } from './session-command-plugins.js';
 
 function skillPresentation(

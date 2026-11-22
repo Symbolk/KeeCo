@@ -1,66 +1,67 @@
-import {
-  executeAuthoringTools,
-  combineAuthoringExecutions,
-  type AuthoringExecutionPort
-} from './authoring-execution.js';
-import { createAuthoringResearchExecution } from './authoring-research.js';
-import { modelOriginForActor } from './goal-model-budget.js';
-import { creatorInputCreationContext, createCreatorAgentOriginReader } from './creator-creation.js';
-import { resolveDefaultModelIdentifier } from '@keeco/model-gateway';
-import type { EvaluationPort } from '@keeco/evaluation';
-import type { Pool } from 'pg';
-import { z } from 'zod';
-import { researchCapabilities } from '@keeco/contracts';
-import { researchToolDefinitions, type ResearchTools } from '@keeco/plugins/research';
-import type { OptimizationRegistry } from '@keeco/optimization-runtime';
-import { canUseSessionAuthoring } from './session-authoring-access.js';
-import { PgSessionStore } from '@keeco/plugins/sessions';
-import {
-  PgCreatorStore,
-  CreatorService,
-  CreatorError,
-  creatorDigest,
-  creatorRepairBudget,
-  type CreatorDomain,
-  type CreatorRegistry,
-  type CreatorCommandBinding,
-  type CreatorActor
-} from '@keeco/creator-runtime';
 import { createCreatorAgentDomain, type CreatorAgentDomainOptions } from '@keeco/agent-creator';
-import { createCreatorSkillDomain, type CreatorSkillDomainOptions } from '@keeco/skill-creator';
-import type { CreatorCodeArchive } from './creator-code.js';
-import { creatorModelPins } from '@keeco/plugins/authoring';
-import { creatorResearchEvidence } from './creator-research-evidence.js';
+import { modelDispatchDigest } from '@keeco/agent-runtime';
+import { researchCapabilities } from '@keeco/contracts';
 import {
-  AgentAuthoringService,
-  AgentLifecycleService,
-  NativeAgentBuildService,
-  AgentAdmissionService,
-  CandidateConfigurationService,
-  CandidatePluginResolutionService,
-  PgAgentPlatformStore
-} from '@keeco/plugins/agents';
+  creatorDigest,
+  CreatorError,
+  creatorRepairBudget,
+  CreatorService,
+  PgCreatorStore,
+  type CreatorActor,
+  type CreatorCommandBinding,
+  type CreatorDomain,
+  type CreatorRegistry
+} from '@keeco/creator-runtime';
+import type { EvaluationPort } from '@keeco/evaluation';
 import {
   ModelPublicationRevisionService,
   PgModelPublicationRevisionStore,
   resolveAuthorizedModelById,
-  type ModelCatalogStore,
-  type ModelAccessPolicy
+  resolveDefaultModelIdentifier,
+  type ModelAccessPolicy,
+  type ModelCatalogStore
 } from '@keeco/model-gateway';
+import type { OptimizationRegistry } from '@keeco/optimization-runtime';
 import {
-  SkillPublicationService,
+  AgentAdmissionService,
+  AgentAuthoringService,
+  AgentLifecycleService,
+  CandidateConfigurationService,
+  CandidatePluginResolutionService,
+  NativeAgentBuildService,
+  PgAgentPlatformStore
+} from '@keeco/plugins/agents';
+import { creatorModelPins } from '@keeco/plugins/authoring';
+import { createCreatorOptimization } from '@keeco/plugins/authoring/host/optimization';
+import { researchToolDefinitions, type ResearchTools } from '@keeco/plugins/research';
+import { PgSessionStore } from '@keeco/plugins/sessions';
+import {
   PgSkillPublicationStore,
+  SkillPublicationService,
   type SkillService
 } from '@keeco/plugins/skills';
-import { modelDispatchDigest } from '@keeco/agent-runtime';
+import { createCreatorSkillDomain, type CreatorSkillDomainOptions } from '@keeco/skill-creator';
+import type { Pool } from 'pg';
+import { z } from 'zod';
+import {
+  combineAuthoringExecutions,
+  executeAuthoringTools,
+  type AuthoringExecutionPort
+} from './authoring-execution.js';
+import { createAuthoringResearchExecution } from './authoring-research.js';
+import { modelPublicationResolver, skillPublicationResolver } from './candidate-resolution.js';
 import {
   createCreatorCandidateTests,
   PgCreatorTestLedger,
   type CreatorCandidateTestOptions
 } from './creator-candidate-tests.js';
-import { modelPublicationResolver, skillPublicationResolver } from './candidate-resolution.js';
+import type { CreatorCodeArchive } from './creator-code.js';
+import { createCreatorAgentOriginReader, creatorInputCreationContext } from './creator-creation.js';
+import { creatorResearchEvidence } from './creator-research-evidence.js';
+import { modelOriginForActor } from './goal-model-budget.js';
 import { assertExecutableGraphPlan, graphRuntimeRequirements } from './harness/workflow-runtime.js';
 import type { createGovernedAdHocModelCall } from './model-governance.js';
+import { canUseSessionAuthoring } from './session-authoring-access.js';
 
 /** Candidate inference identity, separate from a deployable Agent model publication. */
 export interface CreatorTestModel {
@@ -719,72 +720,12 @@ export function createPersonalCreatorServices(options: {
       : {}),
     ...(options.optimizers
       ? {
-          optimization: {
-            pins: () =>
-              Object.fromEntries(
-                options.optimizers!.list().map((entry) => [entry.kind, structuredClone(entry.pin)])
-              ),
-            ensure: async (kind, pin) => {
-              await options.optimizers!.ensure(kind, pin);
-            },
-            propose: async ({ actor, artifact, pin, operationId, signal }) => {
-              await authorize(actor, 'test');
-              const strategy = await options.optimizers!.ensure(artifact.draft.kind, pin);
-              const snapshot = artifact.candidate!.snapshot;
-              const resources = snapshot['resources'] as
-                { model?: { catalogId: string; revisionDigest: string } } | undefined;
-              const model =
-                artifact.draft.kind === 'skill'
-                  ? (snapshot['model'] as { identifier: string; revisionDigest: string })
-                  : resources?.model
-                    ? {
-                        identifier: resources.model.catalogId,
-                        revisionDigest: resources.model.revisionDigest
-                      }
-                    : undefined;
-              if (!model) throw new CreatorError('creator_test_model_required');
-              let calls = 0;
-              return strategy.propose(
-                {
-                  instruction: String(artifact.content!['instruction']),
-                  development: artifact.examples.map((example, index) => ({
-                    id: String(index),
-                    prompt: example.input,
-                    checks: [{ expectation: example.expectation }],
-                    critical: true,
-                    weight: 1
-                  })),
-                  failures: artifact.evidence!.results.flatMap((result, index) =>
-                    result.passed ? [] : [String(index)]
-                  ),
-                  ...(artifact.benchmark?.development
-                    ? {
-                        benchmarkFeedback: options.evaluation!.developmentFeedback(
-                          artifact.benchmark.development
-                        )
-                      }
-                    : {}),
-                  iteration: 1
-                },
-                async (system, data) => {
-                  if (++calls > 1) throw new CreatorError('creator_optimization_budget_exhausted');
-                  return callModel({
-                    actor,
-                    model,
-                    instructions: [system],
-                    transcript: [{ role: 'user', content: data }],
-                    auditRequestId: operationId,
-                    signal,
-                    automaticRepair: true,
-                    responseFormat: 'json_object',
-                    authorizeRepair: async () => {
-                      await options.optimizers!.ensure(artifact.draft.kind, pin);
-                    }
-                  });
-                }
-              );
-            }
-          } satisfies import('@keeco/creator-runtime').CreatorOptimizationPort
+          optimization: createCreatorOptimization({
+            optimizers: options.optimizers,
+            evaluation: options.evaluation,
+            authorize: (actor) => authorize(actor, 'test'),
+            callModel
+          })
         }
       : {}),
     ...(options.code

@@ -1,15 +1,15 @@
-import { customMcpSupply } from '../apps/api/src/custom-mcp-connector.js';
-import Fastify from 'fastify';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { join } from 'node:path';
-import { tmpdir } from 'node:os';
-import { expect, it, vi } from 'vitest';
+import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
 import { configSchema } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
+import { SqliteStandardPluginStore, StandardPluginService } from '@keeco/plugin-platform';
+import { configureLinkeeMemPlugin, linkeeMemOffer } from '@keeco/plugins/memory/host/offer';
 import { SqliteDatabase } from '@keeco/storage';
-import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
-import { StandardPluginService, SqliteStandardPluginStore } from '@keeco/plugin-platform';
-import { configureLinkeeMemPlugin, linkeeMemOffer } from '../apps/api/src/linkeemem-offer.js';
+import Fastify from 'fastify';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { expect, it, vi } from 'vitest';
+import { customMcpSupply } from '../apps/api/src/custom-mcp-connector.js';
 import { registerStandardPluginRoutes } from '../apps/api/src/standard-plugin-import.js';
 
 it('creates a personal MCP installation, rejects invalid endpoints and preserves receipts across restart', async () => {

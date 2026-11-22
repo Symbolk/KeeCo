@@ -3,8 +3,10 @@ import {
   lazy,
   Suspense,
   useContext,
+  useEffect,
   useState,
   useSyncExternalStore,
+  type ComponentType,
   type ReactNode
 } from 'react';
 import { Button, ContentState } from '@keeco/components/basic';
@@ -12,10 +14,12 @@ import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import {
   type SurfaceProps,
   type Binding,
+  type TypedBinding,
   RegistryContext,
   UIAvailabilityContext,
   SignalContext
 } from '@keeco/shared/pluginUI/index';
+import type { SlotName, SlotOwner } from '@keeco/client-ui';
 
 const empty: readonly Binding[] = [];
 
@@ -40,9 +44,15 @@ class Boundary extends Component<{ children: ReactNode; retry: () => void }, { f
   }
 }
 
-function Surface({ binding, props }: { binding: Binding; props: SurfaceProps }) {
+function Surface({ binding, props }: { binding: Binding | TypedBinding; props: object }) {
   const [attempt, setAttempt] = useState(0);
-  const [RetryView, setRetryView] = useState(() => binding.View);
+  const [RetryView, setRetryView] = useState(() => binding.View as ComponentType<object>);
+  const [signal, setSignal] = useState<AbortSignal>();
+  useEffect(() => {
+    const occurrence = new AbortController();
+    setSignal(AbortSignal.any([binding.signal, occurrence.signal]));
+    return () => occurrence.abort();
+  }, [binding]);
   return (
     <Boundary
       key={attempt}
@@ -52,18 +62,84 @@ function Surface({ binding, props }: { binding: Binding; props: SurfaceProps }) 
             binding.signal.throwIfAborted();
             const View = await binding.load();
             binding.signal.throwIfAborted();
-            return { default: View };
+            return { default: View as ComponentType<object> };
           })
         );
         setAttempt((v) => v + 1);
       }}
     >
-      <SignalContext.Provider value={binding.signal}>
+      <SignalContext.Provider value={signal}>
         <Suspense fallback={<span role="status">{interfaceCopy('加载中…')}</span>}>
-          <RetryView {...props} />
+          {signal && !signal.aborted ? <RetryView {...props} /> : null}
         </Suspense>
       </SignalContext.Provider>
     </Boundary>
+  );
+}
+
+/** Host outlets consume the declaration handle held by this registry. */
+export function SlotOutlet<N extends SlotName>({
+  name,
+  owner,
+  entryKey,
+  installationId,
+  bundledPluginKey,
+  fallback = null
+}: {
+  name: N;
+  owner: SlotOwner<N>;
+  entryKey?: string;
+  installationId?: string;
+  bundledPluginKey?: string;
+  fallback?: ReactNode;
+}) {
+  const registry = useContext(RegistryContext);
+  const availability = useContext(UIAvailabilityContext);
+  useSyncExternalStore(
+    registry?.core.subscribe ?? noSubscribe,
+    registry?.core.version ?? (() => 0)
+  );
+  if (!registry || (availability && !availability.ready)) return fallback;
+  const handle = registry.hostSlots[name];
+  if (!handle || (handle.scope === 'session' && !('sessionId' in owner && owner.sessionId)))
+    return fallback;
+  let bindings: readonly (Binding | TypedBinding)[];
+  try {
+    bindings = registry.core
+      .select(handle, {
+        entryKey,
+        installationId,
+        bundledPluginKey,
+        eligible: (entry) => {
+          if (entry.value.signal.aborted) return false;
+          const matches = entry.value.matches as ((props: object) => boolean) | undefined;
+          return !matches || matches(owner);
+        }
+      })
+      .map((entry) => entry.value);
+  } catch {
+    return (
+      <div role="alert">
+        {interfaceCopy('插件视图配置冲突，请在插件管理中检查提供方。')}
+        {availability?.managementHref ? (
+          <a href={availability.managementHref}>{interfaceCopy('插件管理')}</a>
+        ) : null}
+        {fallback}
+      </div>
+    );
+  }
+  if (!bindings.length) return fallback;
+  const occurrence = JSON.stringify(
+    'project' in owner
+      ? [owner.project.id]
+      : [owner.sessionId, owner.resourceId, owner.versionRef, owner.description.digest]
+  );
+  return (
+    <>
+      {bindings.map((binding) => (
+        <Surface key={`${binding.generation}:${occurrence}`} binding={binding} props={owner} />
+      ))}
+    </>
   );
 }
 

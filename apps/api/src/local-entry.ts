@@ -1,559 +1,241 @@
-import { createProjectsResourcePlugin } from '@keeco/plugins/projects';
-import { createSessionsResourcePlugin } from '@keeco/plugins/sessions';
-import { createCalendarResourcePlugin } from '@keeco/plugins/calendar';
-import { workspaceSkillProvider } from './workspace-skill-provider.js';
-import { SessionAgentProviders } from '@keeco/plugins/agents';
-import { SessionSkillProviders } from '@keeco/plugins/skills';
-import { installedSessionSkillProvider } from './session-skill-providers.js';
 import {
-  createSessionCatalog,
-  readySessionSelections,
-  registeredSessionDelegates,
-  sessionRuntimeSummaries,
-  catalogActor,
-  type SessionCatalogStore
-} from './session-catalog.js';
+  executionValueDigest,
+  isBindingIntact,
+  readRemoteRunContinuation,
+  readRemoteRunContinuationRef,
+  remoteRunContinuationReference
+} from '@keeco/agent-runtime';
+import { configurationDeprecations, selectApplicationStorage } from '@keeco/config';
+import { SqliteEgressAuditStore } from '@keeco/connections';
+import {
+  PeerSessionBindingSchema,
+  isKnowledgeSubscription,
+  localizedAssetField
+} from '@keeco/contracts';
+import type { LocalHostProofPurpose } from '@keeco/contracts/local-browser-access';
+import {
+  ConnectorConnectionInteractions,
+  ConnectorToolPreparation,
+  ConnectorToolTarget,
+  SqliteApplicationInvocation,
+  SqliteApplicationPermissionDeclarations,
+  connectionToolPins,
+  createConnectorRunAuthorityPlugin,
+  createCreatorNativeProvenanceReader,
+  createGovernedVideoGateway,
+  createRunPrincipalReader,
+  createSessionMeetingTaskTools,
+  memoryCallPlugin,
+  prepareAttachmentInput,
+  resolveSessionConnectors,
+  verifyConnectionInstance,
+  type ApplicationPermissionScope
+} from '@keeco/execution-plane';
+import { CompanionResidencyError } from '@keeco/h2h';
+import {
+  LocalOwnerManagementAuthority,
+  ManagementSessionService,
+  SqliteAuthorizationAuditStore,
+  SqliteHostManagementSessionStore
+} from '@keeco/identity';
+import { isEntityId, newEntityId } from '@keeco/ids';
+import { ClientPortError } from '@keeco/interaction-view';
+import {
+  ModelDescriptorRevisionService,
+  SqliteVideoJobStore,
+  createModelProviderFetch,
+  modelCheckRequest,
+  startVideoGatewayPump
+} from '@keeco/model-gateway';
 import type { StandardActor } from '@keeco/plugin-platform';
-import { detectLocalLinkeeMem, openLocalLinkeeMem } from './local-linkeemem.js';
-import { isShippedLinkeeMemDigest } from './linkeemem-offer.js';
+import {
+  AppStoreError,
+  ExternalContentScanner,
+  SqliteAppStoreCredentialReferences
+} from '@keeco/plugin-platform/resources';
+import { tagsRegistration } from '@keeco/plugins';
+import { agendaTools } from '@keeco/plugins/agenda';
+import { SessionAgentProviders } from '@keeco/plugins/agents';
+import { createCalendarResourcePlugin } from '@keeco/plugins/calendar';
+import {
+  ExternalSkillPublicationSource,
+  FEISHU_APP_REVISION,
+  ModelPublicationSource,
+  authMethodRegistration,
+  externalSkillPackageAccess,
+  pluginKeyEnabled,
+  retainsFeishuConfiguration,
+  runtimeManagementEntries,
+  shippedPermissionDefinitions
+} from '@keeco/plugins/composition';
+import { pluginFilesSchema } from '@keeco/plugins/composition/plugin-upload';
+import { createLocalDeviceLinkPlugin } from '@keeco/plugins/device-link';
+import { NativeRunningAgents, codexSkillFramework } from '@keeco/plugins/external-agents';
+import { GenuiInteractions } from '@keeco/plugins/interactions';
+import { createKleinPlugin } from '@keeco/plugins/klein';
+import { KleinPluginHost, type KleinToolchain } from '@keeco/plugins/klein/host/generated-plugins';
+import { kleinTools } from '@keeco/plugins/klein/host/tools';
+import { KleinWorkflowHost } from '@keeco/plugins/klein/host/workflow';
+import { createKnowledgeSubscriptionPlugin } from '@keeco/plugins/knowledge-subscription';
+import {
+  KnowledgeSubscriptionPlans,
+  knowledgeAutomationResources
+} from '@keeco/plugins/knowledge-subscription/host/plans';
+import {
+  KnowledgeSubscriptionHost,
+  knowledgeTools
+} from '@keeco/plugins/knowledge-subscription/host/service';
 import {
   CommunityError,
   communitySkillSource,
+  createLingjiCommunityPlugin,
   defaultCommunity
 } from '@keeco/plugins/lingji-community';
-import { createLingjiCommunityPlugin } from '@keeco/plugins/lingji-community';
-import { openFrameworkMcpRegistry } from './framework-mcp-registry.js';
-import { recentRegistryCalls } from './mcp-registry-calls.js';
-import { createLocalDeviceLinkPlugin } from '@keeco/plugins/device-link';
-import { pluginFilesSchema } from './plugin-upload.js';
-import { registerFeishuPermissionRoutes } from './feishu-plugin-permissions.js';
-import { createModelProviderFetch } from '@keeco/model-gateway';
-import { SqliteVideoJobStore, startVideoGatewayPump } from '@keeco/model-gateway';
-import { createGovernedVideoGateway } from '@keeco/execution-plane';
-import { registerNativeMediaRoutes } from './gateway-native.js';
-import { PluginUnavailableError } from './plugin-errors.js';
-import { z } from 'zod';
-import { ClientPortError } from '@keeco/interaction-view';
-import { createKnowledgeSubscriptionPlugin } from '@keeco/plugins/knowledge-subscription';
-import { isKnowledgeSubscription } from '@keeco/contracts';
-import {
-  KnowledgeSubscriptionPlans,
-  registerKnowledgePlanRoutes,
-  knowledgeAutomationResources
-} from './knowledge-subscription-plans.js';
-import { KnowledgeSubscriptionHost, knowledgeTools } from './knowledge-subscription.js';
-import { kleinTools } from './klein-tools.js';
-import { createKleinPlugin } from '@keeco/plugins/klein';
-import { KleinWorkflowHost } from './klein-workflow.js';
-import { PluginBrowserHost } from './plugin-browser-host.js';
-import { KleinPluginHost, type KleinToolchain } from './klein-plugin-host.js';
-import { PluginEngineHost } from './plugin-engine-host.js';
-import { createPluginHostCapabilities, pluginHostErrorCode } from './plugin-host-capabilities.js';
-import { SafeWebTransport, DNSAddressResolver } from '@keeco/websearch';
-import type { PluginEngineCall } from './plugin-engine-host.js';
-import { registerEnterpriseCodeRoutes } from './enterprise-codes.js';
-import { ensureApplicationLoginHost } from './management-bootstrap.js';
-import { tagsRegistration } from '@keeco/plugins';
-import { selectApplicationStorage } from '@keeco/config';
-import { registerManagementApplication } from './management-application.js';
-import { managementStorage } from './storage/management-storage.js';
-import type { LocalHostProofPurpose } from '@keeco/contracts/local-browser-access';
-import { LocalBootstrapProofs } from './local-host-auth.js';
-import {
-  ManagementSessionService,
-  SqliteHostManagementSessionStore,
-  LocalOwnerManagementAuthority
-} from '@keeco/identity';
-import { managementRequestContext } from './management-credentials.js';
-import { hostManagementAuthentication } from './host-management-authentication.js';
-import { deliverTodoReminders, startTodoReminderPump } from '@keeco/plugins/todos';
-import { configurationDeprecations } from '@keeco/config';
-import {
-  externalSkillPackageAccess,
-  ExternalSkillPublicationSource,
-  FEISHU_APP_REVISION,
-  retainsFeishuConfiguration
-} from '@keeco/plugins/composition';
-import {
-  localResourceSourceBindings,
-  type InstalledApplicationSourceAdapter
-} from './plugin-resource-source-bindings.js';
-import { localWhiteboardMaterial } from './local-whiteboard-material.js';
-import { localWhiteboardAuthority } from './local-whiteboard-authority.js';
-import { localMeetingAudio, meetingSessionGuards } from './local-meeting-audio.js';
-import { localMeetingAuthority } from './local-meeting-authority.js';
-import { isPersonalFileArtifact, createPersonalFileReadBoundary } from './local-file-ownership.js';
-import { createLocalFileSessionAttachmentReader } from './local-file-session-attachments.js';
-import { executionValueDigest, isBindingIntact } from '@keeco/agent-runtime';
-import { createLocalFileModelInputValidator } from './local-file-model-input.js';
-import { localFileMetadataBatch } from './local-file-metadata-batch.js';
-import { localTodosAuthority } from './local-todos-authority.js';
-import { localNotificationsAuthority } from './local-notifications-authority.js';
-import { createNotificationsPlugin } from '@keeco/plugins/notifications';
-import { notificationTools, notificationToolDefinitions } from '@keeco/plugins/notifications';
-import { createPersonalTodosPlugin } from '@keeco/plugins/todos';
-import { personalTodoTools, personalTodoToolDefinitions } from '@keeco/plugins/todos';
-import {
-  AppStoreError,
-  SqliteAppStoreCredentialReferences
-} from '@keeco/plugin-platform/resources';
-import { LocalPluginCredentialAuthority } from './plugin-credential-authority.js';
-import { registerFeishuCalendarSources } from './plugin-feishu-calendar-sources.js';
-import { registerApplicationSettingsRoutes } from './application-permissions.js';
-import { createLocalGoalCalendarObserver, calendarDecisionGuard } from './local-goal-calendar.js';
-import { localAgendaAuthority } from './local-agenda-authority.js';
-import { localFeishuAgenda, feishuAgendaCapabilities } from './local-feishu-agenda.js';
-import { installedFeishuPlatform } from './feishu-installed-platform.js';
-import { modelCheckRequest, ModelDescriptorRevisionService } from '@keeco/model-gateway';
-import { shippedPermissionDefinitions, ModelPublicationSource } from '@keeco/plugins/composition';
-import { localModelStoreAuthority } from './model-store-authority.js';
-import { registerModelStorePublication } from './model-store-publication.js';
-import { externalArtifactCipher } from './plugin-resource-external.js';
-import { ExternalContentScanner } from '@keeco/plugin-platform/resources';
-import { GenuiInteractions } from '@keeco/plugins/interactions';
-import { createRemoteConnectionTargets } from './remote-connection-targets.js';
-import { registerPluginResourceRoutes } from './plugin-resources.js';
-import {
-  installedFeishuCalendarReads,
-  installedFeishuCalendarAuthorization
-} from './feishu-installed-calendars.js';
-import {
-  installedSystemCalendar,
-  registerInstalledSystemCalendarRoutes
-} from './plugin-system-calendar.js';
-import { authMethodRegistration } from '@keeco/plugins/composition';
-import { SqliteAuthorizationAuditStore } from '@keeco/identity';
-import { SqliteEgressAuditStore } from '@keeco/connections';
-import { migrateLocalConnectorCredentials } from './local-connector-migration.js';
-import { browsableMemoryLibraries } from './memory-library-content.js';
 import { memoryProjection } from '@keeco/plugins/memory';
-import { agendaTools } from '@keeco/plugins/agenda';
-import { PeerSessionBindingSchema } from '@keeco/contracts';
-import { localPeerSessions } from './local-peer-sessions.js';
+import { openLocalLinkeeMem } from '@keeco/plugins/memory/host/local-client';
+import { createMemoryServerHost } from '@keeco/plugins/memory/host/server';
+import {
+  createNotificationsPlugin,
+  notificationToolDefinitions,
+  notificationTools
+} from '@keeco/plugins/notifications';
+import {
+  createPeerHandoffPlugin,
+  createPeerSyncPlugin,
+  type PeerFileAuthority
+} from '@keeco/plugins/project-files';
+import { createProjectsResourcePlugin } from '@keeco/plugins/projects';
+import { createSessionsResourcePlugin } from '@keeco/plugins/sessions';
+import { SessionSkillProviders } from '@keeco/plugins/skills';
+import { IntegrationFailure } from '@keeco/plugins/skills/host/snapshots';
+import {
+  createPersonalTodosPlugin,
+  deliverTodoReminders,
+  personalTodoToolDefinitions,
+  personalTodoTools,
+  startTodoReminderPump
+} from '@keeco/plugins/todos';
+import {
+  SqliteDelegationCommands,
+  SqliteSessionHandoff,
+  SqliteSyncReplicas,
+  readingPositionOf
+} from '@keeco/session';
+import { DNSAddressResolver, SafeWebTransport } from '@keeco/websearch';
+import { z } from 'zod';
+import { registerApplicationSettingsRoutes } from './application-permissions.js';
+import { BundleSession } from './bundle-session.js';
 import {
   LocalCompanionGoalMigration,
   registerLocalCompanionGoals
 } from './companion-local-goals.js';
-import { CompanionResidencyError } from '@keeco/h2h';
-import { LocalSessionHandoff } from './local-session-handoff.js';
-import { SqliteSessionHandoff, readingPositionOf } from '@keeco/session';
-import { sessionContentReferences } from './local-peer-sync-content.js';
-import { LocalMemoryHandoff } from './local-memory-handoff.js';
-import { LocalArtifactHandoff } from './local-artifact-handoff.js';
-import { LocalRunContinuation } from './local-run-continuation.js';
+import { registerEnterpriseCodeRoutes } from './enterprise-codes.js';
 import {
-  readRemoteRunContinuationRef,
-  remoteRunContinuationReference,
-  readRemoteRunContinuation
-} from '@keeco/agent-runtime';
-import { LocalDocumentHandoff } from './local-document-handoff.js';
-import { LocalPeerHandoff } from './local-peer-handoff.js';
-import { LocalNativeRunningAgents } from './native-running-agents.js';
-import {
-  localMcpListenerScan,
-  frameworkMcpConnections,
-  readFrameworkMcpSnapshot,
-  detectMcpClientInstallations
-} from './local-mcp-discovery.js';
-import { sharedMemoryMcp } from './shared-memory-mcp.js';
-import { registerPluginMcpSharing } from './plugin-mcp-sharing.js';
-import { sharedPersonalPluginTools } from './shared-personal-plugin-tools.js';
-import { FrameworkSkills } from './framework-skills.js';
+  installedFeishuCalendarAuthorization,
+  installedFeishuCalendarReads
+} from './feishu-installed-calendars.js';
+import { installedFeishuPlatform } from './feishu-installed-platform.js';
+import { registerFeishuPermissionRoutes } from './feishu-plugin-permissions.js';
+import { openFrameworkMcpRegistry } from './framework-mcp-registry.js';
 import { registerFrameworkSkillRoutes } from './framework-skill-routes.js';
-import { IntegrationFailure } from './framework-skill-files.js';
-import { codexSkillFramework, NativeRunningAgents } from '@keeco/plugins/external-agents';
-import { RunningAgents, registerRunningAgentRoutes } from './running-agents.js';
-import { localPeerMemorySync } from './local-peer-memory-sync.js';
-import { isEntityId, newEntityId } from '@keeco/ids';
-import { LocalPeerSyncContent } from './local-peer-sync-content.js';
-import { createSessionMeetingTaskTools, prepareAttachmentInput } from '@keeco/execution-plane';
-import { createMeetingTaskPort } from './meeting-task.js';
-import { LocalPeerSync } from './local-peer-sync.js';
-import { SqliteSyncReplicas } from '@keeco/session';
+import { FrameworkSkills } from './framework-skills.js';
+import { registerNativeMediaRoutes } from './gateway-native.js';
+import { installGeneratedBundle } from './generated-bundle.js';
+import { hostManagementAuthentication } from './host-management-authentication.js';
+import { registerKnowledgePlanRoutes } from './knowledge-subscription-routes.js';
+import { localAgendaAuthority } from './local-agenda-authority.js';
+import { LocalArtifactHandoff } from './local-artifact-handoff.js';
+import { migrateLocalConnectorCredentials } from './local-connector-migration.js';
+import { LocalDocumentHandoff } from './local-document-handoff.js';
+import { feishuAgendaCapabilities, localFeishuAgenda } from './local-feishu-agenda.js';
+import { localFileMetadataBatch } from './local-file-metadata-batch.js';
+import { createLocalFileModelInputValidator } from './local-file-model-input.js';
+import { createPersonalFileReadBoundary, isPersonalFileArtifact } from './local-file-ownership.js';
+import { createLocalFileSessionAttachmentReader } from './local-file-session-attachments.js';
+import { calendarDecisionGuard, createLocalGoalCalendarObserver } from './local-goal-calendar.js';
+import { LocalBootstrapProofs } from './local-host-auth.js';
 import {
-  createPeerSyncPlugin,
-  createPeerHandoffPlugin,
-  type PeerFileAuthority
-} from '@keeco/plugins/project-files';
-import { createPeerConnectivityPlugin } from './local-peer-relay.js';
-import {
-  verifyConnectionInstance,
-  ConnectorToolTarget,
-  ConnectorToolPreparation,
-  ConnectorConnectionInteractions,
-  createConnectorRunAuthorityPlugin,
-  SqliteApplicationPermissionDeclarations,
-  type ApplicationPermissionScope,
-  SqliteApplicationInvocation,
-  createRunPrincipalReader,
-  createCreatorNativeProvenanceReader,
-  connectionToolPins,
-  resolveSessionConnectors
-} from '@keeco/execution-plane';
-import { pluginKeyEnabled, runtimeManagementEntries } from '@keeco/plugins/composition';
-import { SqliteDelegationCommands } from '@keeco/session';
+  detectMcpClientInstallations,
+  frameworkMcpConnections,
+  localMcpListenerScan,
+  readFrameworkMcpSnapshot
+} from './local-mcp-discovery.js';
+import { localMeetingAudio, meetingSessionGuards } from './local-meeting-audio.js';
+import { localMeetingAuthority } from './local-meeting-authority.js';
+import { LocalMemoryHandoff } from './local-memory-handoff.js';
+import { localNotificationsAuthority } from './local-notifications-authority.js';
 import { LocalPeerDelegation } from './local-peer-delegation.js';
+import { LocalPeerHandoff } from './local-peer-handoff.js';
+import { localPeerMemorySync } from './local-peer-memory-sync.js';
+import { createPeerConnectivityPlugin } from './local-peer-relay.js';
+import { localPeerSessions } from './local-peer-sessions.js';
+import { LocalPeerSyncContent, sessionContentReferences } from './local-peer-sync-content.js';
+import { LocalPeerSync } from './local-peer-sync.js';
+import { LocalRunContinuation } from './local-run-continuation.js';
+import { LocalSessionHandoff } from './local-session-handoff.js';
+import { localTodosAuthority } from './local-todos-authority.js';
+import { localWhiteboardAuthority } from './local-whiteboard-authority.js';
+import { localWhiteboardMaterial } from './local-whiteboard-material.js';
+import { registerManagementApplication } from './management-application.js';
+import { ensureApplicationLoginHost } from './management-bootstrap.js';
+import { managementRequestContext } from './management-credentials.js';
+import { recentRegistryCalls } from './mcp-registry-calls.js';
+import { createMeetingTaskPort } from './meeting-task.js';
+import { browsableMemoryLibraries } from './memory-library-content.js';
+import { localModelStoreAuthority } from './model-store-authority.js';
+import { registerModelStorePublication } from './model-store-publication.js';
+import { nativePluginHostPeers } from './native-plugin-runtime.js';
+import { LocalNativeRunningAgents } from './native-running-agents.js';
+import { PluginBrowserHost } from './plugin-browser-host.js';
+import { LocalPluginCredentialAuthority } from './plugin-credential-authority.js';
+import type { PluginEngineCall } from './plugin-engine-host.js';
+import { PluginEngineHost } from './plugin-engine-host.js';
+import { PluginUnavailableError } from './plugin-errors.js';
+import { registerFeishuCalendarSources } from './plugin-feishu-calendar-sources.js';
+import { createPluginHostCapabilities, pluginHostErrorCode } from './plugin-host-capabilities.js';
+import { registerPluginMcpSharing } from './plugin-mcp-sharing.js';
+import { externalArtifactCipher } from './plugin-resource-external.js';
+import {
+  localResourceSourceBindings,
+  type InstalledApplicationSourceAdapter
+} from './plugin-resource-source-bindings.js';
+import { registerPluginResourceRoutes } from './plugin-resources.js';
+import {
+  installedSystemCalendar,
+  registerInstalledSystemCalendarRoutes
+} from './plugin-system-calendar.js';
+import { producerToolContext } from './producer-tools.js';
+import { createRemoteConnectionTargets } from './remote-connection-targets.js';
+import { RunningAgents, registerRunningAgentRoutes } from './running-agents.js';
 import {
   openRuntimePluginControls,
   registerRuntimePluginManagement
 } from './runtime-plugin-management.js';
+import {
+  catalogActor,
+  createSessionCatalog,
+  readySessionSelections,
+  registeredSessionDelegates,
+  sessionRuntimeSummaries,
+  type SessionCatalogStore
+} from './session-catalog.js';
+import { installedSessionSkillProvider } from './session-skill-providers.js';
+import { sharedMemoryMcp } from './shared-memory-mcp.js';
+import { sharedPersonalPluginTools } from './shared-personal-plugin-tools.js';
+import { managementStorage } from './storage/management-storage.js';
 import { registerUIPluginState } from './ui-plugin-state.js';
-import { nativePluginHostPeers } from './native-plugin-runtime.js';
-import { BundleSession } from './bundle-session.js';
-import { memoryCallPlugin } from '@keeco/execution-plane';
-import { localizedAssetField } from '@keeco/contracts';
+import { workspaceSkillProvider } from './workspace-skill-provider.js';
 
-import { assetLocalization } from '@keeco/contracts';
 import { SandboxedGraphRuntime } from '@keeco/agent-runtime/graph';
+import { assetLocalization } from '@keeco/contracts';
 import { createAuthoringPluginExecution } from '@keeco/execution-plane';
 
-import { SqliteHighlights } from '@keeco/highlights';
-import { modelRoutingStore, mountModelRouting } from './model-routing.js';
-import { memoryChangeSourcePlugin } from './memory-changes.js';
-import { registerHighlightsRoutes } from './highlights.js';
-import { PersonalTodos, registerPersonalTodoRoutes } from './personal-todos.js';
-import { PersonalContacts, personalContactTools } from '@keeco/plugins/directory';
-import { createPersonalContactsPlugin } from '@keeco/plugins/directory';
-import { registerPersonalContactRoutes } from './personal-contacts.js';
-import { localDirectoryAuthority } from './local-directory-authority.js';
-import { LocalDataPluginAuthority } from './local-data-plugin-authority.js';
-import {
-  readHostBundle,
-  initializeHostBundle,
-  restoreLocalBundleResources
-} from './builtin-bundles.js';
-import { dataPluginPermissionScope } from './data-plugin-permission-scope.js';
-import { pluginPermissionScope } from './plugin-permission-scope.js';
-import { LocalPluginAuthority } from './local-plugin-authority.js';
-import { localPluginComponents } from './local-plugin-components.js';
-import { SqliteExternalAppContainers } from './plugin-resource-external-containers.js';
-import { localResourceInsights } from './plugin-resource-insights.js';
-import { resourceUsageNavigation } from './plugin-resource-usage-navigation.js';
-import { createDataPluginHost } from '@keeco/plugins/data';
-import { CompanionSettingsService, H2hService, companionPolicyReader } from '@keeco/h2h';
-import { SqlitePersonalCompanion } from '@keeco/session';
-import { registerPersonalCompanionRoutes } from './personal-companion.js';
-import {
-  PersistentCompanionSettings,
-  registerCompanionSettingsRoutes,
-  manualCompanionRuntime
-} from './companion-settings.js';
-import { NotificationService, SqliteNotificationStore } from '@keeco/plugins/notifications';
-import { registerNotificationRoutes } from './notifications.js';
-import { CompanionNotifications } from './companion-notifications.js';
-import { SessionCommandPlugins } from './session-command-plugins.js';
-import { createRequestedSessionCompaction } from './session-context-compaction.js';
-import {
-  ConnectedPeerSessions,
-  RepositorySubmissions,
-  repositorySubmissionsTable
-} from '@keeco/connections';
-import { createGoalModelBudgetResolver } from '@keeco/execution-plane';
-import {
-  automaticCodingContextStrategy,
-  sessionResultHistoryStrategy
-} from '@keeco/execution-plane';
-import { createWhiteboardPlugin } from '@keeco/plugins/whiteboard';
-import { createSqliteWhiteboardStore, whiteboardTools } from '@keeco/plugins/whiteboard';
-import { effectiveRole } from '@keeco/plugins/sessions';
-import { mountWhiteboards } from './whiteboards.js';
-import { ProjectError } from '@keeco/plugins/sessions';
-import {
-  createLocalRepositoryClonesPlugin,
-  createLocalRepositoryPushesPlugin,
-  type RepositoryCloneRunner,
-  type RepositoryPushTransportFactory
-} from '@keeco/plugins/project-files';
-import { registerRepositoryCloneRoutes } from './repository-clones.js';
-import { ConnectorInvokeError } from '@keeco/connections';
-import { isRegisteredAgent } from '@keeco/contracts';
-import {
-  openProtocolAgentRegistry,
-  registerProtocolAgentRoutes,
-  type ProtocolAgentRegistry
-} from './protocol-agent-registry.js';
-import { protocolAgentRunTool } from './protocol-agent-execution.js';
-import { externalAgentAuthorized, registerExternalAgentRoutes } from './external-agents.js';
-import {
-  GraphSessionCompositions,
-  createSessionAgentResolver,
-  createDebugRunQuota
-} from '@keeco/execution-plane';
-import { openLocalAuthoring } from './local-authoring.js';
-import { projectContextContributor } from '@keeco/execution-plane';
-import { localProjectContextSource } from './local-project-context.js';
-import { connectedAuthoringModels } from './local-authoring-models.js';
-import { openLocalStandardPlugins } from './local-standard-plugins.js';
-import {
-  createLocalPluginContributions,
-  createGeneratedPluginServices,
-  type LocalPluginContribution
-} from '@keeco/plugins/composition';
-import {
-  configureLocalModelTransport,
-  localModelGovernance,
-  localDataGateway
-} from './local-data-models.js';
-import {
-  createLocalSessionAutoCompaction,
-  createLocalSessionMaintenanceSourceValidator,
-  createLocalRunCompaction
-} from './local-session-compaction.js';
-import { AsrError } from '@keeco/asr';
-import { CatalogSpeechModels } from './speech-models.js';
-import { createPluginBriefContext } from './plugin-brief-context.js';
-import { synthesizeApplicationSpeech } from './application-host-speech.js';
-import { registerSessionPluginRoutes } from './session-plugins.js';
-import { openLocalSessionCapabilities } from './local-session-capabilities.js';
-import {
-  documentModelMediaReader,
-  documentModelOutputWriter,
-  createSessionMediaOperations
-} from '@keeco/execution-plane';
-import { createEmbeddingClient } from '@keeco/model-gateway';
-import {
-  officeEvidenceAuthorizer,
-  officeRunEvidenceAuthorizer,
-  officeCombinedStrategy
-} from '@keeco/execution-plane';
-import { createSqliteSessionApprovalPolicy } from './local-session-approval.js';
-import { createSessionSteerDelivery } from '@keeco/execution-plane';
-import {
-  openLocalSkills,
-  createLocalSkillService,
-  createLocalSkillServices
-} from './local-skills.js';
-import { openLocalAgents } from './local-agents.js';
-import { openLocalAutomation } from './local-automation.js';
-import { createLocalGraphPort } from './local-graph.js';
-import { openLocalWorkflowExecution } from './local-workflow-execution.js';
-import { createAutomationCreatorPlugin, automationCreatorNativeTools } from '@keeco/automation';
-import { openLocalMemory } from './local-memory.js';
-import {
-  createMemoryContextPlugin,
-  memoryWriteContributor,
-  createMemoryPlugin
-} from '@keeco/plugins/memory';
-import {
-  nativeReferenceRequest,
-  nativeCurrentRunContext,
-  nativeSessionHistoryContext,
-  createSqliteLedgerNativeRunResolver,
-  coreMemoryInputGuard,
-  SessionEvidenceReader,
-  withCoreMemoryEvidence
-} from '@keeco/execution-plane';
-import { openLocalPluginHost } from './local-plugin-platform.js';
-import { registerNativeCapability, WebsiteAdmissionError } from './cordis-native-services.js';
-import { activationBinding } from '@keeco/interaction-runtime';
-import { mountLocalDataChat, localDataArtifactRetainer } from './local-data-chat.js';
-import {
-  withDataHistoryEvidence,
-  withDataMaintenanceEvidence
-} from './local-data-history-evidence.js';
-import { createLocalDataHistoryRefresh } from './local-data-history-refresh.js';
-import { dataHistoryInputGuard } from './local-data-history-input.js';
-import { officeHistoryInputGuard } from './local-office-history-input.js';
-import { withOfficeHistoryEvidence } from './local-office-history-evidence.js';
-import { createLocalOfficeMaintenanceAuthorizer } from './local-office-maintenance-evidence.js';
-import { createLocalOfficeWorkingResourceContributor } from './local-office-working-context.js';
-import { createLocalMemoryMaintenanceAuthorizer } from './local-memory-maintenance-evidence.js';
-import { dataSourceDependencies, hasDataSourceDependencies } from './data-dependencies.js';
-import { LocalRevisionTasks } from './local-revision-tasks.js';
-import { createDelegationSourceReader } from './local-delegation-sources.js';
-import type { DataProjectFilesPort } from './local-data-project-files.js';
-import { isDataSelection, dataChatCapabilities, dataChatSchemas } from '@keeco/plugins/data';
-import { defineNativeTargetToolDefinitions } from '@keeco/execution-plane';
-import type { SessionPluginSelection } from '@keeco/contracts';
-import { cordisInventory } from './cordis-inventory.js';
-import { bundledPluginCatalog } from './bundled-plugin-catalog.js';
-import { withSessionExecutions } from './cordis-plugin-views.js';
-import {
-  resolveSessionPluginComposition,
-  resolveSealedSessionModule
-} from './cordis-session-binding.js';
-import { sessionPluginComposition } from '@keeco/execution-plane';
-import { createLocalPerformanceReader } from './local-performance.js';
-import { LocalConnectedModels, isConnectedModel } from './local-connected-models.js';
-import { registerHumanDecisionRoutes } from './human-decisions.js';
-import {
-  StandardPluginError,
-  SqliteHumanDecisions,
-  sqlitePluginArtifactRetainer
-} from '@keeco/plugin-platform';
-import { localFileArtifacts } from './local-file-artifacts.js';
-import { localDocumentsAuthority } from './local-documents-authority.js';
-import { localFilesAuthority } from './local-files-authority.js';
-import { fileBuiltinTools } from '@keeco/plugins/files';
-import { mountLocalInteraction } from './local-interaction.js';
-import { mountSessionMeetings } from './session-meetings.js';
-import { mountTencentMeetingConnection } from './tencent-meeting-connection.js';
-import { mountFeishuConnection } from './feishu-connection.js';
-import { mountMeetingAgenda } from './meeting-agenda.js';
-import { createAgendaMeetingPort, createSqliteAgendaStore } from '@keeco/plugins/agenda';
-import { createMeetingAgendaPlugin } from '@keeco/plugins/agenda';
-import {
-  meetingProjection,
-  isMeetingContextSection,
-  createSqliteMeetingStore
-} from '@keeco/plugins/meeting';
-import { createMeetingPlugin } from '@keeco/plugins/meeting';
-import { createSpeechPlugin } from '@keeco/plugins/speech';
-import { mountLocalAsr } from './local-asr.js';
-import { officeBuiltinTools } from '@keeco/plugins/documents';
-import { mountLocalDocumentFiles } from './local-document-files.js';
-import { createLocalOfficePublicationReview } from './local-office-publication-review.js';
-import { mountLocalAgentAttachments } from './local-agent-attachments.js';
-import { DocumentHostAttachments } from './document-attachments.js';
-import { mountLocalBuiltinTools } from './local-builtin-tools.js';
-import {
-  createNativeAgentCatalogPlugin,
-  createCodexCordisPlugin,
-  projectExternalActivity,
-  createClaudeCordisPlugin,
-  createOpenCodeCordisPlugin,
-  createDesktopAgentCordisPlugin,
-  DesktopExternalAgentDiscovery,
-  DesktopExternalAgentSetup,
-  openExternalAgentStore
-} from '@keeco/plugins/external-agents';
-import { permissionSource } from '@keeco/plugins/catalog';
-import { createSessionMeetingEvidenceReader } from '@keeco/execution-plane';
-import { registerRunRoutes } from './runs.js';
-import {
-  localSessionOfficeTool,
-  createSqliteSessionOfficeAuthorizer
-} from './local-session-office.js';
-import { registerLocalProductRoutes, LOCAL_UNAVAILABLE_FEATURES } from './local-product-routes.js';
-import { registerRuntimeModeRoutes, nativeRuntimeModeReadiness } from './runtime-modes.js';
-import { registerProjectRoutes } from './projects.js';
-import { projectApplicationGuardOf } from './project-application-policy.js';
-import { localPluginPolicy } from './local-plugin-policy.js';
-import { registerUserTerminalRoutes } from './user-terminals.js';
-import { createUserTerminalPlugin, UserTerminalError } from '@keeco/plugins/user-terminal';
-import { homedir as terminalHomeDirectory } from 'node:os';
-import { LocalFolderRunLedger, originalFolderWrite } from './local-folder-write-recovery.js';
-import { personalWorkspaceRegistrations } from './local-workspace-profile.js';
-import { createLocalProjectFoldersPlugin } from '@keeco/plugins/projects';
-import { registerCapabilityPermissionRoutes } from './capability-permissions.js';
-import {
-  WorkManagement,
-  SqliteWorkManagementReader,
-  workManagementToolsFor
-} from '@keeco/plugins/work-management';
-import { SqliteProjects, SessionTitles, firstInputTextOf } from '@keeco/plugins/sessions';
-import {
-  CapabilityPermissions,
-  applicationDomain,
-  applicationDomains,
-  applicationPolicyCapability,
-  SqliteCapabilityPermissionStorage,
-  NativeAgentTools,
-  createRunToolApprovalPolicy
-} from '@keeco/execution-plane';
-import { SqliteRunToolApprovalPort } from '@keeco/plugin-platform';
-import { createExternalFileApproval } from './external-agent-approvals.js';
-import { createExternalMemoryBroker } from './external-agent-memory.js';
-import { registerExternalProjectRoutes } from './external-projects.js';
-import { ExternalProjectGrants } from '@keeco/plugins/external-agents';
-import { registerModelCatalogRoutes } from './model-catalog.js';
-import {
-  createAssemblyModelCapacity,
-  resolveNativeBinding,
-  validateNativeBinding,
-  ModelCatalogService,
-  ProviderProbe,
-  PersonalLocalModelAccessPolicy
-} from '@keeco/model-gateway';
-import { registerSessionEventRoutes } from './session-events.js';
-import { registerSessionFeedbackRoutes } from './session-feedback.js';
-import { SqliteReplyFeedbackStore } from './feedback-store.js';
-import { hydrateSessionItems, localSessionAgentProfile } from './session-item-hydration.js';
-import { keeWorkspacePlugin } from './kee/plugin.js';
-import { SqliteSessionMemoryStore } from './local-session-memory.js';
-import { registerKeeSync } from './kee/sync.js';
-import { registerKeeConnections } from './kee/connections.js';
-import { KeeSigningIdentity } from './kee/signing.js';
-import { KeeStore } from './kee/store.js';
-import { registerKeeWorkspace } from './kee/routes.js';
-import { SessionEventReader, SessionItemProjection, SessionPolicy } from '@keeco/plugins/sessions';
-import { SessionModelMessages, SqliteSessionMessageEvidenceSource } from '@keeco/execution-plane';
-import { ModuleResolver } from '@keeco/harness';
-import {
-  boundModelToAgentOptions,
-  catalogInvocationResolver,
-  catalogRouteRegistration,
-  createGovernedDispatchModelClient,
-  createPersonalLocalModelClient,
-  modelAuthorityOf
-} from '@keeco/execution-plane';
-import {
-  createConnectionsPlugin,
-  createHostNetworkPlugin,
-  createDeviceDiscoveryPlugin,
-  createMdnsDeviceDiscoveryDriver,
-  createPeerAdvertisement,
-  createEgressPlugin,
-  createHostFactsPlugin,
-  createDeviceCodeAuthMethod,
-  createOAuthPkceAuthMethod,
-  createSecretInputAuthMethod,
-  createMcpAuthMethod,
-  createCliAuthMethod,
-  createConnectionsToolsPlugin,
-  createHttpRemoteInvokeChannel,
-  createHttpRemoteConnectionIndex,
-  SqliteConnectionCoreStore,
-  personalHostFacts,
-  connectionsProjection
-} from '@keeco/plugins/connections';
-import { createFeishuPlugin } from '@keeco/plugins/feishu';
-import { createFeishuAppAuthMethod } from '@keeco/plugins/feishu';
-import { createGithubProviderPlugin } from '@keeco/plugins/github';
-import { createGiteeProviderPlugin } from '@keeco/plugins/gitee';
-import { createHttpRequestProviderPlugin } from '@keeco/plugins/http-request';
-import { createTencentMeetingConnectionPlugin } from '@keeco/plugins/tencent-meeting';
-import { createAuthorizationPortPlugin, createLocalOwnerPrincipalPlugin } from '@keeco/identity';
-import type { Principal } from '@keeco/contracts';
-import { registerConnectionsV1Routes } from './connections-v1.js';
-import { createCredentialsPlugin, SqliteCredentialStore } from '@keeco/plugins/credentials';
-import { registerConnectorRoutes } from './connectors.js';
-import { fileURLToPath } from 'node:url';
-import { delimiter, dirname, join, resolve as resolvePath } from 'node:path';
-import { hostname, userInfo } from 'node:os';
-import { existsSync } from 'node:fs';
-import process from 'node:process';
-import { configPath, loadConfig, resolveCalendarProductApps, type AppConfig } from '@keeco/config';
-import {
-  ensurePersonalDataLayout,
-  measurePersonalDataCapacity,
-  resolvePersonalDataRoot,
-  PERSONAL_DATA_CAPACITY_WARN_BYTES,
-  PERSONAL_DATA_CAPACITY_WARN_RATIO,
-  type PersonalDataLayout
-} from '@keeco/storage/local';
-import {
-  DeviceSubjectAuthorizer,
-  IdentityAuthorizationService,
-  SqliteLocalOwnerStore,
-  migrateLocalOwnerTables,
-  SqliteAuthorityCeilingSource,
-  SqliteCatalogOwnerResolver,
-  SqliteDeviceAuthorizationStore,
-  SqliteDeviceTrustStore,
-  SqliteHandoffGovernance,
-  SqliteIdentityAuditWriter,
-  SqliteIdentityStore,
-  SqliteIdentityTransactor,
-  SqliteMaterialPolicy,
-  SqliteRoleDirectoryStore,
-  verifyPersistentIdentityCapability,
-  DeviceTrustError,
-  type AuthorityCeilingFacts,
-  type DeviceEndpointPort
-} from '@keeco/identity';
-import { ProviderCredentialResolver, createMeteredModelClient } from '@keeco/model-gateway';
-import type { CatalogOwnerResolver, ModelCatalogStore } from '@keeco/model-gateway';
+import type {
+  ExecutionBindingAuthority,
+  ExecutionTarget,
+  RunRecord,
+  RunScope
+} from '@keeco/agent-runtime';
 import {
   ArtifactService,
   FsBlobStore,
@@ -563,60 +245,269 @@ import {
   SqliteArtifactReferenceIndex,
   type ArtifactReferenceRetainer
 } from '@keeco/artifacts';
+import { AsrError } from '@keeco/asr';
+import { automationCreatorNativeTools, createAutomationCreatorPlugin } from '@keeco/automation';
+import { configPath, loadConfig, resolveCalendarProductApps, type AppConfig } from '@keeco/config';
+import {
+  ConnectedPeerSessions,
+  ConnectorInvokeError,
+  RepositorySubmissions,
+  repositorySubmissionsTable
+} from '@keeco/connections';
+import type {
+  LocalRuntimeCapability,
+  LocalRuntimeStatus,
+  Principal,
+  SessionPluginSelection
+} from '@keeco/contracts';
+import { isRegisteredAgent } from '@keeco/contracts';
 import {
   AgentRunOrchestrator,
+  CapabilityPermissions,
+  GraphSessionCompositions,
+  NativeAgentTools,
+  SessionEvidenceReader,
+  SessionModelMessages,
+  SessionResourceArtifactRetainer,
+  SessionTitleGeneration,
+  SqliteCapabilityPermissionStorage,
+  SqliteSessionMessageEvidenceSource,
+  applicationDomain,
+  applicationDomains,
+  applicationPolicyCapability,
+  automaticCodingContextStrategy,
+  boundModelToAgentOptions,
+  catalogInvocationResolver,
+  catalogRouteRegistration,
+  coreMemoryInputGuard,
   createAgentRunSessionExecutionPort,
+  createDebugRunQuota,
+  createGoalModelBudgetResolver,
+  createGovernedAdHocModelCall,
+  createGovernedDispatchModelClient,
   createPersonalLocalBridgedRunRouter,
   createPersonalLocalExecutionPump,
+  createPersonalLocalModelClient,
   createPersonalLocalModelTarget,
   createPersonalLocalSessionLoop,
   createPersonalLocalSessionPreviewPort,
   createPersonalLocalSubmissionResolver,
-  createSqliteRunFactsPort,
-  recordSessionDecisions,
+  createRunToolApprovalPolicy,
+  createSessionAgentResolver,
+  createSessionMediaOperations,
+  createSessionMeetingEvidenceReader,
   createSessionModelReceiptProjector,
+  createSessionSteerDelivery,
+  createSqliteLedgerNativeRunResolver,
+  createSqliteRunFactsPort,
+  defineNativeTargetToolDefinitions,
+  documentModelMediaReader,
+  documentModelOutputWriter,
   governedModelRequestId,
-  SessionResourceArtifactRetainer,
-  SessionTitleGeneration,
-  createGovernedAdHocModelCall,
+  modelAuthorityOf,
+  nativeCurrentRunContext,
+  nativeReferenceRequest,
+  nativeSessionHistoryContext,
+  officeCombinedStrategy,
+  officeEvidenceAuthorizer,
+  officeRunEvidenceAuthorizer,
+  projectContextContributor,
+  recordSessionDecisions,
+  sessionPluginComposition,
+  sessionResultHistoryStrategy,
+  withCoreMemoryEvidence,
   type PersonalLocalBridgedRunRouter,
   type PersonalLocalModelTargetOptions
 } from '@keeco/execution-plane';
-import { computeCostMicros, resolvePricingAt } from '@keeco/usage';
-import type {
-  ExecutionTarget,
-  RunRecord,
-  RunScope,
-  ExecutionBindingAuthority
-} from '@keeco/agent-runtime';
+import { CompanionSettingsService, H2hService, companionPolicyReader } from '@keeco/h2h';
+import { ModuleResolver } from '@keeco/harness';
+import { SqliteHighlights } from '@keeco/highlights';
+import {
+  DeviceSubjectAuthorizer,
+  DeviceTrustError,
+  IdentityAuthorizationService,
+  SqliteAccountConnections,
+  SqliteAuthorityCeilingSource,
+  SqliteCatalogOwnerResolver,
+  SqliteDeviceAuthorizationStore,
+  SqliteDeviceTrustStore,
+  SqliteHandoffGovernance,
+  SqliteIdentityAuditWriter,
+  SqliteIdentityStore,
+  SqliteIdentityTransactor,
+  SqliteLocalOwnerStore,
+  SqliteMaterialPolicy,
+  SqlitePeerTrustStore,
+  SqliteRoleDirectoryStore,
+  createAuthorizationPortPlugin,
+  createLocalOwnerPrincipalPlugin,
+  migrateLocalOwnerTables,
+  newSessionToken,
+  verifyPersistentIdentityCapability,
+  type AuthorityCeilingFacts,
+  type DeviceEndpointPort
+} from '@keeco/identity';
+import { activationBinding } from '@keeco/interaction-runtime';
+import type { CatalogOwnerResolver, ModelCatalogStore } from '@keeco/model-gateway';
+import {
+  ModelCatalogService,
+  PersonalLocalModelAccessPolicy,
+  ProviderCredentialResolver,
+  ProviderProbe,
+  createAssemblyModelCapacity,
+  createEmbeddingClient,
+  createMeteredModelClient,
+  resolveNativeBinding,
+  validateNativeBinding
+} from '@keeco/model-gateway';
+import {
+  SqliteHumanDecisions,
+  SqliteRunLedgerPort,
+  SqliteRunToolApprovalPort,
+  createSqliteSessionPersistencePlugin,
+  sqlitePluginArtifactRetainer
+} from '@keeco/plugin-platform';
 import {
   SqliteCompositionPublicationStore,
   type PersonalLocalModelCatalogServices,
   type PersonalLocalRunLedgerServices
 } from '@keeco/plugins';
-import { SessionPreviewHub } from '@keeco/plugins/sessions';
-import { SqliteRunLedgerPort, createSqliteSessionPersistencePlugin } from '@keeco/plugin-platform';
-import { SqliteBudgetReservations } from '@keeco/quota';
-import type { SqliteDatabase } from '@keeco/storage/local';
 import {
-  SessionContextService,
+  createAgendaMeetingPort,
+  createMeetingAgendaPlugin,
+  createSqliteAgendaStore
+} from '@keeco/plugins/agenda';
+import { permissionSource } from '@keeco/plugins/catalog';
+import {
+  createGeneratedPluginServices,
+  createLocalPluginContributions,
+  type LocalPluginContribution
+} from '@keeco/plugins/composition';
+import {
+  SqliteConnectionCoreStore,
+  connectionsProjection,
+  createCliAuthMethod,
+  createConnectionsPlugin,
+  createConnectionsToolsPlugin,
+  createDeviceCodeAuthMethod,
+  createDeviceDiscoveryPlugin,
+  createEgressPlugin,
+  createHostFactsPlugin,
+  createHostNetworkPlugin,
+  createHttpRemoteConnectionIndex,
+  createHttpRemoteInvokeChannel,
+  createMcpAuthMethod,
+  createMdnsDeviceDiscoveryDriver,
+  createOAuthPkceAuthMethod,
+  createPeerAdvertisement,
+  createSecretInputAuthMethod,
+  personalHostFacts
+} from '@keeco/plugins/connections';
+import { SqliteCredentialStore, createCredentialsPlugin } from '@keeco/plugins/credentials';
+import {
+  createDataPluginHost,
+  dataChatCapabilities,
+  dataChatSchemas,
+  isDataSelection
+} from '@keeco/plugins/data';
+import type { DataProjectFilesPort } from '@keeco/plugins/data/host/project-files';
+import {
+  PersonalContacts,
+  createPersonalContactsPlugin,
+  personalContactTools
+} from '@keeco/plugins/directory';
+import { officeBuiltinTools } from '@keeco/plugins/documents';
+import { createEnterpriseLinkPlugin } from '@keeco/plugins/enterprise-link';
+import {
+  DesktopExternalAgentDiscovery,
+  DesktopExternalAgentSetup,
+  ExternalProjectGrants,
+  createClaudeCordisPlugin,
+  createCodexCordisPlugin,
+  createDesktopAgentCordisPlugin,
+  createNativeAgentCatalogPlugin,
+  createOpenCodeCordisPlugin,
+  openExternalAgentStore,
+  projectExternalActivity
+} from '@keeco/plugins/external-agents';
+import { createFeishuAppAuthMethod, createFeishuPlugin } from '@keeco/plugins/feishu';
+import { fileBuiltinTools } from '@keeco/plugins/files';
+import { createGiteeProviderPlugin } from '@keeco/plugins/gitee';
+import { createGithubProviderPlugin } from '@keeco/plugins/github';
+import { createHttpRequestProviderPlugin } from '@keeco/plugins/http-request';
+import {
+  createMeetingPlugin,
+  createSqliteMeetingStore,
+  isMeetingContextSection,
+  meetingProjection
+} from '@keeco/plugins/meeting';
+import {
+  createMemoryContextPlugin,
+  createMemoryPlugin,
+  memoryWriteContributor
+} from '@keeco/plugins/memory';
+import { NotificationService, SqliteNotificationStore } from '@keeco/plugins/notifications';
+import {
+  createLocalRepositoryClonesPlugin,
+  createLocalRepositoryPushesPlugin,
+  createPeerFilesPlugin,
+  type RepositoryCloneRunner,
+  type RepositoryPushTransportFactory
+} from '@keeco/plugins/project-files';
+import { createLocalProjectFoldersPlugin } from '@keeco/plugins/projects';
+import {
+  ProjectError,
+  SessionEventReader,
+  SessionItemProjection,
+  SessionPolicy,
+  SessionPreviewHub,
+  SessionTitles,
+  SqliteProjects,
+  effectiveRole,
+  firstInputTextOf
+} from '@keeco/plugins/sessions';
+import { createSpeechPlugin } from '@keeco/plugins/speech';
+import { createTencentMeetingConnectionPlugin } from '@keeco/plugins/tencent-meeting';
+import { UserTerminalError, createUserTerminalPlugin } from '@keeco/plugins/user-terminal';
+import {
+  createSqliteWhiteboardStore,
+  createWhiteboardPlugin,
+  whiteboardTools
+} from '@keeco/plugins/whiteboard';
+import {
+  SqliteWorkManagementReader,
+  WorkManagement,
+  workManagementToolsFor
+} from '@keeco/plugins/work-management';
+import { SqliteBudgetReservations } from '@keeco/quota';
+import {
+  SecretsAccess,
+  SecretsError,
+  TrustedHostIdentity,
+  nodeSecretsCrypto,
+  type HostMasterKeyProvider,
+  type SecretsCrypto
+} from '@keeco/secrets';
+import {
   DelegationBudgetReconciler,
   DelegationBudgetRecovery,
   RemoteDelegationInitiator,
   RemoteDelegationService,
+  SessionContextService,
   SqliteAccountClaimStore,
   SqliteDelegationInboxStore,
   SqliteDelegationOutboxStore,
   SqliteDelegationUsageStore,
   SqliteHandoffStore,
+  SqlitePersonalCompanion,
   SqliteSessionResourceStore,
   SqliteSyncStateStore,
   SyncService,
   buildSyncDomains,
-  createSyncRuntime,
-  sqliteTimeParam,
   createDelegationActualBillRecorder,
+  createSyncRuntime,
   settleDelegationBudgetActual,
+  sqliteTimeParam,
   type DelegationActualBillRecorder,
   type DelegationBudgetLedgerPort,
   type DelegationModelBillPort,
@@ -626,47 +517,198 @@ import {
   type SyncSelection,
   type SyncStatusViewer
 } from '@keeco/session';
-import type { LocalRuntimeCapability, LocalRuntimeStatus } from '@keeco/contracts';
+import type { SqliteDatabase } from '@keeco/storage/local';
 import {
-  SecretsAccess,
-  SecretsError,
-  TrustedHostIdentity,
-  nodeSecretsCrypto,
-  type HostMasterKeyProvider,
-  type SecretsCrypto
-} from '@keeco/secrets';
-import { createLocalPlatformRuntime, type PlatformRuntime } from './runtime.js';
-import { registerCordisAdmission } from './cordis-admission.js';
+  PERSONAL_DATA_CAPACITY_WARN_BYTES,
+  PERSONAL_DATA_CAPACITY_WARN_RATIO,
+  ensurePersonalDataLayout,
+  measurePersonalDataCapacity,
+  resolvePersonalDataRoot,
+  type PersonalDataLayout
+} from '@keeco/storage/local';
+import { computeCostMicros, resolvePricingAt } from '@keeco/usage';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { existsSync } from 'node:fs';
+import { hostname, homedir as terminalHomeDirectory, userInfo } from 'node:os';
+import { delimiter, dirname, join, resolve as resolvePath } from 'node:path';
+import process from 'node:process';
+import { fileURLToPath } from 'node:url';
 import {
   createLocalHttpApp,
   mountLocalArtifactRoutes,
   mountLocalSessionRoutes,
   type LocalActor
 } from './app-core.js';
+import { synthesizeApplicationSpeech } from './application-host-speech.js';
 import {
-  createSessionTitleDispatchGuard,
-  sessionTitlePublicationOf,
-  sessionTitleRenameOf,
-  sessionTitleSourceSnapshotStatements,
-  sessionApplicationGuardOf,
-  SessionApplicationUnavailable,
-  withSessionTitleDispatchRefusal
-} from './session-application-policy.js';
-import { registerSyncTransportRoutes } from './sync-transport.js';
+  initializeHostBundle,
+  readHostBundle,
+  restoreLocalBundleResources
+} from './builtin-bundles.js';
+import { bundledPluginCatalog } from './bundled-plugin-catalog.js';
+import { registerCapabilityPermissionRoutes } from './capability-permissions.js';
+import { CompanionNotifications } from './companion-notifications.js';
 import {
-  SecretsAccessOutboundSealer,
-  registerOutboundEnrollmentRoutes
-} from './outbound-enrollment.js';
+  PersistentCompanionSettings,
+  manualCompanionRuntime,
+  registerCompanionSettingsRoutes
+} from './companion-settings.js';
+import { registerConnectionsV1Routes } from './connections-v1.js';
+import { registerConnectorRoutes } from './connectors.js';
+import { registerCordisAdmission } from './cordis-admission.js';
+import { cordisInventory } from './cordis-inventory.js';
+import { WebsiteAdmissionError, registerNativeCapability } from './cordis-native-services.js';
+import { withSessionExecutions } from './cordis-plugin-views.js';
+import {
+  resolveSealedSessionModule,
+  resolveSessionPluginComposition
+} from './cordis-session-binding.js';
+import { dataSourceDependencies, hasDataSourceDependencies } from './data-dependencies.js';
+import { dataPluginPermissionScope } from './data-plugin-permission-scope.js';
 import {
   createDelegationTargetResolver,
   registerDelegationTransportRoutes,
   type DelegationTargetDirectory
 } from './delegation-transport.js';
 import { registerDelegationViewRoutes } from './delegation-view.js';
-import { readSessionToken } from './session-auth.js';
+import { registerDeviceDiscoveryRoutes } from './device-discovery.js';
+import { DocumentHostAttachments } from './document-attachments.js';
+import { createExternalFileApproval } from './external-agent-approvals.js';
+import { createExternalMemoryBroker } from './external-agent-memory.js';
+import { externalAgentAuthorized, registerExternalAgentRoutes } from './external-agents.js';
+import { registerExternalProjectRoutes } from './external-projects.js';
+import { SqliteReplyFeedbackStore } from './feedback-store.js';
+import { mountFeishuConnection } from './feishu-connection.js';
+import { registerHighlightsRoutes } from './highlights.js';
 import { createHostKeyProviderFromArgv } from './host-key-provider.js';
+import { registerHumanDecisionRoutes } from './human-decisions.js';
+import { registerKeeConnections } from './kee/connections.js';
+import { keeWorkspacePlugin } from './kee/plugin.js';
+import { registerKeeWorkspace } from './kee/routes.js';
+import { KeeSigningIdentity } from './kee/signing.js';
+import { KeeStore } from './kee/store.js';
+import { registerKeeSync } from './kee/sync.js';
+import { registerLocalAccountConnection } from './local-account-connection.js';
+import { registerLocalAccountResources } from './local-account-resources.js';
+import { mountLocalAgentAttachments } from './local-agent-attachments.js';
+import { openLocalAgents } from './local-agents.js';
+import { mountLocalAsr } from './local-asr.js';
+import { connectedAuthoringModels } from './local-authoring-models.js';
+import { openLocalAuthoring } from './local-authoring.js';
+import { openLocalAutomation } from './local-automation.js';
+import { mountLocalBuiltinTools } from './local-builtin-tools.js';
+import { LocalConnectedModels, isConnectedModel } from './local-connected-models.js';
+import { localDataArtifactRetainer, mountLocalDataChat } from './local-data-chat.js';
+import {
+  withDataHistoryEvidence,
+  withDataMaintenanceEvidence
+} from './local-data-history-evidence.js';
+import { dataHistoryInputGuard } from './local-data-history-input.js';
+import { createLocalDataHistoryRefresh } from './local-data-history-refresh.js';
+import {
+  configureLocalModelTransport,
+  localDataGateway,
+  localModelGovernance
+} from './local-data-models.js';
+import { LocalDataPluginAuthority } from './local-data-plugin-authority.js';
+import { createDelegationSourceReader } from './local-delegation-sources.js';
+import { localDirectoryAuthority } from './local-directory-authority.js';
+import { mountLocalDocumentFiles } from './local-document-files.js';
+import { localDocumentsAuthority } from './local-documents-authority.js';
+import { localFileArtifacts } from './local-file-artifacts.js';
+import { localFilesAuthority } from './local-files-authority.js';
+import { LocalFolderRunLedger, originalFolderWrite } from './local-folder-write-recovery.js';
+import { createLocalGraphPort } from './local-graph.js';
+import { mountLocalInteraction } from './local-interaction.js';
 import { LocalMaintenanceSweep, pinLegacyOwnerDatabase } from './local-maintenance.js';
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { createLocalMemoryMaintenanceAuthorizer } from './local-memory-maintenance-evidence.js';
+import { openLocalMemory } from './local-memory.js';
+import { withOfficeHistoryEvidence } from './local-office-history-evidence.js';
+import { officeHistoryInputGuard } from './local-office-history-input.js';
+import { createLocalOfficeMaintenanceAuthorizer } from './local-office-maintenance-evidence.js';
+import { createLocalOfficePublicationReview } from './local-office-publication-review.js';
+import { createLocalOfficeWorkingResourceContributor } from './local-office-working-context.js';
+import { createLocalPerformanceReader } from './local-performance.js';
+import { LocalPluginAuthority } from './local-plugin-authority.js';
+import { localPluginComponents } from './local-plugin-components.js';
+import { openLocalPluginHost } from './local-plugin-platform.js';
+import { localPluginPolicy } from './local-plugin-policy.js';
+import { LOCAL_UNAVAILABLE_FEATURES, registerLocalProductRoutes } from './local-product-routes.js';
+import { localProjectContextSource } from './local-project-context.js';
+import { LocalRevisionTasks } from './local-revision-tasks.js';
+import { createSqliteSessionApprovalPolicy } from './local-session-approval.js';
+import { openLocalSessionCapabilities } from './local-session-capabilities.js';
+import {
+  createLocalRunCompaction,
+  createLocalSessionAutoCompaction,
+  createLocalSessionMaintenanceSourceValidator
+} from './local-session-compaction.js';
+import { SqliteSessionMemoryStore } from './local-session-memory.js';
+import {
+  createSqliteSessionOfficeAuthorizer,
+  localSessionOfficeTool
+} from './local-session-office.js';
+import {
+  createLocalSkillService,
+  createLocalSkillServices,
+  openLocalSkills
+} from './local-skills.js';
+import { openLocalStandardPlugins } from './local-standard-plugins.js';
+import { openLocalWorkflowExecution } from './local-workflow-execution.js';
+import { personalWorkspaceRegistrations } from './local-workspace-profile.js';
+import { mountMeetingAgenda } from './meeting-agenda.js';
+import { memoryChangeSourcePlugin } from './memory-changes.js';
+import { registerModelCatalogRoutes } from './model-catalog.js';
+import { modelRoutingStore, mountModelRouting } from './model-routing.js';
+import { registerNotificationRoutes } from './notifications.js';
+import {
+  SecretsAccessOutboundSealer,
+  registerOutboundEnrollmentRoutes
+} from './outbound-enrollment.js';
+import { registerPeerConnectionRoutes } from './peer-connections.js';
+import { registerPersonalCompanionRoutes } from './personal-companion.js';
+import { registerPersonalContactRoutes } from './personal-contacts.js';
+import { PersonalTodos, registerPersonalTodoRoutes } from './personal-todos.js';
+import { createPluginBriefContext } from './plugin-brief-context.js';
+import { pluginPermissionScope } from './plugin-permission-scope.js';
+import { SqliteExternalAppContainers } from './plugin-resource-external-containers.js';
+import { localResourceInsights } from './plugin-resource-insights.js';
+import { resourceUsageNavigation } from './plugin-resource-usage-navigation.js';
+import { projectApplicationGuardOf } from './project-application-policy.js';
+import { registerProjectRoutes } from './projects.js';
+import { protocolAgentRunTool } from './protocol-agent-execution.js';
+import {
+  openProtocolAgentRegistry,
+  registerProtocolAgentRoutes,
+  type ProtocolAgentRegistry
+} from './protocol-agent-registry.js';
+import { loadRepositoryOAuthFile, repositoryDnsOptions } from './repository-authorization.js';
+import { registerRepositoryCloneRoutes } from './repository-clones.js';
+import { registerRunRoutes } from './runs.js';
+import { nativeRuntimeModeReadiness, registerRuntimeModeRoutes } from './runtime-modes.js';
+import { createLocalPlatformRuntime, type PlatformRuntime } from './runtime.js';
+import {
+  SessionApplicationUnavailable,
+  createSessionTitleDispatchGuard,
+  sessionApplicationGuardOf,
+  sessionTitlePublicationOf,
+  sessionTitleRenameOf,
+  sessionTitleSourceSnapshotStatements,
+  withSessionTitleDispatchRefusal
+} from './session-application-policy.js';
+import { readSessionToken } from './session-auth.js';
+import { SessionCommandPlugins } from './session-command-plugins.js';
+import { createRequestedSessionCompaction } from './session-context-compaction.js';
+import { registerSessionEventRoutes } from './session-events.js';
+import { registerSessionFeedbackRoutes } from './session-feedback.js';
+import { hydrateSessionItems, localSessionAgentProfile } from './session-item-hydration.js';
+import { mountSessionMeetings } from './session-meetings.js';
+import { registerSessionPluginRoutes } from './session-plugins.js';
+import { CatalogSpeechModels } from './speech-models.js';
+import { registerSyncTransportRoutes } from './sync-transport.js';
+import { mountTencentMeetingConnection } from './tencent-meeting-connection.js';
+import { registerUserTerminalRoutes } from './user-terminals.js';
+import { mountWhiteboards } from './whiteboards.js';
 
 /**
  * Personal-local entrypoint (edge-cloud stage A, interfaces.md §6–§7).
@@ -3395,7 +3437,6 @@ export async function startPersonalLocal(
   const scanMcpListeners = localMcpListenerScan(options.localMcpListeners);
   const memoryTarget =
     options.hostProfile !== 'mobile' ? await openLocalLinkeeMem(database) : undefined;
-  let discoveryFailed = false;
   const pluginMcpSharing =
     options.hostProfile !== 'mobile'
       ? await registerPluginMcpSharing(app, {
@@ -3849,14 +3890,16 @@ export async function startPersonalLocal(
       const bundle = await readHostBundle(name);
       const assets = await host.initialize(bundle);
       let bridge: PluginEngineHost | undefined;
-      const tools = await buildTools({
-        ...assets,
-        bundle,
-        host,
-        bridge: () => bridge,
-        authority: () => localApplicationInvocation,
-        lifetime: () => runtime.context.get(name)?.signal
-      });
+      const tools = await buildTools(
+        producerToolContext(name, {
+          ...assets,
+          bundle,
+          host,
+          bridge: () => bridge,
+          authority: () => localApplicationInvocation,
+          lifetime: () => runtime.context.get(name)?.signal
+        })
+      );
       const guide = bundle.supply.files.find((file) => file.path === guidePath);
       if (!guide) throw Error(`${name}_guide_missing`);
       await runtime.composition.mountAll([
@@ -3900,10 +3943,9 @@ export async function startPersonalLocal(
     registerKnowledgePlanRoutes(app, knowledgePlans);
     if (options.hostKey?.chooseProjectDirectory) {
       kleinPlugins = new KleinPluginHost({
-        browser: pluginBrowser,
-        service: () => {
+        installGenerated: (input) => {
           if (!pluginPlatform) throw Error('plugin_host_unavailable');
-          return pluginPlatform.service;
+          return installGeneratedBundle(pluginPlatform.service, pluginBrowser, input);
         },
         directory: join(layout.root, 'klein'),
         ...(options.kleinToolchain ? { toolchain: options.kleinToolchain } : {})
@@ -5248,6 +5290,31 @@ export async function startPersonalLocal(
   };
   const existingMemoryClient = (actor: StandardActor, id: string, url: string) =>
     localMcp?.existingMemoryClient(actor, id, url) ?? Promise.resolve(id);
+  const memoryServer =
+    pluginMcpSharing && memoryTarget
+      ? createMemoryServerHost({
+          target: memoryTarget,
+          controls: runtimePluginControls,
+          listener: pluginMcpSharing,
+          currentOwner: () => owners.current(),
+          coordinate: database.coordinate.bind(database),
+          scan: scanMcpListeners,
+          existingClient: existingMemoryClient,
+          availableComponents: async (actor) =>
+            localMcp?.owner.availableComponents({
+              ...actor,
+              workspaceId: config.runtime.workspaceId,
+              source: 'trusted-local'
+            }),
+          connectionIssue: async (actor, id, url) =>
+            localMcp?.memoryConnectionIssue(actor, id, url),
+          connect: async (actor, id, url, consent, version) =>
+            localMcp?.connectMemory(actor, id, url, consent, version),
+          engineAvailable: () => !!runtime.context.get('memory')?.available,
+          restoreFailed: () => app.log.warn('Could not restore the installed LinkeeMem service')
+        })
+      : undefined;
+
   const openPluginPlatform = async (
     resourceOwners: NonNullable<Parameters<typeof openLocalPluginHost>[0]['owners']> = {}
   ) => {
@@ -5313,114 +5380,9 @@ export async function startPersonalLocal(
         discovery: config.mcp?.discovery,
         embedded: () => localTools?.embeddedMcpServices() ?? []
       },
-      ...(pluginMcpSharing
+      ...(memoryServer
         ? {
-            memoryServer: {
-              detect: () => detectLocalLinkeeMem(scanMcpListeners),
-              async status(actor) {
-                const target = memoryTarget?.selected(actor);
-                if (target && memoryTarget) {
-                  const live = await localMcp?.owner.availableComponents({
-                    ...actor,
-                    workspaceId: config.runtime.workspaceId,
-                    source: 'trusted-local'
-                  });
-                  const id = target.client_installation ?? target.installation;
-                  const connected = !!live?.some(
-                    (row) => row.installationId === id && row.componentId === 'mcp:linkeemem'
-                  );
-                  const issue =
-                    !connected && localMcp
-                      ? await localMcp.memoryConnectionIssue(actor, id, target.url)
-                      : undefined;
-                  return memoryTarget.clientStatus(target, connected, issue);
-                }
-                if (discoveryFailed) return { state: 'failed', reason: 'discovery' };
-                const engine = await runtimePluginControls.view('keeco.memory');
-                const listener = pluginMcpSharing.status();
-                if (engine.status === 'failed') return { state: 'failed', reason: 'engine' };
-                if (!engine.available) return { state: 'unavailable', reason: 'engine' };
-                if (!engine.active || engine.status !== 'enabled')
-                  return { state: 'stopped', reason: 'engine' };
-                if (!listener.listening)
-                  return { state: listener.failed ? 'failed' : 'stopped', reason: 'listener' };
-                return {
-                  state: 'running',
-                  ...('origin' in listener ? { origin: listener.origin } : {})
-                };
-              },
-              async start(actor, installationId, endpoint) {
-                const owner = await owners.current();
-                const allowed = async () => {
-                  const current = await owners.current();
-                  return (
-                    !!owner &&
-                    current?.ownerId === owner.ownerId &&
-                    current.tenantId === actor.tenantId &&
-                    current.userId === actor.subjectId &&
-                    actor.subjectKind === 'user'
-                  );
-                };
-                if (!owner || !(await allowed()))
-                  throw new StandardPluginError('unauthorized', 'Host owner required');
-                await database.coordinate('linkeemem-start', async () => {
-                  const target = await memoryTarget!
-                    .select(
-                      actor,
-                      installationId,
-                      () => scanMcpListeners(true),
-                      existingMemoryClient,
-                      endpoint
-                    )
-                    .then(
-                      (value) => {
-                        discoveryFailed = false;
-                        return value;
-                      },
-                      (cause) => {
-                        discoveryFailed =
-                          cause instanceof Error &&
-                          cause.message === 'linkeemem_discovery_unavailable';
-                        throw cause;
-                      }
-                    );
-                  const engine = await runtimePluginControls.view('keeco.memory');
-                  if (target) {
-                    if (engine.active)
-                      await runtimePluginControls.change(
-                        'keeco.memory',
-                        engine.revision,
-                        false,
-                        newEntityId(),
-                        owner.ownerId,
-                        allowed
-                      );
-                    await pluginMcpSharing.releaseMemoryListener();
-                    await localMcp?.connectMemory(
-                      actor,
-                      target.client_installation ?? installationId,
-                      target.url,
-                      target.url === endpoint && !target.requires_auth,
-                      (await scanMcpListeners()).listeners.find((peer) => peer.url === target.url)
-                        ?.protocolVersion
-                    );
-                    return;
-                  }
-                  if (engine.status !== 'enabled') {
-                    const result = await runtimePluginControls.change(
-                      'keeco.memory',
-                      engine.revision,
-                      true,
-                      newEntityId(),
-                      owner.ownerId,
-                      allowed
-                    );
-                    if (result.status !== 'enabled') throw new Error('memory_engine_unavailable');
-                  }
-                  await pluginMcpSharing.start();
-                });
-              }
-            }
+            memoryServer
           }
         : {}),
       managedOffers: pluginContributions.map((contribution) => contribution.offer),
@@ -5562,50 +5524,7 @@ export async function startPersonalLocal(
         );
       }
     });
-    const owner = await owners.current();
-    if (owner && pluginMcpSharing && memoryTarget) {
-      try {
-        const installed = await pluginPlatform.service.listInstallations(
-          { tenantId: owner.tenantId, subjectId: owner.userId, subjectKind: 'user' },
-          'mcp-server'
-        );
-        const receipt = installed.find(
-          ({ revision, installation }) =>
-            isShippedLinkeeMemDigest(revision.digest) &&
-            installation.scopeKind === 'user' &&
-            installation.scopeId === owner.userId &&
-            installation.observedState !== 'tombstoned'
-        );
-        if (receipt) {
-          const actor = {
-            tenantId: owner.tenantId,
-            subjectKind: 'user' as const,
-            subjectId: owner.userId
-          };
-          const target = await memoryTarget.restore(
-            actor,
-            receipt.installation.id,
-            existingMemoryClient
-          );
-          const engine = await runtimePluginControls.view('keeco.memory');
-          if (target && engine.active) {
-            await runtimePluginControls.change(
-              'keeco.memory',
-              engine.revision,
-              false,
-              newEntityId(),
-              owner.ownerId,
-              async () => (await owners.current())?.ownerId === owner.ownerId
-            );
-          } else if (!target && engine.active) await pluginMcpSharing.start();
-        } else if (runtime.context.get('memory')?.available)
-          await pluginMcpSharing.restoreMemoryGrants();
-      } catch (cause) {
-        discoveryFailed =
-          cause instanceof Error && cause.message === 'linkeemem_discovery_unavailable';
-        app.log.warn('Could not restore the installed LinkeeMem service');
-      }
-    }
+    await memoryServer?.restore(pluginPlatform.service);
     return pluginPlatform;
   };
   if (options.hostProfile !== 'mobile') {
@@ -11082,12 +11001,3 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === resolvePath(process.ar
     process.exit(1);
   });
 }
-import { createEnterpriseLinkPlugin } from '@keeco/plugins/enterprise-link';
-import { registerLocalAccountConnection } from './local-account-connection.js';
-import { registerLocalAccountResources } from './local-account-resources.js';
-import { registerDeviceDiscoveryRoutes } from './device-discovery.js';
-import { createPeerFilesPlugin } from '@keeco/plugins/project-files';
-import { registerPeerConnectionRoutes } from './peer-connections.js';
-import { SqlitePeerTrustStore } from '@keeco/identity';
-import { SqliteAccountConnections, newSessionToken } from '@keeco/identity';
-import { loadRepositoryOAuthFile, repositoryDnsOptions } from './repository-authorization.js';

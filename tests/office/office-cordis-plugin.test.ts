@@ -11,7 +11,7 @@ import {
   OFFICE_PACKAGE_KEY,
   OFFICE_PACKAGE_NAMESPACE,
   OFFICE_PACKAGE_VERSION
-} from '../../apps/api/src/first-party-office-package.js';
+} from '@keeco/plugins/office/package-identity';
 
 const actor: DocumentActor = { tenantId: 'tenant', userId: 'alice' };
 

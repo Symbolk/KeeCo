@@ -1,18 +1,4 @@
-import { registerFeishuPersonalAppRoute } from './feishu-personal-app-registration.js';
-import { readFeishuChannelResponse } from './feishu-channel-delivery-authority.js';
-import { isDeepStrictEqual } from 'node:util';
-import { z } from 'zod';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type {
-  FeishuConsentBinding,
-  FeishuPermissionFeature,
-  FeishuPermissionIdentity,
-  FeishuPermissionReport,
-  Principal
-} from '@keeco/contracts';
-import { feishuModuleOperations, pluginPublicActions } from '@keeco/contracts';
-import { shippedDeclaration } from '@keeco/plugins/composition';
-import { newEntityId } from '@keeco/ids';
+import { channelCredentialKey, channelGrantFromPayload } from '@keeco/channels';
 import {
   CONNECTION_RESOURCE_TYPE,
   parseLegacyConnectionRecord,
@@ -23,12 +9,25 @@ import {
   type ConnectionsHost,
   type EgressService
 } from '@keeco/connections';
+import type {
+  FeishuConsentBinding,
+  FeishuPermissionFeature,
+  FeishuPermissionIdentity,
+  FeishuPermissionReport,
+  Principal
+} from '@keeco/contracts';
+import { feishuModuleOperations, pluginPublicActions } from '@keeco/contracts';
 import { credentialKey, type CredentialStore } from '@keeco/credentials';
 import type { AuthorizationPortService } from '@keeco/identity';
-import { feishuCredential } from '@keeco/plugins/feishu';
-import { readFeishuGrantedScopes } from '@keeco/plugins/feishu';
-import { channelCredentialKey, channelGrantFromPayload } from '@keeco/channels';
-import { feishuTenantToken } from './channels-feishu.js';
+import { newEntityId } from '@keeco/ids';
+import { shippedDeclaration } from '@keeco/plugins/composition';
+import { feishuCredential, readFeishuGrantedScopes } from '@keeco/plugins/feishu';
+import { feishuTenantToken } from '@keeco/plugins/feishu/channels';
+import { registerFeishuPersonalAppRoute } from '@keeco/plugins/feishu/host/personal-app-registration';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { isDeepStrictEqual } from 'node:util';
+import { z } from 'zod';
+import { readFeishuChannelResponse } from './feishu-channel-delivery-authority.js';
 import { PluginUnavailableError } from './plugin-errors.js';
 
 type Owner = Extract<Principal, { kind: 'account' | 'local-owner' }>;

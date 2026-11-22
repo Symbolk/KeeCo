@@ -1,0 +1,11 @@
+{
+  "meeting-agenda": {
+    "name": "会议日程",
+    "summary": "同步已连接日历的会议日程，管理提醒与关联会话。",
+    "tags": ["日程", "会议"],
+    "english": [
+      "Meeting agenda",
+      "Sync meetings from connected calendars and manage reminders and linked conversations."
+    ]
+  }
+}

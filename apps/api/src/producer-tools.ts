@@ -1,8 +1,7 @@
-import type { LocalActor } from './app-core.js';
-import { join } from 'node:path';
 import { currentModelInvocationOrigin } from '@keeco/agent-runtime';
-import type { BuiltinToolContribution } from '@keeco/plugins/catalog';
 import { applicationDomains, type SqliteApplicationInvocation } from '@keeco/execution-plane';
+import type { BuiltinToolContribution } from '@keeco/plugins/catalog';
+import { join } from 'node:path';
 import type { HostBundle } from './builtin-bundles.js';
 import type { PluginEngineHost } from './plugin-engine-host.js';
 
@@ -18,20 +17,20 @@ export interface ProducerToolOptions {
   lifetime(): AbortSignal | undefined;
 }
 
-interface ProducerTool extends Pick<
-  BuiltinToolContribution,
-  'id' | 'description' | 'schema' | 'sideEffect' | 'display'
-> {
-  resources: 'browser' | 'host';
-  readOnlyBrowser(args: Record<string, unknown>): boolean;
-  capabilities: string[];
-  useUniqueBrowser?: boolean;
-  networkHosts?: string[];
-  prepare?(
-    args: Record<string, unknown>,
-    run: Parameters<BuiltinToolContribution['run']>[1],
-    actor: LocalActor
-  ): Promise<{ arguments: Record<string, unknown>; networkHosts?: string[] }>;
+import type {
+  ProducerTool,
+  ProducerToolContext
+} from '@keeco/plugins/composition/producer-contracts';
+
+export function producerToolContext(
+  name: 'klein' | 'knowledge-subscription',
+  options: ProducerToolOptions
+): ProducerToolContext {
+  return {
+    bundle: options.bundle,
+    configuration: options.configuration,
+    register: (adapter, tools) => producerTools(name, options, adapter, tools)
+  };
 }
 
 /** The selected session operation, live installation and exact Bundle bytes authorize each call. */

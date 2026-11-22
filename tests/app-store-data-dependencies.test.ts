@@ -1,39 +1,39 @@
 // Real SQLite generations, owner and persisted Run. No model is configured.
 // Application/project ports isolate the selector contract; full root coverage is in data-plugin-chat.
+import { SqliteRunStore, buildExecutionBinding, nativeToolEvidence } from '@keeco/agent-runtime';
+import { ArtifactService, FsBlobStore, SqliteArtifactMetaStore } from '@keeco/artifacts';
+import type { CapabilityPermissions } from '@keeco/execution-plane';
+import { SqliteAuthorityCeilingSource } from '@keeco/identity';
+import { newEntityId } from '@keeco/ids';
+import type { StandardResourceContext } from '@keeco/plugin-platform';
+import {
+  DataPublications,
+  SqliteDataRepository,
+  UnifiedDataStore,
+  dataChatEntry,
+  dataChatSchemas,
+  dataCollections,
+  encodeDataArchive,
+  initializeDataDirectory,
+  mutateDataGraph,
+  syncDataDirectory,
+  textDigest,
+  type DataInvocation,
+  type Representation
+} from '@keeco/plugins/data';
+import { dataPluginEntry } from '@keeco/plugins/data/host/plugin-binding';
+import {
+  createDataSourceEvidence,
+  dataSourceScope
+} from '@keeco/plugins/data/host/source-evidence';
+import { SqliteDatabase } from '@keeco/storage';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { newEntityId } from '@keeco/ids';
-import { SqliteDatabase } from '@keeco/storage';
-import { ArtifactService, FsBlobStore, SqliteArtifactMetaStore } from '@keeco/artifacts';
-import type { CapabilityPermissions } from '@keeco/execution-plane';
-import { SqliteAuthorityCeilingSource } from '@keeco/identity';
-import { SqliteRunStore, buildExecutionBinding, nativeToolEvidence } from '@keeco/agent-runtime';
-import type { StandardResourceContext } from '@keeco/plugin-platform';
-import {
-  SqliteDataRepository,
-  DataPublications,
-  UnifiedDataStore,
-  dataCollections,
-  textDigest,
-  dataChatEntry,
-  dataChatSchemas,
-  mutateDataGraph,
-  encodeDataArchive,
-  initializeDataDirectory,
-  syncDataDirectory,
-  type DataInvocation,
-  type Representation
-} from '@keeco/plugins/data';
 import { dataSourceDependencies } from '../apps/api/src/data-dependencies.js';
-import { dataPluginEntry } from '../apps/api/src/local-data-plugin-binding.js';
-import { openTestLocalOwner } from './helpers/local-owner.js';
-import {
-  createDataSourceEvidence,
-  dataSourceScope
-} from '../apps/api/src/local-data-source-evidence.js';
 import { createDataDirectoryCallCompletion } from '../apps/api/src/local-data-directory-call.js';
+import { openTestLocalOwner } from './helpers/local-owner.js';
 
 async function fixture(
   legacy = false,

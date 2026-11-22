@@ -851,7 +851,7 @@ it.each([true, false])(
   'produces directory evidence only from the real completion and checks its full result (dryRun=%s)',
   async (dryRun) => {
     const { createDataSourceEvidence, validateDataDirectoryEvidence } =
-      await import('../apps/api/src/local-data-source-evidence.js');
+      await import('@keeco/plugins/data/host/source-evidence');
     const w = await directoryWorld();
     const args = { projectPath: 'selected', dryRun };
     const result = await syncDataDirectory(db, w.store, w.port, w.inv, args);
@@ -883,7 +883,7 @@ it.each([true, false])(
 
 it('keeps deleted-file metadata in empty directory evidence without adding old file reads', async () => {
   const { createDataSourceEvidence, validateDataDirectoryEvidence } =
-    await import('../apps/api/src/local-data-source-evidence.js');
+    await import('@keeco/plugins/data/host/source-evidence');
   const w = await directoryWorld();
   const args = { projectPath: 'selected', dryRun: false };
   await syncDataDirectory(db, w.store, w.port, w.inv, args);

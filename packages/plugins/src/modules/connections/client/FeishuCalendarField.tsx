@@ -1,10 +1,10 @@
-import { usePluginResourceClient } from '@keeco/shared/api/pluginResourceContext';
-import { useMutation } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
 import { Button, Select } from '@keeco/components/basic';
-import { pluginResourcesApi } from '@keeco/shared/api/pluginResources';
+import { feishuResourcesApi } from '@keeco/plugins/feishu/client/resourceApi';
+import { useFeishuResourceClient } from '@keeco/plugins/feishu/client/useFeishuResourceClient';
 import { ApiError } from '@keeco/shared/api/errors';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { useMutation } from '@tanstack/react-query';
+import { useEffect, useRef, useState } from 'react';
 import { ExternalAuthorization } from './ExternalAuthorization';
 
 const copy = (value: string) => interfaceCopy(value);
@@ -19,9 +19,9 @@ export function FeishuCalendarField(props: {
   credentialChanged: boolean;
   onChange(value: string): void;
 }) {
-  const api = usePluginResourceClient();
+  const api = useFeishuResourceClient();
   const [calendars, setCalendars] = useState<Awaited<
-    ReturnType<typeof pluginResourcesApi.feishuCalendars>
+    ReturnType<typeof feishuResourcesApi.feishuCalendars>
   > | null>(null);
   const [permissionMessage, setPermissionMessage] = useState<string | null>(null);
   const load = useMutation({
@@ -32,7 +32,7 @@ export function FeishuCalendarField(props: {
     }
   });
   const [authorization, setAuthorization] = useState<Awaited<
-    ReturnType<typeof pluginResourcesApi.feishuAuthorization>
+    ReturnType<typeof feishuResourcesApi.feishuAuthorization>
   > | null>(null);
   const generation = useRef(0);
   useEffect(() => {

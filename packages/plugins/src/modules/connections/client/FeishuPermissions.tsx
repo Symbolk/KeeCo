@@ -1,10 +1,10 @@
-import { usePluginResourceClient } from '@keeco/shared/api/pluginResourceContext';
-import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
 import { Button, ContentState, Pagination } from '@keeco/components/basic';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import type { AppStoreInstallation } from '@keeco/contracts';
+import { useFeishuResourceClient } from '@keeco/plugins/feishu/client/useFeishuResourceClient';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
 import { FeishuCalendarAuthorization } from './FeishuCalendarAuthorization';
 
 const copy = (value: string) => interfaceCopy(value);
@@ -19,7 +19,7 @@ export function FeishuPermissions({
   queryScope: string[];
   onConfigure(): void;
 }) {
-  const api = usePluginResourceClient();
+  const api = useFeishuResourceClient();
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const facts = useQuery({

@@ -1,16 +1,3 @@
-import { sameLocalOwnerExecutionAuthority } from '@keeco/contracts';
-import {
-  assertSessionMaintenanceEvidenceScope,
-  type SessionMaintenanceSourceRequest,
-  type SessionMaintenanceEvidenceScope
-} from './session-maintenance-evidence.js';
-import { jsonDomainDeepEqual as isDeepStrictEqual } from '@keeco/contracts/json-domain';
-import {
-  evidencePage,
-  recordedEvidenceParameters,
-  validateAgentResultIndex,
-  toolFailureReadbackSupported
-} from '@keeco/plugins/sessions';
 import {
   historyContentDigest,
   sessionToolEvidence,
@@ -19,8 +6,28 @@ import {
   type RunToolEvidence,
   type SessionToolEvidence
 } from '@keeco/agent-runtime/portable';
+import { sameLocalOwnerExecutionAuthority } from '@keeco/contracts';
+import { jsonDomainDeepEqual as isDeepStrictEqual } from '@keeco/contracts/json-domain';
+import {
+  evidencePage,
+  sessionEvidenceMatchesReceipt as matchesLedger,
+  memoryHistoryValue,
+  recordedEvidenceParameters,
+  toolFailureReadbackSupported,
+  validateAgentResultIndex
+} from '@keeco/plugins/sessions';
 import type { SessionEvidenceReader } from './session-evidence.js';
+import {
+  assertSessionMaintenanceEvidenceScope,
+  type SessionMaintenanceEvidenceScope,
+  type SessionMaintenanceSourceRequest
+} from './session-maintenance-evidence.js';
 import { sessionEvidencePresentationMatches } from './session-summary-sources.js';
+export {
+  memoryHistoryValue,
+  sessionEvidenceMatchesReceipt,
+  sessionEvidenceReceiptValue
+} from '@keeco/plugins/sessions';
 
 const record = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -31,36 +38,6 @@ const parse = (text: string): unknown => {
     throw new Error('memory_lineage_json_invalid');
   }
 };
-
-/** Interpret only verified success envelopes. Native rendered text cannot carry extra material. */
-export function memoryHistoryValue(content: string): Record<string, unknown> {
-  const body = parse(content);
-  if (
-    !record(body) ||
-    body.outcome !== 'succeeded' ||
-    !record(body.result) ||
-    Object.keys(body).some((key) => !['outcome', 'result'].includes(key))
-  )
-    throw new Error('memory_history_envelope_unsupported');
-  const result = body.result;
-  if (!('value' in result)) return result;
-  const block =
-    Array.isArray(result.content) && result.content.length === 1 ? result.content[0] : null;
-  const rendered: unknown =
-    record(block) && typeof block.text === 'string' ? parse(block.text) : null;
-  if (
-    result.isError !== false ||
-    !record(result.value) ||
-    Object.keys(result).some((key) => !['isError', 'value', 'content'].includes(key)) ||
-    !record(block) ||
-    block.type !== 'text' ||
-    Object.keys(block).some((key) => !['type', 'text'].includes(key)) ||
-    JSON.stringify(rendered) !== block.text ||
-    !isDeepStrictEqual(rendered, result.value)
-  )
-    throw new Error('memory_history_envelope_unsupported');
-  return result.value;
-}
 
 export interface SessionEvidenceLineagePorts {
   runs: Pick<RunStore, 'getHistorySource' | 'readToolEvidence' | 'readNativeToolFailure'>;
@@ -105,29 +82,6 @@ export function validateMemorySessionCopy(
   )
     throw new Error('memory_lineage_copy_mismatch');
 }
-
-function matchesLedger(
-  entry: Pick<SessionToolEvidence, 'callId' | 'tool' | 'arguments' | 'content'>,
-  evidence: RunToolEvidence
-): boolean {
-  if (evidence.callId !== entry.callId || evidence.tool !== entry.tool || !evidence.arguments)
-    return false;
-  if (
-    !(evidence.arguments.encoding === 'recorded-json'
-      ? evidence.arguments.content === entry.arguments
-      : isDeepStrictEqual(parse(evidence.arguments.content), parse(entry.arguments)))
-  )
-    return false;
-  const value = memoryHistoryValue(entry.content);
-  return evidence.result.encoding === 'text'
-    ? Object.keys(value).length === 1 && value.text === evidence.result.content
-    : isDeepStrictEqual(value, parse(evidence.result.content));
-}
-
-export {
-  memoryHistoryValue as sessionEvidenceReceiptValue,
-  matchesLedger as sessionEvidenceMatchesReceipt
-};
 
 /** A copy stays bound to the original Session item, exact ledger receipt and current domain owner. */
 export async function authorizeSessionEvidenceCopy(

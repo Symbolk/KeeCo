@@ -1,13 +1,13 @@
-import { usePluginResourceClient } from '@keeco/shared/api/pluginResourceContext';
-import { useEffect, useRef, useState } from 'react';
 import { Button } from '@keeco/components/basic';
-import { pluginResourcesApi } from '@keeco/shared/api/pluginResources';
+import { feishuResourcesApi } from '@keeco/plugins/feishu/client/resourceApi';
+import { useFeishuResourceClient } from '@keeco/plugins/feishu/client/useFeishuResourceClient';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { useEffect, useRef, useState } from 'react';
 import { ExternalAuthorization } from './ExternalAuthorization';
 
 const copy = (value: string) => interfaceCopy(value);
 type Operation = 'read' | 'update' | 'delete';
-type Authorization = Awaited<ReturnType<typeof pluginResourcesApi.feishuAuthorization>>;
+type Authorization = Awaited<ReturnType<typeof feishuResourcesApi.feishuAuthorization>>;
 const operations = [
   ['read', '读取日历授权'],
   ['update', '修改日程授权'],
@@ -24,7 +24,7 @@ export function FeishuCalendarAuthorization({
   disabled: boolean;
 }) {
   const generation = useRef(0);
-  const api = usePluginResourceClient();
+  const api = useFeishuResourceClient();
   const [pending, setPending] = useState<Operation | null>(null);
   const [authorization, setAuthorization] = useState<{
     operation: Operation;

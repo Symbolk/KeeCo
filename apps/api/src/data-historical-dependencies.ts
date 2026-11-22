@@ -1,6 +1,5 @@
-import { isDeepStrictEqual } from 'node:util';
-import { sameLocalOwnerExecutionAuthority } from '@keeco/contracts';
 import { isBindingIntact, type RunRecord, type RunToolEvidence } from '@keeco/agent-runtime';
+import { sameLocalOwnerExecutionAuthority } from '@keeco/contracts';
 import {
   applicationCallDependencies,
   isSessionMaintenancePurpose,
@@ -8,8 +7,8 @@ import {
   type ApplicationDependencyResolver,
   type ApplicationHistoricalDependencyResolution,
   type SessionEvidenceSourceScope,
-  type SessionMaintenanceSourceRequest,
-  type SessionMaintenanceEvidenceScope
+  type SessionMaintenanceEvidenceScope,
+  type SessionMaintenanceSourceRequest
 } from '@keeco/execution-plane';
 import {
   dataChatSchemas,
@@ -17,11 +16,15 @@ import {
   resolveDataCollection,
   type DataInvocation
 } from '@keeco/plugins/data';
+import { dataPluginContextOf } from '@keeco/plugins/data/host/plugin-binding';
+import {
+  dataSourceScope,
+  validateDataDirectoryEvidence
+} from '@keeco/plugins/data/host/source-evidence';
+import { isDeepStrictEqual } from 'node:util';
 import type { DataSourceDependencyOptions } from './data-dependencies.js';
 import { selectAppStoreDataDirectoryDependencies } from './data-directory-dependencies.js';
-import { dataPluginContextOf } from './local-data-plugin-binding.js';
 import { recordedDataResultSources } from './local-data-model-sources.js';
-import { dataSourceScope, validateDataDirectoryEvidence } from './local-data-source-evidence.js';
 
 /** The declaration owner authenticates the original receipt and reader scope first.
  * Select only its retained references; the original Data consumer still verifies

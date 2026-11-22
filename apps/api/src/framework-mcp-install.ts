@@ -1,12 +1,12 @@
+import type { McpFramework } from '@keeco/contracts';
+import { IntegrationFailure, missing, realDirectory } from '@keeco/plugins/skills/host/snapshots';
+import { applyEdits, modify } from 'jsonc-parser';
 import { randomBytes } from 'node:crypto';
 import { constants } from 'node:fs';
 import { link, lstat, open, realpath, rename, rm } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
-import { applyEdits, modify } from 'jsonc-parser';
-import type { McpFramework } from '@keeco/contracts';
-import { IntegrationFailure, missing, realDirectory } from './framework-skill-files.js';
 import {
   frameworkMcpConfigPath,
   frameworkMcpSection,

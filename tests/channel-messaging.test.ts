@@ -1,49 +1,55 @@
-import { createHmac } from 'node:crypto';
-import Fastify from 'fastify';
-import { Context } from '@keeco/cordis';
-import { InMemoryCredentialStore, createCredentialsPlugin } from '@keeco/credentials';
-import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   CHANNEL_PROVIDERS,
   ConfirmedDeliveryRejection,
   InMemoryOutboundStore,
   InboundService,
-  OutboundService,
   OutboundDispatcher,
   OutboundRunCompletion,
+  OutboundService,
+  PgOutboundStore,
   channelRegistryPlugin,
   createCredentialBackedChannelPlugin,
-  writeChannelGrant,
   decodeChannelPayload,
   encodeChannelPayload,
   parseChannelInput,
   splitChannelText,
   validateFeishuCardV2,
+  writeChannelGrant,
   type ChannelContent,
   type OutboundCipher,
   type OutboundEnqueueRequest,
   type StartConversationRequest
 } from '@keeco/channels';
-import {
-  createFeishuChannelAdapter,
-  sendFeishuMessage,
-  updateFeishuCard
-} from '../apps/api/src/channels-feishu.js';
-import { createWecomChannelAdapter, sendWecomMessage } from '../apps/api/src/channels-wecom.js';
+import { Context } from '@keeco/cordis';
+import { InMemoryCredentialStore, createCredentialsPlugin } from '@keeco/credentials';
 import {
   createDingtalkChannelAdapter,
   decodeDingtalkEvent,
   sendDingtalkMessage
-} from '../apps/api/src/channels-dingtalk.js';
-import { createWechatChannelAdapter, sendWechatMessage } from '../apps/api/src/channels-wechat.js';
+} from '@keeco/plugins/connections/channels/dingtalk';
 import {
   createTelegramChannelAdapter,
   decodeTelegramEvent,
   sendTelegramMessage
-} from '../apps/api/src/channels-telegram.js';
-import { registerChannelRoutes } from '../apps/api/src/channels.js';
-import { PgOutboundStore } from '@keeco/channels';
+} from '@keeco/plugins/connections/channels/telegram';
+import {
+  createWechatChannelAdapter,
+  sendWechatMessage
+} from '@keeco/plugins/connections/channels/wechat';
+import {
+  createWecomChannelAdapter,
+  sendWecomMessage
+} from '@keeco/plugins/connections/channels/wecom';
+import {
+  createFeishuChannelAdapter,
+  sendFeishuMessage,
+  updateFeishuCard
+} from '@keeco/plugins/feishu/channels';
+import Fastify from 'fastify';
+import { createHmac } from 'node:crypto';
 import type { Pool } from 'pg';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { registerChannelRoutes } from '../apps/api/src/channels.js';
 
 const genui: ChannelContent = {
   type: 'genui',

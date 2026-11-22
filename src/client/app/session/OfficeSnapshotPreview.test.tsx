@@ -1,6 +1,8 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { OfficeSnapshotPreview } from './OfficeSnapshotPreview';
+import { ResourceViewer as OfficeSnapshotPreview } from './ResourceViewer';
+import { renderWithApplicationUI } from '../test/applicationUI';
+const render = renderWithApplicationUI(['keeco.office']);
 import { readSessionOfficeSnapshot } from './sessionApi';
 import type { OfficeDocument } from '@keeco/shared/api/types/office';
 

@@ -1,11 +1,11 @@
 import { sessionToolEvidence } from '@keeco/agent-runtime';
-import type { ContextSection } from '@keeco/plugins/sessions';
 import type {
-  SessionMaintenanceSourceValidator,
-  SessionHistoryRefresh
+  SessionHistoryRefresh,
+  SessionMaintenanceSourceValidator
 } from '@keeco/execution-plane';
+import { ProjectFileRevisionChanged } from '@keeco/plugins/data/host/project-files';
+import type { ContextSection } from '@keeco/plugins/sessions';
 import { isDataSourceCandidate } from './local-data-model-sources.js';
-import { ProjectFileRevisionChanged } from './local-data-project-files.js';
 
 function mayReferenceProjectFile(section: ContextSection): boolean {
   if (section.role === 'summary') return true;

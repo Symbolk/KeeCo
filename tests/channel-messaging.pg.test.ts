@@ -1,22 +1,22 @@
+import {
+  OutboundDispatcher,
+  OutboundService,
+  PgOutboundStore,
+  channelRegistryPlugin,
+  createCredentialBackedChannelPlugin,
+  writeChannelGrant,
+  type OutboundCipher
+} from '@keeco/channels';
+import { loadConfig } from '@keeco/config';
+import { Context } from '@keeco/cordis';
+import { PgCredentialStore, createCredentialsPlugin } from '@keeco/credentials';
+import { createFeishuChannelAdapter } from '@keeco/plugins/feishu/channels';
+import { SecretsBox, generateMasterKey } from '@keeco/secrets';
+import { createPool, migrate } from '@keeco/storage';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { Context } from '@keeco/cordis';
-import { loadConfig } from '@keeco/config';
-import { createPool, migrate } from '@keeco/storage';
-import { SecretsBox, generateMasterKey } from '@keeco/secrets';
-import { PgCredentialStore, createCredentialsPlugin } from '@keeco/credentials';
-import {
-  channelRegistryPlugin,
-  createCredentialBackedChannelPlugin,
-  writeChannelGrant,
-  PgOutboundStore,
-  OutboundDispatcher,
-  OutboundService,
-  type OutboundCipher
-} from '@keeco/channels';
-import { createFeishuChannelAdapter } from '../apps/api/src/channels-feishu.js';
 
 const configPath = resolve('.local/test-database.yaml');
 const describePg = existsSync(configPath) ? describe : describe.skip;

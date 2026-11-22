@@ -1,34 +1,36 @@
-import { contentVisible, readingPositionOf, type ReadingPosition } from '@keeco/plugins/sessions';
-import { sessionCommandDefinitions } from '@keeco/plugins/session-commands';
-import { StandardPluginError } from '@keeco/plugin-platform';
-import { sessionSubmissionRequestSchema, sessionOfficeScenarioSchema } from '@keeco/contracts';
-import { z } from 'zod';
 import { isGraphAgentSpec } from '@keeco/agent-platform';
-import { managementRequestContext } from './management-credentials.js';
+import { sessionOfficeScenarioSchema, sessionSubmissionRequestSchema } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
-import type { SkillService } from '@keeco/plugins/skills';
-import { ensureRecommendedSkills } from './office-scenario-skills.js';
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { StandardPluginError } from '@keeco/plugin-platform';
+import { ensureRecommendedSkills } from '@keeco/plugins/office/scenario-skills';
+import { sessionCommandDefinitions } from '@keeco/plugins/session-commands';
 import {
-  SessionService,
-  recordedSessionPreset,
   answerContinuationOf,
-  SessionError,
-  type SessionContextService,
   canTransitionSessionLifecycle,
+  contentVisible,
   effectiveRole,
+  readingPositionOf,
+  recordedSessionPreset,
   roleAllows,
+  SessionError,
+  SessionService,
+  type ReadingPosition,
   type SessionAction,
   type SessionActorRef,
   type SessionAdmissionStore,
+  type SessionContextService,
   type SessionMemberRole,
   type SessionRecord,
   type SessionStore,
   type SessionTitles
 } from '@keeco/plugins/sessions';
+import type { SkillService } from '@keeco/plugins/skills';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import { managementRequestContext } from './management-credentials.js';
 import {
-  sessionApplicationFor,
   sessionApplicationFailureOf,
+  sessionApplicationFor,
   type SessionApplicationGuard,
   type SessionApplicationPermission
 } from './session-application-policy.js';

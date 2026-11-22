@@ -2597,6 +2597,241 @@
       "types": "./dist/compatibility/legacy/authorization-window.d.ts",
       "browser": "./src/compatibility/legacy/authorization-window.ts",
       "import": "./dist/compatibility/legacy/authorization-window.js"
+    },
+    "./memory/host/local-client": {
+      "types": "./dist/modules/memory/host/local-client.d.ts",
+      "import": "./dist/modules/memory/host/local-client.js"
+    },
+    "./memory/host/offer": {
+      "types": "./dist/modules/memory/host/offer.d.ts",
+      "import": "./dist/modules/memory/host/offer.js"
+    },
+    "./whiteboard/host/render": {
+      "types": "./dist/modules/whiteboard/host/render.d.ts",
+      "import": "./dist/modules/whiteboard/host/render.js"
+    },
+    "./office/scenario-skills": {
+      "types": "./dist/modules/office/scenario-skills.d.ts",
+      "import": "./dist/modules/office/scenario-skills.js"
+    },
+    "./skills/library-content": {
+      "types": "./dist/modules/skills/library-content.d.ts",
+      "import": "./dist/modules/skills/library-content.js"
+    },
+    "./office/package-identity": {
+      "types": "./dist/modules/office/package-identity.d.ts",
+      "import": "./dist/modules/office/package-identity.js"
+    },
+    "./office/host/catalog": {
+      "types": "./dist/modules/office/host/catalog.d.ts",
+      "import": "./dist/modules/office/host/catalog.js"
+    },
+    "./feishu/host/personal-app-registration": {
+      "types": "./dist/modules/feishu/host/personal-app-registration.d.ts",
+      "import": "./dist/modules/feishu/host/personal-app-registration.js"
+    },
+    "./feishu/channels": {
+      "types": "./dist/modules/feishu/channels.d.ts",
+      "import": "./dist/modules/feishu/channels.js"
+    },
+    "./connections/channels/wecom": {
+      "types": "./dist/modules/connections/channels/wecom.d.ts",
+      "import": "./dist/modules/connections/channels/wecom.js"
+    },
+    "./connections/channels/wechat": {
+      "types": "./dist/modules/connections/channels/wechat.d.ts",
+      "import": "./dist/modules/connections/channels/wechat.js"
+    },
+    "./connections/channels/dingtalk": {
+      "types": "./dist/modules/connections/channels/dingtalk.d.ts",
+      "import": "./dist/modules/connections/channels/dingtalk.js"
+    },
+    "./connections/channels/telegram": {
+      "types": "./dist/modules/connections/channels/telegram.d.ts",
+      "import": "./dist/modules/connections/channels/telegram.js"
+    },
+    "./skills/client/SkillRevisionEditorModal": {
+      "types": "./src/modules/skills/client/SkillRevisionEditorModal.tsx",
+      "browser": "./src/modules/skills/client/SkillRevisionEditorModal.tsx",
+      "import": "./src/modules/skills/client/SkillRevisionEditorModal.tsx"
+    },
+    "./skills/client/skillRevisionDraft": {
+      "types": "./src/modules/skills/client/skillRevisionDraft.ts",
+      "browser": "./src/modules/skills/client/skillRevisionDraft.ts",
+      "import": "./src/modules/skills/client/skillRevisionDraft.ts"
+    },
+    "./feishu/client/resourceApi": {
+      "types": "./src/modules/feishu/src/client/resourceApi.ts",
+      "browser": "./src/modules/feishu/src/client/resourceApi.ts",
+      "import": "./src/modules/feishu/src/client/resourceApi.ts"
+    },
+    "./feishu/client/useFeishuResourceClient": {
+      "types": "./src/modules/feishu/src/client/useFeishuResourceClient.ts",
+      "browser": "./src/modules/feishu/src/client/useFeishuResourceClient.ts",
+      "import": "./src/modules/feishu/src/client/useFeishuResourceClient.ts"
+    },
+    "./authoring/client/workflowImport": {
+      "types": "./src/modules/authoring/client/workflowImport.tsx",
+      "browser": "./src/modules/authoring/client/workflowImport.tsx",
+      "import": "./src/modules/authoring/client/workflowImport.tsx"
+    },
+    "./klein/host/workflow": {
+      "types": "./dist/modules/klein/host/workflow.d.ts",
+      "import": "./dist/modules/klein/host/workflow.js"
+    },
+    "./klein/host/generated-plugins": {
+      "types": "./dist/modules/klein/host/generated-plugins.d.ts",
+      "import": "./dist/modules/klein/host/generated-plugins.js"
+    },
+    "./klein/host/tools": {
+      "types": "./dist/modules/klein/host/tools.d.ts",
+      "import": "./dist/modules/klein/host/tools.js"
+    },
+    "./knowledge-subscription/host/service": {
+      "types": "./dist/modules/knowledge-subscription/host/service.d.ts",
+      "import": "./dist/modules/knowledge-subscription/host/service.js"
+    },
+    "./knowledge-subscription/host/plans": {
+      "types": "./dist/modules/knowledge-subscription/host/plans.d.ts",
+      "import": "./dist/modules/knowledge-subscription/host/plans.js"
+    },
+    "./skills/host/snapshots": {
+      "types": "./dist/modules/skills/host/snapshots.d.ts",
+      "import": "./dist/modules/skills/host/snapshots.js"
+    },
+    "./composition/plugin-upload": {
+      "types": "./dist/composition/plugin-upload.d.ts",
+      "import": "./dist/composition/plugin-upload.js"
+    },
+    "./composition/engine-contracts": {
+      "types": "./dist/composition/engine-contracts.d.ts",
+      "import": "./dist/composition/engine-contracts.js"
+    },
+    "./composition/producer-contracts": {
+      "types": "./dist/composition/producer-contracts.d.ts",
+      "import": "./dist/composition/producer-contracts.js"
+    },
+    "./composition/local-authority-contracts": {
+      "types": "./dist/composition/local-authority-contracts.d.ts",
+      "import": "./dist/composition/local-authority-contracts.js"
+    },
+    "./composition/network-reader": {
+      "types": "./dist/composition/network-reader.d.ts",
+      "import": "./dist/composition/network-reader.js"
+    },
+    "./composition/generated-installation-contracts": {
+      "types": "./dist/composition/generated-installation-contracts.d.ts",
+      "import": "./dist/composition/generated-installation-contracts.js"
+    },
+    "./authoring/client/workflowImport.css": {
+      "browser": "./src/modules/authoring/client/workflowImport.css",
+      "import": "./src/modules/authoring/client/workflowImport.css"
+    },
+    "./data/host/archives": {
+      "types": "./dist/modules/data/host/archives.d.ts",
+      "import": "./dist/modules/data/host/archives.js"
+    },
+    "./data/host/attachments": {
+      "types": "./dist/modules/data/host/attachments.d.ts",
+      "import": "./dist/modules/data/host/attachments.js"
+    },
+    "./data/host/project-files": {
+      "types": "./dist/modules/data/host/project-files.d.ts",
+      "import": "./dist/modules/data/host/project-files.js"
+    },
+    "./data/host/resources": {
+      "types": "./dist/modules/data/host/resources.d.ts",
+      "import": "./dist/modules/data/host/resources.js"
+    },
+    "./data/host/source-evidence": {
+      "types": "./dist/modules/data/host/source-evidence.d.ts",
+      "import": "./dist/modules/data/host/source-evidence.js"
+    },
+    "./data/host/source-consumption": {
+      "types": "./dist/modules/data/host/source-consumption.d.ts",
+      "import": "./dist/modules/data/host/source-consumption.js"
+    },
+    "./data/host/method-sources": {
+      "types": "./dist/modules/data/host/method-sources.d.ts",
+      "import": "./dist/modules/data/host/method-sources.js"
+    },
+    "./data/host/plugin-binding": {
+      "types": "./dist/modules/data/host/plugin-binding.d.ts",
+      "import": "./dist/modules/data/host/plugin-binding.js"
+    },
+    "./data/host/execute": {
+      "types": "./dist/modules/data/host/execute.d.ts",
+      "import": "./dist/modules/data/host/execute.js"
+    },
+    "./office/host/history-selection": {
+      "types": "./dist/modules/office/host/history-selection.d.ts",
+      "import": "./dist/modules/office/host/history-selection.js"
+    },
+    "./office/host/preference-history": {
+      "types": "./dist/modules/office/host/preference-history.d.ts",
+      "import": "./dist/modules/office/host/preference-history.js"
+    },
+    "./office/host/history-tools": {
+      "types": "./dist/modules/office/host/history-tools.d.ts",
+      "import": "./dist/modules/office/host/history-tools.js"
+    },
+    "./office/host/history": {
+      "types": "./dist/modules/office/host/history.d.ts",
+      "import": "./dist/modules/office/host/history.js"
+    },
+    "./external-agents/availability": {
+      "types": "./dist/modules/external-agents/availability.d.ts",
+      "import": "./dist/modules/external-agents/availability.js"
+    },
+    "./connections/channels/configuration": {
+      "types": "./dist/modules/connections/channels/configuration.d.ts",
+      "import": "./dist/modules/connections/channels/configuration.js"
+    },
+    "./authoring/host/optimization": {
+      "types": "./dist/modules/authoring/host/optimization.d.ts",
+      "import": "./dist/modules/authoring/host/optimization.js"
+    },
+    "./composition/catalog-metadata": {
+      "types": "./dist/composition/catalog-metadata.d.ts",
+      "import": "./dist/composition/catalog-metadata.js"
+    },
+    "./catalog/tag-translations": {
+      "types": "./dist/modules/catalog/tag-translations.d.ts",
+      "import": "./dist/modules/catalog/tag-translations.js"
+    },
+    "./composition/content-display": {
+      "types": "./dist/composition/content-display.d.ts",
+      "import": "./dist/composition/content-display.js"
+    },
+    "./composition/mcp-registry": {
+      "types": "./dist/composition/mcp-registry.d.ts",
+      "import": "./dist/composition/mcp-registry.js"
+    },
+    "./memory/host/library-registration": {
+      "types": "./dist/modules/memory/host/library-registration.d.ts",
+      "import": "./dist/modules/memory/host/library-registration.js"
+    },
+    "./memory/host/registry": {
+      "types": "./dist/modules/memory/host/registry.d.ts",
+      "import": "./dist/modules/memory/host/registry.js"
+    },
+    "./memory/client/catalogManagement": {
+      "types": "./src/modules/memory/client/catalogManagement.tsx",
+      "browser": "./src/modules/memory/client/catalogManagement.tsx",
+      "import": "./src/modules/memory/client/catalogManagement.tsx"
+    },
+    "./memory/client/catalogFailure": {
+      "types": "./src/modules/memory/client/catalogFailure.ts",
+      "browser": "./src/modules/memory/client/catalogFailure.ts",
+      "import": "./src/modules/memory/client/catalogFailure.ts"
+    },
+    "./memory/host/server": {
+      "types": "./dist/modules/memory/host/server.d.ts",
+      "import": "./dist/modules/memory/host/server.js"
+    },
+    "./data/host/storage": {
+      "types": "./dist/modules/data/host/storage.d.ts",
+      "import": "./dist/modules/data/host/storage.js"
     }
   },
   "files": [
@@ -2721,6 +2956,14 @@
     "@keeco/imports": "0.1.0",
     "@keeco/protocol-mcp": "0.1.0",
     "@keeco/office-kernel": "0.1.0",
-    "@keeco/notification-service": "1.0.0"
+    "@keeco/notification-service": "1.0.0",
+    "@keeco/channels": "0.1.0",
+    "@napi-rs/canvas": "1.0.9",
+    "image-size": "2.0.4",
+    "fastify": "5.12.6",
+    "playwright": "1.64.0",
+    "pyodide": "0.27.7",
+    "@keeco/evaluation": "0.1.0",
+    "@keeco/client-ui": "0.1.0"
   }
 }

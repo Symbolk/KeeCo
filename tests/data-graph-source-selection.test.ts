@@ -19,7 +19,7 @@ import { ensureTestLocalOwner } from './helpers/local-owner.js';
 import {
   recordedDataSourceRetention,
   validateRecordedDataSource
-} from '../apps/api/src/local-data-source-consumption.js';
+} from '@keeco/plugins/data/host/source-consumption';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {

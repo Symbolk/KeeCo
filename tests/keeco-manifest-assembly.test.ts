@@ -32,7 +32,7 @@ import {
   readHostBundle,
   shippedPermissionDefinitions
 } from '@keeco/plugins/composition';
-import { linkeeMemOffer } from '../apps/api/src/linkeemem-offer.js';
+import { linkeeMemOffer } from '@keeco/plugins/memory/host/offer';
 import { standardPluginCatalogEntry } from '../apps/api/src/standard-plugin-catalog-entry.js';
 
 const dataDir = 'examples/cordis/data-tools';

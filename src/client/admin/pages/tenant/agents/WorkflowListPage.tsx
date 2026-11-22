@@ -1,3 +1,5 @@
+import { DataProTable, ProPageContainer } from '@keeco/components/advanced';
+import type { ProColumns, ProFormInstance } from '@keeco/components/advanced/ProControls';
 import {
   App,
   Button,
@@ -9,22 +11,8 @@ import {
   Tooltip,
   Typography
 } from '@keeco/components/basic';
-import type { ProColumns, ProFormInstance } from '@keeco/components/advanced/ProControls';
-import { FileUp, Plus } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import type { Workflow, WorkflowAuthorizationMode } from '@keeco/shared/api/types/workflow';
-import { formatActivityDateTime } from '@keeco/shared/format';
-import { useCan, useCurrentUser } from '@keeco/shared/auth';
-import { useUsers } from '@keeco/shared/hooks';
-import {
-  useUpdateWorkflowAuthorizationMode,
-  useWorkflowAuthorizationMode,
-  useWorkflows
-} from '@keeco/plugins/authoring/client/hooks/agentLifecycle';
+import '@keeco/plugins/authoring/client/agentWorkflow/agentWorkflowAuthoring.css';
 import { WorkflowCreateModal } from '@keeco/plugins/authoring/client/agentWorkflow/components/WorkflowCreateModal';
-import { DataProTable, ProPageContainer } from '@keeco/components/advanced';
-import { workflowEditorPath } from './agentRoutes';
 import {
   presentWorkflowActor,
   presentWorkflowDescription,
@@ -37,9 +25,21 @@ import {
   type WorkflowAttentionFilter,
   type WorkflowReleaseFilter
 } from '@keeco/plugins/authoring/client/agentWorkflow/model/workflowListPresentation';
-import { ExternalWorkflowImportForm } from './workflowImport';
-import '@keeco/plugins/authoring/client/agentWorkflow/agentWorkflowAuthoring.css';
+import {
+  useUpdateWorkflowAuthorizationMode,
+  useWorkflowAuthorizationMode,
+  useWorkflows
+} from '@keeco/plugins/authoring/client/hooks/agentLifecycle';
+import { ExternalWorkflowImportForm } from '@keeco/plugins/authoring/client/workflowImport';
+import type { Workflow, WorkflowAuthorizationMode } from '@keeco/shared/api/types/workflow';
+import { useCan, useCurrentUser } from '@keeco/shared/auth';
+import { formatActivityDateTime } from '@keeco/shared/format';
+import { useUsers } from '@keeco/shared/hooks';
+import { FileUp, Plus } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { tenantRoute, useAdminRouteQuery } from '../../../routing';
+import { workflowEditorPath } from './agentRoutes';
 
 const { Text } = Typography;
 
@@ -250,7 +250,9 @@ export default function WorkflowListPage() {
         destroyOnHidden
         overlaySize="standard"
       >
-        <ExternalWorkflowImportForm tenantId={tenantId} />
+        <ExternalWorkflowImportForm
+          onImported={(id) => navigate(workflowEditorPath(tenantId, id), { replace: true })}
+        />
       </Modal>
       <div className="workflow-console-auth-line">
         <Text>

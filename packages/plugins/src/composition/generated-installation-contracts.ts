@@ -1,0 +1,22 @@
+import type {
+  StandardActor,
+  StandardPackageSupply,
+  StandardRevision
+} from '@keeco/plugin-platform';
+
+export interface GeneratedBundleInput {
+  actor: StandardActor;
+  supply: StandardPackageSupply;
+  origin: string | null;
+  producer: string;
+  receipt: string;
+  assertCurrent(): Promise<void>;
+  validateExisting?(revisions: readonly StandardRevision[]): void;
+}
+export type GeneratedBundleInstaller = (input: GeneratedBundleInput) => Promise<{
+  packageId: string;
+  packageKey: string;
+  installationId: string;
+  artifactDigest: string;
+  state: string;
+}>;

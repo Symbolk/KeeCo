@@ -1,27 +1,27 @@
-import { createMcpToolServer, createMcpHttpHandler } from '@keeco/protocol-mcp/sdk';
+import type { AuthorizationRequest, PluginComponentBinding, Principal } from '@keeco/contracts';
+import {
+  mcpFrameworkForClient,
+  memoryScopeRefSchema,
+  type McpClientCall,
+  type McpFramework
+} from '@keeco/contracts';
+import type { AuthorizationPortService, ResourceEvaluator } from '@keeco/identity';
+import { newEntityId } from '@keeco/ids';
+import { IntegrationFailure } from '@keeco/plugins/skills/host/snapshots';
+import { createMcpHttpHandler, createMcpToolServer } from '@keeco/protocol-mcp/sdk';
+import type { SqliteDatabase } from '@keeco/storage';
+import Fastify, { type FastifyInstance } from 'fastify';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import Fastify, { type FastifyInstance } from 'fastify';
-import {
-  memoryScopeRefSchema,
-  mcpFrameworkForClient,
-  type McpFramework,
-  type McpClientCall
-} from '@keeco/contracts';
-import {
-  memoryGrantScope,
-  type MemoryGrantScope,
-  type MemoryBinding,
-  type sharedMemoryMcp
-} from './shared-memory-mcp.js';
 import { z } from 'zod';
 import { installFrameworkMcp } from './framework-mcp-install.js';
-import { IntegrationFailure } from './framework-skill-files.js';
-import { newEntityId } from '@keeco/ids';
-import type { PluginComponentBinding, Principal, AuthorizationRequest } from '@keeco/contracts';
-import type { AuthorizationPortService, ResourceEvaluator } from '@keeco/identity';
-import type { SqliteDatabase } from '@keeco/storage';
 import type { LocalPluginAuthority } from './local-plugin-authority.js';
+import {
+  memoryGrantScope,
+  type MemoryBinding,
+  type MemoryGrantScope,
+  type sharedMemoryMcp
+} from './shared-memory-mcp.js';
 
 type Owner = { ownerId: string; deviceId: string; tenantId: string; userId: string };
 type OwnerPrincipal = Extract<Principal, { kind: 'local-owner' }>;

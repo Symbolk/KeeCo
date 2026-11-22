@@ -1,17 +1,17 @@
 import type { Context, Fiber, Plugin } from '@keeco/cordis';
-import { PluginActivationCleanupError } from '@keeco/plugin-platform';
 import type {
   PluginActivationHandle,
   PluginActivator,
   PluginInstallationRecord,
   PluginPackageRecord
 } from '@keeco/plugin-platform';
+import { PluginActivationCleanupError } from '@keeco/plugin-platform';
 import {
   OFFICE_PACKAGE_DIGEST,
   OFFICE_PACKAGE_KEY,
   OFFICE_PACKAGE_NAMESPACE,
   OFFICE_PACKAGE_VERSION
-} from './first-party-office-package.js';
+} from '@keeco/plugins/office/package-identity';
 
 /**
  * Trusted plugin module registry: the ONLY code that may be activated

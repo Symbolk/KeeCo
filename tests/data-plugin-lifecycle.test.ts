@@ -1,4 +1,4 @@
-import { validateDataMethodResult } from '../apps/api/src/local-data-method-sources.js';
+import { validateDataMethodResult } from '@keeco/plugins/data/host/method-sources';
 import { ensureTestLocalOwner } from './helpers/local-owner.js';
 // Isolated actual storage and files. These tests make no model calls.
 import { afterEach, beforeEach, expect, it } from 'vitest';

@@ -7,7 +7,7 @@ import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { expect, it, vi } from 'vitest';
-import { KleinWorkflowHost } from '../apps/api/src/klein-workflow.js';
+import { KleinWorkflowHost } from '@keeco/plugins/klein/host/workflow';
 import { startPersonalLocal } from '../apps/api/src/local-entry.js';
 import { isolatedHostKey } from './helpers/isolated-host-key.js';
 import { hostPluginBinding } from './helpers/host-plugin.js';

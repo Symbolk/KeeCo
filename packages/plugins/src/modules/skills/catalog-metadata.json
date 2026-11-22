@@ -1,0 +1,8 @@
+{
+  "skills": {
+    "name": "技能运行",
+    "summary": "管理技能发布、内容读取和使用授权。",
+    "tags": ["技能", "授权"],
+    "english": ["Skill runtime", "Manage skill publication, content access and usage grants."]
+  }
+}

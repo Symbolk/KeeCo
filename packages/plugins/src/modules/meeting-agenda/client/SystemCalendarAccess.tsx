@@ -1,9 +1,9 @@
-import { useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Modal } from '@keeco/components/basic';
-import { pluginResourcesApi } from '@keeco/shared/api/pluginResources';
 import { ApiError } from '@keeco/shared/api/errors';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+import { systemCalendarApi } from './systemCalendarApi';
 
 const copy = (value: string) => interfaceCopy(value);
 const statuses = {
@@ -28,13 +28,13 @@ export function SystemCalendarAccess({
   const status = useQuery({
     queryKey,
     queryFn: ({ signal }) =>
-      pluginResourcesApi.systemCalendar(installationId, { action: 'status' }, signal),
+      systemCalendarApi.systemCalendar(installationId, { action: 'status' }, signal),
     enabled: open && !disabled,
     retry: false,
     staleTime: 0
   });
   const authorize = useMutation({
-    mutationFn: () => pluginResourcesApi.systemCalendar(installationId, { action: 'authorize' }),
+    mutationFn: () => systemCalendarApi.systemCalendar(installationId, { action: 'authorize' }),
     onSuccess: () => client.invalidateQueries({ queryKey, exact: true })
   });
   const error = authorize.error ?? status.error;

@@ -8,7 +8,7 @@ const api = vi.hoisted(() => ({ read: vi.fn(), save: vi.fn() }));
 vi.mock('@keeco/plugins/projects/client/api/projectMemory', () => ({
   projectMemoryApi: api
 }));
-import { ProjectMemory } from './ProjectMemory';
+import { ProjectPanels as ProjectMemory } from './ProjectPanels';
 async function clickSave() {
   const button = screen.getByRole('button', { name: /保\s*存/ });
   await waitFor(() => expect(button.classList.contains('ant-btn-loading')).toBe(false));

@@ -171,7 +171,12 @@ export default defineConfig({
         extends: true,
         test: {
           name: 'unit',
-          include: ['tests/**/*.test.ts'],
+          include: [
+            'tests/**/*.test.ts',
+            ...(process.env.KEECO_CI_PLUGIN_TEST_EXCLUDES === undefined
+              ? ['packages/plugins/src/modules/*/tests/**/*.test.ts']
+              : [])
+          ],
           exclude: ['tests/e2e/**', ...SERIAL_FILES, ...systemExclusions],
           setupFiles: ['tests/helpers/office-node-platform.ts'],
           // Private PostgreSQL schema setup can outlast an assertion while migrations share disk.
@@ -183,7 +188,6 @@ export default defineConfig({
         extends: true,
         test: {
           name: 'serial',
-          // Keep each host worker bounded; split large matrices into fresh processes.
           include: SERIAL_FILES,
           exclude: ['tests/e2e/**', ...systemExclusions],
           setupFiles: ['tests/helpers/office-node-platform.ts'],

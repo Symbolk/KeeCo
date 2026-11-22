@@ -1,3 +1,9 @@
+import {
+  buildWorkflowKey,
+  validAuthoringKey
+} from '@keeco/plugins/authoring/client/agentWorkflow/authoringIdentity';
+import { createInitialWorkflowSpec } from '@keeco/plugins/authoring/client/agentWorkflow/model/agentDraftFactory';
+import { buildExternalWorkflowImportSource } from '@keeco/plugins/authoring/client/workflowImport';
 import { describe, expect, it } from 'vitest';
 import {
   agentLibraryPath,
@@ -6,12 +12,6 @@ import {
   workflowEditorPath,
   workflowListPath
 } from './agentRoutes';
-import {
-  buildWorkflowKey,
-  validAuthoringKey
-} from '@keeco/plugins/authoring/client/agentWorkflow/authoringIdentity';
-import { createInitialWorkflowSpec } from '@keeco/plugins/authoring/client/agentWorkflow/model/agentDraftFactory';
-import { buildExternalWorkflowImportSource } from './workflowImport';
 
 describe('workflow import helpers', () => {
   it('derives a schema-valid workflow identifier from any display name', () => {

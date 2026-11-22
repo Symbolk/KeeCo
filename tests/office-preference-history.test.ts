@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { officePreferenceHistoryProof } from '../packages/execution-plane/src/office-preference-history.js';
+import { officePreferenceHistoryProof } from '@keeco/plugins/office/host/preference-history';
 import { evidenceFixture } from './fixtures/session-evidence.js';
 import type { RunToolEvidence } from '@keeco/agent-runtime';
 import { officeEvidenceAuthorizer } from '@keeco/execution-plane';

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { apiCommand, apiGet } from '../../shared/api/client';
 import { ApiError } from '../../shared/api/errors';
 import { selectOption } from '../../shared/test/selectOption';
+import { catalogConnectionPresentation } from '../plugins/catalog/managementContributions';
 import { StandardPluginManagement } from './StandardPluginManagement';
 
 vi.mock('../../shared/auth', () => ({
@@ -47,7 +48,11 @@ function show(memoryConnection = false) {
           <App>
             <StandardPluginManagement
               packageKey={memoryConnection ? 'linkeemem' : 'calendar'}
-              memoryConnection={memoryConnection}
+              connectionPresentation={
+                memoryConnection
+                  ? catalogConnectionPresentation('linkeemem', 'mcp:linkeemem')
+                  : undefined
+              }
             />
           </App>
         </ConfigProvider>

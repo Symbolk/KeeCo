@@ -1,9 +1,9 @@
+import type { ToolCapability } from '@keeco/agent-runtime';
 import { assetLocalization, projectAssetLocalization } from '@keeco/contracts';
 import type { AgentPluginView } from '@keeco/plugins/agents';
-import type { ToolCapability } from '@keeco/agent-runtime';
+import { OFFICE_PACKAGE_KEY } from '@keeco/plugins/office/package-identity';
 import { createHash } from 'node:crypto';
 import { cordisDisplayDocument, type CordisPluginDocument } from './cordis-plugin-catalog.js';
-import { OFFICE_PACKAGE_KEY } from './first-party-office-package.js';
 import { onlinePluginConfigurationKey } from './plugin-online-configuration.js';
 
 export type CordisCatalogReader = (actor: {

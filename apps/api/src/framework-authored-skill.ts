@@ -1,19 +1,19 @@
 import { localizedAssetField } from '@keeco/contracts';
+import type { StandardRevision } from '@keeco/plugin-platform';
+import { OFFICE_SKILL_ACTOR, officeSkillDefinitions } from '@keeco/plugins/documents';
+import { MEETING_SKILL_ACTOR, meetingSkillDefinitions } from '@keeco/plugins/meeting';
 import {
   exportCommunitySkill,
   SkillError,
-  type SkillArtifactAccess,
   validateNativeSkill,
+  type SkillArtifactAccess,
   type SkillManifest,
   type SkillService
 } from '@keeco/plugins/skills';
-import { officeSkillDefinitions, OFFICE_SKILL_ACTOR } from '@keeco/plugins/documents';
-import { meetingSkillDefinitions, MEETING_SKILL_ACTOR } from '@keeco/plugins/meeting';
-import { readHostBundle } from './builtin-bundles.js';
-import type { StandardRevision } from '@keeco/plugin-platform';
+import { IntegrationFailure } from '@keeco/plugins/skills/host/snapshots';
 import { stringify } from 'yaml';
 import type { LocalActor } from './app-core.js';
-import { IntegrationFailure } from './framework-skill-files.js';
+import { readHostBundle } from './builtin-bundles.js';
 
 export async function authoredSkillSource(
   service: SkillService | undefined,

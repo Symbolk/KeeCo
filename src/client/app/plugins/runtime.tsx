@@ -23,7 +23,9 @@ import {
   UIAvailabilityContext,
   type SurfaceProps
 } from '@keeco/shared/pluginUI/index';
-import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
+import { PluginSurface, SlotOutlet } from '@keeco/components/advanced/PluginSurface';
+import type { SlotName, SlotOwner } from '@keeco/client-ui';
+import * as clientUI from '@keeco/client-ui';
 import { createMemoryUIPlugin } from '@keeco/plugins/memory/client';
 import { createAutomationUIPlugin } from '@keeco/plugins/automation/client';
 import { createModelRoutingUIPlugin } from '@keeco/plugins/model-routing/client';
@@ -95,7 +97,13 @@ export function createApplicationUI(
   ]);
   const fibers = new Map<
     string,
-    { fiber: Fiber; generation: string; installationLocal?: boolean; disposeModule?: () => void }
+    {
+      fiber: Fiber;
+      generation: string;
+      descriptor?: ClientModuleDescriptor;
+      installationLocal?: boolean;
+      disposeModule?: () => void;
+    }
   >();
   const failures = new Map<string, string>();
   const memberViews = new Map<string, PluginMemberView>();
@@ -141,12 +149,40 @@ export function createApplicationUI(
             installationLocal.add(key);
           else sharedNames.add(module.moduleId);
         }
+        const retired = new Set<string>();
+        const changedDependencies = new Set<string>();
         for (const [key, binding] of fibers)
           if (
             appliedAccount !== account ||
             !!binding.installationLocal !== installationLocal.has(key) ||
-            (modules.get(key)?.generation ?? active.get(key)?.generation) !== binding.generation
+            (modules.get(key)?.generation ?? active.get(key)?.generation) !== binding.generation ||
+            (binding.descriptor &&
+              (modules.get(key)?.moduleId !== binding.descriptor.moduleId ||
+                JSON.stringify(modules.get(key)?.dependencies) !==
+                  JSON.stringify(binding.descriptor.dependencies)))
           ) {
+            retired.add(key);
+            if (binding.descriptor && !binding.installationLocal)
+              changedDependencies.add(binding.descriptor.moduleId);
+          }
+        // Consumers keep the exports they imported. Retire the complete old dependency closure.
+        let expanded = true;
+        while (expanded) {
+          expanded = false;
+          for (const [key, binding] of fibers) {
+            if (
+              retired.has(key) ||
+              !binding.descriptor?.dependencies.some((name) => changedDependencies.has(name))
+            )
+              continue;
+            retired.add(key);
+            if (!binding.installationLocal) changedDependencies.add(binding.descriptor.moduleId);
+            expanded = true;
+          }
+        }
+        // Fibers were installed in dependency order; consumers release before their providers.
+        for (const [key, binding] of [...fibers].reverse())
+          if (retired.has(key)) {
             await binding.fiber.dispose();
             binding.disposeModule?.();
             fibers.delete(key);
@@ -155,11 +191,21 @@ export function createApplicationUI(
         failures.clear();
         for (const [key, binding] of active)
           if (!fibers.has(key)) {
-            const fiber = root.plugin(factories.get(key)!.create());
+            const prepared = registry.prepare(root, {
+              ...(account ? { account } : {}),
+              bundledPluginKey: key,
+              moduleId: key,
+              version: binding.version,
+              generation: binding.generation!
+            });
+            const fiber = prepared.context.plugin(factories.get(key)!.create());
             try {
               await fiber;
+              loading.signal.throwIfAborted();
+              prepared.publish();
               fibers.set(key, { fiber, generation: binding.generation! });
             } catch (error) {
+              prepared.dispose();
               await fiber.dispose();
               throw error;
             }
@@ -184,10 +230,12 @@ export function createApplicationUI(
             progressed = true;
             let loaded: Awaited<ReturnType<ClientModuleLoader['load']>> | undefined;
             let fiber: Fiber | undefined;
+            let prepared: ReturnType<UISurfaceRegistry['prepare']> | undefined;
             try {
               loader ??= new ClientModuleLoader(document, {
                 react: React,
-                'react/jsx-runtime': jsxRuntime
+                'react/jsx-runtime': jsxRuntime,
+                '@keeco/client-ui': clientUI
               });
               const local = installationLocal.has(key);
               loaded = await loader.load(
@@ -205,9 +253,17 @@ export function createApplicationUI(
                 new UISurfaceRegistry(context);
                 new MeetingUIRegistry(context);
               }
-              fiber = context.plugin(plugin);
+              prepared = context.uiSurfaces.prepare(context, {
+                ...(account ? { account } : {}),
+                installationId: descriptor.installationId,
+                moduleId: descriptor.moduleId,
+                version: descriptor.version,
+                generation: descriptor.generation
+              });
+              fiber = prepared.context.plugin(plugin);
               await fiber;
               loading.signal.throwIfAborted();
+              prepared.publish();
               const registered = new Map<string, PluginMemberView>();
               const lifetime = new AbortController();
               const exportedMembers = (
@@ -236,6 +292,7 @@ export function createApplicationUI(
               fibers.set(key, {
                 fiber,
                 generation: descriptor.generation,
+                descriptor,
                 installationLocal: local,
                 disposeModule: () => {
                   lifetime.abort();
@@ -246,6 +303,7 @@ export function createApplicationUI(
               // Cancellation belongs to the pending attempt only; mounted ownership is the Fiber.
               loaded = undefined;
             } catch {
+              prepared?.dispose();
               await fiber?.dispose();
               loaded?.dispose();
               if (!loading.signal.aborted)
@@ -304,7 +362,9 @@ export function createApplicationUI(
   };
 }
 function nativeClientPlugin(value: unknown, descriptor: ClientModuleDescriptor): Plugin.Object {
-  const source = value as { default?: unknown } | null;
+  const source = value as { default?: unknown; uiApiVersion?: unknown } | null;
+  if (source?.uiApiVersion !== undefined && source.uiApiVersion !== clientUI.CLIENT_UI_API_VERSION)
+    throw new Error(`Client UI API version is unsupported: ${descriptor.moduleId}`);
   const plugin = (source?.default ?? source) as Plugin.Object | null;
   if (!plugin || typeof plugin.apply !== 'function')
     throw new Error(`Client plugin has no apply entry: ${descriptor.moduleId}`);
@@ -436,10 +496,24 @@ export function ApplicationUIProvider({
     </SpeechServicesContext.Provider>
   );
 }
-export function ApplicationSurface(props: SurfaceProps & { slot: string; id: string }) {
+export function ApplicationSurface(props: SurfaceProps & { slot: string; id?: string }) {
   return (
     <ApplicationUIProvider>
       <PluginSurface {...props} />
+    </ApplicationUIProvider>
+  );
+}
+export function ApplicationSlot<N extends SlotName>(props: {
+  name: N;
+  owner: SlotOwner<N>;
+  entryKey?: string;
+  installationId?: string;
+  bundledPluginKey?: string;
+  fallback?: ReactNode;
+}) {
+  return (
+    <ApplicationUIProvider>
+      <SlotOutlet {...props} />
     </ApplicationUIProvider>
   );
 }

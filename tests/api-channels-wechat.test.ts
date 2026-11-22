@@ -1,9 +1,9 @@
-import { accountWorld } from './helpers/account-world.js';
-import { afterEach, describe, expect, it } from 'vitest';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { accountWorld } from './helpers/account-world.js';
 
-import { wechatEncrypt, wechatSignature } from '../apps/api/src/channels-wechat.js';
+import { wechatEncrypt, wechatSignature } from '@keeco/plugins/connections/channels/wechat';
 
 /**
  * P19 batch 38: the wechat adapter is a fidelity port of the legacy Go

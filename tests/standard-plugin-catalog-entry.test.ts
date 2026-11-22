@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { parseAgentSkill } from '@keeco/imports';
 import { readHostBundle } from '../apps/api/src/builtin-bundles.js';
-import { previousLinkeeMemDigest } from '../apps/api/src/linkeemem-offer.js';
+import { previousLinkeeMemDigest } from '@keeco/plugins/memory/host/offer';
 import { standardPluginCatalogEntry } from '../apps/api/src/standard-plugin-catalog-entry.js';
 
 it('attributes usage and documentation to the shipped release, not an imported namesake', async () => {

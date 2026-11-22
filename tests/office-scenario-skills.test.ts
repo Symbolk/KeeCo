@@ -18,7 +18,7 @@ import {
 import {
   ensureRecommendedSkills,
   recommendedSkillKeys
-} from '../apps/api/src/office-scenario-skills.js';
+} from '@keeco/plugins/office/scenario-skills';
 import { registerSessionRoutes } from '../apps/api/src/sessions.js';
 
 const tenant = 'office-test';
@@ -233,7 +233,7 @@ describe('office scenario skills', () => {
 });
 
 it('refreshes existing builtin display metadata without installing other skills or changing old pins', async () => {
-  const { refreshOfficeSkillCatalog } = await import('../apps/api/src/office-scenario-skills.js');
+  const { refreshOfficeSkillCatalog } = await import('@keeco/plugins/office/scenario-skills');
   const { localizedAssetTags, localizedAsset } = await import('@keeco/contracts');
   const service = new SkillService(new InMemorySkillStore());
   const old = await service.createFromInstruction({

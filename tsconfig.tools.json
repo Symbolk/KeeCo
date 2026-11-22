@@ -3,6 +3,7 @@
   "compilerOptions": {
     "target": "ES2024",
     "noEmit": true,
+    "customConditions": [],
     "paths": {
       "@keeco/plugins/documents": ["./packages/plugins/dist/modules/office/entry.d.ts"],
       "@keeco/plugins/documents/portable": ["./packages/plugins/dist/modules/office/portable.d.ts"],
@@ -11,7 +12,6 @@
       "@keeco/features/*": ["./src/client/features/*"]
     }
   },
-  "references": [{ "path": "packages/plugins" }, { "path": "packages/notifications" }],
   "exclude": ["scripts/public-projection/overrides"],
   "include": [
     "scripts/**/*.ts",
@@ -19,6 +19,7 @@
     "packages/plugins/src/modules/office/service/src/fast-formula-parser.d.ts",
     "tests/**/*.ts",
     "vitest.config.ts",
-    "src/client/shared/vite-env.d.ts"
+    "src/client/shared/vite-env.d.ts",
+    "packages/plugins/src/modules/*/tests/**/*.ts"
   ]
 }

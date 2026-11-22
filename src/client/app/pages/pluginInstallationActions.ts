@@ -1,10 +1,10 @@
-import type { QueryClient, QueryKey } from '@tanstack/react-query';
 import { apiCommand } from '@keeco/shared/api/client';
 import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
-import type { PluginInstallControl } from './pluginEnablement';
 import { installedSkillCatalogKey } from '@keeco/shared/api/installedSkillCatalog';
-import { refreshUIPlugins } from '../plugins/uiPluginRefresh';
+import type { QueryClient, QueryKey } from '@tanstack/react-query';
 import { queryKeys } from '../../shared/hooks/queryKeys';
+import { refreshUIPlugins } from '../plugins/uiPluginRefresh';
+import type { PluginInstallControl } from './pluginEnablement';
 
 export function installPersonalPlugin(
   packageId: string,
@@ -30,14 +30,14 @@ export function revokePluginInstallation(row: PluginInstallControl) {
 export async function refreshPluginInstallations(
   client: QueryClient,
   key: QueryKey,
-  memoryConnection = false
+  refreshKeys: readonly QueryKey[] = []
 ) {
   await client.invalidateQueries({ queryKey: key });
   await client.invalidateQueries({ queryKey: queryKeys.sessionPluginCatalog.current });
   await client.invalidateQueries({ queryKey: ['custom-mcp-connectors'] });
   await client.invalidateQueries({ queryKey: ['standard-plugin-mcp-access'] });
   await client.invalidateQueries({ queryKey: ['mcp-registry'] });
-  if (memoryConnection) await client.invalidateQueries({ queryKey: ['linkeemem-server'] });
+  for (const queryKey of refreshKeys) await client.invalidateQueries({ queryKey });
   await client.invalidateQueries({ queryKey: ['plugin-mcp-sharing'] });
   await refreshUIPlugins(client);
   await client.invalidateQueries({ queryKey: ['plugin-installations'] });

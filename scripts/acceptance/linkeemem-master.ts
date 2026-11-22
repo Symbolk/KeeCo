@@ -1,45 +1,45 @@
 /** Run with a Python venv containing the pinned upstream checkout's dependencies.
  * Starts a real master HTTP server on loopback with fresh data, no model keys. */
-import assert from 'node:assert/strict';
+import { createPluginTarget, SqliteRunStore } from '@keeco/agent-runtime';
+import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
+import { configSchema } from '@keeco/config';
+import { defaultMcpProfile } from '@keeco/contracts';
+import { startMcpDshToolSync } from '@keeco/execution-plane';
+import type { ToolDefinition } from '@keeco/harness/runtime/tools';
+import { isEntityId, newEntityId } from '@keeco/ids';
+import { SqliteStandardPluginStore } from '@keeco/plugin-platform';
+import { detectLocalLinkeeMem } from '@keeco/plugins/memory/host/local-client';
+import { configureLinkeeMemPlugin } from '@keeco/plugins/memory/host/offer';
+import { linkeeMemConnection, type MemoryLibraryRegistration } from '@keeco/plugins/memory/public';
+import { createMcpPluginExecutorResolver } from '@keeco/protocol-mcp';
+import { SqliteDatabase } from '@keeco/storage/local';
 import Fastify from 'fastify';
-import { spawn, execFileSync } from 'node:child_process';
+import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline';
-import { startMcpDshToolSync } from '@keeco/execution-plane';
-import type { ToolDefinition } from '@keeco/harness/runtime/tools';
-import { createPluginTarget, SqliteRunStore } from '@keeco/agent-runtime';
-import { createMcpPluginExecutorResolver } from '@keeco/protocol-mcp';
-import { linkeeMemConnection, type MemoryLibraryRegistration } from '@keeco/plugins/memory/public';
+import { customMcpSupply } from '../../apps/api/src/custom-mcp-connector.js';
+import { startPersonalLocal } from '../../apps/api/src/local-entry.js';
+import { localMcpListenerScan } from '../../apps/api/src/local-mcp-discovery.js';
+import { createLocalSkillServices } from '../../apps/api/src/local-skills.js';
 import {
   browsableMemoryLibraries,
   readMemoryLibrary,
   registerMemoryLibraryContent
 } from '../../apps/api/src/memory-library-content.js';
-import { SqliteStandardPluginStore } from '@keeco/plugin-platform';
-import { SqliteDatabase } from '@keeco/storage/local';
-import { ArtifactService, InMemoryArtifactMetaStore, InMemoryBlobStore } from '@keeco/artifacts';
-import { configSchema } from '@keeco/config';
-import { startPersonalLocal } from '../../apps/api/src/local-entry.js';
-import { defaultMcpProfile } from '@keeco/contracts';
-import { localMcpListenerScan } from '../../apps/api/src/local-mcp-discovery.js';
-import { detectLocalLinkeeMem } from '../../apps/api/src/local-linkeemem.js';
-import { configureLinkeeMemPlugin } from '../../apps/api/src/linkeemem-offer.js';
-import { createLocalSkillServices } from '../../apps/api/src/local-skills.js';
-import { isEntityId, newEntityId } from '@keeco/ids';
 import { openExperienceIds } from '../../apps/api/src/memory-library-experience-ids.js';
-import { registerStandardPluginRoutes } from '../../apps/api/src/standard-plugin-import.js';
-import { customMcpSupply } from '../../apps/api/src/custom-mcp-connector.js';
 import { StandardMcpSession } from '../../apps/api/src/standard-mcp-session.js';
+import { registerStandardPluginRoutes } from '../../apps/api/src/standard-plugin-import.js';
 import {
   actor,
-  principal,
   harness,
   installPackage,
-  invocationFor
+  invocationFor,
+  principal
 } from '../../tests/fixtures/mcp-installed/helpers.js';
 
 async function verifyDesktopClient(root: string, url: string, token: string) {

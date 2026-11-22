@@ -1,12 +1,5 @@
-import { ensureTestLocalOwner } from './helpers/local-owner.js';
-import { AsyncResource } from 'node:async_hooks';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterEach, expect, it } from 'vitest';
-import { newEntityId } from '@keeco/ids';
-import { SqliteDatabase } from '@keeco/storage';
 import { ArtifactService, FsBlobStore, SqliteArtifactMetaStore } from '@keeco/artifacts';
+import { newEntityId } from '@keeco/ids';
 import {
   DataPublications,
   UnifiedDataStore,
@@ -15,8 +8,15 @@ import {
   textDigest,
   type DataInvocation
 } from '@keeco/plugins/data';
-import { dataArchiveSource, localDataArchives } from '../apps/api/src/local-data-archives.js';
-import { DataSourceConsumption } from '../apps/api/src/local-data-source-consumption.js';
+import { dataArchiveSource, localDataArchives } from '@keeco/plugins/data/host/archives';
+import { DataSourceConsumption } from '@keeco/plugins/data/host/source-consumption';
+import { SqliteDatabase } from '@keeco/storage';
+import { AsyncResource } from 'node:async_hooks';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, expect, it } from 'vitest';
+import { ensureTestLocalOwner } from './helpers/local-owner.js';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {

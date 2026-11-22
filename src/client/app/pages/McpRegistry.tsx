@@ -1,37 +1,37 @@
-import type { ReactNode } from 'react';
-import { PluginCatalogStatus } from './PluginCatalogStatus';
 import {
   CapabilityList,
   CapabilityListItem
 } from '@keeco/components/advanced/market/CapabilityList';
-import { linkeeMemWorkspaceHref } from '@keeco/plugins/memory/public';
-import { McpFrameworkIcon } from './McpFrameworkPicker';
-import { McpFrameworkDiscovery, McpRecentCalls } from './McpRegistryActivity';
-import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
 import { Button, ContentState, Disclosure } from '@keeco/components/basic';
-import { mcpFrameworkNames } from '@keeco/contracts';
 import type {
   DiscoveredMcpService,
-  McpRegistryEntry,
   LocalMcpInventory,
-  McpOutboundCall
+  McpOutboundCall,
+  McpRegistryEntry
 } from '@keeco/contracts';
+import { mcpFrameworkNames } from '@keeco/contracts';
 import { apiGet } from '@keeco/shared/api/client';
 import { useAuth } from '@keeco/shared/auth';
 import { authSubjectId } from '@keeco/shared/auth/subject';
+import { CapabilityCatalogMark } from '@keeco/shared/icons/CapabilityCatalogMark';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { useQuery } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
+import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom';
+import { catalogRegistryWorkspace } from '../plugins/catalog/managementContributions';
 import { pluginMemberHref } from './capabilities/capabilityNavigation';
-import { localText } from './pluginLibraryPresentation';
-import { PluginMemberTags } from './PluginMemberTags';
+import { McpFrameworkIcon } from './McpFrameworkPicker';
+import './McpRegistry.css';
+import { McpFrameworkDiscovery, McpRecentCalls } from './McpRegistryActivity';
 import {
   McpServiceDrawer,
   ServiceRoles,
   serviceIdentifier,
   type ManagedService
 } from './McpServiceDrawer';
-import { CapabilityCatalogMark } from '@keeco/shared/icons/CapabilityCatalogMark';
-import './McpRegistry.css';
+import { PluginCatalogStatus } from './PluginCatalogStatus';
+import { localText } from './pluginLibraryPresentation';
+import { PluginMemberTags } from './PluginMemberTags';
 
 export function useMcpRegistry(enabled: boolean) {
   const { user } = useAuth();
@@ -287,7 +287,7 @@ export function McpRegistry({
                         {entry.kind === 'connection' && manageAction(entry)}
                         {entry.kind === 'connection' && entry.memoryLibrary && (
                           <Link
-                            to={linkeeMemWorkspaceHref(entry.installationId)}
+                            to={catalogRegistryWorkspace(entry)!}
                             state={{ mcpRegistryReturn: location.pathname + location.search }}
                           >
                             {copy('打开记忆库')}

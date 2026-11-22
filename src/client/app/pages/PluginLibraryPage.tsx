@@ -1,20 +1,11 @@
-import { marketAgentEditorHref } from '../../shared/menu/marketRoutes';
-import { hasPermission } from '@keeco/shared/auth/rbac';
-import { assetDisplayView } from '@keeco/shared/assetLocalization';
-import type { Agent } from '@keeco/shared/api/types/agentLifecycle';
-import { useProtocolAgents } from '@keeco/shared/api/protocolAgents';
-import { ProtocolAgentsList } from './capabilities/ProtocolAgents';
+import { catalogRefreshKeys } from '../plugins/catalog/managementContributions';
 import {
   CapabilityList,
   CapabilityListItem
 } from '@keeco/components/advanced/market/CapabilityList';
-import {
-  useInstalledSkillCatalog,
-  installedSkillCatalogKey
-} from '@keeco/shared/api/installedSkillCatalog';
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ListToolbar, PageHeader } from '@keeco/components/advanced/PageSkeletons';
+import { ProPageContainer } from '@keeco/components/advanced/ProPageContainer';
+import { SidebarLink } from '@keeco/components/advanced/SidebarNavigation';
 import {
   Badge,
   Button,
@@ -25,68 +16,49 @@ import {
   ProductTags,
   Select
 } from '@keeco/components/basic';
-import { Bot, Plus, SlidersHorizontal } from 'lucide-react';
-import { SidebarLink } from '@keeco/components/advanced/SidebarNavigation';
-import {
-  belongsToPackage,
-  cordisRowKey,
-  pluginDirectorySections,
-  pluginSections
-} from './pluginDirectory';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
-import { ProPageContainer } from '@keeco/components/advanced/ProPageContainer';
+import type { CordisInventoryEntry, DiscoveredMcpService } from '@keeco/contracts';
+import { externalAgentProviderSchema, isLocalSkillPackage } from '@keeco/contracts';
+import {
+  CommunityPluginDirectory,
+  hubNames,
+  useCommunityConnection
+} from '../plugins/catalog/communityContributions';
 import { apiCommand, apiGet } from '@keeco/shared/api/client';
 import { ApiError } from '@keeco/shared/api/errors';
 import { createClientIdempotencyKey } from '@keeco/shared/api/idempotency';
-import { useAuth } from '@keeco/shared/auth';
+import {
+  installedSkillCatalogKey,
+  useInstalledSkillCatalog
+} from '@keeco/shared/api/installedSkillCatalog';
+import { pluginResourcesApi } from '@keeco/shared/api/pluginResources';
+import { useProtocolAgents } from '@keeco/shared/api/protocolAgents';
+import type { Agent } from '@keeco/shared/api/types/agentLifecycle';
+import { assetDisplayView } from '@keeco/shared/assetLocalization';
 import { externalAgentIcons } from '@keeco/shared/assets/logos/coding-agents';
-import { externalAgentProviderSchema, isLocalSkillPackage } from '@keeco/contracts';
+import { useAuth } from '@keeco/shared/auth';
+import { hasPermission } from '@keeco/shared/auth/rbac';
 import { authSubjectId } from '@keeco/shared/auth/subject';
+import { CapabilityCatalogMark } from '@keeco/shared/icons/CapabilityCatalogMark';
 import { interfaceCopy as copy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { ListToolbar, PageHeader } from '@keeco/components/advanced/PageSkeletons';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Bot, Plus, SlidersHorizontal } from 'lucide-react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { marketAgentEditorHref } from '../../shared/menu/marketRoutes';
+import {
+  catalogHiddenPackages,
+  catalogPackageSelection
+} from '../plugins/catalog/managementContributions';
+import { standardPluginActionFailure } from '../plugins/catalog/standardFailure';
 import {
   CapabilityCatalogHeader,
   CapabilitySidebarContent
 } from '../workspace/CapabilitiesWorkspace';
-import { StandardPluginImportModal } from './StandardPluginImportModal';
-import { installPersonalPlugin } from './pluginInstallationActions';
-import {
-  CommunityPluginDirectory,
-  useCommunityConnection,
-  hubNames
-} from '@keeco/plugins/lingji-community/client';
-import { catalogStatus, catalogStatusLabel } from './PluginCatalogStatus';
-import { PluginMarketSource } from './PluginMarketSource';
-import { MarketplaceTagFilter } from './MarketplaceTagFilter';
-import { PublishedPluginResourceRecord } from './PublishedPluginResourceRecord';
-import {
-  canTogglePublishedResource,
-  loadPublishedPluginResources,
-  resourceStatus,
-  setPublishedResourceEnabled,
-  type PublishedPluginKind
-} from './publishedPluginResources';
-import { pluginResourcesApi } from '@keeco/shared/api/pluginResources';
-import {
-  capabilityMembers,
-  inventoryMatches,
-  pluginInventory,
-  type CatalogInstall,
-  type InventoryRow
-} from './capabilityInventory';
-import { CapabilityCatalogMark } from '@keeco/shared/icons/CapabilityCatalogMark';
-import { StandaloneSkillRecord, CapabilityMemberSection } from './CapabilityMemberRecord';
-import { PluginMarketActions } from './PluginMarketActions';
-import { CatalogEnableSwitch, PluginEnableSwitch } from './PluginEnableSwitch';
-import { PluginMemberManagement } from './PluginMemberManagement';
-import { PluginLibraryRecord } from './PluginLibraryRecord';
-import {
-  describeInstall,
-  loadStandardInstall,
-  preferredInstall,
-  setPluginEnabled
-} from './pluginEnablement';
-import { PluginMark } from './PluginLibraryMark';
+import { catalogCopy, type CatalogCategory } from '../workspace/capabilitySections';
+import { CapabilityAddMenu } from './capabilities/CapabilityAddMenu';
+import './capabilities/CapabilityCatalog.css';
+import './capabilities/CapabilityDetail.css';
 import {
   capabilityHref,
   pluginMemberHref,
@@ -98,13 +70,64 @@ import {
   matchesExternalAgent,
   useExternalAgentDirectory
 } from './capabilities/ExternalAgentsCatalog';
-import { CapabilityAddMenu } from './capabilities/CapabilityAddMenu';
-import { McpDiscoveryServices } from './McpDiscoveryServices';
-import { McpRegistry, useMcpRegistry } from './McpRegistry';
-import { CordisCatalogRecord, CordisPackageModules } from './CordisCatalog';
-import type { CordisInventoryEntry, DiscoveredMcpService } from '@keeco/contracts';
-import { McpRegistrationDialog } from './McpRegistrationDialog';
+import { ProtocolAgentsList } from './capabilities/ProtocolAgents';
+import {
+  capabilityMembers,
+  inventoryMatches,
+  pluginInventory,
+  type CatalogInstall,
+  type InventoryRow
+} from './capabilityInventory';
+import { CapabilityMemberSection, StandaloneSkillRecord } from './CapabilityMemberRecord';
 import { CapabilitySourceTag } from './CapabilitySourceTag';
+import { CordisCatalogRecord, CordisPackageModules } from './CordisCatalog';
+import { FrameworkSkillDisclosure, useSkillFrameworkTargets } from './FrameworkSkills';
+import { MarketplaceTagFilter } from './MarketplaceTagFilter';
+import { McpDiscoveryServices } from './McpDiscoveryServices';
+import { McpRegistrationDialog } from './McpRegistrationDialog';
+import { McpRegistry, useMcpRegistry } from './McpRegistry';
+import { catalogStatus, catalogStatusLabel } from './PluginCatalogStatus';
+import {
+  belongsToPackage,
+  cordisRowKey,
+  pluginDirectorySections,
+  pluginSections
+} from './pluginDirectory';
+import {
+  describeInstall,
+  loadStandardInstall,
+  preferredInstall,
+  setPluginEnabled
+} from './pluginEnablement';
+import { CatalogEnableSwitch, PluginEnableSwitch } from './PluginEnableSwitch';
+import { installPersonalPlugin } from './pluginInstallationActions';
+import { PluginMark } from './PluginLibraryMark';
+import './PluginLibraryPage.css';
+import {
+  catalogGroups,
+  localText,
+  packageAttribution,
+  packageKeywords,
+  packageProductTags,
+  pluginCatalog,
+  pluginLibrarySections,
+  pluginName,
+  suppliesCategory,
+  type BuiltinOffer as Offer,
+  type PluginPackage as Package
+} from './pluginLibraryPresentation';
+import { PluginLibraryRecord } from './PluginLibraryRecord';
+import { PluginMarketActions } from './PluginMarketActions';
+import { PluginMarketSource } from './PluginMarketSource';
+import { PluginMemberManagement } from './PluginMemberManagement';
+import { PublishedPluginResourceRecord } from './PublishedPluginResourceRecord';
+import {
+  canTogglePublishedResource,
+  loadPublishedPluginResources,
+  resourceStatus,
+  setPublishedResourceEnabled,
+  type PublishedPluginKind
+} from './publishedPluginResources';
 import {
   CreatedSkills,
   InstalledSkillRecord,
@@ -112,28 +135,10 @@ import {
   RegisteredSkillLinks,
   installedSkillCanEnable,
   installedSkillRow,
-  type InstalledSkillRow,
-  useSkillRegistry
+  useSkillRegistry,
+  type InstalledSkillRow
 } from './SkillRegistry';
-import { FrameworkSkillDisclosure, useSkillFrameworkTargets } from './FrameworkSkills';
-import { catalogCopy, type CatalogCategory } from '../workspace/capabilitySections';
-import {
-  catalogGroups,
-  pluginCatalog,
-  suppliesCategory,
-  packageProductTags,
-  packageKeywords,
-  packageAttribution,
-  pluginLibrarySections,
-  pluginName,
-  localText,
-  type PluginPackage as Package,
-  type BuiltinOffer as Offer
-} from './pluginLibraryPresentation';
-import { standardPluginActionFailure } from '../plugins/catalog/standardFailure';
-import './capabilities/CapabilityCatalog.css';
-import './capabilities/CapabilityDetail.css';
-import './PluginLibraryPage.css';
+import { StandardPluginImportModal } from './StandardPluginImportModal';
 
 /** Package discovery and installation share the same owner-scoped lifecycle for both formats. */
 export function PluginLibraryPage({
@@ -259,10 +264,6 @@ export function PluginLibraryPage({
       };
     }
   });
-  const memoryClient = query.data?.installations.find(
-    (row) => row.memoryEndpoint && row.revision.packageKey !== 'linkeemem'
-  );
-  const memoryClientPackage = memoryClient?.revision.packageKey;
   const panel = params.get('panel');
   const memberPanel =
     category === 'plugins' &&
@@ -274,17 +275,14 @@ export function PluginLibraryPage({
       ? panel
       : null;
   const selected =
-    memberPanel === 'mcp' &&
-    requestedPackage === 'linkeemem' &&
-    memoryClient &&
-    params.get('installation') === memoryClient.installation.id
-      ? memoryClient.revision.packageKey
-      : category === 'plugins' &&
-          !memberPanel &&
-          memoryClientPackage &&
-          requestedPackage === memoryClientPackage
-        ? 'linkeemem'
-        : requestedPackage;
+    category === 'plugins'
+      ? catalogPackageSelection(
+          requestedPackage,
+          memberPanel,
+          params.get('installation'),
+          query.data?.installations ?? []
+        )
+      : requestedPackage;
   const resourceKinds: PublishedPluginKind[] =
     category === 'agents'
       ? ['agent']
@@ -376,11 +374,10 @@ export function PluginLibraryPage({
         )
       );
       // A server failure can follow a successful package installation.
-      if (pkg?.builtin === 'memory' || pkg?.servicePanel)
+      if (catalogRefreshKeys(pkg).length || pkg?.servicePanel)
         await client.invalidateQueries({ queryKey: key });
     } finally {
-      if (pkg?.builtin === 'memory')
-        await client.invalidateQueries({ queryKey: ['linkeemem-server'] });
+      for (const queryKey of catalogRefreshKeys(pkg)) await client.invalidateQueries({ queryKey });
       if (pkg?.servicePanel)
         await client.invalidateQueries({ queryKey: ['managed-plugin-service', pkg.builtin] });
       setBusy(false);
@@ -443,13 +440,14 @@ export function PluginLibraryPage({
     const control = installationControl(row.installationId);
     if (control) void operate(() => setPluginEnabled(control, enabled), row.pkg);
   };
+  const hiddenPackages = catalogHiddenPackages(query.data?.installations ?? []);
   const packages = [
     ...pluginCatalog(query.data?.packages ?? [], query.data?.offers ?? []),
     ...(resources.data?.packages ?? [])
   ].filter(
     (pkg) =>
       suppliesCategory(pkg, category) &&
-      (category !== 'plugins' || pkg.packageKey !== memoryClientPackage)
+      (category !== 'plugins' || !hiddenPackages.includes(pkg.packageKey))
   );
   const catalog =
     category === 'plugins'

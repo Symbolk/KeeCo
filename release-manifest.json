@@ -1,6 +1,6 @@
 {
-  "release": "keeco-d72d095adfd4",
-  "sourceDigest": "d72d095adfd4821de2804ec46b02646b1a26fa546bbb6423c3f9d39bf45de1e1",
+  "release": "keeco-21c017c23242",
+  "sourceDigest": "21c017c23242094f2009975b9cd359d47dca6b2d3039a8efe2ff841d5a161528",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -15940,7 +15940,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficePptCompactParagraphTools.tsx",
-      "sha256": "a58b332ef96c234aebf13d572f363e49da0e692bc7a6f19b477f059c46603dcd"
+      "sha256": "bb02b02ebf2621d9f4aef066671aba34dfc5a5ff095d4a5c18832d915cd1b769"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficePptEditor.test.tsx",
@@ -15984,7 +15984,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficePptStartMenus.tsx",
-      "sha256": "d60dbda11acd5990a1e46cda4552e568ced9880c4c7c49094fe27a12931a89a3"
+      "sha256": "782d26ad75a3124722ee1c87e66b960fc3c4ec238302f1b30d561a0b51cbf6e1"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficePptTextEditor.tsx",

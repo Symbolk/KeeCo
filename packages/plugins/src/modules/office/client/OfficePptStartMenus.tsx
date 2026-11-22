@@ -152,9 +152,9 @@ export function OfficePptParagraphTools({
               compact
               reason={interfaceCopy('请先选中可编辑文字对象')}
             />
+            <OfficePendingCommand label={interfaceCopy('分散对齐')} icon={ListStart} compact />
           </>
         )}
-        <OfficePendingCommand label={interfaceCopy('分散对齐')} icon={ListStart} compact />
         <OfficePendingCommand
           label={interfaceCopy('垂直对齐')}
           icon={AlignVerticalJustifyCenter}

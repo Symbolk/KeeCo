@@ -89,9 +89,9 @@ export function OfficePptCompactParagraphTools({
                 compact
                 reason={interfaceCopy('请先选中可编辑文字对象')}
               />
+              <OfficePendingCommand label={interfaceCopy('分散对齐')} icon={ListStart} compact />
             </>
           )}
-          <OfficePendingCommand label={interfaceCopy('分散对齐')} icon={ListStart} compact />
         </div>
       </OfficeToolbarPopover>
       {paragraphActions ? null : (

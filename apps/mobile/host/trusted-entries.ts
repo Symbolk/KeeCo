@@ -26,6 +26,8 @@ import { SqliteAuthorityCeilingSource } from '@keeco/identity/portable';
 import {
   openComposition,
   mobileProfile,
+  readHostBundle,
+  supportsHostPlatform,
   createUIPluginStateReader,
   type Composition
 } from '@keeco/plugins/composition/portable';
@@ -633,7 +635,13 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
             ) {
               businessContext = new Context();
               businessComposition = openComposition(businessContext, mobileProfile);
-              if (attachments) {
+              if (
+                attachments &&
+                supportsHostPlatform(
+                  await readHostBundle('documents'),
+                  facilities.platform ?? 'mobile'
+                )
+              ) {
                 installMobileOfficeFacilities(facilities.device);
                 office = await openTrustedOffice({
                   context: businessContext,
@@ -722,6 +730,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
             await requireOwners().ensure();
             if (businessComposition) {
               const plugins = await openTrustedPluginRegistry({
+                ...(facilities.platform ? { platform: facilities.platform } : {}),
                 driver: opened,
                 runs: requireSessionStores().runs,
                 permissions: chatServices.permissions,
@@ -788,7 +797,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
                 });
               }
               reminders.start();
-              if (facilities.deviceExecution && businessContext) {
+              if (facilities.deviceExecution && businessContext && plugins.supports('computer')) {
                 // Identity creation remains with the original trusted owner authority.
                 await requireOwners().ensure();
                 let active = true;
@@ -863,7 +872,7 @@ function buildInstall(): KeeCoTrustedBundle['install'] {
               }
             });
             for (const [name, handler] of resultTransfers.entries) entries.set(name, handler);
-            if (businessComposition) {
+            if (businessComposition && pluginRegistry?.supports('meeting')) {
               meetings = await openTrustedMeetings(
                 businessComposition,
                 opened,

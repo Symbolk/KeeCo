@@ -19,6 +19,7 @@ metadata:
       - To-dos
       - Task tracking
 spec:
+  platforms: [windows, macos, linux, ios, android, web]
   permissions:
     todos.read:
       order: 1

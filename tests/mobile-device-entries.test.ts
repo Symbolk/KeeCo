@@ -136,6 +136,7 @@ it('isolates jobs by account, imports into the real artifact owner once, and exp
     await SqliteCapabilityPermissionStorage.open(db, runs)
   );
   const plugins = await openTrustedPluginRegistry({
+    platform: 'android',
     driver: db,
     runs,
     permissions,

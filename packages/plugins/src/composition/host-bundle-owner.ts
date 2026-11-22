@@ -1,7 +1,7 @@
 import { newEntityId } from '@keeco/ids';
 import { storedBuiltinPackageName, releasePluginDeclaration } from '@keeco/contracts';
 import type { Composition } from './mount.js';
-import type { HostBundle } from './host-bundle.js';
+import { supportsHostPlatform, type HostBundle } from './host-bundle.js';
 import {
   StandardPluginError,
   type StandardActor,
@@ -65,8 +65,7 @@ export class HostBundleOwner implements StandardResourceOwner {
 
   available(digest: string): boolean {
     const bundle = this.options.bundles.find((row) => row.supply.digest === digest);
-    if (!bundle || (bundle.platforms.length && !bundle.platforms.includes(this.options.platform)))
-      return false;
+    if (!bundle || !supportsHostPlatform(bundle, this.options.platform)) return false;
     const entries = this.options.composition.snapshot();
     return bundle.entries.every((entry) =>
       entries.some(
@@ -111,7 +110,7 @@ export class HostBundleOwner implements StandardResourceOwner {
     );
     if (!bundle || context.component.kind !== 'bundle-host' || context.component.id !== 'host')
       throw new StandardPluginError('invalid_package', 'Unknown host Bundle');
-    if (bundle.platforms.length && !bundle.platforms.includes(this.options.platform))
+    if (!supportsHostPlatform(bundle, this.options.platform))
       throw new StandardPluginError('owner_unavailable', 'Bundle is unavailable on this host');
     if (!this.accepts(context))
       throw new StandardPluginError(

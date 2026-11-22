@@ -171,6 +171,11 @@ const memberNames = z
 const current = z.strictObject({
   ...common,
   specVersion: z.literal('1.1'),
+  platforms: z
+    .array(z.enum(['ios', 'android', 'windows', 'macos', 'linux', 'web']))
+    .min(1)
+    .refine((values) => new Set(values).size === values.length, 'Duplicate platform')
+    .optional(),
   section: catalogSection.optional(),
   tags: pluginCatalogTagPairs.optional(),
   agents: clientMemberGroup.optional(),

@@ -303,6 +303,7 @@
         return engine
           .initialize({
             facilities: {
+              platform: 'android',
               reminders: {
                 call: function (operation, payload) {
                   return __keecoTodoReminders(operation, payload);

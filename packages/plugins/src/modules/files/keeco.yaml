@@ -19,6 +19,7 @@ metadata:
       - Files
       - Versions
 spec:
+  platforms: [windows, macos, linux, ios, android, web]
   permissions:
     files.import:
       order: 1

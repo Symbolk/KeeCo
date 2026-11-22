@@ -17,6 +17,7 @@ metadata:
     en:
       - Device actions
 spec:
+  platforms: [ios, android]
   operations:
     share.text:
       kind: application

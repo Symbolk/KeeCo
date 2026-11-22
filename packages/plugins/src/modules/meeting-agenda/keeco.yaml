@@ -19,6 +19,7 @@ metadata:
       - Calendars
       - Reminders
 spec:
+  platforms: [windows, macos, linux, web, ios, android]
   operations:
     agenda.snapshot:
       kind: application

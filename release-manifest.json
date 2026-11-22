@@ -1,6 +1,6 @@
 {
-  "release": "keeco-4c06f0cd9087",
-  "sourceDigest": "4c06f0cd90879eaa81fde86430671e72e94628e6dc5182b9cc0e8280f6286b56",
+  "release": "keeco-47e51ca1ea78",
+  "sourceDigest": "47e51ca1ea78cc3935227ef4cd46108057ae034d07b9ad4ac7df22bb04ae9220",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -884,7 +884,7 @@
     },
     {
       "file": "apps/api/src/local-entry.ts",
-      "sha256": "61c3173f2e78ac271e677934e65b7d8ef23968e4e1df9f7b1e1307a9ecb4a8a9"
+      "sha256": "b58f65f6868f3bb73a7369a6ec884aa606c5c252004bd4a63c21bc846b90c317"
     },
     {
       "file": "apps/api/src/local-feishu-agenda.ts",
@@ -2624,7 +2624,7 @@
     },
     {
       "file": "apps/mobile/host/trusted-entries.ts",
-      "sha256": "93464c68ca65ce168ac1d5fd3e4fb9e804dc2866a72d1992a33aa5764027d75d"
+      "sha256": "4902d29d97ce26cb6cb2c96380ebb08a54289d9a9eab7eb61588e631d75fb259"
     },
     {
       "file": "apps/mobile/host/trusted-meeting-entries.ts",
@@ -2660,7 +2660,7 @@
     },
     {
       "file": "apps/mobile/host/trusted-plugin-registry.ts",
-      "sha256": "370509726df6ed3d457e7aec5572c0a60a2d8152a62b3f6655c2a9113e3f9dc5"
+      "sha256": "4bbb74b348dcc16c1c40a547c13c164232c1a8457cc65251c63a5934438f5360"
     },
     {
       "file": "apps/mobile/host/trusted-result-transfers.ts",
@@ -2756,7 +2756,7 @@
     },
     {
       "file": "apps/mobile/src/trusted-abi.ts",
-      "sha256": "d479680bdd56a1cad73d4c9223255d8369748c5776fe42623df7a13fe7e20f53"
+      "sha256": "49f40adc5b478dd42135f4ee47cf15338afb700a5a7216510d2b4510a7c54860"
     },
     {
       "file": "apps/mobile/src/trusted-device-execution.ts",
@@ -5876,7 +5876,7 @@
     },
     {
       "file": "packages/contracts/src/plugin-capability-declaration.ts",
-      "sha256": "7e30fe7d50b57f55b79b74fa42be1926620918ea14bcac942c7a77616063e26f"
+      "sha256": "2dd85120f5927648aa33b14ac3b38befd3590885563fbb1b6649b81123c16d01"
     },
     {
       "file": "packages/contracts/src/plugin-definition.ts",
@@ -8228,7 +8228,7 @@
     },
     {
       "file": "packages/imports/src/local-preview/manifest-contracts.ts",
-      "sha256": "133116dbbbb12157d1511700d196aa0b8a76caf9da5e2f46a17221bb4ce2b1e5"
+      "sha256": "1e126a0caf1b677639c44ad9fb921d7c2e32a7cb3c733603b62107e6ae7d5bc3"
     },
     {
       "file": "packages/imports/src/local-preview/manifest-target.ts",
@@ -8236,7 +8236,7 @@
     },
     {
       "file": "packages/imports/src/local-preview/manifest/index.d.mts",
-      "sha256": "eae5e51d02b6e816bd35466f80f8b24a6617b04364c019e8c90a33387a287f75"
+      "sha256": "cc488891983e933a4ecdbe178d35dbfa75ceca3f20f7790e656c7651e82f04f7"
     },
     {
       "file": "packages/imports/src/local-preview/manifest/index.mjs",
@@ -8244,7 +8244,7 @@
     },
     {
       "file": "packages/imports/src/local-preview/manifest/resource.schema.json",
-      "sha256": "89bfe68a627b633386caf5c9b14a907a64bdac4381ca959e89a63717d23929e1"
+      "sha256": "595336e97a6c4e92fc77534d5ae48795a18955ca3c7c367918f66afecd4e95b0"
     },
     {
       "file": "packages/imports/src/local-preview/standard/manifest.ts",
@@ -10576,19 +10576,19 @@
     },
     {
       "file": "packages/plugins/src/composition/host-bundle-owner.ts",
-      "sha256": "7957274fcb23eb2abf6e33ea9c563d7b55fa46626ff640be79f103d426176873"
+      "sha256": "20699a9ecaf499cbba20697ab2453620676ac9f6e17812ee3df802f3b7b9051d"
     },
     {
       "file": "packages/plugins/src/composition/host-bundle.ts",
-      "sha256": "fc6f8ece45657a316179bcf6421977aa29425189524476f23b248ac2e9eb7bc0"
+      "sha256": "f0290d7043909bd5ae5a3596ab1bb118c8052fcb35d3d0e7bee79997a064e8c7"
     },
     {
       "file": "packages/plugins/src/composition/host-bundles.generated.ts",
-      "sha256": "6940ddb57df68e5814c695bee0ef4eb539d035c023f63997753be29b86bf4e62"
+      "sha256": "730bb87355bd801d6ff2dbb804b5fb4cf7fd9d93400a48c63ff127cc82026de2"
     },
     {
       "file": "packages/plugins/src/composition/index.ts",
-      "sha256": "d4ea880852469777bc6dd640c09a9d0b5775f059c9eeb79d7e4d8d1abd1a7738"
+      "sha256": "a13749a248e4c787a68bf348f1f76630b229f0ed0f737440fb49626426f4cf9a"
     },
     {
       "file": "packages/plugins/src/composition/local-authority-contracts.ts",
@@ -10636,7 +10636,7 @@
     },
     {
       "file": "packages/plugins/src/composition/portable.ts",
-      "sha256": "9ee066fef3f35e9b56b99974c3647ce52d3421d1da5f7c8ec89b58ef2b6e2928"
+      "sha256": "80f8c446beb2042c42eec15f33919f75e0be00e841c28f7e023d583d58d3702e"
     },
     {
       "file": "packages/plugins/src/composition/prepare.ts",
@@ -13696,7 +13696,7 @@
     },
     {
       "file": "packages/plugins/src/modules/device-execution/keeco.yaml",
-      "sha256": "5736de5014217d08518753143670b28a39b0f5aa355ea36d9e00cabafb13a917"
+      "sha256": "df0d09ee4c7bed64b98b0fba8c185e8318a0239281ddb674eca29c570b8cd930"
     },
     {
       "file": "packages/plugins/src/modules/device-execution/mobile.ts",
@@ -13728,7 +13728,7 @@
     },
     {
       "file": "packages/plugins/src/modules/device-link/keeco.yaml",
-      "sha256": "bf494ed8a74fce1039c3f09bdaaccc9dd5c6cfb78ee2966e1ccb03365701caa2"
+      "sha256": "54b1ae7f961ed4e42ca5964eeb82b756f3d0b7041f4957fbf84e4703899a9b4b"
     },
     {
       "file": "packages/plugins/src/modules/device-link/mobile.ts",
@@ -13784,7 +13784,7 @@
     },
     {
       "file": "packages/plugins/src/modules/directory/keeco.yaml",
-      "sha256": "1f32ceb9284e428981965049e05651d41058f75202629f2a47b8f88183dfeb64"
+      "sha256": "63e135977961bb02575f7b726fdaa0ca9e1aa519ae1f21711cbfc2bb3bb2e182"
     },
     {
       "file": "packages/plugins/src/modules/directory/mobile.ts",
@@ -13848,7 +13848,7 @@
     },
     {
       "file": "packages/plugins/src/modules/enterprise-link/keeco.yaml",
-      "sha256": "5f96870104c56d76f122e015b6a9e7a9ba7293a6804fd0e88b119982c89c7dfd"
+      "sha256": "31d4e9ccf86f9eaa6b933afed75185e67a86df0ac616e26c630f2bf6d6dfe429"
     },
     {
       "file": "packages/plugins/src/modules/enterprise-link/mobile.ts",
@@ -14388,7 +14388,7 @@
     },
     {
       "file": "packages/plugins/src/modules/files/keeco.yaml",
-      "sha256": "412e819702ffca23335a4a32d83e16395105dda5ef6df98bc0bb6358b87fee0e"
+      "sha256": "52631f292643790149308646fc39e528b984e8f414e4bbd56b015ca71093d59c"
     },
     {
       "file": "packages/plugins/src/modules/files/mobile.ts",
@@ -15136,7 +15136,7 @@
     },
     {
       "file": "packages/plugins/src/modules/meeting-agenda/keeco.yaml",
-      "sha256": "f871b7c94fc3feaa611c0394986219aa2db0cf45b3d5a275d73c3993b6064c56"
+      "sha256": "eb886b1eb0a655981c006efde09db4191ad8067138f106b4a51e298cb0f4d7ef"
     },
     {
       "file": "packages/plugins/src/modules/meeting-agenda/links.ts",
@@ -15312,7 +15312,7 @@
     },
     {
       "file": "packages/plugins/src/modules/meeting/keeco.yaml",
-      "sha256": "9503d62d3b26883ac5e9302facfa53070028130ade9e25ccf7d02ffc06079db3"
+      "sha256": "de809fc9c1da80a331c5350612cef5f429d47bb361c66577bd1411a459cf2c0b"
     },
     {
       "file": "packages/plugins/src/modules/meeting/mobile.ts",
@@ -15760,7 +15760,7 @@
     },
     {
       "file": "packages/plugins/src/modules/notifications/keeco.yaml",
-      "sha256": "2df8c0ffc1355f9ea168829f07aa011c9b37fa1f0d7b3517ddecbd8d29913110"
+      "sha256": "f1dcf24f94adf85de5deb1fe9197e018879be7f692247ed9eb38ead9ff6bf5ae"
     },
     {
       "file": "packages/plugins/src/modules/notifications/mobile.ts",
@@ -16812,7 +16812,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/keeco.yaml",
-      "sha256": "a8eb1b161d8af24955c8dd5b060c0c3fbf2b12f3e8bd5923f1475c536496a913"
+      "sha256": "58c6e6fbee1915cbda3d57055d139b3fb7741be5382b51dca9678c74ecdf1662"
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/package.json",
@@ -17604,7 +17604,7 @@
     },
     {
       "file": "packages/plugins/src/modules/personal-todos/keeco.yaml",
-      "sha256": "2d02d160f988360b54293438deaebdeb32ba1834c3975d9fc0abc1f13340fbb3"
+      "sha256": "effcbd694f0741012cfbf21d282ccaf1a3c63bd714b3331cfc65e0e80e2bf4cf"
     },
     {
       "file": "packages/plugins/src/modules/personal-todos/mobile.ts",
@@ -18092,7 +18092,7 @@
     },
     {
       "file": "packages/plugins/src/modules/projects/keeco.yaml",
-      "sha256": "3a4242cfb7e8e3e6404659dc8b57904700f2729cd2b838d3b9973044d247b9bf"
+      "sha256": "98ae122c532a69017ccd4e9cdeb7ae239c8de986e95a85e364f3effd34296439"
     },
     {
       "file": "packages/plugins/src/modules/projects/local-folders.ts",
@@ -18500,7 +18500,7 @@
     },
     {
       "file": "packages/plugins/src/modules/sessions/keeco.yaml",
-      "sha256": "34b5a62ef21277d66f77985f12a0eca636e9014bcc0a1017e4d39be5b10396be"
+      "sha256": "a93f44604cf6763cccfccdf610780b391b36f20e8fc9685401fcf9299cee2254"
     },
     {
       "file": "packages/plugins/src/modules/sessions/mobile.ts",
@@ -19432,7 +19432,7 @@
     },
     {
       "file": "packages/plugins/src/modules/system-calendar/keeco.yaml",
-      "sha256": "66e86818d8ef0f9433c9f2d9db5b0ec16cea8e48935c8795138281387e6d5d8e"
+      "sha256": "b244179028976ec6ba651c7eed56d8d2eb97bc164b09fbc5fbb5191e3c112b8b"
     },
     {
       "file": "packages/plugins/src/modules/system-calendar/mobile.ts",
@@ -19460,7 +19460,7 @@
     },
     {
       "file": "packages/plugins/src/modules/system-contacts/keeco.yaml",
-      "sha256": "9c7ad58fd084d38f5a95c1be8b960459ee4ef033b5844c10ad9cc60343eda622"
+      "sha256": "2afc377d13ce35d2bc6b885b88e32a8b439c764d130bf0cb5f284f9d200389f4"
     },
     {
       "file": "packages/plugins/src/modules/system-contacts/mobile.ts",
@@ -19488,7 +19488,7 @@
     },
     {
       "file": "packages/plugins/src/modules/system-device-actions/keeco.yaml",
-      "sha256": "b5fc62742583937956ffa0f19b673c613dc9320a821798375890c1ca483a56dd"
+      "sha256": "7b7729a3ff43280e1f404b191a3a7f9329382062d915459c42447be2c8b81425"
     },
     {
       "file": "packages/plugins/src/modules/system-device-actions/mobile.ts",
@@ -19516,7 +19516,7 @@
     },
     {
       "file": "packages/plugins/src/modules/system-photos/keeco.yaml",
-      "sha256": "d11337f3bf5b2ab01763b497b1b5a7153e27aed70658141611352f5d275deba1"
+      "sha256": "5bd39098c67f36b05a22257afd00d4304511a8248a8011b934d76bd59698f927"
     },
     {
       "file": "packages/plugins/src/modules/system-photos/mobile.ts",
@@ -19544,7 +19544,7 @@
     },
     {
       "file": "packages/plugins/src/modules/system-sms/keeco.yaml",
-      "sha256": "28d265321b61a2c88faba42cad4b048b2ecc18c749042d625a8ffd5605b9c896"
+      "sha256": "d1d3aa9465e70ccae288c062074325f028d04539a4697bc852c5ce5232fc50b2"
     },
     {
       "file": "packages/plugins/src/modules/system-sms/mobile.ts",

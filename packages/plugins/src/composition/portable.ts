@@ -9,6 +9,6 @@ export {
   hostBundleRestoreFilter,
   isHostBundleInstallation
 } from './host-bundle-owner.js';
-export { readHostBundle, type HostBundle } from './host-bundle.js';
+export { readHostBundle, supportsHostPlatform, type HostBundle } from './host-bundle.js';
 
 export { createCordisInventory } from './cordis-inventory.js';

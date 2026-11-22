@@ -1,6 +1,6 @@
 {
-  "release": "keeco-8f09f02b4eeb",
-  "sourceDigest": "8f09f02b4eebdcda8373195d5ec0e66e5cf2998271fd8bcaf18b1329f6fe75b8",
+  "release": "keeco-2da12a67a463",
+  "sourceDigest": "2da12a67a4638127a94e15c15b766c1ae5c125595d11cfbecbfd3a0e4cb870ed",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -16088,11 +16088,11 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeSheetTools.test.tsx",
-      "sha256": "0450935cbc06cbf690e3e3f7e6c9350216d9a2e48ddb1b59a6f29a6f07f6c49a"
+      "sha256": "f6bccb3428f16efc7b136516b27fb0d3da798973c68ef6e8bd7378d22097130b"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeSheetTools.tsx",
-      "sha256": "ddc3a4e67c53fce5f8ad869189fc7b3c98cfcc7f50bfd77df9301f6f4635e3bb"
+      "sha256": "a91c6288e274459da46d4e2e05ac4b63c1008da88b5ffc46a8b567898893a1c5"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeSlideThumbnails.test.tsx",

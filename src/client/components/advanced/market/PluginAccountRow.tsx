@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import type { ReactNode, Ref } from 'react';
 import { Ellipsis, Plus } from 'lucide-react';
 import { Button, IconButton, NameAvatar } from '@keeco/components/basic';
@@ -32,7 +33,9 @@ export function PluginConnectionMessage({
 }) {
   return (
     <div className="plugin-connection-message">
-      <span role={error ? 'alert' : 'status'}>{children}</span>
+      <StatusNotice as="span" tone={error ? 'error' : 'info'} role={error ? 'alert' : 'status'}>
+        {children}
+      </StatusNotice>
       {action}
     </div>
   );

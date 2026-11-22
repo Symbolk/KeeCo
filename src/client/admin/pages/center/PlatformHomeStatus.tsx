@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Activity, CircleAlert } from 'lucide-react';
 import { Button } from '@keeco/components/basic';
 import type { ApiError } from '@keeco/shared/api';
@@ -36,7 +37,13 @@ export function PlatformHomeStatus() {
   const Icon = failed ? CircleAlert : Activity;
 
   return (
-    <div className="platform-home-notice" role="status" aria-label="平台统计与运行状态">
+    <StatusNotice
+      as="div"
+      tone="error"
+      className="platform-home-notice"
+      role="status"
+      aria-label="平台统计与运行状态"
+    >
       <Icon size={18} aria-hidden />
       <span>{statusText('平台统计', usageText, usage.isPending, usage.error)}</span>
       <span>{statusText('节点运行状态', runtimeText, runtime.isPending, runtime.error)}</span>
@@ -54,6 +61,6 @@ export function PlatformHomeStatus() {
           重试
         </Button>
       )}
-    </div>
+    </StatusNotice>
   );
 }

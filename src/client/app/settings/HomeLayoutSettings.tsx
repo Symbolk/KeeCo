@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useState } from 'react';
 import './HomeLayoutSettings.css';
 import { Select } from '@keeco/components/basic';
@@ -58,7 +59,11 @@ export function HomeLayoutSettings() {
             onChange={(value) => save(() => setMode(value))}
           />
         )}
-        {error && <p role="alert">{interfaceCopy('首页布局保存失败，请重试。')}</p>}
+        {error && (
+          <StatusNotice as="p" tone="error" role="alert">
+            {interfaceCopy('首页布局保存失败，请重试。')}
+          </StatusNotice>
+        )}
       </div>
     </AppearanceRow>
   );

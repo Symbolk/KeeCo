@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Bot, CircleUserRound } from 'lucide-react';
@@ -119,9 +120,9 @@ export function ConsoleHomeAnalysis({
   return (
     <div className="keeco-console-home-analysis" aria-busy={loading}>
       {feedback && (
-        <p role="status" className="keeco-home-feedback">
+        <StatusNotice as="p" tone="info" role="status" className="keeco-home-feedback">
           {feedback}
-        </p>
+        </StatusNotice>
       )}
       <div className="keeco-console-home-metrics">
         {metrics.map((item) => (
@@ -149,36 +150,46 @@ export function ConsoleHomeAnalysis({
           />
           {!usage ? (
             loading ? (
-              <p className="keeco-console-home-empty" role="status">
+              <StatusNotice
+                as="p"
+                tone="loading"
+                className="keeco-console-home-empty"
+                role="status"
+              >
                 正在加载用量
-              </p>
+              </StatusNotice>
             ) : failed ? null : (
-              <p className="keeco-console-home-empty" role="status">
+              <StatusNotice
+                as="p"
+                tone="warning"
+                className="keeco-console-home-empty"
+                role="status"
+              >
                 数据暂不可用
-              </p>
+              </StatusNotice>
             )
           ) : usage.totals.requestCount === 0 && usage.meta?.hasMissingEvents !== true ? (
-            <p className="keeco-console-home-empty" role="status">
+            <StatusNotice as="p" tone="neutral" className="keeco-console-home-empty" role="status">
               所选日期内暂无调用
-            </p>
+            </StatusNotice>
           ) : metric === 'cost' && !knownCost && usage ? (
-            <p className="keeco-console-home-empty" role="status">
+            <StatusNotice as="p" tone="info" className="keeco-console-home-empty" role="status">
               成本计量不完整
-            </p>
+            </StatusNotice>
           ) : metric === 'tokens' && !knownTokens && usage ? (
-            <p className="keeco-console-home-empty" role="status">
+            <StatusNotice as="p" tone="info" className="keeco-console-home-empty" role="status">
               Token 计量不完整
-            </p>
+            </StatusNotice>
           ) : pendingOnly ? (
-            <p className="keeco-console-home-empty" role="status">
+            <StatusNotice as="p" tone="loading" className="keeco-console-home-empty" role="status">
               正在归集用量
-            </p>
+            </StatusNotice>
           ) : usage?.trend ? (
             <HomeUsageTrend data={points} metric={metric} interval={interval} />
           ) : (
-            <p className="keeco-console-home-empty" role="status">
+            <StatusNotice as="p" tone="warning" className="keeco-console-home-empty" role="status">
               {unavailable}
-            </p>
+            </StatusNotice>
           )}
         </section>
         <section className="keeco-console-home-chart">
@@ -187,12 +198,12 @@ export function ConsoleHomeAnalysis({
             {entry('models', '模型')}
           </div>
           {modelStatus?.error && (
-            <div role="alert" className="keeco-home-feedback">
+            <StatusNotice as="div" tone="error" role="alert" className="keeco-home-feedback">
               <span>{models.length ? '模型排行刷新失败，显示上次结果' : '模型排行加载失败'}</span>
               <Button type="link" onClick={modelStatus.retry} loading={modelStatus.loading}>
                 重试排行
               </Button>
-            </div>
+            </StatusNotice>
           )}
           {(!modelStatus?.error || models.length > 0) && (
             <>
@@ -256,9 +267,9 @@ function HomeRanking({
     const message = available ? empty : unavailable;
     if (!message) return null;
     return (
-      <p className="keeco-console-home-empty" role="status">
+      <StatusNotice as="p" tone="info" className="keeco-console-home-empty" role="status">
         {message}
-      </p>
+      </StatusNotice>
     );
   }
   return (

@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useMemo, useState, type Key, type ReactNode } from 'react';
 import {
@@ -96,9 +97,13 @@ export function ResourceFileBrowser({
     <ConfigProvider theme={treeTheme}>
       <nav aria-label={interfaceCopy('文档文件')}>
         {loading ? (
-          <p role="status">{interfaceCopy('正在读取文件…')}</p>
+          <StatusNotice as="p" tone="loading" role="status">
+            {interfaceCopy('正在读取文件…')}
+          </StatusNotice>
         ) : files.length === 0 ? (
-          <p>{interfaceCopy('暂无文件')}</p>
+          <StatusNotice as="p" tone="neutral">
+            {interfaceCopy('暂无文件')}
+          </StatusNotice>
         ) : (
           <Tree.DirectoryTree
             blockNode

@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { McpClientInstall } from './McpClientInstall';
 import { useState } from 'react';
 import {
@@ -128,7 +129,11 @@ export function McpGrantReceipt({
             onCopyError={failed}
           />
         </div>
-        {copyFailed && <p role="alert">{copy('复制失败，请手动复制')}</p>}
+        {copyFailed && (
+          <StatusNotice as="p" tone="error" role="alert">
+            {copy('复制失败，请手动复制')}
+          </StatusNotice>
+        )}
         <section className="mcp-grant-scope">
           <h3>
             <ShieldCheck size={16} aria-hidden />

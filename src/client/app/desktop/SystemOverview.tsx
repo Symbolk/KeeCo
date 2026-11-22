@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
@@ -56,7 +57,9 @@ export function SystemOverview({
       title={interfaceCopy('服务、同步与本地能力状态')}
     >
       <span className="system-overview-label">{interfaceCopy('系统概览')}</span>
-      <span
+      <StatusNotice
+        as="span"
+        tone="info"
         className="system-overview-status"
         data-tone={state.tone}
         role="status"
@@ -64,9 +67,11 @@ export function SystemOverview({
       >
         <i aria-hidden="true" />
         {state.label}
-      </span>
+      </StatusNotice>
       {host !== null ? (
-        <span
+        <StatusNotice
+          as="span"
+          tone="info"
           className="system-overview-host"
           data-tone={host.tone}
           role="status"
@@ -75,10 +80,12 @@ export function SystemOverview({
         >
           <i aria-hidden="true" />
           {host.label}
-        </span>
+        </StatusNotice>
       ) : null}
       {sync.data !== undefined ? (
-        <span
+        <StatusNotice
+          as="span"
+          tone="info"
           className="system-overview-sync"
           data-tone={sync.data.summary.tone}
           role="status"
@@ -90,10 +97,12 @@ export function SystemOverview({
         >
           <i aria-hidden="true" />
           {sync.data.summary.label}
-        </span>
+        </StatusNotice>
       ) : null}
       {connections.data !== undefined ? (
-        <span
+        <StatusNotice
+          as="span"
+          tone="info"
           className="system-overview-connections"
           data-tone={connections.data.summary.tone}
           role="status"
@@ -106,10 +115,12 @@ export function SystemOverview({
         >
           <i aria-hidden="true" />
           {connections.data.summary.label}
-        </span>
+        </StatusNotice>
       ) : null}
       {runtime.data !== undefined ? (
-        <span
+        <StatusNotice
+          as="span"
+          tone="info"
           className="system-overview-runtime"
           data-tone={runtime.data.summary.tone}
           role="status"
@@ -118,7 +129,7 @@ export function SystemOverview({
         >
           <i aria-hidden="true" />
           {runtime.data.summary.label}
-        </span>
+        </StatusNotice>
       ) : null}
     </section>
   );

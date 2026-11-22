@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useSessionApi } from './SessionAccess';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useRef, useState } from 'react';
@@ -51,18 +52,18 @@ export function SessionPlanReview({
   }, [sessionId, revision, active, reload]);
   if (error)
     return (
-      <p className="sess-notice" role="alert">
+      <StatusNotice as="p" tone="error" className="sess-notice" role="alert">
         {error}
         <Button onClick={() => setReload((n) => n + 1)}>{interfaceCopy('重试')}</Button>
-      </p>
+      </StatusNotice>
     );
   if (!plan || active) return null;
   if (plan.reference.projectId !== projectId)
     return (
-      <p className="sess-notice">
+      <StatusNotice as="p" tone="warning" className="sess-notice">
         {interfaceCopy('会话项目已改变，请重新整理方案。')}
         <Button onClick={onRevise}>{interfaceCopy('继续规划')}</Button>
-      </p>
+      </StatusNotice>
     );
   return (
     <div className="sess-plan-review">
@@ -111,7 +112,11 @@ export function SessionPlanReview({
         <p className="sess-muted">
           {interfaceCopy('执行将沿用输入框中选择的模型、技能和审批设置，草稿及附件会保留。')}
         </p>
-        {disabledReason && <p role="status">{disabledReason}</p>}
+        {disabledReason && (
+          <StatusNotice as="p" tone="warning" role="status">
+            {disabledReason}
+          </StatusNotice>
+        )}
       </Modal>
     </div>
   );

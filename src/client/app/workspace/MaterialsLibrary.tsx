@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
   memoryKindLabel,
   memoryScopeHref,
@@ -93,12 +94,14 @@ function SourceReader({
         <Button onClick={onBack}>{interfaceCopy('返回列表')}</Button>
       )}
       {query.isFetching ? (
-        <p role="status">{interfaceCopy('正在读取资料…')}</p>
+        <StatusNotice as="p" tone="loading" role="status">
+          {interfaceCopy('正在读取资料…')}
+        </StatusNotice>
       ) : query.isError ? (
-        <p role="alert">
+        <StatusNotice as="p" tone="error" role="alert">
           {query.error.message}{' '}
           <Button onClick={() => void query.refetch()}>{interfaceCopy('重新检查')}</Button>
-        </p>
+        </StatusNotice>
       ) : query.data?.kind === 'knowledge' ? (
         <KnowledgeBaseDetail
           backLabel={interfaceCopy('返回列表')}
@@ -134,7 +137,9 @@ function SourceReader({
               text={query.data.document.memory.text}
             />
           ) : (
-            <p>{interfaceCopy('暂无记忆')}</p>
+            <StatusNotice as="p" tone="neutral">
+              {interfaceCopy('暂无记忆')}
+            </StatusNotice>
           )}
         </>
       ) : null}
@@ -313,9 +318,13 @@ export function MaterialsLibrary() {
           ) : selected?.kind === 'favorite' && (favorites.isFetching || !star) ? (
             <>
               <Button onClick={closePreview}>{interfaceCopy('返回列表')}</Button>
-              <p role="status">
+              <StatusNotice
+                as="p"
+                tone={favorites.isFetching ? 'loading' : 'warning'}
+                role="status"
+              >
                 {interfaceCopy(favorites.isFetching ? '正在读取收藏…' : '收藏不存在或无法访问')}
-              </p>
+              </StatusNotice>
             </>
           ) : star ? (
             <>
@@ -334,7 +343,9 @@ export function MaterialsLibrary() {
                   )}
                 </>
               ) : (
-                <p role="status">{interfaceCopy('来源不可用')}</p>
+                <StatusNotice as="p" tone="warning" role="status">
+                  {interfaceCopy('来源不可用')}
+                </StatusNotice>
               )}
             </>
           ) : null
@@ -391,13 +402,13 @@ export function MaterialsLibrary() {
                 </span>
               )}
               {errors.length > 0 && (
-                <span role="status">
+                <StatusNotice as="span" tone="info" role="status">
                   {errors.map(([name]) => interfaceCopy(name)).join('、')}
                   {interfaceCopy('暂不可读')}{' '}
                   <Button onClick={() => void Promise.all(errors.map(([, q]) => q.refetch()))}>
                     {interfaceCopy('重试')}
                   </Button>
-                </span>
+                </StatusNotice>
               )}
               {[files, favorites, results].some((q) => q.isEnabled && q.hasNextPage) && (
                 <Button

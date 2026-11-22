@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { PdfContent } from './pdf/PdfContent';
 import { useEffect, useState } from 'react';
@@ -80,7 +81,12 @@ export function FileVisualPreview({
       if (url) URL.revokeObjectURL(url);
     };
   }, [kind, name, mediaType, sizeBytes, loadBlob, onFailure]);
-  if (!content) return <p role="status">{interfaceCopy('正在渲染文件…')}</p>;
+  if (!content)
+    return (
+      <StatusNotice as="p" tone="loading" role="status">
+        {interfaceCopy('正在渲染文件…')}
+      </StatusNotice>
+    );
   if (kind === 'html')
     return <HtmlArtifactFrame source={content.text ?? ''} name={name} onFailure={onFailure} />;
   if (['image', 'svg', 'pdf', 'audio', 'video'].includes(kind))
@@ -172,7 +178,11 @@ export function FileTextPreview({
     );
   if (kind === 'html') return <HtmlArtifactFrame source={text} name={name} />;
   if (['markdown', 'text'].includes(kind) && !text?.trim())
-    return <p className="file-system-empty">{interfaceCopy('空白文件')}</p>;
+    return (
+      <StatusNotice as="p" tone="neutral" className="file-system-empty">
+        {interfaceCopy('空白文件')}
+      </StatusNotice>
+    );
   if (kind === 'markdown')
     return (
       <article className="file-visual-markdown">

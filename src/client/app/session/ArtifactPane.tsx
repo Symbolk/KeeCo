@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useSessionApi } from './SessionAccess';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -205,19 +206,25 @@ function ArtifactDetail({
         </header>
       )}
       {error ? (
-        <p role="alert" className="sess-artifact-inline-error">
+        <StatusNotice as="p" tone="error" role="alert" className="sess-artifact-inline-error">
           {error}
-        </p>
+        </StatusNotice>
       ) : null}
       <div className="sess-artifact-stage">
         {failed ? (
-          <p role="alert" className="sess-artifact-placeholder" data-tone="error">
+          <StatusNotice
+            as="p"
+            tone="warning"
+            role="alert"
+            className="sess-artifact-placeholder"
+            data-tone="error"
+          >
             {interfaceCopy('无法读取这份文件，请检查资源权限后重试。')}
-          </p>
+          </StatusNotice>
         ) : !description || !resourceId || !versionRef ? (
-          <p role="status" className="sess-artifact-placeholder">
+          <StatusNotice as="p" tone="loading" role="status" className="sess-artifact-placeholder">
             {interfaceCopy('正在读取…')}
-          </p>
+          </StatusNotice>
         ) : (
           <ArtifactPreview
             key={`${resourceId}:${versionRef}`}
@@ -313,7 +320,9 @@ export default function ArtifactPane({
   if (active?.versionRef && !address)
     return (
       <section className="sess-artifacts" aria-label={interfaceCopy('文件')}>
-        <p role="alert">{interfaceCopy('所选文件当前不可读取，请重新加载会话。')}</p>
+        <StatusNotice as="p" tone="error" role="alert">
+          {interfaceCopy('所选文件当前不可读取，请重新加载会话。')}
+        </StatusNotice>
         {onClose ? <ArtifactCloseButton onClose={onClose} /> : null}
       </section>
     );

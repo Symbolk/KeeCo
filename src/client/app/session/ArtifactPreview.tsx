@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { SpectrumIcon } from '@keeco/shared/icons/SpectrumIcon';
 import { useSessionApi } from './SessionAccess';
 /**
@@ -124,17 +125,23 @@ export function artifactHasSource(kind: ArtifactKind): boolean {
 
 function Loading() {
   return (
-    <p role="status" className="sess-artifact-placeholder">
+    <StatusNotice as="p" tone="loading" role="status" className="sess-artifact-placeholder">
       正在读取…
-    </p>
+    </StatusNotice>
   );
 }
 
 function Failure({ message }: { message: string }) {
   return (
-    <p role="alert" className="sess-artifact-placeholder" data-tone="error">
+    <StatusNotice
+      as="p"
+      tone="error"
+      role="alert"
+      className="sess-artifact-placeholder"
+      data-tone="error"
+    >
       {message}
-    </p>
+    </StatusNotice>
   );
 }
 
@@ -320,7 +327,9 @@ function BasicArtifactPreview({
       <span className="sess-artifact-glyph">
         <ArtifactIcon kind={kind} size={28} />
       </span>
-      <span>这种文件暂时无法在页面中预览，可以下载后查看。</span>
+      <StatusNotice as="span" tone="warning">
+        这种文件暂时无法在页面中预览，可以下载后查看。
+      </StatusNotice>
     </div>
   );
 }

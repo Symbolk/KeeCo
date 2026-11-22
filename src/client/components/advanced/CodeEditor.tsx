@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import type { EditorProps } from '@monaco-editor/react';
 import { lazy, Suspense } from 'react';
 import { theme } from '../basic';
@@ -18,7 +19,13 @@ export default function CodeEditor({ beforeMount, options, ...props }: CodeEdito
   const { token } = theme.useToken();
   const dark = document.documentElement.classList.contains('theme-dark');
   return (
-    <Suspense fallback={<span role="status">加载编辑器…</span>}>
+    <Suspense
+      fallback={
+        <StatusNotice as="span" tone="loading" role="status">
+          加载编辑器…
+        </StatusNotice>
+      }
+    >
       <Editor
         {...props}
         theme={dark ? 'vs-dark' : 'vs'}

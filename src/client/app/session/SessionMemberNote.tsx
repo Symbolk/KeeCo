@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useMemo, useRef, useState } from 'react';
 import { Button } from '@keeco/components/basic/Controls';
 import { MultilineInput } from '@keeco/components/basic/TextFields';
@@ -42,7 +43,9 @@ function ReviewAgentPicker({
         options={choices.map((a) => ({ value: key(a), label: a.name }))}
       />
       {(catalog.isFetching || installed.isFetching) && (
-        <p role="status">正在读取你可用的智能体。</p>
+        <StatusNotice as="p" tone="loading" role="status">
+          正在读取你可用的智能体。
+        </StatusNotice>
       )}
       {(catalog.error || installed.error) && (
         <Button
@@ -245,7 +248,11 @@ export function SessionMemberNote({
             options={choices.map(({ label, value }) => ({ label, value }))}
           />
           {selected && <blockquote>{selected.excerpt}</blockquote>}
-          {selection && !selected && <p role="alert">所选发言已变化，请重新选择。</p>}
+          {selection && !selected && (
+            <StatusNotice as="p" tone="error" role="alert">
+              所选发言已变化，请重新选择。
+            </StatusNotice>
+          )}
         </>
       )}
       {review && (
@@ -289,8 +296,16 @@ export function SessionMemberNote({
       >
         {review ? '委托核对这条发言' : '以我的身份留言'}
       </Button>
-      {sent && <p role="status">{sent}</p>}
-      {error && <p role="alert">{error}</p>}
+      {sent && (
+        <StatusNotice as="p" tone="info" role="status">
+          {sent}
+        </StatusNotice>
+      )}
+      {error && (
+        <StatusNotice as="p" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      )}
     </form>
   );
 }

@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useRef, useState } from 'react';
 import { A2uiSurface as A2uiElement, basicCatalog, type LitComponentApi } from '@a2ui/lit/v0_9';
@@ -131,7 +132,11 @@ export default function A2uiSurface({
   return (
     <div className="sess-a2ui" aria-label={interfaceCopy('A2UI 界面')}>
       <div ref={host} inert={disabled} aria-disabled={disabled || undefined} />
-      {error ? <p role="alert">{error}</p> : null}
+      {error ? (
+        <StatusNotice as="p" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      ) : null}
     </div>
   );
 }

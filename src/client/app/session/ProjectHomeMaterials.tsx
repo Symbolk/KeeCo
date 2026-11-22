@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useState } from 'react';
@@ -50,7 +51,7 @@ export function ProjectHomeMaterials({
         </ControlButton>
       </div>
       {error ? (
-        <p role="alert">
+        <StatusNotice as="p" tone="error" role="alert">
           {error}
           <ControlButton
             htmlType="button"
@@ -59,11 +60,11 @@ export function ProjectHomeMaterials({
           >
             {interfaceCopy('重试')}
           </ControlButton>
-        </p>
+        </StatusNotice>
       ) : !materials ? (
-        <p role="status" className="sess-muted">
+        <StatusNotice as="p" tone="info" role="status" className="sess-muted">
           {interfaceCopy('读取项目参考…')}
-        </p>
+        </StatusNotice>
       ) : materials.length ? (
         materials.map((item) => (
           <ControlButton
@@ -84,7 +85,9 @@ export function ProjectHomeMaterials({
           </ControlButton>
         ))
       ) : (
-        <p className="sess-muted">{interfaceCopy('暂无项目参考')}</p>
+        <StatusNotice as="p" tone="neutral" className="sess-muted">
+          {interfaceCopy('暂无项目参考')}
+        </StatusNotice>
       )}
     </section>
   );

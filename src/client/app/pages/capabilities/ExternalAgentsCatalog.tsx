@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
   CapabilityList,
   CapabilityListItem
@@ -171,8 +172,16 @@ export function ExternalAgentsCatalog({
             />
           </>
         )}
-        {failure && <p role="alert">{copy(failure)}</p>}
-        {loadingHistory && <p role="status">{copy('正在加载到项目和会话列表…')}</p>}
+        {failure && (
+          <StatusNotice as="p" tone="error" role="alert">
+            {copy(failure)}
+          </StatusNotice>
+        )}
+        {loadingHistory && (
+          <StatusNotice as="p" tone="loading" role="status">
+            {copy('正在加载到项目和会话列表…')}
+          </StatusNotice>
+        )}
       </>
     );
   if (agents?.length === 0 && !management && !catalog.loading && !catalog.error) return null;
@@ -203,8 +212,16 @@ export function ExternalAgentsCatalog({
           {catalog.settled && !records && !catalog.error && (
             <ContentState title={copy('当前服务未提供桌面外部智能体运行能力。')} />
           )}
-          {failure && <p role="alert">{copy(failure)}</p>}
-          {loadingHistory && <p role="status">{copy('正在加载到项目和会话列表…')}</p>}
+          {failure && (
+            <StatusNotice as="p" tone="error" role="alert">
+              {copy(failure)}
+            </StatusNotice>
+          )}
+          {loadingHistory && (
+            <StatusNotice as="p" tone="loading" role="status">
+              {copy('正在加载到项目和会话列表…')}
+            </StatusNotice>
+          )}
         </>
       }
     >

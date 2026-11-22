@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useState } from 'react';
 import { pluginPublicActions } from '@keeco/contracts';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
@@ -88,7 +89,12 @@ export function DeclaredPluginCapabilities({
     }))
     .filter((group) => group.members.length);
   const count = results.reduce((sum, group) => sum + group.members.length, 0);
-  if (!actions.length) return <p>{copy('此版本尚未声明面向用户的操作。')}</p>;
+  if (!actions.length)
+    return (
+      <StatusNotice as="p" tone="neutral">
+        {copy('此版本尚未声明面向用户的操作。')}
+      </StatusNotice>
+    );
   if (compact && declared.length)
     return (
       <div className="plugin-capability-groups">
@@ -133,7 +139,9 @@ export function DeclaredPluginCapabilities({
         );
       })}
       {!count && (
-        <p className="plugin-capability-empty">{copy('没有匹配的功能，请尝试其他关键词。')}</p>
+        <StatusNotice as="p" tone="neutral" className="plugin-capability-empty">
+          {copy('没有匹配的功能，请尝试其他关键词。')}
+        </StatusNotice>
       )}
     </div>
   );

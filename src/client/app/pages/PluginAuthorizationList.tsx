@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { ChevronRight } from 'lucide-react';
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -118,7 +119,11 @@ export function PluginAuthorizationList() {
       breadcrumbRender={false}
     >
       <PageHeader title={copy('插件')} />
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <StatusNotice as="p" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      )}
       {query.isPending && <ContentState busy title={copy('正在读取目录')} />}
       {query.isError && (
         <ContentState

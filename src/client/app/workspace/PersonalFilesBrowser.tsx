@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Select } from '@keeco/components/basic';
 import { NewDocumentButton } from '@keeco/plugins/documents/client/NewDocumentButton';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -413,12 +414,12 @@ export function PersonalFilesBrowser({
         <>
           {deliveries.isEnabled &&
             (deliveries.isError || deliveries.data?.pages.some((page) => page.partial)) && (
-              <span role="status">
+              <StatusNotice as="span" tone="info" role="status">
                 {interfaceCopy('部分会话的成果暂不可读')}{' '}
                 <ControlButton onClick={() => void deliveries.refetch()}>
                   {interfaceCopy('重试')}
                 </ControlButton>
-              </span>
+              </StatusNotice>
             )}
           {(directory?.hasMore || (deliveries.isEnabled && deliveries.hasNextPage)) && (
             <ControlButton

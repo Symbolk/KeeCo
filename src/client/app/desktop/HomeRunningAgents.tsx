@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Button } from '@keeco/components/basic';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -75,9 +76,9 @@ function RunningAgent({ agent, inline = false }: { agent: RunningAgentGroup; inl
         <span>{interfaceCopy('{{count}} 项任务', { count: agent.taskCount })}</span>
       </div>
       {error && (
-        <p className="home-agent-scope" role="alert">
+        <StatusNotice as="p" tone="error" className="home-agent-scope" role="alert">
           {error}
-        </p>
+        </StatusNotice>
       )}
       <ul className="home-agent-session-list">
         {agent.sessions.map((session, index) => (
@@ -210,7 +211,7 @@ export function HomeRunningAgentScope({
       content={
         <div className="home-agent-popover">
           {originalApps.map((app) => (
-            <p key={app.provider} className="home-agent-scope">
+            <StatusNotice as="p" tone="warning" key={app.provider} className="home-agent-scope">
               {externalAgentNames[app.provider]} ·{' '}
               {interfaceCopy(
                 app.state === 'ready'
@@ -221,7 +222,7 @@ export function HomeRunningAgentScope({
                     ? '暂不支持实时状态'
                     : '实时状态未连接'
               )}
-            </p>
+            </StatusNotice>
           ))}
         </div>
       }

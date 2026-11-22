@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { lazy, Suspense, type ComponentType } from 'react';
 import { TerminalSquare } from 'lucide-react';
@@ -48,6 +49,8 @@ export function WorkspaceResourceView({
       <provider.View id={tab.resourceId} onTitle={onTitle} {...(onAsk ? { onAsk } : {})} />
     </Suspense>
   ) : (
-    <p>{interfaceCopy('此资源的插件当前不可用。')}</p>
+    <StatusNotice as="p" tone="warning">
+      {interfaceCopy('此资源的插件当前不可用。')}
+    </StatusNotice>
   );
 }

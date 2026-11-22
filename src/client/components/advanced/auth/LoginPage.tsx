@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { changeInterfaceLanguage } from '@keeco/shared/i18n';
 import { PrimaryActionButton, ProductTags } from '@keeco/components/basic/index';
@@ -336,7 +337,11 @@ export function LoginPage({
       <div className="tm-login-shell">
         <section aria-label={interfaceCopy('恢复本机会话')}>
           <h1>{interfaceCopy('本机会话已结束')}</h1>
-          {error && <p role="alert">{error}</p>}
+          {error && (
+            <StatusNotice as="p" tone="error" role="alert">
+              {error}
+            </StatusNotice>
+          )}
           <PrimaryActionButton
             loading={submitting}
             onClick={async () => {
@@ -409,9 +414,14 @@ export function LoginPage({
             </div>
 
             {error && (
-              <div className="tm-login-error" style={{ color: auroraTokens.error }}>
+              <StatusNotice
+                as="div"
+                tone="error"
+                className="tm-login-error"
+                style={{ color: auroraTokens.error }}
+              >
                 {error}
-              </div>
+              </StatusNotice>
             )}
 
             {showLoginModeSwitch ? (

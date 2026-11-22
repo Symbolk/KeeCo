@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
 import type { KeeEvent } from '@keeco/contracts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -70,7 +71,11 @@ export function DecisionMarker({
       >
         记为会话决定
       </Button>
-      {mutation.error && <span role="alert">{mutation.error.message}</span>}
+      {mutation.error && (
+        <StatusNotice as="span" tone="error" role="alert">
+          {mutation.error.message}
+        </StatusNotice>
+      )}
     </>
   );
 }

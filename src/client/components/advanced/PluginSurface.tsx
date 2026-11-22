@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
   Component,
   lazy,
@@ -32,12 +33,12 @@ class Boundary extends Component<{ children: ReactNode; retry: () => void }, { f
   }
   render() {
     return this.state.failed ? (
-      <p role="alert">
+      <StatusNotice as="p" tone="warning" role="alert">
         {interfaceCopy('视图暂不可用')}{' '}
         <Button type="text" onClick={this.props.retry}>
           {interfaceCopy('重试')}
         </Button>
-      </p>
+      </StatusNotice>
     ) : (
       this.props.children
     );
@@ -69,7 +70,13 @@ function Surface({ binding, props }: { binding: Binding | TypedBinding; props: o
       }}
     >
       <SignalContext.Provider value={signal}>
-        <Suspense fallback={<span role="status">{interfaceCopy('加载中…')}</span>}>
+        <Suspense
+          fallback={
+            <StatusNotice as="span" tone="loading" role="status">
+              {interfaceCopy('加载中…')}
+            </StatusNotice>
+          }
+        >
           {signal && !signal.aborted ? <RetryView {...props} /> : null}
         </Suspense>
       </SignalContext.Provider>
@@ -119,13 +126,13 @@ export function SlotOutlet<N extends SlotName>({
       .map((entry) => entry.value);
   } catch {
     return (
-      <div role="alert">
+      <StatusNotice as="div" tone="error" role="alert">
         {interfaceCopy('插件视图配置冲突，请在插件管理中检查提供方。')}
         {availability?.managementHref ? (
           <a href={availability.managementHref}>{interfaceCopy('插件管理')}</a>
         ) : null}
         {fallback}
-      </div>
+      </StatusNotice>
     );
   }
   if (!bindings.length) return fallback;
@@ -157,14 +164,14 @@ export function PluginSurface({
   );
   if (availability && !availability.ready)
     return id ? (
-      <p role="status">
+      <StatusNotice as="p" tone="error" role="status">
         {interfaceCopy(availability.error ? '插件状态读取失败' : '正在读取插件状态')}{' '}
         {availability.retry && (
           <Button type="text" onClick={availability.retry}>
             {interfaceCopy('重试')}
           </Button>
         )}
-      </p>
+      </StatusNotice>
     ) : null;
   const bindings = entries.filter(
     (entry) =>
@@ -179,20 +186,20 @@ export function PluginSurface({
     return unavailableTitle ? (
       <ContentState layout="fill" title={unavailableTitle} description={message} actions={manage} />
     ) : (
-      <p role="status">
+      <StatusNotice as="p" tone="info" role="status">
         {message} {manage}
-      </p>
+      </StatusNotice>
     );
   }
   return (
     <>
       {availability?.error && id ? (
-        <p role="alert">
+        <StatusNotice as="p" tone="error" role="alert">
           {interfaceCopy('插件状态暂未更新')}{' '}
           <Button type="text" onClick={availability.retry}>
             {interfaceCopy('重试')}
           </Button>
-        </p>
+        </StatusNotice>
       ) : null}
       {bindings.map((binding) => (
         <Surface key={`${binding.id}:${binding.generation}`} binding={binding} props={props} />

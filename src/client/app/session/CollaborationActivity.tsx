@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Bot, ChevronRight } from 'lucide-react';
 import { lazy, Suspense, useCallback, useId, useMemo, useRef, useState } from 'react';
 import type { AuthUser } from '@keeco/shared/auth/AuthContext';
@@ -272,7 +273,11 @@ function TaskDetails({
 }) {
   return (
     <div className="sess-task-info">
-      {task.failure && <p role="status">{task.failure}</p>}
+      {task.failure && (
+        <StatusNotice as="p" tone="error" role="status">
+          {task.failure}
+        </StatusNotice>
+      )}
       {task.waits.length > 0 && (
         <p>
           {copy('依赖任务：')}
@@ -370,7 +375,13 @@ export function CollaborationTasks({
             label: copy('依赖图'),
             children: view === 'graph' && (
               <>
-                <Suspense fallback={<p role="status">{copy('正在加载…')}</p>}>
+                <Suspense
+                  fallback={
+                    <StatusNotice as="p" tone="loading" role="status">
+                      {copy('正在加载…')}
+                    </StatusNotice>
+                  }
+                >
                   <TaskDependencyGraph tasks={visible} current={current?.id} select={select} />
                 </Suspense>
                 {partial && <p className="sess-muted">{copy('部分依赖任务不在当前视图中。')}</p>}

@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
   ProviderDirectory,
   ProviderMark
@@ -725,9 +726,9 @@ export default function ProvidersPage() {
         <ProviderSaveErrorAlert error={saveError} secretCleared={saveClearedSecret} />
         <div className="provider-footer-actions">
           {saveNotice === 'saved' ? (
-            <span role="status" className="provider-save-result">
+            <StatusNotice as="span" tone="success" role="status" className="provider-save-result">
               已保存
-            </span>
+            </StatusNotice>
           ) : dirty ? (
             <span className="provider-dirty">有未保存修改</span>
           ) : null}
@@ -938,10 +939,10 @@ export function ProviderSaveErrorAlert({
   secretCleared?: boolean;
 }) {
   return error ? (
-    <div role="alert" className="provider-save-error">
+    <StatusNotice as="div" tone="error" role="alert" className="provider-save-error">
       <span>{providerSaveFailureNotice(secretCleared)}</span>
       <span>{error}</span>
-    </div>
+    </StatusNotice>
   ) : null;
 }
 
@@ -1092,9 +1093,13 @@ function ProtocolCheckConclusion({
   );
   return (
     <div className="provider-protocol-evidence">
-      <span className={presentation.tone === 'error' ? 'provider-status-alert' : undefined}>
+      <StatusNotice
+        as="span"
+        tone="info"
+        className={presentation.tone === 'error' ? 'provider-status-alert' : undefined}
+      >
         {presentation.conclusion}
-      </span>
+      </StatusNotice>
       {presentation.http ? (
         <span className="provider-protocol-meta">{presentation.http}</span>
       ) : null}

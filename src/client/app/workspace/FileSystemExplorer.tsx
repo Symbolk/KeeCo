@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { ListItemButton } from '@keeco/components/basic/ListItemButton';
 import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -460,14 +461,14 @@ export function FileSystemExplorer<T extends FileSystemItem>({
         </WindowToolbar>
       )}
       {error && (
-        <p className="file-system-notice" role="alert">
+        <StatusNotice as="p" tone="error" className="file-system-notice" role="alert">
           {error}
-        </p>
+        </StatusNotice>
       )}
       {notice && (
-        <p className="file-system-notice" role="status">
+        <StatusNotice as="p" tone="info" className="file-system-notice" role="status">
           {notice}
-        </p>
+        </StatusNotice>
       )}
       {children ?? (
         <Dropdown menu={menu([])} trigger={['contextMenu']}>
@@ -646,9 +647,9 @@ export function FileSystemExplorer<T extends FileSystemItem>({
               ))}
             </div>
             {loading && (
-              <p className="file-system-empty" role="status">
+              <StatusNotice as="p" tone="loading" className="file-system-empty" role="status">
                 {interfaceCopy('正在加载文件…')}
-              </p>
+              </StatusNotice>
             )}
             {centered ? (
               <ContentState
@@ -659,7 +660,13 @@ export function FileSystemExplorer<T extends FileSystemItem>({
               />
             ) : (
               empty && (
-                <p className="file-system-empty">{emptyText || interfaceCopy('这里还没有文件')}</p>
+                <StatusNotice
+                  as="p"
+                  tone={emptyText ? 'neutral' : 'info'}
+                  className="file-system-empty"
+                >
+                  {emptyText || interfaceCopy('这里还没有文件')}
+                </StatusNotice>
               )
             )}
           </div>
@@ -733,7 +740,11 @@ export function FileSystemExplorer<T extends FileSystemItem>({
             )}
           </>
         )}
-        {notice && <p role="alert">{notice}</p>}
+        {notice && (
+          <StatusNotice as="p" tone="error" role="alert">
+            {notice}
+          </StatusNotice>
+        )}
       </Modal>
     </div>
   );

@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import {
   AgentDraftConversation,
@@ -222,15 +223,17 @@ export default function SessionAgentDebugConversation({
             <section className="sess-history-group">
               <h2>{interfaceCopy('调试会话')}</h2>
               {debugHistory.isLoading ? (
-                <p className="sess-history-empty" role="status">
+                <StatusNotice as="p" tone="loading" className="sess-history-empty" role="status">
                   {interfaceCopy('读取中…')}
-                </p>
+                </StatusNotice>
               ) : debugHistory.error ? (
-                <p className="sess-history-empty" role="alert">
+                <StatusNotice as="p" tone="error" className="sess-history-empty" role="alert">
                   {interfaceCopy('调试历史读取失败')}
-                </p>
+                </StatusNotice>
               ) : !debugHistory.data?.sessions.length ? (
-                <p className="sess-history-empty">{interfaceCopy('暂无调试记录')}</p>
+                <StatusNotice as="p" tone="neutral" className="sess-history-empty">
+                  {interfaceCopy('暂无调试记录')}
+                </StatusNotice>
               ) : (
                 <ul>
                   {debugHistory.data.sessions.map((entry) => (

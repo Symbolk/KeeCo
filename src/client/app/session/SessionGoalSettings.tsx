@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState } from 'react';
 import { Modal } from '@keeco/components/basic';
@@ -121,7 +122,11 @@ export function SessionGoalSettings({
           '到期后不再发起续行；模型调用需预留输入与输出额度。暂停或停止目标不会撤销已经执行的修改。'
         )}
       </p>
-      {error ? <p role="alert">{error}</p> : null}
+      {error ? (
+        <StatusNotice as="p" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      ) : null}
     </Modal>
   );
 }

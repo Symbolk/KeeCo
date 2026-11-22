@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Fragment, useContext } from 'react';
 import { Disclosure, Switch, Button, ContentState, CopyableText } from '@keeco/components/basic';
 import { formatFullDateTime } from '@keeco/shared/domain';
@@ -132,10 +133,10 @@ function ComputerStatus({
         ))}
       </dl>
       {message && (
-        <div className="computer-guide-notice" role="status">
+        <StatusNotice as="div" tone="info" className="computer-guide-notice" role="status">
           <strong>{message}</strong>
           <p>{detail}</p>
-        </div>
+        </StatusNotice>
       )}
       {branded && (
         <Button

@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useSessionApi } from './SessionAccess';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { MessageActionButton } from '@keeco/components/advanced/MessageActionButton';
@@ -131,7 +132,11 @@ export default function ReplyFeedback({
         <p className="sess-feedback-rating">
           {rating === 'up' ? interfaceCopy('回复优秀') : interfaceCopy('回复不佳')}
         </p>
-        {loading ? <p role="status">{interfaceCopy('正在读取反馈…')}</p> : null}
+        {loading ? (
+          <StatusNotice as="p" tone="loading" role="status">
+            {interfaceCopy('正在读取反馈…')}
+          </StatusNotice>
+        ) : null}
         <div
           className="sess-feedback-reasons"
           role="group"
@@ -170,14 +175,14 @@ export default function ReplyFeedback({
           {interfaceCopy('你的反馈将用于改进 KeeCo 的回复体验。')}
         </p>
         {error ? (
-          <p className="sess-feedback-error" role="alert">
+          <StatusNotice as="p" tone="error" className="sess-feedback-error" role="alert">
             {error}
             {error.startsWith('反馈读取') ? (
               <Button type="link" onClick={() => rating && void load(rating)}>
                 {interfaceCopy('重新读取')}
               </Button>
             ) : null}
-          </p>
+          </StatusNotice>
         ) : null}
         <Button
           aria-label={interfaceCopy('提交')}

@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
 import { transcriptPolicy } from './sessionTranscriptPolicy';
 import { AuthContext } from '@keeco/shared/auth/AuthContext';
@@ -400,7 +401,11 @@ function FailureMessage({
           {interfaceCopy('基于已读内容继续')}
         </ActionButton>
       ) : null}
-      {continueError ? <p role="alert">{continueError}</p> : null}
+      {continueError ? (
+        <StatusNotice as="p" tone="error" role="alert">
+          {continueError}
+        </StatusNotice>
+      ) : null}
       {savedCallId ? (
         <Disclosure>
           <Disclosure.Summary>{interfaceCopy('问题详情')}</Disclosure.Summary>
@@ -534,16 +539,27 @@ function UserMessageItem({
         />
       ) : null}
       {payload.rejected ? (
-        <span className="sess-item-flag" role="note">
+        <StatusNotice
+          as="span"
+          tone={
+            payload.reason === 'discussion_reference_changed'
+              ? 'info'
+              : payload.reason === 'steer_not_supported'
+                ? 'warning'
+                : 'info'
+          }
+          className="sess-item-flag"
+          role="note"
+        >
           {payload.reason === 'discussion_reference_changed'
             ? '原发言或参与方已变化，请重新选择核对内容。'
             : payload.reason === 'steer_not_supported'
               ? interfaceCopy('当前执行流程无法在运行中接收补充。请将这条消息排入下一轮。')
               : interfaceCopy('该输入未被接纳')}
-        </span>
+        </StatusNotice>
       ) : null}
       {payload.sourceRevisionChanged || payload.collaborationSourcesChanged ? (
-        <span className="sess-item-flag" role="status">
+        <StatusNotice as="span" tone="info" className="sess-item-flag" role="status">
           {payload.collaborationSourcesChanged
             ? interfaceCopy('协作资料已更新，受影响的步骤将自动重算。')
             : interfaceCopy('项目文件已更新，本轮将按最新版本继续。')}
@@ -556,12 +572,12 @@ function UserMessageItem({
               v{change.from} → v{change.to}
             </span>
           ))}
-        </span>
+        </StatusNotice>
       ) : null}
       {payload.retrying && !payload.rejected ? (
-        <span className="sess-item-flag" role="status">
+        <StatusNotice as="span" tone="warning" className="sess-item-flag" role="status">
           {interfaceCopy('服务暂时不可用，消息已保留，正在等待重试。')}
-        </span>
+        </StatusNotice>
       ) : null}
       <SessionMessageApplications value={payload.applications} />
     </SessionUserMessage>
@@ -1112,7 +1128,9 @@ function AgentTurn({
       ) : compact && !turn.process?.attention ? (
         <>
           {turn.process?.outcome === 'failed' || needsRecovery ? (
-            <p role="status">{interfaceCopy('调用未完成，请查看完整记录处理')}</p>
+            <StatusNotice as="p" tone="info" role="status">
+              {interfaceCopy('调用未完成，请查看完整记录处理')}
+            </StatusNotice>
           ) : null}
           <QuestionResultSequence
             entries={turn.process?.entries ?? turn.inline}
@@ -1809,9 +1827,15 @@ export default function SessionTimeline({
           />
         );
       return (
-        <div key={item.itemId} className="sess-message-bubble" role="status">
+        <StatusNotice
+          as="div"
+          tone="info"
+          key={item.itemId}
+          className="sess-message-bubble"
+          role="status"
+        >
           <SessionMessageText text={interfaceCopy('已停止。')} />
-        </div>
+        </StatusNotice>
       );
     }
     if (state.session?.forkOrigin && payloadOf(item).lastEventType === 'fork.created') return null;
@@ -2079,13 +2103,19 @@ export default function SessionTimeline({
         if (payloadOf(item).modelMessageProjection) {
           const payload = payloadOf(item);
           return payload.status === 'failed' || payload.status === 'canceled' ? (
-            <div key={item.itemId} className="sess-message-bubble" role="status">
+            <StatusNotice
+              as="div"
+              tone="info"
+              key={item.itemId}
+              className="sess-message-bubble"
+              role="status"
+            >
               <SessionMessageText
                 text={
                   payload.status === 'canceled' ? interfaceCopy('已停止。') : failureText(payload)
                 }
               />
-            </div>
+            </StatusNotice>
           ) : null;
         }
         if (payloadOf(item).skillUpgradeId && !remoteSession)
@@ -2144,9 +2174,14 @@ export default function SessionTimeline({
         data-following={pinned || undefined}
       >
         {loadingOlder ? (
-          <span className="sess-history-loading sess-muted" role="status">
+          <StatusNotice
+            as="span"
+            tone="loading"
+            className="sess-history-loading sess-muted"
+            role="status"
+          >
             {interfaceCopy('正在加载历史消息…')}
-          </span>
+          </StatusNotice>
         ) : null}
         <div
           className="sess-column"
@@ -2164,14 +2199,14 @@ export default function SessionTimeline({
           <div className="sess-chat-projection">
             <CollaborationTasks items={items} hasOlder={hasOlder} />
             {state.session?.nativeHistory?.state === 'unavailable' && (
-              <p className="sess-muted" role="status">
+              <StatusNotice as="p" tone="info" className="sess-muted" role="status">
                 {interfaceCopy('历史暂未加载，请刷新重试。')}
-              </p>
+              </StatusNotice>
             )}
             {state.session?.nativeHistory?.truncated && (
-              <p className="sess-muted" role="status">
+              <StatusNotice as="p" tone="info" className="sess-muted" role="status">
                 {interfaceCopy('当前显示部分历史。')}
-              </p>
+              </StatusNotice>
             )}
             {(draft || (state.status === 'ready' && !state.session?.forkOrigin)) &&
             !state.session?.personalCompanion &&
@@ -2185,9 +2220,9 @@ export default function SessionTimeline({
               </div>
             ) : null}
             {!draft && ['idle', 'loading'].includes(state.status) && !items.length ? (
-              <p className="sess-muted" role="status">
+              <StatusNotice as="p" tone="loading" className="sess-muted" role="status">
                 {interfaceCopy('正在读取会话记录…')}
-              </p>
+              </StatusNotice>
             ) : null}
 
             {!draft

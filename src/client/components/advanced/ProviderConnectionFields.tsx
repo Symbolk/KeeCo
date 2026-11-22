@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { SpectrumIcon } from '@keeco/shared/icons/SpectrumIcon';
 import { matchSetupProvider } from '@keeco/contracts/omniroute/match-setup-provider';
 import { useEffect, useRef, useState } from 'react';
@@ -154,7 +155,11 @@ export function ProviderDirectory({
               />
             </div>
           )}
-          {!choices.length && <span role="status">{interfaceCopy('没有匹配的供应商')}</span>}
+          {!choices.length && (
+            <StatusNotice as="span" tone="info" role="status">
+              {interfaceCopy('没有匹配的供应商')}
+            </StatusNotice>
+          )}
           <div
             className={`provider-directory-grid${onOpenSettings ? ' provider-directory-quick' : ''}`}
           >

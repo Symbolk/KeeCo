@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { SettingsSection } from '@keeco/components/advanced/PageSkeletons';
 import type { ExternalAgentAvailability } from '@keeco/contracts';
 import { useId } from 'react';
@@ -73,7 +74,11 @@ export function ExternalAgentDetail({
       key: 'settings',
       children: (
         <>
-          {agent.message && <p role="status">{agent.message}</p>}
+          {agent.message && (
+            <StatusNotice as="p" tone="info" role="status">
+              {agent.message}
+            </StatusNotice>
+          )}
           {modelProvider && (
             <SettingsSection title={copy('模型设置')}>
               <ExternalAgentModelSource

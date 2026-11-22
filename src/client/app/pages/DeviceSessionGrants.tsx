@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { keePublicIdentity } from '@keeco/contracts';
 import { useEffect, useState } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -101,7 +102,11 @@ export function DeviceSessionGrants({
       }}
     >
       <p>{device?.name}</p>
-      {notice && <p role="status">{notice}</p>}
+      {notice && (
+        <StatusNotice as="p" tone="info" role="status">
+          {notice}
+        </StatusNotice>
+      )}
       {error && <Alert type="error" title={error} />}
       {(grants.isError || sessions.isError) && (
         <Alert

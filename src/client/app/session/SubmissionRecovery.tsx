@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useRef, useState } from 'react';
@@ -91,7 +92,13 @@ export default function SubmissionRecovery({
   };
 
   return (
-    <div className="sess-notice" role="status" aria-label={interfaceCopy('发送恢复')}>
+    <StatusNotice
+      as="div"
+      tone="error"
+      className="sess-notice"
+      role="status"
+      aria-label={interfaceCopy('发送恢复')}
+    >
       <span>
         {recovery.error ??
           (recovery.sessionId
@@ -107,6 +114,6 @@ export default function SubmissionRecovery({
           {retrying ? interfaceCopy('正在确认…') : interfaceCopy('重试原请求')}
         </ControlButton>
       )}
-    </div>
+    </StatusNotice>
   );
 }

@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import type { ReactNode } from 'react';
 import type { ProjectView } from '@keeco/contracts';
@@ -45,17 +46,17 @@ export function ProjectHomeCards({
         }
       >
         {loading ? (
-          <p role="status" className="sess-muted">
+          <StatusNotice as="p" tone="info" role="status" className="sess-muted">
             {interfaceCopy('读取会话…')}
-          </p>
+          </StatusNotice>
         ) : null}
         {error ? (
-          <p role="alert">
+          <StatusNotice as="p" tone="error" role="alert">
             {error}
             <Button type="text" onClick={onRetry}>
               {interfaceCopy('重试')}
             </Button>
-          </p>
+          </StatusNotice>
         ) : null}
         <div className="sess-project-sessions">{sessions}</div>
       </SystemCard>

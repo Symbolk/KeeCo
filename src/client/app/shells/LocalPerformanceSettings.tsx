@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
@@ -182,19 +183,29 @@ export function LocalPerformanceSettings() {
           </dl>
           <p>{interfaceCopy('清理后首次打开内容可能稍慢；账号、草稿、会话和附件保留。')}</p>
           {caches.isError && (
-            <p role="status">
+            <StatusNotice as="p" tone="error" role="status">
               {interfaceCopy('缓存用量读取失败。')}{' '}
               <Button type="text" onClick={() => void caches.refetch()}>
                 {interfaceCopy('重新读取')}
               </Button>
-            </p>
+            </StatusNotice>
           )}
-          {clearCaches.isError && <p role="alert">{interfaceCopy('缓存未完全清理，请重试。')}</p>}
-          {clearCaches.isSuccess && <p role="status">{interfaceCopy('缓存已清理。')}</p>}
+          {clearCaches.isError && (
+            <StatusNotice as="p" tone="error" role="alert">
+              {interfaceCopy('缓存未完全清理，请重试。')}
+            </StatusNotice>
+          )}
+          {clearCaches.isSuccess && (
+            <StatusNotice as="p" tone="info" role="status">
+              {interfaceCopy('缓存已清理。')}
+            </StatusNotice>
+          )}
         </>
       )}
       {data?.storage?.incomplete && (
-        <p role="status">{interfaceCopy('数据目录较大或暂时无法完整读取，未显示估算值。')}</p>
+        <StatusNotice as="p" tone="warning" role="status">
+          {interfaceCopy('数据目录较大或暂时无法完整读取，未显示估算值。')}
+        </StatusNotice>
       )}
       {data?.disk?.warned && (
         <Alert

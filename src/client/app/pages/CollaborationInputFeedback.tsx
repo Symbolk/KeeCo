@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import type { CollaborationRunView } from '@keeco/shared/api';
 
 export function CollaborationInputFeedback({
@@ -9,8 +10,8 @@ export function CollaborationInputFeedback({
     return null;
   }
   return (
-    <p role="status" className="agent-home-run-timing">
+    <StatusNotice as="p" tone="loading" role="status" className="agent-home-run-timing">
       回复已收到，正在继续处理…
-    </p>
+    </StatusNotice>
   );
 }

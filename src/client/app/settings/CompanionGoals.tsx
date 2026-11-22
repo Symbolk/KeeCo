@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useId, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronDown } from 'lucide-react';
@@ -37,7 +38,9 @@ export function CompanionGoals({
       </Button>
       <div id={contentId} hidden={!open}>
         {open && !enabled && (
-          <p role="status">{interfaceCopy('请先保存并启用持续推进。已有目标仍可暂停或停止。')}</p>
+          <StatusNotice as="p" tone="info" role="status">
+            {interfaceCopy('请先保存并启用持续推进。已有目标仍可暂停或停止。')}
+          </StatusNotice>
         )}
         {open && query.isError && (
           <ContentState

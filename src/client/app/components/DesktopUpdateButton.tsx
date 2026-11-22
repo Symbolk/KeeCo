@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Download, RotateCw } from 'lucide-react';
 import { Button } from '@keeco/components/basic';
@@ -19,11 +20,11 @@ export function DesktopUpdateButton({
     return details ? <p>{interfaceCopy('此版本不支持应用内更新，请下载新版安装包。')}</p> : null;
   if (!state)
     return details ? (
-      <p role="status">
+      <StatusNotice as="p" tone={requestError ? 'warning' : 'loading'} role="status">
         {requestError
           ? interfaceCopy('无法读取更新状态，请重新打开此页面。')
           : interfaceCopy('正在读取版本…')}
-      </p>
+      </StatusNotice>
     ) : null;
   const visible =
     ['available', 'downloading', 'downloaded', 'installing'].includes(state.phase) ||
@@ -69,9 +70,13 @@ export function DesktopUpdateButton({
       )}
       {state.phase === 'disabled' ? (
         state.error === 'update_managed_by_apple' ? (
-          <p role="status">{interfaceCopy('请通过 TestFlight 或 App Store 更新此应用。')}</p>
+          <StatusNotice as="p" tone="info" role="status">
+            {interfaceCopy('请通过 TestFlight 或 App Store 更新此应用。')}
+          </StatusNotice>
         ) : state.error === 'update_development_build' ? null : (
-          <p role="status">{interfaceCopy('此安装包未配置更新通道。')}</p>
+          <StatusNotice as="p" tone="info" role="status">
+            {interfaceCopy('此安装包未配置更新通道。')}
+          </StatusNotice>
         )
       ) : (
         <Button
@@ -95,15 +100,19 @@ export function DesktopUpdateButton({
         </Button>
       )}
       {details && state.phase === 'idle' && (
-        <p role="status">{interfaceCopy('当前没有可用更新。')}</p>
+        <StatusNotice as="p" tone="info" role="status">
+          {interfaceCopy('当前没有可用更新。')}
+        </StatusNotice>
       )}
       {details && state.mode === 'manual' && state.phase === 'available' && (
-        <p role="status">{interfaceCopy('下载后打开安装包完成更新。')}</p>
+        <StatusNotice as="p" tone="info" role="status">
+          {interfaceCopy('下载后打开安装包完成更新。')}
+        </StatusNotice>
       )}
       {error && (
-        <span className="desktop-update-error" role="alert">
+        <StatusNotice as="span" tone="error" className="desktop-update-error" role="alert">
           {error}
-        </span>
+        </StatusNotice>
       )}
     </div>
   );

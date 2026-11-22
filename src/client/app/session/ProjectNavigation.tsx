@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { SessionActivityIndicator } from './SessionActivityIndicator';
 import { sessionTitle } from './sessionTitle';
 import { SessionHistoryLabel } from './SessionHistoryLabel';
@@ -408,33 +409,48 @@ export function ProjectNavigation({
           </div>
         )}
         {notice?.error ? (
-          <p className="sess-muted sess-project-empty" role={notice.error ? 'alert' : 'status'}>
+          <StatusNotice
+            as="p"
+            tone={notice.error ? 'error' : 'info'}
+            className="sess-muted sess-project-empty"
+            role={notice.error ? 'alert' : 'status'}
+          >
             {notice.text}
-          </p>
+          </StatusNotice>
         ) : null}
         <div id="session-project-list" hidden={preferences.sectionCollapsed && !search}>
           {catalog.loading ? (
-            <p className="sess-muted sess-project-empty" role="status">
+            <StatusNotice
+              as="p"
+              tone="loading"
+              className="sess-muted sess-project-empty"
+              role="status"
+            >
               {interfaceCopy('正在读取项目…')}
-            </p>
+            </StatusNotice>
           ) : null}
           {!catalog.loading && !catalog.available && !catalog.error ? (
-            <p className="sess-muted sess-project-empty" role="status">
+            <StatusNotice
+              as="p"
+              tone="warning"
+              className="sess-muted sess-project-empty"
+              role="status"
+            >
               {catalog.unavailableReason === 'identity_unavailable'
                 ? interfaceCopy('暂时无法验证项目权限，请检查登录状态。')
                 : interfaceCopy('项目暂不可用，请重试。')}
               <ControlButton className="sess-text-button" onClick={catalog.retry}>
                 {interfaceCopy('重试')}
               </ControlButton>
-            </p>
+            </StatusNotice>
           ) : null}
           {catalog.error ? (
-            <p role="alert" className="sess-muted">
+            <StatusNotice as="p" tone="error" role="alert" className="sess-muted">
               {catalog.error}
               <ControlButton className="sess-text-button" onClick={catalog.retry}>
                 {interfaceCopy('重试')}
               </ControlButton>
-            </p>
+            </StatusNotice>
           ) : null}
           {!search && preferences.pinned.length && preferences.mode === 'project' ? (
             <h3 className="sess-project-subheading">{interfaceCopy('其他项目')}</h3>
@@ -493,9 +509,9 @@ export function ProjectNavigation({
           catalog.available &&
           !projects.length &&
           !catalog.error ? (
-            <p className="sess-muted sess-project-empty">
+            <StatusNotice as="p" tone="neutral" className="sess-muted sess-project-empty">
               {interfaceCopy(search ? '没有匹配的项目' : '暂无项目')}
-            </p>
+            </StatusNotice>
           ) : null}
           {!search && projects.length > limit ? (
             <ControlButton
@@ -827,7 +843,7 @@ function ProjectTreeRow({
         )}
       </ProjectActionsMenu>
       {error ? (
-        <p role="alert" className="sess-project-empty">
+        <StatusNotice as="p" tone="error" role="alert" className="sess-project-empty">
           {error}
           {!denied ? (
             <ControlButton
@@ -838,14 +854,14 @@ function ProjectTreeRow({
               {interfaceCopy('重试')}
             </ControlButton>
           ) : null}
-        </p>
+        </StatusNotice>
       ) : null}
       {expanded ? (
         <div className="sess-project-children">
           {loading && !sessions.length ? (
-            <p className="sess-muted" role="status">
+            <StatusNotice as="p" tone="info" className="sess-muted" role="status">
               {interfaceCopy('读取会话…')}
-            </p>
+            </StatusNotice>
           ) : null}
           {visible.map((session) => (
             <SessionProjectMenu key={session.id} session={session}>
@@ -868,7 +884,9 @@ function ProjectTreeRow({
             </SessionProjectMenu>
           ))}
           {!loading && !error && !visible.length && !nextCursor ? (
-            <span className="sess-muted sess-project-empty">{interfaceCopy('暂无会话')}</span>
+            <StatusNotice as="span" tone="neutral" className="sess-muted sess-project-empty">
+              {interfaceCopy('暂无会话')}
+            </StatusNotice>
           ) : null}
           {(!search && matching.length > limit) || nextCursor ? (
             <ControlButton

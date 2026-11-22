@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { CapabilityRecordHeader } from '@keeco/components/advanced/market/PluginDetailLayout';
 import { CapabilityCatalogMark } from '@keeco/shared/icons/CapabilityCatalogMark';
 import { encodeBase64Text } from '@keeco/contracts/base64';
@@ -245,9 +246,9 @@ export function StandardPluginImportModal({
         </div>
       )}
       {reading && (
-        <p className="capability-import-selection" role="status">
+        <StatusNotice as="p" tone="loading" className="capability-import-selection" role="status">
           {interfaceCopy('正在解析安装包…')}
-        </p>
+        </StatusNotice>
       )}
       {error && <Alert showIcon type="error" title={error} />}
     </Modal>

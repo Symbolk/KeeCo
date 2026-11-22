@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { SettingsSection } from '@keeco/components/advanced/PageSkeletons';
 import { installedSkillCatalogKey } from '@keeco/shared/api/installedSkillCatalog';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -416,7 +417,11 @@ function PublishedInstallation({
             unavailable={busy || state.isError}
           />
         )}
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <StatusNotice as="p" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      )}
     </SettingsSection>
   );
 }

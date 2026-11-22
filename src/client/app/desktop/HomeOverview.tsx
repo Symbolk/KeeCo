@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -253,12 +254,12 @@ function HomeDashboard({
     text: string
   ) =>
     query.isError && (
-      <p className="home-section-status" role="alert">
+      <StatusNotice as="p" tone="error" className="home-section-status" role="alert">
         {interfaceCopy(text)}
         <Button disabled={query.isFetching} onClick={() => void query.refetch()}>
           {interfaceCopy('重试')}
         </Button>
-      </p>
+      </StatusNotice>
     );
   const eventCard = ({ event, members }: (typeof groups)[number]) => {
     const sessionId =
@@ -339,7 +340,7 @@ function HomeDashboard({
             error(agenda, '日程读取失败')
           )}
           {!!sourceIssues.length && (
-            <div className="home-source-issues" role="alert">
+            <StatusNotice as="div" tone="error" className="home-source-issues" role="alert">
               {sourceIssues.map((source) => (
                 <div key={source.id}>
                   <strong>{source.label}</strong>
@@ -347,12 +348,12 @@ function HomeDashboard({
                 </div>
               ))}
               <Link to="/session/agenda?tab=sources">{interfaceCopy('处理日历来源')}</Link>
-            </div>
+            </StatusNotice>
           )}
           {agenda.isPending && enabled && (
-            <p role="status" className="home-section-status">
+            <StatusNotice as="p" tone="loading" role="status" className="home-section-status">
               {interfaceCopy('正在读取日程…')}
-            </p>
+            </StatusNotice>
           )}
           {!enabled && <p className="home-section-status">{interfaceCopy('登录后查看日程')}</p>}
           {dated.map((group) => (
@@ -389,7 +390,7 @@ function HomeDashboard({
           )}
           {agenda.data && !agenda.isError && !sourceIssues.length && !visibleEvents.length && (
             <div className="home-empty home-agenda-empty">
-              <p>
+              <StatusNotice as="p" tone={!hasAgenda ? 'neutral' : 'info'}>
                 {interfaceCopy(
                   !hasAgenda
                     ? '暂无日程'
@@ -399,7 +400,7 @@ function HomeDashboard({
                         ? '这7天没有日程'
                         : '这两天没有日程'
                 )}
-              </p>
+              </StatusNotice>
               {!hasAgenda && <Link to="/session/agenda">{interfaceCopy('新建日程')}</Link>}
               {hasAgenda && focusDays.length < 7 && (
                 <Button onClick={() => change({ homeDay: undefined, homeSpan: 'week' })}>
@@ -439,18 +440,18 @@ function HomeDashboard({
           showCompleted={false}
         />
         {pending.isPending && enabled && (
-          <p className="home-section-status" role="status">
+          <StatusNotice as="p" tone="loading" className="home-section-status" role="status">
             {interfaceCopy('正在读取待处理事项…')}
-          </p>
+          </StatusNotice>
         )}
         {error(pending, '待处理事项加载失败')}
         {!accessDenied && incomplete && !pending.isError && (
-          <p role="alert" className="home-section-status">
+          <StatusNotice as="p" tone="error" role="alert" className="home-section-status">
             {interfaceCopy('部分待处理事项未能加载')}
             <Button disabled={pending.isFetching} onClick={() => void pending.refetch()}>
               {interfaceCopy('重试')}
             </Button>
-          </p>
+          </StatusNotice>
         )}
         {!!pendingRows.length && (
           <ul className="home-list home-pending-list">
@@ -548,12 +549,12 @@ function HomeDashboard({
           </ul>
         )}
         {!accessDenied && incomplete && !pending.isError && (
-          <p role="alert" className="home-section-status">
+          <StatusNotice as="p" tone="error" role="alert" className="home-section-status">
             {interfaceCopy('部分待处理事项未能加载')}
             <Button disabled={pending.isFetching} onClick={() => void pending.refetch()}>
               {interfaceCopy('重试')}
             </Button>
-          </p>
+          </StatusNotice>
         )}
 
         {pending.hasNextPage && (
@@ -566,7 +567,9 @@ function HomeDashboard({
           !partialTodos &&
           !pendingRows.length &&
           !manual.data.pages.some((page) => page.todos.length) && (
-            <p>{interfaceCopy('暂无待办')}</p>
+            <StatusNotice as="p" tone="neutral">
+              {interfaceCopy('暂无待办')}
+            </StatusNotice>
           )}
       </section>
     );

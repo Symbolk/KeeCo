@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { resourceInstallationView } from './resourceInstallationView';
 import { usePluginResourceClient } from '@keeco/shared/api/pluginResourceContext';
 import { useEffect, useRef, useState } from 'react';
@@ -551,8 +552,16 @@ export function ResourceInstallActions({
         )}
         {configurationOpen && configuration?.graph && (
           <>
-            {graphState.isPending && <p role="status">正在读取依赖配置…</p>}
-            {graphState.error && <p role="alert">{graphState.error.message}</p>}
+            {graphState.isPending && (
+              <StatusNotice as="p" tone="loading" role="status">
+                正在读取依赖配置…
+              </StatusNotice>
+            )}
+            {graphState.error && (
+              <StatusNotice as="p" tone="error" role="alert">
+                {graphState.error.message}
+              </StatusNotice>
+            )}
             {graphState.data?.graph
               .filter((node) =>
                 node.configuration.some(
@@ -618,7 +627,9 @@ export function ResourceInstallActions({
           </>
         )}
         {(configurationChanged || previewChanged) && (
-          <p role="status">版本或安装状态已变化，请重新读取配置。</p>
+          <StatusNotice as="p" tone="info" role="status">
+            版本或安装状态已变化，请重新读取配置。
+          </StatusNotice>
         )}
         {(configurationChanged || previewChanged) && !attempt.current?.sent && (
           <Button
@@ -699,7 +710,11 @@ export function ResourceInstallActions({
           ))
         )}
         {preview?.command === 'install' && <p>安装不授予上述权限，实际使用仍须授权。</p>}
-        {action.error && <p role="alert">{action.error.message}</p>}
+        {action.error && (
+          <StatusNotice as="p" tone="error" role="alert">
+            {action.error.message}
+          </StatusNotice>
+        )}
       </Modal>
       <div className="plugin-resource-install-buttons">
         {needsInstall && (
@@ -763,9 +778,13 @@ export function ResourceInstallActions({
           visible={installed}
         />
       </div>
-      {!compact && reason && <p role="status">{reason}</p>}
+      {!compact && reason && (
+        <StatusNotice as="p" tone="info" role="status">
+          {reason}
+        </StatusNotice>
+      )}
       {(outsideActionError || state.error || availabilityError) && (
-        <p role="alert">
+        <StatusNotice as="p" tone="error" role="alert">
           {(outsideActionError ?? state.error ?? availabilityError)?.message}
           <Button
             type="text"
@@ -773,7 +792,7 @@ export function ResourceInstallActions({
           >
             刷新状态
           </Button>
-        </p>
+        </StatusNotice>
       )}
     </section>
   );

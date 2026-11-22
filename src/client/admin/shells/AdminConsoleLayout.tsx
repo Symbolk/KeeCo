@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { ManagementShellButton as Button } from '@keeco/components/advanced/ManagementShellButton';
 import { Suspense, useMemo, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -237,7 +238,9 @@ function ScopedAdminConsoleLayout({
             onNavigate={finishNavigation}
           />
         ) : (
-          <p role="status">没有匹配的管理页面</p>
+          <StatusNotice as="p" tone="info" role="status">
+            没有匹配的管理页面
+          </StatusNotice>
         )}
       </div>
     </nav>

@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Fragment, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
@@ -180,9 +181,14 @@ function IdentitySettings({ tenantId, canManage }: { tenantId: string; canManage
         </SettingsSection>
         <SettingsSection title="允许登录邮箱域">
           {domains.error?.status === 501 ? (
-            <p className="enterprise-integration-footnote" role="status">
+            <StatusNotice
+              as="p"
+              tone="warning"
+              className="enterprise-integration-footnote"
+              role="status"
+            >
               当前服务尚不支持企业邮箱域规则。
-            </p>
+            </StatusNotice>
           ) : (
             <QueryState
               isLoading={domains.isLoading}
@@ -327,7 +333,9 @@ function BindingEditor({
         }}
         onOk={() => void save(false)}
       >
-        <p>解除后停用该企业绑定，在线组织同步不可用。已有团队、成员和同步记录保留。</p>
+        <StatusNotice as="p" tone="warning">
+          解除后停用该企业绑定，在线组织同步不可用。已有团队、成员和同步记录保留。
+        </StatusNotice>
         <p>不会解除个人账号自己的{name}登录方式。</p>
         {error && <Alert type="error" title={error} />}
       </Modal>

@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useManagementDraft } from '@keeco/shared/auth/managementDrafts';
 import { ManagementToolbarContext } from '@keeco/shared/auth/ManagementScopeContext';
 import { ContentState } from '@keeco/components/basic/ContentState';
@@ -241,9 +242,9 @@ function EnterprisePolicy({ tenantId }: { tenantId: string | null }) {
               刷新
             </Button>
             {screen.kind === 'saved' && (
-              <span className="keeco-policy-saved" role="status">
+              <StatusNotice as="span" tone="success" className="keeco-policy-saved" role="status">
                 企业策略已保存
-              </span>
+              </StatusNotice>
             )}
             {screen.kind === 'edit' && !conflict && registered && (
               <Button type="link" disabled={busy} onClick={leave}>
@@ -596,13 +597,15 @@ function Notice({
 }) {
   return (
     <>
-      <div
+      <StatusNotice
+        as="div"
+        tone={tone === 'error' ? 'error' : 'info'}
         className={`keeco-policy-notice keeco-policy-notice--${tone}`}
         role={tone === 'error' ? 'alert' : 'status'}
       >
         <strong>{title}</strong>
         <p>{body}</p>
-      </div>
+      </StatusNotice>
       {action && onAction && (
         <Button type="link" onClick={onAction}>
           {action}

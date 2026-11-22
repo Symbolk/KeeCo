@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { projectFileActivity } from '@keeco/contracts';
 import { dshProcessTitle } from '@keeco/session/conversation';
 import { useRef, type ReactNode } from 'react';
@@ -117,7 +118,9 @@ function ProcessGroup({
       trailing={
         <>
           {group.hasFailure && (
-            <span className="sess-process-failure">{interfaceCopy('· 含异常')}</span>
+            <StatusNotice as="span" tone="error" className="sess-process-failure">
+              {interfaceCopy('· 含异常')}
+            </StatusNotice>
           )}
           {indicator}
         </>

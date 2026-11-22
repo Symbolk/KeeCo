@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Component, useMemo, useState, type ReactNode } from 'react';
 import { parseDiffFromFile } from '@pierre/diffs';
@@ -31,7 +32,9 @@ class DiffBoundary extends Component<Props & { children: ReactNode }, { failed: 
   render() {
     return this.state.failed ? (
       <div className="file-content-diff-fallback">
-        <p role="alert">{interfaceCopy('差异视图暂不可用，两份原文仍保留。')}</p>
+        <StatusNotice as="p" tone="warning" role="alert">
+          {interfaceCopy('差异视图暂不可用，两份原文仍保留。')}
+        </StatusNotice>
         <strong>{this.props.originalLabel}</strong>
         <pre>{this.props.original ?? interfaceCopy('此版本没有该文件')}</pre>
         <strong>{this.props.modifiedLabel}</strong>

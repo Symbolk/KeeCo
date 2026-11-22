@@ -82,7 +82,9 @@ it('supports emoji and reset, and consumes Escape without dismissing the project
   fireEvent.change(screen.getByRole('textbox', { name: '搜索图标或表情' }), {
     target: { value: '不存在的表情' }
   });
-  expect(screen.getByText('没有匹配的图标或表情').getAttribute('role')).toBe('status');
+  expect(screen.getByText('没有匹配的图标或表情').closest('[role]')?.getAttribute('role')).toBe(
+    'status'
+  );
   fireEvent.change(screen.getByRole('textbox', { name: '搜索图标或表情' }), {
     target: { value: '火箭' }
   });

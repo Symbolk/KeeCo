@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { MemberAccountId } from './MemberAccountId';
 import { useCan, useCurrentUser } from '@keeco/shared/auth';
 import { EnterpriseInviteDialog } from '@keeco/plugins/connections/client/EnterpriseInviteDialog';
@@ -574,7 +575,9 @@ function MemberRecords({
   return (
     <div className="keeco-member-narrow">
       {loading ? (
-        <p role="status">正在加载成员</p>
+        <StatusNotice as="p" tone="loading" role="status">
+          正在加载成员
+        </StatusNotice>
       ) : users.length ? (
         <ul className="keeco-member-records" aria-label="成员记录">
           {users.map((user) => {
@@ -599,7 +602,9 @@ function MemberRecords({
           })}
         </ul>
       ) : (
-        <p role="status">{empty}</p>
+        <StatusNotice as="p" tone="neutral" role="status">
+          {empty}
+        </StatusNotice>
       )}
       <nav className="keeco-member-pagination" aria-label="成员分页">
         <span>共 {total} 条</span>

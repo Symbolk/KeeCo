@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useState } from 'react';
 import { Button, Drawer } from '@keeco/components/basic';
 import { copyTextToClipboard } from '@keeco/components/basic/copyText';
@@ -91,17 +92,25 @@ export function AuditDetailDrawer({
               );
             })}
           </dl>
-          <p className="identity-audit-copy-notice" role="status" aria-live="polite">
+          <StatusNotice
+            as="p"
+            tone={
+              copyNotice === '复制失败，请选择文本复制' ? 'info' : copyNotice ? 'success' : 'info'
+            }
+            className="identity-audit-copy-notice"
+            role="status"
+            aria-live="polite"
+          >
             {copyNotice === '复制失败，请选择文本复制' ? copyNotice : copyNotice ? '已复制' : ''}
-          </p>
+          </StatusNotice>
         </div>
       ) : (
-        <div className="identity-audit-missing" role="alert">
+        <StatusNotice as="div" tone="warning" className="identity-audit-missing" role="alert">
           <p>无法读取这条记录。</p>
           <Button variant="outlined" onClick={onClose}>
             返回列表
           </Button>
-        </div>
+        </StatusNotice>
       )}
     </Drawer>
   );

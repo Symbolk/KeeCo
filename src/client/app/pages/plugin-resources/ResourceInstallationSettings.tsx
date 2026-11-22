@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { updateInstallationDraft } from '@keeco/shared/pluginUI/resourceInstallation';
 import { usePluginResourceClient } from '@keeco/shared/api/pluginResourceContext';
 import { useRef, useState } from 'react';
@@ -349,11 +350,25 @@ function InstallationSettingsForm({
             })
           )}
         </FormSection>
-        {stale && !submitted && <p role="status">{copy(conflict)}</p>}
-        {error && <p role="alert">{error.message}</p>}
-        {inactive && !submitted && <p role="status">{copy('当前安装状态不允许修改配置。')}</p>}
+        {stale && !submitted && (
+          <StatusNotice as="p" tone="info" role="status">
+            {copy(conflict)}
+          </StatusNotice>
+        )}
+        {error && (
+          <StatusNotice as="p" tone="error" role="alert">
+            {error.message}
+          </StatusNotice>
+        )}
+        {inactive && !submitted && (
+          <StatusNotice as="p" tone="info" role="status">
+            {copy('当前安装状态不允许修改配置。')}
+          </StatusNotice>
+        )}
         {submitted ? (
-          <p role="status">{copy(submitted)}</p>
+          <StatusNotice as="p" tone="info" role="status">
+            {copy(submitted)}
+          </StatusNotice>
         ) : preview ? (
           <>
             <ResourcePlanChanges
@@ -362,7 +377,9 @@ function InstallationSettingsForm({
               previousPolicy={base.installation.versionPolicy}
             />
             {commit.error && key.current && (
-              <p role="status">{copy('结果未确认，重试将核对同一次提交。')}</p>
+              <StatusNotice as="p" tone="info" role="status">
+                {copy('结果未确认，重试将核对同一次提交。')}
+              </StatusNotice>
             )}
             <FormActions>
               <Button

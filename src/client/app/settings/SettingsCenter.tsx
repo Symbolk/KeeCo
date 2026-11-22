@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useManagementScopes } from '../../shared/auth/useManagementScopes';
 import { Suspense, useState, type ReactNode } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
@@ -78,7 +79,15 @@ function SettingsCenterContent({ children }: { children: ReactNode }) {
           titlebarElement: toolbar
         }}
       >
-        <Suspense fallback={<p role="status">{interfaceCopy('正在打开…')}</p>}>{children}</Suspense>
+        <Suspense
+          fallback={
+            <StatusNotice as="p" tone="loading" role="status">
+              {interfaceCopy('正在打开…')}
+            </StatusNotice>
+          }
+        >
+          {children}
+        </Suspense>
       </DesktopWindowProvider>
     </SettingsLayout>
   );

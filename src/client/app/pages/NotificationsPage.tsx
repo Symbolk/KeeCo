@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { withHostFeature } from '@keeco/components/advanced/HostFeatureBoundary';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useTranslation } from 'react-i18next';
@@ -176,9 +177,14 @@ function NotificationList({
               </Button>
             </div>
             {actionError === item.id ? (
-              <span className="app-notifications-action-error" role="alert">
+              <StatusNotice
+                as="span"
+                tone="error"
+                className="app-notifications-action-error"
+                role="alert"
+              >
                 {interfaceCopy('标记已读失败，请重试')}
-              </span>
+              </StatusNotice>
             ) : null}
           </article>
         );

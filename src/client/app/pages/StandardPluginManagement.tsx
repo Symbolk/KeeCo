@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
   ConnectAccountRow,
   PluginConnectionSection
@@ -176,15 +177,20 @@ export function StandardPluginManagement({
   };
   const inHeader = headerActions !== undefined;
   if (state.isPending && inHeader) return null;
-  if (state.isPending) return <p role="status">{interfaceCopy('正在读取插件安装…')}</p>;
+  if (state.isPending)
+    return (
+      <StatusNotice as="p" tone="loading" role="status">
+        {interfaceCopy('正在读取插件安装…')}
+      </StatusNotice>
+    );
   if (state.isError && !state.data)
     return (
-      <p role="alert">
+      <StatusNotice as="p" tone="warning" role="alert">
         {interfaceCopy('无法读取插件管理。')}
         <Button type="text" onClick={() => void state.refetch()}>
           {interfaceCopy('重试')}
         </Button>
-      </p>
+      </StatusNotice>
     );
   const connectionOnly =
     singleConnection &&
@@ -194,11 +200,11 @@ export function StandardPluginManagement({
     );
   if (!state.data.installations.length)
     return (
-      <p>
+      <StatusNotice as="p" tone={digest ? 'info' : connectionOnly ? 'info' : 'warning'}>
         {interfaceCopy(
           digest ? '找不到此资源' : connectionOnly ? 'MCP 服务已移除' : '尚未安装此插件'
         )}
-      </p>
+      </StatusNotice>
     );
   const Container = inHeader ? 'div' : 'section';
   return (
@@ -220,12 +226,12 @@ export function StandardPluginManagement({
           </h2>
         )}
       {state.isError && (
-        <p role="alert">
+        <StatusNotice as="p" tone="warning" role="alert">
           {interfaceCopy('无法确认最新安装状态。已有内容已保留，请刷新后继续。')}{' '}
           <Button type="text" onClick={() => void state.refetch()}>
             {interfaceCopy('刷新')}
           </Button>
-        </p>
+        </StatusNotice>
       )}
       {state.data.installations
         .filter((row) => row.installation.observedState !== 'tombstoned')
@@ -267,18 +273,18 @@ export function StandardPluginManagement({
             const approval = currentApproval(component);
             if (approvals.isError)
               return (
-                <p role="alert" key={component.id}>
+                <StatusNotice as="p" tone="warning" role="alert" key={component.id}>
                   {interfaceCopy('无法读取连接配置')}{' '}
                   <Button type="text" onClick={() => void approvals.refetch()}>
                     {interfaceCopy('重试')}
                   </Button>
-                </p>
+                </StatusNotice>
               );
             if (approvals.isPending)
               return (
-                <p role="status" key={component.id}>
+                <StatusNotice as="p" tone="loading" role="status" key={component.id}>
                   {interfaceCopy('正在读取连接配置…')}
-                </p>
+                </StatusNotice>
               );
             return (
               <McpApprovalForm
@@ -472,21 +478,25 @@ export function StandardPluginManagement({
                 packageId &&
                 packageId !== row.installation.packageId &&
                 active && <p>{interfaceCopy('切换版本前请先停用，再核对新版本的连接设置。')}</p>}
-              {failure && <p role="alert">{failure}</p>}
+              {failure && (
+                <StatusNotice as="p" tone="error" role="alert">
+                  {failure}
+                </StatusNotice>
+              )}
               {clientFailures.has(row.installation.id) && (
-                <p role="alert">
+                <StatusNotice as="p" tone="error" role="alert">
                   {interfaceCopy('此插件的界面未能加载。请刷新页面重试；宿主功能的状态单独显示。')}
-                </p>
+                </StatusNotice>
               )}
               {componentFailures.map((item) => (
-                <p key={item.componentId} role="status">
+                <StatusNotice as="p" tone="error" key={item.componentId} role="status">
                   {
                     row.revision.components.find((component) => component.id === item.componentId)
                       ?.name
                   }
                   {': '}
                   {standardPluginFailure(item.failure!)}
-                </p>
+                </StatusNotice>
               ))}
               {inHeader
                 ? headerActions &&
@@ -821,14 +831,20 @@ function McpApprovalForm({
             </label>
           )}
           {method === 'none' && (
-            <p>{interfaceCopy('保存后将清除已保存的凭据，连接可能无法使用。')}</p>
+            <StatusNotice as="p" tone="warning">
+              {interfaceCopy('保存后将清除已保存的凭据，连接可能无法使用。')}
+            </StatusNotice>
           )}
         </fieldset>
-        {error && <p role="alert">{interfaceCopy(error)}</p>}
+        {error && (
+          <StatusNotice as="p" tone="error" role="alert">
+            {interfaceCopy(error)}
+          </StatusNotice>
+        )}
         {requiresAddresses && (
-          <p id={addressHintId} role="status">
+          <StatusNotice as="p" tone="info" id={addressHintId} role="status">
             {interfaceCopy('请先点击「解析地址」，或填写允许的 IP 地址，才能保存连接配置。')}
-          </p>
+          </StatusNotice>
         )}
         {active && (
           <p>

@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { copyTextToClipboard as copyText } from '@keeco/components/basic';
 import {
@@ -156,7 +157,11 @@ export default function ProfileAPIKeysSection() {
           >
             {record.token ? interfaceCopy('复制') : interfaceCopy('创建替代密钥')}
           </Button>
-          {!record.token ? <span>{interfaceCopy('原密钥仍可使用，无法显示完整值')}</span> : null}
+          {!record.token ? (
+            <StatusNotice as="span" tone="warning">
+              {interfaceCopy('原密钥仍可使用，无法显示完整值')}
+            </StatusNotice>
+          ) : null}
         </span>
       )
     },

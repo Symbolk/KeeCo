@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
@@ -238,13 +239,13 @@ function ResourceConnection({
             />
           ))}
           {!resources.length && (
-            <p className="connected-resources-empty">
+            <StatusNotice as="p" tone="neutral" className="connected-resources-empty">
               {effectiveSearch.trim()
                 ? interfaceCopy('没有找到匹配的授权资源。')
                 : interfaceCopy('当前账号暂无获授权的{{v0}}。', {
                     v0: kind === 'models' ? interfaceCopy('模型') : interfaceCopy('智能体')
                   })}
-            </p>
+            </StatusNotice>
           )}
         </CatalogLayout>
       )}

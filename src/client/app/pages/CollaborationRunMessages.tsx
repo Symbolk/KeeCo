@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
@@ -345,9 +346,9 @@ export function CollaborationRunMessages({
       ['queued', 'cancelling', 'pausing', 'paused', 'cancelled', 'interrupted'].includes(
         run.status
       ) ? (
-      <div className="collaboration-author-running" role="status">
+      <StatusNotice as="div" tone="info" className="collaboration-author-running" role="status">
         {run.presentation.label}
-      </div>
+      </StatusNotice>
     ) : null;
   const actions = (reference?: ComposerMessageReference) =>
     reference && (onCopy || onToggleReference) ? (

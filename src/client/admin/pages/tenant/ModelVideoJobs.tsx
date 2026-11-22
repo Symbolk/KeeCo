@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { Alert, App, Button, Space, Table, Typography } from '@keeco/components/basic';
 import { apiQuery, apiCommand, apiResponse, apiErrorFromResponse } from '@keeco/shared/api/client';
@@ -94,9 +95,9 @@ export function ModelVideoJobs({ modelId }: { modelId: string }) {
                   {job.cancelRequested && job.status !== 'cancelled' ? ' · 已请求取消' : ''}
                 </Typography.Text>
                 {job.errorCode && (
-                  <Typography.Text type="secondary">
+                  <StatusNotice as="span" tone="info">
                     {failures[job.errorCode] ?? '任务需要核对，请查看请求记录。'}
-                  </Typography.Text>
+                  </StatusNotice>
                 )}
               </Space>
             )

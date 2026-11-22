@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { installedSkillCatalogKey } from '@keeco/shared/api/installedSkillCatalog';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
@@ -84,9 +85,9 @@ function FrameworkInstallDialog({ items, onClose }: { items: InstallItem[]; onCl
       }
     >
       {summary && (
-        <p className="framework-install-summary" role="status">
+        <StatusNotice as="p" tone="info" className="framework-install-summary" role="status">
           {summary}
-        </p>
+        </StatusNotice>
       )}
       <ul className="framework-install-progress" aria-label={copy('安装进度')}>
         {items.map((item) => (
@@ -102,7 +103,11 @@ function FrameworkInstallDialog({ items, onClose }: { items: InstallItem[]; onCl
             >
               {installStatusLabel(item.status)}
             </span>
-            {item.error && <p role="alert">{item.error}</p>}
+            {item.error && (
+              <StatusNotice as="p" tone="error" role="alert">
+                {item.error}
+              </StatusNotice>
+            )}
           </li>
         ))}
       </ul>
@@ -212,10 +217,10 @@ export function FrameworkSkills({
   if (components && !components.length) return null;
   if (targets.isError)
     return (
-      <p role="alert">
+      <StatusNotice as="p" tone="error" role="alert">
         {targets.error.message}{' '}
         <Button onClick={() => void targets.refetch()}>{copy('重试')}</Button>
-      </p>
+      </StatusNotice>
     );
   if (!detail && targets.isPending) return <ContentState busy title={copy('正在读取目录')} />;
   if (!detail && !targets.data?.length) return <ContentState title={copy('暂无可用的外部框架')} />;
@@ -461,9 +466,9 @@ function FrameworkActions({
         {detail ? (
           <>
             {state && state !== 'available' && (
-              <span role="status">
+              <StatusNotice as="span" tone="info" role="status">
                 {state === 'installed' ? copy('已链接') : stateLabel(state)}
-              </span>
+              </StatusNotice>
             )}
             {linked ? (
               <Button danger loading={action.isPending} onClick={() => action.mutate('remove')}>
@@ -525,7 +530,11 @@ function FrameworkActions({
               ))}
             </ul>
           )}
-          {scan.data?.length === 0 && <p role="status">{copy('未发现技能')}</p>}
+          {scan.data?.length === 0 && (
+            <StatusNotice as="p" tone="info" role="status">
+              {copy('未发现技能')}
+            </StatusNotice>
+          )}
           {hasResults && (
             <>
               {installable.length > 0 && (
@@ -614,7 +623,11 @@ function FrameworkActions({
               </ul>
             </>
           )}
-          {error && <p role="alert">{error.message}</p>}
+          {error && (
+            <StatusNotice as="p" tone="error" role="alert">
+              {error.message}
+            </StatusNotice>
+          )}
         </div>
       )}
       {installProgress && (

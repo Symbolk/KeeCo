@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { memoryScopeHref } from '@keeco/plugins/memory/client/sections';
 import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
@@ -241,7 +242,7 @@ export function ProjectOverview({
   return (
     <section className="sess-project-overview" aria-label={interfaceCopy('项目概览')}>
       {error ? (
-        <p role="alert">
+        <StatusNotice as="p" tone="error" role="alert">
           {error}
           <TextButton
             autoInsertSpace={false}
@@ -251,12 +252,12 @@ export function ProjectOverview({
           >
             {interfaceCopy('刷新')}
           </TextButton>
-        </p>
+        </StatusNotice>
       ) : null}
       {!project && !error ? (
-        <p className="sess-muted" role="status">
+        <StatusNotice as="p" tone="info" className="sess-muted" role="status">
           {interfaceCopy('读取项目…')}
-        </p>
+        </StatusNotice>
       ) : null}
       {project ? (
         <>
@@ -424,14 +425,18 @@ export function ProjectOverview({
                     />
                   </>
                 ) : null}
-                {sessionsLoading ? <p role="status">{interfaceCopy('读取会话…')}</p> : null}
+                {sessionsLoading ? (
+                  <StatusNotice as="p" tone="info" role="status">
+                    {interfaceCopy('读取会话…')}
+                  </StatusNotice>
+                ) : null}
                 {sessionsError ? (
-                  <p role="alert">
+                  <StatusNotice as="p" tone="error" role="alert">
                     {sessionsError}
                     <TextButton onClick={() => setReload((value) => value + 1)}>
                       {interfaceCopy('重试')}
                     </TextButton>
-                  </p>
+                  </StatusNotice>
                 ) : null}
                 {sessionEntries(shownSessions)}
               </div>
@@ -498,7 +503,11 @@ export function ProjectOverview({
                   onChange={(e) => setDescription(e.target.value)}
                 />
               </label>
-              {error ? <p role="alert">{error}</p> : null}
+              {error ? (
+                <StatusNotice as="p" tone="error" role="alert">
+                  {error}
+                </StatusNotice>
+              ) : null}
             </div>
           </Modal>
         </>
@@ -593,7 +602,7 @@ function StandaloneProjectFiles({ projectId }: { projectId: string }) {
         <spectrumIcons.folder size={24} /> {interfaceCopy(' 项目文件')}
       </h3>
       {error ? (
-        <p role="alert">
+        <StatusNotice as="p" tone="error" role="alert">
           {error}
           <TextButton
             autoInsertSpace={false}
@@ -603,12 +612,12 @@ function StandaloneProjectFiles({ projectId }: { projectId: string }) {
           >
             {interfaceCopy('重试')}
           </TextButton>
-        </p>
+        </StatusNotice>
       ) : null}
       {loading ? (
-        <p className="sess-muted" role="status">
+        <StatusNotice as="p" tone="info" className="sess-muted" role="status">
           {interfaceCopy('读取文件列表…')}
-        </p>
+        </StatusNotice>
       ) : !error && entries.length === 0 ? (
         <ContentState
           layout="fill"
@@ -705,9 +714,9 @@ function StandaloneProjectFiles({ projectId }: { projectId: string }) {
                 </TextButton>
               </header>
               {reading && !page ? (
-                <p className="sess-muted" role="status">
+                <StatusNotice as="p" tone="info" className="sess-muted" role="status">
                   {interfaceCopy('读取文件…')}
-                </p>
+                </StatusNotice>
               ) : null}
               {page ? (
                 page.formatClass === 'binary' ? (
@@ -836,7 +845,11 @@ function StandaloneProjectWorkspacePanel({ projectId }: { projectId: string }) {
       <h3>
         <GitBranch size={14} /> {interfaceCopy(' 执行工作区')}
       </h3>
-      {error ? <p role="alert">{error}</p> : null}
+      {error ? (
+        <StatusNotice as="p" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      ) : null}
       <p className="sess-muted">
         {interfaceCopy('分支 ')}
         {branch ?? '—'} {interfaceCopy(' · 未提交变更 ')}

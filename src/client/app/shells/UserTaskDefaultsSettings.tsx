@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { DocumentOperationSettings } from '@keeco/plugins/documents/client/OfficeReferenceSettings';
 import { useSettingsLayout } from '@keeco/components/advanced/SettingsLayout';
@@ -219,7 +220,11 @@ export function UserTaskDefaultsSettingsPage({ section = 'all' }: { section?: st
               >
                 {(show('general') || section === 'appearance') && <HomeLayoutSettings />}
               </AppearanceSettings>
-              {languageError ? <p role="alert">{t('errors.language_save_failed')}</p> : null}
+              {languageError ? (
+                <StatusNotice as="p" tone="error" role="alert">
+                  {t('errors.language_save_failed')}
+                </StatusNotice>
+              ) : null}
             </SettingsSection>
           </>
         )}
@@ -299,9 +304,9 @@ export function UserTaskDefaultsSettingsPage({ section = 'all' }: { section?: st
                     />
                   </AppearanceRow>
                   {preferenceSaveError && (
-                    <p role="alert">
+                    <StatusNotice as="p" tone="error" role="alert">
                       {interfaceCopy('偏好尚未保存，当前仅临时生效。请检查本机存储后重新选择。')}
-                    </p>
+                    </StatusNotice>
                   )}
                 </>
               )}
@@ -387,11 +392,11 @@ function AboutSettingsPanel() {
             <DesktopUpdateButton details />
           ) : (
             <>
-              <span>
+              <StatusNotice as="span" tone={appVersion ? 'info' : 'warning'}>
                 {appVersion
                   ? interfaceCopy('版本 {{v0}}', { v0: appVersion })
                   : interfaceCopy('版本信息暂不可用')}
-              </span>
+              </StatusNotice>
               <Link to="/download">{interfaceCopy('下载应用')}</Link>
             </>
           )}

@@ -569,9 +569,6 @@
   .office-ppt-effect-gallery > .office-pending-command:nth-child(3) {
     display: none;
   }
-  .office-ppt-palette-gallery > span:nth-child(n + 3) {
-    display: none;
-  }
 }
 
 .office-ppt-paragraph-menu {

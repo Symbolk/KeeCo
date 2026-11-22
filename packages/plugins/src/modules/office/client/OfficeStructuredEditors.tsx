@@ -3209,11 +3209,16 @@ export function OfficeSheetEditor({
                 strike: false,
                 wrapText: false,
                 fontSizePt: 11,
-                textColor: '#263445',
+                // Excel's Clear Formats drops the number format as well, so a
+                // cell that was 0% or yyyy-mm-dd returns to General; and the
+                // font colour resets to Automatic (#000000) rather than a
+                // hand-picked dark grey.
+                textColor: '#000000',
                 fillColor: 'transparent',
                 align: 'general',
                 vertical: 'bottom',
-                border: ''
+                border: '',
+                numberFormat: ''
               })
             }
           >

@@ -594,6 +594,8 @@ function patchRunProperties(
   if (command.baseline !== undefined) setAttribute('baseline', String(command.baseline));
   if (command.fontSizePt !== undefined)
     setAttribute('sz', String(Math.round(command.fontSizePt * 100)));
+  if (command.characterSpacingPt !== undefined)
+    setAttribute('spc', String(Math.round(command.characterSpacingPt * 100)));
   if (command.bold !== undefined) setAttribute('b', command.bold ? '1' : '0');
   if (command.italic !== undefined) setAttribute('i', command.italic ? '1' : '0');
   if (command.underline !== undefined) setAttribute('u', command.underline ? 'sng' : 'none');

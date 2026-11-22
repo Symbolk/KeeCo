@@ -41,6 +41,7 @@ const fields: Record<DocumentCommand['type'], string[]> = {
     'fontSizePt',
     'textColor',
     'highlightColor',
+    'characterSpacingPt',
     'bold',
     'italic',
     'underline',
@@ -637,6 +638,7 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
           'fontSizePt',
           'textColor',
           'highlightColor',
+          'characterSpacingPt',
           'bold',
           'italic',
           'underline',
@@ -652,6 +654,10 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
           (!Number.isFinite(command.fontSizePt) ||
             command.fontSizePt < 1 ||
             command.fontSizePt > 400)) ||
+        (command.characterSpacingPt !== undefined &&
+          (!Number.isFinite(command.characterSpacingPt) ||
+            command.characterSpacingPt < -20 ||
+            command.characterSpacingPt > 100)) ||
         (command.textColor !== undefined && !hex(command.textColor)) ||
         (command.highlightColor !== undefined &&
           command.highlightColor !== 'transparent' &&

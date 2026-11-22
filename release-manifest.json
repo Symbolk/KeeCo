@@ -1,6 +1,6 @@
 {
-  "release": "keeco-4bc08ed3f34a",
-  "sourceDigest": "4bc08ed3f34a992fabdb8e41aa002545b7cad3c0153b0be755c77bd611dad109",
+  "release": "keeco-cddd5c1e0257",
+  "sourceDigest": "cddd5c1e0257ca14537ff582a76b0a99f0461699a3d5da37ca9d610257666023",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -15848,7 +15848,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeChartComposer.tsx",
-      "sha256": "a48807e6b8f57692ba2d630a0a7088d810e2c63ca142c35162fe3204c0437a61"
+      "sha256": "9216093849594776ee2448e86513a8f16b752e0bc2eaa3458895a3f24d5e1b38"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeCodeEditor.test.tsx",
@@ -15932,7 +15932,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficePptAdvancedTools.tsx",
-      "sha256": "b45eef7a7fd8a6cc81bac67655aeb7172bdaee5c0585c997ff727c5ccc8ff80a"
+      "sha256": "aff3e1ac4ec7930d9135b4d0e3ff82ee6a303ab8ee5c0ae21a543ee515cf88ea"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficePptCharacterSpacing.tsx",
@@ -15944,11 +15944,11 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficePptEditor.test.tsx",
-      "sha256": "9b7ee13e619a7e5e19fb8fe044207cc0b7e4ade74a515faf1732bf9a565c31df"
+      "sha256": "e06c686ab56108eb08534138ca62d8bb1ef50b1e4e1bb1b7d1ada29acb50ad34"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficePptEditor.tsx",
-      "sha256": "17898d4f8e8a928b60ddebb7c4b69eef19211bc90c46f9306b37b656dc7ede28"
+      "sha256": "6508b0283cb300287bf1e9f1858d4f03b438f9bc584137ab163aef3b198a0648"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficePptFindReplace.test.tsx",
@@ -15964,7 +15964,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficePptInsertMenus.tsx",
-      "sha256": "38881e7aa95e5aeba90d67389691efd413e829c75d3916ccfb60527ebf2f4907"
+      "sha256": "98afb1ed64f03a68120d9f248d94f7b93b9ea8863c0aa16ae3f3a3d66fd89eef"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficePptLayoutTools.test.tsx",
@@ -15976,7 +15976,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficePptRibbonPanels.tsx",
-      "sha256": "228d56bf64ad8a60ef362970ea5a0cd4c79fa70fe90b090d32c1276f36338d2b"
+      "sha256": "f54cebcc0dcc0cc0c8d69513499c145963c0dfd1f6870df72fbb77b46c13de80"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficePptScene.tsx",
@@ -16048,7 +16048,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeShapeGallery.tsx",
-      "sha256": "4a4a79dc79c81e8b9000e0502c583fbe7610243d83c3084d43fb7f5738898478"
+      "sha256": "c9faaf5d0e029199b67688e683956ff1bf3d9d282e497ed06732d2bf927a8b46"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeShapePreview.tsx",
@@ -16112,7 +16112,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeStructuredEditors.tsx",
-      "sha256": "bc6b8abcd3f89a5ba217b8541514d2cfe032dfe8ee8ea1c4c918217a7fb370e5"
+      "sha256": "1f9ed306f26da858c8eb6159dfe2cb4e0fa67f9c5b1c2aee0d51b1159a18901a"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeStylePickers.test.tsx",
@@ -16140,7 +16140,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeToolbarChrome.css",
-      "sha256": "3d765e2c95e75fdf1c083a7af95ae63200c87cf52273d2eff097822bdba6ca27"
+      "sha256": "bfc9f4a821297b547b0becb1fd50a0a4f4df48432465fe6e824baa3423e71973"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeToolbarChrome.tsx",
@@ -16888,7 +16888,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/src/protocol.ts",
-      "sha256": "01d1c9c7e86b273d17fe01939306c2c71fce48f880c7014e1f8bfbe235885096"
+      "sha256": "1265c7040a3346c14783c4f3e46fde2d24be48f586c0267be8610181c7c657a1"
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/src/relationship-diagrams.ts",
@@ -16928,7 +16928,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/src/style-ops.ts",
-      "sha256": "ee45db070cf779f1278a500e11da4e2e2a9b3e61e0b02f53f8ce7f9186e29fb5"
+      "sha256": "78cd7aadd761e8e1a96456c663ec6bb28c328a78d340d5557fb7c4353ec5908f"
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/src/style-parts.ts",
@@ -17000,7 +17000,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/src/validate-command.ts",
-      "sha256": "06ddae706abf8c1c5b4051636828d4337bf726e54548416580d088f532123911"
+      "sha256": "04992ecc7b533f43dd643a72c058f7041c9a1cf5be3392819ec8f4e2e3d5c79b"
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/src/xml.ts",
@@ -29836,11 +29836,11 @@
     },
     {
       "file": "src/client/shared/locales/interface-en-US.json",
-      "sha256": "226939b03e1de6de897be049e8ee34b9efb17e2080d555abe99f2c68f5d6d236"
+      "sha256": "77b4be4a9992ce0d9e0c0652f048f45f36efd84994acf2661771189db357ab63"
     },
     {
       "file": "src/client/shared/locales/interface-zh-CN.json",
-      "sha256": "b681f1834e823f35c5e57899ba35f4a891939b08e5ae6063da5e994f72f3e21e"
+      "sha256": "eae566f19d4dfcd9db20fe3a66aa5ff56f931e896c63e45f979890c77a50894c"
     },
     {
       "file": "src/client/shared/locales/ja-JP.json",

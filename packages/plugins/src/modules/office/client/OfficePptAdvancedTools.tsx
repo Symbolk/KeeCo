@@ -160,10 +160,10 @@ export function OfficePptAdvancedTools({
   insertActions?: ReactNode;
   imageAction?: ReactNode;
   textBoxAction?: ReactNode;
-  tableAction?: ReactNode;
-  chartAction?: ReactNode;
+  tableAction?: (inline?: boolean) => ReactNode;
+  chartAction?: (inline?: boolean) => ReactNode;
   themeAction?: ReactNode;
-  shapeAction?: ReactNode;
+  shapeAction?: (inline?: boolean) => ReactNode;
   clearFormatAction?: ReactNode;
   fontTools?: ReactNode;
   paragraphActions?: ReactNode;
@@ -186,14 +186,14 @@ export function OfficePptAdvancedTools({
   const insertContent = (
     <div className="office-ppt-insert-menu">
       {textBoxAction ?? insertActions}
-      {shapeAction ?? <OfficeShapeGallery inline />}
+      {shapeAction?.(true) ?? <OfficeShapeGallery inline />}
       {imageAction}
       <OfficePendingCommand label={interfaceCopy('音频')} icon={Music} />
       <OfficePendingCommand label={interfaceCopy('视频')} icon={Video} />
-      {tableAction ?? <OfficePptTableMenu inline />}
+      {tableAction?.(true) ?? <OfficePptTableMenu inline />}
       <OfficePendingCommand label={interfaceCopy('链接')} icon={Link} />
       <OfficePendingCommand label={interfaceCopy('页脚')} icon={PanelBottom} />
-      {chartAction ?? <OfficePptChartMenu inline />}
+      {chartAction?.(true) ?? <OfficePptChartMenu inline />}
     </div>
   );
   return (
@@ -209,7 +209,7 @@ export function OfficePptAdvancedTools({
           <OfficePptCompactTools
             leadingActions={leadingActions}
             insertContent={insertContent}
-            shapeAction={shapeAction}
+            shapeAction={shapeAction?.()}
             clearFormatAction={clearFormatAction}
             fontTools={fontTools}
             paragraphActions={paragraphActions}
@@ -256,7 +256,7 @@ export function OfficePptAdvancedTools({
                 </Popover>
                 <OfficePptStandaloneInsert>
                   {textBoxAction}
-                  {shapeAction ?? <OfficeShapeGallery />}
+                  {shapeAction?.() ?? <OfficeShapeGallery />}
                 </OfficePptStandaloneInsert>
                 {!toolbarHidden ? (fontTools ?? <OfficePptFontTools />) : null}
                 {!toolbarHidden ? (

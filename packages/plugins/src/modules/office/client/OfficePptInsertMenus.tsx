@@ -81,16 +81,24 @@ export function OfficePptChartMenu({
   useInterfaceLanguage();
   return (
     <OfficeChartComposer disabled={disabled || !onInsert} onSubmit={onInsert ?? (() => {})}>
-      <Button
-        type="text"
-        className={inline ? 'office-ppt-insert-inline' : 'office-ppt-command'}
-        aria-label={interfaceCopy('图表')}
-        disabled={disabled || !onInsert}
-        onMouseDown={(event) => event.preventDefault()}
-      >
-        <ChartColumn size={inline ? 15 : 18} aria-hidden />
-        <span>{interfaceCopy('图表')}</span>
-      </Button>
+      {(open) => (
+        <Button
+          type="text"
+          className={inline ? 'office-ppt-insert-inline' : 'office-ppt-command'}
+          aria-label={interfaceCopy('图表')}
+          aria-expanded={open}
+          disabled={disabled || !onInsert}
+          onMouseDown={(event) => event.preventDefault()}
+        >
+          <ChartColumn size={inline ? 15 : 18} aria-hidden />
+          <span>{interfaceCopy('图表')}</span>
+          <ChevronDown
+            className={inline ? undefined : 'office-ppt-command-arrow'}
+            size={10}
+            aria-hidden
+          />
+        </Button>
+      )}
     </OfficeChartComposer>
   );
 }
@@ -318,7 +326,7 @@ export function OfficePptThemeGallery({
               type="text"
               disabled={disabled || !onApply}
               aria-label={interfaceCopy('应用配色 {{v0}}', { v0: theme.label })}
-              aria-pressed={theme.label === activeTheme}
+              aria-pressed={theme.id === activeTheme}
               onClick={() => onApply?.(theme.id)}
             >
               {theme.colors.map((color, index) => (

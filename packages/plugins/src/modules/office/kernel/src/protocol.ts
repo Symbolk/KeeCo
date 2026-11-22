@@ -241,6 +241,8 @@ export interface SetTextRangeStyleCommand {
   textColor?: string;
   /** #rrggbb, or transparent to clear highlighting only in this range. */
   highlightColor?: string;
+  /** Extra character advance in points; -20 to 100, rounded to 1/100 pt. Zero is standard. */
+  characterSpacingPt?: number;
   bold?: boolean;
   italic?: boolean;
   underline?: boolean;

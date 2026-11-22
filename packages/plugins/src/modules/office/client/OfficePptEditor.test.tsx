@@ -2022,3 +2022,25 @@ it('does not submit an empty movement for an inherited placeholder', () => {
   expect(session.apply).not.toHaveBeenCalled();
   expect(screen.queryByRole('slider', { name: '调整 标题 se 尺寸' })).toBeNull();
 });
+
+it('renders the table, chart and theme controls in English without leaking source Chinese', async () => {
+  const { i18n } = await import('@keeco/shared/i18n');
+  await act(() => i18n.changeLanguage('en-US'));
+  try {
+    render(workspace());
+    fireEvent.click(screen.getByRole('tab', { name: 'Insert' }));
+    // These labels live only in the new controls; before the dictionary keys
+    // existed they fell back to their Chinese source strings in en-US.
+    const table = await screen.findByRole('button', { name: 'Table' });
+    expect(screen.getByRole('button', { name: 'Chart' })).toBeTruthy();
+    fireEvent.click(table);
+    expect(await screen.findByRole('button', { name: 'Custom rows and columns' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Insert a 1 × 1 table' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: 'Design' }));
+    expect(
+      await screen.findByRole('button', { name: 'Apply color scheme Minimal business' })
+    ).toBeTruthy();
+  } finally {
+    await act(() => i18n.changeLanguage('zh-CN'));
+  }
+});

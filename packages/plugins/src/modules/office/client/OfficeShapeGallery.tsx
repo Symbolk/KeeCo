@@ -1,22 +1,18 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { DRAWING_KINDS } from '@keeco/office-kernel';
 import { useRef, useState } from 'react';
 import { Button, Popover, Tooltip } from '@keeco/components/basic';
 import { ChevronDown, Shapes } from 'lucide-react';
 import { officeShapeCatalog } from './officeShapeCatalog';
 import { OfficeShapePreview } from './OfficeShapePreview';
 
-/** The kernel's DRAWING_KINDS accept these catalog presets directly. Any other
- * preset stays visible but disabled, since insertDrawing would reject it. */
-const INSERTABLE_PRESETS = new Set([
-  'rect',
-  'roundRect',
-  'ellipse',
-  'diamond',
-  'triangle',
-  'hexagon',
-  'chevron',
-  'rightArrow'
-]);
+/** The kernel's DRAWING_KINDS are the presets insertDrawing accepts. Derive the
+ * insertable set from that single source so a new kernel kind does not need a
+ * matching hand-edited list here; 'path' and 'text' are authored shapes, not
+ * catalog presets. */
+const INSERTABLE_PRESETS = new Set(
+  DRAWING_KINDS.filter((kind) => kind !== 'path' && kind !== 'text')
+);
 
 export function OfficeShapeGallery({
   inline = false,

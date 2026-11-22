@@ -153,3 +153,40 @@ test('still enforces exact selection bounds and expected text without baseline',
     expect(characters(source)).toEqual(before);
   }
 });
+
+test('applies character spacing to only the selected range and rejects out-of-range values', () => {
+  const original = openDocument(createPresentation('AB中文'), testHost);
+  const elementId = original.model.slides[0]!.elements[0]!.elementId;
+  const applied = applyCommands(
+    original,
+    [
+      {
+        type: 'setTextRangeStyle',
+        elementId,
+        range: { startScalar: 1, endScalar: 3 },
+        expectedText: 'B中',
+        characterSpacingPt: 2.5
+      }
+    ],
+    testHost
+  );
+  const reopened = openDocument(applied.output, testHost);
+  const runs = reopened.model.slides[0]!.elements[0]!.paragraphs.flatMap((p) => p.runs);
+  // The selected scalars are split into their own run; the surrounding text
+  // keeps its original run properties with no explicit spacing.
+  expect(runs.find((run) => run.text === 'B中')?.characterSpacingPt).toBe(2.5);
+  expect(runs.find((run) => run.text === 'A')?.characterSpacingPt).toBeUndefined();
+  expect(runs.find((run) => run.text === '文')?.characterSpacingPt).toBeUndefined();
+
+  const base = {
+    type: 'setTextRangeStyle',
+    elementId,
+    range: { startScalar: 0, endScalar: 1 },
+    expectedText: 'A'
+  };
+  for (const characterSpacingPt of [-21, 101, Number.NaN]) {
+    expect(
+      capture(() => validateCommands([{ ...base, characterSpacingPt }] as DocumentCommand[]))
+    ).toMatchObject({ code: 'operationInvalid' });
+  }
+});

@@ -2,6 +2,7 @@ import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy
 import { useState } from 'react';
 import { Button, Checkbox, InputNumber, Modal, Segmented, Select } from '@keeco/components/basic';
 import type { OfficeInspectResult } from '@keeco/shared/api/types/office';
+import type { OfficeSession } from './useOfficeSession';
 import './OfficeWordPageSettings.css';
 
 type Layout = OfficeInspectResult['pageLayout'];
@@ -26,12 +27,14 @@ const papers = [
 const ptToCm = (value: number | undefined, fallback: number) =>
   value === undefined ? fallback : value * centimeters.磅;
 
-/** Local UI draft only. Applying section/page settings is deliberately not wired to Office. */
+/** Page size, orientation and margins map onto the kernel's setPageLayout command. */
 export function OfficeWordPageSettings({
   layout,
+  session,
   onClose
 }: {
   layout?: Layout;
+  session?: OfficeSession;
   onClose: () => void;
 }) {
   useInterfaceLanguage();
@@ -125,7 +128,36 @@ export function OfficeWordPageSettings({
           <Button type="text" onClick={onClose}>
             {interfaceCopy('取消')}
           </Button>
-          <Button type="text" disabled title={interfaceCopy('页面设置暂未接入文档应用')}>
+          <Button
+            type="text"
+            disabled={!session}
+            title={session ? undefined : interfaceCopy('请先打开可编辑文档')}
+            onClick={() => {
+              if (!session) return;
+              const pageSize =
+                paper === 'A4' || paper === 'Letter'
+                  ? paper
+                  : Math.abs(values.width - 21) < 0.2 && Math.abs(values.height - 29.7) < 0.2
+                    ? 'A4'
+                    : undefined;
+              void session.run('transact', {
+                commands: [
+                  {
+                    type: 'setPageLayout',
+                    pageLayout: {
+                      ...(pageSize ? { pageSize } : {}),
+                      orientation,
+                      marginTopPt: values.top / centimeters.磅,
+                      marginBottomPt: values.bottom / centimeters.磅,
+                      marginLeftPt: values.left / centimeters.磅,
+                      marginRightPt: values.right / centimeters.磅
+                    }
+                  }
+                ]
+              });
+              onClose();
+            }}
+          >
             {interfaceCopy('确定')}
           </Button>
         </>
@@ -301,7 +333,9 @@ export function OfficeWordPageSettings({
         <div className="office-page-settings-scope">
           {select(interfaceCopy('应用于'), scope, ['整篇文档', '插入点之后'], setScope)}
         </div>
-        <p className="office-page-settings-notice">{interfaceCopy('仅预览设置，暂不应用到文档')}</p>
+        {!session && (
+          <p className="office-page-settings-notice">{interfaceCopy('仅预览设置，暂不应用到文档')}</p>
+        )}
       </div>
     </Modal>
   );

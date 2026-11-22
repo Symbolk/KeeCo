@@ -1,6 +1,6 @@
 {
-  "release": "keeco-4c06f0cd9087",
-  "sourceDigest": "4c06f0cd90879eaa81fde86430671e72e94628e6dc5182b9cc0e8280f6286b56",
+  "release": "keeco-393cada999aa",
+  "sourceDigest": "393cada999aa4ab19803483cfe15fd5b7b543c8cc083bde417c1f810cb1c5b6d",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -2592,7 +2592,7 @@
     },
     {
       "file": "apps/mobile/host/trusted-chat-entries.ts",
-      "sha256": "66accf83950ec4ac6e5f9873daf9ef50353c438aab678accce956fdea8c89d9b"
+      "sha256": "dc5241d663549efeb8fa8a1ff5e54a5bb14c80b28d9ad7eb0a704176e6840417"
     },
     {
       "file": "apps/mobile/host/trusted-control-entries.ts",
@@ -24784,7 +24784,7 @@
     },
     {
       "file": "src/client/app/session/SessionComposerAdapter.tsx",
-      "sha256": "f9bd8a9911b802f47abf34cf208f295de77a3d9047dddb4272caf28820fb204b"
+      "sha256": "7e341f682cc04c4e6feffcce4ef9d47a9471776a0f72ebc566790e6db64f70dd"
     },
     {
       "file": "src/client/app/session/SessionComposerInput.test.tsx",
@@ -24964,11 +24964,11 @@
     },
     {
       "file": "src/client/app/session/SubmissionRecovery.test.tsx",
-      "sha256": "2b21851a9c1144820d9bae3c909a6147d977f939a46df0678d294452bd4280ef"
+      "sha256": "077eb796add8d3cb49ab1c0c5432058978fb6d3a6653979a1cb8edd1e70663f7"
     },
     {
       "file": "src/client/app/session/SubmissionRecovery.tsx",
-      "sha256": "846ab04da2ff0bc34e4ebec4a977a425bb6394776b08b87f7420e22abef312de"
+      "sha256": "a3622f9fb072228b7be7325fb1fb7991a085a4c43f082323eaa71ef692c1342d"
     },
     {
       "file": "src/client/app/session/TaskDependencyGraph.tsx",
@@ -25288,11 +25288,11 @@
     },
     {
       "file": "src/client/app/session/submission.test.ts",
-      "sha256": "239d2f0bf392bded53c0e1ba76948f6b8497421274783aa506888be541c9c685"
+      "sha256": "b1d05ed2b7132d9f4e66d46ed0407ce20b120bdb060aa90b31f56464707fa90c"
     },
     {
       "file": "src/client/app/session/submission.ts",
-      "sha256": "f68f7e79a5a9605eb3bec1e0786d25a70d170e064128eca463a6ba89e24a6241"
+      "sha256": "9bfc651dd6172fd97beb7819b776e56228c7741a10c58164a9f8ad92bb61f05a"
     },
     {
       "file": "src/client/app/session/taskDependencyGraph.css",
@@ -28292,11 +28292,11 @@
     },
     {
       "file": "src/client/shared/api/mobileNativeTransport.test.ts",
-      "sha256": "6189deeb5ca86da5100b6ecd1984857e4652a15d809a3c83afa7a0781b5b938d"
+      "sha256": "ea07f91ecbf38507bd5f665a0f3da0767e2dd6404c4a911ba1d813f56c9e83d5"
     },
     {
       "file": "src/client/shared/api/mobileNativeTransport.ts",
-      "sha256": "9d8388927dc495ba53ca1753c9b501839dad9083dde01c897964fd5db6df2465"
+      "sha256": "1cabeaefad65f9d48a9fabdf0a3105e7739b27c96fd9258a5b305317c4a80a5f"
     },
     {
       "file": "src/client/shared/api/office-generation.ts",

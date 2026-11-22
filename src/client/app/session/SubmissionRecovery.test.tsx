@@ -41,6 +41,24 @@ function persist(key: string, text: string) {
 }
 
 describe('submission recovery after reload', () => {
+  it('keeps a partially configured goal pending even when its session already exists', async () => {
+    persist('pending-with-session:new', '继续之前的目标');
+    mocks.status.mockResolvedValueOnce({ status: 'pending', sessionId: 'partially-created' });
+    const confirmed = vi.fn();
+    render(
+      <SubmissionRecovery
+        submissionKey="pending-with-session:new"
+        busy={false}
+        onConfirmed={confirmed}
+        onAccepted={vi.fn()}
+      />
+    );
+    await waitFor(() => expect(mocks.status).toHaveBeenCalled());
+    expect(screen.queryByRole('button', { name: '打开会话' })).toBeNull();
+    expect(confirmed).not.toHaveBeenCalled();
+    expect(mocks.submit).not.toHaveBeenCalled();
+  });
+
   it('only reads on mount and opens an accepted Session without another submit', async () => {
     persist('reload-accepted:new', '原内容');
     mocks.status.mockResolvedValueOnce({ status: 'accepted', sessionId: 'session-confirmed' });

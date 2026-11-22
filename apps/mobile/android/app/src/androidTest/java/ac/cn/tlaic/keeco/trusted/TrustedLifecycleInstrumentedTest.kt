@@ -71,6 +71,30 @@ class TrustedLifecycleInstrumentedTest {
     }
 
     @Test
+    fun foregroundReopensOneQuarantinedHostAndPreservesOwner() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            assertEquals(TrustedHostHolder.Readiness.READY, awaitReady())
+            val owner = currentAccountId()
+            val first = TrustedHostHolder.getOrCreate(context()).host
+            // Exercise the same quarantine path as a failed async evaluation,
+            // without exposing a fault-injection hook in the shipped bridge.
+            val abortLane = TrustedQuickJsEngine::class.java.getDeclaredMethod("abortAsyncLane")
+            abortLane.isAccessible = true
+            abortLane.invoke(first.engine)
+            val deadline = android.os.SystemClock.elapsedRealtime() + 60000
+            while (TrustedHostHolder.currentReadiness() != TrustedHostHolder.Readiness.READY &&
+                android.os.SystemClock.elapsedRealtime() < deadline) Thread.sleep(50)
+            assertEquals(TrustedHostHolder.Readiness.READY, TrustedHostHolder.currentReadiness())
+            assertEquals(owner, currentAccountId())
+            val second = TrustedHostHolder.getOrCreate(context()).host
+            assertTrue(second !== first && first.isCloseStarted)
+            abortLane.invoke(second.engine)
+            assertEquals(TrustedHostHolder.Readiness.FAILED, TrustedHostHolder.currentReadiness())
+            assertTrue(TrustedHostHolder.getOrCreate(context()).host === second)
+        }
+    }
+
+    @Test
     fun startupConvergesToReadyWithoutBlockingTheUi() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { }

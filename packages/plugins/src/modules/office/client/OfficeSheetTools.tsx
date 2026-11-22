@@ -48,11 +48,13 @@ export function OfficeSheetTools({
   range,
   onFormula,
   formatActions,
+  clearFormatAction,
   alignmentAction,
   wrapAction,
   numberFormatAction
 }: {
   formatActions?: ReactNode;
+  clearFormatAction?: ReactNode;
   alignmentAction?: ReactNode;
   wrapAction?: ReactNode;
   numberFormatAction?: ReactNode;
@@ -303,7 +305,9 @@ export function OfficeSheetTools({
         </Dropdown>
         <OfficeSuiteToolbar section="history" session={session} zoom={100} onZoom={() => {}} />
         <OfficePendingCommand label={interfaceCopy('格式刷')} icon={PaintRoller} compact />
-        <OfficePendingCommand label={interfaceCopy('清除格式')} icon={Eraser} compact />
+        {clearFormatAction ?? (
+          <OfficePendingCommand label={interfaceCopy('清除格式')} icon={Eraser} compact />
+        )}
         <OfficeSheetInsertMenu range={range} />
         {formatActions}
         {showExtended ? extended : null}

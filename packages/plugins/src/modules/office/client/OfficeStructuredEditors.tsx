@@ -3194,6 +3194,32 @@ export function OfficeSheetEditor({
         range={selectedRange}
         onRange={setSelectedRange}
         onFormula={(cell, formula) => change(cell, formula)}
+        clearFormatAction={
+          <TextButton
+            type="text"
+            size="small"
+            aria-label={interfaceCopy('清除格式')}
+            title={interfaceCopy('清除单元格格式 · 保留内容')}
+            disabled={cellLocked || styleLocked}
+            onClick={() =>
+              setFormat({
+                bold: false,
+                italic: false,
+                underline: false,
+                strike: false,
+                wrapText: false,
+                fontSizePt: 11,
+                textColor: '#263445',
+                fillColor: 'transparent',
+                align: 'general',
+                vertical: 'bottom',
+                border: ''
+              })
+            }
+          >
+            <Eraser size={14} />
+          </TextButton>
+        }
         formatActions={
           <>
             <div className="office-sheet-font-actions">

@@ -1,6 +1,6 @@
 {
-  "release": "keeco-21c017c23242",
-  "sourceDigest": "21c017c23242094f2009975b9cd359d47dca6b2d3039a8efe2ff841d5a161528",
+  "release": "keeco-5afd8990d160",
+  "sourceDigest": "5afd8990d160e467be8121e064ca4f09fd6db42ff213d12c2aba952f8a14c620",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -5428,7 +5428,7 @@
     },
     {
       "file": "packages/client-ui/src/office.ts",
-      "sha256": "82ea9b1e82abc6a04c8e2c4d26100849296e4f873ce991dde5d61b127ad8c33f"
+      "sha256": "a104582edcb1d969c8cde539d2c23540e234588ee8c189dcf8cf9ec210585c7f"
     },
     {
       "file": "packages/client-ui/tsconfig.json",
@@ -16067,8 +16067,12 @@
       "sha256": "a1ed249ca2b595d2bed7adbf25fc32f30b6bc09295186502225ad8ab2ffcc6dc"
     },
     {
+      "file": "packages/plugins/src/modules/office/client/OfficeSheetTools.test.tsx",
+      "sha256": "0450935cbc06cbf690e3e3f7e6c9350216d9a2e48ddb1b59a6f29a6f07f6c49a"
+    },
+    {
       "file": "packages/plugins/src/modules/office/client/OfficeSheetTools.tsx",
-      "sha256": "0b832a9d93a3e4ddfef59d7aeff7d2e340faa9562ba10cca85a00a3ff079c7f2"
+      "sha256": "6c6d9044897854c8bfabf3b26e7d895faeae68c07bd458eeb80e3f8a38d80cfb"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeSlideThumbnails.test.tsx",
@@ -16108,7 +16112,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeStructuredEditors.tsx",
-      "sha256": "616813d0ff88a6c331ac2f1293d526c000e459eff139595766aab700b1dc15b1"
+      "sha256": "bc6b8abcd3f89a5ba217b8541514d2cfe032dfe8ee8ea1c4c918217a7fb370e5"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeStylePickers.test.tsx",

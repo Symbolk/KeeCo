@@ -1,0 +1,99 @@
+.model-routing {
+  display: grid;
+  gap: 20px;
+  max-width: 860px;
+  margin-inline: auto;
+  min-width: 0;
+}
+.model-routing h2,
+.model-routing h3,
+.model-routing p {
+  margin: 0;
+}
+.model-routing h2 {
+  font-size: 1.35rem;
+}
+.model-routing h3 {
+  font-size: 1rem;
+}
+.model-routing p,
+.model-routing small,
+.model-routing time {
+  color: var(--keeco-color-text-secondary);
+  line-height: 1.55;
+}
+.model-routing header,
+.model-routing-block {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.model-routing-block {
+  border: 1px solid var(--keeco-color-border);
+  border-radius: var(--ant-border-radius-lg);
+  padding: clamp(12px, 2vw, 20px);
+}
+.model-routing .model-routing-modes,
+.model-routing .model-routing-strategies {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.model-routing .model-routing-strategies {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.model-routing-threshold,
+.model-routing footer,
+.model-routing-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.model-routing-list,
+.model-routing-history {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.model-routing-list li,
+.model-routing-history li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  border-bottom: 1px solid var(--keeco-color-border);
+  padding-block: 8px;
+}
+.model-routing-list li[data-drop] {
+  box-shadow: inset 0 -2px var(--keeco-color-primary);
+  background: var(--ant-color-primary-bg);
+}
+.model-routing-rank {
+  color: var(--keeco-color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.model-routing-grip {
+  touch-action: none;
+  cursor: grab;
+}
+.model-routing-name,
+.model-routing-history li > div {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.model-routing-actions {
+  flex-wrap: nowrap;
+  gap: 0;
+}
+@media (max-width: 680px) {
+  .model-routing .model-routing-modes,
+  .model-routing .model-routing-strategies {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .model-routing-list li {
+    gap: 2px;
+  }
+}

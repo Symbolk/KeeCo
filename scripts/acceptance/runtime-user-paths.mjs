@@ -79,10 +79,10 @@ const config = configSchema.parse({
     localOrigin: origin,
     cookieName: `runtime_paths_${randomBytes(6).toString('hex')}`
   },
-  dev: { ui: { upstream: 'http://127.0.0.1:5173' } },
   logging: { level: 'error' }
 });
 const options = {
+  staticRoot: resolve('dist/client'),
   admissionRuns: true,
   hostKey: {
     id: 'runtime-paths',
@@ -222,9 +222,9 @@ try {
       )
     ).data;
   const large = await createModel('route-large', 0.01);
-  await createModel('route-small', 0.001);
+  const small = await createModel('route-small', 0.001);
   await api('/api/self/v1/models/default', { defaultModelId: large.id });
-  await page.goto(origin + '/settings?section=preferences');
+  await page.goto(origin + '/settings/models?tab=routing');
   const choose = async (name, text) => {
     const control = page.getByRole('combobox', { name, exact: true });
     await control.click();
@@ -233,14 +233,16 @@ try {
       .filter({ hasText: new RegExp(`^${text}$`) })
       .click();
   };
-  await choose('自动路由', '仅观察');
-  const candidates = page.getByRole('combobox', { name: '候选模型', exact: true });
-  await candidates.click();
-  await page
-    .locator('.ant-select-dropdown:visible .ant-select-item-option-content')
-    .filter({ hasText: /route-small/ })
-    .click();
-  await candidates.press('Escape');
+  await page.getByRole('radio', { name: '仅观察', exact: true }).check();
+  await page.getByRole('radio', { name: '按预计费用', exact: true }).check();
+  const addCandidate = async (name) => {
+    await page.getByRole('combobox', { name: '候选模型', exact: true }).click();
+    await page
+      .locator('.ant-select-dropdown:visible .ant-select-item-option-content')
+      .filter({ hasText: name })
+      .click();
+  };
+  await addCandidate('route-small');
   await page
     .getByRole('region', { name: '模型路由', exact: true })
     .getByRole('button', { name: '保存', exact: true })
@@ -278,7 +280,15 @@ try {
   };
   const tracedRun = await submit();
   assert.equal(seen.find((r) => r.stream)?.model, 'route-large');
-  await choose('自动路由', '自动');
+  await page.getByRole('radio', { name: '自动', exact: true }).check();
+  await page.getByRole('radio', { name: '按我的顺序', exact: true }).check();
+  await addCandidate('route-large');
+  const rows = page.locator('[data-routing-key]');
+  await rows.first().getByRole('button', { name: '下移' }).click();
+  assert.equal(await rows.first().getAttribute('data-routing-key'), large.id);
+  await rows.nth(1).getByRole('button', { name: '拖动调整顺序' }).dragTo(rows.first());
+  assert.equal(await rows.first().getAttribute('data-routing-key'), small.id);
+
   await page
     .getByRole('region', { name: '模型路由', exact: true })
     .getByRole('button', { name: '保存', exact: true })
@@ -528,8 +538,8 @@ try {
       )
     );
     await page.screenshot({ path: join(evidence, `memory-${width}.png`) });
-    await page.goto(origin + '/settings?section=preferences');
-    await page.getByRole('combobox', { name: '自动路由', exact: true }).waitFor();
+    await page.goto(origin + '/settings/models?tab=routing');
+    await page.getByRole('radio', { name: '自动', exact: true }).waitFor();
     assert.ok(
       await page.evaluate(
         () => globalThis.document.documentElement.scrollWidth <= globalThis.innerWidth + 1
@@ -595,16 +605,16 @@ try {
     '统一管理入口停用记忆后，读写/整理/调用记录拒绝且新调用不注入；从不可用页面可进入管理并恢复原数据'
   );
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.goto(origin + '/settings?section=preferences');
-  await page.getByRole('combobox', { name: '自动路由', exact: true }).waitFor();
+  await page.goto(origin + '/settings/models?tab=routing');
+  await page.getByRole('radio', { name: '自动', exact: true }).waitFor();
   const beforeState = await api('/api/v1/ui-plugins');
   assert.deepEqual(await api('/api/v1/ui-plugins'), beforeState);
   const enableRouting = await disablePlugin('model-routing');
   await api('/api/self/v1/models/routing', undefined, 503);
   await page.getByText('插件已停用或暂不可用').first().waitFor();
-  assert.equal(await page.getByRole('combobox', { name: '自动路由', exact: true }).count(), 0);
+  assert.equal(await page.getByRole('radio', { name: '自动', exact: true }).count(), 0);
   await enableRouting();
-  await page.getByRole('combobox', { name: '自动路由', exact: true }).waitFor();
+  await page.getByRole('radio', { name: '自动', exact: true }).waitFor();
   const afterState = await api('/api/v1/ui-plugins');
   assert.notEqual(
     beforeState.bindings.find((b) => b.pluginKey === 'keeco.model-routing').generation,

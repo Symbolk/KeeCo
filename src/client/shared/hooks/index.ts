@@ -2073,7 +2073,8 @@ export function useSelfExecutionModels(
       enabled ? requestedProviders.filter((_, index) => personalQueries[index]?.isSuccess) : []
     );
     for (const model of directory.data ?? []) {
-      if (loadedProviders.has(model.providerId)) continue;
+      if (!model.modelId.startsWith('connected/') && loadedProviders.has(model.providerId))
+        continue;
       // Connected resources use the scoped execution reference. Local rows carry
       // a catalog entity ID which is also the stored default and restored selection.
       const catalogId =

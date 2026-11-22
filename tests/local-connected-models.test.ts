@@ -299,6 +299,8 @@ it.each(['organization', 'personal'] as const)(
       modelOrigin: kind === 'organization' ? 'cloud-enterprise' : 'cloud-personal',
       modelAccessSource: kind === 'organization' ? 'enterprise' : 'account-authorized',
       providerId: 'actual-provider',
+      maxOutputTokens: 20,
+      contextLength: 40,
       name: 'Enterprise model',
       i18n: { defaultLocale: 'en', translations: { 'zh-CN': { name: '企业模型' } } },
       providerName: 'Provider'

@@ -722,9 +722,26 @@
 .office-ppt-table-size-grid > span:focus-visible {
   outline: 2px solid var(--app-primary, #7138df);
 }
-.office-ppt-table-menu > .office-pending-command {
+.office-ppt-table-size-grid > span.is-previewed button {
+  background: var(--app-primary-soft, rgba(113, 56, 223, 0.18));
+}
+.office-ppt-table-custom-toggle,
+.office-ppt-table-custom {
   padding-top: 6px;
   border-top: 1px solid var(--keeco-color-split);
+}
+.office-ppt-table-custom {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.office-ppt-table-custom label {
+  display: grid;
+  gap: 2px;
+  font-size: 12px;
+}
+.office-ppt-table-custom input {
+  width: 56px;
 }
 .office-ppt-start-toolbar .office-ppt-textbox-split > .office-ppt-split-arrow,
 .office-ppt-tool-row .office-ppt-textbox-split > .office-ppt-split-arrow {

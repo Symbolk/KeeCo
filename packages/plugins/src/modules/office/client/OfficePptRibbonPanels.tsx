@@ -103,6 +103,8 @@ export function OfficePptRibbonPanels({
   active,
   textBoxAction,
   imageAction,
+  tableAction,
+  chartAction,
   backgroundAction,
   presentDisabled,
   onPresent,
@@ -112,6 +114,8 @@ export function OfficePptRibbonPanels({
   active: string;
   textBoxAction?: ReactNode;
   imageAction?: ReactNode;
+  tableAction?: ReactNode;
+  chartAction?: ReactNode;
   backgroundAction?: ReactNode;
   presentDisabled: boolean;
   onPresent?: (fromStart: boolean) => void;
@@ -135,9 +139,9 @@ export function OfficePptRibbonPanels({
           {imageAction}
           <OfficePendingCommand label={interfaceCopy('音频')} icon={Music} />
           <OfficePendingCommand label={interfaceCopy('视频')} icon={Video} />
-          <OfficePptTableMenu />
+          {tableAction ?? <OfficePptTableMenu />}
           <OfficePendingCommand label={interfaceCopy('链接')} icon={Link} />
-          <OfficePptChartMenu />
+          {chartAction ?? <OfficePptChartMenu />}
           <OfficePendingCommand label={interfaceCopy('页脚')} icon={PanelBottom} />
         </>
       ) : null}

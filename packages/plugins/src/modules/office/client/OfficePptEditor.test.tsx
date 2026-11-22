@@ -1032,7 +1032,7 @@ it('allows keyboard browsing of shapes without editing and closes nested catalog
   await waitFor(() => expect(screen.queryByRole('region', { name: '形状库' })).toBeNull());
 });
 
-it('reuses horizontal text insertion from the split menu and keeps table browsing read-only', async () => {
+it('reuses horizontal text insertion from the split menu and inserts a table from the size grid', async () => {
   render(workspace());
   fireEvent.click(screen.getByRole('button', { name: '文本框更多选项' }));
   const directions = await screen.findByRole('group', { name: '文本框方向' });
@@ -1050,16 +1050,80 @@ it('reuses horizontal text insertion from the split menu and keeps table browsin
   fireEvent.click(screen.getByRole('tab', { name: '插入' }));
   fireEvent.click(screen.getByRole('button', { name: '表格' }));
   const grid = await screen.findByRole('group', { name: '表格大小预览' });
-  const first = within(grid).getByLabelText('1 列 1 行 · 此功能暂未接入');
+  const first = within(grid).getByLabelText('1 列 1 行');
   fireEvent.focus(first);
   fireEvent.keyDown(first, { key: 'ArrowDown' });
-  expect(document.activeElement).toBe(within(grid).getByLabelText('1 列 2 行 · 此功能暂未接入'));
+  expect(document.activeElement).toBe(within(grid).getByLabelText('1 列 2 行'));
   expect(session.apply).not.toHaveBeenCalled();
-  fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+  fireEvent.click(within(grid).getByRole('button', { name: '插入 3 列 2 行表格' }));
+  expect(session.apply).toHaveBeenCalledWith(expect.any(String), [
+    expect.objectContaining({
+      type: 'insertTable',
+      slideId: 'slide-1',
+      rows: 2,
+      columns: 3
+    })
+  ]);
   await waitFor(() =>
     expect(screen.getByRole('button', { name: '表格' }).getAttribute('aria-expanded')).toBe('false')
   );
-  expect(document.activeElement).toBe(screen.getByRole('button', { name: '表格' }));
+});
+
+it('inserts a table with custom rows and columns', async () => {
+  render(workspace());
+  fireEvent.click(screen.getByRole('tab', { name: '插入' }));
+  fireEvent.click(screen.getByRole('button', { name: '表格' }));
+  await screen.findByRole('group', { name: '表格大小预览' });
+  fireEvent.click(screen.getByRole('button', { name: '自定义行列数' }));
+  fireEvent.change(screen.getByRole('spinbutton', { name: '表格行数' }), {
+    target: { value: '6' }
+  });
+  fireEvent.change(screen.getByRole('spinbutton', { name: '表格列数' }), {
+    target: { value: '4' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: '插入自定义表格' }));
+  expect(session.apply).toHaveBeenCalledWith(expect.any(String), [
+    expect.objectContaining({
+      type: 'insertTable',
+      slideId: 'slide-1',
+      rows: 6,
+      columns: 4
+    })
+  ]);
+});
+
+it('inserts a native chart through the composer from the chart menu', async () => {
+  render(workspace());
+  fireEvent.click(screen.getByRole('tab', { name: '插入' }));
+  fireEvent.click(screen.getByRole('button', { name: '图表' }));
+  const composer = await screen.findByRole('region', { name: '插入图表' });
+  await selectOption(within(composer).getByLabelText('图表类型'), '饼图');
+  fireEvent.change(within(composer).getByLabelText('图表分类'), {
+    target: { value: 'A，B，C' }
+  });
+  fireEvent.change(within(composer).getByLabelText('系列 1 名称'), {
+    target: { value: '销量' }
+  });
+  fireEvent.change(within(composer).getByLabelText('系列 1 数值'), {
+    target: { value: '10，20，30' }
+  });
+  fireEvent.change(within(composer).getByLabelText('系列 2 名称'), { target: { value: '库存' } });
+  fireEvent.change(within(composer).getByLabelText('系列 2 数值'), {
+    target: { value: '4，5，6' }
+  });
+  fireEvent.click(within(composer).getByRole('button', { name: '插入图表' }));
+  expect(session.apply).toHaveBeenCalledWith(expect.any(String), [
+    expect.objectContaining({
+      type: 'insertChart',
+      slideId: 'slide-1',
+      chartType: 'pie',
+      categories: ['A', 'B', 'C'],
+      series: [
+        { name: '销量', values: [10, 20, 30] },
+        { name: '库存', values: [4, 5, 6] }
+      ]
+    })
+  ]);
 });
 
 it('shows new comments in the object toolbar only after selection and hides them while editing text', async () => {

@@ -137,6 +137,8 @@ export function OfficePptAdvancedTools({
   insertActions,
   imageAction,
   textBoxAction,
+  tableAction,
+  chartAction,
   fontTools,
   paragraphActions,
   alignmentActions,
@@ -155,6 +157,8 @@ export function OfficePptAdvancedTools({
   insertActions?: ReactNode;
   imageAction?: ReactNode;
   textBoxAction?: ReactNode;
+  tableAction?: ReactNode;
+  chartAction?: ReactNode;
   fontTools?: ReactNode;
   paragraphActions?: ReactNode;
   alignmentActions?: ReactNode;
@@ -180,10 +184,10 @@ export function OfficePptAdvancedTools({
       {imageAction}
       <OfficePendingCommand label={interfaceCopy('音频')} icon={Music} />
       <OfficePendingCommand label={interfaceCopy('视频')} icon={Video} />
-      <OfficePptTableMenu inline />
+      {tableAction ?? <OfficePptTableMenu inline />}
       <OfficePendingCommand label={interfaceCopy('链接')} icon={Link} />
       <OfficePendingCommand label={interfaceCopy('页脚')} icon={PanelBottom} />
-      <OfficePptChartMenu inline />
+      {chartAction ?? <OfficePptChartMenu inline />}
     </div>
   );
   return (
@@ -263,6 +267,8 @@ export function OfficePptAdvancedTools({
                 active={activeTab}
                 textBoxAction={textBoxAction}
                 imageAction={imageAction}
+                tableAction={tableAction}
+                chartAction={chartAction}
                 backgroundAction={backgroundAction}
                 presentDisabled={locked || Boolean(session.dirty) || !onPresent}
                 onPresent={onPresent}

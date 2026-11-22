@@ -63,7 +63,11 @@ import {
 import { OfficePptScene } from './OfficePptScene';
 import { replaceSvgDraftText } from './officePptTextLayout';
 import { OfficeChartComposer } from './OfficeChartComposer';
-import { OfficePptTextBoxTools } from './OfficePptInsertMenus';
+import {
+  OfficePptTextBoxTools,
+  OfficePptTableMenu,
+  OfficePptChartMenu
+} from './OfficePptInsertMenus';
 import { OfficePptFontTools } from './OfficePptFontTools';
 import { OfficePptCharacterSpacing } from './OfficePptCharacterSpacing';
 import { OfficePptLineSpacing } from './OfficePptLineSpacing';
@@ -1081,6 +1085,44 @@ export function OfficePptEditor({
       }
     />
   );
+  const tableAction = (
+    <OfficePptTableMenu
+      disabled={locked}
+      onInsert={(rows, columns) =>
+        add({
+          type: 'insertTable',
+          slideId: slide.slideId,
+          clientRef: createClientCorrelationToken(),
+          rows,
+          columns,
+          xEmu: Math.round(pageWidth * 0.15),
+          yEmu: Math.round(pageHeight * 0.25),
+          cxEmu: Math.round(pageWidth * 0.7),
+          cyEmu: Math.round(pageHeight * 0.5)
+        })
+      }
+    />
+  );
+  const chartAction = (
+    <OfficePptChartMenu
+      disabled={locked}
+      onInsert={(draft) =>
+        add({
+          type: 'insertChart',
+          slideId: slide.slideId,
+          clientRef: createClientCorrelationToken(),
+          chartType: draft.chartType,
+          ...(draft.title ? { title: draft.title } : {}),
+          categories: draft.categories,
+          series: draft.series,
+          xEmu: Math.round(pageWidth * 0.15),
+          yEmu: Math.round(pageHeight * 0.2),
+          cxEmu: Math.round(pageWidth * 0.7),
+          cyEmu: Math.round(pageHeight * 0.6)
+        })
+      }
+    />
+  );
   const imageAction = (
     <>
       <FilePicker
@@ -1788,6 +1830,8 @@ export function OfficePptEditor({
         }
         imageAction={imageAction}
         textBoxAction={textBoxAction}
+        tableAction={tableAction}
+        chartAction={chartAction}
         insertActions={
           <>
             {textBoxAction}

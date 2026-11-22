@@ -90,3 +90,35 @@ it('merges and centres the selected range through mergeCells plus a centre range
   });
   vi.unstubAllGlobals();
 });
+
+it('renders a supplied vertical-alignment control instead of the pending placeholder', () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  render(
+    <OfficeSheetTools
+      session={{ capabilities: {} } as unknown as OfficeSession}
+      sheet={{ sheetId: 's1', name: '数据', rowCount: 4, cells: [] }}
+      activeCell="A1"
+      range="A1"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+      verticalAction={<button type="button" aria-label="单元格垂直对齐" />}
+    />
+  );
+  const vertical = screen.getByRole('button', { name: '单元格垂直对齐' });
+  expect(vertical.closest('.office-pending-command')).toBeNull();
+  expect(screen.queryByRole('button', { name: '垂直对齐' })).toBeNull();
+  vi.unstubAllGlobals();
+});

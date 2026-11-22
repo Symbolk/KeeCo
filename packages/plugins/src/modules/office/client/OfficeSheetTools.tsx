@@ -50,12 +50,14 @@ export function OfficeSheetTools({
   formatActions,
   clearFormatAction,
   alignmentAction,
+  verticalAction,
   wrapAction,
   numberFormatAction
 }: {
   formatActions?: ReactNode;
   clearFormatAction?: ReactNode;
   alignmentAction?: ReactNode;
+  verticalAction?: ReactNode;
   wrapAction?: ReactNode;
   numberFormatAction?: ReactNode;
   session: OfficeSession;
@@ -192,6 +194,7 @@ export function OfficeSheetTools({
   const extended = (
     <OfficeSheetExtendedTools
       alignmentAction={alignmentAction}
+      verticalAction={verticalAction}
       wrapAction={wrapAction}
       numberFormatAction={numberFormatAction}
       mergeAction={

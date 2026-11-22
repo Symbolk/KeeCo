@@ -54,7 +54,10 @@ import {
   Table2,
   Grid2X2,
   Underline,
-  WrapText
+  WrapText,
+  AlignVerticalJustifyEnd,
+  ArrowUpToLine,
+  ArrowDownToLine
 } from 'lucide-react';
 import {
   useContext,
@@ -3383,6 +3386,51 @@ export function OfficeSheetEditor({
                 <AlignLeft size={14} />
               )}
               <ChevronDown size={12} />
+            </TextButton>
+          </Dropdown>
+        }
+        verticalAction={
+          <Dropdown
+            trigger={['click']}
+            destroyOnHidden
+            menu={{
+              selectable: true,
+              selectedKeys: [format.vertical || 'bottom'],
+              items: [
+                {
+                  key: 'top',
+                  label: interfaceCopy('顶端对齐'),
+                  icon: <ArrowUpToLine size={14} />
+                },
+                {
+                  key: 'center',
+                  label: interfaceCopy('居中对齐'),
+                  icon: <AlignVerticalJustifyEnd size={14} />
+                },
+                {
+                  key: 'bottom',
+                  label: interfaceCopy('底端对齐'),
+                  icon: <ArrowDownToLine size={14} />
+                }
+              ],
+              onClick: ({ key }) => setFormat({ vertical: key })
+            }}
+          >
+            <TextButton
+              type="text"
+              size="small"
+              aria-label={interfaceCopy('单元格垂直对齐')}
+              title={interfaceCopy('垂直对齐')}
+              disabled={cellLocked || styleLocked}
+            >
+              {format.vertical === 'top' ? (
+                <ArrowUpToLine size={14} />
+              ) : format.vertical === 'center' ? (
+                <AlignVerticalJustifyEnd size={14} />
+              ) : (
+                <ArrowDownToLine size={14} />
+              )}
+              <ChevronDown size={10} />
             </TextButton>
           </Dropdown>
         }

@@ -16,11 +16,13 @@ import { officeSheetMenuLayout } from './officeSheetMenus';
 /** Reference order; slots preserve the existing editor's selection-bound commands. */
 export function OfficeSheetExtendedTools({
   alignmentAction,
+  verticalAction,
   wrapAction,
   mergeAction,
   numberFormatAction
 }: {
   alignmentAction?: ReactNode;
+  verticalAction?: ReactNode;
   wrapAction?: ReactNode;
   mergeAction: ReactNode;
   numberFormatAction?: ReactNode;
@@ -38,15 +40,17 @@ export function OfficeSheetExtendedTools({
       </div>
       <div className="office-sheet-extended-group">
         {alignmentAction}
-        <PendingOptions
-          label={interfaceCopy('垂直对齐')}
-          icon={AlignVerticalJustifyEnd}
-          options={[
-            interfaceCopy('顶端对齐'),
-            interfaceCopy('居中对齐'),
-            interfaceCopy('底端对齐')
-          ]}
-        />
+        {verticalAction ?? (
+          <PendingOptions
+            label={interfaceCopy('垂直对齐')}
+            icon={AlignVerticalJustifyEnd}
+            options={[
+              interfaceCopy('顶端对齐'),
+              interfaceCopy('居中对齐'),
+              interfaceCopy('底端对齐')
+            ]}
+          />
+        )}
         <PendingOptions
           label={interfaceCopy('文字方向')}
           icon={ALargeSmall}

@@ -4338,6 +4338,7 @@
   "下载文件": "Download file",
   "文件下载失败，请重试。": "Unable to download file. Try again.",
   "执行记录读取失败": "Unable to read execution history",
+  "单元格垂直对齐": "Cell vertical alignment",
   "项目执行记录": "Project execution history",
   "执行记录分页": "Execution history pagination",
   "较新记录": "Newer records",

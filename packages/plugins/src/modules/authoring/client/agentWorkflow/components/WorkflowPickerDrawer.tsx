@@ -4,7 +4,6 @@ import { App, Button, Drawer, Empty, Space, Tabs, Typography } from '@keeco/comp
 import { Copy, GitBranch, Pencil, Plus } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ApiError } from '@keeco/shared/api';
 import { type Workflow } from '@keeco/shared/api/types/workflow';
 import {
   useCreateWorkflow,
@@ -50,7 +49,7 @@ export interface WorkflowPickerDrawerProps {
   disabled?: boolean;
   workflowEditorHref?: (workflowId?: string) => string;
   onClose: () => void;
-  onSelect: (workflowId: string) => void;
+  onSelect: (workflowId: string) => void | Promise<void>;
 }
 
 function buildTemplateSpec(kind: WorkflowTemplateKind, name: string) {
@@ -110,11 +109,20 @@ export function WorkflowPickerDrawer({
     navigate(workflowEditorHref(workflowId));
   }
 
-  function selectWorkflow(workflow: Workflow) {
+  async function selectWorkflow(workflow: Workflow, fromTemplate = false) {
     if (disabled) return;
-    onSelect(workflow.id);
-    void message.success(`已选用工作流「${workflowDisplayName(workflow)}」`);
+    try {
+      await onSelect(workflow.id);
+    } catch (error) {
+      if (fromTemplate) setTab('owned');
+      void message.error(error instanceof Error ? error.message : '绑定工作流失败');
+      return;
+    }
+    void message.success(
+      fromTemplate ? '已从模板创建工作流并绑定' : `已选用工作流「${workflowDisplayName(workflow)}」`
+    );
     onClose();
+    if (fromTemplate && workflowEditorHref) navigate(workflowEditorHref(workflow.id));
   }
 
   async function copyTemplate(kind: WorkflowTemplateKind) {
@@ -126,16 +134,11 @@ export function WorkflowPickerDrawer({
         name,
         spec: buildTemplateSpec(kind, name)
       });
-      void message.success('已从模板创建工作流并绑定');
-      onSelect(workflow.id);
-      onClose();
-      if (workflowEditorHref) navigate(workflowEditorHref(workflow.id));
+      await selectWorkflow(workflow, true);
     } catch (error) {
-      if (error instanceof ApiError) {
-        void message.error(error.message || '从模板创建失败');
-        return;
-      }
-      void message.error((error as Error).message || '从模板创建失败');
+      void message.error(
+        error instanceof Error && error.message ? error.message : '从模板创建失败'
+      );
     } finally {
       setCreatingTemplate(undefined);
     }
@@ -144,7 +147,7 @@ export function WorkflowPickerDrawer({
   return (
     <Drawer
       open={open}
-      onClose={onClose}
+      onClose={disabled || createWorkflow.isPending ? undefined : onClose}
       title={interfaceCopy('添加工作流')}
       overlaySize="standard"
       destroyOnHidden
@@ -152,7 +155,7 @@ export function WorkflowPickerDrawer({
         <Button
           color="primary"
           icon={<Plus size={14} />}
-          disabled={disabled}
+          disabled={disabled || createWorkflow.isPending}
           hidden={!workflowEditorHref}
           onClick={() => openWorkspace()}
         >
@@ -181,13 +184,16 @@ export function WorkflowPickerDrawer({
                     <Button
                       color="primary"
                       icon={<Plus size={14} />}
-                      disabled={disabled}
+                      disabled={disabled || createWorkflow.isPending}
                       hidden={!workflowEditorHref}
                       onClick={() => openWorkspace()}
                     >
                       {interfaceCopy('新建工作流')}
                     </Button>
-                    <Button disabled={disabled} onClick={() => setTab('market')}>
+                    <Button
+                      disabled={disabled || createWorkflow.isPending}
+                      onClick={() => setTab('market')}
+                    >
                       {interfaceCopy('模板市场')}
                     </Button>
                   </Space>
@@ -210,9 +216,9 @@ export function WorkflowPickerDrawer({
                           <ControlButton
                             htmlType="button"
                             className="agent-workflow-picker-select"
-                            disabled={disabled}
+                            disabled={disabled || createWorkflow.isPending}
                             title={description ? `${title} — ${description}` : title}
-                            onClick={() => selectWorkflow(workflow)}
+                            onClick={() => void selectWorkflow(workflow)}
                           >
                             <span className="agent-workflow-picker-copy">
                               <strong>{title}</strong>
@@ -237,7 +243,7 @@ export function WorkflowPickerDrawer({
                             type="text"
                             size="small"
                             icon={<Pencil size={14} />}
-                            disabled={disabled || !workflowEditorHref}
+                            disabled={disabled || createWorkflow.isPending || !workflowEditorHref}
                             onClick={() => openWorkspace(workflow.id)}
                           >
                             {interfaceCopy('编辑')}

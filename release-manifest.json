@@ -1,6 +1,6 @@
 {
-  "release": "keeco-547990c32be9",
-  "sourceDigest": "547990c32be9d878c514ea0f19427b0b61dc5302ee411455537d4e04dbfd95fd",
+  "release": "keeco-5cad9211e722",
+  "sourceDigest": "5cad9211e7223d7247f013a4954cf7b1572252351cd36023a7be023bf00006fe",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -11568,11 +11568,11 @@
     },
     {
       "file": "packages/plugins/src/modules/authoring/client/agentWorkflow/components/PluginConfigSection.test.tsx",
-      "sha256": "36c671e51f823877733cd95d0719112ffa9eb0ca9bbdb0785faf72417057b91f"
+      "sha256": "c2c3b64fc04b742548e785775527b287812a743d88c53fe9fa94316c51e38cea"
     },
     {
       "file": "packages/plugins/src/modules/authoring/client/agentWorkflow/components/PluginConfigSection.tsx",
-      "sha256": "273f7d623b54fb2ab8c5f63a9606ab5b014cbd4e44aa2c656dec05e81f935460"
+      "sha256": "a85984098f164eb71f3e44d357d58056e118ea2302ca22dc32765eb534e1753d"
     },
     {
       "file": "packages/plugins/src/modules/authoring/client/agentWorkflow/components/PublishAgentModal.test.tsx",
@@ -11624,7 +11624,7 @@
     },
     {
       "file": "packages/plugins/src/modules/authoring/client/agentWorkflow/components/WorkflowPickerDrawer.tsx",
-      "sha256": "de9bfd0083484ffb9bb58f048975d62673e37213cf818588d1fc84bded2518fd"
+      "sha256": "8837e3f06ccf8b1b946ff4c588263af4e03c75857a068b60ad73ec11b821f331"
     },
     {
       "file": "packages/plugins/src/modules/authoring/client/agentWorkflow/components/WorkflowReleaseDrawer.test.tsx",

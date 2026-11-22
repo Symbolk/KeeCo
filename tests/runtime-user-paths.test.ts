@@ -175,7 +175,10 @@ it('routes authorized enterprise models by scoped identity, saved order and adve
   rows = [baseline, tooSmall];
   await expect(decide('auto')).rejects.toThrow();
   expect((await decide('after-revocation'))?.key).toBe(baseline.modelId);
-  expect((await save(2, 'off')).statusCode).toBe(200);
+  expect((await save(2, 'auto', [baseline.modelId, partial.modelId])).statusCode).toBe(200);
+  expect((await decide('saved-with-retired-candidate'))?.key).toBe(baseline.modelId);
+  expect((await save(3, 'auto', ['unrelated-revoked-key'])).statusCode).toBe(409);
+  expect((await save(3, 'off', [partial.modelId])).statusCode).toBe(200);
 });
 
 it('persists model routing, honors observation/explicit modes, deduplicates and rechecks revocation', async () => {

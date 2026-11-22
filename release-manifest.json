@@ -1,6 +1,6 @@
 {
-  "release": "keeco-107d9fb86d8f",
-  "sourceDigest": "107d9fb86d8f9b6e830af1f48236e197792d26786df507bf19a5e33f1d382c1b",
+  "release": "keeco-55500a883a8d",
+  "sourceDigest": "55500a883a8d266cd49fae971526bfe00acb91507677de3e7adb173a1733967a",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -92,7 +92,7 @@
     },
     {
       "file": "apps/api/src/agent-platform.ts",
-      "sha256": "82a661ebb89390bfc436bc885b398c2bd2fbaf132d4feaf4acdbd074a5243779"
+      "sha256": "f9ad21bd0878a9759373b8a820eff4dc299a8dd5408690c00a1b8d21416ce155"
     },
     {
       "file": "apps/api/src/agent-plugin-resolutions.ts",
@@ -128,7 +128,7 @@
     },
     {
       "file": "apps/api/src/app.ts",
-      "sha256": "528338db2fb18de11e2394c8f22af1bf0fa2a487caf41605c28109629461fc21"
+      "sha256": "06967785e7e0c1498c4fd5e555bc8da1ff6f8955c8637f8881ba6503e9a4f2df"
     },
     {
       "file": "apps/api/src/application-host-speech.ts",
@@ -425,6 +425,10 @@
     {
       "file": "apps/api/src/documentation.ts",
       "sha256": "e6a717b17b142619107ce3b547f31e53bdb1327303715dc36c39eb818475f9df"
+    },
+    {
+      "file": "apps/api/src/draft-model-catalog.ts",
+      "sha256": "afaf3fbe275b1269bcb83c45b81c6d3e0ffbe35dce14fb3f01175835cae49422"
     },
     {
       "file": "apps/api/src/enterprise-access.ts",
@@ -816,7 +820,7 @@
     },
     {
       "file": "apps/api/src/local-agents.ts",
-      "sha256": "bf06a7fdd55769538d584778e4798e1051536e5b7ce08961b1472ee191fcac46"
+      "sha256": "b35f852987dbba71527e1b6488219c3ba6fc8ea6d31c9a8834004c1fa06d8f6f"
     },
     {
       "file": "apps/api/src/local-ako-store.ts",
@@ -1236,7 +1240,7 @@
     },
     {
       "file": "apps/api/src/local-workflows.ts",
-      "sha256": "a84902c94cd0286e90459e7f3d0e79b1b4e201f1b89c59e567906d652d8c80d7"
+      "sha256": "4effd5f50280e110c8399e74c0d4946cf736b1fd887f37275b16deec10c7dacd"
     },
     {
       "file": "apps/api/src/local-workspace-profile.ts",
@@ -1344,7 +1348,7 @@
     },
     {
       "file": "apps/api/src/model-routing.ts",
-      "sha256": "02cdd5fb5b07c3d50f3bd3107152553ab882c3a6f0eb6a52bb946221b989ee8b"
+      "sha256": "1a0c3890e7509237c5c7a5a2ca40ff42bd8bfdd9eb38bb550d30e56ca441419e"
     },
     {
       "file": "apps/api/src/model-store-authority.ts",
@@ -2224,7 +2228,7 @@
     },
     {
       "file": "apps/api/src/workflows.ts",
-      "sha256": "b4eeeccabebc322bd73449351d184ca6acf8ebb0360feb5b3ad23e9325118d3f"
+      "sha256": "58425b48b505a7cda7ee8bd8d9f27c19af1879c847b7ec0f4d7fd269fdd47bd2"
     },
     {
       "file": "apps/api/src/workspace-search-plugins.ts",
@@ -11396,7 +11400,7 @@
     },
     {
       "file": "packages/plugins/src/modules/authoring/client/agentWorkflow/AgentWorkflowAuthoring.tsx",
-      "sha256": "f387a9e1ed86708a0aaad2c65b64078ec8edb6f5ef0af3b3b807d12cd7d17604"
+      "sha256": "bad08bcf82ac89a803efb31b3b1481a550836706e1345195b0f72ef50251c7d5"
     },
     {
       "file": "packages/plugins/src/modules/authoring/client/agentWorkflow/agentWorkflowAuthoring.css",
@@ -11428,7 +11432,7 @@
     },
     {
       "file": "packages/plugins/src/modules/authoring/client/agentWorkflow/canvas/FlowgramNodeConfiguration.tsx",
-      "sha256": "f57c3d4f2aae673291f6d6e2aad840a1b1219557ac5529bd9a4ee4b77bed3773"
+      "sha256": "87d45e6b40e7c87697098066d1248edb855c281310758d24740b019afac5a077"
     },
     {
       "file": "packages/plugins/src/modules/authoring/client/agentWorkflow/canvas/FlowgramNodeForm.tsx",
@@ -11520,7 +11524,7 @@
     },
     {
       "file": "packages/plugins/src/modules/authoring/client/agentWorkflow/components/AgentDebugSession.tsx",
-      "sha256": "2a36bf98df19dc03bc22b2829f6ca9cf57763c70431b1f2f22c5436c416420a5"
+      "sha256": "b0443ed11faba0536b7494a39f92ae9faafced98ac372a63469b3a1f54b7d525"
     },
     {
       "file": "packages/plugins/src/modules/authoring/client/agentWorkflow/components/AgentDraftConversation.tsx",
@@ -11540,7 +11544,7 @@
     },
     {
       "file": "packages/plugins/src/modules/authoring/client/agentWorkflow/components/ConversationalConfigPanel.tsx",
-      "sha256": "035ca37408cbbeb85c181aaabe0d7c7cf3272226232ab00125602be05c0f1758"
+      "sha256": "ec1966a596d62896aa2e732e64556b73c87905f36bebc15337960ad774ed4867"
     },
     {
       "file": "packages/plugins/src/modules/authoring/client/agentWorkflow/components/ConversationalStudioLayout.tsx",
@@ -11712,7 +11716,7 @@
     },
     {
       "file": "packages/plugins/src/modules/authoring/client/agentWorkflow/model/conversationalTemplate.ts",
-      "sha256": "7700b126de236ede42ce8d97a04998136dfbd698741825eeca6298e9848d3b17"
+      "sha256": "0e83914026581c755b8eb819f1af2fb3a466c07c1dfc945f496ef110e2689083"
     },
     {
       "file": "packages/plugins/src/modules/authoring/client/agentWorkflow/model/pluginInstallationLabel.ts",
@@ -15476,7 +15480,7 @@
     },
     {
       "file": "packages/plugins/src/modules/model-routing/client/ModelRoutingSettings.tsx",
-      "sha256": "8f1946d518f3ded51fe9cc0fee49c3146c9c55dd4548691cea6172a1f97f1852"
+      "sha256": "5596fb485b99ac6487feffd85a6b6f93f5f213349d5cc1ece390c7478766dcdc"
     },
     {
       "file": "packages/plugins/src/modules/model-routing/client/index.tsx",
@@ -24420,7 +24424,7 @@
     },
     {
       "file": "src/client/app/session/SessionComposerAdapter.tsx",
-      "sha256": "8379f9b80e7a3ccb83377fe26bb45f82b2954209ef5641db19cd4abebe0022ee"
+      "sha256": "f9bd8a9911b802f47abf34cf208f295de77a3d9047dddb4272caf28820fb204b"
     },
     {
       "file": "src/client/app/session/SessionComposerInput.test.tsx",
@@ -25856,7 +25860,7 @@
     },
     {
       "file": "src/client/components/advanced/AgentInputComposer.tsx",
-      "sha256": "5390180d5524a494a68d6a091313b50760198a97057fb3a4c2683adae880ce11"
+      "sha256": "3929a74822b06642b8ca6d00d0e9f7ccdac30b623fc97cf05fb150f1a1d16863"
     },
     {
       "file": "src/client/components/advanced/AgentInputComposer.voice.test.tsx",
@@ -28048,7 +28052,7 @@
     },
     {
       "file": "src/client/shared/api/types/agentLifecycle.ts",
-      "sha256": "2a205f4aea9d22160e683aac52d76a8a01508fb623428c74f0b3a7c0b8cfbe39"
+      "sha256": "428f9780b971b1fb098e4ab6d98cf2ee72c4dbba16d6a599cbe13aad3a35d720"
     },
     {
       "file": "src/client/shared/api/types/agents.ts",
@@ -28168,7 +28172,7 @@
     },
     {
       "file": "src/client/shared/api/types/workflow.ts",
-      "sha256": "681d7512bf3e52433edb0690e77eee60ee907da913f0539bdf4a271fc2eef213"
+      "sha256": "a2522093e9bc71d8d1601de4aa42706097e17309448b155ab886dd8ade53a123"
     },
     {
       "file": "src/client/shared/api/types/workflowInstallations.ts",
@@ -29236,11 +29240,11 @@
     },
     {
       "file": "src/client/shared/hooks/composerModels.test.tsx",
-      "sha256": "d14d868d9012781da2d8dece8b06fecad91ac5aa1063ececa87a50d358fd8bfd"
+      "sha256": "3c644f42282a6dd776dda4ec28ca4834ddbc4cdd1484fd65ab13b14fcf233fdc"
     },
     {
       "file": "src/client/shared/hooks/index.ts",
-      "sha256": "adfa69913a79420e44b6b068c639679033cb3af5eb85675475280e17de01f4c5"
+      "sha256": "e570ca52a98ea0c675837e82bd35775b2f45937ab18afe4c11a7f6bf955a281b"
     },
     {
       "file": "src/client/shared/hooks/notificationsIdentity.test.tsx",
@@ -29472,11 +29476,11 @@
     },
     {
       "file": "src/client/shared/locales/interface-en-US.json",
-      "sha256": "929981ca19ed4d1ffc62314c2853251884911d5989a03131243a4ae51a8d7854"
+      "sha256": "226939b03e1de6de897be049e8ee34b9efb17e2080d555abe99f2c68f5d6d236"
     },
     {
       "file": "src/client/shared/locales/interface-zh-CN.json",
-      "sha256": "170108e176efdd28f96b5ea66b2a3573916ef8426465f9b04809c3c185591ec8"
+      "sha256": "b681f1834e823f35c5e57899ba35f4a891939b08e5ae6063da5e994f72f3e21e"
     },
     {
       "file": "src/client/shared/locales/ja-JP.json",

@@ -262,10 +262,14 @@ export async function mountModelRouting(options: {
     '/api/self/v1/models/routing',
     handle(async (actor, request) => {
       const input = modelRoutingSettingsSchema.parse(request.body);
-      const models = await options.models(actor);
+      const owner = personalDataOwnerId(actor);
+      const [models, stored] = await Promise.all([options.models(actor), store.read(owner)]);
+      // A retired candidate is inert at dispatch. Preserve an existing entry
+      // when saving preferences without accepting new unauthorized identifiers.
       if (
-        input.mode !== 'off' &&
-        input.candidates.some((key) => !models.some((m) => routingKey(m) === key))
+        input.candidates.some(
+          (key) => !stored.candidates.includes(key) && !models.some((m) => routingKey(m) === key)
+        )
       )
         throw new Error('model_not_authorized');
       if (input.mode !== 'off' && !input.candidates.length)
@@ -277,7 +281,7 @@ export async function mountModelRouting(options: {
       }
       if (!options.context.get('modelRouting')?.available)
         throw new Error('model_routing_unavailable');
-      await store.save(personalDataOwnerId(actor), input);
+      await store.save(owner, input);
       return view(actor);
     })
   );

@@ -550,6 +550,7 @@ export interface AgentInputComposerProps {
   modelsError?: string;
   /** The directory loaded, but the current selection cannot run. */
   modelUnavailableReason?: string;
+  modelExpired?: boolean;
   /** Let a parent handle submission when the model catalog requires an action such as login. */
   allowSubmitWithModelError?: boolean;
   onModelsReload?: () => void;
@@ -626,6 +627,7 @@ export function AgentInputComposer({
   modelsLoading = false,
   modelsError,
   modelUnavailableReason,
+  modelExpired,
   allowSubmitWithModelError = false,
   onModelsReload,
   onModelsConfigure,
@@ -1113,7 +1115,11 @@ export function AgentInputComposer({
   ]);
   const selectedModel =
     selectedModelOption?.label ??
-    (modelId === 'auto' ? interfaceCopy('自动选择') : (personalModelReference?.[2] ?? modelId));
+    (modelExpired
+      ? interfaceCopy('模型')
+      : modelId === 'auto'
+        ? interfaceCopy('自动选择')
+        : (personalModelReference?.[2] ?? modelId));
   const selectedModelSource = models.find(
     (model) => (model.modelCatalogId || model.modelId) === effectiveModelId
   );
@@ -3965,6 +3971,11 @@ export function AgentInputComposer({
                 </div>
               </ComposerPalettePortal>
             ) : null}
+            {enabled.model && modelExpired && (
+              <div className="agent-home-model-error" role="status">
+                {interfaceCopy('模型已失效')}
+              </div>
+            )}
             {actionLayout !== 'single' && unavailableCommand && (
               <div className="agent-home-model-error" role="status">
                 {interfaceCopy('此指令已停用或暂不可用，请在插件管理中检查状态。')}

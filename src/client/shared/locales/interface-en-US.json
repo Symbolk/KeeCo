@@ -1,4 +1,6 @@
 {
+  "路由会自动跳过此候选。": "Routing skips this candidate.",
+  "模型已失效": "Model unavailable",
   "缺少默认模型能力，路由会跳过：{{features}}": "Routing skips this model because it lacks these default-model capabilities: {{features}}",
   "缺少可比较报价，将沿用有报价的模型或默认模型。": "No comparable price. Cost routing uses a priced candidate or the default.",
   "工作模式": "Operating mode",

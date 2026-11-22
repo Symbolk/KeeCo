@@ -2165,8 +2165,32 @@ export function useSelfExecutionModels(
     void qc.invalidateQueries({ queryKey: providerQueryKey(providerId), exact: true });
   }
 
+  const selected = data.find(
+    (model) => (model.modelCatalogId || model.modelId) === selectedModelId
+  );
+  const personalProviderId = selectedModelId?.startsWith('personal/')
+    ? selectedModelId.split('/')[1]
+    : undefined;
+  const provider = personalProviders.find((p) => p.id === personalProviderId);
+  const complete =
+    directory.isSuccess &&
+    !directory.isFetching &&
+    (!enabled ||
+      selectedModelId?.startsWith('connected/') ||
+      (providers.isSuccess &&
+        !providers.isFetching &&
+        (personalProviderId
+          ? !provider ||
+            (provider.modelsLoaded && !provider.loading && !provider.error && !provider.warning)
+          : selectedCatalog.isSuccess && !selectedCatalog.isFetching)));
   return {
     ...directory,
+    selectedModelUnavailable: Boolean(
+      selectedModelId &&
+      selectedModelId !== 'auto' &&
+      complete &&
+      (!selected || selected.unavailableReason)
+    ),
     data: directory.data || enabled ? data.map(displayAsset) : undefined,
     providers: personalProviders,
     providersError: enabled && providers.isError ? '个人供应商加载失败' : undefined,

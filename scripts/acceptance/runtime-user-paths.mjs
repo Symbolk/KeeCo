@@ -1,4 +1,4 @@
-/* global document, innerWidth */
+/* global document, innerWidth, window */
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
@@ -780,6 +780,93 @@ try {
   const revoked = await api(traceUrl, undefined, 403);
   assert.ok(!JSON.stringify(revoked).includes('其他写入的最新内容'));
   report.checks.push('重启后历史记录仍可读、会话成员撤销后接口拒绝且无记忆正文泄漏');
+  // A provider can retire a model between visits. Its saved references keep
+  // their identity, and an automatic run can still use the next candidate.
+  const retained = (await api('/api/self/v1/models/routing')).settings;
+  const originalPin = await api(`/api/v1/models/${small.id}/publication-revisions`, {}, 201);
+  const pinnedAgent = await api(
+    '/api/v1/agents',
+    {
+      name: 'Pinned model',
+      spec: {
+        apiVersion: 'agent.tlaic.io/v1alpha1',
+        kind: 'Agent',
+        metadata: { key: 'pin-check', name: 'Pinned model' },
+        instructions: { system: 'Use the pinned model.' },
+        executionRequirements: {
+          deploymentTarget: 'platform',
+          networkPolicy: 'isolated',
+          sandboxProvider: ''
+        },
+        dependencyRequirements: [
+          { kind: 'model', id: 'language', revisionDigest: originalPin.revisionDigest }
+        ]
+      }
+    },
+    201
+  );
+  const pinnedFlow = await api('/api/v1/workflows', { name: 'Pinned workflow' }, 201);
+  const flowPath = '/api/v1/workflows/draft?workflowId=' + pinnedFlow.id;
+  const flow = await api(flowPath);
+  await api('/api/v1/workflows/draft/save?workflowId=' + pinnedFlow.id, {
+    expectedVersion: flow.version,
+    spec: {
+      ...flow.spec,
+      dependencyRequirements: [
+        ...flow.spec.dependencyRequirements,
+        { kind: 'model', id: 'language', revisionDigest: originalPin.revisionDigest }
+      ]
+    }
+  });
+  const agentPath = '/api/v1/agents/draft?agentId=' + pinnedAgent.id;
+  const savedDrafts = await Promise.all([api(agentPath), api(flowPath)]);
+  await api('/api/v1/models/update?scope=own&id=' + small.id, { status: 'disabled' });
+  await page.goto(origin + '/settings/models?tab=routing');
+  const retired = page.locator('[data-routing-key]').filter({ hasText: '模型已失效' });
+  await retired.getByText('路由会自动跳过此候选。').waitFor();
+  assert.equal(await page.getByRole('dialog').count(), 0);
+  assert.deepEqual((await api('/api/self/v1/models/routing')).settings, retained);
+  const afterRetirement = seen.length;
+  const fallbackRun = await submit();
+  assert.ok(seen.slice(afterRetirement).some((r) => r.stream && r.model === 'route-large'));
+  for (const [index, path] of [agentPath, flowPath].entries()) {
+    const read = await api(path);
+    assert.equal(read.modelCatalogIdsByRevision[originalPin.revisionDigest], small.id);
+    assert.deepEqual(read, savedDrafts[index]);
+  }
+  await page.setViewportSize({ width: 390, height: 1000 });
+  await page
+    .locator('.model-routing')
+    .screenshot({ path: join(evidence, 'routing-retired-390.png') });
+  const fallbackSession = fallbackRun.input.sessionContext.sessionId;
+  const currentUser = await api('/api/v1/me');
+  const draftKey =
+    'keeco.session.capabilities.' +
+    (currentUser.scope?.userId ?? currentUser.id) +
+    '.session:' +
+    fallbackSession;
+  await page.evaluate(
+    ({ key, id }) =>
+      window.localStorage.setItem(
+        key,
+        JSON.stringify({
+          modelId: id,
+          knowledgeBaseIds: [],
+          plugins: [],
+          executionOptions: {},
+          runtimeMode: null
+        })
+      ),
+    { key: draftKey, id: small.id }
+  );
+  await page.goto(origin + '/session/' + fallbackSession);
+  await page.getByText('模型已失效', { exact: true }).first().waitFor();
+  assert.equal(await page.getByRole('dialog').count(), 0);
+  assert.equal(
+    await page.evaluate((key) => JSON.parse(window.localStorage.getItem(key)).modelId, draftKey),
+    small.id
+  );
+  report.checks.push('供应商停用后原位提示失效，自动跳过并完成调用，智能体和工作流原固定版本保留');
   assert.deepEqual(report.pageErrors, []);
   report.checks.push('1440/390 像素布局、编辑按钮完整可见、键盘打开与关闭编辑器');
   report.passed = true;

@@ -28,6 +28,7 @@ export function registerLocalWorkflowRoutes(
     store: AgentPlatformStore;
     service: WorkflowAuthoringService;
     lifecycle: WorkflowLifecycleService;
+    modelPins?: WorkflowRouteOptions['modelPins'];
     resolveActor(request: FastifyRequest): Promise<Actor>;
     currentActor(): Promise<Actor | null>;
     executions?: WorkflowRouteOptions['executions'];
@@ -39,6 +40,7 @@ export function registerLocalWorkflowRoutes(
     if (!workflow || workflow.createdBy !== actor.userId) refuse(404, 'workflow_not_found');
   };
   registerWorkflowRoutes(app, {
+    ...(options.modelPins ? { modelPins: options.modelPins } : {}),
     service: options.service,
     lifecycle: options.lifecycle,
     debug: new WorkflowDebugService(store),

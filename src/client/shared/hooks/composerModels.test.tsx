@@ -105,8 +105,27 @@ describe('personal providers in the collaboration model picker', () => {
           ?.displayName
       ).toBe('personal-a-model')
     );
+    expect(result.current.selectedModelUnavailable).toBe(false);
     expect(catalog).toHaveBeenCalledOnce();
     expect(discovery).not.toHaveBeenCalled();
+  });
+  it('marks a saved model unavailable only after its authorized catalog has loaded', async () => {
+    const { wrapper, catalog } = setup();
+    let finish!: (result: { data: SelfMaasCatalogView[] }) => void;
+    catalog.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        })
+    );
+    const { result } = renderHook(
+      () => useSelfExecutionModels({ includePersonalProviders: true, selectedModelId: 'retired' }),
+      { wrapper }
+    );
+    await waitFor(() => expect(catalog).toHaveBeenCalled());
+    expect(result.current.selectedModelUnavailable).toBe(false);
+    await act(async () => finish({ data: [] }));
+    await waitFor(() => expect(result.current.selectedModelUnavailable).toBe(true));
   });
   it('discovers models for direct execution without loading standard assets or writing catalog entries', async () => {
     const { listProviders, catalog, discovery, wrapper } = setup();

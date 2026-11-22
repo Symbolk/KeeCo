@@ -559,6 +559,7 @@ export interface WorkflowArtifactResource {
 }
 
 export interface FlowgramNodeResources {
+  fixedModelCatalogIds?: Record<string, string>;
   models: readonly AuthorizedModelAuthoringView[];
   workflowOutputSchemaRef?: string;
   members?: readonly Pick<MemberGovernanceItem, 'id' | 'email' | 'displayName' | 'status'>[];
@@ -1405,34 +1406,40 @@ function ModelResourceControl({
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const validationReasons = useContext(FlowgramNodeValidationContext);
-  const normalizedValue = value.trim().toLowerCase();
+  const normalizedValue = (resources.fixedModelCatalogIds?.[value] ?? value).trim().toLowerCase();
   const resolvedValue =
     normalizedValue && normalizedValue !== 'model-unresolved' ? normalizedValue : undefined;
   // Authoring view omits protocol-graph fields; openai.chat pin is resolved on
   // model selection via revisions, not by filtering the picker list here.
-  const options: { value: string; label: import('react').ReactNode; searchLabel?: string }[] =
-    resources.models.flatMap((model) => {
-      const catalogId = model.modelCatalogId?.trim();
-      if (!catalogId) return [];
-      return [
-        {
-          value: catalogId.toLowerCase(),
-          label: (
-            <ModelLabel
-              model={model}
-            >{`${model.displayName || model.modelId} · ${model.providerName}`}</ModelLabel>
-          ),
-          searchLabel: `${model.displayName || model.modelId} ${model.providerName}`
-        }
-      ];
-    });
+  const options: {
+    value: string;
+    label: import('react').ReactNode;
+    searchLabel?: string;
+    disabled?: boolean;
+  }[] = resources.models.flatMap((model) => {
+    const catalogId = model.modelCatalogId?.trim();
+    if (!catalogId) return [];
+    return [
+      {
+        value: catalogId.toLowerCase(),
+        label: (
+          <ModelLabel
+            model={model}
+          >{`${model.displayName || model.modelId} · ${model.providerName}`}</ModelLabel>
+        ),
+        searchLabel: `${model.displayName || model.modelId} ${model.providerName}`
+      }
+    ];
+  });
   const currentAvailable = resolvedValue
     ? options.some((option) => option.value === resolvedValue)
     : true;
   if (resolvedValue && !currentAvailable) {
     options.unshift({
       value: resolvedValue,
-      label: interfaceCopy('已不可用 · {{v0}}', { v0: resolvedValue })
+      label:
+        !resources.modelsLoading && !resources.modelsError ? interfaceCopy('模型已失效') : value,
+      disabled: true
     });
   }
   const pending = resources.modelBindingNodeIds?.has(nodeId) ?? false;
@@ -1458,7 +1465,7 @@ function ModelResourceControl({
         status={
           validationActive || error
             ? 'error'
-            : resources.modelsError || missing || !currentAvailable
+            : resources.modelsError || missing || (!currentAvailable && !resources.modelsLoading)
               ? 'warning'
               : undefined
         }

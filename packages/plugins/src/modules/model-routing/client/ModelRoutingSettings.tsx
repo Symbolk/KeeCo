@@ -128,9 +128,7 @@ export function ModelRoutingSettings({ subjectId }: { subjectId?: string }) {
         ? '请选择路由策略。'
         : !ids.length
           ? '请添加至少一个候选模型。'
-          : ids.some((id) => !model(id))
-            ? '请移除已失效的候选模型后保存。'
-            : undefined;
+          : undefined;
   return (
     <section className="model-routing" aria-label={copy('模型路由')}>
       <header>
@@ -275,7 +273,7 @@ export function ModelRoutingSettings({ subjectId }: { subjectId?: string }) {
                         </>
                       )}
                       <div className="model-routing-name">
-                        <strong>{label(id)}</strong>
+                        <strong>{item ? label(id) : copy('模型已失效')}</strong>
                         <small>
                           {item
                             ? [
@@ -297,7 +295,7 @@ export function ModelRoutingSettings({ subjectId }: { subjectId?: string }) {
                               ]
                                 .filter(Boolean)
                                 .join(' · ')
-                            : copy('授权或连接已失效')}
+                            : copy('路由会自动跳过此候选。')}
                         </small>
                       </div>
                       <div className="model-routing-actions">

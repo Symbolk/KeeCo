@@ -689,6 +689,8 @@ export default function SessionComposerAdapter({
   const externalProvider = agentId?.startsWith('external:')
     ? externalAgentSelectionSchema.safeParse(agentId.slice('external:'.length)).data
     : undefined;
+  const fixedModelExpired =
+    !remoteSession && !agentId && modelId !== 'auto' && models.selectedModelUnavailable;
   const nativeHistory = session.state.session?.externalAgent;
   const pendingAuthorizedSend = useRef<
     { scope: string; value: string; provider: string } | undefined
@@ -2961,6 +2963,7 @@ export default function SessionComposerAdapter({
             submitDisabled={
               pickingFolder ||
               draftModelUnavailable ||
+              (sendMode === 'advance' && fixedModelExpired) ||
               skillLaunchBlocked ||
               (sendMode === 'advance' && skillCompositionChanged) ||
               compaction.pending ||
@@ -2971,6 +2974,7 @@ export default function SessionComposerAdapter({
             models={models.data ?? []}
             modelsLoading={models.isFetching}
             modelsError={models.error ? interfaceCopy('模型目录读取失败，请重试。') : undefined}
+            modelExpired={fixedModelExpired}
             modelUnavailableReason={
               !externalProvider && modelId === 'auto' ? defaultModel.errorMessage : undefined
             }

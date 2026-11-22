@@ -815,6 +815,7 @@ function AgentCreateStudio({
             onDraftWorkflowChange={setPendingWorkflowId}
             models={modelsQuery.data ?? []}
             modelsLoading={modelsQuery.isLoading}
+            modelsFailed={modelsQuery.isError}
             plugins={pluginsQuery.data ?? []}
             skills={skillsQuery.data ?? []}
             pluginsLoading={pluginsQuery.isLoading}
@@ -1672,9 +1673,22 @@ function AuthoringWorkbench({
     plugins: () =>
       Promise.all([pluginCatalog.refetch(), mcpToolsQuery.refetch(), skillCatalog.refetch()])
   };
+  const fixedModelCatalogIds = useMemo(
+    () =>
+      Object.fromEntries(
+        (spec?.dependencyRequirements ?? [])
+          .filter((r) => r.kind === 'model')
+          .map((r) => [
+            r.id,
+            draftQuery.data?.modelCatalogIdsByRevision?.[r.revisionDigest] ?? r.id
+          ])
+      ),
+    [spec?.dependencyRequirements, draftQuery.data?.modelCatalogIdsByRevision]
+  );
   const workflowNodeResources = useMemo<WorkflowNodeResources>(
     () => ({
       models: modelsQuery.data ?? [],
+      fixedModelCatalogIds,
       workflowOutputSchemaRef:
         spec?.kind === 'Workflow' ? spec.interface.outputSchemaRef : undefined,
       members: membersQuery.data?.members ?? [],
@@ -1746,6 +1760,7 @@ function AuthoringWorkbench({
       }
     }),
     [
+      fixedModelCatalogIds,
       agentBindingErrors,
       agentRevisionResources,
       agentRevisionResourcesError,
@@ -3481,6 +3496,7 @@ function AuthoringWorkbench({
               spec={requireAgentSpec(activeSpec)}
               agentName={localizedAsset(activeResource, i18n.language).name}
               syncKey={`${activeDraft.id}:${activeDraft.version}`}
+              fixedModelCatalogIds={fixedModelCatalogIds}
               tenantId={tenantId}
               currentAgentId={target.agentId}
               boundWorkflowId={agentQuery.data?.boundWorkflowId}
@@ -3489,6 +3505,7 @@ function AuthoringWorkbench({
               studioStorageKey={target.agentId}
               models={modelsQuery.data ?? []}
               modelsLoading={modelsQuery.isLoading}
+              modelsFailed={modelsQuery.isError}
               plugins={pluginCatalog.data ?? []}
               skills={skillCatalog.data ?? []}
               pluginsLoading={pluginCatalog.isLoading}
@@ -3528,6 +3545,7 @@ function AuthoringWorkbench({
               allowDraftConversation={surface === 'admin'}
               dirty={draftDirty || identityDirty}
               draftVersion={activeDraft.version}
+              fixedModelCatalogIds={fixedModelCatalogIds}
               inputState={debugInputState}
               modelListLoading={modelsQuery.isFetching}
               modelListFailed={modelsQuery.isError}

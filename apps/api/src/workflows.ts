@@ -1,3 +1,4 @@
+import { draftModelCatalogIds, type DraftModelCatalog } from './draft-model-catalog.js';
 import { assetLocalization } from '@keeco/contracts';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
@@ -46,6 +47,7 @@ export interface WorkflowRouteActor {
 }
 
 export interface WorkflowRouteOptions {
+  modelPins?: DraftModelCatalog;
   service: WorkflowAuthoringService;
   lifecycle: WorkflowLifecycleService;
   debug: WorkflowDebugService;
@@ -506,7 +508,15 @@ export function registerWorkflowRoutes(app: FastifyInstance, options: WorkflowRo
   app.get('/api/v1/workflows/draft', async (request, reply) => {
     const who = await resolveActor(request);
     try {
-      return toDraftView(await service.getDraft(who.tenantId, workflowIdOf(request)));
+      const draft = await service.getDraft(who.tenantId, workflowIdOf(request));
+      return {
+        ...toDraftView(draft),
+        ...(await draftModelCatalogIds(
+          options.modelPins,
+          who.tenantId,
+          draft.spec.dependencyRequirements
+        ))
+      };
     } catch (error) {
       if (sendError(error, request, reply)) return reply;
       throw error;

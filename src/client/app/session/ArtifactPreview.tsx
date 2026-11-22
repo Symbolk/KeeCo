@@ -159,16 +159,3 @@ export function ArtifactPreview(props: Parameters<typeof BasicArtifactPreview>[0
     />
   );
 }
-
-export function ArtifactPreview(props: Parameters<typeof BasicArtifactPreview>[0]): JSX.Element {
-  return (
-    <ResourceViewer
-      sessionId={props.sessionId}
-      resourceId={props.resourceId}
-      versionRef={props.versionRef}
-      description={props.description}
-      mode={props.mode}
-      fallback={<BasicArtifactPreview {...props} />}
-    />
-  );
-}

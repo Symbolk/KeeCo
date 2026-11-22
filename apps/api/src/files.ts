@@ -356,10 +356,7 @@ export function registerFileRoutes(
     withManage?: <T>(request: FastifyRequest, actor: Actor, write: () => Promise<T>) => Promise<T>;
     commandsForRequest?: (
       request: FastifyRequest
-    ) => Pick<
-      import('@keeco/files').SqliteFileCatalog,
-      'version' | 'command' | 'lookupReceipt'
-    >;
+    ) => Pick<import('@keeco/files').SqliteFileCatalog, 'version' | 'command' | 'lookupReceipt'>;
     forRequest?: (
       request: FastifyRequest
     ) => Pick<PgFileCatalog, 'list' | 'get' | 'createFolder' | 'place' | 'operate'>;
@@ -416,15 +413,13 @@ export function registerFileRoutes(
                 ? '文件目录尚未初始化，请完成数据库升级'
                 : '文件操作失败';
       if (status === 500) request.log.error({ err: error }, 'file operation failed');
-      return reply
-        .code(status)
-        .send({
-          error: {
-            code: 'file_operation_failed',
-            message,
-            requestId: request.id
-          }
-        });
+      return reply.code(status).send({
+        error: {
+          code: 'file_operation_failed',
+          message,
+          requestId: request.id
+        }
+      });
     });
     if (options.commandsForRequest) {
       routes.get('/api/v1/files/version', async (request) => {

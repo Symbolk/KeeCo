@@ -95,9 +95,7 @@ function ProcessRow({
         {meta && <span className="local-performance-process-meta">{meta}</span>}
       </th>
       <td>
-        <span
-          className={`local-performance-value${cpuPercent === null ? ' is-status' : ''}`}
-        >
+        <span className={`local-performance-value${cpuPercent === null ? ' is-status' : ''}`}>
           {cpu}
         </span>
         {cpuPercent !== null && <UsageBar percent={cpuPercent} />}
@@ -237,12 +235,8 @@ export function LocalPerformanceSettings() {
           {disk && diskPercent !== null && diskUsed !== null && (
             <div className="local-performance-disk">
               <div className="local-performance-disk-heading">
-                <span className="local-performance-disk-label">
-                  {interfaceCopy('本机磁盘')}
-                </span>
-                <span className="local-performance-disk-percent">
-                  {clampPercent(diskPercent)}%
-                </span>
+                <span className="local-performance-disk-label">{interfaceCopy('本机磁盘')}</span>
+                <span className="local-performance-disk-percent">{clampPercent(diskPercent)}%</span>
               </div>
               <span
                 className="local-performance-bar"
@@ -299,9 +293,7 @@ export function LocalPerformanceSettings() {
           }
         >
           <div className="local-performance-cache">
-            <span className="local-performance-cache-label">
-              {interfaceCopy('可释放空间')}
-            </span>
+            <span className="local-performance-cache-label">{interfaceCopy('可释放空间')}</span>
             <span
               className={`local-performance-value is-hero${cacheTotal == null ? ' is-status' : ''}`}
             >
@@ -309,8 +301,8 @@ export function LocalPerformanceSettings() {
             </span>
           </div>
           <p className="local-performance-breakdown">
-            {interfaceCopy('网页缓存')} {bytesText(cache?.httpBytes)} ·{' '}
-            {interfaceCopy('代码缓存')} {bytesText(cache?.codeBytes)}
+            {interfaceCopy('网页缓存')} {bytesText(cache?.httpBytes)} · {interfaceCopy('代码缓存')}{' '}
+            {bytesText(cache?.codeBytes)}
           </p>
           <p className="local-performance-note">
             {interfaceCopy('不影响账号、草稿、会话与附件。')}

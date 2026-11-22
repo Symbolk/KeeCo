@@ -2212,7 +2212,8 @@ export async function startPersonalLocal(
         source,
         {
           ownerId: owner.ownerId,
-          itemId: domain === 'files' ? owner.ownerId : hostInstallationId(`@keeco/plugins/${domain}`)
+          itemId:
+            domain === 'files' ? owner.ownerId : hostInstallationId(`@keeco/plugins/${domain}`)
         },
         applicationPolicyCapability(capability),
         task
@@ -3846,17 +3847,18 @@ export async function startPersonalLocal(
                     actor.userId,
                     { ownerId: owner.ownerId, itemId: owner.ownerId },
                     'files.import',
-                    () => permissions.withApplicationPolicy(actor.userId, 'files.import', async () => {
-                      await input.assertCurrent();
-                      const result = await sessionAttachmentOwner.publish(actor, {
-                        id: newEntityId(),
-                        name: artifact.name,
-                        mediaType: artifact.mime,
-                        content: artifact.data
-                      });
-                      await input.assertCurrent();
-                      return { id: result.artifactId!, mime: result.mediaType };
-                    })
+                    () =>
+                      permissions.withApplicationPolicy(actor.userId, 'files.import', async () => {
+                        await input.assertCurrent();
+                        const result = await sessionAttachmentOwner.publish(actor, {
+                          id: newEntityId(),
+                          name: artifact.name,
+                          mediaType: artifact.mime,
+                          content: artifact.data
+                        });
+                        await input.assertCurrent();
+                        return { id: result.artifactId!, mime: result.mediaType };
+                      })
                   );
                 }
               })
@@ -5740,7 +5742,9 @@ export async function startPersonalLocal(
       Object.keys(pluginScopes).map((domain) => ({
         ownerId: applicationOwner.ownerId,
         get itemId() {
-          return domain === 'files' ? applicationOwner.ownerId : hostInstallationId(`@keeco/plugins/${domain}`);
+          return domain === 'files'
+            ? applicationOwner.ownerId
+            : hostInstallationId(`@keeco/plugins/${domain}`);
         },
         domain: domain as keyof typeof pluginScopes
       })),

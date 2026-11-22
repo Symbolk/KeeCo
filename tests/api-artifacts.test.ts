@@ -168,7 +168,7 @@ describePg('artifact wiring (PostgreSQL + filesystem blobs)', () => {
           entry.revision.packageKey === '@keeco/plugins/files'
       );
     expect(files).toBeUndefined();
-    expect((await server.inject({url:'/api/v1/artifacts'})).statusCode).toBe(401);
+    expect((await server.inject({ url: '/api/v1/artifacts' })).statusCode).toBe(401);
     expect(
       (
         await server.inject({

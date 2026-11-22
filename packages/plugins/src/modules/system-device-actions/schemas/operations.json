@@ -10,9 +10,7 @@
           "maxLength": 8000
         }
       },
-      "required": [
-        "text"
-      ],
+      "required": ["text"],
       "additionalProperties": false
     },
     "phone.dial": {
@@ -24,9 +22,7 @@
           "pattern": "^\\+?[0-9][0-9 ()-]{0,31}$"
         }
       },
-      "required": [
-        "number"
-      ],
+      "required": ["number"],
       "additionalProperties": false
     },
     "browser.open": {
@@ -39,9 +35,7 @@
           "format": "uri"
         }
       },
-      "required": [
-        "url"
-      ],
+      "required": ["url"],
       "additionalProperties": false
     },
     "file.pick": {
@@ -60,9 +54,7 @@
           "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
         }
       },
-      "required": [
-        "attachmentId"
-      ],
+      "required": ["attachmentId"],
       "additionalProperties": false
     }
   }

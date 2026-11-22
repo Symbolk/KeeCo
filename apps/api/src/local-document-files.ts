@@ -25,11 +25,7 @@ import {
   registerDocumentCollaborationRoutes,
   SqliteDocumentCollaboration
 } from './document-collaboration.js';
-import {
-  SqliteFileCatalog,
-  PersonalFilesService,
-  type FileAdmission
-} from '@keeco/files';
+import { SqliteFileCatalog, PersonalFilesService, type FileAdmission } from '@keeco/files';
 import { createCoreFileService } from '@keeco/files';
 import type { ResourceEvaluator } from '@keeco/identity';
 import type { ApplicationInvocation } from '@keeco/files';

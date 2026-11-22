@@ -47,7 +47,7 @@ export function registerLocalFiles(
           channel === HOST_IPC.createLocalFolder &&
           (error as NodeJS.ErrnoException)?.code === 'EEXIST'
         )
-          throw new Error('local_name_exists');
+          throw new Error('local_name_exists', { cause: error });
         // OS errors include absolute host paths.
         if (
           error instanceof Error &&

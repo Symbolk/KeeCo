@@ -192,7 +192,12 @@ function PlatformDownloadCard({
         {downloads.length ? (
           downloads.map((item) => (
             <div className="desktop-downloads-option" key={item.arch}>
-              <a className="desktop-downloads-link" href={item.url} target="_blank" rel="noreferrer">
+              <a
+                className="desktop-downloads-link"
+                href={item.url}
+                target="_blank"
+                rel="noreferrer"
+              >
                 {platform === 'win32' ? `${title} ` : ''}
                 {downloadArchLabel(item)}
                 <ArrowDown size={14} aria-hidden />

@@ -189,11 +189,10 @@ export function PluginLibraryRecord({
     !detail.handlesDeclaredAccess && !hasOperationGrants && declaredAccess.length === 0
       ? (pkg.declaredPermissions ?? [])
       : [];
-  const connectionAndAccess =
-    (accounts ||
-      hasOperationGrants ||
-      declaredAccess.length > 0 ||
-      declaredPermissionList.length > 0) && (
+  const connectionAndAccess = (accounts ||
+    hasOperationGrants ||
+    declaredAccess.length > 0 ||
+    declaredPermissionList.length > 0) && (
     <div
       className="plugin-access-section"
       key={JSON.stringify([
@@ -204,9 +203,7 @@ export function PluginLibraryRecord({
       ])}
     >
       {accounts}
-      {(hasOperationGrants ||
-        declaredAccess.length > 0 ||
-        declaredPermissionList.length > 0) && (
+      {(hasOperationGrants || declaredAccess.length > 0 || declaredPermissionList.length > 0) && (
         <PluginAccessPanel
           title={detail.accessTitle ?? copy('操作授权')}
           action={copy(hasOperationGrants ? '管理权限' : '查看权限')}

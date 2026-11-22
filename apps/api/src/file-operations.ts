@@ -3,11 +3,7 @@ import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import type { z } from 'zod';
 import { newEntityId } from '@keeco/ids';
-import {
-  fileOperation,
-  runFileOperationWithStore,
-  type FileOperationStore
-} from '@keeco/files';
+import { fileOperation, runFileOperationWithStore, type FileOperationStore } from '@keeco/files';
 import { FileError, PgFileCatalog } from './files.js';
 export { fileOperation };
 /** PostgreSQL persistence adapter for the shared directory operation flow. */

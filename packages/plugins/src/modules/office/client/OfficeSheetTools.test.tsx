@@ -39,6 +39,45 @@ it('falls back to the pending placeholder when no clear-format control is suppli
   expect(clear.closest('.office-pending-command')).not.toBeNull();
 });
 
+it('renders supplied percent and thousands controls instead of the pending placeholders', () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  render(
+    <OfficeSheetTools
+      session={{ capabilities: {} } as unknown as OfficeSession}
+      sheet={{ sheetId: 's1', name: '数据', rowCount: 4, cells: [] }}
+      activeCell="A1"
+      range="A1"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+      percentAction={<button type="button" aria-label="百分比样式" />}
+      thousandsAction={<button type="button" aria-label="千位分隔样式" />}
+    />
+  );
+  expect(
+    screen.getByRole('button', { name: '百分比样式' }).closest('.office-pending-command')
+  ).toBeNull();
+  expect(
+    screen.getByRole('button', { name: '千位分隔样式' }).closest('.office-pending-command')
+  ).toBeNull();
+  expect(
+    (screen.getByRole('button', { name: '千位分隔样式' }) as HTMLButtonElement).disabled
+  ).toBe(false);
+  vi.unstubAllGlobals();
+});
+
 it('merges and centres the selected range through mergeCells plus a centre range style', async () => {
   vi.stubGlobal(
     'ResizeObserver',

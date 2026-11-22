@@ -10635,5 +10635,6 @@
   "{{name}}的会话": "Conversations on {{name}}",
   "尚未共享会话": "No shared conversations yet",
   "管理设备": "Manage devices",
-  "设备列表读取失败": "Could not load devices"
+  "设备列表读取失败": "Could not load devices",
+  "千位分隔": "Thousands separator"
 }

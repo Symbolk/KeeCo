@@ -19,13 +19,17 @@ export function OfficeSheetExtendedTools({
   verticalAction,
   wrapAction,
   mergeAction,
-  numberFormatAction
+  numberFormatAction,
+  percentAction,
+  thousandsAction
 }: {
   alignmentAction?: ReactNode;
   verticalAction?: ReactNode;
   wrapAction?: ReactNode;
   mergeAction: ReactNode;
   numberFormatAction?: ReactNode;
+  percentAction?: ReactNode;
+  thousandsAction?: ReactNode;
 }) {
   useInterfaceLanguage();
   return (
@@ -68,20 +72,24 @@ export function OfficeSheetExtendedTools({
       </div>
       <div className="office-sheet-extended-group">
         {numberFormatAction}
-        <OfficePendingCommand label={interfaceCopy('百分比样式')} icon={Percent} compact />
-        <Tooltip title={interfaceCopy('千位分隔样式 · 此功能暂未接入')}>
-          <span
-            className="office-pending-command"
-            tabIndex={0}
-            aria-label={interfaceCopy('千位分隔样式 · 此功能暂未接入')}
-          >
-            <Button type="text" size="small" disabled aria-label={interfaceCopy('千位分隔样式')}>
-              <span className="office-sheet-thousands-symbol" aria-hidden>
-                0<sup>00</sup>
-              </span>
-            </Button>
-          </span>
-        </Tooltip>
+        {percentAction ?? (
+          <OfficePendingCommand label={interfaceCopy('百分比样式')} icon={Percent} compact />
+        )}
+        {thousandsAction ?? (
+          <Tooltip title={interfaceCopy('千位分隔样式 · 此功能暂未接入')}>
+            <span
+              className="office-pending-command"
+              tabIndex={0}
+              aria-label={interfaceCopy('千位分隔样式 · 此功能暂未接入')}
+            >
+              <Button type="text" size="small" disabled aria-label={interfaceCopy('千位分隔样式')}>
+                <span className="office-sheet-thousands-symbol" aria-hidden>
+                  0<sup>00</sup>
+                </span>
+              </Button>
+            </span>
+          </Tooltip>
+        )}
       </div>
     </div>
   );

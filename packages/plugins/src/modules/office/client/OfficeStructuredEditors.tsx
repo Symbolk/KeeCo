@@ -57,7 +57,8 @@ import {
   WrapText,
   AlignVerticalJustifyEnd,
   ArrowUpToLine,
-  ArrowDownToLine
+  ArrowDownToLine,
+  Percent
 } from 'lucide-react';
 import {
   useContext,
@@ -3459,14 +3460,43 @@ export function OfficeSheetEditor({
               { value: '0.00', label: <>{interfaceCopy('两位小数')}</> },
               { value: '0%', label: <>{interfaceCopy('百分比')}</> },
               { value: '0.00%', label: <>{interfaceCopy('百分比 · 两位小数')}</> },
+              { value: '#,##0', label: <>{interfaceCopy('千位分隔')}</> },
               { value: 'yyyy-mm-dd', label: <>{interfaceCopy('日期')}</> },
               ...[
-                !['', '0', '0.00', '0%', '0.00%', 'yyyy-mm-dd'].includes(numberFormat)
+                !['', '0', '0.00', '0%', '0.00%', '#,##0', 'yyyy-mm-dd'].includes(numberFormat)
                   ? { value: String(numberFormat), label: <>{numberFormat}</> }
                   : null
               ].filter((option) => option !== null)
             ]}
           />
+        }
+        percentAction={
+          <TextButton
+            type="text"
+            size="small"
+            aria-label={interfaceCopy('百分比样式')}
+            aria-pressed={numberFormat === '0%'}
+            title={interfaceCopy('百分比样式')}
+            disabled={cellLocked || styleLocked}
+            onClick={() => setFormat({ numberFormat: numberFormat === '0%' ? '' : '0%' })}
+          >
+            <Percent size={14} />
+          </TextButton>
+        }
+        thousandsAction={
+          <TextButton
+            type="text"
+            size="small"
+            aria-label={interfaceCopy('千位分隔样式')}
+            aria-pressed={numberFormat === '#,##0'}
+            title={interfaceCopy('千位分隔样式')}
+            disabled={cellLocked || styleLocked}
+            onClick={() => setFormat({ numberFormat: numberFormat === '#,##0' ? '' : '#,##0' })}
+          >
+            <span className="office-sheet-thousands-symbol" aria-hidden>
+              0<sup>00</sup>
+            </span>
+          </TextButton>
         }
       />
       <div className="office-formula-bar office-context-actions office-hover-actions">

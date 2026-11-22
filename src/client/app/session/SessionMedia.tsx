@@ -287,23 +287,23 @@ export function SessionMediaFile({
   ) : (
     kind !== 'file' && (
       <div className="sess-media-load" data-kind={kind}>
-        <Button
-          type="primary"
-          shape="circle"
-          size="large"
-          className="sess-media-request"
-          aria-label={src.error ? copy('重试') : copy('加载播放')}
-          title={src.error ? copy('重试') : copy('加载播放')}
-          disabled={loading}
-          icon={
-            loading ? (
-              <LoaderCircle size={18} aria-hidden />
-            ) : (
-              <Play size={kind === 'video' ? 24 : 18} fill="currentColor" aria-hidden />
-            )
-          }
-          onClick={() => setRequest({ id: artifactId, transport, attempt: requested + 1 })}
-        />
+        <div className="sess-media-request">
+          <Button
+            type="text"
+            aria-label={src.error ? copy('重试') : copy('加载播放')}
+            title={src.error ? copy('重试') : copy('加载播放')}
+            disabled={loading}
+            shape="circle"
+            icon={
+              loading ? (
+                <LoaderCircle size={18} aria-hidden />
+              ) : (
+                <Play size={kind === 'video' ? 24 : 18} fill="currentColor" aria-hidden />
+              )
+            }
+            onClick={() => setRequest({ id: artifactId, transport, attempt: requested + 1 })}
+          />
+        </div>
         {loading && <span role="status">{copy('正在读取附件…')}</span>}
       </div>
     )

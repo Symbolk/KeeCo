@@ -1,4 +1,3 @@
-import { ConversationContentButton } from '@keeco/components/advanced/ConversationContent';
 import { useMemo } from 'react';
 import {
   Background,
@@ -10,6 +9,7 @@ import {
   type Node,
   type NodeProps
 } from '@xyflow/react';
+import { Button } from '@keeco/components/basic';
 import { Check, Circle, CircleAlert, Clock3, LoaderCircle } from 'lucide-react';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
 import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
@@ -44,19 +44,15 @@ function TaskCard({ data }: NodeProps<TaskNode>) {
   return (
     <>
       <Handle type="target" position={compact ? Position.Top : Position.Left} />
-      <ConversationContentButton
-        kind="task"
-        type="button"
-        className="sess-graph-task nodrag"
-        aria-pressed={data.current}
-        title={task.title}
-      >
-        <strong>{task.title}</strong>
-        <span data-tone={attention ? 'attention' : done ? 'done' : 'normal'}>
-          <Icon aria-hidden size={13} />
-          {taskStatus(task)}
-        </span>
-      </ConversationContentButton>
+      <div className="sess-graph-task nodrag" data-current={data.current}>
+        <Button type="text" block aria-pressed={data.current} title={task.title}>
+          <strong>{task.title}</strong>
+          <span data-tone={attention ? 'attention' : done ? 'done' : 'normal'}>
+            <Icon aria-hidden size={13} />
+            {taskStatus(task)}
+          </span>
+        </Button>
+      </div>
       <Handle type="source" position={compact ? Position.Bottom : Position.Right} />
     </>
   );

@@ -3,7 +3,7 @@ import { configSchema } from '@keeco/config';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import type { PeerGrantView, PeerSessionDirectoryGroup } from '@keeco/contracts';
 import { createIsolatedPeerHost } from './helpers/peer-host.js';
@@ -196,15 +196,20 @@ it('reads authorized remote sessions through TLS, scopes original drafts, denies
       const sent = await request('/api/v1/session-inputs', 'POST', body);
       let acceptedInputId: string;
       if (sent.statusCode === 504 && sent.json().error?.code === 'peer_result_unknown') {
-        // A TLS deadline can expire after the remote host durably accepted the input.
-        // Recover the original receipt before exercising the idempotent replay.
-        const receipt = await request('/api/v1/session-submissions/' + draft.submissionToken);
-        expect(receipt.statusCode, receipt.body).toBe(200);
-        expect(receipt.json()).toMatchObject({
-          status: 200,
-          body: { status: 'accepted', sessionId: id, inputId: expect.any(String) }
-        });
-        acceptedInputId = receipt.json().body.inputId;
+        // The caller's deadline can expire while the original remote write is still pending.
+        // Observe that same draft until it settles before checking idempotent replay.
+        acceptedInputId = await vi.waitFor(
+          async () => {
+            const receipt = await request('/api/v1/session-submissions/' + draft.submissionToken);
+            expect(receipt.statusCode, receipt.body).toBe(200);
+            expect(receipt.json()).toMatchObject({
+              status: 200,
+              body: { status: 'accepted', sessionId: id, inputId: expect.any(String) }
+            });
+            return receipt.json().body.inputId as string;
+          },
+          { timeout: 30000, interval: 500 }
+        );
       } else {
         expect(sent.statusCode, sent.body).toBe(200);
         expect(sent.json().status, sent.body).toBe(202);
@@ -348,4 +353,4 @@ it('reads authorized remote sessions through TLS, scopes original drafts, denies
     for (const host of hosts.reverse()) await host.close();
     await rm(root, { recursive: true, force: true });
   }
-}, 90000);
+}, 180_000);

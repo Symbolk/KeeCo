@@ -1,3 +1,4 @@
+import { StateIcon } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { AlertCircle, Ban, LoaderCircle } from 'lucide-react';
@@ -100,7 +101,7 @@ export function CollaborationExecutionFeedback({
         }
         aria-label={rejectedOnly ? interfaceCopy('授权决定') : interfaceCopy('执行遇到问题')}
       >
-        {rejectedOnly ? <Ban size={17} aria-hidden /> : null}
+        {rejectedOnly ? <Ban size={17} aria-hidden /> : <StateIcon tone="error" size={17} />}
         <div>
           {rejectedOnly ? (
             <div className="collaboration-execution-feedback-heading">
@@ -151,6 +152,7 @@ export function CollaborationExecutionFeedback({
           className="collaboration-execution-feedback is-failed"
           aria-label={interfaceCopy('执行遇到问题')}
         >
+          <StateIcon tone="error" size={17} />
           <div>
             <ul>
               {unresolved.map((call) => {

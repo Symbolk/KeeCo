@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ExternalLink, KeyRound, ShieldCheck, RefreshCw } from 'lucide-react';
 import './RepositoryAuthorization.css';
@@ -171,7 +172,11 @@ export function RepositoryAuthorization({
 
   return (
     <div className="repository-authorization">
-      {!status && !error && <p role="status">{interfaceCopy('正在读取授权状态…')}</p>}
+      {!status && !error && (
+        <StatusNotice as="p" tone="loading" role="status">
+          {interfaceCopy('正在读取授权状态…')}
+        </StatusNotice>
+      )}
       {status && (
         <>
           <dl className="repository-authorization-permissions">
@@ -200,7 +205,9 @@ export function RepositoryAuthorization({
           </dl>
           {waitingForConsent ? (
             <>
-              <p role="status">{interfaceCopy('等待 {{v0}} 授权', { v0: name })}</p>
+              <StatusNotice as="p" tone="info" role="status">
+                {interfaceCopy('等待 {{v0}} 授权', { v0: name })}
+              </StatusNotice>
               <div className="repository-authorization-actions">
                 <Button
                   type="text"

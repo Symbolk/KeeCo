@@ -91,7 +91,12 @@ describe('console home usage projection', () => {
     expect(metric('本期成本')).toBe('—');
     expect(metric('本期 Token')).toBe('—');
     expect(metric('本期调用')).toBe('2');
-    expect(screen.getByText(/部分请求缺少价格/).getAttribute('role')).toBe('status');
+    expect(
+      screen
+        .getByText(/部分请求缺少价格/)
+        .closest('[role]')
+        ?.getAttribute('role')
+    ).toBe('status');
     expect(screen.queryByText(/尚未归集/)).toBeNull();
   });
   it('uses the full-window caller count and keeps model and agent rankings separate', () => {

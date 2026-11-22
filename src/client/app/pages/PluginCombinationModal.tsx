@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { CatalogItem } from '@keeco/components/advanced';
 import { SpectrumIcon } from '@keeco/shared/icons/SpectrumIcon';
 import {
@@ -264,11 +265,11 @@ function DirectCollaborationPluginDirectory({
             ))}
           </div>
         ) : (
-          <div className="plugin-combination-native__status">
+          <StatusNotice as="div" tone="neutral" className="plugin-combination-native__status">
             {search.trim() || filter !== 'all'
               ? interfaceCopy('没有找到匹配的已安装插件')
               : interfaceCopy('暂无可用插件')}
-          </div>
+          </StatusNotice>
         )}
       </div>
     </div>
@@ -552,7 +553,12 @@ export function PluginCombinationPanel({
               value={contractFilter}
               onChange={setContractFilter}
             />
-            <span className="plugin-picker-result-count" role="status">
+            <StatusNotice
+              as="span"
+              tone="info"
+              className="plugin-picker-result-count"
+              role="status"
+            >
               {deferredMarketSearch || contractFilter
                 ? interfaceCopy('找到 {{v0}} 项', { v0: filteredMarketChoices.length })
                 : unavailableSelectedIds.length
@@ -561,7 +567,7 @@ export function PluginCombinationPanel({
                       v1: unavailableSelectedIds.length
                     })
                   : selectedAgent?.name}
-            </span>
+            </StatusNotice>
           </div>
         </div>
         <div

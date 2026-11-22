@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Button, Select } from '@keeco/components/basic';
 import { feishuResourcesApi } from '@keeco/plugins/feishu/client/resourceApi';
 import { useFeishuResourceClient } from '@keeco/plugins/feishu/client/useFeishuResourceClient';
@@ -93,9 +94,9 @@ export function FeishuCalendarField(props: {
           onChange={(values: string[]) => props.onChange(values.join('\n'))}
         />
       ) : (
-        <p role="status">
+        <StatusNotice as="p" tone={selected.length ? 'info' : 'neutral'} role="status">
           {selected.length ? copy(`已选择 ${selected.length} 个日历`) : copy('尚未选择日历')}
-        </p>
+        </StatusNotice>
       )}
       <Button
         type="text"
@@ -106,7 +107,9 @@ export function FeishuCalendarField(props: {
         {copy(calendars || load.isError ? '重新读取日历' : '选择日历')}
       </Button>
       {props.credentialChanged && (
-        <p role="status">{copy('请先保存并应用授权变更，再选择日历。')}</p>
+        <StatusNotice as="p" tone="info" role="status">
+          {copy('请先保存并应用授权变更，再选择日历。')}
+        </StatusNotice>
       )}
       {!props.credentialChanged && load.error instanceof ApiError && load.error.status === 403 && (
         <Button
@@ -118,8 +121,16 @@ export function FeishuCalendarField(props: {
           {copy('授权飞书日历')}
         </Button>
       )}
-      {authorize.error && <p role="alert">{copy('暂时无法读取飞书授权状态，请重试。')}</p>}
-      {permissionMessage && <p role="status">{copy(permissionMessage)}</p>}
+      {authorize.error && (
+        <StatusNotice as="p" tone="warning" role="alert">
+          {copy('暂时无法读取飞书授权状态，请重试。')}
+        </StatusNotice>
+      )}
+      {permissionMessage && (
+        <StatusNotice as="p" tone="info" role="status">
+          {copy(permissionMessage)}
+        </StatusNotice>
+      )}
       {authorization && !props.disabled && !props.credentialChanged && (
         <ExternalAuthorization
           authMethod={authorization.authMethod}
@@ -139,13 +150,17 @@ export function FeishuCalendarField(props: {
         />
       )}
       {load.error && (
-        <p role="alert">
+        <StatusNotice
+          as="p"
+          tone={load.error instanceof ApiError && load.error.status === 403 ? 'warning' : 'error'}
+          role="alert"
+        >
           {copy(
             load.error instanceof ApiError && load.error.status === 403
               ? '日历读取未获授权，请检查日程权限与飞书授权后重试。'
               : '日历读取失败，请重试。已保存的选择仍然保留。'
           )}
-        </p>
+        </StatusNotice>
       )}
     </>
   );

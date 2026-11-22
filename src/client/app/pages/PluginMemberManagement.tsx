@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { PluginDetailLayout } from '@keeco/components/advanced/market/PluginDetailLayout';
 import { Button, ContentState } from '@keeco/components/basic';
 import { PageErrorBoundary } from '@keeco/components/basic/PageErrorBoundary';
@@ -279,13 +280,13 @@ export function PluginMemberManagement({
             )}
           </>
         ) : install ? (
-          <p role="status">
+          <StatusNotice as="p" tone="info" role="status">
             {copy(
               pluginInstallActive(install.installation.observedState)
                 ? '此安装尚无可用的成员入口。'
                 : '启用插件后可使用此成员。'
             )}
-          </p>
+          </StatusNotice>
         ) : (
           installAction
         )}
@@ -375,7 +376,11 @@ export function PluginMemberManagement({
           )
         }
       >
-        {enableError && <p role="alert">{enableError}</p>}
+        {enableError && (
+          <StatusNotice as="p" tone="error" role="alert">
+            {enableError}
+          </StatusNotice>
+        )}
         {body}
       </PluginDetailLayout>
     </div>

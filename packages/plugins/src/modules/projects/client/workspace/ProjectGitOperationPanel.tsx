@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useRef, useState } from 'react';
 import { Checkbox, Input, Modal } from '@keeco/components/basic';
@@ -136,17 +137,17 @@ export function ProjectGitOperationPanel({
   return (
     <>
       {notice && (
-        <p role="status" className="workspace-file-notice">
+        <StatusNotice as="p" tone="info" role="status" className="workspace-file-notice">
           {notice}
-        </p>
+        </StatusNotice>
       )}
       {error && !action && (
-        <p role="alert" className="workspace-file-error">
+        <StatusNotice as="p" tone="error" role="alert" className="workspace-file-error">
           {error}{' '}
           <Button disabled={busy || loading} onClick={refresh}>
             {interfaceCopy('重新读取 Git 操作')}
           </Button>
-        </p>
+        </StatusNotice>
       )}
       {review?.kind && (
         <section
@@ -210,7 +211,11 @@ export function ProjectGitOperationPanel({
           }
         }}
       >
-        {loading && <p role="status">{interfaceCopy('正在重新核对操作与文件…')}</p>}
+        {loading && (
+          <StatusNotice as="p" tone="loading" role="status">
+            {interfaceCopy('正在重新核对操作与文件…')}
+          </StatusNotice>
+        )}
         {review?.kind && (
           <>
             <p>
@@ -251,9 +256,9 @@ export function ProjectGitOperationPanel({
                     onChange={(e) => setEmail(e.target.value)}
                   />
                 </label>
-                <p className="workspace-file-notice">
+                <StatusNotice as="p" tone="info" className="workspace-file-notice">
                   {interfaceCopy('提交者身份会写入 Git 历史；重放提交时保留原作者。')}
-                </p>
+                </StatusNotice>
               </>
             )}
             {action === 'abort' && (
@@ -265,11 +270,19 @@ export function ProjectGitOperationPanel({
                 {interfaceCopy('我确认取消当前操作，并接受上述文件修改可能丢失')}
               </Checkbox>
             )}
-            {reason && <p role="alert">{reason}</p>}
+            {reason && (
+              <StatusNotice as="p" tone="error" role="alert">
+                {reason}
+              </StatusNotice>
+            )}
           </>
         )}
         {review && !review.kind && <p>{interfaceCopy('当前没有进行中的 Git 操作。')}</p>}
-        {error && <p role="alert">{error}</p>}
+        {error && (
+          <StatusNotice as="p" tone="error" role="alert">
+            {error}
+          </StatusNotice>
+        )}
         <Button icon={<RefreshCw size={14} />} disabled={busy || loading} onClick={refresh}>
           {interfaceCopy('重新核对')}
         </Button>

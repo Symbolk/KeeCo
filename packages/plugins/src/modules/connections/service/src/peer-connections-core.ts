@@ -22,6 +22,7 @@ import {
   PeerCredentialRequestSchema,
   PeerResourceRequestSchema,
   PeerConfigureSchema,
+  PeerCertificateRenewSchema,
   PeerPrepareSchema,
   PeerJoinSchema,
   PeerNearbyVerifySchema,
@@ -52,6 +53,7 @@ import type { PeerTlsListener } from './peer-tls.js';
 
 /** Native hosts implement transport/OS facilities. Trust and authorization remain in this owner. */
 export interface PeerPlatform {
+  defaultDeviceLabel?: string;
   sessionResponseBytes?: number;
   resolveIceServer?: typeof import('./peer-ice-policy.js').resolvePeerIceServer;
   generateCertificate: typeof import('./peer-tls.js').generatePeerCertificate;
@@ -151,7 +153,7 @@ export class PeerConnectionsCore {
     const existing = await this.trust.local(token);
     const device = await this.trust.ensureLocal(
       token,
-      label ?? existing?.label ?? '我的电脑',
+      label ?? existing?.label ?? this.platform.defaultDeviceLabel ?? '我的电脑',
       this.platform.generateCertificate
     );
     this.remoteDeviceId = device.deviceId;
@@ -705,13 +707,7 @@ export class PeerConnectionsCore {
     if (['status', 'invite', 'cancel-invite'].includes(action)) parse(z.strictObject({}), input);
     switch (action) {
       case 'renew-certificate': {
-        const request = parse(
-          z.strictObject({
-            fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
-            confirmRePair: z.literal(true)
-          }),
-          input
-        );
+        const request = parse(PeerCertificateRenewSchema, input);
         return this.serialized(async () => {
           const current = await this.trust.local(token);
           if (!current || current.fingerprint !== request.fingerprint)
@@ -863,7 +859,8 @@ export class PeerConnectionsCore {
             return this.status(token);
           }
           return this.configure(token, {
-            label: request.label || current?.device.label || '我的电脑',
+            label:
+              request.label ?? current?.device.label ?? (await this.ensureIdentity(token)).label,
             interfaceName: address.interfaceName,
             address: address.address,
             port: 0,
@@ -880,6 +877,7 @@ export class PeerConnectionsCore {
           throw new PeerTrustError('peer_listener_required', 409);
         const invitation = await this.trust.invite(token, this.endpoint()!);
         return {
+          invitationId: invitation.invitationId,
           qrCode: peerConnectionReference({
             endpoint: invitation.endpoint,
             fingerprint: this.configured.device.fingerprint,
@@ -927,7 +925,45 @@ export class PeerConnectionsCore {
           };
         }
         if (invitation.version === 2) throw new PeerTrustError('peer_remote_service_required', 409);
-        this.destination(invitation.endpoint);
+        const localAddress = this.destination(invitation.endpoint);
+        const existing = await this.trust.pairedDevice(token, invitation.deviceId);
+        if (existing) {
+          if (existing.peerFingerprint !== peer.fingerprint)
+            throw new PeerTrustError('peer_certificate_mismatch');
+          if (existing.connectionPolicy?.mode === 'relay-only' || existing.remoteRoute)
+            throw new PeerTrustError('peer_pair_conflict', 409);
+          const keys = await this.trust.key(existing.localDeviceId);
+          const receipt = parse(
+            PeerPairReceiptSchema,
+            await this.platform.request({
+              endpoint: invitation.endpoint,
+              localAddress,
+              certificate: keys.device.certificate,
+              privateKey: keys.privateKey,
+              peerCertificate: existing.peerCertificate,
+              path: '/v1/pair/receipt',
+              body: { version: 1, pairingId: existing.id }
+            })
+          );
+          if (
+            receipt.pairingId !== existing.id ||
+            receipt.deviceId !== existing.peerDeviceId ||
+            receipt.peerDeviceId !== existing.localDeviceId ||
+            receipt.state !== 'paired'
+          )
+            throw new PeerTrustError('peer_receipt_mismatch');
+          const live = await this.trust.owned(token, existing.id);
+          if (live.state !== 'paired' || live.connectionPolicy?.mode === 'relay-only')
+            throw new PeerTrustError('peer_not_authorized');
+          if (existing.endpoint !== invitation.endpoint)
+            await this.trust.refreshVerifiedEndpoint(
+              existing.id,
+              existing.peerFingerprint,
+              invitation.endpoint
+            );
+          await this.observed(existing, 'connected', 'lan');
+          return { pairingId: existing.id };
+        }
         const pair = await this.trust.begin(token, invitation, peer, this.listener?.port ?? null);
         await this.sync(token, pair.id);
         return { pairingId: pair.id };
@@ -1049,6 +1085,7 @@ export class PeerConnectionsCore {
     const now = await this.trust.time();
     return {
       available: true,
+      defaultDeviceLabel: this.platform.defaultDeviceLabel ?? '我的电脑',
       remoteAvailable: Boolean(this.alternate?.command),
       directAvailable: Boolean(this.webRtc),
       listener: this.listener
@@ -1078,6 +1115,7 @@ export class PeerConnectionsCore {
         (await this.trust.pairs(token)).map(async (pair) => ({
           id: pair.id,
           peerDeviceId: pair.peerDeviceId,
+          invitationId: pair.invitationId,
           label: pair.label,
           fingerprint: pair.peerFingerprint,
           verificationCode: this.trust.crypto

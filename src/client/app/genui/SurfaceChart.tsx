@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
   ChartCanvas as SharedChartCanvas,
   type EChartsCoreOption
@@ -61,7 +62,9 @@ export default function SurfaceChart({ chartKind, series }: Chart) {
           ariaLabel={`${chartKind === 'line' ? '折线图' : chartKind === 'bar' ? '柱状图' : '饼图'}，${series.length} 组数据`}
         />
       ) : (
-        <p role="status">{invalidPie ? '饼图无法表示负值，请查看原始数据。' : '暂无图表数据。'}</p>
+        <StatusNotice as="p" tone={invalidPie ? 'warning' : 'neutral'} role="status">
+          {invalidPie ? '饼图无法表示负值，请查看原始数据。' : '暂无图表数据。'}
+        </StatusNotice>
       )}
       <Disclosure>
         <Disclosure.Summary>查看图表数据</Disclosure.Summary>

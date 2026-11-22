@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import {
@@ -242,7 +243,12 @@ function DocumentSyncWorker({
   return (
     <>
       {documentId && (!ready || saving || error) ? (
-        <div className="sess-document-sync" role={error ? 'alert' : 'status'}>
+        <StatusNotice
+          as="div"
+          tone={error ? 'error' : 'info'}
+          className="sess-document-sync"
+          role={error ? 'alert' : 'status'}
+        >
           {error || (saving ? '正在保存文档修改记录…' : '正在恢复文档修改记录…')}
           {error ? (
             <>
@@ -264,7 +270,7 @@ function DocumentSyncWorker({
               </ConfirmActionButton>
             </>
           ) : null}
-        </div>
+        </StatusNotice>
       ) : null}
     </>
   );

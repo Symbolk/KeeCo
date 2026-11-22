@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import './MeetingRecordsPage.css';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { authSubjectId } from '@keeco/shared/auth/subject';
@@ -136,14 +137,18 @@ export default function MeetingRecordsPage() {
           </Button>
         )}
       </div>
-      {invalidDates && <p role="alert">{interfaceCopy('请选择有效的日期范围。')}</p>}
+      {invalidDates && (
+        <StatusNotice as="p" tone="error" role="alert">
+          {interfaceCopy('请选择有效的日期范围。')}
+        </StatusNotice>
+      )}
       {(projects.isError || projects.data?.available === false) && (
-        <p role="alert">
+        <StatusNotice as="p" tone="error" role="alert">
           {interfaceCopy('项目列表读取失败')}{' '}
           <Button type="text" onClick={() => void projects.refetch()}>
             {interfaceCopy('重试')}
           </Button>
-        </p>
+        </StatusNotice>
       )}
       {query.isPending && !invalidDates && (
         <ProductStatus domain="load" value="loading" layout="fill" />
@@ -185,7 +190,11 @@ export default function MeetingRecordsPage() {
                       }
                     </span>
                   )}
-                {item.error && <span role="status">{item.error}</span>}
+                {item.error && (
+                  <StatusNotice as="span" tone="error" role="status">
+                    {item.error}
+                  </StatusNotice>
+                )}
               </span>
               <ProductStatus domain="meeting" value={item.status} />
             </Link>

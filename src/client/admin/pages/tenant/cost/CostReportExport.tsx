@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Modal, Select } from '@keeco/components/basic';
 import { downloadBlob } from '@keeco/components/advanced/usageInsightExportBuilders';
@@ -203,7 +204,9 @@ export function CostReportExport({
       onOk={() => (phase === 'done' ? onClose() : void generate())}
     >
       {phase === 'done' ? (
-        <p role="status">文件已生成并开始下载。</p>
+        <StatusNotice as="p" tone="info" role="status">
+          文件已生成并开始下载。
+        </StatusNotice>
       ) : (
         <div className="keeco-cost-stack">
           {error && <Alert type="error" title="导出未完成" description={error} showIcon />}

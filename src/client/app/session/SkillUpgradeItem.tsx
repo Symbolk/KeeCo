@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useSessionApi } from './SessionAccess';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -113,10 +114,10 @@ export default function SkillUpgradeItem({
   };
   return (
     <section className="sess-activity" aria-label={interfaceCopy('技能升级确认')}>
-      <strong>
+      <StatusNotice as="strong" tone="loading">
         {interfaceCopy('技能升级 · ')}
         {view ? labels[view.upgrade.status] : interfaceCopy('读取中…')}
-      </strong>
+      </StatusNotice>
       {view?.canApprove && view.upgrade.status === 'pending' && pendingDecision === undefined ? (
         <>
           <ControlButton
@@ -158,7 +159,11 @@ export default function SkillUpgradeItem({
           {interfaceCopy('继续发布')}
         </ControlButton>
       ) : null}
-      {error ? <p role="alert">{error}</p> : null}
+      {error ? (
+        <StatusNotice as="p" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      ) : null}
       <ControlButton
         htmlType="button"
         className="sess-chip-button"

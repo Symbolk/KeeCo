@@ -5,8 +5,8 @@
   padding: 16px max(var(--keeco-workspace-inset), env(safe-area-inset-right))
     max(28px, env(safe-area-inset-bottom))
     max(var(--keeco-workspace-inset), env(safe-area-inset-left));
-  background: var(--app-bg, #f5f5f8);
-  color: var(--app-text);
+  background: var(--keeco-color-bg-layout, #f5f5f8);
+  color: var(--keeco-color-text-body);
 }
 .mobile-settings-identity {
   display: flex;
@@ -23,34 +23,44 @@
   font-weight: 600;
 }
 .mobile-settings-group {
-  margin: 0 0 26px;
+  margin: 0 0 20px;
 }
 .mobile-settings-group > h2 {
-  margin: 0 18px 10px;
-  font-size: 14px;
+  margin: 0 14px 8px;
+  font-size: 12px;
   font-weight: 500;
-  color: var(--app-muted);
+  color: var(--keeco-color-text-secondary);
 }
 .mobile-settings-card {
-  padding: 0 18px;
-  border-radius: 22px;
-  background: var(--app-surface, #fff);
+  padding: 0 14px;
+  border: 1px solid var(--keeco-color-split);
+  border-radius: var(--keeco-radius-lg);
+  background: var(--keeco-color-bg-container, #fff);
 }
 .mobile-settings-card > a {
-  min-height: 56px;
+  min-height: 52px;
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
   color: inherit;
+  font-size: 15px;
+  text-decoration: none;
+}
+.mobile-settings-card > a > svg:first-child {
+  flex-shrink: 0;
+  color: var(--keeco-color-text-secondary);
+}
+.mobile-settings-card > a:active {
+  color: var(--keeco-color-primary);
 }
 .mobile-settings-card > a + a {
-  border-top: 1px solid var(--app-border);
+  border-top: 1px solid var(--keeco-color-border);
 }
 .mobile-settings-card > a > span {
   flex: 1;
 }
 .mobile-settings-card > a > svg:last-child {
-  color: var(--app-muted);
+  color: var(--keeco-color-text-secondary);
 }
 .mobile-settings-card > .keeco-appearance {
   padding: 0;
@@ -59,7 +69,11 @@
   min-width: 0;
 }
 .mobile-settings-index {
-  background: color-mix(in srgb, var(--app-text, #20212a) 4%, var(--app-surface, #fff));
+  background: color-mix(
+    in srgb,
+    var(--keeco-color-text-body, #20212a) 4%,
+    var(--keeco-color-bg-container, #fff)
+  );
 }
 .mobile-settings-card .keeco-appearance-row-panel {
   padding: 16px 0;

@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
   useCallback,
@@ -251,7 +252,11 @@ function ManagementEntry({
         <Button type="text" loading={busy} onClick={() => void leaveManagement()}>
           {interfaceCopy('退出管理 / 切换范围')}
         </Button>
-        {error && <p role="alert">{error}</p>}
+        {error && (
+          <StatusNotice as="p" tone="error" role="alert">
+            {error}
+          </StatusNotice>
+        )}
       </div>
     );
     return (

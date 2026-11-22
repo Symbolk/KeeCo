@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useManagementDraft } from '@keeco/shared/auth/managementDrafts';
 import {
   Alert,
@@ -184,9 +185,9 @@ function HostSettings({
         <>
           {error && <Alert type="error" showIcon title={error} />}
           <div className="login-hosts-footer">
-            <span role="status" className="login-hosts-hint">
+            <StatusNotice as="span" tone="info" role="status" className="login-hosts-hint">
               {dirty && t('loginHostsPage.pendingChanges')}
-            </span>
+            </StatusNotice>
             <Button color="primary" disabled={update.isPending} onClick={requestClose}>
               {t('loginHostDetailPage.cancel')}
             </Button>
@@ -259,7 +260,9 @@ function HostSettings({
                   {switchRow('feishuEnabled', t('loginHostsPage.methodFeishu'))}
                   {switchRow('dingtalkEnabled', t('loginHostsPage.methodDingtalk'))}
                   {switchRow('wecomEnabled', t('loginHostsPage.methodWecom'))}
-                  <p className="login-hosts-notice">{t('loginHostsPage.methodAvailability')}</p>
+                  <StatusNotice as="p" tone="info" className="login-hosts-notice">
+                    {t('loginHostsPage.methodAvailability')}
+                  </StatusNotice>
                 </>
               )
             },
@@ -270,7 +273,9 @@ function HostSettings({
               children: (
                 <>
                   {emailEnabled && (
-                    <p className="login-hosts-notice">{t('loginHostsPage.mailNotice')}</p>
+                    <StatusNotice as="p" tone="info" className="login-hosts-notice">
+                      {t('loginHostsPage.mailNotice')}
+                    </StatusNotice>
                   )}
                   <Form.Item
                     name="smtpHost"

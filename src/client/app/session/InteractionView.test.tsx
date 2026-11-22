@@ -202,7 +202,7 @@ describe('InteractionView', () => {
     await waitFor(() => expect(screen.getByText('无画面传输')).toBeTruthy());
     expect(FakeWebSocket.instances).toHaveLength(0);
     expect(
-      screen.getByText('正在等待画面；若资源已停止，请从新标签页打开其他页面或桌面。')
+      screen.getByText('正在等待画面。如果资源已停止，可从工作区打开其他页面或桌面。')
     ).toBeTruthy();
   });
 

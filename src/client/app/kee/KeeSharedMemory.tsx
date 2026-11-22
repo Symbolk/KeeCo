@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Disclosure, Select } from '@keeco/components/basic';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -80,11 +81,13 @@ export function KeeSharedMemory({ snapshots, scope, load }: Props) {
       </label>
       {current &&
         (query.isError ? (
-          <p role="alert">
+          <StatusNotice as="p" tone="warning" role="alert">
             暂时无法读取这份记录。<Button onClick={() => void query.refetch()}>重试</Button>
-          </p>
+          </StatusNotice>
         ) : query.isPending ? (
-          <p role="status">正在读取…</p>
+          <StatusNotice as="p" tone="loading" role="status">
+            正在读取…
+          </StatusNotice>
         ) : (
           <>
             <p>

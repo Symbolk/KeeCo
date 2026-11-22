@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -213,7 +214,9 @@ export function PluginConfigEditor({
         <p>{interfaceCopy('请按字段说明填写 JSON。')}</p>
       )}
       {unavailable ? (
-        <p role="alert">{interfaceCopy('插件配置声明暂时无法解析，请检查插件版本与说明。')}</p>
+        <StatusNotice as="p" tone="warning" role="alert">
+          {interfaceCopy('插件配置声明暂时无法解析，请检查插件版本与说明。')}
+        </StatusNotice>
       ) : null}
       {simple ? (
         <Disclosure>
@@ -223,7 +226,11 @@ export function PluginConfigEditor({
       ) : (
         textEditor
       )}
-      {error ? <p role="alert">{error}</p> : null}
+      {error ? (
+        <StatusNotice as="p" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      ) : null}
     </div>
   );
 }

@@ -427,11 +427,14 @@ export interface DrawerProps extends Omit<
   overlaySize?: OverlaySize;
   bodyLayout?: 'scroll' | 'canvas';
   headerHidden?: boolean;
+  /** Short bottom pickers grow with their content, up to the viewport limit. */
+  fitContent?: boolean;
 }
 export function Drawer({
   overlaySize = 'compact',
   bodyLayout = 'scroll',
   headerHidden = false,
+  fitContent = false,
   rootClassName,
   placement = 'right',
   keyboard,
@@ -466,13 +469,16 @@ export function Drawer({
       }}
       destroyOnHidden={destroyOnHidden ?? destroyOnClose}
       placement={placement}
-      size={vertical ? 'min(40rem, 90dvh)' : overlayWidth(overlaySize, 'drawer')}
+      size={
+        vertical ? (fitContent ? 'auto' : 'min(40rem, 90dvh)') : overlayWidth(overlaySize, 'drawer')
+      }
       rootClassName={overlayClass(
         'drawer',
         [
           rootClassName,
           bodyLayout === 'canvas' && 'keeco-overlay-canvas',
-          headerHidden && 'keeco-overlay-header-hidden'
+          headerHidden && 'keeco-overlay-header-hidden',
+          placement === 'bottom' && 'keeco-overlay-bottom-sheet'
         ]
           .filter(Boolean)
           .join(' ')

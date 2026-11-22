@@ -12,6 +12,9 @@ const capture = vi.hoisted(() => ({
   preference: vi.fn()
 }));
 vi.mock('@keeco/shared/host/useHostFeature', () => ({ useHostFeature: () => true }));
+vi.mock('../../meeting/client/runtime', () => ({
+  useMeetingUIBinding: () => ({ pluginKey: 'keeco.meeting' })
+}));
 vi.mock('./useStreamingSpeechInput', () => ({
   useStreamingSpeechInput: ({
     onTranscriptChange

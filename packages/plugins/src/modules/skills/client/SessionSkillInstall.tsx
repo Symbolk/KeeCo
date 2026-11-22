@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import './SessionSkillInstall.css';
 import { CapabilityRecordHeader } from '@keeco/components/advanced/market/PluginDetailLayout';
 import { CapabilityCatalogMark } from '@keeco/shared/icons/CapabilityCatalogMark';
@@ -154,7 +155,11 @@ export function SessionSkillInstall({
         </>
       }
     >
-      {disabledReason && <p role="alert">{disabledReason}</p>}
+      {disabledReason && (
+        <StatusNotice as="p" tone="warning" role="alert">
+          {disabledReason}
+        </StatusNotice>
+      )}
       {reviews ? (
         <>
           {reviews.map((review) => {
@@ -203,7 +208,11 @@ export function SessionSkillInstall({
                   .map((f, i) => (
                     <p key={i}>{f.message}</p>
                   ))}
-                {review.failure && <p role="alert">{review.failure.message}</p>}
+                {review.failure && (
+                  <StatusNotice as="p" tone="error" role="alert">
+                    {review.failure.message}
+                  </StatusNotice>
+                )}
                 {review.archiveDigest && (
                   <Disclosure>
                     <Disclosure.Summary>{copy('包摘要')}</Disclosure.Summary>
@@ -273,7 +282,11 @@ export function SessionSkillInstall({
           />
         </>
       )}
-      {error && <p role="alert">{error.message}</p>}
+      {error && (
+        <StatusNotice as="p" tone="error" role="alert">
+          {error.message}
+        </StatusNotice>
+      )}
     </Modal>
   );
 }
@@ -381,7 +394,11 @@ function SkillSearch({
       )}
       {github.data && (
         <>
-          {!github.data.length && <p>{copy('没有匹配的结果')}</p>}
+          {!github.data.length && (
+            <StatusNotice as="p" tone="neutral">
+              {copy('没有匹配的结果')}
+            </StatusNotice>
+          )}
           <ul>
             {github.data.map((repo) => (
               <li key={repo.sourceUrl}>
@@ -406,8 +423,16 @@ function SkillSearch({
       )}
       {result.data && (
         <>
-          {result.data.stale && <p role="status">{copy('正在显示缓存结果')}</p>}
-          {!result.data.items.length && <p>{copy('没有匹配的结果')}</p>}
+          {result.data.stale && (
+            <StatusNotice as="p" tone="loading" role="status">
+              {copy('正在显示缓存结果')}
+            </StatusNotice>
+          )}
+          {!result.data.items.length && (
+            <StatusNotice as="p" tone="neutral">
+              {copy('没有匹配的结果')}
+            </StatusNotice>
+          )}
           <ul>
             {result.data.items.map((item) => (
               <li key={item.remoteAssetId}>

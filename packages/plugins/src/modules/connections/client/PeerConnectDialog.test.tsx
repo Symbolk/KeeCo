@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { PeerConnectDialog } from './PeerConnectDialog';
@@ -11,11 +12,14 @@ const mount = () =>
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
-      <PeerConnectDialog remoteAvailable name="我的电脑" onClose={closed} onChanged={changed} />
+      <MemoryRouter>
+        <PeerConnectDialog remoteAvailable name="我的电脑" onClose={closed} onChanged={changed} />
+      </MemoryRouter>
     </QueryClientProvider>
   );
 beforeEach(() => {
   request.mockReset();
+  vi.stubGlobal('__keecoCodeScanner', { scan: vi.fn(), cancel: vi.fn() });
   changed.mockReset();
   closed.mockReset();
 });
@@ -26,7 +30,7 @@ it('previews without starting networking and keeps the entered code after connec
     return {};
   });
   mount();
-  fireEvent.click(screen.getByRole('tab', { name: '输入连接码' }));
+  fireEvent.click(screen.getByRole('tab', { name: '连接对方' }));
   fireEvent.change(screen.getByLabelText('连接码'), { target: { value: 'private-invitation' } });
   fireEvent.click(screen.getByRole('button', { name: '继续' }));
   await screen.findByText('家里的电脑');
@@ -34,6 +38,8 @@ it('previews without starting networking and keeps the entered code after connec
   expect(request.mock.calls[0]![0]).toMatch(/\/preview$/);
   fireEvent.click(screen.getByRole('button', { name: '连接这台设备' }));
   await screen.findByText('设备暂时无法连接');
+  expect(screen.queryByLabelText('连接码')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '输入连接码' }));
   expect((screen.getByLabelText('连接码') as HTMLTextAreaElement).value).toBe('private-invitation');
   expect(closed).not.toHaveBeenCalled();
   expect(request.mock.calls.slice(1).map((call) => call[0].split('/').at(-1))).toEqual([
@@ -50,7 +56,7 @@ it('creates a local invitation with automatic network selection and lets the use
         : {}
   );
   mount();
-  fireEvent.click(screen.getByRole('button', { name: '生成连接码' }));
+  fireEvent.click(screen.getByRole('tab', { name: '让对方连接' }));
   await screen.findByRole('button', { name: '复制连接码' });
   expect(request.mock.calls[0]).toEqual([
     '/api/v1/connectors/devices/lan/prepare',
@@ -88,7 +94,7 @@ it('keeps the outgoing request visible until the peer acknowledges pairing witho
     return {};
   });
   mount();
-  fireEvent.click(screen.getByRole('tab', { name: '输入连接码' }));
+  fireEvent.click(screen.getByRole('tab', { name: '连接对方' }));
   fireEvent.change(screen.getByLabelText('连接码'), { target: { value: 'private-invitation' } });
   fireEvent.click(screen.getByRole('button', { name: '继续' }));
   await screen.findByText('家里的电脑');
@@ -103,12 +109,22 @@ it('keeps the outgoing request visible until the peer acknowledges pairing witho
 it('shows an incoming request over the invitation and requires explicit matching-code approval', async () => {
   let state = 'pending';
   request.mockImplementation(async (url: string) => {
-    if (url.endsWith('/invite')) return { code: 'secret', expiresAt: '2030-01-01T00:00:00Z' };
+    if (url.endsWith('/invite'))
+      return { invitationId: 'current-invite', code: 'secret', expiresAt: '2030-01-01T00:00:00Z' };
     if (url.endsWith('/status'))
       return {
         pairs: [
           {
+            id: 'other',
+            invitationId: 'earlier-invite',
+            label: '其他设备',
+            state: 'pending',
+            direction: 'incoming',
+            grants: []
+          },
+          {
             id: 'incoming',
+            invitationId: 'current-invite',
             label: '手机',
             direction: 'incoming',
             state,
@@ -122,8 +138,9 @@ it('shows an incoming request over the invitation and requires explicit matching
     return {};
   });
   mount();
-  fireEvent.click(screen.getByRole('button', { name: '生成连接码' }));
+  fireEvent.click(screen.getByRole('tab', { name: '让对方连接' }));
   await screen.findByText('请核对两台设备上的数字');
+  expect(screen.queryByText('其他设备')).toBeNull();
   expect(request.mock.calls.some(([url]) => url.endsWith('/decide'))).toBe(false);
   fireEvent.click(screen.getByRole('button', { name: '一致，允许连接' }));
   await screen.findByText('等待另一台设备确认完成…');
@@ -140,9 +157,7 @@ it('starts on scan or input on camera-capable devices and keeps typed text when 
   const scan = vi.fn(async () => ({ status: 'cancelled' }));
   vi.stubGlobal('__keecoCodeScanner', { scan, cancel: vi.fn() });
   mount();
-  expect(screen.getByRole('tab', { name: '扫描或输入' }).getAttribute('aria-selected')).toBe(
-    'true'
-  );
+  expect(screen.getByRole('tab', { name: '连接对方' }).getAttribute('aria-selected')).toBe('true');
   fireEvent.change(screen.getByLabelText('连接码'), { target: { value: 'saved-code' } });
   fireEvent.click(screen.getByRole('button', { name: '扫一扫' }));
   await waitFor(() => expect(scan).toHaveBeenCalledOnce());
@@ -271,10 +286,12 @@ it('lists nearby discovery candidates without identity claims and identifies pai
           }
         ]
       };
-    return {};
+    if (url.endsWith('/invite'))
+      return { code: 'nearby-invitation', expiresAt: '2030-01-01T00:00:00Z' };
+    return { pairs: [] };
   });
   mount();
-  fireEvent.click(screen.getByRole('tab', { name: '附近的设备' }));
+  fireEvent.click(screen.getByRole('button', { name: '查找附近设备' }));
   fireEvent.click(await screen.findByRole('button', { name: '扫描附近设备' }));
   await screen.findByText('KeeCo-a1b2c3 · 192.0.2.20:4311');
   await screen.findByText(/家里的电脑/);
@@ -287,8 +304,87 @@ it('lists nearby discovery candidates without identity claims and identifies pai
   expect(screen.getByText('版本不兼容')).toBeTruthy();
   // Assist actions keep the invitation handshake as the only pairing path.
   fireEvent.click(screen.getByRole('button', { name: '让对方扫描此码' }));
-  await screen.findByRole('button', { name: '生成连接码' });
-  fireEvent.click(screen.getByRole('tab', { name: '附近的设备' }));
+  await screen.findByRole('button', { name: '复制连接码' });
+  fireEvent.click(screen.getByRole('button', { name: '查找附近设备' }));
   fireEvent.click(screen.getByRole('button', { name: '我有对方的连接码' }));
   await screen.findByLabelText('连接码');
+});
+
+it('cancels an outgoing request without losing the code or silently granting content', async () => {
+  request.mockImplementation(async (url: string) => {
+    if (url.endsWith('/preview')) return { label: '电脑', expiresAt: '2030-01-01T00:00:00Z' };
+    if (url.endsWith('/join')) return { pairingId: 'pending-pair' };
+    if (url.endsWith('/status'))
+      return {
+        pairs: [
+          {
+            id: 'pending-pair',
+            peerDeviceId: 'device',
+            label: '电脑',
+            state: 'pending',
+            direction: 'outgoing',
+            acknowledged: false,
+            grants: []
+          }
+        ]
+      };
+    return {};
+  });
+  mount();
+  fireEvent.change(screen.getByLabelText('连接码'), { target: { value: 'saved-code' } });
+  fireEvent.click(screen.getByRole('button', { name: '继续' }));
+  fireEvent.click(await screen.findByRole('button', { name: '连接这台设备' }));
+  fireEvent.click(await screen.findByRole('button', { name: '取消请求' }));
+  await screen.findByText('连接请求已取消');
+  expect((screen.getByLabelText('连接码') as HTMLTextAreaElement).value).toBe('saved-code');
+  expect(request).toHaveBeenCalledWith('/api/v1/connectors/devices/lan/revoke', {
+    method: 'POST',
+    body: { pairingId: 'pending-pair' }
+  });
+  expect(request.mock.calls.some(([url]) => url.endsWith('/grant'))).toBe(false);
+});
+
+it('opens the exact paired device after acknowledgement, without granting access automatically', async () => {
+  request.mockImplementation(async (url: string) => {
+    if (url.endsWith('/preview')) return { label: '电脑', expiresAt: '2030-01-01T00:00:00Z' };
+    if (url.endsWith('/join')) return { pairingId: 'complete-pair' };
+    if (url.endsWith('/status'))
+      return {
+        pairs: [
+          {
+            id: 'complete-pair',
+            peerDeviceId: 'complete-device',
+            label: '电脑',
+            state: 'paired',
+            direction: 'outgoing',
+            acknowledged: true,
+            grants: []
+          }
+        ]
+      };
+    return {};
+  });
+  mount();
+  fireEvent.change(screen.getByLabelText('连接码'), { target: { value: 'saved-code' } });
+  fireEvent.click(screen.getByRole('button', { name: '继续' }));
+  fireEvent.click(await screen.findByRole('button', { name: '连接这台设备' }));
+  const next = await screen.findByRole('link', { name: '查看设备会话' });
+  expect(next.getAttribute('href')).toBe('/?homeDevice=complete-device');
+  fireEvent.click(next);
+  expect(closed).toHaveBeenCalledOnce();
+  expect(request.mock.calls.some(([url]) => url.endsWith('/grant'))).toBe(false);
+});
+
+it('generates the local QR code immediately on desktop without asking for its existing name again', async () => {
+  vi.unstubAllGlobals();
+  request.mockImplementation(async (url: string) =>
+    url.endsWith('/invite')
+      ? { code: 'invitation', expiresAt: '2030-01-01T00:00:00Z' }
+      : { pairs: [] }
+  );
+  mount();
+  await screen.findByRole('button', { name: '复制连接码' });
+  expect(screen.queryByLabelText('这台设备的名称')).toBeNull();
+  expect(request.mock.calls.filter(([url]) => url.endsWith('/prepare'))).toHaveLength(1);
+  expect(request.mock.calls.filter(([url]) => url.endsWith('/invite'))).toHaveLength(1);
 });

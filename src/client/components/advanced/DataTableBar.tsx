@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { Button, Space, Typography } from '@keeco/components/basic';
@@ -60,7 +61,7 @@ export function DataTableBar({
         </div>
       ) : null}
       {hasSelection ? (
-        <div className="tm-data-table-bar-selection" role="status">
+        <StatusNotice as="div" tone="info" className="tm-data-table-bar-selection" role="status">
           <span className="tm-data-table-bar-selection-count">
             {selectedLabel ??
               interfaceCopy('已选择 {{v0}} 项', {
@@ -73,7 +74,7 @@ export function DataTableBar({
               {interfaceCopy('清空选择')}
             </Button>
           ) : null}
-        </div>
+        </StatusNotice>
       ) : null}
     </div>
   );

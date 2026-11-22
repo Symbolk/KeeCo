@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { AssetIdentifier } from '@keeco/components/basic/AssetIdentifier';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import './ExternalAgentManager.css';
@@ -60,9 +61,21 @@ export function ExternalAgentManager({
           {interfaceCopy('重新扫描')}
         </Button>
       </div>
-      {catalog.error && <p role="alert">{catalog.error}</p>}
-      {error && <p role="alert">{error}</p>}
-      {busy && <p role="status">{interfaceCopy('正在加载到项目和会话列表…')}</p>}
+      {catalog.error && (
+        <StatusNotice as="p" tone="error" role="alert">
+          {catalog.error}
+        </StatusNotice>
+      )}
+      {error && (
+        <StatusNotice as="p" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      )}
+      {busy && (
+        <StatusNotice as="p" tone="loading" role="status">
+          {interfaceCopy('正在加载到项目和会话列表…')}
+        </StatusNotice>
+      )}
       {!catalog.data && !catalog.loading && !catalog.error && (
         <p>{interfaceCopy('当前服务未提供桌面外部智能体运行能力。')}</p>
       )}

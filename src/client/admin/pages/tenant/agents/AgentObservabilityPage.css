@@ -190,3 +190,15 @@
     flex-direction: column;
   }
 }
+
+.execution-monitor-banner {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+@media (max-width: 640px) {
+  .execution-monitor-banner {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .execution-monitor-banner > :last-child:not(div) {
+    grid-column: 2;
+  }
+}

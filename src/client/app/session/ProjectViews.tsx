@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { memoryScopeHref } from '@keeco/plugins/memory/client/sections';
 import { PluginSurface } from '@keeco/components/advanced/PluginSurface';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -302,12 +303,12 @@ export function ProjectDetails({
         <div className="sess-project-sessions">
           {sessionsLoading ? <p role="status">{interfaceCopy('读取会话…')}</p> : null}
           {sessionsError ? (
-            <p role="alert">
+            <StatusNotice as="p" tone="error" role="alert">
               {sessionsError}
               <TextButton onClick={() => setReload((value) => value + 1)}>
                 {interfaceCopy('重试')}
               </TextButton>
-            </p>
+            </StatusNotice>
           ) : null}
           {sessionEntries(shownSessions)}
         </div>
@@ -367,7 +368,7 @@ export function ProjectDetails({
         )}
       </header>
       {error ? (
-        <p role="alert">
+        <StatusNotice as="p" tone="error" role="alert">
           {error}
           <TextButton
             autoInsertSpace={false}
@@ -377,12 +378,12 @@ export function ProjectDetails({
           >
             {interfaceCopy('刷新')}
           </TextButton>
-        </p>
+        </StatusNotice>
       ) : null}
       {!project && !error ? (
-        <p className="sess-muted" role="status">
+        <StatusNotice as="p" tone="info" className="sess-muted" role="status">
           {interfaceCopy('读取项目…')}
-        </p>
+        </StatusNotice>
       ) : null}
       {project ? (
         <>
@@ -469,7 +470,11 @@ export function ProjectDetails({
                   onChange={(e) => setDescription(e.target.value)}
                 />
               </label>
-              {error ? <p role="alert">{error}</p> : null}
+              {error ? (
+                <StatusNotice as="p" tone="error" role="alert">
+                  {error}
+                </StatusNotice>
+              ) : null}
             </div>
           </Modal>
         </>
@@ -668,7 +673,11 @@ function StandaloneProjectWorkspacePanel({ projectId }: { projectId: string }) {
       <h3>
         <GitBranch size={14} /> {interfaceCopy(' 执行工作区')}
       </h3>
-      {error ? <p role="alert">{error}</p> : null}
+      {error ? (
+        <StatusNotice as="p" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      ) : null}
       <p className="sess-muted">
         {interfaceCopy('分支 ')}
         {branch ?? '—'} {interfaceCopy(' · 未提交变更 ')}

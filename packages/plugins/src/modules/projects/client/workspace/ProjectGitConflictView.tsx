@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useRef, useState } from 'react';
 import type { ProjectGitConflictReview, ProjectGitConflictVersion } from '@keeco/contracts';
@@ -46,9 +47,9 @@ function Version({
           />
         </div>
       ) : (
-        <p className="workspace-file-notice">
+        <StatusNotice as="p" tone="info" className="workspace-file-notice">
           {value.state === 'absent' ? interfaceCopy('此版本中没有该文件') : value.reason}
-        </p>
+        </StatusNotice>
       )}
     </section>
   );
@@ -143,23 +144,23 @@ export function ProjectGitConflictView({
         </Button>
       </header>
       {error && (
-        <p role="alert" className="workspace-file-error">
+        <StatusNotice as="p" tone="error" role="alert" className="workspace-file-error">
           {error}
-        </p>
+        </StatusNotice>
       )}
       {!review ? (
         !error && (
-          <p role="status" className="workspace-file-notice">
+          <StatusNotice as="p" tone="info" role="status" className="workspace-file-notice">
             {interfaceCopy('读取冲突版本…')}
-          </p>
+          </StatusNotice>
         )
       ) : (
         <>
-          <p className="workspace-file-notice">
+          <StatusNotice as="p" tone="info" className="workspace-file-notice">
             {interfaceCopy(
               '编辑并保存文件后，重新读取已保存结果，再标记解决。此操作只暂存当前文件，合并或变基仍需完成后续步骤。'
             )}
-          </p>
+          </StatusNotice>
           <Tabs
             className="project-conflict-source-tabs"
             size="small"
@@ -233,9 +234,9 @@ export function ProjectGitConflictView({
             </div>
           )}
           {!review.canResolve && (
-            <p className="workspace-file-notice">
+            <StatusNotice as="p" tone="warning" className="workspace-file-notice">
               {interfaceCopy('当前文件暂不可在此标记解决，请检查文件类型、访问权限和大小。')}
-            </p>
+            </StatusNotice>
           )}
         </>
       )}

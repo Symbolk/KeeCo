@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
   createContext,
   useCallback,
@@ -124,7 +125,11 @@ export function DocumentOperationSettings({
       <p>
         {interfaceCopy('按用户在本机保存，应用于当前未发送和今后的文档引用。只读内容仍仅供分析。')}
       </p>
-      {failed ? <p role="alert">{interfaceCopy('设置未保存，请检查本机存储后重试。')}</p> : null}
+      {failed ? (
+        <StatusNotice as="p" tone="error" role="alert">
+          {interfaceCopy('设置未保存，请检查本机存储后重试。')}
+        </StatusNotice>
+      ) : null}
     </div>
   );
 }

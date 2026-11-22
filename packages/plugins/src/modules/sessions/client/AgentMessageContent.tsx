@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { CopyButton as SharedCopyButton } from '@keeco/components/basic';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -293,10 +294,10 @@ export function DiagramBlock({ code, language }: { code: string; language: strin
       {showSource ? (
         <CodeSourceLines code={code} language={language} />
       ) : error ? (
-        <p className="agent-message-diagram-error" role="alert">
+        <StatusNotice as="p" tone="error" className="agent-message-diagram-error" role="alert">
           {interfaceCopy('无法渲染图表：')}
           {error}
-        </p>
+        </StatusNotice>
       ) : svg ? (
         <div
           className="agent-message-diagram-preview"
@@ -323,7 +324,9 @@ function MessageImage({ alt, src, title }: { alt?: string; src: string; title?: 
         aria-label={alt || interfaceCopy('图片加载失败')}
       >
         <ImageOff size={18} aria-hidden />
-        <span>{alt || interfaceCopy('图片加载失败')}</span>
+        <StatusNotice as="span" tone={alt ? 'info' : 'error'}>
+          {alt || interfaceCopy('图片加载失败')}
+        </StatusNotice>
       </span>
     );
   }

@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { TodoApiProvider, useTodoApi } from './TodoApi';
 import { Dropdown, Select } from '@keeco/components/basic';
 import type { PersonalTodo, PersonalTodoPage, ProjectCatalogView } from '@keeco/contracts';
@@ -208,9 +209,13 @@ function HomeTodosInner({
         <ListItemButton className="keeco-todo-row-content" onClick={() => setSelected(todo)}>
           <span className={todo.completed ? 'home-todo-completed' : undefined}>{todo.title}</span>
           {meta.text && (
-            <span className={meta.alert ? 'keeco-todo-meta keeco-todo-error' : 'keeco-todo-meta'}>
+            <StatusNotice
+              as="span"
+              tone="info"
+              className={meta.alert ? 'keeco-todo-meta keeco-todo-error' : 'keeco-todo-meta'}
+            >
               {meta.text}
-            </span>
+            </StatusNotice>
           )}
         </ListItemButton>
         <Dropdown
@@ -308,7 +313,7 @@ function HomeTodosInner({
         />
       )}
       {undo && (
-        <p role="status" className="keeco-todo-meta">
+        <StatusNotice as="p" tone="success" role="status" className="keeco-todo-meta">
           {interfaceCopy(undo.completed ? '已完成' : '已重新打开')}
           <Button
             disabled={!!busy}
@@ -319,29 +324,33 @@ function HomeTodosInner({
           >
             {interfaceCopy('撤销')}
           </Button>
-        </p>
+        </StatusNotice>
       )}
       {error && (
-        <p className="home-section-status" role="alert">
+        <StatusNotice as="p" tone="error" className="home-section-status" role="alert">
           {error}
-        </p>
+        </StatusNotice>
       )}
       {!enabled ? (
         <p className="home-section-status">{interfaceCopy('登录后查看待办')}</p>
       ) : query.isError ? (
-        <p className="home-section-status" role="alert">
+        <StatusNotice as="p" tone="error" className="home-section-status" role="alert">
           {query.error instanceof Error ? query.error.message : interfaceCopy('待办读取失败')}
           <Button onClick={() => void query.refetch()} disabled={query.isFetching}>
             {interfaceCopy('重试')}
           </Button>
-        </p>
+        </StatusNotice>
       ) : query.isPending ? (
-        <p className="home-section-status" role="status">
+        <StatusNotice as="p" tone="loading" className="home-section-status" role="status">
           {interfaceCopy('正在读取待办…')}
-        </p>
+        </StatusNotice>
       ) : (
         <>
-          {!todos.length && <p className="home-section-status">{interfaceCopy('暂无待办')}</p>}
+          {!todos.length && (
+            <StatusNotice as="p" tone="neutral" className="home-section-status">
+              {interfaceCopy('暂无待办')}
+            </StatusNotice>
+          )}
           {!!visible.length && (
             <ul className="home-list" aria-label={interfaceCopy('手动待办')}>
               {sections.map(({ label, items }) => (

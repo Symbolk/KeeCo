@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Alert, Button, Select, Space, Spin } from '@keeco/components/basic';
 import { apiCommand, apiQuery } from '@keeco/shared/api/client';
 import { useAuth } from '@keeco/shared/auth';
@@ -143,7 +144,11 @@ function DataSettingsForm({ subjectId }: { subjectId?: string }) {
       >
         {interfaceCopy('保存')}
       </Button>
-      {saved ? <span role="status">{interfaceCopy('已保存')}</span> : null}
+      {saved ? (
+        <StatusNotice as="span" tone="success" role="status">
+          {interfaceCopy('已保存')}
+        </StatusNotice>
+      ) : null}
     </Space>
   );
 }

@@ -16,6 +16,11 @@
     "./node-host": {
       "types": "./dist/node-host.d.ts",
       "import": "./dist/node-host.js"
+    },
+    "./drawing-kinds": {
+      "browser": "./src/drawing-kinds.ts",
+      "types": "./dist/drawing-kinds.d.ts",
+      "import": "./dist/drawing-kinds.js"
     }
   },
   "files": [

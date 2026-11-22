@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { type ReactNode, useState } from 'react';
 import {
   ArrowDownLeft,
@@ -197,7 +198,9 @@ function FrameworkCard({
             </Button>
           </div>
           {scan.isError ? (
-            <p role="alert">{copy('无法读取，请检查客户端配置后重试。')}</p>
+            <StatusNotice as="p" tone="warning" role="alert">
+              {copy('无法读取，请检查客户端配置后重试。')}
+            </StatusNotice>
           ) : peers.length ? (
             <ul aria-label={copy('已配置的连接')}>
               {peers.map((peer) => (
@@ -212,9 +215,9 @@ function FrameworkCard({
               ))}
             </ul>
           ) : (
-            <p role="status">
+            <StatusNotice as="p" tone={scan.data?.found ? 'info' : 'neutral'} role="status">
               {copy(scan.data?.found ? '配置中没有 MCP 连接' : '未找到该框架的用户配置')}
-            </p>
+            </StatusNotice>
           )}
           {scan.isSuccess && (scan.data.found || previouslySynced) && (
             <div className="mcp-sync-actions">
@@ -228,13 +231,17 @@ function FrameworkCard({
                 {copy('同步到注册中心')}
               </Button>
               {sync.isSuccess && (
-                <span role="status">
+                <StatusNotice as="span" tone="info" role="status">
                   <Link to="/market/mcp">
                     {copy('已同步 {{count}} 条 · 查看来源', { count: sync.data.count })}
                   </Link>
-                </span>
+                </StatusNotice>
               )}
-              {sync.isError && <span role="alert">{copy('同步失败，请重试。')}</span>}
+              {sync.isError && (
+                <StatusNotice as="span" tone="error" role="alert">
+                  {copy('同步失败，请重试。')}
+                </StatusNotice>
+              )}
             </div>
           )}
         </div>
@@ -319,14 +326,14 @@ export function McpFrameworkDiscovery({
         </div>
       </header>
       {inventory.isError && (
-        <p className="mcp-install-message" role="alert">
+        <StatusNotice as="p" tone="error" className="mcp-install-message" role="alert">
           {copy('安装检测失败，可重新检测安装。')}
-        </p>
+        </StatusNotice>
       )}
       {inventory.isPending ? (
-        <p role="status" className="mcp-install-message">
+        <StatusNotice as="p" tone="loading" role="status" className="mcp-install-message">
           {copy('正在检测本机客户端…')}
-        </p>
+        </StatusNotice>
       ) : (
         <div id="mcp-framework-cards">
           <div className="mcp-framework-grid">
@@ -343,11 +350,16 @@ export function McpFrameworkDiscovery({
                 select={select}
               />
             ))}
-            <p className="mcp-framework-no-match" role="status">
+            <StatusNotice
+              as="p"
+              tone={onlyInstalled && !installedCount ? 'info' : 'neutral'}
+              className="mcp-framework-no-match"
+              role="status"
+            >
               {copy(
                 onlyInstalled && !installedCount ? '本机未检测到已安装的客户端' : '没有匹配的结果'
               )}
-            </p>
+            </StatusNotice>
           </div>
         </div>
       )}
@@ -429,9 +441,9 @@ export function McpRecentCalls({
           </div>
         )}
         {calls.length > 0 && !visibleCalls.length && (
-          <p role="status" className="mcp-empty-note">
+          <StatusNotice as="p" tone="neutral" role="status" className="mcp-empty-note">
             {copy('没有匹配的结果')}
-          </p>
+          </StatusNotice>
         )}
         {!!visibleCalls.length && (
           <div className="mcp-log-columns" aria-hidden="true">

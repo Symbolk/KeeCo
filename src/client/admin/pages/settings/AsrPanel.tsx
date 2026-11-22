@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useManagementDraft } from '@keeco/shared/auth/managementDrafts';
 import { useCompactViewport } from '@keeco/shared/hooks/useCompactViewport';
 import { Alert, App, Button, Form, Input, Modal, Select, Switch } from '@keeco/components/basic';
@@ -60,9 +61,15 @@ export function AsrPanel({
 
   if (query.isLoading && !query.data) {
     return (
-      <div className="asr-read-state" role="status" aria-busy="true">
+      <StatusNotice
+        as="div"
+        tone="loading"
+        className="asr-read-state"
+        role="status"
+        aria-busy="true"
+      >
         读取中
-      </div>
+      </StatusNotice>
     );
   }
   if (denied || !query.data) {
@@ -74,11 +81,11 @@ export function AsrPanel({
           </Button>
         )}
         <h2>{denied ? '无权读取企业语音配置' : '无法读取语音识别配置'}</h2>
-        <p>
+        <StatusNotice as="p" tone="warning">
           {denied
             ? '当前账号不能查看此企业的语音识别配置。'
             : '尚未取得当前企业的配置，暂不能编辑。'}
-        </p>
+        </StatusNotice>
         <Button type="primary" onClick={() => void query.refetch()}>
           重试
         </Button>
@@ -412,9 +419,9 @@ function AsrSettingsForm({
           />
         )}
         {invalid ? (
-          <p id={errorId} className="asr-field-error" role="alert">
+          <StatusNotice as="p" tone="error" id={errorId} className="asr-field-error" role="alert">
             {fieldErrors[field.name]}
-          </p>
+          </StatusNotice>
         ) : (
           hint && (
             <p id={hintId} className="asr-field-hint">
@@ -500,12 +507,16 @@ function AsrSettingsForm({
             }))}
           />
         </div>
-        {!provider && <p className="asr-note">尚未配置企业流式识别。选择供应商后填写凭据。</p>}
+        {!provider && (
+          <StatusNotice as="p" tone="neutral" className="asr-note">
+            尚未配置企业流式识别。选择供应商后填写凭据。
+          </StatusNotice>
+        )}
         {providerChanged && provider && (
-          <p className="asr-notice">
+          <StatusNotice as="p" tone="info" className="asr-notice">
             保存后，企业流式识别将从{providerName(settings.provider)}切换为{providerName(provider)}
             。
-          </p>
+          </StatusNotice>
         )}
         {mainFields.map(renderField)}
         {optionalFields.length > 0 && (
@@ -515,9 +526,9 @@ function AsrSettingsForm({
           <p className="asr-note">留空时不发送对应参数，由上游服务决定。</p>
         )}
         {hasSavedConfig && (
-          <p className="asr-verification">
+          <StatusNotice as="p" tone="neutral" className="asr-verification">
             {isDirty ? '实际识别尚未验证。' : '配置已保存；尚未验证实际识别。'}
-          </p>
+          </StatusNotice>
         )}
         {conflict && (
           <Alert
@@ -562,7 +573,9 @@ function AsrSettingsForm({
         )}
       </Form>
       <footer className="asr-footer">
-        <p role="status">{statusText()}</p>
+        <StatusNotice as="p" tone="info" role="status">
+          {statusText()}
+        </StatusNotice>
         <div className="asr-footer-actions">
           <Button
             color="primary"
@@ -604,7 +617,11 @@ function AsrSettingsForm({
         <p className="asr-dialog-note">
           不停止已有识别连接，也不改变个人供应商配置或浏览器识别方式。
         </p>
-        {error && <p className="asr-field-error">{error}</p>}
+        {error && (
+          <StatusNotice as="p" tone="error" className="asr-field-error">
+            {error}
+          </StatusNotice>
+        )}
       </Modal>
     </section>
   );

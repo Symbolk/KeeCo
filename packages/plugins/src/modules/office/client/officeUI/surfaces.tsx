@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Component, Suspense, lazy, useState, type ReactNode } from 'react';
 import { Button, Spin } from '@keeco/components/basic';
@@ -27,12 +28,12 @@ class EditorFailureBoundary extends Component<
   render() {
     if (!this.state.failed) return this.props.children;
     return (
-      <div className="office-preview-state" role="alert">
+      <StatusNotice as="div" tone="warning" className="office-preview-state" role="alert">
         <p>{interfaceCopy('编辑器暂时无法加载，请重试。')}</p>
         <Button type="text" onClick={this.props.onRetry}>
           {interfaceCopy('重新加载编辑器')}
         </Button>
-      </div>
+      </StatusNotice>
     );
   }
 }

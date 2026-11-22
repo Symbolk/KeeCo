@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { SidebarIconButton } from '@keeco/components/advanced/SidebarNavigation';
 import { TextInput } from '@keeco/components/basic/TextFields';
@@ -218,9 +219,9 @@ export function ProjectActionsMenu({
         </div>
       </Dropdown>
       {error && !renaming ? (
-        <p role="alert" className="sess-project-empty">
+        <StatusNotice as="p" tone="error" role="alert" className="sess-project-empty">
           {error}
-        </p>
+        </StatusNotice>
       ) : null}
       <Modal
         open={renaming}
@@ -253,7 +254,11 @@ export function ProjectActionsMenu({
               }}
             />
           </label>
-          {error ? <p role="alert">{error}</p> : null}
+          {error ? (
+            <StatusNotice as="p" tone="error" role="alert">
+              {error}
+            </StatusNotice>
+          ) : null}
         </div>
       </Modal>
     </>

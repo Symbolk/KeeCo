@@ -10,12 +10,7 @@
   justify-content: center;
   gap: var(--keeco-space-1);
   min-height: 36px;
-  padding-inline: var(--keeco-space-2);
   white-space: nowrap;
-}
-.speech-composer-action[aria-pressed='true'] {
-  color: var(--keeco-color-error);
-  background: var(--keeco-color-bg-fill);
 }
 .speech-input-notice {
   max-width: min(320px, calc(100vw - 48px));
@@ -42,6 +37,5 @@
   .speech-composer-actions .speech-composer-action {
     min-width: 40px;
     min-height: 40px;
-    padding-inline: var(--keeco-space-1);
   }
 }

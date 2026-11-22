@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -43,7 +44,7 @@ export function RepositoryVersions({
   });
   if (!allowed)
     return (
-      <p>
+      <StatusNotice as="p" tone="warning">
         {copy(kind === 'tags' ? '此账号尚未授权读取版本标签。' : '此账号尚未授权读取发布版本。')}{' '}
         <Link
           to={
@@ -53,15 +54,20 @@ export function RepositoryVersions({
         >
           {copy('查看账号权限')}
         </Link>
-      </p>
+      </StatusNotice>
     );
-  if (versions.isPending) return <p role="status">{copy('正在读取版本…')}</p>;
+  if (versions.isPending)
+    return (
+      <StatusNotice as="p" tone="loading" role="status">
+        {copy('正在读取版本…')}
+      </StatusNotice>
+    );
   if (versions.isError)
     return (
-      <p role="alert">
+      <StatusNotice as="p" tone="error" role="alert">
         {versions.error.message}{' '}
         <Button onClick={() => void versions.refetch()}>{copy('重试')}</Button>
-      </p>
+      </StatusNotice>
     );
   const data = versions.data;
   return (

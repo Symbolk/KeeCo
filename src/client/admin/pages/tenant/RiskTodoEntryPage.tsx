@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Button } from '@keeco/components/basic';
@@ -115,21 +116,35 @@ export default function RiskTodoEntryPage({
           </Button>
         </header>
         {phase === 'loading' ? (
-          <p role="status" aria-busy="true">
+          <StatusNotice as="p" tone="loading" role="status" aria-busy="true">
             读取中
-          </p>
+          </StatusNotice>
         ) : null}
         {phase === 'unavailable' ? (
-          <div className="keeco-policy-unavailable" role="status">
+          <StatusNotice as="div" tone="warning" className="keeco-policy-unavailable" role="status">
             <strong>暂不可用</strong>
             <p>{unavailableStatus}</p>
-          </div>
+          </StatusNotice>
         ) : null}
-        {phase === 'forbidden' ? <p role="status">无权查看风险与待办</p> : null}
-        {phase === 'failed' ? <p role="alert">风险与待办读取失败</p> : null}
-        {phase === 'empty' ? <p role="status">没有风险待办</p> : null}
+        {phase === 'forbidden' ? (
+          <StatusNotice as="p" tone="warning" role="status">
+            无权查看风险与待办
+          </StatusNotice>
+        ) : null}
+        {phase === 'failed' ? (
+          <StatusNotice as="p" tone="error" role="alert">
+            风险与待办读取失败
+          </StatusNotice>
+        ) : null}
+        {phase === 'empty' ? (
+          <StatusNotice as="p" tone="info" role="status">
+            没有风险待办
+          </StatusNotice>
+        ) : null}
         {phase !== 'forbidden' && query.data && query.isError ? (
-          <p role="alert">刷新失败，仍显示上次结果。</p>
+          <StatusNotice as="p" tone="error" role="alert">
+            刷新失败，仍显示上次结果。
+          </StatusNotice>
         ) : null}
         {phase === 'records' ? (
           <ul className="keeco-risk-list">
@@ -161,9 +176,9 @@ export default function RiskTodoEntryPage({
           </ul>
         ) : null}
         {actionNote ? (
-          <p className="keeco-risk-note" role="status">
+          <StatusNotice as="p" tone="info" className="keeco-risk-note" role="status">
             {actionNote}
-          </p>
+          </StatusNotice>
         ) : null}
         {phase === 'unavailable' || phase === 'forbidden' ? (
           <Link className="keeco-risk-home" to={home}>

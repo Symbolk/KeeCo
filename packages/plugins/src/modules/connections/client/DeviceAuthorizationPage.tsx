@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { withHostFeature } from '@keeco/components/advanced/HostFeatureBoundary';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -98,11 +99,11 @@ function DeviceAuthorizationPage() {
         </div>
         {error && <Alert type="error" title={error} />}
         {membership && (
-          <p role="status">
+          <StatusNotice as="p" tone={membership === 'invited' ? 'success' : 'info'} role="status">
             {interfaceCopy(
               membership === 'invited' ? '加入申请已提交，等待企业审核。' : '你已是该企业成员。'
             )}
-          </p>
+          </StatusNotice>
         )}
         {status !== 'authenticated' ? (
           <div className="device-authorization-action">
@@ -113,7 +114,9 @@ function DeviceAuthorizationPage() {
         ) : enterpriseCode && !membership ? (
           <div className="connection-scan-form">
             {organization.isPending ? (
-              <p role="status">{interfaceCopy('正在核验企业邀请…')}</p>
+              <StatusNotice as="p" tone="loading" role="status">
+                {interfaceCopy('正在核验企业邀请…')}
+              </StatusNotice>
             ) : organization.isError ? (
               <>
                 <Alert type="error" title={interfaceCopy('企业邀请无效、已过期或暂不可用')} />

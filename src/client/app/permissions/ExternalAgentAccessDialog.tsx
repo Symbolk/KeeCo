@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ExternalAgentModelSource } from './ExternalAgentModelSource';
 import type { AuthorizedModel } from '../../shared/api/types';
@@ -319,11 +320,11 @@ export function ExternalAgentAccessDialog({
           {interfaceCopy(' 的模型服务处理，可能产生费用。')}
         </p>
         {!ready && (
-          <p role="status">
+          <StatusNotice as="p" tone={loading ? 'loading' : 'error'} role="status">
             {loading
               ? interfaceCopy('正在检查连接…')
               : error || agent?.message || interfaceCopy('暂未获取到连接状态，请重新检查。')}
-          </p>
+          </StatusNotice>
         )}
       </section>
       {project && (
@@ -336,8 +337,16 @@ export function ExternalAgentAccessDialog({
             <p className="agent-consent-path">{grant?.path || project.originalPath}</p>
           )}
           <p>{interfaceCopy('权限：本会话只读；修改文件需审批。')}</p>
-          {directoryLoading && <p role="status">{interfaceCopy('正在检查本地文件夹…')}</p>}
-          {directoryFailure && <p role="alert">{directoryFailure}</p>}
+          {directoryLoading && (
+            <StatusNotice as="p" tone="loading" role="status">
+              {interfaceCopy('正在检查本地文件夹…')}
+            </StatusNotice>
+          )}
+          {directoryFailure && (
+            <StatusNotice as="p" tone="error" role="alert">
+              {directoryFailure}
+            </StatusNotice>
+          )}
           {grant?.state === 'active' ? (
             <Button type="text" disabled={checking} onClick={() => void revokeDirectory()}>
               {interfaceCopy('撤销目录授权')}
@@ -362,8 +371,16 @@ export function ExternalAgentAccessDialog({
           <ExternalAgentModelSource provider={provider} models={models} disabled={checking} />
         </section>
       )}
-      {permissionLoading && <p role="status">{interfaceCopy('正在读取授权范围…')}</p>}
-      {failure && <p role="alert">{failure}</p>}
+      {permissionLoading && (
+        <StatusNotice as="p" tone="loading" role="status">
+          {interfaceCopy('正在读取授权范围…')}
+        </StatusNotice>
+      )}
+      {failure && (
+        <StatusNotice as="p" tone="error" role="alert">
+          {failure}
+        </StatusNotice>
+      )}
     </Modal>
   );
 }

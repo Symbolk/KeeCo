@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Button } from '@keeco/components/basic';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { authSubjectId } from '@keeco/shared/auth/subject';
@@ -255,9 +256,15 @@ export default function CompanionWidget() {
           )}
         </div>
         {(host.error || openError) && (
-          <span className="companion-mini-error" data-companion-hit-region role="alert">
+          <StatusNotice
+            as="span"
+            tone="error"
+            className="companion-mini-error"
+            data-companion-hit-region
+            role="alert"
+          >
             {interfaceCopy(openError || '操作失败，点击重试')}
-          </span>
+          </StatusNotice>
         )}
       </div>
     </main>

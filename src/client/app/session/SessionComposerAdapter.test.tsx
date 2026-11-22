@@ -3213,9 +3213,9 @@ it.each([
         expect.any(AbortSignal)
       );
       await waitFor(() =>
-        expect(screen.getByText('上下文已压缩，原始消息仍保留。').getAttribute('role')).toBe(
-          'status'
-        )
+        expect(
+          screen.getByText('上下文已压缩，原始消息仍保留。').closest('[role]')?.getAttribute('role')
+        ).toBe('status')
       );
     }
     expect(submit).not.toHaveBeenCalled();

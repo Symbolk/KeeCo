@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Mic, Square } from 'lucide-react';
 import type { ComposerActionsOwner } from '@keeco/client-ui';
@@ -113,6 +114,7 @@ export function SpeechComposerAction({
                 ? interfaceCopy('正在完成语音转写')
                 : interfaceCopy('语音输入')
           }
+          danger={voice.status === 'listening'}
           aria-pressed={voice.status === 'listening'}
           title={
             disabledReason ||
@@ -145,7 +147,7 @@ export function SpeechComposerAction({
             htmlType="button"
             size="small"
             aria-label={action.label}
-            disabled={disabled || capturing || Boolean(action.disabledReason)}
+            disabled={!binding || disabled || capturing || Boolean(action.disabledReason)}
             title={
               capturing ? interfaceCopy('请先停止语音输入') : action.disabledReason || action.label
             }
@@ -162,7 +164,7 @@ export function SpeechComposerAction({
         placement="topRight"
         arrow={false}
         content={
-          <div className="speech-input-notice" role="alert">
+          <StatusNotice as="div" tone="error" className="speech-input-notice" role="alert">
             <p>
               {voice.error ||
                 (voiceUnsupportedReason === 'local'
@@ -186,7 +188,7 @@ export function SpeechComposerAction({
                 </a>
               )}
             </div>
-          </div>
+          </StatusNotice>
         }
       >
         <span className="speech-input-notice-anchor" />

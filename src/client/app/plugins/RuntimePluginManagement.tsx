@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { refreshUIPlugins } from './uiPluginRefresh';
 import { Button, Modal } from '@keeco/components/basic';
 import { AssetIdentifier } from '@keeco/components/basic/AssetIdentifier';
@@ -112,22 +113,26 @@ function ManagementContent({
   };
   return (
     <div className="runtime-plugin-management">
-      {query.isPending ? <p role="status">{interfaceCopy('正在读取插件状态')}</p> : null}
+      {query.isPending ? (
+        <StatusNotice as="p" tone="loading" role="status">
+          {interfaceCopy('正在读取插件状态')}
+        </StatusNotice>
+      ) : null}
       {query.isError ? (
-        <p role="alert">
+        <StatusNotice as="p" tone="error" role="alert">
           {interfaceCopy('插件状态读取失败')}{' '}
           <Button type="text" onClick={() => void query.refetch()}>
             {interfaceCopy('重试')}
           </Button>
-        </p>
+        </StatusNotice>
       ) : null}
       {error ? (
-        <p role="alert">
+        <StatusNotice as="p" tone="error" role="alert">
           {interfaceCopy(error)}{' '}
           <Button type="text" disabled={busy} onClick={() => void query.refetch()}>
             {interfaceCopy('刷新状态')}
           </Button>
-        </p>
+        </StatusNotice>
       ) : null}
       {query.data ? (
         <>
@@ -135,14 +140,14 @@ function ManagementContent({
             {interfaceCopy('操作范围')}：{interfaceCopy(query.data.scope)}
           </p>
           {!query.data.canManage ? (
-            <p role="status">
+            <StatusNotice as="p" tone="warning" role="status">
               {interfaceCopy('当前账号没有此宿主的插件管理权限。')}
               {onAuthorize && query.data.scope !== '当前本机' ? (
                 <Button type="text" onClick={onAuthorize}>
                   {interfaceCopy('管理授权')}
                 </Button>
               ) : null}
-            </p>
+            </StatusNotice>
           ) : null}
           {selected ? (
             <>
@@ -153,16 +158,18 @@ function ManagementContent({
               <AssetIdentifier value={selected.key} />
               <p>
                 {interfaceCopy('版本')} {selected.version} ·{' '}
-                <span role="status">{interfaceCopy(status[selected.status])}</span>
+                <StatusNotice as="span" tone="info" role="status">
+                  {interfaceCopy(status[selected.status])}
+                </StatusNotice>
               </p>
               <p>{interfaceCopy(selected.consequence)}</p>
               <div className="runtime-plugin-actions">
                 {confirm?.key === selected.key ? (
                   <>
-                    <p role="alert">
+                    <StatusNotice as="p" tone="warning" role="alert">
                       {interfaceCopy('确认停用此插件？')}{' '}
                       {interfaceCopy('相关页面会关闭，未提交的编辑不会保存。')}
-                    </p>
+                    </StatusNotice>
                     <Button
                       type="text"
                       disabled={busy || query.isError || !query.data.canManage}

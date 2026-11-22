@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { PrimaryActionButton } from '@keeco/components/basic';
 import { ChoiceInput } from '@keeco/components/basic/SpecialFields';
@@ -172,9 +173,9 @@ export function AgentInputRequestCard({
         />
       )}
       {error ? (
-        <p className="agent-input-request-error" role="alert">
+        <StatusNotice as="p" tone="error" className="agent-input-request-error" role="alert">
           {error}
-        </p>
+        </StatusNotice>
       ) : null}
       {structuredHumanHelp && pending ? (
         <p className="agent-input-request-description" role="status">

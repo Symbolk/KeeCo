@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { memo, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Check, Copy } from 'lucide-react';
@@ -68,7 +69,9 @@ export const ResourceCodeBlock = memo(function ResourceCodeBlock({
         />
       </div>
       {copyState === 'failed' && (
-        <p role="status">{interfaceCopy('复制失败，请选中代码后复制。')}</p>
+        <StatusNotice as="p" tone="error" role="status">
+          {interfaceCopy('复制失败，请选中代码后复制。')}
+        </StatusNotice>
       )}
     </div>
   );

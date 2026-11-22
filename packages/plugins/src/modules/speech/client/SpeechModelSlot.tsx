@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useEffect, useState } from 'react';
 import type { PluginModelOwner } from '@keeco/client-ui';
 import { useTranslation } from 'react-i18next';
@@ -116,7 +117,11 @@ export function SpeechModelSlot({
           }}
         />
       </AppearanceRow>
-      {error || suppliedError ? <p role="alert">{error || suppliedError}</p> : null}
+      {error || suppliedError ? (
+        <StatusNotice as="p" tone="error" role="alert">
+          {error || suppliedError}
+        </StatusNotice>
+      ) : null}
       {!loading && !error && !suppliedError && !choices.length ? (
         <p className="speech-model-help" role="status">
           {interfaceCopy('暂无可用的实时转写模型，请先在模型服务中添加或启用。')}

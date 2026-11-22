@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import type { PeerConnectionView } from '@keeco/contracts';
 import { Button, ProductStatus } from '@keeco/components/basic';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
@@ -42,7 +43,21 @@ export function PeerPairingStatus({
   return (
     <div className="local-peer-verification">
       <strong>{pair.label}</strong>
-      <p role="status">
+      <StatusNotice
+        as="p"
+        tone={
+          complete
+            ? 'info'
+            : pair.state === 'paired'
+              ? 'loading'
+              : pair.state === 'pending'
+                ? 'info'
+                : pair.state === 'rejected'
+                  ? 'info'
+                  : 'warning'
+        }
+        role="status"
+      >
         {interfaceCopy(
           complete
             ? '配对完成'
@@ -60,7 +75,7 @@ export function PeerPairingStatus({
                     ? '连接请求已过期'
                     : '连接已撤销'
         )}
-      </p>
+      </StatusNotice>
       {pair.state === 'pending' && (
         <>
           <ConnectionVerification code={pair.verificationCode} />
@@ -85,13 +100,20 @@ export function PeerPairingStatus({
         </>
       )}
       {complete && (
-        <p>
+        <StatusNotice
+          as="p"
+          tone={
+            pair.grants.some((grant) => !grant.revoked && Date.parse(grant.expiresAt) > Date.now())
+              ? 'warning'
+              : 'neutral'
+          }
+        >
           {interfaceCopy(
             pair.grants.some((grant) => !grant.revoked && Date.parse(grant.expiresAt) > Date.now())
               ? '已保留现有访问权限。'
               : '尚未允许访问本机内容。'
           )}
-        </p>
+        </StatusNotice>
       )}
     </div>
   );

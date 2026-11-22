@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { personalCompanionApi } from '../session/personalCompanionApi';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { ModelLabel } from '@keeco/components/basic/ModelLabel';
@@ -210,21 +211,27 @@ export function CompanionSettingsForm({
           </div>
         ))}
       {session.isError && (
-        <p role="alert">
+        <StatusNotice as="p" tone="error" role="alert">
           {interfaceCopy('会话读取失败')}{' '}
           <Button type="text" onClick={() => void session.refetch()}>
             {interfaceCopy('重试')}
           </Button>
-        </p>
+        </StatusNotice>
       )}
       <CompanionWindowSettings />
       {!subjectId ? (
-        <p role="alert">{interfaceCopy('请先验证账号身份。')}</p>
+        <StatusNotice as="p" tone="error" role="alert">
+          {interfaceCopy('请先验证账号身份。')}
+        </StatusNotice>
       ) : !record ? (
         <>
-          <p role={query.isError ? 'alert' : 'status'}>
+          <StatusNotice
+            as="p"
+            tone={query.isError ? 'error' : 'info'}
+            role={query.isError ? 'alert' : 'status'}
+          >
             {interfaceCopy(query.isError ? '设置读取失败' : '正在读取…')}
-          </p>
+          </StatusNotice>
           {query.isError && (
             <Button variant="outlined" onClick={() => void query.refetch()}>
               {interfaceCopy('重试')}
@@ -452,12 +459,12 @@ export function CompanionSettingsForm({
             </AppearanceRow>
           )}
           {tools.isError && (
-            <p role="alert">
+            <StatusNotice as="p" tone="error" role="alert">
               {interfaceCopy('工具列表读取失败，原委托已保留。')}{' '}
               <Button type="text" onClick={() => void tools.refetch()}>
                 {interfaceCopy('重试')}
               </Button>
-            </p>
+            </StatusNotice>
           )}
           <AppearanceRow title={interfaceCopy('模型')}>
             <Select
@@ -476,12 +483,18 @@ export function CompanionSettingsForm({
             />
           </AppearanceRow>
           {models.isError && (
-            <p role="alert">{interfaceCopy('模型列表读取失败，原选择已保留。')}</p>
+            <StatusNotice as="p" tone="error" role="alert">
+              {interfaceCopy('模型列表读取失败，原选择已保留。')}
+            </StatusNotice>
           )}
           {error && <Alert type="error" title={error} />}
           {(dirty || busy || saved || error) && (
             <div className="companion-settings-actions">
-              <span role="status">
+              <StatusNotice
+                as="span"
+                tone={busy ? 'loading' : dirty ? 'info' : saved ? 'success' : 'info'}
+                role="status"
+              >
                 {interfaceCopy(
                   busy
                     ? saving.current
@@ -493,7 +506,7 @@ export function CompanionSettingsForm({
                         ? '已保存'
                         : ''
                 )}
-              </span>
+              </StatusNotice>
               {dirty && (
                 <>
                   <Button

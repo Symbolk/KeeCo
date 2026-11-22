@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Disclosure } from '@keeco/components/basic';
 import { useState } from 'react';
 import { ChevronDown } from 'lucide-react';
@@ -30,7 +31,12 @@ export function Observations({
 }) {
   const [filter, setFilter] = useState('all');
   const [limit, setLimit] = useState(6);
-  if (!rows.length) return <p>暂无核对记录。</p>;
+  if (!rows.length)
+    return (
+      <StatusNotice as="p" tone="neutral">
+        暂无核对记录。
+      </StatusNotice>
+    );
   const visible = rows.filter(
     (row) =>
       filter === 'all' ||
@@ -192,7 +198,12 @@ export function CollaborationRecords({
       : own || r.representedUserId === user?.id
         ? 'Kee 代表你'
         : 'Kee 代表企业成员';
-  if (!rows.length) return <p>暂无协作记录。</p>;
+  if (!rows.length)
+    return (
+      <StatusNotice as="p" tone="neutral">
+        暂无协作记录。
+      </StatusNotice>
+    );
   return (
     <ul className="kee-records">
       {rows.map((r) => (

@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Check, ChevronRight, GitCompare, PencilLine } from 'lucide-react';
@@ -66,13 +67,13 @@ export function CollaborationArtifactContinuation({
         ) : null}
       </header>
       {stale ? (
-        <p className="artifact-continuation-conflict" role="alert">
+        <StatusNotice as="p" tone="error" className="artifact-continuation-conflict" role="alert">
           {interfaceCopy('你的修改基于 v')}
           {baseVersion}
           {interfaceCopy('，文档已更新到 v')}
           {current.version}
           {interfaceCopy('。请先比较两个版本，选择保留的具体内容；不会自动覆盖。')}
-        </p>
+        </StatusNotice>
       ) : null}
       {versions.length > 1 && onCompare ? (
         <ControlButton

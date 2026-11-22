@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { PrimaryActionButton } from '@keeco/components/basic';
 import { ChoiceInput } from '@keeco/components/basic/SpecialFields';
@@ -586,7 +587,11 @@ export function AskHumanHelpCard({
                 setOptionNotes((current) => ({ ...current, [field.id]: next }));
               }}
             />
-            {unavailable[field.id] ? <p role="status">{UNAVAILABLE_ANSWER}</p> : null}
+            {unavailable[field.id] ? (
+              <StatusNotice as="p" tone="warning" role="status">
+                {UNAVAILABLE_ANSWER}
+              </StatusNotice>
+            ) : null}
           </div>
         </li>
       </ol>

@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -116,7 +117,11 @@ export function WorkflowLibraryPage() {
           }
         />
       )}
-      {control.isError && <p role="alert">{copy('工作流操作失败，请刷新后重试。')}</p>}
+      {control.isError && (
+        <StatusNotice as="p" tone="error" role="alert">
+          {copy('工作流操作失败，请刷新后重试。')}
+        </StatusNotice>
+      )}
       {available.length > 0 && (
         <CapabilityList title={copy('工作流')}>
           {available.map((row) => (

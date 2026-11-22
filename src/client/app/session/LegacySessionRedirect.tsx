@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { sessionLaunchContext } from './sessionLaunchContext';
 /** Read-only translation of old URLs. Opening a link never submits a message. */
 import { useEffect, useState } from 'react';
@@ -33,10 +34,19 @@ export default function LegacySessionRedirect() {
   }, [sourceId, signedIn]);
   if (sourceId) {
     if (!signedIn) return <Navigate to="/session" replace />;
-    if (resolved?.sourceId !== sourceId) return <p role="status">正在打开会话…</p>;
+    if (resolved?.sourceId !== sourceId)
+      return (
+        <StatusNotice as="p" tone="loading" role="status">
+          正在打开会话…
+        </StatusNotice>
+      );
     if (resolved.sessionId)
       return <Navigate to={`/session/${encodeURIComponent(resolved.sessionId)}`} replace />;
-    return <p role="alert">{resolved.error}</p>;
+    return (
+      <StatusNotice as="p" tone="error" role="alert">
+        {resolved.error}
+      </StatusNotice>
+    );
   }
   return (
     <Navigate to="/session" replace state={sessionLaunchContext(location.search, location.state)} />

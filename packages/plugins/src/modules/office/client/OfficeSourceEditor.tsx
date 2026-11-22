@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as TextButton } from '@keeco/components/basic';
 import { ChevronLeft, ChevronRight, Link2, Save, Redo2, Undo2, Code, Eye } from 'lucide-react';
@@ -395,22 +396,27 @@ export function OfficeSourceEditor({
       ) : (
         <header className="office-source-toolbar">{actions}</header>
       )}
-      <span className="office-source-save-status" role="status">
+      <StatusNotice
+        as="span"
+        tone={!windowView ? 'loading' : session.dirty ? 'info' : 'success'}
+        className="office-source-save-status"
+        role="status"
+      >
         {!windowView
           ? interfaceCopy('正在读取原文…')
           : session.dirty
             ? interfaceCopy('修改待保存')
             : interfaceCopy('已保存')}
-      </span>
+      </StatusNotice>
       {stale ? (
-        <p className="office-source-warning" role="alert">
+        <StatusNotice as="p" tone="error" className="office-source-warning" role="alert">
           {interfaceCopy('文档已有新版本，当前草稿仍保留。请核对后再保存。')}
-        </p>
+        </StatusNotice>
       ) : null}
       {error ? (
-        <p className="office-source-warning" role="alert">
+        <StatusNotice as="p" tone="error" className="office-source-warning" role="alert">
           {error}
-        </p>
+        </StatusNotice>
       ) : null}
       {proposal ? (
         <aside className="office-source-proposal" aria-label={interfaceCopy('原文 AI 修改建议')}>
@@ -421,7 +427,9 @@ export function OfficeSourceEditor({
             </span>
           </div>
           {proposalStale ? (
-            <p role="alert">{interfaceCopy('此建议基于旧版本，不能直接采纳。请重新选择范围。')}</p>
+            <StatusNotice as="p" tone="warning" role="alert">
+              {interfaceCopy('此建议基于旧版本，不能直接采纳。请重新选择范围。')}
+            </StatusNotice>
           ) : null}
           {proposalPatches.length ? (
             <>
@@ -457,7 +465,9 @@ export function OfficeSourceEditor({
               />
             </>
           ) : (
-            <p role="alert">{interfaceCopy('候选内容缺少可核对的原文修改范围，暂不能采纳。')}</p>
+            <StatusNotice as="p" tone="warning" role="alert">
+              {interfaceCopy('候选内容缺少可核对的原文修改范围，暂不能采纳。')}
+            </StatusNotice>
           )}
           <div className="office-source-proposal-actions">
             <TextButton

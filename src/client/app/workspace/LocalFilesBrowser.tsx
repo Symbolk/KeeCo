@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import type { DesktopLocalEntry, DesktopLocalFilePage } from '@keeco/contracts';
 import {
   Button,
@@ -206,7 +207,9 @@ export function LocalFilesBrowser() {
         title={interfaceCopy('本机文件')}
         description={
           text?.error ? (
-            <span role="alert">{text.text}</span>
+            <StatusNotice as="span" tone="error" role="alert">
+              {text.text}
+            </StatusNotice>
           ) : (
             interfaceCopy('选择此电脑上的文件夹以浏览其中的文件。')
           )
@@ -546,7 +549,11 @@ export function LocalFilesBrowser() {
           maxLength={255}
           onChange={(e) => setFolderName(e.target.value)}
         />
-        {text?.error && <p role="alert">{text.text}</p>}
+        {text?.error && (
+          <StatusNotice as="p" tone="error" role="alert">
+            {text.text}
+          </StatusNotice>
+        )}
       </Modal>
     </>
   );

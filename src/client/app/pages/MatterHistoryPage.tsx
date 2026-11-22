@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState, type ReactNode } from 'react';
@@ -85,9 +86,9 @@ function MatterHistory({ id, back }: { id: string | undefined; back: string }) {
         <h1>{record.data.title}</h1>
         <Tag>{interfaceCopy('只读')}</Tag>
       </header>
-      <p className="matter-history-notice">
+      <StatusNotice as="p" tone="info" className="matter-history-notice">
         {interfaceCopy('此事项已保留为只读历史。后续工作请在会话或项目中继续。')}
-      </p>
+      </StatusNotice>
       {record.data.description && (
         <p className="matter-history-description">{record.data.description}</p>
       )}

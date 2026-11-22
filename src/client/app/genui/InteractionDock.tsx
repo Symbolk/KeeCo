@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { ReviewContent } from '@keeco/components/basic/ReviewContent';
 import { productMeasurements } from '@keeco/shared/telemetry/product';
 import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
@@ -193,9 +194,9 @@ function ApprovalPage({
       </header>
       {request.executor && <p>{interfaceCopy('申请执行者：{{v0}}', { v0: request.executor })}</p>}
       {request.unavailable && (
-        <p className="sess-dock-error" role="alert">
+        <StatusNotice as="p" tone="warning" className="sess-dock-error" role="alert">
           {interfaceCopy('调用内容暂时无法读取')}
-        </p>
+        </StatusNotice>
       )}
       {request.reason ? <p className="sess-dock-reason">{request.reason}</p> : null}
       {request.changes.length ? (
@@ -229,9 +230,9 @@ function ApprovalPage({
         />
       ) : null}
       {error ? (
-        <p className="sess-dock-error" role="alert">
+        <StatusNotice as="p" tone="error" className="sess-dock-error" role="alert">
           {error}
-        </p>
+        </StatusNotice>
       ) : null}
       {allowPersistentPermission ? (
         <PersistentPermissionAction

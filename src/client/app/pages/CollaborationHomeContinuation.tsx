@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
@@ -119,14 +120,16 @@ export function CollaborationHomeContinuation({
         </div>
       </header>
       {failed ? (
-        <p role="alert">
+        <StatusNotice as="p" tone="error" role="alert">
           {interfaceCopy('最近会话加载失败')}{' '}
           <ControlButton htmlType="button" onClick={onRetry}>
             {interfaceCopy('重新加载')}
           </ControlButton>
-        </p>
+        </StatusNotice>
       ) : loading ? (
-        <p role="status">{interfaceCopy('正在加载最近会话…')}</p>
+        <StatusNotice as="p" tone="loading" role="status">
+          {interfaceCopy('正在加载最近会话…')}
+        </StatusNotice>
       ) : filtered.length ? (
         <div className="collaboration-home-task-grid">
           {visible.map((item) => (

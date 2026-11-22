@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Button } from '@keeco/components/basic';
 import { feishuResourcesApi } from '@keeco/plugins/feishu/client/resourceApi';
 import { useFeishuResourceClient } from '@keeco/plugins/feishu/client/useFeishuResourceClient';
@@ -85,7 +86,15 @@ export function FeishuCalendarAuthorization({
           </Button>
         ))}
       </div>
-      {message && <p role={message.error ? 'alert' : 'status'}>{copy(message.text)}</p>}
+      {message && (
+        <StatusNotice
+          as="p"
+          tone={message.error ? 'error' : 'info'}
+          role={message.error ? 'alert' : 'status'}
+        >
+          {copy(message.text)}
+        </StatusNotice>
+      )}
       {authorization && !disabled && (
         <ExternalAuthorization
           authMethod={authorization.value.authMethod}

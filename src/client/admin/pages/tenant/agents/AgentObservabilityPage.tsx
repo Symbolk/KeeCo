@@ -1,3 +1,4 @@
+import { StateIcon, StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useManagementDraft } from '@keeco/shared/auth/managementDrafts';
 import {
   Alert,
@@ -866,6 +867,7 @@ function SessionFailureDetail({
         ].join(' · ')}
       </p>
       <div className={`execution-monitor-banner${status === 'failed' ? '' : ' is-warning'}`}>
+        <StateIcon tone={status === 'failed' ? 'error' : 'warning'} />
         <div>
           <strong>
             {status === 'failed' && failure
@@ -885,11 +887,11 @@ function SessionFailureDetail({
         </Link>
       </div>
       {later ? (
-        <p className="execution-monitor-note">
+        <StatusNotice as="p" tone="error" className="execution-monitor-note">
           同一会话
           {later.round ? `第 ${later.round} 轮` : '后续一轮'}已成功。当前仍为
           {row.round ? `第 ${row.round} 轮` : '这一轮'}的失败记录。
-        </p>
+        </StatusNotice>
       ) : null}
       <section className="execution-monitor-section">
         <h3>执行证据</h3>
@@ -1024,6 +1026,7 @@ function WorkflowFailureDetail({
       <div
         className={`execution-monitor-banner${external || cancelPending(row) ? ' is-warning' : ''}`}
       >
+        <StateIcon tone={external || cancelPending(row) ? 'warning' : 'error'} />
         <div>
           <strong>
             {external

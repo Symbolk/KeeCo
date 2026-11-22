@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -38,19 +39,19 @@ export function QueryMessage({
     );
   if (loading)
     return (
-      <div className="os-loading" role="status">
+      <StatusNotice as="div" tone="loading" className="os-loading" role="status">
         {interfaceCopy('正在加载…')}
         <i />
         <i />
         <i />
-      </div>
+      </StatusNotice>
     );
   if (error)
     return (
-      <div className="os-empty" role="status">
+      <StatusNotice as="div" tone="warning" className="os-empty" role="status">
         <span>{interfaceCopy('暂时无法加载')}</span>
         <ControlButton onClick={() => void retry()}>{interfaceCopy('重新加载')}</ControlButton>
-      </div>
+      </StatusNotice>
     );
   if (!count)
     return (

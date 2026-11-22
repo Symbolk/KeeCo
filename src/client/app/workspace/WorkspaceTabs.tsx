@@ -1,3 +1,6 @@
+import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
+import { useRetainedPortal } from '../../shared/hooks/useRetainedPortal';
+import { Button } from '@keeco/components/basic/Controls';
 import { parseBrowserUrl } from '@keeco/shared/browserAddress';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { FileEditingTab, useDirtyFileTabs } from '@keeco/plugins/documents/client/FileEditingState';
@@ -20,11 +23,13 @@ import {
   EditorTabList,
   EditorTabMenu
 } from '@keeco/components/advanced';
-import { NameAvatar, SplitHandle } from '@keeco/components/basic';
+import { Drawer, NameAvatar, SplitHandle } from '@keeco/components/basic';
 import { PageErrorBoundary } from '@keeco/components/basic/PageErrorBoundary';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
   AppWindow,
+  ChevronDown,
+  X,
   NotebookPen,
   Globe,
   Monitor,
@@ -85,7 +90,7 @@ export function WorkspaceTabs({
   documentPane,
   navigationPane,
   documentTabKey,
-  hideLabel = interfaceCopy('收起标签页')
+  hideLabel
 }: {
   scopeToken?: object;
   tabs: SessionTab[];
@@ -113,6 +118,9 @@ export function WorkspaceTabs({
 }) {
   useInterfaceLanguage();
   const id = useId();
+  const compact = useCompactViewport();
+  const retained = useRetainedPortal();
+  const selected = tabs.find((tab) => tab.key === active);
   const canAddTab = !tabs.some((tab) => tab.kind === 'start');
   const tabList = useRef<HTMLDivElement>(null);
   const dirtyTabs = useDirtyFileTabs();
@@ -120,7 +128,7 @@ export function WorkspaceTabs({
     for (const tab of tabs)
       if (tab.kind === 'project-file' && tab.preview && dirtyTabs.has(tab.key)) onPin?.(tab.key);
   }, [tabs, dirtyTabs, onPin]);
-  const sorting = useTabReorder(tabList, onReorder, scopeToken, Boolean(active));
+  const sorting = useTabReorder(tabList, onReorder, scopeToken, Boolean(active) && !compact);
   const closing = useRef<{ scopeToken?: object } | null>(null);
   const closedFocus = useRef<string | null>(null);
   const keyboardSelection = useRef(0);
@@ -148,7 +156,7 @@ export function WorkspaceTabs({
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(reveal);
     observer?.observe(list);
     return () => observer?.disconnect();
-  }, [active, full, resize?.width, tabKeys, sorting.draggingKey]);
+  }, [active, full, resize?.width, tabKeys, sorting.draggingKey, compact]);
   useEffect(() => {
     if (closedFocus.current && !tabs.some((tab) => tab.key === closedFocus.current)) {
       // A delayed close must not steal focus from a different editor or the conversation.
@@ -185,112 +193,17 @@ export function WorkspaceTabs({
   const actionRefs = useRef(new Map<string, (node: HTMLDivElement | null) => void>());
   const drag = useRef<{ x: number; width: number } | null>(null);
   const [resizing, setResizing] = useState(false);
-  const documentActive = Boolean(
-    active &&
-    active === documentTabKey &&
-    tabs.some((tab) => tab.key === active && tab.kind === 'document')
+  const documentIndex = tabs.findIndex(
+    (tab) => tab.kind === 'document' && tab.key === documentTabKey
   );
+  const documentActive = documentIndex >= 0 && active === documentTabKey;
+  const panelRole = compact ? 'region' : 'tabpanel';
   useEffect(() => {
     drag.current = null;
     setResizing(false);
   }, [active, full]);
-  return (
-    <aside
-      className="sess-tabs"
-      aria-label={interfaceCopy('会话协作标签页')}
-      hidden={!active}
-      data-resizing={resizing}
-      onPointerDownCapture={() => setKeyboardTarget(undefined)}
-      onKeyDownCapture={(event) => {
-        if (
-          !(event.metaKey || event.ctrlKey) ||
-          event.shiftKey ||
-          event.altKey ||
-          event.nativeEvent.isComposing ||
-          event.key.toLowerCase() !== 'l'
-        )
-          return;
-        const address = event.currentTarget.querySelector<HTMLInputElement>(
-          '[role="tabpanel"]:not([hidden]) .workspace-browser-location input:enabled'
-        );
-        if (!address) return;
-        event.preventDefault();
-        event.stopPropagation();
-        address.focus();
-        address.select();
-      }}
-      onKeyDown={(event) => {
-        if (
-          (event.metaKey || event.ctrlKey) &&
-          !event.altKey &&
-          event.shiftKey &&
-          event.key.toLowerCase() === 't' &&
-          onReopen
-        ) {
-          event.preventDefault();
-          event.stopPropagation();
-          onReopen();
-        }
-      }}
-    >
-      {resize && !full ? (
-        <SplitHandle
-          aria-label={interfaceCopy('调整对话与标签页宽度')}
-          aria-orientation="vertical"
-          aria-valuemin={resize.min}
-          aria-valuemax={resize.max}
-          aria-valuenow={resize.width}
-          title={interfaceCopy('拖动调整宽度；双击恢复默认比例')}
-          onPointerDown={(event) => {
-            if (event.button !== 0) return;
-            event.preventDefault();
-            drag.current = { x: event.clientX, width: resize.width };
-            setResizing(true);
-            event.currentTarget.setPointerCapture(event.pointerId);
-          }}
-          onPointerMove={(event) => {
-            if (drag.current)
-              resize.onResize(
-                Math.max(
-                  resize.min,
-                  Math.min(resize.max, drag.current.width - event.clientX + drag.current.x)
-                )
-              );
-          }}
-          onPointerUp={(event) => {
-            drag.current = null;
-            setResizing(false);
-            if (event.currentTarget.hasPointerCapture(event.pointerId))
-              event.currentTarget.releasePointerCapture(event.pointerId);
-          }}
-          onPointerCancel={() => {
-            drag.current = null;
-            setResizing(false);
-          }}
-          onLostPointerCapture={() => {
-            drag.current = null;
-            setResizing(false);
-          }}
-          onDoubleClick={resize.onReset}
-          onKeyDown={(event) => {
-            const step = event.shiftKey ? 80 : 24;
-            const next =
-              event.key === 'ArrowLeft'
-                ? resize.width + step
-                : event.key === 'ArrowRight'
-                  ? resize.width - step
-                  : event.key === 'Home'
-                    ? resize.min
-                    : event.key === 'End'
-                      ? resize.max
-                      : undefined;
-            if (next !== undefined) {
-              event.preventDefault();
-              resize.onResize(Math.max(resize.min, Math.min(resize.max, next)));
-            }
-          }}
-        />
-      ) : null}
+  function renderHeader() {
+    return (
       <EditorTabHeader>
         <EditorTabList
           ref={tabList}
@@ -502,13 +415,114 @@ export function WorkspaceTabs({
         )}
         <EditorTabAction
           htmlType="button"
-          aria-label={hideLabel}
-          title={hideLabel}
+          aria-label={hideLabel ?? interfaceCopy('收起标签页')}
+          title={hideLabel ?? interfaceCopy('收起标签页')}
           onClick={onHide}
         >
           <PanelRightClose size={17} />
         </EditorTabAction>
       </EditorTabHeader>
+    );
+  }
+  const content = (
+    <aside
+      className="sess-tabs"
+      aria-label={interfaceCopy(compact ? '工作区' : '会话协作标签页')}
+      hidden={!active}
+      data-resizing={resizing}
+      onPointerDownCapture={() => setKeyboardTarget(undefined)}
+      onKeyDownCapture={(event) => {
+        if (
+          !(event.metaKey || event.ctrlKey) ||
+          event.shiftKey ||
+          event.altKey ||
+          event.nativeEvent.isComposing ||
+          event.key.toLowerCase() !== 'l'
+        )
+          return;
+        const address = event.currentTarget.querySelector<HTMLInputElement>(
+          '.sess-tab-panel:not([hidden]) .workspace-browser-location input:enabled'
+        );
+        if (!address) return;
+        event.preventDefault();
+        event.stopPropagation();
+        address.focus();
+        address.select();
+      }}
+      onKeyDown={(event) => {
+        if (
+          !compact &&
+          (event.metaKey || event.ctrlKey) &&
+          !event.altKey &&
+          event.shiftKey &&
+          event.key.toLowerCase() === 't' &&
+          onReopen
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          onReopen();
+        }
+      }}
+    >
+      {!compact && resize && !full ? (
+        <SplitHandle
+          aria-label={interfaceCopy('调整对话与标签页宽度')}
+          aria-orientation="vertical"
+          aria-valuemin={resize.min}
+          aria-valuemax={resize.max}
+          aria-valuenow={resize.width}
+          title={interfaceCopy('拖动调整宽度；双击恢复默认比例')}
+          onPointerDown={(event) => {
+            if (event.button !== 0) return;
+            event.preventDefault();
+            drag.current = { x: event.clientX, width: resize.width };
+            setResizing(true);
+            event.currentTarget.setPointerCapture(event.pointerId);
+          }}
+          onPointerMove={(event) => {
+            if (drag.current)
+              resize.onResize(
+                Math.max(
+                  resize.min,
+                  Math.min(resize.max, drag.current.width - event.clientX + drag.current.x)
+                )
+              );
+          }}
+          onPointerUp={(event) => {
+            drag.current = null;
+            setResizing(false);
+            if (event.currentTarget.hasPointerCapture(event.pointerId))
+              event.currentTarget.releasePointerCapture(event.pointerId);
+          }}
+          onPointerCancel={() => {
+            drag.current = null;
+            setResizing(false);
+          }}
+          onLostPointerCapture={() => {
+            drag.current = null;
+            setResizing(false);
+          }}
+          onDoubleClick={resize.onReset}
+          onKeyDown={(event) => {
+            const step = event.shiftKey ? 80 : 24;
+            const next =
+              event.key === 'ArrowLeft'
+                ? resize.width + step
+                : event.key === 'ArrowRight'
+                  ? resize.width - step
+                  : event.key === 'Home'
+                    ? resize.min
+                    : event.key === 'End'
+                      ? resize.max
+                      : undefined;
+            if (next !== undefined) {
+              event.preventDefault();
+              resize.onResize(Math.max(resize.min, Math.min(resize.max, next)));
+            }
+          }}
+        />
+      ) : null}
+      {!compact && renderHeader()}
       <div className="sess-tab-workspace">
         {navigationPane}
         <div className="sess-tab-workspace-content">
@@ -516,10 +530,7 @@ export function WorkspaceTabs({
             ref={setDocumentActions}
             role="toolbar"
             aria-label={interfaceCopy('文档操作')}
-            hidden={
-              active !== documentTabKey ||
-              !tabs.some((tab) => tab.key === active && tab.kind === 'document')
-            }
+            hidden={!documentActive}
           />
           {tabs
             .filter(
@@ -550,13 +561,44 @@ export function WorkspaceTabs({
             tab.kind !== 'document' ? (
               <div
                 className="sess-tab-panel"
-                role="tabpanel"
+                role={panelRole}
                 tabIndex={-1}
                 id={`${id}-panel-${index}`}
-                aria-labelledby={`${id}-tab-${index}`}
+                aria-labelledby={compact ? id + '-title' : `${id}-tab-${index}`}
                 hidden={active !== tab.key}
                 key={tab.key}
               >
+                {compact && tab.kind === 'start' && active === tab.key && tabs.length > 1 && (
+                  <section
+                    className="workspace-mobile-open-items"
+                    aria-label={interfaceCopy('已打开')}
+                  >
+                    <h2>{interfaceCopy('已打开')}</h2>
+                    {tabs
+                      .filter((item) => item.kind !== 'start')
+                      .map((item) => {
+                        const title = workspaceTabLabel(item, tabs).label;
+                        return (
+                          <div key={item.key}>
+                            <Button type="text" onClick={() => void onSelect(item.key)}>
+                              {dirtyTabs.has(item.key)
+                                ? interfaceCopy('{{v0}} · 未保存', { v0: title })
+                                : title}
+                            </Button>
+                            {canCloseWorkspaceTab(tabs, item.key) && (
+                              <Button
+                                type="text"
+                                aria-label={interfaceCopy('关闭{{v0}}', { v0: title })}
+                                onClick={() => void close(item.key)}
+                              >
+                                <X size={16} aria-hidden />
+                              </Button>
+                            )}
+                          </div>
+                        );
+                      })}
+                  </section>
+                )}
                 <PageErrorBoundary
                   pageLabel={workspaceTabLabel(tab, tabs).label}
                   resetKey={tab.key}
@@ -575,16 +617,11 @@ export function WorkspaceTabs({
           )}
           <div
             className="sess-tab-panel sess-tab-document"
-            hidden={
-              active !== documentTabKey ||
-              !tabs.some((tab) => tab.key === documentTabKey && tab.kind === 'document')
-            }
-            role={tabs.some((tab) => tab.key === documentTabKey) ? 'tabpanel' : undefined}
-            id={`${id}-panel-${tabs.findIndex((tab) => tab.key === documentTabKey)}`}
+            hidden={!documentActive}
+            role={documentIndex >= 0 ? panelRole : undefined}
+            id={`${id}-panel-${documentIndex}`}
             aria-labelledby={
-              tabs.some((tab) => tab.key === documentTabKey)
-                ? `${id}-tab-${tabs.findIndex((tab) => tab.key === documentTabKey)}`
-                : undefined
+              documentIndex < 0 ? undefined : compact ? id + '-title' : `${id}-tab-${documentIndex}`
             }
           >
             <OfficeViewActive.Provider value={documentActive}>
@@ -596,5 +633,39 @@ export function WorkspaceTabs({
         </div>
       </div>
     </aside>
+  );
+  const shell = compact ? (
+    <Drawer
+      placement="bottom"
+      bodyLayout="canvas"
+      open={Boolean(active)}
+      onClose={onHide}
+      forceRender
+      rootClassName="workspace-reader-sheet"
+      title={
+        <span id={id + '-title'}>
+          {selected?.kind === 'start'
+            ? interfaceCopy('工具')
+            : selected && workspaceTabLabel(selected, tabs).label}
+        </span>
+      }
+      closable={false}
+      extra={
+        <Button htmlType="button" className="workspace-reader-return" onClick={onHide}>
+          <ChevronDown size={18} aria-hidden />
+          {hideLabel ?? interfaceCopy('返回会话')}
+        </Button>
+      }
+    >
+      <div className="workspace-tabs-slot" ref={retained.mount} />
+    </Drawer>
+  ) : (
+    <div className="workspace-tabs-slot" ref={retained.mount} />
+  );
+  return (
+    <>
+      {shell}
+      {retained.render(content)}
+    </>
   );
 }

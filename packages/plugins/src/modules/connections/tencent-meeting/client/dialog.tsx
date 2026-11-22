@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
   ConnectionDialogTitle,
   DisconnectAccountButton
@@ -211,12 +212,26 @@ export function TencentConnectionDialog({
       mask={{ closable: !busy }}
     >
       <div className="tencent-authorization">
-        {error && <p role="alert">{error}</p>}
-        {!status && !error && <p role="status">{copy('正在读取授权状态…')}</p>}
-        {busy && <p role="status">{copy('正在处理…')}</p>}
+        {error && (
+          <StatusNotice as="p" tone="error" role="alert">
+            {error}
+          </StatusNotice>
+        )}
+        {!status && !error && (
+          <StatusNotice as="p" tone="loading" role="status">
+            {copy('正在读取授权状态…')}
+          </StatusNotice>
+        )}
+        {busy && (
+          <StatusNotice as="p" tone="loading" role="status">
+            {copy('正在处理…')}
+          </StatusNotice>
+        )}
         {status?.phase === 'pending' ? (
           <>
-            <p role="status">{copy(url ? '等待腾讯会议授权' : '正在准备授权…')}</p>
+            <StatusNotice as="p" tone={url ? 'info' : 'loading'} role="status">
+              {copy(url ? '等待腾讯会议授权' : '正在准备授权…')}
+            </StatusNotice>
             {url && (
               <a href={url} target="_blank" rel="noreferrer">
                 {copy('打开腾讯会议授权')}
@@ -271,7 +286,9 @@ export function TencentConnectionDialog({
         ) : (
           <>
             {status?.phase === 'failed' && (
-              <p role="alert">{status.error || '授权未完成或已超时，请重试。'}</p>
+              <StatusNotice as="p" tone="error" role="alert">
+                {status.error || '授权未完成或已超时，请重试。'}
+              </StatusNotice>
             )}
             {status && !status.available && (
               <Alert showIcon type="info" title={copy('当前设备暂不支持直接授权。')} />

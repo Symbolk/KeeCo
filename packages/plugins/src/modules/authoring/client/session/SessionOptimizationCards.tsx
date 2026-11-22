@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { BenchmarkEvaluation } from './BenchmarkEvaluation';
@@ -163,7 +164,11 @@ function Setup({ job, host }: { job: SessionOptimizationView; host: Props }) {
         >
           {interfaceCopy('保存用例')}
         </SaveButton>
-        {error && <p role="alert">{error}</p>}
+        {error && (
+          <StatusNotice as="p" tone="error" role="alert">
+            {error}
+          </StatusNotice>
+        )}
       </Disclosure>
       <div className="sess-optimization-budget">
         {(
@@ -223,7 +228,11 @@ export function SessionOptimizationCards(host: Props) {
   if (!host.jobs.length) return null;
   return (
     <section className="sess-optimizations" aria-label={interfaceCopy('会话优化任务')}>
-      {host.error && <p role="alert">{host.error}</p>}
+      {host.error && (
+        <StatusNotice as="p" tone="error" role="alert">
+          {host.error}
+        </StatusNotice>
+      )}
       {host.jobs.map((job) => {
         const best = job.candidates.find((c) => c.id === job.bestId),
           busy = host.busyId === job.id,
@@ -399,15 +408,15 @@ export function SessionOptimizationCards(host: Props) {
               </p>
             )}
             {job.final?.reasons.map((r) => (
-              <p key={r} className="sess-optimization-notice">
+              <StatusNotice as="p" tone="info" key={r} className="sess-optimization-notice">
                 {reasons[r] ?? r}
-              </p>
+              </StatusNotice>
             ))}
             {job.failure && (
-              <p role="status" className="sess-optimization-notice">
+              <StatusNotice as="p" tone="error" role="status" className="sess-optimization-notice">
                 {reasons[job.failure] ??
                   interfaceCopy('优化未完成，已有记录已保留，请检查资源与模型状态。')}
-              </p>
+              </StatusNotice>
             )}
             {job.state !== 'collecting' && (
               <p className="sess-optimization-meta">

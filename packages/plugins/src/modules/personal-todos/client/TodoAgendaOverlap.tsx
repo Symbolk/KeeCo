@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
@@ -30,11 +31,15 @@ export function TodoAgendaOverlap({
       <Button aria-expanded={open} onClick={() => setOpen(!open)}>
         {open ? '收起时间核对' : '核对关联日程时间'}
       </Button>
-      {open && agenda.isFetching && <p role="status">正在读取日程</p>}
+      {open && agenda.isFetching && (
+        <StatusNotice as="p" tone="loading" role="status">
+          正在读取日程
+        </StatusNotice>
+      )}
       {open && agenda.isError && (
-        <p role="alert">
+        <StatusNotice as="p" tone="warning" role="alert">
           无法读取日程。<Button onClick={() => void agenda.refetch()}>重试</Button>
-        </p>
+        </StatusNotice>
       )}
       {result && !agenda.isFetching && (
         <>

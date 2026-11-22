@@ -1,3 +1,4 @@
+import { coreFilePermissions } from '../apps/api/src/core-file-permissions.js';
 import { globSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -270,8 +271,9 @@ describe('versioned resource package assembly', () => {
   });
 
   it('publishes the file permissions on their original hosts', () => {
-    const desktop = shippedPermissionDefinitions('desktop').files;
-    const web = shippedPermissionDefinitions('web').files;
+    expect(shippedPermissionDefinitions('desktop').files).toBeUndefined();
+    const desktop = coreFilePermissions('desktop');
+    const web = coreFilePermissions('web');
     expect(desktop?.find((permission) => permission.id === 'files.import')?.sideEffect).toBe(
       'external-unknown'
     );

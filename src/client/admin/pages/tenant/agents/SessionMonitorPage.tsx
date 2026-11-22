@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -194,7 +195,11 @@ function SessionEvents({ id, tid }: { id: string; tid: string }) {
             会话 ID：{id} · 创建于 {formatFullDateTime(session.createdAt)} ·{' '}
             {Intl.DateTimeFormat().resolvedOptions().timeZone}
           </p>
-          {run?.failureCode && <p className="session-trace-identity">失败 · {run.failureCode}</p>}
+          {run?.failureCode && (
+            <StatusNotice as="p" tone="error" className="session-trace-identity">
+              失败 · {run.failureCode}
+            </StatusNotice>
+          )}
         </>
       )}
       <InlineTabs
@@ -211,10 +216,10 @@ function SessionEvents({ id, tid }: { id: string; tid: string }) {
           <Button type="text" aria-pressed={important} onClick={() => setImportant(!important)}>
             {important ? '显示全部过程' : '只看等待与授权'}
           </Button>
-          <span>
+          <StatusNotice as="span" tone="error">
             {error ? '刷新已中断' : paused ? '自动刷新已暂停' : '每 3 秒刷新'}
             {lastRead ? ` · 更新于 ${formatFullDateTime(lastRead)}` : ''}
-          </span>
+          </StatusNotice>
         </div>
       )}
       {runQuery.error && selectedRun && tab === 'events' && (

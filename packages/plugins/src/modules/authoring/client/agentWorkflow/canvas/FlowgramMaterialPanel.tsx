@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
   WorkflowDocument,
@@ -238,9 +239,12 @@ export function FlowgramMaterialPanel({
                                 material.title === '开始' ? '工作流开始节点' : material.title
                               )}
                             </strong>
-                            <span>
+                            <StatusNotice
+                              as="span"
+                              tone={material.disabledReason != null ? 'warning' : 'info'}
+                            >
                               {material.disabledReason ?? interfaceCopy(material.description)}
-                            </span>
+                            </StatusNotice>
                           </span>
                         }
                         placement={!expanded && index % 2 === 0 ? 'left' : 'right'}

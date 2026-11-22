@@ -156,7 +156,6 @@
 }
 .project-management .sess-project-sessions > .sess-history-row {
   min-height: var(--keeco-space-12);
-  border-bottom: 1px solid var(--keeco-color-split);
 }
 .project-detail-settings-actions {
   display: flex;

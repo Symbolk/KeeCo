@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useCallback, useEffect, useState } from 'react';
 import { Button as TextButton } from '@keeco/components/basic';
@@ -95,17 +96,23 @@ export function OfficeSnapshotPreview({
           </TextButton>
         ) : null}
       </header>
-      {openError ? <p role="alert">{openError}</p> : null}
+      {openError ? (
+        <StatusNotice as="p" tone="error" role="alert">
+          {openError}
+        </StatusNotice>
+      ) : null}
       {pdf ??
         (current?.error ? (
-          <div role="alert">
+          <StatusNotice as="div" tone="error" role="alert">
             <p>{current.error}</p>
             <TextButton type="text" onClick={() => setRetry((value) => value + 1)}>
               {interfaceCopy('重试读取快照')}
             </TextButton>
-          </div>
+          </StatusNotice>
         ) : !view ? (
-          <p role="status">{interfaceCopy('正在读取这份快照…')}</p>
+          <StatusNotice as="p" tone="loading" role="status">
+            {interfaceCopy('正在读取这份快照…')}
+          </StatusNotice>
         ) : (
           <OfficeSnapshotContent view={view} read={read} />
         ))}

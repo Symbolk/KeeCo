@@ -4072,3 +4072,11 @@
     overflow: visible;
   }
 }
+
+.agent-flow-node-runtime-failure.status-notice {
+  display: flex;
+}
+.agent-flow-node-runtime-failure > .status-notice-content {
+  display: grid;
+  gap: var(--keeco-space-2);
+}

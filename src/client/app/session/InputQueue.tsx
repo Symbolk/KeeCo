@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { IconButton } from '@keeco/components/basic';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
@@ -91,9 +92,9 @@ function QueueRow({
             </span>
             {input.status === 'queued' &&
             /^delivery_attempt_\d+:delivery_unavailable$/.test(input.blockedReason ?? '') ? (
-              <small className="sess-queue-meta" role="status">
+              <StatusNotice as="small" tone="warning" className="sess-queue-meta" role="status">
                 {interfaceCopy('服务暂时不可用，消息已保留，正在等待重试。')}
-              </small>
+              </StatusNotice>
             ) : null}
             {input.attachmentVersionIds?.length ? (
               <small className="sess-queue-meta">
@@ -135,9 +136,9 @@ function QueueRow({
         </>
       )}
       {error ? (
-        <p className="sess-dock-error" role="alert">
+        <StatusNotice as="p" tone="error" className="sess-dock-error" role="alert">
           {error}
-        </p>
+        </StatusNotice>
       ) : null}
     </li>
   );
@@ -212,9 +213,9 @@ export default function InputQueue({
         </h3>
       )}
       {controlError ? (
-        <p className="sess-dock-error" role="alert">
+        <StatusNotice as="p" tone="error" className="sess-dock-error" role="alert">
           {controlError}
-        </p>
+        </StatusNotice>
       ) : null}
       <ol>
         {queued.map((input, index) => (
@@ -239,11 +240,11 @@ export default function InputQueue({
               <li key={input.id} className="sess-queue-row">
                 <div className="sess-queue-body">
                   <span className="sess-queue-text">{input.text}</span>
-                  <small role="status">
+                  <StatusNotice as="small" tone="info" role="status">
                     {input.blockedReason?.startsWith('delivery_attempt_')
                       ? interfaceCopy('多次投递未完成，请重试。')
                       : (input.blockedReason ?? interfaceCopy('消息未被接收。'))}
-                  </small>
+                  </StatusNotice>
                 </div>
                 {onRetry && (
                   <ControlButton htmlType="button" onClick={() => onRetry(input)}>

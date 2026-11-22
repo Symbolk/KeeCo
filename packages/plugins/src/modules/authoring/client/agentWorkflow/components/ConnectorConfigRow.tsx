@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
   ConnectServiceForm,
@@ -112,7 +113,9 @@ export function ConnectorConfigRow({
           );
         })}
         {accounts.error ? (
-          <Typography.Text type="danger">{interfaceCopy('账号授权暂时无法读取')}</Typography.Text>
+          <StatusNotice as="span" tone="warning">
+            {interfaceCopy('账号授权暂时无法读取')}
+          </StatusNotice>
         ) : null}
       </div>
       <Button type="text" disabled={disabled} onClick={() => setOpen(true)}>
@@ -143,10 +146,12 @@ export function ConnectorConfigRow({
         ) : (
           <>
             {accounts.isLoading || catalog.isLoading ? (
-              <p role="status">{interfaceCopy('正在读取账号…')}</p>
+              <StatusNotice as="p" tone="loading" role="status">
+                {interfaceCopy('正在读取账号…')}
+              </StatusNotice>
             ) : null}
             {accounts.error || catalog.error ? (
-              <p role="alert">
+              <StatusNotice as="p" tone="warning" role="alert">
                 {interfaceCopy('无法读取插件账号，请稍后重试。')}
                 <Button
                   type="text"
@@ -157,7 +162,7 @@ export function ConnectorConfigRow({
                 >
                   {interfaceCopy('重试')}
                 </Button>
-              </p>
+              </StatusNotice>
             ) : null}
             {!accounts.isLoading &&
             !accounts.error &&

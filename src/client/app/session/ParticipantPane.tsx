@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
 import { SessionMemberNote } from './SessionMemberNote';
 import { useRemoteSession, useSessionApi } from './SessionAccess';
@@ -131,12 +132,12 @@ export default function ParticipantPane({
         </p>
       )}
       {error ? (
-        <p role="alert">
+        <StatusNotice as="p" tone="error" role="alert">
           {error}
           <ControlButton htmlType="button" onClick={() => setReload((current) => current + 1)}>
             {interfaceCopy('重试')}
           </ControlButton>
-        </p>
+        </StatusNotice>
       ) : null}
       {members ? (
         members.length > 0 ? (
@@ -163,9 +164,13 @@ export default function ParticipantPane({
           <p className="sess-participant-none">{interfaceCopy('当前会话没有其他成员。')}</p>
         )
       ) : error ? null : loaded ? (
-        <p className="sess-participant-none">{interfaceCopy('暂无成员信息。')}</p>
+        <StatusNotice as="p" tone="neutral" className="sess-participant-none">
+          {interfaceCopy('暂无成员信息。')}
+        </StatusNotice>
       ) : (
-        <p className="sess-participant-none">{interfaceCopy('读取中…')}</p>
+        <StatusNotice as="p" tone="loading" className="sess-participant-none">
+          {interfaceCopy('读取中…')}
+        </StatusNotice>
       )}
       {allowNotes &&
         members &&

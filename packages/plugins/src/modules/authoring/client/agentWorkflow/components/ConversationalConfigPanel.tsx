@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { ModelLabel } from '@keeco/components/basic/ModelLabel';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { LocalizedTextInput } from '@keeco/components/advanced/LocalizedTextInput';
@@ -895,7 +896,12 @@ export function ConversationalConfigPanel({
             belongs to the studio surface whose only actions live down here. */}
         {!consoleMode ? (
           <footer className="agent-studio-actionbar">
-            <span className="agent-studio-save-state" role="status">
+            <StatusNotice
+              as="span"
+              tone={saveLoading ? 'loading' : dirty ? 'info' : currentAgentId ? 'success' : 'info'}
+              className="agent-studio-save-state"
+              role="status"
+            >
               {saveLoading
                 ? interfaceCopy('正在保存…')
                 : dirty
@@ -903,7 +909,7 @@ export function ConversationalConfigPanel({
                   : currentAgentId
                     ? interfaceCopy('已保存')
                     : interfaceCopy('新建智能体')}
-            </span>
+            </StatusNotice>
             <div className="agent-conversation-header-actions">
               {headerExtra}
               <Button

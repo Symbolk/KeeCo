@@ -1,4 +1,5 @@
 import { SlotOutlet } from './PluginSurface';
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import type { AgentInputComposerModelSource } from '@keeco/shared/pluginUI/composer';
 import { SpectrumIcon, spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { CapabilityCatalogMark } from '@keeco/shared/icons/CapabilityCatalogMark';
@@ -1873,7 +1874,7 @@ export function AgentInputComposer({
 
   const composerStartControls = (
     <>
-      {!mobile || actionLayout === 'single' ? plusControl : null}
+      {!mobile ? plusControl : null}
       {mobile && taskMode && (taskMode.goal?.active || taskMode.value === 'plan') ? (
         <button
           type="button"
@@ -2300,12 +2301,12 @@ export function AgentInputComposer({
                             </button>
                           ))}
                           {modelProvidersError ? (
-                            <div role="alert">
+                            <StatusNotice as="div" tone="error" role="alert">
                               <p>{modelProvidersError}</p>
                               <button type="button" onClick={onModelProvidersReload}>
                                 {interfaceCopy('重试加载供应商')}
                               </button>
-                            </div>
+                            </StatusNotice>
                           ) : null}
                         </nav>
                         <div className="agent-home-model-cascade-models">
@@ -2329,7 +2330,12 @@ export function AgentInputComposer({
                             }
                           >
                             {modelsError || modelUnavailableReason ? (
-                              <div className="agent-home-model-recovery" role="alert">
+                              <StatusNotice
+                                as="div"
+                                tone="error"
+                                className="agent-home-model-recovery"
+                                role="alert"
+                              >
                                 <p>{modelsError || modelUnavailableReason}</p>
                                 <div>
                                   {onModelsReload ? (
@@ -2355,19 +2361,34 @@ export function AgentInputComposer({
                                     </button>
                                   ) : null}
                                 </div>
-                              </div>
+                              </StatusNotice>
                             ) : null}
                             {!normalizedModelSearch && activeModelProvider?.warning ? (
-                              <p className="agent-home-model-empty" role="alert">
+                              <StatusNotice
+                                as="p"
+                                tone="error"
+                                className="agent-home-model-empty"
+                                role="alert"
+                              >
                                 {activeModelProvider.warning}
-                              </p>
+                              </StatusNotice>
                             ) : null}
                             {!normalizedModelSearch && activeModelProvider?.loading ? (
-                              <p className="agent-home-model-empty" role="status">
+                              <StatusNotice
+                                as="p"
+                                tone="loading"
+                                className="agent-home-model-empty"
+                                role="status"
+                              >
                                 {interfaceCopy('正在加载该供应商的模型…')}
-                              </p>
+                              </StatusNotice>
                             ) : !normalizedModelSearch && activeModelProvider?.error ? (
-                              <div className="agent-home-model-empty" role="alert">
+                              <StatusNotice
+                                as="div"
+                                tone="error"
+                                className="agent-home-model-empty"
+                                role="alert"
+                              >
                                 <p>{activeModelProvider.error}</p>
                                 <button
                                   type="button"
@@ -2375,7 +2396,7 @@ export function AgentInputComposer({
                                 >
                                   {interfaceCopy('重试加载模型')}
                                 </button>
-                              </div>
+                              </StatusNotice>
                             ) : filteredProviderModels.length > 0 ? (
                               filteredProviderModels.map((option) => (
                                 <button
@@ -2419,7 +2440,25 @@ export function AgentInputComposer({
                                 </button>
                               ))
                             ) : (
-                              <p className="agent-home-model-empty" role="status">
+                              <StatusNotice
+                                as="p"
+                                tone={
+                                  modelsError
+                                    ? 'error'
+                                    : modelsLoading
+                                      ? 'loading'
+                                      : normalizedModelSearch
+                                        ? 'neutral'
+                                        : activeModelProvider?.personal &&
+                                            !activeModelProvider.modelsLoaded
+                                          ? 'info'
+                                          : activeModelProvider?.personal && !normalizedModelSearch
+                                            ? 'info'
+                                            : 'neutral'
+                                }
+                                className="agent-home-model-empty"
+                                role="status"
+                              >
                                 {modelsError
                                   ? interfaceCopy('模型列表加载失败')
                                   : modelsLoading
@@ -2436,15 +2475,15 @@ export function AgentInputComposer({
                                           : activeModelProvider
                                             ? interfaceCopy('没有匹配的模型')
                                             : interfaceCopy('暂无可用模型')}
-                              </p>
+                              </StatusNotice>
                             )}
                             {normalizedModelSearch &&
                             modelProviders.some(
                               (provider) => provider.personal && !provider.modelsLoaded
                             ) ? (
-                              <p className="agent-home-model-empty">
+                              <StatusNotice as="p" tone="info" className="agent-home-model-empty">
                                 {interfaceCopy('搜索已加载的模型；个人供应商可点击加载更多模型。')}
-                              </p>
+                              </StatusNotice>
                             ) : null}
                           </div>
                         </div>
@@ -2800,11 +2839,9 @@ export function AgentInputComposer({
 
   const mobileExpanded =
     mobile &&
+    hasMobileOptions &&
     Boolean(
       mobileEditing ||
-      hasComposerContent ||
-      taskMode?.goal?.active ||
-      taskMode?.value === 'plan' ||
       plusMenuOpen ||
       permissionOpen ||
       modelMenuOpen ||
@@ -2815,7 +2852,7 @@ export function AgentInputComposer({
   return (
     <div
       data-mobile={mobile || undefined}
-      data-mobile-expanded={(actionLayout !== 'single' && mobileExpanded) || undefined}
+      data-mobile-expanded={mobileExpanded || undefined}
       onBlurCapture={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setMobileEditing(false);
       }}
@@ -2873,10 +2910,10 @@ export function AgentInputComposer({
         onCancel={() => setAgentHelpOpen(false)}
         footer={null}
       >
-        <p>
+        <StatusNotice as="p" tone="warning">
           {unavailableSelectedAgent?.description ||
             interfaceCopy('此智能体暂时无法接收任务，请在智能体列表中检查状态或选择其他智能体。')}
-        </p>
+        </StatusNotice>
       </Modal>
       {enabled.suggestions && suggestions.length > 0 ? (
         <div className="agent-input-composer-suggestions" aria-label={interfaceCopy('建议提示词')}>
@@ -3046,7 +3083,7 @@ export function AgentInputComposer({
               onFocus={() => setMobileEditing(true)}
               inputAriaLabel={inputAriaLabel}
               disabled={inputDisabled}
-              maxRows={mobile ? 3 : 8}
+              maxRows={mobile ? 1 : 8}
               minRows={1}
               placeholder={placeholder}
               submitOnEnter={false}
@@ -3103,7 +3140,9 @@ export function AgentInputComposer({
                             );
                           })}
                           {visibleRuntimeMode ? (
-                            <span
+                            <StatusNotice
+                              as="span"
+                              tone="info"
                               className="agent-home-composer-mode"
                               role="status"
                               aria-label={interfaceCopy('已选执行机制')}
@@ -3129,7 +3168,7 @@ export function AgentInputComposer({
                                   <X size={12} aria-hidden />
                                 </button>
                               ) : null}
-                            </span>
+                            </StatusNotice>
                           ) : null}
                         </div>
                       ) : null}
@@ -3392,11 +3431,16 @@ export function AgentInputComposer({
                         {interfaceCopy(composerPaletteKind === 'mention' ? '插件' : '插件操作')}
                       </h3>
                       {pluginPalette.loading ? (
-                        <p className="agent-home-palette-empty" role="status">
+                        <StatusNotice
+                          as="p"
+                          tone="loading"
+                          className="agent-home-palette-empty"
+                          role="status"
+                        >
                           {interfaceCopy('正在读取插件…')}
-                        </p>
+                        </StatusNotice>
                       ) : pluginPalette.error ? (
-                        <div role="alert">
+                        <StatusNotice as="div" tone="error" role="alert">
                           <p className="agent-home-palette-empty">{pluginPalette.error}</p>
                           <ComposerPaletteOption
                             icon={RotateCcw}
@@ -3404,7 +3448,7 @@ export function AgentInputComposer({
                             description=""
                             onSelect={pluginPalette.onRetry}
                           />
-                        </div>
+                        </StatusNotice>
                       ) : pluginOptions.length ? (
                         <div className="agent-home-palette-options">
                           {(normalizedTriggerQuery ? pluginOptions : pluginOptions.slice(0, 6)).map(
@@ -3428,13 +3472,13 @@ export function AgentInputComposer({
                           )}
                         </div>
                       ) : (
-                        <p className="agent-home-palette-empty">
+                        <StatusNotice as="p" tone="neutral" className="agent-home-palette-empty">
                           {interfaceCopy(
                             normalizedTriggerQuery
                               ? '没有匹配的插件功能'
                               : '暂无可用插件，请在插件目录安装并连接。'
                           )}
-                        </p>
+                        </StatusNotice>
                       )}
                       {pluginControl.onOpen && (
                         <Button
@@ -3466,9 +3510,9 @@ export function AgentInputComposer({
                         ))}
                       </div>
                     ) : !pluginPalette ? (
-                      <p className="agent-home-palette-empty">
+                      <StatusNotice as="p" tone="neutral" className="agent-home-palette-empty">
                         {interfaceCopy('没有匹配的智能体')}
-                      </p>
+                      </StatusNotice>
                     ) : null
                   ) : (
                     <div className="agent-home-palette-groups">
@@ -3552,15 +3596,29 @@ export function AgentInputComposer({
                         <section aria-label={interfaceCopy('智能体')}>
                           <h3>{interfaceCopy('智能体')}</h3>
                           {agentsLoading ? (
-                            <p className="agent-home-palette-empty">{interfaceCopy('正在加载…')}</p>
+                            <StatusNotice
+                              as="p"
+                              tone="loading"
+                              className="agent-home-palette-empty"
+                            >
+                              {interfaceCopy('正在加载…')}
+                            </StatusNotice>
                           ) : agents.length === 0 ? (
-                            <p className="agent-home-palette-empty">
+                            <StatusNotice
+                              as="p"
+                              tone="neutral"
+                              className="agent-home-palette-empty"
+                            >
                               {interfaceCopy('暂无可用的智能体')}
-                            </p>
+                            </StatusNotice>
                           ) : mentionSuggestions.length === 0 ? (
-                            <p className="agent-home-palette-empty">
+                            <StatusNotice
+                              as="p"
+                              tone="neutral"
+                              className="agent-home-palette-empty"
+                            >
                               {interfaceCopy('没有匹配的智能体')}
-                            </p>
+                            </StatusNotice>
                           ) : (
                             <div className="agent-home-palette-options compact">
                               {mentionSuggestions.map((agent) => (
@@ -3650,21 +3708,36 @@ export function AgentInputComposer({
               </ComposerPalettePortal>
             ) : null}
             {enabled.model && modelExpired && (
-              <div className="agent-home-model-error" role="status">
+              <StatusNotice
+                as="div"
+                tone="warning"
+                className="agent-home-model-error"
+                role="status"
+              >
                 {interfaceCopy('模型已失效')}
-              </div>
+              </StatusNotice>
             )}
             {actionLayout !== 'single' && unavailableCommand && (
-              <div className="agent-home-model-error" role="status">
+              <StatusNotice
+                as="div"
+                tone="warning"
+                className="agent-home-model-error"
+                role="status"
+              >
                 {interfaceCopy('此指令已停用或暂不可用，请在插件管理中检查状态。')}
-              </div>
+              </StatusNotice>
             )}
             {loadingAgentMention ? (
-              <div className="agent-home-model-error" role="status">
+              <StatusNotice
+                as="div"
+                tone="loading"
+                className="agent-home-model-error"
+                role="status"
+              >
                 {interfaceCopy('正在加载智能体，请稍候…')}
-              </div>
+              </StatusNotice>
             ) : actionLayout !== 'single' && unresolvedAgentMention ? (
-              <div className="agent-home-model-error" role="alert">
+              <StatusNotice as="div" tone="warning" className="agent-home-model-error" role="alert">
                 {leadingMentionAgents.length > 1
                   ? interfaceCopy('存在同名智能体，请从 @ 列表中选择具体的执行者后发送。')
                   : interfaceCopy('请确认这次请求的执行智能体。')}
@@ -3684,9 +3757,9 @@ export function AgentInputComposer({
                       : interfaceCopy('使用 {{v0}}', { v0: leadingMentionAgents[0]!.name })}
                   </button>
                 ) : null}
-              </div>
+              </StatusNotice>
             ) : null}
-            {mobile && actionLayout !== 'single' && mobileExpanded && hasMobileOptions ? (
+            {mobileExpanded && hasMobileOptions ? (
               <div
                 className="agent-home-mobile-options"
                 role="group"
@@ -3700,7 +3773,7 @@ export function AgentInputComposer({
             <AgentComposerToolbar
               className="agent-home-composer-actions"
               start={
-                mobile && actionLayout !== 'single' ? (
+                mobile ? (
                   plusControl
                 ) : (
                   <>
@@ -3725,13 +3798,9 @@ export function AgentInputComposer({
                         interfaceCopy('查看 {{v0}} 状态', { v0: unavailableSelectedAgent.name })}
                     </Button>
                   )}
-                  {(mobile && actionLayout !== 'single') || settingsPlacement === 'start'
-                    ? null
-                    : composerSettingsControls}
+                  {mobile || settingsPlacement === 'start' ? null : composerSettingsControls}
                   {composerPluginActions}
-                  {mobile && actionLayout !== 'single'
-                    ? mobileSubmitControl
-                    : composerSubmitControls}
+                  {mobile ? mobileSubmitControl : composerSubmitControls}
                 </>
               }
             />
@@ -3948,28 +4017,30 @@ function ComposerCapabilityList({
   return (
     <>
       {group.disabledReason ? (
-        <p className="agent-home-palette-note" role="note">
+        <StatusNotice as="p" tone="warning" className="agent-home-palette-note" role="note">
           {group.disabledReason}
-        </p>
+        </StatusNotice>
       ) : null}
       {group.error ? (
-        <p className="agent-home-palette-empty" role="alert">
+        <StatusNotice as="p" tone="error" className="agent-home-palette-empty" role="alert">
           {group.error}
           {group.onReload ? (
             <button type="button" className="agent-home-palette-retry" onClick={group.onReload}>
               {interfaceCopy('重试')}
             </button>
           ) : null}
-        </p>
+        </StatusNotice>
       ) : null}
       {group.loading && !group.items.length ? (
-        <p className="agent-home-palette-empty">{interfaceCopy('正在加载…')}</p>
+        <StatusNotice as="p" tone="loading" className="agent-home-palette-empty">
+          {interfaceCopy('正在加载…')}
+        </StatusNotice>
       ) : !matches.length && !group.error ? (
-        <p className="agent-home-palette-empty">
+        <StatusNotice as="p" tone="neutral" className="agent-home-palette-empty">
           {query
             ? interfaceCopy('没有匹配的{{v0}}', { v0: group.label })
             : (group.emptyText ?? interfaceCopy('暂无可用的{{v0}}', { v0: group.label }))}
-        </p>
+        </StatusNotice>
       ) : (
         sections.map((section) => (
           <div

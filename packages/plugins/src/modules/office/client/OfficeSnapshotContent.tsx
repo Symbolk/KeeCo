@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { Button as TextButton } from '@keeco/components/basic';
@@ -139,7 +140,7 @@ function SlideSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
         </TextButton>
       </nav>
       {current?.error ? (
-        <div role="alert">
+        <StatusNotice as="div" tone="error" role="alert">
           <p>{current.error}</p>
           <TextButton
             type="text"
@@ -150,14 +151,16 @@ function SlideSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
           >
             {interfaceCopy('重试此页')}
           </TextButton>
-        </div>
+        </StatusNotice>
       ) : current?.svg ? (
         <img
           alt={`快照第 ${index + 1} 页`}
           src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(current.svg)}`}
         />
       ) : (
-        <p role="status">{interfaceCopy('正在读取这一页…')}</p>
+        <StatusNotice as="p" tone="loading" role="status">
+          {interfaceCopy('正在读取这一页…')}
+        </StatusNotice>
       )}
     </div>
   );
@@ -257,16 +260,22 @@ function SheetSnapshot({ view, read }: { view: OfficeDocument; read: ReadSnapsho
           {interfaceCopy(' 行')}
         </span>
       </form>
-      {addressError ? <p role="alert">{addressError}</p> : null}
+      {addressError ? (
+        <StatusNotice as="p" tone="error" role="alert">
+          {addressError}
+        </StatusNotice>
+      ) : null}
       {current?.error ? (
-        <div role="alert">
+        <StatusNotice as="div" tone="error" role="alert">
           <p>{current.error}</p>
           <TextButton type="text" onClick={() => setRetry((value) => value + 1)}>
             {interfaceCopy('重试此区域')}
           </TextButton>
-        </div>
+        </StatusNotice>
       ) : !current?.sheet ? (
-        <p role="status">{interfaceCopy('正在读取此区域…')}</p>
+        <StatusNotice as="p" tone="loading" role="status">
+          {interfaceCopy('正在读取此区域…')}
+        </StatusNotice>
       ) : (
         <div className="office-snapshot-grid">
           <table>

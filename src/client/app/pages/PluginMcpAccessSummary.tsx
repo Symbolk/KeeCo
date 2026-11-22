@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Button, ContentState } from '@keeco/components/basic';
 import { ApiError } from '@keeco/shared/api/errors';
 import { interfaceCopy as copy } from '@keeco/shared/interfaceCopy';
@@ -17,7 +18,11 @@ export function PluginMcpAccessSummary({
   if (installationIds.length && approvals.isPending)
     return <ContentState busy title={copy('正在读取插件')} />;
   if (approvals.error instanceof ApiError && approvals.error.status === 403)
-    return <p>{copy('当前账号无权查看连接授权。')}</p>;
+    return (
+      <StatusNotice as="p" tone="warning">
+        {copy('当前账号无权查看连接授权。')}
+      </StatusNotice>
+    );
   if (approvals.isError)
     return (
       <ContentState

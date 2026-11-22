@@ -96,7 +96,7 @@ it('lists a controlled Loader entry once while keeping its implementation link a
 });
 
 it('lists declared, direct and nested modules with scoped identities, public fields and exact package matches', async () => {
-  const bundle = await readHostBundle('files');
+  const bundle = await readHostBundle('directory');
   const declared = bundle.entries[0]!;
   const ctx = new Context();
   const composition = openComposition(ctx, [

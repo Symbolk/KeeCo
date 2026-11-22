@@ -1,3 +1,4 @@
+import { coreFilePermissions } from './core-file-permissions.js';
 import {
   executionValueDigest,
   isBindingIntact,
@@ -5553,7 +5554,10 @@ export async function startPersonalLocal(
       },
       async (actor, id) => (await localFolders?.sessionFolder(actor, id))?.id ?? null
     );
-    const declaredPermissions = Object.values(shippedPermissionDefinitions('desktop')).flat();
+    const declaredPermissions = [
+      ...coreFilePermissions('desktop'),
+      ...Object.values(shippedPermissionDefinitions('desktop')).flat()
+    ];
     localPermissions = new CapabilityPermissions(
       localPermissionStorage,
       (id) => {

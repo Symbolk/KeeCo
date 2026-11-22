@@ -74,6 +74,17 @@ it.skipIf(!process.env.KEECO_IOS_PEER_SIMULATOR && !process.env.KEECO_IOS_PEER_D
           );
         } else if (url.pathname === '/grant') {
           const pairingId = url.searchParams.get('pairingId')!;
+          // The phone persists its outgoing request before the desktop receives
+          // it. Confirm only the matching request once it arrives over TLS.
+          await expect
+            .poll(
+              async () =>
+                (await b.status()).pairs.some(
+                  (pair) => pair.id === pairingId && pair.direction === 'incoming'
+                ),
+              { timeout: 15000, interval: 100 }
+            )
+            .toBe(true);
           await b.command('decide', { pairingId, approve: true });
           const grant = await b.command<{ id: string }>('grant', {
             pairingId,

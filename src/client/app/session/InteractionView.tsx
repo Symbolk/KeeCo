@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
@@ -1651,7 +1652,9 @@ export function InteractionView({
     <>
       {browserWorkspace && (
         <>
-          <span
+          <StatusNotice
+            as="span"
+            tone="info"
             role="status"
             className="browser-control-owner"
             data-mode={
@@ -1667,7 +1670,7 @@ export function InteractionView({
           >
             <i aria-hidden="true" />
             <span>{browserControlLabel}</span>
-          </span>
+          </StatusNotice>
           <BrowserPageSwitcher
             tabs={pageTabs}
             disabled={pageControlDisabled}
@@ -1793,10 +1796,10 @@ export function InteractionView({
           />
         )}
         {browserWorkspace && frame && !pageClosed && !denied && (!frameFresh || handoffPending) ? (
-          <div className="ix-workspace-status" role="status">
+          <StatusNotice as="div" tone="info" className="ix-workspace-status" role="status">
             {handoffPending ? statusText : interfaceCopy(pageMessage)}
             {recoverAction}
-          </div>
+          </StatusNotice>
         ) : null}
         {!browserWorkspace &&
           (!humanMode ||
@@ -1805,7 +1808,7 @@ export function InteractionView({
             stopped ||
             error ||
             laneStatus !== 'watching') && (
-            <div className="ix-workspace-status" role="status">
+            <StatusNotice as="div" tone="error" className="ix-workspace-status" role="status">
               <span>{stopped ? interfaceCopy('已停止') : statusText}</span>
               {frame && !frameFresh && !stopped ? (
                 <span>{interfaceCopy('正在恢复画面，暂不可操作')}</span>
@@ -1840,7 +1843,7 @@ export function InteractionView({
                     {interfaceCopy('重新打开网页')}
                   </ControlButton>
                 )}
-            </div>
+            </StatusNotice>
           )}
         <div
           ref={surfaceCanvas}
@@ -2042,7 +2045,11 @@ export function InteractionView({
               {browserWorkspace ? (
                 <>
                   <span>{interfaceCopy(pageMessage)}</span>
-                  {!denied && localReopen?.error && <span role="alert">{localReopen.error}</span>}
+                  {!denied && localReopen?.error && (
+                    <StatusNotice as="span" tone="error" role="alert">
+                      {localReopen.error}
+                    </StatusNotice>
+                  )}
                   {recoverAction}
                 </>
               ) : stopped ? (
@@ -2058,15 +2065,15 @@ export function InteractionView({
           )}
         </div>
         {frameNotice && browserWorkspace && !pageClosed && !denied && (
-          <div role="status" className="browser-frame-notice">
+          <StatusNotice as="div" tone="info" role="status" className="browser-frame-notice">
             {frameNotice}
-          </div>
+          </StatusNotice>
         )}
         {error &&
         (!browserWorkspace || (!denied && (pageClosed ? !!operationError : !!frameFresh))) ? (
-          <p className="ix-surface-error" role="alert">
+          <StatusNotice as="p" tone="error" className="ix-surface-error" role="alert">
             {error}
-          </p>
+          </StatusNotice>
         ) : null}
       </section>
     );
@@ -2091,9 +2098,9 @@ export function InteractionView({
       }}
     >
       <header className="sess-ix-head">
-        <p className="sess-ix-status" role="status">
+        <StatusNotice as="p" tone="info" className="sess-ix-status" role="status">
           {statusText}
-        </p>
+        </StatusNotice>
         <span className="sess-ix-lane">{laneStatusText(laneStatus)}</span>
       </header>
       {facts && layout === 'panel' ? (
@@ -2173,9 +2180,9 @@ export function InteractionView({
             </Disclosure>
           </>
         ) : (
-          <p className="sess-ix-empty">
-            {interfaceCopy('正在等待画面；若资源已停止，请从新标签页打开其他页面或桌面。')}
-          </p>
+          <StatusNotice as="p" tone="loading" className="sess-ix-empty">
+            {interfaceCopy('正在等待画面。如果资源已停止，可从工作区打开其他页面或桌面。')}
+          </StatusNotice>
         )}
       </div>
       <Disclosure className="sess-ix-tools" open={layout === 'panel'}>
@@ -2206,9 +2213,13 @@ export function InteractionView({
       <section className="sess-ix-deliveries" aria-label={interfaceCopy('已交付文件')}>
         <p className="sess-ix-status">{interfaceCopy('已交付文件')}</p>
         {deliveries === null ? (
-          <p className="sess-ix-empty">{interfaceCopy('正在读取交付记录…')}</p>
+          <StatusNotice as="p" tone="loading" className="sess-ix-empty">
+            {interfaceCopy('正在读取交付记录…')}
+          </StatusNotice>
         ) : deliveries.length === 0 ? (
-          <p className="sess-ix-empty">{interfaceCopy('暂无交付文件。')}</p>
+          <StatusNotice as="p" tone="neutral" className="sess-ix-empty">
+            {interfaceCopy('暂无交付文件。')}
+          </StatusNotice>
         ) : (
           <ul className="ix-resource-list">
             {deliveries.map((row) => (
@@ -2269,11 +2280,15 @@ export function InteractionView({
           {interfaceCopy('重新连接画面')}
         </ControlButton>
       </footer>
-      {laneNotice ? <p className="sess-ix-notice">{laneNotice}</p> : null}
+      {laneNotice ? (
+        <StatusNotice as="p" tone="info" className="sess-ix-notice">
+          {laneNotice}
+        </StatusNotice>
+      ) : null}
       {error ? (
-        <p className="sess-ix-error" role="alert">
+        <StatusNotice as="p" tone="error" className="sess-ix-error" role="alert">
           {error}
-        </p>
+        </StatusNotice>
       ) : null}
     </section>
   );

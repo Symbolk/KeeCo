@@ -1,10 +1,11 @@
+import { coreFilePermissions } from './core-file-permissions.js';
 import { shippedPermissionDefinitions } from '@keeco/plugins/composition';
 import type { WebPluginAdmission } from './web-plugin-admission.js';
 import { TodoError } from '@keeco/plugins/todos';
 import type { FastifyInstance } from 'fastify';
 import type { Pool, PoolClient } from 'pg';
 import { readResourceIdentity, type ResourceAuthentication } from '@keeco/identity';
-import { applicationDomains, CapabilityPermissions } from '@keeco/execution-plane';
+import { CapabilityPermissions } from '@keeco/execution-plane';
 import { pgExecutor, pgTransaction } from '@keeco/storage';
 import { withSessionCommitPolicy } from '@keeco/session';
 import { sameOrigin } from './management-credentials.js';
@@ -12,6 +13,7 @@ import { type SessionApplicationGuard } from './session-application-policy.js';
 import { registerApplicationSettingsRoutes } from './application-permissions.js';
 
 const definitions = shippedPermissionDefinitions('web');
+const webFileCapabilities = coreFilePermissions('web').map((permission) => permission.id);
 type Domain = string;
 type PolicyDomain = Domain;
 
@@ -28,7 +30,7 @@ export function webPluginPolicy(pool: Pool, plugins: WebPluginAdmission) {
         applicationPublicMessage: '当前凭据无权访问此应用。'
       });
     const declared =
-      domain === 'files' ? applicationDomains.files : definitions[domain]?.map((p) => p.id);
+      domain === 'files' ? webFileCapabilities : definitions[domain]?.map((p) => p.id);
     if (!required.every((id) => (declared as readonly string[] | undefined)?.includes(id)))
       throw Object.assign(new Error('undeclared_application_permission'), { statusCode: 403 });
     const use = domain === 'files' ? null : await plugins.resolve(proof, domain);

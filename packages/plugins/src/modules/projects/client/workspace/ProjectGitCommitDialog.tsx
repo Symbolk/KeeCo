@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useRef, useState } from 'react';
 import { Input, Modal } from '@keeco/components/basic';
@@ -103,7 +104,11 @@ export function ProjectGitCommitDialog({
         if (!busy) onClose();
       }}
     >
-      {loading && <p role="status">{interfaceCopy('正在核对暂存区…')}</p>}
+      {loading && (
+        <StatusNotice as="p" tone="loading" role="status">
+          {interfaceCopy('正在核对暂存区…')}
+        </StatusNotice>
+      )}
       {review && (
         <>
           <p>
@@ -123,7 +128,11 @@ export function ProjectGitCommitDialog({
               </li>
             ))}
           </ul>
-          {review.unavailableReason && <p role="alert">{review.unavailableReason}</p>}
+          {review.unavailableReason && (
+            <StatusNotice as="p" tone="warning" role="alert">
+              {review.unavailableReason}
+            </StatusNotice>
+          )}
         </>
       )}
       <label className="workspace-git-commit-field">
@@ -182,12 +191,16 @@ export function ProjectGitCommitDialog({
               }}
             />
           </label>
-          <p className="workspace-file-notice">
+          <StatusNotice as="p" tone="info" className="workspace-file-notice">
             {interfaceCopy('姓名和邮箱会写入 Git 历史。本次提交不会修改仓库的身份配置。')}
-          </p>
+          </StatusNotice>
         </>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <StatusNotice as="p" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      )}
       <Button disabled={loading || busy} onClick={() => setReload((value) => value + 1)}>
         {interfaceCopy('重新读取暂存区')}
       </Button>

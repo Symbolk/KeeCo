@@ -82,7 +82,8 @@
 }
 .molecule-tree-row[aria-selected='true'] {
   background: var(--file-tree-selection);
-  box-shadow: inset 2px 0 var(--keeco-color-primary);
+  border-inline-start: 2px solid var(--keeco-color-primary);
+  padding-inline-start: 3px;
 }
 .molecule-tree:focus-visible .molecule-tree-row[data-active='true'],
 .molecule-tree-row[data-file-drop='true'] {

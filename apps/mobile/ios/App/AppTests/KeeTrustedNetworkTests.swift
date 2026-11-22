@@ -102,9 +102,15 @@ final class ChatProviderFixture: URLProtocol, URLSessionDataDelegate {
   override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
   override func startLoading() {
     Self.lock.lock(); Self.requestCount += 1; Self.lock.unlock()
-    if request.url?.path.hasPrefix("/real/") == true,
-      let origin = ProcessInfo.processInfo.environment["KEECO_REAL_MODEL_ORIGIN"],
-      origin.range(of: "^http://127\\.0\\.0\\.1:[0-9]+$", options: .regularExpression) != nil {
+    if request.url?.path.hasPrefix("/real/") == true {
+      guard let origin = ProcessInfo.processInfo.environment["KEECO_REAL_MODEL_ORIGIN"],
+        let url = URL(string: origin), url.scheme == "http", url.port != nil,
+        let host = url.host,
+        host == "127.0.0.1" || host == URL(string: ProcessInfo.processInfo.environment["KEECO_PEER_FIXTURE_ORIGIN"] ?? "")?.host
+      else {
+        client?.urlProtocol(self, didFailWithError: URLError(.badURL))
+        return
+      }
       var forwarded = request
       forwarded.url = URL(string: origin + request.url!.path.replacingOccurrences(of: "/real", with: ""))!
       let configuration = URLSessionConfiguration.ephemeral

@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
 import { useNavigate } from 'react-router-dom';
@@ -149,16 +150,20 @@ export function RepositoryFetchControls({
           <Button onClick={() => pending.current?.abort()}>{interfaceCopy('停止获取')}</Button>
         )}
       </div>
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <StatusNotice as="p" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      )}
       {result && (
         <>
           <Button disabled={busy} onClick={() => void openComparison()}>
             {opening ? interfaceCopy('正在打开审阅…') : interfaceCopy('审阅文件变更')}
           </Button>
-          <p role="status">
+          <StatusNotice as="p" tone="info" role="status">
             {interfaceCopy('已获取 ')}
             {result.branch} · {result.commit.slice(0, 10)}
-          </p>
+          </StatusNotice>
           <p>
             {result.localCommit
               ? interfaceCopy(
@@ -168,7 +173,9 @@ export function RepositoryFetchControls({
               : interfaceCopy('项目尚无提交。')}
           </p>
           {result.related === false && (
-            <p role="alert">{interfaceCopy('项目与远端没有共同历史，请核对项目和仓库。')}</p>
+            <StatusNotice as="p" tone="error" role="alert">
+              {interfaceCopy('项目与远端没有共同历史，请核对项目和仓库。')}
+            </StatusNotice>
           )}
           <small>
             {interfaceCopy('获取时间：')}

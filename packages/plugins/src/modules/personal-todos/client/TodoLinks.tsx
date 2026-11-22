@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { formatDateTime } from '@keeco/shared/dateTime';
 import { useTodoApi } from './TodoApi';
@@ -59,7 +60,11 @@ export function TodoLinkList({ links }: { links: Links }) {
           </Link>
         )
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <StatusNotice as="p" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      )}
     </div>
   );
 }
@@ -200,8 +205,16 @@ export function TodoLinksEditor({
           }}
         />
       </div>
-      {busy && <p role="status">正在保存…</p>}
-      {error && <p role="alert">{error}</p>}
+      {busy && (
+        <StatusNotice as="p" tone="loading" role="status">
+          正在保存…
+        </StatusNotice>
+      )}
+      {error && (
+        <StatusNotice as="p" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      )}
       <Modal
         open={mode !== null}
         title={mode === 'calendar' ? '关联日程' : mode === 'schedule' ? '安排时间' : '添加链接'}
@@ -212,11 +225,13 @@ export function TodoLinksEditor({
         {mode === 'calendar' && (
           <div className="keeco-todo-links">
             {agenda.isPending ? (
-              <p role="status">正在读取日程…</p>
+              <StatusNotice as="p" tone="loading" role="status">
+                正在读取日程…
+              </StatusNotice>
             ) : agenda.isError ? (
-              <p role="alert">
+              <StatusNotice as="p" tone="error" role="alert">
                 日程读取失败或无权访问。<Button onClick={() => void agenda.refetch()}>重试</Button>
-              </p>
+              </StatusNotice>
             ) : agenda.data.events.filter((e) => e.status !== 'cancelled').length ? (
               agenda.data.events
                 .filter((e) => e.status !== 'cancelled')
@@ -229,17 +244,19 @@ export function TodoLinksEditor({
                   </Button>
                 ))
             ) : (
-              <p>暂无日程</p>
+              <StatusNotice as="p" tone="neutral">
+                暂无日程
+              </StatusNotice>
             )}
           </div>
         )}
         {mode === 'schedule' && (
           <div className="keeco-todo-form">
             {command && (
-              <p role="status">
+              <StatusNotice as="p" tone="neutral" role="status">
                 上次日程提交尚未确认：{command.event.title} ·{' '}
                 {formatDateTime(command.event.startsAt)}。重试将核对同一请求。
-              </p>
+              </StatusNotice>
             )}
             <label>
               开始时间
@@ -269,7 +286,11 @@ export function TodoLinksEditor({
               {Intl.DateTimeFormat().resolvedOptions().timeZone} ·
               日程独立保存，取消待办不会删除日程。
             </p>
-            {error && <p role="alert">{error}</p>}
+            {error && (
+              <StatusNotice as="p" tone="error" role="alert">
+                {error}
+              </StatusNotice>
+            )}
             <Button type="primary" loading={busy} onClick={() => void schedule()}>
               {command ? '重试原日程' : '创建并关联'}
             </Button>
@@ -297,7 +318,11 @@ export function TodoLinksEditor({
               链接
               <Input type="url" required value={url} onChange={(e) => setUrl(e.target.value)} />
             </label>
-            {error && <p role="alert">{error}</p>}
+            {error && (
+              <StatusNotice as="p" tone="error" role="alert">
+                {error}
+              </StatusNotice>
+            )}
             <Button type="primary" htmlType="submit">
               关联
             </Button>
@@ -360,9 +385,9 @@ export function TodoPeople({
         }
       />
       {query.isError && (
-        <span role="alert">
+        <StatusNotice as="span" tone="error" role="alert">
           通讯录读取失败。<Button onClick={() => void query.refetch()}>重试</Button>
-        </span>
+        </StatusNotice>
       )}
       <span className="keeco-todo-meta">仅关联人员，不分享待办或发送通知。</span>
     </label>
@@ -401,9 +426,9 @@ export function TodoProject({
         onChange={(id) => onChange(id ?? null)}
       />
       {projects.isError && (
-        <span role="alert">
+        <StatusNotice as="span" tone="error" role="alert">
           项目读取失败。<Button onClick={() => void projects.refetch()}>重试</Button>
-        </span>
+        </StatusNotice>
       )}
     </label>
   );

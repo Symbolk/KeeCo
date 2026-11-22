@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { appSessionSnapshotsSchema, sessionPluginHistorySchema } from '@keeco/contracts';
 import { SessionPluginReference } from '@keeco/components/advanced/SessionPluginReference';
 import { ConversationDisclosure } from '@keeco/components/advanced/ConversationContent';
@@ -12,7 +13,12 @@ export function SessionMessageApplications({ value }: { value: unknown }) {
   useInterfaceLanguage();
   if (value === undefined) return null;
   const parsed = appSessionSnapshotsSchema.safeParse(value);
-  if (!parsed.success) return <p role="status">{copy('应用记录无法读取，请刷新会话重试。')}</p>;
+  if (!parsed.success)
+    return (
+      <StatusNotice as="p" tone="warning" role="status">
+        {copy('应用记录无法读取，请刷新会话重试。')}
+      </StatusNotice>
+    );
   if (!parsed.data.length) return null;
   return (
     <ConversationDisclosure className="session-message-applications">
@@ -44,7 +50,9 @@ export function SessionMessagePluginText({ value, text }: { value: unknown; text
     return (
       <>
         {text}
-        <span role="status">{copy('插件记录无法读取，请刷新会话重试。')}</span>
+        <StatusNotice as="span" tone="warning" role="status">
+          {copy('插件记录无法读取，请刷新会话重试。')}
+        </StatusNotice>
       </>
     );
   if (!result.data.length) return text;

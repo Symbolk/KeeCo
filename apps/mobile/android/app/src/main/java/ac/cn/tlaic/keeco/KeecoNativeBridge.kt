@@ -553,7 +553,7 @@ object KeecoNativeBridge {
  TrustedWire.write(payload)
  }
             "peer.command" -> {
-                val actions = setOf("interfaces", "sync-resources", "status", "configure", "invite", "cancel-invite", "preview", "join", "sync", "decide", "revoke", "grant", "revoke-grant", "inspect", "sessions-list", "sessions-request")
+                val actions = setOf("interfaces", "sync-resources", "status", "prepare", "check-connection", "discovery-scan", "nearby-verify", "renew-certificate", "configure", "invite", "cancel-invite", "preview", "join", "sync", "decide", "revoke", "grant", "revoke-grant", "inspect", "sessions-list", "sessions-request")
                 if (payload == null || payload.keys != setOf("action", "input") || payload["action"] !in actions || payload["input"] !is Map<*, *>) {
                     reply(failureResponse(key, "mobile_bridge_malformed_envelope")); return
                 }

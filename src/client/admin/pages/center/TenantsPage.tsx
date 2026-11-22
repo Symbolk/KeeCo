@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
   TenantActionDialog,
   TenantRecordDetails,
@@ -248,11 +249,15 @@ export default function TenantsPage() {
   const cells = {
     instances: (record: TenantDTO) =>
       record.summary?.runningInstances ?? (
-        <span className="keeco-management-list-muted">统计暂不可用</span>
+        <StatusNotice as="span" tone="warning" className="keeco-management-list-muted">
+          统计暂不可用
+        </StatusNotice>
       ),
     members: (record: TenantDTO) =>
       record.summary?.activeMembers ?? (
-        <span className="keeco-management-list-muted">统计暂不可用</span>
+        <StatusNotice as="span" tone="warning" className="keeco-management-list-muted">
+          统计暂不可用
+        </StatusNotice>
       ),
     name: (record: TenantDTO) => (
       <Tooltip title={record.name} trigger={['hover', 'focus']}>
@@ -286,7 +291,9 @@ export default function TenantsPage() {
           </small>
         </div>
       ) : (
-        <span className="keeco-management-list-muted">统计暂不可用</span>
+        <StatusNotice as="span" tone="warning" className="keeco-management-list-muted">
+          统计暂不可用
+        </StatusNotice>
       );
     },
 
@@ -294,9 +301,13 @@ export default function TenantsPage() {
       const latest = record.summary?.latestActivity;
       if (!latest)
         return (
-          <span className="keeco-management-list-muted">
+          <StatusNotice
+            as="span"
+            tone={!canViewAudit ? 'warning' : record.summary ? 'neutral' : 'warning'}
+            className="keeco-management-list-muted"
+          >
             {!canViewAudit ? '无权查看' : record.summary ? '暂无审计记录' : '活动暂不可用'}
-          </span>
+          </StatusNotice>
         );
       const activity = buildAuditActivitySummary(latest);
       return (
@@ -691,11 +702,11 @@ export default function TenantsPage() {
                   '列表读取失败'
                 ) : (
                   <div className="keeco-management-list-empty">
-                    <strong>
+                    <StatusNotice as="strong" tone="neutral">
                       {filters.keyword || filters.status !== 'all'
                         ? '未找到符合条件的企业'
                         : '暂无企业'}
-                    </strong>
+                    </StatusNotice>
                     {filters.keyword || filters.status !== 'all' ? (
                       <Button variant="outlined" onClick={resetTenantQuery}>
                         清除筛选
@@ -893,7 +904,9 @@ function FreezeImpact({ tenant }: { tenant: TenantDTO | null }) {
     <div className="tenant-freeze-impact">
       <LockKeyhole size={18} />
       <div>
-        <strong>冻结后，该企业将无法访问平台服务，以下资源将受影响：</strong>
+        <StatusNotice as="strong" tone="warning">
+          冻结后，该企业将无法访问平台服务，以下资源将受影响：
+        </StatusNotice>
         <div className="tenant-freeze-impact-grid">
           {items.map((item) => (
             <span key={item.label}>

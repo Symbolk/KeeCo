@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { ListItemButton } from '@keeco/components/basic/ListItemButton';
 import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -711,13 +712,13 @@ export function FileSystemExplorer<T extends FileSystemItem>({
         </div>
       )}
       {error && (
-        <p className="file-system-notice" role="alert">
+        <StatusNotice as="p" tone="error" className="file-system-notice" role="alert">
           {error}
           {errorAction}
           {onRefresh && (
             <ControlButton onClick={() => void refresh()}>{interfaceCopy('重试')}</ControlButton>
           )}
-        </p>
+        </StatusNotice>
       )}
       {notice && (
         <p className="file-system-notice" role="status">
@@ -1144,7 +1145,11 @@ export function FileSystemExplorer<T extends FileSystemItem>({
             )}
           </>
         )}
-        {notice && <p role="alert">{notice}</p>}
+        {notice && (
+          <StatusNotice as="p" tone="error" role="alert">
+            {notice}
+          </StatusNotice>
+        )}
       </Modal>
     </div>
   );

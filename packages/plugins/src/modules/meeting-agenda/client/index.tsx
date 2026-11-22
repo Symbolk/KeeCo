@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 export { AgendaSourceStatus } from './source-status';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { Context, Service } from '@keeco/cordis';
@@ -101,7 +102,13 @@ export function MeetingAgendaCard(props: AgendaEventCardProps) {
   if (unavailable) return null;
   return (
     <AgendaBoundary>
-      <Suspense fallback={<p role="status">正在加载日程…</p>}>
+      <Suspense
+        fallback={
+          <StatusNotice as="p" tone="loading" role="status">
+            正在加载日程…
+          </StatusNotice>
+        }
+      >
         <HomeCard {...props} />
       </Suspense>
     </AgendaBoundary>
@@ -122,7 +129,13 @@ export function MeetingAgendaInvitation(props: HomeInvitationProps) {
   if (unavailable) return null;
   return (
     <AgendaBoundary>
-      <Suspense fallback={<p role="status">正在加载日程…</p>}>
+      <Suspense
+        fallback={
+          <StatusNotice as="p" tone="loading" role="status">
+            正在加载日程…
+          </StatusNotice>
+        }
+      >
         <HomeInvitation {...props} />
       </Suspense>
     </AgendaBoundary>
@@ -137,8 +150,18 @@ const Page = lazy(async () => {
       const { user } = useAuth();
       const navigate = useNavigate();
       const startRecording = useStartAgendaRecording();
-      if (!active) return <p role="status">日程插件已停用。</p>;
-      if (!authSubjectId(user)) return <p role="status">正在读取…</p>;
+      if (!active)
+        return (
+          <StatusNotice as="p" tone="warning" role="status">
+            日程插件已停用。
+          </StatusNotice>
+        );
+      if (!authSubjectId(user))
+        return (
+          <StatusNotice as="p" tone="loading" role="status">
+            正在读取…
+          </StatusNotice>
+        );
       return (
         <AgendaPage
           embedded
@@ -160,9 +183,9 @@ class AgendaBoundary extends Component<{ children: ReactNode }, { failed: boolea
   }
   render() {
     return this.state.failed ? (
-      <p role="alert">
+      <StatusNotice as="p" tone="error" role="alert">
         日程插件加载失败。<Link to="/session">返回会话</Link>
-      </p>
+      </StatusNotice>
     ) : (
       this.props.children
     );
@@ -174,7 +197,13 @@ export function MeetingAgendaProjectSurface() {
   if (unavailable) return null;
   return (
     <AgendaBoundary>
-      <Suspense fallback={<p role="status">正在加载日程…</p>}>
+      <Suspense
+        fallback={
+          <StatusNotice as="p" tone="loading" role="status">
+            正在加载日程…
+          </StatusNotice>
+        }
+      >
         <Page />
       </Suspense>
     </AgendaBoundary>
@@ -216,7 +245,12 @@ export function MeetingAgendaSurface() {
       current = false;
     };
   }, [subject, attempt, unavailable]);
-  if (unavailable) return <p role="status">当前设备不支持日程。</p>;
+  if (unavailable)
+    return (
+      <StatusNotice as="p" tone="warning" role="status">
+        当前设备不支持日程。
+      </StatusNotice>
+    );
   if (entry && entry.subject === subject && entry.projectId) {
     const target = new URLSearchParams({ project: entry.projectId });
     const event = search.get('event') || search.get('agendaEvent');
@@ -231,13 +265,19 @@ export function MeetingAgendaSurface() {
   if (entry && entry.subject === subject)
     return (
       <AgendaBoundary>
-        <Suspense fallback={<p role="status">正在加载日程…</p>}>
+        <Suspense
+          fallback={
+            <StatusNotice as="p" tone="loading" role="status">
+              正在加载日程…
+            </StatusNotice>
+          }
+        >
           <Page />
         </Suspense>
       </AgendaBoundary>
     );
   return error ? (
-    <div role="alert">
+    <StatusNotice as="div" tone="error" role="alert">
       {error}
       <Link to="/market/plugins?plugin=%40keeco%2Fplugins%2Fagenda">插件目录</Link>
       <Button
@@ -248,9 +288,11 @@ export function MeetingAgendaSurface() {
       >
         重试
       </Button>
-    </div>
+    </StatusNotice>
   ) : (
-    <p role="status">正在打开日程…</p>
+    <StatusNotice as="p" tone="loading" role="status">
+      正在打开日程…
+    </StatusNotice>
   );
 }
 
@@ -369,10 +411,21 @@ export function MeetingAgendaConnection(props: {
   onConnected: () => Promise<void>;
 }) {
   const unavailable = useAgendaUnavailable();
-  if (unavailable) return <p role="alert">日程插件已停用。</p>;
+  if (unavailable)
+    return (
+      <StatusNotice as="p" tone="warning" role="alert">
+        日程插件已停用。
+      </StatusNotice>
+    );
   return (
     <AgendaBoundary>
-      <Suspense fallback={<p role="status">正在读取日历来源…</p>}>
+      <Suspense
+        fallback={
+          <StatusNotice as="p" tone="loading" role="status">
+            正在读取日历来源…
+          </StatusNotice>
+        }
+      >
         <HomeCalendarConnection {...props} />
       </Suspense>
     </AgendaBoundary>

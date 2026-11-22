@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { ChoiceInput } from '@keeco/components/basic/SpecialFields';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@keeco/components/basic/Controls';
@@ -104,7 +105,11 @@ export function GoalCalendarDecision({
               )
             );
           })
-        : !error && <p role="status">正在读取日程</p>}
+        : !error && (
+            <StatusNotice as="p" tone="loading" role="status">
+              正在读取日程
+            </StatusNotice>
+          )}
       <label>
         新开始时间（{zone}）
         <TextInput type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} />
@@ -113,7 +118,11 @@ export function GoalCalendarDecision({
         新结束时间（{zone}）
         <TextInput type="datetime-local" value={end} onChange={(e) => setEnd(e.target.value)} />
       </label>
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <StatusNotice as="p" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      )}
       <Button
         htmlType="button"
         disabled={!eventId || !start || !end}

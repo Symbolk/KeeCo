@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useId, useState, type ReactNode } from 'react';
 import { Palette } from 'lucide-react';
@@ -453,9 +454,14 @@ export function OfficeWordSettingsDialog({
             )}
           </div>
         )}
-        <p id={`${id}-notice`} className="office-word-settings-notice">
+        <StatusNotice
+          as="p"
+          tone="info"
+          id={`${id}-notice`}
+          className="office-word-settings-notice"
+        >
           {interfaceCopy(previewNotice)}
-        </p>
+        </StatusNotice>
       </div>
     </Modal>
   );

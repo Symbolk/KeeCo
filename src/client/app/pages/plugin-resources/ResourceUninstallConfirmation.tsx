@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { usePluginResourceClient } from '@keeco/shared/api/pluginResourceContext';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -212,22 +213,24 @@ export function ResourceUninstallConfirmation({
         onOk={() => void confirm()}
       >
         {!pending && (!sameTarget || (!ambiguous && !sameRevision)) ? (
-          <p role="alert">
+          <StatusNotice as="p" tone="error" role="alert">
             {copy(
               ambiguous
                 ? '请返回原身份和安装记录核对卸载结果。'
                 : '安装对象或版本已变化，请重新读取卸载影响。'
             )}
-          </p>
+          </StatusNotice>
         ) : null}
         {pending ? (
           <ContentState title={copy(ambiguous ? '正在核对卸载请求' : '正在提交卸载请求')} busy />
         ) : !sameTarget || (!ambiguous && !sameRevision) ? null : ambiguous ? (
-          <p role="status">
+          <StatusNotice as="p" tone="neutral" role="status">
             {copy('尚未确认原卸载请求的结果。重试将核对同一安装和同一请求；请勿重复发起卸载。')}
-          </p>
+          </StatusNotice>
         ) : unavailable ? (
-          <p role="alert">{copy('安装状态暂不可用，请刷新后重新确认。')}</p>
+          <StatusNotice as="p" tone="warning" role="alert">
+            {copy('安装状态暂不可用，请刷新后重新确认。')}
+          </StatusNotice>
         ) : impact.isPending || impact.isFetching ? (
           <ContentState title={copy('读取卸载影响')} busy />
         ) : impact.error ? (
@@ -237,7 +240,9 @@ export function ResourceUninstallConfirmation({
             tone="error"
           />
         ) : impact.data?.available !== true || !impact.data.effects ? (
-          <p role="status">{copy('卸载影响暂不可用，暂不能确认卸载。')}</p>
+          <StatusNotice as="p" tone="warning" role="status">
+            {copy('卸载影响暂不可用，暂不能确认卸载。')}
+          </StatusNotice>
         ) : (
           <>
             <p>{copy('卸载后拒绝新的使用；运行中的任务在后续使用时重新校验，不代表立即停止。')}</p>
@@ -266,7 +271,11 @@ export function ResourceUninstallConfirmation({
             )}
           </>
         )}
-        {!pending && error && sameTarget && <p role="alert">{error}</p>}
+        {!pending && error && sameTarget && (
+          <StatusNotice as="p" tone="error" role="alert">
+            {error}
+          </StatusNotice>
+        )}
         {!pending && !ambiguous && (
           <Button disabled={pending || unavailable} onClick={capture}>
             {copy('重新读取卸载影响')}

@@ -203,12 +203,12 @@ const viewIcons = {
   people: UsersRound,
   activity: Fingerprint
 };
-export function HomeNav({ view }: { view: HomeView }) {
+export function HomeNav({ view, list = false }: { view: HomeView; list?: boolean }) {
   const strip = useRef<HTMLElement>(null);
   useEffect(() => {
     const nav = strip.current;
     const current = nav?.querySelector<HTMLAnchorElement>('a[aria-current="page"]');
-    if (!nav || !current) return;
+    if (list || !nav || !current) return;
     const reveal = () => {
       const tab = current.getBoundingClientRect();
       const bounds = nav.getBoundingClientRect();
@@ -219,10 +219,15 @@ export function HomeNav({ view }: { view: HomeView }) {
     const observer = new ResizeObserver(reveal);
     observer.observe(nav);
     return () => observer.disconnect();
-  }, [view]);
+  }, [view, list]);
   return (
-    <nav ref={strip} className="kee-home-nav" aria-label={applicationCatalog.kee.name}>
+    <nav
+      ref={strip}
+      className={list ? 'kee-home-links' : 'kee-home-nav'}
+      aria-label={applicationCatalog.kee.name}
+    >
       {Object.entries(homeViews).map(([id, name]) => {
+        if (list && id === 'overview') return null;
         const Icon = viewIcons[id as HomeView];
         return (
           <Link
@@ -232,6 +237,7 @@ export function HomeNav({ view }: { view: HomeView }) {
           >
             <Icon aria-hidden />
             {name}
+            {list && <ChevronRight aria-hidden />}
           </Link>
         );
       })}

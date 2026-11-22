@@ -1,12 +1,15 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AuthContext, type AuthContextValue } from '../../shared/auth/AuthContext';
 import { useRemoteSessionGroups, type RemoteSessionGroup } from './useRemoteSessionGroups';
 
 const apiCommandMock = vi.hoisted(() => vi.fn());
 vi.mock('../../shared/api', () => ({ apiCommand: apiCommandMock }));
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  qc.clear();
+});
 
 const authValue: AuthContextValue = {
   user: {
@@ -31,9 +34,17 @@ function group(label: string): RemoteSessionGroup {
 function Probe({ refresh = 0 }: { refresh?: number }) {
   const query = useRemoteSessionGroups(refresh);
   return (
-    <output>
-      {`${query.isPending ? 'pending' : 'ready'}:${query.data?.groups[0]?.label ?? 'none'}`}
-    </output>
+    <>
+      <output>{query.isPending ? 'pending' : 'ready'}</output>
+      {query.data?.groups.map((device) => (
+        <div key={device.deviceId}>
+          <output>{`${device.deviceId}:${device.state}:${device.sessionsState ?? '-'}:${device.sessions.map((s) => s.title).join(',')}`}</output>
+          <button onClick={() => void query.refreshDevice(device.deviceId)}>
+            refresh {device.deviceId}
+          </button>
+        </div>
+      ))}
+    </>
   );
 }
 
@@ -52,38 +63,114 @@ function mount(refresh: number) {
   );
 }
 
-it('fetches the directory once for a stable subject at refresh 0', async () => {
-  apiCommandMock.mockResolvedValue({ groups: [group('device-a')] });
+function reply(devices: RemoteSessionGroup[]) {
+  return { groups: devices };
+}
+function available(id: string): RemoteSessionGroup {
+  return {
+    ...group(id),
+    sessionsState: 'ready',
+    sessions: [
+      {
+        id: id + '-session',
+        title: id + ' conversation',
+        grantId: id + '-grant',
+        actions: ['read']
+      }
+    ]
+  };
+}
+
+it('shows a responsive device while another device is still waiting, then isolates its failure', async () => {
+  let fail!: (error: Error) => void;
+  apiCommandMock.mockImplementation((_path, body) => {
+    if (body.devicesOnly) return Promise.resolve(reply([group('a'), group('b')]));
+    if (body.deviceId === 'a')
+      return new Promise((_resolve, reject) => {
+        fail = reject;
+      });
+    return Promise.resolve(reply([available('b')]));
+  });
   mount(0);
-  expect(await screen.findByText('ready:device-a')).toBeTruthy();
-  expect(apiCommandMock).toHaveBeenCalledTimes(1);
+  expect(await screen.findByText('b:available:ready:b conversation')).toBeTruthy();
+  expect(screen.getByText('a:checking:-:')).toBeTruthy();
+  await act(async () => {
+    fail(new Error('unreachable'));
+  });
+  expect(await screen.findByText('a:unavailable:unavailable:')).toBeTruthy();
+  expect(screen.getByText('b:available:ready:b conversation')).toBeTruthy();
+  expect(apiCommandMock).toHaveBeenCalledTimes(3);
 });
 
-it('refetches in the background on refresh changes without flashing the pending row', async () => {
-  let release!: (groups: RemoteSessionGroup[]) => void;
-  apiCommandMock.mockResolvedValueOnce({ groups: [group('device-a')] }).mockImplementationOnce(
+it('refreshes only the requested device and keeps its content until the result arrives', async () => {
+  apiCommandMock.mockImplementation((_path, body) =>
+    Promise.resolve(reply(body.devicesOnly ? [group('a'), group('b')] : [available(body.deviceId)]))
+  );
+  mount(0);
+  await screen.findByText('a:available:ready:a conversation');
+  await screen.findByText('b:available:ready:b conversation');
+  apiCommandMock.mockClear();
+  let finish!: (value: { groups: RemoteSessionGroup[] }) => void;
+  apiCommandMock.mockImplementation(
     () =>
       new Promise((resolve) => {
-        release = (groups) => resolve({ groups });
+        finish = resolve;
       })
   );
-  const view = mount(0);
-  expect(await screen.findByText('ready:device-a')).toBeTruthy();
-
-  view.rerender(
-    <QueryClientProvider client={qc}>
-      <AuthContext.Provider value={authValue}>
-        <Probe refresh={1} />
-      </AuthContext.Provider>
-    </QueryClientProvider>
-  );
-  // The second fetch is still in flight, yet the previous directory must stay
-  // rendered instead of dropping back to the pending row.
-  expect(screen.getByText('ready:device-a')).toBeTruthy();
-  expect(apiCommandMock).toHaveBeenCalledTimes(2);
-
+  fireEvent.click(screen.getByRole('button', { name: 'refresh a' }));
+  expect(screen.getByText('a:available:ready:a conversation')).toBeTruthy();
+  expect(apiCommandMock).toHaveBeenCalledTimes(1);
+  expect(apiCommandMock.mock.calls[0]?.[1]).toEqual({ deviceId: 'a' });
   await act(async () => {
-    release([group('device-b')]);
+    finish(reply([{ ...group('a'), sessionsState: 'not-shared' }]));
   });
-  expect(await screen.findByText('ready:device-b')).toBeTruthy();
+  expect(await screen.findByText('a:available:not-shared:')).toBeTruthy();
+  expect(screen.getByText('b:available:ready:b conversation')).toBeTruthy();
+});
+
+it('does not resurrect a removed device from a late directory result', async () => {
+  let finish!: (value: { groups: RemoteSessionGroup[] }) => void;
+  let devices = [group('a'), group('b')];
+  apiCommandMock.mockImplementation((_path, body) => {
+    if (body.devicesOnly) return Promise.resolve(reply(devices));
+    if (body.deviceId === 'a')
+      return new Promise((resolve) => {
+        finish = resolve;
+      });
+    return Promise.resolve(reply([available('b')]));
+  });
+  mount(0);
+  await screen.findByText('b:available:ready:b conversation');
+  devices = [group('b')];
+  await act(async () => {
+    await qc.refetchQueries({ predicate: (query) => query.queryKey[2] === 'devices' });
+  });
+  await waitFor(() => expect(screen.queryByText('a:checking:-:')).toBeNull());
+  await act(async () => {
+    finish(reply([available('a')]));
+  });
+  expect(screen.queryByText('a:available:ready:a conversation')).toBeNull();
+});
+
+it('bounds concurrent device reads and cancels waiting work on unmount', async () => {
+  const ids = ['a', 'b', 'c', 'd', 'e'];
+  const finish = new Map<string, () => void>();
+  apiCommandMock.mockImplementation((_path, body) => {
+    if (body.devicesOnly) return Promise.resolve(reply(ids.map(group)));
+    return new Promise((resolve) => {
+      finish.set(body.deviceId, () => resolve(reply([available(body.deviceId)])));
+    });
+  });
+  const view = mount(0);
+  await waitFor(() => expect(finish.size).toBe(3));
+  await act(async () => {
+    finish.get('b')!();
+  });
+  await waitFor(() => expect(finish.has('d')).toBe(true));
+  expect(screen.getByText('b:available:ready:b conversation')).toBeTruthy();
+  view.unmount();
+  await act(async () => {
+    for (const resolve of finish.values()) resolve();
+  });
+  expect(finish.has('e')).toBe(false);
 });

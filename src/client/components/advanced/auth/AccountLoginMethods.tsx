@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -37,7 +38,9 @@ export function AccountLoginMethods() {
     return (
       <section aria-label={interfaceCopy('登录方式')}>
         <h2>{interfaceCopy('登录方式')}</h2>
-        <p role="alert">{interfaceCopy('登录方式读取失败')}</p>
+        <StatusNotice as="p" tone="error" role="alert">
+          {interfaceCopy('登录方式读取失败')}
+        </StatusNotice>
         <Button type="text" onClick={() => void methods.refetch()}>
           {interfaceCopy('重试')}
         </Button>
@@ -157,7 +160,11 @@ export function AccountLoginMethods() {
               <Input.Password autoComplete="new-password" maxLength={256} disabled={busy} />
             </Form.Item>
           )}
-          {error && <p role="alert">{error}</p>}
+          {error && (
+            <StatusNotice as="p" tone="error" role="alert">
+              {error}
+            </StatusNotice>
+          )}
           <SaveButton variant="solid" danger={!setup} htmlType="submit" loading={busy}>
             {setup ? interfaceCopy('保存密码') : interfaceCopy('确认解绑')}
           </SaveButton>

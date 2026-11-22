@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { isSkippedQuestionAnswer } from '../../genui/questionAnswer';
 import { QuestionReplyBubble } from '@keeco/components/advanced/conversation/dsh/QuestionReplyView';
@@ -16,9 +17,9 @@ export function HostQuestionReply({
 }) {
   if (!answered)
     return (
-      <p className="sess-notice">
+      <StatusNotice as="p" tone="info" className="sess-notice">
         {question} · {interfaceCopy('已停止等待')}
-      </p>
+      </StatusNotice>
     );
   return (
     <div className="sess-dsh">

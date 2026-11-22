@@ -1,15 +1,6 @@
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useSyncExternalStore
-} from 'react';
-import { SlotOutlet } from '@keeco/components/advanced/PluginSurface';
+import { createContext, useContext, useLayoutEffect, useMemo } from 'react';
 import { useSlotSignal } from '@keeco/client-ui';
-import { composeSessionUI, type SessionUIContribution } from './session';
+import type { SessionUIContribution } from './session';
 import type { PluginWorkspaceHost } from './workspace';
 
 export interface SessionExtensionOwner {
@@ -23,7 +14,7 @@ declare module '@keeco/client-ui' {
   }
 }
 
-class Contributions {
+export class SessionContributions {
   private entries = new Map<object, SessionUIContribution>();
   private listeners = new Set<() => void>();
   private value: readonly SessionUIContribution[] = [];
@@ -42,7 +33,7 @@ class Contributions {
     this.listeners.forEach((listener) => listener());
   }
 }
-const ContributionContext = createContext<Contributions | null>(null);
+export const ContributionContext = createContext<SessionContributions | null>(null);
 
 /** Contributions belong to the mounted, authorized slot occurrence. */
 export function useSessionContribution(value: SessionUIContribution) {
@@ -60,81 +51,4 @@ export function useSessionContribution(value: SessionUIContribution) {
       remove();
     };
   }, [store, token, signal]);
-}
-
-type Workspace = PluginWorkspaceHost & {
-  tabs: readonly { key: string; kind: string; pluginKey?: string; view?: string }[];
-  closeMany(keys: string[]): void;
-};
-
-/** Host supplies only scope and workspace operations. Plugins own state and UI. */
-export function useSessionExtensions({
-  scopeKey,
-  sessionId,
-  workspace,
-  enabled = true
-}: {
-  scopeKey: string;
-  sessionId?: string;
-  workspace?: Workspace;
-  enabled?: boolean;
-}) {
-  const store = useMemo(() => new Contributions(), [scopeKey]);
-  const entries = useSyncExternalStore(store.subscribe, store.snapshot);
-  const ui = composeSessionUI(enabled ? entries : []);
-  const latest = useRef({ scopeKey, workspace });
-  latest.current = { scopeKey, workspace };
-  const active = workspace?.active;
-  // Stable host operations prevent contribution publication from remounting plugins.
-  const surface = useMemo(
-    () =>
-      enabled ? (
-        <ContributionContext.Provider value={store}>
-          <SlotOutlet
-            name="session.extensions"
-            owner={{
-              scopeKey,
-              sessionId,
-              workspace:
-                active === undefined
-                  ? undefined
-                  : {
-                      active,
-                      open: (tab) => {
-                        if (latest.current.scopeKey === scopeKey)
-                          latest.current.workspace?.open(tab);
-                      },
-                      hideIfActive: (key) => {
-                        if (latest.current.scopeKey === scopeKey)
-                          latest.current.workspace?.hideIfActive(key);
-                      }
-                    }
-            }}
-          />
-        </ContributionContext.Provider>
-      ) : null,
-    [store, scopeKey, sessionId, active, enabled]
-  );
-  const previous = useRef({ store, views: ui.workspace });
-  useEffect(() => {
-    const removed =
-      previous.current.store === store
-        ? previous.current.views.filter(
-            (old) =>
-              !ui.workspace.some(
-                (entry) => entry.pluginKey === old.pluginKey && entry.view === old.view
-              )
-          )
-        : [];
-    previous.current = { store, views: ui.workspace };
-    const keys = workspace?.tabs
-      .filter(
-        (tab) =>
-          tab.kind === 'plugin' &&
-          removed.some((entry) => entry.pluginKey === tab.pluginKey && entry.view === tab.view)
-      )
-      .map((tab) => tab.key);
-    if (keys?.length) workspace?.closeMany(keys);
-  }, [store, ui.workspace, workspace]);
-  return { ...ui, surface };
 }

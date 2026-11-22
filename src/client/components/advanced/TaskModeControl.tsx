@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Check, ChevronDown, ListTodo, MessageCircle, Play, Target } from 'lucide-react';
@@ -95,7 +96,11 @@ export function TaskModeMenu({
   }
   return (
     <div className="task-mode-menu" ref={menu} onKeyDown={keyDown}>
-      {control.disabledReason ? <p role="status">{control.disabledReason}</p> : null}
+      {control.disabledReason ? (
+        <StatusNotice as="p" tone="warning" role="status">
+          {control.disabledReason}
+        </StatusNotice>
+      ) : null}
       <div role="menu" aria-label={interfaceCopy('任务方式')}>
         {modes.map(({ id, name, description, Icon }) => (
           <button

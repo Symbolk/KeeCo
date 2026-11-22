@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useManagementDraft } from '@keeco/shared/auth/managementDrafts';
 import {
   Alert,
@@ -109,7 +110,9 @@ export default function BrandingPage() {
             {host ? (
               <HostBrandingEditor key={host.id} host={host} />
             ) : (
-              <p role="alert">{t('brandingPage.hostMissing')}</p>
+              <StatusNotice as="p" tone="error" role="alert">
+                {t('brandingPage.hostMissing')}
+              </StatusNotice>
             )}
           </>
         )}
@@ -588,7 +591,9 @@ function HostBrandingEditor({ host }: { host: LoginHost }) {
                 />
               </ProForm>
               <footer className="branding-footer">
-                <span role="status">{t(dirty ? 'brandingPage.dirty' : 'brandingPage.clean')}</span>
+                <StatusNotice as="span" tone="info" role="status">
+                  {t(dirty ? 'brandingPage.dirty' : 'brandingPage.clean')}
+                </StatusNotice>
                 <Button
                   variant="outlined"
                   disabled={!dirty || updateMutation.isPending}

@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Disclosure, TextArea, Select } from '@keeco/components/basic';
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
@@ -106,7 +107,7 @@ export function SharedGuidance({
               />
             </label>
             {changed && (
-              <div role="status">
+              <StatusNotice as="div" tone={attention ? 'loading' : 'info'} role="status">
                 {attention ? (
                   <>
                     <p>
@@ -137,7 +138,7 @@ export function SharedGuidance({
                 ) : (
                   <p>这项决定当前不可编辑，草稿已保留。</p>
                 )}
-              </div>
+              </StatusNotice>
             )}
             <Button
               disabled={
@@ -183,8 +184,16 @@ export function SharedGuidance({
           </>
         )}
       </Disclosure>
-      {update.isError && <p role="alert">{update.error.message}</p>}
-      {!changed && update.isSuccess && <p role="status">已保存到来源设备。</p>}
+      {update.isError && (
+        <StatusNotice as="p" tone="error" role="alert">
+          {update.error.message}
+        </StatusNotice>
+      )}
+      {!changed && update.isSuccess && (
+        <StatusNotice as="p" tone="success" role="status">
+          已保存到来源设备。
+        </StatusNotice>
+      )}
     </div>
   );
 }

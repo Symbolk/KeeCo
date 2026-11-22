@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { Link, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
@@ -132,10 +133,10 @@ export default function CenterLandingPage() {
 
   if (canManageTenants && accessDenied) {
     return (
-      <div className="platform-home-state" role="alert">
+      <StatusNotice as="div" tone="warning" className="platform-home-state" role="alert">
         无权读取企业列表<Button onClick={() => void tenantsQuery.refetch()}>重试</Button>
         <Link to="/">返回应用</Link>
-      </div>
+      </StatusNotice>
     );
   }
   if (!canManageTenants) {
@@ -217,19 +218,19 @@ export default function CenterLandingPage() {
               <Skeleton active title={false} paragraph={{ rows: 3 }} />
             </div>
           ) : tenantsQuery.error && !tenantsQuery.data ? (
-            <div className="platform-home-state" role="alert">
+            <StatusNotice as="div" tone="error" className="platform-home-state" role="alert">
               <p>{tenantsQuery.error.message || '企业列表加载失败'}</p>
               <Button type="default" onClick={() => void tenantsQuery.refetch()}>
                 重试
               </Button>
-            </div>
+            </StatusNotice>
           ) : preview.length === 0 ? (
-            <p className="platform-home-state" role="status">
+            <StatusNotice as="p" tone="neutral" className="platform-home-state" role="status">
               {filtered ? '没有匹配的企业' : '暂无企业'}
               {filtered && (
                 <Button onClick={() => setFilters({ keyword: '', status: 'all' })}>清除筛选</Button>
               )}
-            </p>
+            </StatusNotice>
           ) : (
             <div className="platform-home-table">
               <div className="platform-home-row platform-home-row-head">
@@ -269,10 +270,10 @@ export default function CenterLandingPage() {
             </div>
           )}
           {tenantsQuery.error && tenantsQuery.data && (
-            <div className="platform-home-state" role="alert">
+            <StatusNotice as="div" tone="error" className="platform-home-state" role="alert">
               刷新失败，当前显示上次结果。
               <Button onClick={() => void tenantsQuery.refetch()}>重试</Button>
-            </div>
+            </StatusNotice>
           )}
           {tenants.length > preview.length && (
             <Link className="platform-home-text-action" to={directoryHref}>
@@ -333,7 +334,11 @@ export default function CenterLandingPage() {
             <Input maxLength={80} showCount />
           </Form.Item>
         </Form>
-        {createError && <p role="alert">{createError}</p>}
+        {createError && (
+          <StatusNotice as="p" tone="error" role="alert">
+            {createError}
+          </StatusNotice>
+        )}
       </Modal>
       {createOpen && createDirty && (
         <TenantDraftGuard

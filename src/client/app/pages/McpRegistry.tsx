@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
   CapabilityList,
   CapabilityListItem
@@ -107,10 +108,10 @@ export function McpRegistry({
     );
   if (!registry.data) return <ContentState busy title={copy('正在读取目录')} />;
   const refreshError = registry.isError && (
-    <p role="alert">
+    <StatusNotice as="p" tone="warning" role="alert">
       {copy('无法刷新注册中心。')}{' '}
       <Button onClick={() => void registry.refetch()}>{copy('重试')}</Button>
-    </p>
+    </StatusNotice>
   );
   if (view === 'discover') {
     return (
@@ -224,7 +225,11 @@ export function McpRegistry({
       {renderFilters(options)}
       <div className="mcp-registry" aria-label={copy('MCP 注册中心')}>
         {refreshError}
-        {registry.data.local?.scanFailed && <p role="alert">{copy('无法枚举本机监听端口。')}</p>}
+        {registry.data.local?.scanFailed && (
+          <StatusNotice as="p" tone="warning" role="alert">
+            {copy('无法枚举本机监听端口。')}
+          </StatusNotice>
+        )}
         {!entries.length && !sources.length && (
           <ContentState title={copy(term || group ? '没有匹配的结果' : '尚未登记 MCP 服务')} />
         )}

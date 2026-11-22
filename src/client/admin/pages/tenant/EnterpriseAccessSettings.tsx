@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useManagementDraft } from '@keeco/shared/auth/managementDrafts';
 import { useContext, useEffect, useRef, useState } from 'react';
 import {
@@ -178,7 +179,9 @@ export default function EnterpriseAccessSettings({
       }
     />
   ) : pending ? (
-    <p role="status">正在读取成员与权限…</p>
+    <StatusNotice as="p" tone="warning" role="status">
+      正在读取成员与权限…
+    </StatusNotice>
   ) : null;
   if (!canManage)
     return (
@@ -293,9 +296,14 @@ export default function EnterpriseAccessSettings({
           <>
             {refresh}
             {selectedReceipt && (
-              <span className="enterprise-integration-status" role="status">
+              <StatusNotice
+                as="span"
+                tone={selectedReceipt.revoked ? 'warning' : 'success'}
+                className="enterprise-integration-status"
+                role="status"
+              >
                 {selectedReceipt.revoked ? '此项授权已撤销' : '已保存'}
-              </span>
+              </StatusNotice>
             )}
             <Button color="primary" variant="text" disabled={busy} onClick={list}>
               返回授权列表
@@ -335,7 +343,9 @@ export default function EnterpriseAccessSettings({
                 <dd>{entryScope}</dd>
               </dl>
               {selectedReceipt?.revoked && remaining.some((item) => item.scope === 'tenant') && (
-                <p role="status">仍有全企业授权</p>
+                <StatusNotice as="p" tone="info" role="status">
+                  仍有全企业授权
+                </StatusNotice>
               )}
               <p className="enterprise-integration-footnote">
                 {selectedReceipt?.revoked
@@ -463,7 +473,9 @@ export default function EnterpriseAccessSettings({
             </table>
           </div>
           {!filtered.length && (
-            <p role="status">{search ? '没有匹配的授权' : '还未分配模型权限'}</p>
+            <StatusNotice as="p" tone={search ? 'neutral' : 'warning'} role="status">
+              {search ? '没有匹配的授权' : '还未分配模型权限'}
+            </StatusNotice>
           )}
           <p className="enterprise-integration-footnote">
             使用企业模型时仍校验成员状态、团队模型池与额度；连接设备不增加权限。

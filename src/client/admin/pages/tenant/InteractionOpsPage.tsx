@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useContext } from 'react';
 import { AuthContext } from '../../../shared/auth/AuthContext';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -315,7 +316,9 @@ function OpsSnapshot({
             ))}
           </ul>
         ) : (
-          <p>暂无诊断事件</p>
+          <StatusNotice as="p" tone="neutral">
+            暂无诊断事件
+          </StatusNotice>
         )}
       </section>
     </>

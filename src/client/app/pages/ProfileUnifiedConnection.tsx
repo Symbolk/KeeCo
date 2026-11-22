@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
   ConnectAccountRow,
   PluginConnectionIdentity,
@@ -86,7 +87,12 @@ export function ProfileUnifiedConnection({ summary = false }: { summary?: boolea
         </PluginConnectionMessage>
       </PluginConnectionSection>
     );
-  if (query.isPending) return <p role="status">{interfaceCopy('正在读取连接…')}</p>;
+  if (query.isPending)
+    return (
+      <StatusNotice as="p" tone="loading" role="status">
+        {interfaceCopy('正在读取连接…')}
+      </StatusNotice>
+    );
   if (query.isError)
     return (
       <Alert
@@ -115,7 +121,21 @@ export function ProfileUnifiedConnection({ summary = false }: { summary?: boolea
               ).map((enterprise) => (
                 <strong key={enterprise.id}>{enterprise.name}</strong>
               ))}
-              <span
+              <StatusNotice
+                as="span"
+                tone={
+                  connection.state === 'revoked'
+                    ? 'warning'
+                    : connection.state === 'revocation_pending'
+                      ? 'info'
+                      : connection.state !== 'connected'
+                        ? 'info'
+                        : connection.availability !== 'available'
+                          ? 'warning'
+                          : connection.enterprises?.length
+                            ? 'info'
+                            : 'neutral'
+                }
                 className="profile-enterprise-state"
                 data-connected={
                   (connection.state === 'connected' && connection.availability === 'available') ||
@@ -135,7 +155,7 @@ export function ProfileUnifiedConnection({ summary = false }: { summary?: boolea
                             ? '已连接'
                             : '账号已连接，尚未加入企业'
                 )}
-              </span>
+              </StatusNotice>
             </div>
             <Button
               type="text"
@@ -169,7 +189,21 @@ export function ProfileUnifiedConnection({ summary = false }: { summary?: boolea
                 </Button>
               )}
               {(connection.state !== 'connected' || connection.availability !== 'available') && (
-                <p role="status">
+                <StatusNotice
+                  as="p"
+                  tone={
+                    connection.state === 'revoked'
+                      ? 'warning'
+                      : connection.state === 'revocation_pending'
+                        ? 'warning'
+                        : connection.state === 'connecting'
+                          ? 'warning'
+                          : connection.availability !== 'available'
+                            ? 'warning'
+                            : 'info'
+                  }
+                  role="status"
+                >
                   {connection.state === 'revoked'
                     ? interfaceCopy('设备授权已撤销，本地使用不受影响')
                     : connection.state === 'revocation_pending'
@@ -179,7 +213,7 @@ export function ProfileUnifiedConnection({ summary = false }: { summary?: boolea
                         : connection.availability !== 'available'
                           ? interfaceCopy('暂时无法核验远端授权，请检查网络或在 Web 查看设备状态')
                           : interfaceCopy('个人资料与聊天记录保存在本机')}
-                </p>
+                </StatusNotice>
               )}
               {summary && connection.state !== 'revoked' && (
                 <Button
@@ -334,7 +368,11 @@ export function ProfileUnifiedConnection({ summary = false }: { summary?: boolea
           )}
         </PluginConnectionSection>
       )}
-      {summary && current.length === 0 && <p>{interfaceCopy('尚未连接企业')}</p>}
+      {summary && current.length === 0 && (
+        <StatusNotice as="p" tone="warning">
+          {interfaceCopy('尚未连接企业')}
+        </StatusNotice>
+      )}
       {cloud && <AccountConnectionCode />}
       {error && !revokeId && <Alert type="error" title={interfaceCopy(error)} />}
       {notice && <Alert type="success" title={notice} />}

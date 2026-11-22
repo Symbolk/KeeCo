@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { ProjectFileTree } from './ProjectFileTree';
 import { useProjectReferences } from './useProjectReferences';
@@ -47,12 +48,14 @@ export function ProjectFilesNavigation({
         }
         notice={
           references.error ? (
-            <p role="alert">
+            <StatusNotice as="p" tone="error" role="alert">
               {interfaceCopy('项目参考加载失败：')}
               {references.error} <Button onClick={references.retry}>{interfaceCopy('重试')}</Button>
-            </p>
+            </StatusNotice>
           ) : !references.references ? (
-            <p role="status">{interfaceCopy('读取项目参考…')}</p>
+            <StatusNotice as="p" tone="info" role="status">
+              {interfaceCopy('读取项目参考…')}
+            </StatusNotice>
           ) : undefined
         }
       />

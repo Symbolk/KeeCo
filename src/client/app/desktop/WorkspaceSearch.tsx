@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useTranslation } from 'react-i18next';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -439,9 +440,9 @@ function WorkspaceSearchPanel({
             ))}
           </div>
           {loading ? (
-            <p className="os-search-status" role="status">
+            <StatusNotice as="p" tone="loading" className="os-search-status" role="status">
               {interfaceCopy('正在搜索…')}
-            </p>
+            </StatusNotice>
           ) : null}
           {!signedIn ? (
             <p className="os-search-status">
@@ -452,23 +453,23 @@ function WorkspaceSearchPanel({
             </p>
           ) : null}
           {signedIn && error ? (
-            <p className="os-search-status" role="alert">
+            <StatusNotice as="p" tone="warning" className="os-search-status" role="alert">
               {interfaceCopy('搜索暂时不可用。')}
               <ControlButton htmlType="button" onClick={() => setRetry((value) => value + 1)}>
                 {interfaceCopy('重试')}
               </ControlButton>
-            </p>
+            </StatusNotice>
           ) : null}
           {signedIn && !loading && !error && response.unavailable.length ? (
-            <p className="os-search-status" role="status">
+            <StatusNotice as="p" tone="warning" className="os-search-status" role="status">
               {interfaceCopy('部分内容暂时无法搜索：')}
               {response.unavailable.map((item) => categoryName[item]).join('、')}
-            </p>
+            </StatusNotice>
           ) : null}
           {signedIn && !loading && !error && !items.length && !response.unavailable.length ? (
-            <p className="os-search-status">
+            <StatusNotice as="p" tone="neutral" className="os-search-status">
               {query.trim() ? interfaceCopy('没有找到匹配内容') : interfaceCopy('暂无最近记录')}
-            </p>
+            </StatusNotice>
           ) : null}
           {signedIn &&
           !loading &&

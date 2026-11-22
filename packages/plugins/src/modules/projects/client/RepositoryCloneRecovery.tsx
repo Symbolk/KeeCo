@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -103,9 +104,13 @@ export function RepositoryCloneRecovery({
             '检查已保留的下载内容。确认完整且可用后，可继续创建原项目，无需再次下载。'
           )}
         </p>
-        {review?.unavailableReason && <p role="status">{review.unavailableReason}</p>}
+        {review?.unavailableReason && (
+          <StatusNotice as="p" tone="warning" role="status">
+            {review.unavailableReason}
+          </StatusNotice>
+        )}
         {review?.revision && (
-          <p role="status">
+          <StatusNotice as="p" tone="info" role="status">
             {review.destinationKind === 'local-folder' ? (
               <>{interfaceCopy('已核对原本地仓库目录。现有文件及修改会直接保留，')}</>
             ) : (
@@ -119,9 +124,13 @@ export function RepositoryCloneRecovery({
             )}
             {interfaceCopy('恢复后项目名称为“')}
             {review.projectName}”。
-          </p>
+          </StatusNotice>
         )}
-        {error && <p role="alert">{error}</p>}
+        {error && (
+          <StatusNotice as="p" tone="error" role="alert">
+            {error}
+          </StatusNotice>
+        )}
         <div className="repository-browser-actions">
           <PrimaryActionButton loading={busy} onClick={() => void run(Boolean(review?.revision))}>
             {review?.revision ? interfaceCopy('允许并恢复项目') : interfaceCopy('允许并检查下载')}

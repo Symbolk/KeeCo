@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { RepositoryFetchControls } from './RepositoryFetchControls';
 import { useEffect, useRef, useState } from 'react';
@@ -86,13 +87,17 @@ function ProjectRepositoryBrowser({
   void interfaceLanguage;
   const current = useQuery({ ...projectRepositoryQuery(project?.id ?? ''), enabled: !!project });
   if (project && current.isPending)
-    return <p role="status">{interfaceCopy('正在读取项目仓库…')}</p>;
+    return (
+      <StatusNotice as="p" tone="loading" role="status">
+        {interfaceCopy('正在读取项目仓库…')}
+      </StatusNotice>
+    );
   if (project && current.isError)
     return (
-      <p role="alert">
+      <StatusNotice as="p" tone="error" role="alert">
         {current.error.message}
         <Button onClick={() => void current.refetch()}>{interfaceCopy('重试')}</Button>
-      </p>
+      </StatusNotice>
     );
   return (
     <RepositoryBrowser
@@ -382,22 +387,24 @@ function RepositoryBrowser({
         onChange={(event) => setQuery(event)}
       />
       {connection?.status !== 'active' && connection && (
-        <p role="alert">{interfaceCopy('此连接当前不可用，请重新授权。')}</p>
+        <StatusNotice as="p" tone="warning" role="alert">
+          {interfaceCopy('此连接当前不可用，请重新授权。')}
+        </StatusNotice>
       )}
       {accounts.isError && (
-        <p role="alert">
+        <StatusNotice as="p" tone="warning" role="alert">
           {interfaceCopy('无法读取连接账号。')}
           <Button onClick={() => void accounts.refetch()}>{interfaceCopy('重试')}</Button>
-        </p>
+        </StatusNotice>
       )}
       {error && (
         <>
-          <p role="alert">
+          <StatusNotice as="p" tone="error" role="alert">
             {error}
             <Button disabled={loading} onClick={() => setReload((value) => value + 1)}>
               {interfaceCopy('重试')}
             </Button>
-          </p>
+          </StatusNotice>
           {project && initialTarget && (
             <ProjectRepositoryUnlink projectId={project.id} onDone={() => setError('')} />
           )}
@@ -419,9 +426,15 @@ function RepositoryBrowser({
           </li>
         ))}
       </ul>
-      {loading && <p role="status">{interfaceCopy('正在读取仓库…')}</p>}
+      {loading && (
+        <StatusNotice as="p" tone="loading" role="status">
+          {interfaceCopy('正在读取仓库…')}
+        </StatusNotice>
+      )}
       {!loading && !error && !accounts.isPending && !accounts.isError && !accounts.data?.length && (
-        <p>{interfaceCopy('暂无已连接账号')}</p>
+        <StatusNotice as="p" tone="neutral">
+          {interfaceCopy('暂无已连接账号')}
+        </StatusNotice>
       )}
       {!loading && !error && connection?.status === 'active' && !filtered.length && (
         <p>
@@ -524,12 +537,16 @@ function RepositoryDetail({
             children: (
               <>
                 <RepositoryCloneControls repository={repository} connection={connection} />
-                {branches.isPending && <p role="status">{interfaceCopy('正在读取分支…')}</p>}
+                {branches.isPending && (
+                  <StatusNotice as="p" tone="loading" role="status">
+                    {interfaceCopy('正在读取分支…')}
+                  </StatusNotice>
+                )}
                 {branches.isError && (
-                  <p role="alert">
+                  <StatusNotice as="p" tone="error" role="alert">
                     {branches.error.message}
                     <Button onClick={() => void branches.refetch()}>{interfaceCopy('重试')}</Button>
-                  </p>
+                  </StatusNotice>
                 )}
                 <ul className="repository-browser-branches">
                   {branches.data?.branches.map((branch) => (

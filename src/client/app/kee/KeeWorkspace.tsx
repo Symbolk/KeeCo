@@ -1,14 +1,16 @@
-import { LockKeyhole, MessageSquare, X } from 'lucide-react';
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
+import { ChevronLeft, LockKeyhole, MessageSquare, X } from 'lucide-react';
 import { z } from 'zod';
 import { keePublicIdentity, keeTargetSchema } from '@keeco/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { EnterpriseKeeHome, KeeConnections, type KeeHomeSource } from './KeeActivity';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { hasMobileNativeCarrier } from '@keeco/shared/api/mobileNativeTransport';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ContentState } from '@keeco/components/basic/ContentState';
 import { Button } from '@keeco/components/basic/Controls';
 import { useAuth } from '@keeco/shared/auth';
+import { useCompactViewport } from '../../shared/hooks/useCompactViewport';
 import { OfficePreviewProvider } from '@keeco/plugins/documents/client/OfficePreview';
 import SessionComposerAdapter from '../session/SessionComposerAdapter';
 import { useSessionView } from '../session/useSessionView';
@@ -187,6 +189,7 @@ function NativeKeeHome({ scope }: { scope: string }) {
 export default function KeeWorkspace() {
   const { user, status } = useAuth();
   const [params] = useSearchParams();
+  const compact = useCompactViewport();
   const [pages, setPages] = useState<Record<string, number>>({});
   const enabled = user?.kind === 'local-owner' && !hasMobileNativeCarrier();
   const homeSource = useQuery({
@@ -217,9 +220,31 @@ export default function KeeWorkspace() {
       ? 'memory'
       : 'overview';
   const memoryId = params.get('memory');
+  const overview = view === 'overview' && !memoryId;
+  const home = useRef<HTMLElement>(null);
+  const section = memoryId ? 'memory-detail' : view;
+  const previousSection = useRef(section);
+  useLayoutEffect(() => {
+    const previous = previousSection.current;
+    previousSection.current = section;
+    if (!compact || previous === section || !home.current) return;
+    if (overview) {
+      home.current
+        .querySelector<HTMLElement>(`.kee-home-links a[href="/kee?view=${previous}"]`)
+        ?.focus();
+    } else {
+      home.current.scrollTop = 0;
+      home.current.querySelector<HTMLElement>('.kee-home-back')?.focus({ preventScroll: true });
+    }
+  }, [compact, overview, section]);
   const memory = memoryId ? sessions[sources.findIndex((s) => s.id === memoryId)] : undefined;
   const incomplete = !events.isSuccess || !chat.isSuccess || sessions.some((q) => !q.isSuccess);
-  if (status === 'loading') return <p role="status">正在读取…</p>;
+  if (status === 'loading')
+    return (
+      <StatusNotice as="p" tone="loading" role="status">
+        正在读取…
+      </StatusNotice>
+    );
   if (!user) return <ContentState title="请登录后查看 Kee" />;
   if (!enabled || !user.ownerId)
     return (
@@ -234,7 +259,12 @@ export default function KeeWorkspace() {
         </div>
       </main>
     );
-  if (homeSource.isPending) return <p role="status">正在打开 Kee…</p>;
+  if (homeSource.isPending)
+    return (
+      <StatusNotice as="p" tone="loading" role="status">
+        正在打开 Kee…
+      </StatusNotice>
+    );
   if (homeSource.isError) return <ReadError retry={() => void homeSource.refetch()} />;
   if (homeSource.data.source)
     return (
@@ -252,7 +282,7 @@ export default function KeeWorkspace() {
       </main>
     );
   return (
-    <main className="kee-home">
+    <main className="kee-home" ref={home}>
       <KeeHeader privateHome>
         {chat.isSuccess && (
           <KeeChat
@@ -262,9 +292,15 @@ export default function KeeWorkspace() {
           />
         )}
       </KeeHeader>
-      <HomeNav view={memoryId ? 'memory' : view} />
+      {!compact && <HomeNav view={memoryId ? 'memory' : view} />}
       <div className="kee-shell">
         <div className="kee-home-content">
+          {compact && !overview && (
+            <Link className="kee-home-back" to={memoryId ? '/kee?view=memory' : '/kee'}>
+              <ChevronLeft aria-hidden />
+              {memoryId ? '返回记住的事' : '返回近况'}
+            </Link>
+          )}
           {events.isError && <ReadError retry={() => void events.refetch()} />}
           {chat.isError && (
             <ContentState
@@ -285,7 +321,9 @@ export default function KeeWorkspace() {
               )
           )}
           {(events.isPending || chat.isPending || sessions.some((q) => q.isPending)) && (
-            <p role="status">正在读取工作记录…</p>
+            <StatusNotice as="p" tone="loading" role="status">
+              正在读取工作记录…
+            </StatusNotice>
           )}
           {view === 'activity' && !memoryId ? (
             <KeeConnections
@@ -305,7 +343,7 @@ export default function KeeWorkspace() {
               ) : (
                 !incomplete && <p>当前没有可见的会话记忆。</p>
               )}
-              <Link to="/kee?view=memory">返回记住的事</Link>
+              {!compact && <Link to="/kee?view=memory">返回记住的事</Link>}
             </section>
           ) : (
             <HomeOverview
@@ -329,6 +367,7 @@ export default function KeeWorkspace() {
                 </Button>
               )
           )}
+          {compact && overview && <HomeNav view="overview" list />}
         </div>
       </div>
     </main>

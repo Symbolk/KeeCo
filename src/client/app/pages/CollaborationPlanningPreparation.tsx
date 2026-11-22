@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { Check, ChevronRight, CirclePause, ListChecks, LoaderCircle } from 'lucide-react';
@@ -77,9 +78,9 @@ export function CollaborationPlanningPreparation({
           <ListChecks size={17} strokeWidth={1.7} />
         </span>
         <span className="collaboration-event-copy">
-          <span className="collaboration-think-label" role="status">
+          <StatusNotice as="span" tone="info" className="collaboration-think-label" role="status">
             {statusLabel}
-          </span>
+          </StatusNotice>
           <span className="collaboration-planning-preparation-summary">
             <span>{summary}</span>
             <time aria-label={interfaceCopy('启动准备总耗时')}>

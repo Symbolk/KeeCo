@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Checkbox, Disclosure } from '@keeco/components/basic';
@@ -108,7 +109,11 @@ export function PluginAccountGrant({
               ))}
             </Disclosure>
           )}
-          {error && <p role="alert">{error}</p>}
+          {error && (
+            <StatusNotice as="p" tone="error" role="alert">
+              {error}
+            </StatusNotice>
+          )}
           {catalog.isError && (
             <Button type="text" onClick={() => void catalog.refetch()}>
               {copy('重试')}

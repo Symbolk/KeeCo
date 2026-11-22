@@ -1,14 +1,14 @@
+import { useSessionExtensions } from './useSessionExtensions';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { expect, it } from 'vitest';
 import { Context } from '@keeco/cordis';
-import { UISurfaceProvider, UISurfaceRegistry } from './index';
+import { UISurfaceProvider, UISurfaceRegistry } from '@keeco/shared/pluginUI/index';
 import {
   useSessionContribution,
-  useSessionExtensions,
   type SessionExtensionOwner
-} from './sessionExtensions';
-import { PluginWorkspaceSurface, type PluginWorkspaceTab } from './workspace';
+} from '@keeco/shared/pluginUI/sessionExtensions';
+import { PluginWorkspaceSurface, type PluginWorkspaceTab } from '@keeco/shared/pluginUI/workspace';
 
 it('removes only the revoked plugin contribution and workspace while retaining the host draft and other plugins', async () => {
   const root = new Context();

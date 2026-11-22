@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useState } from 'react';
 import { Button, Input, Select } from '@keeco/components/basic';
 import { apiCommand } from '@keeco/shared/api/client';
@@ -33,7 +34,11 @@ export function PluginMarketSource({
   const [error, setError] = useState('');
   return (
     <section className="plugin-market-source" aria-label={copy('DSH 插件市场')}>
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <StatusNotice as="p" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      )}
       <h2>{copy('DSH 插件市场')}</h2>
       <p>{copy('输入市场索引地址，选择插件版本。安装前会检查兼容性。')}</p>
       <form

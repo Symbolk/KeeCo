@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { IconButton } from '../basic';
 import { Check, RefreshCw } from 'lucide-react';
@@ -106,9 +107,15 @@ export function RuntimeModeMenu({
         {control.active ? interfaceCopy(' · 当前运行：{{v0}}', { v0: control.active.name }) : ''}
       </p>
       {control.loading && !control.catalog ? (
-        <p role="status">{interfaceCopy('正在加载执行机制…')}</p>
+        <StatusNotice as="p" tone="loading" role="status">
+          {interfaceCopy('正在加载执行机制…')}
+        </StatusNotice>
       ) : null}
-      {control.error ? <p role="alert">{control.error}</p> : null}
+      {control.error ? (
+        <StatusNotice as="p" tone="error" role="alert">
+          {control.error}
+        </StatusNotice>
+      ) : null}
       <div role="menu" aria-label={interfaceCopy('执行机制')} className="runtime-mode-options">
         {items.map((item) => {
           const selected = item.id === (control.selected?.id ?? defaultMode?.id);

@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { TextInput } from '@keeco/components/basic/TextFields';
 import { ChoiceInput } from '@keeco/components/basic/SpecialFields';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -80,7 +81,9 @@ export function InteractionTargetPicker({
   return (
     <div className="ix-target-picker" aria-label={interfaceCopy('目标选择')}>
       {nodes.length === 0 ? (
-        <p className="ix-empty">{interfaceCopy('暂无可选目标——等待下一次观察。')}</p>
+        <StatusNotice as="p" tone="neutral" className="ix-empty">
+          {interfaceCopy('暂无可选目标——等待下一次观察。')}
+        </StatusNotice>
       ) : (
         <ul className="ix-targets">
           {nodes.map((node) => (

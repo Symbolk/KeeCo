@@ -60,7 +60,6 @@
   gap: var(--keeco-space-2);
   width: 100%;
   min-height: 176px;
-  padding: var(--keeco-space-5) var(--keeco-space-4);
   cursor: pointer;
 }
 

@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useSurfaceSignal } from '@keeco/shared/pluginUI/index';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -333,8 +334,16 @@ export function ModelRoutingSettings({ subjectId }: { subjectId?: string }) {
           </div>
         </>
       )}
-      {issue && <p role="status">{copy(issue)}</p>}
-      {save.isError && <p role="alert">{copy('保存失败，设置或授权可能已变化。草稿已保留。')}</p>}
+      {issue && (
+        <StatusNotice as="p" tone="info" role="status">
+          {copy(issue)}
+        </StatusNotice>
+      )}
+      {save.isError && (
+        <StatusNotice as="p" tone="error" role="alert">
+          {copy('保存失败，设置或授权可能已变化。草稿已保留。')}
+        </StatusNotice>
+      )}
       <footer>
         <Button
           type="primary"
@@ -357,7 +366,11 @@ export function ModelRoutingSettings({ subjectId }: { subjectId?: string }) {
             {copy('放弃修改并刷新')}
           </Button>
         )}
-        {saved && <span role="status">{copy('已保存')}</span>}
+        {saved && (
+          <StatusNotice as="span" tone="success" role="status">
+            {copy('已保存')}
+          </StatusNotice>
+        )}
       </footer>
       {recent.length > 0 && (
         <div className="model-routing-block">

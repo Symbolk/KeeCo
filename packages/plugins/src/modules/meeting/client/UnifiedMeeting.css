@@ -432,7 +432,7 @@
   flex-shrink: 0;
   margin-right: var(--keeco-space-2);
 }
-.sess-meeting-audio-tools > .ant-select {
+.sess-meeting-audio-select {
   flex: 1;
   min-width: 0;
 }

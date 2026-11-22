@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Link } from 'react-router-dom';
 import { ShareAgentCard } from './ShareAgentCard';
 import { Button } from '@keeco/components/basic';
@@ -67,7 +68,22 @@ export function AgentConsoleSideCard({
   return (
     <aside className="agent-console-side" aria-label="当前使用">
       <h2>当前使用</h2>
-      <p>
+      <StatusNotice
+        as="p"
+        tone={
+          grantsFailed || grantsPending
+            ? 'info'
+            : current
+              ? 'info'
+              : releasesFailed
+                ? 'error'
+                : !releases
+                  ? 'loading'
+                  : releases.length
+                    ? 'info'
+                    : 'neutral'
+        }
+      >
         {grantsFailed || grantsPending
           ? scope
           : current
@@ -79,7 +95,7 @@ export function AgentConsoleSideCard({
                 : releases.length
                   ? '没有授权使用的版本'
                   : '尚未发布'}
-      </p>
+      </StatusNotice>
       <p>使用范围 {scope}</p>
       <p>草稿修改不会立即替换正式版本。</p>
       {onShowVersions ? (
@@ -120,10 +136,20 @@ export function AgentConsoleReleasePanel({
           有未保存修改。发布会保存当前配置并检查发布条件；成员使用范围保持原设置。
         </p>
       ) : null}
-      {releasesFailed ? <p role="alert">发布版本读取失败</p> : null}
-      {!releases && !releasesFailed ? <p role="status">正在读取发布版本…</p> : null}
+      {releasesFailed ? (
+        <StatusNotice as="p" tone="error" role="alert">
+          发布版本读取失败
+        </StatusNotice>
+      ) : null}
+      {!releases && !releasesFailed ? (
+        <StatusNotice as="p" tone="loading" role="status">
+          正在读取发布版本…
+        </StatusNotice>
+      ) : null}
       {releases && rows.length === 0 && !releasesFailed ? (
-        <p className="agent-console-empty">尚未发布</p>
+        <StatusNotice as="p" tone="neutral" className="agent-console-empty">
+          尚未发布
+        </StatusNotice>
       ) : null}
       {rows.length > 0 ? (
         <div className="agent-console-table" role="table" aria-label="发布版本">

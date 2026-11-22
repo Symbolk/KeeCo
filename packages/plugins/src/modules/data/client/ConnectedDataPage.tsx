@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import './ConnectedDataPage.css';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { ChevronRight, Trash2 } from 'lucide-react';
@@ -122,9 +123,9 @@ export default function ConnectedDataPage() {
         />
       </MaterialsHeadingTools>
       {notice && (
-        <p role="status" className="materials-detail-note">
+        <StatusNotice as="p" tone="info" role="status" className="materials-detail-note">
           {interfaceCopy(notice)}
-        </p>
+        </StatusNotice>
       )}
       <MaterialPreviewLayout
         onReturn={() => setSelected(undefined)}
@@ -155,7 +156,9 @@ export default function ConnectedDataPage() {
                     ))}
                   </ul>
                 ) : (
-                  <p className="connected-data-muted">{interfaceCopy('暂无相关会话')}</p>
+                  <StatusNotice as="p" tone="neutral" className="connected-data-muted">
+                    {interfaceCopy('暂无相关会话')}
+                  </StatusNotice>
                 )}
               </div>
               {!readOnly && (
@@ -269,7 +272,7 @@ export default function ConnectedDataPage() {
               )}
             </p>
             {remove.isError && (
-              <p role="alert">
+              <StatusNotice as="p" tone="warning" role="alert">
                 {interfaceCopy('暂时无法确认是否移除，请刷新列表后查看。')}{' '}
                 <Button
                   inline
@@ -281,7 +284,7 @@ export default function ConnectedDataPage() {
                 >
                   {interfaceCopy('刷新列表')}
                 </Button>
-              </p>
+              </StatusNotice>
             )}
           </div>
         )}

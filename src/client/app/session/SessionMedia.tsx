@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   ArrowUpRight,
@@ -135,7 +136,11 @@ export function AttachmentDownload({
       >
         {contents}
       </Button>
-      {error && <span role="alert">{error}</span>}
+      {error && (
+        <StatusNotice as="span" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      )}
     </>
   );
 }
@@ -179,7 +184,12 @@ export function SessionLinkCard({
 export function InlineAttachmentImage({ id, alt }: { id: string; alt: string }) {
   const transport = useMediaTransport();
   const { url, error } = useMediaUrl(id, transport, true);
-  if (!url) return <span>{error ?? alt}</span>;
+  if (!url)
+    return (
+      <StatusNotice as="span" tone={error != null ? 'error' : 'info'}>
+        {error ?? alt}
+      </StatusNotice>
+    );
   return <img src={url} alt={alt} loading="lazy" />;
 }
 
@@ -304,7 +314,11 @@ export function SessionMediaFile({
             onClick={() => setRequest({ id: artifactId, transport, attempt: requested + 1 })}
           />
         </div>
-        {loading && <span role="status">{copy('正在读取附件…')}</span>}
+        {loading && (
+          <StatusNotice as="span" tone="loading" role="status">
+            {copy('正在读取附件…')}
+          </StatusNotice>
+        )}
       </div>
     )
   );
@@ -338,9 +352,9 @@ export function SessionMediaFile({
       </div>
       {kind === 'audio' && player}
       {(failure || src.error) && (
-        <p role="alert">
+        <StatusNotice as="p" tone="error" role="alert">
           {failure || src.error} {copy('可使用下载链接保存原件。')}
-        </p>
+        </StatusNotice>
       )}
     </div>
   );

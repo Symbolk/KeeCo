@@ -43,7 +43,9 @@ export function WorkspaceAccountMenu({
   const management = useManagementScopes(user);
   const hasConsole = management.scopes.some((scope) => Boolean(scope.tenantId));
   const hasPlatform = management.scopes.some((scope) => !scope.tenantId);
-  const menuLabel = localOwner ? interfaceCopy('应用菜单') : interfaceCopy('账户菜单');
+  const menuLabel = localOwner
+    ? interfaceCopy(compact ? '设置' : '应用菜单')
+    : interfaceCopy('账户菜单');
   const hasNotifications = useHostFeature('notifications');
   const notifications = useAppNotifications(
     { limit: 20 },
@@ -203,6 +205,7 @@ export function WorkspaceAccountMenu({
       <Trigger
         ref={trigger}
         type="text"
+        icon={localOwner && compact ? <spectrumIcons.settings size={20} aria-hidden /> : undefined}
         className="workspace-account-trigger"
         aria-label={unread ? `${menuLabel}，${interfaceCopy('未读')}` : menuLabel}
         aria-haspopup="menu"
@@ -220,11 +223,15 @@ export function WorkspaceAccountMenu({
         }}
       >
         {localOwner ? (
-          <spectrumIcons.menu size={24} aria-hidden />
+          compact ? (
+            <span>{interfaceCopy('设置')}</span>
+          ) : (
+            <spectrumIcons.menu size={24} aria-hidden />
+          )
         ) : (
           <NameAvatar fullText={user?.name} fallbackText="K" size={rail ? 24 : 32} />
         )}
-        {rail && <span>{interfaceCopy(localOwner ? '菜单' : '我的')}</span>}
+        {rail && !compact && <span>{interfaceCopy(localOwner ? '菜单' : '我的')}</span>}
         {unread && <span className="workspace-account-unread-dot" aria-hidden="true" />}
       </Trigger>
     </Popover>

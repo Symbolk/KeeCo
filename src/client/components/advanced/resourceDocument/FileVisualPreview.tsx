@@ -1,6 +1,8 @@
+import { OfficePreviewContext } from '@keeco/shared/pluginUI/officePreview';
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { PdfContent } from './pdf/PdfContent';
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Button, IconButton } from '@keeco/components/basic';
 import { Maximize, Minus, Plus } from 'lucide-react';
 import { ResourceCodeBlock } from './ResourceCodeBlock';
@@ -9,12 +11,6 @@ import { artifactImageType, artifactKind } from '../../../shared/domain/artifact
 import { HtmlArtifactFrame } from './HtmlArtifactPreview';
 import { FileAudioPlayer, FileVideoPlayer } from './FilePlayback';
 import './FileVisualPreview.css';
-
-const OfficeBytesPreview = lazy(() =>
-  import('@keeco/plugins/documents/client/OfficeBytesPreview').then((module) => ({
-    default: module.OfficeBytesPreview
-  }))
-);
 
 export function filePreviewKind(name: string, mediaType = '') {
   if (mediaType.startsWith('audio/') || /\.(mp3|wav|ogg|m4a|flac)$/i.test(name)) return 'audio';
@@ -43,6 +39,7 @@ export function FileVisualPreview({
   mode?: 'preview' | 'source';
   controls?: boolean;
 }) {
+  const OfficeBytesPreview = useContext(OfficePreviewContext);
   useInterfaceLanguage();
   const kind = filePreviewKind(name, mediaType);
   const officeFormat = /\.(doc|xls|ppt)$/i.test(name)
@@ -79,7 +76,10 @@ export function FileVisualPreview({
     };
     const textual = ['html', 'markdown', 'text', 'table', 'svg'].includes(kind);
     const max = (textual ? 4 : kind === 'video' || kind === 'audio' ? 100 : 30) * 1024 * 1024;
-    if (kind === 'other' || (!officeFormat && ['word', 'sheet', 'slides'].includes(kind))) {
+    if (
+      kind === 'other' ||
+      ((!officeFormat || !OfficeBytesPreview) && ['word', 'sheet', 'slides'].includes(kind))
+    ) {
       fail(interfaceCopy('此文件格式目前无法渲染。'));
       return;
     }
@@ -125,20 +125,30 @@ export function FileVisualPreview({
       controller.abort();
       if (url) URL.revokeObjectURL(url);
     };
-  }, [identity, kind, officeFormat, name, mediaType, sizeBytes, loadBlob, attempt]);
+  }, [
+    identity,
+    kind,
+    officeFormat,
+    OfficeBytesPreview,
+    name,
+    mediaType,
+    sizeBytes,
+    loadBlob,
+    attempt
+  ]);
   const fail = (message: string) => {
     setState({ identity, error: message });
     failureCallback.current?.(message);
   };
   if (current?.error)
     return (
-      <div className="file-visual-state" role="alert">
+      <StatusNotice as="div" tone="error" className="file-visual-state" role="alert">
         <strong>{interfaceCopy('暂时无法预览')}</strong>
         <p>{current.error}</p>
         <Button onClick={() => setAttempt((value) => value + 1)}>
           {interfaceCopy('重试文件预览')}
         </Button>
-      </div>
+      </StatusNotice>
     );
   if (!content)
     return (
@@ -146,7 +156,7 @@ export function FileVisualPreview({
         {interfaceCopy('正在渲染文件…')}
       </div>
     );
-  if (officeFormat && content.bytes)
+  if (OfficeBytesPreview && officeFormat && content.bytes)
     return (
       <Suspense fallback={<p role="status">{interfaceCopy('正在读取文件…')}</p>}>
         <OfficeBytesPreview bytes={content.bytes} format={officeFormat} onFailure={fail} />
@@ -332,7 +342,11 @@ export function FileTextPreview({
   }
   if (kind === 'html') return <HtmlArtifactFrame source={text} name={name} />;
   if (['markdown', 'text'].includes(kind) && !text?.trim())
-    return <p className="file-system-empty">{interfaceCopy('空白文件')}</p>;
+    return (
+      <StatusNotice as="p" tone="neutral" className="file-system-empty">
+        {interfaceCopy('空白文件')}
+      </StatusNotice>
+    );
   if (kind === 'markdown')
     return (
       <article className="file-visual-markdown">

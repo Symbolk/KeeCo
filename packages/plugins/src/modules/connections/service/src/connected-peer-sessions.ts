@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { PeerSessionResponseSchema } from '@keeco/contracts';
+import { PeerSessionResponseSchema, type PeerSessionDirectoryGroup } from '@keeco/contracts';
+import { directoryFailure, mapDirectoryDevices } from './session-directory.js';
 import {
   PeerTrustError,
   type AccountConnection,
@@ -132,18 +133,28 @@ export class ConnectedPeerSessions {
     return JSON.parse(text) as unknown;
   }
 
-  async list(accountId: string, kee?: boolean) {
-    const groups = [];
-    for (const connection of (await this.deps.links.list(accountId))
-      .filter((link) => link.state === 'connected' && link.instanceId)
-      .slice(0, 100)) {
-      const group = {
+  async list(
+    accountId: string,
+    kee?: boolean,
+    selection: { deviceId?: string | undefined; devicesOnly?: boolean | undefined } = {}
+  ) {
+    const connections = (await this.deps.links.list(accountId))
+      .filter(
+        (link) =>
+          link.state === 'connected' &&
+          link.instanceId &&
+          (!selection.deviceId || link.instanceId === selection.deviceId)
+      )
+      .slice(0, 100);
+    return mapDirectoryDevices(connections, async (connection) => {
+      const group: PeerSessionDirectoryGroup = {
         deviceId: connection.instanceId!,
         pairingId: '',
         label: new URL(connection.baseUrl).host,
-        state: 'available',
-        sessions: [] as z.infer<typeof directorySchema>['sessions']
+        state: selection.devicesOnly ? 'checking' : 'available',
+        sessions: []
       };
+      if (selection.devicesOnly) return group;
       try {
         const result = directorySchema.parse(
           await this.call(connection, '/api/v1/device-resources/sessions', {
@@ -158,18 +169,19 @@ export class ConnectedPeerSessions {
         )
           throw new PeerTrustError('peer_resource_denied');
         group.sessions = result.sessions;
+        group.sessionsState = result.sessions.length ? 'ready' : 'not-shared';
         this.directories.set(connection.id + (kee ? ':kee' : ''), {
           authority: authorityKey(connection),
           expiresAt: Date.now() + 30000,
           sessions: result.sessions
         });
-      } catch {
+      } catch (error) {
         this.directories.delete(connection.id + (kee ? ':kee' : ''));
-        group.state = 'unavailable';
+        group.state = directoryFailure(error);
+        group.sessionsState = 'unavailable';
       }
-      groups.push(group);
-    }
-    return groups;
+      return group;
+    });
   }
 
   async request(accountId: string, request: PeerSessionRequest) {

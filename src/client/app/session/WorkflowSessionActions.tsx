@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -60,7 +61,7 @@ export default function WorkflowSessionActions({
   };
   if (execution.isError || (ownsExecution && observation.isError))
     return (
-      <div role="alert" className="sess-notice">
+      <StatusNotice as="div" tone="error" role="alert" className="sess-notice">
         {interfaceCopy('工作流状态读取失败。')}
         <ControlButton
           htmlType="button"
@@ -69,7 +70,7 @@ export default function WorkflowSessionActions({
         >
           {interfaceCopy('重试')}
         </ControlButton>
-      </div>
+      </StatusNotice>
     );
   if (!ownsExecution || !observation.data) return null;
   const data = observation.data;
@@ -145,7 +146,7 @@ export default function WorkflowSessionActions({
         </div>
       ))}
       {terminal && execution.data?.status !== 'succeeded' ? (
-        <p role="status" className="sess-notice">
+        <StatusNotice as="p" tone="info" role="status" className="sess-notice">
           {execution.data?.status === 'failed' &&
           data.humanTasks.some((task) => task.status === 'rejected')
             ? interfaceCopy('审批已拒绝，工作流已停止')
@@ -155,7 +156,7 @@ export default function WorkflowSessionActions({
                   execution.data?.attention
                 ).label
               })}
-        </p>
+        </StatusNotice>
       ) : null}
     </section>
   );

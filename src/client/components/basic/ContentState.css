@@ -7,10 +7,32 @@
   width: 100%;
   box-sizing: border-box;
   min-width: 0;
-  padding: var(--keeco-space-6) var(--keeco-page-padding);
+  padding: var(--keeco-space-8) var(--keeco-page-padding);
   color: var(--keeco-color-text-secondary);
   font-size: var(--keeco-font-body);
   line-height: 1.7;
+}
+
+.content-state-symbol {
+  display: grid;
+  place-items: center;
+  min-height: 40px;
+  margin-bottom: var(--keeco-space-1);
+}
+.content-state-description {
+  max-width: min(100%, 34rem);
+  line-height: 1.65;
+}
+.content-state-description p {
+  margin: 0;
+}
+.content-state-actions {
+  margin-top: var(--keeco-space-2);
+}
+@media (pointer: coarse) {
+  .content-state-actions :is(button, a) {
+    min-height: 44px;
+  }
 }
 
 .content-state-heading {
@@ -47,6 +69,9 @@
 
 .content-state--fill > * {
   max-width: var(--keeco-width-form);
+}
+.content-state--fill .content-state-heading h2 {
+  font-size: var(--keeco-font-title);
 }
 
 .content-state--fill .content-state-actions {
@@ -86,4 +111,11 @@
   flex: 1;
   flex-direction: column;
   min-height: 0;
+}
+
+.content-state--error .content-state-symbol {
+  color: var(--keeco-color-error);
+}
+.content-state--warning .content-state-symbol {
+  color: var(--keeco-color-warning);
 }

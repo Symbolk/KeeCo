@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { TodoMemberPicker, type TodoMember } from './TodoSharing';
 import { useTodoApi } from './TodoApi';
@@ -402,13 +403,15 @@ export function TodoEditor({
                 <p className="keeco-todo-meta">系统省电限制可能推迟提醒。</p>
               )}
             {capability.data?.systemReminderDelivery?.status === 'failed' && (
-              <p role="alert">系统提醒尚未安排成功，请重新打开应用后重试。</p>
+              <StatusNotice as="p" tone="error" role="alert">
+                系统提醒尚未安排成功，请重新打开应用后重试。
+              </StatusNotice>
             )}
             {!!capability.data?.systemReminderDelivery?.remaining && (
-              <p role="status">
+              <StatusNotice as="p" tone="info" role="status">
                 还有 {capability.data.systemReminderDelivery.remaining}{' '}
                 条系统提醒待安排，请保持应用运行或稍后再次打开。
-              </p>
+              </StatusNotice>
             )}
             <div className="keeco-todo-columns">
               <label>
@@ -462,17 +465,21 @@ export function TodoEditor({
               </label>
             </div>
             {capability.isError && (
-              <p role="alert" className="keeco-todo-error">
+              <StatusNotice as="p" tone="error" role="alert" className="keeco-todo-error">
                 提醒能力读取失败。<Button onClick={() => void capability.refetch()}>重试</Button>
-              </p>
+              </StatusNotice>
             )}
             {(!!details.reminders.length || capability.data?.reminders === 'unavailable') && (
-              <p className="keeco-todo-meta">
+              <StatusNotice
+                as="p"
+                tone={capability.data?.reminders === 'in-app' ? 'info' : 'warning'}
+                className="keeco-todo-meta"
+              >
                 {capability.data?.reminders === 'in-app'
                   ? '提醒发送到 KeeCo 通知，宿主运行时生效；当前未接入系统通知。'
                   : '此设备暂不支持待办提醒。' +
                     (details.reminders.length ? '已保存的提醒设置保留。' : '')}
-              </p>
+              </StatusNotice>
             )}
             {details.recurrence && (
               <div className="keeco-todo-columns">
@@ -660,9 +667,9 @@ export function TodoEditor({
             <p className="keeco-todo-meta">仅自己可见</p>
           )}
           {error && (
-            <p role="alert" className="keeco-todo-error">
+            <StatusNotice as="p" tone="error" role="alert" className="keeco-todo-error">
               {error}
-            </p>
+            </StatusNotice>
           )}
           {conflict && todo && (
             <Button

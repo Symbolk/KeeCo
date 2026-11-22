@@ -1,3 +1,4 @@
+import { StatusNotice } from './StatusNotice';
 import { useRef, useState, type KeyboardEvent } from 'react';
 import { Popover } from 'antd';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -53,7 +54,11 @@ export function ReviewContent({
   useInterfaceLanguage();
   return (
     <section className="keeco-review-content" aria-label={label}>
-      {notice && <p role="status">{notice}</p>}
+      {notice && (
+        <StatusNotice as="p" tone="info" role="status">
+          {notice}
+        </StatusNotice>
+      )}
       <div className="keeco-review-sections">
         {sections.map((section, index) => (
           <ReviewSection key={index} label={section.label ?? label} content={section.content} />

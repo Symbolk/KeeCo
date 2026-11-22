@@ -907,6 +907,18 @@ export class SqlitePeerTrustStore {
     ]);
   }
 
+  async pairedDevice(token: string, peerDeviceId: string): Promise<PeerPair | null> {
+    const local = await this.local(token);
+    if (!local) return null;
+    const row = (
+      await this.db.query(
+        "SELECT * FROM identity_peer_pairings WHERE local_device_id=? AND peer_device_id=? AND state='paired'",
+        [local.deviceId, peerDeviceId]
+      )
+    ).rows[0];
+    return row ? pairOf(row) : null;
+  }
+
   async pairs(token: string): Promise<PeerPair[]> {
     const local = await this.local(token);
     if (!local) return [];

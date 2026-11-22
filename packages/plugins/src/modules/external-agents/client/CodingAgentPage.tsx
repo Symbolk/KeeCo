@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { copyTextToClipboard as copyText } from '@keeco/components/basic';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -264,7 +265,9 @@ export default function CodingAgentPage() {
             title={interfaceCopy('授权模型加载失败')}
             description={
               <div className="coding-agent-page-error-action">
-                <span>{errorMessage}</span>
+                <StatusNotice as="span" tone="info">
+                  {errorMessage}
+                </StatusNotice>
                 <Button size="small" onClick={() => void modelsQuery.refetch()}>
                   {interfaceCopy('重试')}
                 </Button>

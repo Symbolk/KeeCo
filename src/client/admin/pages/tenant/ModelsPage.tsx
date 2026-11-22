@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { checkSavedChatModel } from '../../../shared/modelReadiness';
 import { isGenerativeProtocolRouteProtocol } from '../../../shared/domain/protocolRouteGraph';
 import { catalogCapabilityLabels } from '@keeco/shared/modelConfiguration';
@@ -880,7 +881,9 @@ function ModelsCatalogPage() {
       search: false,
       responsive: ['md'],
       render: (_dom, record) => (
-        <span
+        <StatusNotice
+          as="span"
+          tone="error"
           className={
             grantsQuery.error && grantsQuery.error.status !== 403
               ? 'model-grant-text is-failed'
@@ -894,7 +897,7 @@ function ModelsCatalogPage() {
             data: grantsQuery.data,
             open: tenantGrantsByCatalogId.has(record.id)
           })}
-        </span>
+        </StatusNotice>
       )
     },
     {

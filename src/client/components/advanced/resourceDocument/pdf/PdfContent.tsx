@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { useEffect, useRef, useState } from 'react';
@@ -72,10 +73,22 @@ export function PdfContent({
   }, [renderError]);
   return (
     <div className="pdf-content" aria-label={`PDF：${name}`}>
-      {error || renderError ? <p role="alert">{error || renderError}</p> : null}
-      {textError ? <p role="status">{textError}</p> : null}
+      {error || renderError ? (
+        <StatusNotice as="p" tone="error" role="alert">
+          {error || renderError}
+        </StatusNotice>
+      ) : null}
+      {textError ? (
+        <StatusNotice as="p" tone="error" role="status">
+          {textError}
+        </StatusNotice>
+      ) : null}
       <div className="pdf-content-frame" ref={frame}>
-        {!pdf && !error ? <p role="status">{interfaceCopy('正在载入 PDF 页面…')}</p> : null}
+        {!pdf && !error ? (
+          <StatusNotice as="p" tone="loading" role="status">
+            {interfaceCopy('正在载入 PDF 页面…')}
+          </StatusNotice>
+        ) : null}
         <div
           className="pdf-content-page"
           style={{

@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
   useCallback,
@@ -996,13 +997,13 @@ export function FileNavigator<T extends ExplorerEntry>({
       )}
       {busy && !directories[ROOT] && <p role="status">{interfaceCopy('正在读取文件…')}</p>}
       {error && (
-        <div className="file-navigator-error" role="alert">
+        <StatusNotice as="div" tone="error" className="file-navigator-error" role="alert">
           {error}
           <button onClick={() => void refresh()}>{interfaceCopy('重试')}</button>
-        </div>
+        </StatusNotice>
       )}
       {Object.values(directories).some((directory) => directory.notice) && (
-        <p role="status" className="file-navigator-notice">
+        <StatusNotice as="p" tone="info" role="status" className="file-navigator-notice">
           {[
             ...new Set(
               Object.values(directories)
@@ -1010,7 +1011,7 @@ export function FileNavigator<T extends ExplorerEntry>({
                 .filter(Boolean)
             )
           ].join('；')}
-        </p>
+        </StatusNotice>
       )}
     </section>
   );

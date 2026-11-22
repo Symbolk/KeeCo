@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useId, useRef, useState } from 'react';
@@ -175,8 +176,16 @@ function EnvironmentView({ projectId }: { projectId: string }) {
         </div>
         <small>{interfaceCopy('默认使用项目根目录；子项目可填写相对路径，如 apps/web。')}</small>
       </form>
-      {loading ? <p role="status">{interfaceCopy('读取依赖状态…')}</p> : null}
-      {error && <p role="alert">{error}</p>}
+      {loading ? (
+        <StatusNotice as="p" tone="info" role="status">
+          {interfaceCopy('读取依赖状态…')}
+        </StatusNotice>
+      ) : null}
+      {error && (
+        <StatusNotice as="p" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      )}
       {review && (
         <div className="project-environment-summary">
           <div className="project-environment-state">
@@ -192,7 +201,11 @@ function EnvironmentView({ projectId }: { projectId: string }) {
                 ? interfaceCopy('锁文件已变化，请更新依赖后再运行构建和测试。')
                 : interfaceCopy('依照 package-lock.json 下载固定版本的软件包。')}
           </p>
-          {review.record?.error && <p role="status">{review.record.error}</p>}
+          {review.record?.error && (
+            <StatusNotice as="p" tone="error" role="status">
+              {review.record.error}
+            </StatusNotice>
+          )}
           <Button
             type="text"
             className="project-environment-primary"
@@ -230,11 +243,11 @@ function EnvironmentView({ projectId }: { projectId: string }) {
           </Button>
           <Disclosure>
             <Disclosure.Summary>{interfaceCopy('准备方式')}</Disclosure.Summary>
-            <p>
+            <StatusNotice as="p" tone="warning">
               {interfaceCopy(
                 '从公共 npm 仓库下载并校验软件包，随后在隔离环境中离线安装；安装时不会运行生命周期脚本。需要安装脚本的依赖可能无法使用。'
               )}
-            </p>
+            </StatusNotice>
             <p>
               {interfaceCopy('依赖摘要：')}
               <code>{review.digest}</code>
@@ -266,8 +279,16 @@ function EnvironmentView({ projectId }: { projectId: string }) {
           </Button>
         </div>
       ))}
-      {actionError && <p role="alert">{actionError}</p>}
-      {notice && <p role="status">{notice}</p>}
+      {actionError && (
+        <StatusNotice as="p" tone="error" role="alert">
+          {actionError}
+        </StatusNotice>
+      )}
+      {notice && (
+        <StatusNotice as="p" tone="info" role="status">
+          {notice}
+        </StatusNotice>
+      )}
       {cache && (
         <section className="project-environment-cache" aria-label={interfaceCopy('依赖缓存')}>
           <h3>{interfaceCopy('本项目缓存')}</h3>

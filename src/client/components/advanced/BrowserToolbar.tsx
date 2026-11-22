@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import './BrowserToolbar.css';
 import { useId, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, ArrowRight, MoreHorizontal, RotateCw, Search, Settings } from 'lucide-react';
@@ -137,7 +138,11 @@ export function BrowserToolbar({
               onChange={(fullAddress) => save({ fullAddress })}
             />
           </Form.Item>
-          {saveFailed && <p role="alert">{interfaceCopy('浏览器设置未保存，请检查本地存储。')}</p>}
+          {saveFailed && (
+            <StatusNotice as="p" tone="error" role="alert">
+              {interfaceCopy('浏览器设置未保存，请检查本地存储。')}
+            </StatusNotice>
+          )}
         </Form>
       </Modal>
     </div>
@@ -233,7 +238,9 @@ function BrowserAddress({
             event.preventDefault();
             event.stopPropagation();
             setDraft(null);
-            const panel = event.currentTarget.closest<HTMLElement>('[role="tabpanel"]');
+            const panel = event.currentTarget.closest<HTMLElement>(
+              '[role="tabpanel"], [role="region"][tabindex="-1"]'
+            );
             event.currentTarget.blur();
             panel?.focus({ preventScroll: true });
           }

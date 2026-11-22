@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import './MemoryReview.css';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { History, ListFilter } from 'lucide-react';
@@ -195,14 +196,16 @@ export function MemoryReview({
         <div className="memory-review-body">
           {label && <p className="memory-muted">{label}</p>}
           {busy && (mode !== 'history' || !history.length) ? (
-            <p role="status">{interfaceCopy('正在读取记忆')}</p>
+            <StatusNotice as="p" tone="loading" role="status">
+              {interfaceCopy('正在读取记忆')}
+            </StatusNotice>
           ) : error && (mode !== 'history' || !history.length) ? (
-            <p role="alert">
+            <StatusNotice as="p" tone="error" role="alert">
               {error}
               <Button type="text" onClick={() => void load(mode!)}>
                 {interfaceCopy('重试')}
               </Button>
-            </p>
+            </StatusNotice>
           ) : mode === 'history' ? (
             <>
               {history.length ? (
@@ -225,17 +228,19 @@ export function MemoryReview({
                     </Button>
                   ) : null}
                   {error ? (
-                    <p role="alert">
+                    <StatusNotice as="p" tone="error" role="alert">
                       {error}
                       <Button type="text" onClick={() => void loadOlder()}>
                         {interfaceCopy('重试')}
                       </Button>
-                    </p>
+                    </StatusNotice>
                   ) : null}
                   {versionLoading ? (
-                    <p role="status">{interfaceCopy('正在读取版本内容')}</p>
+                    <StatusNotice as="p" tone="loading" role="status">
+                      {interfaceCopy('正在读取版本内容')}
+                    </StatusNotice>
                   ) : versionError ? (
-                    <p role="alert">
+                    <StatusNotice as="p" tone="error" role="alert">
                       {versionError}
                       <Button
                         type="text"
@@ -243,7 +248,7 @@ export function MemoryReview({
                       >
                         {interfaceCopy('重试')}
                       </Button>
-                    </p>
+                    </StatusNotice>
                   ) : selectedIndex?.erased || selected?.erased ? (
                     <p>{interfaceCopy('此版本内容已遗忘')}</p>
                   ) : (
@@ -282,13 +287,17 @@ export function MemoryReview({
                   )}
                 </>
               ) : (
-                <p>{interfaceCopy('暂无版本记录')}</p>
+                <StatusNotice as="p" tone="neutral">
+                  {interfaceCopy('暂无版本记录')}
+                </StatusNotice>
               )}
             </>
           ) : proposal ? (
             <>
               {!proposal.changed ? (
-                <p role="status">{interfaceCopy('没有需要整理的重复段落')}</p>
+                <StatusNotice as="p" tone="info" role="status">
+                  {interfaceCopy('没有需要整理的重复段落')}
+                </StatusNotice>
               ) : (
                 <>
                   <div className="memory-review-comparison">

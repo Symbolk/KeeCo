@@ -1,10 +1,38 @@
 import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
-import type { PeerConnectionsStatus } from '@keeco/contracts';
+import type { QueryClient } from '@tanstack/react-query';
+import type { PeerConnectionView, PeerConnectionsStatus } from '@keeco/contracts';
 import { apiRequest } from '@keeco/shared/api/client';
 import type { AccountConnectionView } from '@keeco/shared/hooks/useAccountConnection';
 
 export const peerCommand = <T>(action: string, body: unknown = {}) =>
   apiRequest<T>(`/api/v1/connectors/devices/lan/${action}`, { method: 'POST', body });
+
+export function pairingComplete(pair?: Pick<PeerConnectionView, 'state' | 'acknowledged'>) {
+  return pair?.state === 'paired' && pair.acknowledged;
+}
+
+export function needsPairSync(pair: PeerConnectionView) {
+  return (
+    pair.direction === 'outgoing' &&
+    (pair.state === 'pending' || (pair.state === 'paired' && !pair.acknowledged))
+  );
+}
+
+export function syncPeerPair(client: QueryClient, pairingId: string) {
+  return client.fetchQuery({
+    queryKey: ['peer-pair-sync', pairingId],
+    queryFn: () => peerCommand<{ state: string }>('sync', { pairingId }),
+    staleTime: 0,
+    retry: false
+  });
+}
+
+export function refreshPeerDirectories(client: QueryClient) {
+  return Promise.all([
+    client.invalidateQueries({ queryKey: ['peer-session-navigation'] }),
+    client.invalidateQueries({ queryKey: ['kee-remote-sessions'] })
+  ]);
+}
 
 export function connectedService(view: AccountConnectionView, origin: string, accountId?: string) {
   return view.connections.find((connection) => {

@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import type { ProjectFileView, ProjectFileRead } from '@keeco/contracts';
@@ -99,7 +100,9 @@ export function ProjectFileReader({
         }
       />
       {error ? (
-        <p role="alert">{error}</p>
+        <StatusNotice as="p" tone="error" role="alert">
+          {error}
+        </StatusNotice>
       ) : content === undefined ? (
         <p role="status">{interfaceCopy('正在读取文件…')}</p>
       ) : content.formatClass === 'binary' ? (
@@ -536,23 +539,29 @@ function EditableProjectFile({
         )}
       </FileTabActions>
       {(error || recoveryError) && (
-        <p className="workspace-file-error" role="alert">
+        <StatusNotice as="p" tone="error" className="workspace-file-error" role="alert">
           {recoveryError || error}
-        </p>
+        </StatusNotice>
       )}
       {syncError && (
-        <p role="alert" className="workspace-file-error">
+        <StatusNotice as="p" tone="error" role="alert" className="workspace-file-error">
           {syncError}
-        </p>
+        </StatusNotice>
       )}
       {updateNotice && (
-        <p role="status" className="workspace-file-notice">
+        <StatusNotice as="p" tone="info" role="status" className="workspace-file-notice">
           {updateNotice}
-        </p>
+        </StatusNotice>
       )}
       {conflict && remote && (
         <section className="workspace-file-conflict" aria-label={interfaceCopy('对照最新文件内容')}>
-          <Suspense fallback={<p role="status">{interfaceCopy('加载差异视图…')}</p>}>
+          <Suspense
+            fallback={
+              <StatusNotice as="p" tone="loading" role="status">
+                {interfaceCopy('加载差异视图…')}
+              </StatusNotice>
+            }
+          >
             <FileContentDiff
               path={path}
               original={remote.text}
@@ -619,7 +628,9 @@ function EditableProjectFile({
         </Button>
       )}
       {recovered && !error && !recoveryError && (
-        <p role="status">{interfaceCopy('已恢复未保存草稿')}</p>
+        <StatusNotice as="p" tone="info" role="status">
+          {interfaceCopy('已恢复未保存草稿')}
+        </StatusNotice>
       )}
       {binary ? (
         <ProjectBinaryPreview
@@ -632,7 +643,13 @@ function EditableProjectFile({
       ) : file ? (
         <>
           <div className="workspace-file-editor-body" hidden={preview}>
-            <Suspense fallback={<span role="status">{interfaceCopy('正在载入编辑器…')}</span>}>
+            <Suspense
+              fallback={
+                <StatusNotice as="span" tone="loading" role="status">
+                  {interfaceCopy('正在载入编辑器…')}
+                </StatusNotice>
+              }
+            >
               <OfficeCodeEditor
                 key={reload}
                 modelKey={tabKey}
@@ -656,9 +673,18 @@ function EditableProjectFile({
           {preview && <FileTextPreview name={path} kind={kind} text={text} />}
         </>
       ) : (
-        !error && <p role="status">{interfaceCopy('正在读取文件…')}</p>
+        !error && (
+          <StatusNotice as="p" tone="loading" role="status">
+            {interfaceCopy('正在读取文件…')}
+          </StatusNotice>
+        )
       )}
-      <span className="office-source-save-status" role="status">
+      <StatusNotice
+        as="span"
+        tone={busy ? 'loading' : syncing ? 'loading' : dirty ? 'info' : file ? 'success' : 'info'}
+        className="office-source-save-status"
+        role="status"
+      >
         {busy
           ? interfaceCopy('正在处理文件')
           : syncing
@@ -668,7 +694,7 @@ function EditableProjectFile({
               : file
                 ? interfaceCopy('已保存')
                 : ''}
-      </span>
+      </StatusNotice>
     </div>
   );
 }

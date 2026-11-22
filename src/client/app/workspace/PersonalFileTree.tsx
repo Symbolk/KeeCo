@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useCatalogClipboard } from './FileCatalogClipboard';
@@ -391,9 +392,9 @@ export function PersonalFileTree({
         }}
       />
       {error && !dialog && (
-        <p role="alert" className="file-navigator-error">
+        <StatusNotice as="p" tone="error" role="alert" className="file-navigator-error">
           {error}
-        </p>
+        </StatusNotice>
       )}
       <Modal
         open={canEdit && Boolean(dialog)}
@@ -433,7 +434,11 @@ export function PersonalFileTree({
             onFocus={(event) => event.target.select()}
           />
         )}
-        {error && <p role="alert">{error}</p>}
+        {error && (
+          <StatusNotice as="p" tone="error" role="alert">
+            {error}
+          </StatusNotice>
+        )}
       </Modal>
     </>
   );

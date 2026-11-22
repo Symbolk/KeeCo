@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { pluginMemberHref, registeredMcpHref } from '@keeco/shared/pluginUI/catalogLinks';
 import './MemoryPage.css';
 import { useRef } from 'react';
@@ -175,18 +176,27 @@ function Libraries({
                 <spectrumIcons.memory size={48} aria-hidden />
                 <span className="memory-card-copy">
                   <strong>{row.name}</strong>
-                  <span>
+                  <StatusNotice
+                    as="span"
+                    tone={
+                      !row.canBrowse && ['active', 'partially_active'].includes(row.status)
+                        ? 'warning'
+                        : 'info'
+                    }
+                  >
                     {!row.canBrowse && ['active', 'partially_active'].includes(row.status)
                       ? copy('暂不可用')
                       : (pluginStatusLabels[row.status] ?? copy('状态待确认'))}
-                  </span>
+                  </StatusNotice>
                 </span>
               </Link>
             </li>
           ))}
         </ul>
       ) : (
-        <p className="memory-muted">{copy('尚未连接独立记忆库')}</p>
+        <StatusNotice as="p" tone="warning" className="memory-muted">
+          {copy('尚未连接独立记忆库')}
+        </StatusNotice>
       )}
     </section>
   );

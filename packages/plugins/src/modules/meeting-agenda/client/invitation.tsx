@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -144,8 +145,16 @@ export function InvitationDialog({
           />
         </label>
         <p>使用默认会话模型解析，原文将发送给该模型服务。</p>
-        {busy === 'parse' && <p role="status">正在解析…</p>}
-        {error && <p role="alert">{error}</p>}
+        {busy === 'parse' && (
+          <StatusNotice as="p" tone="loading" role="status">
+            正在解析…
+          </StatusNotice>
+        )}
+        {error && (
+          <StatusNotice as="p" tone="error" role="alert">
+            {error}
+          </StatusNotice>
+        )}
         {conflict && (
           <Button
             disabled={!!busy}

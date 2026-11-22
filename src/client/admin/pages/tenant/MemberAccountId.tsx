@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useEffect, useRef, useState } from 'react';
 import { App, Button, copyTextToClipboard } from '@keeco/components/basic';
 import { apiGet } from '@keeco/shared/api/client';
@@ -70,13 +71,17 @@ export function MemberAccountId({
         </>
       ) : state.failed ? (
         <>
-          <span className="keeco-member-account-value">读取失败</span>
+          <StatusNotice as="span" tone="error" className="keeco-member-account-value">
+            读取失败
+          </StatusNotice>
           <Button type="link" onClick={() => setAttempt((value) => value + 1)}>
             重试
           </Button>
         </>
       ) : (
-        <span role="status">正在读取…</span>
+        <StatusNotice as="span" tone="loading" role="status">
+          正在读取…
+        </StatusNotice>
       )}
     </div>
   );

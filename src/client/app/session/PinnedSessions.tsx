@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { SessionActivityIndicator } from './SessionActivityIndicator';
 import { SessionHistoryLabel } from './SessionHistoryLabel';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -84,7 +85,9 @@ export function PinnedSessions({
                   </ControlButton>
                 </>
               ) : (
-                <span role="status">{interfaceCopy('读取置顶会话…')}</span>
+                <StatusNotice as="span" tone="info" role="status">
+                  {interfaceCopy('读取置顶会话…')}
+                </StatusNotice>
               )}
             </div>
           );
@@ -113,9 +116,9 @@ export function PinnedSessions({
         );
       })}
       {error ? (
-        <p role="alert" className="sess-muted">
+        <StatusNotice as="p" tone="error" role="alert" className="sess-muted">
           {error}
-        </p>
+        </StatusNotice>
       ) : null}
     </section>
   );

@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useManagementFormDraft } from '@keeco/shared/auth/managementDrafts';
 import { useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import {
@@ -229,7 +230,9 @@ function RegistryContent<Fields extends object>({
                     撤销
                   </ConfirmActionButton>
                 ) : (
-                  <span>{loading || loadError ? '待验证' : '无管理权限'}</span>
+                  <StatusNotice as="span" tone={loading || loadError ? 'info' : 'warning'}>
+                    {loading || loadError ? '待验证' : '无管理权限'}
+                  </StatusNotice>
                 );
               const cells = [
                 row.name || '—',

@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Component, lazy, Suspense, useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -22,7 +23,9 @@ class DiffFailureBoundary extends Component<
   render() {
     return this.state.failed ? (
       <div className="project-diff-raw">
-        <p role="alert">{interfaceCopy('差异视图加载失败，原始内容仍可查看。')}</p>
+        <StatusNotice as="p" tone="error" role="alert">
+          {interfaceCopy('差异视图加载失败，原始内容仍可查看。')}
+        </StatusNotice>
         <pre>{this.props.patch}</pre>
       </div>
     ) : (
@@ -91,12 +94,18 @@ export function ProjectDiffViewer({
     >
       {toolbarContainer ? createPortal(toolbar, toolbarContainer) : toolbar}
       {truncated && (
-        <p role="status" className="project-diff-notice">
+        <StatusNotice as="p" tone="info" role="status" className="project-diff-notice">
           {interfaceCopy('当前内容不完整，请在来源中核对完整变更。')}
-        </p>
+        </StatusNotice>
       )}
       <DiffFailureBoundary patch={patch}>
-        <Suspense fallback={<p role="status">{interfaceCopy('加载差异视图…')}</p>}>
+        <Suspense
+          fallback={
+            <StatusNotice as="p" tone="loading" role="status">
+              {interfaceCopy('加载差异视图…')}
+            </StatusNotice>
+          }
+        >
           <DiffRuntime patch={patch} split={split} wrap={wrap} />
         </Suspense>
       </DiffFailureBoundary>

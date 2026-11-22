@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { TextInput } from '@keeco/components/basic/TextFields';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
@@ -92,18 +93,24 @@ export function ComputerTabStart({
     <div className="sess-side-content" aria-label={interfaceCopy('打开应用')}>
       <div className="ix-computer-start">
         <h2>{interfaceCopy('打开应用')}</h2>
-        {appsLoading ? <p role="status">{interfaceCopy('正在检查电脑操作…')}</p> : null}
+        {appsLoading ? (
+          <StatusNotice as="p" tone="loading" role="status">
+            {interfaceCopy('正在检查电脑操作…')}
+          </StatusNotice>
+        ) : null}
         {appsError ? (
-          <div role="alert">
+          <StatusNotice as="div" tone="error" role="alert">
             <p>{interfaceCopy('电脑操作暂不可用')}</p>
             <p>{appsError}</p>
             <ControlButton variant="text" onClick={() => setAppRetry((value) => value + 1)}>
               {interfaceCopy('重新检查')}
             </ControlButton>
-          </div>
+          </StatusNotice>
         ) : null}
         {!appsLoading && !appsError && !apps.length ? (
-          <p role="status">{interfaceCopy('当前设备没有可打开的应用。')}</p>
+          <StatusNotice as="p" tone="info" role="status">
+            {interfaceCopy('当前设备没有可打开的应用。')}
+          </StatusNotice>
         ) : null}
         <label className="ix-app-search">
           <Search size={16} aria-hidden />
@@ -132,20 +139,24 @@ export function ComputerTabStart({
               </ControlButton>
             ))}
         </div>
-        {launching ? <p role="status">{interfaceCopy('正在打开应用…')}</p> : null}
+        {launching ? (
+          <StatusNotice as="p" tone="loading" role="status">
+            {interfaceCopy('正在打开应用…')}
+          </StatusNotice>
+        ) : null}
       </div>
       {error ? (
-        <p className="sess-ix-error" role="alert">
+        <StatusNotice as="p" tone="error" className="sess-ix-error" role="alert">
           {error}
-        </p>
+        </StatusNotice>
       ) : null}
       {resourceError ? (
-        <p className="sess-ix-error" role="alert">
+        <StatusNotice as="p" tone="error" className="sess-ix-error" role="alert">
           {resourceError}{' '}
           <ControlButton variant="text" onClick={() => void refresh()}>
             {interfaceCopy('重试')}
           </ControlButton>
-        </p>
+        </StatusNotice>
       ) : null}
       {resources?.length ? (
         <ul className="ix-resource-list">

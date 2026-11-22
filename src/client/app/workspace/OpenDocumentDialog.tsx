@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { FileTypeIcon } from '@keeco/components/advanced/fileExplorer/FileTypeIcon';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useRef, useState } from 'react';
@@ -145,7 +146,7 @@ export function OpenDocumentDialog({
           allowClear
         />
         {error ? (
-          <div role="alert" className="open-document-notice">
+          <StatusNotice as="div" tone="error" role="alert" className="open-document-notice">
             {error.message}
             {!opening ? (
               <Button
@@ -157,7 +158,7 @@ export function OpenDocumentDialog({
                 {interfaceCopy('重试')}
               </Button>
             ) : null}
-          </div>
+          </StatusNotice>
         ) : null}
         <ul className="open-document-list" aria-label={interfaceCopy('可打开的文档')}>
           {items.map((entry) => (
@@ -187,13 +188,15 @@ export function OpenDocumentDialog({
           ))}
         </ul>
         {loading ? (
-          <p role="status">{interfaceCopy('正在加载…')}</p>
+          <StatusNotice as="p" tone="loading" role="status">
+            {interfaceCopy('正在加载…')}
+          </StatusNotice>
         ) : !items.length && !error ? (
-          <p className="open-document-notice">
+          <StatusNotice as="p" tone={query ? 'neutral' : 'info'} className="open-document-notice">
             {query
               ? interfaceCopy('当前已加载的文件中没有匹配项')
               : interfaceCopy('这里还没有文件')}
-          </p>
+          </StatusNotice>
         ) : null}
         {directory?.hasMore ? (
           <Button
@@ -204,7 +207,11 @@ export function OpenDocumentDialog({
             {interfaceCopy('加载更多文件')}
           </Button>
         ) : null}
-        {opening ? <p role="status">{interfaceCopy('正在打开文档…')}</p> : null}
+        {opening ? (
+          <StatusNotice as="p" tone="loading" role="status">
+            {interfaceCopy('正在打开文档…')}
+          </StatusNotice>
+        ) : null}
       </div>
     </Modal>
   );

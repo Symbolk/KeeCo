@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Building2, Users } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -30,17 +31,17 @@ export function AccountWorkContexts({ action }: { action?: ReactNode } = {}) {
         {action}
       </div>
       {contexts.isLoading ? (
-        <p className="settings-detail-help" role="status">
+        <StatusNotice as="p" tone="loading" className="settings-detail-help" role="status">
           {interfaceCopy('正在读取企业与团队…')}
-        </p>
+        </StatusNotice>
       ) : null}
       {contexts.isError ? (
-        <p className="settings-detail-help" role="alert">
+        <StatusNotice as="p" tone="error" className="settings-detail-help" role="alert">
           {interfaceCopy('企业与团队读取失败。')}
           <Button type="text" onClick={() => void contexts.refetch()}>
             {interfaceCopy('重试')}
           </Button>
-        </p>
+        </StatusNotice>
       ) : null}
       {!contexts.isError &&
         contexts.data?.contexts
@@ -66,7 +67,9 @@ export function AccountWorkContexts({ action }: { action?: ReactNode } = {}) {
       !contexts.data.contexts.some(
         (context) => context.kind === 'organization' || context.kind === 'team'
       ) ? (
-        <p>{interfaceCopy('尚未加入企业或团队。')}</p>
+        <StatusNotice as="p" tone="neutral">
+          {interfaceCopy('尚未加入企业或团队。')}
+        </StatusNotice>
       ) : null}
     </section>
   );

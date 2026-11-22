@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
   Alert,
   App,
@@ -229,7 +230,9 @@ function SkillContent({ skill }: { skill: TenantSkillView }) {
         }}
         onOk={() => void confirmRevoke()}
       >
-        <p>停用后，新的运行无法选用此版本。已启动的运行继续使用原有快照。</p>
+        <StatusNotice as="p" tone="warning">
+          停用后，新的运行无法选用此版本。已启动的运行继续使用原有快照。
+        </StatusNotice>
         <label className="keeco-skill-reason">
           停用原因
           <Select

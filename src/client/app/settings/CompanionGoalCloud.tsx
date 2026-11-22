@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -69,7 +70,7 @@ export function CompanionGoalCloud({
   return (
     <div className="companion-goal-cloud">
       {receipt?.state === 'active' ? (
-        <p role="status">
+        <StatusNotice as="p" tone="info" role="status">
           已迁至云端。
           {target && (
             <a
@@ -80,11 +81,13 @@ export function CompanionGoalCloud({
               打开云端目标
             </a>
           )}
-        </p>
+        </StatusNotice>
       ) : (
         <>
           {receipt ? (
-            <p role="status">本地已停止，等待云端确认。确认前请保持本机在线。</p>
+            <StatusNotice as="p" tone="info" role="status">
+              本地已停止，等待云端确认。确认前请保持本机在线。
+            </StatusNotice>
           ) : (
             <>
               {!choices.length ? (
@@ -119,14 +122,18 @@ export function CompanionGoalCloud({
         </>
       )}
       {receipts.isError && (
-        <p role="alert">
+        <StatusNotice as="p" tone="error" role="alert">
           迁移状态读取失败。
           <Button type="text" onClick={() => void receipts.refetch()}>
             重试
           </Button>
-        </p>
+        </StatusNotice>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <StatusNotice as="p" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      )}
     </div>
   );
 }

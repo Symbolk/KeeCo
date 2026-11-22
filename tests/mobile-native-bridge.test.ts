@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { mobilePeerCommandSchema } from '@keeco/contracts/mobile-peer';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -273,6 +275,23 @@ const loopback = () => {
 };
 
 describe('native bridge client adapter', () => {
+  it('keeps the Android peer command allowlist in sync with the trusted payload contract', () => {
+    const source = readFileSync(
+      new URL(
+        '../apps/mobile/android/app/src/main/java/ac/cn/tlaic/keeco/KeecoNativeBridge.kt',
+        import.meta.url
+      ),
+      'utf8'
+    );
+    const peerBranch = source.match(/"peer\.command"\s*->\s*\{\s*val actions = setOf\(([^)]*)\)/u);
+    expect(peerBranch).not.toBeNull();
+    const admitted = Array.from(peerBranch![1]!.matchAll(/"([^"]+)"/gu), (match) => match[1]);
+    const declared = mobilePeerCommandSchema.options.flatMap(({ shape: { action } }) =>
+      'options' in action ? [...action.options] : [...action.values]
+    );
+    expect(admitted.sort()).toEqual(declared.sort());
+  });
+
   it('reads only a shaped carrier, so a browser keeps the bridge unavailable', () => {
     expect(readNativeBridgeCarrier({})).toBeNull();
     expect(readNativeBridgeCarrier('window')).toBeNull();

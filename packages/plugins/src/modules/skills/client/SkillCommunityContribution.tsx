@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { Button, Drawer, Form, Input, Select, Typography } from '@keeco/components/basic';
@@ -95,9 +96,9 @@ export function SkillCommunityContribution({
         title={interfaceCopy('发布到社区')}
       >
         {skills.error ? (
-          <Typography.Paragraph type="danger" role="alert">
+          <StatusNotice as="p" tone="error" role="alert">
             {skills.error.message}
-          </Typography.Paragraph>
+          </StatusNotice>
         ) : null}
         <Form
           form={form}
@@ -182,9 +183,9 @@ export function SkillCommunityContribution({
           ) : null}
         </Form>
         {mutation.error ? (
-          <Typography.Paragraph type="danger" role="alert">
+          <StatusNotice as="p" tone="error" role="alert">
             {mutation.error.message}
-          </Typography.Paragraph>
+          </StatusNotice>
         ) : null}
         {review ? (
           <div>
@@ -208,7 +209,7 @@ export function SkillCommunityContribution({
               {interfaceCopy('提交后将按社区规则审核并公开技能包。')}
             </Typography.Paragraph>
             {mutation.data?.reviewStatus ? (
-              <Typography.Paragraph role="status">
+              <StatusNotice as="p" tone="success" role="status">
                 {interfaceCopy(
                   mutation.data.isListed
                     ? '已发布到社区'
@@ -217,7 +218,7 @@ export function SkillCommunityContribution({
                       : '提交成功，等待社区审核'
                 )}{' '}
                 · {mutation.data.remoteAssetId}
-              </Typography.Paragraph>
+              </StatusNotice>
             ) : (
               <Button
                 type="primary"

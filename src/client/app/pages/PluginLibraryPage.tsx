@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { catalogRefreshKeys } from '../plugins/catalog/managementContributions';
 import {
   CapabilityList,
@@ -1189,7 +1190,11 @@ export function PluginLibraryPage({
       title={false}
       breadcrumbRender={false}
     >
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <StatusNotice as="p" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      )}
       {browsing &&
         !selected &&
         (query.isPending ||

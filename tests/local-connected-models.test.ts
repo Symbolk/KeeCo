@@ -819,8 +819,8 @@ it.each([
             beforeDispatch: original
           })
         ).rejects.toMatchObject({
-          statusCode: 409,
-          applicationPublicMessage: '文件暂不可用，请在插件中心查看状态或重试。'
+          statusCode: 403,
+          applicationPublicMessage: '本机所有者已停用，无法访问文件。'
         });
       }
       expect(original).toHaveBeenCalled();

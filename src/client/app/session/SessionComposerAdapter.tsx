@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { externalAgentSelectionSchema, isRegisteredAgent } from '@keeco/contracts';
 import { useProtocolAgents } from '@keeco/shared/api/protocolAgents';
 import { useSessionLocalFolder } from './useSessionLocalFolder';
@@ -2289,14 +2290,19 @@ export default function SessionComposerAdapter({
         <OfficeConversationReview />
         <div className="sess-composer">
           {compaction.status ? (
-            <p className="sess-notice" role={compaction.error ? 'alert' : 'status'}>
+            <StatusNotice
+              as="p"
+              tone={compaction.error ? 'error' : 'info'}
+              className="sess-notice"
+              role={compaction.error ? 'alert' : 'status'}
+            >
               {compaction.status}
               {compaction.pending ? (
                 <ControlButton onClick={compaction.cancel}>
                   {interfaceCopy('取消压缩')}
                 </ControlButton>
               ) : null}
-            </p>
+            </StatusNotice>
           ) : null}
           {signedIn &&
             session.state.session?.id &&
@@ -2457,14 +2463,14 @@ export default function SessionComposerAdapter({
                 </span>
               ))}
               {sendMode !== 'steer' ? (
-                <p className="sess-notice" data-tone="info">
+                <StatusNotice as="p" tone="neutral" className="sess-notice" data-tone="info">
                   {interfaceCopy('暂无运行中任务；目标标注保存在这里，随下一次补充发送。')}
-                </p>
+                </StatusNotice>
               ) : null}
             </div>
           ) : null}
           {draftModelUnavailable ? (
-            <p className="sess-notice" role="status">
+            <StatusNotice as="p" tone="info" className="sess-notice" role="status">
               {interfaceCopy('请选择已授权的可用模型后发送。')}
               <ControlButton
                 className="sess-text-button"
@@ -2475,7 +2481,7 @@ export default function SessionComposerAdapter({
               >
                 {interfaceCopy('重新读取模型')}
               </ControlButton>
-            </p>
+            </StatusNotice>
           ) : null}
           {notice ||
           skillLaunchBlocked ||
@@ -2487,12 +2493,12 @@ export default function SessionComposerAdapter({
           installedAgents.error ? (
             <div className="sess-composer-notices">
               {notice ? (
-                <p className="sess-notice" role="alert">
+                <StatusNotice as="p" tone="error" className="sess-notice" role="alert">
                   {notice}
-                </p>
+                </StatusNotice>
               ) : null}
               {skillLaunchBlocked ? (
-                <p className="sess-notice" role="alert">
+                <StatusNotice as="p" tone="error" className="sess-notice" role="alert">
                   {interfaceCopy('最多选择 8 项技能；请先移除部分选择，再重试添加。')}
                   <ControlButton
                     htmlType="button"
@@ -2515,10 +2521,10 @@ export default function SessionComposerAdapter({
                   >
                     {interfaceCopy('不添加')}
                   </ControlButton>
-                </p>
+                </StatusNotice>
               ) : null}
               {skillCompositionChanged ? (
-                <p className="sess-notice" role="alert">
+                <StatusNotice as="p" tone="error" className="sess-notice" role="alert">
                   {interfaceCopy('已安装的技能组合发生变化，请更新选择。')}
                   {skillChoices
                     .filter((skill) =>
@@ -2541,29 +2547,29 @@ export default function SessionComposerAdapter({
                         {interfaceCopy('更新选择')} · {skill.name}
                       </ControlButton>
                     ))}
-                </p>
+                </StatusNotice>
               ) : null}
               {skillDrift && selectedSkills.length ? (
-                <p className="sess-notice" role="alert">
+                <StatusNotice as="p" tone="warning" className="sess-notice" role="alert">
                   {interfaceCopy('所选技能暂不可用，请检查安装状态或移除后发送')}
-                </p>
+                </StatusNotice>
               ) : null}
               {!skillDrift && skillVersionUpdated ? (
-                <p className="sess-notice" data-tone="info">
+                <StatusNotice as="p" tone="info" className="sess-notice" data-tone="info">
                   {interfaceCopy(
                     selectedSkills.some((pin) => pin.storeInstallationRevisionId)
                       ? '技能已更新，固定选择保留所选版本。'
                       : '技能已更新，新任务使用当前安装版本。'
                   )}
-                </p>
+                </StatusNotice>
               ) : null}
               {runtimeModeDrift ? (
-                <p className="sess-notice" role="alert">
+                <StatusNotice as="p" tone="error" className="sess-notice" role="alert">
                   {interfaceCopy('所选执行机制已变更，请重新选择')}
-                </p>
+                </StatusNotice>
               ) : null}
               {agents.error || installedAgents.error ? (
-                <p className="sess-notice" role="alert">
+                <StatusNotice as="p" tone="error" className="sess-notice" role="alert">
                   {interfaceCopy('智能体目录加载失败。')}
                   <ControlButton
                     htmlType="button"
@@ -2575,7 +2581,7 @@ export default function SessionComposerAdapter({
                   >
                     {interfaceCopy('重试')}
                   </ControlButton>
-                </p>
+                </StatusNotice>
               ) : null}
             </div>
           ) : null}
@@ -2900,7 +2906,13 @@ export default function SessionComposerAdapter({
                 : draftAdvice
                   ? interfaceCopy('输入草稿修改要求…')
                   : locked
-                    ? interfaceCopy('当前会话不可发送')
+                    ? interfaceCopy(
+                        remoteSession &&
+                          session.state.session?.remoteAccess &&
+                          !session.state.session.remoteAccess.actions.includes('input.submit')
+                          ? '此会话为只读'
+                          : '当前会话不可发送'
+                      )
                     : sendMode === 'steer'
                       ? interfaceCopy('补充当前任务…')
                       : interfaceCopy('输入消息或任务…')
@@ -3068,7 +3080,11 @@ export default function SessionComposerAdapter({
               }
             }}
           />
-          {mobileMedia.error ? <p role="alert">{mobileMedia.error}</p> : null}
+          {mobileMedia.error ? (
+            <StatusNotice as="p" tone="error" role="alert">
+              {mobileMedia.error}
+            </StatusNotice>
+          ) : null}
           {previewAttachment ? (
             <SessionAttachmentPreview
               purpose="input"

@@ -1,5 +1,6 @@
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { Alert, Popconfirm as AntPopconfirm, type PopconfirmProps } from 'antd';
+import { Popconfirm as AntPopconfirm, type PopconfirmProps } from 'antd';
+import { Alert } from './Alert';
 import { useRef, useState } from 'react';
 import { Modal } from './Overlays';
 

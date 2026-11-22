@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Check, ChevronRight, MessageSquareText, Plus } from 'lucide-react';
@@ -151,6 +152,7 @@ export function DefaultModelSetup({
         <div className="default-model-toolbar">
           {(rows.length > 6 || search) && (
             <UnifiedSearchInput
+              className="default-model-search"
               value={search}
               onChange={setSearch}
               placeholder={interfaceCopy('搜索模型或供应商')}
@@ -170,7 +172,7 @@ export function DefaultModelSetup({
         </div>
       )}
       {readError && (
-        <div className="default-model-read-error" role="alert">
+        <StatusNotice as="div" tone="error" className="default-model-read-error" role="alert">
           <span>
             {models.isError
               ? interfaceCopy('模型目录读取失败，请刷新后重试。')
@@ -184,10 +186,10 @@ export function DefaultModelSetup({
           >
             {interfaceCopy('重试')}
           </Button>
-        </div>
+        </StatusNotice>
       )}
       {brokenDefault && !defaults.isError && (
-        <p role="status">
+        <StatusNotice as="p" tone="warning" role="status">
           {interfaceCopy('默认模型暂不可用')}
           {' · '}
           {prior.startsWith('connected/') ? (
@@ -199,7 +201,7 @@ export function DefaultModelSetup({
               {interfaceCopy('管理模型服务')}
             </Link>
           )}
-        </p>
+        </StatusNotice>
       )}
       {(connecting || step === 'choose') && (
         <div className="default-model-connection" hidden={!connecting}>
@@ -235,7 +237,9 @@ export function DefaultModelSetup({
             {initialModelId &&
               models.isSuccess &&
               !rows.some((row) => row.id === initialModelId) && (
-                <p role="status">{interfaceCopy('所选模型当前不可用，请重新选择。')}</p>
+                <StatusNotice as="p" tone="warning" role="status">
+                  {interfaceCopy('所选模型当前不可用，请重新选择。')}
+                </StatusNotice>
               )}
             {rows.length > 0 && (
               <>
@@ -311,10 +315,18 @@ export function DefaultModelSetup({
                     );
                   })}
                 </ul>
-                {!visible.length && <p role="status">{interfaceCopy('没有匹配的模型')}</p>}
+                {!visible.length && (
+                  <StatusNotice as="p" tone="info" role="status">
+                    {interfaceCopy('没有匹配的模型')}
+                  </StatusNotice>
+                )}
               </>
             )}
-            {actionError && <p role="alert">{actionError}</p>}
+            {actionError && (
+              <StatusNotice as="p" tone="error" role="alert">
+                {actionError}
+              </StatusNotice>
+            )}
             {inline && empty && (
               <div className="default-model-empty">
                 <MessageSquareText size={24} aria-hidden />

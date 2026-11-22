@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useState } from 'react';
@@ -90,7 +91,11 @@ export function ProjectFolderSettings({
               </ConfirmActionButton>
             ) : null}
           </div>
-          {error ? <p role="alert">{error}</p> : null}
+          {error ? (
+            <StatusNotice as="p" tone="error" role="alert">
+              {error}
+            </StatusNotice>
+          ) : null}
         </div>
       ) : !project.localFolder ? (
         <ContentState
@@ -121,7 +126,11 @@ export function ProjectFolderSettings({
             {project.localFolder ? (
               <p className="sess-project-folder-path">{project.localFolder.path}</p>
             ) : null}
-            {error ? <p role="alert">{error}</p> : null}
+            {error ? (
+              <StatusNotice as="p" tone="error" role="alert">
+                {error}
+              </StatusNotice>
+            ) : null}
           </div>
           <div className="sess-project-folder-actions">
             {project.localFolder ? (
@@ -145,7 +154,11 @@ export function ProjectFolderSettings({
           </div>
         </section>
       )}
-      {!compact && !project.localFolder && error ? <p role="alert">{error}</p> : null}
+      {!compact && !project.localFolder && error ? (
+        <StatusNotice as="p" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      ) : null}
       <Modal
         title={project.localFolder ? interfaceCopy('更换关联文件夹') : interfaceCopy('关联文件夹')}
         overlaySize="compact"
@@ -166,7 +179,11 @@ export function ProjectFolderSettings({
             '保存后，本项目的后续会话与文件操作将使用此文件夹。已有文件不会搬移或删除。'
           )}
         </p>
-        {error ? <p role="alert">{error}</p> : null}
+        {error ? (
+          <StatusNotice as="p" tone="error" role="alert">
+            {error}
+          </StatusNotice>
+        ) : null}
       </Modal>
     </>
   );

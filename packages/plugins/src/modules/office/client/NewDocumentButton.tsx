@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Plus } from 'lucide-react';
@@ -198,14 +199,18 @@ export function NewDocumentButton({
         <p>
           {interfaceCopy('位置')}：{folderLabel || interfaceCopy('会话产物')}
         </p>
-        {loading && <p role="status">{interfaceCopy('正在加载文档格式…')}</p>}
+        {loading && (
+          <StatusNotice as="p" tone="loading" role="status">
+            {interfaceCopy('正在加载文档格式…')}
+          </StatusNotice>
+        )}
         {error && (
-          <p role="alert">
+          <StatusNotice as="p" tone="error" role="alert">
             {error}
             {pending.current?.uncertain &&
               !pending.current.entry &&
               interfaceCopy(' 创建结果尚未确认，重试将恢复本次文档。')}
-          </p>
+          </StatusNotice>
         )}
         {!loading && !formats.length && (
           <Button onClick={() => void load()}>{interfaceCopy('重试')}</Button>

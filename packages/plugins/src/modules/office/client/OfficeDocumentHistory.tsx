@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { TextInput } from '@keeco/components/basic/TextFields';
@@ -180,7 +181,11 @@ function OfficeRevisionComparison({ document, dirty, onClose }: Props) {
               </ControlButton>
             ) : null}
           </form>
-          {formError ? <p role="alert">{formError}</p> : null}
+          {formError ? (
+            <StatusNotice as="p" tone="error" role="alert">
+              {formError}
+            </StatusNotice>
+          ) : null}
           {dirty ? (
             <p>
               {interfaceCopy(
@@ -189,20 +194,20 @@ function OfficeRevisionComparison({ document, dirty, onClose }: Props) {
             </p>
           ) : null}
           {loading ? (
-            <p role="status">
+            <StatusNotice as="p" tone="loading" role="status">
               {interfaceCopy('正在读取 v')}
               {pair.before}
               {interfaceCopy(' 和 v')}
               {pair.after}…
-            </p>
+            </StatusNotice>
           ) : null}
           {visible?.error ? (
-            <div role="alert">
+            <StatusNotice as="div" tone="error" role="alert">
               <p>{visible.error}</p>
               <ControlButton htmlType="button" onClick={() => setRetry((value) => value + 1)}>
                 {interfaceCopy('重试保存记录对比')}
               </ControlButton>
-            </div>
+            </StatusNotice>
           ) : null}
           {visible?.before && visible.after ? (
             <div className="office-document-history-content">

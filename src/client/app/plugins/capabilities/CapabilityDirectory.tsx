@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { localizedAsset, type AssetLocalization } from '@keeco/contracts';
 import { useTranslation } from 'react-i18next';
@@ -155,10 +156,10 @@ export function CapabilityDetails({
         )}
       </header>
       {capability.unavailableReason && (
-        <section className="cap-detail-section" role="status">
+        <StatusNotice as="section" tone="warning" className="cap-detail-section" role="status">
           <h3>{interfaceCopy('当前不可用')}</h3>
           <p>{capability.unavailableReason}</p>
-        </section>
+        </StatusNotice>
       )}
       <section className="cap-detail-section">
         <h3>{interfaceCopy('权限范围')}</h3>
@@ -282,10 +283,10 @@ export function CapabilityDirectory<T extends CapabilityItem>({
       )}
       <div className="cap-directory-main">
         {scoped ? null : search ? (
-          <span className="cap-search-announcement" role="status">
+          <StatusNotice as="span" tone="info" className="cap-search-announcement" role="status">
             {filtered.length}
             {interfaceCopy(' 项能力')}
-          </span>
+          </StatusNotice>
         ) : (
           <div className="cap-directory-search">
             <UnifiedSearchInput
@@ -296,10 +297,10 @@ export function CapabilityDirectory<T extends CapabilityItem>({
               value={query}
               onChange={(e) => setQuery(e)}
             />
-            <span role="status">
+            <StatusNotice as="span" tone="info" role="status">
               {filtered.length}
               {interfaceCopy(' 项能力')}
-            </span>
+            </StatusNotice>
           </div>
         )}
         <div

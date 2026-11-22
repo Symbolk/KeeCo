@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useState } from 'react';
 import { ArrowDownToLine, ExternalLink } from 'lucide-react';
 import { desktopDownloadRoot } from '@keeco/contracts/download-publisher';
@@ -67,16 +68,16 @@ function PlatformOptions({
   const needsCatalog = !mobile || !publisher;
   if (needsCatalog && loading)
     return (
-      <p className="workspace-download-status" role="status">
+      <StatusNotice as="p" tone="loading" className="workspace-download-status" role="status">
         {interfaceCopy('正在获取可用版本…')}
-      </p>
+      </StatusNotice>
     );
   if (needsCatalog && failed)
     return (
       <>
-        <p className="workspace-download-status" role="alert">
+        <StatusNotice as="p" tone="warning" className="workspace-download-status" role="alert">
           {interfaceCopy('暂时无法获取下载链接。')}
-        </p>
+        </StatusNotice>
         <SidebarMenuButton
           role="menuitem"
           onClick={(event) => {
@@ -124,9 +125,9 @@ function PlatformOptions({
   const packages = downloads.filter((item) => item.platform === platform);
   if (!packages.length)
     return (
-      <p className="workspace-download-status" role="status">
+      <StatusNotice as="p" tone="info" className="workspace-download-status" role="status">
         {interfaceCopy('暂未提供')}
-      </p>
+      </StatusNotice>
     );
   return packages.map((item) => {
     const arch = downloadArchLabel(item);

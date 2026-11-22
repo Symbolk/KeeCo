@@ -266,6 +266,37 @@ describe('mobile native transport activation', () => {
     expect(await handleMobileNativeApiRequest('GET', '/assets/app.js')).toBeNull();
   });
 
+  it('preserves device enumeration and targeted directory reads through the native bridge', async () => {
+    const { calls } = installCarrier((call, key) =>
+      call.operation === 'host.describe'
+        ? describeResult(key, READY_CAPABILITIES)
+        : resultEnvelope(key, { groups: [] })
+    );
+    const deviceId = '019a1234-0000-7000-8000-000000000201';
+    for (const input of [{ devicesOnly: true }, { deviceId }, { deviceId, kee: true }]) {
+      const response = await handleMobileNativeApiRequest(
+        'POST',
+        '/api/v1/connectors/devices/lan/sessions-list',
+        undefined,
+        input
+      );
+      expect(response?.status).toBe(200);
+      expect(calls.filter((call) => call.operation === 'peer.command').at(-1)?.payload).toEqual({
+        action: 'sessions-list',
+        input
+      });
+    }
+    const count = calls.length;
+    const invalid = await handleMobileNativeApiRequest(
+      'POST',
+      '/api/v1/connectors/devices/lan/sessions-list',
+      undefined,
+      { deviceId: 'wrong', accountId: deviceId }
+    );
+    expect(invalid?.status).toBe(503);
+    expect(calls.length).toBe(count);
+  });
+
   it('re-reads the carrier every call: absence is never cached, reappearance is honored', async () => {
     installCarrier((call, key) =>
       call.operation === 'owner.current' ? resultEnvelope(key, ownerView) : describeResult(key)
@@ -369,6 +400,8 @@ describe('mapped trusted-owner paths', () => {
     expect(response?.status).toBe(200);
     const me = (await response?.json()) as Record<string, unknown>;
     expect(me['ownerId']).toBe(ownerView.ownerId);
+    expect(me['unavailableFeatures']).toContain('interactionResources');
+    expect(me['unavailableFeatures']).toContain('userTerminals');
     expect(me).not.toHaveProperty('accountId');
     expect(me).not.toHaveProperty('email');
     expect(me['scope']).toEqual({

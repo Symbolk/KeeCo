@@ -82,7 +82,7 @@
   flex-wrap: wrap;
   gap: var(--keeco-space-2);
 }
-.default-model-toolbar > .tm-search-input {
+.default-model-search {
   flex: 1;
   min-width: 12rem;
 }
@@ -252,15 +252,6 @@
     grid-column: 2;
     justify-self: end;
   }
-}
-/* The apply action stays in the tab order; it is revealed by pointer or keyboard focus. */
-@media (hover: hover) {
-  .default-model-row:not(:hover):not(:focus-within):not([data-checking]) .default-model-apply {
-    opacity: 0;
-  }
-}
-.default-model-apply {
-  transition: opacity 0.16s ease;
 }
 .default-model-empty {
   display: grid;

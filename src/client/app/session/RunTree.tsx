@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { BranchEvidence } from './ExecutionRelation';
 import { ApprovalResult } from '../genui/ApprovalResult';
 import { localizedAssetField, projectFileActivity } from '@keeco/contracts';
@@ -179,9 +180,9 @@ function ToolCallTree({
                   <dd style={{ overflowWrap: 'anywhere' }}>{snapshot.digest}</dd>
                 </dl>
               ) : (
-                <p className="sess-notice-item">
+                <StatusNotice as="p" tone="warning" className="sess-notice-item">
                   {interfaceCopy('此历史记录未保存内容快照，无法核验加载内容。')}
-                </p>
+                </StatusNotice>
               )}
             </div>
           ) : null}
@@ -361,12 +362,12 @@ function ToolCallTree({
               {view.surfaceActions?.length ? (
                 <section aria-label={interfaceCopy('界面操作')}>
                   {view.surfaceActions.map((action, index) => (
-                    <p key={index} className="sess-tool-empty">
+                    <StatusNotice as="p" tone="info" key={index} className="sess-tool-empty">
                       {action.label}
                       {action.ttlMs === undefined
                         ? ''
                         : interfaceCopy(' · 有效期 {{v0}} 秒', { v0: action.ttlMs / 1000 })}
-                    </p>
+                    </StatusNotice>
                   ))}
                 </section>
               ) : null}
@@ -382,18 +383,30 @@ function ToolCallTree({
               errorText === undefined &&
               !view.rowDisplay?.facts &&
               !view.surfaceStreams?.length ? (
-                <p className="sess-tool-empty">
+                <StatusNotice
+                  as="p"
+                  tone={
+                    pending
+                      ? 'info'
+                      : view.status === 'succeeded'
+                        ? summaryOnly
+                          ? 'success'
+                          : 'info'
+                        : 'info'
+                  }
+                  className="sess-tool-empty"
+                >
                   {pending
                     ? interfaceCopy('等待确认后继续执行')
                     : view.status === 'succeeded'
                       ? interfaceCopy(summaryOnly ? '已完成' : '执行完成，无输出')
                       : statusLabel}
-                </p>
+                </StatusNotice>
               ) : null}
               {view.truncated ? (
-                <p className="sess-tool-empty">
+                <StatusNotice as="p" tone="info" className="sess-tool-empty">
                   {interfaceCopy('部分调用内容已截断，已保存记录可能不完整。')}
-                </p>
+                </StatusNotice>
               ) : null}
             </ToolBody>
           )}

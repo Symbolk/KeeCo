@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
   ConnectAccountRow,
   PluginAccountRow
@@ -93,19 +94,25 @@ export function CommunityAuthorization({
           </span>
           <div className="community-identity-copy">
             <h3>{status.account?.username ?? copy('关联灵玑社区账号')}</h3>
-            <p role="status">{identityStatus}</p>
+            <StatusNotice as="p" tone="info" role="status">
+              {identityStatus}
+            </StatusNotice>
           </div>
         </div>
       )}
       <div className="community-account-body">
         {status.authorizationNotice && (
-          <p role="status">
+          <StatusNotice
+            as="p"
+            tone={status.authorizationNotice === 'denied' ? 'info' : 'warning'}
+            role="status"
+          >
             {copy(
               status.authorizationNotice === 'denied'
                 ? '你已拒绝本次授权。'
                 : '授权请求已过期，请重新发起。'
             )}
-          </p>
+          </StatusNotice>
         )}
         {expires && (
           <p>
@@ -154,8 +161,16 @@ export function CommunityAuthorization({
             </Button>
           )}
         </div>
-        {!status.credentialStorage && <p role="alert">{copy('凭据库尚未就绪。')}</p>}
-        {launch.isError && <p role="alert">{launch.error.message}</p>}
+        {!status.credentialStorage && (
+          <StatusNotice as="p" tone="error" role="alert">
+            {copy('凭据库尚未就绪。')}
+          </StatusNotice>
+        )}
+        {launch.isError && (
+          <StatusNotice as="p" tone="error" role="alert">
+            {launch.error.message}
+          </StatusNotice>
+        )}
         {manage && (
           <>
             <dl className="community-facts">
@@ -176,7 +191,11 @@ export function CommunityAuthorization({
                 {copy('断开连接')}
               </Button>
             </div>
-            {disconnect.isError && <p role="alert">{disconnect.error.message}</p>}
+            {disconnect.isError && (
+              <StatusNotice as="p" tone="error" role="alert">
+                {disconnect.error.message}
+              </StatusNotice>
+            )}
           </>
         )}
       </div>

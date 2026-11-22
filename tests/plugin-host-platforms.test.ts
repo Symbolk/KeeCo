@@ -25,16 +25,16 @@ it('admits only manifest-declared mobile systems, independently of the mobile ru
   expect(supportsHostPlatform(device, 'android')).toBe(true);
   expect(supportsHostPlatform(device, 'ios')).toBe(false);
   expect(supportsHostPlatform(device, 'mobile')).toBe(false);
-  const files = await readHostBundle('files');
+  const directory = await readHostBundle('directory');
   for (const platform of ['ios', 'android', 'mobile', 'win32', 'darwin', 'linux', 'web'])
-    expect(supportsHostPlatform(files, platform), platform).toBe(true);
+    expect(supportsHostPlatform(directory, platform), platform).toBe(true);
   const unsupported = await readHostBundle('whiteboard');
   expect(supportsHostPlatform({ ...unsupported, platforms: ['mobile'] }, 'ios')).toBe(false);
   expect(supportsHostPlatform({ ...unsupported, platforms: ['mobile'] }, 'android')).toBe(false);
 });
 
 it('honors separate Windows and macOS declarations without bypassing the runtime family', async () => {
-  const bundle = await readHostBundle('files');
+  const bundle = await readHostBundle('directory');
   const declaration = releasePluginDeclaration(bundle.supply)!;
   const components = bundle.supply.components.map((component) => ({
     ...component,
@@ -73,7 +73,7 @@ it('does not register or list Android-only or desktop-only plugins on iOS', asyn
       async probe() {}
     });
     expect(registry.supports('computer')).toBe(false);
-    expect(registry.supports('files')).toBe(true);
+    expect(registry.supports('directory')).toBe(true);
     expect(
       composition.snapshot().find((row) => row.id === 'keeco-device-execution')?.registered
     ).toBe(false);
@@ -83,7 +83,7 @@ it('does not register or list Android-only or desktop-only plugins on iOS', asyn
     })) as {
       items: { package?: { key: string } }[];
     };
-    expect(result.items.some((row) => row.package?.key === '@keeco/plugins/files')).toBe(true);
+    expect(result.items.some((row) => row.package?.key === '@keeco/plugins/directory')).toBe(true);
     for (const key of ['computer', 'whiteboard', 'feishu'])
       expect(result.items.some((row) => row.package?.key === '@keeco/plugins/' + key)).toBe(false);
   } finally {

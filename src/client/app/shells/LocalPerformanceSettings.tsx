@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
@@ -316,9 +317,9 @@ export function LocalPerformanceSettings() {
             </p>
           )}
           {clearCaches.isError && (
-            <p className="local-performance-status" role="alert">
+            <StatusNotice as="p" tone="error" className="local-performance-status" role="alert">
               {interfaceCopy('缓存未完全清理，请重试。')}
-            </p>
+            </StatusNotice>
           )}
           {clearCaches.isSuccess && (
             <p className="local-performance-status" role="status">

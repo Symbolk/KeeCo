@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { TextInput } from '@keeco/components/basic/TextFields';
 import { Button as TextButton, OutlineButton, Dropdown } from '@keeco/components/basic';
@@ -596,7 +597,9 @@ export function OfficeWordTools({
                 ? block.outlineLevel < 9
                 : /^(Title|Heading[1-6])$/i.test(block.style ?? '')
             ) ? (
-              <p>{interfaceCopy('暂无目录。将段落设为标题样式后，会在这里显示。')}</p>
+              <StatusNotice as="p" tone="neutral">
+                {interfaceCopy('暂无目录。将段落设为标题样式后，会在这里显示。')}
+              </StatusNotice>
             ) : null}
             {blocks
               .filter((block) =>
@@ -667,12 +670,20 @@ export function OfficeWordTools({
               {matchCount}
             </TextButton>
             {session.dirty ? (
-              <span role="status">{interfaceCopy('请先保存当前段落草稿')}</span>
+              <StatusNotice as="span" tone="info" role="status">
+                {interfaceCopy('请先保存当前段落草稿')}
+              </StatusNotice>
             ) : null}
             {unsafeMatch ? (
-              <span role="status">{interfaceCopy('包含不可安全替换或未完整读取的段落')}</span>
+              <StatusNotice as="span" tone="info" role="status">
+                {interfaceCopy('包含不可安全替换或未完整读取的段落')}
+              </StatusNotice>
             ) : null}
-            {notice ? <span role="status">{notice}</span> : null}
+            {notice ? (
+              <StatusNotice as="span" tone="info" role="status">
+                {notice}
+              </StatusNotice>
+            ) : null}
             {matches.map((block) => (
               <TextButton
                 autoInsertSpace={false}

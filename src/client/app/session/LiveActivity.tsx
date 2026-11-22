@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { isModelOrigin, type ModelOrigin } from '@keeco/contracts';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { interfaceLocale } from '@keeco/shared/interfaceLocale';
@@ -197,7 +198,7 @@ export function TurnLiveStatus({
   return (
     <div className="sess-live" data-kind={live.kind} data-task-status={status}>
       <span className="sess-live-dot" aria-hidden />
-      <span role="status" className="sess-live-text">
+      <StatusNotice as="span" tone="loading" role="status" className="sess-live-text">
         <span className="sess-live-label">
           {interfaceCopy(
             live.kind === 'continuing'
@@ -221,7 +222,7 @@ export function TurnLiveStatus({
                             : presentCall(live.item.payload).label
           )}
         </span>
-      </span>
+      </StatusNotice>
       {status !== 'waiting' && <LiveElapsed startedAt={startedAt} />}
       {!compact && <ModelOriginMark origin={modelOrigin} enterpriseProvided={enterpriseProvided} />}
       {!compact && modelName ? <span className="sess-live-model">{modelName}</span> : null}

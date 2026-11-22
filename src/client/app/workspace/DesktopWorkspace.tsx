@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { authSubjectId } from '@keeco/shared/auth/subject';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { Activity, Suspense, useCallback, useEffect, useRef, useState } from 'react';
@@ -185,9 +186,9 @@ function SurfacePanel({
         >
           <Suspense
             fallback={
-              <p className="unified-loading" role="status">
+              <StatusNotice as="p" tone="loading" className="unified-loading" role="status">
                 {interfaceCopy('正在打开…')}
-              </p>
+              </StatusNotice>
             }
           >
             {home ? (

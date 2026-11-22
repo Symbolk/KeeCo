@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useEffect, useRef, useState } from 'react';
@@ -132,11 +133,21 @@ export function RepositoryIntegrateDialog({
         <p className="repository-integrate-source">
           {reference.owner}/{reference.repo} · {reference.branch}
         </p>
-        {loading && <p role="status">{interfaceCopy('正在核对项目分支、文件和合入范围…')}</p>}
-        {error && <p role="alert">{error}</p>}
+        {loading && (
+          <StatusNotice as="p" tone="loading" role="status">
+            {interfaceCopy('正在核对项目分支、文件和合入范围…')}
+          </StatusNotice>
+        )}
+        {error && (
+          <StatusNotice as="p" tone="error" role="alert">
+            {error}
+          </StatusNotice>
+        )}
         {result ? (
           <>
-            <p role="status">{result.notice}</p>
+            <StatusNotice as="p" tone="info" role="status">
+              {result.notice}
+            </StatusNotice>
             {workspace && (
               <Button
                 onClick={() => {
@@ -155,7 +166,18 @@ export function RepositoryIntegrateDialog({
               {review.localBranch ?? interfaceCopy('未选择')} · {review.localCommit?.slice(0, 10)} →{' '}
               {review.remoteCommit.slice(0, 10)}
             </p>
-            <p>
+            <StatusNotice
+              as="p"
+              tone={
+                review.mode === 'fast-forward'
+                  ? 'info'
+                  : review.mode === 'merge'
+                    ? 'info'
+                    : review.mode === 'current'
+                      ? 'info'
+                      : 'warning'
+              }
+            >
               {review.mode === 'fast-forward'
                 ? interfaceCopy('将项目分支快进到此远端提交，同时更新工作文件。')
                 : review.mode === 'merge'
@@ -165,7 +187,7 @@ export function RepositoryIntegrateDialog({
                   : review.mode === 'current'
                     ? interfaceCopy('项目已包含此远端提交。')
                     : interfaceCopy('当前无法合入。')}
-            </p>
+            </StatusNotice>
             <Disclosure>
               <Disclosure.Summary>
                 {interfaceCopy('查看 ')}
@@ -178,7 +200,9 @@ export function RepositoryIntegrateDialog({
               </ul>
             </Disclosure>
             {review.unavailableReason ? (
-              <p role="alert">{review.unavailableReason}</p>
+              <StatusNotice as="p" tone="warning" role="alert">
+                {review.unavailableReason}
+              </StatusNotice>
             ) : (
               review.mode !== 'current' && (
                 <>

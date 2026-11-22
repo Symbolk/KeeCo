@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useQuery } from '@tanstack/react-query';
 import { apiGet } from '@keeco/shared/api';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -118,13 +119,21 @@ export function TodoHomeSection({ active = true }: { active?: boolean }) {
             })
           }
         />
-        {enabled && calendar.isPending && <p role="status">正在读取日程…</p>}
-        {calendar.isError && (
-          <p role="alert">
-            日程读取失败<Button onClick={() => void calendar.refetch()}>重试</Button>
-          </p>
+        {enabled && calendar.isPending && (
+          <StatusNotice as="p" tone="loading" role="status">
+            正在读取日程…
+          </StatusNotice>
         )}
-        {calendar.isSuccess && !dayOccurrences.length && <p>暂无日程</p>}
+        {calendar.isError && (
+          <StatusNotice as="p" tone="error" role="alert">
+            日程读取失败<Button onClick={() => void calendar.refetch()}>重试</Button>
+          </StatusNotice>
+        )}
+        {calendar.isSuccess && !dayOccurrences.length && (
+          <StatusNotice as="p" tone="neutral">
+            暂无日程
+          </StatusNotice>
+        )}
         {dayOccurrences.map(({ event, members }) => (
           <MeetingAgendaCard
             key={event.id}

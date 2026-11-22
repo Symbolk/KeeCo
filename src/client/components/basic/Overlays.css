@@ -275,3 +275,28 @@
   width: fit-content;
   margin-inline-start: auto;
 }
+
+.keeco-overlay-bottom-sheet .ant-drawer-section {
+  border-radius: calc(2 * var(--keeco-radius-card)) calc(2 * var(--keeco-radius-card)) 0 0;
+  overflow: hidden;
+  max-height: 90dvh;
+}
+.keeco-overlay-bottom-sheet .ant-drawer-header {
+  padding: var(--keeco-space-4);
+}
+.keeco-overlay-bottom-sheet .ant-drawer-body {
+  padding-bottom: max(var(--keeco-space-4), env(safe-area-inset-bottom));
+}
+.keeco-overlay-bottom-sheet.keeco-overlay-canvas .ant-drawer-body {
+  padding: 0 0 env(safe-area-inset-bottom);
+}
+.keeco-overlay-bottom-sheet .ant-drawer-close {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0;
+  font-size: 24px;
+}
+.keeco-overlay-bottom-sheet .ant-drawer-close svg {
+  width: 24px;
+  height: 24px;
+}

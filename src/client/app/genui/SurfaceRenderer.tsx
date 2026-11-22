@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { SessionVersionCompare } from './SessionVersionCompare';
 import { localizedAssetField } from '@keeco/contracts';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
@@ -497,7 +498,9 @@ function SurfaceContents({
                         />
                       )}
                       {fieldErrors[field.key] || field.help ? (
-                        <span
+                        <StatusNotice
+                          as="span"
+                          tone={fieldErrors[field.key] ? 'error' : 'info'}
                           id={`${fieldId}-help`}
                           className={
                             fieldErrors[field.key]
@@ -506,7 +509,7 @@ function SurfaceContents({
                           }
                         >
                           {fieldErrors[field.key] || field.help}
-                        </span>
+                        </StatusNotice>
                       ) : null}
                     </div>
                   );
@@ -532,12 +535,14 @@ function SurfaceContents({
         }
       })}
       {notice ? (
-        <p
+        <StatusNotice
+          as="p"
+          tone={noticeRole === 'alert' ? 'error' : 'success'}
           className={noticeRole === 'status' ? 'sess-surface-status' : 'sess-notice'}
           role={noticeRole}
         >
           {notice}
-        </p>
+        </StatusNotice>
       ) : null}
       {view.actions.length > 0 &&
       !view.components.some((component) => component.component === 'a2ui') ? (

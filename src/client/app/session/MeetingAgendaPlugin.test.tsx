@@ -133,7 +133,10 @@ it('does not query or mount agenda contributions when the host has no agenda own
 });
 
 it('preserves a real failure from an installed agenda owner', async () => {
-  state.get.mockRejectedValue(new Error('日程来源访问被拒绝'));
+  state.get.mockImplementation(async (path: string) => {
+    if (path.endsWith('/capability')) return { meetingSession: true };
+    throw new Error('日程来源访问被拒绝');
+  });
   render(
     <MemoryRouter>
       <MeetingAgendaHandoff subjectId="account-one" sessionId="session-one" meeting={meeting} />
@@ -141,6 +144,19 @@ it('preserves a real failure from an installed agenda owner', async () => {
   );
   expect((await screen.findByRole('alert')).textContent).toContain('日程来源访问被拒绝');
   expect(state.get).toHaveBeenCalledWith('/api/v1/meeting-agenda/sessions/session-one');
+});
+
+it('does not read a meeting binding when the agenda host only provides personal events', async () => {
+  state.get.mockResolvedValue({ available: true, meetingSession: false });
+  const view = render(
+    <MemoryRouter>
+      <MeetingAgendaHandoff subjectId="account-one" sessionId="session-one" meeting={meeting} />
+    </MemoryRouter>
+  );
+  await waitFor(() => expect(state.get).toHaveBeenCalledWith('/api/v1/meeting-agenda/capability'));
+  await act(async () => {});
+  expect(state.get).toHaveBeenCalledOnce();
+  expect(view.container.textContent).toBe('');
 });
 
 it('preserves the selected range, calendar and event when opening the native agenda project', async () => {

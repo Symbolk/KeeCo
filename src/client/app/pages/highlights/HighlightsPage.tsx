@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { spectrumIcons } from '@keeco/shared/icons/SpectrumIcon';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -126,7 +127,9 @@ export default function HighlightsPage() {
                     {!active.excerpt && !active.note && active.reason && <p>{active.reason}</p>}
                   </>
                 ) : (
-                  <p role="status">{interfaceCopy('原内容已无法打开')}</p>
+                  <StatusNotice as="p" tone="warning" role="status">
+                    {interfaceCopy('原内容已无法打开')}
+                  </StatusNotice>
                 )}
               </div>
               <div className="materials-detail-actions">
@@ -146,12 +149,12 @@ export default function HighlightsPage() {
                 )}
               </div>
               {actionError && (
-                <p role="alert" className="materials-detail-note">
+                <StatusNotice as="p" tone="error" role="alert" className="materials-detail-note">
                   {actionError}{' '}
                   <Button onClick={() => void unfavorite(active.id)}>
                     {interfaceCopy('重试')}
                   </Button>
-                </p>
+                </StatusNotice>
               )}
             </>
           )

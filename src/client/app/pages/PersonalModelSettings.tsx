@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { fetchSpeechModels } from '@keeco/plugins/speech/client/api/asrStream';
 import { saveSpeechModel } from '@keeco/shared/api/speechModelPreference';
 import { useSpeechModelPreferenceKey } from '@keeco/shared/hooks/useSpeechModelPreferenceKey';
@@ -263,13 +264,21 @@ export function PersonalModelSettings({
                           row={usage.data.byModel?.find((row) => row.id === model.id)}
                         />
                       )}
-                      <span>
+                      <StatusNotice
+                        as="span"
+                        tone={
+                          model.status === 'disabled' ||
+                          (model.id === defaults.data?.defaultModelId && !defaults.data.available)
+                            ? 'warning'
+                            : 'info'
+                        }
+                      >
                         {model.id === defaults.data?.defaultModelId
                           ? interfaceCopy(defaults.data.available ? '默认模型' : '默认模型暂不可用')
                           : model.status === 'disabled'
                             ? interfaceCopy('已停用')
                             : ''}
-                      </span>
+                      </StatusNotice>
                     </div>
                     {!hasMobileNativeCarrier() &&
                       model.nativeProtocols?.includes('openai.audio.transcriptions') && (
@@ -356,7 +365,7 @@ export function PersonalModelSettings({
             <div className="personal-model-default-row">
               <div>
                 <span>{interfaceCopy('会话默认模型')}</span>
-                <strong>
+                <StatusNotice as="strong" tone="error">
                   {defaults.isError
                     ? interfaceCopy('读取失败')
                     : defaults.isPending
@@ -367,7 +376,7 @@ export function PersonalModelSettings({
                   !defaults.data?.available
                     ? ` · ${interfaceCopy('暂不可用')}`
                     : ''}
-                </strong>
+                </StatusNotice>
                 {defaults.data?.available && (
                   <span>{interfaceCopy(modelSourceLabel(defaults.data.modelAccessSource))}</span>
                 )}

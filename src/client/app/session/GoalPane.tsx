@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { ChoiceInput } from '@keeco/components/basic/SpecialFields';
 import { GoalCalendarDecision } from './GoalCalendarDecision';
 import { GoalCalendarBindings } from './GoalCalendarBindings';
@@ -319,11 +320,15 @@ function GoalPaneContent({
           {interfaceCopy('刷新状态')}
         </ControlButton>
       </header>
-      {loading ? <p role="status">{interfaceCopy('正在读取目标…')}</p> : null}
+      {loading ? (
+        <StatusNotice as="p" tone="loading" role="status">
+          {interfaceCopy('正在读取目标…')}
+        </StatusNotice>
+      ) : null}
       {!loading && !goals.length && !error ? (
-        <p className="sess-goal-empty">
+        <StatusNotice as="p" tone="neutral" className="sess-goal-empty">
           {interfaceCopy('还没有持续目标。写下结果要求，再设置续行预算。')}
-        </p>
+        </StatusNotice>
       ) : null}
       {goals.map((goal) => (
         <article key={goal.id} className="sess-goal-card">
@@ -337,7 +342,7 @@ function GoalPaneContent({
                   : statusLabels[goal.status]}
             </span>
           </div>
-          <p className="sess-goal-schedule">
+          <StatusNotice as="p" tone="loading" className="sess-goal-schedule">
             {goal.status === 'active' && goal.authorization?.calendarDecision?.phase === 'admitted'
               ? '改期正在执行，等候执行回执。'
               : goal.status === 'active' &&
@@ -351,11 +356,11 @@ function GoalPaneContent({
             {goal.status === 'budget_exhausted'
               ? interfaceCopy('预算限制已停止继续推进，目标尚未完成。')
               : null}
-          </p>
+          </StatusNotice>
           {goal.status === 'paused' && goalAttentionText(goal.attention) ? (
-            <p className="sess-goal-attention" role="status">
+            <StatusNotice as="p" tone="info" className="sess-goal-attention" role="status">
               {goalAttentionText(goal.attention)}
-            </p>
+            </StatusNotice>
           ) : null}
           {!remote &&
             goal.attention?.reason === 'calendar_conflict' &&
@@ -380,7 +385,9 @@ function GoalPaneContent({
               />
             )}
           {goal.authorization?.calendarDecision?.phase === 'applied' && (
-            <p role="status">所选日程已改期。</p>
+            <StatusNotice as="p" tone="info" role="status">
+              所选日程已改期。
+            </StatusNotice>
           )}
           {goal.status === 'complete' ? <GoalCompletion completion={goal.completion} /> : null}
           {companion && canWrite && (
@@ -434,7 +441,9 @@ function GoalPaneContent({
                   <p>{interfaceCopy('下一次调用须有足够的输入与输出预留额度。')}</p>
                 </>
               ) : (
-                <p role="status">{interfaceCopy('用量暂不可用，请刷新重试。')}</p>
+                <StatusNotice as="p" tone="warning" role="status">
+                  {interfaceCopy('用量暂不可用，请刷新重试。')}
+                </StatusNotice>
               )}
             </div>
           ) : null}
@@ -493,13 +502,13 @@ function GoalPaneContent({
         >
           <h2>{interfaceCopy('新目标')}</h2>
           {paused ? (
-            <p role="status">
+            <StatusNotice as="p" tone="info" role="status">
               {interfaceCopy(
                 companion
                   ? '保存并启用持续推进后可开启目标。'
                   : '会话已暂停，继续会话后可开启目标。'
               )}
-            </p>
+            </StatusNotice>
           ) : null}
           {watchAvailable && !remote && !companion && role === 'owner' && (
             <ChoiceInput
@@ -606,7 +615,11 @@ function GoalPaneContent({
           </ControlButton>
         </form>
       ) : null}
-      {error ? <p role="alert">{error}</p> : null}
+      {error ? (
+        <StatusNotice as="p" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      ) : null}
     </section>
   );
 }

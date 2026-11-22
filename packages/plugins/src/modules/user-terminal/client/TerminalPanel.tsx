@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { useTranslation } from 'react-i18next';
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import { useEffect, useRef, useState } from 'react';
@@ -194,7 +195,7 @@ export default function TerminalPanel({
         }
         sequence.current = frame.sequence;
         if (frame.info.state === 'close-failed')
-          setError(interfaceCopy('结束进程尚未确认，请重试关闭标签页。'));
+          setError(interfaceCopy('结束进程尚未确认，请重试。'));
         if (!canceled && frame.info.state !== 'closed') timer = setTimeout(() => void poll(), 200);
       } catch (e) {
         if (!canceled) fail(e);
@@ -271,26 +272,26 @@ export default function TerminalPanel({
   return (
     <section className="workspace-terminal" aria-label={interfaceCopy('终端工作区')}>
       {status && (
-        <div className="workspace-terminal-status" role="status">
+        <StatusNotice as="div" tone="info" className="workspace-terminal-status" role="status">
           {status}
           {!writable && info?.state === 'running' && (
             <Button type="text" onClick={() => void takeover()}>
               {interfaceCopy('接管输入')}
             </Button>
           )}
-        </div>
+        </StatusNotice>
       )}
       {error && (
-        <p role="alert">
+        <StatusNotice as="p" tone="error" role="alert">
           {error}{' '}
           {unavailable ? (
-            interfaceCopy('请从新标签页新建终端。')
+            interfaceCopy('请在工作区新建终端。')
           ) : (
             <Button type="text" onClick={() => setRetry((n) => n + 1)}>
               {interfaceCopy('重新连接')}
             </Button>
           )}
-        </p>
+        </StatusNotice>
       )}
       <div
         ref={root}

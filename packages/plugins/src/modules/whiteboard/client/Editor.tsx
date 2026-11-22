@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import {
   FilePicker,
   ColorInput,
@@ -577,13 +578,19 @@ export default function WhiteboardEditor({
             加载更多
           </Button>
         )}
-        {library.loading && library.items.length > 0 && <p role="status">正在读取白板…</p>}
+        {library.loading && library.items.length > 0 && (
+          <StatusNotice as="p" tone="loading" role="status">
+            正在读取白板…
+          </StatusNotice>
+        )}
       </section>
     );
   if (!board || board.id !== boardId)
     return (
       <section className="wb-library">
-        <p role={error ? 'alert' : 'status'}>{error || '正在打开白板…'}</p>
+        <StatusNotice as="p" tone={error ? 'error' : 'info'} role={error ? 'alert' : 'status'}>
+          {error || '正在打开白板…'}
+        </StatusNotice>
       </section>
     );
   const historyActions = drawingHistory(board.operations);
@@ -806,7 +813,7 @@ export default function WhiteboardEditor({
         </form>
       )}
       {error && (
-        <div className="wb-error" role="alert">
+        <StatusNotice as="div" tone="error" className="wb-error" role="alert">
           {error}
           {failed && (
             <>
@@ -833,7 +840,7 @@ export default function WhiteboardEditor({
               </Button>
             </>
           )}
-        </div>
+        </StatusNotice>
       )}
       {note && (
         <div className="wb-note" aria-label="图文笔记">

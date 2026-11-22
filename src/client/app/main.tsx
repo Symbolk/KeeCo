@@ -1,3 +1,5 @@
+import { lazy } from 'react';
+import { OfficePreviewContext } from '@keeco/shared/pluginUI/officePreview';
 import { readHostBridge } from '@keeco/shared/host/hostBridge';
 import { ApplicationUIProvider } from './plugins/runtime';
 import 'reflect-metadata';
@@ -16,6 +18,13 @@ import { initFrontendTelemetry, reportFrontendError } from '@keeco/shared/teleme
 import { productMeasurements } from '@keeco/shared/telemetry/product';
 import { router } from './routes';
 
+// Authorized file bytes can be previewed before the document editing plugin is activated.
+const OfficeBytesPreview = lazy(() =>
+  import('@keeco/plugins/documents/client/OfficeBytesPreview').then((module) => ({
+    default: module.OfficeBytesPreview
+  }))
+);
+
 setClientApp('app');
 setupI18n();
 initFrontendTelemetry('app');
@@ -31,7 +40,9 @@ function startApplication() {
       <BrandingProvider app="app">
         <AuthProvider>
           <ApplicationUIProvider synchronize={!readHostBridge()?.companionWindow}>
-            <RouterProvider router={router} />
+            <OfficePreviewContext.Provider value={OfficeBytesPreview}>
+              <RouterProvider router={router} />
+            </OfficePreviewContext.Provider>
           </ApplicationUIProvider>
         </AuthProvider>
       </BrandingProvider>

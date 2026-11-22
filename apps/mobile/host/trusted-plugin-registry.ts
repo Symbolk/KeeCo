@@ -26,6 +26,7 @@ import { mobilePluginPayloads } from '@keeco/contracts/mobile-native-bridge';
 import type { TrustedEntryHandler } from './trusted-engine-core.js';
 import {
   StandardPluginService,
+  StandardPluginError,
   SqliteStandardPluginStore,
   type StandardActor
 } from '@keeco/plugin-platform/portable';
@@ -35,6 +36,7 @@ import {
   initializeHostBundle,
   hostBundleRestoreFilter,
   readHostBundle,
+  supportsHostPlatform,
   type Composition
 } from '@keeco/plugins/composition/portable';
 import {
@@ -100,6 +102,7 @@ type Host = {
 /** Native hosts use the same Standard installation owner and the original
  * permission ledger. They never manufacture a second application catalog. */
 export async function openTrustedPluginRegistry(input: {
+  platform?: 'ios' | 'android';
   driver: SqliteDriverPort &
     Partial<{
       withCommitGuard<T>(
@@ -132,7 +135,15 @@ export async function openTrustedPluginRegistry(input: {
     'enterprise-link',
     'device-link'
   ] as const;
-  const bundles = await Promise.all(domains.map(readHostBundle));
+  const platform = input.platform ?? 'mobile';
+  const available = new Map(
+    await Promise.all(
+      domains.map(async (domain) => [domain, await readHostBundle(domain)] as const)
+    )
+  );
+  for (const [domain, bundle] of available)
+    if (!supportsHostPlatform(bundle, platform)) available.delete(domain);
+  const bundles = [...available.values()];
   const hosts = new Map<Domain, Host>();
   const identities = async () => {
     const live = await input.resolve();
@@ -155,7 +166,7 @@ export async function openTrustedPluginRegistry(input: {
         !['@keeco/plugins/documents', '@keeco/plugins/meeting'].includes(bundle.supply.packageKey)
     ),
     composition: input.composition,
-    platform: 'mobile',
+    platform,
     service: () => service
   });
   const shared = new HostBundleOwner({
@@ -163,7 +174,7 @@ export async function openTrustedPluginRegistry(input: {
       ['@keeco/plugins/documents', '@keeco/plugins/meeting'].includes(bundle.supply.packageKey)
     ),
     composition: input.composition,
-    platform: 'mobile',
+    platform,
     ownership: 'shared',
     service: () => service
   });
@@ -183,14 +194,8 @@ export async function openTrustedPluginRegistry(input: {
         if (target.scopeKind && (target.scopeKind !== 'user' || target.scopeId !== actor.subjectId))
           return false;
         if (!target.installationId) return true;
-        return store.transactStandard(actor.tenantId, (state) =>
-          state.installations.some(
-            (row) =>
-              row.id === target.installationId &&
-              row.scopeKind === 'user' &&
-              row.scopeId === actor.subjectId
-          )
-        );
+        const scope = await store.installationScope(actor.tenantId, target.installationId);
+        return scope?.scopeKind === 'user' && scope.scopeId === actor.subjectId;
       }
     },
     owners: {
@@ -207,12 +212,29 @@ export async function openTrustedPluginRegistry(input: {
       .then(() => {});
     await restored;
   };
+  // Remember installation identity only. Every use reads the live admission row, so
+  // disabling, replacing or revoking a component takes effect on the next check.
+  const installations = new Map<string, Promise<string>>();
+  const ensureInstallation = (actor: StandardActor, domain: Domain) => {
+    if (!available.has(domain)) throw new Error('plugin_platform_unsupported');
+    const key = JSON.stringify([actor.tenantId, actor.subjectId, domain]);
+    let pending = installations.get(key);
+    if (!pending) {
+      pending = initializeHostBundle(service, actor, available.get(domain)!)
+        .then((row) => row.id)
+        .catch((error: unknown) => {
+          installations.delete(key);
+          throw error;
+        });
+      installations.set(key, pending);
+    }
+    return pending;
+  };
   const ensureProfile = async () => {
     const { actor } = await identities();
     await restore();
     for (const [domain, implementation] of hosts) {
-      if (implementation.active())
-        await initializeHostBundle(service, actor, bundles[domains.indexOf(domain)]!);
+      if (implementation.active()) await ensureInstallation(actor, domain);
     }
     return actor;
   };
@@ -229,22 +251,30 @@ export async function openTrustedPluginRegistry(input: {
       throw new Error('plugin_host_unavailable');
     const identity = await identities();
     await restore();
-    const bundle = bundles[domains.indexOf(domain)]!;
-    const installation = await initializeHostBundle(service, identity.actor, bundle);
-    const binding = await service.componentBinding(identity.actor, installation.id, 'host');
+    const bundle = available.get(domain)!;
+    const installationId = await ensureInstallation(identity.actor, domain);
+    const admitted = await store.resolveUserComponent(
+      identity.actor.tenantId,
+      identity.actor.subjectId,
+      bundle.supply.packageKey,
+      'host',
+      installationId
+    );
+    if (!admitted) throw new StandardPluginError('conflict', 'Plugin contribution is unavailable');
+    const { binding } = admitted;
     const owner = ownerOf(bundle.supply.digest);
-    if (!owner.ready(installation.id, binding.resourceId))
+    if (!owner.ready(installationId, binding.resourceId))
       throw new Error('plugin_host_unavailable');
     await implementation.probe();
-    if (!implementation.active() || !owner.ready(installation.id, binding.resourceId))
+    if (!implementation.active() || !owner.ready(installationId, binding.resourceId))
       throw new Error('plugin_host_unavailable');
     if (
       ['todos', 'directory', 'agenda', 'notifications', 'computer'].includes(domain) &&
-      !policies.some((row) => row.itemId === installation.id)
+      !policies.some((row) => row.itemId === installationId)
     )
       policies.push({
         ownerId: identity.live.ownerId,
-        itemId: installation.id,
+        itemId: installationId,
         domain: domain as PolicyDomain
       });
     return { ...identity, binding, destination: implementation.destination };
@@ -355,56 +385,68 @@ export async function openTrustedPluginRegistry(input: {
           await service.assertAction(actor, 'read');
           const inventory = createCordisInventory(bundles);
           inventory.host(input.composition.snapshot(), input.context);
-          return { items: inventory.entries() };
+          return {
+            items: inventory
+              .entries()
+              .filter(
+                (row) =>
+                  row.package &&
+                  bundles.some((bundle) => bundle.supply.packageKey === row.package!.key)
+              )
+          };
         }
         return {
-          packages: (await service.listRevisions(await ensureProfile())).map((revision) => {
-            const bundled = bundles.find(
-              (b) =>
-                b.supply.packageKey === revision.packageKey && b.supply.digest === revision.digest
-            );
-            const icons = bundled
-              ? pluginReleaseIcons(bundled.supply, bundled.supply.files)
-              : pluginReleaseIcons(revision);
-            const fields = documentAssetLocalization(revision.originalManifest);
-            const description = localizedAssetField(fields, 'description');
-            return {
-              packageId: revision.packageId,
-              packageKey: revision.packageKey,
-              originalVersion: revision.originalVersion,
-              digest: revision.digest,
-              ...pluginCatalogTags(fields),
-              ...(icons.root ? { icon: icons.root } : {}),
-              ...(bundled
-                ? {
-                    hostKey: bundled.supply.packageKey.replace(/^@keeco\/plugins\//, ''),
-                    publisher: 'KeeCo',
-                    name: description || revision.packageKey
-                  }
-                : {
-                    name: {
-                      'zh-CN': localizedAssetField(fields, 'name', 'zh-CN'),
-                      en: localizedAssetField(fields, 'name', 'en')
-                    },
-                    summary: {
-                      'zh-CN': description,
-                      en: localizedAssetField(fields, 'description', 'en')
+          packages: (await service.listRevisions(await ensureProfile()))
+            .filter((revision) =>
+              bundles.some((bundle) => bundle.supply.packageKey === revision.packageKey)
+            )
+            .map((revision) => {
+              const bundled = bundles.find(
+                (b) =>
+                  b.supply.packageKey === revision.packageKey && b.supply.digest === revision.digest
+              );
+              const icons = bundled
+                ? pluginReleaseIcons(bundled.supply, bundled.supply.files)
+                : pluginReleaseIcons(revision);
+              const fields = documentAssetLocalization(revision.originalManifest);
+              const description = localizedAssetField(fields, 'description');
+              return {
+                packageId: revision.packageId,
+                packageKey: revision.packageKey,
+                originalVersion: revision.originalVersion,
+                digest: revision.digest,
+                ...pluginCatalogTags(fields),
+                ...(icons.root ? { icon: icons.root } : {}),
+                ...(bundled
+                  ? {
+                      hostKey: bundled.supply.packageKey.replace(/^@keeco\/plugins\//, ''),
+                      publisher: 'KeeCo',
+                      name: description || revision.packageKey
                     }
-                  }),
-              ...(revision.components.some((part) => part.kind === 'bundle-host')
-                ? pluginDeclarationDisplay(revision)
-                : {}),
-              components: revision.components.map(({ id, name, kind, descriptor }) => ({
-                id,
-                name,
-                kind,
-                ...(icons[id] ? { icon: icons[id] } : {}),
-                ...(kind === 'agent-skill' || kind === 'mcp-server'
-                  ? pluginComponentPresentation(name, descriptor)
-                  : {})
-              }))
-            };
-          })
+                  : {
+                      name: {
+                        'zh-CN': localizedAssetField(fields, 'name', 'zh-CN'),
+                        en: localizedAssetField(fields, 'name', 'en')
+                      },
+                      summary: {
+                        'zh-CN': description,
+                        en: localizedAssetField(fields, 'description', 'en')
+                      }
+                    }),
+                ...(revision.components.some((part) => part.kind === 'bundle-host')
+                  ? pluginDeclarationDisplay(revision)
+                  : {}),
+                components: revision.components.map(({ id, name, kind, descriptor }) => ({
+                  id,
+                  name,
+                  kind,
+                  ...(icons[id] ? { icon: icons[id] } : {}),
+                  ...(kind === 'agent-skill' || kind === 'mcp-server'
+                    ? pluginComponentPresentation(name, descriptor)
+                    : {})
+                }))
+              };
+            })
         };
       }
     ],
@@ -447,11 +489,12 @@ export async function openTrustedPluginRegistry(input: {
     declarations,
     entries,
     components,
+    supports: (domain: Domain) => available.has(domain),
     async initialize(domain: Domain) {
       if (!hosts.get(domain)?.active()) return;
       const { actor } = await identities();
       await restore();
-      await initializeHostBundle(service, actor, bundles[domains.indexOf(domain)]!);
+      await ensureInstallation(actor, domain);
     },
     async retain(domain: Domain) {
       const use = await current(domain);
@@ -485,10 +528,10 @@ export async function openTrustedPluginRegistry(input: {
     },
     async register(domain: Domain, implementation: Host) {
       if (hosts.has(domain)) throw new Error('plugin_host_already_registered');
-      const bundle = bundles[domains.indexOf(domain)]!;
-      const entry = bundle.entries[0]!;
-      hosts.set(domain, implementation);
-      if (!implementation.mounted)
+      const bundle = available.get(domain)!;
+      const entry = bundle?.entries[0];
+      if (bundle) hosts.set(domain, implementation);
+      if (entry && !implementation.mounted)
         await input.composition.mountAll([
           {
             name: entry.name!,

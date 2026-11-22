@@ -19,6 +19,7 @@ metadata:
       - Sessions
       - Collaboration
 spec:
+  platforms: [windows, macos, linux, ios, android, web]
   permissions:
     sessions.read:
       order: 1

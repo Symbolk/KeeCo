@@ -17,6 +17,7 @@ metadata:
     en:
       - System contacts
 spec:
+  platforms: [ios, android]
   operations:
     contact.pick:
       kind: application

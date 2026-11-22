@@ -19,6 +19,7 @@ metadata:
       - Device pairing
       - Connections
 spec:
+  platforms: [windows, macos, linux, ios, android, web]
   operations:
     device-link.renew-certificate:
       kind: service

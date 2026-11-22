@@ -5452,7 +5452,7 @@ export async function startPersonalLocal(
       hostBundles: {
         bundles: hostBundles,
         composition: runtime.composition,
-        platform: options.hostProfile ?? 'desktop'
+        platform: options.hostProfile === 'mobile' ? 'mobile' : process.platform
       },
       owners: { 'session-command': commandPlugins, ...resourceOwners },
       browsableMemoryLibraries: (actor) =>

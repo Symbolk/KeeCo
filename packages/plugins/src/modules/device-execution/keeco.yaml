@@ -19,6 +19,7 @@ metadata:
       - Device control
       - Screen
 spec:
+  platforms: [android]
   operations:
     computer.open:
       kind: session

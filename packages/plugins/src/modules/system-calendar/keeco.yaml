@@ -17,6 +17,7 @@ metadata:
     en:
       - System calendar
 spec:
+  platforms: [windows, macos, linux, ios, android]
   operations:
     calendar.macos.list:
       kind: application

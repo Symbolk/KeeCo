@@ -17,6 +17,7 @@ metadata:
     en:
       - Contacts
 spec:
+  platforms: [windows, macos, linux, ios, android, web]
   permissions:
     directory.read:
       order: 1

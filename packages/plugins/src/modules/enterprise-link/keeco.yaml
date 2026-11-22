@@ -17,6 +17,7 @@ metadata:
     en:
       - Enterprise connections
 spec:
+  platforms: [windows, macos, linux, ios, android]
   operations:
     enterprise-link.listConnections:
       kind: service

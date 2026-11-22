@@ -56,6 +56,19 @@ function feishuFiles() {
 }
 
 describe('versioned resource package assembly', () => {
+  it('carries explicit OS support into the sealed declaration and rejects ambiguous platforms', () => {
+    const manifest = parse(readFileSync(join(dataDir, 'keeco.yaml'), 'utf8'));
+    const assemble = (platforms: string[]) =>
+      importManifestPackage([
+        file('keeco.yaml', stringify({ ...manifest, spec: { ...manifest.spec, platforms } })),
+        ...nativeFiles().filter((item) => item.path !== 'keeco.yaml')
+      ]);
+    const platforms = ['ios', 'android', 'windows', 'macos', 'linux', 'web'];
+    expect(releasePluginDeclaration(assemble(platforms).supply)).toMatchObject({ platforms });
+    for (const invalid of [['mobile'], ['desktop'], ['mac'], ['ios', 'ios'], []])
+      expect(() => assemble(invalid)).toThrow();
+  });
+
   it('keeps each icon with its resource and resolves packaged images in the selected revision', () => {
     const svg =
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><title>图标</title></svg>';

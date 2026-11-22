@@ -1,6 +1,6 @@
 {
-  "release": "keeco-768bc81d4625",
-  "sourceDigest": "768bc81d4625dcb49c63af5654183ecef2a7408d9d005ad8810a5fc1c93f5eb7",
+  "release": "keeco-f5a65b8499eb",
+  "sourceDigest": "f5a65b8499eb1367ccafb0f63f071e5a2dc360b6168e81e16a719d6ff3ddc462",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -24384,11 +24384,11 @@
     },
     {
       "file": "src/client/app/session/SessionComposerAdapter.test.tsx",
-      "sha256": "782d9e81d246256b1bcd08a1f207bc167f80f841e2385813c964fb3f76372fec"
+      "sha256": "53c8f65288cdb0b0d672550dcd0d8d2a68a0099007200f6e06df3a9c4bfaab99"
     },
     {
       "file": "src/client/app/session/SessionComposerAdapter.tsx",
-      "sha256": "7f8ac8231206d4f348191695e0b32ed7f5dc7e0932941ffae1b38bac5b418c4a"
+      "sha256": "8379f9b80e7a3ccb83377fe26bb45f82b2954209ef5641db19cd4abebe0022ee"
     },
     {
       "file": "src/client/app/session/SessionComposerInput.test.tsx",

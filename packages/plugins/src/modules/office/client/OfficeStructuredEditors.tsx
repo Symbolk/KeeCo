@@ -3214,7 +3214,7 @@ export function OfficeSheetEditor({
                 // colour resets to Automatic (#000000) rather than a
                 // hand-picked dark grey; and the typeface returns to the
                 // workbook's base font instead of staying custom.
-                textColor: '#000000',
+                textColor: '#000000', // token-exempt: Excel "Automatic" ink is a document-model value, independent of the application theme.
                 fontName: '',
                 fillColor: 'transparent',
                 align: 'general',

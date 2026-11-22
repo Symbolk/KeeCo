@@ -340,9 +340,9 @@ class TrustedQuickJsEngine private constructor(
         /** Host ABI this native side speaks (TRUSTED_HOST_ABI mirror). */
         val HOST_ABI = Pair(1, 0)
 
-        // Full shared Harness: measured 64 MiB allocator exhaustion during
-        // ordinary multi-tool meeting analysis. Keep a finite 128 MiB cap.
-        private const val MEMORY_LIMIT_BYTES = 128L * 1024 * 1024
+        // The shared plugin inventory and peer directory run in the same realm.
+        // Allow their transient allocations alongside the resident compiled bundle.
+        private const val MEMORY_LIMIT_BYTES = 192L * 1024 * 1024
         private const val STACK_LIMIT_BYTES = 1L * 1024 * 1024
         private const val EVALUATION_TIMEOUT_MS = 30_000L
 

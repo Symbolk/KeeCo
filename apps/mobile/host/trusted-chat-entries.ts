@@ -142,6 +142,11 @@ export interface TrustedChatServices {
   readonly memorySelection: Pick<ContextPolicyService, 'select'>;
   readonly admission: SessionAdmissionStore;
   readonly service: SessionService;
+  readonly submitLocalInput: (
+    scope: Parameters<SessionService['submit']>[0],
+    actor: SessionActorRef,
+    body: Parameters<SessionService['submit']>[2]
+  ) => Promise<ServiceSubmitResult>;
   /** US06 transient preview frames; the bridge subscription lane reads here. */
   readonly previewHub: SessionPreviewHub;
   /** The single-flight execution loop (schedule → recover → dispatch). */
@@ -704,6 +709,16 @@ export async function openTrustedChatServices(
     kick: () => kickLoop()
   });
 
+  // A scheduled input already has a durable receipt. Delivery may still be
+  // opening the model connection when the renderer's request deadline expires.
+  const localDeliveries = new Set<Promise<ServiceSubmitResult>>();
+  const submitLocalInput: TrustedChatServices['submitLocalInput'] = (scope, actor, body) =>
+    new Promise((resolve, reject) => {
+      const delivery = service.submit(scope, actor, body, undefined, resolve);
+      localDeliveries.add(delivery);
+      void delivery.then(resolve, reject).finally(() => localDeliveries.delete(delivery));
+    });
+
   // The single-flight loop: SessionAdvance + SessionScheduler claim queued
   // input, submit the run, then recover and dispatch its model-call intents
   // in the SAME pass — over the same SQLite run-ledger facts twin the
@@ -779,6 +794,7 @@ export async function openTrustedChatServices(
     const fenced = fence();
     await pump.stop();
     await fenced;
+    await Promise.allSettled(localDeliveries);
   };
   // LANE ADMISSION (see resolveOwnerLive): the interval and the first kick
   // arm ONLY once a live owner exists — never at open, or a restart's first
@@ -810,6 +826,7 @@ export async function openTrustedChatServices(
     const paused = pump.pause();
     const composed = agent ?? (await agentInit);
     await Promise.all([paused, composed?.quiesce({ abort: true }), harness?.close()]);
+    await Promise.allSettled(localDeliveries);
     agent = null;
     harness = null;
     laneBegun = false;
@@ -1195,6 +1212,7 @@ export async function openTrustedChatServices(
     ]),
     admission,
     service,
+    submitLocalInput,
     previewHub,
     pump,
     stores,
@@ -1366,11 +1384,12 @@ export function buildTrustedChatEntries(
     // authority (null plugin/skill/service authorities compose the honest
     // typed verdicts) — never silently dropped here. The service's own typed
     // verdict crosses unsoftened.
-    const result: ServiceSubmitResult = await services().service.submit(
-      { tenantId, workspaceId },
-      actor,
-      normalized
-    );
+    const chat = services();
+    const scope = { tenantId, workspaceId };
+    // Remote access keeps its authorization/commit guard until delivery settles.
+    const result = authority
+      ? await chat.service.submit(scope, actor, normalized)
+      : await chat.submitLocalInput(scope, actor, normalized);
     if (!result.ok) {
       // The service's OWN typed verdict, verbatim — the entry invents no
       // policy and never softens a refusal into success.

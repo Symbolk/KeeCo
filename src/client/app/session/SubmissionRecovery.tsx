@@ -9,11 +9,13 @@ export default function SubmissionRecovery({
   submissionKey,
   busy,
   onAccepted,
+  onConfirmed,
   embedded = false
 }: {
   embedded?: boolean;
   submissionKey: string | null;
   busy: boolean;
+  onConfirmed?: () => void;
   onAccepted: (sessionId: string, originalText: string) => void;
 }) {
   useInterfaceLanguage();
@@ -34,6 +36,8 @@ export default function SubmissionRecovery({
   const active = useRef(submissionKey);
   active.current = submissionKey;
   const retryLock = useRef(false);
+  const confirmed = useRef(onConfirmed);
+  confirmed.current = onConfirmed;
 
   useEffect(() => {
     setRecovery(null);
@@ -45,7 +49,12 @@ export default function SubmissionRecovery({
     void recoverSessionSubmission(submissionKey)
       .then((status) => {
         if (cancelled) return;
-        setRecovery({ ...pending, ...(status?.sessionId ? { sessionId: status.sessionId } : {}) });
+        if (status?.status === 'accepted' && status.sessionId) {
+          confirmed.current?.();
+          setRecovery({ ...pending, sessionId: status.sessionId });
+        } else {
+          setRecovery(pending);
+        }
       })
       .catch(() => {
         if (!cancelled)

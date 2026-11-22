@@ -91,7 +91,8 @@ object TrustedHostHolder {
     private class ReadinessSnapshot(
         val epoch: Long,
         val state: Readiness,
-        val detail: String?
+        val detail: String?,
+        val mayRecoverInForeground: Boolean = false
     )
 
     private val readinessRef =
@@ -151,10 +152,10 @@ object TrustedHostHolder {
      * never publish readiness after a newer transition was requested —
      * [publish] swaps only while the epoch still matches.
      */
-    private fun beginTransition(): Long {
+    private fun beginTransition(mayRecoverInForeground: Boolean = false): Long {
         while (true) {
             val current = readinessRef.get()
-            val next = ReadinessSnapshot(current.epoch + 1, Readiness.NOT_READY, null)
+            val next = ReadinessSnapshot(current.epoch + 1, Readiness.NOT_READY, null, mayRecoverInForeground)
             if (readinessRef.compareAndSet(current, next)) return next.epoch
         }
     }
@@ -166,7 +167,7 @@ object TrustedHostHolder {
             if (current.epoch != gen) return // a newer transition owns readiness now
             if (readinessRef.compareAndSet(
                     current,
-                    ReadinessSnapshot(gen, state, detail)
+                    ReadinessSnapshot(gen, state, detail, current.mayRecoverInForeground)
                 )
             ) {
                 return
@@ -235,7 +236,7 @@ object TrustedHostHolder {
     @JvmStatic
     fun requestResume(context: Context) {
         val app = context.applicationContext
-        val gen = beginTransition()
+        val gen = beginTransition(mayRecoverInForeground = true)
         lifecycleExecutor.execute { runResume(app, gen) }
     }
 
@@ -498,15 +499,30 @@ object TrustedHostHolder {
             // revokes readiness IMMEDIATELY and truthfully: the epoch bump
             // demotes to NOT_READY atomically, then FAILED is published by
             // the SAME generation — no stale READY can survive a fatal host.
-            host.fatalHandler = {
-                val gen = beginTransition()
-                publish(gen, Readiness.FAILED, "trusted_engine_fatal")
-                Log.e(TAG, "trusted engine fatal: readiness revoked")
-            }
+            host.fatalHandler = { recoverAfterFatal(appContext, host) }
             sink.set { callId, json -> host.onRawSettlement(callId, json) }
             val newHeld = HeldHost(host, keystore)
             held.set(newHeld)
             HeldHandle(host, keystore)
+        }
+    }
+
+    private fun recoverAfterFatal(app: Context, host: TrustedHost) {
+        while (held.get()?.host === host && !host.isCloseStarted) {
+            val current = readinessRef.get()
+            // Consume at most one restart per foreground visit. The failed
+            // calls keep their original, outcome-unknown settlements.
+            val failed = ReadinessSnapshot(current.epoch + 1, Readiness.FAILED, "trusted_engine_fatal")
+            if (!readinessRef.compareAndSet(current, failed)) continue
+            Log.e(TAG, "trusted engine fatal: readiness revoked")
+            if (current.mayRecoverInForeground) lifecycleExecutor.execute {
+                if (readinessRef.get().epoch == failed.epoch && held.get()?.host === host) {
+                    // Bootstrap closes and drains the old realm before opening
+                    // the same owner database. A newer pause supersedes this epoch.
+                    runBootstrap(app, failed.epoch)
+                }
+            }
+            return
         }
     }
 

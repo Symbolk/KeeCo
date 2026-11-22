@@ -241,6 +241,26 @@ describe('mobile native transport activation', () => {
     });
   });
 
+  it('waits for foreground readiness before dispatching the original pairing action once', async () => {
+    let probes = 0;
+    const { calls } = installCarrier((call, key) =>
+      call.operation === 'host.describe'
+        ? describeResult(
+            key,
+            ++probes > 1 ? READY_CAPABILITIES : { verified_mobile_runtime: false }
+          )
+        : resultEnvelope(key, { available: true })
+    );
+    const reply = await handleMobileNativeApiRequest(
+      'POST',
+      '/api/v1/connectors/devices/lan/prepare',
+      undefined,
+      {}
+    );
+    expect(reply?.status).toBe(200);
+    expect(calls.filter((call) => call.operation === 'peer.command')).toHaveLength(1);
+  });
+
   it('passes non-/api paths through untouched', async () => {
     installCarrier((call, key) => describeResult(key));
     expect(await handleMobileNativeApiRequest('GET', '/assets/app.js')).toBeNull();

@@ -344,6 +344,16 @@ export function createSessionSubmission(api = defaultSubmissionApi) {
         )
       )
         return '当前模型不支持这些执行参数，请检查模型设置后重试。输入内容已保留。';
+      if (
+        ['model_unavailable', 'no_default_model', 'model_not_found'].includes(
+          refusalCode(error) ?? ''
+        )
+      )
+        return '没有可用于本次会话的模型，请在输入框选择模型后重新发送。';
+      if (refusalCode(error) === 'mobile_native_runtime_not_ready')
+        return 'KeeCo 正在恢复本机会话，草稿已保留。';
+      if (refusalCode(error) === 'mobile_native_transport_failed')
+        return '暂时未收到本机的发送回执，正在核对发送结果。';
       if (refusalCode(error) === 'model_not_authorized')
         return '当前模型无法用于这次请求，请检查模型权限或智能体的已发布配置后重试。';
       if (error.status === 401) return '登录已失效，请重新登录后发送。';
@@ -428,6 +438,16 @@ export function createSessionSubmission(api = defaultSubmissionApi) {
         }
         previous.unknownOutcome = true;
         saveAttempt(key, previous);
+        // A bridge deadline can arrive after the durable commit. Look up the
+        // original credential without submitting the body a second time.
+        if (
+          error instanceof ApiError &&
+          (error.status >= 500 || error.status === 408 || error.status === 0)
+        ) {
+          const status = await recoverSessionSubmission(key).catch(() => null);
+          if (status?.status === 'accepted' && status.sessionId)
+            throw new AcceptedSessionSubmissionError(status.sessionId);
+        }
         // An expired *unconsumed* draft can be replaced; accepted-token replay
         // is resolved by the server before expiry. Other ambiguous outcomes keep it.
         if (error instanceof ApiError && error.status === 410) {

@@ -2328,6 +2328,7 @@ export default function SessionComposerAdapter({
           <SubmissionRecovery
             submissionKey={signedIn && userId ? operationScope : null}
             busy={session.submitting}
+            onConfirmed={() => setSubmitFailure(undefined)}
             onAccepted={(_sessionId, originalText) => {
               if (valueRef.current.trim() === originalText.trim()) {
                 setValue('');

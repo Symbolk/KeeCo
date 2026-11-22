@@ -371,7 +371,7 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     XCTAssertTrue(facts.started, "the runtime must report started", file: file, line: line)
     XCTAssertEqual(
       facts.identityReady, expectingIdentityReady,
-      "identity readiness must match the actual bootstrap outcome",
+      "identity readiness must match the actual bootstrap outcome (\(facts.engineReason))",
       file: file, line: line)
     return facts
   }
@@ -1535,6 +1535,36 @@ final class KeeNativeBridgeIntegrationTests: XCTestCase {
     XCTAssertEqual(try live.execute("SELECT id FROM personal_todos ORDER BY id").rows, before)
     secondBox.revokeAndStop(self)
     try shutdownAndWait(second)
+  }
+
+  func testLocalSubmissionReturnsItsPersistedReceiptAndReplayDoesNotDuplicateInput() throws {
+    let (container, root) = try makeContainer(label: "local-submit-receipt")
+    let keychain = makeAcceptanceKeychain(root: root)
+    let runtime = adoptRuntime(container: container, root: root, keychain: keychain,
+      nativeVault: KeeCredentialVault(keychainStore: keychain))
+    try startAndWait(runtime)
+    let controller = try makeLoadedController(runtime: runtime)
+    let web = try XCTUnwrap(controller.webView)
+    func call(_ operation: String, _ payload: [String: Any]? = nil) throws -> [String: Any] {
+      let reply = try bridgeRequest(web, envelope: envelope(operation: operation, payload: payload, minor: 21))
+      guard case .result(let envelope) = reply else {
+        XCTFail("Native operation failed: \(operation)")
+        return [:]
+      }
+      return try XCTUnwrap(envelope["result"] as? [String: Any])
+    }
+    let draft = try call("session.draft.create")
+    let token = try XCTUnwrap(draft["submissionToken"] as? String)
+    let body: [String: Any] = ["kind": "context", "text": "验证本机回执", "submissionToken": token]
+    let first = try call("session.input.submit", body)
+    let session = try XCTUnwrap(first["sessionId"] as? String)
+    let input = try XCTUnwrap(first["inputId"] as? String)
+    let status = try call("session.submission.status", ["token": token])
+    XCTAssertEqual(status["status"] as? String, "accepted")
+    XCTAssertEqual(status["sessionId"] as? String, session)
+    XCTAssertEqual(try call("session.input.submit", body)["inputId"] as? String, input)
+    let detail = try call("session.detail", ["sessionId": session])
+    XCTAssertEqual((detail["inputs"] as? [[String: Any]])?.count, 1)
   }
 
   func testSessionDurableAcrossRuntimeReopenOnSameOwnerDatabase() throws {

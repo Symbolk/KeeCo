@@ -57,6 +57,39 @@ it('retains drafts between categories and updates dimensions for paper and orien
   );
 });
 
+it('applies the drafted size, orientation and margins through setPageLayout when a document is open', () => {
+  const run = vi.fn(),
+    stage = vi.fn();
+  const session = {
+    document: { documentId: 'word', result: { inspect: { blocks: [], pageLayout: layout } } },
+    values: {},
+    staged: {},
+    run,
+    stage
+  } as unknown as OfficeSession;
+  const close = vi.fn();
+  render(<OfficeWordPageSettings layout={layout} session={session} onClose={close} />);
+  fireEvent.change(screen.getByRole('spinbutton', { name: '上' }), { target: { value: '3' } });
+  fireEvent.click(screen.getByRole('button', { name: '确定' }));
+  expect(close).toHaveBeenCalledTimes(1);
+  expect(run).toHaveBeenCalledTimes(1);
+  const [kind, payload] = run.mock.calls[0] as [string, { commands: unknown[] }];
+  expect(kind).toBe('transact');
+  expect(payload.commands).toHaveLength(1);
+  const command = payload.commands[0] as {
+    type: string;
+    pageLayout: Record<string, number | string>;
+  };
+  expect(command.type).toBe('setPageLayout');
+  expect(command.pageLayout.pageSize).toBe('A4');
+  expect(command.pageLayout.orientation).toBe('portrait');
+  expect(command.pageLayout.marginTopPt).toBeCloseTo(85.04, 2);
+  expect(command.pageLayout.marginBottomPt).toBeCloseTo(72, 2);
+  expect(command.pageLayout.marginLeftPt).toBeCloseTo(90, 2);
+  expect(command.pageLayout.marginRightPt).toBeCloseTo(90, 2);
+  expect(stage).not.toHaveBeenCalled();
+});
+
 it('opens the same panel from compact and professional tools and discards drafts on document deactivation', async () => {
   const run = vi.fn(),
     stage = vi.fn();

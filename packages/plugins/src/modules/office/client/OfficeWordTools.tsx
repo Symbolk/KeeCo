@@ -577,6 +577,7 @@ export function OfficeWordTools({
       {pageSettingsOpen && active ? (
         <OfficeWordPageSettings
           layout={layout}
+          session={session}
           onClose={() => {
             setPageSettingsOpen(false);
             requestAnimationFrame(() =>

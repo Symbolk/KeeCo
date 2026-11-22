@@ -1,6 +1,6 @@
 {
-  "release": "keeco-880b9af9a318",
-  "sourceDigest": "880b9af9a3188d6610bd6b1c3b108747e25fa2e1cae6ec60253827b984a66455",
+  "release": "keeco-dabfdf9d0714",
+  "sourceDigest": "dabfdf9d0714d3f44708d4779a46348fc07dae41b6040520928588ea098ee876",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -16212,11 +16212,11 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeWordPageSettings.test.tsx",
-      "sha256": "2e93f6438de2f510b8daab9467d988c3b0a8afac4d01071396331dd8480ef0f8"
+      "sha256": "a482a02d83332e9ce99d2fcfb809f629313e11a1bc4b4b8e115f02e4faf2190d"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeWordPageSettings.tsx",
-      "sha256": "3bd7c8f1968d1e85b1b1f8329ab6693fdc0eed0e62378cc549a1157631d12fb0"
+      "sha256": "811e0a1b187cf80a8ebb9d27c9da5d7739a1fe4443ba1fd81a2d56538dd36db9"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeWordPictureTools.test.tsx",
@@ -16268,7 +16268,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeWordTools.tsx",
-      "sha256": "57f6c7a806296f1d15feef17b21cd08c8c66307f4738e74e1047badf5c992a21"
+      "sha256": "9a658f22d75158f720fe97a1e379b4740be694fe2913de51130db4251aac450a"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeWorkspaceRetention.test.tsx",

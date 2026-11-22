@@ -1,6 +1,6 @@
 {
-  "release": "keeco-5cad9211e722",
-  "sourceDigest": "5cad9211e7223d7247f013a4954cf7b1572252351cd36023a7be023bf00006fe",
+  "release": "keeco-83e876ab28e4",
+  "sourceDigest": "83e876ab28e4a6c40e894d62d57fc5e19c0c14f9121165f5e0346da203628f5c",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -4624,7 +4624,7 @@
     },
     {
       "file": "package-lock.json",
-      "sha256": "23ddd2c7c9f4b7987215965ec7abfb2d36e565da94ae2c4409b19393064c3cbb"
+      "sha256": "2c185da225df91af7b3f108c40c130311d48785311ab884c0acb95a699ce3bdd"
     },
     {
       "file": "package.json",
@@ -7184,7 +7184,7 @@
     },
     {
       "file": "packages/execution-plane/src/native-agent-tools.ts",
-      "sha256": "07345f9d4f8edad8e44e09ada1705a82c9d1e65d080f70cb8679b363975838ce"
+      "sha256": "eb700b5661bbc21861f8c2d26431f7a2d3d3acf7ad387115fabdbf8fe533e00a"
     },
     {
       "file": "packages/execution-plane/src/native-code-sandbox.ts",
@@ -7332,7 +7332,7 @@
     },
     {
       "file": "packages/execution-plane/src/project-shell.ts",
-      "sha256": "f1faf548610f78082f55083befd052d6c91fef97391e43691e4a7e0c5e18e356"
+      "sha256": "787f35098922e87fbe192614bdc0013d188aacc4f07a96e867a31adea4e53e9a"
     },
     {
       "file": "packages/execution-plane/src/project-tools.ts",
@@ -9800,7 +9800,7 @@
     },
     {
       "file": "packages/plugin-platform/src/standard-sqlite.ts",
-      "sha256": "71300819e86f680248455e9bc8d3181a71dfae8b54fceb50580590d5236cb14e"
+      "sha256": "92c28838948d8a543ccac6acc50390b204766bdaf8064188c6f44b2b732c22ff"
     },
     {
       "file": "packages/plugin-platform/src/standard-types.ts",
@@ -17456,11 +17456,11 @@
     },
     {
       "file": "packages/plugins/src/modules/project-files/shell-tools.ts",
-      "sha256": "e0887c37561ecf31a33a497e404e70845fa492c21f82a34d21b26f563c5083bd"
+      "sha256": "aa5f2c8762bd4d50c436cfe2217c0b2d624da99f45da1c88145c9c3fcacf0aa4"
     },
     {
       "file": "packages/plugins/src/modules/project-files/tools.ts",
-      "sha256": "0b4a85acdd1c081b0b389eefe576c0116290693b0dedda0abcf88ee30453d9f2"
+      "sha256": "9eac5dacc7cea990c0d62349022e617ae7b49528558dc8146a1bbe176d9115ac"
     },
     {
       "file": "packages/plugins/src/modules/projects/application-policy.ts",
@@ -20340,7 +20340,7 @@
     },
     {
       "file": "src/client/admin/navigationAvailability.test.tsx",
-      "sha256": "54e54f2e520fa7fe63d98c9fb2569fd187ab1bdd29a0a278e29bafe4b3ad2b4f"
+      "sha256": "964ff3657e897184ee78e196b563412c5c698c26b072551ac76b6b6a43073ed6"
     },
     {
       "file": "src/client/admin/pages/EnterpriseCapabilityPendingPage.tsx",
@@ -21876,7 +21876,7 @@
     },
     {
       "file": "src/client/app/genui/SessionVersionCompare.tsx",
-      "sha256": "2b01d1bc73dd19cc86a36bf8337c9381f9e40cbc5c6beeb2841e20d7fbb35d3d"
+      "sha256": "ad3aa62cd4dbf3ae9a1b8adf94a104555c1ce3a87cc8cd2da24ad08648530761"
     },
     {
       "file": "src/client/app/genui/SurfaceChart.test.tsx",
@@ -24472,7 +24472,7 @@
     },
     {
       "file": "src/client/app/session/SessionMedia.tsx",
-      "sha256": "af99bc2ed5e888775475275d118a190390143a9d669584b6800bf00cacbd831b"
+      "sha256": "408607e907f999efaf92f6228a84547ec0c5d073c6cba373698592ac429bc8e3"
     },
     {
       "file": "src/client/app/session/SessionMemberNote.tsx",
@@ -24484,7 +24484,7 @@
     },
     {
       "file": "src/client/app/session/SessionMessageText.tsx",
-      "sha256": "24e5a9e3f0f807229b022f8a840c8d13dee19ef3f594d9ab0cd43575b52b340f"
+      "sha256": "ec5b06cff8693ef2220d89ba7c8a157c6aba749b4e490afe746b0e620fc8c34b"
     },
     {
       "file": "src/client/app/session/SessionNavigation.css",
@@ -24604,7 +24604,7 @@
     },
     {
       "file": "src/client/app/session/TaskDependencyGraph.tsx",
-      "sha256": "9a59055e5784719f55b337f649c25b4036d48cbb78225276d997ccbc37def5c3"
+      "sha256": "5682ae41c28488d68afd0db997aff648ee723cb715e37da3620b44389fbbf176"
     },
     {
       "file": "src/client/app/session/ToolPluginLink.test.tsx",
@@ -24848,7 +24848,7 @@
     },
     {
       "file": "src/client/app/session/sessionMedia.css",
-      "sha256": "662d11f0c5b2a20d542f8086e2aaa6d4152fd334e0ee9e191218dfe86e125513"
+      "sha256": "0929ca22c643c470f3b708b82c4763b8462295671e18ad28deea962a7b13380b"
     },
     {
       "file": "src/client/app/session/sessionOrganization.ts",
@@ -24928,7 +24928,7 @@
     },
     {
       "file": "src/client/app/session/taskDependencyGraph.css",
-      "sha256": "1d0243ad67ea673f9efd2cc6ed151cbf2f40be5bba4f9d8699a5cc989445749a"
+      "sha256": "7f761384d1877b4d609a4e393a4f144bc98d8a46d8d6638a3d3b51936e0f1db0"
     },
     {
       "file": "src/client/app/session/timelinePresentation.test.ts",

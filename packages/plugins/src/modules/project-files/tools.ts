@@ -125,7 +125,8 @@ export const projectFileReadSchema = z
   .refine(
     (page) => page.lines === undefined || page.offset === undefined,
     'Choose a line window or a character offset.'
-  );
+  )
+  .meta({ not: { required: ['lines', 'offset'] } });
 
 export function projectFileNativeTools(
   resolve: () => ProjectFileToolHost | null,

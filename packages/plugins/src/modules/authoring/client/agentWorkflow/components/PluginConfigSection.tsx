@@ -473,20 +473,15 @@ export function PluginConfigSection({
     setPicker({ kind, source });
   }
 
-  function selectWorkflow(workflowId: string) {
-    setSelectedWorkflowId(workflowId);
+  async function selectWorkflow(workflowId: string) {
     if (onDraftWorkflowChange) {
       onDraftWorkflowChange(workflowId);
-      return;
-    }
-    if (!currentAgentId) {
+    } else if (!currentAgentId) {
       writeStoredWorkflowId(studioStorageKey, workflowId);
-      return;
+    } else {
+      await bindWorkflow.mutateAsync({ agentId: currentAgentId, workflowId });
     }
-    void bindWorkflow.mutateAsync({ agentId: currentAgentId, workflowId }).catch(() => {
-      setSelectedWorkflowId(boundWorkflowId?.trim() || undefined);
-      void message.error('绑定工作流失败');
-    });
+    setSelectedWorkflowId(workflowId);
   }
 
   function clearWorkflow() {

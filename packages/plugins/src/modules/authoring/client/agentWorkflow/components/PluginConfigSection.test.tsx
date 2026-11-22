@@ -301,6 +301,28 @@ describe('PluginConfigSection', () => {
     ).toBe(true);
   });
 
+  it('retries a failed binding with the existing template copy', async () => {
+    const workflow = { id: 'copied-workflow', name: '审批副本', version: 1 };
+    hookState.createWorkflow.mockImplementationOnce(async () => {
+      hookState.workflowsData = [workflow];
+      return workflow;
+    });
+    hookState.bindWorkflow.mockRejectedValueOnce(new Error('请重试绑定'));
+    renderSection(vi.fn(), [], { currentAgentId: 'agent-1' });
+
+    fireEvent.click(screen.getByRole('button', { name: '添加工作流' }));
+    fireEvent.click(screen.getByRole('tab', { name: '模板市场' }));
+    fireEvent.click(screen.getByRole('button', { name: /空白工作流.*复制并选用/ }));
+    expect(await screen.findByText('请重试绑定')).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: '添加工作流' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /审批副本.*选用/ }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '添加工作流' })).toBeNull());
+
+    const binding = { agentId: 'agent-1', workflowId: workflow.id };
+    expect(hookState.bindWorkflow.mock.calls).toEqual([[binding], [binding]]);
+    expect(hookState.createWorkflow).toHaveBeenCalledTimes(1);
+  });
+
   it('shows every active installed plugin component in one canonical catalog', () => {
     renderSection();
 

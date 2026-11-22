@@ -172,6 +172,44 @@ it('sorts the selection by its first column through setRangeValues', async () =>
   });
   vi.unstubAllGlobals();
 });
+
+it('inserts a common function formula below the selection', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  const onFormula = vi.fn();
+  const session = {
+    capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['setCellFormula'] }] },
+    run: vi.fn()
+  } as unknown as OfficeSession;
+  render(
+    <OfficeSheetTools
+      session={session}
+      sheet={{ sheetId: 's1', name: '数据', rowCount: 4, cells: [] }}
+      activeCell="A1"
+      range="A1:A3"
+      onRange={vi.fn()}
+      onFormula={onFormula}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '更多表格工具' }));
+  fireEvent.click(await screen.findByRole('button', { name: '求和更多选项' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'AVERAGE 平均值' }));
+  expect(onFormula).toHaveBeenCalledWith('A4', '=AVERAGE(A1:A3)');
+  vi.unstubAllGlobals();
+});
+
 it('merges and centres the selected range through mergeCells plus a centre range style', async () => {
   vi.stubGlobal(
     'ResizeObserver',

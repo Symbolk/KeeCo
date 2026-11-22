@@ -242,6 +242,17 @@ export function OfficeSheetTools({
     }
   ];
   const sortActions = actions.filter((action) => 'sort' in action && action.sort);
+  // The function shortcuts write a formula just below the selection, matching
+  // the toolbar's Σ button; without a range the active cell receives it.
+  const insertFunction = (functionName: string) => {
+    if (locked) return;
+    const area = selected ?? sheetRange(activeCell);
+    if (!area) return;
+    const target =
+      area.bottom < 1048576 ? `${sheetColumnName(area.left)}${area.bottom + 1}` : activeCell;
+    onFormula(target, `=${functionName}(${area.address})`);
+  };
+  const formulaDisabled = locked || !commands.includes('setCellFormula');
   const commandButton = ({ command, label, icon: Icon, run }: (typeof actions)[number]) => (
     <TextButton
       key={label}
@@ -373,7 +384,11 @@ export function OfficeSheetTools({
                   }))
                 ]
               },
-              { key: 'formula', label: interfaceCopy('公式'), children: officeSheetFormulaItems },
+              {
+                key: 'formula',
+                label: interfaceCopy('公式'),
+                children: officeSheetFormulaItems(insertFunction, formulaDisabled)
+              },
               {
                 key: 'view',
                 label: interfaceCopy('视图'),
@@ -478,7 +493,7 @@ export function OfficeSheetTools({
                   {commandButton(actions[4]!)}
                   <OfficeSheetMenuButton
                     label={interfaceCopy('求和更多选项')}
-                    items={officeSheetCommonFunctionItems}
+                    items={officeSheetCommonFunctionItems(insertFunction, formulaDisabled)}
                   />
                 </span>
                 <OfficeSheetMenuButton

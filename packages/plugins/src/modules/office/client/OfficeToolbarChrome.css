@@ -722,11 +722,10 @@
 .office-ppt-table-size-grid > span:focus-visible {
   outline: 2px solid var(--app-primary, #7138df);
 }
-.office-ppt-table-size-grid > span.is-previewed button {
-  background: var(--app-primary-soft, rgba(113, 56, 223, 0.18));
+.office-ppt-table-size-grid > span.is-previewed {
+  outline: 2px solid var(--app-primary-soft, rgba(113, 56, 223, 0.4));
 }
-.office-ppt-table-custom-toggle,
-.office-ppt-table-custom {
+.office-ppt-table-custom-row {
   padding-top: 6px;
   border-top: 1px solid var(--keeco-color-split);
 }

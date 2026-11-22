@@ -217,7 +217,7 @@ export function OfficePptTableMenu({
           </div>
           {custom ? (
             <div
-              className="office-ppt-table-custom"
+              className="office-ppt-table-custom-row office-ppt-table-custom"
               role="group"
               aria-label={interfaceCopy('自定义行列数')}
             >
@@ -253,15 +253,16 @@ export function OfficePptTableMenu({
               </Button>
             </div>
           ) : (
-            <Button
-              type="text"
-              className="office-ppt-table-custom-toggle"
-              aria-label={interfaceCopy('自定义行列数')}
-              disabled={disabled || !onInsert}
-              onClick={() => setCustom(true)}
-            >
-              {interfaceCopy('自定义行列数')}
-            </Button>
+            <div className="office-ppt-table-custom-row">
+              <Button
+                type="text"
+                aria-label={interfaceCopy('自定义行列数')}
+                disabled={disabled || !onInsert}
+                onClick={() => setCustom(true)}
+              >
+                {interfaceCopy('自定义行列数')}
+              </Button>
+            </div>
           )}
         </div>
       }

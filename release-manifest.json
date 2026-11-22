@@ -1,6 +1,6 @@
 {
-  "release": "keeco-5e2cc7ee0a40",
-  "sourceDigest": "5e2cc7ee0a409a3ca28cdd27ac95c35a360bc1cc7379cf98cee918c9deb9faea",
+  "release": "keeco-6cdf16d34118",
+  "sourceDigest": "6cdf16d34118d5400c7d9e756ce963d8ef25cf6dbf707603e17531c02fccee75",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -15964,7 +15964,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficePptInsertMenus.tsx",
-      "sha256": "a4f4ea11309e79aee776634f3098268af3060137ff4817aa42ea7fac7059eacd"
+      "sha256": "38881e7aa95e5aeba90d67389691efd413e829c75d3916ccfb60527ebf2f4907"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficePptLayoutTools.test.tsx",
@@ -16136,7 +16136,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeToolbarChrome.css",
-      "sha256": "6d6f35c072a0fcce83261bc4f31c1feaeca98cf73e408b219dd483917806bebb"
+      "sha256": "3d765e2c95e75fdf1c083a7af95ae63200c87cf52273d2eff097822bdba6ca27"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeToolbarChrome.tsx",

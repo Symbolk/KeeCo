@@ -288,7 +288,9 @@ export function SessionMediaFile({
     kind !== 'file' && (
       <div className="sess-media-load" data-kind={kind}>
         <Button
-          type="text"
+          type="primary"
+          shape="circle"
+          size="large"
           className="sess-media-request"
           aria-label={src.error ? copy('重试') : copy('加载播放')}
           title={src.error ? copy('重试') : copy('加载播放')}

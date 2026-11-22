@@ -3,6 +3,8 @@ import { Disclosure } from '../basic/Disclosure';
 import './ConversationContent.css';
 
 type ContentKind =
+  | 'citation'
+  | 'task'
   | 'file'
   | 'attachment'
   | 'pinned-message'

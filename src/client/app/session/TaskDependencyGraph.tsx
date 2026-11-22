@@ -1,3 +1,4 @@
+import { ConversationContentButton } from '@keeco/components/advanced/ConversationContent';
 import { useMemo } from 'react';
 import {
   Background,
@@ -43,7 +44,8 @@ function TaskCard({ data }: NodeProps<TaskNode>) {
   return (
     <>
       <Handle type="target" position={compact ? Position.Top : Position.Left} />
-      <button
+      <ConversationContentButton
+        kind="task"
         type="button"
         className="sess-graph-task nodrag"
         aria-pressed={data.current}
@@ -54,7 +56,7 @@ function TaskCard({ data }: NodeProps<TaskNode>) {
           <Icon aria-hidden size={13} />
           {taskStatus(task)}
         </span>
-      </button>
+      </ConversationContentButton>
       <Handle type="source" position={compact ? Position.Bottom : Position.Right} />
     </>
   );

@@ -1,3 +1,4 @@
+import { ConversationContentButton } from '@keeco/components/advanced/ConversationContent';
 import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown';
 import { PickerPopover } from '@keeco/components/basic';
 import { SessionImageGallery } from './SessionImageGallery';
@@ -127,9 +128,13 @@ export default function SessionMessageText({
                 </div>
               }
             >
-              <button className="sess-inline-citation" type="button">
+              <ConversationContentButton
+                kind="citation"
+                className="sess-inline-citation"
+                type="button"
+              >
                 {children}
-              </button>
+              </ConversationContentButton>
             </PickerPopover>
           );
         const id = attachmentLinkId(href);

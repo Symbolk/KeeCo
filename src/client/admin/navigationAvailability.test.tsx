@@ -88,7 +88,8 @@ describe('management menu availability', () => {
       expect(layoutKeys.sort()).toEqual(expectedKeys.sort());
       if (view === 'tenant')
         for (const key of hiddenTenantKeys)
-          expect(items.find((item) => item.key === key)?.to).toBeTruthy();    }
+          expect(items.find((item) => item.key === key)?.to).toBeTruthy();
+    }
     expect(tenant.find((item) => item.key === 'agent-runtime-observability')).toBeDefined();
     expect(tenant.find((item) => item.key === 'usage')?.to).toBe('/tenant/usage?tid=tenant-a');
     // WP12 步骤 5 运维页: present, and gated on the sandbox.read ops permission.

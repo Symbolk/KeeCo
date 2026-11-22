@@ -159,16 +159,10 @@
 .sess-media-load .sess-media-request {
   width: 44px;
   height: 44px;
-  border-radius: var(--keeco-radius-round);
-  background: var(--keeco-color-primary);
-  color: var(--keeco-color-on-primary);
 }
 .sess-media-load[data-kind='video'] .sess-media-request {
   width: 56px;
   height: 56px;
-  background: color-mix(in srgb, var(--keeco-color-on-media) 15%, transparent);
-  border: 1px solid color-mix(in srgb, var(--keeco-color-on-media) 64%, transparent);
-  color: var(--keeco-color-on-media);
 }
 .sess-media-file video {
   display: block;

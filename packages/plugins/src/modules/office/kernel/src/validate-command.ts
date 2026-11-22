@@ -15,7 +15,14 @@ import { THEME_LAYOUTS } from './theme-package.js';
 
 const fields: Record<DocumentCommand['type'], string[]> = {
   replaceText: ['elementId', 'paragraphId', 'expectedText', 'text', 'allowOverflow'],
-  replaceAllText: ['find', 'replacement', 'expectedMatches', 'slideId', 'elementId', 'allowOverflow'],
+  replaceAllText: [
+    'find',
+    'replacement',
+    'expectedMatches',
+    'slideId',
+    'elementId',
+    'allowOverflow'
+  ],
   setTextBody: ['elementId', 'paragraphs', 'stylePolicy', 'expectedText', 'allowOverflow'],
   replaceTextRange: [
     'elementId',

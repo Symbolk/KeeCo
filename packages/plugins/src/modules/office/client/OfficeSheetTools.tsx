@@ -102,6 +102,13 @@ export function OfficeSheetTools({
       commands: [{ ...command, sheetId: sheet.sheetId, range: selected.address }]
     });
   };
+  const freezeDisabled = locked || !commands.includes('freezePanes');
+  const freeze = (frozenRows: number, frozenColumns: number) => {
+    if (freezeDisabled) return;
+    void session.run('transact', {
+      commands: [{ type: 'freezePanes', sheetId: sheet.sheetId, frozenRows, frozenColumns }]
+    });
+  };
   const actions = [
     {
       command: 'mergeCells',
@@ -287,7 +294,7 @@ export function OfficeSheetTools({
               {
                 key: 'view',
                 label: interfaceCopy('视图'),
-                children: officeSheetViewItems(activeCell)
+                children: officeSheetViewItems(activeCell, freeze, freezeDisabled)
               }
             ]
           }}
@@ -339,7 +346,7 @@ export function OfficeSheetTools({
                 <OfficeSheetMenuButton
                   label={interfaceCopy('冻结')}
                   icon={Snowflake}
-                  items={officeSheetFreezeItems(activeCell)}
+                  items={officeSheetFreezeItems(activeCell, freeze, freezeDisabled)}
                 />
                 <OfficeSheetMenuButton
                   label={interfaceCopy('排序')}

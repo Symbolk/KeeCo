@@ -1,6 +1,6 @@
 {
-  "release": "keeco-5afd8990d160",
-  "sourceDigest": "5afd8990d160e467be8121e064ca4f09fd6db42ff213d12c2aba952f8a14c620",
+  "release": "keeco-4bc08ed3f34a",
+  "sourceDigest": "4bc08ed3f34a992fabdb8e41aa002545b7cad3c0153b0be755c77bd611dad109",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -16072,7 +16072,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeSheetTools.tsx",
-      "sha256": "6c6d9044897854c8bfabf3b26e7d895faeae68c07bd458eeb80e3f8a38d80cfb"
+      "sha256": "ddc3a4e67c53fce5f8ad869189fc7b3c98cfcc7f50bfd77df9301f6f4635e3bb"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeSlideThumbnails.test.tsx",
@@ -16611,8 +16611,12 @@
       "sha256": "7323d589ff96733dfb52edc5591284b92653f6cb1919c849b342aa2ce0cf1ac0"
     },
     {
+      "file": "packages/plugins/src/modules/office/client/officeSheetMenus.test.ts",
+      "sha256": "c6828bdaedd0567b145722f5ec890ca89dc3022b4ab93e3d3fa75195e8568eff"
+    },
+    {
       "file": "packages/plugins/src/modules/office/client/officeSheetMenus.ts",
-      "sha256": "d4bdf376eaaffd416fe7b5f86c20ac461872e9335ddca78829ce2705bf6fd674"
+      "sha256": "9f4b1112623b2e3465a069d320f642c5fd0341780f5bb2049cd40769e09509ac"
     },
     {
       "file": "packages/plugins/src/modules/office/client/officeSheetWindow.ts",

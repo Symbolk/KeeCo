@@ -108,6 +108,17 @@ export class SqliteStandardPluginStore implements StandardPluginStore {
             )`
       }
     ];
+    // The retired app-store fence domain left ABORT triggers on this table in
+    // databases created before it was removed from the codebase. They require
+    // EVERY update to raise the revision, which the split transaction below
+    // (one revision bump plus per-field state edits) cannot honour. Integrity
+    // now rests on the optimistic revision guard and the transactStandard
+    // invariants, matching the fresh-database schema which never had them.
+    const retireFenceTriggers = [
+      'app_store_standard_state_insert',
+      'app_store_standard_state_update',
+      'app_store_standard_state_delete'
+    ].map((name) => ({ sql: `DROP TRIGGER IF EXISTS ${name}` }));
     if (initialReceipt === 'eef7aa62cfc8132697173854a4c3488f4c3132b941b047dd29de83ff02c71583') {
       const legacyVersion1 = {
         version: 1,
@@ -141,6 +152,7 @@ export class SqliteStandardPluginStore implements StandardPluginStore {
           ...projection
         ]
       };
+      const legacyVersion4 = { version: 4, statements: retireFenceTriggers };
       const current = Number(
         (await db.query('SELECT version FROM keeco_schema_versions WHERE domain=?', [domain]))
           .rows[0]?.['version'] ?? 0
@@ -149,7 +161,12 @@ export class SqliteStandardPluginStore implements StandardPluginStore {
         await applyDomainMigrations(db, domain, [legacyVersion1, legacyVersion2]);
         await adoptTenantKeyedRows(db, ownerOf);
       }
-      await applyDomainMigrations(db, domain, [legacyVersion1, legacyVersion2, legacyVersion3]);
+      await applyDomainMigrations(db, domain, [
+        legacyVersion1,
+        legacyVersion2,
+        legacyVersion3,
+        legacyVersion4
+      ]);
     } else {
       await applyDomainMigrations(db, domain, [
         {
@@ -163,7 +180,8 @@ export class SqliteStandardPluginStore implements StandardPluginStore {
             admissions
           ]
         },
-        { version: 2, statements: projection }
+        { version: 2, statements: projection },
+        { version: 3, statements: retireFenceTriggers }
       ]);
     }
     return new SqliteStandardPluginStore(db, async (tenantId) =>

@@ -14,7 +14,7 @@ import {
   FileVisualPreview,
   filePreviewKind
 } from '../../components/advanced/resourceDocument/FileVisualPreview';
-import { OfficeSnapshotPreview } from './OfficeSnapshotPreview';
+import { ResourceViewer } from './ResourceViewer';
 import {
   artifactImageType,
   artifactKind,
@@ -257,7 +257,7 @@ function MediaResourcePreview({
   );
 }
 
-export function ArtifactPreview({
+function BasicArtifactPreview({
   sessionId,
   resourceId,
   versionRef,
@@ -305,30 +305,6 @@ export function ArtifactPreview({
         mode={mode}
       />
     );
-  if (
-    description.documentId &&
-    description.documentVersion &&
-    ['pdf', 'word', 'sheet', 'slides'].includes(kind)
-  )
-    return (
-      <OfficeSnapshotPreview
-        sessionId={sessionId}
-        resourceId={resourceId}
-        versionRef={versionRef}
-        description={description}
-        pdf={
-          kind === 'pdf' ? (
-            <PdfPreview
-              sessionId={sessionId}
-              resourceId={resourceId}
-              versionRef={versionRef}
-              name={name}
-              sizeBytes={description.contentLength}
-            />
-          ) : undefined
-        }
-      />
-    );
   if (kind === 'pdf')
     return (
       <PdfPreview
@@ -346,5 +322,18 @@ export function ArtifactPreview({
       </span>
       <span>这种文件暂时无法在页面中预览，可以下载后查看。</span>
     </div>
+  );
+}
+
+export function ArtifactPreview(props: Parameters<typeof BasicArtifactPreview>[0]): JSX.Element {
+  return (
+    <ResourceViewer
+      sessionId={props.sessionId}
+      resourceId={props.resourceId}
+      versionRef={props.versionRef}
+      description={props.description}
+      mode={props.mode}
+      fallback={<BasicArtifactPreview {...props} />}
+    />
   );
 }

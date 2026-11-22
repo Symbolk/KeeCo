@@ -6,8 +6,19 @@ export const OFFICE_UI_VERSIONS = ['0.1.0'] as const;
 export function createOfficeUIPlugin(): Plugin.Object {
   return {
     name: 'keeco-office-ui',
-    inject: ['uiSurfaces'],
+    inject: ['uiSurfaces', 'slots'],
     apply(ctx) {
+      for (const key of ['pdf', 'word', 'sheet', 'slides']) {
+        ctx.slots.register(
+          {
+            name: 'resource.viewer',
+            key,
+            matches: ({ description }) =>
+              Boolean(description.documentId && description.documentVersion)
+          },
+          async () => (await import('./OfficeSnapshotPreview')).OfficeSnapshotPreview
+        );
+      }
       ctx.uiSurfaces.register(ctx, {
         pluginKey: 'keeco.office',
         version: '0.1.0',

@@ -219,6 +219,9 @@
     },
     {
       "path": "./packages/plugin-metadata"
+    },
+    {
+      "path": "./packages/client-ui"
     }
   ]
 }

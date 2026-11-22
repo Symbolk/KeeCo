@@ -42,7 +42,7 @@ import { NativeAgentBadge } from '../permissions/NativeAgentBadge';
 import { defaultProjectAppearance, type ProjectAppearance } from '@keeco/contracts';
 import { ProjectAppearancePicker, ProjectMark } from './ProjectAppearance';
 import { ProjectHomeCards } from './ProjectHomeCards';
-import { ProjectMemory } from './ProjectMemory';
+import { ProjectPanels } from './ProjectPanels';
 import './projects.css';
 import './SessionHighlightsCard.css';
 import { SessionProjectDialog, SessionProjectMenu } from './SessionProjectMenu';
@@ -348,7 +348,7 @@ export function ProjectOverview({
               </section>
             )}
             {view === 'memory' ? (
-              <ProjectMemory
+              <ProjectPanels
                 key={project.id}
                 projectId={project.id}
                 onBrowse={() => navigate(memoryScopeHref('project', project.id))}

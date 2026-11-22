@@ -1,6 +1,17 @@
-import { Service, type Context } from '@keeco/cordis';
-import { createContext, lazy, useContext, type ComponentType } from 'react';
+import { Service, Context } from '@keeco/cordis';
+import { createContext, lazy, type ComponentType } from 'react';
+export {
+  SlotSignalContext as SignalContext,
+  useSlotSignal as useSurfaceSignal
+} from '@keeco/client-ui';
 import type { SessionConnectionRequiredCardProps } from '@keeco/shared/pluginUI/connections';
+import type { Slots, SlotName, SlotOwner, SlotRegistration, SlotSource } from '@keeco/client-ui';
+import { SlotCore, type SlotHandle, type SlotEntry } from './slotCore';
+
+const activation = Symbol('client-ui-activation');
+type PendingEntry = { install(): void; dispose(): void };
+type Activation = { published: boolean; closed: boolean; entries: Set<PendingEntry> };
+type RegistrationScope = SlotSource & { [activation]?: Activation };
 
 /** Host facts only; surface presence never conveys resource authority. */
 export interface SurfaceProps {
@@ -30,30 +41,116 @@ export interface Binding extends UIContribution {
   View: ComponentType<SurfaceProps>;
 }
 
+export interface TypedBinding {
+  id: string;
+  slot: string;
+  generation: number;
+  source: SlotSource;
+  signal: AbortSignal;
+  matches?: (props: unknown) => boolean;
+  load: () => Promise<ComponentType<Record<string, unknown>>>;
+  View: ComponentType<Record<string, unknown>>;
+}
+
 declare module '@keeco/cordis' {
   interface Context {
     uiSurfaces: UISurfaceRegistry;
+    slots: Slots;
   }
 }
 
 /** Browser contributions owned by their local Cordis scope. */
 export class UISurfaceRegistry extends Service {
   private generation = 0;
-  private entries: readonly Binding[] = [];
-  private listeners = new Set<() => void>();
+  readonly core = new SlotCore<Binding | TypedBinding>();
+  readonly hostSlots: Partial<Record<SlotName, SlotHandle>>;
+  private legacyEntries: readonly Binding[] = [];
   constructor(ctx: Context) {
     super(ctx, 'uiSurfaces');
-  }
-  snapshot = () => this.entries;
-  subscribe = (listener: () => void) => {
-    this.listeners.add(listener);
-    return () => {
-      this.listeners.delete(listener);
+    this.hostSlots = {
+      'project.panel': this.core.declare({ name: 'project.panel', kind: 'list', scope: 'root' })
+        .handle,
+      'resource.viewer': this.core.declare({
+        name: 'resource.viewer',
+        kind: 'keyed',
+        scope: 'session'
+      }).handle
     };
-  };
-  private publish(entries: readonly Binding[]) {
-    this.entries = entries;
-    for (const listener of this.listeners) listener();
+    this.core.subscribe(() => {
+      this.legacyEntries = this.core
+        .snapshot()
+        .filter((entry) => entry.legacy)
+        .map((entry) => entry.value as Binding)
+        .sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.id.localeCompare(b.id));
+    });
+    new SlotService(ctx, this);
+  }
+  snapshot = () => this.legacyEntries;
+  subscribe = (listener: () => void) => this.core.subscribe(listener);
+  /** Host-only: bind the approved installation to the Cordis service scope. */
+  scope(ctx: Context, source: SlotSource) {
+    return ctx.intercept('slots', Object.freeze({ ...source }));
+  }
+  /** Prepare registry changes without exposing a partially applied plugin. */
+  prepare(ctx: Context, source: SlotSource) {
+    const state: Activation = { published: false, closed: false, entries: new Set() };
+    const context = ctx.intercept('slots', { ...source, [activation]: state });
+    const dispose = () => {
+      if (state.closed) return;
+      state.closed = true;
+      this.core.batch(() => {
+        const errors: unknown[] = [];
+        for (const entry of [...state.entries]) {
+          try {
+            entry.dispose();
+          } catch (error) {
+            errors.push(error);
+          }
+        }
+        if (errors.length) throw new AggregateError(errors, 'Client UI activation cleanup failed');
+      });
+    };
+    return {
+      context,
+      dispose,
+      publish: () => {
+        if (state.closed) throw new Error('Client UI activation was canceled');
+        if (state.published) return;
+        this.core.batch(() => {
+          try {
+            state.published = true;
+            for (const entry of state.entries) entry.install();
+          } catch (error) {
+            dispose();
+            throw error;
+          }
+        });
+      }
+    };
+  }
+  private add(ctx: Context, entry: SlotEntry<Binding | TypedBinding>) {
+    const state = (ctx[Context.intercept].slots as RegistrationScope | undefined)?.[activation];
+    if (!state) return this.core.add(entry);
+    if (state.closed) throw new Error('Client UI activation was canceled');
+    let remove: (() => void) | undefined;
+    const pending: PendingEntry = {
+      install: () => {
+        remove = this.core.add(entry);
+      },
+      dispose: () => {
+        if (!state.entries.delete(pending)) return;
+        if (remove) remove();
+        else entry.onRemove?.();
+      }
+    };
+    state.entries.add(pending);
+    try {
+      if (state.published) pending.install();
+    } catch (error) {
+      pending.dispose();
+      throw error;
+    }
+    return pending.dispose;
   }
   register(ctx: Context, entry: UIContribution) {
     if (
@@ -64,7 +161,7 @@ export class UISurfaceRegistry extends Service {
       !/^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/.test(entry.version)
     )
       throw new Error('Invalid UI contribution');
-    if (this.entries.some((value) => value.id === entry.id))
+    if (this.legacyEntries.some((value) => value.id === entry.id))
       throw new Error('UI contribution already registered');
     const lifetime = new AbortController();
     const binding: Binding = {
@@ -78,16 +175,97 @@ export class UISurfaceRegistry extends Service {
       })
     };
     return ctx.effect(() => {
-      this.publish(
-        [...this.entries, binding].sort(
-          (a, b) => (a.order ?? 0) - (b.order ?? 0) || a.id.localeCompare(b.id)
-        )
-      );
-      return () => {
-        lifetime.abort();
-        this.publish(this.entries.filter((value) => value !== binding));
-      };
+      return this.add(ctx, {
+        token: Symbol(entry.id),
+        name: entry.slot,
+        id: entry.id,
+        priority: 0,
+        order: entry.order ?? 0,
+        legacy: true,
+        value: binding,
+        onRemove: () => lifetime.abort()
+      });
     });
+  }
+  registerSlot<N extends SlotName>(
+    ctx: Context,
+    source: SlotSource,
+    options: SlotRegistration<N>,
+    load: () => Promise<ComponentType<SlotOwner<N>>>
+  ) {
+    const kind = this.core.kind(options?.name);
+    if (!kind) throw new Error(`Slot is not declared: ${options?.name}`);
+    if (
+      typeof load !== 'function' ||
+      (options.matches !== undefined && typeof options.matches !== 'function') ||
+      Object.keys(options).some(
+        (key) => !['name', 'id', 'key', 'order', 'priority', 'matches'].includes(key)
+      ) ||
+      (kind === 'list' &&
+        (typeof options.id !== 'string' || !options.id || options.key !== undefined)) ||
+      (kind === 'keyed' &&
+        (typeof options.key !== 'string' || !options.key || options.id !== undefined)) ||
+      (kind === 'single' && (options.id !== undefined || options.key !== undefined))
+    )
+      throw new Error('Invalid slot registration contract');
+    const lifetime = new AbortController();
+    const id = options.id ?? options.key ?? options.name;
+    const binding: TypedBinding = {
+      id,
+      slot: options.name,
+      generation: ++this.generation,
+      source: Object.freeze({
+        account: source.account,
+        installationId: source.installationId,
+        bundledPluginKey: source.bundledPluginKey,
+        moduleId: source.moduleId,
+        version: source.version,
+        generation: source.generation
+      }),
+      signal: lifetime.signal,
+      matches: options.matches as TypedBinding['matches'],
+      load: load as unknown as TypedBinding['load'],
+      View: lazy(async () => {
+        lifetime.signal.throwIfAborted();
+        const View = await load();
+        lifetime.signal.throwIfAborted();
+        return { default: View as unknown as TypedBinding['View'] };
+      })
+    };
+    return ctx.effect(() =>
+      this.add(ctx, {
+        token: Symbol(id),
+        name: options.name,
+        id,
+        key: options.key,
+        priority: options.priority ?? 0,
+        order: options.order ?? 0,
+        legacy: false,
+        source: binding.source,
+        value: binding,
+        onRemove: () => lifetime.abort()
+      })
+    );
+  }
+}
+
+/** Cordis traces this.ctx to the calling fiber; effects never attach to the root. */
+class SlotService extends Service<SlotSource> implements Slots {
+  constructor(
+    ctx: Context,
+    private registry: UISurfaceRegistry
+  ) {
+    super(ctx, 'slots');
+  }
+  register<N extends SlotName>(
+    options: SlotRegistration<N>,
+    load: () => Promise<ComponentType<SlotOwner<N>>>
+  ) {
+    const source = this[Service.resolveConfig]();
+    return this.registry.registerSlot(this.ctx, source, options, load);
+  }
+  inject<N extends SlotName>(name: N, effect: () => void | (() => void)) {
+    return this.ctx.effect(() => this.registry.core.inject(name, effect));
   }
 }
 
@@ -97,8 +275,4 @@ export const UIAvailabilityContext = createContext<
   { ready: boolean; error?: boolean; retry?: () => void; managementHref?: string } | undefined
 >(undefined);
 
-export const SignalContext = createContext<AbortSignal | undefined>(undefined);
-
 export const UISurfaceProvider = RegistryContext.Provider;
-
-export const useSurfaceSignal = () => useContext(SignalContext);

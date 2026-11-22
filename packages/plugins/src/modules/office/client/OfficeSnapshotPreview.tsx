@@ -1,15 +1,14 @@
-import { useSessionApi } from './SessionAccess';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Button as TextButton } from '@keeco/components/basic';
 import type { OfficeDocument } from '@keeco/shared/api/types/office';
-import { useOfficePreview } from '@keeco/plugins/documents/client/OfficePreview';
-import type { SessionResourceDescription } from './sessionApi';
-import type { ReadOfficeSnapshot as ReadSnapshot } from '@keeco/shared/api/office-snapshot';
-import { OfficeSnapshotContent } from '@keeco/plugins/documents/client/OfficeSnapshotContent';
-export { OfficeSnapshotContent } from '@keeco/plugins/documents/client/OfficeSnapshotContent';
+import { useOfficePreview } from './OfficePreview';
+import { useSlotSignal, type ResourceViewerOwner } from '@keeco/client-ui';
+import type { ReadOfficeSnapshot } from '@keeco/client-ui/office';
+import { OfficeSnapshotContent } from './OfficeSnapshotContent';
+export { OfficeSnapshotContent } from './OfficeSnapshotContent';
 export type { ReadOfficeSnapshot as ReadSnapshot } from '@keeco/shared/api/office-snapshot';
-import '@keeco/plugins/documents/client/OfficeSnapshotPreview.css';
+import './OfficeSnapshotPreview.css';
 
 /** A pinned read model; no editable session, import, save, or mutation callback. */
 export function OfficeSnapshotPreview({
@@ -17,16 +16,23 @@ export function OfficeSnapshotPreview({
   resourceId,
   versionRef,
   description,
-  pdf
-}: {
-  sessionId: string;
-  resourceId: string;
-  versionRef: string;
-  description: SessionResourceDescription;
-  pdf?: ReactNode;
-}) {
-  const { readSessionOfficeSnapshot } = useSessionApi();
-
+  readOfficeSnapshot,
+  fallback
+}: ResourceViewerOwner) {
+  const lifetime = useSlotSignal();
+  const read = useCallback<ReadOfficeSnapshot>(
+    (operation, target, signal) => {
+      const combined =
+        lifetime && signal ? AbortSignal.any([lifetime, signal]) : (lifetime ?? signal);
+      combined?.throwIfAborted();
+      return readOfficeSnapshot(operation, target, combined);
+    },
+    [readOfficeSnapshot, lifetime]
+  );
+  const pdf =
+    description.mediaType === 'application/pdf' || /\.pdf$/i.test(description.name ?? '')
+      ? fallback
+      : undefined;
   const interfaceLanguage = useInterfaceLanguage();
   void interfaceLanguage;
   const { openOfficePreview, officeWorkspaceAvailable } = useOfficePreview();
@@ -41,30 +47,14 @@ export function OfficeSnapshotPreview({
     description.digest,
     retry
   ]);
-  const read = useCallback<ReadSnapshot>(
-    async (operation, target, signal) => {
-      const view = await readSessionOfficeSnapshot(
-        sessionId,
-        resourceId,
-        versionRef,
-        operation,
-        target,
-        signal
-      );
-      if (
-        view.documentId !== description.documentId ||
-        view.version !== description.documentVersion ||
-        `sha256:${view.digest}` !== description.digest
-      )
-        throw new Error('snapshot_revision_mismatch');
-      return view;
-    },
-    [key]
-  );
   useEffect(() => {
     if (pdf) return;
     const controller = new AbortController();
-    void read('inspect', undefined, controller.signal)
+    void read(
+      'inspect',
+      undefined,
+      lifetime ? AbortSignal.any([controller.signal, lifetime]) : controller.signal
+    )
       .then((view) => {
         if (!controller.signal.aborted) setState({ key, view });
       })
@@ -73,7 +63,7 @@ export function OfficeSnapshotPreview({
           setState({ key, error: '暂时无法读取这份快照，请重试或下载原件。' });
       });
     return () => controller.abort();
-  }, [key, read, Boolean(pdf)]);
+  }, [key, read, Boolean(pdf), lifetime]);
   const current = state?.key === key ? state : undefined;
   const view = current?.view;
   return (

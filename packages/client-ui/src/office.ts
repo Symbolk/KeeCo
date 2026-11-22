@@ -1,0 +1,511 @@
+export type DocumentFormat = 'pptx' | 'docx' | 'xlsx' | 'pdf' | 'markdown' | 'text' | 'code';
+
+export interface OfficeElement {
+  elementId: string;
+  kind: string;
+  name: string;
+  capability: string;
+  text: string;
+  paragraphs: {
+    paragraphId: string;
+    text: string;
+    align?: 'left' | 'center' | 'right' | 'justify';
+    lineSpacing?: number;
+    spaceBeforePt?: number;
+    spaceAfterPt?: number;
+    indentLevel?: number;
+    bullet?: 'none' | 'char' | 'number';
+    bulletChar?: string;
+    runs?: {
+      startScalar: number;
+      endScalar: number;
+      baseline?: number;
+      fontSizePt?: number;
+      bold?: boolean;
+      italic?: boolean;
+      underline?: boolean;
+      strike?: boolean;
+      characterSpacingPt?: number;
+      highlightColor?: string;
+      color?: string;
+      latin?: string;
+      ea?: string;
+    }[];
+  }[];
+  xEmu?: number;
+  yEmu?: number;
+  cxEmu?: number;
+  cyEmu?: number;
+  parentId?: string;
+  transformEditable?: boolean;
+  fillColor?: string;
+  textColor?: string;
+  fontSizePt?: number;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  strike?: boolean;
+  characterSpacingPt?: number;
+  highlightColor?: string;
+  align?: 'left' | 'center' | 'right';
+  fontLatin?: string;
+  fontEa?: string;
+  textInsetsEmu?: { left: number; right: number; top: number; bottom: number };
+  textAnchor?: 'top' | 'center' | 'bottom';
+  cells?: { row: number; column: number; text: string; editable: boolean }[];
+  chart?: {
+    kind: 'column' | 'bar' | 'line' | 'area' | 'pie' | 'doughnut';
+    title?: string;
+    categories: string[];
+    series: { name: string; values: number[]; color: string }[];
+  };
+}
+
+export interface OfficeSlide {
+  slideId: string;
+  elements: OfficeElement[];
+  notes?: string;
+  /** Layout name stored on this slide. */
+  layout?: string;
+}
+
+/** Format-specific inspect views returned by the document engines. */
+export interface DocxBlock {
+  /** Native text regions before/between/after immutable pictures. */
+  textSegments?: string[];
+  blockId: string;
+  list?: { label: string; level: number; format: string };
+  type: 'paragraph' | 'table' | 'cell';
+  style?: string;
+  outlineLevel?: number;
+  text?: string;
+  table?: string;
+  row?: number;
+  column?: number;
+  rows?: number;
+  columns?: number;
+  parentTable?: string;
+  gridWidthsPt?: number[];
+  widthPt?: number;
+  layoutWarnings?: string[];
+  cells?: {
+    row: number;
+    column: number;
+    rowSpan: number;
+    columnSpan: number;
+    children: { type: 'paragraph' | 'table'; blockId: string }[];
+    mergedInto?: { row: number; column: number };
+    background?: string;
+    verticalAlign?: 'top' | 'middle' | 'bottom';
+  }[];
+  truncated?: boolean;
+  editable?: boolean;
+  hasHyperlinks?: boolean;
+  pageBreakBefore?: boolean;
+  /** Inherited paragraph character defaults, excluding the first run's direct style. */
+  textBaseFormat?: NonNullable<DocxBlock['format']>;
+  runs?: { text: string; link?: string; format?: NonNullable<DocxBlock['format']> }[];
+  images?: {
+    imageId: string;
+    imageIndex?: number;
+    editable?: boolean;
+    textOffset: number;
+    alt: string;
+    widthPt?: number;
+    heightPt?: number;
+    placement: 'inline' | 'floating';
+    previewable: boolean;
+    reason?: 'external' | 'unsupported' | 'missing';
+  }[];
+  format?: {
+    align?: 'left' | 'center' | 'right' | 'justify';
+    bold?: boolean;
+    italic?: boolean;
+    underline?: boolean;
+    strike?: boolean;
+    highlight?: string;
+    verticalAlign?: 'baseline' | 'superscript' | 'subscript';
+    fontSizePt?: number;
+    textColor?: string;
+    fontLatin?: string;
+    fontEa?: string;
+    lineSpacingPercent?: number;
+    firstLineChars?: number;
+    spaceBeforePt?: number;
+    spaceAfterPt?: number;
+  };
+}
+
+export interface XlsxSheet {
+  sheetId: string;
+  name: string;
+  rowCount: number;
+  columnCount?: number;
+  cells: {
+    cell: string;
+    value: string;
+    displayValue?: string;
+    rawValue?: string;
+    formula?: string;
+    calculation?: '' | 'calculated' | 'deferred';
+    format?: XlsxCellFormat;
+    truncated?: boolean;
+  }[];
+  truncated?: boolean;
+  editable?: boolean;
+  readOnlyReason?: string;
+  readOnlyCode?: string;
+  mergedCells?: string[];
+  frozenRows?: number;
+  frozenColumns?: number;
+  columnWidths?: Record<string, number>;
+  rowHeights?: Record<string, number>;
+  window?: { rowStart: number; columnStart: number; rowCount: number; columnCount: number };
+}
+
+export interface XlsxCellFormat {
+  wrapText?: boolean;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  fontSizePt?: number;
+  fontName?: string;
+  textColor?: string;
+  fillColor?: string;
+  align?: string;
+  vertical?: string;
+  border?: string;
+  numberFormat?: string;
+  numberFormatId?: number;
+}
+
+export interface OfficeInspectResult {
+  styles?: { id: string; name: string; default?: boolean; format?: DocxBlock['format'] }[];
+  pageLayout?: {
+    pageSize: string;
+    orientation: 'portrait' | 'landscape';
+    widthPt: number;
+    heightPt: number;
+    marginTopPt: number;
+    marginBottomPt: number;
+    marginLeftPt: number;
+    marginRightPt: number;
+  };
+
+  kind?: DocumentFormat;
+  title?: string;
+  summary?: string;
+  slides?: OfficeSlide[];
+  /** Slide layout names stored in this presentation, in file order. */
+  layouts?: string[];
+  blocks?: DocxBlock[];
+  sheets?: XlsxSheet[];
+  pageCount?: number;
+  text?: string;
+  statistics?: Record<string, number>;
+  pageWidthEmu?: number;
+  pageHeightEmu?: number;
+  theme?: OfficeThemeInfo;
+  masterBackground?: string;
+  editable?: boolean;
+  readOnlyReason?: string;
+  readOnlyCode?: string;
+  sheetStructureEditable?: boolean;
+  sheetStructureReason?: string;
+  annotationEditable?: boolean;
+  pageRotationEditable?: boolean;
+  pageStructureEditable?: boolean;
+  createdPdfNotes?: { clientRef: string; annotationId: string }[];
+  pages?: PdfPage[];
+  partial?: boolean;
+  encoding?: 'utf-8' | 'utf-8-bom' | 'utf-16le' | 'utf-16be';
+  characterCount?: number;
+  lineCount?: number;
+  startCharacter?: number;
+  nextCharacter?: number;
+  commands?: OfficeCommand[];
+  partialCommandGroups?: Record<string, number[]>;
+  comparisonBase?: OfficeInspectResult;
+  upgraded?: boolean;
+  sourceFormat?: string;
+}
+
+export interface PdfPage {
+  page: number;
+  widthPt: number;
+  heightPt: number;
+  /** Dimensions of the visible crop page after /Rotate; region coordinates use this frame. */
+  displayWidthPt?: number;
+  displayHeightPt?: number;
+  rotation: number;
+  viewBox: [number, number, number, number];
+  text?: string;
+  truncated?: boolean;
+  textPositionStatus?: 'available' | 'partial' | 'unavailable';
+  textLayer?: {
+    source: 'pdftotext-bbox-layout';
+    coordinateSpace: 'displayedCropPageTopLeftPt';
+    widthPt: number;
+    heightPt: number;
+    words: {
+      index: number;
+      flow: number;
+      line: number;
+      text: string;
+      rect: [number, number, number, number];
+    }[];
+    truncated: boolean;
+    omittedWords: number;
+  };
+  annotations: {
+    annotationId: string;
+    objectNumber: number;
+    type: string;
+    text: string;
+    rect: [number, number, number, number];
+    editable: boolean;
+  }[];
+}
+
+export interface PdfRegion {
+  coordinateSpace: 'displayedCropPageTopLeftPt';
+  xMinPt: number;
+  yMinPt: number;
+  xMaxPt: number;
+  yMaxPt: number;
+}
+
+export interface OfficeDocument {
+  sourceName?: string;
+  generation?: OfficeGeneration;
+  nextPageIndex?: number;
+  documentId: string;
+  version: number;
+  digest: string;
+  format?: DocumentFormat;
+  result?: {
+    inspect?: OfficeInspectResult;
+    svg?: string;
+    themePreview?: { theme?: string; commands?: OfficeCommand[]; sourceVersion: number };
+    themePreflight?: {
+      theme?: string;
+      commands?: OfficeCommand[];
+      sourceVersion: number;
+      sourceDigest: string;
+      totalSlides: number;
+      checkedSlides: number;
+      safeToApply: boolean;
+      issues: {
+        slideId: string;
+        missingCount: number;
+        missingElementIds: string[];
+        overflowCount: number;
+        overflowElementIds: string[];
+        baselineMissingCount: number;
+        baselineOverflowCount: number;
+        introducedMissingCount: number;
+        introducedMissingElementIds: string[];
+        introducedOverflowCount: number;
+        introducedOverflowElementIds: string[];
+        worsenedOverflowCount: number;
+        worsenedOverflowElementIds: string[];
+        unsupportedVisualCount: number;
+        unsupportedVisuals: string[];
+      }[];
+    };
+    preview?: {
+      attachmentId: string;
+      mediaType: 'image/svg+xml' | 'application/pdf' | 'image/png' | 'image/jpeg';
+      sizeBytes: number;
+      digest: string;
+    };
+    pdfBase64?: string;
+    pdfBytes?: Uint8Array;
+    imageBytes?: Uint8Array;
+    imageMediaType?: 'image/png' | 'image/jpeg';
+    certificate?: { f1: string; f2: string; f3: string };
+    allocatedIds?: Record<string, string>;
+  };
+  attachmentId?: string;
+  name?: string;
+  proposalId?: string;
+  proposalDigest?: string;
+}
+
+export interface OfficeProposalSummary {
+  proposalId: string;
+  baseVersion: number;
+  proposalDigest: string;
+  status: 'pending' | 'committed' | 'partially_committed' | 'rejected';
+  candidate?: OfficeInspectResult | undefined;
+  reviewScopes?: OfficeReviewScope[];
+}
+
+/** Visual standard advertised by the native kernel's capabilities view:
+ * semantic palette slots, a 12-slot scheme, font pair and effects. It does not
+ * represent a presentation template, layout system or shape language. */
+export interface OfficeThemeInfo {
+  label: string;
+  ink: string;
+  accent: string;
+  paper: string;
+  soft: string;
+  muted: string;
+  fonts?: { majorLatin: string; majorEa: string; minorLatin: string; minorEa: string };
+  effects?: { coverGradient?: [string, string]; shadow?: boolean };
+}
+
+export interface OfficeCapabilities {
+  themes?: Record<string, OfficeThemeInfo>;
+  layouts?: string[];
+  guides?: Record<string, string[]>;
+  formatCapabilities?: {
+    format: string;
+    mediaType?: string;
+    editable: boolean;
+    composable?: boolean;
+    creatable?: boolean;
+    commands?: string[];
+    summary?: string;
+  }[];
+}
+
+export type OfficeOperation =
+  | 'capabilities'
+  | 'create'
+  | 'open'
+  | 'inspect'
+  | 'render'
+  | 'transact'
+  | 'compose'
+  | 'startgeneration'
+  | 'updateoutline'
+  | 'generatepage'
+  | 'propose'
+  | 'confirm'
+  | 'reject'
+  | 'undo'
+  | 'export'
+  | 'listproposals'
+  | 'listtemplates'
+  | 'listthemes'
+  | 'savetemplate'
+  | 'confirmtemplate'
+  | 'revoketemplate'
+  | 'previewtemplate'
+  | 'getdefaults'
+  | 'setdefaults'
+  | 'listbrands'
+  | 'savebrand';
+
+export type OfficeCommand = { type: string; [key: string]: unknown };
+
+export interface OfficeSelection {
+  documentId: string;
+  version: number;
+  digest: string;
+  format: DocumentFormat;
+  name: string;
+  attachmentId?: string;
+  slideId?: string;
+  elementId?: string;
+  blockId?: string;
+  sheetId?: string;
+  cell?: string;
+  range?: string;
+  startCharacter?: number;
+  endCharacter?: number;
+  page?: number;
+  region?: PdfRegion;
+  annotationId?: string;
+  label: string;
+}
+
+export type OfficeReviewScope = Pick<
+  OfficeSelection,
+  | 'documentId'
+  | 'version'
+  | 'digest'
+  | 'format'
+  | 'slideId'
+  | 'elementId'
+  | 'blockId'
+  | 'sheetId'
+  | 'cell'
+  | 'range'
+  | 'startCharacter'
+  | 'endCharacter'
+  | 'page'
+  | 'region'
+  | 'annotationId'
+> & { reviewAnnotations?: { id: string; updatedAt: string }[] };
+
+/** A user-authored collaboration instruction bound to one immutable Office
+ * selection or a contiguous group of Word selections. It is review metadata, never document content or authorization. */
+export interface OfficeModificationAnnotation {
+  id: string;
+  selection: OfficeSelection;
+  selections?: OfficeSelection[];
+  text: string;
+  status: 'open' | 'resolved';
+  createdAt: string;
+  updatedAt: string;
+  resolvedAt?: string;
+}
+
+export type OfficeAnnotationSaveResult =
+  OfficeModificationAnnotation | undefined | Promise<OfficeModificationAnnotation | undefined>;
+
+export type OfficeSnapshotTarget = {
+  slideId?: string;
+  target?:
+    | {
+        sheetId: string;
+        rowStart: number;
+        columnStart: number;
+        rowCount: number;
+        columnCount: number;
+      }
+    | { blockId: string; imageId: string };
+};
+export type ReadOfficeSnapshot = (
+  operation: 'inspect' | 'render',
+  target?: OfficeSnapshotTarget,
+  signal?: AbortSignal
+) => Promise<OfficeDocument>;
+
+export interface OfficeGenerationStep {
+  key: string;
+  label: string;
+  detail: string;
+  completed: boolean;
+  durationMs?: number | undefined;
+}
+export interface OfficeGenerationPage {
+  title: string;
+  purpose: string;
+  layout?: string | undefined;
+  templateSlideId?: string | undefined;
+  templateSheetId?: string | undefined;
+  templateSheetName?: string | undefined;
+  templatePage?: number | undefined;
+  status: 'pending' | 'completed';
+  version?: number | undefined;
+  slideId?: string | undefined;
+  blockId?: string | undefined;
+  sheetId?: string | undefined;
+  steps?: OfficeGenerationStep[] | undefined;
+}
+export interface OfficeGeneration {
+  id: string;
+  title: string;
+  format: DocumentFormat;
+  status: 'planned' | 'generating' | 'completed';
+  completedPages: number;
+  designMode?: 'preserveTemplate' | 'newTheme' | undefined;
+  theme?: string | undefined;
+  templateName?: string | undefined;
+  replaceExisting?: boolean;
+  sourceSlideIds?: string[] | undefined;
+  pages: OfficeGenerationPage[];
+}

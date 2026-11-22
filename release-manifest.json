@@ -1,6 +1,6 @@
 {
-  "release": "keeco-8bcec48b233b",
-  "sourceDigest": "8bcec48b233b700a8df55cc1677bfc9a7aa64a2856993aa75a85d2177303d818",
+  "release": "keeco-2dcde3ef4901",
+  "sourceDigest": "2dcde3ef4901544612e6ca85c407d5df9b6078068e9839effdca57128095404a",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -4508,7 +4508,7 @@
     },
     {
       "file": "package-lock.json",
-      "sha256": "43f6d6f9cf4c90483a79074d33d99edd41747ca2450022d812946a33e9d0ac94"
+      "sha256": "feab04697d2adf5ff72a96cda4dac6e5965f7a74dbbb4df02c2f61491a28efdf"
     },
     {
       "file": "package.json",
@@ -5405,6 +5405,30 @@
     {
       "file": "packages/channels/tsconfig.json",
       "sha256": "30a83384b6c46477824857b41e88716b837df1a13a13c7d48474cb044cea7514"
+    },
+    {
+      "file": "packages/client-ui/README.md",
+      "sha256": "d0107b5a3fde117b6da25a1b921dda1991d63f3e534cb8dbc66d15df02ee7b10"
+    },
+    {
+      "file": "packages/client-ui/examples/project-panel.ts",
+      "sha256": "a85779f7d9cbc94c2e875f2ec8e60c0dc231c2dd1a12d122a6767a72cba0f54f"
+    },
+    {
+      "file": "packages/client-ui/package.json",
+      "sha256": "5fdc6da4be6c46e728725ebe263b1d00b268dd9df7e358e93d78dfac0daf7730"
+    },
+    {
+      "file": "packages/client-ui/src/index.ts",
+      "sha256": "8f66c873836e7142dc87ba4a1c2251e1fd9731fd4a739eb74cf13d2e5759f949"
+    },
+    {
+      "file": "packages/client-ui/src/office.ts",
+      "sha256": "82ea9b1e82abc6a04c8e2c4d26100849296e4f873ce991dde5d61b127ad8c33f"
+    },
+    {
+      "file": "packages/client-ui/tsconfig.json",
+      "sha256": "5b4b55bfb81fb6c8f607e25828289d11f790a112b724e25c13a2bc5d60050aec"
     },
     {
       "file": "packages/config/package.json",
@@ -10448,7 +10472,7 @@
     },
     {
       "file": "packages/plugins/package.json",
-      "sha256": "63a78e71046092d3a6af3e16c0b045a45bddb4e13eac3666f271437089a7f9d2"
+      "sha256": "1a2c886eb9501106bf78cd54b11f40b61e77a8059d44a7ffdcdf5c42ad90b140"
     },
     {
       "file": "packages/plugins/src/compatibility/dsh/client-target.ts",
@@ -15512,7 +15536,7 @@
     },
     {
       "file": "packages/plugins/src/modules/memory/client/index.tsx",
-      "sha256": "ac03bd9eaa6af4461fea165e8b34a063a5e925b8cd4809547e1de742e877a917"
+      "sha256": "854e04daf4ca9005a6ea72d27e86ddf7b9d3f449cef043f082228020a2bdfc72"
     },
     {
       "file": "packages/plugins/src/modules/memory/client/marketRoute.tsx",
@@ -16053,6 +16077,10 @@
     {
       "file": "packages/plugins/src/modules/office/client/OfficeSnapshotPreview.css",
       "sha256": "b0bbf18fa8c46ff4399ba2f24c53c3a0927feee7d556fcc566b3d89d8f562718"
+    },
+    {
+      "file": "packages/plugins/src/modules/office/client/OfficeSnapshotPreview.tsx",
+      "sha256": "d55237468c6961b0980b105e47cb20aefc55a8eca95471dee2cc5b11e4957c86"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeSourceEditor.css",
@@ -16656,7 +16684,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/plugin.tsx",
-      "sha256": "05c5bda154fc2f0f509158da0ecabbf768b370ff781a734950d11a09ef119c49"
+      "sha256": "fa503ddd8c19d747017ab04071da9f7984d929dcb03d9bd299e5ae553032f3c3"
     },
     {
       "file": "packages/plugins/src/modules/office/client/sessionCall.ts",
@@ -20644,7 +20672,7 @@
     },
     {
       "file": "src/client/README.md",
-      "sha256": "418ee8d588f09827b0c3f1148352220186d5cec58f6abdfc9d22607d5f9800dc"
+      "sha256": "428d3f0d3dfae921bef66954943b247d2e49ec9137ae032f2d9acaa999d779e7"
     },
     {
       "file": "src/client/admin/App.test.tsx",
@@ -24231,8 +24259,12 @@
       "sha256": "ccd3bbf89d6696e52615a9868bc6ee39800b7da1f1863693fdc072953365e479"
     },
     {
+      "file": "src/client/app/plugins/clientUIPackage.test.tsx",
+      "sha256": "77f1d151bac670895486a13690e0860e18cf6714a7c9e3d266c06217eeb215f3"
+    },
+    {
       "file": "src/client/app/plugins/dshClientAdapter.test.tsx",
-      "sha256": "6d1f921d737533254b6458a2b06d25acc6191dec381f7e11cc12b3df382c5a90"
+      "sha256": "651bfcf4485ec7673ef33a641579df6698b3586de6ed360d1ebb9b11b8f714ba"
     },
     {
       "file": "src/client/app/plugins/dshClientAdapter.ts",
@@ -24244,7 +24276,11 @@
     },
     {
       "file": "src/client/app/plugins/runtime.tsx",
-      "sha256": "33f5a4b80bf24ae7b79dc441b13355db934f70a0de9cd688645e887efbe56666"
+      "sha256": "4579e5eb938a15845bb49c8a260c344615cce62189a72b2e92846b70c1130b60"
+    },
+    {
+      "file": "src/client/app/plugins/runtimeDependencies.test.ts",
+      "sha256": "9f258d736488a10f4753172c3ac028b5b7df6efd0babc2ba8fd9b4532ea0219b"
     },
     {
       "file": "src/client/app/plugins/runtimeLifecycle.test.tsx",
@@ -24292,7 +24328,7 @@
     },
     {
       "file": "src/client/app/session/ArtifactPane.test.tsx",
-      "sha256": "f9d415e204c5b46057c25336a3df36cf58fe4cf8e3d69ab5036e30e90cc48c42"
+      "sha256": "05552a13566f8cf604f93e7e72af79fcb1af3dfa296127ac656edf655c3f7db7"
     },
     {
       "file": "src/client/app/session/ArtifactPane.tsx",
@@ -24300,7 +24336,7 @@
     },
     {
       "file": "src/client/app/session/ArtifactPreview.tsx",
-      "sha256": "1585bc74322f2e76638c0ec377f6d1f4755be1988c890273c4fbe7e24f8dde40"
+      "sha256": "ee198e47f579d0c6f5f2cf9330b519eb45e3ecdfff849b9628c23c45a6d7d6cf"
     },
     {
       "file": "src/client/app/session/BrowserPageControls.tsx",
@@ -24504,11 +24540,7 @@
     },
     {
       "file": "src/client/app/session/OfficeSnapshotPreview.test.tsx",
-      "sha256": "68eb23b44c162e45a59b0d931467ffbdae1397ab9ebccfe53544c7c7794f7c7c"
-    },
-    {
-      "file": "src/client/app/session/OfficeSnapshotPreview.tsx",
-      "sha256": "9b3dfb89a49caf58f7a40778fdc982d09e28aa9d8e7dfcf06baf0b953fd15170"
+      "sha256": "9393995e830de6d0f97f87b75b40d7b531ec7927175122142cfab99a5c171079"
     },
     {
       "file": "src/client/app/session/ParticipantPane.tsx",
@@ -24600,11 +24632,7 @@
     },
     {
       "file": "src/client/app/session/ProjectMemory.test.tsx",
-      "sha256": "4dcea8d54f3169f63e6cc0229c34be04a9f3f282c2e7735012ecc235e11119b3"
-    },
-    {
-      "file": "src/client/app/session/ProjectMemory.tsx",
-      "sha256": "98d959294bca186cdf4545a575678ecab6b4ada40e7b072c2117e1268afa815f"
+      "sha256": "c12c0cf0cd99f6c9f82f68bbbd0a930f0fccb32c4c6daf5c94d3d484926cfd9f"
     },
     {
       "file": "src/client/app/session/ProjectNavigation.test.tsx",
@@ -24619,12 +24647,16 @@
       "sha256": "49797a3042f2ea0f52008ef8c3f65cc0a7678042f610f42cceed3d92f5a20bd0"
     },
     {
+      "file": "src/client/app/session/ProjectPanels.tsx",
+      "sha256": "eb2471b9244a55b451e42f59577dc882517dd3a96473cf39e975d479cda833bf"
+    },
+    {
       "file": "src/client/app/session/ProjectViews.test.tsx",
       "sha256": "bb807be5f1932aef6f7b15bde6c1972454d2b76b26c6ed668448abdb744bdf64"
     },
     {
       "file": "src/client/app/session/ProjectViews.tsx",
-      "sha256": "323a3fb5dc9157d468c3bc868b6581bedb87fed97fe25b0ee5b9a53b4df44039"
+      "sha256": "ce2837d8002b16351614e1623b16f5799efe13a2476ad595868f18c8843bed69"
     },
     {
       "file": "src/client/app/session/QuestionResultSequence.test.tsx",
@@ -24661,6 +24693,10 @@
     {
       "file": "src/client/app/session/ReplyFeedback.tsx",
       "sha256": "c91628bb64b55e1f0d3530467101864deea2086aeafde0b9174accec9842cd72"
+    },
+    {
+      "file": "src/client/app/session/ResourceViewer.tsx",
+      "sha256": "2c5c670fc0cb9a51a6f08641f7d74bd93e9d3a56e33e4f4a1e531a41b1f30247"
     },
     {
       "file": "src/client/app/session/RunTree.test.tsx",
@@ -26516,7 +26552,7 @@
     },
     {
       "file": "src/client/components/advanced/PluginSurface.tsx",
-      "sha256": "3d576a842a076f4cebbfdd1fe40569227d2485899a056441af9f2c6d0bedc11b"
+      "sha256": "9788ffda60e8b7e3ad367e92b4841b8fe4035cdcb4d060a6ba4ea53a645deeea"
     },
     {
       "file": "src/client/components/advanced/PluginVisual.test.tsx",
@@ -28076,7 +28112,7 @@
     },
     {
       "file": "src/client/package.json",
-      "sha256": "b3c50b4abfb8a0b5fbf1c4fb14d086040a785d0a59ce87cc2390981ce04c1006"
+      "sha256": "2046a117070282e9f97cd02f1595eae19dd702913821173e499502feaa054047"
     },
     {
       "file": "src/client/pdfAssets.ts",
@@ -28248,11 +28284,11 @@
     },
     {
       "file": "src/client/shared/api/office-generation.ts",
-      "sha256": "72e510fb71e827af2efd5d97cc7c98aa2d90b121a4c260530bafa74284625ade"
+      "sha256": "4b1cd0f35c9e0279c706ca0ff7dadc53072f1db5bb6a99d4e6b165c25202e8a8"
     },
     {
       "file": "src/client/shared/api/office-snapshot.ts",
-      "sha256": "e20b609981f63256955d359979ed6b3c991bfa07ac7b61e5499a7b844c8e2fbb"
+      "sha256": "013e29a35f5c6fde30683cc4b1130fa6223456259f0ca8c411494aa4fde24990"
     },
     {
       "file": "src/client/shared/api/pluginConfigurationTypes.ts",
@@ -28448,7 +28484,7 @@
     },
     {
       "file": "src/client/shared/api/types/office.ts",
-      "sha256": "d3f912c25371e9f0ba203959a298db7bd53745b48dabd5f513b2002ceb42fd31"
+      "sha256": "51d69ab2f81504c74af2c084d48072bde56a3b9b5cb40c0bfa1c4181b270c3ad"
     },
     {
       "file": "src/client/shared/api/types/personalContacts.ts",
@@ -29924,7 +29960,7 @@
     },
     {
       "file": "src/client/shared/pluginUI/index.tsx",
-      "sha256": "868bb8bac0a9814db369d507fe4a06f82d06e9491acf79dc3109b0a294ec41c9"
+      "sha256": "293fcdf0005f09330af64542ef727cf1db2353012a002ed0b03894eacfaae993"
     },
     {
       "file": "src/client/shared/pluginUI/installationStatus.ts",
@@ -29953,6 +29989,18 @@
     {
       "file": "src/client/shared/pluginUI/session.ts",
       "sha256": "17324e237d4cd6fd31e7fbe6986376b3c6a3943c051badfd17051dcef4c55ee0"
+    },
+    {
+      "file": "src/client/shared/pluginUI/slotCore.test.ts",
+      "sha256": "ead8164419d51da40adc4ad176cadb4e84a599a5330320b21a70cffb2447b74f"
+    },
+    {
+      "file": "src/client/shared/pluginUI/slotCore.ts",
+      "sha256": "978cde3efccb379f0f9bc48f9db1cd08c87ed98a73156a34ed1a550ec99d9846"
+    },
+    {
+      "file": "src/client/shared/pluginUI/slots.test.tsx",
+      "sha256": "71143143b6db0d7b4ecc6b54d29a192e4fe2ede2343ea883475ab61cd0cbf1ef"
     },
     {
       "file": "src/client/shared/pluginUI/speech.tsx",
@@ -30592,7 +30640,7 @@
     },
     {
       "file": "tsconfig.json",
-      "sha256": "1e730d46992deaefd5a8ddb81a5a894740ac9783ba7f46bf8cb1d44297a8295c"
+      "sha256": "285ffd81c7ac1a9a058c240645e909aa6ce0c0b5b7d045cd3d79ac11f176867e"
     },
     {
       "file": "vendor/dsh-conversation-core/LICENSE",

@@ -1,0 +1,76 @@
+import { createContext, useContext, type ComponentType, type ReactNode } from 'react';
+import type { ReadOfficeSnapshot } from './office.js';
+
+export const CLIENT_UI_API_VERSION = 1;
+/** Host binding. A renderer supplies an occurrence-scoped cancellation signal. */
+export const SlotSignalContext = createContext<AbortSignal | undefined>(undefined);
+export const useSlotSignal = () => useContext(SlotSignalContext);
+export type SlotKind = 'single' | 'list' | 'keyed';
+export type SlotScope = 'root' | 'session' | 'session-maybe';
+export type Dispose = () => void;
+
+/** Host-assigned provenance, separate from the contribution's candidate ID. */
+export interface SlotSource {
+  readonly account?: string;
+  /** Real installation ID supplied by the backend, absent for shipped host bindings. */
+  readonly installationId?: string;
+  /** Protocol key of a shipped host binding; never a synthetic entity ID. */
+  readonly bundledPluginKey?: string;
+  readonly moduleId: string;
+  readonly version: string;
+  readonly generation: string;
+}
+
+export interface ProjectPanelOwner {
+  project: { id: string; active: boolean; onBrowse?: () => void };
+}
+
+export interface ResourceDescription {
+  digest: string;
+  contentLength: number;
+  name?: string;
+  mediaType?: string;
+  documentId?: string;
+  documentVersion?: number;
+}
+
+/** References and capabilities are supplied by the authorized host occurrence. */
+export interface ResourceViewerOwner {
+  sessionId: string;
+  resourceId: string;
+  versionRef: string;
+  description: ResourceDescription;
+  mode: 'preview' | 'source';
+  readOnly: true;
+  fallback: ReactNode;
+  readOfficeSnapshot: ReadOfficeSnapshot;
+}
+
+/** Augment this module directly to describe additional extension points. */
+export interface SlotMap {
+  'project.panel': { kind: 'list'; scope: 'root'; owner: ProjectPanelOwner };
+  'resource.viewer': { kind: 'keyed'; scope: 'session'; owner: ResourceViewerOwner };
+}
+
+export type SlotName = keyof SlotMap & string;
+export type SlotOwner<N extends SlotName> = SlotMap[N]['owner'];
+export type SlotRegistration<N extends SlotName> = {
+  name: N;
+  order?: number;
+  priority?: number;
+  matches?: (props: SlotOwner<N>) => boolean;
+} & (SlotMap[N]['kind'] extends 'list'
+  ? { id: string; key?: never }
+  : SlotMap[N]['kind'] extends 'keyed'
+    ? { key: string; id?: never }
+    : { id?: never; key?: never });
+
+/** Only registration capabilities; components receive owner props, never the context. */
+export interface Slots {
+  register<N extends SlotName>(
+    options: SlotRegistration<N>,
+    load: () => Promise<ComponentType<SlotOwner<N>>>
+  ): Dispose;
+  /** Runs once for each declaration lifetime and cleans up before redeclaration. */
+  inject<N extends SlotName>(name: N, effect: () => void | Dispose): Dispose;
+}

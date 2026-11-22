@@ -50,22 +50,6 @@ export function createMemoryUIPlugin(
     },
     {
       ...common,
-      id: 'memory.project',
-      slot: 'project.panel',
-      load: async () => {
-        const { ProjectMemory } = await import('./ProjectMemory');
-        return ({ project }: SurfaceProps) =>
-          project ? (
-            <ProjectMemory
-              projectId={project.id}
-              active={project.active}
-              onBrowse={project.onBrowse}
-            />
-          ) : null;
-      }
-    },
-    {
-      ...common,
       id: 'memory.preview',
       slot: 'resource.preview',
       load: async () => {
@@ -79,8 +63,18 @@ export function createMemoryUIPlugin(
   ];
   return {
     name: 'keeco-memory-ui',
-    inject: ['uiSurfaces'],
+    inject: ['uiSurfaces', 'slots'],
     apply(ctx) {
+      ctx.slots.register({ name: 'project.panel', id: 'memory.project' }, async () => {
+        const { ProjectMemory } = await import('./ProjectMemory');
+        return ({ project }) => (
+          <ProjectMemory
+            projectId={project.id}
+            active={project.active}
+            onBrowse={project.onBrowse}
+          />
+        );
+      });
       for (const entry of entries) ctx.uiSurfaces.register(ctx, entry);
     }
   };

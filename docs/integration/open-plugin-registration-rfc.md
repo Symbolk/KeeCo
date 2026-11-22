@@ -439,3 +439,7 @@ operations:
 ## 11. keeco.yaml 资源清单
 
 资源清单的优势、格式、引用规则、兼容边界与一致性要求已归入[《KeeCo 资源清单标准 v1alpha1》](../standards/keeco-manifest/v1alpha1/README.md)。飞书的五类成员、LinkeeMem 跨包引用与原生 Cordis 入口可在[完整样本](examples/feishu/keeco.yaml)中对照。前文记录 1.1 实现和方案演进背景。
+
+## 12. 前端插件接入与 DSH Slot 兼容设计
+
+[前端插件接入与 DSH Slot 兼容设计](../plans/2026-11-22-client-plugin-slots-and-dsh-compatibility.md)定义类型化界面贡献、声明归属、替换与释放、客户端协议演进，以及 Office 资源预览和 Memory 项目面板的迁移。首批类型化 Slot 与 Office／Memory 接入已实现，其余能力分阶段推进。DSH 兼容按固定版本的格式、核心语义和具体位置分别验证；现有 dock 装饰组件适配不代表完整 Session 或 Client 契约兼容。

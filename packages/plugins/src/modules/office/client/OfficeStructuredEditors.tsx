@@ -3749,6 +3749,14 @@ export function OfficeSheetEditor({
                     return (
                       <td
                         key={cell}
+                        style={{
+                          verticalAlign:
+                            style.vertical === 'center'
+                              ? 'middle'
+                              : style.vertical === 'top'
+                                ? 'top'
+                                : 'bottom'
+                        }}
                         tabIndex={activeCell === cell ? 0 : -1}
                         role="gridcell"
                         aria-label={interfaceCopy('{{v0}} {{v1}} 单元格', {

@@ -188,7 +188,11 @@ export function PhotoSave({ id, children }: { id: string; children?: ReactNode }
       >
         {children ?? <ImageDown size={17} aria-hidden="true" />}
       </Button>
-      {error && <span role="alert">{error}</span>}
+      {error && (
+        <StatusNotice as="span" tone="error" role="alert">
+          {error}
+        </StatusNotice>
+      )}
     </>
   );
 }

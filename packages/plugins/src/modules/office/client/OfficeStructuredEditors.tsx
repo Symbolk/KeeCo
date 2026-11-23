@@ -3750,12 +3750,15 @@ export function OfficeSheetEditor({
                       <td
                         key={cell}
                         style={{
+                          backgroundColor: style.fillColor,
                           verticalAlign:
                             style.vertical === 'center'
                               ? 'middle'
                               : style.vertical === 'top'
                                 ? 'top'
-                                : 'bottom'
+                                : 'bottom',
+                          boxShadow:
+                            style.border === 'thin' ? 'inset 0 0 0 1px currentColor' : undefined
                         }}
                         tabIndex={activeCell === cell ? 0 : -1}
                         role="gridcell"
@@ -3890,10 +3893,7 @@ export function OfficeSheetEditor({
                             fontFamily: style.fontName,
                             fontSize: style.fontSizePt ? `${style.fontSizePt}pt` : undefined,
                             color: style.textColor,
-                            backgroundColor: style.fillColor,
-                            textAlign: style.align as CSSProperties['textAlign'],
-                            boxShadow:
-                              style.border === 'thin' ? 'inset 0 0 0 1px currentColor' : undefined
+                            textAlign: style.align as CSSProperties['textAlign']
                           }}
                           onFocus={() => {
                             // Only F2/double-click/programmatic editing focuses the inner input.

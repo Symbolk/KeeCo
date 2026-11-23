@@ -67,3 +67,9 @@ it('does nothing for a single row or a header with no data rows', () => {
   expect(sheetSortValues(cells({ A1: '1' }), 's1', 'A1:A1', false, false)).toBeUndefined();
   expect(sheetSortValues(cells({ A1: 'h', A2: 'x' }), 's1', 'A1:A2', false, true)).toBeUndefined();
 });
+
+it('does nothing when the selected range is not fully loaded', () => {
+  expect(
+    sheetSortValues(cells({ A1: 'h', A2: '2' }), 's1', 'A1:A3', false, true)
+  ).toBeUndefined();
+});

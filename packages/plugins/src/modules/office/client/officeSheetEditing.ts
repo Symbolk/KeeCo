@@ -115,6 +115,11 @@ export function sheetSortValues(
   if (!area) return;
   const first = header ? area.top + 1 : area.top;
   if (first >= area.bottom) return;
+  for (let row = area.top; row <= area.bottom; row += 1) {
+    for (let column = area.left; column <= area.right; column += 1) {
+      if (!cells.has(`${sheetColumnName(column)}${row}`)) return;
+    }
+  }
   const textOf = (row: number, column: number) => {
     const cell = cells.get(`${sheetColumnName(column)}${row}`);
     if (!cell) return '';

@@ -160,6 +160,8 @@ const sheetReadingSchema = z.object({
   sheetId: z.string().max(256),
   // Zoom is a per-workbook reading preference, not part of the document.
   zoom: z.number().min(25).max(400).optional(),
+  // Gridlines are a reading preference; hiding them must not touch the file.
+  gridlines: z.boolean().optional(),
   sheets: z
     .record(z.string().max(256), sheetViewportSchema)
     .refine((value) => Object.keys(value).length <= 128)
@@ -2828,6 +2830,9 @@ export function OfficeSheetEditor({
   const setSelectedRange = (selectedRange: string) => setViewport({ selectedRange });
   const sheetZoom = reading.zoom ?? 100;
   const setSheetZoom = (zoom: number) => setReading((current) => ({ ...current, zoom }));
+  const gridlines = reading.gridlines !== false;
+  const toggleGridlines = () =>
+    setReading((current) => ({ ...current, gridlines: current.gridlines === false }));
   const setActiveSheet = (sheetId: string) => setReading((current) => ({ ...current, sheetId }));
   const publishSheetSelection = useRef(onSelection);
   publishSheetSelection.current = onSelection;
@@ -3223,6 +3228,8 @@ export function OfficeSheetEditor({
         onFormula={(cell, formula) => change(cell, formula)}
         zoom={sheetZoom}
         onZoom={setSheetZoom}
+        gridlines={gridlines}
+        onToggleGridlines={toggleGridlines}
         clearFormatAction={
           <TextButton
             type="text"
@@ -3472,9 +3479,7 @@ export function OfficeSheetEditor({
               { value: '#,##0.##', label: <>{interfaceCopy('千位分隔')}</> },
               { value: 'yyyy-mm-dd', label: <>{interfaceCopy('日期')}</> },
               ...[
-                !['', '0', '0.00', '0%', '0.00%', '#,##0.##', 'yyyy-mm-dd'].includes(
-                  numberFormat
-                )
+                !['', '0', '0.00', '0%', '0.00%', '#,##0.##', 'yyyy-mm-dd'].includes(numberFormat)
                   ? { value: String(numberFormat), label: <>{numberFormat}</> }
                   : null
               ].filter((option) => option !== null)
@@ -3712,7 +3717,7 @@ export function OfficeSheetEditor({
         }}
       >
         <table
-          className="office-grid-table"
+          className={`office-grid-table${gridlines ? '' : ' is-gridlines-hidden'}`}
           role="grid"
           aria-label={interfaceCopy('{{v0}} 工作表', { v0: sheet.name })}
           aria-multiselectable="true"

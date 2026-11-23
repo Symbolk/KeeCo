@@ -154,3 +154,52 @@ it('runs the zoom entries when a zoom handler is supplied', () => {
   zoomGroup.children![6]!.onClick!();
   expect(onZoom).toHaveBeenLastCalledWith(200);
 });
+
+it('toggles gridlines through the view submenu when a handler is supplied', () => {
+  const onToggleGridlines = vi.fn();
+  const view = officeSheetViewItems(
+    'B2',
+    vi.fn(),
+    false,
+    undefined,
+    true,
+    undefined,
+    false,
+    undefined,
+    {
+      gridlines: true,
+      onToggleGridlines
+    }
+  ) as Array<Item & { key?: string; label?: unknown }>;
+  const grid = view.find((item) => item.key === 'view-grid')!;
+  expect(grid.disabled).not.toBe(true);
+  expect(String(grid.label)).toBe('隐藏网格线');
+  grid.onClick!();
+  expect(onToggleGridlines).toHaveBeenCalled();
+});
+
+it('labels the gridline entry as 显示网格线 once gridlines are hidden', () => {
+  const view = officeSheetViewItems(
+    'B2',
+    vi.fn(),
+    false,
+    undefined,
+    true,
+    undefined,
+    false,
+    undefined,
+    {
+      gridlines: false,
+      onToggleGridlines: vi.fn()
+    }
+  ) as Array<Item & { key?: string; label?: unknown }>;
+  const grid = view.find((item) => item.key === 'view-grid')!;
+  expect(String(grid.label)).toBe('显示网格线');
+});
+
+it('keeps the gridline entry disabled without a handler', () => {
+  const view = officeSheetViewItems('B2') as Array<Item & { key?: string }>;
+  const grid = view.find((item) => item.key === 'view-grid')!;
+  expect(grid.disabled).toBe(true);
+  expect(grid.onClick).toBeUndefined();
+});

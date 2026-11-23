@@ -259,8 +259,11 @@ export function officeSheetViewItems(
   rowHeightDisabled = true,
   resize?: (kind: SheetResizeKind) => void,
   resizeDisabled: SheetResizeDisabled = false,
-  zoom?: { current?: number; onZoom?: (zoom: number) => void }
+  zoom?: { current?: number; onZoom?: (zoom: number) => void },
+  grid?: { gridlines?: boolean; onToggleGridlines?: () => void }
 ): Items {
+  const gridlines = grid?.gridlines;
+  const onToggleGridlines = grid?.onToggleGridlines;
   return [
     {
       key: 'view-freeze',
@@ -300,7 +303,13 @@ export function officeSheetViewItems(
         interfaceCopy('表格智能反色')
       ])
     },
-    pending('view-grid', interfaceCopy('隐藏网格线')),
+    {
+      key: 'view-grid',
+      label: interfaceCopy(gridlines === false ? '显示网格线' : '隐藏网格线'),
+      ...(onToggleGridlines
+        ? { onClick: onToggleGridlines }
+        : { disabled: true, title: interfaceCopy('此功能暂未接入') })
+    },
     { type: 'divider' },
     pending('view-filter', interfaceCopy('筛选'))
   ];

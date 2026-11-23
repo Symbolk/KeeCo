@@ -45,7 +45,6 @@ it('translates the meeting recording action shown in the composer', async () => 
   const action = renderHook(() => useMeetingComposerContribution().action);
   expect(action.result.current?.label).toBe('录音');
   await language('en-US');
-  action.rerender();
   expect(action.result.current?.label).toBe('Record');
 });
 it('switches composer copy and plugin commands without replacing the input, draft, selection, or task mode', async () => {

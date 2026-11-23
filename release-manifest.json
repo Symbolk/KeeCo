@@ -1,6 +1,6 @@
 {
-  "release": "keeco-32b7918018da",
-  "sourceDigest": "32b7918018daa0ec9b648436620cb85d73e58799a60ed3facf1aa37efafa101d",
+  "release": "keeco-61ab370029eb",
+  "sourceDigest": "61ab370029eba015316623a5cc6ed0e6ecb22965081266794a46a4effad19904",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -15256,7 +15256,7 @@
     },
     {
       "file": "packages/plugins/src/modules/meeting/client/index.tsx",
-      "sha256": "2c19295eeb5bada37494891aea78c19aea343290bdaaf95da7adb6d300e77afa"
+      "sha256": "668a59bf7f943176e4cc81013b24fddbb4ca45186e49f0371a633181ad730c84"
     },
     {
       "file": "packages/plugins/src/modules/meeting/client/markdown.tsx",
@@ -29816,7 +29816,7 @@
     },
     {
       "file": "src/client/shared/frontendI18n.test.tsx",
-      "sha256": "cac673313f903b8c7704bcbc8a0d926e6984f43abcc1a2e24ae04d3d792ab208"
+      "sha256": "090216c964b9bbda3d9f1b91d5c0b75d0eeb1a16ccfc7fb5817c725f233587bb"
     },
     {
       "file": "src/client/shared/graph/dependencyLayout.ts",
@@ -30072,11 +30072,11 @@
     },
     {
       "file": "src/client/shared/locales/interface-en-US.json",
-      "sha256": "a0abbcc62e1279fb27e693c663cfa9f115f775cbe17471ac5337263d37e186d8"
+      "sha256": "8896feefd1ba153aa00f51f88d53dec3086a1bd6bb8950d27cd09d9d38b99779"
     },
     {
       "file": "src/client/shared/locales/interface-zh-CN.json",
-      "sha256": "7c5f3ea8542a2831af10b298a34fa1236e3e2f988635b887633a99a401fd265a"
+      "sha256": "86aee0793f71f46a6f1b732100babe70b343b7ec446fb89ac0bf4d4de87662a3"
     },
     {
       "file": "src/client/shared/locales/ja-JP.json",

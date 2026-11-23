@@ -1217,6 +1217,11 @@ export function createAgentRunSessionExecutionPort(options: {
         if (selected) selectedModel = selected.key;
       }
       const plugins = input.plugins;
+      // A queued input is an independent admission. An explicit empty plugin
+      // selection must clear the live run's plugin binding instead of letting
+      // existingBinding reintroduce the tools when the queue is claimed.
+      const inheritedForExecution =
+        input.kind === 'queue' && plugins.length === 0 ? undefined : inherited;
       let automaticPlugins: readonly SessionPluginSelection[] | undefined;
       let skills = catalogSelection?.kind === 'skill' ? catalogSelection.skills : input.skills;
       let candidates: ExecutionBinding['catalogCandidates'];
@@ -1299,8 +1304,8 @@ export function createAgentRunSessionExecutionPort(options: {
                     ? { tools: ['session.prompt'] }
                     : isH2h
                       ? { tools: nativeTools.filter(companionAllows) }
-                      : inherited && !freshAgent
-                        ? { tools: inherited.tools.map((t) => t.capability) }
+                      : inheritedForExecution && !freshAgent
+                        ? { tools: inheritedForExecution.tools.map((t) => t.capability) }
                         : agent || agentDebug
                           ? {}
                           : {
@@ -1329,12 +1334,14 @@ export function createAgentRunSessionExecutionPort(options: {
             !researchLane &&
             !externalAgent &&
             !documentReferences.length &&
-            !inherited,
+            !inheritedForExecution,
           ...(input.connectors?.length ? { connectors: input.connectors } : {}),
           ...(skills?.length ? { skills } : {}),
           ...(agent ? { agent } : {}),
           ...(agentDebug ? { agentDebug } : {}),
-          ...(inherited && !freshAgent && !catalogSelection ? { existingBinding: inherited } : {})
+          ...(inheritedForExecution && !freshAgent && !catalogSelection
+            ? { existingBinding: inheritedForExecution }
+            : {})
         }
       );
       if (result.outcome === 'refused') return { ok: false, reason: result.reason };

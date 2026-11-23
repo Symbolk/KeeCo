@@ -159,6 +159,41 @@ it('refuses additional plugin grants outside a restricted preset before resolvin
   ).toMatchObject({ ok: false });
   expect(prepare).not.toHaveBeenCalled();
 });
+it('does not reuse a live plugin binding for an explicit empty queued selection', async () => {
+  const { port, prepare, setTarget } = host();
+  const accepted = await port.preflight(request);
+  if (!accepted.ok) throw new Error(accepted.reason);
+
+  // The live run represents the previously selected Cordis plugin. The queue
+  // admission below explicitly clears plugin selection for its own turn.
+  const priorBinding = {
+    ...accepted.executionBinding,
+    tools: [
+      {
+        capability: 'cordis.previous-plugin',
+        capabilityVersion: '1',
+        plugin: null,
+        operations: ['read']
+      }
+    ]
+  } as ExecutionBinding;
+  const targetRunId = setTarget(priorBinding);
+  prepare.mockClear();
+
+  const queued = await port.preflight({
+    ...request,
+    kind: 'queue',
+    targetRunId,
+    plugins: []
+  });
+  if (!queued.ok) throw new Error(queued.reason);
+
+  expect(prepare.mock.calls[0]?.[0]?.tools).not.toContain('cordis.previous-plugin');
+  expect(prepare.mock.calls[0]?.[1]).not.toHaveProperty('existingBinding');
+  expect(queued.executionBinding.tools.map((tool) => tool.capability)).not.toContain(
+    'cordis.previous-plugin'
+  );
+});
 it('restores a member’s latest visible selection across intervening inputs and handles legacy sessions', async () => {
   const row = (inputSeq: number, id?: SessionPresetId, patch: Partial<SessionInputRecord> = {}) =>
     ({

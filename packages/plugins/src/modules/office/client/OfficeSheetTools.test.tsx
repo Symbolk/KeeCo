@@ -72,9 +72,9 @@ it('renders supplied percent and thousands controls instead of the pending place
   expect(
     screen.getByRole('button', { name: '千位分隔样式' }).closest('.office-pending-command')
   ).toBeNull();
-  expect(
-    (screen.getByRole('button', { name: '千位分隔样式' }) as HTMLButtonElement).disabled
-  ).toBe(false);
+  expect((screen.getByRole('button', { name: '千位分隔样式' }) as HTMLButtonElement).disabled).toBe(
+    false
+  );
   vi.unstubAllGlobals();
 });
 
@@ -173,7 +173,11 @@ it('sorts the selection by its first column through setRangeValues', async () =>
   vi.unstubAllGlobals();
 });
 
-it('inserts a common function formula below the selection', async () => {
+it.each([
+  ['A1:A3', 'A4', '=AVERAGE(A1:A3)'],
+  ['A1:A5001', 'A5002', '=AVERAGE(A1:A5001)'],
+  ['A1:CV100', 'A101', '=AVERAGE(A1:CV100)']
+])('inserts a common function formula below %s', async (range, target, formula) => {
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -198,7 +202,7 @@ it('inserts a common function formula below the selection', async () => {
       session={session}
       sheet={{ sheetId: 's1', name: '数据', rowCount: 4, cells: [] }}
       activeCell="A1"
-      range="A1:A3"
+      range={range}
       onRange={vi.fn()}
       onFormula={onFormula}
     />
@@ -206,7 +210,7 @@ it('inserts a common function formula below the selection', async () => {
   fireEvent.click(screen.getByRole('button', { name: '更多表格工具' }));
   fireEvent.click(await screen.findByRole('button', { name: '求和更多选项' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: 'AVERAGE 平均值' }));
-  expect(onFormula).toHaveBeenCalledWith('A4', '=AVERAGE(A1:A3)');
+  expect(onFormula).toHaveBeenCalledExactlyOnceWith(target, formula);
   vi.unstubAllGlobals();
 });
 

@@ -23,7 +23,12 @@ import {
 } from 'lucide-react';
 import { OfficePendingCommand } from './OfficeToolbarChrome';
 import type { OfficeCommand, XlsxSheet } from '@keeco/shared/api/types/office';
-import { sheetColumnName, sheetRange, sheetSortValues } from './officeSheetEditing';
+import {
+  sheetColumnName,
+  sheetRange,
+  sheetReferenceRange,
+  sheetSortValues
+} from './officeSheetEditing';
 import type { OfficeSession } from './useOfficeSession';
 import { OfficeSuiteToolbar } from './OfficeSuiteToolbar';
 import { OfficeToolbarPopover } from './OfficeToolbarPopover';
@@ -246,7 +251,7 @@ export function OfficeSheetTools({
   // the toolbar's Σ button; without a range the active cell receives it.
   const insertFunction = (functionName: string) => {
     if (locked) return;
-    const area = selected ?? sheetRange(activeCell);
+    const area = sheetReferenceRange(range) ?? sheetReferenceRange(activeCell);
     if (!area) return;
     const target =
       area.bottom < 1048576 ? `${sheetColumnName(area.left)}${area.bottom + 1}` : activeCell;

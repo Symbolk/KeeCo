@@ -1,5 +1,9 @@
 import { expect, it, vi } from 'vitest';
-import { officeSheetFreezeItems, officeSheetViewItems } from './officeSheetMenus';
+import {
+  officeSheetFreezeItems,
+  officeSheetViewItems,
+  sheetResizeDisabled
+} from './officeSheetMenus';
 
 type Item = { label?: unknown; disabled?: boolean; onClick?: () => void };
 
@@ -45,4 +49,68 @@ it('threads the freeze runner through the view submenu', () => {
   const freezeGroup = view.find((item) => item.key === 'view-freeze')!;
   freezeGroup.children![0]!.onClick!();
   expect(freeze).toHaveBeenLastCalledWith(1, 0);
+});
+
+it('runs real setRowHeight / setColumnWidth commands when a resize runner is supplied', () => {
+  const resize = vi.fn();
+  const view = officeSheetViewItems('B2', vi.fn(), false, undefined, true, resize, false) as Array<{
+    key?: string;
+    children?: Item[];
+  }>;
+  const sizeGroup = view.find((item) => item.key === 'view-size')!;
+  // children[0] is the row-height preset submenu injected by the view menu.
+  const row = sizeGroup.children![1]!;
+  expect(row.disabled).toBe(false);
+  row.onClick!();
+  expect(resize).toHaveBeenLastCalledWith('row');
+  const column = sizeGroup.children![3]!;
+  column.onClick!();
+  expect(resize).toHaveBeenLastCalledWith('column');
+  const restore = sizeGroup.children![4]!;
+  restore.onClick!();
+  expect(resize).toHaveBeenLastCalledWith('defaultWidth');
+  // The automatic fits still need layout measurement, so they stay pending.
+  expect(sizeGroup.children![2]!.disabled).toBe(true);
+  expect(sizeGroup.children![5]!.disabled).toBe(true);
+  expect(sizeGroup.children![6]!.disabled).toBe(true);
+});
+
+it('disables each resize item according to its command capability and lock state', () => {
+  const resize = vi.fn();
+  const view = officeSheetViewItems(
+    'B2',
+    vi.fn(),
+    false,
+    undefined,
+    true,
+    resize,
+    (kind) => kind !== 'row'
+  ) as Array<{ key?: string; children?: Item[] }>;
+  const sizeGroup = view.find((item) => item.key === 'view-size')!;
+  expect(sizeGroup.children![1]!.disabled).toBe(false);
+  expect(sizeGroup.children![3]!.disabled).toBe(true);
+  expect(sizeGroup.children![4]!.disabled).toBe(true);
+
+  const lockedView = officeSheetViewItems(
+    'B2',
+    vi.fn(),
+    false,
+    undefined,
+    true,
+    resize,
+    () => true
+  ) as Array<{ key?: string; children?: Item[] }>;
+  const lockedSizeGroup = lockedView.find((item) => item.key === 'view-size')!;
+  expect(lockedSizeGroup.children![1]!.disabled).toBe(true);
+  expect(lockedSizeGroup.children![3]!.disabled).toBe(true);
+  expect(lockedSizeGroup.children![4]!.disabled).toBe(true);
+});
+
+it('requires a selection, an editable sheet, and the matching sizing command', () => {
+  expect(sheetResizeDisabled('row', true, false, ['setRowHeight'])).toBe(false);
+  expect(sheetResizeDisabled('row', true, false, ['setColumnWidth'])).toBe(true);
+  expect(sheetResizeDisabled('column', true, false, ['setRowHeight'])).toBe(true);
+  expect(sheetResizeDisabled('defaultWidth', true, false, ['setColumnWidth'])).toBe(false);
+  expect(sheetResizeDisabled('column', true, true, ['setColumnWidth'])).toBe(true);
+  expect(sheetResizeDisabled('column', false, false, ['setColumnWidth'])).toBe(true);
 });

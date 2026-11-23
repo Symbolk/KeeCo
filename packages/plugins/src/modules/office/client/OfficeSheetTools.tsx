@@ -37,8 +37,11 @@ import {
   officeSheetViewItems,
   officeSheetFreezeItems,
   officeSheetQuickDataItems,
-  officeSheetCommonFunctionItems
+  officeSheetCommonFunctionItems,
+  sheetResizeDisabled,
+  type SheetResizeKind
 } from './officeSheetMenus';
+import { OfficeSheetSizeDialog } from './OfficeSheetSizeDialog';
 
 /** Keep command positions stable; selection and engine capabilities control availability. */
 export function OfficeSheetTools({
@@ -73,6 +76,7 @@ export function OfficeSheetTools({
 }) {
   useInterfaceLanguage();
   const [toolbarHidden, setToolbarHidden] = useState(false);
+  const [resize, setResize] = useState<SheetResizeKind>();
   const active = useContext(OfficeViewActive);
   const toolbarRef = useRef<HTMLDivElement>(null);
   const [toolbarWidth, setToolbarWidth] = useState(0);
@@ -130,6 +134,8 @@ export function OfficeSheetTools({
     });
   };
   const rowHeightDisabled = locked || !selected || !commands.includes('setRowHeight');
+  const resizeDisabled = (kind: SheetResizeKind) =>
+    sheetResizeDisabled(kind, Boolean(selected), locked, commands);
   const setSelectedRowHeight = (height: number) => {
     if (!selected || rowHeightDisabled) return;
     void session.run('transact', {
@@ -325,7 +331,9 @@ export function OfficeSheetTools({
                   freeze,
                   freezeDisabled,
                   setSelectedRowHeight,
-                  rowHeightDisabled
+                  rowHeightDisabled,
+                  selected ? (kind) => setResize(kind) : undefined,
+                  resizeDisabled
                 )
               }
             ]
@@ -432,6 +440,16 @@ export function OfficeSheetTools({
           <ChevronDown size={14} />
         </TextButton>
       </div>
+      {resize && selected ? (
+        <OfficeSheetSizeDialog
+          kind={resize}
+          sheetId={sheet.sheetId}
+          range={selected}
+          session={session}
+          disabled={resizeDisabled(resize)}
+          onClose={() => setResize(undefined)}
+        />
+      ) : null}
     </div>
   );
 }

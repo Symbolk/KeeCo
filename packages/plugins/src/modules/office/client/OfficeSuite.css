@@ -207,6 +207,8 @@
 }
 .office-grid-table {
   table-layout: fixed;
+  width: max-content;
+  min-width: 100%;
 }
 .office-grid-table thead th {
   z-index: 3;

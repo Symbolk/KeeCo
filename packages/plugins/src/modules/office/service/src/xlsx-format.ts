@@ -3584,9 +3584,7 @@ export class XlsxFormatEngine {
           const origin = parsed.cells.find(
             (cell) => cell.row === bounds.top && cell.column === bounds.left
           );
-          // Excel renders a merged range with the top-left cell's format. Keep
-          // that style on every cell so borders, fills and number formats do
-          // not disappear when the range is reopened by another editor.
+          // Repeat a nonzero anchor style so other editors retain the merged range's formatting.
           if (origin && origin.style !== 0)
             replacement = patchRangeStyle(replacement, bounds, origin.style);
         }

@@ -1782,13 +1782,8 @@ export interface ToolExecutionFailure {
 export type ToolExecutionResult = ToolExecutionSuccess | ToolExecutionFailure;
 
 /**
- * Pre-dispatch decision. `allow` runs the call; `deny` materializes its
- * model-facing reason and optional structured error identity; `cancel` selects
- * the canonical cancellation result without presenting a policy denial; `ask`
- * runs only after an approval service returns `allowed-once` and otherwise
- * denies; its `reason` is the audited approval reason and its optional
- * `displayReason` is the localized prompt text. Input rewriting is excluded
- * because arguments are already logged and presented.
+ * Arguments are already logged and presented when this decision is made.
+ * An approval request keeps the audit reason separate from its localized prompt.
  */
 export type PreToolDecision =
   | {
@@ -3093,17 +3088,6 @@ export class ToolRuntime extends Service {
     }
   }
 
-  /**
-   * Resolve an `ask` decision to allow/deny through the approval seam. The
-   * seam is consumed through `ctx.get('approval')` — a
-   * deployment that composes no ApprovalService keeps the historical degrade
-   * to deny, and an unmount mid-session degrades the same way on the next ask.
-   * An agent-less execution also degrades: without an agent there is no
-   * session to audit to and no UI to route to. Otherwise the outcome maps
-   * one-to-one — `allowed-once` proceeds; the three non-grants deny with
-   * distinct reasons so the model can tell a human "no" from an absent
-   * approval channel.
-   */
   private async serviceAsk(
     exec: ToolRunContext,
     ask: Extract<PreToolDecision, { kind: 'ask' }>,
@@ -3156,7 +3140,6 @@ export class ToolRuntime extends Service {
       case 'allowed-once': {
         this.approvedOnce.add(exec);
         // Waiting for a human may outlive membership or session authority.
-        // Recheck denials without creating another approval for the same call.
         const currentApproval = this.ctx.get('approval');
         const current = currentApproval?.check
           ? await currentApproval.check(exec, this.dispatchFacts(exec))
@@ -3381,17 +3364,11 @@ type Projector = (
   result: Readonly<ToolExecutionResult>
 ) => ContentBlock[] | undefined;
 
-/**
- * The structural approval seam consumed opportunistically by
- * {@link ToolRuntime.serviceAsk}. KeeCo's approval service composes this
- * shape; a deployment without one degrades `ask` decisions to denial.
- */
 export interface ApprovalService {
   authorizeDeclared?(
     execution: Readonly<ToolExecution>
   ): Promise<ToolRunContext['requestResource']>;
-  /** Host-owned run policy, evaluated for every tool before dispatch. Older
-   * request-only adapters serve explicit asks; bridged runs require check. */
+  /** Dispatch requires a host policy check, including after a human grants approval. */
   check?(
     execution: Readonly<ToolExecution>,
     facts: ReturnType<ToolRuntime['dispatchFacts']>
@@ -3417,7 +3394,6 @@ export interface ApprovalService {
   }): Promise<ApprovalOutcome>;
 }
 
-/** The four outcomes an approval request can settle to. */
 export type ApprovalOutcome = 'allowed-once' | 'rejected' | 'cancelled' | 'expired' | 'unavailable';
 
 /** Mint a same-process correlation token whose identity is its value. */

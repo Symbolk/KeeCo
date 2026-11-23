@@ -1,6 +1,6 @@
 {
-  "release": "keeco-8fc9853887aa",
-  "sourceDigest": "8fc9853887aaf7451a7cde1c1ef439c1d59fc2bcd7b508027e513bb1c2cd1526",
+  "release": "keeco-373ac66cd1ef",
+  "sourceDigest": "373ac66cd1eff3f70c6b00074fd062fa31d95c126357aecc48d5c105a258b479",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -4532,7 +4532,7 @@
     },
     {
       "file": "packages/agent-context/README.md",
-      "sha256": "61fa4915d81ccce7bf06d087c2477f9bd7bda8bf5148bab30d003b418a8a09e8"
+      "sha256": "124c0a73d2be117435d5779bdc40b69691f8e4c979dd69cf7f2198d3864239cb"
     },
     {
       "file": "packages/agent-context/package.json",
@@ -7732,7 +7732,7 @@
     },
     {
       "file": "packages/harness/src/runtime/tools.ts",
-      "sha256": "1050a37d23c51fe70db37106385b624f45263c692ba287d70c609f9802c46fce"
+      "sha256": "1fe75b4ee49fd338bc84e79e6452d6c83c0cb2441263ce5d3f3aa2ba58aa47ac"
     },
     {
       "file": "packages/harness/src/runtime/types.ts",
@@ -9784,19 +9784,19 @@
     },
     {
       "file": "packages/plugins/documentation/agent-context/README.md",
-      "sha256": "dc8e6bf97723db8f1aba7610e00bb827b09ab779ab557223339a0547540721dd"
+      "sha256": "175631916df0f8e4c6063310bc1a85c884f7d6fc40042ed1f5b96e20a9822cf6"
     },
     {
       "file": "packages/plugins/documentation/agent-context/configuration.md",
-      "sha256": "f56d5736bc8648db6f0baa3865b0b221cd0319cdb2f2aa89396b3da94059a5ac"
+      "sha256": "2d38ca01f3e4cdecccfff570ab0a28dbb23e2f850eb631c731459fc71a60b9e2"
     },
     {
       "file": "packages/plugins/documentation/agent-context/en/README.md",
-      "sha256": "153ac2c44d8e58ab150e3bbd0d40f96980fa19c63403271a918a15ede8108d90"
+      "sha256": "3dcf0501fa46818f1c291efb87ae2cf7802f722d69e16a3cf1c2e53cdef2dee4"
     },
     {
       "file": "packages/plugins/documentation/agent-context/en/configuration.md",
-      "sha256": "07ab3ae66f684c1e28d2d3221dbc7bf7ce7d2edd72210c72007d663035e432d0"
+      "sha256": "da97beed9e617116580d4381ce1bfa940187b1c684619c69a0eede0a3f151a08"
     },
     {
       "file": "packages/plugins/documentation/agent-driver/README.md",
@@ -16096,11 +16096,11 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeSheetTools.test.tsx",
-      "sha256": "8e76147f5cbccd7de8a1404b2c51c2ad9f5aafe564921b16dce655540223cc68"
+      "sha256": "fe53c196ec0c941df5a189289c80fb8f77b7ae0dbff5bd4b59c4c5a198fd1621"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeSheetTools.tsx",
-      "sha256": "a5b4f9aa02273cc918949c77b11a8b8ba5a1ee9f4cce9f41abb06ebd9e6fa273"
+      "sha256": "4126f3fa9973f50ec89935bf9b477f326dd7ec27ed729a3aedbf16de6f6c9880"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeSlideThumbnails.test.tsx",
@@ -16647,8 +16647,12 @@
       "sha256": "589b13fc569dd970cc4e43a304966f8116756ac76876dea223a068beed9be360"
     },
     {
+      "file": "packages/plugins/src/modules/office/client/officeSheetEditing.test.ts",
+      "sha256": "af5ba4f46b5cad8ba894a6b30a074a014253e49aedfeb414a8a4dd8929f1a2b6"
+    },
+    {
       "file": "packages/plugins/src/modules/office/client/officeSheetEditing.ts",
-      "sha256": "7323d589ff96733dfb52edc5591284b92653f6cb1919c849b342aa2ce0cf1ac0"
+      "sha256": "a8338b810cef17a6373325b85d1aa83f8e96dd3fa4868959303fa021a10b2a37"
     },
     {
       "file": "packages/plugins/src/modules/office/client/officeSheetMenus.test.ts",
@@ -17432,7 +17436,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/service/src/xlsx-format.ts",
-      "sha256": "c28d88eff36bd4798291b2794aedd6a2fb931eb0580039fdb0256efcff2d2414"
+      "sha256": "735d4cec2a8379d50827738c1859323700fa8516b3bf1cb0a7b3615c06936b08"
     },
     {
       "file": "packages/plugins/src/modules/office/service/src/xlsx-style.ts",

@@ -824,7 +824,7 @@ it('renders the updated column width after applying the column-width command', a
       const commands = (
         input as { commands: Array<{ type: string; sheetId: string; column: string; width: number }> }
       ).commands;
-      expect(commands).toEqual([{ type: 'setColumnWidth', sheetId: 's1', column: 'A', width: 20 }]);
+      expect(commands).toEqual([{ type: 'setColumnWidth', sheetId: 's1', column: 'A', width: 50 }]);
       view = {
         ...view,
         version: 2,
@@ -833,7 +833,7 @@ it('renders the updated column width after applying the column-width command', a
           inspect: {
             kind: 'xlsx',
             partial: true,
-            sheets: [{ ...sheet, columnWidths: { A: 20 } }]
+            sheets: [{ ...sheet, columnWidths: { A: 50 } }]
           }
         }
       };
@@ -849,10 +849,10 @@ it('renders the updated column width after applying the column-width command', a
   fireEvent.click(await screen.findByRole('menuitem', { name: '行高列宽' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: '列宽设为…' }));
   fireEvent.change(screen.getByRole('spinbutton', { name: '列宽' }), {
-    target: { value: '20' }
+    target: { value: '50' }
   });
   fireEvent.click(screen.getByRole('button', { name: '确定' }));
-  await waitFor(() => expect(column().style.width).toBe('145px'));
+  await waitFor(() => expect(column().style.width).toBe('355px'));
 });
 
 it('opens a proposed Excel value from the changed cell', async () => {

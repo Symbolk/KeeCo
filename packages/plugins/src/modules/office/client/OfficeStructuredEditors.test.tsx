@@ -481,9 +481,27 @@ it('restores each worksheet range, distant window and scroll without leaking to 
   await screen.findByRole('textbox', { name: '明细 AA77' });
   expect(mounted.container.querySelectorAll('[data-in-range="true"]')).toHaveLength(6);
   expect(scroll.scrollTop).toBe(360);
+  // Exercise the real toolbar, then persist the menu's lowest zoom alongside the viewport.
+  await selectOption(
+    within(screen.getByRole('toolbar', { name: '选区编辑' })).getByRole('combobox', {
+      name: '文档缩放'
+    }),
+    '75%'
+  );
+  expect((screen.getByRole('grid', { name: '明细 工作表' }) as HTMLElement).style.zoom).toBe(
+    '0.75'
+  );
+  fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '视图' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '显示比例' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '25%' }));
+  expect((screen.getByRole('grid', { name: '明细 工作表' }) as HTMLElement).style.zoom).toBe(
+    '0.25'
+  );
   mounted.unmount();
   mounted = mount('sheets:b');
   await screen.findByRole('textbox', { name: '明细 A1' });
+  expect((screen.getByRole('grid', { name: '明细 工作表' }) as HTMLElement).style.zoom).toBe('');
   expect((screen.getByRole('textbox', { name: '跳转到单元格' }) as HTMLInputElement).value).toBe(
     'A1'
   );
@@ -493,6 +511,9 @@ it('restores each worksheet range, distant window and scroll without leaking to 
   expect(mounted.container.querySelectorAll('[data-in-range="true"]')).toHaveLength(6);
   await waitFor(() =>
     expect(mounted.container.querySelector('.office-grid-scroll')?.scrollTop).toBe(360)
+  );
+  expect((screen.getByRole('grid', { name: '明细 工作表' }) as HTMLElement).style.zoom).toBe(
+    '0.25'
   );
   expect(vi.mocked(invokeOffice).mock.calls.some(([op]) => op === 'transact')).toBe(false);
   // Three workbook mounts and worksheet switches share this flow budget.

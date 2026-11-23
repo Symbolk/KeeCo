@@ -242,6 +242,15 @@ export function officeSheetSizeItems(
   ];
 }
 
+export function officeSheetZoomItems(onZoom?: (zoom: number) => void, current?: number): Items {
+  return [25, 50, 75, 100, 125, 150, 200, 300, 400].map((value) => ({
+    key: `view-zoom:${value}`,
+    label: current === value ? `${value}% ✓` : `${value}%`,
+    disabled: !onZoom,
+    onClick: onZoom ? () => onZoom(value) : undefined
+  }));
+}
+
 export function officeSheetViewItems(
   activeCell: string,
   freeze?: (frozenRows: number, frozenColumns: number) => void,
@@ -249,7 +258,8 @@ export function officeSheetViewItems(
   setSelectedRowHeight?: (height: number) => void,
   rowHeightDisabled = true,
   resize?: (kind: SheetResizeKind) => void,
-  resizeDisabled: SheetResizeDisabled = false
+  resizeDisabled: SheetResizeDisabled = false,
+  zoom?: { current?: number; onZoom?: (zoom: number) => void }
 ): Items {
   return [
     {
@@ -278,10 +288,7 @@ export function officeSheetViewItems(
     {
       key: 'view-zoom',
       label: interfaceCopy('显示比例'),
-      children: pendingItems(
-        'view-zoom',
-        [25, 50, 75, 100, 125, 150, 200, 300, 400].map((value) => `${value}%`)
-      )
+      children: officeSheetZoomItems(zoom?.onZoom, zoom?.current)
     },
     {
       key: 'view-theme',

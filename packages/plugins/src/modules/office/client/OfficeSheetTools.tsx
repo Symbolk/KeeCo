@@ -62,7 +62,9 @@ export function OfficeSheetTools({
   wrapAction,
   numberFormatAction,
   percentAction,
-  thousandsAction
+  thousandsAction,
+  zoom,
+  onZoom
 }: {
   formatActions?: ReactNode;
   clearFormatAction?: ReactNode;
@@ -72,6 +74,8 @@ export function OfficeSheetTools({
   numberFormatAction?: ReactNode;
   percentAction?: ReactNode;
   thousandsAction?: ReactNode;
+  zoom?: number;
+  onZoom?: (zoom: number) => void;
   session: OfficeSession;
   sheet: XlsxSheet;
   activeCell: string;
@@ -404,7 +408,8 @@ export function OfficeSheetTools({
                   setSelectedRowHeight,
                   rowHeightDisabled,
                   selected ? (kind) => setResize(kind) : undefined,
-                  resizeDisabled
+                  resizeDisabled,
+                  { current: zoom, onZoom }
                 )
               }
             ]
@@ -421,7 +426,19 @@ export function OfficeSheetTools({
             <ChevronDown size={12} />
           </TextButton>
         </Dropdown>
-        <OfficeSuiteToolbar section="history" session={session} zoom={100} onZoom={() => {}} />
+        <OfficeSuiteToolbar
+          section="history"
+          session={session}
+          zoom={zoom ?? 100}
+          onZoom={onZoom ?? (() => {})}
+        />
+        <OfficeSuiteToolbar
+          section="view"
+          session={session}
+          zoom={zoom ?? 100}
+          onZoom={onZoom ?? (() => {})}
+          zoomable={Boolean(onZoom)}
+        />
         <OfficePendingCommand label={interfaceCopy('格式刷')} icon={PaintRoller} compact />
         {clearFormatAction ?? (
           <OfficePendingCommand label={interfaceCopy('清除格式')} icon={Eraser} compact />

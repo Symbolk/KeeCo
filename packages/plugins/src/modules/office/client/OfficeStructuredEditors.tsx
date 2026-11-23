@@ -158,6 +158,8 @@ const emptySheetViewport: SheetViewport = {
 };
 const sheetReadingSchema = z.object({
   sheetId: z.string().max(256),
+  // Zoom is a per-workbook reading preference, not part of the document.
+  zoom: z.number().min(25).max(400).optional(),
   sheets: z
     .record(z.string().max(256), sheetViewportSchema)
     .refine((value) => Object.keys(value).length <= 128)
@@ -2824,6 +2826,8 @@ export function OfficeSheetEditor({
     }));
   };
   const setSelectedRange = (selectedRange: string) => setViewport({ selectedRange });
+  const sheetZoom = reading.zoom ?? 100;
+  const setSheetZoom = (zoom: number) => setReading((current) => ({ ...current, zoom }));
   const setActiveSheet = (sheetId: string) => setReading((current) => ({ ...current, sheetId }));
   const publishSheetSelection = useRef(onSelection);
   publishSheetSelection.current = onSelection;
@@ -3217,6 +3221,8 @@ export function OfficeSheetEditor({
         range={selectedRange}
         onRange={setSelectedRange}
         onFormula={(cell, formula) => change(cell, formula)}
+        zoom={sheetZoom}
+        onZoom={setSheetZoom}
         clearFormatAction={
           <TextButton
             type="text"
@@ -3710,6 +3716,7 @@ export function OfficeSheetEditor({
           role="grid"
           aria-label={interfaceCopy('{{v0}} 工作表', { v0: sheet.name })}
           aria-multiselectable="true"
+          style={sheetZoom === 100 ? undefined : { zoom: sheetZoom / 100 }}
         >
           <colgroup>
             <col style={{ width: 44 }} />

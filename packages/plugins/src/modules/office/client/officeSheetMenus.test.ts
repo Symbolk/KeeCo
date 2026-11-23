@@ -135,3 +135,22 @@ it('keeps the common function shortcuts disabled when the sheet is locked', () =
   const items = officeSheetCommonFunctionItems(insert, true) as Item[];
   expect(items.slice(0, 5).every((item) => item.disabled === true)).toBe(true);
 });
+
+it('runs the zoom entries when a zoom handler is supplied', () => {
+  const onZoom = vi.fn();
+  const view = officeSheetViewItems('B2', vi.fn(), false, undefined, true, undefined, false, {
+    current: 100,
+    onZoom
+  }) as Array<{
+    key?: string;
+    children?: Array<Item & { label?: string }>;
+  }>;
+  const zoomGroup = view.find((item) => item.key === 'view-zoom')!;
+  expect(zoomGroup.children![0]!.disabled).toBe(false);
+  // The current zoom is marked so the reader can see which one is active.
+  expect(String(zoomGroup.children![3]!.label)).toContain('✓');
+  zoomGroup.children![0]!.onClick!();
+  expect(onZoom).toHaveBeenLastCalledWith(25);
+  zoomGroup.children![6]!.onClick!();
+  expect(onZoom).toHaveBeenLastCalledWith(200);
+});

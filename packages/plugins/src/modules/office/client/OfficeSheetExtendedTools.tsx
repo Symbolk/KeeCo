@@ -109,7 +109,7 @@ function PendingOptions({
     >
       <Button type="text" size="small" aria-label={label} title={label}>
         <Icon size={15} aria-hidden />
-        <ChevronDown size={10} aria-hidden />
+        <ChevronDown size={12} aria-hidden />
       </Button>
     </Dropdown>
   );

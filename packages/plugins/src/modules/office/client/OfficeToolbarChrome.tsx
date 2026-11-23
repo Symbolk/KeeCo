@@ -105,7 +105,7 @@ export function OfficePendingCommand({
         <Button type="text" size="small" disabled aria-label={label}>
           <Icon size={15} aria-hidden />
           {compact ? null : <span>{interfaceCopy(label)}</span>}
-          {dropdown ? <ChevronDown size={10} aria-hidden /> : null}
+          {dropdown ? <ChevronDown size={12} aria-hidden /> : null}
         </Button>
       </span>
     </Tooltip>

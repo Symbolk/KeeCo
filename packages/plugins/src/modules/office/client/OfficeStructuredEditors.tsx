@@ -159,7 +159,7 @@ const emptySheetViewport: SheetViewport = {
 const sheetReadingSchema = z.object({
   sheetId: z.string().max(256),
   // Zoom is a per-workbook reading preference, not part of the document.
-  zoom: z.number().min(50).max(400).optional(),
+  zoom: z.number().min(25).max(400).optional(),
   sheets: z
     .record(z.string().max(256), sheetViewportSchema)
     .refine((value) => Object.keys(value).length <= 128)

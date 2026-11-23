@@ -432,6 +432,13 @@ export function OfficeSheetTools({
           zoom={zoom ?? 100}
           onZoom={onZoom ?? (() => {})}
         />
+        <OfficeSuiteToolbar
+          section="view"
+          session={session}
+          zoom={zoom ?? 100}
+          onZoom={onZoom ?? (() => {})}
+          zoomable={Boolean(onZoom)}
+        />
         <OfficePendingCommand label={interfaceCopy('格式刷')} icon={PaintRoller} compact />
         {clearFormatAction ?? (
           <OfficePendingCommand label={interfaceCopy('清除格式')} icon={Eraser} compact />

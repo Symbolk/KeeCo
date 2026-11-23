@@ -196,6 +196,28 @@ describe('XLSX native formatting', () => {
     expect(cell.format['italic']).toBe(true);
   });
 
+  test('stores a custom thousands number format and reads it back', () => {
+    const engine = new XlsxFormatEngine();
+    const original = fixture();
+    const styled = engine.apply(original, [
+      {
+        type: 'setRangeStyle',
+        sheetId: 's5',
+        range: 'A1:A2',
+        style: { numberFormat: '#,##0' }
+      }
+    ]);
+    const sheets = styled.metadata['sheets'] as Array<{
+      cells: Array<{ cell: string; format: Record<string, unknown> }>;
+    }>;
+    const cell = sheets[0]!.cells.find((entry) => entry.cell === 'A1')!;
+    expect(cell.format['numberFormat']).toBe('#,##0');
+    const styles = new TextDecoder().decode(
+      new OoxmlPackage(styled.document).part('xl/styles.xml')
+    );
+    expect(styles).toContain('formatCode="#,##0"');
+  });
+
   test('keeps schema order, protection and extension data when adding absent style children', () => {
     const archive = new OoxmlPackage(fixture());
     const source = archive.replace(

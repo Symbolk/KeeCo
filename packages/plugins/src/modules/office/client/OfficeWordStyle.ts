@@ -16,7 +16,8 @@ const CHARACTER_FIELDS = [
   'fontSizePt',
   'fontEa',
   'fontLatin',
-  'textColor'
+  'textColor',
+  'characterScale'
 ] as const;
 export function applyWordFormatChange(
   current: TextFormat,
@@ -99,7 +100,11 @@ export function wordTextStyle(format: TextFormat): CSSProperties {
           : format.verticalAlign,
     backgroundColor: format.highlight ? WORD_HIGHLIGHT_COLORS[format.highlight] : undefined,
     color: format.textColor,
-    fontFamily: wordFontFamily(format)
+    fontFamily: wordFontFamily(format),
+    // Character scale stretches glyphs horizontally without changing the line height.
+    ...(format.characterScale === undefined || format.characterScale === 100
+      ? {}
+      : { display: 'inline-block', transform: `scaleX(${format.characterScale / 100})` })
   };
 }
 

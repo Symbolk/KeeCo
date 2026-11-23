@@ -522,6 +522,33 @@ describe('Word format computation', () => {
     ).toThrow();
   });
 
+  test('scales characters horizontally and reads the percentage back', () => {
+    const engine = new DocxFormatEngine();
+    const result = engine.apply(documentFixture(), [
+      { type: 'setRunStyle', blockId: 'p10', characterScale: 150 }
+    ]);
+    expect((result.metadata['blocks'] as Array<Record<string, unknown>>)[0]).toMatchObject({
+      runs: [{ format: { characterScale: 150 } }, { format: { characterScale: 150 } }]
+    });
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(result.document).part('word/document.xml'))
+    ).toContain('<w:w w:val="150"/>');
+
+    const reset = engine.apply(result.document, [
+      { type: 'setRunStyle', blockId: 'p10', characterScale: 100 }
+    ]);
+    expect(
+      (reset.metadata['blocks'] as Array<Record<string, unknown>>)[0] as {
+        runs: { format: Record<string, unknown> }[];
+      }
+    ).toMatchObject({ runs: [{ format: {} }, { format: {} }] });
+    expect(() =>
+      engine.apply(documentFixture(), [
+        { type: 'setRunStyle', blockId: 'p10', characterScale: 900 }
+      ])
+    ).toThrow();
+  });
+
   test('formats only the selected scalar range, preserving other runs', () => {
     const engine = new DocxFormatEngine();
     const result = engine.apply(documentFixture(), [

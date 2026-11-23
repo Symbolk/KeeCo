@@ -127,6 +127,8 @@ export interface DocxBlock {
     verticalAlign?: 'baseline' | 'superscript' | 'subscript';
     fontSizePt?: number;
     textColor?: string;
+    /** Character scale in percent; 100 is the implicit default. */
+    characterScale?: number;
     fontLatin?: string;
     fontEa?: string;
     lineSpacingPercent?: number;

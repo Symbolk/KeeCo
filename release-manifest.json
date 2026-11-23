@@ -1,6 +1,6 @@
 {
-  "release": "keeco-be18138c47ac",
-  "sourceDigest": "be18138c47ac8bb8dccf26c248f30c83d0fcc63036ca3c07e6d71b230680d360",
+  "release": "keeco-50fef5317869",
+  "sourceDigest": "50fef5317869495fa56aec13c2c87338e04092a39da36a7010f4cbc68a082f21",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -16076,23 +16076,23 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeSheetExtendedTools.tsx",
-      "sha256": "1ee98ce24f42604f1cc9aa610f2c7a95d6af61d640d666d3d54b2a8d0e1c03ee"
+      "sha256": "5f9909c802f0ce285b8d882963200ea0420058b7bf24c6e44d9868d621308d1a"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeSheetFontTools.tsx",
-      "sha256": "4cbda298bf9bef76deeba3741690f5d3588b0f9edd8c3b631ac253f69aa8505f"
+      "sha256": "4001cc6c1753a6345c6f331a5949a21229bff1565fb510be605568479298d311"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeSheetMenuButton.tsx",
-      "sha256": "a1ed249ca2b595d2bed7adbf25fc32f30b6bc09295186502225ad8ab2ffcc6dc"
+      "sha256": "96cea9d007e092449965661643c9051f531cc2bade31a448274fb07d59894412"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeSheetTools.test.tsx",
-      "sha256": "f6bccb3428f16efc7b136516b27fb0d3da798973c68ef6e8bd7378d22097130b"
+      "sha256": "20d395a921aa17fb496c13f87173d8340cde4a68939aa56428fcb13fe287801d"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeSheetTools.tsx",
-      "sha256": "a91c6288e274459da46d4e2e05ac4b63c1008da88b5ffc46a8b567898893a1c5"
+      "sha256": "9d0493c09e6c17e2913997c21d1ebd882af48857460c22986682ecd23c36ca86"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeSlideThumbnails.test.tsx",
@@ -16128,11 +16128,11 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeStructuredEditors.test.tsx",
-      "sha256": "06bb05fe815332528e9cfc4b63e02d08b9cf7e46838ac22188a7a3da42411695"
+      "sha256": "d4a5f5e239d37917ea97da950f72e8a6cfe513af3bc9b4f292ce06d82681cd40"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeStructuredEditors.tsx",
-      "sha256": "dab23872260c8a651466ec6ef70050570cbbad3d9385bfd5ab19266c3fad83cc"
+      "sha256": "a75d3da0f463ea4d0086ddfc51f3466b8624a45d12ae3d85b9631340832511b8"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeStylePickers.test.tsx",
@@ -16160,11 +16160,11 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeToolbarChrome.css",
-      "sha256": "b397cec2347b99e92dd9819cd398292ec06cab888045804e1083e6b0dcda3909"
+      "sha256": "3a93ee04a0c383ff51635213311c2133d8b3edb18866beb29da4a91bea7866cb"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeToolbarChrome.tsx",
-      "sha256": "334a4a014caa0d7abeb812e0eaaef43b3d1ab7e5a3f50a548f07d4a8c046966d"
+      "sha256": "863e004dd0f5b6b991757ce916c5b2cf486155f044717fb5d32406e8fccf063d"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeToolbarPopover.tsx",
@@ -16648,7 +16648,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/officeSheetMenus.ts",
-      "sha256": "938f026f3d686b75967bb727fdbe5cc7decb834458bc2e70af9ac94f9643a7cf"
+      "sha256": "f9487b92cfb173bc9d93a2205d8bb6531828c89dafda76495e02d5b21f32ddfd"
     },
     {
       "file": "packages/plugins/src/modules/office/client/officeSheetWindow.ts",
@@ -29988,11 +29988,11 @@
     },
     {
       "file": "src/client/shared/locales/interface-en-US.json",
-      "sha256": "07c8cbf1669de49da7febaab07ff319db04151832fade4460eebe72d86002309"
+      "sha256": "1a4876d2b87bb4d22e17ad3770ea3822f693f7acc082e479fc82c2a301040878"
     },
     {
       "file": "src/client/shared/locales/interface-zh-CN.json",
-      "sha256": "89af83c67cf0a281c1c395bff30f847f552aee8d2295505a05f07d07104920c8"
+      "sha256": "e358c3df7e2595bc1dc8c43f541bbb0773fc51e8bd5523b56181a0f91626a2d0"
     },
     {
       "file": "src/client/shared/locales/ja-JP.json",

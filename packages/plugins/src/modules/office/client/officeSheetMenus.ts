@@ -178,7 +178,9 @@ export function officeSheetQuickDataItems(range: string): Items {
 export function officeSheetViewItems(
   activeCell: string,
   freeze?: (frozenRows: number, frozenColumns: number) => void,
-  freezeDisabled = false
+  freezeDisabled = false,
+  setSelectedRowHeight?: (height: number) => void,
+  rowHeightDisabled = true
 ): Items {
   return [
     {
@@ -189,14 +191,26 @@ export function officeSheetViewItems(
     {
       key: 'view-size',
       label: interfaceCopy('行高列宽'),
-      children: pendingItems('view-size', [
-        interfaceCopy('行高设为…'),
-        interfaceCopy('自动设置行高'),
-        interfaceCopy('列宽设为…'),
-        interfaceCopy('恢复默认列宽'),
-        interfaceCopy('自动设置列宽'),
-        interfaceCopy('自动调整行高与列宽')
-      ])
+      children: [
+        {
+          key: 'view-size:row-height',
+          label: interfaceCopy('行高设为…'),
+          disabled: rowHeightDisabled,
+          children: [15, 24, 36, 48, 72].map((height) => ({
+            key: `view-size:row-height:${height}`,
+            label: interfaceCopy('{{v0}} 磅', { v0: height }),
+            disabled: rowHeightDisabled,
+            onClick: () => setSelectedRowHeight?.(height)
+          }))
+        },
+        ...pendingItems('view-size', [
+          interfaceCopy('自动设置行高'),
+          interfaceCopy('列宽设为…'),
+          interfaceCopy('恢复默认列宽'),
+          interfaceCopy('自动设置列宽'),
+          interfaceCopy('自动调整行高与列宽')
+        ])
+      ]
     },
     {
       key: 'view-zoom',

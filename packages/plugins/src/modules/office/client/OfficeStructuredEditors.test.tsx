@@ -3006,6 +3006,21 @@ function gridFixture() {
     }
   };
 }
+
+it('renders vertical alignment on merged spreadsheet cells', async () => {
+  gridFixture();
+  const sheet = view.result!.inspect!.sheets![0]!;
+  sheet.rowCount = 2;
+  sheet.columnCount = 2;
+  sheet.mergedCells = ['A1:B2'];
+  sheet.cells = [{ cell: 'A1', value: '合并内容', format: { vertical: 'center' } }];
+  render(<OfficeDocumentEditor documentId="word" name="合并单元格.xlsx" onClose={() => {}} />);
+  const cell = await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  expect((cell as HTMLElement).style.verticalAlign).toBe('middle');
+  expect(cell.getAttribute('rowspan')).toBe('2');
+  expect(cell.getAttribute('colspan')).toBe('2');
+});
+
 function gridCell(address: string) {
   return screen.getByLabelText(`数据 ${address} 单元格`, { selector: '[role="gridcell"]' });
 }

@@ -50,12 +50,14 @@ export function OfficeSheetTools({
   formatActions,
   clearFormatAction,
   alignmentAction,
+  verticalAction,
   wrapAction,
   numberFormatAction
 }: {
   formatActions?: ReactNode;
   clearFormatAction?: ReactNode;
   alignmentAction?: ReactNode;
+  verticalAction?: ReactNode;
   wrapAction?: ReactNode;
   numberFormatAction?: ReactNode;
   session: OfficeSession;
@@ -121,6 +123,18 @@ export function OfficeSheetTools({
           style: { align: 'center', vertical: 'center' }
         }
       ]
+    });
+  };
+  const rowHeightDisabled = locked || !selected || !commands.includes('setRowHeight');
+  const setSelectedRowHeight = (height: number) => {
+    if (!selected || rowHeightDisabled) return;
+    void session.run('transact', {
+      commands: Array.from({ length: selected.bottom - selected.top + 1 }, (_, index) => ({
+        type: 'setRowHeight',
+        sheetId: sheet.sheetId,
+        row: selected.top + index,
+        height
+      }))
     });
   };
   const freezeDisabled = locked || !commands.includes('freezePanes');
@@ -192,6 +206,7 @@ export function OfficeSheetTools({
   const extended = (
     <OfficeSheetExtendedTools
       alignmentAction={alignmentAction}
+      verticalAction={verticalAction}
       wrapAction={wrapAction}
       numberFormatAction={numberFormatAction}
       mergeAction={
@@ -299,7 +314,13 @@ export function OfficeSheetTools({
               {
                 key: 'view',
                 label: interfaceCopy('视图'),
-                children: officeSheetViewItems(activeCell, freeze, freezeDisabled)
+                children: officeSheetViewItems(
+                  activeCell,
+                  freeze,
+                  freezeDisabled,
+                  setSelectedRowHeight,
+                  rowHeightDisabled
+                )
               }
             ]
           }}

@@ -102,6 +102,27 @@ export function OfficeSheetTools({
       commands: [{ ...command, sheetId: sheet.sheetId, range: selected.address }]
     });
   };
+  // Merge and centre: mergeCells plus a range style that centres the merged
+  // cell horizontally and vertically. Both commands are already in the kernel.
+  const mergeCenterDisabled =
+    locked ||
+    !multiple ||
+    !commands.includes('mergeCells') ||
+    !commands.includes('setRangeStyle');
+  const mergeCenter = () => {
+    if (!selected || mergeCenterDisabled) return;
+    void session.run('transact', {
+      commands: [
+        { type: 'mergeCells', sheetId: sheet.sheetId, range: selected.address },
+        {
+          type: 'setRangeStyle',
+          sheetId: sheet.sheetId,
+          range: selected.address,
+          style: { align: 'center', vertical: 'center' }
+        }
+      ]
+    });
+  };
   const freezeDisabled = locked || !commands.includes('freezePanes');
   const freeze = (frozenRows: number, frozenColumns: number) => {
     if (freezeDisabled) return;
@@ -191,8 +212,8 @@ export function OfficeSheetTools({
                 {
                   key: 'merge-center',
                   label: interfaceCopy('合并并居中'),
-                  disabled: true,
-                  title: interfaceCopy('合并并居中 · 此功能暂未接入')
+                  disabled: mergeCenterDisabled,
+                  onClick: mergeCenter
                 },
                 { type: 'divider' },
                 {

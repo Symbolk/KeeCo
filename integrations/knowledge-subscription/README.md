@@ -10,7 +10,7 @@
 
 桌面版随包交付固定提交的 MIT 采集器、Pyodide 解释器和 Python 依赖。量子位、机器之心和 InfoQ 中文站的 AI 新闻目录来自采集器自带的来源文件。启用和保存方案只处理本地数据。生成简报时，经宿主授权端口访问来源域名、调用会话模型并交付附件。
 
-- [插件包](../../packages/plugins/src/modules/knowledge-subscription/package.json)及[上游锁](../../packages/plugins/src/modules/knowledge-subscription/upstream.lock.json)
+- [插件包](../../packages/plugins/src/modules/knowledge-subscription/plugin.package.json)及[上游锁](../../packages/plugins/src/modules/knowledge-subscription/upstream.lock.json)
 - [采集器及许可证](../../packages/plugins/src/modules/knowledge-subscription/python/tech_news/LICENSE)
 - [桌面执行入口](../../packages/plugins/src/modules/knowledge-subscription/engine/portable-worker.mjs)和[宿主适配器](../../packages/plugins/src/modules/knowledge-subscription/engine/host-adapter.mjs)
 - Python 依赖按上游发布的 wheel 原样分发，各包包含许可证；文件校验值见[归档清单](../../scripts/public-archive-checksums.json)。
@@ -54,7 +54,7 @@ python3.12 -m venv /absolute/path/knowledge-venv
 
 ```sh
 PYTHONDONTWRITEBYTECODE=1 \
-PYTHONPATH=integrations/knowledge-subscription/python:/absolute/path/tech-news-crawler \
+PYTHONPATH=packages/plugins/src/modules/knowledge-subscription/python:/absolute/path/tech-news-crawler \
 VIDEO_AGENT_CHECKOUT=/absolute/path/video-agent-content \
 /absolute/path/knowledge-venv/bin/python -m unittest discover \
   -s integrations/knowledge-subscription/tests -v

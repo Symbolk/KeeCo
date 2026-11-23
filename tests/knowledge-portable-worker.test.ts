@@ -1,5 +1,50 @@
+import { createHash } from 'node:crypto';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { parse } from 'yaml';
 import { expect, it } from 'vitest';
 import { newEntityId } from '@keeco/ids';
+
+it('keeps an independent empty input contract for listing subscription plans', async () => {
+  const root = new URL('../packages/plugins/src/modules/knowledge-subscription/', import.meta.url);
+  const manifest = parse(await readFile(new URL('keeco.yaml', root), 'utf8'));
+  const schemas = JSON.parse(await readFile(new URL('schemas/operations.json', root), 'utf8'));
+  expect(manifest.spec.operations['knowledge.plans.list'].input.$ref).toBe(
+    'schemas/operations.json#/$defs/knowledge.plans.list'
+  );
+  expect(schemas.$defs['knowledge.plans.list']).toEqual({
+    type: 'object',
+    additionalProperties: false,
+    properties: {},
+    required: []
+  });
+});
+
+it('pins the custom-source worker in native crawler registrations', async () => {
+  const crawlerRoot = await mkdtemp(join(tmpdir(), 'keeco-knowledge-crawler-'));
+  try {
+    const sourceWorker = new URL(
+      '../packages/plugins/src/modules/knowledge-subscription/python/knowledge_subscription/source_worker.py',
+      import.meta.url
+    );
+    const { knowledgeRegistration } = await import(
+      new URL('../integrations/knowledge-subscription/engine/registration.mjs', import.meta.url)
+        .href
+    );
+    const registration = await knowledgeRegistration({
+      python: process.execPath,
+      crawlerRoot,
+      networkHosts: []
+    });
+    const expected = createHash('sha256')
+      .update(await readFile(sourceWorker))
+      .digest('hex');
+    expect(registration.configuration.sourceWorkerSha256).toBe(expected);
+  } finally {
+    await rm(crawlerRoot, { recursive: true, force: true });
+  }
+});
 
 it('runs the shipped crawler over the host protocol without a system Python or operator files', async () => {
   const adapter = new URL(

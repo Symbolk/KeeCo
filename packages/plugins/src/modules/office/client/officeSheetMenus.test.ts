@@ -2,6 +2,7 @@ import { expect, it, vi } from 'vitest';
 import {
   officeSheetCommonFunctionItems,
   officeSheetFreezeItems,
+  officeSheetRangeHidden,
   officeSheetViewItems,
   sheetResizeDisabled
 } from './officeSheetMenus';
@@ -153,4 +154,34 @@ it('runs the zoom entries when a zoom handler is supplied', () => {
   expect(onZoom).toHaveBeenLastCalledWith(25);
   zoomGroup.children![6]!.onClick!();
   expect(onZoom).toHaveBeenLastCalledWith(200);
+});
+
+it('adds a hide-columns entry that flips between hide and show', () => {
+  const onToggle = vi.fn();
+  const view = (hidden: boolean) =>
+    officeSheetViewItems(
+      'A1',
+      vi.fn(),
+      false,
+      undefined,
+      true,
+      undefined,
+      false,
+      undefined,
+      { hidden, onToggle }
+    ) as Array<{ key?: string; label?: string; disabled?: boolean; onClick?: () => void }>;
+  const hide = view(false).find((item) => item.key === 'view-hide-columns')!;
+  expect(hide.label).toBe('隐藏列');
+  expect(hide.disabled).toBe(false);
+  hide.onClick!();
+  expect(onToggle).toHaveBeenCalledTimes(1);
+  const show = view(true).find((item) => item.key === 'view-hide-columns')!;
+  expect(show.label).toBe('显示列');
+});
+
+it('detects a fully hidden selected column range', () => {
+  expect(officeSheetRangeHidden('A1:B3', ['A', 'B'])).toBe(true);
+  expect(officeSheetRangeHidden('A1:B3', ['A'])).toBe(false);
+  expect(officeSheetRangeHidden('A1', ['A'])).toBe(true);
+  expect(officeSheetRangeHidden('A1:C2', [])).toBe(false);
 });

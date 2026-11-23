@@ -43,6 +43,7 @@ import {
   officeSheetFreezeItems,
   officeSheetQuickDataItems,
   officeSheetCommonFunctionItems,
+  officeSheetRangeHidden,
   sheetResizeDisabled,
   type SheetResizeKind
 } from './officeSheetMenus';
@@ -183,6 +184,22 @@ export function OfficeSheetTools({
     if (freezeDisabled) return;
     void session.run('transact', {
       commands: [{ type: 'freezePanes', sheetId: sheet.sheetId, frozenRows, frozenColumns }]
+    });
+  };
+  const hiddenColumns = sheet.hiddenColumns ?? [];
+  const hideColumnsDisabled = locked || !selected || !commands.includes('setColumnHidden');
+  const hideColumns = () => {
+    if (!selected || hideColumnsDisabled) return;
+    const hide = !officeSheetRangeHidden(selected.address, hiddenColumns);
+    void session.run('transact', {
+      commands: [
+        {
+          type: 'setColumnHidden',
+          sheetId: sheet.sheetId,
+          column: `${sheetColumnName(selected.left)}:${sheetColumnName(selected.right)}`,
+          hidden: hide
+        }
+      ]
     });
   };
   // Turning a filter on writes an autoFilter over the selection; turning it off
@@ -409,7 +426,14 @@ export function OfficeSheetTools({
                   rowHeightDisabled,
                   selected ? (kind) => setResize(kind) : undefined,
                   resizeDisabled,
-                  { current: zoom, onZoom }
+                  { current: zoom, onZoom },
+                  selected
+                    ? {
+                        hidden: officeSheetRangeHidden(selected.address, hiddenColumns),
+                        onToggle: hideColumns,
+                        disabled: hideColumnsDisabled
+                      }
+                    : undefined
                 )
               }
             ]

@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import {
+  officeSheetCommonFunctionItems,
   officeSheetFreezeItems,
   officeSheetViewItems,
   sheetResizeDisabled
@@ -113,4 +114,24 @@ it('requires a selection, an editable sheet, and the matching sizing command', (
   expect(sheetResizeDisabled('defaultWidth', true, false, ['setColumnWidth'])).toBe(false);
   expect(sheetResizeDisabled('column', true, true, ['setColumnWidth'])).toBe(true);
   expect(sheetResizeDisabled('column', false, false, ['setColumnWidth'])).toBe(true);
+});
+
+it('runs the common function shortcuts when an inserter is supplied', () => {
+  const insert = vi.fn();
+  const items = officeSheetCommonFunctionItems(insert, false) as Item[];
+  const sum = items[0]!;
+  expect(sum.disabled).toBe(false);
+  sum.onClick!();
+  expect(insert).toHaveBeenLastCalledWith('SUM');
+  const average = items[1]!;
+  average.onClick!();
+  expect(insert).toHaveBeenLastCalledWith('AVERAGE');
+  // LOOKUP/INT/ISNA and 更多函数 stay roadmap entries.
+  expect(items.slice(5).every((item) => item.disabled === true)).toBe(true);
+});
+
+it('keeps the common function shortcuts disabled when the sheet is locked', () => {
+  const insert = vi.fn();
+  const items = officeSheetCommonFunctionItems(insert, true) as Item[];
+  expect(items.slice(0, 5).every((item) => item.disabled === true)).toBe(true);
 });

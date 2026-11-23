@@ -78,44 +78,69 @@ export function officeSheetInsertItems(range: string, quick = false): Items {
   ];
 }
 
-export const officeSheetCommonFunctionItems = pendingItems('formula-common', [
-  'SUM 求和',
-  'AVERAGE 平均值',
-  'COUNT 计数值',
-  'MAX 最大值',
-  'MIN 最小值',
-  'ID 身份证',
-  'LOOKUP',
-  'INT',
-  'ISNA',
-  '更多函数'
-]);
+const commonFunctions = [
+  ['SUM', '求和'],
+  ['AVERAGE', '平均值'],
+  ['COUNT', '计数值'],
+  ['MAX', '最大值'],
+  ['MIN', '最小值']
+] as const;
 
-export const officeSheetFormulaItems: Items = [
-  {
-    key: 'formula-common',
-    get label() {
-      return interfaceCopy('常用函数');
+/** Writing a formula needs a target cell and the current selection; the rest stay roadmap entries. */
+export function officeSheetCommonFunctionItems(
+  insert?: (functionName: string) => void,
+  disabled = false
+): Items {
+  const functions = commonFunctions.map(([name, label]) => {
+    const text = interfaceCopy('{{v0}} {{v1}}', { v0: name, v1: interfaceCopy(label) });
+    return insert
+      ? {
+          key: `formula-common:${name}`,
+          label: text,
+          disabled,
+          get title() {
+            return disabled ? interfaceCopy('{{v0}} · 请先选择单元格', { v0: text }) : text;
+          },
+          onClick: () => insert(name)
+        }
+      : pending(`formula-common:${name}`, text);
+  });
+  return [
+    ...functions,
+    ...pendingItems('formula-common', ['ID 身份证', 'LOOKUP', 'INT', 'ISNA', '更多函数'])
+  ];
+}
+
+export function officeSheetFormulaItems(
+  insert?: (functionName: string) => void,
+  disabled = false
+): Items {
+  return [
+    {
+      key: 'formula-common',
+      get label() {
+        return interfaceCopy('常用函数');
+      },
+      children: officeSheetCommonFunctionItems(insert, disabled)
     },
-    children: officeSheetCommonFunctionItems
-  },
-  ...pendingItems('formula-category', [
-    '财务',
-    '日期与时间',
-    '数学与三角函数',
-    '统计',
-    '查找与引用',
-    '文本',
-    '逻辑',
-    '信息',
-    '工程',
-    '数据库',
-    '兼容性',
-    '特色函数'
-  ]),
-  { type: 'divider' },
-  ...pendingItems('formula-tools', ['名称管理', '快速创建', '计算选项'])
-];
+    ...pendingItems('formula-category', [
+      '财务',
+      '日期与时间',
+      '数学与三角函数',
+      '统计',
+      '查找与引用',
+      '文本',
+      '逻辑',
+      '信息',
+      '工程',
+      '数据库',
+      '兼容性',
+      '特色函数'
+    ]),
+    { type: 'divider' },
+    ...pendingItems('formula-tools', ['名称管理', '快速创建', '计算选项'])
+  ];
+}
 
 export function officeSheetFreezeItems(
   activeCell: string,

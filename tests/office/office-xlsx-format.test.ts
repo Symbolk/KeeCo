@@ -41,6 +41,37 @@ describe('XLSX native formatting', () => {
   const engine = new XlsxFormatEngine();
   const partText = (content: Uint8Array, part: string) =>
     new TextDecoder().decode(new OoxmlPackage(content).part(part));
+  test('keeps fractional digits when applying thousands separators', () => {
+    const source = fixture(
+      `<worksheet xmlns="${SHEET}"><sheetData><row r="1"><c r="A1"><v>0.25</v></c><c r="B1"><v>12345.25</v></c><c r="C1"><v>12345</v></c></row></sheetData></worksheet>`
+    );
+    const saved = engine.apply(source, [
+      {
+        type: 'setRangeStyle',
+        sheetId: 's5',
+        range: 'A1:C1',
+        style: { numberFormat: '#,##0.##' }
+      }
+    ]);
+
+    expect(saved.metadata).toMatchObject({
+      sheets: [
+        {
+          cells: expect.arrayContaining([
+            expect.objectContaining({
+              cell: 'A1',
+              value: '0.25',
+              displayValue: '0.25',
+              format: expect.objectContaining({ numberFormat: '#,##0.##' })
+            }),
+            expect.objectContaining({ cell: 'B1', value: '12345.25', displayValue: '12,345.25' }),
+            expect.objectContaining({ cell: 'C1', value: '12345', displayValue: '12,345' })
+          ])
+        }
+      ]
+    });
+  });
+
   test('copies styles per base cell while preserving formulas, rich strings and unrelated parts', () => {
     const original = fixture();
     const saved = engine.apply(original, [

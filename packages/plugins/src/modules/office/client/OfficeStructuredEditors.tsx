@@ -3460,10 +3460,12 @@ export function OfficeSheetEditor({
               { value: '0.00', label: <>{interfaceCopy('两位小数')}</> },
               { value: '0%', label: <>{interfaceCopy('百分比')}</> },
               { value: '0.00%', label: <>{interfaceCopy('百分比 · 两位小数')}</> },
-              { value: '#,##0', label: <>{interfaceCopy('千位分隔')}</> },
+              { value: '#,##0.##', label: <>{interfaceCopy('千位分隔')}</> },
               { value: 'yyyy-mm-dd', label: <>{interfaceCopy('日期')}</> },
               ...[
-                !['', '0', '0.00', '0%', '0.00%', '#,##0', 'yyyy-mm-dd'].includes(numberFormat)
+                !['', '0', '0.00', '0%', '0.00%', '#,##0.##', 'yyyy-mm-dd'].includes(
+                  numberFormat
+                )
                   ? { value: String(numberFormat), label: <>{numberFormat}</> }
                   : null
               ].filter((option) => option !== null)
@@ -3488,10 +3490,12 @@ export function OfficeSheetEditor({
             type="text"
             size="small"
             aria-label={interfaceCopy('千位分隔样式')}
-            aria-pressed={numberFormat === '#,##0'}
+            aria-pressed={numberFormat === '#,##0.##'}
             title={interfaceCopy('千位分隔样式')}
             disabled={cellLocked || styleLocked}
-            onClick={() => setFormat({ numberFormat: numberFormat === '#,##0' ? '' : '#,##0' })}
+            onClick={() =>
+              setFormat({ numberFormat: numberFormat === '#,##0.##' ? '' : '#,##0.##' })
+            }
           >
             <span className="office-sheet-thousands-symbol" aria-hidden>
               0<sup>00</sup>

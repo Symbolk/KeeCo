@@ -179,6 +179,11 @@ export function displaySheetValue(
   if (format === undefined || format === 'General' || value.trim() === '') return value;
   const number = Number(value);
   if (!Number.isFinite(number)) return value;
+  if (format === '#,##0.##') {
+    return new Intl.NumberFormat('en-US', { useGrouping: true, maximumFractionDigits: 2 }).format(
+      number
+    );
+  }
   try {
     return FormulaParser.SSF.format(format, number, { date1904 });
   } catch {

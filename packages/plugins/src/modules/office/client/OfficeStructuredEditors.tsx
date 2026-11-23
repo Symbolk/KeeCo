@@ -225,7 +225,7 @@ function ColorTrigger({
               style={{ background: value || fallback }}
             />
           </span>
-          <ChevronDown size={10} aria-hidden />
+          <ChevronDown size={12} aria-hidden />
         </span>
       ) : (
         <span className="office-color-dot" aria-hidden>
@@ -3347,7 +3347,7 @@ export function OfficeSheetEditor({
                   disabled={cellLocked || styleLocked}
                 >
                   <Grid2X2 size={16} />
-                  <ChevronDown size={10} />
+                  <ChevronDown size={12} />
                 </TextButton>
               </Dropdown>
             </div>
@@ -3382,7 +3382,7 @@ export function OfficeSheetEditor({
               ) : (
                 <AlignLeft size={14} />
               )}
-              <ChevronDown size={10} />
+              <ChevronDown size={12} />
             </TextButton>
           </Dropdown>
         }

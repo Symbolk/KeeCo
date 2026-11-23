@@ -4,8 +4,8 @@ import { Button as TextButton, Dropdown } from '@keeco/components/basic';
 import {
   ArrowDownAZ,
   ArrowUpAZ,
-  Merge,
   Sigma,
+  TableCellsMerge,
   UnfoldHorizontal,
   Menu,
   ChevronDown,
@@ -134,7 +134,7 @@ export function OfficeSheetTools({
     {
       command: 'mergeCells',
       label: interfaceCopy('合并'),
-      icon: Merge,
+      icon: TableCellsMerge,
       run: () => execute({ type: 'mergeCells' })
     },
     {
@@ -195,47 +195,31 @@ export function OfficeSheetTools({
       wrapAction={wrapAction}
       numberFormatAction={numberFormatAction}
       mergeAction={
-        <span className="office-sheet-split-command">
-          {commandButton(actions[0]!)}
-          <Dropdown
-            trigger={['click']}
-            destroyOnHidden
-            menu={{
-              ...officeSheetMenuLayout,
-              items: [
-                {
-                  key: 'merge',
-                  label: interfaceCopy('合并单元格'),
-                  disabled: locked || !multiple || !commands.includes('mergeCells'),
-                  onClick: actions[0]!.run
-                },
-                {
-                  key: 'merge-center',
-                  label: interfaceCopy('合并并居中'),
-                  disabled: mergeCenterDisabled,
-                  onClick: mergeCenter
-                },
-                { type: 'divider' },
-                {
-                  key: 'unmerge',
-                  label: interfaceCopy('取消合并'),
-                  disabled: locked || !multiple || !commands.includes('unmergeCells'),
-                  onClick: actions[1]!.run
-                }
-              ]
-            }}
-          >
-            <TextButton
-              type="text"
-              size="small"
-              className="office-sheet-split-arrow"
-              aria-label={interfaceCopy('合并更多选项')}
-              title={interfaceCopy('合并更多选项')}
-            >
-              <ChevronDown size={10} aria-hidden />
-            </TextButton>
-          </Dropdown>
-        </span>
+        <OfficeSheetMenuButton
+          label={interfaceCopy('合并单元格')}
+          icon={TableCellsMerge}
+          items={[
+            {
+              key: 'merge',
+              label: interfaceCopy('合并单元格'),
+              disabled: locked || !multiple || !commands.includes('mergeCells'),
+              onClick: actions[0]!.run
+            },
+            {
+              key: 'merge-center',
+              label: interfaceCopy('合并并居中'),
+              disabled: mergeCenterDisabled,
+              onClick: mergeCenter
+            },
+            { type: 'divider' },
+            {
+              key: 'unmerge',
+              label: interfaceCopy('取消合并'),
+              disabled: locked || !multiple || !commands.includes('unmergeCells'),
+              onClick: actions[1]!.run
+            }
+          ]}
+        />
       }
     />
   );

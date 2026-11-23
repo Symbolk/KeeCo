@@ -74,7 +74,7 @@ it('merges and centres the selected range through mergeCells plus a centre range
       onFormula={vi.fn()}
     />
   );
-  fireEvent.click(screen.getByRole('button', { name: '合并更多选项' }));
+  fireEvent.click(screen.getByRole('button', { name: '合并单元格' }));
   fireEvent.click(await screen.findByRole('menuitem', { name: '合并并居中' }));
   expect(run).toHaveBeenCalledTimes(1);
   expect(run).toHaveBeenCalledWith('transact', {

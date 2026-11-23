@@ -21,7 +21,7 @@ export function OfficeSheetMenuButton({
         title={label}
       >
         {Icon ? <Icon size={14} aria-hidden /> : null}
-        <ChevronDown size={10} aria-hidden />
+        <ChevronDown size={12} aria-hidden />
       </Button>
     </Dropdown>
   );

@@ -39,7 +39,7 @@ export function OfficeSheetFontTools({
             title={interfaceCopy('更多字体格式')}
             aria-expanded={open}
           >
-            <ChevronDown size={10} aria-hidden />
+            <ChevronDown size={12} aria-hidden />
           </Button>
         )}
       >

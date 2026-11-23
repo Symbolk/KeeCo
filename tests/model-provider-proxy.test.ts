@@ -1,7 +1,13 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, expect, it, vi } from 'vitest';
-import { configuredProxyForUrl, createModelProviderFetch } from '@keeco/model-gateway';
+// Import from source rather than the built package: this test introduces the
+// new configuredProxyForUrl export in the same change, so a stale dist would
+// otherwise hide it and fail with "configuredProxyForUrl is not a function".
+import {
+  configuredProxyForUrl,
+  createModelProviderFetch
+} from '../packages/model-gateway/src/provider-transport.js';
 const cleanup: Array<() => Promise<void>> = [];
 afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();

@@ -419,6 +419,20 @@ describe('XLSX native formatting', () => {
     expect(sheet.cells.find((cell) => cell.cell === 'C1')?.format).not.toHaveProperty('fontName');
   });
 
+  test('treats an empty font name as clearing the explicit typeface', () => {
+    // Clear Formats reverts to the workbook base font, so '' must be accepted
+    // while a non-string typeface is still rejected.
+    expect(() =>
+      engine.apply(fixture(), [
+        { type: 'setRangeStyle', sheetId: 's5', range: 'A1:B2', style: { fontName: '' } }
+      ])
+    ).not.toThrow();
+    expect(() =>
+      engine.apply(fixture(), [
+        { type: 'setRangeStyle', sheetId: 's5', range: 'A1:B2', style: { fontName: 3 } }
+      ])
+    ).toThrow(/style property/);
+  });
   test('accepts resource-bounded ranges and retains existing protection guards', () => {
     expect(() =>
       engine.apply(fixture(), [

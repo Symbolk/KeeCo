@@ -48,6 +48,27 @@ const functions = new Set([
   'COUNTIF'
 ]);
 
+// fast-formula-parser 1.0.19 leaves MIN/MAX unimplemented. Reuse its
+// aggregate coercion rules so literals and referenced text behave like AVERAGE.
+function extreme(mode: 'min' | 'max', parameters: unknown[]): number {
+  let result: number | undefined;
+  FormulaParser.FormulaHelpers.flattenParams(
+    parameters,
+    FormulaParser.Types.NUMBER,
+    true,
+    (value) => {
+      if (typeof value !== 'number') return;
+      result =
+        result === undefined
+          ? value
+          : mode === 'min'
+            ? Math.min(result, value)
+            : Math.max(result, value);
+    }
+  );
+  return result ?? 0;
+}
+
 export function calculateSheetCells(source: InputCell[], requested: string[]) {
   const cells = new Map(source.map((cell) => [`${cell.row}:${cell.column}`, cell]));
   const byAddress = new Map(source.map((cell) => [cell.cell, cell]));
@@ -112,6 +133,10 @@ export function calculateSheetCells(source: InputCell[], requested: string[]) {
     try {
       // Nested dependencies use a separate parser; parser state is mutable.
       const parser = (parsers[depth] ??= new FormulaParser({
+        functions: {
+          MIN: (...parameters) => extreme('min', parameters),
+          MAX: (...parameters) => extreme('max', parameters)
+        },
         onVariable: unavailable,
         onCell: ({ row, col }) => evaluate(row, col),
         onRange: ({ from, to }) => {

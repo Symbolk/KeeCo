@@ -636,6 +636,46 @@ describe('XLSX read computation', () => {
     }
   });
 
+  test.each([
+    ['MIN(A1:A3)', '-5'],
+    ['MAX(A1:A3)', '30'],
+    ['MIN(A1:A5)', '-5'],
+    ['MAX(A1:A5)', '30'],
+    ['MIN(A4:A5)', '0'],
+    ['MAX(A4:A5)', '0'],
+    ['MIN(A1:A3,-10)', '-10'],
+    ['MAX(A1:A3,40)', '40'],
+    ['MIN(A1:A3,"-12",TRUE)', '-12'],
+    ['MAX(A1:A3,"40",TRUE)', '40'],
+    ['MAX(B1:B1)', '-5']
+  ])('calculates %s and persists its numeric cache', (formula, expected) => {
+    const engine = new XlsxFormatEngine();
+    const source = fixture(
+      `<worksheet xmlns="${SHEET}"><sheetData><row r="1"><c r="A1"><v>10</v></c><c r="B1"><f>MIN(A1:A3)</f><v>999</v></c></row><row r="2"><c r="A2"><v>-5</v></c></row><row r="3"><c r="A3"><v>30</v></c></row><row r="4"><c r="A4" t="inlineStr"><is><t>100</t></is></c></row></sheetData></worksheet>`
+    );
+    const saved = engine.apply(source, [
+      { type: 'setCellFormula', sheetId: 's5', cell: 'C1', formula }
+    ]);
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(saved.document).part('xl/worksheets/sheet9.xml')
+    );
+    expect(xml).toContain(`<f>${formula}</f><v>${expected}</v>`);
+    expect(engine.inspect(saved.document).metadata).toMatchObject({
+      sheets: [
+        {
+          cells: expect.arrayContaining([
+            expect.objectContaining({
+              cell: 'C1',
+              formula,
+              value: expected,
+              calculation: 'calculated'
+            })
+          ])
+        }
+      ]
+    });
+  });
+
   test('resolves workbook relationships, shared strings, formulas and a bounded window', () => {
     const content = fixture();
     const engine = new XlsxFormatEngine();

@@ -1220,8 +1220,8 @@ export function createAgentRunSessionExecutionPort(options: {
       // A queued input is an independent admission. An explicit empty plugin
       // selection must clear the live run's plugin binding instead of letting
       // existingBinding reintroduce the tools when the queue is claimed.
-      const inheritedForExecution =
-        input.kind === 'queue' && plugins.length === 0 ? undefined : inherited;
+      const explicitEmptyQueuedPlugins = input.kind === 'queue' && plugins.length === 0;
+      const inheritedForExecution = explicitEmptyQueuedPlugins ? undefined : inherited;
       let automaticPlugins: readonly SessionPluginSelection[] | undefined;
       let skills = catalogSelection?.kind === 'skill' ? catalogSelection.skills : input.skills;
       let candidates: ExecutionBinding['catalogCandidates'];
@@ -1240,6 +1240,7 @@ export function createAgentRunSessionExecutionPort(options: {
         !isCompanionGreetingActor(input.actor) &&
         !isH2h &&
         !inherited &&
+        !explicitEmptyQueuedPlugins &&
         !agent &&
         !agentDebug &&
         !documentReferences.length &&

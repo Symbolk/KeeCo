@@ -618,8 +618,8 @@ describePg('authenticated Cordis business acceptance', () => {
       ).toBe(true);
       expect(await w.sealedPluginTools(response.json().inputId)).toHaveLength(first.length);
     }
-    // Queue admission freezes each input independently. Use a scoped preset to
-    // exclude ordinary automatic plugin defaults as well as the prior selection.
+    // Queue admission freezes each input independently. An explicit empty
+    // selection must suppress both the prior binding and ordinary defaults.
     const queueFirst = await w.send(person.cookie, {
       submissionToken: await w.newDraft(person.cookie),
       text: 'QUEUE_HEAD',
@@ -635,7 +635,6 @@ describePg('authenticated Cordis business acceptance', () => {
       sessionId: queueSession,
       text: 'QUEUE_NEXT',
       plugins: [],
-      executionOptions: { preset: 'code-review' },
       queued: true
     });
     // A queued input is durably attached, not scheduled: the surface answers

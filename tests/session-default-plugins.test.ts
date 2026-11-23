@@ -65,6 +65,14 @@ it('keeps an explicit subset and other selections without widening or duplicatin
   await h.port.preflight({ ...input, plugins });
   expect(h.prepare.mock.calls[0]?.[1]?.plugins).toEqual(plugins);
 });
+it('does not add host defaults to an explicit empty queued selection', async () => {
+  const h = harness();
+  await h.port.preflight({ ...input, kind: 'queue' });
+  expect(h.defaults).not.toHaveBeenCalled();
+  expect(h.prepare).toHaveBeenCalledOnce();
+  expect(h.prepare.mock.calls[0]?.[1]?.plugins).toEqual([]);
+  expect(h.prepare.mock.calls[0]?.[1]?.automaticPlugins).toBeUndefined();
+});
 for (const lane of ['external', 'agent', 'companion', 'service'] as const) {
   it(`does not add ordinary defaults to the ${lane} lane`, async () => {
     const h = harness(lane === 'companion');

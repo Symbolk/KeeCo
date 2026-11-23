@@ -1119,6 +1119,51 @@ describe('XLSX read computation', () => {
     expect(() => engine.inspect(overlap)).toThrow(/column range/);
   });
 
+  test('sets a width and hides every column in a contiguous range', () => {
+    const engine = new XlsxFormatEngine();
+    const original = fixture(
+      `<worksheet xmlns="${SHEET}"><cols><col min="2" max="4" width="12" hidden="1"/></cols><sheetData><row r="1"><c r="A1"><v>7</v></c></row></sheetData></worksheet>`
+    );
+    const widened = engine.apply(original, [
+      { type: 'setColumnWidth', sheetId: 's5', column: 'A:C', width: 24 },
+      { type: 'setColumnWidth', sheetId: 's5', column: 'E', width: 30 },
+      { type: 'setColumnHidden', sheetId: 's5', column: 'B:D', hidden: true }
+    ]);
+    expect(
+      engine.inspect(widened.document, {
+        sheetId: 's5',
+        rowStart: 1,
+        rowCount: 1,
+        columnStart: 1,
+        columnCount: 5
+      }).metadata
+    ).toMatchObject({
+      sheets: [
+        {
+          columnWidths: { A: 24, B: 24, C: 24, D: 12, E: 30 },
+          hiddenColumns: ['B', 'C', 'D']
+        }
+      ]
+    });
+    const revealed = engine.apply(widened.document, [
+      { type: 'setColumnHidden', sheetId: 's5', column: 'C', hidden: false }
+    ]);
+    expect(
+      engine.inspect(revealed.document, {
+        sheetId: 's5',
+        rowStart: 1,
+        rowCount: 1,
+        columnStart: 1,
+        columnCount: 5
+      }).metadata
+    ).toMatchObject({ sheets: [{ hiddenColumns: ['B', 'D'] }] });
+    expect(() =>
+      engine.apply(original, [
+        { type: 'setColumnHidden', sheetId: 's5', column: 'D:A', hidden: true }
+      ])
+    ).toThrow(/column visibility/);
+  });
+
   test('merges, unmerges and freezes through the original sheet-tool command shapes', () => {
     const engine = new XlsxFormatEngine();
     const original = fixture();

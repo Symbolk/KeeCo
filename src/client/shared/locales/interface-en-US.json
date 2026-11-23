@@ -10646,5 +10646,6 @@
   "筛选 · 此功能暂未接入": "Filter · not connected yet",
   "{{v0}} {{v1}}": "{{v0}} {{v1}}",
   "{{v0}} · 请先选择单元格": "{{v0}} · Select a cell first",
-  "显示网格线": "Show gridlines"
+  "显示网格线": "Show gridlines",
+  "柱形图": "Column chart"
 }

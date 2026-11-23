@@ -1393,8 +1393,7 @@ function patchMergeCells(
     )
   )
     throw new OfficeError('operationUnsupported', 'Merge group has unsupported content.');
-  let matching: XmlElement | undefined;
-  for (const merge of existing) {
+  const entries = existing.map((merge) => {
     const current = attr(merge, 'ref');
     const other = current ? rangeBounds(current) : null;
     if (!other)
@@ -1404,25 +1403,25 @@ function patchMergeCells(
       );
     if (merge.children.length > 0)
       throw new OfficeError('operationUnsupported', 'Merge entry has unsupported content.');
-    if (
-      bounds.left <= other.right &&
-      bounds.right >= other.left &&
-      bounds.top <= other.bottom &&
-      bounds.bottom >= other.top
-    ) {
-      if (
-        command.type !== 'unmergeCells' ||
-        bounds.left !== other.left ||
-        bounds.right !== other.right ||
-        bounds.top !== other.top ||
-        bounds.bottom !== other.bottom
-      )
-        throw new OfficeError('operationInvalid', 'Range overlaps an existing merged cell.');
-      matching = merge;
-    }
-  }
+    return { merge, other };
+  });
+  const intersects = (other: { top: number; bottom: number; left: number; right: number }) =>
+    bounds.left <= other.right &&
+    bounds.right >= other.left &&
+    bounds.top <= other.bottom &&
+    bounds.bottom >= other.top;
   if (command.type === 'unmergeCells') {
-    if (!matching || !container) return source;
+    const exact = entries.find(
+      ({ other }) =>
+        intersects(other) &&
+        bounds.left === other.left &&
+        bounds.right === other.right &&
+        bounds.top === other.top &&
+        bounds.bottom === other.bottom
+    );
+    if (entries.some(({ other }) => intersects(other) && other !== exact?.other))
+      throw new OfficeError('operationInvalid', 'Range overlaps an existing merged cell.');
+    if (!exact || !container) return source;
     if (existing.length === 1)
       return applyBytePatches(source, [
         { start: container.start, end: container.end, bytes: new Uint8Array() }
@@ -1435,7 +1434,7 @@ function patchMergeCells(
           openMarkup(container, { count: String(existing.length - 1) })
         )
       },
-      { start: matching.start, end: matching.end, bytes: new Uint8Array() }
+      { start: exact.merge.start, end: exact.merge.end, bytes: new Uint8Array() }
     ]);
   }
   for (const cell of parsed.cells) {
@@ -1463,24 +1462,30 @@ function patchMergeCells(
       `<${group} count="1">${markup}</${group}>`
     );
   }
-  if (container.end === container.openEnd)
-    return applyBytePatches(source, [
-      {
-        start: container.start,
-        end: container.end,
-        bytes: encode(
-          `${openMarkup(container, { count: '1' }).slice(0, -2)}>${markup}</${container.rawName}>`
-        )
-      }
-    ]);
-  return applyBytePatches(source, [
-    {
+  // Excel absorbs the merged blocks a new range covers instead of rejecting the
+  // edit: drop every intersecting entry and record the new range (#259).
+  const absorbed = entries.filter(({ other }) => intersects(other));
+  const remaining = existing.filter((merge) => !absorbed.some(({ merge: gone }) => gone === merge));
+  const patches: Array<{ start: number; end: number; bytes: Uint8Array }> = absorbed.map(
+    ({ merge }) => ({ start: merge.start, end: merge.end, bytes: new Uint8Array() })
+  );
+  if (container.end === container.openEnd) {
+    patches.push({
+      start: container.start,
+      end: container.end,
+      bytes: encode(
+        `${openMarkup(container, { count: '1' }).slice(0, -2)}>${markup}</${container.rawName}>`
+      )
+    });
+  } else {
+    patches.push({
       start: container.start,
       end: container.openEnd,
-      bytes: encode(openMarkup(container, { count: String(existing.length + 1) }))
-    },
-    { start: container.closeStart, end: container.closeStart, bytes: encode(markup) }
-  ]);
+      bytes: encode(openMarkup(container, { count: String(remaining.length + 1) }))
+    });
+    patches.push({ start: container.closeStart, end: container.closeStart, bytes: encode(markup) });
+  }
+  return applyBytePatches(source, patches);
 }
 
 function patchFrozenPanes(

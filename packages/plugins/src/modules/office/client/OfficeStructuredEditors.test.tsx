@@ -3007,18 +3007,27 @@ function gridFixture() {
   };
 }
 
-it('renders vertical alignment on merged spreadsheet cells', async () => {
+it('renders fill across merged spreadsheet cells with vertical alignment', async () => {
   gridFixture();
   const sheet = view.result!.inspect!.sheets![0]!;
   sheet.rowCount = 2;
   sheet.columnCount = 2;
-  sheet.mergedCells = ['A1:B2'];
-  sheet.cells = [{ cell: 'A1', value: '合并内容', format: { vertical: 'center' } }];
+  sheet.mergedCells = ['B1:B2'];
+  sheet.cells = [
+    {
+      cell: 'B1',
+      value: '合并内容',
+      format: { vertical: 'center', fillColor: '#ff0000' }
+    },
+    { cell: 'B2', value: '', format: { fillColor: '#ff0000' } }
+  ];
   render(<OfficeDocumentEditor documentId="word" name="合并单元格.xlsx" onClose={() => {}} />);
-  const cell = await screen.findByRole('gridcell', { name: '数据 A1 单元格' });
+  const cell = await screen.findByRole('gridcell', { name: '数据 B1 单元格' });
   expect((cell as HTMLElement).style.verticalAlign).toBe('middle');
+  expect((cell as HTMLElement).style.backgroundColor).toMatch(/#ff0000|255,\s*0,\s*0/i);
+  expect(cell.querySelector('[data-cell]')?.getAttribute('style')).not.toContain('background');
   expect(cell.getAttribute('rowspan')).toBe('2');
-  expect(cell.getAttribute('colspan')).toBe('2');
+  expect(cell.getAttribute('colspan')).toBe('1');
 });
 
 function gridCell(address: string) {

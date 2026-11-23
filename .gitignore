@@ -111,3 +111,5 @@ apps/mobile/dist-ui/
 
 # Local agent plans and operator records.
 .zcode/
+# Generated inside the image build; never committed (see deploy/Dockerfile).
+/release-manifest.json

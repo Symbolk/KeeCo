@@ -15,7 +15,6 @@ import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isContextDenied } from '../check-container.mjs';
 
-const MANIFEST = 'release-manifest.json';
 const GENERATED = [
   'packages/plugins/src/composition/host-bundles.generated.ts',
   'packages/plugins/src/composition/resource-permissions.generated.ts'
@@ -99,8 +98,7 @@ export function refreshGenerated(root = process.cwd()) {
       !GENERATED.includes(path) &&
       (BUNDLE_TOOLS.has(path) || BUNDLE_INPUTS.some((prefix) => path.startsWith(prefix)))
   );
-  if (!bundles && !paths.some((path) => path !== MANIFEST && !isContextDenied(patterns, path)))
-    return;
+  if (!bundles && !paths.some((path) => !isContextDenied(patterns, path))) return;
 
   const originalIndex = git(['write-tree']).toString('utf8').trim();
   const snapshot = mkdtempSync(join(tmpdir(), 'keeco-staged-receipts-'));
@@ -122,24 +120,20 @@ export function refreshGenerated(root = process.cwd()) {
         });
       else execFileSync('npm', ['run', 'bundles:build'], { cwd: snapshot, stdio: 'inherit' });
     }
-    execFileSync(process.execPath, ['scripts/release-manifest.mjs'], {
-      cwd: snapshot,
-      stdio: 'inherit'
-    });
     if (git(['write-tree']).toString('utf8').trim() !== originalIndex)
       throw new Error(
         'The staging area changed while generating KeeCo receipts. Retry the commit.'
       );
 
     const statuses = new Set(
-      git(['diff', '--name-only', '--no-renames', '-z', '--', MANIFEST, ...GENERATED])
+      git(['diff', '--name-only', '--no-renames', '-z', '--', ...GENERATED])
         .toString('utf8')
         .split('\0')
         .filter(Boolean)
     );
     const updates = [];
     const cleanOutputs = [];
-    for (const file of [MANIFEST, ...(bundles ? GENERATED : [])]) {
+    for (const file of bundles ? GENERATED : []) {
       const content = readIfPresent(join(snapshot, file));
       if (!content) continue;
       const hash = git(['hash-object', '-w', '--stdin'], { input: content })

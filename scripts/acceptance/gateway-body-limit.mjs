@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { createServer } from 'node:http';
@@ -10,6 +11,13 @@ import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { DEFAULT_GATEWAY_MAX_BODY_BYTES, GatewaySecurityPolicyService } from '@keeco/model-gateway';
 import { buildApp } from '../../apps/api/dist/app.js';
+const receiptRelease = () => {
+  try {
+    return JSON.parse(readFileSync('release-manifest.json', 'utf8')).release ?? null;
+  } catch {
+    return process.env.KEECO_RELEASE ?? null;
+  }
+};
 
 const loaded = await loadConfig('.local/test-database.yaml');
 const proxyUrl = process.env['GATEWAY_ACCEPTANCE_PROXY'];
@@ -148,7 +156,7 @@ try {
     overLimitRejected: true,
     upstreamCalls: calls,
     throughProxy: !!proxyUrl,
-    release: JSON.parse(await readFile('release-manifest.json', 'utf8')).release
+    release: receiptRelease()
   });
 } finally {
   try {

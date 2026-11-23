@@ -82,8 +82,8 @@ test('historical plugin-only and mixed PRs select the intended system scope', ()
   // #181 changed exactly these two files. #172 and #170 also changed shared inputs.
   const ppt = [office + 'OfficePptEditor.tsx', office + 'OfficePptEditor.test.tsx'];
   assert.equal(classifyPaths(ppt), 'plugins');
-  assert.equal(classifyPaths([...ppt, 'release-manifest.json']), 'plugins');
-  assert.equal(classifyPaths(['release-manifest.json']), 'system');
+  assert.equal(classifyPaths([...ppt]), 'plugins');
+  assert.equal(classifyPaths([]), 'system');
   for (const system of [
     'src/client/shared/api/types/office.ts',
     'src/client/shared/locales/interface-en-US.json',
@@ -153,7 +153,6 @@ test('impact selection narrows content and UI changes but shared and unknown cha
     'src/documentation/content/index.md'
   ]) {
     assert.equal(classifyPaths([doc]), 'docs', doc);
-    assert.equal(classifyPaths([doc, 'release-manifest.json']), 'docs');
     assert.equal(classifyPaths([doc, plugin]), 'docs');
     assert.equal(classifyPaths([doc, page]), 'client-docs');
   }
@@ -807,12 +806,11 @@ test('workflow matrices and final needs cover the registered suites', () => {
       ).if,
       "needs.scope.outputs.scope != 'docs'"
     );
-  const sourceReceipt = jobs.scope.steps.find(
-    (step) => step.run === 'node scripts/release-manifest.mjs --verify-source'
+  assert.equal(
+    jobs.scope.steps.some((step) => step.run === 'node scripts/release-manifest.mjs --verify-source'),
+    false,
+    'The receipt is generated inside the image build, never verified from the checkout'
   );
-  assert(sourceReceipt, 'Invalid source receipts must fail before scheduling heavy jobs');
-  assert.equal(sourceReceipt.if, undefined, 'Both plugin and system changes require a receipt');
-  assert.equal(sourceReceipt['continue-on-error'], undefined);
   assert.equal(jobs.scope['timeout-minutes'], 10);
   assert.equal(jobs.scope['continue-on-error'], undefined);
   for (const step of jobs.verify.steps.filter(

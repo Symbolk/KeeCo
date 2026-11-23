@@ -8,6 +8,13 @@ import { resolve } from 'node:path';
 import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { buildApp } from '../../apps/api/dist/app.js';
+const receiptRelease = () => {
+  try {
+    return JSON.parse(readFileSync('release-manifest.json', 'utf8')).release ?? null;
+  } catch {
+    return process.env.KEECO_RELEASE ?? null;
+  }
+};
 
 const loaded = await loadConfig('.local/test-database.yaml');
 assert.match(
@@ -22,7 +29,7 @@ const key = randomBytes(32).toString('hex');
 const report = {
   passed: false,
   schema,
-  release: JSON.parse(readFileSync('release-manifest.json')).release,
+  release: receiptRelease(),
   checks: [],
   modelRequests: [],
   requests: 0

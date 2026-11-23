@@ -7,7 +7,6 @@
 !.dockerignore
 !tsconfig.json
 !tsconfig.base.json
-!release-manifest.json
 !apps
 !packages
 !src

@@ -38,8 +38,6 @@ jobs:
           node-version: 24
       - id: classify
         run: node scripts/ci/system-scope.mjs
-      - name: Check the release source manifest before scheduling heavy jobs
-        run: node scripts/release-manifest.mjs --verify-source
   prepare:
     needs: scope
     if: needs.scope.outputs.prepare == 'true'
@@ -311,8 +309,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Check the release source manifest before building
-        run: node scripts/release-manifest.mjs --verify-source
       - name: Build deployment image
         run: docker build --build-arg KEECO_IMAGE_BUILD=build:system-image --build-arg "DEBIAN_MIRROR=$DEBIAN_MIRROR" -f deploy/Dockerfile -t "$DEPLOYMENT_IMAGE" .
       - name: Verify the built image with an isolated database

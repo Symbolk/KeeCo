@@ -1808,11 +1808,37 @@ export function OfficeTextEditor({
       }}
       beforeHighlight={
         <>
-          <OfficePendingCommand
-            label={interfaceCopy('字符间距')}
-            icon={BetweenHorizontalStart}
-            compact
-          />
+          <Dropdown
+            trigger={['click']}
+            destroyOnHidden
+            menu={{
+              selectable: true,
+              selectedKeys: [String(format.charSpacingPt ?? 0)],
+              items: [
+                { key: '0', label: interfaceCopy('标准间距') },
+                { key: '1', label: interfaceCopy('加宽 1 磅') },
+                { key: '2', label: interfaceCopy('加宽 2 磅') },
+                { key: '3', label: interfaceCopy('加宽 3 磅') },
+                { key: '-1', label: interfaceCopy('紧缩 1 磅') },
+                { key: '-2', label: interfaceCopy('紧缩 2 磅') }
+              ],
+              onClick: ({ key }) => {
+                setRun({ charSpacingPt: Number(key) });
+                returnToText();
+              }
+            }}
+          >
+            <TextButton
+              type="text"
+              size="small"
+              aria-label={interfaceCopy('字符间距')}
+              title={interfaceCopy('字符间距')}
+              disabled={Boolean(formatLocked)}
+            >
+              <BetweenHorizontalStart size={14} />
+              <ChevronDown size={12} />
+            </TextButton>
+          </Dropdown>
           <OfficePendingCommand label={interfaceCopy('字符缩放')} icon={Scaling} compact />
           <OfficePendingCommand label={interfaceCopy('带圈字符')} icon={Circle} compact />
           <OfficePendingCommand label={interfaceCopy('拼音指南')} icon={Languages} compact />
@@ -3472,9 +3498,7 @@ export function OfficeSheetEditor({
               { value: '#,##0.##', label: <>{interfaceCopy('千位分隔')}</> },
               { value: 'yyyy-mm-dd', label: <>{interfaceCopy('日期')}</> },
               ...[
-                !['', '0', '0.00', '0%', '0.00%', '#,##0.##', 'yyyy-mm-dd'].includes(
-                  numberFormat
-                )
+                !['', '0', '0.00', '0%', '0.00%', '#,##0.##', 'yyyy-mm-dd'].includes(numberFormat)
                   ? { value: String(numberFormat), label: <>{numberFormat}</> }
                   : null
               ].filter((option) => option !== null)

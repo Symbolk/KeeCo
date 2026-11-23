@@ -99,6 +99,7 @@ export function wordTextStyle(format: TextFormat): CSSProperties {
           : format.verticalAlign,
     backgroundColor: format.highlight ? WORD_HIGHLIGHT_COLORS[format.highlight] : undefined,
     color: format.textColor,
+    letterSpacing: format.charSpacingPt === undefined ? undefined : `${format.charSpacingPt}pt`,
     fontFamily: wordFontFamily(format)
   };
 }

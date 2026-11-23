@@ -251,6 +251,12 @@ function runFormat(run: XmlElement): Record<string, unknown> {
     if (attribute(fonts, 'ascii')) format['fontLatin'] = attribute(fonts, 'ascii');
     if (attribute(fonts, 'eastAsia')) format['fontEa'] = attribute(fonts, 'eastAsia');
   }
+  const charSpacing = child(props, 'spacing');
+  if (charSpacing) {
+    const twips = Number(attribute(charSpacing, 'val'));
+    if (Number.isFinite(twips) && attribute(charSpacing, 'val') !== '')
+      format['charSpacingPt'] = twips / 20;
+  }
   return format;
 }
 
@@ -982,6 +988,8 @@ interface RunStyleFields {
   strike?: boolean;
   highlight?: string;
   verticalAlign?: 'baseline' | 'superscript' | 'subscript';
+  /** Expanded (positive) or condensed (negative) character spacing in points. */
+  charSpacingPt?: number;
 }
 
 interface ParagraphStyleCommand extends RunStyleFields {
@@ -1052,11 +1060,12 @@ const RUN_STYLE_FIELDS = [
   'strike',
   'highlight',
   'verticalAlign',
-  'textColor'
+  'textColor',
+  'charSpacingPt'
 ] as const;
 
 const RUN_STYLE_GUIDANCE =
-  'DOCX setRunStyle accepts type, blockId and formatting fields directly. For an entire heading or paragraph OMIT start and count: {"type":"setRunStyle","blockId":"p2","fontSizePt":16,"bold":true} formats all characters including punctuation; do not manually count a whole paragraph. For a partial selection provide start, count and expectedText copied from that exact range. Offsets count Unicode scalars; images have zero text width. expectedText is checked before any change. Formatting fields: bold, italic, underline, strike, highlight (OOXML named color or none), verticalAlign (baseline/superscript/subscript), textColor, fontSizePt, fontLatin, fontEa; or clearFormatting:true to restore inherited character formatting. Do not use match, segmentIndex, end, startCharacter, style or runIndex. To format text after a picture, add the length of text before it to the local text offset.';
+  'DOCX setRunStyle accepts type, blockId and formatting fields directly. For an entire heading or paragraph OMIT start and count: {"type":"setRunStyle","blockId":"p2","fontSizePt":16,"bold":true} formats all characters including punctuation; do not manually count a whole paragraph. For a partial selection provide start, count and expectedText copied from that exact range. Offsets count Unicode scalars; images have zero text width. expectedText is checked before any change. Formatting fields: bold, italic, underline, strike, highlight (OOXML named color or none), verticalAlign (baseline/superscript/subscript), textColor, fontSizePt, fontLatin, fontEa, charSpacingPt; or clearFormatting:true to restore inherited character formatting. Do not use match, segmentIndex, end, startCharacter, style or runIndex. To format text after a picture, add the length of text before it to the local text offset.';
 
 const PARAGRAPH_STYLE_GUIDANCE =
   'DOCX setParagraphStyle puts fields directly on the command, never inside format/style objects: {"type":"setParagraphStyle","blockId":"p2","lineSpacingPercent":150,"spaceAfterPt":6}. lineSpacingPercent=150 means 1.5 lines; spacing is in points. style is an existing paragraph style name. For whole-heading character formatting use setRunStyle without start/count.';
@@ -1099,7 +1108,16 @@ function validRunStyleFields(command: Record<string, unknown>): boolean {
   )
     return false;
   const color = command['textColor'];
-  return color === undefined || (typeof color === 'string' && /^#[0-9a-fA-F]{6}$/.test(color));
+  if (color !== undefined && !(typeof color === 'string' && /^#[0-9a-fA-F]{6}$/.test(color)))
+    return false;
+  const charSpacing = command['charSpacingPt'];
+  return (
+    charSpacing === undefined ||
+    (typeof charSpacing === 'number' &&
+      Number.isFinite(charSpacing) &&
+      charSpacing >= -10 &&
+      charSpacing <= 100)
+  );
 }
 
 function textCommands(raw: unknown): WordCommand[] {
@@ -2390,6 +2408,11 @@ function runStyleProperties(command: RunStyleFields): WordProperty[] {
   }
   if (command.textColor !== undefined)
     properties.push({ localName: 'color', values: { val: command.textColor.slice(1) } });
+  if (command.charSpacingPt !== undefined)
+    properties.push({
+      localName: 'spacing',
+      values: { val: String(Math.round(command.charSpacingPt * 20)) }
+    });
   return properties;
 }
 
@@ -3432,6 +3455,7 @@ export class DocxFormatEngine {
             spaceBeforePt: { type: 'number', minimum: 0, maximum: 500 },
             spaceAfterPt: { type: 'number', minimum: 0, maximum: 500 },
             firstLineChars: { type: 'integer', minimum: 0, maximum: 10 },
+            charSpacingPt: { type: 'number', minimum: -10, maximum: 100 },
             fontSizePt: { type: 'number', minimum: 1, maximum: 400, multipleOf: 0.5 },
             bold: { type: 'boolean' },
             italic: { type: 'boolean' },
@@ -3467,7 +3491,8 @@ export class DocxFormatEngine {
             textColor: { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' },
             fontSizePt: { type: 'number', minimum: 1, maximum: 400, multipleOf: 0.5 },
             fontLatin: { type: 'string', minLength: 1, maxLength: 64 },
-            fontEa: { type: 'string', minLength: 1, maxLength: 64 }
+            fontEa: { type: 'string', minLength: 1, maxLength: 64 },
+            charSpacingPt: { type: 'number', minimum: -10, maximum: 100 }
           }
         },
         setTextSegment: {

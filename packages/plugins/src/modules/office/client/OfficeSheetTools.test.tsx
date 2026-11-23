@@ -118,6 +118,60 @@ it('toggles an auto filter over the selection when the engine supports it', asyn
   vi.unstubAllGlobals();
 });
 
+it('sorts the selection by its first column through setRangeValues', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  const run = vi.fn();
+  const session = {
+    capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['setRangeValues'] }] },
+    run
+  } as unknown as OfficeSession;
+  render(
+    <OfficeSheetTools
+      session={session}
+      sheet={{
+        sheetId: 's1',
+        name: '数据',
+        rowCount: 4,
+        cells: [
+          { cell: 'A1', value: '名称' },
+          { cell: 'A2', value: '香蕉' },
+          { cell: 'A3', value: '苹果' }
+        ]
+      }}
+      activeCell="A1"
+      range="A1:A3"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '更多表格工具' }));
+  fireEvent.click(await screen.findByRole('button', { name: '排序' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '升序' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [
+      expect.objectContaining({
+        type: 'setRangeValues',
+        sheetId: 's1',
+        range: 'A2:A3',
+        values: [['苹果'], ['香蕉']]
+      })
+    ]
+  });
+  vi.unstubAllGlobals();
+});
 it('merges and centres the selected range through mergeCells plus a centre range style', async () => {
   vi.stubGlobal(
     'ResizeObserver',

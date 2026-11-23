@@ -24,6 +24,7 @@ import {
 import { OfficePendingCommand } from './OfficeToolbarChrome';
 import type { OfficeCommand, XlsxSheet } from '@keeco/shared/api/types/office';
 import {
+  sheetAutoColumnWidths,
   sheetColumnName,
   sheetRange,
   sheetReferenceRange,
@@ -200,6 +201,25 @@ export function OfficeSheetTools({
           enabled: !filterEnabled
         }
       ]
+    });
+  };
+  // Auto width writes one command per column; every other resize opens the
+  // size dialog so the reader can enter an exact value.
+  const runResize = (kind: SheetResizeKind) => {
+    if (kind !== 'autoWidth') {
+      setResize(kind);
+      return;
+    }
+    if (!selected || locked || !commands.includes('setColumnWidth')) return;
+    const widths = sheetAutoColumnWidths(cells, selected);
+    if (!widths.length) return;
+    void session.run('transact', {
+      commands: widths.map(({ column, width }) => ({
+        type: 'setColumnWidth' as const,
+        sheetId: sheet.sheetId,
+        column,
+        width
+      }))
     });
   };
   const sort = (descending: boolean) => {
@@ -407,7 +427,7 @@ export function OfficeSheetTools({
                   freezeDisabled,
                   setSelectedRowHeight,
                   rowHeightDisabled,
-                  selected ? (kind) => setResize(kind) : undefined,
+                  selected ? (kind) => runResize(kind) : undefined,
                   resizeDisabled,
                   { current: zoom, onZoom }
                 )

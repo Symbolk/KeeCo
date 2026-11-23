@@ -200,7 +200,7 @@ export function officeSheetQuickDataItems(range: string): Items {
   ]);
 }
 
-export type SheetResizeKind = 'row' | 'column' | 'defaultWidth';
+export type SheetResizeKind = 'row' | 'column' | 'defaultWidth' | 'autoWidth';
 export type SheetResizeDisabled = boolean | ((kind: SheetResizeKind) => boolean);
 
 export function sheetResizeDisabled(
@@ -232,12 +232,23 @@ export function officeSheetSizeItems(
           onClick: () => resize(kind)
         }
       : pending(key, label);
+  // Auto width is measured from the loaded cell text, so it is a real command
+  // whenever the sheet accepts column widths.
+  const autoColumn = resize
+    ? {
+        key: 'view-size:auto-column',
+        label: interfaceCopy('自动设置列宽'),
+        disabled: isDisabled('defaultWidth'),
+        title: interfaceCopy('自动设置列宽'),
+        onClick: () => resize('autoWidth')
+      }
+    : pendingAuto('view-size:auto-column', interfaceCopy('自动设置列宽'));
   return [
     real('view-size:row', interfaceCopy('行高（自定义）'), 'row'),
     pendingAuto('view-size:auto-row', interfaceCopy('自动设置行高')),
     real('view-size:column', interfaceCopy('列宽设为…'), 'column'),
     real('view-size:default-width', interfaceCopy('恢复默认列宽'), 'defaultWidth'),
-    pendingAuto('view-size:auto-column', interfaceCopy('自动设置列宽')),
+    autoColumn,
     pendingAuto('view-size:auto-both', interfaceCopy('自动调整行高与列宽'))
   ];
 }

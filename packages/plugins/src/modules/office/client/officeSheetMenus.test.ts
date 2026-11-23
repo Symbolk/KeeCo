@@ -70,9 +70,13 @@ it('runs real setRowHeight / setColumnWidth commands when a resize runner is sup
   const restore = sizeGroup.children![4]!;
   restore.onClick!();
   expect(resize).toHaveBeenLastCalledWith('defaultWidth');
-  // The automatic fits still need layout measurement, so they stay pending.
+  // Auto width measures the loaded text, so it runs the real command; the
+  // remaining automatic fits still need layout measurement and stay pending.
+  const autoColumn = sizeGroup.children![5]!;
+  expect(autoColumn.disabled).toBe(false);
+  autoColumn.onClick!();
+  expect(resize).toHaveBeenLastCalledWith('autoWidth');
   expect(sizeGroup.children![2]!.disabled).toBe(true);
-  expect(sizeGroup.children![5]!.disabled).toBe(true);
   expect(sizeGroup.children![6]!.disabled).toBe(true);
 });
 

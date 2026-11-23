@@ -99,6 +99,42 @@ export function sheetPaste(
 
 type SortableCell = { value?: string; rawValue?: string; formula?: string };
 
+/** Excel column width counts characters of the default font; CJK glyphs take
+ * roughly twice the width of a Latin character. The estimate keeps a little
+ * padding so the widest value is not clipped. */
+const SHEET_MIN_COLUMN_WIDTH = 3;
+const SHEET_MAX_COLUMN_WIDTH = 255;
+function sheetTextWidth(text: string): number {
+  let width = 0;
+  for (const character of text) width += /[\u1100-\uffff]/.test(character) ? 2 : 1;
+  return width;
+}
+
+/**
+ * Fit each selected column to the widest value already loaded in the window.
+ * Only cells the reader can see are measured, so a column whose longest value
+ * sits outside the current window keeps its previous width.
+ */
+export function sheetAutoColumnWidths(
+  cells: Map<string, SortableCell>,
+  range: { left: number; right: number; top: number; bottom: number }
+): Array<{ column: string; width: number }> {
+  const widths: Array<{ column: string; width: number }> = [];
+  for (let column = range.left; column <= range.right; column += 1) {
+    let widest = 0;
+    for (let row = range.top; row <= range.bottom; row += 1) {
+      const cell = cells.get(`${sheetColumnName(column)}${row}`);
+      if (!cell) continue;
+      const text = cell.formula ? `=${cell.formula}` : (cell.value ?? cell.rawValue ?? '');
+      widest = Math.max(widest, sheetTextWidth(text));
+    }
+    if (!widest) continue;
+    const width = Math.min(SHEET_MAX_COLUMN_WIDTH, Math.max(SHEET_MIN_COLUMN_WIDTH, widest + 2));
+    widths.push({ column: sheetColumnName(column), width });
+  }
+  return widths;
+}
+
 /**
  * Sorting is a client-side reordering: the selection's cells are read, sorted by
  * the first column (numbers before text, like Excel), and written back with one
@@ -128,7 +164,8 @@ export function sheetSortValues(
   const rows: string[][] = [];
   for (let row = first; row <= area.bottom; row += 1) {
     const values: string[] = [];
-    for (let column = area.left; column <= area.right; column += 1) values.push(textOf(row, column));
+    for (let column = area.left; column <= area.right; column += 1)
+      values.push(textOf(row, column));
     rows.push(values);
   }
   const numeric = (value: string) => {

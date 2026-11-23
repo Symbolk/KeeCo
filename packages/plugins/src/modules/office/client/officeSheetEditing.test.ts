@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { sheetSortValues } from './officeSheetEditing';
+import { sheetAutoColumnWidths, sheetSortValues } from './officeSheetEditing';
 
 function cells(values: Record<string, string>) {
   return new Map(
@@ -53,13 +53,7 @@ it('sorts numbers numerically and text alphabetically, numbers first', () => {
 });
 
 it('reverses the order when descending', () => {
-  const sorted = sheetSortValues(
-    cells({ A1: '1', A2: '3', A3: '2' }),
-    's1',
-    'A1:A3',
-    true,
-    false
-  );
+  const sorted = sheetSortValues(cells({ A1: '1', A2: '3', A3: '2' }), 's1', 'A1:A3', true, false);
   expect(sorted?.command).toMatchObject({ values: [[3], [2], [1]] });
 });
 
@@ -69,7 +63,29 @@ it('does nothing for a single row or a header with no data rows', () => {
 });
 
 it('does nothing when the selected range is not fully loaded', () => {
-  expect(
-    sheetSortValues(cells({ A1: 'h', A2: '2' }), 's1', 'A1:A3', false, true)
-  ).toBeUndefined();
+  expect(sheetSortValues(cells({ A1: 'h', A2: '2' }), 's1', 'A1:A3', false, true)).toBeUndefined();
+});
+
+it('fits each selected column to its widest loaded value', () => {
+  const widths = sheetAutoColumnWidths(
+    cells({ A1: '名称', B1: '数量', A2: '苹果', B2: '3', A3: '香蕉', B3: '1200' }),
+    { left: 1, right: 2, top: 1, bottom: 3 }
+  );
+  expect(widths).toEqual([
+    { column: 'A', width: 6 },
+    { column: 'B', width: 6 }
+  ]);
+});
+
+it('skips empty columns and clamps the estimate to the sheet limits', () => {
+  const widths = sheetAutoColumnWidths(cells({ A1: '', B1: 'x'.repeat(400), C1: '长' }), {
+    left: 1,
+    right: 3,
+    top: 1,
+    bottom: 1
+  });
+  expect(widths).toEqual([
+    { column: 'B', width: 255 },
+    { column: 'C', width: 4 }
+  ]);
 });

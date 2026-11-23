@@ -52,7 +52,9 @@ export function OfficeSheetTools({
   alignmentAction,
   verticalAction,
   wrapAction,
-  numberFormatAction
+  numberFormatAction,
+  percentAction,
+  thousandsAction
 }: {
   formatActions?: ReactNode;
   clearFormatAction?: ReactNode;
@@ -60,6 +62,8 @@ export function OfficeSheetTools({
   verticalAction?: ReactNode;
   wrapAction?: ReactNode;
   numberFormatAction?: ReactNode;
+  percentAction?: ReactNode;
+  thousandsAction?: ReactNode;
   session: OfficeSession;
   sheet: XlsxSheet;
   activeCell: string;
@@ -209,6 +213,8 @@ export function OfficeSheetTools({
       verticalAction={verticalAction}
       wrapAction={wrapAction}
       numberFormatAction={numberFormatAction}
+      percentAction={percentAction}
+      thousandsAction={thousandsAction}
       mergeAction={
         <OfficeSheetMenuButton
           label={interfaceCopy('合并单元格')}

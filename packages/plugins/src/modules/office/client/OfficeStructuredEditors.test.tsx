@@ -2221,6 +2221,9 @@ it('previews interleaved cell and range formatting in save order and keeps undo 
   expect(document.activeElement).toBe(screen.getByRole('button', { name: '更多单元格字体格式' }));
   fireEvent.click(screen.getByRole('button', { name: '更多表格工具' }));
   expect(await screen.findByRole('combobox', { name: '单元格数字格式' })).toBeTruthy();
+  const thousands = screen.getByRole('button', { name: '千位分隔样式' });
+  fireEvent.click(thousands);
+  expect(thousands.getAttribute('aria-pressed')).toBe('true');
   fireEvent.click(screen.getByRole('button', { name: '单元格自动换行' }));
   fireEvent.click(screen.getByRole('button', { name: '单元格填充颜色' }));
   fireEvent.click(await screen.findByRole('option', { name: '#FADB14' }));
@@ -2235,6 +2238,7 @@ it('previews interleaved cell and range formatting in save order and keeps undo 
           { type: 'setCellStyle', sheetId: 's1', cell: 'A1', bold: true },
           { type: 'setRangeStyle', sheetId: 's1', range: 'A1:B1', style: { bold: false } },
           { type: 'setCellStyle', sheetId: 's1', cell: 'A1', italic: true },
+          { type: 'setCellStyle', sheetId: 's1', cell: 'A1', numberFormat: '#,##0.##' },
           { type: 'setCellStyle', sheetId: 's1', cell: 'A1', wrapText: true },
           { type: 'setCellStyle', sheetId: 's1', cell: 'A1', fillColor: '#FADB14' },
           { type: 'setCellStyle', sheetId: 's1', cell: 'A1', border: 'thin' }

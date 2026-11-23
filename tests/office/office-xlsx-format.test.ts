@@ -41,6 +41,37 @@ describe('XLSX native formatting', () => {
   const engine = new XlsxFormatEngine();
   const partText = (content: Uint8Array, part: string) =>
     new TextDecoder().decode(new OoxmlPackage(content).part(part));
+  test('keeps fractional digits when applying thousands separators', () => {
+    const source = fixture(
+      `<worksheet xmlns="${SHEET}"><sheetData><row r="1"><c r="A1"><v>0.25</v></c><c r="B1"><v>12345.25</v></c><c r="C1"><v>12345</v></c></row></sheetData></worksheet>`
+    );
+    const saved = engine.apply(source, [
+      {
+        type: 'setRangeStyle',
+        sheetId: 's5',
+        range: 'A1:C1',
+        style: { numberFormat: '#,##0.##' }
+      }
+    ]);
+
+    expect(saved.metadata).toMatchObject({
+      sheets: [
+        {
+          cells: expect.arrayContaining([
+            expect.objectContaining({
+              cell: 'A1',
+              value: '0.25',
+              displayValue: '0.25',
+              format: expect.objectContaining({ numberFormat: '#,##0.##' })
+            }),
+            expect.objectContaining({ cell: 'B1', value: '12345.25', displayValue: '12,345.25' }),
+            expect.objectContaining({ cell: 'C1', value: '12345', displayValue: '12,345' })
+          ])
+        }
+      ]
+    });
+  });
+
   test('copies styles per base cell while preserving formulas, rich strings and unrelated parts', () => {
     const original = fixture();
     const saved = engine.apply(original, [
@@ -362,7 +393,6 @@ describe('XLSX native formatting', () => {
   const invalidStyles: Array<{ style: unknown }> = [
     { bold: 'true' },
     { fontSizePt: 0 },
-    { fontName: '' },
     { textColor: 'red' },
     { border: [] },
     { numberFormat: '\u0000' },
@@ -374,6 +404,19 @@ describe('XLSX native formatting', () => {
     expect(() =>
       engine.apply(fixture(), [{ type: 'setRangeStyle', sheetId: 's5', range: 'A1:B2', style }])
     ).toThrow(/style property/);
+  });
+
+  test('accepts an empty font name to clear the explicit typeface', () => {
+    const saved = engine.apply(fixture(), [
+      { type: 'setCellStyle', sheetId: 's5', cell: 'C1', fontName: '' }
+    ]);
+    const sheet = (
+      saved.metadata['sheets'] as Array<{
+        cells: Array<{ cell: string; format?: Record<string, unknown> }>;
+      }>
+    )[0]!;
+
+    expect(sheet.cells.find((cell) => cell.cell === 'C1')?.format).not.toHaveProperty('fontName');
   });
 
   test('accepts resource-bounded ranges and retains existing protection guards', () => {

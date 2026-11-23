@@ -9,7 +9,7 @@ export interface OfficeElement {
   paragraphs: {
     paragraphId: string;
     text: string;
-    align?: 'left' | 'center' | 'right' | 'justify';
+    align?: 'left' | 'center' | 'right' | 'justify' | 'distribute';
     lineSpacing?: number;
     spaceBeforePt?: number;
     spaceAfterPt?: number;
@@ -118,7 +118,7 @@ export interface DocxBlock {
     reason?: 'external' | 'unsupported' | 'missing';
   }[];
   format?: {
-    align?: 'left' | 'center' | 'right' | 'justify';
+    align?: 'left' | 'center' | 'right' | 'justify' | 'distribute';
     bold?: boolean;
     italic?: boolean;
     underline?: boolean;

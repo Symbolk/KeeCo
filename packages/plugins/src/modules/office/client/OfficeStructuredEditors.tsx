@@ -1973,7 +1973,8 @@ export function OfficeTextEditor({
               { value: 'left', label: <>{interfaceCopy('左对齐')}</> },
               { value: 'center', label: <>{interfaceCopy('居中')}</> },
               { value: 'right', label: <>{interfaceCopy('右对齐')}</> },
-              { value: 'justify', label: <>{interfaceCopy('两端对齐')}</> }
+              { value: 'justify', label: <>{interfaceCopy('两端对齐')}</> },
+              { value: 'distribute', label: <>{interfaceCopy('分散对齐')}</> }
             ]}
           />
         </div>
@@ -1987,7 +1988,8 @@ export function OfficeTextEditor({
               ['left', '左对齐', AlignLeft],
               ['center', '居中对齐', AlignCenter],
               ['right', '右对齐', AlignRight],
-              ['justify', '两端对齐', AlignJustify]
+              ['justify', '两端对齐', AlignJustify],
+              ['distribute', '分散对齐', AlignJustify]
             ] as const
           ).map(([value, label, Icon]) => (
             <TextButton
@@ -2002,7 +2004,6 @@ export function OfficeTextEditor({
               <Icon size={14} />
             </TextButton>
           ))}
-          <OfficePendingCommand label={interfaceCopy('分散对齐')} icon={AlignJustify} compact />
           {settingsButton('paragraph')}
         </div>
       </section>
@@ -3472,9 +3473,7 @@ export function OfficeSheetEditor({
               { value: '#,##0.##', label: <>{interfaceCopy('千位分隔')}</> },
               { value: 'yyyy-mm-dd', label: <>{interfaceCopy('日期')}</> },
               ...[
-                !['', '0', '0.00', '0%', '0.00%', '#,##0.##', 'yyyy-mm-dd'].includes(
-                  numberFormat
-                )
+                !['', '0', '0.00', '0%', '0.00%', '#,##0.##', 'yyyy-mm-dd'].includes(numberFormat)
                   ? { value: String(numberFormat), label: <>{numberFormat}</> }
                   : null
               ].filter((option) => option !== null)

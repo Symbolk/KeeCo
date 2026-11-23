@@ -96,3 +96,22 @@ it('loads actual cells in a protected sheet while retaining its read-only status
   expect(result.current.sheet?.editable).toBe(false);
   expect(result.current.error).toBeUndefined();
 });
+
+it('uses the default viewport of a small sheet without another read after a revision update', () => {
+  const small = {
+    ...sheet,
+    rowCount: 14,
+    columnCount: 10,
+    window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 }
+  };
+  const { result, rerender } = renderHook(
+    ({ revision }) => useOfficeSheetWindow(revision, small, 1, 1, 50, 20),
+    { initialProps: { revision: document } }
+  );
+  expect(result.current.sheet).toBe(small);
+  expect(result.current.loading).toBe(false);
+  rerender({ revision: { ...document, version: 3, digest: 'digest-3' } });
+  expect(result.current.sheet).toBe(small);
+  expect(result.current.loading).toBe(false);
+  expect(invokeOffice).not.toHaveBeenCalled();
+});

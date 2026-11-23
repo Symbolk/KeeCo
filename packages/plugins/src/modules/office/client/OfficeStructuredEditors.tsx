@@ -3087,16 +3087,19 @@ export function OfficeSheetEditor({
     const before = original?.formula
       ? `=${original.formula}`
       : (original?.value ?? original?.rawValue ?? '');
-    const command: OfficeCommand = value.startsWith('=')
-      ? { type: 'setCellFormula', sheetId: sheet.sheetId, cell, formula: value.slice(1) }
-      : {
-          type: 'setTableCell',
-          sheetId: sheet.sheetId,
-          cell,
-          ...(/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value) && value.length < 16
-            ? { number: Number(value) }
-            : { value })
-        };
+    const command: OfficeCommand =
+      value === ''
+        ? { type: 'setRangeValues', sheetId: sheet.sheetId, range: cell, values: [[null]] }
+        : value.startsWith('=')
+          ? { type: 'setCellFormula', sheetId: sheet.sheetId, cell, formula: value.slice(1) }
+          : {
+              type: 'setTableCell',
+              sheetId: sheet.sheetId,
+              cell,
+              ...(/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value) && value.length < 16
+                ? { number: Number(value) }
+                : { value })
+            };
     session.stage(`cell:${sheet.sheetId}:${cell}`, before === value ? [] : [command], value);
   };
   const selectCell = (cell: string, extend = false, anchor = activeCell, focus = true) => {
@@ -3153,12 +3156,12 @@ export function OfficeSheetEditor({
       return;
     }
     const values = Array.from({ length: area.bottom - area.top + 1 }, () =>
-      Array<string>(area.right - area.left + 1).fill('')
+      Array<null>(area.right - area.left + 1).fill(null)
     );
     const drafts: Record<string, string> = {};
     values.forEach((row, r) =>
-      row.forEach((value, c) => {
-        drafts[`cell:${sheet.sheetId}:${sheetColumnName(area.left + c)}${area.top + r}`] = value;
+      row.forEach((_, c) => {
+        drafts[`cell:${sheet.sheetId}:${sheetColumnName(area.left + c)}${area.top + r}`] = '';
       })
     );
     session.stage(

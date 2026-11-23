@@ -616,6 +616,26 @@ describe('XLSX read computation', () => {
     });
   });
 
+  test('declares the default empty viewport around a small sheet before and after editing', () => {
+    const engine = new XlsxFormatEngine();
+    const original = fixture();
+    const inspected = engine.inspect(original);
+    const edited = engine.apply(original, [
+      { type: 'setTableCell', sheetId: 's5', cell: 'A2', number: 42 }
+    ]);
+    for (const result of [inspected, edited]) {
+      expect(result.metadata).toMatchObject({
+        sheets: [
+          {
+            rowCount: 2,
+            columnCount: 3,
+            window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 }
+          }
+        ]
+      });
+    }
+  });
+
   test('resolves workbook relationships, shared strings, formulas and a bounded window', () => {
     const content = fixture();
     const engine = new XlsxFormatEngine();
@@ -832,6 +852,31 @@ describe('XLSX read computation', () => {
       )
     });
     expect(() => new XlsxFormatEngine().inspect(content)).toThrow(/escapes its package/);
+  });
+
+  test('clears a formula cell with null while preserving its style and dependent recalculation', () => {
+    const engine = new XlsxFormatEngine();
+    const original = fixture(
+      `<worksheet xmlns="${SHEET}"><sheetData><row r="1"><c r="B1" s="1"><f>A2+1</f><v>3</v></c><c r="C1"><f>SUM(B1:B1)</f><v>3</v></c></row><row r="2"><c r="A2"><v>2</v></c></row></sheetData></worksheet>`
+    );
+    const edited = engine.apply(original, [
+      { type: 'setRangeValues', sheetId: 's5', range: 'B1:B1', values: [[null]] }
+    ]);
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(edited.document).part('xl/worksheets/sheet9.xml')
+    );
+    expect(xml).not.toContain('<f>A2+1</f>');
+    expect(xml).toContain('<c r="B1" s="1"/>');
+    expect(edited.metadata).toMatchObject({
+      sheets: [
+        {
+          cells: expect.arrayContaining([
+            expect.objectContaining({ cell: 'C1', formula: 'SUM(B1:B1)', value: '0' }),
+            expect.objectContaining({ cell: 'A2', value: '2' })
+          ])
+        }
+      ]
+    });
   });
 
   test('refuses to replace a formula cell with a value', () => {

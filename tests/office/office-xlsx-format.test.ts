@@ -393,7 +393,6 @@ describe('XLSX native formatting', () => {
   const invalidStyles: Array<{ style: unknown }> = [
     { bold: 'true' },
     { fontSizePt: 0 },
-    { fontName: '' },
     { textColor: 'red' },
     { border: [] },
     { numberFormat: '\u0000' },
@@ -405,6 +404,19 @@ describe('XLSX native formatting', () => {
     expect(() =>
       engine.apply(fixture(), [{ type: 'setRangeStyle', sheetId: 's5', range: 'A1:B2', style }])
     ).toThrow(/style property/);
+  });
+
+  test('accepts an empty font name to clear the explicit typeface', () => {
+    const saved = engine.apply(fixture(), [
+      { type: 'setCellStyle', sheetId: 's5', cell: 'C1', fontName: '' }
+    ]);
+    const sheet = (
+      saved.metadata['sheets'] as Array<{
+        cells: Array<{ cell: string; format?: Record<string, unknown> }>;
+      }>
+    )[0]!;
+
+    expect(sheet.cells.find((cell) => cell.cell === 'C1')?.format).not.toHaveProperty('fontName');
   });
 
   test('accepts resource-bounded ranges and retains existing protection guards', () => {

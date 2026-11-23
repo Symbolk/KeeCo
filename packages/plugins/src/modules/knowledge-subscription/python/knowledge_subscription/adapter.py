@@ -7,9 +7,11 @@ audit at dispatch and commit. A Python object or capability name is not authorit
 from __future__ import annotations
 
 import json
+from collections import defaultdict
 from tempfile import TemporaryDirectory
 from dataclasses import dataclass
 from datetime import datetime
+from itertools import zip_longest
 from pathlib import Path
 from typing import Any, Callable, Protocol
 from uuid import UUID
@@ -111,6 +113,15 @@ class HostWeb(Web):
         if len(result.body) > limit:
             raise ValueError("宿主抓取结果超出大小上限")
         return final, result.mime, result.charset, result.body
+
+    def search(self, query):
+        # Upstream discovers each source independently but returns each source
+        # as one contiguous block. Interleave those blocks so a small fetch
+        # budget cannot be consumed entirely by the first configured source.
+        groups = defaultdict(list)
+        for item in super().search(query):
+            groups[item["source"]].append(item)
+        return [item for row in zip_longest(*groups.values()) for item in row if item]
 
 
 @dataclass(frozen=True)

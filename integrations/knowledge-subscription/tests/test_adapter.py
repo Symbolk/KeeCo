@@ -79,6 +79,18 @@ class ContractHost:
 
 
 class AdapterTests(unittest.TestCase):
+    def test_search_results_are_interleaved_across_sources(self):
+        host = ContractHost()
+        grouped = [
+            {"url": "https://a.example/1", "title": "A1", "source": "A"},
+            {"url": "https://a.example/2", "title": "A2", "source": "A"},
+            {"url": "https://b.example/1", "title": "B1", "source": "B"},
+            {"url": "https://b.example/2", "title": "B2", "source": "B"},
+        ]
+        with patch("tech_news.web.Web.search", return_value=grouped):
+            results = HostWeb(host, [], 3, 3, NOW).search("智能体")
+        self.assertEqual([item["title"] for item in results], ["A1", "B1", "A2", "B2"])
+
     def test_text_checkpoint_survives_later_image_failure(self):
         host = ContractHost()
         stages = []

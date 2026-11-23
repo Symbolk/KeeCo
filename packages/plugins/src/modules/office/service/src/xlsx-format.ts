@@ -3574,6 +3574,17 @@ export class XlsxFormatEngine {
         replacement = patchRangeValues(archive.part(entry.part), command, parsed);
       } else if (command.type === 'mergeCells' || command.type === 'unmergeCells') {
         replacement = patchMergeCells(archive.part(entry.part), command, parsed);
+        if (command.type === 'mergeCells') {
+          const bounds = rangeBounds(command.range)!;
+          const origin = parsed.cells.find(
+            (cell) => cell.row === bounds.top && cell.column === bounds.left
+          );
+          // Excel renders a merged range with the top-left cell's format. Keep
+          // that style on every cell so borders, fills and number formats do
+          // not disappear when the range is reopened by another editor.
+          if (origin && origin.style !== 0)
+            replacement = patchRangeStyle(replacement, bounds, origin.style);
+        }
       } else if (command.type === 'freezePanes') {
         replacement = patchFrozenPanes(
           archive.part(entry.part),

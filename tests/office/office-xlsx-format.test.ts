@@ -1010,6 +1010,36 @@ describe('XLSX read computation', () => {
     );
   });
 
+  test('preserves the top-left cell style across a newly merged range', () => {
+    const engine = new XlsxFormatEngine();
+    const original = fixture(
+      `<worksheet xmlns="${SHEET}"><sheetData><row r="1"><c r="A1" s="1"><v>7</v></c></row></sheetData></worksheet>`
+    );
+    const merged = engine.apply(original, [{ type: 'mergeCells', sheetId: 's5', range: 'A1:B2' }]);
+
+    expect(merged.metadata).toMatchObject({
+      sheets: [
+        {
+          cells: expect.arrayContaining([
+            expect.objectContaining({
+              cell: 'A1',
+              format: expect.objectContaining({ bold: true })
+            }),
+            expect.objectContaining({
+              cell: 'B1',
+              format: expect.objectContaining({ bold: true })
+            }),
+            expect.objectContaining({
+              cell: 'A2',
+              format: expect.objectContaining({ bold: true })
+            }),
+            expect.objectContaining({ cell: 'B2', format: expect.objectContaining({ bold: true }) })
+          ])
+        }
+      ]
+    });
+  });
+
   test('refuses overlapping or destructive merges and complex pane structures', () => {
     const engine = new XlsxFormatEngine();
     const original = fixture();

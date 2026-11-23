@@ -799,6 +799,62 @@ it('sends a version-bound partial Word confirmation for the reviewed paragraph',
   );
 });
 
+it('renders the updated column width after applying the column-width command', async () => {
+  const sheet = {
+    sheetId: 's1',
+    name: '明细',
+    rowCount: 50,
+    columnCount: 20,
+    cells: [],
+    columnWidths: { A: 8.54 },
+    window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 }
+  };
+  view = {
+    documentId: 'word',
+    version: 1,
+    digest: 'sheet-1',
+    format: 'xlsx',
+    result: { inspect: { kind: 'xlsx', partial: true, sheets: [sheet] } }
+  };
+  vi.mocked(fetchOfficeCapabilities).mockResolvedValue({
+    formatCapabilities: [{ format: 'xlsx', commands: ['setColumnWidth'] }]
+  } as Awaited<ReturnType<typeof fetchOfficeCapabilities>>);
+  vi.mocked(invokeOffice).mockImplementation(async (operation, input) => {
+    if (operation === 'transact') {
+      const commands = (
+        input as { commands: Array<{ type: string; sheetId: string; column: string; width: number }> }
+      ).commands;
+      expect(commands).toEqual([{ type: 'setColumnWidth', sheetId: 's1', column: 'A', width: 20 }]);
+      view = {
+        ...view,
+        version: 2,
+        digest: 'sheet-2',
+        result: {
+          inspect: {
+            kind: 'xlsx',
+            partial: true,
+            sheets: [{ ...sheet, columnWidths: { A: 20 } }]
+          }
+        }
+      };
+    }
+    return view;
+  });
+
+  render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
+  const column = () => document.querySelectorAll<HTMLTableColElement>('.office-grid-table col')[1]!;
+  await waitFor(() => expect(column().style.width).toBe('64.78px'));
+  fireEvent.click(await screen.findByRole('button', { name: '表格菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '视图' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '行高列宽' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '列宽设为…' }));
+  fireEvent.change(screen.getByRole('spinbutton', { name: '列宽' }), {
+    target: { value: '20' }
+  });
+  fireEvent.click(screen.getByRole('button', { name: '确定' }));
+  await waitFor(() => expect(column().style.width).toBe('145px'));
+});
+
 it('opens a proposed Excel value from the changed cell', async () => {
   view = {
     ...view,

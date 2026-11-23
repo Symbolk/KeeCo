@@ -176,24 +176,34 @@ export function officeSheetQuickDataItems(range: string): Items {
 }
 
 export type SheetResizeKind = 'row' | 'column' | 'defaultWidth';
+export type SheetResizeDisabled = boolean | ((kind: SheetResizeKind) => boolean);
+
+export function sheetResizeDisabled(
+  kind: SheetResizeKind,
+  selected: boolean,
+  locked: boolean,
+  commands: readonly string[]
+): boolean {
+  return (
+    locked || !selected || !commands.includes(kind === 'row' ? 'setRowHeight' : 'setColumnWidth')
+  );
+}
 
 /** Row heights and column widths are real write commands; the automatic fits still need layout measurement. */
 export function officeSheetSizeItems(
   resize?: (kind: SheetResizeKind) => void,
-  disabled = false
+  disabled: SheetResizeDisabled = false
 ): Items {
+  const isDisabled = (kind: SheetResizeKind) =>
+    typeof disabled === 'function' ? disabled(kind) : disabled;
   const pendingAuto = (key: string, label: string) => pending(key, label);
   const real = (key: string, label: string, kind: SheetResizeKind) =>
     resize
       ? {
           key,
           label,
-          disabled,
-          get title() {
-            return disabled
-              ? interfaceCopy('{{v0}} · 请先打开可编辑表格', { v0: interfaceCopy(label) })
-              : label;
-          },
+          disabled: isDisabled(kind),
+          title: label,
           onClick: () => resize(kind)
         }
       : pending(key, label);
@@ -214,7 +224,7 @@ export function officeSheetViewItems(
   setSelectedRowHeight?: (height: number) => void,
   rowHeightDisabled = true,
   resize?: (kind: SheetResizeKind) => void,
-  resizeDisabled = false
+  resizeDisabled: SheetResizeDisabled = false
 ): Items {
   return [
     {

@@ -13,18 +13,20 @@ export function OfficeSheetSizeDialog({
   sheetId,
   range,
   session,
+  disabled = false,
   onClose
 }: {
   kind: SheetResizeKind;
   sheetId: string;
   range: { top: number; bottom: number; left: number; right: number; address: string };
   session: OfficeSession;
+  disabled?: boolean;
   onClose: () => void;
 }) {
   useInterfaceLanguage();
   const [value, setValue] = useState<number | null>(kind === 'row' ? 15 : DEFAULT_COLUMN_WIDTH);
   const locked = Boolean(
-    session.busy || session.conflict || session.uncertain || session.awaitingRefresh
+    disabled || session.busy || session.conflict || session.uncertain || session.awaitingRefresh
   );
   const title =
     kind === 'row'

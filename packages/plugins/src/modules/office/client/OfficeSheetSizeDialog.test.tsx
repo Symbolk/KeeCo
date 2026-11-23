@@ -90,3 +90,20 @@ it('refuses to submit while the session is busy', () => {
   );
   expect((screen.getByRole('button', { name: '确定' }) as HTMLButtonElement).disabled).toBe(true);
 });
+
+it('refuses to submit when the parent editor is read-only or lacks the command', () => {
+  const run = vi.fn();
+  render(
+    <OfficeSheetSizeDialog
+      kind="column"
+      sheetId="s1"
+      range={range}
+      session={session(run)}
+      disabled
+      onClose={vi.fn()}
+    />
+  );
+  expect((screen.getByRole('button', { name: '确定' }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: '确定' }));
+  expect(run).not.toHaveBeenCalled();
+});

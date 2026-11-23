@@ -38,6 +38,7 @@ import {
   officeSheetFreezeItems,
   officeSheetQuickDataItems,
   officeSheetCommonFunctionItems,
+  sheetResizeDisabled,
   type SheetResizeKind
 } from './officeSheetMenus';
 import { OfficeSheetSizeDialog } from './OfficeSheetSizeDialog';
@@ -133,6 +134,8 @@ export function OfficeSheetTools({
     });
   };
   const rowHeightDisabled = locked || !selected || !commands.includes('setRowHeight');
+  const resizeDisabled = (kind: SheetResizeKind) =>
+    sheetResizeDisabled(kind, Boolean(selected), locked, commands);
   const setSelectedRowHeight = (height: number) => {
     if (!selected || rowHeightDisabled) return;
     void session.run('transact', {
@@ -330,7 +333,7 @@ export function OfficeSheetTools({
                   setSelectedRowHeight,
                   rowHeightDisabled,
                   selected ? (kind) => setResize(kind) : undefined,
-                  !selected
+                  resizeDisabled
                 )
               }
             ]
@@ -443,6 +446,7 @@ export function OfficeSheetTools({
           sheetId={sheet.sheetId}
           range={selected}
           session={session}
+          disabled={resizeDisabled(resize)}
           onClose={() => setResize(undefined)}
         />
       ) : null}

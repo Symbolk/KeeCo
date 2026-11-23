@@ -31,6 +31,7 @@ class ContractHost:
     def __init__(self):
         self.denied = set()
         self.calls = []
+        self.model_options = []
         self.artifacts = {}
         self.answers = [
             call("web_search", {"query": "智能体"}),
@@ -56,6 +57,7 @@ class ContractHost:
 
     def chat(self, messages, max_tokens, **options):
         self.calls.append(("model", max_tokens))
+        self.model_options.append(options)
         return self.answers.pop(0)
 
     def put_artifact(self, name, mime, data):
@@ -103,6 +105,17 @@ class AdapterTests(unittest.TestCase):
         self.assertIn(URL, host.artifacts[result.markdown.id].decode())
         self.assertEqual([kind for kind, _ in host.calls],
                          ["model", "fetch", "model", "fetch", "model"])
+
+    def test_final_report_round_does_not_expose_tools_to_provider(self):
+        host = ContractHost()
+        host.answers.insert(2, call("web_fetch", {"url": URL}))
+        generate_brief(host, [SOURCE], "生成简报", now=NOW)
+        self.assertEqual(len(host.model_options), 4)
+        self.assertIn("tools", host.model_options[0])
+        self.assertIn("tools", host.model_options[1])
+        self.assertIn("tools", host.model_options[2])
+        self.assertNotIn("tools", host.model_options[3])
+        self.assertNotIn("tool_choice", host.model_options[3])
 
     def test_missing_host_capability_fails_before_any_effect(self):
         host = ContractHost()

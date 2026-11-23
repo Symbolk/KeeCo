@@ -73,6 +73,15 @@ class HostModel:
     def chat(self, messages, max_tokens, **options):
         progress(self.host, "analyze", "正在使用宿主模型筛选新闻并核对来源。")
         self.host.require("model.chat")
+        # Some OpenAI-compatible providers still emit a tool call when sent a
+        # tool catalog together with tool_choice="none". The last agent round
+        # must produce the cited report, so make tools unavailable at the
+        # adapter boundary instead of relying on provider-specific handling.
+        if options.get("tool_choice") == "none":
+            options = {
+                key: value for key, value in options.items()
+                if key not in {"tools", "tool_choice"}
+            }
         return self.host.chat(messages, max_tokens, **options)
 
 

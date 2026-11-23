@@ -23,7 +23,18 @@ class Column(upstream.Source):
     articles: dict = field(default_factory=dict, compare=False)
 
     def matches(self, url):
-        return url in self.articles
+        return any(article_key(url) == article_key(candidate) for candidate in self.articles)
+
+
+def article_key(url):
+    """Compare only safe, same-resource URL variants discovered in a column.
+
+    A terminal slash is routinely added by 301/308 canonical redirects. Keep
+    the host and query exact so this does not broaden a subscription's network
+    scope or treat genuinely different article URLs as equivalent.
+    """
+    parts = urlsplit(upstream.public_url(url))
+    return parts.hostname, parts.path.rstrip('/') or '/', parts.query
 
 
 def feed_links(raw):
@@ -137,7 +148,7 @@ def main():
     # This disposable process uses the column-aware discovery adapter for this brief only.
     adapter.HostWeb = ColumnWeb
     brief = adapter.generate_brief(host, sources, args['request'], now=datetime.now(upstream.ZONE),
-                                   days=args.get('days', 3), max_fetches=max(3, len(sources)))
+                                   days=args.get('days', 3), max_fetches=max(5, len(sources)))
     emit({'result': asdict(brief)})
 
 

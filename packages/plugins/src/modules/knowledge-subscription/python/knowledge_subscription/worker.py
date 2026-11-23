@@ -100,7 +100,7 @@ def main():
     if selected:
         sources = [s for s in sources if s.name in selected]
     brief = generate_brief(host, sources, args["request"], now=datetime.now(upstream.ZONE),
-                           days=args.get("days", 3), max_fetches=3)
+                           days=args.get("days", 3), max_fetches=5)
     emit({"result": asdict(brief)})
 
 

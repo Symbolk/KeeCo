@@ -8,8 +8,10 @@ from unittest.mock import patch
 
 from knowledge_subscription.adapter import (
     Artifact, Brief, CapabilityUnavailable, FetchResult, HostWeb,
-    generate_brief, generate_video, upstream_renderer,
+    discovery_query, generate_brief, generate_video, relevant_articles,
+    retain_downloaded_images, upstream_renderer,
 )
+from knowledge_subscription.source_worker import Column
 from tech_news.web import Source, ZONE
 
 NOW = datetime(2026, 11, 11, 8, tzinfo=ZONE)
@@ -70,6 +72,38 @@ class ContractHost:
 
 
 class AdapterTests(unittest.TestCase):
+    def test_discovery_query_ranks_with_short_chinese_topic_terms(self):
+        query = discovery_query("整理最近三天医疗大模型的重要进展，生成图文简报")
+        self.assertIn("医疗", query.split())
+        self.assertIn("大模型", query.split())
+        self.assertNotIn("生成", query.split())
+
+    def test_explicit_topic_excludes_weakly_related_collected_articles(self):
+        articles = [
+            {"title": "医疗健康大模型发布"},
+            {"title": "数据复合增长推动算力存储经济性"},
+            {"title": "AI 公司资本市场动态"},
+        ]
+        selected = relevant_articles(articles, "AI芯片、算力基础设施和数据中心")
+        self.assertEqual(selected, [articles[1]])
+
+    def test_failed_images_are_not_rendered_as_empty_credit_blocks(self):
+        articles = [{"images": [
+            {"url": "https://cdn.example/blocked.png", "credit": "blocked"},
+            {"url": "https://cdn.example/ok.png", "credit": "ok", "file": "S1.png"},
+        ]}]
+        retain_downloaded_images(articles)
+        self.assertEqual(articles[0]["images"], [{
+            "url": "https://cdn.example/ok.png", "credit": "ok", "file": "S1.png",
+        }])
+
+    def test_custom_source_accepts_only_terminal_slash_redirect_equivalence(self):
+        source = Column("OpenAI", "https://openai.com/news.xml")
+        source.articles["https://openai.com/index/example"] = "Example"
+        self.assertTrue(source.matches("https://openai.com/index/example/"))
+        self.assertFalse(source.matches("https://openai.com/index/example?view=full"))
+        self.assertFalse(source.matches("https://blog.google/index/example/"))
+
     def test_search_results_are_interleaved_across_sources(self):
         host = ContractHost()
         grouped = [
@@ -145,12 +179,13 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(sum(kind == "model" for kind, _ in host.calls), 0)
         self.assertEqual(host.artifacts, {})
 
-    def test_invalid_citations_do_not_produce_a_deliverable(self):
+    def test_invalid_model_citations_fall_back_to_cited_extracts(self):
         host = ContractHost()
         host.answers[-1]["content"] = host.answers[-1]["content"].replace("S1", "S99")
-        with self.assertRaisesRegex(ValueError, "有效来源"):
-            generate_brief(host, [SOURCE], "简报", now=NOW)
-        self.assertEqual(host.artifacts, {})
+        brief = generate_brief(host, [SOURCE], "简报", now=NOW)
+        self.assertEqual(brief.report["items"][0]["sources"], ["S1"])
+        self.assertTrue(any("确定性摘录" in warning for warning in brief.warnings))
+        self.assertIn(URL, brief.content)
 
     def test_out_of_scope_host_response_is_rejected(self):
         host = ContractHost()

@@ -7,6 +7,7 @@ audit at dispatch and commit. A Python object or capability name is not authorit
 from __future__ import annotations
 
 import json
+import re
 from collections import defaultdict
 from tempfile import TemporaryDirectory
 from dataclasses import dataclass
@@ -105,9 +106,16 @@ class HostWeb(Web):
         url = public_url(url)
         progress(self.host_port, "fetch", f"正在读取 {urlsplit(url).hostname} 的公开资料。")
         self.host_port.require("network.public-fetch")
-        result = self.host_port.fetch_public(
-            url, limit=limit, hosts=hosts, robots=check_robots,
-        )
+        try:
+            result = self.host_port.fetch_public(
+                url, limit=limit, hosts=hosts, robots=check_robots,
+            )
+        except ValueError as exc:
+            if "跳转" in str(exc) and "域名" in str(exc):
+                raise ValueError(
+                    "跨域跳转未授权；请订阅跳转后的栏目或显式追加文章域名"
+                ) from None
+            raise
         final = public_url(result.url)
         if hosts is not None and urlsplit(final).hostname not in hosts:
             raise ValueError("宿主抓取结果超出订阅域名")
@@ -120,9 +128,47 @@ class HostWeb(Web):
         # as one contiguous block. Interleave those blocks so a small fetch
         # budget cannot be consumed entirely by the first configured source.
         groups = defaultdict(list)
-        for item in super().search(query):
+        for item in super().search(discovery_query(query)):
             groups[item["source"]].append(item)
         return [item for row in zip_longest(*groups.values()) for item in row if item]
+
+
+def discovery_query(query: str) -> str:
+    """Turn a natural-language request into deterministic title-ranking terms."""
+    boilerplate = (
+        "整理", "最近", "三天", "重要", "进展", "更新", "生成", "图文", "简报",
+        "新闻", "领域", "相关", "请", "以及", "和",
+    )
+    reduced = query.casefold()
+    for phrase in boilerplate:
+        reduced = reduced.replace(phrase, " ")
+    terms = []
+    for chunk in re.findall(r"[a-z0-9-]+|[\u4e00-\u9fff]+", reduced):
+        if re.fullmatch(r"[\u4e00-\u9fff]+", chunk):
+            for size in (2, 3, 4):
+                terms.extend(chunk[index:index + size]
+                             for index in range(len(chunk) - size + 1))
+        else:
+            terms.append(chunk)
+    return " ".join(dict.fromkeys(terms[:32])) or query
+
+
+def relevant_articles(articles: list[dict], request: str) -> list[dict]:
+    """Keep explicit-topic briefs precise without model-selected crawl targets."""
+    generic = {"ai", "人工", "智能", "模型", "大模型"}
+    terms = [term for term in discovery_query(request).split()
+             if term not in generic and len(term) >= 2]
+    if not terms:
+        return articles
+    matches = [article for article in articles if any(
+        term in article["title"].casefold() for term in terms
+    )]
+    return matches or articles
+
+
+def retain_downloaded_images(articles: list[dict]) -> None:
+    for article in articles:
+        article["images"] = [image for image in article["images"] if image.get("file")]
 
 
 @dataclass(frozen=True)
@@ -142,7 +188,7 @@ def progress(host, stage, message):
 
 
 def summarize_articles(host: Host, articles: list[dict], request: str, *,
-                       mode: str, slot: str, now: datetime, days: int) -> dict:
+                       mode: str, slot: str, now: datetime, days: int) -> tuple[dict, bool]:
     mode_instruction = {
         "brief": "覆盖所有不同事件；同一事件的资料合并为一条，并保留全部来源 ID。",
         "merge": "仅合并确属同一事件的报道；单一来源的条目必须说明未获多源交叉印证。",
@@ -164,7 +210,8 @@ def summarize_articles(host: Host, articles: list[dict], request: str, *,
         "{\"title\":\"...\",\"text\":\"...\",\"sources\":[\"S1\"]}]}。"
         "每条必须引用资料中实际存在的来源 ID；正文用原创文字，区分事实和推断。"
         "image_available 只表示来源配图能否合法下载，不是文章事实。"
-        "不输出 HTML、Markdown 或 URL。没有足够证据时 items 返回空数组。"
+        "不输出 HTML、Markdown 或 URL。只要提供了资料，items 至少返回一条；"
+        "资料不足以支持某项判断时，只摘录可核实事实并明确局限。"
         f"本期为 {now:%Y-%m-%d %H:%M}（北京时间）{slot}，"
         f"仅使用过去 {days} 天内发布的内容。{mode_instruction}"
     )
@@ -173,7 +220,22 @@ def summarize_articles(host: Host, articles: list[dict], request: str, *,
         [{"role": "system", "content": system}, {"role": "user", "content": payload}],
         1800,
     )
-    return validate_report(reply.get("content") or "", articles)
+    try:
+        return validate_report(reply.get("content") or "", articles), False
+    except ValueError:
+        # A provider may occasionally wrap JSON, omit a source id or return an
+        # empty list. The crawl is still valuable and fully cited, so preserve
+        # it as a deterministic extract rather than failing the whole brief.
+        selected = articles[:1] if mode == "rewrite" else articles
+        report = {
+            "title": f"{slot}（自动摘录）",
+            "items": [{
+                "title": article["title"],
+                "text": " ".join(article["text"].split())[:420],
+                "sources": [article["id"]],
+            } for article in selected],
+        }
+        return report, True
 
 
 def generate_brief(host: Host, sources: list[Source], request: str, *,
@@ -192,15 +254,24 @@ def generate_brief(host: Host, sources: list[Source], request: str, *,
     web = HostWeb(host, sources, max_fetches, days, now)
     progress(host, "discover", "正在从已配置的订阅来源查找近期新闻。")
     collect(SimpleNamespace(url=None, query=request), web)
-    articles = list(web.articles.values())
+    collected = list(web.articles.values())
+    articles = relevant_articles(collected, request)
+    if len(articles) < len(collected):
+        web.warnings.append(f"已按主题排除 {len(collected) - len(articles)} 篇弱相关文章")
     # Download source images before summarization so the model can be told only
     # whether a legal source image exists. It still cannot choose crawl targets.
     with TemporaryDirectory(prefix="keeco-brief-images-") as folder:
         progress(host, "images", "正文采集已完成，正在按来源规则处理配图。")
         save_images(web, articles, Path(folder))
-        report = summarize_articles(
+        # Upstream keeps failed image candidates so it can print their credit.
+        # In a delivered brief that looks like a broken image block; warnings
+        # already retain the failure reason, so render only published images.
+        retain_downloaded_images(articles)
+        report, used_fallback = summarize_articles(
             host, articles, request, mode=mode, slot=slot, now=now, days=days
         )
+        if used_fallback:
+            web.warnings.append("模型摘要格式无效，已使用带原文引用的确定性摘录")
         # Keep a truthful checkpoint before final image publication. A later
         # artifact failure must not discard already validated source text.
         if getattr(host, "progress", None):

@@ -64,7 +64,8 @@ export function OfficeSheetTools({
   percentAction,
   thousandsAction,
   zoom,
-  onZoom
+  onZoom,
+  cellStyleAction
 }: {
   formatActions?: ReactNode;
   clearFormatAction?: ReactNode;
@@ -76,6 +77,7 @@ export function OfficeSheetTools({
   thousandsAction?: ReactNode;
   zoom?: number;
   onZoom?: (zoom: number) => void;
+  cellStyleAction?: ReactNode;
   session: OfficeSession;
   sheet: XlsxSheet;
   activeCell: string;
@@ -289,6 +291,7 @@ export function OfficeSheetTools({
       numberFormatAction={numberFormatAction}
       percentAction={percentAction}
       thousandsAction={thousandsAction}
+      cellStyleAction={cellStyleAction}
       mergeAction={
         <OfficeSheetMenuButton
           label={interfaceCopy('合并单元格')}

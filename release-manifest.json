@@ -1,6 +1,6 @@
 {
-  "release": "keeco-50fef5317869",
-  "sourceDigest": "50fef5317869495fa56aec13c2c87338e04092a39da36a7010f4cbc68a082f21",
+  "release": "keeco-f478558baffe",
+  "sourceDigest": "f478558baffedc080a7dd536d34898571434251ec5158adb00adcf10c0bd514f",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -16128,11 +16128,11 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeStructuredEditors.test.tsx",
-      "sha256": "d4a5f5e239d37917ea97da950f72e8a6cfe513af3bc9b4f292ce06d82681cd40"
+      "sha256": "289dcaa6d672a2c11f8d2a9dd77f5013383edb1b80c294a9dc499456a6e716a6"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeStructuredEditors.tsx",
-      "sha256": "a75d3da0f463ea4d0086ddfc51f3466b8624a45d12ae3d85b9631340832511b8"
+      "sha256": "84aeaf101d20d45b75ebf080cf874808d1b9224daadc12e9fda52d1fb64081c7"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeStylePickers.test.tsx",
@@ -17424,7 +17424,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/service/src/xlsx-format.ts",
-      "sha256": "54ea346d125dfa35aae94b6745ba4389569085b533c570c3053c29bf54737db7"
+      "sha256": "7ed1d3cc795ac588c9996231a488bcf552f51101ac780ff5dbc10fb8747da373"
     },
     {
       "file": "packages/plugins/src/modules/office/service/src/xlsx-style.ts",
@@ -20136,7 +20136,7 @@
     },
     {
       "file": "packages/protocol-mcp/src/installed.ts",
-      "sha256": "51b290a7938390c7ec900465474b540fe1124389c8d2ab0908903c4c2262222d"
+      "sha256": "775765a9f2b129564abee91236d9bf9e101264bfacfa6e5724189fc18b3d5ef7"
     },
     {
       "file": "packages/protocol-mcp/src/pg.ts",
@@ -20156,7 +20156,7 @@
     },
     {
       "file": "packages/protocol-mcp/src/service.ts",
-      "sha256": "ea3b984d44d01323d08645060c7f69684d6cd9f69091625641119143ec534170"
+      "sha256": "51673394aaa3375ef685daf55196b529b726b775d5367f762c02b3d873bdab43"
     },
     {
       "file": "packages/protocol-mcp/src/sqlite.ts",
@@ -20180,7 +20180,7 @@
     },
     {
       "file": "packages/protocol-mcp/src/types.ts",
-      "sha256": "645c6f820cc5db536953c5c23e3d608619e2577f8ace5350eee9714d606e80c9"
+      "sha256": "b374c65bd5a1583ddefb98d42a726d992dc6527ddb45f8bdb01ab8e6a1b9c11e"
     },
     {
       "file": "packages/protocol-mcp/tsconfig.json",

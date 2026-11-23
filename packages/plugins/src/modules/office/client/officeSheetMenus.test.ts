@@ -2,6 +2,7 @@ import { expect, it, vi } from 'vitest';
 import {
   officeSheetCommonFunctionItems,
   officeSheetFreezeItems,
+  officeSheetInsertItems,
   officeSheetViewItems,
   sheetResizeDisabled
 } from './officeSheetMenus';
@@ -153,4 +154,26 @@ it('runs the zoom entries when a zoom handler is supplied', () => {
   expect(onZoom).toHaveBeenLastCalledWith(25);
   zoomGroup.children![6]!.onClick!();
   expect(onZoom).toHaveBeenLastCalledWith(200);
+});
+
+it('offers the table entry when a handler and a multi-row selection are present', () => {
+  const insertTable = vi.fn();
+  const items = officeSheetInsertItems('A1:B3', false, insertTable) as Array<{
+    key?: string;
+    disabled?: boolean;
+    onClick?: () => void;
+  }>;
+  const table = items.find((item) => item.key === 'insert-table')!;
+  expect(table.disabled).not.toBe(true);
+  table.onClick!();
+  expect(insertTable).toHaveBeenCalled();
+});
+
+it('keeps the table entry pending for a single-row selection', () => {
+  const items = officeSheetInsertItems('A1:B1', false, vi.fn()) as Array<{
+    key?: string;
+    disabled?: boolean;
+  }>;
+  const table = items.find((item) => item.key === 'insert-table')!;
+  expect(table.disabled).toBe(true);
 });

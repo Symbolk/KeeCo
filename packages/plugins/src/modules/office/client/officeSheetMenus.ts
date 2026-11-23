@@ -26,10 +26,19 @@ const pendingItems = (prefix: string, labels: string[]): Items =>
   labels.map((label, index) => pending(`${prefix}:${index}`, label));
 
 /** Labels and order were observed in the WorkBuddy sheet editor; no new write commands. */
-export function officeSheetInsertItems(range: string, quick = false): Items {
+export function officeSheetInsertItems(
+  range: string,
+  quick = false,
+  insertTable?: () => void
+): Items {
   const selected = sheetRange(range);
   const rows = selected ? selected.bottom - selected.top + 1 : 1;
   const columns = selected ? selected.right - selected.left + 1 : 1;
+  // An Excel table needs a header row plus at least one data row.
+  const tableItem =
+    insertTable && selected && selected.bottom > selected.top
+      ? { key: 'insert-table', label: interfaceCopy('表格'), onClick: insertTable }
+      : pending('insert-table', interfaceCopy('表格'));
   const rowItems = {
     key: 'insert-rows',
     label: quick ? interfaceCopy('行列') : interfaceCopy('插入行列'),
@@ -57,6 +66,7 @@ export function officeSheetInsertItems(range: string, quick = false): Items {
   const pivot = pending('insert-pivot', interfaceCopy('数据透视表'));
   if (quick)
     return [
+      tableItem,
       {
         key: 'insert-image',
         label: interfaceCopy('图片'),
@@ -70,6 +80,7 @@ export function officeSheetInsertItems(range: string, quick = false): Items {
       cells
     ];
   return [
+    tableItem,
     pivot,
     rowItems,
     cells,

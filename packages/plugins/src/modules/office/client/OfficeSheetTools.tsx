@@ -208,6 +208,15 @@ export function OfficeSheetTools({
     if (!sorted) return;
     void session.run('transact', { commands: [sorted.command] });
   };
+  const tableDisabled = Boolean(
+    locked || !selected || !commands.includes('setTable') || selected.bottom === selected.top
+  );
+  const insertTable = () => {
+    if (tableDisabled || !selected) return;
+    void session.run('transact', {
+      commands: [{ type: 'setTable', sheetId: sheet.sheetId, range: selected.address }]
+    });
+  };
   const actions = [
     {
       command: 'mergeCells',
@@ -357,7 +366,11 @@ export function OfficeSheetTools({
               {
                 key: 'insert',
                 label: interfaceCopy('插入'),
-                children: officeSheetInsertItems(range)
+                children: officeSheetInsertItems(
+                  range,
+                  false,
+                  tableDisabled ? undefined : insertTable
+                )
               },
               {
                 key: 'data',
@@ -443,7 +456,10 @@ export function OfficeSheetTools({
         {clearFormatAction ?? (
           <OfficePendingCommand label={interfaceCopy('清除格式')} icon={Eraser} compact />
         )}
-        <OfficeSheetInsertMenu range={range} />
+        <OfficeSheetInsertMenu
+          range={range}
+          insertTable={tableDisabled ? undefined : insertTable}
+        />
         {formatActions}
         {showExtended ? extended : null}
       </div>
@@ -556,7 +572,13 @@ export function OfficeSheetTools({
   );
 }
 
-function OfficeSheetInsertMenu({ range }: { range: string }) {
+function OfficeSheetInsertMenu({
+  range,
+  insertTable
+}: {
+  range: string;
+  insertTable?: () => void;
+}) {
   useInterfaceLanguage();
   const [open, setOpen] = useState(false);
   return (
@@ -567,7 +589,7 @@ function OfficeSheetInsertMenu({ range }: { range: string }) {
       onOpenChange={setOpen}
       menu={{
         ...officeSheetMenuLayout,
-        items: officeSheetInsertItems(range, true),
+        items: officeSheetInsertItems(range, true, insertTable),
         triggerSubMenuAction: 'click',
         expandIcon: <ChevronRight size={12} aria-hidden />
       }}

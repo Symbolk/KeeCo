@@ -64,7 +64,8 @@ export function OfficeSheetTools({
   percentAction,
   thousandsAction,
   zoom,
-  onZoom
+  onZoom,
+  formatPainterAction
 }: {
   formatActions?: ReactNode;
   clearFormatAction?: ReactNode;
@@ -76,6 +77,7 @@ export function OfficeSheetTools({
   thousandsAction?: ReactNode;
   zoom?: number;
   onZoom?: (zoom: number) => void;
+  formatPainterAction?: ReactNode;
   session: OfficeSession;
   sheet: XlsxSheet;
   activeCell: string;
@@ -439,7 +441,9 @@ export function OfficeSheetTools({
           onZoom={onZoom ?? (() => {})}
           zoomable={Boolean(onZoom)}
         />
-        <OfficePendingCommand label={interfaceCopy('格式刷')} icon={PaintRoller} compact />
+        {formatPainterAction ?? (
+          <OfficePendingCommand label={interfaceCopy('格式刷')} icon={PaintRoller} compact />
+        )}
         {clearFormatAction ?? (
           <OfficePendingCommand label={interfaceCopy('清除格式')} icon={Eraser} compact />
         )}

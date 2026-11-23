@@ -10645,5 +10645,7 @@
   "在选区上启用筛选": "Apply a filter to the selection",
   "筛选 · 此功能暂未接入": "Filter · not connected yet",
   "{{v0}} {{v1}}": "{{v0}} {{v1}}",
-  "{{v0}} · 请先选择单元格": "{{v0}} · Select a cell first"
+  "{{v0}} · 请先选择单元格": "{{v0}} · Select a cell first",
+  "格式刷 · 复制当前单元格格式，再单击目标单元格应用": "Format painter · copy this cell’s format, then click a target cell",
+  "格式刷已开启 · 选择目标单元格应用，Esc 取消": "Format painter is on · pick a target cell, or press Esc to cancel"
 }

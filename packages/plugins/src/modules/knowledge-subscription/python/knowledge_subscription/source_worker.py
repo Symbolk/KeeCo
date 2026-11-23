@@ -137,7 +137,7 @@ def main():
     # This disposable process uses the column-aware discovery adapter for this brief only.
     adapter.HostWeb = ColumnWeb
     brief = adapter.generate_brief(host, sources, args['request'], now=datetime.now(upstream.ZONE),
-                                   days=args.get('days', 3), rounds=4, max_fetches=max(3, len(sources)))
+                                   days=args.get('days', 3), max_fetches=max(3, len(sources)))
     emit({'result': asdict(brief)})
 
 

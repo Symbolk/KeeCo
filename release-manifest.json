@@ -1,6 +1,6 @@
 {
-  "release": "keeco-2da12a67a463",
-  "sourceDigest": "2da12a67a4638127a94e15c15b766c1ae5c125595d11cfbecbfd3a0e4cb870ed",
+  "release": "keeco-be18138c47ac",
+  "sourceDigest": "be18138c47ac8bb8dccf26c248f30c83d0fcc63036ca3c07e6d71b230680d360",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -892,7 +892,7 @@
     },
     {
       "file": "apps/api/src/local-entry.ts",
-      "sha256": "b7269d8d64df0db445ed5a0db79fd8505e8b7f3d6e0e5064e8de717c8d8ca244"
+      "sha256": "f17e333f0a93c88bcb638d4efe4b3b3d2a382ab6851dc786f0049f23d9596df0"
     },
     {
       "file": "apps/api/src/local-feishu-agenda.ts",
@@ -2248,7 +2248,7 @@
     },
     {
       "file": "apps/desktop/resources/config.desktop.yaml",
-      "sha256": "285d29d151f3df0d6353e7390495c06f507b16ee24e791e8a9e176e6d05a9707"
+      "sha256": "ad51036b5146a9fedcf2c827931d24332781334741adb3f2d3d789a1e151e15b"
     },
     {
       "file": "apps/desktop/scripts/verify-package.mjs",
@@ -4524,7 +4524,7 @@
     },
     {
       "file": "package-lock.json",
-      "sha256": "199e6b288ebb601849e0e16191f0a63fd060ae63213de69b3702eb2c7f09e133"
+      "sha256": "14935352bb382436027b10f82b8a46a86b82720740ec6cc40667a97c3d87170a"
     },
     {
       "file": "package.json",
@@ -5464,7 +5464,7 @@
     },
     {
       "file": "packages/config/src/index.ts",
-      "sha256": "beabdf95c65e92b86568f64e8c5ed75ea13d9137a7ab7192c31559b7a3e4bb8d"
+      "sha256": "2036ed1ba635630b5b882ef134065ef3fc1525959b5ec7a8025b039563764c14"
     },
     {
       "file": "packages/config/src/plugin-configuration.ts",
@@ -9304,7 +9304,7 @@
     },
     {
       "file": "packages/model-gateway/src/provider-transport.ts",
-      "sha256": "7a7c5099403b9ffef6f1a14f0154575e3ecda8fbb4438839aaaf5d32695a2b4c"
+      "sha256": "7e32a4c87e7a72df9b49d18632beb95711eae2ce1709034cb038ada882c214bd"
     },
     {
       "file": "packages/model-gateway/src/resolver-core.ts",

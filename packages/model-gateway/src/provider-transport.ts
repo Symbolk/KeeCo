@@ -62,6 +62,79 @@ export function modelProviderAddressAllowed(address: string, allowPrivate: boole
   return !privateAddresses.check(address, family) || allowPrivate;
 }
 
+/** A proxy origin must be a credential-free HTTP(S) origin; anything else is refused
+ * rather than silently downgraded to a direct connection. */
+function validProxyUrl(value: string): boolean {
+  const proxy = URL.parse(value);
+  return (
+    !!proxy &&
+    ['http:', 'https:'].includes(proxy.protocol) &&
+    !proxy.username &&
+    !proxy.password &&
+    !proxy.hash &&
+    !proxy.search &&
+    proxy.pathname === '/'
+  );
+}
+
+function splitHostPort(entry: string): { host: string; port?: string } {
+  if (entry.startsWith('[')) {
+    const close = entry.indexOf(']');
+    if (close !== -1) {
+      const rest = entry.slice(close + 1);
+      const host = entry.slice(1, close);
+      return rest.startsWith(':') ? { host, port: rest.slice(1) } : { host };
+    }
+  }
+  const colon = entry.indexOf(':');
+  if (colon !== -1 && entry.indexOf(':', colon + 1) === -1)
+    return { host: entry.slice(0, colon), port: entry.slice(colon + 1) };
+  return { host: entry };
+}
+
+/** Standard `no_proxy` matching: suffix rules, `*`, optional port, IPv6 literals. */
+function bypassesProxy(noProxy: string, url: URL): boolean {
+  const host = url.hostname
+    .replace(/^\[|\]$/g, '')
+    .replace(/\.$/, '')
+    .toLowerCase();
+  const port = url.port !== '' ? url.port : url.protocol === 'https:' ? '443' : '80';
+  for (const raw of noProxy.split(/[,\s]+/)) {
+    const entry = raw.trim().toLowerCase();
+    if (entry === '') continue;
+    if (entry === '*') return true;
+    const split = splitHostPort(entry);
+    if (split.port !== undefined && split.port !== port) continue;
+    const candidate = split.host.replace(/^\*?\./, '').replace(/\.$/, '');
+    if (candidate === '') continue;
+    if (host === candidate || host.endsWith(`.${candidate}`)) return true;
+  }
+  return false;
+}
+
+/**
+ * Resolve a configured outbound proxy for a trusted personal host that has no
+ * desktop proxy channel. The caller supplies validated deployment configuration
+ * — never ambient environment — so portable/Web hosts keep their fail-closed
+ * direct behavior. Returns the validated credential-free HTTP(S) proxy origin,
+ * or null for a direct/bypassed request.
+ */
+export function configuredProxyForUrl(
+  target: string,
+  options: { proxyUrl?: string | null; noProxy?: string | null }
+): string | null {
+  let url: URL;
+  try {
+    url = new URL(target);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+  if (options.noProxy && bypassesProxy(options.noProxy, url)) return null;
+  const candidate = options.proxyUrl?.trim();
+  return candidate && validProxyUrl(candidate) ? candidate : null;
+}
+
 /** Direct requests pin validated DNS. A personal desktop may explicitly delegate public
  * HTTPS DNS to its trusted OS proxy; no ambient proxy, redirect or global fetch patch. */
 export function createModelProviderFetch(options: {
@@ -69,6 +142,10 @@ export function createModelProviderFetch(options: {
   resolve?: typeof lookup;
   /** Trusted desktop host capability only, never request or provider configuration. */
   systemProxy?: (url: string) => Promise<string | null>;
+  /** Trusted personal host fallback used only when no desktop proxy channel exists.
+   * The caller derives it from validated configuration; portable/Web hosts omit
+   * it, so ambient proxy variables never reach them. */
+  fallbackProxy?: (url: string) => string | null;
 }): typeof fetch {
   return async (input, init) => {
     const request = new Request(input, init);
@@ -88,36 +165,27 @@ export function createModelProviderFetch(options: {
       hostname.includes('.') &&
       !/(?:^localhost$|\.(?:localhost|local|internal|intranet|corp))\.?$/i.test(hostname);
     let proxyUrl: string | null = null;
-    if (
-      options.allowPrivate &&
-      options.systemProxy &&
-      url.protocol === 'https:' &&
-      publicHostname
-    ) {
-      proxyUrl = await new Promise<string | null>((resolve, reject) => {
-        const aborted = () => reject(request.signal.reason);
-        request.signal.addEventListener('abort', aborted, { once: true });
-        Promise.resolve()
-          .then(() => {
-            request.signal.throwIfAborted();
-            return options.systemProxy!(url.href);
-          })
-          .then(resolve, reject)
-          .finally(() => request.signal.removeEventListener('abort', aborted));
-      });
-      request.signal.throwIfAborted();
-      if (proxyUrl) {
-        const proxy = URL.parse(proxyUrl);
-        if (
-          !proxy ||
-          !['http:', 'https:'].includes(proxy.protocol) ||
-          proxy.username ||
-          proxy.password ||
-          proxy.hash ||
-          proxy.search ||
-          proxy.pathname !== '/'
-        )
-          return fail();
+    if (options.allowPrivate && url.protocol === 'https:' && publicHostname) {
+      if (options.systemProxy) {
+        proxyUrl = await new Promise<string | null>((resolve, reject) => {
+          const aborted = () => reject(request.signal.reason);
+          request.signal.addEventListener('abort', aborted, { once: true });
+          Promise.resolve()
+            .then(() => {
+              request.signal.throwIfAborted();
+              return options.systemProxy!(url.href);
+            })
+            .then(resolve, reject)
+            .finally(() => request.signal.removeEventListener('abort', aborted));
+        });
+        request.signal.throwIfAborted();
+        if (proxyUrl && !validProxyUrl(proxyUrl)) return fail();
+      } else if (options.fallbackProxy) {
+        // No desktop proxy channel (headless/CLI/container personal host):
+        // honor the operator's configured proxy instead of failing direct.
+        // The resolver already validates and applies the bypass rules.
+        proxyUrl = options.fallbackProxy(url.href);
+        request.signal.throwIfAborted();
       }
     }
     const addresses = proxyUrl

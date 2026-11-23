@@ -1379,6 +1379,36 @@ export const configSchema = z.strictObject({
             parsed.password === ''
           );
         }, 'personal.cloudOrigin must be an http(s) origin (scheme://host[:port]; no path, query, or credentials)')
+        .optional(),
+      /**
+       * Outbound HTTP(S) proxy for public model-provider calls on a headless
+       * personal host (CLI/container) that has no desktop proxy channel. The
+       * desktop host delegates routing to the OS through the private control
+       * channel and ignores this; only a host without that channel uses it.
+       * An ORIGIN only — scheme://host[:port]; no path, query, or credentials.
+       * Absent ⇒ direct routing (the historical fail-closed behavior).
+       */
+      proxy: z
+        .strictObject({
+          url: z
+            .string()
+            .trim()
+            .max(2048)
+            .refine((value) => {
+              const parsed = URL.parse(value);
+              return (
+                parsed !== null &&
+                ['http:', 'https:'].includes(parsed.protocol) &&
+                (parsed.pathname === '/' || parsed.pathname === '') &&
+                parsed.search === '' &&
+                parsed.hash === '' &&
+                parsed.username === '' &&
+                parsed.password === ''
+              );
+            }, 'personal.proxy.url must be an http(s) origin (scheme://host[:port]; no path, query, or credentials)'),
+          /** Comma/space separated suffix rules; `*` bypasses the proxy for all. */
+          noProxy: z.string().trim().max(4096).default('')
+        })
         .optional()
     })
     .nullable()

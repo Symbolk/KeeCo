@@ -2519,6 +2519,14 @@ export class ToolRuntime extends Service {
     );
   }
 
+  /** Capture scoped definitions and their detached model schemas from the same registry view. */
+  schemaEntries(scope?: ScopeKey): { definition: ToolDefinition; schema: ToolSchema }[] {
+    return Array.from(this.view(scope).visible.values(), (definition) => ({
+      definition,
+      schema: this.schemaOf(definition, true)
+    }));
+  }
+
   /** Project one definition onto the model-facing schema fields. */
   private schemaOf(definition: ToolDefinition, detachParameters: boolean): ToolSchema {
     const { name, description, deferLoading } = definition;

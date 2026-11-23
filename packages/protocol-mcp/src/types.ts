@@ -97,6 +97,25 @@ export interface McpTool {
   readonly outputSchema?: Record<string, unknown>;
   readonly annotations?: { readonly readOnlyHint?: boolean };
 }
+export interface McpResource {
+  readonly uri: string;
+  readonly name: string;
+  readonly description: string;
+  readonly mimeType?: string;
+}
+export interface McpResourceTemplate {
+  readonly uriTemplate: string;
+  readonly name: string;
+  readonly description: string;
+  readonly mimeType?: string;
+}
+export interface McpResourceContents {
+  readonly uri: string;
+  readonly mimeType?: string;
+  readonly text?: string;
+  /** Base64 payload for binary resources; never decoded inside the boundary. */
+  readonly blob?: string;
+}
 export interface McpLimits {
   readonly timeoutMs: number;
   /** Failure deadline only: expiration rejects close and does not assert resource release. */
@@ -105,6 +124,7 @@ export interface McpLimits {
   readonly maxResultBytes: number;
   readonly maxPages: number;
   readonly maxTools: number;
+  readonly maxResources: number;
   readonly maxConnections: number;
   readonly maxActive: number;
   readonly maxQueued: number;
@@ -119,6 +139,7 @@ export const DEFAULT_MCP_LIMITS: McpLimits = {
   maxResultBytes: 1024 * 1024,
   maxPages: 16,
   maxTools: 256,
+  maxResources: 256,
   maxConnections: 32,
   maxActive: 8,
   maxQueued: 32,

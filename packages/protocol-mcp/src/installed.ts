@@ -16,6 +16,9 @@ import {
   type ApprovedMcpConnection,
   type InvocationContext,
   type McpOperation,
+  type McpResource,
+  type McpResourceContents,
+  type McpResourceTemplate,
   type McpTool
 } from './types.js';
 import type { McpConnectionInfo } from './types.js';
@@ -1337,6 +1340,39 @@ export class InstalledMcpOwner implements StandardResourceOwner {
     await this.observeCatalog(live, tools);
     await this.current(live.id, invocation.principal.tenantId);
     return tools.filter((tool) => invocation.tool?.operations.includes(tool.name));
+  }
+  /** Discovery read of one component's resource catalog (approval scope: list). */
+  async listResources(
+    invocation: InvocationContext,
+    componentId: string,
+    signal?: AbortSignal
+  ): Promise<McpResource[]> {
+    const { live } = await this.forInvocation(invocation, componentId);
+    const resources = await live.runtime!.listResources(invocation, live.id, signal);
+    await this.current(live.id, invocation.principal.tenantId);
+    return resources;
+  }
+  async listResourceTemplates(
+    invocation: InvocationContext,
+    componentId: string,
+    signal?: AbortSignal
+  ): Promise<McpResourceTemplate[]> {
+    const { live } = await this.forInvocation(invocation, componentId);
+    const templates = await live.runtime!.listResourceTemplates(invocation, live.id, signal);
+    await this.current(live.id, invocation.principal.tenantId);
+    return templates;
+  }
+  /** One resources/read; the remote read carries the same boundary as a tool call. */
+  async readResource(
+    invocation: InvocationContext,
+    componentId: string,
+    uri: string,
+    signal?: AbortSignal
+  ): Promise<McpResourceContents[]> {
+    const { live } = await this.forInvocation(invocation, componentId);
+    const contents = await live.runtime!.readResource(invocation, live.id, uri, signal);
+    await this.current(live.id, invocation.principal.tenantId);
+    return contents;
   }
   private async recordConnection(live: LiveBinding, info: McpConnectionInfo): Promise<void> {
     if (this.live.get(live.id) !== live || live.stop.signal.aborted) denied('binding_revoked');

@@ -3,7 +3,12 @@ import { serveStdio, StdioServerTransport } from '@modelcontextprotocol/server/s
 export function fixtureServer(observe = () => undefined, era = 'modern', catalog = 'normal') {
   const server = new Server(
     { name: 'first-party-mcp-fixture', version: '1.0.0' },
-    { capabilities: { tools: catalog === 'notify' ? { listChanged: true } : {} } }
+    {
+      capabilities: {
+        tools: catalog === 'notify' ? { listChanged: true } : {},
+        ...(catalog === 'resources' ? { resources: {} } : {})
+      }
+    }
   );
   server.setRequestHandler('tools/list', async () => ({
     tools: [
@@ -47,6 +52,47 @@ export function fixtureServer(observe = () => undefined, era = 'modern', catalog
         { name: 'duplicate', inputSchema: { type: 'object' } }
       ]
     }));
+  if (catalog === 'resources') {
+    server.setRequestHandler('resources/list', async (request) => {
+      const page = Number(request.params?.cursor || 0);
+      const pages = [
+        {
+          resources: [
+            { uri: 'fixture://doc/one', name: 'One', description: 'first', mimeType: 'text/plain' },
+            { uri: 'fixture://doc/two', name: 'Two', description: 'second', mimeType: 'text/plain' }
+          ],
+          nextCursor: '1'
+        },
+        {
+          resources: [
+            {
+              uri: 'fixture://doc/three',
+              name: 'Three',
+              description: 'third',
+              mimeType: 'text/markdown'
+            }
+          ]
+        }
+      ];
+      return pages[page] ?? { resources: [] };
+    });
+    server.setRequestHandler('resources/templates/list', async () => ({
+      resourceTemplates: [
+        {
+          uriTemplate: 'fixture://doc/{id}',
+          name: 'Doc',
+          description: 'by id',
+          mimeType: 'text/plain'
+        }
+      ]
+    }));
+    server.setRequestHandler('resources/read', async (request) => {
+      const uri = request.params.uri;
+      if (uri === 'fixture://doc/one')
+        return { contents: [{ uri, mimeType: 'text/plain', text: 'resource one' }] };
+      throw new Error('Resource not found');
+    });
+  }
   server.setRequestHandler('tools/call', async (request, ctx) => {
     observe(request, ctx);
     if (request.params.name === 'progress') {

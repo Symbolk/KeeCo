@@ -30,6 +30,9 @@ import {
   type McpLimits,
   type McpOperation,
   type McpProcessHost,
+  type McpResource,
+  type McpResourceContents,
+  type McpResourceTemplate,
   type McpTool
 } from './types.js';
 import type { McpConnectionInfo } from './types.js';
@@ -97,6 +100,22 @@ export interface McpStatefulCall extends Pick<McpCall, 'hostMetadata'> {
 export interface McpStatefulSession {
   /** tools/list over the held connection (approval scope: 'list'). */
   listTools(invocation: InvocationContext, signal?: AbortSignal): Promise<McpTool[]>;
+  /** resources/list over the held connection (approval scope: 'list'). */
+  listResources(invocation: InvocationContext, signal?: AbortSignal): Promise<McpResource[]>;
+  /** resources/templates/list over the held connection (approval scope: 'list'). */
+  listResourceTemplates(
+    invocation: InvocationContext,
+    signal?: AbortSignal
+  ): Promise<McpResourceTemplate[]>;
+  /**
+   * resources/read over the held connection (approval scope: 'call'): a remote
+   * read is an external operation, not local discovery.
+   */
+  readResource(
+    invocation: InvocationContext,
+    uri: string,
+    signal?: AbortSignal
+  ): Promise<McpResourceContents[]>;
   /**
    * One tools/call over the held connection (approval scope: 'call').
    * Calls are serialized per session — MCP stdio servers are request/response
@@ -626,6 +645,106 @@ export class McpClientRuntime {
     }
     throw new McpBoundaryError('page_limit');
   }
+  /** resources/list: same bounded, credential-checked walk as the tool catalog. */
+  private async resources(
+    session: Session,
+    approved: ApprovedMcpConnection,
+    invocation: InvocationContext,
+    signal: AbortSignal
+  ): Promise<McpResource[]> {
+    const all: McpResource[] = [];
+    const cursors = new Set<string>();
+    const uris = new Set<string>();
+    let cursor = '';
+    for (let page = 0; page < this.limits.maxPages; page++) {
+      await this.approve(invocation, approved.id, 'list', undefined, approved, signal);
+      const result = await session.client.listResources(
+        { cursor },
+        { signal, timeout: this.limits.timeoutMs, cacheMode: 'refresh' }
+      );
+      const catalog = checkedJson(result, this.limits.maxResultBytes);
+      if (digest(catalog) !== digest(redact(catalog, [...session.secrets])))
+        throw new McpBoundaryError('credential_in_catalog');
+      for (const resource of result.resources) {
+        if (uris.has(resource.uri)) throw new McpBoundaryError('duplicate_resource');
+        uris.add(resource.uri);
+        all.push({
+          uri: resource.uri,
+          name: resource.name ?? '',
+          description: resource.description ?? '',
+          ...(resource.mimeType ? { mimeType: resource.mimeType } : {})
+        });
+        if (all.length > this.limits.maxResources) throw new McpBoundaryError('resource_limit');
+      }
+      if (!result.nextCursor) return all;
+      if (cursors.has(result.nextCursor)) throw new McpBoundaryError('pagination_cycle');
+      cursors.add(result.nextCursor);
+      cursor = result.nextCursor;
+    }
+    throw new McpBoundaryError('page_limit');
+  }
+  /** resources/templates/list: the same bounded walk, keyed by URI template. */
+  private async resourceTemplates(
+    session: Session,
+    approved: ApprovedMcpConnection,
+    invocation: InvocationContext,
+    signal: AbortSignal
+  ): Promise<McpResourceTemplate[]> {
+    const all: McpResourceTemplate[] = [];
+    const cursors = new Set<string>();
+    const templates = new Set<string>();
+    let cursor = '';
+    for (let page = 0; page < this.limits.maxPages; page++) {
+      await this.approve(invocation, approved.id, 'list', undefined, approved, signal);
+      const result = await session.client.listResourceTemplates(
+        { cursor },
+        { signal, timeout: this.limits.timeoutMs, cacheMode: 'refresh' }
+      );
+      const catalog = checkedJson(result, this.limits.maxResultBytes);
+      if (digest(catalog) !== digest(redact(catalog, [...session.secrets])))
+        throw new McpBoundaryError('credential_in_catalog');
+      for (const template of result.resourceTemplates) {
+        if (templates.has(template.uriTemplate))
+          throw new McpBoundaryError('duplicate_resource_template');
+        templates.add(template.uriTemplate);
+        all.push({
+          uriTemplate: template.uriTemplate,
+          name: template.name ?? '',
+          description: template.description ?? '',
+          ...(template.mimeType ? { mimeType: template.mimeType } : {})
+        });
+        if (all.length > this.limits.maxResources) throw new McpBoundaryError('resource_limit');
+      }
+      if (!result.nextCursor) return all;
+      if (cursors.has(result.nextCursor)) throw new McpBoundaryError('pagination_cycle');
+      cursors.add(result.nextCursor);
+      cursor = result.nextCursor;
+    }
+    throw new McpBoundaryError('page_limit');
+  }
+  /** resources/read: one remote read, bounded like a tool result. */
+  private async resourceContents(
+    session: Session,
+    approved: ApprovedMcpConnection,
+    invocation: InvocationContext,
+    uri: string,
+    signal: AbortSignal
+  ): Promise<McpResourceContents[]> {
+    await this.approve(invocation, approved.id, 'call', undefined, approved, signal);
+    const result = await session.client.readResource(
+      { uri },
+      { signal, timeout: this.limits.timeoutMs }
+    );
+    const payload = checkedJson(result, this.limits.maxResultBytes);
+    if (digest(payload) !== digest(redact(payload, [...session.secrets])))
+      throw new McpBoundaryError('credential_in_catalog');
+    return result.contents.map((item) => ({
+      uri: item.uri,
+      ...(item.mimeType ? { mimeType: item.mimeType } : {}),
+      ...('text' in item && typeof item.text === 'string' ? { text: item.text } : {}),
+      ...('blob' in item && typeof item.blob === 'string' ? { blob: item.blob } : {})
+    }));
+  }
   /** Keep one read-only discovery connection when the peer supports catalog notifications.
    * Every refresh uses the same bounded, credential-checked protocol path as the initial list. */
   async watchTools(
@@ -777,6 +896,90 @@ export class McpClientRuntime {
       const session = await this.open(invocation, approved, () => scope, signal);
       try {
         return await this.tools(session, approved, invocation, signal);
+      } finally {
+        await session.close();
+      }
+    }, callerSignal);
+  }
+  /**
+   * Discovery read of the server's resource catalog. Uses the 'list' approval
+   * scope: it only reports what the server offers, never reads content.
+   */
+  listResources(
+    invocation: InvocationContext,
+    connectionId: string,
+    callerSignal?: AbortSignal
+  ): Promise<McpResource[]> {
+    return this.track(async (signal) => {
+      const approved = await this.approve(
+        invocation,
+        connectionId,
+        'list',
+        undefined,
+        undefined,
+        signal
+      );
+      const scope: ApprovalScope = { operation: 'list' };
+      const session = await this.open(invocation, approved, () => scope, signal);
+      try {
+        return await this.resources(session, approved, invocation, signal);
+      } finally {
+        await session.close();
+      }
+    }, callerSignal);
+  }
+  listResourceTemplates(
+    invocation: InvocationContext,
+    connectionId: string,
+    callerSignal?: AbortSignal
+  ): Promise<McpResourceTemplate[]> {
+    return this.track(async (signal) => {
+      const approved = await this.approve(
+        invocation,
+        connectionId,
+        'list',
+        undefined,
+        undefined,
+        signal
+      );
+      const scope: ApprovalScope = { operation: 'list' };
+      const session = await this.open(invocation, approved, () => scope, signal);
+      try {
+        return await this.resourceTemplates(session, approved, invocation, signal);
+      } finally {
+        await session.close();
+      }
+    }, callerSignal);
+  }
+  /**
+   * Read one resource by URI. The read crosses the same boundary as a tool
+   * call: it needs the 'call' approval and its bytes are credential-checked.
+   */
+  readResource(
+    invocation: InvocationContext,
+    connectionId: string,
+    uri: string,
+    callerSignal?: AbortSignal
+  ): Promise<McpResourceContents[]> {
+    const control = [...(typeof uri === 'string' ? uri : '')].some((character) => {
+      const code = character.codePointAt(0) ?? 0;
+      return code <= 0x1f || code === 0x7f;
+    });
+    if (typeof uri !== 'string' || !uri || uri.length > 2048 || control)
+      return Promise.reject(new McpBoundaryError('invalid_resource_uri'));
+    return this.track(async (signal) => {
+      const approved = await this.approve(
+        invocation,
+        connectionId,
+        'call',
+        undefined,
+        undefined,
+        signal
+      );
+      const scope: ApprovalScope = { operation: 'call' };
+      const session = await this.open(invocation, approved, () => scope, signal);
+      try {
+        return await this.resourceContents(session, approved, invocation, uri, signal);
       } finally {
         await session.close();
       }
@@ -1111,6 +1314,47 @@ export class McpClientRuntime {
                 await this.approve(invocation, approved.id, 'list', undefined, approved, signal);
                 scope = { operation: 'list', invocation: structuredClone(invocation) };
                 return await this.tools(session, approved, structuredClone(invocation), signal);
+              }),
+            callerSignal
+          ),
+        listResources: (invocation, callerSignal) =>
+          this.track(
+            (signal) =>
+              runSerialized(async () => {
+                await this.approve(invocation, approved.id, 'list', undefined, approved, signal);
+                scope = { operation: 'list', invocation: structuredClone(invocation) };
+                return await this.resources(session, approved, structuredClone(invocation), signal);
+              }),
+            callerSignal
+          ),
+        listResourceTemplates: (invocation, callerSignal) =>
+          this.track(
+            (signal) =>
+              runSerialized(async () => {
+                await this.approve(invocation, approved.id, 'list', undefined, approved, signal);
+                scope = { operation: 'list', invocation: structuredClone(invocation) };
+                return await this.resourceTemplates(
+                  session,
+                  approved,
+                  structuredClone(invocation),
+                  signal
+                );
+              }),
+            callerSignal
+          ),
+        readResource: (invocation, uri, callerSignal) =>
+          this.track(
+            (signal) =>
+              runSerialized(async () => {
+                await this.approve(invocation, approved.id, 'call', undefined, approved, signal);
+                scope = { operation: 'call', invocation: structuredClone(invocation) };
+                return await this.resourceContents(
+                  session,
+                  approved,
+                  structuredClone(invocation),
+                  uri,
+                  signal
+                );
               }),
             callerSignal
           ),

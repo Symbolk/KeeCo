@@ -1,7 +1,11 @@
 import { keeConversationActivity, openKeeConversationActivity } from './conversation-activity.js';
 import { newEntityId } from '@keeco/ids';
 import type { KeeActivity, KeeEvent, KeeObservationMode, KeeSharedSession } from '@keeco/contracts';
-import type { SessionSqliteDatabase, SessionSqlValue } from '@keeco/plugins/sessions';
+import type {
+  SessionSqliteDatabase,
+  SessionSqlStatement,
+  SessionSqlValue
+} from '@keeco/plugins/sessions';
 import { visibleDiscussionNotesSql } from '@keeco/storage/session-discussion';
 import type { SessionApplicationGuard } from '../session-application-policy.js';
 import type { LocalActor } from '../app-core.js';
@@ -143,6 +147,19 @@ export class KeeStore {
   ) {}
   withRead<T>(actor: LocalActor, work: () => Promise<T>) {
     return this.application.withPermissions(actor, ['sessions.read'], work);
+  }
+
+  onInboxChange(wake: () => void) {
+    return (
+      this.db.onCommit?.((statements: readonly SessionSqlStatement[]) => {
+        if (
+          statements.some(({ sql }) =>
+            /\b(?:kee_inbox|kee_review_wake|session_events|highlights|highlight_ops)\b/i.test(sql)
+          )
+        )
+          wake();
+      }) ?? (() => {})
+    );
   }
 
   async open() {

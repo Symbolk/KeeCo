@@ -189,18 +189,32 @@ export function keeWorkspacePlugin(
         }
       }
       const wake = () => {
-        if (!active && !stop.signal.aborted)
-          active = processNext()
-            .catch(() => ctx.logger.warn('Kee 工作区暂时无法读取待处理事件'))
-            .finally(() => {
-              active = undefined;
-            });
+        if (active || stop.signal.aborted) return;
+        if (fallbackTimer) {
+          clearTimeout(fallbackTimer);
+          fallbackTimer = undefined;
+        }
+        active = processNext()
+          .catch(() => ctx.logger.warn('Kee 工作区暂时无法读取待处理事件'))
+          .finally(() => {
+            active = undefined;
+            scheduleFallback();
+          });
       };
-      const timer = setInterval(wake, 1500);
-      timer.unref();
+      let fallbackTimer: ReturnType<typeof setTimeout> | undefined;
+      const scheduleFallback = () => {
+        if (stop.signal.aborted) return;
+        fallbackTimer = setTimeout(() => {
+          fallbackTimer = undefined;
+          wake();
+        }, 30_000);
+        fallbackTimer.unref();
+      };
+      const unsubscribe = store.onInboxChange(wake);
       wake();
       ctx.effect(() => async () => {
-        clearInterval(timer);
+        unsubscribe();
+        if (fallbackTimer) clearTimeout(fallbackTimer);
         stop.abort();
         await active;
       });

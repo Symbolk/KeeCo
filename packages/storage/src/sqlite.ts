@@ -38,6 +38,11 @@ export interface SqliteResult {
 // indexed state value. Keep worker IPC bounded, while allowing that value to
 // grow to the document host's existing 32 MiB transfer limit.
 const MAX_SQLITE_REQUEST_BYTES = 32 * 1024 * 1024;
+const mutatingSql =
+  /^\s*(?:(?:WITH\b[\s\S]*?\b)?(?:INSERT|UPDATE|DELETE|REPLACE|CREATE|ALTER|DROP|VACUUM|REINDEX|PRAGMA\s+(?:user_version|journal_mode)))\b/i;
+
+const mutatesDatabase = (statement: SqliteStatement) =>
+  statement.script === true || mutatingSql.test(statement.sql);
 
 /** Worker messages use structured clone. Count BLOBs and string parameters as
  * their payload bytes, without JSON-expanding binary arrays or re-escaping an
@@ -146,6 +151,8 @@ export interface SqliteBackupManifest {
 /** Desktop-lite authority: one OS-locked owner, bounded IPC, real transactions.
  * Mobile implementations implement domain ports, not this Node transport. */
 export class SqliteDatabase {
+  private readonly commitListeners = new Set<(statements: readonly SqliteStatement[]) => void>();
+
   private readonly commitGuards = new AsyncLocalStorage<
     readonly { active: boolean; guards: readonly SqliteStatement[] }[]
   >();
@@ -298,6 +305,22 @@ export class SqliteDatabase {
     private readonly worker: Worker,
     readonly path: string
   ) {}
+
+  /** Subscribe to committed SQL batches without making listeners part of the write path. */
+  onCommit(listener: (statements: readonly SqliteStatement[]) => void): () => void {
+    this.commitListeners.add(listener);
+    return () => this.commitListeners.delete(listener);
+  }
+
+  private notifyCommit(statements: readonly SqliteStatement[]) {
+    for (const listener of this.commitListeners) {
+      try {
+        listener(statements);
+      } catch {
+        // Observers must never turn a committed write into a failed request.
+      }
+    }
+  }
 
   static async open(filename: string): Promise<SqliteDatabase> {
     const full = resolve(filename);
@@ -462,11 +485,17 @@ export class SqliteDatabase {
     });
   }
   async query(sql: string, params: SqliteValue[] = []): Promise<SqliteResult> {
-    return (await this.send([{ sql, params }])).results[0]!;
+    const statements = [{ sql, params }];
+    const result = (await this.send(statements)).results[0]!;
+    if (mutatingSql.test(sql)) this.notifyCommit(statements);
+    return result;
   }
   /** No async callback transactions: commands cannot interleave at await points. */
   transaction(statements: SqliteStatement[]): Promise<SqliteResult[]> {
-    return this.send(statements, true).then((answer) => answer.results);
+    return this.send(statements, true).then((answer) => {
+      if (statements.some(mutatesDatabase)) this.notifyCommit(statements);
+      return answer.results;
+    });
   }
 
   async changeToken(): Promise<string> {

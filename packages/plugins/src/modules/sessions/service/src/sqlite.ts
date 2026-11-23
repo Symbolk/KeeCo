@@ -94,6 +94,7 @@ export interface SessionSqlResult {
 }
 /** The subset of @keeco/storage SqliteDatabase this adapter needs. */
 export interface SessionSqliteDatabase {
+  onCommit?(listener: (statements: readonly SessionSqlStatement[]) => void): () => void;
   withCommitGuard?<T>(guards: readonly SessionSqlStatement[], work: () => Promise<T>): Promise<T>;
   query(sql: string, params?: SessionSqlValue[]): Promise<SessionSqlResult>;
   transaction(statements: SessionSqlStatement[]): Promise<SessionSqlResult[]>;

@@ -177,6 +177,7 @@ export interface XlsxCellFormat {
   fillColor?: string;
   align?: string;
   vertical?: string;
+  textRotation?: number;
   border?: string;
   numberFormat?: string;
   numberFormatId?: number;

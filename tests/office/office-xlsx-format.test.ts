@@ -196,6 +196,30 @@ describe('XLSX native formatting', () => {
     expect(cell.format['italic']).toBe(true);
   });
 
+  test('stores a cell text rotation and reads it back', () => {
+    const engine = new XlsxFormatEngine();
+    const original = fixture();
+    const styled = engine.apply(original, [
+      { type: 'setCellStyle', sheetId: 's5', cell: 'A1', textRotation: 45 },
+      { type: 'setCellStyle', sheetId: 's5', cell: 'A2', textRotation: 255 }
+    ]);
+    const sheets = styled.metadata['sheets'] as Array<{
+      cells: Array<{ cell: string; format: Record<string, unknown> }>;
+    }>;
+    expect(sheets[0]!.cells.find((entry) => entry.cell === 'A1')!.format['textRotation']).toBe(45);
+    expect(sheets[0]!.cells.find((entry) => entry.cell === 'A2')!.format['textRotation']).toBe(255);
+    const styles = new TextDecoder().decode(
+      new OoxmlPackage(styled.document).part('xl/styles.xml')
+    );
+    expect(styles).toContain('textRotation="45"');
+    expect(styles).toContain('textRotation="255"');
+    expect(() =>
+      engine.apply(original, [
+        { type: 'setCellStyle', sheetId: 's5', cell: 'A1', textRotation: 181 }
+      ])
+    ).toThrow(/style property/);
+  });
+
   test('keeps schema order, protection and extension data when adding absent style children', () => {
     const archive = new OoxmlPackage(fixture());
     const source = archive.replace(

@@ -63,6 +63,7 @@ export function OfficeSheetTools({
   numberFormatAction,
   percentAction,
   thousandsAction,
+  textRotationAction,
   zoom,
   onZoom
 }: {
@@ -74,6 +75,7 @@ export function OfficeSheetTools({
   numberFormatAction?: ReactNode;
   percentAction?: ReactNode;
   thousandsAction?: ReactNode;
+  textRotationAction?: ReactNode;
   zoom?: number;
   onZoom?: (zoom: number) => void;
   session: OfficeSession;
@@ -287,6 +289,7 @@ export function OfficeSheetTools({
       verticalAction={verticalAction}
       wrapAction={wrapAction}
       numberFormatAction={numberFormatAction}
+      textRotationAction={textRotationAction}
       percentAction={percentAction}
       thousandsAction={thousandsAction}
       mergeAction={

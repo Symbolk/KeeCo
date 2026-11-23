@@ -202,12 +202,50 @@ export function OfficeSheetTools({
       ]
     });
   };
-  const sort = (descending: boolean) => {
+  const sort = (descending: boolean, sortColumn = 0) => {
     if (!selected || locked || !multiple || !commands.includes('setRangeValues')) return;
-    const sorted = sheetSortValues(cells, sheet.sheetId, selected.address, descending, true);
+    const sorted = sheetSortValues(
+      cells,
+      sheet.sheetId,
+      selected.address,
+      descending,
+      true,
+      sortColumn
+    );
     if (!sorted) return;
     void session.run('transact', { commands: [sorted.command] });
   };
+  // A custom sort names the header cell of each column so the reader can pick
+  // the key without counting offsets; the index is relative to the selection.
+  // The entries stay flat because a third menu level is hard to reach with a
+  // keyboard and does not open reliably inside the toolbar popover.
+  const sortColumnItems = selected
+    ? Array.from({ length: selected.right - selected.left + 1 }, (_, index) => {
+        const column = selected.left + index;
+        const header = cells.get(`${sheetColumnName(column)}${selected.top}`)?.value;
+        const text = header?.trim() ?? '';
+        const name = text
+          ? interfaceCopy('{{v0}}（{{v1}}）', {
+              v0: sheetColumnName(column),
+              v1: [...text].slice(0, 24).join('')
+            })
+          : sheetColumnName(column);
+        return [
+          {
+            key: `column:${index}:asc`,
+            label: interfaceCopy('{{v0}} 升序', { v0: name }),
+            onClick: () => sort(false, index)
+          },
+          {
+            key: `column:${index}:desc`,
+            label: interfaceCopy('{{v0}} 降序', { v0: name }),
+            onClick: () => sort(true, index)
+          }
+        ];
+      }).flat()
+    : [];
+  const customSortDisabled =
+    locked || !multiple || !commands.includes('setRangeValues') || !sortColumnItems.length;
   const actions = [
     {
       command: 'mergeCells',
@@ -373,12 +411,25 @@ export function OfficeSheetTools({
                   {
                     key: 'sort',
                     label: interfaceCopy('排序'),
-                    children: sortActions.map((action) => ({
-                      key: action.label,
-                      label: action.label,
-                      disabled: locked || !multiple || !commands.includes(action.command),
-                      onClick: action.run
-                    }))
+                    children: [
+                      ...sortActions.map((action) => ({
+                        key: action.label,
+                        label: action.label,
+                        disabled: locked || !multiple || !commands.includes(action.command),
+                        onClick: action.run
+                      })),
+                      customSortDisabled
+                        ? {
+                            key: 'custom-sort',
+                            label: interfaceCopy('自定义排序'),
+                            disabled: true
+                          }
+                        : {
+                            key: 'custom-sort',
+                            label: interfaceCopy('自定义排序'),
+                            children: sortColumnItems
+                          }
+                    ]
                   },
                   ...[
                     interfaceCopy('条件格式'),
@@ -503,12 +554,17 @@ export function OfficeSheetTools({
                       disabled: locked || !multiple || !commands.includes(action.command),
                       onClick: action.run
                     })),
-                    {
-                      key: 'custom-sort',
-                      label: interfaceCopy('自定义排序'),
-                      disabled: true,
-                      title: interfaceCopy('自定义排序 · 此功能暂未接入')
-                    }
+                    customSortDisabled
+                      ? {
+                          key: 'custom-sort',
+                          label: interfaceCopy('自定义排序'),
+                          disabled: true
+                        }
+                      : {
+                          key: 'custom-sort',
+                          label: interfaceCopy('自定义排序'),
+                          children: sortColumnItems
+                        }
                   ]}
                 />
                 <span className="office-sheet-split-command">

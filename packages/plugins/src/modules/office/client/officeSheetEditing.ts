@@ -109,12 +109,16 @@ export function sheetSortValues(
   sheetId: string,
   range: string,
   descending: boolean,
-  header: boolean
+  header: boolean,
+  /** Zero-based column inside the range whose values drive the order. */
+  sortColumn = 0
 ): { command: OfficeCommand; values: Record<string, string> } | undefined {
   const area = sheetRange(range);
   if (!area) return;
   const first = header ? area.top + 1 : area.top;
   if (first >= area.bottom) return;
+  const keyIndex = Math.trunc(sortColumn);
+  if (!Number.isInteger(keyIndex) || keyIndex < 0 || keyIndex > area.right - area.left) return;
   for (let row = area.top; row <= area.bottom; row += 1) {
     for (let column = area.left; column <= area.right; column += 1) {
       if (!cells.has(`${sheetColumnName(column)}${row}`)) return;
@@ -128,7 +132,8 @@ export function sheetSortValues(
   const rows: string[][] = [];
   for (let row = first; row <= area.bottom; row += 1) {
     const values: string[] = [];
-    for (let column = area.left; column <= area.right; column += 1) values.push(textOf(row, column));
+    for (let column = area.left; column <= area.right; column += 1)
+      values.push(textOf(row, column));
     rows.push(values);
   }
   const numeric = (value: string) => {
@@ -136,8 +141,8 @@ export function sheetSortValues(
     return value.trim() !== '' && Number.isFinite(number) ? number : undefined;
   };
   rows.sort((left, right) => {
-    const a = numeric(left[0] ?? ''),
-      b = numeric(right[0] ?? '');
+    const a = numeric(left[keyIndex] ?? ''),
+      b = numeric(right[keyIndex] ?? '');
     // Excel sorts numbers before text and blanks last within their own kind.
     const order =
       a !== undefined && b !== undefined
@@ -146,7 +151,7 @@ export function sheetSortValues(
           ? -1
           : b !== undefined
             ? 1
-            : (left[0] ?? '').localeCompare(right[0] ?? '');
+            : (left[keyIndex] ?? '').localeCompare(right[keyIndex] ?? '');
     return descending ? -order : order;
   });
   const values: Record<string, string> = {};

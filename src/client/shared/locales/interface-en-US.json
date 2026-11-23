@@ -10645,5 +10645,8 @@
   "在选区上启用筛选": "Apply a filter to the selection",
   "筛选 · 此功能暂未接入": "Filter · not connected yet",
   "{{v0}} {{v1}}": "{{v0}} {{v1}}",
-  "{{v0}} · 请先选择单元格": "{{v0}} · Select a cell first"
+  "{{v0}} · 请先选择单元格": "{{v0}} · Select a cell first",
+  "{{v0}}（{{v1}}）": "{{v0}} ({{v1}})",
+  "{{v0}} 升序": "Sort {{v0}} ascending",
+  "{{v0}} 降序": "Sort {{v0}} descending"
 }

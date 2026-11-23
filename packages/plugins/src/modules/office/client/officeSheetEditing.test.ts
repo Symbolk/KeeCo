@@ -68,6 +68,35 @@ it('does nothing for a single row or a header with no data rows', () => {
   expect(sheetSortValues(cells({ A1: 'h', A2: 'x' }), 's1', 'A1:A2', false, true)).toBeUndefined();
 });
 
+it('sorts by a later column when a custom sort key is chosen', () => {
+  const sorted = sheetSortValues(
+    cells({
+      A1: '名称',
+      B1: '数量',
+      A2: '苹果',
+      B2: '3',
+      A3: '香蕉',
+      B3: '1',
+      A4: '橙子',
+      B4: '2'
+    }),
+    's1',
+    'A1:B4',
+    false,
+    true,
+    1
+  );
+  expect(sorted?.command).toMatchObject({
+    range: 'A2:B4',
+    values: [
+      ['香蕉', 1],
+      ['橙子', 2],
+      ['苹果', 3]
+    ]
+  });
+  expect(sheetSortValues(cells({ A1: 'h', A2: 'x' }), 's1', 'A1:A2', false, true, 3)).toBeUndefined();
+});
+
 it('does nothing when the selected range is not fully loaded', () => {
   expect(
     sheetSortValues(cells({ A1: 'h', A2: '2' }), 's1', 'A1:A3', false, true)

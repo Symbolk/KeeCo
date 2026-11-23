@@ -125,6 +125,18 @@ export function OfficeSheetTools({
       ]
     });
   };
+  const rowHeightDisabled = locked || !selected || !commands.includes('setRowHeight');
+  const setSelectedRowHeight = (height: number) => {
+    if (!selected || rowHeightDisabled) return;
+    void session.run('transact', {
+      commands: Array.from({ length: selected.bottom - selected.top + 1 }, (_, index) => ({
+        type: 'setRowHeight',
+        sheetId: sheet.sheetId,
+        row: selected.top + index,
+        height
+      }))
+    });
+  };
   const freezeDisabled = locked || !commands.includes('freezePanes');
   const freeze = (frozenRows: number, frozenColumns: number) => {
     if (freezeDisabled) return;
@@ -302,7 +314,13 @@ export function OfficeSheetTools({
               {
                 key: 'view',
                 label: interfaceCopy('视图'),
-                children: officeSheetViewItems(activeCell, freeze, freezeDisabled)
+                children: officeSheetViewItems(
+                  activeCell,
+                  freeze,
+                  freezeDisabled,
+                  setSelectedRowHeight,
+                  rowHeightDisabled
+                )
               }
             ]
           }}

@@ -122,3 +122,49 @@ it('renders a supplied vertical-alignment control instead of the pending placeho
   expect(screen.queryByRole('button', { name: '垂直对齐' })).toBeNull();
   vi.unstubAllGlobals();
 });
+
+it('sets the height of every row intersecting the selected cell range', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  const run = vi.fn();
+  render(
+    <OfficeSheetTools
+      session={
+        {
+          capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['setRowHeight'] }] },
+          run
+        } as unknown as OfficeSession
+      }
+      sheet={{ sheetId: 's1', name: '数据', rowCount: 4, cells: [] }}
+      activeCell="A1"
+      range="A1:B3"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '视图' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '行高列宽' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '行高设为…' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '48 磅' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [
+      { type: 'setRowHeight', sheetId: 's1', row: 1, height: 48 },
+      { type: 'setRowHeight', sheetId: 's1', row: 2, height: 48 },
+      { type: 'setRowHeight', sheetId: 's1', row: 3, height: 48 }
+    ]
+  });
+  vi.unstubAllGlobals();
+});

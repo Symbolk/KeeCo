@@ -3138,13 +3138,15 @@ export class XlsxFormatEngine {
               : {}),
             format: styles[cell.style] ?? {}
           }));
+          // The default inspect also covers the empty cells in the initial
+          // viewport; used dimensions alone make small sheets look incomplete.
           view['window'] = target
             ? window
             : {
                 rowStart: 1,
                 columnStart: 1,
-                rowCount: parsed.rowCount,
-                columnCount: parsed.columnCount
+                rowCount: Math.max(parsed.rowCount, window.rowCount),
+                columnCount: Math.max(parsed.columnCount, window.columnCount)
               };
           Object.assign(view, dimensionView(archive.part(entry.part), window));
           view['mergedCells'] = parsed.mergedCells;

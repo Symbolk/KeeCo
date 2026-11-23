@@ -3223,6 +3223,39 @@ it('moves keyboard focus through an Excel window boundary after the next cells l
   );
 });
 
+it('keeps a loaded partial sheet mounted while editing unsaved cells', async () => {
+  gridFixture();
+  const sheet = view.result!.inspect!.sheets![0]!;
+  view.result!.inspect!.partial = true;
+  const requests: unknown[] = [];
+  vi.mocked(invokeOffice).mockImplementation(async (_operation, input) => {
+    requests.push(input);
+    return input.target
+      ? {
+          ...view,
+          result: {
+            inspect: {
+              ...view.result!.inspect,
+              sheets: [{ ...sheet, window: input.target as never }]
+            }
+          }
+        }
+      : view;
+  });
+  render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
+  await waitFor(() => expect(screen.queryByText('正在加载此区域…')).toBeNull());
+  const input = await screen.findByRole('textbox', { name: '数据 B1' });
+  const count = requests.length;
+  pointCell('B1');
+  fireEvent.keyDown(gridCell('B1'), { key: 'F2' });
+  fireEvent.change(input, { target: { value: '' } });
+  expect(screen.queryByText('正在加载此区域…')).toBeNull();
+  fireEvent.change(screen.getByRole('textbox', { name: '数据 B1' }), { target: { value: '42' } });
+  expect(screen.queryByText('正在加载此区域…')).toBeNull();
+  expect(requests).toHaveLength(count);
+  expect(screen.getByRole('textbox', { name: '数据 B1' })).toBe(input);
+});
+
 it('clears a selected Excel rectangle as one saved operation without entering text edit mode', async () => {
   gridFixture();
   render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
@@ -3238,12 +3271,48 @@ it('clears a selected Excel rectangle as one saved operation without entering te
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
       expect.objectContaining({
-        commands: [{ type: 'setRangeValues', sheetId: 's1', range: 'A1:B1', values: [['', '']] }]
+        commands: [
+          { type: 'setRangeValues', sheetId: 's1', range: 'A1:B1', values: [[null, null]] }
+        ]
       }),
       expect.any(String)
     )
   );
 });
+
+it.each(['Delete', 'Backspace', 'edit'])(
+  'clears a formula cell using %s without writing a text value',
+  async (method) => {
+    gridFixture();
+    render(<OfficeDocumentEditor documentId="word" name="台账.xlsx" onClose={() => {}} />);
+    await screen.findByRole('gridcell', { name: '数据 B1 单元格' });
+    pointCell('B1');
+    if (method === 'edit') {
+      fireEvent.doubleClick(gridCell('B1'));
+      fireEvent.change(screen.getByRole('textbox', { name: '数据 B1' }), { target: { value: '' } });
+    } else {
+      fireEvent.keyDown(gridCell('B1'), { key: method });
+    }
+    expect((screen.getByRole('textbox', { name: '数据 B1' }) as HTMLInputElement).value).toBe('');
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+    await waitFor(() =>
+      expect(invokeOffice).toHaveBeenCalledWith(
+        'transact',
+        expect.objectContaining({
+          commands: [
+            {
+              type: 'setRangeValues',
+              sheetId: 's1',
+              range: method === 'Delete' ? 'B1:B1' : 'B1',
+              values: [[null]]
+            }
+          ]
+        }),
+        expect.any(String)
+      )
+    );
+  }
+);
 
 it('retains an Excel annotation draft when switching through an unselected worksheet', async () => {
   gridFixture();

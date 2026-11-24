@@ -2248,6 +2248,60 @@ describe('XLSX worksheet structure edits', () => {
   });
 });
 
+test.each(['table', 'chart', 'both'] as const)(
+  'hides and restores column A while preserving %s workbook structures',
+  (structure) => {
+    const engine = new XlsxFormatEngine();
+    let document = engine.apply(engine.create('Visibility').document, [
+      {
+        type: 'setRangeValues',
+        sheetId: 's1',
+        range: 'A1:B3',
+        values: [
+          ['Item', 'Count'],
+          ['A', 10],
+          ['B', 20]
+        ]
+      }
+    ]).document;
+    if (structure !== 'chart')
+      document = engine.apply(document, [
+        { type: 'setTable', sheetId: 's1', range: 'A1:B3', name: 'Items' }
+      ]).document;
+    if (structure !== 'table')
+      document = engine.apply(document, [
+        { type: 'insertChart', sheetId: 's1', range: 'A1:B3', chartType: 'column' }
+      ]).document;
+    const original = new OoxmlPackage(document);
+    for (const hidden of [true, false]) {
+      document = engine.apply(document, [
+        { type: 'setColumnHidden', sheetId: 's1', column: 'A', hidden }
+      ]).document;
+      const sheet = (
+        engine.inspect(document).metadata['sheets'] as Array<{ hiddenColumns?: string[] }>
+      )[0]!;
+      expect(sheet.hiddenColumns ?? []).toEqual(hidden ? ['A'] : []);
+      const archive = new OoxmlPackage(document);
+      expect(archive.names()).toEqual(original.names());
+      for (const name of original.names()) {
+        if (name !== 'xl/worksheets/sheet1.xml')
+          expect(archive.part(name)).toEqual(original.part(name));
+      }
+    }
+    for (const part of [
+      'xl/pivotTables/pivotTable1.xml',
+      'xl/externalLinks/externalLink1.xml',
+      'xl/calcChain.xml'
+    ]) {
+      expect(() =>
+        engine.apply(original.replaceParts({ [part]: bytes('<constraint/>') }), [
+          { type: 'setColumnHidden', sheetId: 's1', column: 'A', hidden: true }
+        ])
+      ).toThrow(/protected or structured content/);
+    }
+  }
+);
+
 test.each([2, 4])(
   'hides default gaps around an existing column %i and preserves its width on restore',
   (column) => {

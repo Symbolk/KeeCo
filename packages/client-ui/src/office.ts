@@ -132,6 +132,7 @@ export interface DocxBlock {
     lineSpacingPercent?: number;
     firstLineChars?: number;
     leftChars?: number;
+    charSpacingPt?: number;
     spaceBeforePt?: number;
     spaceAfterPt?: number;
   };

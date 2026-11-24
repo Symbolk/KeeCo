@@ -454,6 +454,33 @@ describe('Word format computation', () => {
     ).toThrow(/paragraph formatting/);
   });
 
+  test('sets and clears run character spacing in points', () => {
+    const engine = new DocxFormatEngine();
+    const source = zipFromParts({
+      'word/document.xml': bytes(
+        `<w:document xmlns:w="${WORD}"><w:body><w:p><w:r><w:t>字距</w:t></w:r></w:p></w:body></w:document>`
+      )
+    });
+    const expanded = engine.apply(source, [
+      { type: 'setRunStyle', blockId: 'p1', charSpacingPt: 2 }
+    ]);
+    expect(expanded.metadata).toMatchObject({
+      blocks: [{ runs: [{ format: { charSpacingPt: 2 } }] }]
+    });
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(expanded.document).part('word/document.xml'))
+    ).toContain('<w:spacing w:val="40"/>');
+    const condensed = engine.apply(source, [
+      { type: 'setRunStyle', blockId: 'p1', charSpacingPt: -1 }
+    ]);
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(condensed.document).part('word/document.xml'))
+    ).toContain('<w:spacing w:val="-20"/>');
+    expect(() =>
+      engine.apply(source, [{ type: 'setRunStyle', blockId: 'p1', charSpacingPt: 200 }])
+    ).toThrow(/setRunStyle/);
+  });
+
   test('keeps Word attributes namespaced when an imported document uses the default namespace', () => {
     const engine = new DocxFormatEngine();
     const source = zipFromParts({

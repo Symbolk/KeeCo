@@ -3,6 +3,7 @@ import {
   officeSheetCommonFunctionItems,
   officeSheetFreezeItems,
   officeSheetRangeHidden,
+  officeSheetInsertItems,
   officeSheetViewItems,
   sheetResizeDisabled
 } from './officeSheetMenus';
@@ -234,4 +235,32 @@ it('detects a fully hidden selected column range', () => {
   expect(officeSheetRangeHidden('A1:B3', ['A'])).toBe(false);
   expect(officeSheetRangeHidden('A1', ['A'])).toBe(true);
   expect(officeSheetRangeHidden('A1:C2', [])).toBe(false);
+});
+
+it('offers the chart types through the insert menu when a handler is supplied', () => {
+  const insertChart = vi.fn();
+  const items = officeSheetInsertItems('A1:B3', false, insertChart) as Array<{
+    key?: string;
+    children?: Item[];
+  }>;
+  const chart = items.find((item) => item.key === 'insert-chart')!;
+  expect(chart.children!.map((item) => String(item.label))).toEqual([
+    '柱形图',
+    '条形图',
+    '折线图',
+    '饼图'
+  ]);
+  chart.children![3]!.onClick!();
+  expect(insertChart).toHaveBeenLastCalledWith('pie');
+});
+
+it('keeps the chart entry as a pending leaf without a handler', () => {
+  const items = officeSheetInsertItems('A1:B3') as Array<{
+    key?: string;
+    disabled?: boolean;
+    children?: unknown;
+  }>;
+  const chart = items.find((item) => item.key === 'insert-chart')!;
+  expect(chart.disabled).toBe(true);
+  expect(chart.children).toBeUndefined();
 });

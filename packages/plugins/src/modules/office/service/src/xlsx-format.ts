@@ -3882,10 +3882,16 @@ export class XlsxFormatEngine {
         command.type === 'insertChart' ||
         command.type === 'moveChart' ||
         command.type === 'deleteChart';
+      // Merge patches preserve chart parts and drawing anchors. Tables still
+      // require separate range checks before their cells can be merged safely.
+      const chartMerge =
+        (command.type === 'mergeCells' || command.type === 'unmergeCells') &&
+        tableOrChartOnly &&
+        !archive.names().some((name) => name.startsWith('xl/tables/'));
       if (
         safety.protected ||
         archive.has('xl/calcChain.xml') ||
-        (safety.packageConstraint && !(tableOrChartOnly && tableEdit))
+        (safety.packageConstraint && !(tableOrChartOnly && tableEdit) && !chartMerge)
       )
         throw new OfficeError(
           'operationUnsupported',

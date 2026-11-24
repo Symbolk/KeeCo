@@ -1860,6 +1860,54 @@ describe('XLSX worksheet structure edits', () => {
     }
   );
 
+  test('merges and unmerges cells in a chart workbook without changing chart parts', () => {
+    const engine = new XlsxFormatEngine();
+    const filled = engine.apply(engine.create('Chart').document, [
+      {
+        type: 'setRangeValues',
+        sheetId: 's1',
+        range: 'A2:B3',
+        values: [
+          ['Item', 'Count'],
+          ['A', 10]
+        ]
+      }
+    ]);
+    const charted = engine.apply(filled.document, [
+      { type: 'insertChart', sheetId: 's1', range: 'A2:B3', chartType: 'column' }
+    ]);
+    const merged = engine.apply(charted.document, [
+      { type: 'mergeCells', sheetId: 's1', range: 'D10:E10' }
+    ]);
+    expect(merged.metadata).toMatchObject({ sheets: [{ mergedCells: ['D10:E10'] }] });
+    const unmerged = engine.apply(merged.document, [
+      { type: 'unmergeCells', sheetId: 's1', range: 'D10:E10' }
+    ]);
+    expect(unmerged.metadata).toMatchObject({ sheets: [{ mergedCells: [] }] });
+    const original = new OoxmlPackage(charted.document);
+    for (const part of [
+      'xl/tables/table1.xml',
+      'xl/pivotTables/pivotTable1.xml',
+      'xl/externalLinks/externalLink1.xml',
+      'xl/calcChain.xml'
+    ]) {
+      const constrained = original.replaceParts({ [part]: bytes('<constraint/>') });
+      for (const type of ['mergeCells', 'unmergeCells']) {
+        expect(() =>
+          engine.apply(constrained, [{ type, sheetId: 's1', range: 'D10:E10' }])
+        ).toThrow(/protected or structured content/);
+      }
+    }
+    for (const result of [merged, unmerged]) {
+      const archive = new OoxmlPackage(result.document);
+      expect(archive.names()).toEqual(original.names());
+      for (const name of original.names()) {
+        if (name !== 'xl/worksheets/sheet1.xml')
+          expect(archive.part(name)).toEqual(original.part(name));
+      }
+    }
+  });
+
   test('moves only the requested chart and persists offsets without changing chart data', () => {
     const engine = new XlsxFormatEngine();
     const filled = engine.apply(engine.create('图表', 'briefing').document, [

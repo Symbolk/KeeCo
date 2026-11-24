@@ -93,7 +93,13 @@ import {
   OfficeInlineProposalReview,
   type OfficeInlineProposal
 } from './OfficeInlineProposalReview';
-import { sheetColumnName, sheetPaste, sheetRange, sheetReferenceRange } from './officeSheetEditing';
+import {
+  sheetColumnName,
+  sheetFormatPatch,
+  sheetPaste,
+  sheetRange,
+  sheetReferenceRange
+} from './officeSheetEditing';
 import { OfficeSheetTools } from './OfficeSheetTools';
 import { OfficeSheetFontTools } from './OfficeSheetFontTools';
 import { sheetCellPosition } from './officeSheetWindow';
@@ -2878,6 +2884,8 @@ export function OfficeSheetEditor({
   const [pendingSheetName, setPendingSheetName] = useState('');
   const [renamingSheet, setRenamingSheet] = useState<{ sheetId: string; name: string }>();
   const [renameError, setRenameError] = useState('');
+  /** Format painter: a copied cell style waiting to be applied to the next selection. */
+  const [sheetPainter, setSheetPainter] = useState<XlsxCellFormat>();
   const inspect = session.document?.result?.inspect;
   const xlsxCommands = session.capabilities?.formatCapabilities?.find(
     (item) => item.format === 'xlsx'
@@ -3166,6 +3174,24 @@ export function OfficeSheetEditor({
       }
     ]);
   };
+  const applySheetFormat = (target: string, patch: XlsxCellFormat) => {
+    if (styleLocked || cellLocked || !Object.keys(patch).length) return;
+    const property = Object.keys(patch).join(',');
+    if (target.includes(':')) {
+      session.stage(`range-format:${sheet.sheetId}:${target}:${property}`, [
+        { type: 'setRangeStyle', sheetId: sheet.sheetId, range: target, style: patch }
+      ]);
+      return;
+    }
+    session.stage(`cell-format:${sheet.sheetId}:${target}:${property}`, [
+      { ...patch, type: 'setCellStyle', sheetId: sheet.sheetId, cell: target }
+    ]);
+  };
+  const copySheetFormat = () => {
+    if (styleLocked || cellLocked) return;
+    const patch = sheetFormatPatch(cellFormat(activeCell)) as XlsxCellFormat;
+    setSheetPainter(Object.keys(patch).length ? patch : undefined);
+  };
   const numberFormat =
     format.numberFormat ??
     ({ 1: '0', 2: '0.00', 3: '#,##0', 4: '#,##0.00', 9: '0%', 10: '0.00%' }[
@@ -3316,6 +3342,23 @@ export function OfficeSheetEditor({
         onZoom={setSheetZoom}
         gridlines={gridlines}
         onToggleGridlines={toggleGridlines}
+        formatPainterAction={
+          <TextButton
+            type="text"
+            size="small"
+            aria-label={interfaceCopy('格式刷')}
+            aria-pressed={Boolean(sheetPainter)}
+            title={
+              sheetPainter
+                ? interfaceCopy('格式刷已开启 · 选择目标单元格应用，Esc 取消')
+                : interfaceCopy('格式刷 · 复制当前单元格格式，再单击目标单元格应用')
+            }
+            disabled={cellLocked || styleLocked}
+            onClick={() => (sheetPainter ? setSheetPainter(undefined) : copySheetFormat())}
+          >
+            <PaintRoller size={15} />
+          </TextButton>
+        }
         clearFormatAction={
           <TextButton
             type="text"
@@ -3992,6 +4035,17 @@ export function OfficeSheetEditor({
                             event.pointerType === 'touch'
                               ? undefined
                               : { pointerId: event.pointerId, anchor };
+                          // A copied style lands on the clicked cell or the
+                          // whole dragged range, then the painter switches off.
+                          if (sheetPainter) {
+                            selectCell(cell, event.shiftKey, anchor);
+                            const target = event.shiftKey
+                              ? (sheetReferenceRange(`${anchor}:${cell}`)?.address ?? cell)
+                              : cell;
+                            applySheetFormat(target, sheetPainter);
+                            setSheetPainter(undefined);
+                            return;
+                          }
                           selectCell(cell, event.shiftKey, anchor);
                         }}
                         onPointerEnter={(event) => {
@@ -4038,7 +4092,8 @@ export function OfficeSheetEditor({
                             beginCellEdit(activeCell, event.key);
                           } else if (event.key === 'Escape') {
                             event.preventDefault();
-                            selectCell(activeCell);
+                            if (sheetPainter) setSheetPainter(undefined);
+                            else selectCell(activeCell);
                           }
                         }}
                         colSpan={fullMerge ? merge.right - merge.left + 1 : undefined}

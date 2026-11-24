@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { sheetSortValues } from './officeSheetEditing';
+import { sheetFormatPatch, sheetSortValues } from './officeSheetEditing';
 
 function cells(values: Record<string, string>) {
   return new Map(
@@ -72,4 +72,40 @@ it('does nothing when the selected range is not fully loaded', () => {
   expect(
     sheetSortValues(cells({ A1: 'h', A2: '2' }), 's1', 'A1:A3', false, true)
   ).toBeUndefined();
+});
+
+it('copies the visible cell format into an engine patch and drops defaults', () => {
+  expect(
+    sheetFormatPatch({
+      bold: true,
+      italic: false,
+      underline: false,
+      fontSizePt: 14,
+      fontName: '',
+      textColor: '#ff0000',
+      fillColor: 'transparent',
+      align: 'center',
+      vertical: 'bottom',
+      border: '',
+      wrapText: false
+    })
+  ).toEqual({
+    bold: true,
+    italic: false,
+    underline: false,
+    fontSizePt: 14,
+    textColor: '#ff0000',
+    align: 'center',
+    vertical: 'bottom',
+    wrapText: false
+  });
+});
+
+it('translates a built-in number-format id back into its format code', () => {
+  expect(sheetFormatPatch({ numberFormatId: 4 })).toEqual({ numberFormat: '#,##0.00' });
+  expect(sheetFormatPatch({ numberFormatId: 10 })).toEqual({ numberFormat: '0.00%' });
+  expect(sheetFormatPatch({ numberFormat: 'yyyy-mm-dd' })).toEqual({
+    numberFormat: 'yyyy-mm-dd'
+  });
+  expect(sheetFormatPatch({ numberFormatId: 0 })).toEqual({});
 });

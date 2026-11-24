@@ -99,6 +99,48 @@ export function sheetPaste(
 
 type SortableCell = { value?: string; rawValue?: string; formula?: string };
 
+/** Built-in number formats arrive as ids; the format painter writes the code back. */
+const SHEET_NUMBER_FORMATS: Record<number, string> = {
+  1: '0',
+  2: '0.00',
+  3: '#,##0',
+  4: '#,##0.00',
+  9: '0%',
+  10: '0.00%'
+};
+const SHEET_FORMAT_FIELDS = [
+  'bold',
+  'italic',
+  'underline',
+  'strike',
+  'wrapText',
+  'fontSizePt',
+  'fontName',
+  'textColor',
+  'fillColor',
+  'align',
+  'vertical',
+  'border',
+  'styleName'
+] as const;
+
+/** Copy a cell's visible format into a patch the engine accepts; empty and
+ * default values are dropped so the painter only writes what it can see. */
+export function sheetFormatPatch(source: Record<string, unknown>): Record<string, unknown> {
+  const patch: Record<string, unknown> = {};
+  for (const key of SHEET_FORMAT_FIELDS) {
+    const value = source[key];
+    if (value !== undefined && value !== '' && value !== 'transparent')
+      Object.assign(patch, { [key]: value });
+  }
+  const numberFormat =
+    typeof source.numberFormat === 'string'
+      ? source.numberFormat
+      : (SHEET_NUMBER_FORMATS[Number(source.numberFormatId ?? 0)] ?? '');
+  if (numberFormat) patch.numberFormat = numberFormat;
+  return patch;
+}
+
 /**
  * Sorting is a client-side reordering: the selection's cells are read, sorted by
  * the first column (numbers before text, like Excel), and written back with one
@@ -128,7 +170,8 @@ export function sheetSortValues(
   const rows: string[][] = [];
   for (let row = first; row <= area.bottom; row += 1) {
     const values: string[] = [];
-    for (let column = area.left; column <= area.right; column += 1) values.push(textOf(row, column));
+    for (let column = area.left; column <= area.right; column += 1)
+      values.push(textOf(row, column));
     rows.push(values);
   }
   const numeric = (value: string) => {

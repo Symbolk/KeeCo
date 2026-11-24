@@ -10679,5 +10679,7 @@
   "正在读取附件…": "Reading attachment…",
   "柱形图": "Column chart",
   "{{v0}}%": "{{v0}}%",
-  "字符缩放 · {{v0}}%": "Character scale · {{v0}}%"
+  "字符缩放 · {{v0}}%": "Character scale · {{v0}}%",
+  "格式刷 · 复制当前单元格格式，再单击目标单元格应用": "Format painter · copy this cell’s format, then click a target cell",
+  "格式刷已开启 · 选择目标单元格应用，Esc 取消": "Format painter is on · pick a target cell, or press Esc to cancel"
 }

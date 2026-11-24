@@ -70,7 +70,8 @@ export function OfficeSheetTools({
   onZoom,
   gridlines,
   onToggleGridlines,
-  cellStyleAction
+  cellStyleAction,
+  formatPainterAction
 }: {
   formatActions?: ReactNode;
   clearFormatAction?: ReactNode;
@@ -86,6 +87,7 @@ export function OfficeSheetTools({
   gridlines?: boolean;
   onToggleGridlines?: () => void;
   cellStyleAction?: ReactNode;
+  formatPainterAction?: ReactNode;
   session: OfficeSession;
   sheet: XlsxSheet;
   activeCell: string;
@@ -501,7 +503,9 @@ export function OfficeSheetTools({
           onZoom={onZoom ?? (() => {})}
           zoomable={Boolean(onZoom)}
         />
-        <OfficePendingCommand label={interfaceCopy('格式刷')} icon={PaintRoller} compact />
+        {formatPainterAction ?? (
+          <OfficePendingCommand label={interfaceCopy('格式刷')} icon={PaintRoller} compact />
+        )}
         {clearFormatAction ?? (
           <OfficePendingCommand label={interfaceCopy('清除格式')} icon={Eraser} compact />
         )}

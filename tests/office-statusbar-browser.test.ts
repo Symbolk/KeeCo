@@ -201,7 +201,7 @@ test('PPT status bar stays one row at the container bottom across page zoom and 
   }
 }, 60000);
 
-test.each(['light'])(
+test.each(['light', 'dark'])(
   'sheet formula and range controls fit one status row in %s theme',
   async (mode) => {
     const context = await browser.newContext({ viewport: { width: 1365, height: 939 } });
@@ -281,7 +281,28 @@ test.each(['light'])(
       await page.setViewportSize({ width: 1365, height: 939 });
       expect(await page.getByRole('button', { name: '下一段', exact: true }).count()).toBe(0);
       await page.screenshot({ path: '.vitest/office-sheet-statusbar.png' });
-      await page.getByRole('button', { name: '导航', exact: true }).click();
+      const navigation = page.getByRole('button', { name: '导航', exact: true });
+      await page.mouse.move(0, 0);
+      const resting = await navigation.evaluate((el) => ({
+        color: getComputedStyle(el).color,
+        background: getComputedStyle(el).backgroundColor
+      }));
+      await navigation.hover();
+      await expect
+        .poll(() => navigation.evaluate((el) => getComputedStyle(el).backgroundColor))
+        .not.toBe(resting.background);
+      const highlighted = await navigation.evaluate((el) => ({
+        color: getComputedStyle(el).color,
+        shadow: getComputedStyle(el).boxShadow
+      }));
+      expect(highlighted.color).not.toBe(resting.color);
+      expect(highlighted.shadow).toBe('none');
+      await page.mouse.move(0, 0);
+      await navigation.focus();
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Shift+Tab');
+      expect(await navigation.evaluate((el) => getComputedStyle(el).boxShadow)).not.toBe('none');
+      await navigation.click();
       await page.getByRole('group', { name: '范围导航' }).waitFor();
       expect(await page.locator('.office-document-statusbar-row .office-grid-pages').count()).toBe(
         0
@@ -295,6 +316,23 @@ test.each(['light'])(
           1
         );
       }
+      const colors = await page.locator('.office-sheet-range-navigation').evaluate((element) => {
+        const range = element.querySelector('.office-grid-pages')!;
+        return {
+          text: getComputedStyle(element).color,
+          rangeText: getComputedStyle(range).color,
+          rangeBackground: getComputedStyle(range).backgroundColor,
+          button: getComputedStyle(element.querySelector('.office-sheet-range-down')!).color
+        };
+      });
+      expect(colors.rangeBackground).toBe('rgba(0, 0, 0, 0)');
+      expect(colors.rangeText).toBe(colors.text);
+      expect(colors.button).toBe(colors.text);
+      if (mode === 'dark') {
+        const rgb = colors.text.match(/\d+/g)!.slice(0, 3).map(Number);
+        expect(Math.min(...rgb)).toBeGreaterThan(200);
+      }
+
       await page.getByRole('button', { name: '下一段', exact: true }).hover();
       expect(await page.locator('.office-grid-pages strong').innerText()).toBe(
         '当前显示范围：A1:T50'

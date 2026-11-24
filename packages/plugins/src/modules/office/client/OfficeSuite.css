@@ -658,6 +658,7 @@
   display: grid;
   grid-template-columns: repeat(3, max-content);
   grid-template-areas: 'range range range' 'step step step' '. up .' 'left down right';
+  color: var(--ant-color-text, var(--keeco-color-text));
   gap: var(--keeco-space-1);
   justify-content: center;
 }
@@ -670,6 +671,8 @@
   gap: var(--keeco-space-2);
   padding: 0 0 var(--keeco-space-2);
   border: 0;
+  background: transparent;
+  color: inherit;
 }
 .office-sheet-range-navigation > header strong {
   font-size: inherit;
@@ -679,6 +682,9 @@
   grid-area: step;
   color: var(--ant-color-text-secondary, var(--keeco-color-text-secondary));
   text-align: center;
+}
+.office-sheet-range-navigation > button:not(:disabled) {
+  color: inherit;
 }
 .office-sheet-range-up {
   grid-area: up;

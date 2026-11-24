@@ -1,6 +1,7 @@
 import { useRetainedPortal } from '../../src/client/shared/hooks/useRetainedPortal';
 import { createRoot } from 'react-dom/client';
 import { App } from '../../src/client/components/basic';
+import { ConfigProvider, theme } from 'antd';
 import { setupI18n } from '../../src/client/shared/i18n';
 import { OfficeDocumentEditor } from '../../packages/plugins/src/modules/office/client/OfficeDocumentEditor';
 
@@ -32,11 +33,18 @@ function RetainedDocumentTabs() {
 }
 
 createRoot(document.getElementById('root')!).render(
-  <App>
-    <div className="files-workbench files-workbench-with-navigation">
-      <div className="files-workbench-content">
-        <RetainedDocumentTabs />
+  <ConfigProvider
+    theme={{
+      algorithm: location.search.includes('dark') ? theme.darkAlgorithm : theme.defaultAlgorithm,
+      cssVar: true
+    }}
+  >
+    <App>
+      <div className="files-workbench files-workbench-with-navigation">
+        <div className="files-workbench-content">
+          <RetainedDocumentTabs />
+        </div>
       </div>
-    </div>
-  </App>
+    </App>
+  </ConfigProvider>
 );

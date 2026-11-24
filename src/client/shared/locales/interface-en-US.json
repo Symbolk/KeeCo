@@ -10645,5 +10645,10 @@
   "在选区上启用筛选": "Apply a filter to the selection",
   "筛选 · 此功能暂未接入": "Filter · not connected yet",
   "{{v0}} {{v1}}": "{{v0}} {{v1}}",
-  "{{v0}} · 请先选择单元格": "{{v0}} · Select a cell first"
+  "{{v0}} · 请先选择单元格": "{{v0}} · Select a cell first",
+  "按逗号分列": "Split by comma",
+  "按制表符分列": "Split by tab",
+  "按分号分列": "Split by semicolon",
+  "按空格分列": "Split by space",
+  "按{{v0}}分列": "Split by {{v0}}"
 }

@@ -25,9 +25,12 @@ import { OfficePendingCommand } from './OfficeToolbarChrome';
 import type { OfficeCommand, XlsxSheet } from '@keeco/shared/api/types/office';
 import {
   sheetColumnName,
+  sheetDelimiters,
   sheetRange,
   sheetReferenceRange,
-  sheetSortValues
+  sheetSortValues,
+  sheetSplitValues,
+  type SheetDelimiter
 } from './officeSheetEditing';
 import type { OfficeSession } from './useOfficeSession';
 import { OfficeSuiteToolbar } from './OfficeSuiteToolbar';
@@ -208,6 +211,15 @@ export function OfficeSheetTools({
     if (!sorted) return;
     void session.run('transact', { commands: [sorted.command] });
   };
+  // Text to Columns reads the selection's leftmost column and writes the parts
+  // to its right, so the split needs loaded cells and the range writer only.
+  const splitDisabled = locked || !selected || !commands.includes('setRangeValues');
+  const splitColumn = (delimiter: SheetDelimiter) => {
+    if (splitDisabled || !selected) return;
+    const split = sheetSplitValues(cells, sheet.sheetId, selected.address, delimiter);
+    if (!split) return;
+    void session.run('transact', { commands: [split.command] });
+  };
   const actions = [
     {
       command: 'mergeCells',
@@ -380,9 +392,19 @@ export function OfficeSheetTools({
                       onClick: action.run
                     }))
                   },
+                  {
+                    key: 'split',
+                    label: interfaceCopy('分列'),
+                    disabled: splitDisabled,
+                    children: sheetDelimiters.map(([kind, label]) => ({
+                      key: `split:${kind}`,
+                      label: interfaceCopy('按{{v0}}分列', { v0: interfaceCopy(label) }),
+                      disabled: splitDisabled,
+                      onClick: () => splitColumn(kind)
+                    }))
+                  },
                   ...[
                     interfaceCopy('条件格式'),
-                    interfaceCopy('分列'),
                     interfaceCopy('分组'),
                     interfaceCopy('数据验证'),
                     interfaceCopy('下拉选项')
@@ -521,7 +543,10 @@ export function OfficeSheetTools({
                 <OfficeSheetMenuButton
                   label={interfaceCopy('数据')}
                   icon={ListFilter}
-                  items={officeSheetQuickDataItems(range)}
+                  items={officeSheetQuickDataItems(range, {
+                    run: splitColumn,
+                    disabled: splitDisabled
+                  })}
                 />
                 <OfficePendingCommand label={interfaceCopy('打印')} icon={Printer} compact />
               </div>

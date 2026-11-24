@@ -1,6 +1,11 @@
 import { interfaceCopy } from '@keeco/shared/interfaceCopy';
 import type { MenuProps } from '@keeco/components/basic';
-import { sheetColumnName, sheetRange } from './officeSheetEditing';
+import {
+  sheetColumnName,
+  sheetDelimiters,
+  sheetRange,
+  type SheetDelimiter
+} from './officeSheetEditing';
 
 type Items = NonNullable<MenuProps['items']>;
 /** Shift tall nested menus into the viewport instead of only flipping their anchor. */
@@ -183,21 +188,38 @@ export function officeSheetFreezeItems(
   }));
 }
 
-export function officeSheetQuickDataItems(range: string): Items {
+export function officeSheetQuickDataItems(
+  range: string,
+  split?: { run: (delimiter: SheetDelimiter) => void; disabled: boolean }
+): Items {
   const selected = sheetRange(range);
   const columns = selected
     ? `${sheetColumnName(selected.left)} - ${sheetColumnName(selected.right)}`
     : '';
   const rows = selected ? `${selected.top} - ${selected.bottom}` : '';
-  return pendingItems('quick-data', [
-    interfaceCopy('数据验证'),
-    interfaceCopy('条件格式'),
-    interfaceCopy('分列'),
-    interfaceCopy('将 [{{v0}}] 列分为一组', { v0: columns }),
-    interfaceCopy('取消 [{{v0}}] 列分组', { v0: columns }),
-    interfaceCopy('将 [{{v0}}] 行分为一组', { v0: rows }),
-    interfaceCopy('取消 [{{v0}}] 行分组', { v0: rows })
-  ]);
+  const splitEntry = split
+    ? {
+        key: 'quick-data:split',
+        label: interfaceCopy('分列'),
+        disabled: split.disabled,
+        children: sheetDelimiters.map(([kind, label]) => ({
+          key: `quick-data:split:${kind}`,
+          label: interfaceCopy('按{{v0}}分列', { v0: interfaceCopy(label) }),
+          disabled: split.disabled,
+          onClick: () => split.run(kind)
+        }))
+      }
+    : pending('quick-data:split', interfaceCopy('分列'));
+  return [
+    ...pendingItems('quick-data', [interfaceCopy('数据验证'), interfaceCopy('条件格式')]),
+    splitEntry,
+    ...pendingItems('quick-data', [
+      interfaceCopy('将 [{{v0}}] 列分为一组', { v0: columns }),
+      interfaceCopy('取消 [{{v0}}] 列分组', { v0: columns }),
+      interfaceCopy('将 [{{v0}}] 行分为一组', { v0: rows }),
+      interfaceCopy('取消 [{{v0}}] 行分组', { v0: rows })
+    ])
+  ];
 }
 
 export type SheetResizeKind = 'row' | 'column' | 'defaultWidth';

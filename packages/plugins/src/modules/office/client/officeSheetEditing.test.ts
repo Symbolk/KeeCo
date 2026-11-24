@@ -7,7 +7,8 @@ import {
   sheetAutoColumnWidths,
   sheetSortValues,
   sheetNumberFormatOptions,
-  sheetReplaceValues
+  sheetReplaceValues,
+  sheetAutoRowHeights
 } from './officeSheetEditing';
 
 function cells(values: Record<string, string>) {
@@ -381,4 +382,35 @@ it('skips formula cells and reports nothing when no cell matches', () => {
   expect(replaced?.values).toEqual({ 'cell:s1:A2': 'pear pie' });
   expect(sheetReplaceValues(cells({ A1: 'pear' }), 's1', 'apple', 'x')).toBeUndefined();
   expect(sheetReplaceValues(cells({ A1: 'apple' }), 's1', '  ', 'x')).toBeUndefined();
+});
+
+it('fits rows to the text they wrap into at the current column width', () => {
+  const heights = sheetAutoRowHeights(
+    cells({ A1: '短', A2: '这是一段很长的中文文字需要换行', A3: 'line one\nline two\nline three' }),
+    { left: 1, right: 1, top: 1, bottom: 3 },
+    { A: 10 }
+  );
+  // A single short value needs no change; wrapped and multi-line rows grow.
+  expect(heights).toEqual([
+    { row: 2, height: 45 },
+    { row: 3, height: 45 }
+  ]);
+});
+
+it('leaves rows alone when they are not loaded or fit on one line', () => {
+  expect(sheetAutoRowHeights(cells({}), { left: 1, right: 1, top: 1, bottom: 2 })).toEqual([]);
+  expect(
+    sheetAutoRowHeights(cells({ A1: 'abc' }), { left: 1, right: 1, top: 1, bottom: 1 }, { A: 20 })
+  ).toEqual([]);
+});
+
+it('falls back to the default column width when the sheet does not report one', () => {
+  const heights = sheetAutoRowHeights(cells({ A1: 'x'.repeat(20) }), {
+    left: 1,
+    right: 1,
+    top: 1,
+    bottom: 1
+  });
+  // 20 characters over the 8.43 default wraps into three lines.
+  expect(heights).toEqual([{ row: 1, height: 45 }]);
 });

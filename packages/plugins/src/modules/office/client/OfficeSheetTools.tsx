@@ -27,6 +27,7 @@ import { OfficePendingCommand } from './OfficeToolbarChrome';
 import type { OfficeCommand, XlsxCellFormat, XlsxSheet } from '@keeco/shared/api/types/office';
 import {
   sheetAutoColumnWidths,
+  sheetAutoRowHeights,
   sheetColumnName,
   sheetDelimiters,
   sheetRange,
@@ -266,22 +267,28 @@ export function OfficeSheetTools({
   };
   // Auto width writes one command per column; every other resize opens the
   // size dialog so the reader can enter an exact value.
+  // Automatic sizing measures the loaded text instead of asking the reader for
+  // a number, so these run at once; the exact-value kinds open the dialog.
   const runResize = (kind: SheetResizeKind) => {
-    if (kind !== 'autoWidth') {
+    if (kind !== 'autoWidth' && kind !== 'autoHeight' && kind !== 'autoBoth') {
       setResize(kind);
       return;
     }
-    if (!selected || locked || !commands.includes('setColumnWidth')) return;
-    const widths = sheetAutoColumnWidths(cells, selected);
-    if (!widths.length) return;
-    void session.run('transact', {
-      commands: widths.map(({ column, width }) => ({
-        type: 'setColumnWidth' as const,
-        sheetId: sheet.sheetId,
-        column,
-        width
-      }))
-    });
+    if (!selected || locked) return;
+    const batch: OfficeCommand[] = [];
+    const wantsWidth = kind !== 'autoHeight' && commands.includes('setColumnWidth');
+    const wantsHeight = kind !== 'autoWidth' && commands.includes('setRowHeight');
+    const widths = wantsWidth ? sheetAutoColumnWidths(cells, selected) : [];
+    for (const { column, width } of widths)
+      batch.push({ type: 'setColumnWidth', sheetId: sheet.sheetId, column, width });
+    // 自动调整先算列宽，行高再按算好的宽度折行，避免用旧宽度量出多余行数。
+    const measured = { ...(sheet.columnWidths ?? {}) };
+    for (const { column, width } of widths) measured[column] = width;
+    if (wantsHeight)
+      for (const { row, height } of sheetAutoRowHeights(cells, selected, measured))
+        batch.push({ type: 'setRowHeight', sheetId: sheet.sheetId, row, height });
+    if (!batch.length) return;
+    void session.run('transact', { commands: batch });
   };
   const sortOptionDisabled =
     locked || !selected || selected.top === selected.bottom || !commands.includes('setRangeValues');

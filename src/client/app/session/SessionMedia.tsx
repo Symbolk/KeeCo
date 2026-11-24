@@ -19,10 +19,7 @@ import { formatByteSize, resourceTypeLabel } from '../../shared/domain/artifactP
 import { interfaceCopy as copy } from '../../shared/interfaceCopy';
 import { getAgentAttachment, readAgentAttachmentBlob } from '../../shared/api/agentAttachments';
 import { hasMobileNativeCarrier } from '../../shared/api/mobileNativeTransport';
-import {
-  mobileDeviceCapabilities,
-  performMobileDeviceAction
-} from '../../shared/api/mobileDevice';
+import { mobileDeviceCapabilities, performMobileDeviceAction } from '../../shared/api/mobileDevice';
 import { useRemoteSession } from './SessionAccess';
 import { createRemoteSessionAttachments } from './remoteSessionAttachments';
 import './sessionMedia.css';
@@ -46,7 +43,8 @@ export function attachmentLinkId(href?: string) {
 const nativeAttachments = {
   get: getAgentAttachment,
   readBlob: readAgentAttachmentBlob,
-  download: (id: string) => performMobileDeviceAction('file.export', { attachmentId: id })
+  download: (id: string) => performMobileDeviceAction('file.export', { attachmentId: id }),
+  savePhoto: (id: string) => performMobileDeviceAction('photo.save', { attachmentId: id })
 };
 
 export function useMediaTransport() {
@@ -152,6 +150,7 @@ export function AttachmentDownload({
 /** Save a viewed image to the phone album. Only offered when the native bridge
  * reports photo.save; the bytes never leave the authorized attachment flow. */
 export function PhotoSave({ id, children }: { id: string; children?: ReactNode }) {
+  const transport = useMediaTransport();
   const [available, setAvailable] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -178,7 +177,7 @@ export function PhotoSave({ id, children }: { id: string; children?: ReactNode }
           setBusy(true);
           setError('');
           try {
-            await performMobileDeviceAction('photo.save', { attachmentId: id });
+            await transport?.savePhoto(id);
           } catch (reason) {
             setError(reason instanceof Error ? reason.message : copy('保存失败'));
           } finally {

@@ -55,7 +55,24 @@ export function officeSheetInsertItems(
         children: chartTypes.map(([type, label]) => ({
           key: `insert-chart:${type}`,
           label: interfaceCopy(label),
-          onClick: () => insertChart(type)
+          disabled:
+            !selected ||
+            selected.bottom <= selected.top ||
+            selected.right <= selected.left ||
+            (type === 'pie' && selected.right - selected.left !== 1),
+          title:
+            type === 'pie' && selected && selected.right - selected.left !== 1
+              ? interfaceCopy('饼图需要一列分类和一列数值')
+              : undefined,
+          onClick: () => {
+            if (
+              selected &&
+              selected.bottom > selected.top &&
+              selected.right > selected.left &&
+              (type !== 'pie' || selected.right - selected.left === 1)
+            )
+              insertChart(type);
+          }
         }))
       }
     : pending('insert-chart', interfaceCopy('图表'));
@@ -337,7 +354,12 @@ export function officeSheetViewItems(
   resizeDisabled: SheetResizeDisabled = false,
   zoom?: { current?: number; onZoom?: (zoom: number) => void },
   grid?: { gridlines?: boolean; onToggleGridlines?: () => void },
-  hideColumns?: { hidden: boolean; onToggle: () => void; disabled?: boolean }
+  hideColumns?: {
+    hidden: boolean;
+    onToggle: () => void;
+    disabled?: boolean;
+    onShowAll?: () => void;
+  }
 ): Items {
   const gridlines = grid?.gridlines;
   const onToggleGridlines = grid?.onToggleGridlines;
@@ -378,6 +400,12 @@ export function officeSheetViewItems(
           : undefined;
       },
       onClick: () => hideColumns?.onToggle()
+    },
+    {
+      key: 'view-show-columns',
+      label: interfaceCopy('显示此区域的隐藏列'),
+      disabled: !hideColumns?.onShowAll,
+      onClick: hideColumns?.onShowAll
     },
     {
       key: 'view-zoom',

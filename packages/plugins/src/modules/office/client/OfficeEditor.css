@@ -1432,7 +1432,7 @@
 }
 .office-sheet-rename-error {
   margin: 8px 0 0;
-  color: #cf1322;
+  color: var(--keeco-color-error);
   font-size: 12px;
 }
 .office-annotation-popover {

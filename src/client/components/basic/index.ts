@@ -115,3 +115,5 @@ export { DateTimePicker } from './DateTimePicker';
 export { EditableText, NonEditableInline } from './EditableText';
 
 export { BrandLogoAvatar } from './BrandLogoAvatar';
+
+export { DocumentCellInput } from './DocumentCellInput';

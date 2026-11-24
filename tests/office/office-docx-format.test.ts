@@ -848,3 +848,17 @@ describe('Word format computation', () => {
     expect(engine.inspect(written.document).metadata['styleParts']).toEqual(before);
   });
 });
+
+test('adds text columns inside a self-closing section exactly once', () => {
+  const engine = new DocxFormatEngine();
+  const source = zipFromParts({
+    'word/document.xml': bytes(
+      `<w:document xmlns:w="${WORD}"><w:body><w:p/><w:sectPr/></w:body></w:document>`
+    )
+  });
+  const result = engine.apply(source, [{ type: 'setPageLayout', pageLayout: { columns: 2 } }]);
+  const xml = new TextDecoder().decode(new OoxmlPackage(result.document).part('word/document.xml'));
+  expect(xml.match(/<w:cols\b/g)).toHaveLength(1);
+  expect(xml).toMatch(/<w:sectPr>.*<w:cols w:num="2"\/><\/w:sectPr>/);
+  expect(engine.inspect(result.document).metadata).toMatchObject({ pageLayout: { columns: 2 } });
+});

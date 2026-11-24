@@ -156,5 +156,5 @@
 }
 .office-sheet-find [role='status'] {
   font-size: 12px;
-  color: var(--app-text-secondary, #677487);
+  color: var(--keeco-color-text-secondary);
 }

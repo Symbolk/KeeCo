@@ -1,3 +1,4 @@
+import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Button as TextButton, Dropdown } from '@keeco/components/basic';
@@ -104,6 +105,7 @@ export function OfficeSheetTools({
   useInterfaceLanguage();
   const [toolbarHidden, setToolbarHidden] = useState(false);
   const [resize, setResize] = useState<SheetResizeKind>();
+  const [splitError, setSplitError] = useState('');
   const active = useContext(OfficeViewActive);
   const toolbarRef = useRef<HTMLDivElement>(null);
   const [toolbarWidth, setToolbarWidth] = useState(0);
@@ -270,10 +272,15 @@ export function OfficeSheetTools({
   };
   // A chart needs at least a 2×2 block: a category column plus one value column.
   const chartDisabled = Boolean(
-    locked || !selected || !commands.includes('insertChart') || selected.top === selected.bottom
+    locked ||
+    !selected ||
+    !commands.includes('insertChart') ||
+    selected.top === selected.bottom ||
+    selected.left === selected.right
   );
   const insertChart = (chartType: SheetChartType) => {
-    if (chartDisabled || !selected) return;
+    if (chartDisabled || !selected || (chartType === 'pie' && selected.right - selected.left !== 1))
+      return;
     void session.run('transact', {
       commands: [
         { type: 'insertChart', sheetId: sheet.sheetId, range: selected.address, chartType }
@@ -325,8 +332,20 @@ export function OfficeSheetTools({
   const splitDisabled = locked || !selected || !commands.includes('setRangeValues');
   const splitColumn = (delimiter: SheetDelimiter) => {
     if (splitDisabled || !selected) return;
-    const split = sheetSplitValues(cells, sheet.sheetId, selected.address, delimiter);
-    if (!split) return;
+    const window = sheet.window;
+    const loadedRange = window
+      ? `${sheetColumnName(window.columnStart)}${window.rowStart}:${sheetColumnName(window.columnStart + window.columnCount - 1)}${window.rowStart + window.rowCount - 1}`
+      : session.document?.result?.inspect?.partial
+        ? undefined
+        : 'A1:AN500';
+    const split = sheetSplitValues(cells, sheet.sheetId, selected.address, delimiter, loadedRange);
+    if (!split) {
+      setSplitError(
+        interfaceCopy('无法分列：请选择完整加载且不含公式的文字列，并确保右侧目标区域为空。')
+      );
+      return;
+    }
+    setSplitError('');
     void session.run('transact', { commands: [split.command] });
   };
   const actions = [
@@ -565,6 +584,19 @@ export function OfficeSheetTools({
                   selected
                     ? {
                         hidden: officeSheetRangeHidden(selected.address, hiddenColumns),
+                        onShowAll:
+                          !locked && commands.includes('setColumnHidden') && hiddenColumns.length
+                            ? () => {
+                                void session.run('transact', {
+                                  commands: hiddenColumns.map((column) => ({
+                                    type: 'setColumnHidden',
+                                    sheetId: sheet.sheetId,
+                                    column,
+                                    hidden: false
+                                  }))
+                                });
+                              }
+                            : undefined,
                         onToggle: hideColumns,
                         disabled: hideColumnsDisabled
                       }
@@ -717,6 +749,11 @@ export function OfficeSheetTools({
           <ChevronDown size={14} />
         </TextButton>
       </div>
+      {splitError ? (
+        <StatusNotice as="p" tone="error" role="alert">
+          {splitError}
+        </StatusNotice>
+      ) : null}
       {resize && selected ? (
         <OfficeSheetSizeDialog
           kind={resize}

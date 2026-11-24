@@ -1175,15 +1175,21 @@ function patchColumnHidden(
   let markup = '';
   let column = columns.left;
   for (const range of ranges) {
-    if (range.max < column) {
+    if (range.max < columns.left) {
       markup += columnMarkup(range.element, {});
       continue;
+    }
+    // Emit missing default columns before the next explicit column range.
+    if (column <= columns.right && range.min > column) {
+      const end = Math.min(columns.right, range.min - 1);
+      markup += hiddenCol(column, end);
+      column = end + 1;
     }
     if (range.min > columns.right) {
       markup += columnMarkup(range.element, {});
       continue;
     }
-    const before = Math.max(range.min, column);
+    const before = Math.max(range.min, columns.left);
     const after = Math.min(range.max, columns.right);
     if (before > range.min)
       markup += columnMarkup(range.element, { min: String(range.min), max: String(before - 1) });

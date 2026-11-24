@@ -1,4 +1,4 @@
-import type { OfficeCommand } from '@keeco/shared/api/types/office';
+import type { OfficeCommand, XlsxCellFormat } from '@keeco/shared/api/types/office';
 import { sheetCellPosition } from './officeSheetWindow';
 
 export function sheetColumnName(column: number): string {
@@ -97,7 +97,14 @@ export function sheetPaste(
   };
 }
 
-type SortableCell = { value?: string; rawValue?: string; formula?: string };
+type SortableCell = {
+  value?: string;
+  rawValue?: string;
+  displayValue?: string;
+  formula?: string;
+  truncated?: boolean;
+  calculation?: string;
+};
 
 /** Built-in number formats arrive as ids; the format painter writes the code back. */
 const SHEET_NUMBER_FORMATS: Record<number, string> = {
@@ -114,6 +121,7 @@ const SHEET_FORMAT_FIELDS = [
   'underline',
   'strike',
   'wrapText',
+  'textRotation',
   'fontSizePt',
   'fontName',
   'textColor',
@@ -126,7 +134,9 @@ const SHEET_FORMAT_FIELDS = [
 
 /** Copy a cell's visible format into a patch the engine accepts; empty and
  * default values are dropped so the painter only writes what it can see. */
-export function sheetFormatPatch(source: Record<string, unknown>): Record<string, unknown> {
+export function sheetFormatPatch(
+  source: XlsxCellFormat | Record<string, unknown>
+): Record<string, unknown> {
   const patch: Record<string, unknown> = {};
   for (const key of SHEET_FORMAT_FIELDS) {
     const value = source[key];
@@ -167,7 +177,10 @@ export function sheetAutoColumnWidths(
     for (let row = range.top; row <= range.bottom; row += 1) {
       const cell = cells.get(`${sheetColumnName(column)}${row}`);
       if (!cell) continue;
-      const text = cell.formula ? `=${cell.formula}` : (cell.value ?? cell.rawValue ?? '');
+      const text =
+        cell.calculation === 'deferred'
+          ? '待重算'
+          : (cell.displayValue ?? cell.value ?? cell.rawValue ?? '');
       widest = Math.max(widest, sheetTextWidth(text));
     }
     if (!widest) continue;
@@ -322,24 +335,48 @@ export function sheetSplitValues(
   cells: Map<string, SortableCell>,
   sheetId: string,
   range: string,
-  delimiter: SheetDelimiter
+  delimiter: SheetDelimiter,
+  loadedRange?: string
 ): { command: OfficeCommand; values: Record<string, string>; range: string } | undefined {
   const area = sheetRange(range);
   if (!area) return;
+  const loaded = loadedRange ? sheetReferenceRange(loadedRange) : undefined;
+  const known = (row: number, column: number) =>
+    cells.has(`${sheetColumnName(column)}${row}`) ||
+    Boolean(
+      loaded &&
+      row >= loaded.top &&
+      row <= loaded.bottom &&
+      column >= loaded.left &&
+      column <= loaded.right
+    );
   const separator = SHEET_DELIMITERS[delimiter];
   const rows: string[][] = [];
   let width = 0;
   for (let row = area.top; row <= area.bottom; row += 1) {
     const cell = cells.get(`${sheetColumnName(area.left)}${row}`);
-    // A formula is a computed value, not text to split.
-    const text = cell?.formula ? '' : (cell?.value ?? cell?.rawValue ?? '');
+    if (!known(row, area.left) || cell?.formula || cell?.truncated) return;
+    const text = cell?.rawValue ?? cell?.value ?? '';
     const parts = text.split(separator);
     width = Math.max(width, parts.length);
     rows.push(parts);
   }
   if (width < 2) return;
   const right = area.left + width - 1;
-  if (right > 16384) return;
+  if (right > 16384 || width * rows.length > 5000) return;
+  // Never treat an unloaded destination as empty or overwrite adjacent data.
+  for (let row = area.top; row <= area.bottom; row += 1) {
+    for (let column = area.left + 1; column <= right; column += 1) {
+      const existing = cells.get(`${sheetColumnName(column)}${row}`);
+      if (
+        !known(row, column) ||
+        existing?.formula ||
+        existing?.truncated ||
+        (existing?.rawValue ?? existing?.value ?? existing?.displayValue ?? '') !== ''
+      )
+        return;
+    }
+  }
   const address = `${sheetColumnName(area.left)}${area.top}:${sheetColumnName(right)}${area.bottom}`;
   const values: Record<string, string> = {};
   const data = rows.map((parts, rowIndex) =>

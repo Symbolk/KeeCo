@@ -1,3 +1,5 @@
+import { DocumentCellInput } from '@keeco/components/basic';
+import { OfficeSheetCellText } from './OfficeSheetCellText';
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import {
@@ -2880,6 +2882,22 @@ export function OfficeSheetEditor({
   const rangeExtent = useRef<{ sheetId: string; range: string; cell: string } | undefined>(
     undefined
   );
+  const paintGesture = useRef<
+    { pointerId: number; target: string; patch: XlsxCellFormat } | undefined
+  >(undefined);
+  const finishPaint = useRef<() => void>(() => {});
+  useEffect(() => {
+    const up = () => finishPaint.current();
+    const cancel = () => {
+      paintGesture.current = undefined;
+    };
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', cancel);
+    return () => {
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', cancel);
+    };
+  }, []);
   const draggingCells = useRef<{ pointerId: number; anchor: string } | undefined>(undefined);
 
   const [addressError, setAddressError] = useState('');
@@ -2965,6 +2983,10 @@ export function OfficeSheetEditor({
     columnStart + 1,
     rows,
     columns
+  );
+  const hiddenColumns = new Set(sheetWindow.sheet?.hiddenColumns ?? sheet?.hiddenColumns ?? []);
+  const visibleColumns = Array.from({ length: columns }, (_, column) => column).filter(
+    (column) => !hiddenColumns.has(columnName(columnStart + column))
   );
   const sheetScrollRestored = useOfficeScrollRestore(
     gridScroll,
@@ -3072,8 +3094,31 @@ export function OfficeSheetEditor({
     editingCell,
     gridFocusRevision
   ]);
+  const hiddenColumnKey = [...hiddenColumns].join(',');
+  useEffect(() => {
+    if (!active || !sheet) return;
+    const position = sheetCellPosition(activeCell);
+    if (!position || !hiddenColumns.has(sheetColumnName(position.column))) return;
+    let column = position.column;
+    while (column <= 16384 && hiddenColumns.has(sheetColumnName(column))) column++;
+    if (column > 16384) {
+      column = position.column;
+      while (column > 0 && hiddenColumns.has(sheetColumnName(column))) column--;
+    }
+    if (column < 1) return;
+    const next = `${sheetColumnName(column)}${position.row}`;
+    pendingGridFocus.current = next;
+    setGridFocusRevision((value) => value + 1);
+    setViewport({
+      activeCell: next,
+      selectedRange: next,
+      columnStart: Math.floor((column - 1) / 20) * 20
+    });
+  }, [active, sheet?.sheetId, activeCell, hiddenColumnKey]);
   useEffect(() => {
     draggingCells.current = undefined;
+    paintGesture.current = undefined;
+    setSheetPainter(undefined);
     setEditingCell(undefined);
   }, [active, sheet?.sheetId]);
   if (!sheet)
@@ -3192,6 +3237,14 @@ export function OfficeSheetEditor({
     session.stage(`cell-format:${sheet.sheetId}:${target}:${property}`, [
       { ...patch, type: 'setCellStyle', sheetId: sheet.sheetId, cell: target }
     ]);
+  };
+  finishPaint.current = () => {
+    const gesture = paintGesture.current;
+    paintGesture.current = undefined;
+    draggingCells.current = undefined;
+    if (!gesture || !active) return;
+    applySheetFormat(gesture.target, gesture.patch);
+    setSheetPainter(undefined);
   };
   const copySheetFormat = () => {
     if (styleLocked || cellLocked) return;
@@ -3331,7 +3384,7 @@ export function OfficeSheetEditor({
         (rowDelta && merge ? (rowDelta > 0 ? merge.bottom : merge.top) : position.row) + rowDelta
       )
     );
-    const column = Math.max(
+    let column = Math.max(
       1,
       Math.min(
         16384,
@@ -3339,6 +3392,10 @@ export function OfficeSheetEditor({
           columnDelta
       )
     );
+    const direction = columnDelta || 1;
+    while (hiddenColumns.has(sheetColumnName(column)) && column >= 1 && column <= 16384)
+      column += direction;
+    if (column < 1 || column > 16384) return;
     selectCell(`${sheetColumnName(column)}${row}`, extend);
   };
   const findAction = (
@@ -3370,9 +3427,9 @@ export function OfficeSheetEditor({
               if (event.key === 'Escape') setFindOpen(false);
             }}
           />
-          <Button type="text" size="small" htmlType="submit" disabled={!findText.trim()}>
+          <TextButton type="text" size="small" htmlType="submit" disabled={!findText.trim()}>
             {interfaceCopy('查找下一个')}
-          </Button>
+          </TextButton>
           {findMessage ? <span role="status">{findMessage}</span> : null}
         </form>
       }
@@ -3390,6 +3447,13 @@ export function OfficeSheetEditor({
   return (
     <div
       className="office-grid-editor office-content-surface"
+      onKeyDownCapture={(event) => {
+        if (event.key === 'Escape' && sheetPainter) {
+          event.preventDefault();
+          paintGesture.current = undefined;
+          setSheetPainter(undefined);
+        }
+      }}
       ref={gridRoot}
       data-office-sheet={sheet?.sheetId}
     >
@@ -3933,10 +3997,9 @@ export function OfficeSheetEditor({
         ref={gridScroll}
         tabIndex={-1}
         className="office-grid-scroll"
-        onPointerUp={() => {
-          draggingCells.current = undefined;
-        }}
+        onPointerUp={() => finishPaint.current()}
         onPointerCancel={() => {
+          paintGesture.current = undefined;
           draggingCells.current = undefined;
         }}
         onPointerLeave={(event) => {
@@ -3981,7 +4044,7 @@ export function OfficeSheetEditor({
         >
           <colgroup>
             <col style={{ width: 44 }} />
-            {Array.from({ length: columns }, (_, column) => (
+            {visibleColumns.map((column) => (
               <col
                 key={column}
                 style={{
@@ -3999,7 +4062,7 @@ export function OfficeSheetEditor({
             <tr>
               <th />
               <>
-                {Array.from({ length: columns }, (_, column) => (
+                {visibleColumns.map((column) => (
                   <th key={column} scope="col">
                     {columnName(columnStart + column)}
                   </th>
@@ -4031,7 +4094,7 @@ export function OfficeSheetEditor({
                   }}
                 >
                   <th scope="row">{row}</th>
-                  {Array.from({ length: columns }, (_, column) => {
+                  {visibleColumns.map((column) => {
                     const cell = `${columnName(columnStart + column)}${row}`,
                       value = cells.get(cell);
                     const style = cellFormat(cell);
@@ -4043,14 +4106,33 @@ export function OfficeSheetEditor({
                       merge.right <= columnStart + columns &&
                       merge.top > start &&
                       merge.bottom <= start + rows;
-                    if (fullMerge && (row !== merge.top || columnStart + column + 1 !== merge.left))
-                      return null;
+                    const mergeColumns = fullMerge
+                      ? visibleColumns.filter(
+                          (c) =>
+                            columnStart + c + 1 >= merge.left && columnStart + c + 1 <= merge.right
+                        )
+                      : [];
+                    if (fullMerge && (row !== merge.top || column !== mergeColumns[0])) return null;
                     const multiline = Boolean(
                       style.wrapText ||
                       /[\r\n]/.test(valueOf(cell)) ||
                       (editingCell?.cell === cell && /[\r\n]/.test(editingCell.before))
                     );
-                    const CellInput = multiline ? 'textarea' : 'input';
+                    const rotating = Boolean(style.textRotation && editingCell?.cell !== cell);
+                    const displayValue =
+                      session.values[`cell:${sheet.sheetId}:${cell}`] ??
+                      (value?.calculation === 'deferred'
+                        ? '待重算'
+                        : (value?.displayValue ?? value?.value ?? ''));
+                    const textStyle: CSSProperties = {
+                      fontWeight: style.bold ? 700 : 400,
+                      fontStyle: style.italic ? 'italic' : 'normal',
+                      textDecoration: style.underline ? 'underline' : undefined,
+                      fontFamily: style.fontName,
+                      fontSize: style.fontSizePt ? `${style.fontSizePt}pt` : undefined,
+                      color: style.textColor,
+                      textAlign: style.align as CSSProperties['textAlign']
+                    };
                     return (
                       <td
                         key={cell}
@@ -4098,16 +4180,14 @@ export function OfficeSheetEditor({
                             event.pointerType === 'touch'
                               ? undefined
                               : { pointerId: event.pointerId, anchor };
-                          // A copied style lands on the clicked cell or the
-                          // whole dragged range, then the painter switches off.
                           if (sheetPainter) {
-                            selectCell(cell, event.shiftKey, anchor);
-                            const target = event.shiftKey
-                              ? (sheetReferenceRange(`${anchor}:${cell}`)?.address ?? cell)
-                              : cell;
-                            applySheetFormat(target, sheetPainter);
-                            setSheetPainter(undefined);
-                            return;
+                            paintGesture.current = {
+                              pointerId: event.pointerId,
+                              target: event.shiftKey
+                                ? (sheetReferenceRange(`${anchor}:${cell}`)?.address ?? cell)
+                                : cell,
+                              patch: sheetPainter
+                            };
                           }
                           selectCell(cell, event.shiftKey, anchor);
                         }}
@@ -4117,8 +4197,12 @@ export function OfficeSheetEditor({
                             draggingCells.current = undefined;
                             return;
                           }
-                          if (drag && event.pointerId === drag.pointerId)
+                          if (drag && event.pointerId === drag.pointerId) {
                             selectCell(cell, true, drag.anchor, false);
+                            if (paintGesture.current)
+                              paintGesture.current.target =
+                                sheetReferenceRange(`${drag.anchor}:${cell}`)?.address ?? cell;
+                          }
                         }}
                         onDoubleClick={(event) => {
                           if (!(event.target as HTMLElement).closest('button')) beginCellEdit(cell);
@@ -4155,11 +4239,13 @@ export function OfficeSheetEditor({
                             beginCellEdit(activeCell, event.key);
                           } else if (event.key === 'Escape') {
                             event.preventDefault();
-                            if (sheetPainter) setSheetPainter(undefined);
-                            else selectCell(activeCell);
+                            if (sheetPainter) {
+                              setSheetPainter(undefined);
+                              paintGesture.current = undefined;
+                            } else selectCell(activeCell);
                           }
                         }}
-                        colSpan={fullMerge ? merge.right - merge.left + 1 : undefined}
+                        colSpan={fullMerge ? mergeColumns.length : undefined}
                         rowSpan={fullMerge ? merge.bottom - merge.top + 1 : undefined}
                         data-in-range={inRange(cell) || undefined}
                         className={`${activeCell === cell ? 'is-active' : ''}${
@@ -4181,7 +4267,16 @@ export function OfficeSheetEditor({
                             proposal={inlineProposal}
                           />
                         ) : null}
-                        <CellInput
+                        {rotating ? (
+                          <OfficeSheetCellText
+                            text={displayValue}
+                            rotation={style.textRotation!}
+                            style={textStyle}
+                          />
+                        ) : null}
+                        <DocumentCellInput
+                          multiline={multiline}
+                          hidden={rotating}
                           data-cell={cell}
                           tabIndex={-1}
                           readOnly={
@@ -4203,15 +4298,7 @@ export function OfficeSheetEditor({
                               ? `=${value.formula}${value.calculation === 'deferred' ? ' · 结果待重算' : ''}`
                               : undefined
                           }
-                          style={{
-                            fontWeight: style.bold ? 700 : 400,
-                            fontStyle: style.italic ? 'italic' : 'normal',
-                            textDecoration: style.underline ? 'underline' : undefined,
-                            fontFamily: style.fontName,
-                            fontSize: style.fontSizePt ? `${style.fontSizePt}pt` : undefined,
-                            color: style.textColor,
-                            textAlign: style.align as CSSProperties['textAlign']
-                          }}
+                          style={rotating ? { ...textStyle, display: 'none' } : textStyle}
                           onFocus={() => {
                             // Only F2/double-click/programmatic editing focuses the inner input.
                             if (editingCell?.cell !== cell || editingCell.sheetId !== sheet.sheetId)
@@ -4462,9 +4549,9 @@ export function OfficeSheetEditor({
             />
           </label>
           {renameError ? (
-            <p className="office-sheet-rename-error" role="alert">
+            <StatusNotice as="p" tone="error" className="office-sheet-rename-error" role="alert">
               {renameError}
-            </p>
+            </StatusNotice>
           ) : null}
         </Modal>
       ) : null}

@@ -1130,17 +1130,17 @@ function validRunStyleFields(command: Record<string, unknown>): boolean {
   if (color !== undefined && !(typeof color === 'string' && /^#[0-9a-fA-F]{6}$/.test(color)))
     return false;
   const charSpacing = command['charSpacingPt'];
-  const validSpacing = (
+  const validSpacing =
     charSpacing === undefined ||
     (typeof charSpacing === 'number' &&
       Number.isFinite(charSpacing) &&
       charSpacing >= -10 &&
-      charSpacing <= 100)
-  );
+      charSpacing <= 100);
   const scale = command['characterScale'];
-  return validSpacing && (
-    scale === undefined ||
-    (typeof scale === 'number' && Number.isInteger(scale) && scale >= 1 && scale <= 600)
+  return (
+    validSpacing &&
+    (scale === undefined ||
+      (typeof scale === 'number' && Number.isInteger(scale) && scale >= 1 && scale <= 600))
   );
 }
 
@@ -2259,7 +2259,7 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
       patches.push({ start: offset, end: offset, bytes: encode(marginXml) });
     }
   }
-  if (layout.columns !== undefined) {
+  if (layout.columns !== undefined && documentPart[section.openEnd - 2] !== 47) {
     const cols = child(section, 'cols');
     if (cols)
       patches.push(...pageAttributePatches(documentPart, cols, { num: String(layout.columns) }));

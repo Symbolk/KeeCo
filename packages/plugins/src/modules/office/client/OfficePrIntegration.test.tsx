@@ -1,0 +1,139 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { OfficeSheetEditor } from './OfficeStructuredEditors';
+import { OfficeViewActive } from './officeViewState';
+import type { OfficeSession } from './useOfficeSession';
+import type { XlsxSheet } from '@keeco/shared/api/types/office';
+import { applyWordFormatChange, wordParagraphStyle } from './OfficeWordStyle';
+
+afterEach(cleanup);
+function mountSheet(extra: Partial<XlsxSheet> = {}) {
+  const session = {
+    document: {
+      documentId: 'integration-sheet',
+      version: 1,
+      format: 'xlsx',
+      digest: 'one',
+      result: {
+        inspect: {
+          kind: 'xlsx',
+          sheets: [
+            {
+              sheetId: 's1',
+              name: 'Sheet1',
+              rowCount: 5,
+              columnCount: 5,
+              cells: [
+                { cell: 'A1', value: 'source', format: { bold: true } },
+                { cell: 'C1', value: 'found' }
+              ],
+              window: { rowStart: 1, columnStart: 1, rowCount: 50, columnCount: 20 },
+              ...extra
+            }
+          ]
+        }
+      }
+    },
+    capabilities: {
+      formatCapabilities: [
+        { format: 'xlsx', commands: ['setCellStyle', 'setRangeStyle', 'setColumnHidden'] }
+      ]
+    },
+    staged: {},
+    values: {},
+    stage: vi.fn(),
+    run: vi.fn(),
+    busy: '',
+    dirty: false
+  } as unknown as OfficeSession;
+  render(
+    <OfficeViewActive.Provider value={true}>
+      <OfficeSheetEditor session={session} onSelection={vi.fn()} />
+    </OfficeViewActive.Provider>
+  );
+  return session;
+}
+
+it('mounts all combined sheet controls and finds a cell', async () => {
+  mountSheet();
+  fireEvent.click(screen.getByRole('button', { name: '查找和替换' }));
+  const query = await screen.findByRole('textbox', { name: '查找内容' });
+  fireEvent.change(query, { target: { value: 'found' } });
+  fireEvent.click(screen.getByRole('button', { name: '查找下一个' }));
+  await waitFor(() =>
+    expect(
+      screen.getByRole('gridcell', { name: 'Sheet1 C1 单元格' }).getAttribute('aria-selected')
+    ).toBe('true')
+  );
+});
+
+it('removes hidden columns, skips them with the keyboard, and offers recovery', async () => {
+  const session = mountSheet({ hiddenColumns: ['B'] });
+  expect(screen.queryByRole('gridcell', { name: 'Sheet1 B1 单元格' })).toBeNull();
+  const a = screen.getByRole('gridcell', { name: 'Sheet1 A1 单元格' });
+  fireEvent.pointerDown(a, { button: 0, pointerId: 1 });
+  fireEvent.keyDown(a, { key: 'ArrowRight' });
+  await waitFor(() =>
+    expect(
+      screen.getByRole('gridcell', { name: 'Sheet1 C1 单元格' }).getAttribute('aria-selected')
+    ).toBe('true')
+  );
+  fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '视图' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: '显示此区域的隐藏列' }));
+  expect(session.run).toHaveBeenCalledWith('transact', {
+    commands: [{ type: 'setColumnHidden', sheetId: 's1', column: 'B', hidden: false }]
+  });
+});
+
+it('paints the final dragged range only on release and cancels from the toolbar', () => {
+  const session = mountSheet();
+  const painter = screen.getByRole('button', { name: '格式刷' });
+  fireEvent.click(painter);
+  const b = screen.getByRole('gridcell', { name: 'Sheet1 B2 单元格' });
+  fireEvent.pointerDown(b, { button: 0, buttons: 1, pointerId: 1, pointerType: 'mouse' });
+  expect(session.stage).not.toHaveBeenCalled();
+  fireEvent.pointerEnter(screen.getByRole('gridcell', { name: 'Sheet1 D4 单元格' }), {
+    buttons: 1,
+    pointerId: 1
+  });
+  fireEvent.pointerUp(window, { pointerId: 1 });
+  expect(session.stage).toHaveBeenCalledWith(expect.any(String), [
+    { type: 'setRangeStyle', sheetId: 's1', range: 'B2:D4', style: { bold: true } }
+  ]);
+  fireEvent.pointerDown(screen.getByRole('gridcell', { name: 'Sheet1 A1 单元格' }), {
+    button: 0,
+    pointerId: 2
+  });
+  fireEvent.click(painter);
+  painter.focus();
+  fireEvent.keyDown(painter, { key: 'Escape' });
+  expect(painter.getAttribute('aria-pressed')).toBe('false');
+});
+
+it('shows rotated text while reading and keeps the plain text input for editing', () => {
+  mountSheet({ cells: [{ cell: 'A1', value: '旋转文字', format: { textRotation: 90 } }] });
+  const cell = screen.getByRole('gridcell', { name: 'Sheet1 A1 单元格' });
+  expect(cell.querySelector('[data-cell-rotation="90"]')?.textContent).toBe('旋转文字');
+  fireEvent.doubleClick(cell);
+  expect(screen.getByRole('textbox', { name: 'Sheet1 A1' })).toBeTruthy();
+  expect(cell.querySelector('[data-cell-rotation]')).toBeNull();
+});
+
+it('clears character spacing and scale together and renders distributed paragraphs with valid CSS', () => {
+  const format = { charSpacingPt: 3, characterScale: 200 };
+  applyWordFormatChange(format, { clearFormatting: true }, { charSpacingPt: 1 });
+  expect(format).toEqual({ charSpacingPt: 1 });
+  expect(wordParagraphStyle({ align: 'distribute' })).toMatchObject({
+    textAlign: 'justify',
+    textAlignLast: 'justify',
+    textJustify: 'inter-character'
+  });
+});
+
+it('moves keyboard focus to a visible cell when the active column becomes hidden', async () => {
+  mountSheet({ hiddenColumns: ['A'] });
+  const next = screen.getByRole('gridcell', { name: 'Sheet1 B1 单元格' });
+  await waitFor(() => expect(document.activeElement).toBe(next));
+  expect(next.tabIndex).toBe(0);
+});

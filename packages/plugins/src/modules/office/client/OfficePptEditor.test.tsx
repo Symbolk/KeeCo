@@ -2076,15 +2076,15 @@ it('copies the selected object text format and paints it onto the next clicked o
 
 it('leaves inherited fields out of the copied format and cancels a pending painter on Escape', () => {
   const boldElements: OfficeElement[] = [{ ...elements[0]!, bold: true }, elements[1]!];
-  const mounted = render(
-    workspace(true, 'slide-1', { slide: { slideId: 'slide-1', elements: boldElements } })
-  );
+  render(workspace(true, 'slide-1', { slide: { slideId: 'slide-1', elements: boldElements } }));
   fireEvent.click(object('标题'));
   fireEvent.click(screen.getByRole('button', { name: '格式刷' }));
   const painter = () => screen.getByRole('button', { name: '格式刷' });
   expect(painter().getAttribute('aria-pressed')).toBe('true');
   // Escape cancels before any target is clicked, so nothing is painted.
-  fireEvent.keyDown(mounted.container.querySelector('.office-ppt-edit-frame')!, { key: 'Escape' });
+  painter().focus();
+  expect(document.activeElement).toBe(painter());
+  fireEvent.keyDown(painter(), { key: 'Escape' });
   expect(painter().getAttribute('aria-pressed')).toBe('false');
   expect(session.apply).not.toHaveBeenCalled();
 });

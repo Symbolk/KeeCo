@@ -1895,7 +1895,15 @@ export function OfficePptEditor({
     />
   ) : null;
   return (
-    <div className="office-ppt-editor office-content-surface">
+    <div
+      className="office-ppt-editor office-content-surface"
+      onKeyDownCapture={(event) => {
+        if (event.key === 'Escape' && painter) {
+          event.preventDefault();
+          setPainter(undefined);
+        }
+      }}
+    >
       <OfficePptAdvancedTools
         toolbarContainer={toolbarContainer}
         onPresent={onPresent}

@@ -1892,3 +1892,41 @@ describe('XLSX worksheet structure edits', () => {
     ).toThrow(/style property/);
   });
 });
+
+test.each([2, 4])(
+  'hides default gaps around an existing column %i and preserves its width on restore',
+  (column) => {
+    const engine = new XlsxFormatEngine();
+    const original = fixture(
+      `<worksheet xmlns="${SHEET}"><cols><col min="${column}" max="${column}" width="20" customWidth="1"/></cols><sheetData><row r="1"><c r="A1"><v>7</v></c></row></sheetData></worksheet>`
+    );
+    const hidden = engine.apply(original, [
+      { type: 'setColumnHidden', sheetId: 's5', column: 'A:C', hidden: true }
+    ]);
+    expect(
+      engine.inspect(hidden.document, {
+        sheetId: 's5',
+        rowStart: 1,
+        rowCount: 2,
+        columnStart: 1,
+        columnCount: 5
+      }).metadata
+    ).toMatchObject({ sheets: [{ hiddenColumns: ['A', 'B', 'C'] }] });
+    const shown = engine.apply(hidden.document, [
+      { type: 'setColumnHidden', sheetId: 's5', column: 'A:C', hidden: false }
+    ]);
+    const restored = engine.inspect(shown.document, {
+      sheetId: 's5',
+      rowStart: 1,
+      rowCount: 2,
+      columnStart: 1,
+      columnCount: 5
+    }).metadata;
+    expect(restored).toMatchObject({
+      sheets: [{ columnWidths: { [column === 2 ? 'B' : 'D']: 20 } }]
+    });
+    expect(
+      (restored['sheets'] as Array<{ hiddenColumns?: string[] }>)[0]!.hiddenColumns ?? []
+    ).toEqual([]);
+  }
+);

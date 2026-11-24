@@ -10677,5 +10677,7 @@
   "保存到相册": "Save to album",
   "图片无法显示": "Image unavailable",
   "正在读取附件…": "Reading attachment…",
-  "柱形图": "Column chart"
+  "柱形图": "Column chart",
+  "{{v0}}%": "{{v0}}%",
+  "字符缩放 · {{v0}}%": "Character scale · {{v0}}%"
 }

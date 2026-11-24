@@ -1843,7 +1843,36 @@ export function OfficeTextEditor({
               <ChevronDown size={12} />
             </TextButton>
           </Dropdown>
-          <OfficePendingCommand label={interfaceCopy('字符缩放')} icon={Scaling} compact />
+          <Dropdown
+            trigger={['click']}
+            destroyOnHidden
+            disabled={formatLocked}
+            menu={{
+              selectable: true,
+              selectedKeys: [String(format.characterScale ?? 100)],
+              items: [50, 66, 80, 100, 150, 200].map((percent) => ({
+                key: String(percent),
+                label: interfaceCopy('{{v0}}%', { v0: percent })
+              })),
+              onClick: ({ key }) =>
+                setRun({ characterScale: Number(key) }, textRange, selectedBlock)
+            }}
+          >
+            <TextButton
+              type="text"
+              size="small"
+              aria-label={interfaceCopy('字符缩放')}
+              title={
+                format.characterScale
+                  ? interfaceCopy('字符缩放 · {{v0}}%', { v0: format.characterScale })
+                  : interfaceCopy('字符缩放')
+              }
+              disabled={formatLocked}
+            >
+              <Scaling size={14} />
+              <ChevronDown size={12} />
+            </TextButton>
+          </Dropdown>
           <OfficePendingCommand label={interfaceCopy('带圈字符')} icon={Circle} compact />
           <OfficePendingCommand label={interfaceCopy('拼音指南')} icon={Languages} compact />
         </>

@@ -3477,9 +3477,12 @@ export function OfficeSheetEditor({
               { value: '0%', label: <>{interfaceCopy('百分比')}</> },
               { value: '0.00%', label: <>{interfaceCopy('百分比 · 两位小数')}</> },
               { value: '#,##0.##', label: <>{interfaceCopy('千位分隔')}</> },
+              { value: '#,##0.00', label: <>{interfaceCopy('千位分隔 · 两位小数')}</> },
               { value: 'yyyy-mm-dd', label: <>{interfaceCopy('日期')}</> },
               ...[
-                !['', '0', '0.00', '0%', '0.00%', '#,##0.##', 'yyyy-mm-dd'].includes(numberFormat)
+                !['', '0', '0.00', '0%', '0.00%', '#,##0.##', '#,##0.00', 'yyyy-mm-dd'].includes(
+                  numberFormat
+                )
                   ? { value: String(numberFormat), label: <>{numberFormat}</> }
                   : null
               ].filter((option) => option !== null)

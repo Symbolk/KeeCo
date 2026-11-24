@@ -1004,7 +1004,7 @@ interface ParagraphStyleCommand extends RunStyleFields {
   type: 'setParagraphStyle';
   blockId: string;
   style?: string;
-  align?: 'left' | 'center' | 'right' | 'justify';
+  align?: 'left' | 'center' | 'right' | 'justify' | 'distribute';
   lineSpacingPercent?: number;
   spaceBeforePt?: number;
   spaceAfterPt?: number;
@@ -1400,7 +1400,7 @@ function textCommands(raw: unknown): WordCommand[] {
               [...style].length > 120 ||
               !validWordText(style))) ||
           (align !== undefined &&
-            !['left', 'center', 'right', 'justify'].includes(align as string)) ||
+            !['left', 'center', 'right', 'justify', 'distribute'].includes(align as string)) ||
           (command['lineSpacingPercent'] !== undefined &&
             (typeof command['lineSpacingPercent'] !== 'number' ||
               !Number.isFinite(command['lineSpacingPercent']) ||
@@ -2729,7 +2729,7 @@ interface WordComposeParagraph {
   type: 'paragraph';
   text: string;
   style: string;
-  align?: 'left' | 'center' | 'right' | 'justify';
+  align?: 'left' | 'center' | 'right' | 'justify' | 'distribute';
   bold?: boolean;
   fontSizePt?: number;
 }
@@ -2792,7 +2792,9 @@ function parseWordComposePlan(raw: unknown): WordComposePlan {
             [...block['style']].length > 120 ||
             !validWordText(block['style']))) ||
         (block['align'] !== undefined &&
-          !['left', 'center', 'right', 'justify'].includes(block['align'] as string)) ||
+          !['left', 'center', 'right', 'justify', 'distribute'].includes(
+            block['align'] as string
+          )) ||
         (block['bold'] !== undefined && typeof block['bold'] !== 'boolean') ||
         (block['fontSizePt'] !== undefined &&
           (typeof block['fontSizePt'] !== 'number' ||
@@ -2809,7 +2811,7 @@ function parseWordComposePlan(raw: unknown): WordComposePlan {
         style: (block['style'] as string | undefined) ?? '',
         ...(block['align'] === undefined
           ? {}
-          : { align: block['align'] as 'left' | 'center' | 'right' | 'justify' }),
+          : { align: block['align'] as 'left' | 'center' | 'right' | 'justify' | 'distribute' }),
         ...(block['bold'] === undefined ? {} : { bold: block['bold'] as boolean }),
         ...(block['fontSizePt'] === undefined ? {} : { fontSizePt: block['fontSizePt'] as number })
       });
@@ -3493,7 +3495,7 @@ export class DocxFormatEngine {
             type: { const: 'setParagraphStyle' },
             blockId: { type: 'string' },
             style: { type: 'string', minLength: 1, maxLength: 120 },
-            align: { type: 'string', enum: ['left', 'center', 'right', 'justify'] },
+            align: { type: 'string', enum: ['left', 'center', 'right', 'justify', 'distribute'] },
             lineSpacingPercent: { type: 'number', minimum: 10, maximum: 1000 },
             spaceBeforePt: { type: 'number', minimum: 0, maximum: 500 },
             spaceAfterPt: { type: 'number', minimum: 0, maximum: 500 },

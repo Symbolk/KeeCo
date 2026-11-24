@@ -564,6 +564,30 @@ describe('Word format computation', () => {
     ).toThrow();
   });
 
+  test('stores distributed paragraph alignment and reads it back', () => {
+    const engine = new DocxFormatEngine();
+    const result = engine.apply(documentFixture(), [
+      { type: 'setParagraphStyle', blockId: 'p10', align: 'distribute' }
+    ]);
+    expect((result.metadata['blocks'] as Array<Record<string, unknown>>)[0]).toMatchObject({
+      format: { align: 'distribute' }
+    });
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(result.document).part('word/document.xml')
+    );
+    expect(xml).toContain('w:val="distribute"');
+
+    const justified = engine.apply(result.document, [
+      { type: 'setParagraphStyle', blockId: 'p10', align: 'justify' }
+    ]);
+    expect((justified.metadata['blocks'] as Array<Record<string, unknown>>)[0]).toMatchObject({
+      format: { align: 'justify' }
+    });
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(justified.document).part('word/document.xml'))
+    ).toContain('w:val="both"');
+  });
+
   test('sets whole-paragraph run font properties and rejects unsafe paragraphs', () => {
     const engine = new DocxFormatEngine();
     const result = engine.apply(documentFixture(), [

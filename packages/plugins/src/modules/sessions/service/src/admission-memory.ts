@@ -78,10 +78,7 @@ const EVIDENCE_ALLOWED: Record<InputEvidenceStep, readonly SessionInputStatus[]>
   blocked: ['attached', 'runtime_received', 'applied']
 };
 
-function projectInput(
-  row: SessionInputRecord,
-  options?: ListInputsOptions
-): SessionInputRecord {
+function projectInput(row: SessionInputRecord, options?: ListInputsOptions): SessionInputRecord {
   // Mirror the SQLite/PG projection priority: an explicit opt-out wins, then
   // continuation, then detail, then the default full ceiling. `detail` keeps
   // only the four facts conversation views read, so a session whose ceilings
@@ -112,7 +109,7 @@ function projectInput(
       typeof executionOptions === 'object' &&
       executionOptions !== null &&
       typeof (executionOptions as { taskMode?: unknown }).taskMode === 'string'
-        ? ((executionOptions as { taskMode: string }).taskMode)
+        ? (executionOptions as { taskMode: string }).taskMode
         : null;
     const continuationRunId = field('continuationRunId');
     const questionResponseMode = field('questionResponseMode');

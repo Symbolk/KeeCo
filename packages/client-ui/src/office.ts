@@ -118,7 +118,7 @@ export interface DocxBlock {
     reason?: 'external' | 'unsupported' | 'missing';
   }[];
   format?: {
-    align?: 'left' | 'center' | 'right' | 'justify';
+    align?: 'left' | 'center' | 'right' | 'justify' | 'distribute';
     bold?: boolean;
     italic?: boolean;
     underline?: boolean;
@@ -127,10 +127,14 @@ export interface DocxBlock {
     verticalAlign?: 'baseline' | 'superscript' | 'subscript';
     fontSizePt?: number;
     textColor?: string;
+    /** Character scale in percent; 100 is the implicit default. */
+    characterScale?: number;
     fontLatin?: string;
     fontEa?: string;
     lineSpacingPercent?: number;
     firstLineChars?: number;
+    leftChars?: number;
+    charSpacingPt?: number;
     spaceBeforePt?: number;
     spaceAfterPt?: number;
   };
@@ -161,7 +165,8 @@ export interface XlsxSheet {
   /** Auto-filter range, e.g. A1:D20; absent when the sheet has no filter. */
   autoFilter?: string;
   columnWidths?: Record<string, number>;
-  rowHeights?: Record<string, number>;
+  rowHeights?: Record<number, number>;
+  hiddenColumns?: string[];
   window?: { rowStart: number; columnStart: number; rowCount: number; columnCount: number };
 }
 
@@ -177,9 +182,12 @@ export interface XlsxCellFormat {
   fillColor?: string;
   align?: string;
   vertical?: string;
+  textRotation?: number;
   border?: string;
   numberFormat?: string;
   numberFormatId?: number;
+  /** Named cell style already stored in the workbook, such as Header or Total. */
+  styleName?: string;
 }
 
 export interface OfficeInspectResult {
@@ -193,6 +201,8 @@ export interface OfficeInspectResult {
     marginBottomPt: number;
     marginLeftPt: number;
     marginRightPt: number;
+    /** Text columns across the section; 1 is a single column. */
+    columns?: number;
   };
 
   kind?: DocumentFormat;
@@ -203,6 +213,8 @@ export interface OfficeInspectResult {
   layouts?: string[];
   blocks?: DocxBlock[];
   sheets?: XlsxSheet[];
+  /** Named cell styles stored in the workbook (Header, Total, …). */
+  cellStyles?: { name: string; note?: string }[];
   pageCount?: number;
   text?: string;
   statistics?: Record<string, number>;

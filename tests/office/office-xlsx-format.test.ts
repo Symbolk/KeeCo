@@ -196,6 +196,58 @@ describe('XLSX native formatting', () => {
     expect(cell.format['italic']).toBe(true);
   });
 
+  test('stores a custom thousands number format and reads it back', () => {
+    const engine = new XlsxFormatEngine();
+    const original = fixture();
+    const styled = engine.apply(original, [
+      {
+        type: 'setRangeStyle',
+        sheetId: 's5',
+        range: 'A1:A2',
+        style: { numberFormat: '#,##0' }
+      }
+    ]);
+    const sheets = styled.metadata['sheets'] as Array<{
+      cells: Array<{ cell: string; format: Record<string, unknown> }>;
+    }>;
+    const cell = sheets[0]!.cells.find((entry) => entry.cell === 'A1')!;
+    expect(cell.format['numberFormat']).toBe('#,##0');
+    const styles = new TextDecoder().decode(
+      new OoxmlPackage(styled.document).part('xl/styles.xml')
+    );
+    expect(styles).toContain('formatCode="#,##0"');
+  });
+
+  test('applies a named cell style from the workbook and rejects an unknown one', () => {
+    const engine = new XlsxFormatEngine();
+    const workbook = engine.create('汇总', 'briefing').document;
+    const styles = engine.inspect(workbook).metadata['cellStyles'] as
+      Array<{ name: string }> | undefined;
+    const name = styles?.find((style) => style.name === '数字')?.name;
+    expect(name).toBe('数字');
+    const styled = engine.apply(workbook, [
+      { type: 'setRangeStyle', sheetId: 's1', range: 'A2:B2', style: { styleName: name! } }
+    ]);
+    const sheet = (
+      styled.metadata['sheets'] as Array<{
+        cells: Array<{ cell: string; format: Record<string, unknown> }>;
+      }>
+    )[0]!;
+    // The built-in 数字 style maps to built-in numFmtId 4 (#,##0.00), so inspect
+    // reports the numeric id rather than a custom format string.
+    expect(sheet.cells.find((cell) => cell.cell === 'A2')!.format['numberFormatId']).toBe(4);
+    expect(() =>
+      engine.apply(workbook, [
+        {
+          type: 'setRangeStyle',
+          sheetId: 's1',
+          range: 'A2:B2',
+          style: { styleName: '没有这种样式' }
+        }
+      ])
+    ).toThrow(/不在这份工作簿里/);
+  });
+
   test('keeps schema order, protection and extension data when adding absent style children', () => {
     const archive = new OoxmlPackage(fixture());
     const source = archive.replace(
@@ -1119,6 +1171,51 @@ describe('XLSX read computation', () => {
     expect(() => engine.inspect(overlap)).toThrow(/column range/);
   });
 
+  test('sets a width and hides every column in a contiguous range', () => {
+    const engine = new XlsxFormatEngine();
+    const original = fixture(
+      `<worksheet xmlns="${SHEET}"><cols><col min="2" max="4" width="12" hidden="1"/></cols><sheetData><row r="1"><c r="A1"><v>7</v></c></row></sheetData></worksheet>`
+    );
+    const widened = engine.apply(original, [
+      { type: 'setColumnWidth', sheetId: 's5', column: 'A:C', width: 24 },
+      { type: 'setColumnWidth', sheetId: 's5', column: 'E', width: 30 },
+      { type: 'setColumnHidden', sheetId: 's5', column: 'B:D', hidden: true }
+    ]);
+    expect(
+      engine.inspect(widened.document, {
+        sheetId: 's5',
+        rowStart: 1,
+        rowCount: 1,
+        columnStart: 1,
+        columnCount: 5
+      }).metadata
+    ).toMatchObject({
+      sheets: [
+        {
+          columnWidths: { A: 24, B: 24, C: 24, D: 12, E: 30 },
+          hiddenColumns: ['B', 'C', 'D']
+        }
+      ]
+    });
+    const revealed = engine.apply(widened.document, [
+      { type: 'setColumnHidden', sheetId: 's5', column: 'C', hidden: false }
+    ]);
+    expect(
+      engine.inspect(revealed.document, {
+        sheetId: 's5',
+        rowStart: 1,
+        rowCount: 1,
+        columnStart: 1,
+        columnCount: 5
+      }).metadata
+    ).toMatchObject({ sheets: [{ hiddenColumns: ['B', 'D'] }] });
+    expect(() =>
+      engine.apply(original, [
+        { type: 'setColumnHidden', sheetId: 's5', column: 'D:A', hidden: true }
+      ])
+    ).toThrow(/column visibility/);
+  });
+
   test('merges, unmerges and freezes through the original sheet-tool command shapes', () => {
     const engine = new XlsxFormatEngine();
     const original = fixture();
@@ -1771,4 +1868,65 @@ describe('XLSX worksheet structure edits', () => {
       ])
     ).toBe(false);
   });
+  test('stores a cell text rotation and reads it back', () => {
+    const engine = new XlsxFormatEngine();
+    const original = fixture();
+    const styled = engine.apply(original, [
+      { type: 'setCellStyle', sheetId: 's5', cell: 'A1', textRotation: 45 },
+      { type: 'setCellStyle', sheetId: 's5', cell: 'A2', textRotation: 255 }
+    ]);
+    const sheets = styled.metadata['sheets'] as Array<{
+      cells: Array<{ cell: string; format: Record<string, unknown> }>;
+    }>;
+    expect(sheets[0]!.cells.find((entry) => entry.cell === 'A1')!.format['textRotation']).toBe(45);
+    expect(sheets[0]!.cells.find((entry) => entry.cell === 'A2')!.format['textRotation']).toBe(255);
+    const styles = new TextDecoder().decode(
+      new OoxmlPackage(styled.document).part('xl/styles.xml')
+    );
+    expect(styles).toContain('textRotation="45"');
+    expect(styles).toContain('textRotation="255"');
+    expect(() =>
+      engine.apply(original, [
+        { type: 'setCellStyle', sheetId: 's5', cell: 'A1', textRotation: 181 }
+      ])
+    ).toThrow(/style property/);
+  });
 });
+
+test.each([2, 4])(
+  'hides default gaps around an existing column %i and preserves its width on restore',
+  (column) => {
+    const engine = new XlsxFormatEngine();
+    const original = fixture(
+      `<worksheet xmlns="${SHEET}"><cols><col min="${column}" max="${column}" width="20" customWidth="1"/></cols><sheetData><row r="1"><c r="A1"><v>7</v></c></row></sheetData></worksheet>`
+    );
+    const hidden = engine.apply(original, [
+      { type: 'setColumnHidden', sheetId: 's5', column: 'A:C', hidden: true }
+    ]);
+    expect(
+      engine.inspect(hidden.document, {
+        sheetId: 's5',
+        rowStart: 1,
+        rowCount: 2,
+        columnStart: 1,
+        columnCount: 5
+      }).metadata
+    ).toMatchObject({ sheets: [{ hiddenColumns: ['A', 'B', 'C'] }] });
+    const shown = engine.apply(hidden.document, [
+      { type: 'setColumnHidden', sheetId: 's5', column: 'A:C', hidden: false }
+    ]);
+    const restored = engine.inspect(shown.document, {
+      sheetId: 's5',
+      rowStart: 1,
+      rowCount: 2,
+      columnStart: 1,
+      columnCount: 5
+    }).metadata;
+    expect(restored).toMatchObject({
+      sheets: [{ columnWidths: { [column === 2 ? 'B' : 'D']: 20 } }]
+    });
+    expect(
+      (restored['sheets'] as Array<{ hiddenColumns?: string[] }>)[0]!.hiddenColumns ?? []
+    ).toEqual([]);
+  }
+);

@@ -1425,6 +1425,16 @@
 .office-grid-pages small {
   color: #7b8492;
 }
+.office-sheet-rename-field {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+}
+.office-sheet-rename-error {
+  margin: 8px 0 0;
+  color: var(--keeco-color-error);
+  font-size: 12px;
+}
 .office-annotation-popover {
   display: grid;
   width: min(320px, calc(100vw - 32px));

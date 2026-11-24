@@ -56,6 +56,7 @@ export function OfficeWordPageSettings({
   const [section, setSection] = useState('新建页');
   const [differentOddEven, setDifferentOddEven] = useState(false);
   const [differentFirst, setDifferentFirst] = useState(false);
+  const [columns, setColumns] = useState(layout?.columns ?? 1);
   const [scope, setScope] = useState('整篇文档');
   const select = (
     label: string,
@@ -156,7 +157,8 @@ export function OfficeWordPageSettings({
                       marginTopPt: values.top / centimeters.磅,
                       marginBottomPt: values.bottom / centimeters.磅,
                       marginLeftPt: values.left / centimeters.磅,
-                      marginRightPt: values.right / centimeters.磅
+                      marginRightPt: values.right / centimeters.磅,
+                      columns
                     }
                   }
                 ]
@@ -280,6 +282,12 @@ export function OfficeWordPageSettings({
                     section,
                     ['接续本页', '新建页', '新建栏', '偶数页', '奇数页'],
                     setSection
+                  )}
+                </fieldset>
+                <fieldset>
+                  <legend>{interfaceCopy('分栏')}</legend>
+                  {select(interfaceCopy('栏数'), String(columns), ['1', '2', '3', '4'], (value) =>
+                    setColumns(Number(value))
                   )}
                 </fieldset>
                 <fieldset>

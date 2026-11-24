@@ -40,7 +40,8 @@ beforeAll(async () => {
     'packages/plugins/src/modules/office/client/styles/OfficeEditor.css',
     'utf8'
   );
-  const html = `<style>${controlCss}\n${editorCss.replace(/@import[^;]+;/g, '')}\n${suiteCss}\nhtml,body,#root{width:100%;height:100%;margin:0}.office-grid-editor{width:100%;height:100%}</style><div id="root"></div><script>${bundle.outputFiles[0]!.text}</script>`;
+  const cellCss = await readFile('src/client/components/basic/DocumentCellInput.css', 'utf8');
+  const html = `<style>${cellCss}\n${controlCss}\n${editorCss.replace(/@import[^;]+;/g, '')}\n${suiteCss}\nhtml,body,#root{width:100%;height:100%;margin:0}.office-grid-editor{width:100%;height:100%}</style><div id="root"></div><script>${bundle.outputFiles[0]!.text}</script>`;
   server = createServer((_request, response) => {
     response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
     response.end(html);

@@ -2044,3 +2044,55 @@ it('renders the table, chart and theme controls in English without leaking sourc
     await act(() => i18n.changeLanguage('zh-CN'));
   }
 });
+
+it('copies the selected object text format and paints it onto the next clicked object', async () => {
+  const boldElements: OfficeElement[] = [
+    { ...elements[0]!, bold: true, fontSizePt: 32, textColor: '#c00000' },
+    elements[1]!
+  ];
+  render(workspace(true, 'slide-1', { slide: { slideId: 'slide-1', elements: boldElements } }));
+  fireEvent.click(object('标题'));
+  const painter = screen.getByRole('button', { name: '格式刷' });
+  expect(painter.getAttribute('aria-pressed')).toBe('false');
+  fireEvent.click(painter);
+  expect(painter.getAttribute('aria-pressed')).toBe('true');
+  // Clicking the target paints it and drops the copied format.
+  fireEvent.click(object('说明'));
+  expect(session.apply).toHaveBeenLastCalledWith(
+    expect.any(String),
+    [
+      expect.objectContaining({
+        type: 'setElementStyle',
+        elementId: 'shape-1',
+        bold: true,
+        fontSizePt: 32,
+        textColor: '#c00000'
+      })
+    ],
+    undefined
+  );
+  expect(screen.getByRole('button', { name: '格式刷' }).getAttribute('aria-pressed')).toBe('false');
+});
+
+it('leaves inherited fields out of the copied format and cancels a pending painter on Escape', () => {
+  const boldElements: OfficeElement[] = [{ ...elements[0]!, bold: true }, elements[1]!];
+  render(workspace(true, 'slide-1', { slide: { slideId: 'slide-1', elements: boldElements } }));
+  fireEvent.click(object('标题'));
+  fireEvent.click(screen.getByRole('button', { name: '格式刷' }));
+  const painter = () => screen.getByRole('button', { name: '格式刷' });
+  expect(painter().getAttribute('aria-pressed')).toBe('true');
+  // Escape cancels before any target is clicked, so nothing is painted.
+  painter().focus();
+  expect(document.activeElement).toBe(painter());
+  fireEvent.keyDown(painter(), { key: 'Escape' });
+  expect(painter().getAttribute('aria-pressed')).toBe('false');
+  expect(session.apply).not.toHaveBeenCalled();
+});
+
+it('leaves the painter idle when the source object has no explicit formatting', () => {
+  render(workspace());
+  fireEvent.click(object('标题'));
+  fireEvent.click(screen.getByRole('button', { name: '格式刷' }));
+  // Every field is inherited, so there is nothing to copy and the button stays idle.
+  expect(screen.getByRole('button', { name: '格式刷' }).getAttribute('aria-pressed')).toBe('false');
+});

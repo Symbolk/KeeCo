@@ -18,6 +18,8 @@ const evidenceSchema = z.object({
   articles: z
     .array(
       z.object({
+        id: z.string().min(1).max(100).optional(),
+        source: z.string().min(1).max(200).optional(),
         images: z.array(z.object({ artifact_id: z.uuidv7().optional() })).max(30),
         pending_images: z.array(z.string().max(2048)).max(9).optional()
       })
@@ -86,8 +88,13 @@ export function createPluginBriefContext(ports: {
       // Pending candidate URLs the brief pass skipped; the video pass may
       // re-download up to the remaining host image budget.
       const pendingImages = parsed.articles.flatMap((a) => a.pending_images ?? []);
+      // Real outlet names behind the report's S1/S2… citation ids, so the
+      // video narration can attribute news to actual sources.
+      const sourceNames = Object.fromEntries(
+        parsed.articles.flatMap((a) => (a.id && a.source ? [[a.id, a.source]] : []))
+      );
       allowed = new Set([selected.briefId, selected.evidenceId, ...imageIds]);
-      return { ...selected, report: parsed.report, imageIds, pendingImages };
+      return { ...selected, report: parsed.report, imageIds, pendingImages, sourceNames };
     },
     async read(id: string) {
       if (!selected || !allowed.has(id)) throw new Error('app_host_artifact_scope_denied');

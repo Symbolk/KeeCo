@@ -42,11 +42,11 @@ python3.12 -m venv /absolute/path/knowledge-venv
 
 ## 视频运行环境
 
-向 `knowledgeRegistration` 传入可选 `video: { root, ffmpeg, ffprobe, voice }`，分别为固定提交的视频源码 checkout、宿主可执行 FFmpeg/FFprobe 绝对路径和已安装的中文语音（默认 `Tingting`）。Python 环境还需 Pillow、opencv-python-headless 和 tqdm；FFmpeg 需要 libx264、libmp3lame、libass，原项目已有 CPU 编码回退。
+向 `knowledgeRegistration` 传入可选 `video: { ffmpeg, ffprobe }` 和 `speech: { provider, model?, voice? }`。视频渲染由宿主的 `video.render` 能力完成（Node 直接调用 FFmpeg），不再依赖 Python 渲染器或 VideoAgent 源码 checkout；FFmpeg 需要 libx264、libmp3lame、libass。操作员只需在本机配置 ffmpeg 与 ffprobe 的绝对路径即可启用视频。
 
-当前接入 macOS 宿主原生语音，不要求 Demo 的语音服务或密钥。口播使用当前任务绑定的宿主模型，配音使用显式配置的宿主语音，字幕时间码按每句实际音频长度生成，并对无空格中文确定性换行以避免超出画面。启用视频后单次模型请求上限为两分钟。画面复用简报来源配图，调用上游 `make_toutiao_video` 剪辑合成；这不是文生视频模型生成新画面。其他宿主没有该语音后端时明确报告不可用。
+配音支持两种后端：`gateway-tts` 从个人模型目录解析任意 `openai.audio.speech` 路由（DashScope 兼容模式 qwen3-tts、OpenRouter 等），凭据保留在宿主可信边界内，请求只携带模型、文本、音色和 `response_format`；`macos-speech` 保留 macOS 系统语音。口播使用当前任务绑定的宿主模型，字幕时间码按每句实际音频长度生成，并对无空格中文确定性换行以避免超出画面。语音模型与音色可在插件页「视频配音」区域或会话中直接配置；音色按「供应商+模型」记忆，未配置 FFmpeg 时配音工具不可用。
 
-视频工具参数为空对象。宿主从当前对话选择最近一份完整的知识订阅简报，授权读取简报与证据列出的配图；不接收模型提供的任意附件 ID 或文件路径。原代码的可选 `prepared_media` 入口跳过 Demo 的模型请求，其余合成路径保留。临时目录随调用结束清理，取消会终止渲染进程组。视频上限 64 MB、语音上限 4 分钟、调用上限 10 分钟。
+视频工具参数为空对象。宿主从当前对话选择最近一份完整的知识订阅简报，授权读取简报与证据列出的配图；不接收模型提供的任意附件 ID 或文件路径。临时目录随调用结束清理，取消会终止渲染进程组。视频上限 64 MB、语音上限 4 分钟、调用上限 10 分钟。
 
 ## 验证
 
@@ -55,7 +55,6 @@ python3.12 -m venv /absolute/path/knowledge-venv
 ```sh
 PYTHONDONTWRITEBYTECODE=1 \
 PYTHONPATH=packages/plugins/src/modules/knowledge-subscription/python:/absolute/path/tech-news-crawler \
-VIDEO_AGENT_CHECKOUT=/absolute/path/video-agent-content \
 /absolute/path/knowledge-venv/bin/python -m unittest discover \
   -s integrations/knowledge-subscription/tests -v
 
@@ -78,7 +77,7 @@ node --import tsx scripts/acceptance/knowledge-subscription-real.mjs \
   --evidence .local/knowledge-subscription/real
 ```
 
-可选参数 `--video-root /absolute/path/video-agent-content --ffmpeg /absolute/path/ffmpeg --ffprobe /absolute/path/ffprobe` 启用同一对话的视频验收：脚本只发送“把这份简报做成视频”，检查宿主结果事件、鉴权成片下载、H.264/AAC 与真实时长。
+可选参数 `--ffmpeg /absolute/path/ffmpeg --ffprobe /absolute/path/ffprobe` 启用同一对话的视频验收：脚本只发送“把这份简报做成视频”，检查宿主结果事件、鉴权成片下载、H.264/AAC 与真实时长。
 
 报告和样本仅写入 `.local`，验收结束后销毁隔离宿主。完整提交检查仍按 `CONTRIBUTING.md` 在隔离 checkout 和专用测试数据库中运行 `npm run check`。
 

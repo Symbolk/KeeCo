@@ -2588,6 +2588,27 @@ async function buildAppCore(
               permission: STANDARD_ACTION_PERMISSIONS[action]
             })
             .then((decision) => decision.allowed);
+        },
+        authorizeMany: async (actor, action, targets) => {
+          if (!targets.length) return [];
+          if (
+            actor.subjectKind === 'user' &&
+            pool &&
+            (await pgOwnsPersonalPluginPartition(pool, {
+              tenantId: actor.tenantId,
+              userId: actor.subjectId
+            }))
+          )
+            return targets.map(
+              (target) => target.scopeKind !== 'user' || target.scopeId === actor.subjectId
+            );
+          const decision = await resourceAuthorization.authorize({
+            subjectId: actor.subjectId,
+            subjectKind: actor.subjectKind,
+            scope: { kind: 'tenant', tenantId: actor.tenantId },
+            permission: STANDARD_ACTION_PERMISSIONS[action]
+          });
+          return targets.map(() => decision.allowed);
         }
       }
     : null;

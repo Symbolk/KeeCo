@@ -48,7 +48,8 @@ export function officeSheetInsertItems(
         label: interfaceCopy('图表'),
         disabled: !selected || rows < 2 || columns < 2,
         children: chartTypes.map(([type, label]) => {
-          const disabled = !selected || rows < 2 || columns < 2;
+          const disabled =
+            !selected || rows < 2 || columns < 2 || (type === 'pie' && columns !== 2);
           return {
             key: `insert-chart:${type}`,
             label: interfaceCopy(label),

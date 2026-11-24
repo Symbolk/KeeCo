@@ -222,7 +222,8 @@ export function OfficeSheetTools({
     selected.left === selected.right
   );
   const insertChart = (chartType: SheetChartType) => {
-    if (chartDisabled || !selected) return;
+    if (chartDisabled || !selected || (chartType === 'pie' && selected.right - selected.left !== 1))
+      return;
     void session.run('transact', {
       commands: [
         { type: 'insertChart', sheetId: sheet.sheetId, range: selected.address, chartType }

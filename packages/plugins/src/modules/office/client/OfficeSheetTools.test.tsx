@@ -325,7 +325,7 @@ it('inserts a chart over the selection from the insert menu', async () => {
   vi.unstubAllGlobals();
 });
 
-it.each(['A1:A3'])(
+it.each(['A1:A3', 'A1:C3'])(
   'prevents chart commands for an incompatible selection %s',
   async (range) => {
     vi.stubGlobal(
@@ -360,9 +360,21 @@ it.each(['A1:A3'])(
     fireEvent.click(screen.getByRole('button', { name: '表格菜单' }));
     fireEvent.click(await screen.findByRole('menuitem', { name: '插入' }));
     const chart = await screen.findByRole('menuitem', { name: '图表' });
-    expect(chart.getAttribute('aria-disabled')).toBe('true');
-    fireEvent.click(chart);
-    expect(run).not.toHaveBeenCalled();
+    if (range === 'A1:A3') {
+      expect(chart.getAttribute('aria-disabled')).toBe('true');
+      fireEvent.click(chart);
+    } else {
+      fireEvent.click(chart);
+      const pie = await screen.findByRole('menuitem', { name: '饼图' });
+      expect(pie.getAttribute('aria-disabled')).toBe('true');
+      fireEvent.click(pie);
+      expect(run).not.toHaveBeenCalled();
+      fireEvent.click(await screen.findByRole('menuitem', { name: '柱形图' }));
+      expect(run).toHaveBeenCalledWith('transact', {
+        commands: [{ type: 'insertChart', sheetId: 's1', range, chartType: 'column' }]
+      });
+    }
+    if (range === 'A1:A3') expect(run).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
   }
 );

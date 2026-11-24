@@ -249,3 +249,17 @@ it.each(['A1:A3', 'A1:C1', 'invalid'])(
     expect(insertChart).not.toHaveBeenCalled();
   }
 );
+
+it.each([false, true])('disables only pie for multiple value columns (quick=%s)', (quick) => {
+  const insertChart = vi.fn();
+  const items = officeSheetInsertItems('A1:C3', quick, insertChart) as Array<
+    Item & { key?: string; children?: Item[] }
+  >;
+  const chart = items.find((item) => item.key === 'insert-chart')!;
+  expect(chart.disabled).toBe(false);
+  expect(chart.children!.map((item) => item.disabled)).toEqual([false, false, false, true]);
+  chart.children![3]!.onClick!();
+  expect(insertChart).not.toHaveBeenCalled();
+  for (const item of chart.children!.slice(0, 3)) item.onClick!();
+  expect(insertChart.mock.calls).toEqual([['column'], ['bar'], ['line']]);
+});

@@ -10649,5 +10649,11 @@
   "筛选 · 此功能暂未接入": "Filter · not connected yet",
   "{{v0}} {{v1}}": "{{v0}} {{v1}}",
   "{{v0}} · 请先选择单元格": "{{v0}} · Select a cell first",
-  "显示网格线": "Show gridlines"
+  "显示网格线": "Show gridlines",
+  "下载原图": "Download original",
+  "下载图片": "Download image",
+  "打开原图": "Open original",
+  "保存到相册": "Save to album",
+  "图片无法显示": "Image unavailable",
+  "正在读取附件…": "Reading attachment…"
 }

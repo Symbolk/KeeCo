@@ -504,6 +504,9 @@ function pageLayout(body: XmlElement): Record<string, unknown> {
       if (Number.isFinite(value) && attribute(margins, name) !== '') view[key] = value / 20;
     }
   }
+  const columnsNode = child(section, 'cols');
+  const columnCount = Number(attribute(columnsNode ?? section, 'num'));
+  view['columns'] = Number.isFinite(columnCount) && columnCount > 0 ? columnCount : 1;
   return view;
 }
 
@@ -967,6 +970,8 @@ interface PageLayoutCommand {
     marginBottomPt?: number;
     marginLeftPt?: number;
     marginRightPt?: number;
+    /** Text columns across the section; 1 restores a single column. */
+    columns?: number;
   };
 }
 
@@ -1297,7 +1302,8 @@ function textCommands(raw: unknown): WordCommand[] {
               'marginTopPt',
               'marginBottomPt',
               'marginLeftPt',
-              'marginRightPt'
+              'marginRightPt',
+              'columns'
             ].includes(key)
         ) ||
         (fields['pageSize'] !== undefined &&
@@ -1313,7 +1319,12 @@ function textCommands(raw: unknown): WordCommand[] {
               !Number.isFinite(fields[key]) ||
               (fields[key] as number) < 0 ||
               (fields[key] as number) > 288)
-        )
+        ) ||
+        (fields['columns'] !== undefined &&
+          (typeof fields['columns'] !== 'number' ||
+            !Number.isInteger(fields['columns']) ||
+            (fields['columns'] as number) < 1 ||
+            (fields['columns'] as number) > 9))
       )
         throw new OfficeError('operationInvalid', 'Word page layout values are invalid.');
       parsed.push(command as unknown as PageLayoutCommand);
@@ -2178,7 +2189,7 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
       documentPart,
       body,
       undefined,
-      `<${name('sectPr')}>${sizeXml}${marginXml}</${name('sectPr')}>`
+      `<${name('sectPr')}>${sizeXml}${marginXml}${layout.columns !== undefined ? `<${name('cols')} w:num="${layout.columns}"/>` : ''}</${name('sectPr')}>`
     );
   const size = child(section, 'pgSz');
   const margin = child(section, 'pgMar');
@@ -2190,7 +2201,9 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
     patches.push({
       start: section.openEnd - 2,
       end: section.openEnd,
-      bytes: encode(`>${sizeXml}${marginXml}</${section.rawName}>`)
+      bytes: encode(
+        `>${sizeXml}${marginXml}${layout.columns !== undefined ? `<${name('cols')} w:num="${layout.columns}"/>` : ''}</${section.rawName}>`
+      )
     });
   } else {
     if (!size) {
@@ -2201,6 +2214,17 @@ function applyPageLayout(documentPart: Uint8Array, command: PageLayoutCommand): 
       const offset = size?.end ?? section.closeStart;
       patches.push({ start: offset, end: offset, bytes: encode(marginXml) });
     }
+  }
+  if (layout.columns !== undefined) {
+    const cols = child(section, 'cols');
+    if (cols)
+      patches.push(...pageAttributePatches(documentPart, cols, { num: String(layout.columns) }));
+    else
+      patches.push({
+        start: section.closeStart,
+        end: section.closeStart,
+        bytes: encode(`<${name('cols')} w:num="${layout.columns}"/>`)
+      });
   }
   return patches.length > 0 ? applyBytePatches(documentPart, patches) : documentPart;
 }

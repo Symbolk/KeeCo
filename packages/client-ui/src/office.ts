@@ -197,6 +197,8 @@ export interface OfficeInspectResult {
     marginBottomPt: number;
     marginLeftPt: number;
     marginRightPt: number;
+    /** Text columns across the section; 1 is a single column. */
+    columns?: number;
   };
 
   kind?: DocumentFormat;

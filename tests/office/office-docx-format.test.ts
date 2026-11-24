@@ -371,6 +371,27 @@ describe('Word format computation', () => {
     ).toThrow();
   });
 
+  test('sets and restores the section text columns', () => {
+    const engine = new DocxFormatEngine();
+    const source = documentFixture();
+    const result = engine.apply(source, [{ type: 'setPageLayout', pageLayout: { columns: 2 } }]);
+    expect(result.metadata).toMatchObject({ pageLayout: { columns: 2 } });
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(result.document).part('word/document.xml')
+    );
+    expect(xml).toContain('w:num="2"');
+    const restored = engine.apply(result.document, [
+      { type: 'setPageLayout', pageLayout: { columns: 1 } }
+    ]);
+    expect(restored.metadata).toMatchObject({ pageLayout: { columns: 1 } });
+    expect(
+      new TextDecoder().decode(new OoxmlPackage(restored.document).part('word/document.xml'))
+    ).toContain('w:num="1"');
+    expect(() =>
+      engine.apply(source, [{ type: 'setPageLayout', pageLayout: { columns: 10 } }])
+    ).toThrow(/page layout/);
+  });
+
   test('adds page layout to a Word document without a section', () => {
     const engine = new DocxFormatEngine();
     const source = zipFromParts({

@@ -2804,6 +2804,7 @@ export function OfficeSheetEditor({
     (item) => item.format === 'xlsx'
   )?.commands;
   const styleLocked = !xlsxCommands?.includes('setCellStyle');
+  const cellStyles = inspect?.cellStyles ?? [];
   const sheets = session.document?.result?.inspect?.sheets ?? [];
   const sheet = sheets.find((item) => item.sheetId === reading.sheetId) ?? sheets[0];
   const clipboard = useOfficeSheetClipboard(
@@ -3086,7 +3087,10 @@ export function OfficeSheetEditor({
   };
   const numberFormat =
     format.numberFormat ??
-    ({ 1: '0', 2: '0.00', 9: '0%', 10: '0.00%' }[format.numberFormatId ?? 0] || '');
+    ({ 1: '0', 2: '0.00', 3: '#,##0', 4: '#,##0.00', 9: '0%', 10: '0.00%' }[
+      format.numberFormatId ?? 0
+    ] ||
+      '');
   const valueOf = (cell: string) =>
     session.values[`cell:${sheet.sheetId}:${cell}`] ??
     (cells.get(cell)?.formula
@@ -3492,6 +3496,37 @@ export function OfficeSheetEditor({
               <ChevronDown size={12} />
             </TextButton>
           </Dropdown>
+        }
+        cellStyleAction={
+          cellStyles.length ? (
+            <Dropdown
+              trigger={['click']}
+              destroyOnHidden
+              menu={{
+                items: cellStyles.map((style) => ({
+                  key: style.name,
+                  label: (
+                    <span title={style.note}>
+                      {style.name}
+                      {style.note ? ` · ${style.note}` : ''}
+                    </span>
+                  ),
+                  onClick: () => setFormat({ styleName: style.name })
+                }))
+              }}
+            >
+              <TextButton
+                type="text"
+                size="small"
+                aria-label={interfaceCopy('单元格样式')}
+                title={interfaceCopy('单元格样式')}
+                disabled={cellLocked || styleLocked}
+              >
+                <Grid2X2 size={14} />
+                <ChevronDown size={12} />
+              </TextButton>
+            </Dropdown>
+          ) : undefined
         }
         numberFormatAction={
           <AntSelect

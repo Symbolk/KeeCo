@@ -22,7 +22,8 @@ export function OfficeSheetExtendedTools({
   numberFormatAction,
   percentAction,
   thousandsAction,
-  textRotationAction
+  textRotationAction,
+  cellStyleAction
 }: {
   alignmentAction?: ReactNode;
   verticalAction?: ReactNode;
@@ -32,6 +33,7 @@ export function OfficeSheetExtendedTools({
   percentAction?: ReactNode;
   thousandsAction?: ReactNode;
   textRotationAction?: ReactNode;
+  cellStyleAction?: ReactNode;
 }) {
   useInterfaceLanguage();
   return (
@@ -42,7 +44,14 @@ export function OfficeSheetExtendedTools({
     >
       <div className="office-sheet-extended-group">
         <OfficePendingCommand label={interfaceCopy('表格样式')} icon={Table2} compact dropdown />
-        <OfficePendingCommand label={interfaceCopy('单元格样式')} icon={Grid2X2} compact dropdown />
+        {cellStyleAction ?? (
+          <OfficePendingCommand
+            label={interfaceCopy('单元格样式')}
+            icon={Grid2X2}
+            compact
+            dropdown
+          />
+        )}
       </div>
       <div className="office-sheet-extended-group">
         {alignmentAction}

@@ -182,6 +182,8 @@ export interface XlsxCellFormat {
   border?: string;
   numberFormat?: string;
   numberFormatId?: number;
+  /** Named cell style already stored in the workbook, such as Header or Total. */
+  styleName?: string;
 }
 
 export interface OfficeInspectResult {
@@ -205,6 +207,8 @@ export interface OfficeInspectResult {
   layouts?: string[];
   blocks?: DocxBlock[];
   sheets?: XlsxSheet[];
+  /** Named cell styles stored in the workbook (Header, Total, …). */
+  cellStyles?: { name: string; note?: string }[];
   pageCount?: number;
   text?: string;
   statistics?: Record<string, number>;

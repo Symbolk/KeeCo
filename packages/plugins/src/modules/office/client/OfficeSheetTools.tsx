@@ -69,7 +69,8 @@ export function OfficeSheetTools({
   zoom,
   onZoom,
   gridlines,
-  onToggleGridlines
+  onToggleGridlines,
+  cellStyleAction
 }: {
   formatActions?: ReactNode;
   clearFormatAction?: ReactNode;
@@ -84,6 +85,7 @@ export function OfficeSheetTools({
   onZoom?: (zoom: number) => void;
   gridlines?: boolean;
   onToggleGridlines?: () => void;
+  cellStyleAction?: ReactNode;
   session: OfficeSession;
   sheet: XlsxSheet;
   activeCell: string;
@@ -335,6 +337,7 @@ export function OfficeSheetTools({
       textRotationAction={textRotationAction}
       percentAction={percentAction}
       thousandsAction={thousandsAction}
+      cellStyleAction={cellStyleAction}
       mergeAction={
         <OfficeSheetMenuButton
           label={interfaceCopy('合并单元格')}

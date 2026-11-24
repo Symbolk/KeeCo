@@ -218,6 +218,36 @@ describe('XLSX native formatting', () => {
     expect(styles).toContain('formatCode="#,##0"');
   });
 
+  test('applies a named cell style from the workbook and rejects an unknown one', () => {
+    const engine = new XlsxFormatEngine();
+    const workbook = engine.create('汇总', 'briefing').document;
+    const styles = engine.inspect(workbook).metadata['cellStyles'] as
+      Array<{ name: string }> | undefined;
+    const name = styles?.find((style) => style.name === '数字')?.name;
+    expect(name).toBe('数字');
+    const styled = engine.apply(workbook, [
+      { type: 'setRangeStyle', sheetId: 's1', range: 'A2:B2', style: { styleName: name! } }
+    ]);
+    const sheet = (
+      styled.metadata['sheets'] as Array<{
+        cells: Array<{ cell: string; format: Record<string, unknown> }>;
+      }>
+    )[0]!;
+    // The built-in 数字 style maps to built-in numFmtId 4 (#,##0.00), so inspect
+    // reports the numeric id rather than a custom format string.
+    expect(sheet.cells.find((cell) => cell.cell === 'A2')!.format['numberFormatId']).toBe(4);
+    expect(() =>
+      engine.apply(workbook, [
+        {
+          type: 'setRangeStyle',
+          sheetId: 's1',
+          range: 'A2:B2',
+          style: { styleName: '没有这种样式' }
+        }
+      ])
+    ).toThrow(/不在这份工作簿里/);
+  });
+
   test('keeps schema order, protection and extension data when adding absent style children', () => {
     const archive = new OoxmlPackage(fixture());
     const source = archive.replace(

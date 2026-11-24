@@ -92,15 +92,10 @@ async function consumeGeminiSse(
           onDelta?.({ text: piece });
         } else text = parsed.content;
       }
+      // Frames are incremental: every function call part is a new call, even when identical.
       for (const call of parsed.toolCalls) {
-        if (
-          toolCalls.some(
-            (existing) => existing.name === call.name && existing.arguments === call.arguments
-          )
-        )
-          continue;
         callIndex += 1;
-        const next = { ...call, id: call.id || `gemini_call_${callIndex}` };
+        const next = { ...call, id: `gemini_call_${callIndex}` };
         toolCalls.push(next);
         onDelta?.({
           toolCall: {

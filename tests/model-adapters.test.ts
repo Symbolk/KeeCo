@@ -2,6 +2,8 @@ import type { ModelParameterProfile } from '@keeco/agent-runtime';
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
+import { GovernedLlmAdapter } from '@keeco/execution-plane';
+import { createUserMessage } from '@keeco/harness/runtime/types';
 import {
   AgentRunService,
   AnthropicMessagesModelAdapter,
@@ -1764,6 +1766,110 @@ describe('streaming SSE per protocol', () => {
       toolCalls: [],
       finishReason: 'stop',
       usage: { promptTokens: 4, completionTokens: 2, totalTokens: 6 }
+    });
+  });
+
+  describe('Gemini streamed function calls', () => {
+    interface Call {
+      part: { functionCall: { name: string; args: object } };
+      name: string;
+      arguments: string;
+    }
+    const weather: Call = {
+      part: { functionCall: { name: 'get_weather', args: { city: 'Paris' } } },
+      name: 'get_weather',
+      arguments: '{"city":"Paris"}'
+    };
+    const time: Call = {
+      part: { functionCall: { name: 'get_time', args: { tz: 'UTC' } } },
+      name: 'get_time',
+      arguments: '{"tz":"UTC"}'
+    };
+    const frame = (parts: Call['part'][], last = false) =>
+      JSON.stringify({
+        candidates: [
+          {
+            content: { parts, role: 'model' },
+            ...(last ? { finishReason: 'STOP' } : {}),
+            index: 0
+          }
+        ],
+        ...(last
+          ? {
+              usageMetadata: { promptTokenCount: 4, candidatesTokenCount: 2, totalTokenCount: 6 }
+            }
+          : {})
+      });
+
+    // Repeated calls are separate invocations: Gemini pairs them by order, never by content.
+    it.each([
+      { label: 'parallel calls in separate frames', groups: [[weather], [time]] },
+      { label: 'parallel calls in one frame', groups: [[weather, time]] },
+      { label: 'two identical calls in one frame', groups: [[weather, weather]] },
+      { label: 'two identical calls in separate frames', groups: [[weather], [weather]] },
+      { label: 'a single call', groups: [[weather]] }
+    ])('numbers $label uniquely across the response', async ({ groups }) => {
+      const frames = groups.map((calls, index) =>
+        frame(
+          calls.map((call) => call.part),
+          index === groups.length - 1
+        )
+      );
+      const mock = await mockServer((_request, response) => respondSse(response, frames));
+      const gemini = new GeminiGenerateContentModelAdapter({
+        baseUrl: mock.baseUrl,
+        model: 'gemini-test',
+        apiKey: 'k'
+      });
+      const expected = groups.flat().map((call, index) => ({
+        id: `gemini_call_${index + 1}`,
+        name: call.name,
+        arguments: call.arguments
+      }));
+      const deltas: ModelStreamDelta[] = [];
+      const result = await gemini.generate({
+        transcript: [{ role: 'user', content: 'use the tools' }],
+        tools: [{ id: 'get_weather' }, { id: 'get_time' }],
+        stream: true,
+        onDelta: (delta) => deltas.push(delta)
+      });
+      expect(result.toolCalls).toEqual(expected);
+      expect(result.finishReason).toBe('tool_calls');
+      expect(deltas.flatMap((delta) => (delta.toolCall ? [delta.toolCall] : []))).toEqual(
+        expected.map((call, index) => ({ index, ...call }))
+      );
+
+      // The governed stream keys its blocks by call id, so a repeat fails the whole turn.
+      const governed = new GovernedLlmAdapter({ gemini: { name: 'gemini' } }, () => ({
+        id: 'gemini',
+        generate: (request) => gemini.generate(request)
+      }));
+      const blocks = [];
+      for await (const chunk of governed.stream({
+        provider: 'gemini',
+        model: 'gemini-test',
+        messages: [
+          createUserMessage({
+            content: [{ type: 'text', text: 'use the tools' }],
+            source: { kind: 'user' }
+          })
+        ],
+        tools: [
+          {
+            name: 'get_weather',
+            description: 'Weather by city',
+            parameters: { type: 'object', properties: {} }
+          },
+          {
+            name: 'get_time',
+            description: 'Time by zone',
+            parameters: { type: 'object', properties: {} }
+          }
+        ]
+      }))
+        if (chunk.type === 'block-end' && chunk.block.type === 'tool-call')
+          blocks.push(chunk.block);
+      expect(blocks).toEqual(expected.map((call) => ({ type: 'tool-call', ...call })));
     });
   });
 

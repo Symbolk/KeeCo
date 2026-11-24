@@ -117,3 +117,46 @@ export function wordTextStyle(format: TextFormat): CSSProperties {
 }
 
 export type WordTextRange = { start: number; count: number };
+
+/** Built-in Word styles whose display name differs from the stored styleId. */
+const WORD_STYLE_LABELS: Record<string, string> = {
+  Normal: '正文',
+  Title: '标题',
+  Heading1: '标题 1',
+  Heading2: '标题 2',
+  Heading3: '标题 3'
+};
+
+/** Fallback gallery when the document declares no styles of its own. */
+const WORD_STYLE_FALLBACK: ReadonlyArray<{ id: string; name: string }> = [
+  { id: 'Normal', name: '正文' },
+  { id: 'Title', name: '标题' },
+  { id: 'Heading1', name: '标题 1' },
+  { id: 'Heading2', name: '标题 2' },
+  { id: 'Heading3', name: '标题 3' }
+];
+
+/** List styles the engine can always add, whether or not the document lists them. */
+const WORD_LIST_STYLES: ReadonlyArray<{ id: string; name: string }> = [
+  { id: 'ListBullet', name: '项目符号列表' },
+  { id: 'ListNumber', name: '编号列表' }
+];
+
+/**
+ * The paragraph styles to offer, in one place so the gallery and the dropdown
+ * cannot drift. Only styles the document declares are listed — applying an
+ * unknown name throws — plus the list styles, which ensureDocxStyles can add.
+ */
+export function wordStyleChoices(
+  styles: ReadonlyArray<{ id: string; name: string }> = []
+): Array<{ id: string; label: string }> {
+  const source = styles.length ? styles : WORD_STYLE_FALLBACK;
+  const seen = new Set<string>();
+  return [...source, ...WORD_LIST_STYLES]
+    .filter((style) => {
+      if (!style.id || seen.has(style.id)) return false;
+      seen.add(style.id);
+      return true;
+    })
+    .map((style) => ({ id: style.id, label: WORD_STYLE_LABELS[style.id] ?? style.name }));
+}

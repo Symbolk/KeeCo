@@ -13,6 +13,7 @@ import {
 import {
   applyWordFormatChange,
   wordParagraphStyle,
+  wordStyleChoices,
   type WordFormatChange
 } from './OfficeWordStyle';
 import { OfficeWordTable } from './OfficeWordTable';
@@ -472,6 +473,7 @@ export function OfficeTextEditor({
     };
   }, [fitWidth, pageWidthPt, session.document?.documentId]);
   const styles = session.document?.result?.inspect?.styles ?? [];
+  const styleChoices = wordStyleChoices(styles);
   const structuralDraft = wordStructuralDraft(
     session.document?.result?.inspect?.blocks ?? [],
     session.staged
@@ -1611,39 +1613,10 @@ export function OfficeTextEditor({
         onChange={(selectedValue) => setFormat({ style: selectedValue })}
         options={[
           { value: '', label: <>{interfaceCopy('混合样式')}</>, disabled: true },
-          ...(styles.length
-            ? styles
-            : [
-                { id: 'Normal', name: '正文' },
-                { id: 'Title', name: '标题' },
-                { id: 'Heading1', name: '标题 1' },
-                { id: 'Heading2', name: '标题 2' },
-                { id: 'Heading3', name: '标题 3' }
-              ]
-          )
-            .concat([
-              { id: 'ListBullet', name: '项目符号列表' },
-              { id: 'ListNumber', name: '编号列表' }
-            ])
-            .filter(
-              (style, index, items) => items.findIndex((item) => item.id === style.id) === index
-            )
-            .map((style) => ({
-              value: String(style.id),
-              label: (
-                <>
-                  {(
-                    {
-                      Normal: '正文',
-                      Title: '标题',
-                      Heading1: '标题 1',
-                      Heading2: '标题 2',
-                      Heading3: '标题 3'
-                    } as Record<string, string>
-                  )[style.id] ?? style.name}
-                </>
-              )
-            })),
+          ...styleChoices.map((choice) => ({
+            value: choice.id,
+            label: <>{choice.label}</>
+          })),
           ...[
             selectedBlock?.style &&
             !styles.some((style) => style.id === selectedBlock.style) &&
@@ -2129,38 +2102,30 @@ export function OfficeTextEditor({
       </section>
       <section className="office-word-style-gallery" aria-label={interfaceCopy('样式库')}>
         <div className="office-word-style-samples">
-          {[
-            '标题 1',
-            '标题 2',
-            '标题 3',
-            '标题 4',
-            '标题 5',
-            '标题 6',
-            '标题 7',
-            '标题 8',
-            '标题 9',
-            '标题',
-            '副标题',
-            '不明显强调',
-            '强调',
-            '明显强调',
-            '要点',
-            '引用',
-            '明显引用',
-            '不明显参考',
-            '明显参考',
-            '书籍标题',
-            '列表样式'
-          ].map((label) => (
-            <TextButton
-              type="text"
-              key={label}
-              disabled
-              title={interfaceCopy('{{v0}} · 此功能暂未接入', { v0: label })}
-            >
-              {label}
-            </TextButton>
-          ))}
+          {/* The gallery applies the same paragraph styles as the dropdown, so a
+              heading is one click away instead of three. Only styles the
+              document actually declares are offered; unknown names would fail. */}
+          {styleChoices.map((choice) => {
+            const activeStyle =
+              !selectionStyle.mixed.has('style') &&
+              (format.style ?? selectedBlock?.style ?? 'Normal') === choice.id;
+            return (
+              <TextButton
+                type="text"
+                key={choice.id}
+                aria-pressed={activeStyle}
+                title={
+                  formatLocked || !selectedBlock
+                    ? interfaceCopy('{{v0}} · 请先选择段落', { v0: choice.label })
+                    : interfaceCopy('{{v0}} · 应用段落样式', { v0: choice.label })
+                }
+                disabled={formatLocked || !selectedBlock}
+                onClick={() => setFormat({ style: choice.id })}
+              >
+                {choice.label}
+              </TextButton>
+            );
+          })}
         </div>
         <OfficePendingCommand label={interfaceCopy('样式窗格')} icon={PanelRight} compact />
         <OfficePendingCommand label={interfaceCopy('打印')} icon={Printer} compact />

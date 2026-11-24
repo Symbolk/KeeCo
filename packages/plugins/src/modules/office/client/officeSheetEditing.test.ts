@@ -107,6 +107,32 @@ it('does nothing when the selected range is not fully loaded', () => {
   expect(sheetSortValues(cells({ A1: 'h', A2: '2' }), 's1', 'A1:A3', false, true)).toBeUndefined();
 });
 
+it('moves numeric-looking identifiers without converting them into numbers', () => {
+  const sorted = sheetSortValues(
+    cells({ A1: '2', B1: '00123', A2: '1', B2: '1e3' }),
+    's1',
+    'A1:B2',
+    false,
+    false
+  );
+  expect(sorted?.command).toMatchObject({
+    values: [
+      [1, '1e3'],
+      [2, '00123']
+    ]
+  });
+});
+
+it('does not write a selection containing a truncated value', () => {
+  const sheet = new Map([
+    ['A1', { value: '2' }],
+    ['B1', { value: 'partial', truncated: true }],
+    ['A2', { value: '1' }],
+    ['B2', { value: 'whole' }]
+  ]);
+  expect(sheetSortValues(sheet, 's1', 'A1:B2', false, false)).toBeUndefined();
+});
+
 it('fits each selected column to its widest loaded value', () => {
   const widths = sheetAutoColumnWidths(
     cells({ A1: '名称', B1: '数量', A2: '苹果', B2: '3', A3: '香蕉', B3: '1200' }),

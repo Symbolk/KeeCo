@@ -10692,5 +10692,8 @@
   "按制表符分列": "Split by tab",
   "按分号分列": "Split by semicolon",
   "按空格分列": "Split by space",
-  "按{{v0}}分列": "Split by {{v0}}"
+  "按{{v0}}分列": "Split by {{v0}}",
+  "已复制格式 · 点击目标对象套用": "Format copied · click a target object to apply",
+  "格式刷 · 复制所选对象的文字格式": "Format painter · copy the selected object text format",
+  "格式刷 · 请先选择一个对象": "Format painter · select an object first"
 }

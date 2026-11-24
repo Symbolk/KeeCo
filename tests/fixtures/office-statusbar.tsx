@@ -18,7 +18,7 @@ function RetainedDocumentTabs() {
               <div className="sess-tab-panel">
                 <OfficeDocumentEditor
                   documentId="statusbar-deck"
-                  name="状态栏.pptx"
+                  name={location.search.includes('xlsx') ? '状态栏.xlsx' : '状态栏.pptx'}
                   docked
                   onClose={() => {}}
                 />

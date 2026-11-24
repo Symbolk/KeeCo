@@ -108,6 +108,7 @@ import {
   sheetFormatPatch,
   sheetFindCell,
   sheetNumberFormatOptions,
+  sheetReplaceValues,
   sheetPaste,
   sheetRange,
   sheetReferenceRange
@@ -2927,6 +2928,7 @@ export function OfficeSheetEditor({
   const [findText, setFindText] = useState('');
   const [rangeOpen, setRangeOpen] = useState(false);
   const rangeTrigger = useRef<HTMLButtonElement | HTMLAnchorElement>(null);
+  const [replaceText, setReplaceText] = useState('');
   const [findOpen, setFindOpen] = useState(false);
   const [findMessage, setFindMessage] = useState('');
   const inspect = session.document?.result?.inspect;
@@ -3343,6 +3345,17 @@ export function OfficeSheetEditor({
     setFindMessage('');
     selectCell(found);
   };
+  /** Replace every hit in the loaded cells, then report how many changed. */
+  const replaceAllCells = () => {
+    if (locked || !xlsxCommands?.includes('setRangeValues')) return;
+    const replaced = sheetReplaceValues(cells, sheet.sheetId, findText, replaceText);
+    if (!replaced) {
+      setFindMessage(interfaceCopy('未找到匹配的单元格'));
+      return;
+    }
+    setFindMessage(interfaceCopy('已替换 {{v0}} 个单元格', { v0: replaced.replaced }));
+    void session.run('transact', { commands: [replaced.command] });
+  };
   const beginCellEdit = (cell: string, replacement?: string) => {
     const value = cells.get(cell);
     const merge = merged.find((area) => inRange(cell, area));
@@ -3452,6 +3465,26 @@ export function OfficeSheetEditor({
           />
           <TextButton type="text" size="small" htmlType="submit" disabled={!findText.trim()}>
             {interfaceCopy('查找下一个')}
+          </TextButton>
+          <TextInput
+            aria-label={interfaceCopy('替换为')}
+            placeholder={interfaceCopy('替换为')}
+            value={replaceText}
+            onChange={(event) => {
+              setReplaceText(event.target.value);
+              setFindMessage('');
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') setFindOpen(false);
+            }}
+          />
+          <TextButton
+            type="text"
+            size="small"
+            disabled={!findText.trim() || locked || !xlsxCommands?.includes('setRangeValues')}
+            onClick={replaceAllCells}
+          >
+            {interfaceCopy('全部替换')}
           </TextButton>
           {findMessage ? <span role="status">{findMessage}</span> : null}
         </form>

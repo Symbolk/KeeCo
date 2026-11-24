@@ -49,6 +49,23 @@ describe('xlsx merge ranges', () => {
     const { apply, merge, sheetId, document } = workbook();
     // B2 is the anchor and keeps its value; C2 is covered by the new range.
     const filled = apply(document, [{ type: 'setTableCell', sheetId, cell: 'C2', value: '占位' }]);
-    expect(() => merge(filled.document, 'B2:C3')).toThrow(/overwrite cell content/);
+    expect(() => merge(filled.document, 'B2:C3')).toThrow(/含有内容或公式/);
+  });
+
+  it('explains which populated cell prevents merging I10:I11 without changing either value', () => {
+    const { apply, merge, sheetId, document } = workbook();
+    const filled = apply(document, [
+      { type: 'setTableCell', sheetId, cell: 'I10', number: 1 },
+      { type: 'setTableCell', sheetId, cell: 'I11', number: 2 }
+    ]);
+    const original = filled.document.slice();
+    expect(() => merge(filled.document, 'I10:I11')).toThrow(
+      '无法合并 I10:I11：单元格 I11 含有内容或公式。合并只保留左上角单元格的内容，请先移走或清空其他单元格的内容后重试。'
+    );
+    expect(filled.document).toEqual(original);
+    const cleared = apply(filled.document, [
+      { type: 'setTableCell', sheetId, cell: 'I11', value: '' }
+    ]);
+    expect(merge(cleared.document, 'I10:I11').metadata.sheets[0]!.mergedCells).toEqual(['I10:I11']);
   });
 });

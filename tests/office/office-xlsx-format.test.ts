@@ -1330,13 +1330,13 @@ describe('XLSX read computation', () => {
     const original = fixture();
     expect(() =>
       engine.apply(original, [{ type: 'mergeCells', sheetId: 's5', range: 'A1:B1' }])
-    ).toThrow(/overwrite cell content/);
+    ).toThrow(/含有内容或公式/);
     expect(() =>
       engine.apply(original, [{ type: 'unmergeCells', sheetId: 's5', range: 'D1:D1' }])
     ).toThrow(/overlaps/);
     expect(() =>
       engine.apply(original, [{ type: 'mergeCells', sheetId: 's5', range: 'A1:A5001' }])
-    ).toThrow(/overwrite cell content/);
+    ).toThrow(/含有内容或公式/);
     const complex = fixture(
       `<worksheet xmlns="${SHEET}"><sheetViews><sheetView workbookViewId="0"><extLst/></sheetView></sheetViews><sheetData/></worksheet>`
     );

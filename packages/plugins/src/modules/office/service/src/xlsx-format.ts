@@ -1447,7 +1447,10 @@ function patchMergeCells(
     )
       continue;
     if (cell.value !== '' || cell.formula !== '')
-      throw new OfficeError('operationInvalid', 'Merging would overwrite cell content.');
+      throw new OfficeError(
+        'operationInvalid',
+        `无法合并 ${command.range}：单元格 ${cell.cell} 含有内容或公式。合并只保留左上角单元格的内容，请先移走或清空其他单元格的内容后重试。`
+      );
   }
   const ref = `${cellName(bounds.top, bounds.left)}:${cellName(bounds.bottom, bounds.right)}`;
   const prefix = container?.prefix ?? root.prefix;

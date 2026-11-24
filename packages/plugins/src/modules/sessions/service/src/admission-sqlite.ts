@@ -157,8 +157,7 @@ function detailCeiling(row: Row): unknown {
   const ceiling: Record<string, unknown> = {};
   if (present(taskMode)) ceiling['executionOptions'] = { taskMode: String(taskMode) };
   if (present(continuationRunId)) ceiling['continuationRunId'] = String(continuationRunId);
-  if (present(questionResponseMode))
-    ceiling['questionResponseMode'] = String(questionResponseMode);
+  if (present(questionResponseMode)) ceiling['questionResponseMode'] = String(questionResponseMode);
   if (present(trigger)) ceiling['trigger'] = String(trigger);
   return ceiling;
 }

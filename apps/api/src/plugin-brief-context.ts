@@ -18,7 +18,8 @@ const evidenceSchema = z.object({
   articles: z
     .array(
       z.object({
-        images: z.array(z.object({ artifact_id: z.uuidv7().optional() })).max(30)
+        images: z.array(z.object({ artifact_id: z.uuidv7().optional() })).max(30),
+        pending_images: z.array(z.string().max(2048)).max(9).optional()
       })
     )
     .max(30)
@@ -82,8 +83,11 @@ export function createPluginBriefContext(ports: {
         )
       ].slice(0, 20);
       if (!imageIds.length) throw new Error('app_host_brief_images_missing');
+      // Pending candidate URLs the brief pass skipped; the video pass may
+      // re-download up to the remaining host image budget.
+      const pendingImages = parsed.articles.flatMap((a) => a.pending_images ?? []);
       allowed = new Set([selected.briefId, selected.evidenceId, ...imageIds]);
-      return { ...selected, report: parsed.report, imageIds };
+      return { ...selected, report: parsed.report, imageIds, pendingImages };
     },
     async read(id: string) {
       if (!selected || !allowed.has(id)) throw new Error('app_host_artifact_scope_denied');

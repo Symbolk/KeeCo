@@ -1,6 +1,6 @@
 {
-  "release": "keeco-5791ba69e283",
-  "sourceDigest": "5791ba69e283a7c530032430f612aead8a6396e1678b7a02458f0bf28b174dac",
+  "release": "keeco-44e5707f80e7",
+  "sourceDigest": "44e5707f80e753b8abf781515ed6735c3fd0c73c48ef6709a5c701d2de490f79",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -16656,7 +16656,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/officeSheetClipboard.test.ts",
-      "sha256": "aa41804bf86183d46e9962e9ac390accd71f01a733c956e0052a0b049215e1e3"
+      "sha256": "fe0ffe246d984702478e08fb83d2784ce43cdeea6578e3f314b858eee0053dd7"
     },
     {
       "file": "packages/plugins/src/modules/office/client/officeSheetClipboard.ts",
@@ -16664,11 +16664,11 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/officeSheetEditing.test.ts",
-      "sha256": "fb149bc4282ef443981bddf2c8ee213c7f58282df459f4befc6431982536a331"
+      "sha256": "0cd0f0ee094e92e38d0ea418cfbc00aefd6eec08fd6b5f47c19a912ac22de08a"
     },
     {
       "file": "packages/plugins/src/modules/office/client/officeSheetEditing.ts",
-      "sha256": "8b907d660b6efe6caa0e4c83163f46e1625715d0cb4a9f0d96fe90e9d37c8ca1"
+      "sha256": "c251ec78a569849b3a90f6c9cf7f3f1fa0b7956b4b697f8e0d3d1f748514f305"
     },
     {
       "file": "packages/plugins/src/modules/office/client/officeSheetMenus.test.ts",

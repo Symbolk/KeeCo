@@ -1,8 +1,8 @@
 import { StatusNotice } from '@keeco/components/basic/StatusNotice';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { ExternalLink, KeyRound, ShieldCheck, RefreshCw } from 'lucide-react';
 import './RepositoryAuthorization.css';
-import { Alert, Button } from '@keeco/components/basic';
+import { Alert, Button, Input, PrimaryActionButton } from '@keeco/components/basic';
 import { apiCommand, apiGet } from '@keeco/shared/api';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { ManagedConnection, RepositoryProvider } from '@keeco/contracts';
@@ -47,9 +47,18 @@ export function RepositoryAuthorization({
   useInterfaceLanguage();
   const path = `/api/v1/connectors/${provider}/authorization`;
   const name = provider === 'github' ? 'GitHub' : 'Gitee';
+  const fieldId = useId();
   const [status, setStatus] = useState<Status>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  // 访问令牌通道：网页授权未启用时自动展示，也允许用户在网页授权可用时
+  // 主动改用令牌（例如偏爱细粒度 PAT、不想授予全仓库 OAuth 范围）。
+  // 后端 POST /api/v1/connections 早已支持 account.accessToken，这里只补
+  // 上用户可见的入口，不新增协议。令牌只存在组件状态里，成功后立即清空。
+  const [token, setToken] = useState('');
+  const [tokenError, setTokenError] = useState('');
+  const [tokenBusy, setTokenBusy] = useState(false);
+  const [preferToken, setPreferToken] = useState(false);
   const pending = useRef(false),
     mounted = useRef(false),
     waiting = useRef(false),
@@ -111,6 +120,34 @@ export function RepositoryAuthorization({
       callbacks.current.onBusyChange?.(false);
     }
   }
+  const accessToken = token.trim();
+  const tokenReady = !disabled && accessToken.length >= 8 && !/\s/.test(accessToken);
+  async function submitToken() {
+    if (pending.current || disabled || !tokenReady) return;
+    pending.current = true;
+    setTokenBusy(true);
+    setTokenError('');
+    callbacks.current.onBusyChange?.(true);
+    try {
+      const result = await apiCommand<{ connection: ManagedConnection }>('/api/v1/connections', {
+        connectorId: provider,
+        visibility: 'personal',
+        account: {
+          accessToken,
+          operations: ['repositories', 'repository', 'branches']
+        }
+      });
+      setToken('');
+      if (mounted.current) await callbacks.current.onConnected(result.connection);
+    } catch (cause) {
+      if (mounted.current)
+        setTokenError(cause instanceof Error ? cause.message : '连接失败，请检查令牌后重试。');
+    } finally {
+      pending.current = false;
+      if (mounted.current) setTokenBusy(false);
+      callbacks.current.onBusyChange?.(false);
+    }
+  }
   useEffect(() => {
     if (!status || !['pending', 'exchanging', 'ready', 'saving'].includes(status.phase)) return;
     waiting.current = true;
@@ -154,6 +191,8 @@ export function RepositoryAuthorization({
   const url = safeUrl(provider, status?.authorizeUrl);
   const problem = error || status?.error;
   const unavailable = status && !status.available && !waitingForConsent;
+  // 令牌表单可见：网页授权不可用时强制展示，或用户在可用时主动切换。
+  const showTokenForm = !waitingForConsent && (unavailable || (status?.available && preferToken));
   const retry = (
     <Button
       variant="outlined"
@@ -238,8 +277,19 @@ export function RepositoryAuthorization({
               </div>
             </>
           ) : (
-            status.available && (
+            status.available &&
+            !preferToken && (
               <div className="repository-authorization-actions">
+                <Button
+                  type="text"
+                  disabled={disabled}
+                  onClick={() => {
+                    setTokenError('');
+                    setPreferToken(true);
+                  }}
+                >
+                  {interfaceCopy('改用个人访问令牌')}
+                </Button>
                 <Button
                   type="primary"
                   icon={<ExternalLink size={16} aria-hidden />}
@@ -304,10 +354,75 @@ export function RepositoryAuthorization({
           type={problem ? 'error' : 'warning'}
           title={problem || interfaceCopy('此服务的网页授权尚未启用。')}
           description={
-            !problem && interfaceCopy('请在服务端配置 {{v0}} 网页授权，然后重试。', { v0: name })
+            !problem &&
+            interfaceCopy(
+              '可改用个人访问令牌连接，或请管理员在服务端配置 {{v0}} 网页授权后重试。',
+              { v0: name }
+            )
           }
           action={retry}
         />
+      )}
+      {showTokenForm && (
+        <form
+          className="repository-authorization-token"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void submitToken();
+          }}
+        >
+          <label htmlFor={`${fieldId}-token`}>
+            {interfaceCopy('{{v0}} 个人访问令牌', { v0: name })}
+          </label>
+          <Input.Password
+            id={`${fieldId}-token`}
+            aria-label={interfaceCopy('{{v0}} 个人访问令牌', { v0: name })}
+            name="repository-access-token"
+            autoComplete="new-password"
+            value={token}
+            maxLength={4096}
+            onChange={(event) => setToken(event.target.value)}
+            disabled={disabled || tokenBusy}
+          />
+          <p className="repository-authorization-token-hint">
+            {provider === 'github'
+              ? interfaceCopy(
+                  '在 GitHub「Settings → Developer settings → Personal access tokens」创建一个具备 repo 权限的令牌。'
+                )
+              : interfaceCopy('在 Gitee「设置 → 私人令牌」创建一个具备项目读取权限的令牌。')}
+          </p>
+          {/\s/.test(accessToken) && (
+            <StatusNotice as="p" tone="error">
+              {interfaceCopy('访问令牌不能包含空白字符。')}
+            </StatusNotice>
+          )}
+          {tokenError && (
+            <StatusNotice as="p" tone="error" className="repository-authorization-token-error">
+              {tokenError}
+            </StatusNotice>
+          )}
+          <div className="repository-authorization-actions">
+            {status?.available && preferToken && (
+              <Button
+                type="text"
+                disabled={disabled || tokenBusy}
+                onClick={() => {
+                  setPreferToken(false);
+                  setTokenError('');
+                }}
+              >
+                {interfaceCopy('返回网页授权')}
+              </Button>
+            )}
+            <PrimaryActionButton
+              htmlType="submit"
+              loading={tokenBusy}
+              disabled={disabled || !tokenReady}
+            >
+              {interfaceCopy('使用令牌连接')}
+            </PrimaryActionButton>
+          </div>
+        </form>
       )}
     </div>
   );

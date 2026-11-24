@@ -1,6 +1,6 @@
 {
-  "release": "keeco-0029c768c1c2",
-  "sourceDigest": "0029c768c1c2dc48def6b3c59a2296ccb1792121f9bb002d56b299e6195e19e1",
+  "release": "keeco-7e99dd48522e",
+  "sourceDigest": "7e99dd48522ebfed345c3fad4401946068fe21bfdc1f64dc3338021c53fb9edc",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -10620,7 +10620,7 @@
     },
     {
       "file": "packages/plugins/src/composition/host-bundles.generated.ts",
-      "sha256": "cb08e32f0f3cfe6debc9a47b39c356f534a27ea26ed3be705b8711130d133ad4"
+      "sha256": "92dffa46f0157eec860c0741784240843b9d51703ed4c71814978b50672bed72"
     },
     {
       "file": "packages/plugins/src/composition/index.ts",
@@ -14624,7 +14624,7 @@
     },
     {
       "file": "packages/plugins/src/modules/knowledge-subscription/engine/host-adapter.mjs",
-      "sha256": "79198987bf09fe36565a659a3301032964a66120fe252b86eab7261f53f7ed16"
+      "sha256": "46980f2887df773241fcee3e2783a714500f7cab7c455e83f24d46111ca31f9c"
     },
     {
       "file": "packages/plugins/src/modules/knowledge-subscription/engine/portable-worker.mjs",
@@ -14656,7 +14656,7 @@
     },
     {
       "file": "packages/plugins/src/modules/knowledge-subscription/keeco.yaml",
-      "sha256": "b32c29ffcf385c39ccd9758960ffcc1044481dea59e28bf4adf2e8fa8a69bbfc"
+      "sha256": "db5a41c8ff3f44a3ae33b83449303e52c77e8e48578d8a876ea6fe6b3b232860"
     },
     {
       "file": "packages/plugins/src/modules/knowledge-subscription/patches/video-host-media.patch",
@@ -14672,11 +14672,11 @@
     },
     {
       "file": "packages/plugins/src/modules/knowledge-subscription/python/knowledge_subscription/adapter.py",
-      "sha256": "47b0c27f97f25000e43a15034f37318a235eaa9c17242fc4f4cef099b617bb13"
+      "sha256": "5e243689ac951a42330a056710f88fd2df5d4e6edc29622fa9fa56cec92a49c8"
     },
     {
       "file": "packages/plugins/src/modules/knowledge-subscription/python/knowledge_subscription/source_worker.py",
-      "sha256": "ec39c30e50fe9e3bf743433ff3c731d16caa0be91ab8dcadf7b6b225f9a9c364"
+      "sha256": "444b7958db0f3e34ad16f6e14c4ab09eb6e4fe3182ecd9858d2e7eca7d690539"
     },
     {
       "file": "packages/plugins/src/modules/knowledge-subscription/python/knowledge_subscription/video_worker.py",
@@ -14684,7 +14684,7 @@
     },
     {
       "file": "packages/plugins/src/modules/knowledge-subscription/python/knowledge_subscription/worker.py",
-      "sha256": "04a21c38803f7e8a253f232ff4d564ef44ea4518077830749958f1a64d4762a1"
+      "sha256": "3ecc526479dd9e7d35d73812ee527545b7dc19e2023b1e365e62d12995646387"
     },
     {
       "file": "packages/plugins/src/modules/knowledge-subscription/python/tech_news/LICENSE",
@@ -14728,7 +14728,7 @@
     },
     {
       "file": "packages/plugins/src/modules/knowledge-subscription/schemas/operations.json",
-      "sha256": "8ea6a4035c0e393ba0150cec8d2a188c7c3732e7c10783bee5c78dea3ce9003d"
+      "sha256": "245fece6ebb64549607bf1e5b8198446f066860513ff321006efc8a7eaf0d24e"
     },
     {
       "file": "packages/plugins/src/modules/knowledge-subscription/skills/knowledge-subscription/SKILL.md",
@@ -14736,7 +14736,7 @@
     },
     {
       "file": "packages/plugins/src/modules/knowledge-subscription/upstream.lock.json",
-      "sha256": "a39e7b6995f98b0b0d3a1e486e0ed117e3592cfadc5f875bc53c03dd731dbbc3"
+      "sha256": "e6dbab60c328efa04efd127c44bf41fe49630d0cf0b38210f281da2271cab5b7"
     },
     {
       "file": "packages/plugins/src/modules/knowledge/capabilities.ts",

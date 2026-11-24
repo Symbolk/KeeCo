@@ -1,6 +1,6 @@
 {
-  "release": "keeco-44e5707f80e7",
-  "sourceDigest": "44e5707f80e753b8abf781515ed6735c3fd0c73c48ef6709a5c701d2de490f79",
+  "release": "keeco-cddce996b2bb",
+  "sourceDigest": "cddce996b2bb827bba5282dbc60cbd2ce54dc3bc34715368b0a333483c478a1c",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -16664,7 +16664,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/officeSheetEditing.test.ts",
-      "sha256": "0cd0f0ee094e92e38d0ea418cfbc00aefd6eec08fd6b5f47c19a912ac22de08a"
+      "sha256": "b99e3ad0e8e6db2b5c4f25a45c8e1c70a8d0d2cb801dae5498776fceaacb313b"
     },
     {
       "file": "packages/plugins/src/modules/office/client/officeSheetEditing.ts",
@@ -16896,7 +16896,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/src/chart-layout.ts",
-      "sha256": "40b6d7695bb2d230a094e5b64692d33c32341fa3a49607f8f2c37a208581de5c"
+      "sha256": "9ca81332d8fe90b454410cfeaabaad1a0e6280ad6f855276b47e8cd55971f323"
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/src/chart-workbook.ts",
@@ -16952,7 +16952,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/src/package-ops.ts",
-      "sha256": "1faebc3ecb16d9539f02255b8c336c177095e84058ca826468289e01521d8749"
+      "sha256": "571e90aa4615db694748bf261e89fb5786c54a94ad887b785f2e94a68f1f75e7"
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/src/picture.ts",
@@ -16968,7 +16968,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/src/render-chart.ts",
-      "sha256": "0e3cd5bf0c8ef1d53b1877f14b464756a35c3b3c4abe13c64c02571d34cdbd6c"
+      "sha256": "762b9f28a404b389734b024b9cad4f4ef914b3101465c403aaeccc3a2bbf099e"
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/src/render-font.ts",
@@ -16980,7 +16980,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/src/render-svg.ts",
-      "sha256": "e5d2bbecb8ceb3b4d3174f00213829c9b355a78c6e57fe9c94f1a46cd1286f63"
+      "sha256": "b39180f434aded215cb0c105d0066dd90a844a910a7745c886538bfaff0b43c5"
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/src/render-tree.ts",

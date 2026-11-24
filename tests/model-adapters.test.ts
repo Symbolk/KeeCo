@@ -1,9 +1,16 @@
 import type { ModelParameterProfile } from '@keeco/agent-runtime';
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterEach, describe, expect, it } from 'vitest';
-import { GovernedLlmAdapter } from '@keeco/execution-plane';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AgentRunOrchestrator, GovernedLlmAdapter, HarnessBootstrap } from '@keeco/execution-plane';
 import { createUserMessage } from '@keeco/harness/runtime/types';
+import {
+  FixtureSessionTable,
+  MemoryRunLedger,
+  createMemoryPersistencePlugin,
+  fixtureResolver,
+  invocationFor
+} from './fixtures/dsh-run-path/helpers.js';
 import {
   AgentRunService,
   AnthropicMessagesModelAdapter,
@@ -1490,6 +1497,127 @@ describe('service loop over a real HTTP provider adapter', () => {
   });
 });
 
+describe('native run loop over the Gemini adapter', () => {
+  // The run ledger keys a tool dispatch by call id for the whole run, across every step.
+  it.each([
+    ['different arguments', { city: 'Paris' }, { city: 'Rome' }],
+    ['identical arguments', { city: 'Paris' }, { city: 'Paris' }]
+  ])(
+    'executes a tool call in each of two consecutive steps with %s',
+    async (_label, first, second) => {
+      const frame = (parts: unknown[]) =>
+        JSON.stringify({
+          candidates: [{ content: { parts, role: 'model' }, finishReason: 'STOP', index: 0 }]
+        });
+      const replies = [
+        frame([{ functionCall: { name: 'test.weather', args: first } }]),
+        frame([{ functionCall: { name: 'test.weather', args: second } }]),
+        frame([{ text: 'done' }])
+      ];
+      const mock = await mockServer((_request, response) =>
+        respondSse(response, [replies[mock.requests.length - 1]!])
+      );
+      const gemini = new GeminiGenerateContentModelAdapter({
+        baseUrl: mock.baseUrl,
+        model: 'gemini-test',
+        apiKey: 'k'
+      });
+      const table = new FixtureSessionTable();
+      const ledger = new MemoryRunLedger({ table });
+      const bootstrap = new HarnessBootstrap({ role: 'api', ownerId: 'gemini-loop' });
+      const unexpected = async (): Promise<never> => {
+        throw new Error('unexpected approval request');
+      };
+      const orchestrator = new AgentRunOrchestrator({
+        bootstrap,
+        ledger,
+        approvals: {
+          port: {
+            recordPendingApproval: unexpected,
+            awaitApproval: unexpected,
+            decideApproval: unexpected,
+            listApprovals: async () => [],
+            cancelPendingApprovals: async () => 0
+          },
+          policy: async () => ({ kind: 'allow' })
+        }
+      });
+      const weather = vi.fn(async (args: { city: string }) => `${args.city}: 18C`);
+      try {
+        const generation = await bootstrap.mount({
+          role: 'api',
+          publicationId: 'gemini-loop',
+          ownerId: 'gemini-loop',
+          entries: [{ id: 'persistence', name: 'persistence' }],
+          moduleResolver: fixtureResolver(
+            new Map([['persistence', createMemoryPersistencePlugin('persistence', [], table)]])
+          )
+        });
+        bootstrap.registerGovernedRoutes({
+          routes: { gemini: { name: 'Gemini fixture route' } },
+          clientFor: () => ({ id: 'gemini', generate: (request) => gemini.generate(request) }),
+          resolveInvocation: async (input) => {
+            const bound = await ledger.resolveRunForSession(input.sessionId ?? '');
+            return bound ? invocationFor(bound, input.callId) : null;
+          }
+        });
+        generation.internalContext().tools.register({
+          name: 'test.weather',
+          description: 'Weather by city',
+          sideEffect: 'none',
+          parameters: {
+            type: 'object',
+            properties: { city: { type: 'string' } },
+            required: ['city'],
+            additionalProperties: false
+          },
+          output: {
+            schema: { type: 'string' },
+            render: (_args, value) => [{ type: 'text', text: String(value) }]
+          },
+          execute: weather
+        });
+        ledger.seedRun('run-gemini-steps');
+        const selected = await orchestrator.selectOrCreate({
+          ownership: {
+            tenantId: 'tenant-gemini',
+            conversationId: 'conv-gemini',
+            runId: 'run-gemini-steps',
+            runtimeSessionId: 'sess-gemini-steps',
+            publicationId: 'gemini-loop',
+            generationId: 'gen-gemini',
+            createdAt: new Date().toISOString()
+          },
+          agentOptions: { provider: 'gemini', model: 'gemini-test' },
+          resume: false
+        });
+        if (selected.path !== 'bridge') throw new Error('expected bridge');
+        await orchestrator.deliver('run-gemini-steps', 'initial', 'use the tools');
+        await selected.run.whenIdle();
+
+        expect(weather.mock.calls.map(([args]) => args)).toEqual([first, second]);
+        expect(mock.requests).toHaveLength(3);
+        const contents = mock.requests[2]!.body!['contents'] as {
+          parts: { functionResponse?: unknown }[];
+        }[];
+        const answers = contents.filter((content) =>
+          content.parts.some((part) => part.functionResponse)
+        );
+        expect(answers).toHaveLength(2);
+        expect(JSON.stringify(answers)).toContain(`${first.city}: 18C`);
+        expect(JSON.stringify(answers)).toContain(`${second.city}: 18C`);
+      } finally {
+        for (const runId of orchestrator.bridgedRunIds()) await orchestrator.release(runId);
+        await orchestrator.dispose().then(
+          () => undefined,
+          () => undefined
+        );
+        await bootstrap.close();
+      }
+    }
+  );
+});
+
 function respondSse(
   response: ServerResponse,
   frames: (string | { event: string; data: string })[]
@@ -1769,7 +1897,7 @@ describe('streaming SSE per protocol', () => {
     });
   });
 
-  describe('Gemini streamed function calls', () => {
+  describe('Gemini function call ids', () => {
     interface Call {
       part: { functionCall: { name: string; args: object } };
       name: string;
@@ -1802,13 +1930,15 @@ describe('streaming SSE per protocol', () => {
       });
 
     // Repeated calls are separate invocations: Gemini pairs them by order, never by content.
+    const withoutIds = (calls: { name: string; arguments: string }[]) =>
+      calls.map(({ name, arguments: args }) => ({ name, arguments: args }));
     it.each([
       { label: 'parallel calls in separate frames', groups: [[weather], [time]] },
       { label: 'parallel calls in one frame', groups: [[weather, time]] },
       { label: 'two identical calls in one frame', groups: [[weather, weather]] },
       { label: 'two identical calls in separate frames', groups: [[weather], [weather]] },
       { label: 'a single call', groups: [[weather]] }
-    ])('numbers $label uniquely across the response', async ({ groups }) => {
+    ])('gives $label distinct ids within the response', async ({ groups }) => {
       const frames = groups.map((calls, index) =>
         frame(
           calls.map((call) => call.part),
@@ -1821,22 +1951,18 @@ describe('streaming SSE per protocol', () => {
         model: 'gemini-test',
         apiKey: 'k'
       });
-      const expected = groups.flat().map((call, index) => ({
-        id: `gemini_call_${index + 1}`,
-        name: call.name,
-        arguments: call.arguments
-      }));
+      const calls = withoutIds(groups.flat());
       const deltas: ModelStreamDelta[] = [];
-      const result = await gemini.generate({
+      const { toolCalls, finishReason } = await gemini.generate({
         transcript: [{ role: 'user', content: 'use the tools' }],
         tools: [{ id: 'get_weather' }, { id: 'get_time' }],
         stream: true,
         onDelta: (delta) => deltas.push(delta)
       });
-      expect(result.toolCalls).toEqual(expected);
-      expect(result.finishReason).toBe('tool_calls');
+      expect(withoutIds(toolCalls)).toEqual(calls);
+      expect(finishReason).toBe('tool_calls');
       expect(deltas.flatMap((delta) => (delta.toolCall ? [delta.toolCall] : []))).toEqual(
-        expected.map((call, index) => ({ index, ...call }))
+        toolCalls.map((call, index) => ({ index, ...call }))
       );
 
       // The governed stream keys its blocks by call id, so a repeat fails the whole turn.
@@ -1869,7 +1995,39 @@ describe('streaming SSE per protocol', () => {
       }))
         if (chunk.type === 'block-end' && chunk.block.type === 'tool-call')
           blocks.push(chunk.block);
-      expect(blocks).toEqual(expected.map((call) => ({ type: 'tool-call', ...call })));
+      expect(withoutIds(blocks)).toEqual(calls);
+      const ids = [...toolCalls, ...blocks].map((call) => call.id);
+      expect(new Set(ids).size).toBe(ids.length);
+    });
+
+    it('never reuses a call id across responses, adapter instances or transports', async () => {
+      const plain = JSON.parse(frame([weather.part, time.part], true));
+      const mock = await mockServer((request, response) =>
+        request.url?.includes('alt=sse')
+          ? respondSse(response, [frame([weather.part], true)])
+          : respondJson(response, plain)
+      );
+      const options = { baseUrl: mock.baseUrl, model: 'gemini-test', apiKey: 'k' };
+      // A second instance stands in for a restarted process.
+      const adapters = [
+        new GeminiGenerateContentModelAdapter(options),
+        new GeminiGenerateContentModelAdapter(options)
+      ];
+      const ids: string[] = [];
+      for (const gemini of adapters) {
+        for (const stream of [false, true]) {
+          const { toolCalls } = await gemini.generate({
+            transcript: [{ role: 'user', content: 'use the tools' }],
+            tools: [{ id: 'get_weather' }, { id: 'get_time' }],
+            ...(stream ? { stream: true } : {})
+          });
+          ids.push(...toolCalls.map((call) => call.id));
+        }
+      }
+      // One call per streamed response, two per plain response.
+      expect(ids).toHaveLength(6);
+      expect(new Set(ids).size).toBe(ids.length);
+      for (const id of ids) expect(id).toMatch(/^gemini_call_[0-9a-f-]{36}$/);
     });
   });
 

@@ -3,6 +3,7 @@ export { geminiBase } from './endpoint-base.js';
 import { materializeModelInput } from './content.js';
 import { outputContent } from './output-content.js';
 import type { ModelClient } from '@keeco/agent-protocol';
+import { newEntityId } from '@keeco/ids';
 import { completeProviderTurn } from './complete.js';
 import { ProviderHttpError } from './errors.js';
 import { asArray, asRecord, classifyGeminiFinish, settleTurn, usageFromUnknown } from './parse.js';
@@ -16,22 +17,23 @@ import type {
 } from './types.js';
 import { resolveProviderOptions } from './types.js';
 
+// No wire ids on Gemini calls; the run ledger keys tool dispatches by call id for the whole run.
+const newCallId = () => `gemini_call_${newEntityId()}`;
+
 function parseGeminiBody(body: Record<string, unknown>): ProviderTurn {
   const candidate = asRecord(asArray(body['candidates'])?.[0]);
   const content = asRecord(candidate?.['content']);
   const parts = asArray(content?.['parts']) ?? [];
   let text = '';
   const toolCalls: { id: string; name: string; arguments: string }[] = [];
-  let callIndex = 0;
   for (const raw of parts) {
     const part = asRecord(raw);
     if (!part) continue;
     if (typeof part['text'] === 'string') text += part['text'];
     const fn = asRecord(part['functionCall']);
     if (fn && typeof fn['name'] === 'string') {
-      callIndex += 1;
       toolCalls.push({
-        id: `gemini_call_${callIndex}`,
+        id: newCallId(),
         name: fn['name'] as string,
         arguments: JSON.stringify(fn['args'] ?? {})
       });
@@ -73,7 +75,6 @@ async function consumeGeminiSse(
   const toolCalls: { id: string; name: string; arguments: string }[] = [];
   let finishRaw: string | undefined;
   let usage = usageFromUnknown(undefined, 'gemini');
-  let callIndex = 0;
   for await (const frame of frames) {
     const payload = parseJsonData(frame.data);
     if (!payload) continue;
@@ -94,15 +95,13 @@ async function consumeGeminiSse(
       }
       // Frames are incremental: every function call part is a new call, even when identical.
       for (const call of parsed.toolCalls) {
-        callIndex += 1;
-        const next = { ...call, id: `gemini_call_${callIndex}` };
-        toolCalls.push(next);
+        toolCalls.push(call);
         onDelta?.({
           toolCall: {
             index: toolCalls.length - 1,
-            id: next.id,
-            name: next.name,
-            arguments: next.arguments
+            id: call.id,
+            name: call.name,
+            arguments: call.arguments
           }
         });
       }

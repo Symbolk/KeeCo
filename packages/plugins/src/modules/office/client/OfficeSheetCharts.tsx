@@ -17,6 +17,10 @@ export function OfficeSheetCharts({
   onMove?: (chartId: string, deltaX: number, deltaY: number) => Promise<boolean>;
 }) {
   const [selected, setSelected] = useState<string>();
+  const moving = useRef<
+    | { chartId: string; remove?: (chartId: string) => Promise<boolean>; deleteRequested: boolean }
+    | undefined
+  >(undefined);
   const [saving, setSaving] = useState(false);
   const [preview, setPreview] = useState<{ chartId: string; left: number; top: number }>();
   const drag = useRef<
@@ -83,11 +87,17 @@ export function OfficeSheetCharts({
   const dragOrigin = useRef<{ chartId: string; left: number; top: number } | undefined>(undefined);
   const move = async (chartId: string, dx: number, dy: number) => {
     if (!onMove || saving) return;
+    const operation = { chartId, remove: onDelete, deleteRequested: false };
+    moving.current = operation;
     setSaving(true);
     try {
       const delta = documentDelta(chartId, dx, dy);
-      await onMove(chartId, delta.dx, delta.dy);
+      const saved = await onMove(chartId, delta.dx, delta.dy);
+      if (saved && operation.deleteRequested && operation.remove) {
+        if (await operation.remove(chartId)) setSelected(undefined);
+      }
     } finally {
+      moving.current = undefined;
       setSaving(false);
       setPreview(undefined);
       dragOrigin.current = undefined;
@@ -162,9 +172,14 @@ export function OfficeSheetCharts({
             alt={chart.title || chart.name}
             src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(chart.svg)}`}
             draggable={false}
-            tabIndex={onMove || onDelete ? 0 : undefined}
+            tabIndex={
+              onMove || onDelete || moving.current?.chartId === chart.chartId ? 0 : undefined
+            }
             onFocus={() => setSelected(chart.chartId)}
-            onBlur={() => setSelected(undefined)}
+            onBlur={() => {
+              setSelected(undefined);
+              if (moving.current) moving.current.deleteRequested = false;
+            }}
             onClick={() => {
               if (onMove || onDelete) setSelected(chart.chartId);
             }}
@@ -179,6 +194,21 @@ export function OfficeSheetCharts({
                 event.preventDefault();
                 event.stopPropagation();
                 setSelected(undefined);
+                if (moving.current) moving.current.deleteRequested = false;
+                return;
+              }
+              if (
+                event.key === 'Delete' &&
+                selected === chart.chartId &&
+                moving.current?.chartId === chart.chartId &&
+                moving.current.remove &&
+                !event.altKey &&
+                !event.ctrlKey &&
+                !event.metaKey
+              ) {
+                event.preventDefault();
+                event.stopPropagation();
+                moving.current.deleteRequested = true;
                 return;
               }
               if (

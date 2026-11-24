@@ -297,8 +297,6 @@ def generate_brief(host: Host, sources: list[Source], request: str, *,
                 image["artifact_id"] = published[name].id
                 image["file"] = "/api/v1/agent-attachments/download?attachmentId=" + published[name].id
     content = render(report, articles)
-    if web.warnings:
-        content += "\n\n## 抓取说明\n\n" + "\n".join("- " + w for w in dict.fromkeys(web.warnings))
     progress(host, "deliver", "正在保存简报和来源证据，准备交付到当前对话。")
     evidence = {
         "collected_at": now.isoformat(), "report": report,

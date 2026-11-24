@@ -186,6 +186,9 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(brief.report["items"][0]["sources"], ["S1"])
         self.assertTrue(any("确定性摘录" in warning for warning in brief.warnings))
         self.assertIn(URL, brief.content)
+        self.assertNotIn("抓取说明", brief.content)
+        evidence = json.loads(host.artifacts[brief.evidence.id])
+        self.assertTrue(any("确定性摘录" in warning for warning in evidence["warnings"]))
 
     def test_out_of_scope_host_response_is_rejected(self):
         host = ContractHost()

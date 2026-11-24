@@ -960,6 +960,39 @@ describe('XLSX read computation', () => {
     expect(() => new XlsxFormatEngine().inspect(content)).toThrow(/escapes its package/);
   });
 
+  test('clears merged ranges without unmerging or deleting formatting and preserves values outside the clear', () => {
+    const engine = new XlsxFormatEngine();
+    const original = fixture(
+      `<worksheet xmlns="${SHEET}"><sheetData><row r="2"><c r="H2" s="1" t="inlineStr"><is><t>merged</t></is></c><c r="J2"><v>7</v></c></row></sheetData><mergeCells><mergeCell ref="H2:H3"/></mergeCells></worksheet>`
+    );
+    const edited = engine.apply(original, [
+      {
+        type: 'setRangeValues',
+        sheetId: 's5',
+        range: 'D2:I5',
+        values: Array.from({ length: 4 }, () => Array(6).fill(null))
+      }
+    ]);
+    expect(edited.metadata).toMatchObject({
+      sheets: [
+        {
+          mergedCells: ['H2:H3'],
+          cells: expect.arrayContaining([expect.objectContaining({ cell: 'J2', value: '7' })])
+        }
+      ]
+    });
+    const xml = new TextDecoder().decode(
+      new OoxmlPackage(edited.document).part('xl/worksheets/sheet9.xml')
+    );
+    expect(xml).toContain('<c r="H2" s="1"/>');
+    expect(xml).not.toContain('>merged<');
+    expect(() =>
+      engine.apply(original, [
+        { type: 'setRangeValues', sheetId: 's5', range: 'H2:H3', values: [[1], [2]] }
+      ])
+    ).toThrow(/merged cell/);
+  });
+
   test('clears a formula cell with null while preserving its style and dependent recalculation', () => {
     const engine = new XlsxFormatEngine();
     const original = fixture(

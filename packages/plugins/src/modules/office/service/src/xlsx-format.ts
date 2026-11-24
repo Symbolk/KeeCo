@@ -2369,8 +2369,22 @@ function patchRangeValues(
       bounds.right >= current.left &&
       bounds.top <= current.bottom &&
       bounds.bottom >= current.top
-    )
-      throw new OfficeError('operationInvalid', 'Range overlaps an existing merged cell.');
+    ) {
+      // Clearing does not unmerge or introduce hidden values in covered cells.
+      // Reject writes into merged ranges, but permit nulls so Delete drafts save.
+      for (
+        let row = Math.max(bounds.top, current.top);
+        row <= Math.min(bounds.bottom, current.bottom);
+        row++
+      )
+        for (
+          let column = Math.max(bounds.left, current.left);
+          column <= Math.min(bounds.right, current.right);
+          column++
+        )
+          if (command.values[row - bounds.top]?.[column - bounds.left] !== null)
+            throw new OfficeError('operationInvalid', 'Range overlaps an existing merged cell.');
+    }
   }
   for (let row = bounds.top; row <= bounds.bottom; row += 1) {
     for (let column = bounds.left; column <= bounds.right; column += 1) {

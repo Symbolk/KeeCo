@@ -1403,6 +1403,25 @@ describe('XLSX read computation', () => {
     );
   });
 
+  test('keeps imported criteria and row visibility when enabling the existing filter range', () => {
+    const engine = new XlsxFormatEngine();
+    const sheetXml =
+      `<worksheet xmlns="${SHEET}"><sheetData><row r="2" hidden="1"/></sheetData>` +
+      '<autoFilter ref="A1:B3"><filterColumn colId="0"><filters><filter val="Ready"/></filters></filterColumn></autoFilter></worksheet>';
+    const original = fixture(sheetXml);
+    const saved = engine.apply(original, [
+      { type: 'setAutoFilter', sheetId: 's5', range: 'A1:B3', enabled: true }
+    ]);
+
+    const archive = new OoxmlPackage(saved.document);
+    const decoder = new TextDecoder();
+    expect(decoder.decode(archive.part('xl/worksheets/sheet9.xml'))).toBe(sheetXml);
+    expect(decoder.decode(archive.part('xl/workbook.xml'))).toContain("'Data'!$A$1:$B$3");
+    expect(engine.inspect(saved.document).metadata).toMatchObject({
+      sheets: [{ autoFilter: 'A1:B3' }]
+    });
+  });
+
   test('turns manual workbook calculation back on after a value edit', () => {
     const engine = new XlsxFormatEngine();
     const original = new OoxmlPackage(fixture()).replace(
@@ -1546,7 +1565,7 @@ describe('XLSX read computation', () => {
     );
     expect(() =>
       engine.apply(content, [
-        { type: 'setAutoFilter', sheetId: 's5', range: 'A1:B2', enabled: true }
+        { type: 'setAutoFilter', sheetId: 's5', range: 'A1:C2', enabled: true }
       ])
     ).toThrow(/criteria/);
     expect(() =>

@@ -1574,12 +1574,13 @@ function patchAutoFilter(source: Uint8Array, range: RangeBounds, enabled: boolea
       { start: existing.start, end: existing.end, bytes: new Uint8Array() }
     ]);
   }
+  const ref = `${cellName(range.top, range.left)}:${cellName(range.bottom, range.right)}`;
+  if (existing && attr(existing, 'ref') === ref) return source;
   if (existing && existing.children.length > 0)
     throw new OfficeError(
       'operationUnsupported',
       'Existing filter criteria cannot be silently replaced.'
     );
-  const ref = `${cellName(range.top, range.left)}:${cellName(range.bottom, range.right)}`;
   const markup = childMarkup(existing?.prefix ?? root.prefix, 'autoFilter', { ref });
   if (existing)
     return applyBytePatches(source, [

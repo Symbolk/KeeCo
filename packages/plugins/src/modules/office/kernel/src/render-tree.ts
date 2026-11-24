@@ -714,6 +714,7 @@ interface TextDefaults {
 }
 
 const TITLE_PH = new Set(['title', 'ctrTitle', 'subTitle']);
+const PROMPT_PLACEHOLDER_TYPES = new Set(['title', 'ctrTitle', 'subTitle', 'body', 'obj']);
 
 const ALIGNMENTS: Record<string, DisplayAlign> = {
   l: 'left',
@@ -1936,7 +1937,9 @@ function convertShape(
     line,
     ...effects
   };
-  const txBody = directChildren(shape, NS.presentation, 'txBody')[0];
+  const inheritedPrompt =
+    decoration && ph !== undefined && (!ph.type || PROMPT_PLACEHOLDER_TYPES.has(ph.type));
+  const txBody = inheritedPrompt ? undefined : directChildren(shape, NS.presentation, 'txBody')[0];
   if (txBody) {
     const bodyPr = directChildren(txBody, NS.drawing, 'bodyPr')[0];
     const autofit = bodyPr && elementsByNs(bodyPr, NS.drawing, 'normAutofit')[0];

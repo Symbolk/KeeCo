@@ -58,7 +58,8 @@ import {
   AlignVerticalJustifyEnd,
   ArrowUpToLine,
   ArrowDownToLine,
-  Percent
+  Percent,
+  Search
 } from 'lucide-react';
 import {
   useContext,
@@ -91,7 +92,13 @@ import {
   OfficeInlineProposalReview,
   type OfficeInlineProposal
 } from './OfficeInlineProposalReview';
-import { sheetColumnName, sheetPaste, sheetRange, sheetReferenceRange } from './officeSheetEditing';
+import {
+  sheetColumnName,
+  sheetFindCell,
+  sheetPaste,
+  sheetRange,
+  sheetReferenceRange
+} from './officeSheetEditing';
 import { OfficeSheetTools } from './OfficeSheetTools';
 import { OfficeSheetFontTools } from './OfficeSheetFontTools';
 import { sheetCellPosition } from './officeSheetWindow';
@@ -2796,6 +2803,10 @@ export function OfficeSheetEditor({
 
   const [addressError, setAddressError] = useState('');
   const [pendingSheetName, setPendingSheetName] = useState('');
+  /** Find is a local scan of the loaded window, not a document query. */
+  const [findText, setFindText] = useState('');
+  const [findOpen, setFindOpen] = useState(false);
+  const [findMessage, setFindMessage] = useState('');
   const inspect = session.document?.result?.inspect;
   const xlsxCommands = session.capabilities?.formatCapabilities?.find(
     (item) => item.format === 'xlsx'
@@ -3134,6 +3145,16 @@ export function OfficeSheetEditor({
     setAddress(selection);
     setAddressError('');
   };
+  /** Jump to the next loaded cell matching the query, wrapping to the top. */
+  const findNextCell = () => {
+    const found = sheetFindCell(cells, findText, hasCellSelection ? activeCell : undefined);
+    if (!found) {
+      setFindMessage(interfaceCopy('未找到匹配的单元格'));
+      return;
+    }
+    setFindMessage('');
+    selectCell(found);
+  };
   const beginCellEdit = (cell: string, replacement?: string) => {
     const value = cells.get(cell);
     const merge = merged.find((area) => inRange(cell, area));
@@ -3208,6 +3229,52 @@ export function OfficeSheetEditor({
     );
     selectCell(`${sheetColumnName(column)}${row}`, extend);
   };
+  const findAction = (
+    <Popover
+      trigger={['click']}
+      open={findOpen}
+      onOpenChange={(open) => {
+        setFindOpen(open);
+        if (!open) setFindMessage('');
+      }}
+      content={
+        <form
+          className="office-sheet-find"
+          onSubmit={(event) => {
+            event.preventDefault();
+            findNextCell();
+          }}
+        >
+          <TextInput
+            autoFocus
+            aria-label={interfaceCopy('查找内容')}
+            placeholder={interfaceCopy('在当前工作表已加载的单元格中查找')}
+            value={findText}
+            onChange={(event) => {
+              setFindText(event.target.value);
+              setFindMessage('');
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') setFindOpen(false);
+            }}
+          />
+          <Button type="text" size="small" htmlType="submit" disabled={!findText.trim()}>
+            {interfaceCopy('查找下一个')}
+          </Button>
+          {findMessage ? <span role="status">{findMessage}</span> : null}
+        </form>
+      }
+    >
+      <TextButton
+        type="text"
+        size="small"
+        aria-label={interfaceCopy('查找和替换')}
+        title={interfaceCopy('查找和替换')}
+      >
+        <Search size={14} />
+      </TextButton>
+    </Popover>
+  );
   return (
     <div
       className="office-grid-editor office-content-surface"
@@ -3223,6 +3290,7 @@ export function OfficeSheetEditor({
         onFormula={(cell, formula) => change(cell, formula)}
         zoom={sheetZoom}
         onZoom={setSheetZoom}
+        findAction={findAction}
         clearFormatAction={
           <TextButton
             type="text"
@@ -3472,9 +3540,7 @@ export function OfficeSheetEditor({
               { value: '#,##0.##', label: <>{interfaceCopy('千位分隔')}</> },
               { value: 'yyyy-mm-dd', label: <>{interfaceCopy('日期')}</> },
               ...[
-                !['', '0', '0.00', '0%', '0.00%', '#,##0.##', 'yyyy-mm-dd'].includes(
-                  numberFormat
-                )
+                !['', '0', '0.00', '0%', '0.00%', '#,##0.##', 'yyyy-mm-dd'].includes(numberFormat)
                   ? { value: String(numberFormat), label: <>{numberFormat}</> }
                   : null
               ].filter((option) => option !== null)

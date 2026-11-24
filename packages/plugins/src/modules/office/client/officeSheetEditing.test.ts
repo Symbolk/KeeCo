@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { sheetSortValues } from './officeSheetEditing';
+import { sheetAutoColumnWidths, sheetFindCell, sheetSortValues } from './officeSheetEditing';
 
 function cells(values: Record<string, string>) {
   return new Map(
@@ -53,13 +53,7 @@ it('sorts numbers numerically and text alphabetically, numbers first', () => {
 });
 
 it('reverses the order when descending', () => {
-  const sorted = sheetSortValues(
-    cells({ A1: '1', A2: '3', A3: '2' }),
-    's1',
-    'A1:A3',
-    true,
-    false
-  );
+  const sorted = sheetSortValues(cells({ A1: '1', A2: '3', A3: '2' }), 's1', 'A1:A3', true, false);
   expect(sorted?.command).toMatchObject({ values: [[3], [2], [1]] });
 });
 
@@ -69,7 +63,25 @@ it('does nothing for a single row or a header with no data rows', () => {
 });
 
 it('does nothing when the selected range is not fully loaded', () => {
-  expect(
-    sheetSortValues(cells({ A1: 'h', A2: '2' }), 's1', 'A1:A3', false, true)
-  ).toBeUndefined();
+  expect(sheetSortValues(cells({ A1: 'h', A2: '2' }), 's1', 'A1:A3', false, true)).toBeUndefined();
+});
+
+it('finds the next matching cell in row-major order and wraps to the top', () => {
+  const sheet = cells({ A1: '苹果', B1: '香蕉', A2: '苹果汁', B2: '橙子' });
+  expect(sheetFindCell(sheet, '苹果')).toBe('A1');
+  expect(sheetFindCell(sheet, '苹果', 'A1')).toBe('A2');
+  expect(sheetFindCell(sheet, '苹果', 'A2')).toBe('A1');
+  expect(sheetFindCell(sheet, '橙')).toBe('B2');
+  expect(sheetFindCell(sheet, '香蕉', 'B1')).toBe('B1');
+  expect(sheetFindCell(sheet, '不存在')).toBeUndefined();
+  expect(sheetFindCell(sheet, '   ')).toBeUndefined();
+});
+
+it('matches cell formulas by their source text', () => {
+  const sheet = new Map([
+    ['A1', { cell: 'A1', value: '6', formula: '3*2' }],
+    ['A2', { cell: 'A2', value: '10', formula: 'SUM(A1:A1)' }]
+  ]);
+  expect(sheetFindCell(sheet, 'sum')).toBe('A2');
+  expect(sheetFindCell(sheet, '=3*2')).toBe('A1');
 });

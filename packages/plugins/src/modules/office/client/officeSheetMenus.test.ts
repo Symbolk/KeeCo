@@ -2,6 +2,7 @@ import { expect, it, vi } from 'vitest';
 import {
   officeSheetCommonFunctionItems,
   officeSheetFreezeItems,
+  officeSheetRangeHidden,
   officeSheetViewItems,
   sheetResizeDisabled
 } from './officeSheetMenus';
@@ -202,4 +203,35 @@ it('keeps the gridline entry disabled without a handler', () => {
   const grid = view.find((item) => item.key === 'view-grid')!;
   expect(grid.disabled).toBe(true);
   expect(grid.onClick).toBeUndefined();
+});
+
+it('adds a hide-columns entry that flips between hide and show', () => {
+  const onToggle = vi.fn();
+  const view = (hidden: boolean) =>
+    officeSheetViewItems(
+      'A1',
+      vi.fn(),
+      false,
+      undefined,
+      true,
+      undefined,
+      false,
+      undefined,
+      undefined,
+      { hidden, onToggle }
+    ) as Array<{ key?: string; label?: string; disabled?: boolean; onClick?: () => void }>;
+  const hide = view(false).find((item) => item.key === 'view-hide-columns')!;
+  expect(hide.label).toBe('隐藏列');
+  expect(hide.disabled).toBe(false);
+  hide.onClick!();
+  expect(onToggle).toHaveBeenCalledTimes(1);
+  const show = view(true).find((item) => item.key === 'view-hide-columns')!;
+  expect(show.label).toBe('显示列');
+});
+
+it('detects a fully hidden selected column range', () => {
+  expect(officeSheetRangeHidden('A1:B3', ['A', 'B'])).toBe(true);
+  expect(officeSheetRangeHidden('A1:B3', ['A'])).toBe(false);
+  expect(officeSheetRangeHidden('A1', ['A'])).toBe(true);
+  expect(officeSheetRangeHidden('A1:C2', [])).toBe(false);
 });

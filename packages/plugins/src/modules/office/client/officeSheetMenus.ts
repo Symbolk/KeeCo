@@ -251,6 +251,16 @@ export function officeSheetZoomItems(onZoom?: (zoom: number) => void, current?: 
   }));
 }
 
+/** True when every column in the selected range is already hidden. */
+export function officeSheetRangeHidden(range: string, hiddenColumns: string[] = []): boolean {
+  const selected = sheetRange(range);
+  if (!selected || hiddenColumns.length === 0) return false;
+  const hidden = new Set(hiddenColumns);
+  for (let column = selected.left; column <= selected.right; column += 1)
+    if (!hidden.has(sheetColumnName(column))) return false;
+  return true;
+}
+
 export function officeSheetViewItems(
   activeCell: string,
   freeze?: (frozenRows: number, frozenColumns: number) => void,
@@ -260,7 +270,8 @@ export function officeSheetViewItems(
   resize?: (kind: SheetResizeKind) => void,
   resizeDisabled: SheetResizeDisabled = false,
   zoom?: { current?: number; onZoom?: (zoom: number) => void },
-  grid?: { gridlines?: boolean; onToggleGridlines?: () => void }
+  grid?: { gridlines?: boolean; onToggleGridlines?: () => void },
+  hideColumns?: { hidden: boolean; onToggle: () => void; disabled?: boolean }
 ): Items {
   const gridlines = grid?.gridlines;
   const onToggleGridlines = grid?.onToggleGridlines;
@@ -287,6 +298,20 @@ export function officeSheetViewItems(
         },
         ...officeSheetSizeItems(resize, resizeDisabled)
       ]
+    },
+    {
+      key: 'view-hide-columns',
+      label: hideColumns?.hidden ? interfaceCopy('显示列') : interfaceCopy('隐藏列'),
+      disabled: !hideColumns || hideColumns.disabled === true,
+      get title() {
+        if (!hideColumns) return undefined;
+        return hideColumns.disabled
+          ? interfaceCopy('{{v0}} · 请先选择可编辑表格的列', {
+              v0: hideColumns.hidden ? interfaceCopy('显示列') : interfaceCopy('隐藏列')
+            })
+          : undefined;
+      },
+      onClick: () => hideColumns?.onToggle()
     },
     {
       key: 'view-zoom',

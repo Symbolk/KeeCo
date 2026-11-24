@@ -3982,6 +3982,7 @@ export class XlsxFormatEngine {
         command.type === 'setRangeStyle' ||
         command.type === 'setColumnWidth' ||
         command.type === 'setColumnHidden' ||
+        command.type === 'setRowHidden' ||
         command.type === 'setRowHeight' ||
         command.type === 'setTable' ||
         command.type === 'insertChart' ||

@@ -1895,6 +1895,10 @@ describe('XLSX worksheet structure edits', () => {
     const charted = engine.apply(filled.document, [
       { type: 'insertChart', sheetId: 's1', range: 'A2:B3', chartType: 'column' }
     ]);
+    const hidden = engine.apply(charted.document, [
+      { type: 'setRowHidden', sheetId: 's1', row: '2', hidden: true }
+    ]);
+    expect(hidden.metadata).toMatchObject({ sheets: [{ hiddenRows: [2] }] });
     const merged = engine.apply(charted.document, [
       { type: 'mergeCells', sheetId: 's1', range: 'D10:E10' }
     ]);

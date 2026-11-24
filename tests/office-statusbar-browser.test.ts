@@ -178,11 +178,21 @@ test('PPT status bar stays one row at the container bottom across page zoom and 
       expect(Math.abs(geometry.bottom - geometry.editorBottom), `bottom at ${zoom}`).toBeLessThan(
         1
       );
-      expect(geometry.height / zoom, `height at ${zoom}`).toBeCloseTo(34, 0);
+      expect(geometry.height / zoom, `height at ${zoom}`).toBeCloseTo(40, 0);
       expect(geometry.scrollHeight, `vertical overflow at ${zoom}`).toBeLessThanOrEqual(
         geometry.clientHeight + 1
       );
-      expect(geometry.rowHeight / zoom).toBeLessThanOrEqual(34);
+      expect(geometry.rowHeight / zoom).toBeLessThanOrEqual(40);
+      const scrollButton = page.getByRole('button', { name: '向右滚动状态栏' });
+      if (await scrollButton.isVisible()) {
+        await scrollButton.hover();
+        const clearance = await scrollButton.evaluate((button) => {
+          const box = button.getBoundingClientRect();
+          const footer = button.closest('.office-document-statusbar')!.getBoundingClientRect();
+          return Math.min(box.top - footer.top, footer.bottom - box.bottom);
+        });
+        expect(clearance / zoom).toBeGreaterThanOrEqual(2);
+      }
     }
     expect(pageErrors).toEqual([]);
     await page.screenshot({ path: '.vitest/office-statusbar.png' });
@@ -260,7 +270,7 @@ test.each(['light'])(
             ).length
           };
         });
-        expect(geometry.height).toBe(34);
+        expect(geometry.height).toBe(40);
         expect(geometry.ratio).toBeCloseTo(0.25, 2);
         expect(geometry.inputHeight).toBeLessThanOrEqual(28);
         expect(geometry.inputWidth).toBeGreaterThanOrEqual(40);

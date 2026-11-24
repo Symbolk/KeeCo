@@ -787,13 +787,13 @@
    scrolls sideways with wheel and edge arrows like the editor tab list. */
 .office-document-statusbar {
   box-sizing: border-box;
-  height: 34px;
-  max-height: 34px;
+  height: 40px;
+  max-height: 40px;
   white-space: nowrap;
   display: flex;
   flex: 0 0 auto;
   align-items: stretch;
-  min-height: 34px;
+  min-height: 40px;
   border-top: 1px solid var(--keeco-color-split);
   background: var(--keeco-color-bg-container);
   color: var(--keeco-color-text-secondary);

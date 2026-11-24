@@ -1,6 +1,6 @@
 {
-  "release": "keeco-8dd3ce28048a",
-  "sourceDigest": "8dd3ce28048ac60be1bb42d90fe2f0b6f465051c1964f4db9a185cd8f9edacff",
+  "release": "keeco-b1b57b4e4664",
+  "sourceDigest": "b1b57b4e4664b176aa718c651ed973de19d73c29ec086864b850ab414ec17e93",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -17440,7 +17440,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/service/src/xlsx-format.ts",
-      "sha256": "a2876eedf133314411e0d8a4db9998ed4289478b846c6604602e0c7647050688"
+      "sha256": "b61004d45437ddf8e0d8e2b17c4ad9bdb2315d5826f1095911a2c0d796707792"
     },
     {
       "file": "packages/plugins/src/modules/office/service/src/xlsx-style.ts",
@@ -17545,6 +17545,10 @@
     {
       "file": "packages/plugins/src/modules/office/template-catalog.ts",
       "sha256": "2fc8b6bc6c28853a0ca96d124ff2396fc77c1cb1d7bfbe4369d23647e9caebc2"
+    },
+    {
+      "file": "packages/plugins/src/modules/office/tests/xlsx-merge.test.ts",
+      "sha256": "ebe0b0ecfcbe77fa555a593d5d4c3f64b65e34722afbfe359209ee5fbb4ecc20"
     },
     {
       "file": "packages/plugins/src/modules/office/tools.ts",

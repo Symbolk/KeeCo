@@ -95,6 +95,7 @@ type CellEdit =
   | { type: 'setCellFormula'; sheetId: string; cell: string; formula: string }
   | ({ type: 'setCellStyle'; sheetId: string; cell: string } & XlsxStylePatch)
   | { type: 'setRangeStyle'; sheetId: string; range: string; style: XlsxStylePatch }
+  | { type: 'deleteChart'; sheetId: string; chartId: string }
   | { type: 'moveChart'; sheetId: string; chartId: string; deltaX: number; deltaY: number }
   | { type: 'setColumnWidth'; sheetId: string; column: string; width: number }
   | { type: 'setColumnHidden'; sheetId: string; column: string; hidden: boolean }
@@ -151,6 +152,7 @@ function parseCellEdits(raw: unknown): CellEdit[] {
         'setTable',
         'insertChart',
         'moveChart',
+        'deleteChart',
         'setRangeValues',
         'freezePanes',
         'addSheet',
@@ -228,19 +230,25 @@ function parseCellEdits(raw: unknown): CellEdit[] {
       assertDocumentResources(rangeCells * 128, 'Excel 范围编辑');
       return command as CellEdit;
     }
-    if (command['type'] === 'moveChart') {
+    if (command['type'] === 'moveChart' || command['type'] === 'deleteChart') {
       if (
         Object.keys(command).some(
-          (key) => !['type', 'sheetId', 'chartId', 'deltaX', 'deltaY'].includes(key)
+          (key) =>
+            !(
+              command['type'] === 'deleteChart'
+                ? ['type', 'sheetId', 'chartId']
+                : ['type', 'sheetId', 'chartId', 'deltaX', 'deltaY']
+            ).includes(key)
         ) ||
         typeof command['sheetId'] !== 'string' ||
         !/^s[1-9][0-9]*$/.test(command['sheetId']) ||
         typeof command['chartId'] !== 'string' ||
         !/^[A-Za-z_][A-Za-z0-9_.-]{0,127}$/.test(command['chartId']) ||
-        ![command['deltaX'], command['deltaY']].every(
-          (value) =>
-            typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= 1_000_000
-        )
+        (command['type'] === 'moveChart' &&
+          ![command['deltaX'], command['deltaY']].every(
+            (value) =>
+              typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= 1_000_000
+          ))
       )
         throw new OfficeError('operationInvalid', 'Spreadsheet chart position is invalid.');
       return command as CellEdit;
@@ -2818,6 +2826,7 @@ function linkedSheetParts(
       for (const match of drawingRelXml.matchAll(
         /Id="([^"]+)" Type="[^"]*\/chart" Target="([^"]+)"/g
       )) {
+        if (!drawingXml.includes(`r:id="${match[1]}"`)) continue;
         const part = resolve('xl/drawings', match[2] ?? '');
         if (!archive.has(part)) continue;
         const xml = new TextDecoder().decode(archive.part(part));
@@ -2894,6 +2903,43 @@ function excelChartStyle(archive: OoxmlPackage): number | undefined {
   const xml = new TextDecoder().decode(archive.part('xl/theme/theme1.xml'));
   const name = /<a:theme\b[^>]*\bname="([^"]+)"/.exec(xml)?.[1];
   return name ? officeChartStyle(name) : undefined;
+}
+
+/** Remove only this drawing instance; retain package parts that may be shared. */
+function deleteExcelChart(archive: OoxmlPackage, entry: SheetEntry, chartId: string): Uint8Array {
+  if (!linkedSheetParts(archive, entry).charts.some((chart) => chart.chartId === chartId))
+    throw new OfficeError('targetMissing', 'Chart not found on this worksheet.');
+  const rels = new TextDecoder().decode(
+    archive.part(`xl/worksheets/_rels/${posix.basename(entry.part)}.rels`)
+  );
+  const target = /Type="[^"]*\/drawing" Target="([^"]+)"/.exec(rels)![1]!;
+  const part = target.startsWith('/')
+    ? target.slice(1)
+    : posix.normalize(posix.join('xl/worksheets', target));
+  let found = false;
+  const xml = new TextDecoder()
+    .decode(archive.part(part))
+    .replace(
+      /<xdr:(twoCellAnchor|oneCellAnchor|absoluteAnchor)\b[^>]*>[\s\S]*?<\/xdr:\1>/g,
+      (anchor) => {
+        if (!anchor.includes(`r:id="${chartId}"`)) return anchor;
+        found = true;
+        return '';
+      }
+    );
+  if (!found) throw new OfficeError('operationUnsupported', 'Chart anchor cannot be deleted.');
+  // Remove the relationship only when no remaining drawing object uses it.
+  const replacements: Record<string, Uint8Array> = { [part]: new TextEncoder().encode(xml) };
+  if (!xml.includes(`r:id="${chartId}"`)) {
+    const relPart = `xl/drawings/_rels/${posix.basename(part)}.rels`;
+    const relationships = new TextDecoder().decode(archive.part(relPart));
+    replacements[relPart] = new TextEncoder().encode(
+      relationships.replace(/<Relationship\b[^>]*\/>/g, (relationship) =>
+        relationship.includes(`Id="${chartId}"`) ? '' : relationship
+      )
+    );
+  }
+  return archive.replaceParts(replacements);
 }
 
 /** Move the drawing markers, preserving chart data, relationships and dimensions. */
@@ -3276,6 +3322,18 @@ const XLSX_COMMAND_SCHEMAS: Record<string, Record<string, unknown>> = {
       totalsRow: { type: 'boolean' }
     }
   },
+  deleteChart: {
+    type: 'object',
+    required: ['type', 'sheetId', 'chartId'],
+    additionalProperties: false,
+    description:
+      'Delete the selected chart drawing from this worksheet. chartId comes from inspection.',
+    properties: {
+      type: { const: 'deleteChart' },
+      sheetId: { type: 'string' },
+      chartId: { type: 'string' }
+    }
+  },
   moveChart: {
     type: 'object',
     required: ['type', 'sheetId', 'chartId', 'deltaX', 'deltaY'],
@@ -3327,6 +3385,7 @@ export class XlsxFormatEngine {
         'setTable',
         'insertChart',
         'moveChart',
+        'deleteChart',
         'freezePanes',
         'addSheet',
         'renameSheet',
@@ -3800,7 +3859,8 @@ export class XlsxFormatEngine {
         command.type === 'setRangeStyle' ||
         command.type === 'setTable' ||
         command.type === 'insertChart' ||
-        command.type === 'moveChart';
+        command.type === 'moveChart' ||
+        command.type === 'deleteChart';
       if (
         safety.protected ||
         archive.has('xl/calcChain.xml') ||
@@ -3857,6 +3917,9 @@ export class XlsxFormatEngine {
         continue;
       } else if (command.type === 'setTable') {
         updated = placeExcelTable(archive, entry, parsed, command);
+        continue;
+      } else if (command.type === 'deleteChart') {
+        updated = deleteExcelChart(archive, entry, command.chartId);
         continue;
       } else if (command.type === 'moveChart') {
         updated = moveExcelChart(archive, entry, command);

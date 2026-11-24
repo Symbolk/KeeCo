@@ -1861,6 +1861,32 @@ describe('XLSX worksheet structure edits', () => {
       expect(after.part(name)).toEqual(before.part(name));
     const restored = engine.apply(moved.document, [{ ...command, deltaX: -100.25, deltaY: -45.5 }]);
     expect(charts(restored.metadata)).toEqual(charts(original.metadata));
+    const deleted = engine.apply(original.document, [
+      { type: 'deleteChart', sheetId: 's1', chartId }
+    ]);
+    expect(charts(deleted.metadata)).toEqual([charts(original.metadata)[1]]);
+    expect(charts(engine.inspect(deleted.document).metadata)).toEqual(charts(deleted.metadata));
+    const remainingId = charts(deleted.metadata)[0]!.chartId;
+    const empty = engine.apply(deleted.document, [
+      { type: 'deleteChart', sheetId: 's1', chartId: remainingId }
+    ]);
+    expect((empty.metadata.sheets as Array<{ charts?: unknown }>)[0]!.charts).toBeUndefined();
+    expect(() =>
+      engine.apply(deleted.document, [{ type: 'deleteChart', sheetId: 's1', chartId }])
+    ).toThrow();
+    expect(() =>
+      engine.apply(original.document, [{ type: 'deleteChart', sheetId: 's99', chartId }])
+    ).toThrow();
+    expect(() =>
+      engine.apply(original.document, [{ type: 'deleteChart', sheetId: 's1', chartId, deltaX: 1 }])
+    ).toThrow();
+    const deletedArchive = new OoxmlPackage(deleted.document);
+    expect(deletedArchive.part('xl/worksheets/sheet1.xml')).toEqual(
+      before.part('xl/worksheets/sheet1.xml')
+    );
+    expect(deletedArchive.part('xl/charts/chart2.xml')).toEqual(
+      before.part('xl/charts/chart2.xml')
+    );
     const clamped = engine.apply(original.document, [
       { ...command, deltaX: -10000, deltaY: -10000 }
     ]);

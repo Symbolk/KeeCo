@@ -7,13 +7,16 @@ export function OfficeSheetCharts({
   sheet,
   rowStart,
   columnStart,
-  onMove
+  onMove,
+  onDelete
 }: {
   sheet: XlsxSheet;
   rowStart: number;
   columnStart: number;
+  onDelete?: (chartId: string) => Promise<boolean>;
   onMove?: (chartId: string, deltaX: number, deltaY: number) => Promise<boolean>;
 }) {
+  const [selected, setSelected] = useState<string>();
   const [saving, setSaving] = useState(false);
   const [preview, setPreview] = useState<{ chartId: string; left: number; top: number }>();
   const drag = useRef<
@@ -159,10 +162,45 @@ export function OfficeSheetCharts({
             alt={chart.title || chart.name}
             src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(chart.svg)}`}
             draggable={false}
-            tabIndex={onMove ? 0 : undefined}
+            tabIndex={onMove || onDelete ? 0 : undefined}
+            onFocus={() => setSelected(chart.chartId)}
+            onBlur={() => setSelected(undefined)}
+            onClick={() => {
+              if (onMove || onDelete) setSelected(chart.chartId);
+            }}
             aria-disabled={onMove ? saving : undefined}
-            aria-keyshortcuts={onMove ? 'ArrowLeft ArrowRight ArrowUp ArrowDown' : undefined}
+            aria-keyshortcuts={
+              [onMove ? 'ArrowLeft ArrowRight ArrowUp ArrowDown' : '', onDelete ? 'Delete' : '']
+                .filter(Boolean)
+                .join(' ') || undefined
+            }
             onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();
+                setSelected(undefined);
+                return;
+              }
+              if (
+                event.key === 'Delete' &&
+                selected === chart.chartId &&
+                onDelete &&
+                !saving &&
+                !drag.current &&
+                !event.altKey &&
+                !event.ctrlKey &&
+                !event.metaKey
+              ) {
+                event.preventDefault();
+                event.stopPropagation();
+                setSaving(true);
+                void onDelete(chart.chartId)
+                  .then((saved) => {
+                    if (saved) setSelected(undefined);
+                  })
+                  .finally(() => setSaving(false));
+                return;
+              }
               if (!movable || event.altKey || event.ctrlKey || event.metaKey) return;
               const step = event.shiftKey ? 10 : 1;
               const dx = event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0;
@@ -173,7 +211,13 @@ export function OfficeSheetCharts({
               void move(chart.chartId, dx, dy);
             }}
             onPointerDown={(event) => {
-              if (!movable || event.button !== 0 || drag.current) return;
+              if (event.button !== 0) return;
+              if (onMove || onDelete) {
+                event.stopPropagation();
+                event.currentTarget.focus();
+                setSelected(chart.chartId);
+              }
+              if (!movable || drag.current) return;
               event.preventDefault();
               event.stopPropagation();
               event.currentTarget.focus();
@@ -244,6 +288,11 @@ export function OfficeSheetCharts({
             height={300}
             style={{
               position: 'absolute',
+              outline:
+                selected === chart.chartId
+                  ? '2px solid var(--ant-color-primary, Highlight)'
+                  : undefined,
+              outlineOffset: 2,
               left: preview?.chartId === chart.chartId ? preview.left : left,
               top: preview?.chartId === chart.chartId ? preview.top : top,
               cursor: movable ? (preview ? 'grabbing' : 'grab') : undefined,

@@ -4367,6 +4367,14 @@ export function OfficeSheetEditor({
             sheet={sheetWindow.sheet ?? sheet}
             rowStart={start + 1}
             columnStart={columnStart + 1}
+            onDelete={
+              !cellLocked && !session.busy && xlsxCommands?.includes('deleteChart')
+                ? (chartId) =>
+                    session.run('transact', {
+                      commands: [{ type: 'deleteChart', sheetId: sheet.sheetId, chartId }]
+                    })
+                : undefined
+            }
             onMove={
               !cellLocked && !session.busy && xlsxCommands?.includes('moveChart')
                 ? (chartId, deltaX, deltaY) =>

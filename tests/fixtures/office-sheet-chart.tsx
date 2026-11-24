@@ -20,7 +20,7 @@ function OfficeSheetChartFixture() {
           format: 'xlsx',
           commands: location.search.includes('readonly')
             ? ['insertChart']
-            : ['insertChart', 'moveChart']
+            : ['insertChart', 'moveChart', 'deleteChart']
         }
       ]
     },

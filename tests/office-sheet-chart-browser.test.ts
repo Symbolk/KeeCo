@@ -232,7 +232,34 @@ test('renders a persisted E11:F14 chart beside the cells with visible chart pixe
     const afterReadOnly = (await readOnly.boundingBox())!;
     expect(afterReadOnly.x).toBe(beforeReadOnly.x);
     expect(afterReadOnly.y).toBe(beforeReadOnly.y);
+    await readOnly.dispatchEvent('keydown', { key: 'Delete', bubbles: true });
     expect(readOnlyRequests).toBe(0);
+    await page.goto(origin);
+    const removable = page.getByRole('img', { name: 'Chart 1', exact: true });
+    await removable.waitFor();
+    // A normal cell input retains Delete behavior and must not remove charts.
+    const cellAddress = page.getByRole('textbox', { name: '跳转到单元格', exact: true });
+    await cellAddress.focus();
+    await page.keyboard.press('Delete');
+    expect(await removable.count()).toBe(1);
+    await removable.focus();
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Delete');
+    expect(await removable.count()).toBe(1);
+    await cellAddress.focus();
+    await removable.focus();
+    const deleted = page.waitForResponse((response) => response.url().endsWith('/command'));
+    await page.keyboard.press('Delete');
+    const deleteResponse = await deleted;
+    expect(deleteResponse.ok()).toBe(true);
+    expect(deleteResponse.request().postDataJSON().commands[0]).toMatchObject({
+      type: 'deleteChart',
+      sheetId: 's1'
+    });
+    await removable.waitFor({ state: 'detached' });
+    await page.reload();
+    await page.locator('.office-grid-table').waitFor();
+    expect(await page.getByRole('img', { name: 'Chart 1', exact: true }).count()).toBe(0);
   } finally {
     await context.close();
   }

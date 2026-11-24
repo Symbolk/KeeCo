@@ -141,6 +141,8 @@ export interface DocxBlock {
 }
 
 export interface XlsxSheet {
+  charts?: Array<{ name: string; title: string; row: number; column: number; svg: string }>;
+
   sheetId: string;
   name: string;
   rowCount: number;

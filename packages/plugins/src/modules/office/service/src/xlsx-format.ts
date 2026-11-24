@@ -2,6 +2,7 @@ import { assertDocumentResources, documentByteBudget } from '@keeco/document/por
 import { packagePath as posix } from './package-path.js';
 import {
   OfficeError,
+  renderStoredChart,
   assertOfficeControlBudget,
   applyBytePatches,
   attr,
@@ -2757,7 +2758,16 @@ function linkedSheetParts(
   entry: SheetEntry
 ): {
   tables: Array<{ name: string; ref: string; style: string }>;
-  charts: Array<{ name: string; style: string; title: string; values: string; part: string }>;
+  charts: Array<{
+    name: string;
+    style: string;
+    title: string;
+    values: string;
+    part: string;
+    row: number;
+    column: number;
+    svg: string;
+  }>;
 } {
   const relPart = `xl/worksheets/_rels/${posix.basename(entry.part)}.rels`;
   if (!archive.has(relPart)) return { tables: [], charts: [] };
@@ -2791,7 +2801,17 @@ function linkedSheetParts(
         const xml = new TextDecoder().decode(archive.part(part));
         const before = drawingXml.split(`r:id="${match[1] ?? ''}"`)[0] ?? '';
         const names = [...before.matchAll(/<xdr:cNvPr\b[^>]*\bname="([^"]+)"/g)];
+        const anchor = before.slice(
+          Math.max(
+            before.lastIndexOf('<xdr:twoCellAnchor'),
+            before.lastIndexOf('<xdr:oneCellAnchor')
+          )
+        );
+        const from = /<xdr:from>([\s\S]*?)<\/xdr:from>/.exec(anchor)?.[1] ?? '';
         charts.push({
+          row: Number(/<xdr:row>(\d+)<\/xdr:row>/.exec(from)?.[1] ?? 0) + 1,
+          column: Number(/<xdr:col>(\d+)<\/xdr:col>/.exec(from)?.[1] ?? 0) + 1,
+          svg: renderStoredChart(archive.part(part)),
           name: names.at(-1)?.[1] ?? '',
           style: /<c:style val="([^"]+)"/.exec(xml)?.[1] ?? '',
           title: /<a:t>([^<]*)<\/a:t>/.exec(xml)?.[1] ?? '',

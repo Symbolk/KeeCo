@@ -1784,6 +1784,39 @@ describe('XLSX worksheet structure edits', () => {
     ).toThrow(/不在这份工作簿里/);
   });
 
+  test.each(['column', 'bar', 'line', 'pie'])(
+    'exposes a persisted %s chart preview for E11:F14',
+    (chartType) => {
+      const engine = new XlsxFormatEngine();
+      const filled = engine.apply(engine.create('图表', 'briefing').document, [
+        {
+          type: 'setRangeValues',
+          sheetId: 's1',
+          range: 'E11:F14',
+          values: [
+            ['项目', '数量'],
+            ['苹果', 10],
+            ['香蕉', 20],
+            ['橙子', 15]
+          ]
+        }
+      ]).document;
+      const saved = engine.apply(filled, [
+        { type: 'insertChart', sheetId: 's1', range: 'E11:F14', chartType }
+      ]);
+      const preview = (metadata: Record<string, unknown>) =>
+        (
+          metadata.sheets as Array<{ charts: Array<{ svg: string; row: number; column: number }> }>
+        )[0]!.charts[0]!;
+      const chart = preview(saved.metadata);
+      expect(chart).toMatchObject({ row: 11, column: 7 });
+      expect(chart.svg).toContain('<svg');
+      if (chartType !== 'pie') expect(chart.svg).toContain('苹果');
+      expect(chart.svg).toMatch(/<(rect|path|polyline) /);
+      expect(preview(engine.inspect(saved.document).metadata)).toEqual(chart);
+    }
+  );
+
   test('charts a range with the theme accent and keeps the cells editable', () => {
     const engine = new XlsxFormatEngine();
     const partText = (content: Uint8Array, part: string) =>

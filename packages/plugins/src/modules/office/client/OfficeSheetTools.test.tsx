@@ -159,7 +159,8 @@ it('sorts the selection by its first column through setRangeValues', async () =>
   );
   fireEvent.click(screen.getByRole('button', { name: '更多表格工具' }));
   fireEvent.click(await screen.findByRole('button', { name: '排序' }));
-  fireEvent.click(await screen.findByRole('menuitem', { name: '升序' }));
+  const ascending = await screen.findAllByRole('menuitem', { name: '升序' });
+  fireEvent.click(ascending[ascending.length - 1]!);
   expect(run).toHaveBeenCalledWith('transact', {
     commands: [
       expect.objectContaining({
@@ -167,6 +168,68 @@ it('sorts the selection by its first column through setRangeValues', async () =>
         sheetId: 's1',
         range: 'A2:A3',
         values: [['苹果'], ['香蕉']]
+      })
+    ]
+  });
+  vi.unstubAllGlobals();
+});
+
+it('sorts by a chosen column from the custom sort submenu', async () => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        this.callback(
+          [{ target, contentRect: { width: 1400, height: 600 } } as ResizeObserverEntry],
+          this as unknown as ResizeObserver
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+    }
+  );
+  const run = vi.fn();
+  const session = {
+    capabilities: { formatCapabilities: [{ format: 'xlsx', commands: ['setRangeValues'] }] },
+    run
+  } as unknown as OfficeSession;
+  render(
+    <OfficeSheetTools
+      session={session}
+      sheet={{
+        sheetId: 's1',
+        name: '数据',
+        rowCount: 4,
+        cells: [
+          { cell: 'A1', value: '名称' },
+          { cell: 'B1', value: '数量' },
+          { cell: 'A2', value: '苹果' },
+          { cell: 'B2', value: '3' },
+          { cell: 'A3', value: '香蕉' },
+          { cell: 'B3', value: '1' }
+        ]
+      }}
+      activeCell="A1"
+      range="A1:B3"
+      onRange={vi.fn()}
+      onFormula={vi.fn()}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: '更多表格工具' }));
+  fireEvent.click(await screen.findByRole('button', { name: '排序' }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: /^自定义排序/ }));
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'B（数量） 升序' }));
+  expect(run).toHaveBeenCalledWith('transact', {
+    commands: [
+      expect.objectContaining({
+        type: 'setRangeValues',
+        sheetId: 's1',
+        range: 'A2:B3',
+        values: [
+          ['香蕉', 1],
+          ['苹果', 3]
+        ]
       })
     ]
   });

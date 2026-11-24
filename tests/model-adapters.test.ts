@@ -1,7 +1,16 @@
 import type { ModelParameterProfile } from '@keeco/agent-runtime';
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AgentRunOrchestrator, GovernedLlmAdapter, HarnessBootstrap } from '@keeco/execution-plane';
+import { createUserMessage } from '@keeco/harness/runtime/types';
+import {
+  FixtureSessionTable,
+  MemoryRunLedger,
+  createMemoryPersistencePlugin,
+  fixtureResolver,
+  invocationFor
+} from './fixtures/dsh-run-path/helpers.js';
 import {
   AgentRunService,
   AnthropicMessagesModelAdapter,
@@ -1499,6 +1508,679 @@ function respondSse(
   }
   response.end();
 }
+
+// The run ledger keys a tool dispatch by call id for the whole run, across every step, so
+// a call that arrives without one still needs an id no other call repeats.
+const MINTED_CALL_ID = /^[a-z]+_[0-9a-f-]{36}$/;
+const WEATHER = { name: 'get_weather', arguments: '{"city":"Paris"}' };
+const TIME = { name: 'get_time', arguments: '{"tz":"UTC"}' };
+const withoutIds = (calls: readonly { name: string; arguments: string }[]) =>
+  calls.map(({ name, arguments: args }) => ({ name, arguments: args }));
+const chatFrame = (payload: unknown) => JSON.stringify(payload);
+const eventFrame = (type: string, payload: Record<string, unknown>) => ({
+  event: type,
+  data: JSON.stringify({ type, ...payload })
+});
+
+type FixtureAdapter =
+  OpenAIChatModelAdapter | AnthropicMessagesModelAdapter | OpenAIResponsesModelAdapter;
+type FixtureProvider = [
+  protocol: string,
+  create: (options: { baseUrl: string; model: string; apiKey: string }) => FixtureAdapter,
+  plain: unknown,
+  stream: (string | { event: string; data: string })[]
+];
+
+const RESPONSES_CALLS = {
+  status: 'completed',
+  output: [
+    { type: 'function_call', name: WEATHER.name, arguments: WEATHER.arguments },
+    { type: 'function_call', name: TIME.name, arguments: TIME.arguments }
+  ]
+};
+
+/** Two parallel calls, neither carrying an id, in every language protocol and transport. */
+const IDLESS_REPLIES: FixtureProvider[] = [
+  [
+    'openai.chat',
+    (options) => new OpenAIChatModelAdapter(options),
+    {
+      choices: [
+        {
+          finish_reason: 'tool_calls',
+          message: {
+            content: null,
+            tool_calls: [
+              { type: 'function', function: { name: WEATHER.name, arguments: WEATHER.arguments } },
+              { type: 'function', function: { name: TIME.name, arguments: TIME.arguments } }
+            ]
+          }
+        }
+      ]
+    },
+    [
+      chatFrame({
+        choices: [
+          {
+            delta: {
+              tool_calls: [
+                { index: 0, type: 'function', function: { name: WEATHER.name, arguments: '' } }
+              ]
+            }
+          }
+        ]
+      }),
+      chatFrame({
+        choices: [
+          {
+            delta: {
+              tool_calls: [
+                { index: 1, type: 'function', function: { name: TIME.name, arguments: '' } }
+              ]
+            }
+          }
+        ]
+      }),
+      chatFrame({
+        choices: [
+          { delta: { tool_calls: [{ index: 0, function: { arguments: WEATHER.arguments } }] } }
+        ]
+      }),
+      chatFrame({
+        choices: [
+          { delta: { tool_calls: [{ index: 1, function: { arguments: TIME.arguments } }] } }
+        ]
+      }),
+      chatFrame({ choices: [{ delta: {}, finish_reason: 'tool_calls' }] }),
+      '[DONE]'
+    ]
+  ],
+  [
+    'anthropic.messages',
+    (options) => new AnthropicMessagesModelAdapter(options),
+    {
+      stop_reason: 'tool_use',
+      content: [
+        { type: 'tool_use', name: WEATHER.name, input: { city: 'Paris' } },
+        { type: 'tool_use', name: TIME.name, input: { tz: 'UTC' } }
+      ]
+    },
+    [
+      eventFrame('message_start', { message: { usage: { input_tokens: 8, output_tokens: 1 } } }),
+      eventFrame('content_block_start', {
+        index: 0,
+        content_block: { type: 'tool_use', name: WEATHER.name, input: {} }
+      }),
+      eventFrame('content_block_delta', {
+        index: 0,
+        delta: { type: 'input_json_delta', partial_json: WEATHER.arguments }
+      }),
+      eventFrame('content_block_stop', { index: 0 }),
+      eventFrame('content_block_start', {
+        index: 1,
+        content_block: { type: 'tool_use', name: TIME.name, input: { tz: 'UTC' } }
+      }),
+      eventFrame('content_block_stop', { index: 1 }),
+      eventFrame('message_delta', {
+        delta: { stop_reason: 'tool_use' },
+        usage: { output_tokens: 5 }
+      }),
+      eventFrame('message_stop', {})
+    ]
+  ],
+  [
+    'openai.responses',
+    (options) => new OpenAIResponsesModelAdapter(options),
+    RESPONSES_CALLS,
+    [
+      eventFrame('response.output_item.added', {
+        output_index: 0,
+        item: { type: 'function_call', name: WEATHER.name, arguments: '', status: 'in_progress' }
+      }),
+      eventFrame('response.function_call_arguments.delta', {
+        output_index: 0,
+        delta: WEATHER.arguments
+      }),
+      eventFrame('response.output_item.done', {
+        output_index: 0,
+        item: {
+          type: 'function_call',
+          name: WEATHER.name,
+          arguments: WEATHER.arguments,
+          status: 'completed'
+        }
+      }),
+      eventFrame('response.output_item.added', {
+        output_index: 1,
+        item: { type: 'function_call', name: TIME.name, arguments: '', status: 'in_progress' }
+      }),
+      eventFrame('response.function_call_arguments.delta', {
+        output_index: 1,
+        delta: TIME.arguments
+      }),
+      eventFrame('response.output_item.done', {
+        output_index: 1,
+        item: {
+          type: 'function_call',
+          name: TIME.name,
+          arguments: TIME.arguments,
+          status: 'completed'
+        }
+      }),
+      eventFrame('response.completed', { response: RESPONSES_CALLS })
+    ]
+  ]
+];
+
+describe('tool calls without a wire id', () => {
+  const options = (baseUrl: string) => ({ baseUrl, model: 'm', apiKey: 'k' });
+  const transcript = [{ role: 'user' as const, content: 'use the tools' }];
+  const tools = [
+    { id: WEATHER.name, description: 'Weather by city' },
+    { id: TIME.name, description: 'Time by zone' }
+  ];
+  const governedTools = [
+    {
+      name: WEATHER.name,
+      description: 'Weather by city',
+      parameters: { type: 'object', properties: {} }
+    },
+    { name: TIME.name, description: 'Time by zone', parameters: { type: 'object', properties: {} } }
+  ];
+  const useTheTools = () =>
+    createUserMessage({
+      content: [{ type: 'text', text: 'use the tools' }],
+      source: { kind: 'user' }
+    });
+
+  /** The tool-call blocks the governed stream settles, in order. */
+  async function settledBlocks(client: ModelClient) {
+    const adapter = new GovernedLlmAdapter({ route: { name: 'fixture' } }, () => client);
+    const blocks: { id: string; name: string; arguments: string }[] = [];
+    for await (const chunk of adapter.stream({
+      provider: 'route',
+      model: 'm',
+      messages: [useTheTools()],
+      tools: governedTools
+    }))
+      if (chunk.type === 'block-end' && chunk.block.type === 'tool-call') blocks.push(chunk.block);
+    return blocks;
+  }
+
+  it.each(IDLESS_REPLIES)(
+    '%s keeps parallel non-streamed calls that arrive without ids',
+    async (_protocol, create, plain) => {
+      const mock = await mockServer((_request, response) => respondJson(response, plain));
+      const { toolCalls, finishReason } = await create(options(mock.baseUrl)).generate({
+        transcript,
+        tools
+      });
+      expect(withoutIds(toolCalls)).toEqual([WEATHER, TIME]);
+      expect(finishReason).toBe('tool_calls');
+      for (const { id } of toolCalls) expect(id).toMatch(MINTED_CALL_ID);
+      expect(new Set(toolCalls.map((call) => call.id)).size).toBe(2);
+    }
+  );
+
+  it.each(IDLESS_REPLIES)(
+    '%s executes parallel streamed calls that arrive without ids',
+    async (_protocol, create, _plain, stream) => {
+      const mock = await mockServer((_request, response) => respondSse(response, stream));
+      const provider = create(options(mock.baseUrl));
+      const deltas: ModelStreamDelta[] = [];
+      const { toolCalls, finishReason } = await provider.generate({
+        transcript,
+        tools,
+        stream: true,
+        onDelta: (delta) => deltas.push(delta)
+      });
+      expect(withoutIds(toolCalls)).toEqual([WEATHER, TIME]);
+      expect(finishReason).toBe('tool_calls');
+      // A streamed identity is always the one the settled call keeps.
+      for (const { toolCall } of deltas)
+        if (toolCall?.id) expect(toolCalls[toolCall.index]?.id).toBe(toolCall.id);
+
+      const blocks = await settledBlocks(provider);
+      expect(withoutIds(blocks)).toEqual([WEATHER, TIME]);
+      const ids = [...toolCalls, ...blocks].map((call) => call.id);
+      expect(new Set(ids).size).toBe(ids.length);
+      for (const id of ids) expect(id).toMatch(MINTED_CALL_ID);
+    }
+  );
+
+  it('keeps the id of a streamed call whose continuation chunks repeat an empty id', async () => {
+    const mock = await mockServer((_request, response) =>
+      respondSse(response, [
+        chatFrame({
+          choices: [
+            {
+              delta: {
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: 'call_9',
+                    type: 'function',
+                    function: { name: WEATHER.name, arguments: '' }
+                  }
+                ]
+              }
+            }
+          ]
+        }),
+        chatFrame({
+          choices: [
+            {
+              delta: {
+                tool_calls: [
+                  { index: 0, id: '', function: { name: '', arguments: WEATHER.arguments } }
+                ]
+              }
+            }
+          ]
+        }),
+        chatFrame({ choices: [{ delta: {}, finish_reason: 'tool_calls' }] }),
+        '[DONE]'
+      ])
+    );
+    const provider = new OpenAIChatModelAdapter(options(mock.baseUrl));
+    const deltas: ModelStreamDelta[] = [];
+    const { toolCalls } = await provider.generate({
+      transcript,
+      tools,
+      stream: true,
+      onDelta: (delta) => deltas.push(delta)
+    });
+    expect(toolCalls).toEqual([{ id: 'call_9', ...WEATHER }]);
+    expect(deltas.flatMap((delta) => delta.toolCall ?? [])).toEqual([
+      { index: 0, id: 'call_9', name: WEATHER.name, arguments: '' },
+      { index: 0, id: 'call_9', name: WEATHER.name, arguments: WEATHER.arguments }
+    ]);
+  });
+
+  it('adopts the id the server sends on a later chunk of a streamed call', async () => {
+    const mock = await mockServer((_request, response) =>
+      respondSse(response, [
+        chatFrame({
+          choices: [
+            {
+              delta: {
+                tool_calls: [
+                  { index: 0, type: 'function', function: { name: WEATHER.name, arguments: '' } }
+                ]
+              }
+            }
+          ]
+        }),
+        chatFrame({
+          choices: [
+            {
+              delta: {
+                tool_calls: [
+                  { index: 0, id: 'call_late', function: { arguments: WEATHER.arguments } }
+                ]
+              }
+            }
+          ]
+        }),
+        chatFrame({ choices: [{ delta: {}, finish_reason: 'tool_calls' }] }),
+        '[DONE]'
+      ])
+    );
+    const provider = new OpenAIChatModelAdapter(options(mock.baseUrl));
+    const { toolCalls } = await provider.generate({ transcript, tools, stream: true });
+    expect(toolCalls).toEqual([{ id: 'call_late', ...WEATHER }]);
+    expect(await settledBlocks(provider)).toEqual([
+      { type: 'tool-call', id: 'call_late', ...WEATHER }
+    ]);
+  });
+
+  it('never reuses a minted id across responses, adapter instances or transports', async () => {
+    const [, create, plain, stream] = IDLESS_REPLIES[0]!;
+    const mock = await mockServer((request, response) =>
+      request.body?.['stream'] ? respondSse(response, stream) : respondJson(response, plain)
+    );
+    // A second instance stands in for a restarted process.
+    const adapters = [create(options(mock.baseUrl)), create(options(mock.baseUrl))];
+    const ids: string[] = [];
+    for (const provider of adapters)
+      for (const streaming of [false, true]) {
+        const { toolCalls } = await provider.generate({
+          transcript,
+          tools,
+          ...(streaming ? { stream: true } : {})
+        });
+        ids.push(...toolCalls.map((call) => call.id));
+      }
+    // Two calls per response, streamed or not.
+    expect(ids).toHaveLength(8);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const id of ids) expect(id).toMatch(MINTED_CALL_ID);
+  });
+
+  it('runs the service loop when the provider sends no tool call ids', async () => {
+    const mock = await mockServer((_request, response) => {
+      const sawToolReply = mock.requests.length > 1;
+      respondJson(
+        response,
+        sawToolReply
+          ? { choices: [{ finish_reason: 'stop', message: { content: 'final: no-ids' } }] }
+          : {
+              choices: [
+                {
+                  finish_reason: 'tool_calls',
+                  message: {
+                    content: null,
+                    tool_calls: [
+                      {
+                        type: 'function',
+                        function: { name: 'test.echo', arguments: '{"text":"keeco"}' }
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+      );
+    });
+    const store = new InMemoryRunStore();
+    const service = new AgentRunService({
+      store,
+      targets: [
+        new LocalTrustedTarget(
+          new OpenAIChatModelAdapter({
+            baseUrl: mock.baseUrl,
+            model: 'mock-model',
+            apiKey: 'sk-test'
+          }),
+          builtinTestCapabilities()
+        )
+      ],
+      authority: 'adapter-test',
+      scope: { tenantId: 't', workspaceId: 'w' },
+      workerId: 'w1'
+    });
+    const submitted = await service.submit({
+      idempotencyKey: 'adapter-e2e-no-call-ids',
+      prompt: 'use the tool',
+      tools: ['test.echo']
+    });
+    expect(submitted.outcome).toBe('created');
+    await service.dispatchAll();
+    const run = await store.getRun(runOf(submitted).id);
+    expect(run?.status).toBe('succeeded');
+    expect(run?.output).toBe('final: no-ids');
+    const messages = mock.requests[1]!.body!['messages'] as {
+      role: string;
+      tool_calls?: { id: string }[];
+      tool_call_id?: string;
+      content?: unknown;
+    }[];
+    const assistant = messages.find((message) => message.tool_calls?.length);
+    expect(assistant?.tool_calls?.[0]?.id).toMatch(MINTED_CALL_ID);
+    expect(
+      messages.filter((message) => message.role === 'tool').map((message) => message.tool_call_id)
+    ).toEqual([assistant?.tool_calls?.[0]?.id]);
+  });
+});
+
+describe('native run loop over the OpenAI chat adapter', () => {
+  const chat = (baseUrl: string) =>
+    new OpenAIChatModelAdapter({ baseUrl, model: 'chat-test', apiKey: 'k' });
+  const callFrames = (id: string | undefined, args: { city: string }) => [
+    chatFrame({
+      choices: [
+        {
+          delta: {
+            tool_calls: [
+              {
+                index: 0,
+                ...(id === undefined ? {} : { id }),
+                type: 'function',
+                function: { name: 'test_weather', arguments: '' }
+              }
+            ]
+          }
+        }
+      ]
+    }),
+    chatFrame({
+      choices: [
+        {
+          delta: { tool_calls: [{ index: 0, function: { arguments: JSON.stringify(args) } }] }
+        }
+      ]
+    }),
+    chatFrame({ choices: [{ delta: {}, finish_reason: 'tool_calls' }] }),
+    '[DONE]'
+  ];
+  const answerFrames = () => [
+    chatFrame({ choices: [{ delta: { content: 'done' }, finish_reason: 'stop' }] }),
+    '[DONE]'
+  ];
+  /** Calls replayed to the provider, each paired with the result sent back under its id. */
+  const replayedCalls = (request: CapturedRequest) => {
+    const messages = request.body!['messages'] as {
+      role: string;
+      content?: unknown;
+      tool_calls?: { id: string; function: { name: string; arguments: string } }[];
+      tool_call_id?: string;
+    }[];
+    return messages.flatMap((message) =>
+      (message.tool_calls ?? []).map((call) => ({
+        id: call.id,
+        name: call.function.name,
+        arguments: call.function.arguments,
+        result: messages.find((reply) => reply.role === 'tool' && reply.tool_call_id === call.id)
+          ?.content
+      }))
+    );
+  };
+
+  async function startChatRun(baseUrl: string, runId: string) {
+    const provider = chat(baseUrl);
+    const table = new FixtureSessionTable();
+    const ledger = new MemoryRunLedger({ table });
+    const bootstrap = new HarnessBootstrap({ role: 'api', ownerId: 'openai-loop' });
+    const unexpected = async (): Promise<never> => {
+      throw new Error('unexpected approval request');
+    };
+    const orchestrator = new AgentRunOrchestrator({
+      bootstrap,
+      ledger,
+      approvals: {
+        port: {
+          recordPendingApproval: unexpected,
+          awaitApproval: unexpected,
+          decideApproval: unexpected,
+          listApprovals: async () => [],
+          cancelPendingApprovals: async () => 0
+        },
+        policy: async () => ({ kind: 'allow' })
+      }
+    });
+    const close = async () => {
+      for (const id of orchestrator.bridgedRunIds()) await orchestrator.release(id);
+      await orchestrator.dispose().then(
+        () => undefined,
+        () => undefined
+      );
+      await bootstrap.close();
+    };
+    const weather = vi.fn(async (args: { city: string }) => `${args.city}: 18C`);
+    try {
+      const generation = await bootstrap.mount({
+        role: 'api',
+        publicationId: 'openai-loop',
+        ownerId: 'openai-loop',
+        entries: [{ id: 'persistence', name: 'persistence' }],
+        moduleResolver: fixtureResolver(
+          new Map([['persistence', createMemoryPersistencePlugin('persistence', [], table)]])
+        )
+      });
+      bootstrap.registerGovernedRoutes({
+        routes: { openai: { name: 'OpenAI-compatible fixture route' } },
+        clientFor: () => ({ id: 'openai', generate: (request) => provider.generate(request) }),
+        resolveInvocation: async (input) => {
+          const bound = await ledger.resolveRunForSession(input.sessionId ?? '');
+          return bound ? invocationFor(bound, input.callId) : null;
+        }
+      });
+      generation.internalContext().tools.register({
+        name: 'test.weather',
+        description: 'Weather by city',
+        sideEffect: 'none',
+        parameters: {
+          type: 'object',
+          properties: { city: { type: 'string' } },
+          required: ['city'],
+          additionalProperties: false
+        },
+        output: {
+          schema: { type: 'string' },
+          render: (_args, value) => [{ type: 'text', text: String(value) }]
+        },
+        execute: weather
+      });
+      ledger.seedRun(runId);
+      const selected = await orchestrator.selectOrCreate({
+        ownership: {
+          tenantId: 'tenant-openai',
+          conversationId: `conv-${runId}`,
+          runId,
+          runtimeSessionId: `sess-${runId}`,
+          publicationId: 'openai-loop',
+          generationId: 'gen-openai',
+          createdAt: new Date().toISOString()
+        },
+        agentOptions: { provider: 'openai', model: 'chat-test' },
+        resume: false
+      });
+      if (selected.path !== 'bridge') throw new Error('expected bridge');
+      return {
+        close,
+        /** The arguments of every tool execution, in order. */
+        toolCalls: () => weather.mock.calls.map(([args]) => args),
+        /** Delivers one input, waits for the loop, and reports how each turn ended. */
+        async turns() {
+          await orchestrator.deliver(runId, 'initial', 'use the tools');
+          await selected.run.whenIdle();
+          return selected.run.agent.session
+            .workingEvents()
+            .flatMap((event) => (event.type === 'turn/end' ? [event.data.reason.kind] : []));
+        }
+      };
+    } catch (error) {
+      await close();
+      throw error;
+    }
+  }
+
+  it.each([
+    ['an omitted id', undefined],
+    ['an empty id', '']
+  ])('executes a streamed tool call that arrives with %s', async (_label, id) => {
+    const mock = await mockServer((_request, response) =>
+      respondSse(
+        response,
+        mock.requests.length === 1 ? callFrames(id, { city: 'Paris' }) : answerFrames()
+      )
+    );
+    const loop = await startChatRun(mock.baseUrl, 'run-chat-single');
+    try {
+      expect(await loop.turns()).toEqual(['completed']);
+      expect(loop.toolCalls()).toEqual([{ city: 'Paris' }]);
+      expect(mock.requests).toHaveLength(2);
+      // The next request replays the call and its result under the same minted id.
+      expect(replayedCalls(mock.requests[1]!)).toEqual([
+        {
+          id: expect.stringMatching(MINTED_CALL_ID),
+          name: 'test_weather',
+          arguments: '{"city":"Paris"}',
+          result: 'Paris: 18C'
+        }
+      ]);
+    } finally {
+      await loop.close();
+    }
+  });
+
+  it.each([
+    ['different', { city: 'Paris' }, { city: 'Rome' }],
+    ['identical', { city: 'Paris' }, { city: 'Paris' }]
+  ])(
+    'executes id-less tool calls in each of two consecutive steps with %s arguments',
+    async (_label, first, second) => {
+      const mock = await mockServer((_request, response) => {
+        const step = mock.requests.length;
+        respondSse(
+          response,
+          step === 1
+            ? callFrames(undefined, first)
+            : step === 2
+              ? callFrames(undefined, second)
+              : answerFrames()
+        );
+      });
+      const loop = await startChatRun(mock.baseUrl, 'run-chat-steps');
+      try {
+        expect(await loop.turns()).toEqual(['completed']);
+        expect(loop.toolCalls()).toEqual([first, second]);
+        const replay = replayedCalls(mock.requests[2]!);
+        expect(replay).toEqual([
+          {
+            id: expect.stringMatching(MINTED_CALL_ID),
+            name: 'test_weather',
+            arguments: JSON.stringify(first),
+            result: `${first.city}: 18C`
+          },
+          {
+            id: expect.stringMatching(MINTED_CALL_ID),
+            name: 'test_weather',
+            arguments: JSON.stringify(second),
+            result: `${second.city}: 18C`
+          }
+        ]);
+        expect(replay[0]!.id).not.toBe(replay[1]!.id);
+      } finally {
+        await loop.close();
+      }
+    }
+  );
+
+  it('replays the ids the server sent verbatim', async () => {
+    const mock = await mockServer((_request, response) =>
+      respondSse(
+        response,
+        mock.requests.length === 1
+          ? callFrames('call_first', { city: 'Paris' })
+          : mock.requests.length === 2
+            ? callFrames('call_second', { city: 'Rome' })
+            : answerFrames()
+      )
+    );
+    const loop = await startChatRun(mock.baseUrl, 'run-chat-server-ids');
+    try {
+      expect(await loop.turns()).toEqual(['completed']);
+      expect(loop.toolCalls()).toEqual([{ city: 'Paris' }, { city: 'Rome' }]);
+      expect(replayedCalls(mock.requests[2]!)).toEqual([
+        {
+          id: 'call_first',
+          name: 'test_weather',
+          arguments: '{"city":"Paris"}',
+          result: 'Paris: 18C'
+        },
+        {
+          id: 'call_second',
+          name: 'test_weather',
+          arguments: '{"city":"Rome"}',
+          result: 'Rome: 18C'
+        }
+      ]);
+    } finally {
+      await loop.close();
+    }
+  });
+});
 
 describe('streaming SSE per protocol', () => {
   it.each([

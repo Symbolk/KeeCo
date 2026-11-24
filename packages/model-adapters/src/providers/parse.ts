@@ -1,6 +1,15 @@
 import { providerError } from './errors.js';
 import type { ProviderFinishReason, ProviderTurn, ProviderUsage } from './types.js';
 
+/**
+ * Call id for one provider tool call: the wire id when the server sent one, since
+ * the next request replays it, otherwise a minted one. The run ledger keys a tool
+ * dispatch by call id for the whole run, so it can never be empty or repeated.
+ */
+export function callIdFrom(wireId: unknown, mint: () => string): string {
+  return typeof wireId === 'string' && wireId ? wireId : mint();
+}
+
 // Keep partial provider content out of serialized/public errors. Only the
 // trusted adapter boundary may promote it to a governed, metered response.
 const truncatedTurns = new WeakMap<object, ProviderTurn>();

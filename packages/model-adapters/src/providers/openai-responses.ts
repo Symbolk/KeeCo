@@ -1,12 +1,14 @@
 import { materializeModelInput } from './content.js';
 import { outputContent } from './output-content.js';
 import type { ModelClient } from '@keeco/agent-protocol';
+import { newEntityId } from '@keeco/ids';
 import { completeProviderTurn } from './complete.js';
 import { providerError } from './errors.js';
 import { versionedBase } from './http.js';
 import {
   asArray,
   asRecord,
+  callIdFrom,
   classifyFinishReason,
   hasObjectArguments,
   settleTurn,
@@ -21,6 +23,10 @@ import type {
   ResolvedProviderOptions
 } from './types.js';
 import { resolveProviderOptions } from './types.js';
+
+// Responses-compatible servers that send no call id still need one: the run ledger
+// keys a tool dispatch by it for the whole run, and the next request replays it.
+const newCallId = () => `call_${newEntityId()}`;
 
 function parseResponsesBody(body: Record<string, unknown>): ProviderTurn {
   const output = asArray(body['output']) ?? [];
@@ -38,13 +44,9 @@ function parseResponsesBody(body: Record<string, unknown>): ProviderTurn {
       )
     );
     if (type === 'function_call') {
-      const id =
-        (typeof item['call_id'] === 'string' && item['call_id']) ||
-        (typeof item['id'] === 'string' && item['id']) ||
-        '';
-      if (typeof item['name'] === 'string' && id)
+      if (typeof item['name'] === 'string')
         toolCalls.push({
-          id,
+          id: callIdFrom(item['call_id'], () => callIdFrom(item['id'], newCallId)),
           name: item['name'] as string,
           arguments: typeof item['arguments'] === 'string' ? (item['arguments'] as string) : '{}'
         });

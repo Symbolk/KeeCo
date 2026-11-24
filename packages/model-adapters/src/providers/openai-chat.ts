@@ -2,10 +2,18 @@ import { materializeModelInput } from './content.js';
 import { outputContent } from './output-content.js';
 import type { ModelClient, ModelContentPart } from '@keeco/agent-protocol';
 import { decodeBase64Text, encodeBase64Text } from '@keeco/contracts/base64';
+import { newEntityId } from '@keeco/ids';
 import { completeProviderTurn } from './complete.js';
 import { ProviderHttpError } from './errors.js';
 import { versionedBase } from './http.js';
-import { asArray, asRecord, classifyFinishReason, settleTurn, usageFromUnknown } from './parse.js';
+import {
+  asArray,
+  asRecord,
+  callIdFrom,
+  classifyFinishReason,
+  settleTurn,
+  usageFromUnknown
+} from './parse.js';
 import { parseJsonData } from './sse.js';
 import {
   joinedInstructions,
@@ -20,6 +28,10 @@ import type {
   ResolvedProviderOptions
 } from './types.js';
 import { resolveProviderOptions } from './types.js';
+
+// OpenAI-compatible servers that send no call id still need one: the run ledger
+// keys a tool dispatch by it for the whole run, and the next request replays it.
+const newCallId = () => `call_${newEntityId()}`;
 
 /** Byte-chunk concatenation without a Node `Buffer` (Uint8Array in/out). */
 function concatBytes(chunks: readonly Uint8Array[]): Uint8Array<ArrayBuffer> {
@@ -61,10 +73,10 @@ function parseOpenAiResponse(
   const toolCalls = rawCalls.flatMap((raw) => {
     const call = asRecord(raw);
     const fn = asRecord(call?.['function']);
-    if (!call || typeof call['id'] !== 'string' || typeof fn?.['name'] !== 'string') return [];
+    if (!call || typeof fn?.['name'] !== 'string') return [];
     return [
       {
-        id: call['id'] as string,
+        id: callIdFrom(call['id'], newCallId),
         name: restoreToolName(fn['name'] as string),
         arguments: typeof fn['arguments'] === 'string' ? fn['arguments'] : '{}'
       }
@@ -171,10 +183,9 @@ async function consumeOpenAiSse(
         const call = asRecord(rawCall);
         const fn = asRecord(call?.['function']);
         const index = typeof call?.['index'] === 'number' ? (call['index'] as number) : 0;
-        const current = calls.get(index) ?? { id: '', name: '', arguments: '' };
-        // Some compatible providers send empty identity fields on argument-only
-        // continuation chunks. They do not revoke the identity from the first
-        // chunk: clearing it here silently discards a complete tool call below.
+        const current = calls.get(index) ?? { id: newCallId(), name: '', arguments: '' };
+        // Argument-only continuation chunks may repeat an empty id or name. Neither
+        // replaces what the first chunk established; a wire id, whenever it arrives, wins.
         if (typeof call?.['id'] === 'string' && call['id']) current.id = call['id'];
         if (typeof fn?.['name'] === 'string' && fn['name'])
           current.name = restoreToolName(fn['name']);
@@ -183,7 +194,7 @@ async function consumeOpenAiSse(
         onDelta?.({
           toolCall: {
             index,
-            ...(current.id ? { id: current.id } : {}),
+            id: current.id,
             ...(current.name ? { name: current.name } : {}),
             ...(fn && typeof fn['arguments'] === 'string' ? { arguments: fn['arguments'] } : {})
           }
@@ -194,7 +205,7 @@ async function consumeOpenAiSse(
   const toolCalls = [...calls.entries()]
     .sort((a, b) => a[0] - b[0])
     .map(([, call]) => call)
-    .filter((call) => call.id && call.name);
+    .filter((call) => call.name);
   if (audioPart?.source.kind === 'inline')
     audioPart.source.data = encodeBase64Text(concatBytes(audioChunks));
   return settleTurn(

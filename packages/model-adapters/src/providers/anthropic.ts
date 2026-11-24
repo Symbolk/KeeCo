@@ -1,11 +1,13 @@
 import { materializeModelInput } from './content.js';
 import type { ModelClient } from '@keeco/agent-protocol';
+import { newEntityId } from '@keeco/ids';
 import { completeProviderTurn } from './complete.js';
 import { ProviderHttpError, classifyAbort } from './errors.js';
 import { classifyHttpStatus, versionedBase } from './http.js';
 import {
   asArray,
   asRecord,
+  callIdFrom,
   classifyFinishReason,
   hasObjectArguments,
   mergeUsage,
@@ -21,6 +23,10 @@ import type {
   ResolvedProviderOptions
 } from './types.js';
 import { resolveProviderOptions } from './types.js';
+
+// Anthropic-compatible servers that send no tool_use id still need one: the run
+// ledger keys a tool dispatch by it for the whole run, and tool_result replays it.
+const newToolUseId = () => `toolu_${newEntityId()}`;
 
 function parseAnthropicBody(body: Record<string, unknown>): ProviderTurn {
   const content = asArray(body['content']);
@@ -45,16 +51,10 @@ function parseAnthropicBody(body: Record<string, unknown>): ProviderTurn {
     .join('');
   const toolCalls = content.flatMap((raw) => {
     const block = asRecord(raw);
-    if (
-      !block ||
-      block['type'] !== 'tool_use' ||
-      typeof block['id'] !== 'string' ||
-      typeof block['name'] !== 'string'
-    )
-      return [];
+    if (!block || block['type'] !== 'tool_use' || typeof block['name'] !== 'string') return [];
     return [
       {
-        id: block['id'] as string,
+        id: callIdFrom(block['id'], newToolUseId),
         name: block['name'] as string,
         arguments: JSON.stringify(block['input'] ?? {})
       }
@@ -144,7 +144,7 @@ async function consumeAnthropicSse(
         payload.index === blocks.size && !blocks.has(index) && typeof block?.type === 'string';
       const started = {
         type: typeof block?.['type'] === 'string' ? (block['type'] as string) : 'text',
-        id: typeof block?.['id'] === 'string' ? (block['id'] as string) : '',
+        id: block?.['type'] === 'tool_use' ? callIdFrom(block['id'], newToolUseId) : '',
         name: typeof block?.['name'] === 'string' ? (block['name'] as string) : '',
         arguments: JSON.stringify(block?.['input'] ?? {}),
         hasInput: !!asRecord(block?.['input']),
@@ -155,8 +155,7 @@ async function consumeAnthropicSse(
       blocks.set(index, started);
       if (started.type === 'thinking') appendThinking(block?.['thinking']);
       if (started.type === 'tool_use') {
-        if (started.id && started.name)
-          onDelta?.({ toolCall: { index, id: started.id, name: started.name } });
+        if (started.name) onDelta?.({ toolCall: { index, id: started.id, name: started.name } });
         else ordered = false;
       }
       if (started.type === 'text' && started.text) {
@@ -214,7 +213,6 @@ async function consumeAnthropicSse(
         ordered &&
         block?.type === 'tool_use' &&
         !block.closed &&
-        block.id &&
         block.name &&
         (block.hasInput || block.receivedFragment) &&
         hasObjectArguments(block.arguments)
@@ -234,7 +232,7 @@ async function consumeAnthropicSse(
     if (type === 'message_stop') stopped = true;
   }
   const toolCalls = [...blocks.values()]
-    .filter((block) => block.type === 'tool_use' && block.id && block.name)
+    .filter((block) => block.type === 'tool_use' && block.name)
     .map((block) => ({
       id: block.id,
       name: block.name,

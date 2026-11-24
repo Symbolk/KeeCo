@@ -80,8 +80,9 @@ export function storedBuiltinPackageName(name: string): string {
   return match && renamedBuiltins.has(match[1]!) ? '@keeco/plugins/' + match[1] : name;
 }
 
+/** The retired MCP edition stays stored for its history but is never advertised, enabled or restored. */
 export function isWithdrawnBuiltinPackage(name: string): boolean {
-  return storedBuiltinPackageName(name) === '@keeco/plugins/appweave';
+  return name === 'appweave-mcp';
 }
 
 export const pluginPackageNameSchema = z

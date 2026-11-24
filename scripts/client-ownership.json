@@ -208,7 +208,6 @@
     "src/client/app/plugins/catalog/KnowledgeSourceDialog.tsx": "packages/plugins/src/modules/knowledge-subscription/client/KnowledgeSourceDialog.tsx",
     "src/client/app/plugins/catalog/pluginCapabilities.ts": "packages/plugins/src/modules/connections/client/catalogProviders.ts",
     "src/client/app/pages/PluginAccountSlot.tsx": "packages/plugins/src/modules/connections/client/PluginAccountSlot.tsx",
-    "src/client/app/pages/AppweaveServerPanel.tsx": "packages/plugins/src/modules/appweave-mcp/management.ts",
     "src/client/app/pages/MemoryConnectionPanel.tsx": "packages/plugins/src/modules/memory/client/MemoryConnectionPanel.tsx",
     "src/client/app/pages/MemoryConnectionPanel.css": "packages/plugins/src/modules/memory/client/MemoryConnectionPanel.css",
     "src/client/app/pages/memory/MemoryLibraryTools.tsx": "packages/plugins/src/modules/memory/client/MemoryLibraryTools.tsx",

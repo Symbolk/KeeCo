@@ -1,6 +1,6 @@
 {
-  "release": "keeco-3996adeaab73",
-  "sourceDigest": "3996adeaab737e3244f6b3a0a2f12503d0b3eb68ec065a6ca5f3d12fd949da21",
+  "release": "keeco-dce024b809e2",
+  "sourceDigest": "dce024b809e23f41898e8952b56ac8660b1030aa59679a8bbe6380a0f77241d9",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -5440,7 +5440,7 @@
     },
     {
       "file": "packages/client-ui/src/office.ts",
-      "sha256": "b3e36b3293fb0f814bf8be75896814fb503cb56a547e86e14344f7b55e1149c2"
+      "sha256": "a5583cdc849f00047331af6f93570ca3555bfe1440a332146a41f321a95b1c3c"
     },
     {
       "file": "packages/client-ui/tsconfig.json",
@@ -10620,7 +10620,7 @@
     },
     {
       "file": "packages/plugins/src/composition/host-bundles.generated.ts",
-      "sha256": "4ead855151010103c8ba3b270903ff1bc87edc442f1bb917a2b8beb4f1413df9"
+      "sha256": "b279046e47704b314ca7b3057bc100fb7c3a1c2b77f2ff86e67c38a042bdf8b9"
     },
     {
       "file": "packages/plugins/src/composition/index.ts",
@@ -12568,7 +12568,7 @@
     },
     {
       "file": "packages/plugins/src/modules/connections/client/ConnectServiceForm.tsx",
-      "sha256": "67d9f650591f5dc8e2cf28491bfebd569bb582ba2afe3d7d9b726491264bd1af"
+      "sha256": "66dcdc42846aff5ad77588403e5781e8b087944f252acf2354c5296908d3b9a4"
     },
     {
       "file": "packages/plugins/src/modules/connections/client/ConnectionBrowserButton.tsx",
@@ -12732,7 +12732,7 @@
     },
     {
       "file": "packages/plugins/src/modules/connections/client/PluginServiceAccounts.tsx",
-      "sha256": "411eea668f34246ba776c7f928ac01d1cc7992caf3d11cc719b221242ee6dae1"
+      "sha256": "fc0cd8b8fc18d9138c9698a2713127d64af42f5bd82c34c09ef5f942e20849bf"
     },
     {
       "file": "packages/plugins/src/modules/connections/client/ProviderAppRecovery.tsx",
@@ -12780,7 +12780,7 @@
     },
     {
       "file": "packages/plugins/src/modules/connections/client/catalogDetail.tsx",
-      "sha256": "a6d053b98728a1501eca60a56cd7afa1eefbbea34118f818c01dfb849acc7c8c"
+      "sha256": "f32c47c11bb908c6940e1f2cccd04bfcf7d4c238b7d41f7ce292a035c5fe65a8"
     },
     {
       "file": "packages/plugins/src/modules/connections/client/catalogProviders.ts",
@@ -16092,11 +16092,11 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeSheetTools.test.tsx",
-      "sha256": "ba480cd25eccc140c407910192f8e907958213ae79a143af358de37963e96b73"
+      "sha256": "56a9077ccb5414b5f4d0e0350acbce484369db627b6ef9f3fe83d8180475191a"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeSheetTools.tsx",
-      "sha256": "224e3bb80c547ba02065337fe1382922cec3bb88885e38d6107df67b989ba748"
+      "sha256": "5d2c8218fc10331d046b54018e94735e71e9d35336a48f2f572d5406448313fe"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeSlideThumbnails.test.tsx",
@@ -16136,7 +16136,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeStructuredEditors.tsx",
-      "sha256": "2c38228af2b5c6c64272527e091d7838cf7e73b3ca40d0faf5a15411a2fc18b5"
+      "sha256": "0940eccc71647314aa97009ef0adc0f5550d34a7d7612a20ccc7152310112794"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficeStylePickers.test.tsx",
@@ -16660,11 +16660,11 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/officeSheetMenus.test.ts",
-      "sha256": "c8bc3534f6a7cad942cf4271bcd7bf9dc8931761eb08d7e50ff3f37c52f5dcfd"
+      "sha256": "d3b893186643cb1816b785718a1723a22c89e844bfc38ea8293243ffb875fc75"
     },
     {
       "file": "packages/plugins/src/modules/office/client/officeSheetMenus.ts",
-      "sha256": "f0afe0fe91365db63c96af422c519c07b0fca4462c37bfe1e083b90c274cb731"
+      "sha256": "7958179310f58011dcbf1940069fb0ebce1ac68fa15564d3693c53d2ed996ebd"
     },
     {
       "file": "packages/plugins/src/modules/office/client/officeSheetWindow.ts",
@@ -16960,11 +16960,11 @@
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/src/render-svg.ts",
-      "sha256": "6b2aa3062a2528a0b59a70ca139ec881c8e16ea2f438da7c1830fa67024c7969"
+      "sha256": "e5d2bbecb8ceb3b4d3174f00213829c9b355a78c6e57fe9c94f1a46cd1286f63"
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/src/render-tree.ts",
-      "sha256": "35e586ef27bf08bfb0851c9af7b7372f2f7c3ca28339c659ee08693342ef8f37"
+      "sha256": "f049375dc4d9f7eb618d9266411d243b6828532de3bf4037502e5fdcdd717201"
     },
     {
       "file": "packages/plugins/src/modules/office/kernel/src/render.ts",
@@ -17440,7 +17440,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/service/src/xlsx-format.ts",
-      "sha256": "0935e8a221f422568c28d4bd9ecce87fe78571e2dba78e3545e69252364d8430"
+      "sha256": "db0d0f836b650ffd760a79b63a045640a57aaa755b5b734c8067e1b11e1d1963"
     },
     {
       "file": "packages/plugins/src/modules/office/service/src/xlsx-style.ts",
@@ -17852,7 +17852,7 @@
     },
     {
       "file": "packages/plugins/src/modules/projects/client/RepositoryAuthorization.tsx",
-      "sha256": "f77f51b1ac33fef1bf6588ac787428fd643d0dfe877810a1a8a868d66c7279ba"
+      "sha256": "3983a083136b9da5ce22eda7deaf7dab3422b327ef5fa71dcd5d4361cb5d3fd9"
     },
     {
       "file": "packages/plugins/src/modules/projects/client/RepositoryBrowserDialog.css",
@@ -17864,7 +17864,7 @@
     },
     {
       "file": "packages/plugins/src/modules/projects/client/RepositoryBrowserDialog.tsx",
-      "sha256": "3c4ac35a202f27bb48e1892a490e4fc70714ce0e5f19c17c828ddb6b3f618438"
+      "sha256": "b23b1cca50fb4d9422325b774a36f46b3dcece152d7335029d24b3138524b27d"
     },
     {
       "file": "packages/plugins/src/modules/projects/client/RepositoryCloneControls.test.tsx",
@@ -30036,11 +30036,11 @@
     },
     {
       "file": "src/client/shared/locales/interface-en-US.json",
-      "sha256": "25796ffa8bd966e6b2312a09aa3d72e61e1dbb78edb4d910f56e0aaae8015e98"
+      "sha256": "41ad96dfd56b416253a565b30ca92c1f9967a4bae28b7a39b128096ff9f8a706"
     },
     {
       "file": "src/client/shared/locales/interface-zh-CN.json",
-      "sha256": "6836200be98406d2966c1a61debab7f676ae5a013ee701812366f71df2745c17"
+      "sha256": "6edce2f409fc20b0c0a2c2123e3beb828e7618c1bb937f58b9364d1a45e17ae1"
     },
     {
       "file": "src/client/shared/locales/ja-JP.json",
@@ -30253,6 +30253,14 @@
     {
       "file": "src/client/shared/providerProtocolChecks.ts",
       "sha256": "a222ac0a41d75bf13ddac5df849a1e95c04870ed80816428bd85eecf4923cc77"
+    },
+    {
+      "file": "src/client/shared/repositoryProviders.test.ts",
+      "sha256": "31c188a693145037e84b35ceaf3016e7367eb6f867fd329526c4af1919af548f"
+    },
+    {
+      "file": "src/client/shared/repositoryProviders.ts",
+      "sha256": "db90e3b7d68aa8c13ca45b12309700978d147514de96cf05db36cdf63490fcc7"
     },
     {
       "file": "src/client/shared/sandbox/connectionManager.test.ts",

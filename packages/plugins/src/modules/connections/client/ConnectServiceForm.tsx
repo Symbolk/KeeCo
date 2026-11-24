@@ -2,6 +2,7 @@ import { StatusNotice } from '@keeco/components/basic/StatusNotice';
 import './ConnectServiceForm.css';
 import { RepositoryAuthorization } from '@keeco/plugins/projects/client/RepositoryAuthorization';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
+import { isRepositoryProvider } from '@keeco/shared/repositoryProviders';
 import { useId, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Input, Select, PrimaryActionButton } from '@keeco/components/basic';
@@ -55,7 +56,7 @@ export function ConnectServiceForm({
   const providers = catalog.data?.connectors.filter((item) => supported(item.connectorId)) ?? [];
   const provider =
     connection?.provider || fixedProvider || selected || providers[0]?.connectorId || '';
-  const repository = provider === 'github' || provider === 'gitee';
+  const repository = isRepositoryProvider(provider);
   const available =
     !!connection || (!catalog.isError && providers.some((item) => item.connectorId === provider));
   const accessToken = token.trim();

@@ -7,6 +7,11 @@ import { apiCommand, apiGet } from '@keeco/shared/api';
 import { interfaceCopy, useInterfaceLanguage } from '@keeco/shared/interfaceCopy';
 import type { ManagedConnection, RepositoryProvider } from '@keeco/contracts';
 import { reserveAuthorizationWindow } from '@keeco/shared/authorizationWindow';
+import {
+  officialAuthorizeUrl,
+  repositoryProviderDescriptor,
+  repositoryProviderName
+} from '@keeco/shared/repositoryProviders';
 
 type Status = {
   available: boolean;
@@ -17,20 +22,7 @@ type Status = {
   connection?: ManagedConnection;
   error?: string;
 };
-const safeUrl = (provider: RepositoryProvider, value?: string) => {
-  try {
-    const url = new URL(value ?? '');
-    return url.origin === (provider === 'github' ? 'https://github.com' : 'https://gitee.com') &&
-      url.pathname === (provider === 'github' ? '/login/oauth/authorize' : '/oauth/authorize') &&
-      !url.username &&
-      !url.password &&
-      !url.hash
-      ? url.href
-      : undefined;
-  } catch {
-    return undefined;
-  }
-};
+const safeUrl = officialAuthorizeUrl;
 export function RepositoryAuthorization({
   provider,
   connectionId,
@@ -46,7 +38,8 @@ export function RepositoryAuthorization({
 }) {
   useInterfaceLanguage();
   const path = `/api/v1/connectors/${provider}/authorization`;
-  const name = provider === 'github' ? 'GitHub' : 'Gitee';
+  const name = repositoryProviderName(provider);
+  const descriptor = repositoryProviderDescriptor(provider);
   const fieldId = useId();
   const [status, setStatus] = useState<Status>();
   const [error, setError] = useState('');
@@ -224,11 +217,7 @@ export function RepositoryAuthorization({
                 <KeyRound size={18} aria-hidden />
                 {interfaceCopy('{{v0}} 授权范围', { v0: name })}
               </dt>
-              <dd>
-                {provider === 'github'
-                  ? interfaceCopy('读取个人资料，读写公开和私有仓库。')
-                  : interfaceCopy('读取个人资料，查看、创建和更新项目。')}
-              </dd>
+              <dd>{interfaceCopy(descriptor.scopeSummary)}</dd>
             </div>
             <div>
               <dt>
@@ -385,11 +374,7 @@ export function RepositoryAuthorization({
             disabled={disabled || tokenBusy}
           />
           <p className="repository-authorization-token-hint">
-            {provider === 'github'
-              ? interfaceCopy(
-                  '在 GitHub「Settings → Developer settings → Personal access tokens」创建一个具备 repo 权限的令牌。'
-                )
-              : interfaceCopy('在 Gitee「设置 → 私人令牌」创建一个具备项目读取权限的令牌。')}
+            {interfaceCopy(descriptor.tokenHint)}
           </p>
           {/\s/.test(accessToken) && (
             <StatusNotice as="p" tone="error">

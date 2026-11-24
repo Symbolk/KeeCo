@@ -10720,6 +10720,7 @@
   "隐藏行": "隐藏行",
   "显示行": "显示行",
   "显示此区域的隐藏行": "显示此区域的隐藏行",
-  "{{v0}} · 请先选择可编辑表格的行": "{{v0}} · 请先选择可编辑表格的行"
-
+  "{{v0}} · 请先选择可编辑表格的行": "{{v0}} · 请先选择可编辑表格的行",
+  "在 GitHub「Settings → Developer settings → Personal access tokens」创建一个具备 repo 权限的令牌。": "在 GitHub「Settings → Developer settings → Personal access tokens」创建一个具备 repo 权限的令牌。",
+  "在 Gitee「设置 → 私人令牌」创建一个具备项目读取权限的令牌。": "在 Gitee「设置 → 私人令牌」创建一个具备项目读取权限的令牌。"
 }

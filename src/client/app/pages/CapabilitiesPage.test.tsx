@@ -290,10 +290,10 @@ it('groups plugins by declared section and keeps product sources, logos and inst
     { ...pkg, packageKey: '@keeco/plugins/whiteboard', hostKey: 'whiteboard', name: '白板' },
     {
       ...pkg,
-      packageKey: 'appweave-mcp',
-      builtin: 'appweave-mcp',
+      packageKey: 'managed-connector',
+      builtin: 'managed-connector',
       section: 'lingji',
-      name: '织语'
+      name: '托管连接器'
     },
     {
       ...pkg,
@@ -395,7 +395,7 @@ it('groups plugins by declared section and keeps product sources, logos and inst
   }
   expect(within(library).getByRole('link', { name: /HTTP 请求/ })).toBeTruthy();
   expect(within(lingji).getByRole('switch', { name: '启用 Klein', checked: false })).toBeTruthy();
-  const releasing = within(lingji).getByRole('switch', { name: '启用 织语', checked: false });
+  const releasing = within(lingji).getByRole('switch', { name: '启用 托管连接器', checked: false });
   expect(releasing.hasAttribute('disabled')).toBe(true);
   expect(within(library).queryByText('已安装其他版本')).toBeNull();
   fireEvent.click(memoryPlugin);

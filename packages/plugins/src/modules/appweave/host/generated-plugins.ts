@@ -1,14 +1,23 @@
-import { mkdir, readFile, writeFile, lstat, realpath } from 'node:fs/promises';
-import { join, dirname } from 'node:path';
-import { isDeepStrictEqual } from 'node:util';
 import { createHash } from 'node:crypto';
-import type { Plugin } from '@keeco/cordis';
-import type { StandardResourceContext } from '@keeco/plugin-platform';
+import { existsSync } from 'node:fs';
+import { lstat, mkdir, readFile, realpath, symlink, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
+import { toBundlePackageSupply } from '@keeco/imports';
+import type { Plugin } from '@keeco/cordis';
+import type { StandardActor, StandardResourceContext } from '@keeco/plugin-platform';
 import type {
   GeneratedPluginBrowser,
   GeneratedPluginEngine
 } from '../../../composition/generated-plugin-contracts.js';
+import type { GeneratedBundleInstaller } from '../../../composition/generated-installation-contracts.js';
+import type { HostBundle } from '../../../composition/host-bundle.js';
+import { decodePluginFiles, pluginFilesSchema } from '../../../composition/plugin-upload.js';
+import { appweaveToolchainPath } from './toolchain-path.js';
+
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 type BundleFile = { path: string; bytes: Uint8Array };
 const manifestSchema = z
@@ -26,39 +35,78 @@ interface Tool {
   name: string;
   annotations: { readOnlyHint: boolean };
 }
-/** Restores previously generated business plugins using the trusted worker shipped with KeeCo. */
+interface Runtime {
+  entryDigest: string;
+  runtimeTools(manifest: Manifest): Tool[];
+  generatedLayout(manifest: Manifest, tools: Tool[]): Record<string, unknown>;
+  createPluginEngine(input: {
+    configuration: { skillRoot: string };
+    evidenceDirectory: string;
+  }): Promise<GeneratedPluginEngine>;
+}
+export interface AppWeaveToolchain {
+  upstreamRoot: string;
+  upstreamSeal?: string;
+  databaseSourcesFile?: string;
+}
+
+/** The producer may install its exact generated wrapper. Business code runs only inside the isolated worker. */
 export class AppWeaveHost {
-  private runtime?: {
-    entryDigest: string;
-    runtimeTools(manifest: Manifest): Tool[];
-    generatedLayout(manifest: Manifest, tools: Tool[]): Record<string, unknown>;
-    createPluginEngine(input: {
-      configuration: { skillRoot: string };
-      evidenceDirectory: string;
-    }): Promise<GeneratedPluginEngine>;
-  };
+  private producer = new Map<string, string>();
+  private runtime?: Runtime;
   constructor(
     private readonly options: {
+      installGenerated: GeneratedBundleInstaller;
       directory: string;
       evidenceDirectory: string;
       browser: GeneratedPluginBrowser;
+      toolchain?: AppWeaveToolchain;
+      /** Vendored third-party artifacts; the sealed lock names the engine-stack archive inside it. */
+      vendorRoot?: string;
     }
   ) {}
 
-  private async loadRuntime() {
-    if (this.runtime) return this.runtime;
-    const entry = import.meta.resolve('@keeco/plugins/appweave-runtime/plugin.mjs');
-    const [template, contract, adapter] = await Promise.all([
-      readFile(new URL(entry)),
-      import(new URL('./contract.mjs', entry).href),
-      import(new URL('./host-adapter.mjs', entry).href)
-    ]);
-    return (this.runtime = {
-      entryDigest: hash(template),
-      runtimeTools: contract.runtimeTools,
-      generatedLayout: contract.generatedLayout,
-      createPluginEngine: adapter.createPluginEngine
-    });
+  async initialize(bundle: HostBundle) {
+    const files = bundle.supply.files.map(({ path, content }) => ({ path, bytes: content }));
+    const directory = await this.materializeFiles(bundle.supply.digest, files, true);
+    this.producer = new Map(files.map((file) => [join(directory, file.path), hash(file.bytes)]));
+    const entryDigest = this.producer.get(join(directory, 'runtime/plugin.mjs'));
+    if (!entryDigest) throw Error('appweave_runtime_template_missing');
+    const contract = (await import(
+      pathToFileURL(join(directory, 'runtime/contract.mjs')).href
+    )) as Pick<Runtime, 'runtimeTools' | 'generatedLayout'>;
+    const adapter = (await import(
+      pathToFileURL(join(directory, 'runtime/host-adapter.mjs')).href
+    )) as Pick<Runtime, 'createPluginEngine'>;
+    this.runtime = { entryDigest, ...contract, ...adapter };
+    return {
+      directory,
+      configuration: {
+        ...(this.options.toolchain ?? {
+          upstreamRoot: join(this.options.directory, 'toolchain/upstream'),
+          databaseSourcesFile: join(this.options.directory, 'database-sources.json'),
+          ...this.shippedArchive(bundle)
+        }),
+        path: appweaveToolchainPath()
+      }
+    };
+  }
+
+  /** The sealed lock names the vendored archive; the host only supplies the vendor directory. */
+  private shippedArchive(bundle: HostBundle): Record<string, string> {
+    const lock = bundle.supply.files.find((file) => file.path === 'upstream.lock.json');
+    const name = lock
+      ? (JSON.parse(new TextDecoder().decode(lock.content)) as { archive?: { file?: unknown } })
+          .archive?.file
+      : undefined;
+    if (
+      !this.options.vendorRoot ||
+      typeof name !== 'string' ||
+      !/^appweave\/[a-z0-9.-]+\.tar\.gz$/.test(name)
+    )
+      return {};
+    const path = join(this.options.vendorRoot, name);
+    return existsSync(path) ? { upstreamArchive: path } : {};
   }
 
   private verify(files: readonly BundleFile[]) {
@@ -114,10 +162,10 @@ export class AppWeaveHost {
     const pkg = files.find((file) => file.path === 'package.json');
     if (!pkg || JSON.parse(new TextDecoder().decode(pkg.bytes)).keeco?.generatedBy !== 'AppWeave')
       return [];
-    const adapter = await this.loadRuntime();
     const { manifest, tools } = this.verify(files);
     if (!tools.length) return [];
     const directory = await this.materializeFiles(context.revisionDigest, files);
+    const adapter = this.runtime!;
     const browser = this.options.browser;
     const evidenceDirectory = join(this.options.evidenceDirectory, context.installationId);
     return [
@@ -157,10 +205,45 @@ export class AppWeaveHost {
     ];
   }
 
-  private async materializeFiles(
-    digest: string,
-    files: readonly { path: string; bytes: Uint8Array }[]
-  ) {
+  async installGenerated(input: {
+    actor: StandardActor;
+    package: { files: z.infer<typeof pluginFilesSchema> };
+    expectedArtifactDigest: string;
+    assertCurrent(): Promise<void>;
+  }) {
+    if (!this.runtime) throw Error('appweave_runtime_unavailable');
+    const { actor } = input;
+    const files = decodePluginFiles(input.package.files);
+    const supply = toBundlePackageSupply(files);
+    const { manifest, tools } = this.verify(
+      files.map(({ path, content }) => ({ path, bytes: content }))
+    );
+    if (!tools.length) throw Error('appweave_runtime_adaptation_required');
+    if (supply.digest !== input.expectedArtifactDigest) throw Error('appweave_package_changed');
+    await input.assertCurrent();
+    const result = await this.options.installGenerated({
+      actor,
+      supply,
+      origin: new URL(manifest.site.baseUrl).origin,
+      producer: 'appweave',
+      receipt: supply.digest,
+      assertCurrent: input.assertCurrent
+    });
+    return {
+      ...result,
+      operations: tools.map((tool) => tool.name),
+      runtimeVerified: false
+    };
+  }
+
+  async validateProgram(id: string) {
+    if (id !== 'bundle.appweave') throw Error('appweave_plugin_dispatch_required');
+    for (const [path, digest] of this.producer)
+      if ((await lstat(path)).isSymbolicLink() || hash(await readFile(path)) !== digest)
+        throw Error('appweave_package_materialization_changed');
+  }
+
+  private async materializeFiles(digest: string, files: readonly BundleFile[], producer = false) {
     const directory = join(this.options.directory, 'packages', digest.slice(7));
     await mkdir(directory, { recursive: true, mode: 0o700 });
     if (
@@ -188,6 +271,20 @@ export class AppWeaveHost {
         await writeFile(location, file.bytes, { flag: 'wx', mode: 0o600 });
       }
     }
+    if (!producer) return directory;
+    // The sealed engine loads KeeCo's runtime dependencies beside the host that materialized it.
+    const dependencies = dirname(
+      dirname(createRequire(import.meta.url).resolve('tsx/package.json'))
+    );
+    const link = join(directory, 'node_modules');
+    try {
+      // Windows directory symlinks need privileges; junctions work for local dependencies.
+      await symlink(dependencies, link, process.platform === 'win32' ? 'junction' : 'dir');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    }
+    if ((await realpath(link)) !== (await realpath(dependencies)))
+      throw Error('appweave_dependencies_changed');
     return directory;
   }
 }

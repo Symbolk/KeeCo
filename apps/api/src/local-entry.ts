@@ -71,6 +71,12 @@ import {
   shippedPermissionDefinitions
 } from '@keeco/plugins/composition';
 import { pluginFilesSchema } from '@keeco/plugins/composition/plugin-upload';
+import { createAppWeavePlugin } from '@keeco/plugins/appweave';
+import {
+  AppWeaveHost,
+  type AppWeaveToolchain
+} from '@keeco/plugins/appweave/host/generated-plugins';
+import { appweaveTools } from '@keeco/plugins/appweave/host/tools';
 import { createLocalDeviceLinkPlugin } from '@keeco/plugins/device-link';
 import { NativeRunningAgents, codexSkillFramework } from '@keeco/plugins/external-agents';
 import { GenuiInteractions } from '@keeco/plugins/interactions';
@@ -207,6 +213,7 @@ import {
   registerInstalledSystemCalendarRoutes
 } from './plugin-system-calendar.js';
 import { producerToolContext } from './producer-tools.js';
+import type { ProducerToolContext } from '@keeco/plugins/composition/producer-contracts';
 import { createRemoteConnectionTargets } from './remote-connection-targets.js';
 import { RunningAgents, registerRunningAgentRoutes } from './running-agents.js';
 import {
@@ -381,7 +388,6 @@ import {
 } from '@keeco/plugins/agenda';
 import { permissionSource } from '@keeco/plugins/catalog';
 import {
-  createGeneratedPluginServices,
   createLocalPluginContributions,
   type LocalPluginContribution
 } from '@keeco/plugins/composition';
@@ -997,6 +1003,7 @@ export interface PersonalLocalOptions {
   readonly localPathSearchHome?: string;
   /** Pinned paths for isolated desktop acceptance; never populated from HTTP. */
   readonly kleinToolchain?: KleinToolchain;
+  readonly appweaveToolchain?: AppWeaveToolchain;
   /** 宿主形态（§4.5 平台事实）：桌面缺省；移动宿主显式声明。 */
   readonly hostProfile?: 'desktop' | 'mobile';
   /** Trusted host's read-only protocol adapters (also isolates native profiles in acceptance). */
@@ -1910,6 +1917,7 @@ export async function startPersonalLocal(
   };
   const knowledgePlugin = localHostPlugin('@keeco/plugins/knowledge-subscription');
   const kleinPlugin = localHostPlugin('@keeco/plugins/klein');
+  const appweavePlugin = localHostPlugin('@keeco/plugins/appweave');
   const todoPlugin = localHostPlugin('@keeco/plugins/todos');
   const notificationPlugin = localHostPlugin('@keeco/plugins/notifications');
   const documentsPlugin = localHostPlugin('@keeco/plugins/documents');
@@ -1924,6 +1932,7 @@ export async function startPersonalLocal(
   const domainPlugins: Partial<Record<string, LocalPluginAuthority>> = {
     'knowledge-subscription': knowledgePlugin,
     klein: kleinPlugin,
+    appweave: appweavePlugin,
     todos: todoPlugin,
     notifications: notificationPlugin,
     documents: documentsPlugin,
@@ -3498,7 +3507,7 @@ export async function startPersonalLocal(
   );
   if (options.hostProfile !== 'mobile') await pluginBrowser.initialize();
   let kleinPlugins: KleinPluginHost | undefined;
-  let generatedPluginServices: ReturnType<typeof createGeneratedPluginServices> | undefined;
+  let appweavePlugins: AppWeaveHost | undefined;
   const producerContributions: Awaited<ReturnType<typeof kleinTools>> = [];
 
   let pluginProjectSource:
@@ -3654,6 +3663,27 @@ export async function startPersonalLocal(
                   return kleinPlugins.validate(value);
                 },
                 installPlugin: async (value) => {
+                  if (
+                    appweavePlugins &&
+                    input.bundleGuard &&
+                    input.executableId === 'bundle.appweave'
+                  ) {
+                    const command = z
+                      .strictObject({
+                        package: z.strictObject({ files: pluginFilesSchema }),
+                        expectedArtifactDigest: z.string()
+                      })
+                      .parse(value);
+                    return appweavePlugins.installGenerated({
+                      ...command,
+                      actor: {
+                        tenantId: owner.tenantId,
+                        subjectKind: 'user',
+                        subjectId: owner.userId
+                      },
+                      assertCurrent: input.assertCurrent
+                    });
+                  }
                   if (
                     !kleinPlugins ||
                     !input.bundleGuard ||
@@ -3890,25 +3920,29 @@ export async function startPersonalLocal(
   let externalDiscovery: DesktopExternalAgentDiscovery | undefined;
   if (pluginEngines) {
     const mountProducer = async (
-      name: 'klein' | 'knowledge-subscription',
-      host: KleinPluginHost | KnowledgeSubscriptionHost,
-      buildTools: typeof kleinTools,
-      createPlugin: typeof createKleinPlugin,
+      name: 'appweave' | 'klein' | 'knowledge-subscription',
+      host: AppWeaveHost | KleinPluginHost | KnowledgeSubscriptionHost,
+      buildTools: (
+        options: ProducerToolContext & { readonly directory: string }
+      ) => Awaited<ReturnType<typeof kleinTools>> | Promise<Awaited<ReturnType<typeof kleinTools>>>,
+      createPlugin: typeof createAppWeavePlugin | typeof createKleinPlugin,
       guidePath: string
     ) => {
       const bundle = await readHostBundle(name);
       const assets = await host.initialize(bundle);
       let bridge: PluginEngineHost | undefined;
-      const tools = await buildTools(
-        producerToolContext(name, {
+      const tools = await buildTools({
+        ...producerToolContext(name, {
           ...assets,
           bundle,
           host,
           bridge: () => bridge,
           authority: () => localApplicationInvocation,
           lifetime: () => runtime.context.get(name)?.signal
-        })
-      );
+        }),
+        // Producers that read their own sealed files resolve them beside the materialized Bundle.
+        directory: assets.directory
+      });
       const guide = bundle.supply.files.find((file) => file.path === guidePath);
       if (!guide) throw Error(`${name}_guide_missing`);
       await runtime.composition.mountAll([
@@ -3967,11 +4001,25 @@ export async function startPersonalLocal(
         'skills/klein-compile/SKILL.md'
       );
     }
-    generatedPluginServices = createGeneratedPluginServices({
+    appweavePlugins = new AppWeaveHost({
+      installGenerated: (input) => {
+        if (!pluginPlatform) throw Error('plugin_host_unavailable');
+        return installGeneratedBundle(pluginPlatform.service, pluginBrowser, input);
+      },
+      directory: join(layout.root, 'appweave'),
+      evidenceDirectory: join(layout.root, 'application-engine-evidence'),
       browser: pluginBrowser,
-      root: layout.root,
-      evidenceDirectory: join(layout.root, 'application-engine-evidence')
+      // Both the bare repository and the packaged backend keep vendored artifacts three levels above.
+      vendorRoot: resolvePath(moduleDir, '../../../vendor'),
+      ...(options.appweaveToolchain ? { toolchain: options.appweaveToolchain } : {})
     });
+    await mountProducer(
+      'appweave',
+      appweavePlugins,
+      appweaveTools,
+      createAppWeavePlugin,
+      'skills/appweave/SKILL.md'
+    );
   }
   registerNotificationRoutes(app, {
     service: notifications,
@@ -5259,6 +5307,7 @@ export async function startPersonalLocal(
               'lingji-community' as const,
               'http-request' as const,
               'tencent-meeting' as const,
+              'appweave' as const,
               'knowledge-subscription' as const,
               'klein' as const
             ])
@@ -5455,8 +5504,8 @@ export async function startPersonalLocal(
               ? await kleinWorkflows.mount(files ?? [])
               : undefined
           ),
-          ...(generatedPluginServices && files
-            ? await generatedPluginServices.services(context, request.publicationId, files)
+          ...(appweavePlugins && files
+            ? await appweavePlugins.services(context, request.publicationId, files)
             : [])
         ],
         modelClient: () => localPluginModelClient,
@@ -5680,6 +5729,17 @@ export async function startPersonalLocal(
                     ? '当前会话网站标签'
                     : '当前会话授权的项目源码',
               capabilities: applicationDomains.klein
+            })
+          }
+        : {}),
+      ...(appweavePlugins
+        ? {
+            appweave: pluginPermissionScope({
+              owner: () => owners.current(),
+              authority: () => appweavePlugin,
+              destination: (id) =>
+                id === 'appweave.capture' ? '当前会话授权的网站标签' : '本机织语任务与授权资料',
+              capabilities: applicationDomains.appweave
             })
           }
         : {}),
@@ -5975,7 +6035,11 @@ export async function startPersonalLocal(
           admission.binding,
           assertCurrent,
           task,
-          { fence: admission.fence, readOnly: access.readOnly }
+          {
+            fence: admission.fence,
+            readOnly: access.readOnly,
+            allowSameOriginPopups: input.allowSameOriginPopups === true
+          }
         );
       };
       if (!input.useUniqueBrowser) return borrow();

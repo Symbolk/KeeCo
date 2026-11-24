@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import { releasePluginDeclaration } from '@keeco/contracts';
 import { readHostBundle, supportsHostPlatform } from '@keeco/plugins/composition/portable';
+import { runtimeHostFamily } from '@keeco/plugins/composition';
 import { Context } from '@keeco/cordis';
 import { openComposition, mobileProfile } from '@keeco/plugins/composition/portable';
 import { SqliteDatabase } from '@keeco/storage';
@@ -45,6 +46,14 @@ it('honors separate Windows and macOS declarations without bypassing the runtime
   expect(supportsHostPlatform(restricted, 'win32')).toBe(false);
   expect(supportsHostPlatform(restricted, 'ios')).toBe(false);
   expect(supportsHostPlatform({ ...restricted, platforms: ['web'] }, 'darwin')).toBe(false);
+});
+
+it('maps each host operating system to the runtime family an installed Bundle declares', () => {
+  for (const platform of ['darwin', 'win32', 'linux'])
+    expect(runtimeHostFamily(platform), platform).toBe('desktop');
+  for (const platform of ['ios', 'android'])
+    expect(runtimeHostFamily(platform), platform).toBe('mobile');
+  expect(runtimeHostFamily('web')).toBe('web');
 });
 
 it('does not register or list Android-only or desktop-only plugins on iOS', async () => {

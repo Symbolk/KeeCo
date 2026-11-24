@@ -95,7 +95,7 @@ it('assembles a host Bundle with the original Loader and fences reads/writes aft
     await db.query('ALTER TABLE plugin_component_admissions DROP COLUMN assets');
     await db.query('ALTER TABLE plugin_component_admissions DROP COLUMN user_scope_id');
     await db.query(
-      "DELETE FROM keeco_domain_migrations WHERE domain='standard-plugins' AND version=2"
+      "DELETE FROM keeco_domain_migrations WHERE domain='standard-plugins' AND version>1"
     );
     await db.query("UPDATE keeco_schema_versions SET version=1 WHERE domain='standard-plugins'");
     const migrated = await SqliteStandardPluginStore.open(db, async () => identity);
@@ -368,8 +368,8 @@ it.each(['enabled', 'disabled', 'revoked'] as const)(
   }
 );
 
-it.each(['@keeco/plugins/appweave', '@keeco/bundle-appweave', '@keeco/appweave'])(
-  'does not restore or advertise a withdrawn native installation at %s',
+it.each(['appweave-mcp'])(
+  'does not restore or advertise a retired MCP edition installation at %s',
   async (packageKey) => {
     const actor: StandardActor = {
       tenantId: newEntityId(),

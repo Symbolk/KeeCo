@@ -36,5 +36,6 @@
   "packages/plugins/src/modules/office/kernel/themes/plain.xlsx": "6e3c61828acf76489b2b34b6dd1f12bd3f09ddf71fb63d105b1392a061509699",
   "packages/plugins/src/modules/office/kernel/themes/studio.docx": "b5d3a34eed391ca03045d78315c8c886cdf6844abe51658adb9afd29af9e9415",
   "packages/plugins/src/modules/office/kernel/themes/studio.pptx": "0662142f39e16ab727291f6f4f51c038603bbbf4d46da6560486f3515ae6c5fd",
-  "packages/plugins/src/modules/office/kernel/themes/studio.xlsx": "4c97d6f511483f7c58fd2be6ce33aa4a1be0f7ff5ba8917c634af67d1b9dadc9"
+  "packages/plugins/src/modules/office/kernel/themes/studio.xlsx": "4c97d6f511483f7c58fd2be6ce33aa4a1be0f7ff5ba8917c634af67d1b9dadc9",
+  "vendor/appweave/upstream-f0f3936c1ffb186c7b264965fff2717c97589ff5.tar.gz": "804eccb39dc59486f6f68cae6eb51a734988c01efd5be85c157994bfcd7eca9c"
 }

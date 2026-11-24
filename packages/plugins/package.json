@@ -49,10 +49,6 @@
     "./interactions": "./dist/modules/interactions/index.js",
     "./knowledge": "./dist/modules/knowledge/index.js",
     "./memory": "./dist/modules/memory/index.js",
-    "./appweave-mcp/management": "./dist/modules/appweave-mcp/management.js",
-    "./appweave-mcp/stdio": "./dist/modules/appweave-mcp/host/adapter.js",
-    "./appweave-mcp/agent-plugin/plugin.json": "./src/modules/appweave-mcp/agent-plugin/plugin.json",
-    "./appweave-mcp/agent-plugin/keeco.yaml": "./src/modules/appweave-mcp/agent-plugin/keeco.yaml",
     "./memory/agent-plugin/plugin.json": "./src/modules/memory/agent-plugin/plugin.json",
     "./memory/agent-plugin/keeco.yaml": "./src/modules/memory/agent-plugin/keeco.yaml",
     "./memory/materials": "./dist/modules/memory/materials/index.js",
@@ -1288,6 +1284,12 @@
       "import": "./dist/releases/klein/dist/plugin.mjs"
     },
     "./klein/package.json": "./dist/releases/klein/package.json",
+    "./appweave": {
+      "keeco-source": "./src/modules/appweave/entry.ts",
+      "types": "./dist/modules/appweave/entry.d.ts",
+      "import": "./dist/releases/appweave/dist/plugin.mjs"
+    },
+    "./appweave/package.json": "./dist/releases/appweave/package.json",
     "./calendar": {
       "keeco-source": "./src/modules/system-calendar/entry.ts",
       "types": "./dist/modules/system-calendar/entry.d.ts",
@@ -1299,7 +1301,6 @@
       "import": "./dist/releases/calendar/dist/mobile.mjs"
     },
     "./calendar/package.json": "./dist/releases/calendar/package.json",
-    "./appweave-runtime/plugin.mjs": "./src/modules/appweave/runtime/plugin.mjs",
     "./knowledge-subscription": {
       "keeco-source": "./src/modules/knowledge-subscription/entry.ts",
       "types": "./dist/modules/knowledge-subscription/entry.d.ts",
@@ -2592,7 +2593,6 @@
       "browser": "./src/modules/speech/client/VoiceInputSettings.tsx",
       "import": "./src/modules/speech/client/VoiceInputSettings.tsx"
     },
-    "./builtin/appweave": "./dist/compatibility/legacy/appweave.js",
     "./builtin/notifications": "./dist/compatibility/legacy/notifications.js",
     "./builtin/connectors": "./dist/compatibility/legacy/connectors.js",
     "./builtin/connectors/tencent-meeting": "./dist/compatibility/legacy/tencent-meeting.js",
@@ -2690,6 +2690,18 @@
     "./klein/host/tools": {
       "types": "./dist/modules/klein/host/tools.d.ts",
       "import": "./dist/modules/klein/host/tools.js"
+    },
+    "./appweave/host/tools": {
+      "types": "./dist/modules/appweave/host/tools.d.ts",
+      "import": "./dist/modules/appweave/host/tools.js"
+    },
+    "./appweave/host/generated-plugins": {
+      "types": "./dist/modules/appweave/host/generated-plugins.d.ts",
+      "import": "./dist/modules/appweave/host/generated-plugins.js"
+    },
+    "./appweave/host/toolchain-path": {
+      "types": "./dist/modules/appweave/host/toolchain-path.d.ts",
+      "import": "./dist/modules/appweave/host/toolchain-path.js"
     },
     "./knowledge-subscription/host/service": {
       "types": "./dist/modules/knowledge-subscription/host/service.d.ts",
@@ -2872,7 +2884,6 @@
     "src/modules/meeting-agenda/occurrences.ts",
     "src/modules/memory/client",
     "src/modules/memory/agent-plugin",
-    "src/modules/appweave-mcp/agent-plugin",
     "src/modules/appweave/runtime",
     "src/modules/appweave/THIRD_PARTY_LICENSES",
     "src/modules/memory/experience.ts",
@@ -2965,7 +2976,9 @@
     "pg": "8.23.0",
     "postcss": "8.5.28",
     "semver": "7.8.5",
+    "tar": "7.5.22",
     "typescript": "5.9.3",
+    "tsx": "4.23.13",
     "ws": "8.21.3",
     "zod": "4.6.6",
     "@keeco/imports": "0.1.0",

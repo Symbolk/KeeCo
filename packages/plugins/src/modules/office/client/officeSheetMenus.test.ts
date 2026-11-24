@@ -2,6 +2,7 @@ import { expect, it, vi } from 'vitest';
 import {
   officeSheetCommonFunctionItems,
   officeSheetFreezeItems,
+  officeSheetInsertItems,
   officeSheetViewItems,
   sheetResizeDisabled
 } from './officeSheetMenus';
@@ -202,4 +203,63 @@ it('keeps the gridline entry disabled without a handler', () => {
   const grid = view.find((item) => item.key === 'view-grid')!;
   expect(grid.disabled).toBe(true);
   expect(grid.onClick).toBeUndefined();
+});
+
+it('offers the chart types through the insert menu when a handler is supplied', () => {
+  const insertChart = vi.fn();
+  const items = officeSheetInsertItems('A1:B3', false, insertChart) as Array<{
+    key?: string;
+    children?: Item[];
+  }>;
+  const chart = items.find((item) => item.key === 'insert-chart')!;
+  expect(chart.children!.map((item) => String(item.label))).toEqual([
+    '柱形图',
+    '条形图',
+    '折线图',
+    '饼图'
+  ]);
+  chart.children![3]!.onClick!();
+  expect(insertChart).toHaveBeenLastCalledWith('pie');
+});
+
+it('keeps the chart entry as a pending leaf without a handler', () => {
+  const items = officeSheetInsertItems('A1:B3') as Array<{
+    key?: string;
+    disabled?: boolean;
+    children?: unknown;
+  }>;
+  const chart = items.find((item) => item.key === 'insert-chart')!;
+  expect(chart.disabled).toBe(true);
+  expect(chart.children).toBeUndefined();
+});
+
+it.each(['A1:A3', 'A1:C1', 'invalid'])(
+  'disables all chart types for an incompatible range %s',
+  (range) => {
+    const insertChart = vi.fn();
+    const items = officeSheetInsertItems(range, false, insertChart) as Array<
+      Item & { key?: string; children?: Item[] }
+    >;
+    const chart = items.find((item) => item.key === 'insert-chart')!;
+    expect(chart.disabled).toBe(true);
+    for (const item of chart.children!) {
+      expect(item.disabled).toBe(true);
+      item.onClick!();
+    }
+    expect(insertChart).not.toHaveBeenCalled();
+  }
+);
+
+it.each([false, true])('disables only pie for multiple value columns (quick=%s)', (quick) => {
+  const insertChart = vi.fn();
+  const items = officeSheetInsertItems('A1:C3', quick, insertChart) as Array<
+    Item & { key?: string; children?: Item[] }
+  >;
+  const chart = items.find((item) => item.key === 'insert-chart')!;
+  expect(chart.disabled).toBe(false);
+  expect(chart.children!.map((item) => item.disabled)).toEqual([false, false, false, true]);
+  chart.children![3]!.onClick!();
+  expect(insertChart).not.toHaveBeenCalled();
+  for (const item of chart.children!.slice(0, 3)) item.onClick!();
+  expect(insertChart.mock.calls).toEqual([['column'], ['bar'], ['line']]);
 });

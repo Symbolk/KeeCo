@@ -44,6 +44,7 @@ import {
   officeSheetQuickDataItems,
   officeSheetCommonFunctionItems,
   sheetResizeDisabled,
+  type SheetChartType,
   type SheetResizeKind
 } from './officeSheetMenus';
 import { OfficeSheetSizeDialog } from './OfficeSheetSizeDialog';
@@ -212,6 +213,23 @@ export function OfficeSheetTools({
     if (!sorted) return;
     void session.run('transact', { commands: [sorted.command] });
   };
+  // A chart needs at least a 2×2 block: a category column plus one value column.
+  const chartDisabled = Boolean(
+    locked ||
+    !selected ||
+    !commands.includes('insertChart') ||
+    selected.top === selected.bottom ||
+    selected.left === selected.right
+  );
+  const insertChart = (chartType: SheetChartType) => {
+    if (chartDisabled || !selected || (chartType === 'pie' && selected.right - selected.left !== 1))
+      return;
+    void session.run('transact', {
+      commands: [
+        { type: 'insertChart', sheetId: sheet.sheetId, range: selected.address, chartType }
+      ]
+    });
+  };
   const actions = [
     {
       command: 'mergeCells',
@@ -361,7 +379,11 @@ export function OfficeSheetTools({
               {
                 key: 'insert',
                 label: interfaceCopy('插入'),
-                children: officeSheetInsertItems(range)
+                children: officeSheetInsertItems(
+                  range,
+                  false,
+                  chartDisabled ? undefined : insertChart
+                )
               },
               {
                 key: 'data',
@@ -448,7 +470,10 @@ export function OfficeSheetTools({
         {clearFormatAction ?? (
           <OfficePendingCommand label={interfaceCopy('清除格式')} icon={Eraser} compact />
         )}
-        <OfficeSheetInsertMenu range={range} />
+        <OfficeSheetInsertMenu
+          range={range}
+          insertChart={chartDisabled ? undefined : insertChart}
+        />
         {formatActions}
         {showExtended ? extended : null}
       </div>
@@ -561,7 +586,13 @@ export function OfficeSheetTools({
   );
 }
 
-function OfficeSheetInsertMenu({ range }: { range: string }) {
+function OfficeSheetInsertMenu({
+  range,
+  insertChart
+}: {
+  range: string;
+  insertChart?: (chartType: SheetChartType) => void;
+}) {
   useInterfaceLanguage();
   const [open, setOpen] = useState(false);
   return (
@@ -572,7 +603,7 @@ function OfficeSheetInsertMenu({ range }: { range: string }) {
       onOpenChange={setOpen}
       menu={{
         ...officeSheetMenuLayout,
-        items: officeSheetInsertItems(range, true),
+        items: officeSheetInsertItems(range, true, insertChart),
         triggerSubMenuAction: 'click',
         expandIcon: <ChevronRight size={12} aria-hidden />
       }}

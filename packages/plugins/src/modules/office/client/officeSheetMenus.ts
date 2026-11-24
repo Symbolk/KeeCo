@@ -25,11 +25,42 @@ const pending = (key: string, label: string) => ({
 const pendingItems = (prefix: string, labels: string[]): Items =>
   labels.map((label, index) => pending(`${prefix}:${index}`, label));
 
+export type SheetChartType = 'column' | 'bar' | 'line' | 'pie';
+const chartTypes: Array<[SheetChartType, string]> = [
+  ['column', '柱形图'],
+  ['bar', '条形图'],
+  ['line', '折线图'],
+  ['pie', '饼图']
+];
+
 /** Labels and order were observed in the WorkBuddy sheet editor; no new write commands. */
-export function officeSheetInsertItems(range: string, quick = false): Items {
+export function officeSheetInsertItems(
+  range: string,
+  quick = false,
+  insertChart?: (chartType: SheetChartType) => void
+): Items {
   const selected = sheetRange(range);
   const rows = selected ? selected.bottom - selected.top + 1 : 1;
   const columns = selected ? selected.right - selected.left + 1 : 1;
+  const chartItem = insertChart
+    ? {
+        key: 'insert-chart',
+        label: interfaceCopy('图表'),
+        disabled: !selected || rows < 2 || columns < 2,
+        children: chartTypes.map(([type, label]) => {
+          const disabled =
+            !selected || rows < 2 || columns < 2 || (type === 'pie' && columns !== 2);
+          return {
+            key: `insert-chart:${type}`,
+            label: interfaceCopy(label),
+            disabled,
+            onClick: () => {
+              if (!disabled) insertChart(type);
+            }
+          };
+        })
+      }
+    : pending('insert-chart', interfaceCopy('图表'));
   const rowItems = {
     key: 'insert-rows',
     label: quick ? interfaceCopy('行列') : interfaceCopy('插入行列'),
@@ -48,12 +79,14 @@ export function officeSheetInsertItems(range: string, quick = false): Items {
       interfaceCopy('插入单元格，现有单元格下移')
     ])
   };
-  const objects = pendingItems('insert-object', [
-    interfaceCopy('图表'),
-    interfaceCopy('迷你图'),
-    interfaceCopy('形状'),
-    interfaceCopy('链接')
-  ]);
+  const objects = [
+    chartItem,
+    ...pendingItems('insert-object', [
+      interfaceCopy('迷你图'),
+      interfaceCopy('形状'),
+      interfaceCopy('链接')
+    ])
+  ];
   const pivot = pending('insert-pivot', interfaceCopy('数据透视表'));
   if (quick)
     return [

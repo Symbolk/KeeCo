@@ -1,6 +1,6 @@
 {
-  "release": "keeco-7e99dd48522e",
-  "sourceDigest": "7e99dd48522ebfed345c3fad4401946068fe21bfdc1f64dc3338021c53fb9edc",
+  "release": "keeco-48e718b14cec",
+  "sourceDigest": "48e718b14ceca1d240e1fba6161da7ffddb7eaa6b8b6f4b1a84425b0aba90266",
   "sourceFiles": [
     {
       "file": ".dockerignore",
@@ -15912,7 +15912,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficePdfEditor.test.tsx",
-      "sha256": "b32b87d4c54acb64e5969e9c1d6d1b3ba6a04f31bfe757d18c1f66fdaf5a443d"
+      "sha256": "c7d9e0f8f381e52ba02a5d20ecdac2bf89b83747576c5f1ae380774d85c6e2fd"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficePdfEditor.tsx",
@@ -15920,7 +15920,7 @@
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficePdfReadingBar.tsx",
-      "sha256": "359ce4575bf2131629bab3c128f0e6384b3c9e2b0fabc6a626b79dab7b3c4c2d"
+      "sha256": "3670b90436b85488f2a6f70ad4fb76e79a968dfa848455b0cd9050fbb368fb1d"
     },
     {
       "file": "packages/plugins/src/modules/office/client/OfficePptAdvancedTools.tsx",
